@@ -1,11 +1,12 @@
 // What the team knows of the things it built or looked at: the way each faced, its recipe, which end of an underground belt.
-// Read only from agents' Memory (their own builds and looks), kept beside the board in layout.json, when full, recipes and newer facts stay longest.
+// Read only from agents' Memory (their own builds and looks), kept beside the board in layout.json (another surface than Nauvis: layout@SURFACE.json), when full, recipes and newer facts stay longest.
 // A thing destroyed later is rebuilt from here (losses.ts, rebuild.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { takeLock } from '../../rig/src/lock.ts';
+import { surfaceFile } from '../../rig/src/place.ts';
 
 export type Detail = { name: string; direction?: number; recipe?: string; /** When the recipe was seen: a later look around shows none. */ recipeTick?: number; underground?: 'input' | 'output'; tick: number };
 /** About 35 bytes each in the file (see pack): it stays under 100 KB. */
@@ -94,14 +95,15 @@ export function merge(store: Map<string, Detail>, facts: (Detail & Pos)[]): bool
 
 export class Details {
   private readonly dir: string;
+  private readonly name: string;
   private readonly max: number;
   private readonly now: () => number;
   private pending: (Detail & Pos)[] = [];
   private written = { at: -Infinity, tick: 0 };
-  constructor(dir: string, max: number = MAX_DETAILS, now: () => number = Date.now) { this.dir = dir; this.max = max; this.now = now; }
+  constructor(dir: string, max: number = MAX_DETAILS, now: () => number = Date.now, surface?: string) { this.dir = dir; this.max = max; this.now = now; this.name = surfaceFile('layout.json', surface); }
 
   private read(): Map<string, Detail> {
-    try { return unpack(JSON.parse(fs.readFileSync(path.join(this.dir, 'layout.json'), 'utf8')) as Packed); } catch { return new Map(); }
+    try { return unpack(JSON.parse(fs.readFileSync(path.join(this.dir, this.name), 'utf8')) as Packed); } catch { return new Map(); }
   }
 
   /**
@@ -121,7 +123,7 @@ export class Details {
       if (!changed) return;
       this.written.at = this.now();
       const kept = [...store].sort((a, b) => worth(a[1]) - worth(b[1]) || a[1].tick - b[1].tick).slice(-this.max);
-      const file = path.join(this.dir, 'layout.json'), tmp = `${file}.${process.pid}.tmp`;
+      const file = path.join(this.dir, this.name), tmp = `${file}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(pack(kept)));
       fs.renameSync(tmp, file);
     } finally { release(); }

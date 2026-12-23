@@ -18,6 +18,35 @@ Several processes share one board safely: every operation takes the rig's cross-
 changes and writes the file in one step. Tested with four parallel processes, also with a lock
 left by a dead process (no lost post, one winner per task and per area).
 
+## On another planet or aboard a platform
+
+Working: unit tests, a simulated half hour with four agents, and one client moved by RCON. Not yet
+tried with a model or on a real journey.
+
+A place counts only on the surface it is on. Everything stays as it was while all are on Nauvis.
+
+| What | How it is kept apart |
+| --- | --- |
+| Board: attacks, losses, claims, requests, chests, turrets, fuel, positions, zones | One page per surface in `board.json`. Nauvis keeps the old fields, the others are under `surfaces` (`agent/src/board-surface.ts`) |
+| Tasks | Shared; an agent is shown the open tasks of its own surface |
+| Plans, messages, research | Shared. A message from elsewhere begins with its surface ("On vulcanus: ..."), a plan names it |
+| An order by name | Its agent's to do wherever that agent is. Its places and alarm areas are on the surface the agent was on when the order was given, and also on any surface its text names ("fly to Vulcanus and build at 10, 20"). On another surface the task text says so; when the order names no planet, it says that the planet of its places is not named and that the agent asks or looks first |
+| An order to all | One for Nauvis. It is closed when all who are on Nauvis have reported it; with everybody away, when all have |
+| Memory of the agent | Per surface; the bag, crafting and research go along (`rig/src/memory.ts`) |
+| Files beside the board (owners, directions, what cannot be built) | `NAME@SURFACE.json`; a file without a surface is of Nauvis |
+
+| Where the agent is | What it does |
+| --- | --- |
+| Leaves Nauvis | Lets go of its claims, tasks, jobs, open requests and attack calls there; a task for all, an order to all and the end of a stage do not wait for it |
+| On another planet | Answers attacks and rebuilds losses there. No goals, fuel, science or belt duty of the base at home. One model turn on arrival, then at the stand-by pace |
+| Aboard | No duty that walks or builds. Waits without model calls until a chat line, an order, or arrival |
+
+The model reads where it is only when that is not Nauvis (`agent/src/whereabouts.ts`).
+
+Limits: goals have no surface of their own. An agent on another planet works no charter goals there.
+`swarm board` shows the page of Nauvis. A death that is only noticed after a respawn on another surface
+is told as one on the new surface. A character that died on Vulcanus came back on Vulcanus (lab server, once).
+
 ## What an agent may touch
 
 Agents play as teammates of humans and of each other. Who built a thing never refuses an act: an
@@ -335,7 +364,7 @@ Working: a small line destroyed by RCON came back as it stood (live, peaceful). 
 | Called all the same | An order of the lead or a player that names the place (within 16 tiles): `build_ghosts` builds at once with a warning in the answer, `rebuild_losses` at the second call. At a needed place without a turret the second call builds. Everywhere else every call is refused. |
 | The way there | Coded walks to a loss or ghost, short ones too, keep 45 tiles from known nests (`goClear`, on the rules of `safe-route.ts`). No way round, or a way point that cannot be reached: the place is left. A `walk_to` of the model is not covered. |
 | Tried | Left alone, needed places, ghosts and the way: unit-tested, and replayed on the calls of one recorded session. Not tried in a game. |
-| Known nests | What agents' own looks have shown: `look_threats` (map) and fights (screen, 30 min), shared in `nests.json` beside the board. One a later look no longer shows is gone for the whole team, and its losses are a job again. |
+| Known nests | What agents' own looks have shown: `look_threats` (map) and fights (screen, 30 min), shared in `nests.json` beside the board (one file per surface). One a later look no longer shows is gone for the whole team, and its losses are a job again. |
 | Asked for all the same | `rebuild_losses` there says the reason and the next step once to each agent, then one short line. With an order that names the place the second call builds. Other losses in the circle are built; `left_alone` names the rest. |
 | Take off | `board_list` shows the list; its `drop` (x, y, radius 1 to 30, reason; at most 30 in one call) takes entries off. |
 | Leave the list | The thing, or another building on its tile, is seen on an agent's screen (its own, a teammate's or a human's work), or the team took it down. |

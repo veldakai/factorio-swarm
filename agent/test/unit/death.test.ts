@@ -126,6 +126,16 @@ test('the line names the facts, the tool call for the corpse and the danger, and
   assert.match(deathLine({ ...f, enemies: {}, cause: 'cause unknown' }, 1200), /\(cause unknown\)/);
 });
 
+test('the line does not send an agent on foot to a corpse on another surface', () => {
+  const f: DeathFact = { tick: 600, at: { x: 21, y: -59 }, surface: 'vulcanus', enemies: {}, cause: 'cause unknown', corpse: { x: 23, y: -59 }, respawnS: 10 };
+  const l = deathLine(f, 1200, 'nauvis');
+  assert.match(l, /died at 21, -59 on vulcanus .*corpse with your items lies at 23, -59 on vulcanus, and you are on nauvis now: it cannot be reached on foot/);
+  assert.doesNotMatch(l, /walk there|call mine/);
+  assert.match(deathLine(f, 1200, 'vulcanus'), /walk there and call mine/);
+  assert.equal(deathLine(f, 1200, 'vulcanus'), deathLine(f, 1200));
+  assert.doesNotMatch(deathLine({ ...f, surface: undefined }, 1200, 'vulcanus'), /walk there/, 'a death at home, told on Vulcanus');
+});
+
 // ---- the driver
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'death-'));

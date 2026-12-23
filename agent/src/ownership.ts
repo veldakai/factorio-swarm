@@ -4,6 +4,7 @@
 // The records say whose a thing is, for the log and for this agent's own upkeep; they never forbid touching it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { HOME, surfaceFile } from '../../rig/src/place.ts';
 
 /** open: touches of others' builds are recorded. norm (the default): also the teammate norm in the prompts, and one chat line when a build is changed. */
 export const OWNERSHIP_MODES = ['open', 'norm'] as const;
@@ -36,13 +37,22 @@ function load(file: string): Saved {
 export class Ownership {
   readonly me: string;
   private readonly dir: string;
-  private readonly file: string;
+  private file: string;
+  private surface = HOME;
   private s: Saved;
 
-  /** dir is the board folder of the game: every agent's record lives there as owned-NAME.json. */
+  /** dir is the board folder of the game: every agent's record lives there as owned-NAME.json (another surface than Nauvis: owned-NAME@SURFACE.json). */
   constructor(dir: string, me: string) {
     this.dir = dir; this.me = me;
     this.file = path.join(dir, `owned-${me}.json`);
+    this.s = load(this.file);
+  }
+
+  /** The agent is on this surface now: only what stands there is on record. */
+  moveTo(surface: string): void {
+    if (surface === this.surface) return;
+    this.surface = surface;
+    this.file = path.join(this.dir, surfaceFile(`owned-${this.me}.json`, surface));
     this.s = load(this.file);
   }
 
@@ -61,14 +71,19 @@ export class Ownership {
   }
   /**
    * A new map under an old server name must not inherit records: game ticks only grow, so a record stamped with a later tick than the
-   * game's own now belongs to another map (or a save from before it). Everything is dropped then. Returns how many were.
+   * game's own now belongs to another map (or a save from before it). Everything this agent has on any surface is dropped then. Returns
+   * how many were.
    */
   validate(nowTick: number): number {
-    if (!num(nowTick) || !this.s.placed.some((r) => num(r.tick) && r.tick > nowTick)) return 0;
-    const n = this.s.placed.length;
+    if (!num(nowTick)) return 0;
+    let names: string[] = [];
+    try { names = fs.readdirSync(this.dir); } catch { return 0; }
+    const files = names.filter((f) => /^owned-([^@]+)(@.+)?\.json$/.exec(f)?.[1] === this.me).map((f) => path.join(this.dir, f));
+    const saved = files.map((file) => ({ file, s: load(file) }));
+    if (!saved.some(({ s }) => s.placed.some((r) => num(r.tick) && r.tick > nowTick))) return 0;
+    for (const { file } of saved) fs.rmSync(file, { force: true });
     this.s = { placed: [], shared: [] };
-    this.save();
-    return n;
+    return saved.reduce((n, { s }) => n + s.placed.length, 0);
   }
   /** A look shows this entity: a record at its spot under another name means it was replaced, and the record goes. */
   confirm(seen: { name: string; position: Pos }): void {
@@ -98,7 +113,11 @@ export class Ownership {
   private others(): { agent: string; saved: Saved }[] {
     let files: string[] = [];
     try { files = fs.readdirSync(this.dir); } catch { return []; }
-    return files.filter((f) => /^owned-.+\.json$/.test(f) && f !== path.basename(this.file)).map((f) => ({ agent: f.slice(6, -5), saved: load(path.join(this.dir, f)) }));
+    const agentIn = (f: string) => /^owned-([^@]+)(@.+)?\.json$/.exec(f)?.[1];
+    return files.flatMap((f) => {
+      const agent = agentIn(f);
+      return agent && agent !== this.me && f === surfaceFile(`owned-${agent}.json`, this.surface) ? [{ agent, saved: load(path.join(this.dir, f)) }] : [];
+    });
   }
   /** The agent that placed this entity, when some other agent's record has it. */
   ownerOf(name: string, p: Pos): string | undefined {

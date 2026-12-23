@@ -37,7 +37,7 @@ export function deadReason(l: Pick<senses.Life, 'respawnTicks'>): string {
 }
 
 export type Result<T = {}> = ({ ok: true } & T) | { ok: false; reason: string; [k: string]: unknown };
-export type View = { position: Pos; zoom: number; render_mode: string; density: number };
+export type View = { position: Pos; zoom: number; render_mode: string; density: number; /** As in SelfState. */ aboard?: boolean };
 
 const TILE_PX = 32; // pixels per tile at zoom 1 and density 1
 /** How far (tiles) the world point under the mouse may be from the one meant for the game's selection to speak for it. */
@@ -57,6 +57,7 @@ return helpers.table_to_json{position = P.position, zoom = P.zoom, density = P.d
 const VIEW = `local P = game.get_player(A.player)
 return helpers.table_to_json{position = P.position, zoom = P.zoom,
   render_mode = P.render_mode == 1 and 'game' or P.render_mode == 2 and 'chart' or 'chart_zoomed_in',
+  aboard = (P.physical_surface.platform and P.surface == P.physical_surface) or nil,
   density = P.display_density_scale}`;
 
 // Main inventory by slot: [[index, name, count], ...] (what the character screen shows).
@@ -3149,6 +3150,7 @@ export class Player {
 
   async closeMap(): Promise<Result> {
     const v = await this.view();
+    if (v.aboard) return { ok: true }; // the view of the own platform cannot be left
     if (v.render_mode !== 'game') {
       // The 'New space platform' dialog keeps the keyboard in its name box: the map key does nothing until Escape has closed it.
       const t = await readTree(this.bridge, this.window.pxPerPt);
@@ -3158,7 +3160,7 @@ export class Player {
       }
       await this.tap('toggle-map');
     }
-    const r = await this.until(() => this.view(), (x) => x.render_mode === 'game', 1500);
+    const r = await this.until(() => this.view(), (x) => x.render_mode === 'game' || !!x.aboard, 1500);
     return r.held ? { ok: true } : { ok: false, reason: 'map did not close' };
   }
 
@@ -3513,7 +3515,8 @@ async function neutralLoop(p: NeutralHands, end: number): Promise<Neutral> {
     open = senses.openThings(s);
     let covering: string[] = [];
     // Also with an item in the hand: a covering window takes the key that would put it away.
-    if (s.render_mode === 'game' && (!s.opened || s.opened === 'none') && p.coveringWindows) {
+    const map = s.render_mode !== 'game' && !s.aboard;
+    if (!map && (!s.opened || s.opened === 'none') && p.coveringWindows) {
       covering = (await p.coveringWindows().catch(() => null)) ?? [];
       open = [...covering.map((c) => `a covering window (${c})`), ...open];
     }
@@ -3531,7 +3534,7 @@ async function neutralLoop(p: NeutralHands, end: number): Promise<Neutral> {
     }
     clean = 0;
     try {
-      if (s.render_mode !== 'game') await p.closeMap();
+      if (map) await p.closeMap();
       else if (s.opened && s.opened !== 'none') await p.closeGui();
       else if (covering.length && p.tap) { await p.tap('toggle-menu'); await new Promise((r) => setTimeout(r, 450)); }
       else await p.clearCursor();

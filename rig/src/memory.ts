@@ -1,6 +1,9 @@
 // Memory: a small pure store of looked-at facts. Each fact has a kind, a key, a value and when it was
 // seen (game tick and wall time). Each kind has a freshness window in game ticks; recall tells the age
 // and whether the fact is stale. No game access here: callers pass the clock.
+// Facts belong to the surface the player is on (moveTo): on Vulcanus nothing seen on Nauvis is recalled, and it is there again on the
+// way back. What has no place (the bag, the research) goes along.
+import { HOME } from './place.ts';
 
 export type Clock = { tick: number; wall: number };
 /** invalid: a tool marked it stale (the fact may be untrue); stale is that or older than the window. */
@@ -32,13 +35,20 @@ export const WINDOWS: Record<string, number> = {
   production_1h: 108000,
 };
 const DEFAULT_WINDOW = 600;
+/** Kinds without a place, or that name their surface themselves (a death): the same facts everywhere. */
+const EVERYWHERE = new Set(['inventory', 'weapons', 'crafting', 'research', 'technologies', 'packs', 'death']);
 
 type Fact = { value: unknown; tick: number; wall: number; invalid: boolean };
 /** The facts as plain data, for a file: kind, then key. Ticks and wall times are the original ones. */
 export type MemorySnapshot = Record<string, Record<string, { value: unknown; tick: number; wall: number; invalid: boolean }>>;
 
+type Facts = Map<string, Map<string, Fact>>;
+
 export class Memory {
-  private facts = new Map<string, Map<string, Fact>>();
+  private facts: Facts = new Map();
+  /** The surface the facts are of, and the facts of the others. */
+  surface = HOME;
+  private elsewhere = new Map<string, Facts>();
   private windows: Record<string, number>;
   /** Counts every change (remember, invalidate, forget): a saver writes only when it moved. */
   version = 0;
@@ -53,6 +63,18 @@ export class Memory {
 
   windowOf(kind: string): number {
     return this.windows[kind] ?? DEFAULT_WINDOW;
+  }
+
+  /** The player is on this surface now: its facts are the ones recalled and added to. */
+  moveTo(surface: string): void {
+    if (surface === this.surface) return;
+    const next: Facts = this.elsewhere.get(surface) ?? new Map();
+    this.elsewhere.delete(surface);
+    for (const kind of EVERYWHERE) { const m = this.facts.get(kind); if (m) { next.set(kind, m); this.facts.delete(kind); } }
+    this.elsewhere.set(this.surface, this.facts);
+    this.facts = next;
+    this.surface = surface;
+    this.changed();
   }
 
   remember<T>(kind: string, key: string, value: T, now: Clock): void {
@@ -85,18 +107,19 @@ export class Memory {
   /** Drops facts for good: one key, one kind, or everything. */
   forget(kind?: string, key?: string): void {
     this.changed(kind);
-    if (kind === undefined) this.facts.clear();
+    if (kind === undefined) { this.facts.clear(); this.elsewhere.clear(); }
     else if (key === undefined) this.facts.delete(kind);
     else this.facts.get(kind)?.delete(key);
   }
 
-  /** Every fact as plain data. `skip` leaves out bulky ones (kind, key). */
+  /** Every fact as plain data; the kind of one from another surface than Nauvis is "@SURFACE KIND". `skip` leaves out bulky ones (kind, key). */
   snapshot(skip?: (kind: string, key: string) => boolean): MemorySnapshot {
     const out: MemorySnapshot = {};
-    for (const [kind, m] of this.facts) {
+    for (const [surface, facts] of [[this.surface, this.facts] as const, ...this.elsewhere]) for (const [kind, m] of facts) {
+      const name = surface === HOME || EVERYWHERE.has(kind) ? kind : `@${surface} ${kind}`;
       for (const [key, f] of m) {
         if (skip?.(kind, key)) continue;
-        (out[kind] ??= {})[key] = { value: f.value, tick: f.tick, wall: f.wall, invalid: f.invalid };
+        (out[name] ??= {})[key] = { value: f.value, tick: f.tick, wall: f.wall, invalid: f.invalid };
       }
     }
     return out;
@@ -106,13 +129,17 @@ export class Memory {
   restore(snap: unknown): number {
     if (!snap || typeof snap !== 'object' || Array.isArray(snap)) return 0;
     let n = 0;
-    for (const [kind, keys] of Object.entries(snap as Record<string, unknown>)) {
+    for (const [name, keys] of Object.entries(snap as Record<string, unknown>)) {
       if (!keys || typeof keys !== 'object' || Array.isArray(keys)) continue;
+      const [, on = HOME, kind = name] = /^@(.+) (\S+)$/.exec(name) ?? [];
+      const here = on === this.surface || EVERYWHERE.has(kind);
+      const facts: Facts = here ? this.facts : this.elsewhere.get(on) ?? new Map();
+      if (!here) this.elsewhere.set(on, facts);
       for (const [key, f] of Object.entries(keys as Record<string, unknown>)) {
         const x = f as { value?: unknown; tick?: unknown; wall?: unknown; invalid?: unknown } | null;
         if (!x || typeof x !== 'object' || !('value' in x) || !Number.isFinite(x.tick) || !Number.isFinite(x.wall)) continue;
-        let m = this.facts.get(kind);
-        if (!m) this.facts.set(kind, (m = new Map()));
+        let m = facts.get(kind);
+        if (!m) facts.set(kind, (m = new Map()));
         m.set(key, { value: x.value, tick: x.tick as number, wall: x.wall as number, invalid: x.invalid === true });
         n++;
       }

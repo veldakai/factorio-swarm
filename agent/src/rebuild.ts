@@ -52,7 +52,7 @@ const NONE = 'no open loss there';
 async function noneButGhosts(board: Board, agent: string, h: Hands, at: { x: number; y: number }, radius: number): Promise<string> {
   const seen = await h.nearby(radius, { center: at, types: ['entity-ghost'], resources: false, limit: 3000 }).catch(() => undefined);
   if (!seen) return `${NONE} on the list, but the ghosts there could not be looked at: NOT done, call again`;
-  const all = seen.filter((e) => e.ghost), nests = new TeamNests(board.dir).list();
+  const all = seen.filter((e) => e.ghost), nests = new TeamNests(board.dir, board.surface).list();
   if (!all.length) return NONE;
   // what is left alone (losses-nests.ts) is no work to send anybody to
   const { go, off } = nests.length ? await board.losses(agent, (book) => sortGhosts(book, agent, all.map((e) => ({ name: e.ghost!, ...e.position })), nests, h.looks.memory)) : { go: undefined, off: [] };
@@ -86,7 +86,7 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
       const combat = await h.looks.combat().catch(() => undefined);
       if (!combat) return { ok: false, reason: 'could not look for enemies: call again' };
       let left_alone: string | undefined;
-      const nests = new TeamNests(board.dir).list();
+      const nests = new TeamNests(board.dir, board.surface).list();
       const picked = await board.losses(agent, (book): Loss[] | string => {
         // asked for here: what was given up counts again
         const here = book.list.filter((l: Marked) => isListed(l) && (l.left || l.leave || !isHeldBack(l, book.now)) && dist(l, at) <= radius);

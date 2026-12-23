@@ -20,6 +20,7 @@ import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTu
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
 import { headline } from './board.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
+import type { Away } from './whereabouts.ts';
 import { MAX_WAIT_MS, POLL_MS, Waiter, type Waited, type WaitOptions } from './wait.ts';
 import type { Focus, Job } from './filler.ts';
 export { charterSig, latchMatches, type LatchEntry, type LatchState } from './beliefs.ts';
@@ -100,8 +101,12 @@ export type DriverOptions = {
   attack?: AttackWatch;
   /** What a human put first for this agent on the board (Board.orders), as text. */
   orders?: () => Promise<string[]>;
+  /** What the model is told beside this order (its id) when its places are on another surface than the agent (whereabouts.ts orderFrom). Never part of the order's text, by which orders are known. */
+  orderPlace?: (id: string) => string | undefined;
   /** Every order posted for this agent, reported ones too (Board.posted): what the running task is checked against. Default: orders. */
   posted?: () => Promise<string[]>;
+  /** Set while the agent is not on Nauvis (whereabouts.ts): the goals and the team's work are of the base at home and wait. Stay mode only. */
+  away?: () => Away | undefined;
   /** Whether there is a fight or a fall-back: orders end no task meanwhile. */
   fighting?: () => boolean;
   /** The task made for an order (its plan id) ended with finish_task (Board.orderTaskEnded). */
@@ -276,6 +281,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
 
   /** Evaluates the goals from Memory, squares them with the teammates' words on the board, saves the state and, unless quiet, writes the evaluate span. */
   const check = async (quiet = false, final = false): Promise<void> => {
+    if (off() && !final) return; // what is seen elsewhere says nothing of the goals at home
     const tick = await o.clock.tick();
     b.evaluate(tick, final);
     if (o.team) {
@@ -471,7 +477,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   let allDoneAt: number | undefined, boundSaid = false; // the first final pass of this process; the 6 minute bound was said (both per process)
   /** What Memory holds of the agent itself, however old. */
   const own = <T>(kind: string): T | undefined => memory.recall<T>(kind, 'me', { tick: 0, wall: 0 })?.value;
-  const deathText = async (): Promise<string> => { const line = o.death && deathLine(own<DeathFact>(DEATH_KIND), await gameTick()); return line ? `\n${line}` : ''; };
+  const deathText = async (): Promise<string> => { const line = o.death && deathLine(own<DeathFact>(DEATH_KIND), await gameTick(), memory.surface); return line ? `\n${line}` : ''; };
   // The free-play turns: the team's own object when there is a team (the idle turns use it too), else one of this agent's.
   const fp = o.team?.free ?? new FreePlay(() => Date.now());
   let playSig: string | undefined, news = true; // the board and the upkeep warning at the last slice; whether something changed since the last turn
@@ -568,11 +574,12 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const tried = (z: string): number => orderTurns.get(z)?.n ?? 0, newer = (z: string): number => (urgentOrder(z) ? open.indexOf(z) : -1);
     return tried(x) - tried(y) || Number(urgentOrder(y)) - Number(urgentOrder(x)) || newer(y) - newer(x);
   };
+  const placeNote = (x: string): string => { const line = o.orderPlace?.(idOf(x)); return line ? ` ${line}` : ''; };
   /** Only the next order to do is given whole, so a task's text does not carry every long order. */
   const firstJobs = async (): Promise<string[]> => {
     const texts = await awake((await orderTexts()).map((x) => (ordersSeen.add(x), knownOrders.add(x), x))), next = [...texts].sort(byWork(texts))[0];
     const shown = (x: string): string => (x === next || headline(x) === x ? JSON.stringify(x) : JSON.stringify(headline(x)) + ' (read the whole order with board_list before you do it)');
-    return texts.map((x) => `Your FIRST job, before your goal, from the owner's side: ${shown(x)}. Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
+    return texts.map((x) => `Your FIRST job, before your goal, from the owner's side: ${shown(x)}.${placeNote(x)} Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
   };
   const openDuties = async (withFirst = true): Promise<string[]> => { const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
@@ -752,6 +759,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   o.filler?.setJobs?.(openJobs);
 
   /** An agent without a part of its own still wakes for a chat line, and in stay mode when it had no model turn for helpEveryMs. */
+  const off = (): Away | undefined => (o.stay ? o.away?.() : undefined);
   const wakeDue = (): boolean => !!o.stay && Date.now() - turns.lastAt >= (o.stay.helpEveryMs ?? STAND_BY_MS);
   const wakeTurn = async (where: string): Promise<boolean> => {
     const chat = o.stay && await chatWaiting?.().catch(() => false);
@@ -778,7 +786,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const running = async (now?: string) => { try { await o.orderRunning?.(now); } catch { /* the board is busy: this order holds as one not begun */ } };
     await running(id);
     workingOrder = text;
-    const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}. When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for: it stays open.${text.includes('\n') ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false)].join('\n'),
+    const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}.${placeNote(text)} When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for: it stays open.${text.includes('\n') ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false)].join('\n'),
       { attributes: { 'swarm.order': id }, order: text }).finally(() => { workingOrder = undefined; return running(); });
     if (r.kind === 'ordered' || r.kind === 'died' || r.kind === 'model_down') { if (!killed) await check(); return true; } // ended by the orders, a death or an outage: no try
     taskEnded = false;
@@ -814,6 +822,27 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const research = o.stay && !killed ? await o.research?.().catch(() => undefined) : undefined;
     if (research) await assist('help', { kind: 'model', job: 'generic', text: research }, { 'swarm.team_research_queue': true });
     return !!research;
+  };
+
+  let awayFor: string | undefined; // the surface the last turn away was for
+  /**
+   * Not on Nauvis: no goal, unit or help of the base at home. Orders and losses came before this. A chat line or an attack gets a turn at once;
+   * on another planet a turn comes on arrival and then at the stand-by pace. Aboard a platform nothing else calls the model: it only waits.
+   */
+  const awaySlice = async (): Promise<void> => {
+    const here = off();
+    if (!here || killed) return;
+    const chat = await chatWaiting?.().catch(() => false), attacked = !!await o.attack?.pending();
+    const due = () => !here.aboard && (awayFor !== here.surface || wakeDue());
+    if (chat || attacked || due()) {
+      awayFor = here.surface;
+      const attack = await o.attack?.line();
+      await modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : here.aboard ? '' : 'Look at what stands round you and at the board, and do the most useful thing there is to do on this planet.'} The base at home is the others' work now. Then call finish_task with status done and a short reason.`, ...(attack ? [attack] : []), ...await firstJobs()].join('\n'),
+        { attributes: { 'swarm.team_wake_where': 'away', 'swarm.team_wake_reason': chat ? 'chat' : attacked ? 'attack' : 'timer' } });
+      return;
+    }
+    await waiter.waitFor({ reason: here.aboard ? 'aboard a platform, nothing to do' : `on ${here.surface}, nothing to do now`, maxMs: MAX_WAIT_MS, wakeOn: ['chat'],
+      due: async () => off()?.surface !== here.surface || due() || !!await o.attack?.wake() || await newOrder() });
   };
 
   /** One agent at a time works on what holds science back (science.ts); asked only in a quiet moment. */
@@ -860,6 +889,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       try { await closeHeld(); } catch { /* the next turn tries again */ }
       if (await orderTurn()) continue; // above mending, team work and the goals; attacks and the own weapon are guards within every turn
       if (await mendTurn()) continue;
+      if (off()) { await awaySlice(); continue; }
       if (o.team) {
         let turn: Awaited<ReturnType<Team['assign']>>;
         try { turn = await o.team.assign(b.reached(), b.standings()); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap

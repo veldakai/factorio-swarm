@@ -1,10 +1,12 @@
 // Which losses and ghosts are left alone: in reach of a nest, reached only past one, twice rebuilt and twice destroyed, or one part far
 // outside the turrets that nothing of ours needs. Where a machine of ours works beside it, or the lost line joins two, the duty goes on while a loaded turret covers
 // the place. keepOff is the one check; the rebuild job, rebuild_losses, build_ghosts, the gap job and the list go by it. The nests are those
-// the agents' own looks have shown (look_threats on the map, a fight on the screen), put together for the team in nests.json beside the board.
+// the agents' own looks have shown (look_threats on the map, a fight on the screen), put together for the team in nests.json beside the board
+// (another surface than Nauvis: nests@SURFACE.json).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Memory } from '../../rig/src/memory.ts';
+import { surfaceFile } from '../../rig/src/place.ts';
 import { wormRange } from '../../rig/src/routines/clear-nest.ts';
 import { planRoute } from '../../rig/src/safe-route.ts';
 import type { Pos } from '../../rig/src/senses.ts';
@@ -61,7 +63,7 @@ export class TeamNests {
   private readonly file: string;
   private mine: Map<string, Nest> | undefined;
   private noted = '';
-  constructor(dir: string) { this.file = path.join(dir, 'nests.json'); }
+  constructor(dir: string, surface?: string) { this.file = path.join(dir, surfaceFile('nests.json', surface)); }
 
   private read(): Stored {
     try { return JSON.parse(fs.readFileSync(this.file, 'utf8')) as Stored; } catch { return { tick: 0, nests: [], gone: [] }; }
@@ -385,8 +387,8 @@ export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: N
 // ----- ghosts -----
 
 /** The team an agent's tools ask about ghosts: set where the tools get their hands (run.ts). */
-const teams = new WeakMap<Memory, { board: Pick<Board, 'dir' | 'losses'>; agent: string }>();
-export const useNests = (memory: Memory, board: Pick<Board, 'dir' | 'losses'>, agent: string): void => { teams.set(memory, { board, agent }); };
+const teams = new WeakMap<Memory, { board: Pick<Board, 'dir' | 'losses'> & { surface?: string }; agent: string }>();
+export const useNests = (memory: Memory, board: Pick<Board, 'dir' | 'losses'> & { surface?: string }, agent: string): void => { teams.set(memory, { board, agent }); };
 export const nestTeam = (memory: Memory) => teams.get(memory);
 
 /** Why a ghost is left alone. One that a loss of the list left goes by all the rules, any other by the nests alone. */

@@ -189,7 +189,7 @@ export type SweepOptions = {
   agent: string;
   hands: SweepHands;
   memory: Memory;
-  board: Pick<Board, 'dir' | 'losses' | 'orders' | 'message'>;
+  board: Pick<Board, 'dir' | 'losses' | 'orders' | 'message'> & { surface?: string };
   recipes?: () => Record<string, Recipe>;
   trouble?: () => boolean;
   now?: () => number;
@@ -274,7 +274,7 @@ export function ghostSweep(o: SweepOptions) {
     let open = s.gaps.filter((g) => (g.tries ?? 0) < TRIES && !left(g) && !taken(s, g, now()) && fits(g, dist(g, me.position)))
       .sort((a, b) => byStop(a, b) || dist(a, me.position) - dist(b, me.position));
     // a gap at a nest or reached only past one is no job (losses-nests.ts); an order that names it reaches the agent as an order
-    const nests = open.length ? new TeamNests(o.board.dir).list() : [];
+    const nests = open.length ? new TeamNests(o.board.dir, o.board.surface).list() : [];
     if (nests.length) {
       const ghosts = open.flatMap((g) => g.parts.map((p) => { const [name, x, y] = p.split(/[@,]/); return { gap: g, name: name!, x: Number(x), y: Number(y) }; }));
       // only the list is read under the board's lock: the check goes through all this agent remembers

@@ -15,11 +15,13 @@ export type Shown = Pos & { name: string; direction?: number; recipe?: string; u
 export type Lost = Shown & { kind: string; tick: number };
 /** A place asked about that is on screen: whether that thing stands there, and the belts (of a pipe: the pipes) beside it. */
 export type Place = Pos & { name: string; stands: boolean; /** Another building stands there now. */ taken?: boolean; /** An own building on screen within ANCHOR_TILES, not defence and not a pole. */ anchor?: Shown; ends: Shown[] };
-export type LossRead = { tick: number; position: Pos; lost: Lost[]; /** Under attack or enemies on screen. */ hot: Pos[]; places: Place[] };
+export type LossRead = { tick: number; /** The surface the body is on: what the read tells is all of it. */ surface?: string; position: Pos; lost: Lost[]; /** Under attack or enemies on screen. */ hot: Pos[]; places: Place[] };
 
 const LOSSES = `local P = game.get_player(A.player)
-local surf = P.surface
-local out = {tick = game.tick, position = P.position, lost = {}, hot = {}, places = {}}
+-- The alerts are of the surface the body is on; with a platform or another planet in view nothing on the screen is of it.
+local surf, here = P.physical_surface, P.surface == P.physical_surface
+local o = here and P.position or P.physical_position
+local out = {tick = game.tick, surface = surf.name, position = o, lost = {}, hot = {}, places = {}}
 local mine = P.get_alerts{}[surf.index] or {}
 local function visible(x, y) return P.force.is_chunk_visible(surf, {math.floor(x / 32), math.floor(y / 32)}) end
 local function facts(e, into)
@@ -52,8 +54,7 @@ end
 local ppt = 32 * P.zoom * P.display_density_scale
 local hw = math.min(P.display_resolution.width / ppt / 2, A.half.x)
 local hh = math.min(P.display_resolution.height / ppt / 2, A.half.y)
-local o = P.position
-local function seen(x, y) return x >= o.x - hw and x <= o.x + hw and y >= o.y - hh and y <= o.y + hh and visible(x, y) end
+local function seen(x, y) return here and x >= o.x - hw and x <= o.x + hw and y >= o.y - hh and y <= o.y + hh and visible(x, y) end
 for _, e in ipairs(surf.find_entities_filtered{area = {{o.x - hw, o.y - hh}, {o.x + hw, o.y + hh}}, force = 'enemy', type = {'unit', 'spider-unit'}}) do
   local p = e.position
   if #out.hot < 80 and seen(p.x, p.y) then out.hot[#out.hot+1] = {x = p.x, y = p.y} end
@@ -92,5 +93,5 @@ return helpers.table_to_json(out)`;
 export async function readLosses(b: Bridge, player: string, places: (Pos & { name: string })[]): Promise<LossRead> {
   const r = await query(b, LOSSES, { player, places: places.slice(0, MAX_PLACES).map(({ name, x, y }) => ({ name, x, y })), maxLost: MAX_LOST, half: MAX_HALF, near: ANCHOR_TILES });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
-  return { tick: r.tick, position: r.position, lost: list<Lost>(r.lost), hot: list<Pos>(r.hot), places: list<Place>(r.places).map((p) => ({ ...p, ends: list<Shown>(p.ends) })) };
+  return { tick: r.tick, surface: r.surface, position: r.position, lost: list<Lost>(r.lost), hot: list<Pos>(r.hot), places: list<Place>(r.places).map((p) => ({ ...p, ends: list<Shown>(p.ends) })) };
 }

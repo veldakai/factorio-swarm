@@ -16,6 +16,8 @@ export type SelfState = {
   position: Pos;
   zoom: number;
   render_mode: 'game' | 'chart' | 'chart_zoomed_in';
+  /** Aboard a space platform and looking at it: the remote view is the only view there, so no map is open. */
+  aboard?: boolean;
   resolution: { width: number; height: number }; // pixels
   scale: number; // GUI scale (options)
   density: number; // pixels per point (2 on Retina)
@@ -105,6 +107,7 @@ local m = P.mining_state
 return J{
   name = P.name, tick = game.tick, surface = P.surface.name, position = P.position,
   zoom = P.zoom, render_mode = rev(defines.render_mode, P.render_mode),
+  aboard = (P.physical_surface.platform and P.surface == P.physical_surface) or nil,
   resolution = P.display_resolution, scale = P.display_scale, density = P.display_density_scale,
   walking = P.walking_state,
   mining = {mining = m.mining, position = m.mining and m.position or nil, progress = c and P.character_mining_progress or 0},
@@ -165,9 +168,9 @@ export async function altMode(b: Bridge, player: string): Promise<boolean> {
 export type Ready = { ok: true; waitedMs: number } | { ok: false; reason: string; waitedMs: number };
 
 /** What a player would first have to close or put away before acting in the world (read only). */
-export function openThings(s: Pick<SelfState, 'render_mode' | 'opened' | 'cursor'>): string[] {
+export function openThings(s: Pick<SelfState, 'render_mode' | 'opened' | 'cursor' | 'aboard'>): string[] {
   const o: string[] = [];
-  if (s.render_mode !== 'game') o.push(`the map (${s.render_mode})`);
+  if (s.render_mode !== 'game' && !s.aboard) o.push(`the map (${s.render_mode})`);
   if (s.opened && s.opened !== 'none') o.push(`a window (${s.opened})`);
   if (s.cursor) o.push(`${s.cursor.name} on the cursor`);
   return o;
@@ -191,7 +194,7 @@ export async function ready(b: Bridge, player: string, timeoutMs = 90_000, settl
     try {
       const s = await self(b, player);
       const open = s.reach && s.health !== null ? openThings(s) : [];
-      if (s.reach && s.health !== null && (settle ? open.length === 0 : s.render_mode === 'game')) return { ok: true, waitedMs: Date.now() - t0 };
+      if (s.reach && s.health !== null && (settle ? open.length === 0 : s.render_mode === 'game' || s.aboard)) return { ok: true, waitedMs: Date.now() - t0 };
       why = s.reach ? `view is ${s.render_mode}, not the game` : 'the character has not appeared yet';
       if (settle && open.length) {
         why = `still open: ${open.join(', ')}`;

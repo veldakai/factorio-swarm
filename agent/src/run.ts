@@ -59,7 +59,7 @@ import { useNests } from './losses-nests.ts';
 import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
 import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
-import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
+import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf, type Upkeep } from './upkeep.ts';
 import { urgentOrder } from './order-watch.ts';
 import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
 import { attacker, flightStep, LEASH_TILES, recentTrouble, selfDefence } from './self-defence.ts';
@@ -67,6 +67,8 @@ import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { farLook, fight, type FightHands } from '../../rig/src/routines/fight.ts';
 import { readScreen } from '../../rig/src/routines/clear-nest.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
+import { orderFrom, Whereabouts } from './whereabouts.ts';
+import { onPlace, readPlace, type Place } from '../../rig/src/place.ts';
 import { ownPlaces } from './own-places.ts';
 import { placedByMe, Team } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus, type Job } from './filler.ts';
@@ -118,6 +120,8 @@ export type Connection = { hands: FullHands; close(): void;
   lifeHands?: DeathHands;
   /** What is on screen that matters in a fight: attack alerts are noticed from it. */
   combat?: () => Promise<Combat>;
+  /** On which surface the body is, and a call at each change a combat read shows. Without them the agent is at home. */
+  place?: () => Promise<Place>; onPlace?: (f: (now: Place) => void) => void;
   /** What attacks destroyed, and what stands at the given places (rig/src/losses.ts): a team writes it down and builds it again. */
   losses?: (places: { name: string; x: number; y: number }[]) => Promise<LossRead>;
   /** Back to the neutral state (keys released, map and windows closed, cursor cleared), bounded; what a stopped run does last. */
@@ -196,10 +200,25 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // sequence all get these. Only an agent without a board (no shared game) gets hands that are not wrapped.
   const own = d.board ? new Ownership(d.board.dir, a.agent) : undefined;
   if (own && conn.tick) { try { own.validate(await conn.tick()); } catch { /* the tick could not be read: the records stay */ } } // a new map under the same server name inherits nothing
+  // Memory, board and records are those of the surface this agent is on; away from Nauvis the duties of the base at home rest.
+  const moves: (() => void)[] = []; // what is made anew for another surface, because it keeps positions
+  let hasTool = (_name: string): boolean => false; // set once the tools are made
+  const where = new Whereabouts({ agent: a.agent, ...(conn.memory ? { memory: conn.memory } : {}), ...(d.board ? { board: d.board } : {}), ...(own ? { own } : {}), has: (t) => hasTool(t), onMove: (from, to) => {
+    for (const f of moves) f();
+    tracer.startSpan('moved', { attributes: { 'swarm.agent': a.agent, 'swarm.moved_from': from.surface, 'swarm.moved_to': to.surface, ...(to.platform === undefined ? {} : { 'swarm.platform': to.platform }) } }).end();
+  } });
+  if (conn.place) {
+    try { await where.start(await conn.place()); } catch (e) { (d.warn ?? console.error)(`place unknown (${(e as Error).message.slice(0, 80)}): taken as Nauvis until a look says otherwise`); }
+    conn.onPlace?.((p) => where.now(p));
+  }
+  /** The new character may be on another surface than the old one: that is read before anything is said of the death. */
+  const bodyHands = (h: DeathHands): DeathHands => ({ life: (detail) => h.life(detail), ready: async (ms) => { const r = await h.ready(ms); if (conn.place) await conn.place().then((p) => where.now(p), () => undefined); return r; } });
   // Every read of the screen also says on the board where this agent is and whether it lives: who answers an attack is picked from that.
   // The write is never awaited: a held board lock must not delay self-defence.
   let notedAt = -Infinity, noting = false, fightReadAt = -Infinity;
-  const read = conn.combat, team = d.board ? { board: d.board, agent: a.agent } : undefined;
+  const seen = conn.combat;
+  // Aboard a platform the alerts are of asteroids: the hub repairs, nobody walks or fights there.
+  const read = seen && (async () => { const c = await seen(); return c.place?.platform === undefined ? c : { ...c, alerts: [] }; }), team = d.board ? { board: d.board, agent: a.agent } : undefined;
   const note = (c: Combat, fighting: boolean) => {
     if (!team || noting || (Date.now() - notedAt < NOTE_POSITION_MS && c.health !== null)) return;
     notedAt = Date.now(); noting = true;
@@ -218,8 +237,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   let armed: ReturnType<typeof armer> | undefined, stocks: Stocks | undefined;
   // Each such read also notes what was destroyed: the alerts do not stay for ever.
   let mender: LineMender | undefined; // a broken belt, pipe or pole is mended at once (losses-line.ts); built below, once the hands are
-  const losses = team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses, judge: (book) => mender?.judge(book), supply: (need) => trip('parts for a rebuild', async () => armed?.supply(need)),
-    failed: (kind, error) => { tracer.startSpan('losses_failed', { attributes: { 'swarm.agent': a.agent, 'swarm.losses_kind': kind, 'swarm.losses_error': error } }).end(); } }) : undefined;
+  const makeLosses = () => (!where.aboard && team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses, judge: (book) => mender?.judge(book), supply: (need) => trip('parts for a rebuild', async () => armed?.supply(need)),
+    failed: (kind, error) => { tracer.startSpan('losses_failed', { attributes: { 'swarm.agent': a.agent, 'swarm.losses_kind': kind, 'swarm.losses_error': error } }).end(); } }) : undefined);
+  let losses = makeLosses();
   const combat = read ? async () => { if (team) void losses?.scan(); const c = await read(); if (team) note(c, false); noteAttackSide(conn.memory, c); return c; } : read;
   // During a fight (the tool or self-defence) nothing else reads the screen: say where this agent is and that it fights.
   const duringFight = read && team ? () => {
@@ -271,11 +291,15 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: notice, agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
   if (conn.memory) (hands as PlacedHands).places = ownPlaces({ agent: a.agent, memory: conn.memory, ...(conn.tick ? { tick: conn.tick } : {}), ...(d.board && a.team ? { board: d.board } : {}), ...(own ? { own } : {}) });
   if (combat && conn.memory && conn.tick) {
-    stocks = new Stocks({ agent: a.agent, memory: conn.memory, tick: conn.tick, opened: () => hands.opened(), ...(d.board && a.team ? { board: d.board } : {}) });
-    armed = armer({ stocks, hands: armHandsOf(powerHands(hands) as unknown as Player), combat, tick: conn.tick, agent: a.agent, memory: conn.memory, ...(d.board && a.team ? { board: d.board } : {}),
+    const memory = conn.memory, tick = conn.tick, look = combat;
+    const arms = () => {
+    stocks = new Stocks({ agent: a.agent, memory, tick, opened: () => hands.opened(), ...(d.board && a.team ? { board: d.board } : {}) });
+    armed = armer({ stocks, hands: armHandsOf(powerHands(hands) as unknown as Player), combat: look, tick, agent: a.agent, memory, ...(d.board && a.team ? { board: d.board } : {}),
       look: (chest) => hands.looks.at(chest, { refresh: true }), stop: hands as StopHands,
       // ears and ordersTold are set before anything here can run
       interrupt: async () => !!(await ears?.waiting()) || !!(ordersTold && (await orders?.())?.some((t) => !ordersTold!.has(t))) });
+    };
+    arms(); moves.push(arms);
   }
   // Said before each model step: own magazines and where the stocks are; on a call to an attack, what was fetched for it first.
   const talk = armTalk({
@@ -283,7 +307,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     line: async () => { const c = stocks && await combat?.(); return c && c.health !== null ? stocks!.line(c.magazines + c.spare) : undefined; },
   });
   const armLines = async (called: string | undefined, news: (string | undefined)[], signal?: AbortSignal): Promise<string | undefined> =>
-    (armed ? talk(called, news, signal).catch(() => undefined) : undefined);
+    (armed && !where.aboard ? talk(called, news, signal).catch(() => undefined) : undefined);
   // what is this agent's to work on: what it placed, minus what was refused before (skipped without trying)
   const mine = own ? (name: string, position: { x: number; y: number }) => own.owns(name, position) && !offLimits(hands, position) : undefined;
   const coldLook = productionLook({ self: () => hands.self(), routine: () => routines > 0, trouble: () => recentTrouble(), ...(read ? { combat: read } : {}), look: async (f) => { await hands.looks.production(f, { refresh: true }); } });
@@ -293,7 +317,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     science = scienceDuty({ agent: a.agent, board: d.board, memory: conn.memory, tick: conn.tick, look: () => coldLook(['10m']),
       ingredients: (item) => (recipes[item]?.ingredients ?? []).map((i) => i.name) });
   }
-  const makeTeam = (c: Charter) => (a.team && d.board ? new Team({ board: d.board, agent: a.agent, mode, charter: c, ...(conn.memory ? { memory: conn.memory } : {}), ...(science ? { note: science.line } : {}) }) : undefined);
+  const makeTeam = (c: Charter) => (a.team && d.board ? new Team({ board: d.board, agent: a.agent, mode, charter: c, ...(conn.memory ? { memory: conn.memory } : {}), ...(science ? { note: async () => (where.home ? science!.line() : undefined) } : {}) }) : undefined);
   let discard = false;
   // Resume (--resume, on for --stay): what this agent knew in this same game comes back from runtime/agents/NAME/memory.json, with its original ticks.
   let keeper: ResumeKeeper | undefined;
@@ -330,7 +354,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     ? new Ears({ ...(d.agentDir ? { handledTicks: readEarsState(path.join(d.agentDir, EARS_FILE), gameId), onHandled: (t: number[]) => { try { writeEarsState(path.join(d.agentDir!, EARS_FILE), t, gameId); } catch { /* best effort */ } } } : {}), heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: teamNames, ...(conn.tick ? { now: conn.chatTick ?? conn.tick } : {}), owners: ownerNames, isAgent: (n) => teamNames.includes(n), ...(d.board ? { asked: async () => d.board!.lastRequest(a.agent) } : {}), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
   // What biters broke of a line that others depend on: the agent called for it goes at once, also in the middle of an order (losses-line.ts).
-  if (losses && board && a.stay) mender = lineMender({ board, agent: a.agent, hands, fresh: () => losses.fresh(), say: (t) => hands.chat(t),
+  if (conn.losses && conn.memory && board && a.stay) mender = lineMender({ board, agent: a.agent, hands, fresh: async () => { await losses?.fresh(); }, say: (t) => hands.chat(t),
     stop: async () => ((await defence?.alarm()) ? 'alarm' : (await orders?.().catch(() => undefined))?.some((t) => urgentOrder(t) && !!ordersTold && !ordersTold.has(t)) ? 'takeover' : undefined),
     defend: async () => { await defence?.defend(); },
     done: (r) => { tracer.startSpan('line_mended', { attributes: { 'swarm.agent': a.agent, 'swarm.line_what': r.what, 'swarm.line_ok': r.ok, 'swarm.line_seconds': r.seconds, 'swarm.line_result': r.result.slice(0, 600) } }).end(); } });
@@ -338,7 +362,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const halt = () => conn.halt?.();
   d.signal?.addEventListener('abort', halt, { once: true }); // at once on the signal, so the abandoned tool stops as early as possible
   // The alerts last 30 s: read them beside whatever the agent does (tools, waits, walks, fights). Reads only, ends with the run.
-  const unwatch = losses?.watch(d.lossEveryMs);
+  let unwatch = losses?.watch(d.lossEveryMs);
+  // the call for a broken line there is given back with all else it held (leavePage)
+  moves.push(() => { unwatch?.(); void mender?.drop(); losses = makeLosses(); unwatch = losses?.watch(d.lossEveryMs); });
   try {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
     // Research never stands still (research-duty.ts): one line of state for every task, and the job of filling the queue.
@@ -391,11 +417,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const focus: { f?: () => Promise<Focus | undefined>; jobs?: () => Promise<Job[]> } = {};
     const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: () => focus.jobs?.() ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting(), answered: () => ears.answered() } : {}) });
+    let toolNames: Set<string> | undefined;
+    hasTool = (t) => (toolNames ??= new Set(toolset().specs().map((s) => s.name))).has(t);
     const doing = currentOrder(async () => (await d.board?.orders(a.agent)) ?? []);
-    if (d.board && a.team && conn.memory) {
-      useUnbuildable(conn.memory, unbuildable(d.board.dir), doing.orders); // drawn ghosts the team gave up
-      useNests(conn.memory, d.board, a.agent); // ghosts at a nest are left alone (losses-nests.ts)
-    }
+    const ghostBook = () => { if (d.board && a.team && conn.memory) useUnbuildable(conn.memory, unbuildable(d.board.dir, undefined, where.place.surface), doing.orders); }; // drawn ghosts the team gave up
+    ghostBook(); moves.push(ghostBook);
+    if (d.board && a.team && conn.memory) useNests(conn.memory, d.board, a.agent); // ghosts at a nest are left alone (losses-nests.ts)
     const wired = d.board ? withBoard(withResearchHold(toolset(), d.board), d.board, a.agent, conn.tick, own) : undefined;
     const one = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
       const first = resumeNote; resumeNote = undefined; // the first prompt after a resume says so, once
@@ -417,7 +444,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         const call = await attack?.line(), fresh = await newOrders(), order = hooks?.ordered ? undefined : fresh, board = await wired?.beforeStep(), heard = await ears?.poll();
         if (call) await mender?.drop(); // an attack goes first (as does an urgent order, which the board knows): the next nearest mends the line
         const mended = await mendLine(signal);
-        return [call, mended, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || fresh || heard ? undefined : await research?.job(), call ? undefined : await jamLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        return [where.news(), call, mended, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || fresh || heard || !where.home ? undefined : await research?.job(), call || !where.home ? undefined : await jamLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
@@ -426,7 +453,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       if (d.model instanceof TwoModels) d.model.begin(goal); // d.model: the run's own model is wrapped for telemetry
       title = goal.match(/^Your goal (?:now|after that): (.+)$/m)?.[1]?.trim().slice(0, 80) ?? title;
       // Safety net: owed lines the in-task follow-up (loop.ts) did not settle (the task ended on a text reply, a timeout, an error) are settled here, also when runTask throws.
-      const state = await research?.line();
+      const state = where.home ? await research?.line() : where.away()!.text;
       try { return await runTask(taskOpts(state ? `${goal}\n${state}` : goal, t, hooks)); }
       finally {
         const owed = ears?.owedText(title);
@@ -455,15 +482,19 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // The planner has its own hourly cap and spend file: the operator's cap does not pay for plans.
       const planner = planModel ? new Planner({ model: planModel, budget: new Budget({ capUsdPerHour: PLANNER_CAP_USD_PER_HOUR, file: path.join(path.dirname(d.spendFile), 'planner-spend.json') }), memory: conn.memory, charter, tracer, agentBudget: budget, rateReadable: rateReadable(toolset()),
         rules: book ? () => book.active().map((r) => r.rule) : undefined, playbooks: listPlaybooks(dir, () => {}).map((p) => ({ name: p.name, description: p.description })) }) : undefined;
-      const made = makeUpkeep({ memory: conn.memory, tick: conn.tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()), ...(d.board && a.team ? { boilerTeam: boardBoilerTeam(d.board, a.agent, conn.tick), roundTeam: boardRoundTeam(d.board, a.agent) } : {}) });
-      const team_ = d.board && a.team ? d.board : undefined;
+      const memory = conn.memory, tick = conn.tick, team_ = d.board && a.team ? d.board : undefined;
+      const duties = (): Upkeep => {
+      const made = makeUpkeep({ memory, tick, hands: upkeepHandsOf(hands), burn: burnOf(loadGameData()), ...(d.board && a.team ? { boilerTeam: boardBoilerTeam(d.board, a.agent, tick), roundTeam: boardRoundTeam(d.board, a.agent) } : {}) });
       // arming stands before gear and repair: an agent without magazines is no help
       const stocked = armed ? withArm(made, (signal) => armed!.duty(signal)) : made;
-      const geared2 = withGear(stocked, gearDuty({ hands: gearHandsOf(powerHands(hands) as unknown as Player), tick: conn.tick }));
-      const mended = withRepair(geared2, repairDuty({ hands: repairHandsOf(powerHands(hands) as unknown as Player), tick: conn.tick,
+      const geared2 = withGear(stocked, gearDuty({ hands: gearHandsOf(powerHands(hands) as unknown as Player), tick }));
+      const mended = withRepair(geared2, repairDuty({ hands: repairHandsOf(powerHands(hands) as unknown as Player), tick,
         ...(team_ ? { claim: async (x) => (await team_.claimFuel(a.agent, [repairKey(x)], CLAIM_MS)).length > 0 } : {}) }));
       // belts blocked by foreign items come after fuel, arms, gear and repair
-      const unjammed = withRepair(mended, beltDuty({ agent: a.agent, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]), tick: conn.tick, ...(team_ ? { board: team_ } : {}) }));
+      return !where.home ? mended : withRepair(mended, beltDuty({ agent: a.agent, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]), tick, ...(team_ ? { board: team_ } : {}) }));
+      };
+      let unjammed = duties();
+      moves.push(() => { unjammed = duties(); });
       // a reported jam is a job for the model (belt-duty.ts); the hands only look
       const jamLook = team_ ? { agent: a.agent, board: team_, tick: conn.tick, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]) } : undefined;
       const jam = jamLook ? beltJob(jamLook) : undefined;
@@ -474,8 +505,10 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       jamLine = jamOffer ? async () => (await sweep?.offer().catch(() => undefined)) ?? jamOffer() : undefined;
       // the upkeep step runs between model steps and while standing by: a held chat notice goes out there too
       // A fuel round and a stand-by wait are watched for biters like a tool is.
-      const upkeep: typeof made = { ...unjammed, supply: (s) => coded(() => unjammed.supply(s)), step: (s) => coded(async () => {
+      const upkeep: Upkeep = { rounds: () => unjammed.rounds(), notes: () => unjammed.notes(), watches: () => unjammed.watches(),
+        supply: (s) => (where.aboard ? Promise.resolve({ ran: false, ok: false, line: 'Aboard a platform no machine is fuelled.' }) : coded(() => unjammed.supply(s))), step: (s) => coded(async () => {
         await notice.flush();
+        if (where.aboard) return undefined;
         if (!defence) return unjammed.step(s);
         await defence.defend();
         const c = await stoppable((signal) => unjammed.step({ ...s, signal }), { hands: hands as StopHands, limitMs: 600_000, ...(s?.signal ? { signals: [s.signal] } : {}), watch: async () => ((await guard!.alarm()) ? 'alarm' : undefined) });
@@ -491,10 +524,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       r = await runCharter({ agent: a.agent, charter: cur, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { ...(stageSeed ? { seed: stageSeed } : {}), onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; }, setJobs: (f) => { focus.jobs = f; } },
         lookProduction: coldLook,
         where: async () => (await hands.self()).position,
-        ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: conn.lifeHands, memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
+        ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: bodyHands(conn.lifeHands), memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}), ...(orders ? { orders, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); } } : {}), ...(losses ? { mend: async () => { await losses.fresh(); await mendLine(d.signal); return losses.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: science.job } : {}), ...(research ? { research: () => research.job() } : {}), ...(jam ? { jam } : {}), ...(sweep ? { gaps: sweep.job } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); } } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(sweep ? { gaps: async () => (where.home ? sweep.job() : undefined) } : {}),
+        away: () => where.away(),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent(), served: () => ears.ownerServed } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });
@@ -636,7 +670,7 @@ export async function connectPlayer(agent: string, sock = sockPath(agent)): Prom
   if (!up.ok) { p.close(); throw new Error(up.reason); }
   const looks = new Looks(p);
   return { hands: withoutSelfPrefix(Object.assign(p, { looks }), agent), // the game prints the speaker's name: no line may start with it again
-     close: () => p.close(), lifeHands: { life: (d) => p.life(d), ready: (ms) => p.ready(ms) }, combat: () => readCombat(p.bridge, p.name), losses: (places) => readLosses(p.bridge, p.name, places), memory: looks.memory, tick: () => tick(p.bridge), chatTick: () => chatTick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
+     close: () => p.close(), lifeHands: { life: (d) => p.life(d), ready: (ms) => p.ready(ms) }, combat: () => readCombat(p.bridge, p.name), place: () => readPlace(p.bridge, p.name), onPlace: (f) => onPlace(p.bridge, f), losses: (places) => readLosses(p.bridge, p.name, places), memory: looks.memory, tick: () => tick(p.bridge), chatTick: () => chatTick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
     neutral: () => neutralState(p, { timeoutMs: NEUTRAL_BOUND_MS - 1000 }), halt: () => p.halt(),
     identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return hideSeed(`${loadClient(agent).connect}|seed ${s}`); } }; // the address and port this client was started with: always present
 }

@@ -511,6 +511,7 @@ export class Team {
     for (const u of this.units) if (this.held.has(u.id)) await this.board.setVerdict(this.agent, u.id, !openIds.some((id) => containsId(u.goal, id)));
     const tasks = await this.board.allTasks(this.agent);
     const verdicts = await this.board.freshVerdicts();
+    const away = await this.board.awayAgents(); // on another planet or aboard: it cannot look at the unit, so its word is not waited for
     const waiting: string[] = [];
     const extra: string[] = []; // goals of a unit whose teller is gone: open until this agent's own look
     // A teammate's finished unit counts by word; it stops counting when the teammate's own fresh final check of it says it does not hold.
@@ -522,7 +523,7 @@ export class Team {
       else if (!v && this.toldUnits.has(u.id) && this.decays(u) && (t.report?.at === undefined || this.now() - t.report.at > VERDICT_TTL_MS)) {
         // A sustained or counted goal told long ago, with no fresh verdict of the teller: ask it; when it is gone take one look of its own.
         const seen = (await this.board.lastSeen(t.agent)) ?? t.report?.at;
-        if (seen === undefined || this.now() - seen > PRESENCE_MS) {
+        if (seen === undefined || this.now() - seen > PRESENCE_MS || away[t.agent]) {
           const places = (t.report?.built ?? []).slice(0, 4).map((b) => `${b.name} at ${b.x},${b.y}`).join('; ');
           this.dropTold(u.id, `${t.agent} is gone and its word is old: my own look at ${places || 'its place'}`.slice(0, 200));
           waiting.push(`${u.id}: ${t.agent} is gone; its word is dropped and the unit is taken for my own look`);
@@ -540,7 +541,7 @@ export class Team {
     for (const u of shared) {
       const t = tasks.find((x) => x.goal === unitText(u));
       if (!t || t.state === 'failed') continue; // a failed unit is blocked: the driver decides whether it holds the stage, nobody's verdict is awaited
-      for (const owner of new Set([t.agent, ...(t.also ?? []), ...(t.doneBy ?? [])].filter((n): n is string => !!n && n !== this.agent))) {
+      for (const owner of new Set([t.agent, ...(t.also ?? []), ...(t.doneBy ?? [])].filter((n): n is string => !!n && n !== this.agent && !away[n]))) {
         const v = verdicts.find((x) => x.agent === owner && x.unit === u.id);
         if (!v) waiting.push(`${u.id}: no fresh verdict from ${owner}`);
         else if (!v.done) waiting.push(`${u.id}: ${owner}'s part is not done`);

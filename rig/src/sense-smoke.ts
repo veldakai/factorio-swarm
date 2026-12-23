@@ -12,6 +12,7 @@ import { beltEnds } from './belt-junk.ts';
 import { ghostGaps } from './ghost-gaps.ts';
 import { readByHand } from './by-hand.ts';
 import { readCombat } from './combat.ts';
+import { readPlace } from './place.ts';
 import { readLosses } from './losses.ts';
 import { readOpened } from './machines.ts';
 import { AIM, AMMO_SLOTS, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, SELECTED_GUN, SLOTS } from './player.ts';
@@ -102,6 +103,7 @@ export const READS: SenseRead[] = [
   read('ghost-gaps.ts', 'ghostGaps', (s) => ghostGaps(s.b, s.player, s.box)),
   read('by-hand.ts', 'readByHand', (s) => readByHand(s.b, s.player, s.box)),
   read('combat.ts', 'readCombat', (s) => readCombat(s.b, s.player)),
+  read('place.ts', 'readPlace', (s) => readPlace(s.b, s.player)),
   read('losses.ts', 'readLosses', (s) => readLosses(s.b, s.player, [{ name: 'gun-turret', ...s.pos }])),
   read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
   read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),

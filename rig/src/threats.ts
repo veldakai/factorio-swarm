@@ -2,6 +2,7 @@
 // map shows at that moment), charted chunks only; assess() groups the nests into bases and says whether pollution is on them.
 // Nests are those in chunks visible now, and under fog those this process saw earlier.
 import type { Bridge } from './bridge.ts';
+import { placeKey } from './place.ts';
 import { noteWorms } from './refuge.ts';
 import { CHARTED, query, type Box, type Pos } from './senses.ts';
 
@@ -55,23 +56,25 @@ for ch in surf.get_chunks() do
 end
 return helpers.table_to_json({nests = nests, own = own, polluted = polluted, turrets = turrets})`;
 
-/** Nests seen, per client: what the map still shows of them under fog. After a restart: what seedNests was given. */
-const seenNests = new WeakMap<Bridge, Map<string, ThreatRead['nests'][number]>>();
+/** Nests seen, per client and surface: what the map still shows of them under fog. After a restart: what seedNests was given. */
+const seenNests = new WeakMap<object, Map<string, ThreatRead['nests'][number]>>();
 
-const seeded = new WeakSet<Bridge>();
+const seeded = new WeakSet<object>();
 
 /** Nests the agent remembers from before a restart, so that those under fog are still known. Once per client. */
 export function seedNests(b: Bridge, nests: ThreatRead['nests']): void {
-  if (seeded.has(b)) return;
-  seeded.add(b);
-  let memo = seenNests.get(b);
-  if (!memo) seenNests.set(b, (memo = new Map()));
+  const key = placeKey(b);
+  if (seeded.has(key)) return;
+  seeded.add(key);
+  let memo = seenNests.get(key);
+  if (!memo) seenNests.set(key, (memo = new Map()));
   for (const n of nests) memo.set(`${n.x},${n.y}`, n);
 }
 
 /** Nests known to be destroyed: not told to the sense again, worms among them neither. */
 export function forgetNests(b: Bridge, gone: (n: Pos) => boolean): void {
-  for (const [key, n] of seenNests.get(b) ?? []) if (gone(n)) seenNests.get(b)!.delete(key);
+  const memo = seenNests.get(placeKey(b));
+  for (const [key, n] of memo ?? []) if (gone(n)) memo!.delete(key);
   for (const w of noteWorms(b, [])) if (gone(w)) noteWorms(b, [], { x1: w.x - 3, y1: w.y - 3, x2: w.x + 3, y2: w.y + 3 });
 }
 
@@ -79,8 +82,9 @@ export function forgetNests(b: Bridge, gone: (n: Pos) => boolean): void {
 export async function readThreats(b: Bridge, player: string, box: Box): Promise<ThreatRead> {
   const inBox = (p: Pos) => p.x >= box.left_top.x && p.x < box.right_bottom.x && p.y >= box.left_top.y && p.y < box.right_bottom.y;
   const spot = (p: Pos) => `${p.x},${p.y}`;
-  let memo = seenNests.get(b);
-  if (!memo) seenNests.set(b, (memo = new Map()));
+  const on = placeKey(b);
+  let memo = seenNests.get(on);
+  if (!memo) seenNests.set(on, (memo = new Map()));
   // Worms seen on screen are remembered too (refuge.ts).
   const worms = noteWorms(b, []).map((w) => ({ x: w.x, y: w.y, worm: true }));
   const known = [...new Map([...worms, ...memo.values()].filter(inBox).map((n) => [spot(n), n])).values()];

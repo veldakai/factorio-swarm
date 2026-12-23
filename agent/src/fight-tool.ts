@@ -163,7 +163,8 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       })().finally(() => { reading = undefined; });
     }
     await reading;
-    if (!c) return undefined;
+    // a screen of another surface: the agent has moved since
+    if (!c || (c.place && c.place.surface !== memory.surface)) return undefined;
     const before = told(memory, c.tick);
     const calls = heard(memory, c.tick);
     let quiet: News | undefined;
@@ -180,7 +181,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
   };
   overAt.set(memory, async (place) => {
     await news();
-    if (!c) return false;
+    if (!c || (c.place && c.place.surface !== memory.surface)) return false;
     const now = c, off = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.hypot(p.x - q.x, p.y - q.y);
     // the place may be the turrets named for another attack, called later than the one that ended near them
     if (lastCall && off(lastCall, place) <= REFUGE_TILES + GROUP && !stored.some((x) => x.verdict.over && attackOf(x.verdict.id) === lastCall!.id)) return false;

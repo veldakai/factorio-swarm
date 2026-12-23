@@ -5,6 +5,7 @@
 // Nobody is called out of a rocket launch or a platform job (UNCUT), and nobody builds where biters are: the call is given back.
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { richLine } from '../../rig/src/chat-text.ts';
+import { HOME } from '../../rig/src/place.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
 import { CHEST_TICKS, teamChests, type Chest } from './chests.ts';
@@ -96,8 +97,8 @@ export const overdue = (book: Book): Loss[][] => groups(book.list.filter((l) => 
 
 const PLAIN: Record<string, string> = { 'pipe-to-ground': 'underground pipe' };
 /** The chat line, in plain words with the places. */
-export function overdueLine(late: Loss[][]): string {
-  const places = late.map((g) => ({ x: Math.round(g.reduce((s, l) => s + l.x, 0) / g.length), y: Math.round(g.reduce((s, l) => s + l.y, 0) / g.length) }));
+export function overdueLine(late: Loss[][], surface: string = HOME): string {
+  const places = late.map((g) => ({ surface, x: Math.round(g.reduce((s, l) => s + l.x, 0) / g.length), y: Math.round(g.reduce((s, l) => s + l.y, 0) / g.length) }));
   const what = (g: Loss[]) => {
     const n = new Map<string, number>();
     for (const l of g) n.set(l.name, (n.get(l.name) ?? 0) + 1);
@@ -180,7 +181,7 @@ export function lineMender(o: LineMenderOptions) {
       st.walking = true;
       try {
         // round the nests the team knows; the walk itself keeps clear of them only when it is long and has the time
-        const why = await goClear(h, (await h.self()).position, p, new TeamNests(board.dir).list(), signal);
+        const why = await goClear(h, (await h.self()).position, p, new TeamNests(board.dir, board.surface).list(), signal);
         return why ? { ok: false as const, reason: why } : await h.walkTo({ x: p.x, y: p.y }, tiles, MEND_MS - 25_000);
       } finally { st.walking = false; }
     };
@@ -223,7 +224,7 @@ export function lineMender(o: LineMenderOptions) {
       if (late) {
         late = false;
         const now = await board.losses(agent, (book) => { const l = overdue(book).slice(0, SAID_PLACES); for (const g of l) for (const x of g) x.said = true; return l; }).catch(() => []);
-        if (now.length) await o.say(overdueLine(now)).catch(() => {});
+        if (now.length) await o.say(overdueLine(now, board.surface)).catch(() => {});
       }
       if (busy()) await drop();
       if (!called) return undefined;

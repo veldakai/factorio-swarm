@@ -1,7 +1,8 @@
 // Against a crowd the fight does not stand: how many are too many for this gun, when a hurt body steps back, and where it goes
 // (loaded gun turrets this player has seen, else a teammate, else away). Turrets and teammates are remembered from the screen reads of
-// combat.ts, one memory per bridge, so it is lost on a restart.
+// combat.ts, one memory per bridge and surface, so it is lost on a restart.
 import type { Combat, Enemy } from './combat.ts';
+import { placeKey } from './place.ts';
 import type { Pos } from './senses.ts';
 
 /** Enemies that move and are this near count: for the crowd and for when to step back. */
@@ -83,8 +84,9 @@ const TURRETS_READ = 24;
 /** Adds what this screen shows to what is known; a turret seen empty is forgotten, and with inSight (whether a place is on the
  *  screen) one whose place shows without it is too. */
 export function noteSeen(owner: object, c: Pick<Combat, 'tick' | 'turrets' | 'friends'>, inSight?: (p: Pos) => boolean): Memo {
-  let m = memos.get(owner);
-  if (!m) memos.set(owner, (m = { turrets: new Map(), friends: new Map() }));
+  const key = placeKey(owner);
+  let m = memos.get(key);
+  if (!m) memos.set(key, (m = { turrets: new Map(), friends: new Map() }));
   for (const t of c.turrets) {
     const key = spot(t);
     if (t.loaded === false) m.turrets.delete(key);
@@ -103,8 +105,9 @@ const wormMemos = new WeakMap<object, Map<string, Pos & { name?: string }>>();
 
 /** Adds worms seen; with the box of a read that lists every worm in it, those in the box and not listed are forgotten. */
 export function noteWorms(owner: object, worms: (Pos & { name?: string })[], box?: Box): (Pos & { name?: string })[] {
-  let m = wormMemos.get(owner);
-  if (!m) wormMemos.set(owner, (m = new Map()));
+  const place = placeKey(owner);
+  let m = wormMemos.get(place);
+  if (!m) wormMemos.set(place, (m = new Map()));
   if (box) for (const [key, w] of m) if (w.x > box.x1 + 2 && w.x < box.x2 - 2 && w.y > box.y1 + 2 && w.y < box.y2 - 2) m.delete(key);
   for (const w of worms) { const name = w.name ?? m.get(spot(w))?.name; m.set(spot(w), { x: w.x, y: w.y, ...(name ? { name } : {}) }); } // the map tells no size
   return [...m.values()];

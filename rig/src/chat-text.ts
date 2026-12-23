@@ -1,6 +1,8 @@
 // Places in chat, the way players write them: Factorio rich text. [gps=x,y] (or [gps=x,y,surface]) shows as a map
 // marker you can click; [item=NAME] and [entity=NAME] show icons. Pure text functions, no game access: speaking
 // (positions given as data or typed plainly become tags) and hearing (tags in a line become positions).
+import { HOME } from './place.ts';
+
 export type Place = { x: number; y: number; surface?: string };
 
 const NUM = '-?\\d+(?:\\.\\d+)?';
@@ -8,9 +10,10 @@ const GPS = new RegExp(`\\[gps=(${NUM}),(${NUM})(?:,([^\\]]+))?\\]`, 'g');
 const SURFACE = /^[A-Za-z0-9_-][A-Za-z0-9_ -]{0,40}$/;
 const NAME = /^[a-z0-9][a-z0-9-]{0,60}$/;
 
-/** The tag for a place: rounded integers; the surface only when it is not the one the speaker is on. */
+/** The tag for a place: rounded integers; the surface only when it or the speaker's is not Nauvis (a reader at home takes a bare tag for one there). */
 export function gpsTag(p: Place, here?: string): string {
-  const s = p.surface && SURFACE.test(p.surface) && p.surface !== here ? `,${p.surface}` : '';
+  const on = p.surface && SURFACE.test(p.surface) ? p.surface : here;
+  const s = on && (on !== HOME || (here ?? HOME) !== HOME) ? `,${on}` : '';
   return `[gps=${Math.round(p.x)},${Math.round(p.y)}${s}]`;
 }
 

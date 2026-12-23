@@ -99,7 +99,7 @@ export function buildGhostsTool(plan: Tool): Tool {
       const leftWhy = (g: Ghost) => { const k = ghostKey(g.name, g), why = book?.left(k, tick); return why && !book!.due(k, tick, named(g)) ? why : undefined; };
       let leftOut: Ghost[] = [];
       // what lies at a nest is not built (losses-nests.ts); near: built, but only once the place was looked at
-      const team = nestTeam(memory), nests = team ? new TeamNests(team.board.dir).list() : [];
+      const team = nestTeam(memory), nests = team ? new TeamNests(team.board.dir, team.board.surface).list() : [];
       let off: Off<Ghost>[] = [], near: Ghost[] = [], warned: Off<Ghost>[] = [], offSaid: string | undefined;
       const noWay = new Map<string, Off<Ghost>>(), again2 = new Set<string>(), id = (g: Ghost) => ghostKey(g.name, g);
       const sort = async (list: Ghost[]): Promise<Ghost[]> => {

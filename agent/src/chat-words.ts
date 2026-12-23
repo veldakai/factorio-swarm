@@ -56,5 +56,5 @@ export function stuckLine(titles: string, why: string): string {
   return `Stuck: "${wordCut(all[0] ?? 'the current work', Math.min(100, MAX_LINE - fixed))}"${more} does not hold${tail}`;
 }
 
-export const deathLine = (killedByBiters: boolean, at: { x: number; y: number }): string => `I was killed${killedByBiters ? ' by biters' : ''} at ${gpsTag(at)}; back in a moment.`;
+export const deathLine = (killedByBiters: boolean, at: { x: number; y: number; surface?: string }): string => `I was killed${killedByBiters ? ' by biters' : ''} at ${gpsTag(at)}; back in a moment.`;
 export const claimLine = (center: { x: number; y: number }, w: number, h: number, purpose: string): string => `Working at ${gpsTag(center)} (${w}x${h} tiles): ${purpose}`;

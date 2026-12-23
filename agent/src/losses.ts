@@ -577,7 +577,8 @@ export function lossTracker(o: LossTrackerOptions) {
   let scannedAt = -Infinity, position: Pos = { x: 0, y: 0 }, scanning: Promise<void> | undefined;
   let held = { key: '', turns: 0, left: 0 };
   const asked = new Set<string>(), fed = new Set<string>();
-  const details = new Details(o.board.dir), nests = new TeamNests(o.board.dir);
+  const surface = o.board.surface; // a tracker is made for one surface
+  const details = new Details(o.board.dir, undefined, undefined, surface), nests = new TeamNests(o.board.dir, surface);
   let harvested = -1;
   let unnamed: Loss[] = []; // to be named in the next attack line
   const told = new Set<LossFailure>();
@@ -592,11 +593,15 @@ export function lossTracker(o: LossTrackerOptions) {
       kind = 'read';
       // the read looks at the first MAX_PLACES only: the nearest to where the agent was, so a long list is still seen to stand
       const r = await o.read(places.sort((a, b) => dist(a, position) - dist(b, position)));
+      // a move is noticed a moment after it happened: a read of another surface than the list's is of no page here
+      const moved = () => o.board.surface !== surface || (r.surface !== undefined && r.surface !== surface);
+      if (moved()) return;
       position = r.position;
       kind = 'board';
       const v = o.memory.version;
       await details.add(v !== harvested ? factsOf(o.memory) : [], r.tick); // also writes what waited
       harvested = v;
+      if (moved()) return;
       let left: string[] = [];
       if (places.length || r.lost.length || r.hot.length || nests.news(o.memory)) await o.board.losses(o.agent, (book) => {
         noteLosses(book, r, o.memory, asked, details.lookup());

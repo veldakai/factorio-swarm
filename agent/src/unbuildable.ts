@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { takeLock } from '../../rig/src/lock.ts';
 import type { Memory } from '../../rig/src/memory.ts';
+import { surfaceFile } from '../../rig/src/place.ts';
 
 export const LASTING_MS = 60 * 60_000;
 export const LASTING_TRIES = 2;
@@ -34,8 +35,8 @@ export type Unbuildable = {
   gone(here: (p: Pos) => boolean, standing: Set<string>): Promise<void>;
 };
 
-export function unbuildable(dir: string, now: () => number = Date.now): Unbuildable {
-  const file = path.join(dir, 'unbuildable.json');
+export function unbuildable(dir: string, now: () => number = Date.now, surface?: string): Unbuildable {
+  const file = path.join(dir, surfaceFile('unbuildable.json', surface));
   const read = (): Record<string, Entry> => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, Entry>; } catch { return {}; } };
   const change = async <T>(f: (all: Record<string, Entry>) => T): Promise<T> => {
     fs.mkdirSync(dir, { recursive: true });

@@ -3,6 +3,7 @@
 // is on the screen there.
 import type { Bridge } from './bridge.ts';
 import { CROWD_TILES, isWorm, noteSeen, noteWorms } from './refuge.ts';
+import { notePlace, PLACE, type Place } from './place.ts';
 import { query, type Pos } from './senses.ts';
 
 export const MAX_ALERTS = 30;
@@ -17,6 +18,8 @@ export type Turret = Pos & { loaded?: boolean };
 export type Friend = Pos & { name: string };
 export type Combat = {
   tick: number; position: Pos;
+  /** The surface position is on, and the platform when aboard one. */
+  place?: Place;
   /** Half the screen at the actual zoom, in tiles (capped at MAX_HALF): how far was looked. */
   half?: { x: number; y: number };
   health: number | null; maxHealth: number; // health null: no character (dead)
@@ -35,6 +38,7 @@ export type Combat = {
 
 export const COMBAT = `local P = game.get_player(A.player)
 local c = P.character
+${PLACE}
 -- The body, not the view: in a remote view the player's own surface and position are those of what is looked at.
 local surf, o = P.physical_surface, P.physical_position
 -- While the player looks elsewhere (remote view, map) the screen shows the viewed place: round the body nothing is seen, only
@@ -42,7 +46,7 @@ local surf, o = P.physical_surface, P.physical_position
 local away = P.render_mode ~= defines.render_mode.game
 local mid = away and P.position or o
 local shows = not away or (P.render_mode == defines.render_mode.chart_zoomed_in and P.surface == surf)
-local out = {tick = game.tick, position = o, enemies = {}, turrets = {}, alerts = {}, friends = {}}
+local out = {tick = game.tick, position = o, place = place, enemies = {}, turrets = {}, alerts = {}, friends = {}}
 local types = {entity_under_attack = defines.alert_type.entity_under_attack, entity_destroyed = defines.alert_type.entity_destroyed, turret_fire = defines.alert_type.turret_fire}
 local mine = P.get_alerts{}[surf.index] or {}
 local all = {}
@@ -128,6 +132,7 @@ export async function readCombat(b: Bridge, player: string): Promise<Combat> {
     gun: r.gun ?? null, ammo: r.ammo ?? null, loadedSlot: r.loadedSlot ?? null, armour: r.armour ?? null,
     enemies: list<Enemy>(r.enemies), turrets: list<Turret>(r.turrets), friends: list<Friend>(r.friends), alerts: list<Alert>(r.alerts),
   };
+  notePlace(b, out.place); // first: what is noted next belongs to this surface
   noteSeen(b, out);
   noteWorms(b, out.enemies.filter(isWorm).map((e) => ({ ...e.nearest, name: e.name })));
   return out;

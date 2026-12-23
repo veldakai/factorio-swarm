@@ -2,6 +2,7 @@
 // body), wait for the respawn without a model call, settle the view, void the remembered bag, remember where the corpse is, say it
 // once in chat. The driver (agent/src/driver.ts) decides what happens to the task and the unit. Reads and typed chat only.
 import { deathLine as deathSaid } from './chat-words.ts';
+import { HOME } from '../../rig/src/place.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Life, Pos } from '../../rig/src/senses.ts';
 
@@ -17,7 +18,7 @@ export const DEATH_SLICE_MS = 30_000;
 export const DEATH_LINE_TICKS = 30 * 3600;
 
 export type DeathFact = {
-  tick: number; at: Pos; /** Enemies the agent's own last look near the place showed: name to count (empty: none seen). */ enemies: Record<string, number>; /** Seconds from that look to the death. */ enemiesAgeS?: number; cause: string;
+  tick: number; at: Pos; /** Where, when not on Nauvis. */ surface?: string; /** Enemies the agent's own last look near the place showed: name to count (empty: none seen). */ enemies: Record<string, number>; /** Seconds from that look to the death. */ enemiesAgeS?: number; cause: string;
   /** Where the corpse with the items lies, when one was seen. */ corpse: Pos | null; /** Seconds from the death to the new character. */ respawnS?: number;
 };
 
@@ -62,19 +63,22 @@ export function causeOf(enemies: Record<string, number>, ageS?: number): string 
 const round = (n: number) => Math.round(n * 10) / 10;
 const at = (p: Pos) => `${round(p.x)}, ${round(p.y)}`;
 
-/** The one line the model is told after a death (memory fact, prompt). Empty once DEATH_LINE_TICKS have passed. */
-export function deathLine(f: DeathFact | undefined, nowTick: number): string {
+/** The one line the model is told after a death (memory fact, prompt). Empty once DEATH_LINE_TICKS have passed. here: the surface the agent is on now. */
+export function deathLine(f: DeathFact | undefined, nowTick: number, here: string = f?.surface ?? HOME): string {
   if (!f || nowTick - f.tick > DEATH_LINE_TICKS) return '';
   const ago = Math.max(0, Math.round((nowTick - f.tick) / 60));
-  const items = f.corpse
+  const there = f.surface ?? HOME;
+  const items = f.corpse && here !== there
+    ? ` The corpse with your items lies at ${at(f.corpse)} on ${there}, and you are on ${here} now: it cannot be reached on foot. Leave it unless you travel to ${there} anyway, and get new equipment here.`
+    : f.corpse
     ? ` The corpse with your items lies at ${at(f.corpse)}: walk there and call mine with name "character-corpse", x ${f.corpse.x}, y ${f.corpse.y} and a reason ("recover my own items") to take them back. ${Object.keys(f.enemies).length ? `Your last look near that place showed enemies (${causeOf(f.enemies, f.enemiesAgeS)}); they may still be there, ${ago} s have passed since the death` : `You do not know what killed you, ${ago} s have passed since the death`}: decide if it is safe.`
     : ' No corpse was seen.';
-  return `You died at ${at(f.at)} at tick ${f.tick} (${causeOf(f.enemies, f.enemiesAgeS)}) and came back after ${f.respawnS ?? '?'} s at the spawn point. Your bag was lost: you carry only what the respawn gave. What you remembered of your bag is void; look at your inventory.${items}`;
+  return `You died at ${at(f.at)}${f.surface ? ` on ${f.surface}` : ''} at tick ${f.tick} (${causeOf(f.enemies, f.enemiesAgeS)}) and came back after ${f.respawnS ?? '?'} s at the spawn point. Your bag was lost: you carry only what the respawn gave. What you remembered of your bag is void; look at your inventory.${items}`;
 }
 
 /** The chat line, said once per death. */
 export function deathChat(f: DeathFact): string {
-  return deathSaid(Object.keys(f.enemies).some((n) => BITERS.test(n)), f.at);
+  return deathSaid(Object.keys(f.enemies).some((n) => BITERS.test(n)), { ...f.at, surface: f.surface });
 }
 
 export type DeathWatchOptions = {
@@ -97,7 +101,7 @@ export function makeDeathWatch(o: DeathWatchOptions): DeathWatch {
     const tick = c?.tick ?? l.tick;
     const seen = seenEnemies(o.memory, place, tick);
     const enemies = seen?.enemies ?? {};
-    return { tick, at: place, enemies, ...(seen ? { enemiesAgeS: seen.ageS } : {}), cause: causeOf(enemies, seen?.ageS), corpse: c?.position ?? null };
+    return { tick, at: place, ...(o.memory.surface === HOME ? {} : { surface: o.memory.surface }), enemies, ...(seen ? { enemiesAgeS: seen.ageS } : {}), cause: causeOf(enemies, seen?.ageS), corpse: c?.position ?? null };
   };
 
   return {

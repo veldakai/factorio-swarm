@@ -359,6 +359,17 @@ test('still broken after 3 minutes: one chat line with the place, once for the t
   await later.turn();
   assert.deepEqual(later.said, []);
   assert.ok(overdueLine([[lost('pipe', 1, 1, 0)]]).includes('1 pipe at [gps=1,1]'));
+  assert.ok(overdueLine([[lost('pipe', 1, 1, 0)]], 'vulcanus').includes('1 pipe at [gps=1,1,vulcanus]'));
+  s.end();
+});
+
+test('the chat line on a broken line of another planet names the planet', async () => {
+  const s = setup();
+  s.board.surface = 'vulcanus';
+  await s.lose(lost('pipe', 7, 8, s.clock.t - STANDS_MS));
+  const kit = mender(s, 'kit', hands({ x: 0, y: 0 }, {}));
+  await kit.turn();
+  assert.deepEqual(kit.said, ['Broken by biters and still not mended after 3 minutes: 1 pipe at [gps=7,8,vulcanus].']);
   s.end();
 });
 

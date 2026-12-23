@@ -170,7 +170,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
   const flushNotice = async () => { await (o.say as Partial<Notice> | undefined)?.flush?.(); };
   /** The one chat line about an act on another's build. */
   const sayAct = async (verb: string, e: Ent, why: string) => {
-    const line = `${o.agent}: ${verb.replace(/_/g, ' ')} the ${richLine('{entity:' + e.name + '}', { known: new Set([e.name]) })} at ${gpsTag(e.position)}${why ? ', ' + tagPlaces(why) : ''}`;
+    const line = `${o.agent}: ${verb.replace(/_/g, ' ')} the ${richLine('{entity:' + e.name + '}', { known: new Set([e.name]) })} at ${gpsTag({ ...e.position, surface: o.board.surface })}${why ? ', ' + tagPlaces(why) : ''}`;
     try { await o.say?.(clipChat(line, 200)); } catch { /* chat is a courtesy */ }
   };
 

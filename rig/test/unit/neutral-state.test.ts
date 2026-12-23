@@ -7,12 +7,12 @@ import { KEYS } from '../../src/keys.ts';
 
 type Req = Record<string, any>;
 /** A client whose map, window and cursor answer the real keys: M toggles the map, Escape closes the window, Q clears the cursor. */
-function fake(start: { map?: boolean; opened?: string; cursor?: string; research?: boolean; menu?: string[] }, stuck: { map?: boolean; window?: boolean } = {}) {
+function fake(start: { map?: boolean; aboard?: boolean; opened?: string; cursor?: string; research?: boolean; menu?: string[] }, stuck: { map?: boolean; window?: boolean } = {}) {
   const st = { map: !!start.map, opened: start.opened ?? 'none', cursor: start.cursor ?? null as string | null, research: !!start.research, menu: [...(start.menu ?? [])], alt: false };
   const keys: string[] = [];
   const down = new Set<string>();
   const json = () => JSON.stringify({ name: 't', position: { x: 0, y: 0 }, zoom: 1, density: 2, tick: 1, health: 250, reach: { build: 10, reach: 10, resource: 2.7 },
-    render_mode: st.map ? 'chart_zoomed_in' : 'game', opened: st.opened, cursor: st.cursor ? { name: st.cursor, count: 1 } : '\0', inventory: [], crafting: [] });
+    render_mode: st.map ? 'chart_zoomed_in' : 'game', ...(start.aboard ? { aboard: true } : {}), opened: st.opened, cursor: st.cursor ? { name: st.cursor, count: 1 } : '\0', inventory: [], crafting: [] });
   const bridge = { raw: async (r: Req) => {
     if (r.op === 'lua') { // ready() also reads alt mode and the tick for its input probe
       return { ok: true, result: r.code.includes('show_entity_info') ? JSON.stringify({ on: st.alt }) : r.code.includes('tostring(game.tick)') ? '1' : json() };
@@ -41,6 +41,16 @@ test('map open: neutralState closes it with the map key and reports ok', async (
   assert.deepEqual(n, { ok: true, open: [] });
   assert.equal(f.st.map, false);
   assert.deepEqual(f.keys, [KEYS['toggle-map']]);
+});
+
+test('aboard a platform its view is the plain one: ready, neutral and closeMap press no map key; a window is still closed', async () => {
+  const f = fake({ map: true, aboard: true, opened: 'entity' });
+  assert.deepEqual(await neutralState(f.p), { ok: true, open: [] });
+  assert.deepEqual(f.keys, [KEYS['toggle-menu']]);
+  assert.equal((await ready(f.bridge, 't', 2000, async () => {})).ok, true);
+  assert.equal((await ready(f.bridge, 't', 2000)).ok, true);
+  assert.equal((await f.p.closeMap()).ok, true);
+  assert.deepEqual(f.keys, [KEYS['toggle-menu']]);
 });
 
 test('window and cursor open: closed with Escape and Q, in that order', async () => {

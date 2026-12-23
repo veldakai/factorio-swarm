@@ -154,6 +154,8 @@ The game client must be in the plain game view with nothing in hand, or the next
 | Start | `Player.ready` finds the map, a window or a cursor item open and closes it, up to 3 tries, and settles once more after the character exists (a research screen left by a stopped tool shows only in the widget tree); then it fails with `still open: the map (chart_zoomed_in) after 3 tries to close it`. This covers a client left open by a human or by an earlier process. |
 | Stop (SIGINT, SIGTERM) | The signal sets a latch on the Player (`halt`): the abandoned tool's next input fails with `halted`, only neutral's own input passes. After the loop abandons its tool, the run calls `neutralState` for at most 6 s (the process exits after 20 s, the supervisor waits 30 s). A tool abandoned mid `look_map` never reaches its own cleanup; this does. Seen live: map open mid-pan, run ended 0.4 s after the signal, view `game`, no key held. |
 
+Aboard a space platform the platform's view is the only one the game has. It counts as the plain view there: nothing is closed.
+
 Not covered: a focused chat box (no sense reports it), a dead character (the state cannot be read: the stop only warns `stop: still open: unreadable`).
 
 ## How it works
