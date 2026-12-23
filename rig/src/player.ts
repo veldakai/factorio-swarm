@@ -155,6 +155,11 @@ const GUN_KEEP = 2; // magazines left in the own gun when something is armed fro
 const SELECT_OFFSETS: [number, number][] = [[0, -0.6], [0, -1.2], [-0.4, -0.6], [0.4, -0.6], [0, -1.8], [-0.4, 0], [0.4, 0], [-0.4, -1.2], [0.4, -1.2]];
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** Recipes other than this one and the front one (it shrinks by itself) that the queue holds fewer of. */
+function lostOthers(before: SelfState['crafting'], after: SelfState['crafting'], recipe: string): string[] {
+  return [...new Set(before.map((e) => e.recipe))].filter((r) => r !== recipe && r !== before[0]?.recipe && queuedOf(after, r) < queuedOf(before, r));
+}
+
 /** A walk over twice the straight way and at least 40 tiles longer is named, with the foe nearest the straight way that the search kept off (foes unknown: a remembered way). */
 export function detourNote(walked: number, from: Pos, to: Pos, foes?: Pos[]): string | undefined {
   const straight = dist(from, to);
@@ -1469,24 +1474,28 @@ export class Player {
     const pool = (q: SelfState['crafting']) => (asked ? wanted(q) : q);
     const had = queuedOf(pool(start.crafting), recipe);
     if (!had) return { ok: false, reason: `${recipe} is not in the crafting queue (${start.crafting.map((e) => `${e.recipe} x${e.count}`).join(', ') || 'empty'})` };
-    const target = count === 'all' ? 0 : Math.max(0, had - count);
-    let left = had;
-    for (let i = 0; left > target && i < 400; i++) {
-      const q = (await this.self()).crafting;
-      // an entry that is on screen (the furthest back of them), else the first one there is
-      const shown = (await this.queueSlots()).at.length;
-      const mine = (e: SelfState['crafting'][number]) => e.recipe === recipe && !(asked && e.prerequisite);
-      const seen = q.slice(0, shown).findLastIndex(mine);
-      const at = seen >= 0 ? seen : q.findIndex(mine);
-      if (at < 0) { left = 0; break; }
-      const slot = await this.queueSlot(q.length, at);
-      if (!slot) break; // the queue cannot be read on screen: no blind click
-      const was = queuedOf(pool(q), recipe);
-      await this.click(slot, was - target >= 5 && q[at]!.count >= 5 ? MOUSE.right : MOUSE.left);
-      const r = await this.until(() => this.self().then((x) => queuedOf(pool(x.crafting), recipe)), (c) => c < was, 1500);
-      left = r.value;
-      if (!r.held) break;
-    }
+    const want = count === 'all' ? Infinity : count;
+    const mine = (e: SelfState['crafting'][number]) => e.recipe === recipe && !(asked && e.prerequisite);
+    let left = had, taken = 0; // taken: crafts a click of this call removed, not those that finished by themselves
+    let instead: string[] = [];
+    const until = Date.now() + 60_000;
+    try {
+      while (taken < want && left > 0 && Date.now() < until) {
+        const r = await this.cancelClick(
+          // an entry that is on screen (the furthest back of them), else the first one there is
+          (q, shown) => { const seen = q.slice(0, shown).findLastIndex(mine); return seen >= 0 ? seen : q.findIndex(mine); },
+          (e) => (want - taken >= 5 && e.count >= 5 ? MOUSE.right : MOUSE.left),
+          (q) => queuedOf(pool(q), recipe));
+        if (r === 'none') { left = 0; break; }
+        if (r === 'unreadable') break; // no blind click
+        if (r === 'moved') continue;
+        left = queuedOf(pool(r.after), recipe);
+        const drop = queuedOf(pool(r.before), recipe) - left;
+        if (drop > 0) { taken += Math.min(drop, r.button === MOUSE.right ? 5 : 1); continue; }
+        instead = lostOthers(r.before, r.after, recipe);
+        break;
+      }
+    } finally { await this.closeQueueList(); }
     const end = await this.self();
     left = queuedOf(pool(end.crafting), recipe);
     // Not the products of other entries that finished meanwhile.
@@ -1498,9 +1507,12 @@ export class Player {
     const still = sum(wanted(end.crafting).map((e) => ({ name: e.recipe, count: e.count })));
     // Other crafts that left the queue without reaching the bag: they needed what was cancelled.
     const gone = [...new Set(wanted(start.crafting).map((e) => e.recipe))].filter((k) => k !== recipe && !still.has(k) && !back[k] && !sum(end.inventory).has(k));
-    const out = { cancelled: had - left, left, back, queue: [...still].map(([k, v]) => `${k} x${v}`).join(', ') || 'empty', ...(gone.length ? { also_cancelled: gone } : {}) };
-    return left <= target ? { ok: true, ...out } : { ok: false, reason: `${left} ${recipe} still in the crafting queue: the click on its entry did not cancel`, ...out };
+    const out = { cancelled: taken, left, back, queue: [...still].map(([k, v]) => `${k} x${v}`).join(', ') || 'empty', ...(gone.length ? { also_cancelled: gone } : {}) };
+    if (instead.length) return { ok: false, reason: `the click cancelled ${instead.join(', ')} instead of ${recipe}: look at the crafting queue and craft it again`, ...out };
+    return left === 0 || taken >= want ? { ok: true, ...out } : { ok: false, reason: `${left} ${recipe} still in the crafting queue: the click on its entry did not cancel`, ...out };
   }
+
+  private queueShut: number | null = null; // slots on the HUD before queueSlot opened the whole list; null: not opened by us
 
   /**
    * The queue slots on the HUD, in queue order, and the button beside them. A long queue shows only its first entries there; the
@@ -1514,35 +1526,68 @@ export class Player {
     return { at: slots.map((s) => mid(s.rect)), button: button ? mid(button.rect) : null };
   }
 
-  /** The point of the entry `at` of a queue of `length`, opening the whole list when it is not shown; null: no blind click. */
+  /**
+   * One click on a queue entry, on the queue as it is at the click: a front entry that finishes within a second is waited out, and
+   * the queue is read again after the slot is found. 'moved': it shifted, nothing was clicked. `left` counts what the click should lower.
+   */
+  private async cancelClick(find: (q: SelfState['crafting'], shown: number) => number, button: (e: SelfState['crafting'][number]) => number,
+    left: (q: SelfState['crafting']) => number): Promise<'none' | 'unreadable' | 'moved' | { before: SelfState['crafting']; after: SelfState['crafting']; button: number }> {
+    const ending = (q: SelfState['crafting']) => (q[0]?.ready_in ?? Infinity) <= 1;
+    const shown = (await this.queueSlots()).at.length;
+    const q = (await this.self()).crafting;
+    const at = find(q, shown);
+    if (at < 0) return 'none';
+    const slot = await this.queueSlot(q.length, at);
+    const now = (await this.self()).crafting;
+    if (ending(now)) { await this.until(() => this.self(), (s) => s.crafting.length !== now.length || !ending(s.crafting), 1500); return 'moved'; }
+    if (now.length !== q.length || now[at]!.recipe !== q[at]!.recipe || now[at]!.prerequisite !== q[at]!.prerequisite) return 'moved';
+    if (!slot) return 'unreadable';
+    const b = button(now[at]!);
+    await this.click(slot, b);
+    const r = await this.until(() => this.self().then((s) => s.crafting), (c) => left(c) < left(now), 1500);
+    return { before: now, after: r.value, button: b };
+  }
+
+  /** Closes the whole list when queueSlot opened it: left open it covers the world, and a click there cancels crafts. Also after a stop. */
+  private async closeQueueList(): Promise<void> {
+    const shut = this.queueShut;
+    if (shut === null) return;
+    this.queueShut = null;
+    await cleanup(async () => {
+      const s = await this.queueSlots();
+      if (s.button && s.at.length > shut) await this.click(s.button); // a queue that fits the HUD again has closed it itself
+    }, 2000).catch(() => {});
+  }
+
+  /** The point of the entry `at` of a queue of `length`, opening the whole list when the HUD shows only part; null: no blind click. */
   private async queueSlot(length: number, at: number): Promise<Pos | null> {
     let s = await this.queueSlots();
-    if (at >= s.at.length && s.at.length < length && s.button) {
+    if (s.at.length < length && s.button) {
+      this.queueShut ??= s.at.length;
       await this.click(s.button);
       await new Promise((r) => setTimeout(r, 300));
       s = await this.queueSlots();
     }
-    return s.at.length <= length ? s.at[at] ?? null : null;
+    return s.at.length === length ? s.at[at] ?? null : null;
   }
 
   /** A click queued something else: click its entry in the queue (bottom left) until it is gone; say what happened either way. */
   private async undoWrong(recipe: string, wrong: { recipe: string; gained: number }[]): Promise<{ ok: false; reason: string; why: string; fix: string }> {
     const left: string[] = [];
-    for (const w of wrong) {
-      const base = ((await this.self()).crafting.find((e) => e.recipe === w.recipe)?.count ?? w.gained) - w.gained;
-      for (let k = 0; k < w.gained + 1; k++) {
-        const q = (await this.self()).crafting;
-        const at = q.findIndex((e) => e.recipe === w.recipe);
-        if (at < 0 || q[at]!.count <= base) break;
-        const slot = await this.queueSlot(q.length, at);
-        if (!slot) break; // the queue cannot be read on screen: no blind click
-        const was = q[at]!.count;
-        await this.click(slot);
-        await this.until(() => this.self().then((x) => x.crafting.find((e) => e.recipe === w.recipe)?.count ?? 0), (c) => c < was, 800);
+    try {
+      for (const w of wrong) {
+        const count = (q: SelfState['crafting']) => q.find((e) => e.recipe === w.recipe)?.count ?? 0;
+        const base = (count((await this.self()).crafting) || w.gained) - w.gained;
+        for (let k = 0, tries = 0; k < w.gained + 1 && tries < 40; tries++) {
+          const r = await this.cancelClick((q) => (count(q) > base ? q.findIndex((e) => e.recipe === w.recipe) : -1), () => MOUSE.left, count);
+          if (r === 'none' || r === 'unreadable') break;
+          if (r === 'moved') continue;
+          k++;
+          if (count(r.after) >= count(r.before) && lostOthers(r.before, r.after, w.recipe).length) break; // no second click on a wrong entry
+        }
+        if (count((await this.self()).crafting) > base) left.push(w.recipe);
       }
-      const now = (await this.self()).crafting.find((e) => e.recipe === w.recipe)?.count ?? 0;
-      if (now > base) left.push(w.recipe);
-    }
+    } finally { await this.closeQueueList(); }
     const names = wrong.map((w) => w.recipe).join(', ');
     return left.length
       ? { ok: false, reason: 'wrong recipe queued', why: `queued ${left.join(', ')} by mistake: cancel it in the crafting queue (bottom left)`, fix: `click its entry in the crafting queue to cancel it, then look at the crafting screen` }

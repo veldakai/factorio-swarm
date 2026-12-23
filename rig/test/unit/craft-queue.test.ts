@@ -11,7 +11,7 @@ test('other work in front: said above 60 s, not at 60 (boundary), with what stan
   const before = q(['copper-cable', 120, 30], ['space-platform-foundation', 60, 780]);
   const r = queuedReport('rocket-silo', before, q(...before.map((e) => [e.recipe, e.count, e.ready_in - 2] as [string, number, number]), ['rocket-silo', 1, 808]), 2);
   assert.equal(r.ready_in_seconds, 808);
-  assert.match(r.note!, /^about 778 s of other work stands in front in the crafting queue \(60 space platform foundation, 120 copper cable\): rocket silo is ready in about 808 s\. Ingredients in the queue are not lost/);
+  assert.match(r.note!, /^about 778 s of other work stands in front in the crafting queue \(60 space platform foundation, 240 copper cable\): rocket silo is ready in about 808 s\. Ingredients in the queue are not lost/);
 });
 
 test('own work: a note above 120 s, none at 120', () => {
@@ -77,4 +77,81 @@ test('a missing-ingredients craft of an item that is already queued says so', as
   const r = await p.craft('rocket-silo') as any;
   assert.equal(r.reason, 'missing ingredients');
   assert.match(r.why, /^1 rocket silo already in the crafting queue, ready in about 41 s: .*not lost/);
+});
+
+/** A HUD that shows `fits` entries and a button that opens the rest; `shift` finishes the front entry between the queue read and the click. */
+function hud(queue: { recipe: string; count: number; ready_in?: number }[], o: { fits?: number; shift?: boolean; fail?: () => void } = {}) {
+  const fits = o.fits ?? 99;
+  let open = false, reads = 0, done = false;
+  const cancelled: string[] = [];
+  const px = () => p.window.pxPerPt;
+  const bridge = { raw: async (r: any) => {
+    if (r.op !== 'gui') return { ok: false, error: 'no' };
+    const n = open ? queue.length : Math.min(fits, queue.length);
+    const widgets = [['N4agui6WindowE', 0, 0, 3000, 2000, 0, 0, -1, null],
+      ...Array.from({ length: n }, (_, i) => ['17CraftingQueueSlot', (100 + i * 30) * px(), 690, 25, 25, 2, i, 0, null]),
+      ...(queue.length > fits ? [['10IconButton', 900 * px(), 690, 25, 25, 2, n, 0, null]] : [])];
+    if (o.shift && !done && reads >= 2) { done = true; queue.shift(); } // the first tree read after the queue was read
+    return { ok: true, fields: ['class', 'x', 'y', 'w', 'h', 'depth', 'index', 'parent', 'toggled'], widgets };
+  } };
+  const p = new Player(bridge as any, 't') as any;
+  p.closeMap = p.closeGui = async () => ({ ok: true });
+  p.self = async () => { reads++; return { tick: 0, inventory: [], ammo: [], crafting: queue.map((e) => ({ ...e })) }; };
+  p.click = async (pt: { x: number }, button = 1) => {
+    const c = p.stopped();
+    if (c) throw c;
+    if (pt.x > 800) { open = !open; return; }
+    o.fail?.();
+    const at = Math.floor((pt.x - 100) / 30), e = queue[at];
+    if (!e) return;
+    cancelled.push(e.recipe);
+    if ((e.count -= Math.min(button === 3 ? 5 : 1, e.count)) === 0) queue.splice(at, 1);
+  };
+  return { p, cancelled, queue, isOpen: () => open };
+}
+const three = () => [{ recipe: 'iron-chest', count: 1 }, { recipe: 'iron-gear-wheel', count: 1 }, { recipe: 'lab', count: 1 }];
+
+test('cancelCraft: a queue that shifts between read and click does not cancel the neighbour', async () => {
+  const f = hud(three(), { shift: true });
+  const r = await f.p.cancelCraft('iron-gear-wheel') as any;
+  assert.deepEqual([r.ok, r.cancelled, f.cancelled], [true, 1, ['iron-gear-wheel']]);
+});
+
+test('undoWrong: a queue that shifts between read and click does not cancel the neighbour', async () => {
+  const f = hud(three(), { shift: true });
+  const r = await f.p.undoWrong('inserter', [{ recipe: 'iron-gear-wheel', gained: 1 }]);
+  assert.match(r.why, /I cancelled it/);
+  assert.deepEqual(f.cancelled, ['iron-gear-wheel']);
+});
+
+test('a front entry that finishes within 1 s is waited out (1 s itself counts)', async () => {
+  const queue = [{ recipe: 'iron-chest', count: 1, ready_in: 1 }, { recipe: 'lab', count: 1, ready_in: 30 }];
+  const f = hud(queue);
+  setTimeout(() => queue.shift(), 200);
+  const t0 = Date.now();
+  const r = await f.p.cancelCraft('lab') as any;
+  assert.ok(Date.now() - t0 >= 180);
+  assert.deepEqual([r.ok, f.cancelled], [true, ['lab']]);
+});
+
+const long = () => ['a', 'b', 'c', 'd', 'e'].map((recipe) => ({ recipe, count: 1 }));
+
+test('the opened list is closed again: after success, after an error, after a stop; both callers', async () => {
+  const ok = hud(long(), { fits: 2 });
+  assert.equal((await ok.p.cancelCraft('e') as any).ok, true);
+  assert.equal(ok.isOpen(), false);
+  const err = hud(long(), { fits: 2, fail: () => { throw new Error('boom'); } });
+  await assert.rejects(err.p.cancelCraft('e'), /boom/);
+  assert.equal(err.isOpen(), false);
+  const stop: ReturnType<typeof hud> = hud(long(), { fits: 2, fail: () => { stop.p.halt(); throw stop.p.stopped(); } });
+  await assert.rejects(stop.p.cancelCraft('e'), /halted/);
+  assert.equal(stop.isOpen(), false);
+  const undo = hud(long(), { fits: 2 });
+  await undo.p.undoWrong('x', [{ recipe: 'e', gained: 1 }]);
+  assert.deepEqual([undo.cancelled, undo.isOpen()], [['e'], false]);
+});
+
+test('copper cable comes in twos: the queue is told in items', () => {
+  assert.match(queuedNote(q(['copper-cable', 5, 3]), 'copper-cable')!, /^10 copper cable already/);
+  assert.match(queuedReport('rocket-silo', q(['copper-cable', 60, 90]), q(['copper-cable', 60, 90], ['rocket-silo', 1, 120]), 0).note!, /\(120 copper cable\)/);
 });
