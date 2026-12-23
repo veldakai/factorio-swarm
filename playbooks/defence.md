@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 14
+version: 15
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -45,14 +45,24 @@ lines of 7 were overrun.
 - After the wave: turrets and magazines, power, the smelters, then the rest.
 
 ## Clearing a small nest (`clear_nest`)
-Takes at most 5 spawners and 3 small worms, counting the whole linked base (nests within 40 tiles of the place, and all
-linked by gaps of up to 40): aiming at a big base's edge does not make it small. One medium worm is possible with 20 turrets,
-900 magazines (400 of them piercing), a submachine gun and heavy armour. Two medium worms or a big one: not at all.
-A nest that keeps attacking the base is worth clearing: the attacks stop with it.
+Only while the biters are small: once a big biter, a medium spitter or a big spitter has been seen it refuses every nest, and at
+the first sight of one it turns back. Do not go in another way then: hold the base with the blocks above, piercing rounds,
+flamethrower turrets and damage research. The nest takes a tank or artillery.
+
+| Nest, counted whole | Bring (all with a submachine gun but the first) |
+| --- | --- |
+| up to 2 spawners and 3 small worms | 4 turrets, 80 magazines (6 and 120 are better) |
+| up to 5 spawners and 5 small worms, 8 together | 8 to 12 turrets, 300 to 400 magazines |
+| up to 4 spawners and 6 small worms, 10 together | 20 turrets, 1100 magazines |
+| up to 5 spawners, 4 small and 2 medium worms, 11 together | 20 turrets, 900 magazines (400 of them piercing), heavy armour |
+
+Carry piercing rounds on the way there too: turrets with plain magazines hardly hurt a big biter.
+Bigger ones and any big worm: not at all. Whole means the nests within 40 tiles of the place and all linked by gaps of up to 40:
+aiming at a big base's edge does not make it small. A nest that keeps attacking the base is worth clearing: the attacks stop with it.
+- Armour: with more than 1 spawner it does not go without armour worn. Light armour (40 iron plates) is enough where no medium worm stands.
 - Who goes: one agent, the one with the submachine gun. The others hold the base turrets and keep them loaded; go only
   then, and say so in chat.
-- What to bring: `dry_run` says (`bring`, `lacking`). Up to 2 spawners and 3 worms: 4 turrets, 80 magazines (6 and
-  120 are better). Bigger: 8 to 12 turrets and 300 to 400 magazines (5 spawners: 12, 400 and a submachine gun), max_seconds 420.
+- `dry_run` says exactly what this nest needs (`bring`, `lacking`). For more than 2 spawners or 3 worms max_seconds 420.
 - A small nest takes about 2 minutes, 5 spawners about 5. If it breaks off or the time runs out, call it again: less is asked for (with a living medium worm the full kit, turrets still standing there count).
 - A NOW order on the board and an attack on the base do not end the run; you see them when it returns.
 - A chat line stops the run once no worm reaches you and no biters are within 20 tiles; you see it then. However a run ends you

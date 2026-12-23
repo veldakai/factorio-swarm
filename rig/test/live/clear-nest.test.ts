@@ -49,7 +49,7 @@ test('clear_nest: too few parts, nothing is done', when('few'), async () => {
   assert.equal(nestsLeft, 5);
 });
 test('clear_nest: a nest that is too big is left alone', when('big'), async () => {
-  for (const [spawners, worms] of [[6, 3], [5, 5]] as const) {
+  for (const [spawners, worms] of [[6, 3], [7, 1]] as const) {
     const { r, nestsLeft, health } = await run(spawners, worms);
     assert.match(r.reason, /too big/);
     assert.deepEqual([nestsLeft, health], [spawners + worms, 250]);
@@ -98,7 +98,7 @@ test('clear_nest: a medium worm north of the approach is kept clear of and refus
   assert.match(r.reason, /medium-worm-turret there and you lack/);
   assert.ok(nearest > 30, `came within ${nearest} of the medium worm`);
   assert.ok(nearestTurret > 30, `built ${nearestTurret} from the medium worm`);
-  assert.ok(end.hp > 0 && apart(end, start) <= 4, 'alive and home');
+  assert.ok(end.hp > 0 && apart(end, start) <= 12 && apart(end, at) >= 58, 'alive and back at 60 tiles from the nest (it starts at 55)');
   assert.ok(view && view.half >= 32.5 && view.mode === 'game', JSON.stringify(view));
 });
 

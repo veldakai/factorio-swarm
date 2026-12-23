@@ -1,15 +1,16 @@
 // clear_nest against fake hands: refusals, the too-big rule, and that a failing sense leaves no key held.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inCleanup, Cancelled, runningSignal } from '../../src/cancel.ts';
-import { ACID_CLEAR, clearNest, isLarge, needs, lacking, linkedBase, tooBig, wormRange, MIN_AMMO, MIN_TURRETS, WORM_SAFE, REFUGE_REACH, CROWD_AMMO, CROWD_TURRETS, bring, type Nest, type NestHands, type Screen, MAX_NOTCHES } from '../../src/routines/clear-nest.ts';
+import { inCleanup, Cancelled, runningSignal, stoppable, SETTLE_MS } from '../../src/cancel.ts';
+import { capacity, noteKinds, seenKinds } from '../../src/refuge.ts';
+import { ACID_CLEAR, clearNest, FILLED_MS, firepower, RECOUNT_AT, isLarge, needs, lacking, linkedBase, tooBig, wormRange, MIN_AMMO, MIN_TURRETS, WORM_SAFE, REFUGE_REACH, CROWD_AMMO, CROWD_TURRETS, bring, tooStrong, type Nest, type NestHands, type Screen, MAX_NOTCHES } from '../../src/routines/clear-nest.ts';
 import type { Combat } from '../../src/combat.ts';
 import { Player } from '../../src/player.ts';
 import { BLOCK, findSafeWay } from '../../src/wayfind.ts';
 
 const combat = (o: Partial<Combat> = {}): Combat => ({
   tick: 1, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 100, loadedSlot: 1, selectedSlot: 1,
-  spare: 0, armour: null, enemies: [], turrets: [], alerts: [], ...o,
+  spare: 0, armour: 'light-armor', enemies: [], turrets: [], alerts: [], ...o,
 });
 const screen: Screen = { box: { x1: -40, y1: -33, x2: 40, y2: 33 }, nests: [], turrets: [], acid: [] };
 const nest = (n: number, worm = false, name?: string): Nest[] => Array.from({ length: n }, (_, i) => ({ x: 100 + i, y: 0, worm, ...(name ? { name } : {}) }));
@@ -117,18 +118,23 @@ test('turrets are put down without a step, from outside worm range and clear of 
 const medium = (n: number) => nest(n, true, 'medium-worm-turret');
 const small = (n: number) => nest(n, true, 'small-worm-turret');
 
-test('with a medium worm: 5 spawners, 3 small and 1 medium, 9 together, at the boundary', () => {
-  assert.equal(tooBig([...nest(5), ...small(3), ...medium(1)]), undefined);
+test('with medium worms: 5 spawners, 4 small and 2 medium, 11 together, at the boundary', () => {
+  assert.equal(tooBig([...nest(5), ...small(4), ...medium(2)]), undefined);
   assert.match(tooBig([...nest(6), ...medium(1)])!, /6 spawners/);
-  assert.match(tooBig([...nest(1), ...medium(2)])!, /2 medium/);
-  assert.match(tooBig([...nest(1), ...small(4), ...medium(1)])!, /4 small/);
-  assert.match(tooBig([...nest(5), ...small(3), ...medium(1), ...nest(1)])!, /too big/);
+  assert.match(tooBig([...nest(1), ...medium(3)])!, /3 medium/);
+  assert.match(tooBig([...nest(1), ...small(5), ...medium(1)])!, /5 small/);
+  assert.match(tooBig([...nest(5), ...small(4), ...medium(2), ...nest(1)])!, /too big/);
   // one seen as medium, the others not yet: they are not counted as small ones until seen
-  assert.equal(tooBig([...nest(5), ...nest(3, true), ...medium(1)], true), undefined);
-  assert.match(tooBig([...nest(5), ...nest(4, true), ...medium(1)], true)!, /too big/);
+  assert.equal(tooBig([...nest(5), ...nest(5, true), ...medium(1)], true), undefined);
+  assert.match(tooBig([...nest(5), ...nest(6, true), ...medium(1)], true)!, /too big/);
   // sizes not yet seen: over the small sizes but within the medium one, it is gone to
-  assert.equal(tooBig([...nest(5), ...nest(4, true)], true), undefined);
-  assert.match(tooBig([...nest(5), ...small(4)], true)!, /8 together/);
+  assert.equal(tooBig([...nest(5), ...nest(6, true)], true), undefined);
+  assert.match(tooBig([...nest(5), ...small(5)], true)!, /8 together/);
+  // what is left when both medium worms are dead is still taken, with the same parts
+  assert.equal(tooBig([...nest(5), ...small(4)], true), undefined);
+  assert.equal(needs([...nest(5), ...small(4)]).piercing, 400);
+  // a big worm is refused whatever else is there
+  assert.match(tooBig([...nest(1), ...medium(1), ...nest(1, true, 'big-worm-turret')])!, /big-worm-turret, which outranges/);
 });
 
 test('a medium worm asks for piercing rounds and heavy armour, also before its size is seen', () => {
@@ -168,7 +174,7 @@ function world(real: Nest[], charted: Nest[] = real.map(({ name, ...n }) => n)) 
   });
   const run = (o: Partial<Parameters<typeof clearNest>[1]> = {}) => clearNest(h, {
     target: { x: 100, y: 0 }, maxSeconds: 60, charted, screen, read: async () => combat({ position: { ...me }, magazines: 120 }),
-    now: () => (t += 100), sleep: async () => {}, ...o,
+    now: () => (t += 100), sleep: async () => {}, research: async () => [], ...o,
   });
   return { h, me, log, placed, walks, run, screen, closest: () => closest };
 }
@@ -805,6 +811,7 @@ function country(l: Land) {
     return c.run(clearNest(h, {
       target: l.nest, maxSeconds: 420, charted: [{ ...l.nest, worm: false }], read, now: c.now, sleep: c.sleep, note: (s) => notes.push(`${(c.now() / 1000).toFixed(1)} ${s}`),
       screen: async () => ({ box: { x1: me.x - 40, y1: me.y - 33, x2: me.x + 40, y2: me.y + 33 }, nests: all().filter((n) => Math.abs(n.x - me.x) <= 40 && Math.abs(n.y - me.y) <= 33), turrets: placed, acid: [] }),
+      research: async () => [],
       around: async () => (l.others ?? []).map((n) => ({ x: n.x, y: n.y, worm: n.worm })),
       way: async (from, to, foes) => {
         searches++;
@@ -973,4 +980,569 @@ test('turrets are loaded with piercing when the bag holds 5, else with what the 
     assert.equal(loaded[0], want);
   }
   assert.deepEqual(lacking(combat({ magazines: MIN_AMMO - 30, spare: 30 }), MIN_TURRETS), []);
+});
+
+test('a place out of worm reach that cannot be walked to is tried twice, then another, and the answer names it', async () => {
+  const w = inReach(), tries: string[] = [];
+  const walk = w.h.walkTo;
+  let first: { x: number; y: number } | undefined;
+  w.h.walkTo = async (to, ...a) => {
+    first ??= { ...to };
+    tries.push(`${Math.round(to.x)},${Math.round(to.y)}`);
+    return span(to, first) < 4 ? { ok: false, reason: 'stuck near water' } : walk(to, ...a);
+  };
+  const r = await w.run(); // refused at the start: the only walks are the step out
+  assert.ok(w.out() > 31, String(w.out()));
+  assert.equal(tries.filter((t) => t === tries[0]).length, 2, tries.join(' '));
+  assert.equal(tries.length, 3, tries.join(' '));
+  assert.ok(r.reason.includes(`could not walk to ${tries[0]} out of worm reach (stuck near water)`), r.reason);
+});
+
+test('a turret spot that cannot be walked to is left after two tries, for the whole call, and named', async () => {
+  const w = world([spawner(100)]), stands: string[] = [];
+  const walk = w.h.walkTo;
+  let first: { x: number; y: number } | undefined;
+  w.h.walkTo = async (to, tolerance, ms, detours, round) => {
+    if (tolerance === 2 && ms === 8000) {
+      first ??= { ...to };
+      stands.push(`${to.x.toFixed(1)},${to.y.toFixed(1)}`);
+      if (span(to, first) < 0.1) return { ok: false, reason: 'stuck near water' };
+    }
+    return walk(to, tolerance, ms, detours, round);
+  };
+  const r = await w.run();
+  assert.equal(stands.filter((s) => s === stands[0]).length, 2, stands.join(' '));
+  assert.ok(stands.some((s) => s !== stands[0]) && w.placed.length > 3, 'other spots were taken');
+  assert.match(r.reason, /turret spots not reached: 82,0 \(stuck near water\)/);
+});
+
+test('a turret that does not take its magazines is named after two tries', async () => {
+  const w = world([spawner(100)]);
+  w.h.insertInto = async () => ({ ok: false, reason: 'nothing went in' });
+  const r = await w.run();
+  assert.match(r.reason, /the turret at \d+,-?\d+ could not be loaded \(nothing went in\)/);
+});
+
+test('turret spots that all take long to fail: the call still ends in time, out of worm reach', async () => {
+  const c = clock(), w = world([worm(100, 0, 'medium-worm-turret')]);
+  w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 20 - w.placed.length }, { name: 'piercing-rounds-magazine', count: 500 }] });
+  const walk = w.h.walkTo;
+  w.h.walkTo = async (to, tolerance, ms, detours, round) => {
+    if (tolerance === 2 && ms === 8000) { w.me.x = 74.5; w.me.y = 0; await c.sleep(7000); return { ok: false, reason: 'stuck' }; } // inside its reach
+    await c.sleep(300);
+    return walk(to, tolerance, ms, detours, round);
+  };
+  let after = 0;
+  const r = await c.run(w.run({
+    maxSeconds: 100, now: c.now, sleep: c.sleep, around: async () => [],
+    read: async () => { await c.sleep(20); after = Math.max(after, Math.hypot(100 - w.me.x, w.me.y) < 31 ? c.now() : 0); return combat({ position: { ...w.me }, magazines: 900, armour: 'heavy-armor' }); },
+  }));
+  assert.match(r.reason, /time is over/);
+  assert.ok(after > 50_000, `it did stand in reach, until ${after}`);
+  assert.ok(after < 75_000, `in reach until ${after}`); // 100 s less the 35 to pack up, and the walk under way
+  assert.ok(c.now() < (100 + 45) * 1000, String(c.now()));
+});
+
+test('a stop ends a wait at once and the body is out of worm reach before the caller gives the call up', async () => {
+  const w = inReach(), stop = new AbortController();
+  let shooting = false, looks = 0;
+  w.h.key = async (_k, d) => { shooting = d; };
+  w.h.walkTo = async (to, tolerance = 0.5) => { // a player's speed, a third of it while shooting
+    for (let d = span(w.me, to); d > tolerance; d = span(w.me, to)) {
+      if (runningSignal()?.aborted && !inCleanup()) return { ok: false };
+      const k = Math.min(1, (shooting ? 0.03 : 0.09) / d);
+      w.me.x += (to.x - w.me.x) * k; w.me.y += (to.y - w.me.y) * k;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    return { ok: true };
+  };
+  const at = { t: 0 };
+  const s = await stoppable((signal) => w.run({
+    signal, now: Date.now, sleep: (ms) => new Promise((r) => setTimeout(r, stop.signal.aborted ? ms : 60_000).unref()), // the wait under way is a long one
+    screen: async () => { const x = await w.screen(); return { ...x, box: { ...x.box, y1: -20, y2: 20 } }; }, // it zooms out and waits after each notch
+    read: async () => { if (++looks === 1) setTimeout(() => { at.t = Date.now(); stop.abort(new Cancelled('shutdown')); }, 100); return combat({ position: { ...w.me }, magazines: 900, armour: 'heavy-armor' }); },
+    charted: [{ x: 100, y: 0, worm: false }],
+  }), { hands: {}, limitMs: 20_000, signals: [stop.signal] });
+  assert.equal(s.settled, true, 'it came to its end by itself');
+  assert.ok(Date.now() - at.t < SETTLE_MS, `${Date.now() - at.t} ms`);
+  assert.ok(w.out() > 31, String(w.out()));
+});
+
+/** A wave of small biters 20 tiles off once four turrets stand and the assault runs: `over` more than the body and the turrets by it stand. */
+async function waved(over: number, health: (since: number) => number = () => 250, researched: string[] = []) {
+  const power = firepower(researched);
+  const w = world([spawner(100)]), notes: string[] = [];
+  let since = 0, at: number | undefined;
+  const r = await w.run({
+    maxSeconds: 120, research: async () => researched,
+    note: (l) => { notes.push(l); if (l.startsWith('wave')) at ??= since; },
+    read: async () => {
+      const c = combat({ position: { ...w.me }, magazines: 200, health: at === undefined ? 250 : health(since - at) });
+      if (w.placed.length < 4 || ++since > 40) return c;
+      const count = capacity(combat()) * power.body + 5 * power.turret * w.placed.filter((t) => span(t, w.me) <= 14).length + over;
+      return { ...c, enemies: [{ name: 'small-biter', kind: 'unit', count, nearest: { x: w.me.x, y: w.me.y - 20 }, distance: 20 }] };
+    },
+  });
+  return { r, w, wave: notes.findIndex((l) => l.startsWith('wave')), notes };
+}
+
+test('a wave in the assault: exactly what the body and the turrets by it stand is fought on the spot, one more behind the turrets', async () => {
+  assert.equal((await waved(0)).wave, -1);
+  const { r, w, wave, notes } = await waved(1);
+  assert.ok(wave >= 0, notes.join('\n'));
+  assert.match(notes[wave]!, /to [3-9] turrets/);
+  const next = notes.slice(wave + 1).find((l) => !l.startsWith('load'))!;
+  const at = Number(/me=(-?\d+)/.exec(next)![1]) + 100, front = Math.max(...w.placed.map((t) => t.x));
+  assert.ok(at < front - 5, `it stood at ${at}, the foremost turret at ${front}`);
+  assert.doesNotMatch(r.reason, /a wave/, 'it held: the assault went on');
+});
+
+test('a wave that the turrets do not hold: out of the fight, home, no turret fetched under teeth', async () => {
+  const { r, w } = await waved(1, (since) => (since > 5 ? 90 : 250));
+  assert.match(r.reason, /broke off: a wave of \d+ biters came, more than \d+ turrets there held/);
+  assert.equal(r.turrets_back, 0);
+  assert.equal(r.left_standing.length, w.placed.length);
+  assert.deepEqual([w.me.x, w.log.filter((l) => l.startsWith('Space')).at(-1)], [0, 'Space up']);
+});
+
+/** Six turrets of the team beside the first group, seen loaded, that are gone 5 looks into the assault; 5 looks later a wave comes. */
+test('turrets that are gone from the screen are not counted as cover for a wave', async () => {
+  const w = world([spawner(100)]), notes: string[] = [], team = Array.from({ length: 6 }, (_, i) => ({ x: 62 + 3 * (i % 2), y: 3 * (i >> 1) - 3 }));
+  let since = 0, standing = 0;
+  await w.run({
+    maxSeconds: 120,
+    note: (l) => { notes.push(l); if (l.startsWith('wave')) standing ||= w.placed.length; },
+    screen: async () => ({ ...(await w.screen()), turrets: [...w.placed, ...(since < 5 ? team : [])] }),
+    read: async () => {
+      if (w.placed.length >= 4) since++;
+      const c = combat({ position: { ...w.me }, magazines: 200, turrets: [...w.placed, ...(since < 5 ? team : [])].map((t) => ({ ...t, loaded: true })) as never });
+      return since < 10 || since > 40 ? c : { ...c, enemies: [{ name: 'small-biter', kind: 'unit', count: 200, nearest: { x: w.me.x, y: w.me.y - 20 }, distance: 20 }] };
+    },
+  });
+  const to = /to (\d+) turrets/.exec(notes.find((l) => l.startsWith('wave')) ?? '');
+  assert.ok(to, notes.join('\n'));
+  assert.ok(+to[1]! > 0 && +to[1]! <= standing, `${to[0]}, ${standing} stand`);
+});
+
+test('a wave from the home side with the turrets in reach of a medium worm: the body waits out of its reach', async () => {
+  for (const off of [25, 18.4]) {
+    const w = world([worm(100, 0, 'medium-worm-turret'), spawner(110)]), notes: string[] = [], waits: number[] = [];
+    const team = Array.from({ length: 8 }, (_, i) => ({ x: 100 - off + (i % 2 ? 1 : -1), y: 3 * (i >> 1) - 4.5 }));
+    w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 20 - w.placed.length }, { name: 'piercing-rounds-magazine', count: 400 }] });
+    let since = 0, waved = false;
+    await w.run({
+      maxSeconds: 200,
+      note: (l) => { notes.push(l); if (l.startsWith('wave')) waved = true; },
+      screen: async () => ({ ...(await w.screen()), turrets: [...w.placed, ...team] }),
+      read: async () => {
+        const c = combat({ position: { ...w.me }, magazines: 900, armour: 'heavy-armor', turrets: team.map((t) => ({ ...t, loaded: true })) as never });
+        if (!notes.some((l) => l.startsWith('at stand')) || ++since > 30) return c;
+        if (waved) waits.push(Math.hypot(100 - w.me.x, w.me.y));
+        return { ...c, enemies: [{ name: 'small-biter', kind: 'unit', count: 300, nearest: { x: w.me.x - 20, y: w.me.y }, distance: 20 }] };
+      },
+    });
+    assert.match(notes.find((l) => l.startsWith('wave')) ?? notes.join('\n'), /to ([89]|1\d) turrets/);
+    assert.ok(waits.length > 0 && Math.min(...waits) > 31, `turrets at ${off}: ${waits.map(Math.round)}`);
+    assert.ok(waits[0]! <= off + 18, `it waits by its turrets at ${off}, not where it was: ${waits[0]}`);
+  }
+});
+
+test('a wave that is not held: the answer counts the cover still standing and the turrets that went down, not those wanted', async () => {
+  for (const eaten of [0, 1]) {
+    const w = world([spawner(100)]);
+    let cover = 0, wanted = 0, put = 0, refused = 0;
+    const place = w.h.place;
+    w.h.place = async (...a) => { if (cover && put === 2) { refused++; return { ok: false, reason: 'cannot build there' }; } if (cover) put++; return place(...a); };
+    const lost = () => refused >= 10; // the last of its tries
+    const r = await w.run({
+      maxSeconds: 120,
+      note: (l) => { const m = /^wave .* to (\d+) turrets and (\d+)/.exec(l); if (m && !cover) { cover = +m[1]!; wanted = +m[2]!; } },
+      screen: async () => ({ ...(await w.screen()), turrets: w.placed.slice(lost() ? eaten : 0) }),
+      read: async () => {
+        const c = combat({ position: { ...w.me }, magazines: 200, health: lost() ? 90 : 250 });
+        return w.placed.length < 4 ? c : { ...c, enemies: [{ name: 'small-biter', kind: 'unit', count: 300, nearest: { x: w.me.x, y: w.me.y - 20 }, distance: 20 }] };
+      },
+    });
+    assert.ok(cover > 0 && wanted > 2, `${cover} and ${wanted}`);
+    assert.equal(Number(/more than (\d+) turrets there held/.exec(r.reason)?.[1]), cover - eaten + 2, r.reason);
+  }
+});
+
+test('20 turrets out, and each comes up only at the second try: all come back', async () => {
+  const real = [spawner(100)], w = world(real), tried = new Set<unknown>();
+  const left = Array.from({ length: 20 }, (_, i) => ({ x: 50 + 3 * (i % 5), y: 3 * (i >> 2) - 6 + (i % 5) / 10 }));
+  w.placed.push(...left);
+  w.h.pickUpEntity = async (e) => {
+    const i = w.placed.indexOf(e.position);
+    if (i < 0 || !tried.has(e.position)) { tried.add(e.position); return { ok: false, reason: 'missed' }; }
+    w.placed.splice(i, 1);
+    return { ok: true };
+  };
+  const r = await w.run({ again: { left }, maxSeconds: 600, screen: async () => { if (w.placed.length > 20) real.length = 0; return w.screen(); } });
+  assert.equal(r.cleared, true, r.reason);
+  assert.deepEqual([r.left_standing, r.turrets_lost], [[], 0], r.reason);
+  assert.ok(r.turrets_back >= 20, String(r.turrets_back));
+});
+
+const levels = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}-${i + 1}`);
+const UPGRADED = [...levels('physical-projectile-damage', 5), ...levels('weapon-shooting-speed', 4)];
+
+test('firepower: the levels finished add up, turrets gain by both damage bonuses, the body less than its shots', () => {
+  assert.deepEqual(firepower(['steel-axe']), { body: 1, turret: 1 });
+  const f = firepower(UPGRADED); // bullets +80%, turrets +80%, speed +80%
+  assert.ok(Math.abs(f.turret - 1.8 ** 3) < 1e-9 && Math.abs(f.body - 3.24 ** 0.7) < 1e-9, JSON.stringify(f));
+});
+
+test('damage upgrades raise what counts as a wave: exactly that much is fought on the spot, one more is not', async () => {
+  assert.equal((await waved(0, undefined, UPGRADED)).wave, -1);
+  assert.ok((await waved(1, undefined, UPGRADED)).wave >= 0);
+});
+
+test('the technology screen is looked at once, not with biters in sight, and a failed look stands in the answer', async () => {
+  const w = world([spawner(100)]);
+  w.h.bridge = {} as never;
+  let looks = 0;
+  const research = async () => { looks++; return UPGRADED; };
+  const near = { name: 'small-biter', kind: 'unit', count: 1, nearest: { x: 0, y: 30 }, distance: 30 };
+  await w.run({ research, read: async () => combat({ position: { ...w.me }, magazines: 120, enemies: w.me.x ? [] : [near] }) });
+  assert.equal(looks, 0);
+  w.me.x = w.me.y = 0;
+  await w.run({ research });
+  w.me.x = w.me.y = 0;
+  await w.run({ research });
+  assert.equal(looks, 1);
+  const r = await world([spawner(100)]).run({ research: async () => { throw new Error('it did not open'); } });
+  assert.match(r.reason, /the technology screen could not be read \(it did not open\): damage upgrades were not counted/);
+});
+
+/** Five medium biters come 20 tiles near for 6 looks of every 20 while the nest stands; it dies when `kills` looks were made with a turret in range. */
+async function endless(health: number, kills = 150) {
+  const real = [spawner(100)], w = world(real), notes: string[] = [];
+  let looks = 0, covered = 0;
+  const r = await w.run({
+    maxSeconds: 300, note: (l) => notes.push(l),
+    read: async () => {
+      const c = combat({ position: { ...w.me }, magazines: 900, health: looks > 60 ? health : 250 });
+      if (w.placed.some((t) => span(t, spawner(100)) <= 19) && ++covered >= kills) real.length = 0;
+      if (w.placed.length < 3 || !real.length || ++looks % 20 >= 6) return c;
+      return { ...c, enemies: [{ name: 'medium-biter', kind: 'unit', count: 5, nearest: { x: w.me.x, y: w.me.y - 20 }, distance: 20 }] };
+    },
+  });
+  return { r, waves: notes.filter((l) => l.startsWith('wave')).length, notes };
+}
+
+test('endless waves of 5 medium biters: after two held it stays in the assault, and the nest is cleared', async () => {
+  const { r, waves, notes } = await endless(250);
+  assert.equal(r.cleared, true, r.reason + notes.join('\n'));
+  assert.equal(waves, 2);
+});
+
+test('after two held waves it falls back again only below 60% health', async () => {
+  assert.equal((await endless(150, Infinity)).waves, 2);
+  assert.ok((await endless(149, Infinity)).waves > 2);
+});
+
+test('a wave with every turret gone, in reach of a medium worm: out of its reach in under 2 s, and only there turrets go down', async () => {
+  const w = world([worm(100, 0, 'medium-worm-turret'), spawner(110)]), notes: string[] = [], placedAt: number[] = [];
+  let t = 0, waveAt: number | undefined, inReach = 0, since = 0;
+  const reach = () => span(w.me, { x: 100, y: 0 });
+  w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 20 }, { name: 'piercing-rounds-magazine', count: 400 }] });
+  const place = w.h.place;
+  w.h.place = async (...a) => { if (waveAt !== undefined && since <= 40) placedAt.push(reach()); return place(...a); };
+  await w.run({
+    maxSeconds: 200, now: () => (t += 100),
+    note: (l) => { notes.push(l); if (l.startsWith('wave')) waveAt ??= t; },
+    screen: async () => ({ ...(await w.screen()), turrets: since ? [] : w.placed }),
+    read: async () => {
+      const c = combat({ position: { ...w.me }, magazines: 900, armour: 'heavy-armor' });
+      if (!since && !(notes.some((l) => l.startsWith('at stand')) && reach() < 27) || ++since > 40) return c;
+      if (waveAt !== undefined && reach() <= 30) inReach = t - waveAt;
+      return { ...c, enemies: [{ name: 'small-biter', kind: 'unit', count: 300, nearest: { x: w.me.x + 20, y: w.me.y }, distance: 20 }] };
+    },
+  });
+  assert.match(notes.find((l) => l.startsWith('wave')) ?? notes.join('\n'), /to 0 turrets and [1-9]/);
+  assert.ok(inReach < 2000, `${inReach} ms`);
+  assert.ok(placedAt.length > 0 && Math.min(...placedAt) > 30, placedAt.map(Math.round).join());
+});
+
+test('after a wave only the turrets not filled in the last minute take magazines', async () => {
+  for (const wait of [2000, FILLED_MS + 30_000]) { // 2 s: the fourth is loaded by then
+    const w = world([spawner(100)]), notes: string[] = [];
+    let t = 0, stood: number | undefined, seen = 0;
+    w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: w.placed.length >= 4 ? 0 : 6 }] }); // none left to add
+    await w.run({
+      maxSeconds: 200, now: () => (t += 100), note: (l) => notes.push(l),
+      read: async () => {
+        const c = combat({ position: { ...w.me }, magazines: 900 });
+        if (w.placed.length >= 4) stood ??= t;
+        if (stood === undefined || t < stood + wait || ++seen > 10) return c;
+        return { ...c, enemies: [{ name: 'small-biter', kind: 'unit', count: 200, nearest: { x: w.me.x, y: w.me.y - 20 }, distance: 20 }] };
+      },
+    });
+    const at = notes.findIndex((l) => l.startsWith('wave')), next = notes.findIndex((l, i) => i > at && l.startsWith('loop'));
+    assert.ok(at >= 0 && next > at, notes.join('\n'));
+    const fills = notes.slice(at, next).filter((l) => l.startsWith('load')).length;
+    if (wait > FILLED_MS) assert.ok(fills > 0, notes.slice(at, next).join('\n')); else assert.equal(fills, 0, notes.slice(at, next).join('\n'));
+  }
+});
+
+test('turrets seen gone stay forgotten when their place is off the screen again', async () => {
+  const w = world([spawner(100)]), notes: string[] = [], team = Array.from({ length: 6 }, (_, i) => ({ x: 33 + (i % 2), y: 3 * (i >> 1) - 3 }));
+  let since = 0, seen = 0, off = false;
+  const there = () => (since < 3 ? team : []);
+  await w.run({
+    maxSeconds: 120, note: (l) => notes.push(l),
+    screen: async () => ({ ...(await w.screen()), turrets: [...w.placed, ...there()] }),
+    read: async () => {
+      if (w.placed.length) since++;
+      off ||= notes.some((l) => l.startsWith('at stand')) && w.me.x > 73;
+      const c = combat({ position: { ...w.me }, magazines: 900, turrets: [...w.placed, ...there()].map((t) => ({ ...t, loaded: true })) as never });
+      if (!off || ++seen > 10) return c;
+      return { ...c, enemies: [{ name: 'small-biter', kind: 'unit', count: 200, nearest: { x: w.me.x + 20, y: w.me.y }, distance: 20 }] };
+    },
+  });
+  const to = Number(/to (\d+) turrets/.exec(notes.find((l) => l.startsWith('wave')) ?? notes.join('\n'))?.[1]);
+  assert.ok(to <= 4, `to ${to} turrets`);
+});
+
+/** A nest on the map as `charted`, and what really stands there: seen on the map from RECOUNT_AT, on the screen from 40 tiles. */
+function grown(charted: Nest[], real: Nest[], o: Partial<Parameters<typeof clearNest>[1]> = {}) {
+  const w = world(real, charted), counts: number[] = [];
+  const nearest = () => Math.min(...real.map((n) => Math.hypot(n.x - w.me.x, n.y - w.me.y)));
+  const target = { x: charted[0]!.x, y: 0 };
+  const recount = async () => { counts.push(nearest()); return { nests: real.map(({ name, ...n }) => n), box: { x1: target.x - 120, y1: -120, x2: target.x + 120, y2: 120 }, whole: true }; };
+  return { ...w, counts, run: () => w.run({ target, maxSeconds: 200, recount, way: async (_f, to) => ({ ok: true, points: [to] }) as never, around: async () => [], ...o }) };
+}
+const charted1: Nest[] = [{ x: 200, y: 0, worm: false }];
+const real5 = [spawner(200), spawner(206), spawner(206, 8), spawner(212), spawner(212, 8), worm(196, 0, 'big-worm-turret'), worm(196, 6, 'big-worm-turret'), worm(196, -6, 'small-worm-turret'), worm(202, -6, 'small-worm-turret'), worm(202, 12, 'small-worm-turret'), worm(196, 12, 'small-worm-turret')];
+
+test('a nest charted as 1 spawner that has grown to 5 and 6 worms is counted again before 65 tiles: home, nothing built, and it says what is there', async () => {
+  const w = grown(charted1, real5);
+  const r = await w.run();
+  assert.equal(w.counts.length, 1);
+  assert.ok(w.counts[0]! >= 65 && w.counts[0]! <= RECOUNT_AT, String(w.counts));
+  assert.match(r.reason, /the nest has grown: 5 spawners and 6 worms stand there now, the map showed 1 and 0; you lack: 14 more gun-turret/);
+  assert.deepEqual([r.spawners_left, r.worms_left, w.placed.length, w.me.x], [5, 6, 0, 0]);
+  assert.ok(w.closest() >= 60, String(w.closest()));
+});
+
+test('with the parts for medium worms it goes nearer, sees the big worm on the screen and is home without having been in its reach', async () => {
+  const w: ReturnType<typeof grown> = grown(charted1, real5, { read: async () => combat({ position: { ...w.me }, magazines: 1100, ammo: 'piercing-rounds-magazine', armour: 'heavy-armor' }), screen: async () => { // as wide as a 16:9 window
+    const s = await w.screen();
+    return { ...s, box: { ...s.box, x1: w.me.x - 58, x2: w.me.x + 58 }, nests: real5.filter((n) => Math.abs(n.x - w.me.x) <= 58) };
+  } });
+  w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 20 }] });
+  const r = await w.run();
+  assert.match(r.reason, /the nest has grown: 5 spawners and 6 worms \([^)]*2 big-worm-turret[^)]*\) stand there now.*too big: it has a big-worm-turret/);
+  assert.ok(w.closest() > 38 && w.me.x === 0 && !w.placed.length, String(w.closest()));
+});
+
+test('a nest that has grown past the kit is left alone, one the kit is enough for is gone on with as a large one', async () => {
+  const real = [spawner(200), spawner(206), spawner(212)];
+  const few = grown(charted1, real);
+  assert.match((await few.run()).reason, /the nest has grown: 3 spawners and 0 worms stand there now, the map showed 1 and 0; you lack: 2 more gun-turret .* 180 more firearm-magazine/);
+  assert.deepEqual([few.placed.length, few.me.x], [0, 0]);
+  const enough = grown(charted1, real);
+  enough.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 8 }] });
+  await clearNest(enough.h, { target: { x: 200, y: 0 }, maxSeconds: 200, charted: charted1, screen: enough.screen, sleep: async () => {}, research: async () => [], around: async () => [],
+    now: (() => { let t = 0; return () => (t += 100); })(), way: async (_f, to) => ({ ok: true, points: [to] }) as never,
+    recount: async () => ({ nests: real, box: { x1: 80, y1: -120, x2: 320, y2: 120 }, whole: true }), read: async () => combat({ position: { ...enough.me }, magazines: 300 }) });
+  assert.ok(enough.placed.length > 0 && Math.max(...enough.placed.slice(0, 5).map((p) => p.x)) <= 200 - 48, JSON.stringify(enough.placed.slice(0, 5)));
+});
+
+test('without armour a nest that has grown to 2 spawners is left alone, with the armour named', async () => {
+  const w: ReturnType<typeof grown> = grown(charted1, [spawner(200), spawner(206)], { read: async () => combat({ position: { ...w.me }, magazines: 120, armour: null }), armourTip: 'light-armor can be made now from 40 iron-plate' });
+  const r = await w.run();
+  assert.match(r.reason, /you lack: armour worn \(you wear none, and it has 2 spawners\): light-armor can be made now from 40 iron-plate/);
+  assert.equal(w.placed.length, 0);
+  assert.deepEqual([lacking(combat({ armour: null }), 6, nest(1)), lacking(combat({ armour: null }), 6, nest(2)).length], [[], 1]);
+});
+
+test('while a part of the nest lies under fog it is counted again every 10 tiles, at most 5 times, and a refusal says "at least"', async () => {
+  const deep = [spawner(200), spawner(206), ...real5.slice(2)];
+  for (const [view, most, said] of [[90, 1, /the nest has grown: 5 spawners and 6 worms/], [80, 3, /the nest has grown: at least [2-5] spawners/]] as const) {
+    const at: number[] = [];
+    const w: ReturnType<typeof grown> = grown(charted1, deep, {
+      read: async () => combat({ position: { ...w.me }, magazines: 500 }),
+      recount: async () => { at.push(Math.round(200 - w.me.x)); const seen = deep.filter((n) => n.x - w.me.x <= view); return { nests: seen.map(({ name, ...n }) => n), box: { x1: 80, y1: -120, x2: 320, y2: 120 }, whole: seen.length === deep.length }; },
+    });
+    const r = await w.run();
+    assert.match(r.reason, said, JSON.stringify(at));
+    assert.ok(at.length <= most && w.closest() >= 50 && w.me.x === 0, JSON.stringify([at, w.closest()]));
+  }
+  const foggy: number[] = [], one = grown(charted1, [spawner(200)], { recount: async () => { foggy.push(Math.round(200 - one.me.x)); return { nests: charted1, box: { x1: 80, y1: -120, x2: 320, y2: 120 }, whole: false }; } });
+  await one.run();
+  assert.ok(foggy.length >= 3 && foggy.length <= 5 && foggy.every((d, i) => !i || foggy[i - 1]! - d >= 9), String(foggy));
+});
+
+test('a count that fails twice ends the way in before 65 tiles', async () => {
+  let tries = 0;
+  const w = grown(charted1, real5, { recount: async () => { tries++; throw new Error('the map did not open'); } });
+  const r = await w.run();
+  assert.equal(tries, 2);
+  assert.match(r.reason, /could not be counted again from near \(the map did not open\)/);
+  assert.ok(w.closest() >= 65 && w.me.x === 0, String(w.closest()));
+});
+
+test('turned back at a start nearer than 60 tiles it walks on to 60 tiles from the nest, unless own turrets stand there', async () => {
+  for (const [turrets, end] of [[[], -11], [[-4, -2, 0].map((y) => ({ x: -4, y, loaded: true })), 0]] as const) {
+    const w = world([spawner(50), spawner(54), spawner(58)], [{ x: 50, y: 0, worm: false }]);
+    const r = await w.run({
+      target: { x: 50, y: 0 }, around: async () => [], read: async () => combat({ position: { ...w.me }, magazines: 120, turrets: turrets as never }),
+      screen: async () => { const s = await w.screen(); return { ...s, turrets: [...s.turrets, ...turrets] }; },
+    });
+    assert.match(r.reason, new RegExp(`the nest has grown: .*you walked back to ${end},0`));
+    assert.equal(w.me.x, end);
+  }
+});
+
+/** A wave of `count` medium biters that shows 44 tiles off when the body has come 60 tiles, runs at it and is gone `lasts` looks later. */
+async function waveOnTheWay(count: number, turrets: number, lasts = 12, health = 250, second = false) {
+  const w = world([spawner(200)]), notes: string[] = [], at: number[] = [];
+  let since = 0, stood: number | undefined;
+  w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: Math.max(0, turrets - w.placed.length) }] });
+  const hand: string[] = [];
+  w.h.pickUpEntity = async (e) => {
+    const i = w.placed.findIndex((p) => span(p, e.position) < 1);
+    if (i >= 0) w.placed.splice(i, 1);
+    hand.push(`up${since > lasts ? '' : ' in the wave'}`);
+    if (second && hand.length > 1 && hand.at(-2)!.startsWith('up')) { second = false; since = 0; hand.push('second wave'); } // when two are up
+    return { ok: i >= 0 };
+  };
+  const place = w.h.place;
+  w.h.place = async (i, p, o) => { hand.push('down'); at.push(w.me.x); return place(i, p, o); };
+  const r = await w.run({
+    target: { x: 200, y: 0 }, maxSeconds: 200, way: async (_f, to) => ({ ok: true, points: [to] }) as never, around: async () => [], note: (l) => notes.push(l),
+    read: async () => {
+      const c = combat({ position: { ...w.me }, magazines: 300 });
+      if (w.me.x < 60 || ++since > lasts) return c;
+      stood ??= w.me.x;
+      const d = Math.max(4, 48 - 4 * since);
+      return { ...c, health: since > 3 ? health : 250, enemies: [{ name: 'medium-biter', kind: 'unit', count, nearest: { x: w.me.x + d, y: 0 }, distance: d }] };
+    },
+  });
+  return { r, w, notes, at, hand, stood: stood! };
+}
+
+test('a wave on the way in, before any turret stands: turrets go down where the body is, and it goes on only when the wave is dead', async () => {
+  const { r, notes, at, stood } = await waveOnTheWay(6, 8); // 6 medium biters: fewer than a crowd, more than the body stands
+  assert.match(notes.find((l) => l.startsWith('wave of'))!, /to 0 turrets and [1-8] from the bag/);
+  assert.ok(at[0]! <= stood + 1, `first turret from ${at[0]}, the wave seen at ${stood}`);
+  assert.doesNotMatch(r.reason, /a wave/);
+});
+
+test('a second wave while the turrets of the first are picked up: no more come up, others go down', async () => { // so died the body that was alone at its first turret
+  const { hand } = await waveOnTheWay(12, 8, 12, 250, true);
+  const after = hand.slice(hand.indexOf('second wave') + 1);
+  assert.ok(hand.includes('second wave'), hand.join());
+  assert.ok(after.indexOf('down') >= 0 && after.indexOf('down') <= 1, after.join());
+  assert.ok(hand.filter((x) => x === 'up in the wave').length <= 1, hand.join());
+});
+
+test('a wave on the way in that is not held, or met without turrets: home, no step on', async () => {
+  for (const [turrets, health] of [[8, 80], [4, 80]] as const) {
+    const { r, w, stood } = await waveOnTheWay(30, turrets, 60, health);
+    assert.match(r.reason, /broke off: a wave of 30 biters came/);
+    assert.deepEqual([w.me.x, Math.max(...w.walks.map((s) => s.x)) <= stood + 1], [0, true], JSON.stringify([stood, w.walks.map((s) => Math.round(s.x))]));
+  }
+});
+
+const foes = (name: string, distance: number, me: P, count = 3): Combat['enemies'] => [{ name, kind: 'unit', count, nearest: { x: me.x + distance, y: me.y }, distance }];
+
+test('a big biter, a medium or a big spitter seen: no nest is started any more, and the reason names it and what helps; a medium biter is none', async () => {
+  for (const name of ['big-biter', 'medium-spitter', 'big-spitter', 'behemoth-biter']) {
+    const w = world([spawner(100)]);
+    w.h.bridge = {} as never; // the client: what it saw outlives the call
+    noteKinds(w.h.bridge, combat({ enemies: foes(name, 50, w.me) }));
+    const r = await w.run();
+    assert.match(r.reason, new RegExp(`^not started: too strong: ${name} seen .*piercing-rounds-magazine.*flamethrower turrets.*tank or artillery`));
+    assert.deepEqual([w.placed.length, w.walks.length, r.cleared], [0, 0, false]);
+  }
+});
+
+test('the kinds seen are kept by surface, worms and spawners are none, and another game forgets them', () => {
+  const me = { x: 0, y: 0 }, client = {};
+  for (const name of ['small-biter', 'medium-biter', 'small-spitter']) noteKinds(client, combat({ surface: 'nauvis', enemies: foes(name, 5, me) }));
+  noteKinds(client, combat({ surface: 'nauvis', enemies: [{ ...foes('big-worm-turret', 5, me)[0]!, kind: 'turret' }] }));
+  assert.deepEqual(seenKinds(client, 'nauvis'), ['small-biter', 'medium-biter', 'small-spitter']);
+  assert.equal(tooStrong(client, 'nauvis'), undefined);
+  noteKinds(client, combat({ tick: 900, surface: 'nauvis', enemies: foes('big-biter', 5, me) }));
+  noteKinds(client, combat({ tick: 901, surface: 'nauvis' }));
+  assert.match(tooStrong(client, 'nauvis')!, /big-biter/);
+  assert.equal(tooStrong(client, 'gleba'), undefined);
+  noteKinds(client, combat({ tick: 5, surface: 'nauvis' }));
+  assert.equal(tooStrong(client, 'nauvis'), undefined, 'another game: its clock is behind');
+});
+
+test('none seen before: at the first sight on the way in it turns back, nothing built, and the next call does not start', async () => {
+  const w = world([spawner(150), spawner(156)], [{ x: 150, y: 0, worm: false }, { x: 156, y: 0, worm: false }]);
+  w.h.bridge = {} as never;
+  let far = 0;
+  const go = () => w.run({ target: { x: 150, y: 0 }, maxSeconds: 200, way: async (_f, to) => ({ ok: true, points: [to] }) as never, around: async () => [], read: async () => {
+    far = Math.max(far, w.me.x);
+    return combat({ position: { ...w.me }, magazines: 120, enemies: 150 - w.me.x <= 85 ? foes('medium-spitter', 150 - w.me.x, w.me) : [] });
+  } });
+  const r = await go();
+  assert.match(r.reason, /^broke off: too strong: medium-spitter/);
+  assert.deepEqual([w.placed.length, home(w)], [0, true]);
+  assert.ok(far <= 100, `it came to ${far}`);
+  assert.match((await go()).reason, /^not started: too strong: medium-spitter/);
+});
+
+test('first seen in the assault: no further turret goes down, those that stand are fetched, and it goes home', async () => {
+  const w = world([spawner(100)]);
+  let seen = false, then = 0, fetched = 0;
+  const pick = w.h.pickUpEntity;
+  w.h.pickUpEntity = async (e) => { fetched++; return pick(e); };
+  const r = await w.run({ maxSeconds: 200, read: async () => {
+    if (w.placed.length >= 4 && !seen) { seen = true; then = w.placed.length; }
+    return combat({ position: { ...w.me }, magazines: 200, enemies: seen && w.me.x > 40 ? foes('big-biter', 30, w.me, 1) : [] });
+  } });
+  assert.match(r.reason, /^broke off: too strong: big-biter/);
+  assert.deepEqual([w.placed.length, home(w)], [then, true]);
+  assert.ok(fetched >= 1, 'turrets were picked up');
+});
+
+test('baiting stops below 60% health, not at it, and when an enemy too strong is seen: back behind the turrets and home', async () => {
+  const baits = async (health: number, enemy?: string) => {
+    const w = large(), steps: string[] = [];
+    let baiting = false;
+    const r = await w.run({
+      note: (l) => { if (l.startsWith('group stands')) baiting = true; if (l.startsWith('bait')) steps.push(l); },
+      read: async () => combat({ position: { ...w.me }, magazines: 300, health: baiting ? health : 250, enemies: baiting && enemy ? foes(enemy, 40, w.me) : [] }),
+    });
+    return { r, w, steps };
+  };
+  const hurt = await baits(149);
+  assert.match(hurt.r.reason, /^broke off: too hurt to draw more biters \(health 149 of 250\)/);
+  assert.deepEqual([hurt.steps, hurt.w.placed.length, home(hurt.w)], [[], 6, true]);
+  assert.ok((await baits(150)).steps.length > 1, 'at exactly 60% it goes on');
+  const strong = await baits(250, 'big-spitter');
+  assert.match(strong.r.reason, /^broke off: too strong: big-spitter/);
+  assert.deepEqual([strong.steps, home(strong.w)], [[], true]);
+});
+
+test('biters too strong that run at the body at the first sight: turrets go down there, and it turns back when they are dead; the same on the walk home', async () => {
+  for (const later of [false, true]) {
+    const w = world([spawner(150)], [{ x: 150, y: 0, worm: false }]), notes: string[] = [];
+    w.h.bridge = {} as never;
+    w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: Math.max(0, 20 - w.placed.length) }] });
+    let off = 60, sent = false, builtAt = 0;
+    const place = w.h.place;
+    w.h.place = async (i, at, o) => { builtAt ||= off; return place(i, at, o); };
+    const r = await w.run({
+      target: { x: 150, y: 0 }, maxSeconds: 300, way: async (_f, to) => ({ ok: true, points: [to] }) as never, around: async () => [], note: (l) => notes.push(l),
+      read: async () => {
+        if (150 - w.me.x > 90 && !sent) return combat({ position: { ...w.me }, magazines: 200 });
+        sent = true;
+        // they stand 50 tiles off, seen, until the body has turned back (later) or run at once
+        if (!later || notes.some((l) => l.startsWith('way out'))) off = Math.max(6, off - 3);
+        const alive = w.placed.length < 3 || off > 6;
+        return combat({ position: { ...w.me }, magazines: 200, enemies: alive ? foes('big-biter', off, w.me, 6) : [] });
+      },
+    });
+    assert.match(r.reason, /^broke off: too strong: big-biter/, String(later));
+    assert.ok(w.placed.length >= 3 && builtAt > 20, `later ${later}: ${w.placed.length} turrets, the first with them ${builtAt} tiles off\n${notes.join('\n')}`);
+    assert.ok(home(w));
+  }
 });

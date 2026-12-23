@@ -4,19 +4,20 @@ import assert from 'node:assert/strict';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Player } from '../../../rig/src/player.ts';
 import { noBoardHands } from '../../src/hands-guard.ts';
-import { armourAdvice, begun, nestTool } from '../../src/nest-tool.ts';
+import { armourAdvice, begun, nestTool, oldSight } from '../../src/nest-tool.ts';
+import { LIMIT_KIT, noteSight, OLD_SIGHT_MS } from '../../../rig/src/routines/clear-nest.ts';
 
 /** The real Player over a bridge that answers the three senses: the map (no names), the screen (entity names) and combat. */
-function hands(map: { x: number; y: number; worm: boolean }[], screen: { x: number; y: number; worm: boolean; name: string }[], turrets: { x: number; y: number }[] = []) {
+function hands(map: { x: number; y: number; worm: boolean }[], screen: { x: number; y: number; worm: boolean; name: string }[], turrets: { x: number; y: number }[] = [], { fresh = true, armour = 'light-armor' as string | null, heavy = true, inventory = [] as { name: string; count: number }[], enemies = [] as unknown[] } = {}) {
   const bridge = { raw: async (r: any) => {
     const code = JSON.stringify(r);
-    const out = code.includes('polluted') ? { nests: map, own: [], polluted: [], turrets }
-      : code.includes('acid') ? { box: { x1: -60, y1: -40, x2: 60, y2: 40 }, nests: screen, turrets, acid: [] }
-      : { tick: 1, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 120, loadedSlot: 1, selectedSlot: 1, spare: 0 };
+    const out = code.includes('A.places') ? Array(600).fill(fresh) : code.includes('polluted') ? { nests: map, own: [], polluted: [], turrets }
+      : code.includes('crafting_queue_size') ? { guns: [false, false, false], ammo: [false, false, false], armor: armour ?? false, selected: 1, known: { gun: true, armor: heavy }, queued: [] } : code.includes('acid') ? { box: { x1: -60, y1: -40, x2: 60, y2: 40 }, nests: screen, turrets, acid: [] }
+      : { tick: 1, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 120, loadedSlot: 1, selectedSlot: 1, spare: 0, armour, enemies };
     return { ok: true, result: JSON.stringify(out) };
   }, close() {} };
   const p = new Player(bridge as never, 't');
-  Object.assign(p, { closeMap: async () => ({ ok: true }), self: async () => ({ inventory: [{ name: 'gun-turret', count: 6 }] }) });
+  Object.assign(p, { closeMap: async () => ({ ok: true }), self: async () => ({ inventory: [{ name: 'gun-turret', count: 6 }, ...inventory] }) });
   const rect = { left_top: { x: -200, y: -200 }, right_bottom: { x: 200, y: 200 } };
   return noBoardHands(Object.assign(p, { looks: { p, map: async () => ({ ok: true, value: { rect } }) } }) as never);
 }
@@ -97,16 +98,58 @@ test('a call that breaks off remembers what stands out there; a turret fetched s
 });
 
 test('dry run names the way and the armour: none worn, and the steel for heavy armour', async () => {
-  const r = await dry(hands([{ x: 30, y: 0, worm: false }], []), 30);
+  const r = await dry(hands([{ x: 30, y: 0, worm: false }], [], [], { armour: null }), 30);
   assert.equal(r.biters_seen, 0);
   assert.match(r.way, /^direct/);
-  assert.match(r.armour, /no armour: call gear_up/);
+  assert.deepEqual([r.armour, r.lacking], ['heavy-armor can be made now from 100 copper-plate and 50 steel-plate (the bag lacks 100 copper-plate and 50 steel-plate): call gear_up; light-armor (40 iron-plate) is enough where no medium worm stands: craft it and put it on', []]); // one spawner: advice only
   assert.match(armourAdvice(null, 50)!, /carry the steel: call gear_up first/);
   assert.match(armourAdvice('light-armor', 50)!, /gear_up/);
   assert.equal(armourAdvice('light-armor', 49), undefined);
   assert.equal(armourAdvice('heavy-armor', 500), undefined);
 });
 
+test('without armour and with 2 spawners it refuses, dry or not, and names the armour that can be made now and its parts', async () => {
+  const nests = [30, 36].map((x) => ({ x, y: 0, worm: false }));
+  const inventory = [{ name: 'copper-plate', count: 100 }, { name: 'steel-plate', count: 40 }];
+  const d = await dry(hands(nests, [], [], { armour: null, inventory }), 30);
+  assert.deepEqual([d.lacking, d.advice], [['armour worn (you wear none, and it has 2 spawners)'], 'get what is lacking first']);
+  assert.match(d.armour, /^heavy-armor can be made now from 100 copper-plate and 50 steel-plate \(the bag lacks 10 steel-plate\): call gear_up; light-armor \(40 iron-plate\) is enough where no medium worm stands: craft it and put it on$/);
+  for (const [heavy, said] of [[true, /not started, you lack: armour worn .*2 spawners\): heavy-armor can be made now from 100 copper-plate and 50 steel-plate/], [false, /light-armor can be made now from 40 iron-plate \(the bag lacks 40 iron-plate\): craft it and put it on \(heavy-armor is not researched\)/]] as const) {
+    const h = hands(nests, nests.map((n) => ({ ...n, name: 'biter-spawner' })), [], { armour: null, heavy, inventory });
+    Object.assign(h, { closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), looks: { ...(h as any).looks, changed() {}, memory: { invalidate() {}, recall() {} } } });
+    assert.match((await nestTool().run(h, { x: 30, y: 0, max_seconds: 240, dry_run: false }) as any).reason, said);
+  }
+  assert.deepEqual((await dry(hands(nests, []), 30)).lacking, [], 'light armour is armour');
+});
+
+test('dry run: a sight over 10 minutes old, or of unknown age, is said and asks for the parts of the biggest size; at 10 minutes it does not', async () => {
+  const nests = [{ x: 30, y: 0, worm: false }], h = hands(nests, [], [], { fresh: false }), bridge = (h as any).looks.p.bridge;
+  const unknown = await dry(h, 30);
+  assert.match(unknown.sight, /when it was last seen is not known: it may have grown/);
+  assert.deepEqual(unknown.bring, LIMIT_KIT);
+  assert.match(unknown.lacking.join('; '), /14 more gun-turret.*980 more magazines.*400 more piercing.*heavy-armor worn/);
+  assert.match(unknown.advice, /biggest nest this takes.*go to 50 tiles from it and call dry_run again/);
+  noteSight(bridge, nests, Date.now() - OLD_SIGHT_MS - 5 * 60_000);
+  assert.match((await dry(h, 30)).sight, /last seen 15 minutes ago: it may have grown/);
+  noteSight(bridge, nests, Date.now() - OLD_SIGHT_MS + 5000);
+  const young = await dry(h, 30);
+  assert.deepEqual([young.sight, young.bring, young.lacking], [undefined, { turrets: 4, magazines: 80 }, []]);
+  assert.deepEqual([oldSight(OLD_SIGHT_MS), typeof oldSight(OLD_SIGHT_MS + 1)], [undefined, 'string']);
+  assert.equal((await dry(hands(nests, []), 30)).sight, undefined, 'in sight now');
+});
+
 test('the deadline leaves room for the walk home on top of the time given', () => {
   assert.equal(nestTool().deadlineSeconds!({ max_seconds: 420, dry_run: false }), 420 + 45 + 120);
+});
+
+test('dry run: a big biter, a medium or a big spitter on screen is named and the nest refused, also in the next calls when it is out of sight', async () => {
+  const enemies: unknown[] = [{ name: 'medium-spitter', kind: 'unit', count: 2, nearest: { x: 30, y: 0 }, distance: 30 }];
+  const h = hands([{ x: 30, y: 0, worm: false }], [], [], { enemies });
+  Object.assign(h, { closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), looks: { ...(h as any).looks, changed() {}, memory: { invalidate() {}, recall() {} } } });
+  assert.match((await dry(h, 30)).advice, /^do not: too strong: medium-spitter seen .*Instead hold the base/);
+  enemies.length = 0;
+  assert.match((await dry(h, 30)).advice, /^do not: too strong: medium-spitter/);
+  assert.match((await nestTool().run(h, { x: 30, y: 0, max_seconds: 240, dry_run: false }) as any).reason, /^not started: too strong: medium-spitter/);
+  enemies.push({ name: 'medium-biter', kind: 'unit', count: 2, nearest: { x: 30, y: 0 }, distance: 30 });
+  assert.match((await dry(hands([{ x: 30, y: 0, worm: false }], [], [], { enemies }), 30)).advice, /^go/, 'another client has seen none');
 });

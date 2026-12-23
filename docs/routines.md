@@ -19,7 +19,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
-| `clear_nest` | 9 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or with 1 medium worm up to 5 spawners and 3 small worms, 9 together; refuses bigger ones, see [clear_nest](#clear_nest) |
+| `clear_nest` | 12 | working until a big biter, a medium or a big spitter is seen, for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or up to 5 spawners, 4 small and 2 medium worms, 11 together, with the parts for medium worms; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `launch_rocket` | 2 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
@@ -680,7 +680,9 @@ Fights begun within 60 tiles and `clear_nest` walk their own way. Unit tested; n
 Destroys a small biter nest by turret creep (`rig/src/routines/clear-nest.ts`). Parameters:
 `x`, `y`, `max_seconds` (60 to 420), `dry_run`. It refuses without a loaded gun and the parts below,
 and on a big worm or a nest over every size: 5 spawners, 5 small worms and 8 together; or 4 spawners, 6 small worms and
-10 together; or, with 1 medium worm, 5 spawners, 3 small worms and 9 together (see [A medium worm](#a-medium-worm)). A nest of the second size only (4 spawners and 6 worms, say) asks for 20 turrets, 1100 magazines and a
+10 together; or 5 spawners, 4 small and 2 medium worms, 11 together (see [Medium worms](#medium-worms)). Without armour worn it refuses
+a nest with more than 1 spawner and names the armour that can be made now with its parts, light armour too.
+Once a big biter, a medium spitter or a big spitter has been seen it refuses every nest (see [Too strong an enemy](#too-strong-an-enemy)). A nest of the second size only (4 spawners and 6 worms, say) asks for 20 turrets, 1100 magazines and a
 submachine gun, also when going on. These count the whole base: what is within 40 tiles of `x`, `y` and all linked to it by gaps of up to 40. Worm sizes show
 only on screen, so they are checked on the way in, before anything is built. A first group of turrets goes down
 outside worm range, then one turret at a time inside range of the outermost worm or spawner.
@@ -689,10 +691,55 @@ outside worm range, then one turret at a time inside range of the outermost worm
 | --- | --- | --- |
 | Least to carry | 4 turrets, 80 magazines | turrets: spawners + worms + 4, at least 8; magazines: 40 a spawner + 20 a worm, at least 300. 5 spawners or 4 or more worms: 12, 400 and a submachine gun. The second size: 20, 1100 and a submachine gun. `dry_run` says it as `bring` |
 | First group | up to 3 turrets, 31 tiles out | up to 6 turrets loaded with 15, 52 tiles out |
-| Drawing the crowd | waits for what charges | steps forward up to 7 times, never nearer than 30 tiles, and back behind the group when biters come |
+| Drawing the crowd | waits for what charges | steps forward up to 7 times, never nearer than 30 tiles, and back behind the group when biters come. Before each step: below 60% health it stops and goes home |
 | Going forward | one turret 18 tiles from the target | at most 8 tiles past the foremost turret, so the others cover it; 4 on a target |
 | Steps back | below 40% health | below 60% health, behind the rearmost turret |
 | Gives up | too hurt, out of parts, out of time | the same, or half the turrets brought are lost |
+
+### Too strong an enemy
+
+Every look at the screen for enemies, by any tool, keeps the kinds seen, by surface (lost when the agent restarts). A big or behemoth
+biter, or a medium, big or behemoth spitter among them:
+
+| When | What it does |
+| --- | --- |
+| `dry_run` | `advice`: `do not: too strong: medium-spitter seen on this map, ...` and what helps instead |
+| At the start | `not started: too strong: ...`, no step is taken |
+| They run at the body on the way in or on the walk home | turrets go down where it stands as soon as they are seen to come, not at 20 tiles; it goes home when they are dead |
+| First seen on the way in, while baiting or in the assault | `broke off: too strong: ...`: no further turret goes at the nest; out of worm reach, behind loaded turrets while biters are within 24 tiles (at most 12 s), then home with the turrets it can fetch |
+
+Live on 2.1.25 (version 12), heavy armour, 20 turrets, 1100 magazines (400 piercing), damage and speed research 2, starting 100 tiles
+from the nest (the grown one 150). Biters as the spawners made them; at 0.6 small to big ones of both kinds, at 0.3 small and medium
+biters and small spitters:
+
+| Evolution | Nest | Big biter seen before | Result |
+| --- | --- | --- | --- |
+| 0.6 | 2 spawners, 1 small worm | no | turned back 3 of 3, health 250, never nearer than 56 tiles |
+| 0.6 | the same, grown to 5 spawners, 3 small and 1 medium worm since the map showed it | no | turned back 3 of 3, health 250, never nearer than 59 tiles |
+| 0.6 | 2 spawners, 1 small and 2 big worms | no | turned back 3 of 3, health 250, never nearer than 58 tiles |
+| 0.6 | the three | yes | not started: 3 of 3, 1 of 1 (grown), 3 of 3 |
+| 0.3 | 2 spawners, 1 small worm | no | cleared 3 of 3 in 97 to 116 s, no turret lost |
+
+Not safe: a wave sent at the body from 42 tiles on the way in, evolution 0.6, the same research, one run each:
+
+| Wave | Magazines | Result |
+| --- | --- | --- |
+| 6 big, 12 medium, 8 small biters | plain only | died: they arrive before three turrets are loaded |
+| 1 big, 3 medium, 4 small biters | plain only | died: turrets and gun with plain magazines did not kill the big biter |
+| the same, twice | 400 piercing | came home, lowest health 55, 4 turrets left standing |
+
+Figures with big biters under the waves below are from version 10, before this limit.
+
+### An old sight of the nest
+
+The map keeps what was last seen; a nest grows meanwhile. A player sees at least 64 and at most 96 tiles round itself.
+
+| When | What it does |
+| --- | --- |
+| `dry_run`, the nest not in sight for over 10 minutes or since an unknown time (a restart, or seen only by `look_threats`) | `sight` says how old it is and that it may have grown; `bring` and `lacking` are for the biggest size: 20 turrets, 1100 magazines of which 400 piercing, a submachine gun, heavy armour |
+| 74 tiles before the nearest of it | opens the map and counts again; while a part lies under fog again every 10 tiles, at most 5 times |
+| Over the sizes, or more than the kit it set out with is enough for | `broke off: the nest has grown: [at least] 5 spawners and 6 worms stand there now, the map showed 1 and 0; ...`; nothing is built, it walks back to the start, or on to 60 tiles from the nest when the start is nearer and no 3 own loaded turrets stand there |
+| The map cannot be read twice | `broke off: the nest could not be counted again from near` (unit tested only) |
 
 Getting there:
 
@@ -736,9 +783,43 @@ Biters met on the way (counted on the zoomed-out screen):
 crowd `bring` is at least 14 turrets and 500 magazines) and `armour` when none is worn or the steel for heavy
 armour is carried. After death the answer names where the remains lie and what was in them.
 
+A wave on the way in, before the first group stands: biters within 20 tiles, or within 60 and coming nearer, worth more than half
+of what the body stands. It stops where it is, or behind own loaded turrets it reaches first, and puts at least 4 turrets down, in a
+ring round the body, 3 at a time and 5 magazines each, shooting meanwhile. When the wave is dead it rests to 80% health (at most
+30 s), picks the turrets up, which another wave interrupts, and goes on. Not held, or at the 4th wave: `broke off`, and home.
+Live on 2.1.25, body alone in the open, waves sent at it from 42 tiles, 20 turrets, 900 magazines, one run each unless said:
+
+| Wave | Armour, research | Result |
+| --- | --- | --- |
+| 12 medium and 8 small, twice, then 7 at the nest | heavy, damage and speed 4 | cleared 3 of 3, 140 to 247 s, lowest health 103 to 123 |
+| 12 medium and 8 small | none, damage and speed 2 | died: 5 turrets stood, 3 of them loaded, 3.5 s after the first look at them |
+| 6 big, 17 medium and 17 small | heavy, damage and speed 4 | died: 4 turrets stood |
+
+3 loaded turrets take about 3.5 s, and medium biters run 42 tiles in 3 s: a wave like the last two is only survived beside turrets.
+
 No turret is put down when only the gun's 10 magazines are left. In a crowd, after 4 placements refused in a row
 it shoots what is near and moves 12 tiles towards home, at most twice, then ends (unit tested only). The time limit
 holds on the way in too.
+
+A wave during the assault: biters that come at the body (within 20 tiles, or within 45 and coming nearer) and are worth more, in
+small biters, than it stands with 5 more for each loaded own turret within 14 tiles. Bullet damage and shooting speed research
+count: with damage 5 and speed 4 the body stands 2.3 times as much and a turret 5.8 times. It drops what it does, goes behind the
+largest group of own loaded turrets it gets to before them, adds turrets from the bag when the group is too small (10 a turret,
+more with research), shoots until none is within 20 tiles, fills the turrets not filled in the last minute and goes on. With no
+such group, or none out of worm reach, it first walks to the nearest place no worm reaches and builds there. After 2 waves held
+with no worm or spawner killed in between it stays in the assault and leaves it for a wave only below 60% health. With no turrets, or under 40% health there:
+`broke off: a wave of ...`, and it walks home without fetching the turrets (unit tested only).
+The research is read off the technology screen (T) before it sets out, about 2 s, at most every 10 minutes and not with biters in
+sight; a failed look counts as no research and stands in the answer. Live on 2.1.25 (version 10): 6 big, 17 medium and 17 small
+biters sent at the body in the assault, evolution 0.6, heavy armour, 20 turrets, 900 magazines (400 piercing), damage 5 and
+speed 4, one run each:
+
+| Nest | Wave from | Cleared in | Lowest health | Turrets back |
+| --- | --- | --- | --- | --- |
+| 2 spawners, 1 small worm | the side | 136 s | 247 | 20 of 20 |
+| the same | home | 114 s | 250 | 20 of 20 |
+| 4 spawners, 1 medium and 3 small worms | the side | 245 s | 158 | 19 of 20 |
+| the same | home | 207 s | 191 | 17 of 20 |
 
 A call that runs out of time with a biter within 24 tiles first falls back behind loaded turrets (standing
 ones, or up to 8 set from the bag) and shoots until it is quiet, at most 12 s (unit tested only). It then picks up
@@ -753,8 +834,13 @@ If no first group can be stood, it tries 60 degrees to either side, then comes b
 not, it walks back to where it started, shooting what follows, and keeps shooting there until no biter is within 24
 tiles (at most 12 s). A chat line or low health makes it retreat; a chat line waits while a worm reaches the body or a biter is within 20
 tiles, and is otherwise told when the run ends. Every way out (chat, stop, error, time over, refusal) first walks out
-of the reach of every living worm plus 1 tile (at most 15 s; unit tested only). Death stops it and the turrets stay
-out. A stop from outside the tool (its deadline, shutdown) leaves only about 2 s of walking.
+of the reach of every living worm plus 1 tile (at most 15 s), shooting only what bites, as shooting slows the walk. Death stops
+it and the turrets stay out. The call keeps that time in hand, so the tool's deadline does not cut it off (unit tested only). A
+stop from outside (shutdown) leaves 2 s, about 16 tiles: from where it builds at a medium worm it was out of reach
+0.7 to 0.9 s after the stop (4 stops, live); from deeper inside a worm's reach it may not get out.
+
+A place it cannot walk to is tried twice, then another is taken; turret spots given up, places out of worm reach that
+could not be walked to and turrets that did not take magazines twice stand in the answer (unit tested only).
 
 To see worms in time it zooms out until the screen shows 33 tiles up and down (15 wheel notches from the client's
 usual zoom at 1280 x 720, still the game view, not the map) and zooms back afterwards. A screen that cannot show
@@ -776,7 +862,8 @@ health 250, window 1280 x 720:
 | Case | Result |
 | --- | --- |
 | 2 spawners and 3 small worms | cleared 3 of 3, 109 to 117 s, 4 or 5 turrets back, health never under 215, walked home |
-| The same through the agent tool | cleared, 4 turrets back, health never under 173 |
+| 2 spawners and a small worm 100 tiles away, light armour (version 11) | cleared 3 of 3, 127 to 130 s, all 6 turrets back, health never under 237 |
+| The first case through the agent tool | cleared, 4 turrets back, health never under 173 |
 | A medium worm 30 tiles north of the nest, not armed for it (version 8) | refused at the start, nothing built |
 | 3 spawners in a line, 35 tiles apart, aimed at the end one | refused at the start, no step taken |
 | 8 small biters set on the body as it walks home | all shot; health down to 152 |
@@ -818,19 +905,19 @@ Crowd, measured on 2.1.25: the same nest with 90 biters (6 medium) spread 40 til
 | 90 biters | cleared 4 of 4, 293 to 333 s, 1 to 6 turrets lost, 112 to 179 magazines used, health never under 170 |
 | 45 biters, 55 tiles, no base group | cleared 2 of 2, 230 and 253 s, 4 and 2 turrets lost, health never under 238 |
 
-### A medium worm
+### Medium worms
 
-It reaches 30 tiles and a gun turret 18, so the body builds inside its reach (25.6 tiles off).
+A medium worm reaches 30 tiles and a gun turret 18, so the body builds inside its reach (25.6 tiles off).
 
-| What | With a medium worm |
+| What | With 1 or 2 medium worms |
 | --- | --- |
-| To bring | 20 turrets, 900 magazines of which 400 piercing-rounds-magazine, a submachine gun, heavy armour or better worn. `dry_run` says it as `bring` and `lacking`; the same on a second call while the medium worm lives, turrets still standing there counted |
+| To bring | 20 turrets, 900 magazines of which 400 piercing-rounds-magazine, a submachine gun, heavy armour or better worn. `dry_run` says it as `bring` and `lacking`; the same on a second call while a medium worm lives, turrets still standing there counted, and for what is left of a nest over the first two sizes (5 spawners and 4 small worms) |
 | Order | the medium worm first, 6 turrets on it; piercing rounds go into the turrets while any are left |
 | Steps back | below 75% health, out of every worm's reach, until 95% |
 | Size seen only on arrival, not armed | `broke off: a medium-worm-turret there and you lack: ...`, nothing built |
 
-The map shows no worm sizes. A nest of 9 with 5 spawners whose worms were not yet seen is therefore gone to armed for a
-medium worm, and judged again on screen.
+The map shows no worm sizes. A nest of up to 11 with 5 spawners whose worms were not yet seen is therefore gone to armed for
+medium worms, and judged again on screen.
 
 Measured on 2.1.25: medium worm, 3 small worms, 4 spitter spawners, 1 biter spawner, 40 units (10 medium biters),
 evolution 0.39, 87 tiles away, heavy armour, physical damage 1 and 2, shooting speed 1 and 2, 20 turrets, 400 piercing
@@ -843,8 +930,15 @@ and 500 firearm magazines.
 A fifth run, with turrets loaded with the best magazine carried: cleared, 255 s, 3 lost, lowest 214.
 Big worms, modular armour, no armour and other mixes are not measured.
 
-With a second medium worm and a fourth small one (11 together) the body died in the one run that fought it (242 s,
-10 turrets lost), before it stepped back as early as now. So 2 medium worms are refused.
+5 spawners, 2 medium and 4 small worms, 40 units (10 medium biters), 100 tiles away, the rest as above:
+
+| Run | Result | Turrets lost | Lowest health |
+| --- | --- | --- | --- |
+| 1 | cleared, 258 s | 2 | 130 |
+| 2 | both medium worms dead, then broke off on a limit for small worms (since changed) and came home, 185 s | 5 | 134 |
+| 3 | cleared, 285 s | 5 | 236 |
+
+3 medium worms and big worms are refused.
 
 ## Arming from the team's stocks
 

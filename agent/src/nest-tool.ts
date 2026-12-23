@@ -3,7 +3,10 @@ import type { Looks } from '../../rig/src/looks.ts';
 import { readCombat } from '../../rig/src/combat.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { readThreats } from '../../rig/src/threats.ts';
-import { clearNest, bring, lacking, linkedBase, mergeNests, readScreen, tooBig, biters, CLEAR_NEST, PIERCING, MEDIUM_SPAWNERS, MEDIUM_SMALL, MEDIUM_WORMS, MEDIUM_NEST, MEDIUM_TURRETS, MEDIUM_AMMO, MEDIUM_PIERCING, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, HOME_MAX_MS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
+import { gearHandsOf, shortOf, ARMOR } from '../../rig/src/routines/gear-up.ts';
+import { loadGameData } from '../../rig/src/gamedata.ts';
+import type { Player } from '../../rig/src/player.ts';
+import { clearNest, bring, inSight, noteSight, sightAge, LIMIT_KIT, OLD_SIGHT_MS, ROUND, lacking, linkedBase, mergeNests, readScreen, tooBig, tooStrong, biters, CLEAR_NEST, PIERCING, MEDIUM_SPAWNERS, MEDIUM_SMALL, MEDIUM_WORMS, MEDIUM_NEST, MEDIUM_TURRETS, MEDIUM_AMMO, MEDIUM_PIERCING, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, HOME_MAX_MS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
 import { LINK_TILES } from '../../rig/src/threats.ts';
 import { dropNests, recallNests } from './threats-tool.ts';
 import { powerHands } from './hands-guard.ts';
@@ -36,7 +39,27 @@ export function armourAdvice(worn: string | null, steel: number): string | undef
     : `you wear no armour: call gear_up (heavy armour takes ${STEEL_FOR_ARMOUR} steel-plate and its research)`;
 }
 
-type Charted = { nests: Nest[]; own: { x: number; y: number }[]; standing: (t: { x: number; y: number }) => boolean };
+type Item = { name: string; count: number };
+/** The armour that can be made now, its parts and what of them the bag lacks. `heavy`: whether heavy armour is researched. */
+export function armourTip(heavy: boolean, bag: Item[], recipes = loadGameData().recipes): string {
+  const item = heavy ? ARMOR : 'light-armor', parts = (l: [string, number][]) => l.map(([name, n]) => `${n} ${name}`).join(' and ');
+  const short = Object.entries(shortOf(item, bag, recipes));
+  const light = parts((recipes['light-armor']?.ingredients ?? []).map((i) => [i.name, i.amount]));
+  return `${item} can be made now from ${parts((recipes[item]?.ingredients ?? []).map((i) => [i.name, i.amount]))}${short.length ? ` (the bag lacks ${parts(short)})` : ' (you carry them)'}: `
+    + (heavy ? `call gear_up; light-armor (${light}) is enough where no medium worm stands: craft it and put it on` : `craft it and put it on (${ARMOR} is not researched)`);
+}
+/** Said for a body without armour; nothing when it cannot be found out. */
+async function tipFor(h: Hands): Promise<string | undefined> {
+  try { return armourTip((await gearHandsOf((h.looks as unknown as Looks).p as Player).gear()).known.armor, (await h.self()).inventory); } catch { return undefined; }
+}
+/** How old the sight of the nest is, when it is over 10 minutes or not known. */
+export function oldSight(age: number | undefined): string | undefined {
+  if (age !== undefined && age <= OLD_SIGHT_MS) return undefined;
+  return `not in sight now, ${age === undefined ? 'and when it was last seen is not known' : `last seen ${Math.floor(age / 60_000)} minutes ago`}: it may have grown since`;
+}
+
+type Box = { x1: number; y1: number; x2: number; y2: number };
+type Charted = { nests: Nest[]; box: Box; /** No part of the base, nor the ground beside it, under fog. */ whole: boolean; own: { x: number; y: number }[]; standing: (t: { x: number; y: number }) => boolean };
 
 /** Open the map on the nest, read every worm, spawner and own turret it shows there, close it. */
 async function charted(h: Hands, x: number, y: number): Promise<Charted> {
@@ -48,10 +71,14 @@ async function charted(h: Hands, x: number, y: number): Promise<Charted> {
     recallNests(looks); // after a restart the fogged nests are only in the agent's memory
     const t = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
     const { left_top: a, right_bottom: b } = shown.value.rect;
+    const now = await inSight(looks.p.bridge, looks.p.name, t.nests);
+    noteSight(looks.p.bridge, t.nests.filter((_, k) => now[k]));
     const listed = (n: { x: number; y: number }) => t.nests.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5);
     dropNests(looks, (n) => n.x >= a.x && n.x < b.x && n.y >= a.y && n.y < b.y && !listed(n));
+    const beside = linkedBase(t.nests, { x, y }).flatMap((n) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ x: n.x + Math.cos(k * Math.PI / 4) * ROUND, y: n.y + Math.sin(k * Math.PI / 4) * ROUND })));
+    const whole = (await inSight(looks.p.bridge, looks.p.name, beside)).every(Boolean);
     // A turret left out there that the map does not show has been fetched; off the map nothing is known.
-    return { nests: t.nests, own: t.turrets, standing: (p) => p.x < a.x || p.x > b.x || p.y < a.y || p.y > b.y || t.turrets.some((u) => Math.hypot(u.x - p.x, u.y - p.y) < 1.5) };
+    return { nests: t.nests, whole, box: { x1: a.x, y1: a.y, x2: b.x, y2: b.y }, own: t.turrets, standing: (p) => p.x < a.x || p.x > b.x || p.y < a.y || p.y > b.y || t.turrets.some((u) => Math.hypot(u.x - p.x, u.y - p.y) < 1.5) };
   } finally {
     await h.closeMap().catch(() => {});
   }
@@ -64,14 +91,14 @@ const goingOn = (key: object, base: Nest[], standing: Charted['standing']) => {
   return b && base.some((n) => Math.hypot(n.x - b.at.x, n.y - b.at.y) <= NEST_RADIUS) ? { left: b.left.filter(standing) } : undefined;
 };
 
-/** The tool; interrupted tells when a chat line is waiting. */
-export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
+/** The tool; interrupted tells when a chat line is waiting; note, for tests, gets the routine's steps. */
+export const nestTool = (interrupted?: () => Promise<boolean>, note?: (line: string) => void): Tool => ({
   name: 'clear_nest',
   description:
     `Destroy a biter nest (at most ${MAX_SPAWNERS} spawners and ${MAX_WORMS} small worms, ${MAX_NEST} of both together; or up to ${WIDE_SPAWNERS} spawners and ${WIDE_WORMS} small worms, ${WIDE_NEST} together, with ${WIDE_TURRETS} gun-turret and ${WIDE_AMMO} firearm-magazine; or with a medium worm up to ${MEDIUM_SPAWNERS} spawners, ${MEDIUM_SMALL} small and ${MEDIUM_WORMS} medium worm, ${MEDIUM_NEST} together, with ${MEDIUM_TURRETS} gun-turret, ${MEDIUM_AMMO} magazines of which ${MEDIUM_PIERCING} piercing-rounds-magazine, a submachine-gun and heavy armor worn; counting all linked to the one aimed at; bigger ones and big worms it refuses) by turret creep and come back: puts gun turrets in range, loads them, shoots what charges, moves the turrets forward and picks them up after. On a nest of more than 2 spawners or 3 worms it first stands a group of turrets far out and draws the biters onto it. ` +
     'With about 10 biters or more on the way it stands a group of turrets where it is and goes on group by group; above 45 it first draws them back to turrets (at most 4 times): bring 14 gun-turret and 500 firearm-magazine then. ' +
-    'Bring a gun with ammunition (submachine gun is best; piercing-rounds-magazine counts too and is better). Up to 2 spawners and 3 worms: at least 4 gun-turret and 80 firearm-magazine. Bigger: 8 to 12 gun-turret and 300 to 400 firearm-magazine (dry_run says; for 5 spawners or more than 3 worms 12 turrets, 400 magazines and a submachine gun, as measured; past the first size the numbers above), and teammates hold the base turrets meanwhile. x, y: the nest, from look_threats. Say in chat that you go. ' +
-    'First call it with dry_run true: it says what you lack, what this nest needs (bring) and how big it is. If it breaks off or the time runs out, call it again to go on: less is asked for then, except the full kit while a medium worm lives (turrets still standing there count). It ends when the nest is gone, when you are too hurt, half the turrets are lost, parts or time run out, no ground takes a turret, you die, or a person writes in chat (noticed once no worm reaches you and no biters are near; it says where turrets were left, fetch those later). However it ends, it first walks you out of the reach of every living worm. A NOW order on the team board and an attack on the base do not end it: you see them when it returns.',
+    'Bring a gun with ammunition (submachine gun is best; piercing-rounds-magazine counts too and is better). Up to 2 spawners and 3 worms: at least 4 gun-turret and 80 firearm-magazine. Bigger: 8 to 12 gun-turret and 300 to 400 firearm-magazine (dry_run says; for 5 spawners or more than 3 worms 12 turrets, 400 magazines and a submachine gun, as measured; past the first size the numbers above), and teammates hold the base turrets meanwhile. With more than 1 spawner it does not go without armour worn. About 70 tiles before the nest it looks at the map again: a nest that has grown past the sizes or past what you carry is left alone, it walks back and says what stands there. Once a big-biter, a medium-spitter or a big-spitter has been seen it refuses every nest and says what helps instead; at the first sight of one it turns back. x, y: the nest, from look_threats. Say in chat that you go. ' +
+    'First call it with dry_run true: it says what you lack, what this nest needs (bring) and how big it is; for a nest not seen for 10 minutes (sight) it asks for the parts of the biggest size, as it may have grown. If it breaks off or the time runs out, call it again to go on: less is asked for then, except the full kit while a medium worm lives (turrets still standing there count). It ends when the nest is gone, when you are too hurt, half the turrets are lost, parts or time run out, no ground takes a turret, you die, or a person writes in chat (noticed once no worm reaches you and no biters are near; it says where turrets were left, fetch those later). However it ends, it first walks you out of the reach of every living worm. A NOW order on the team board and an attack on the base do not end it: you see them when it returns.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'max_seconds', 'dry_run'],
     properties: {
@@ -107,18 +134,25 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
         const armour = armourAdvice(c.armour, inventory.reduce((n, s) => n + (s.name === 'steel-plate' ? s.count : 0), 0));
         const crowd = seen > CROWD_MEASURED;
         const piercing = inventory.reduce((n, s) => n + (s.name === PIERCING ? s.count : 0), c.ammo === PIERCING ? c.magazines : 0);
-        const lack = lacking(c, carried + (again?.left.length ?? 0), base, !!again, carried, crowd, piercing);
-        const big = tooBig(base, true);
+        const old = oldSight(sightAge(hands.bridge, base));
+        const lack = lacking(c, carried + (again?.left.length ?? 0), base, !!again, carried, crowd, piercing, !!old);
+        const tip = c.armour ? undefined : await tipFor(h);
+        const big = tooStrong(hands.bridge, c.surface) ?? tooBig(base, true);
         const spawners = base.filter((n) => !n.worm).length, worms = base.length - spawners;
         return {
-          ok: true, dry_run: true, spawners, worms, distance: Math.round(Math.hypot(c.position.x - target.x, c.position.y - target.y)),
+          ok: true, dry_run: true, spawners, worms, ...(old ? { sight: old } : {}), distance: Math.round(Math.hypot(c.position.x - target.x, c.position.y - target.y)),
           biters_seen: seen, way: crowd ? 'thinned first: they are drawn back to turrets before the assault' : `direct (counted again from the edge of sight; above ${CROWD_MEASURED} they are thinned first)`,
-          bring: bring(base, !!again, crowd), lacking: lack, ...(armour ? { armour } : {}), advice: big ? `do not: ${big}` : lack.length ? 'get what is lacking first' : 'go: worm sizes are checked again on arrival',
+          bring: old ? LIMIT_KIT : bring(base, !!again, crowd), lacking: lack, ...(tip ?? armour ? { armour: tip ?? armour } : {}),
+          advice: big ? `do not: ${big}` : old ? `${lack.length ? 'get what is lacking first' : 'go: it is counted again on the way'}. The parts are for the biggest nest this takes, as the sight of it is old; to know what it needs now, go to 50 tiles from it and call dry_run again`
+            : lack.length ? 'get what is lacking first' : 'go: it is counted again on the way, and worm sizes are checked on arrival',
         };
       } catch (e) { return { ok: false, reason: (e as Error).message }; }
     }
     const key = (h.looks as unknown as Looks).p, again = goingOn(key, base, standing);
-    const r = await clearNest(hands, { target, charted: nests, own, ...(again ? { again } : {}), maxSeconds: Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), ...(interrupted ? { chat: interrupted } : {}), ...(ctx ? { signal: ctx.signal } : {}) });
+    const bare = await readCombat(hands.bridge, hands.name).then((c) => c.health !== null && !c.armour, () => false);
+    const tip = bare ? await tipFor(h) : undefined;
+    const recount = async () => { const m = await charted(h, target.x, target.y); return { nests: m.nests, box: m.box, whole: m.whole }; };
+    const r = await clearNest(hands, { target, charted: nests, own, recount, ...(note ? { note } : {}), ...(tip ? { armourTip: tip } : {}), ...(again ? { again } : {}), maxSeconds: Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), ...(interrupted ? { chat: interrupted } : {}), ...(ctx ? { signal: ctx.signal } : {}) });
     if (r.cleared) { begun.delete(key); dropNests(h.looks, (n) => base.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5)); }
     else if (r.turrets_back + r.turrets_lost + r.left_standing.length) begun.set(key, { at: target, left: r.left_standing });
     try { for (const k of ['around', 'at', 'inventory', 'map', 'threats']) h.looks.changed(k); h.looks.memory.invalidate('threats', 'me'); } catch { /* only notes */ }

@@ -2,7 +2,7 @@
 // and the own state (health, gun, ammunition, armour). In the remote view or the map: the alerts, the own state, and only what
 // is on the screen there.
 import type { Bridge } from './bridge.ts';
-import { CROWD_TILES, isWorm, noteSeen, noteWorms } from './refuge.ts';
+import { CROWD_TILES, isWorm, noteKinds, noteSeen, noteWorms } from './refuge.ts';
 import { notePlace, PLACE, type Place } from './place.ts';
 import { query, type Pos } from './senses.ts';
 
@@ -20,6 +20,8 @@ export type Combat = {
   tick: number; position: Pos;
   /** The surface position is on, and the platform when aboard one. */
   place?: Place;
+  /** The surface the body is on. */
+  surface?: string;
   /** Half the screen at the actual zoom, in tiles (capped at MAX_HALF): how far was looked. */
   half?: { x: number; y: number };
   health: number | null; maxHealth: number; // health null: no character (dead)
@@ -46,7 +48,7 @@ local surf, o = P.physical_surface, P.physical_position
 local away = P.render_mode ~= defines.render_mode.game
 local mid = away and P.position or o
 local shows = not away or (P.render_mode == defines.render_mode.chart_zoomed_in and P.surface == surf)
-local out = {tick = game.tick, position = o, place = place, enemies = {}, turrets = {}, alerts = {}, friends = {}}
+local out = {tick = game.tick, surface = surf.name, position = o, place = place, enemies = {}, turrets = {}, alerts = {}, friends = {}}
 local types = {entity_under_attack = defines.alert_type.entity_under_attack, entity_destroyed = defines.alert_type.entity_destroyed, turret_fire = defines.alert_type.turret_fire}
 local mine = P.get_alerts{}[surf.index] or {}
 local all = {}
@@ -134,6 +136,7 @@ export async function readCombat(b: Bridge, player: string): Promise<Combat> {
   };
   notePlace(b, out.place); // first: what is noted next belongs to this surface
   noteSeen(b, out);
+  noteKinds(b, out);
   noteWorms(b, out.enemies.filter(isWorm).map((e) => ({ ...e.nearest, name: e.name })));
   return out;
 }

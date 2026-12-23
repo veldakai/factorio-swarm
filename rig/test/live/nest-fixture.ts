@@ -20,6 +20,7 @@ export async function setup(truth: Truth, spawners: number, worms: number, turre
     for _, i in ipairs{defines.inventory.character_guns, defines.inventory.character_ammo} do c.get_inventory(i).clear() end
     c.get_inventory(defines.inventory.character_guns)[1].set_stack{name = 'submachine-gun', count = 1}
     c.get_inventory(defines.inventory.character_ammo)[1].set_stack{name = 'firearm-magazine', count = 10}
+    c.get_inventory(defines.inventory.character_armor)[1].set_stack{name = 'light-armor', count = 1} -- bare it does not go at more than one spawner
     if ${turrets} > 0 then P.insert{name = 'gun-turret', count = ${turrets}} end
     if ${ammo} > 10 then P.insert{name = 'firearm-magazine', count = ${ammo - 10}} end
     local x, y = math.floor(P.position.x) + ${big.distance ?? 55}, math.floor(P.position.y)

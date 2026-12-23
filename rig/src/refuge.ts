@@ -112,6 +112,19 @@ export function noteWorms(owner: object, worms: (Pos & { name?: string })[], box
   for (const w of worms) { const name = w.name ?? m.get(spot(w))?.name; m.set(spot(w), { x: w.x, y: w.y, ...(name ? { name } : {}) }); } // the map tells no size
   return [...m.values()];
 }
+
+type Kinds = Pick<Combat, 'tick' | 'surface' | 'enemies'>;
+const kindMemos = new WeakMap<object, Map<string, { name: string; surface: string; tick: number }>>();
+/** Adds the kinds of moving enemies this screen shows, by surface. They do not get weaker again, so nothing is forgotten but another game. */
+export function noteKinds(owner: object, c: Kinds): void {
+  let m = kindMemos.get(owner);
+  if (!m) kindMemos.set(owner, (m = new Map()));
+  const surface = c.surface ?? '';
+  for (const [key, k] of m) if (k.tick > c.tick) m.delete(key);
+  for (const e of c.enemies) if (moves(e)) m.set(`${surface} ${e.name}`, { name: e.name, surface, tick: c.tick });
+}
+/** The kinds of moving enemies this client has had on its screen on that surface. */
+export const seenKinds = (owner: object, surface = ''): string[] => [...(kindMemos.get(owner)?.values() ?? [])].filter((k) => k.surface === surface).map((k) => k.name);
 export const isWorm = (e: { name: string; kind: string }): boolean => e.kind === 'turret' && /worm/.test(e.name);
 
 /** The same memory less the given spots. */
