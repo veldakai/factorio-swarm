@@ -29,6 +29,7 @@ async function ask(role: 'contents' | 'input', count: number, take: (n: number, 
   Object.assign(p, {
     bridge: { raw: async () => ({ ok: true, result: '{"fuel":false,"stack":100}' }) },
     inReach: async () => ({ ok: true, entity: {} }),
+    loadGun: async () => ({ ok: true, loaded: 0 }), // hand-out.test.ts
     held: async () => held,
     openEntity: async () => ({ ok: true, opened: { type: 'furnace', inventories } }),
     closeGui: async () => ({ ok: true }),

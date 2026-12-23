@@ -17,6 +17,7 @@ function fake(bag: Record<string, number>, inside: [string, number][] = [[F, 10]
     name: 'a1',
     bridge: { raw: async () => ({ ok: true, result: JSON.stringify({ close: 0 }) }) },
     have: async (n: string) => bag[n] ?? 0,
+    loadGun: async () => ({ ok: true, loaded: 0 }), // hand-out.test.ts
     held: async (n: string) => bag[n] ?? 0,
     inReach: async (e: any) => ({ ok: true, entity: { ...e, type: 'ammo-turret' } }),
     turretAmmo: async (e: any) => { const t = turrets[at(e)]; return t ? { ...t } : null; },
