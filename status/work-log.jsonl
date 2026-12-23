@@ -777,3 +777,7 @@
 {"at":"2026-12-23T00:13:14.174Z","item":"science-bottleneck","phase":"accepted"}
 {"at":"2026-12-23T00:13:14.353Z","item":"nest-limit","phase":"accepted"}
 {"at":"2026-12-23T00:13:25.376Z","item":"belt-users-warning","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing warning review findings: override key, per-run join, splitter tiles, lay_belt"}
+{"at":"2026-12-23T00:21:06.985Z","item":"hands-comfort","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"recorded late: built and landed b95517e"}
+{"at":"2026-12-23T00:21:07.146Z","item":"hands-comfort","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed b95517e, awaiting review"}
+{"at":"2026-12-23T00:21:26.118Z","item":"hands-comfort","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing b95517e before load"}
+{"at":"2026-12-23T00:22:48.912Z","item":"belt-junk","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"belt-junk duty: read, judge, duty, tests"}

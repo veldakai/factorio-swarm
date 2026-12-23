@@ -313,6 +313,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "fixing warning review findings: override key, per-run join, splitter tiles, lay_belt"
+        },
+        {
+          "id": "hands-comfort",
+          "title": "Inserter answers name both ends, tools walk further by themselves",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing b95517e before load"
         }
       ]
     },
@@ -763,6 +770,13 @@
           "state": "done",
           "changed": "2026-12-22",
           "note": "pre-night check"
+        },
+        {
+          "id": "belt-junk",
+          "title": "The team finds and clears foreign items that block a belt",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "belt-junk duty: read, judge, duty, tests"
         }
       ]
     },
