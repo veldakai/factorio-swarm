@@ -186,10 +186,10 @@ export const notReady = (r: Ready, minMagazines = HUB_MAGAZINES): string[] =>
 export const holds = (r: Ready, at: string | null, minMagazines = HUB_MAGAZINES): string[] =>
   (at === null ? [] : [...faults(r), ...(at === HOME ? shortage(r, minMagazines) : [])]);
 
-/** What is on board when it is less than one leg used, or ''. held: over a planet it can be kept there. */
-export function lowFuel(fuel: number, oxidizer: number, held: boolean): string {
+/** What is on board when it is less than one leg used, or ''. start false keeps an automatic platform here, or, once it has left, over the next planet; '': it is paused already. */
+export function lowFuel(fuel: number, oxidizer: number, hold: 'here' | 'next' | ''): string {
   if (fuel >= LEG_FLUID && oxidizer >= LEG_FLUID) return '';
-  return `low fuel: ${fuel} ${FUEL} and ${oxidizer} ${OXIDIZER} in tanks and thrusters, one leg of an 83 t ship used ${LEG_FLUID} of each. Fill the tanks first${held ? ': the same stops with start false hold it here' : ''}`;
+  return `low fuel: ${fuel} ${FUEL} and ${oxidizer} ${OXIDIZER} in tanks and thrusters, one leg of an 83 t ship used ${LEG_FLUID} of each. Fill the tanks first${hold === 'here' ? ': the same stops with start false hold it here' : hold ? ': over the next planet the same stops with start false hold it' : ''}`;
 }
 
 /** The stops of a call as they will be set, or what is wrong with them. places: the known planets. */
@@ -424,10 +424,10 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     let s = await plan();
     const now = await flight();
     tell(now, s);
-    const low = (held: boolean): string => (flies ? lowFuel(res.fuel!, res.oxidizer!, held) : '');
+    const low = (hold: 'here' | 'next' | ''): string => (flies ? lowFuel(res.fuel!, res.oxidizer!, hold) : '');
     const say = (...parts: string[]): string => parts.filter(Boolean).join('. ');
     if (o.dryRun || !stops.length) {
-      const leaves = s.automatic && now.at !== null && s.stops.some((x) => x.planet !== now.at), little = low(leaves);
+      const leaves = s.automatic && now.at !== null && s.stops.some((x) => x.planet !== now.at), little = low(leaves ? 'here' : s.automatic && now.at === null ? 'next' : '');
       if (little) res.note = little;
       res.next = !flies ? 'this platform cannot fly: name another platform' : say(advice(now.at, leaves, s.automatic, ready, !!little), little);
       res.ok = true;
@@ -446,14 +446,15 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const f = await flight();
     tell(f, s);
     res.line = `${known ? 'the plan was set already' : 'plan set'}${go ? ', automatic' : ', paused'}. ${res.line}`;
-    const note = say(go && lacks.length ? `it flies ${over === null ? 'on ' : ''}although: ${lacks.join('; ')}` : '', low(go && over !== null));
+    const little = low(!go ? '' : f.at === null ? 'next' : 'here'); // it may have left within this call
+    const note = say(go && lacks.length ? `it flies ${over === null ? 'on ' : ''}although: ${lacks.join('; ')}` : '', little);
     if (note) res.note = note;
     if (o.start && !go) {
       const fewer = over === HOME && ready.hub_magazines < min ? '; min_magazines (1 or more) sets how many the hub must hold' : '';
       refuse(`not started: ${held.join('; ')}${fewer}. The plan is set and the platform stays paused. Next: ${remedy(over)}, then call again with the same stops`);
     }
     if (go && ['no_path', 'no_schedule'].includes(f.state)) refuse(`the platform does not leave: the game says ${f.state.replaceAll('_', ' ')}. Next: call with other stops`);
-    res.next = say(go ? 'call platform_go with dry_run true to see where it is' : 'call again with the same stops and start true to let it fly', low(go && over !== null));
+    res.next = say(go ? 'call platform_go with dry_run true to see where it is' : 'call again with the same stops and start true to let it fly', little);
     res.ok = true;
   };
   /** How what holds it can be put right where it is. */

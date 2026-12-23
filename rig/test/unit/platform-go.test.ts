@@ -268,9 +268,9 @@ test('a part or a tile that is only a ghost keeps it paused, over Nauvis and els
 });
 
 test('less fuel than one leg used is said by the start and by the look, and holds nothing; exactly that much is enough', async () => {
-  assert.equal(lowFuel(LEG_FLUID, LEG_FLUID, true), '');
-  assert.match(lowFuel(LEG_FLUID - 1, LEG_FLUID, true), /^low fuel: 6499 thruster-fuel and 6500 thruster-oxidizer .*start false/);
-  assert.doesNotMatch(lowFuel(LEG_FLUID, LEG_FLUID - 1, false), /start false/);
+  assert.equal(lowFuel(LEG_FLUID, LEG_FLUID, 'here'), '');
+  assert.match(lowFuel(LEG_FLUID - 1, LEG_FLUID, 'here'), /^low fuel: 6499 thruster-fuel and 6500 thruster-oxidizer .*start false/);
+  assert.doesNotMatch(lowFuel(LEG_FLUID, LEG_FLUID - 1, ''), /start false/);
   const f = fake({ fuel: 1, fullTank: false, stops: BOTH });
   const said = /low fuel: 1 thruster-fuel and 900 thruster-oxidizer .* used 6500 of each\. Fill the tanks first/;
   const look = await platformGo(f.h, { dryRun: true });
@@ -281,6 +281,8 @@ test('less fuel than one leg used is said by the start and by the look, and hold
   assert.equal(f.s.automatic, true);
   assert.match(r.note!, said);
   assert.match(r.next!, /Fill the tanks first: the same stops with start false hold it here/);
+  const gone = fake({ fuel: 1, fullTank: false, stops: BOTH, at: null }), left = await platformGo(gone.h, { stops: [NAUVIS, VULCANUS], start: true });
+  assert.match(left.note!, /Fill the tanks first: over the next planet the same stops with start false hold it$/); // paused under way it would drift
   const full = fake({ fullTank: true, stops: BOTH }), ok = await platformGo(full.h, { dryRun: true });
   assert.deepEqual([ok.note, ok.next], [undefined, 'ready: call platform_go with stops and start true']);
 });
