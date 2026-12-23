@@ -38,7 +38,7 @@ function fake(o: Options = {}) {
     if (code.includes('get_logistic_sections')) {
       if (!s.pad) return {};
       const slots = s.reqs.flatMap((r, i) => (r ? [{ slot: i + 1, name: r.name, min: r.min, plain: true }] : []));
-      return { position: AT, planet: 'nauvis', size: 80, free: o.free ?? 80, items: Object.entries(o.items ?? {}).map(([name, count]) => ({ name, count })), trash: 0, trashOn: false, way: {}, platforms: o.platforms ?? ['Ramon'],
+      return { position: AT, planet: 'nauvis', size: 80, free: o.free ?? 80, items: Object.entries(o.items ?? {}).map(([name, count]) => ({ name, count })), way: {}, platforms: o.platforms ?? ['Ramon'],
         orbit: Object.fromEntries(slots.map((r) => [r.name, o.orbit ?? 0])), sections: s.section ? [{ on: o.on ?? true, manual: o.manual ?? true, slots }] : [] };
     }
     const known = [...names, PACK, 'coal'];
@@ -177,7 +177,7 @@ test('a read that fails in the middle and a stop both end in a reason and closed
 });
 
 test('what is still needed, in the order a player would find it', () => {
-  const pad = (o: Partial<Pad> & { min?: number; on?: boolean } = {}): Pad => ({ position: AT, planet: 'nauvis', size: 80, free: 80, items: [], trash: 0, trashOn: false, way: {}, orbit: {}, platforms: ['Ramon'], ...o, sections: [{ on: o.on ?? true, manual: true, slots: [{ slot: 1, name: PACK, min: o.min ?? 50, plain: true }] }] });
+  const pad = (o: Partial<Pad> & { min?: number; on?: boolean } = {}): Pad => ({ position: AT, planet: 'nauvis', size: 80, free: 80, items: [], way: {}, orbit: {}, platforms: ['Ramon'], ...o, sections: [{ on: o.on ?? true, manual: true, slots: [{ slot: 1, name: PACK, min: o.min ?? 50, plain: true }] }] });
   assert.match(needs(pad({ on: false }), PACK), /switched off/);
   assert.match(needs(pad({ free: 0 }), PACK), /the pad is full/);
   assert.equal(needs(pad({ free: 0, items: [{ name: PACK, count: 50 }] }), PACK), '');

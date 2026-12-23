@@ -24,7 +24,7 @@ export type PadOptions = { at: Pos; /** Empty: only look. */ item?: string; /** 
 export type Slot = { slot: number; name: string; min: number; plain: boolean };
 export type Section = { on: boolean; manual: boolean; slots: Slot[] };
 /** The open window of a pad; way: on the way in cargo pods, orbit: held by platforms over this planet (the request's hover box says both). */
-export type Pad = { position: Pos; planet: string; size: number; free: number; items: { name: string; count: number }[]; trash: number; trashOn: boolean; sections: Section[]; way: Record<string, number>; orbit: Record<string, number>; platforms: string[] };
+export type Pad = { position: Pos; planet: string; size: number; free: number; items: { name: string; count: number }[]; sections: Section[]; way: Record<string, number>; orbit: Record<string, number>; platforms: string[] };
 export type PadResult = {
   ok: boolean; reason?: string; line?: string; next?: string;
   requests?: { item: string; count: number; in_pad: number; on_the_way: number; in_orbit: number; off?: true }[];
@@ -35,13 +35,11 @@ export type PadResult = {
 export const OPEN_PAD = `local P = game.get_player(A.player)
 local e = P.opened_gui_type == defines.gui_type.entity and P.opened or nil
 if not e or not e.valid or e.type ~= 'cargo-landing-pad' or e.force ~= P.force then return '{}' end
-local iv, tv = e.get_inventory(1), e.get_inventory(2)
+local iv = e.get_inventory(1)
 local planet = e.surface.planet and e.surface.planet.name or ''
-local o = {position = e.position, planet = planet, size = #iv, free = iv.count_empty_stacks(), items = {}, trash = tv and tv.get_item_count() or 0, trashOn = false, sections = {}, way = {}, orbit = {}, platforms = {}}
+local o = {position = e.position, planet = planet, size = #iv, free = iv.count_empty_stacks(), items = {}, sections = {}, way = {}, orbit = {}, platforms = {}}
 for _, c in ipairs(iv.get_contents()) do o.items[#o.items+1] = {name = c.name, count = c.count} end
-local lp = e.get_requester_point()
-if lp then o.trashOn = lp.trash_not_requested end
-local hubs = {}
+local lp = e.get_requester_point()local hubs = {}
 for _, q in pairs(P.force.platforms) do
   if q.hub and q.hub.valid and q.space_location and q.space_location.name == planet then hubs[#hubs+1] = q.hub o.platforms[#o.platforms+1] = q.name end
 end
