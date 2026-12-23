@@ -424,7 +424,7 @@
           "title": "clear_nest finds its way and says why it could not get there",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "walks of clear_nest: detours, looks every 2 s, safe way home"
+          "note": "third round review of clear_nest v7"
         },
         {
           "id": "nest-size",
@@ -480,7 +480,7 @@
           "title": "A walk to a fight gets there alive or turns back",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing a7e0814..773759b"
+          "note": "turning back keeps crowd fall-back, shooting and give-up; only near or closing foes delay the end"
         },
         {
           "id": "research-chain",
@@ -502,6 +502,20 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "upkeep: proven belt-fed boilers looked at on signs"
+        },
+        {
+          "id": "insert-exact",
+          "title": "insert_into with a count into a fuel slot works at once",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reproduce and fix slow exact-count insert"
+        },
+        {
+          "id": "order-switch",
+          "title": "Orders: withdrawn, changed or new orders reach the running task at once",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "stop a running task when its order changes"
         }
       ]
     },
