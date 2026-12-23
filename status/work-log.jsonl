@@ -1043,3 +1043,5 @@
 {"at":"2026-12-23T06:00:55.669Z","item":"lead-tools","phase":"accepted"}
 {"at":"2026-12-23T06:02:51.710Z","item":"attack-worth","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 43ed5eb5"}
 {"at":"2026-12-23T06:08:23.043Z","item":"attack-worth","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"rejudge written-off attacks per hit, keep nearby losses, chest detour cap, turret reach 45"}
+{"at":"2026-12-23T06:15:02.287Z","item":"attack-worth","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second-round review of a907382..fd6f997"}
+{"at":"2026-12-23T06:18:18.855Z","item":"attack-worth","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"worth of an attacked place: remember buildings reported by any agent"}
