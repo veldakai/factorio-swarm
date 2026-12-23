@@ -557,7 +557,7 @@
           "title": "A reservation of losses ends when its holder leaves, is called off or goes idle",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review fixes: hold renewal, release own only, turret aging"
+          "note": "second round review of 8070624..308e07c"
         },
         {
           "id": "platform-build",
