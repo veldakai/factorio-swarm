@@ -9,11 +9,11 @@ import type { Frame } from '../../rig/src/production.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
 import { parseRunArgs, type RunArgs } from './args.ts';
-import { Budget, costUsd } from './budget.ts';
+import { Budget, costUsd, type BudgetHold } from './budget.ts';
 import { runTask, type Outcome, type RunTaskOptions } from './loop.ts';
-import { AnthropicModel, type Model } from './model.ts';
+import type { Model } from './model.ts';
+import { claudeFor, type Claude } from './billing.ts';
 import { TwoModels } from './two-models.ts';
-import { STRONG_CAP_USD_PER_HOUR, STRONG_MODEL } from './defaults.ts';
 import { OPERATOR_PROMPT } from './prompt.ts';
 import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
 import { makeDeathWatch, type DeathHands } from './death.ts';
@@ -33,9 +33,11 @@ import { describeCharter, runCharter, type CharterResult, type LatchState, type 
 import { AnthropicPlanModel, loadIntent, Planner, PLANNER_CAP_USD_PER_HOUR, type PlanModel } from './planner.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { ConsoleLine } from '../../rig/src/senses.ts';
-import { HaikuProvider, lowConfidenceLog, type ReflexProvider } from './reflex.ts';
+import { lowConfidenceLog, type ReflexProvider } from './reflex.ts';
 import { JEV_KEY_VARS, jevConfigured, shadowLog, withJevShadow } from './jev.ts';
 import { Rulebook, withRules } from './rulebook.ts';
+import { DEFAULT_BILLING } from '../../rig/src/claude-login.ts';
+import { DEFAULT_MAX_SHARE } from '../../rig/src/plan-limit.ts';
 import { withoutSelfPrefix } from './self-prefix.ts';
 import { Ears, teamOf, agentList } from './ears.ts';
 import { Board } from './board.ts';
@@ -134,6 +136,10 @@ export type RunDeps = { model: Model; connect: () => Promise<Connection>; traces
   board?: Board;
   /** The planner's model (--planner); the real one when absent. */
   planModel?: PlanModel;
+  /** No calls for now although money is left: the subscription's window is used up. */
+  hold?: BudgetHold;
+  /** What to do when the first call finds no usable login. */
+  signInHint?: string;
   /** SIGINT or SIGTERM of the process: a charter run writes its last evaluate span and ends as stopped (interrupted). */
   signal?: AbortSignal;
   /** How often a changed memory is written to disk while resume is on (default 5 s). */
@@ -175,7 +181,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   let base = composeSystem(OPERATOR_PROMPT, loaded, available());
   if (a.team && !d.board) throw new Error('--team needs the board: set FSWARM_BOARD=SERVER'); // before anything is touched
   const planModel = a.planner ? (d.planModel ?? new AnthropicPlanModel()) : undefined;
-  const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile });
+  const budget = new Budget({ capUsdPerHour: a.capUsdPerHour, file: d.spendFile, ...(d.hold ? { hold: d.hold } : {}) });
   const tele = d.telemetry;
   const { tracer, file } = fileTracer(d.tracesDir, d.run, a.agent, tele?.onSpan);
   const model = tele ? telemetryModel(d.model, tele) : d.model;
@@ -419,7 +425,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       try { fs.rmdirSync(path.dirname(file)); } catch { /* not empty or gone */ }
       const one = detail.replace(/\s+/g, ' ').slice(0, 300);
       throw new Error(auth
-        ? `no usable credentials (${one.slice(0, 160)}): set ANTHROPIC_API_KEY or run \`ant auth login\``
+        ? `no usable credentials (${one.slice(0, 160)}): ${d.signInHint ?? 'set ANTHROPIC_API_KEY or run `ant auth login`'}`
         : `the API rejected the first request, so nothing was run (${one}): this is a bug in the request, not in the task`);
     };
     if (charter) {
@@ -624,14 +630,14 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   const a = parseRunArgs(argv);
   requireName('agent', a.agent);
   // The model comes first: a construction error must not touch the game or leave a trace file.
-  let model: Model;
+  const billing = a.billing ?? DEFAULT_BILLING;
+  const signInHint = billing === 'api' ? 'set ANTHROPIC_API_KEY or run `ant auth login`' : 'sign in with your Claude subscription (`claude auth login`); API credits are used only with --billing api';
+  let claude: Claude;
   try {
-    model = new AnthropicModel({ model: a.model });
-    if (a.stay && /haiku/.test(model.id)) {
-      model = new TwoModels({ every: model, strong: new AnthropicModel({ model: STRONG_MODEL, effort: 'low' }), budget: new Budget({ capUsdPerHour: a.strongCapUsdPerHour ?? STRONG_CAP_USD_PER_HOUR, file: path.join(RUNTIME, 'agents', a.agent, 'strong-spend.json') }) });
-    }
+    claude = claudeFor({ agent: a.agent, billing, maxShare: a.maxShare ?? DEFAULT_MAX_SHARE, model: a.model, runtime: RUNTIME, ...(a.stay ? { stay: true } : {}), ...(a.strongCapUsdPerHour !== undefined ? { strongCapUsdPerHour: a.strongCapUsdPerHour } : {}), ...(a.planner ? { planner: true } : {}) });
+    await claude.ready();
   } catch (e) {
-    throw new Error(`cannot set up the model (${(e as Error).message.replace(/\s+/g, ' ').slice(0, 160)}): set ANTHROPIC_API_KEY or run \`ant auth login\``);
+    throw new Error(`cannot set up the model (${(e as Error).message.replace(/\s+/g, ' ').slice(0, 220)}): ${signInHint}`);
   }
   loadClient(a.agent); // throws a clear message when the client was never started
   if (!fs.existsSync(sockPath(a.agent))) throw new Error(`client ${a.agent} has no bridge socket: is it running? (swarm status)`);
@@ -651,11 +657,11 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   const onTerm = onSignal('SIGTERM', 143), onInt = onSignal('SIGINT', 130);
   if (a.charter) { process.on('SIGTERM', onTerm); process.on('SIGINT', onInt); }
   const lines = await executeRun(a, {
-    signal: stop.signal, model, run, telemetry, ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: new HaikuProvider(), shadowEnv: process.env, agentNames: agentList(process.env, () => (fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [])), tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
+    signal: stop.signal, model: claude.model, run, telemetry, signInHint, ...(claude.hold ? { hold: claude.hold } : {}), ...(claude.planModel ? { planModel: claude.planModel } : {}), ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: claude.reflexes, shadowEnv: process.env, agentNames: agentList(process.env, () => (fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [])), tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: () => connectPlayer(a.agent),
-  });
+  }).finally(() => claude.close());
   process.off('SIGTERM', onTerm); process.off('SIGINT', onInt); offRejections();
-  for (const line of lines) console.log(line);
+  for (const line of [...lines, ...claude.lines()]) console.log(line);
   if (stop.signal.aborted) process.exit(process.exitCode ?? 1); // a task in flight was abandoned: nothing else may keep the process alive
   const id = telemetry.traceIds[0];
   const url = id && telemetry.stats.sent > 0 ? await traceUrl(id) : undefined;

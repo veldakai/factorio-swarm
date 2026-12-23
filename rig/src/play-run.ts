@@ -17,11 +17,12 @@ import { cleanAtStart, clientRunning, loadClient, startClient, stopClient } from
 import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/slots.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
 import { STANDING_RULE } from '../../agent/src/prompt.ts';
+import { DEFAULT_MAX_SHARE, readPlan } from './plan-limit.ts';
 import {
   SAVE_WAIT_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, startOrClean, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, buildAgents, currentGoal, currentStage, describeAgent, formatChecks, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
   restartDecision, restartTimers, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, reloadFailureLine, secretValues, sessionAlive, sessionDir, lastHourSpend, sessionSpend, statusLines, tracedSpend, teardown, watchStep, writeSession, GRAFANA,
   type PlayOpts, type Session, type StopDeps, type Want,
-  parseCaps, withCaps, type Caps, clientKeeper, modelLines,
+  billingOf, parseCaps, withCaps, type Caps, clientKeeper, modelLines,
 } from './play.ts';
 
 const TICK_MS = 5000;
@@ -111,7 +112,8 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   sayPlan(`  clients ${o.agents.join(', ')}: ${o.stream ? o.streamProfile : 'background'} profile, parked, never in front`);
   if (o.stream) sayPlan('  stream: control server on 127.0.0.1:4470 for OBS and the Stream Deck (docs/streaming.md); the layout follows this session');
   plan.forEach((p) => sayPlan('  ' + describeAgent(p)));
-  sayPlan(`  caps: $${o.agentCap.toFixed(2)} per agent per hour, $${o.sessionCap.toFixed(2)} for the session`);
+  sayPlan(`  caps: $${o.agentCap.toFixed(2)} per agent per hour, $${o.sessionCap.toFixed(2)} for the session${billingOf(o) === 'subscription' ? ', nominal at list price' : ''}`);
+  sayPlan(`  Claude calls: ${billingOf(o) === 'subscription' ? `your Claude subscription, up to ${o.maxShare ?? DEFAULT_MAX_SHARE} % of a window (--max-share)` : 'API credits, profile swarm (--billing api)'}`);
   if (checks.some((c) => !c.ok)) throw new Error('not starting: fix the FAIL lines above (nothing was started)');
   const password = adopting ? '' : resolvePassword(o, env); // a non-local bind never goes without one; before anything is touched
   if (!o.dryRun && !adopting) cleanAtStart(say);
@@ -563,7 +565,7 @@ async function statusCommand(name: string): Promise<void> {
   try { if (serverRunning(loadServer(s.server.name))) online = await players(s.server.name); } catch { /* unknown */ }
   const since = Date.parse(s.startedAt);
   const grafana = await fetch(GRAFANA + '/api/health', { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
-  const lines = statusLines(s, { online, grafana, spent: sessionSpend(s.agents.map((a) => a.name), since, s.spendSeed), lastHour: lastHourSpend(s.agents.map((a) => a.name), since), goals: Object.fromEntries(s.agents.map((a) => [a.name, currentGoal(a.name, since)])), stages: Object.fromEntries(s.agents.map((a) => [a.name, currentStage(a.name, since)])), alive: (a) => !!a.pid && isRunning(a.pid, `agent run ${a.name}`) });
+  const lines = statusLines(s, { plan: readPlan(), online, grafana, spent: sessionSpend(s.agents.map((a) => a.name), since, s.spendSeed), lastHour: lastHourSpend(s.agents.map((a) => a.name), since), goals: Object.fromEntries(s.agents.map((a) => [a.name, currentGoal(a.name, since)])), stages: Object.fromEntries(s.agents.map((a) => [a.name, currentStage(a.name, since)])), alive: (a) => !!a.pid && isRunning(a.pid, `agent run ${a.name}`) });
   const secrets = secretValues(process.env);
   lines.forEach((l) => console.log(scrub(l, secrets)));
   if (s.closed?.length) s.closed.forEach((l) => console.log('closed    ' + l));

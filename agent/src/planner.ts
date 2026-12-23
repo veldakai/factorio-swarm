@@ -21,8 +21,8 @@ export const PLAN_INTERVAL_MINUTES = 10;
 export const MAX_GOALS = 60;
 export const MAX_DEPTH = 4;
 export const MAX_TASKS = 3;
-const MAX_TOKENS = 12_000;
-const CALL_TIMEOUT_MS = 180_000;
+export const PLAN_MAX_TOKENS = 12_000;
+export const PLAN_CALL_MS = 180_000;
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 
 /** The looks the operator has (agent/src/tools.ts). A plan may ask for these before it can decide better. */
@@ -473,7 +473,7 @@ export class AnthropicPlanModel implements PlanModel {
 
   constructor(o: { model?: string; client?: Pick<Anthropic, 'beta'>; effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' } = {}) {
     this.id = o.model ?? PLANNER_MODEL;
-    this.client = o.client ?? new Anthropic({ timeout: CALL_TIMEOUT_MS - 10_000 });
+    this.client = o.client ?? new Anthropic({ timeout: PLAN_CALL_MS - 10_000 });
     this.effort = o.effort ?? 'medium';
   }
 
@@ -481,7 +481,7 @@ export class AnthropicPlanModel implements PlanModel {
     let res;
     try {
       res = await this.client.beta.messages.create({
-        model: this.id, max_tokens: MAX_TOKENS,
+        model: this.id, max_tokens: PLAN_MAX_TOKENS,
         thinking: { type: 'adaptive' },
         output_config: { effort: this.effort, format: { type: 'json_schema', schema: PLAN_SCHEMA } },
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
@@ -545,7 +545,7 @@ export function planGoals(goals: Goal[]): string {
 
 /** The most one call can cost: all output tokens and an input estimate of the prompt, at the model's own prices. */
 export function worstCaseUsd(model: string, promptChars: number): number {
-  return costUsd(model, { input: Math.ceil(promptChars / 3) + 1500, output: MAX_TOKENS, cacheRead: 0, cacheWrite: 0 });
+  return costUsd(model, { input: Math.ceil(promptChars / 3) + 1500, output: PLAN_MAX_TOKENS, cacheRead: 0, cacheWrite: 0 });
 }
 
 export class Planner {
@@ -598,7 +598,7 @@ export class Planner {
       if (c.spent + worst > c.cap) return finish({ kind: 'skipped', reason: `planner cap: $${c.spent.toFixed(3)} spent of $${c.cap.toFixed(2)} per hour, and one plan can cost up to $${worst.toFixed(3)}`, costUsd: cost });
       let rep: PlanReply;
       try {
-        rep = await o.model.call(this.system, prompt, AbortSignal.timeout(CALL_TIMEOUT_MS));
+        rep = await o.model.call(this.system, prompt, AbortSignal.timeout(PLAN_CALL_MS));
       } catch (e) {
         const m = e instanceof ModelError ? e : toModelError(e);
         return finish({ kind: 'error', reason: `${m.kind}: ${m.message.replace(/\s+/g, ' ').slice(0, 200)}`, costUsd: cost });

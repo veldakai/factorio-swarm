@@ -43,6 +43,9 @@ export type BudgetCheck =
 /** spend.json -> spend.ledger.jsonl */
 export const ledgerPath = (file: string): string => file.replace(/\.json$/, '') + '.ledger.jsonl';
 
+/** Something besides the money that forbids calls for now (a used-up subscription window): until when, and why. */
+export type BudgetHold = () => { untilMs: number; reason: string } | undefined;
+
 /** Spend cap per agent over a rolling window (one hour). Ask before every model call. */
 export class Budget {
   readonly capUsdPerHour: number;
@@ -50,14 +53,16 @@ export class Budget {
   private readonly windowMs: number;
   private entries: { at: number; usd: number }[] = [];
   private readonly file?: string;
+  private readonly hold?: BudgetHold;
 
   /** file: where the spend entries are kept (runtime/agents/AGENT/spend.json). Loaded now, pruned to the window, saved on every spend. */
-  constructor(opts: { capUsdPerHour: number; now?: () => number; windowMs?: number; file?: string }) {
+  constructor(opts: { capUsdPerHour: number; now?: () => number; windowMs?: number; file?: string; hold?: BudgetHold }) {
     if (!(opts.capUsdPerHour >= 0)) throw new Error('cap must be a number of dollars per hour, 0 or more');
     this.capUsdPerHour = opts.capUsdPerHour;
     this.now = opts.now ?? Date.now;
     this.windowMs = opts.windowMs ?? 3_600_000;
     this.file = opts.file;
+    this.hold = opts.hold;
     if (this.file && fs.existsSync(this.file)) {
       // An unreadable file must stop the run: ignoring it would silently lift the cap.
       let raw: unknown;
@@ -93,6 +98,8 @@ export class Budget {
   check(): BudgetCheck {
     const spent = this.spent();
     const cap = this.capUsdPerHour;
+    const held = this.hold?.();
+    if (held) return { ok: false, spent, cap, resumeAtMs: held.untilMs, reason: held.reason };
     if (spent < cap) return { ok: true, spent, cap };
     // The earliest moment enough old spend has aged out of the window to get back under the cap.
     let left = spent;

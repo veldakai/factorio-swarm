@@ -50,9 +50,9 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm status
   swarm sense smoke [--client NAME] [name ...]
                                          run the reads of rig/src on a running client (default a1); reads only, exit 1 on a failure
-  swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]...
+  swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--billing subscription|api] [--max-share PERCENT]
                                          one model-driven task in the agent's running client (needs credentials)
-  swarm play start --owner YOUR_INGAME_NAME [--agents 2] [--seed N | --pick-map [N]] [--bind local|lan] [--no-auto-pause] [--dry-run] [--stream] | status | stop | reload [--to HASH]
+  swarm play start --owner YOUR_INGAME_NAME [--agents 2] [--seed N | --pick-map [N]] [--bind local|lan] [--no-auto-pause] [--billing subscription|api] [--max-share PERCENT] [--dry-run] [--stream] | status | stop | reload [--to HASH]
   swarm play order|orders|unorder|candidate [--name play] ...   orders to a running session; the state to load into it (docs/play.md)
   swarm play map --seed N [--seeds N,N,N]  the map report of seeds (distances from spawn; throwaway server pm)
                                          a play session: a server on the default map, AI agents and you (docs/play.md)
@@ -387,7 +387,7 @@ function guardCmd(sub: string | undefined): void {
 }
 
 async function agentCmd(sub: string | undefined, rest: string[]): Promise<void> {
-  if (sub !== 'run') throw new Error('usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--shadow-jev]');
+  if (sub !== 'run') throw new Error('usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--shadow-jev] [--billing subscription|api] [--max-share PERCENT]');
   const { runAgentCommand } = await import('../../agent/src/run.ts');
   await runAgentCommand(rest);
 }

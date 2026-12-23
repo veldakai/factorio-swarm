@@ -2,6 +2,8 @@
 import { parseArgs, flag } from '../../rig/src/proc.ts';
 import { DEFAULT_MODEL } from './defaults.ts';
 import { OWNERSHIP_MODES, type OwnershipMode } from './ownership.ts';
+import { parseBilling, type Billing } from '../../rig/src/claude-login.ts';
+import { parseMaxShare } from '../../rig/src/plan-limit.ts';
 
 /** Exactly one of goal (one task) and charter (a run driven by charters/NAME.json). */
 export type RunArgs = { agent: string; goal?: string; charter?: string; model: string; capUsdPerHour: number; /** The stronger model's own limit (--strong-cap); 0: never used. */ strongCapUsdPerHour?: number; maxSteps: number; playbooks?: string[]; /** Players whose chat may become rules (--owner NAME, repeatable). */ owners?: string[];
@@ -10,12 +12,14 @@ export type RunArgs = { agent: string; goal?: string; charter?: string; model: s
   /** Play-session mode (--stay): the run does not end while goals are open, and stands by when all hold (agent/src/driver.ts). */ stay?: boolean;
   /** Carry the memory of the world over a restart in the same game (--resume; --no-resume turns it off). On for --stay runs, off elsewhere: evaluation episodes start clean. */ resume?: boolean;
   /** Whose builds an agent may touch: open or norm, the default (--ownership MODE); see agent/src/hands-guard.ts. */ ownership?: OwnershipMode;
+  /** Who pays for the Claude calls: the owner's subscription (default) or API credits (--billing). */ billing?: Billing;
+  /** The agents stop at this percentage of a subscription window (--max-share). */ maxShare?: number;
   /** Ask Jev beside the reflex provider and log it (--shadow-jev). Sends real chat lines to an outside vendor, so only on request. */ shadowJev?: boolean };
 
 export const DEFAULT_CAP_USD_PER_HOUR = 1;
 export const DEFAULT_MAX_STEPS = 50;
 
-const USAGE = 'usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--strong-cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--planner] [--shadow-jev] [--team] [--stay] [--resume|--no-resume] [--ownership open|norm]';
+const USAGE = 'usage: swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--strong-cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--planner] [--shadow-jev] [--team] [--stay] [--resume|--no-resume] [--ownership open|norm] [--billing subscription|api] [--max-share PERCENT]';
 
 export function parseRunArgs(argv: string[]): RunArgs {
   // parseArgs keeps one value per flag; --playbook may repeat, so take those out first.
@@ -59,5 +63,5 @@ export function parseRunArgs(argv: string[]): RunArgs {
   const strong = flag(a, 'strong-cap');
   if (strong !== undefined && !(Number(strong) >= 0 && Number.isFinite(Number(strong)))) throw new Error('--strong-cap must be dollars per hour, 0 or more');
   if (!Number.isInteger(maxSteps) || maxSteps < 1) throw new Error('--max-steps must be a whole number, 1 or more');
-  return { agent, ...(goal ? { goal } : { charter }), model: flag(a, 'model') ?? DEFAULT_MODEL, capUsdPerHour: cap, ...(strong !== undefined ? { strongCapUsdPerHour: Number(strong) } : {}), maxSteps, ...(playbooks.length ? { playbooks } : {}), ...(owners.length ? { owners } : {}), ...(planner ? { planner } : {}), ...(shadowJev ? { shadowJev } : {}), ...(team ? { team } : {}), ...(stay ? { stay } : {}), ...(resume ? { resume } : {}), ...(ownership ? { ownership: ownership as OwnershipMode } : {}) };
+  return { agent, ...(goal ? { goal } : { charter }), model: flag(a, 'model') ?? DEFAULT_MODEL, capUsdPerHour: cap, ...(strong !== undefined ? { strongCapUsdPerHour: Number(strong) } : {}), maxSteps, ...(playbooks.length ? { playbooks } : {}), ...(owners.length ? { owners } : {}), ...(planner ? { planner } : {}), ...(shadowJev ? { shadowJev } : {}), ...(team ? { team } : {}), ...(stay ? { stay } : {}), ...(resume ? { resume } : {}), ...(ownership ? { ownership: ownership as OwnershipMode } : {}), billing: parseBilling(flag(a, 'billing')), maxShare: parseMaxShare(flag(a, 'max-share')) };
 }

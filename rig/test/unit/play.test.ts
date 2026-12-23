@@ -13,6 +13,7 @@ import {
   HANDLES, JEV_KEY_VARS, PLAY_MODEL, STARTUP_GRACE_MS, EMPTY_BEFORE_PAUSE_MS, agentArgs, agentEnv, buildAgents, currentGoal, describeAgent, formatChecks, joinLines,
   jevVarIn, newWatch, restartDecision, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, parsePlayers, resolvePassword, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, lastHourSpend, sessionSpend, statusLines, teardown, watchStep,
   type CheckDeps, type PlayOpts, type Session, type StopDeps,
+  parseCaps, withCaps,
 } from '../../src/play.ts';
 import { JEV_KEY_VARS as AGENT_JEV_VARS } from '../../../agent/src/jev.ts';
 import { PRICES } from '../../../agent/src/budget.ts';
@@ -81,7 +82,7 @@ test('one agent process per client: owner, Haiku, burner-city, caps, board; --sh
   const o = opts();
   const none = buildAgents(o, {});
   assert.equal(none.length, 2);
-  assert.deepEqual(none[0].argv.slice(1), ['agent', 'run', 'mira', '--charter', 'burner-city-2', '--stay', '--team', '--model', 'claude-haiku-5-5', '--cap', '1', '--max-steps', '50', '--playbook', 'burner-city', '--owner', 'Alexa']);
+  assert.deepEqual(none[0].argv.slice(1), ['agent', 'run', 'mira', '--charter', 'burner-city-2', '--stay', '--team', '--model', 'claude-haiku-5-5', '--cap', '1', '--max-steps', '50', '--billing', 'subscription', '--max-share', '50', '--playbook', 'burner-city', '--owner', 'Alexa']);
   assert.ok(!none[0].argv.includes('--shadow-jev'));
   const withKey = buildAgents(o, { JEV_API_KEY: KEY });
   assert.ok(withKey[0].argv.includes('--shadow-jev'));
@@ -92,7 +93,7 @@ test('one agent process per client: owner, Haiku, burner-city, caps, board; --sh
 test('the environment of an agent child: the profile and the board on the child only, the winning Jev key only, no RCON or test roots, nothing else changed', () => {
   const base = { PATH: '/bin', HOME: '/h', JEV_API_KEY_FACTORIO: KEY, TYPESAFE_API_KEY: 'other-key-0000000000', FSWARM_RCON_PASSWORD: 'rcon-pw', FSWARM_SERVERS_ROOT: '/x', FSWARM_LOCKS_ROOT: '/y', ANTHROPIC_PROFILE: 'default', FSWARM_BOARD: 'old' };
   const before = JSON.stringify(base);
-  const [a] = buildAgents(opts(), base);
+  const [a] = buildAgents(opts(['--billing', 'api']), base);
   assert.equal(a.env.ANTHROPIC_PROFILE, 'swarm');
   assert.equal(a.env.FSWARM_BOARD, 'play');
   assert.equal(a.env.JEV_API_KEY_FACTORIO, KEY);
@@ -108,12 +109,30 @@ test('the environment of an agent child: the profile and the board on the child 
   assert.equal(jevVarIn({ JEV_API_KEY: '  ' }), undefined, 'a blank value is no key');
 });
 
+test('billing: the subscription unless --billing api; then no API variable reaches an agent; kept in the session, --max-share can change at a reload', () => {
+  const base = { PATH: '/bin', CLAUDE_CONFIG_DIR: '/c', ANTHROPIC_API_KEY: 'k', ANTHROPIC_AUTH_TOKEN: 't', ANTHROPIC_PROFILE: 'swarm', ANTHROPIC_BASE_URL: 'u' };
+  const [a] = buildAgents(opts(), base);
+  assert.deepEqual(Object.keys(a.env).filter((k) => k.startsWith('ANTHROPIC')), []);
+  assert.equal(a.env.CLAUDE_CONFIG_DIR, '/c', 'names the login');
+  assert.ok(!a.envNames.includes('ANTHROPIC_PROFILE'));
+  assert.match(agentArgs(opts(['--billing', 'api']), 'mira', false).join(' '), /--billing api --playbook/);
+  assert.match(agentArgs({ ...opts(), billing: undefined, maxShare: undefined }, 'mira', false).join(' '), /--billing subscription --max-share 50/, 'a session saved by older code');
+  assert.throws(() => opts(['--billing', 'both']), /--billing must be/);
+  for (const bad of ['0', '101', 'x']) assert.throws(() => opts(['--max-share', bad]), /--max-share must be/);
+  const s = withCaps({ ...session(), opts: opts(['--max-share', '40']) }, parseCaps(['--max-share', '70']));
+  assert.equal(s.opts!.maxShare, 70);
+  const now = Date.now(), plan = { at: now, windows: { five_hour: { utilization: 0.8, resetsAt: now / 1000 + 3600, status: 'allowed' } } };
+  const lines = (over: Session) => statusLines(over, { plan, grafana: true, goals: {}, spent: 1, alive: () => true, now }).join('\n');
+  assert.match(lines(s), /spend .*nominal at list price[\s\S]*billing +Claude subscription \(used: 5 h 80 %; agents stop at 70 %\); STOPPED: .*no calls until/);
+  assert.match(lines({ ...s, opts: opts(['--billing', 'api']) }), /billing +API credits/);
+});
+
 test('nothing secret appears in any printed line: plan, checks, status, scrubbed errors', async () => {
   const env = { PATH: '/bin', JEV_API_KEY: KEY, ANTHROPIC_API_KEY: 'sk-ant-fake-0123456789' };
   const o = opts();
   const printed: string[] = [...buildAgents(o, env).map(describeAgent)];
   const deps: CheckDeps = { ...fakeDeps(env), listModels: async () => { throw new Error(`401 for key ${KEY} and sk-ant-fake-0123456789`); } };
-  const checks = await runChecks(o, deps, () => undefined);
+  const checks = [...await runChecks(o, deps, () => undefined), ...await runChecks(opts(['--billing', 'api']), deps, () => undefined)];
   printed.push(...formatChecks(checks));
   printed.push(...statusLines(session(), { grafana: true, goals: {}, spent: 0, alive: () => true }));
   const all = printed.join('\n');
@@ -126,7 +145,7 @@ test('nothing secret appears in any printed line: plan, checks, status, scrubbed
 function fakeDeps(env: Record<string, string | undefined> = {}): CheckDeps {
   return {
     env, exists: () => true, version: () => '2.1.28', availableGb: () => 20, load: () => 2, cores: 10, freePorts: async () => ({ port: 34400, rconPort: 27400 }),
-    serverExists: () => false, clientRunning: () => false, listModels: async () => '[]', grafana: async () => true, sessionRunning: () => false,
+    serverExists: () => false, clientRunning: () => false, listModels: async () => '[]', claudeLogin: async () => ({ ok: true, plan: 'max' }), plan: () => undefined, grafana: async () => true, sessionRunning: () => false,
   };
 }
 
@@ -140,7 +159,10 @@ test('checks: all green, and each failure is named', async () => {
   assert.deepEqual(await failing({ load: () => 99 }), ['memory']);
   assert.deepEqual(await failing({ clientRunning: (n) => n === 'kit' }), ['clients']);
   assert.deepEqual(await failing({ sessionRunning: () => true }), ['session']);
-  assert.deepEqual(await failing({ listModels: async () => { throw new Error('401 unauthorized'); } }), ['claude api']);
+  assert.deepEqual(await failing({ claudeLogin: async () => ({ ok: false, why: 'not a subscription' }) }), ['claude login']);
+  const api = async (listModels: CheckDeps['listModels']) => runChecks(opts(['--billing', 'api']), { ...fakeDeps(), listModels, claudeLogin: async () => { throw new Error('not asked'); } }, preflight);
+  assert.deepEqual((await api(async () => { throw new Error('401 unauthorized'); })).filter((c) => !c.ok).map((c) => c.name), ['claude api']);
+  assert.ok((await api(async () => '[]')).every((c) => c.ok));
   assert.deepEqual(await failing({ freePorts: async () => { throw new Error('no free port pair found'); } }), ['server']);
   assert.deepEqual(await failing({ exists: () => false }), ['space age', 'bridge', 'burner-city-2.json', 'burner-city.md']);
   const notes = formatChecks(await runChecks(opts(), fakeDeps({ JEV_API_KEY: KEY }), preflight)).join('\n');

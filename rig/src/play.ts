@@ -9,6 +9,8 @@ import { APP, DYLIB, ROOT, RUNTIME, readJson, requireName, serverDir, validName,
 import { randomBytes } from 'node:crypto';
 import { isRunning, parseArgs, flag } from './proc.ts';
 import { AGENT_ENV_BLOCKED } from './eval/milestone.ts';
+import { claudeEnv, DEFAULT_BILLING, loginStatus, parseBilling, type Billing, type LoginStatus } from './claude-login.ts';
+import { DEFAULT_MAX_SHARE, judgeLimit, parseMaxShare, planLine, readPlan, type PlanState } from './plan-limit.ts';
 
 export const HANDLES = ['mira', 'kit', 'juno', 'otto'];
 export const MAX_AGENTS = HANDLES.length;
@@ -32,12 +34,15 @@ export type PlayOpts = {
   charter: string; planner: boolean; model: string; agentCap: number; sessionCap: number; /** USD per hour and agent for the stronger model (--strong-cap); 0: Haiku only; absent: the agent's own default. */ strongCap?: number;
   /** Stream the session: clients in a capturable profile and the stream control server (docs/streaming.md). */ stream: boolean; /** Client profile with --stream: watch (cheap, default) or stream (full quality). */ streamProfile: 'watch' | 'stream';
   jev: boolean; team: boolean; /** How agents treat others' builds (--ownership, docs/team.md); default norm. */ ownership: 'open' | 'norm'; playbooks: string[]; maxSteps: number; size: string; dryRun: boolean;
+  /** Who pays for the Claude calls (--billing); absent in sessions saved by older code: the default. */ billing?: Billing;
+  /** The agents stop at this percentage of a subscription window (--max-share). */ maxShare?: number;
   /** --pick-map: how many random seeds to try when the map is hard (operator only; never reaches an agent). */ pickMap?: number;
   /** Name of the environment variable that holds the game password for a non-local bind (else one is generated). */ passwordEnv?: string;
 };
 
 export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N | --pick-map [N]] [--bind local|lan|IPV4]\n'
   + '       [--no-auto-pause] [--planner] [--charter NAME] [--playbook NAME]... [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR]\n'
+  + '       [--billing subscription|api] [--max-share PERCENT]  (Claude calls on your Claude subscription, the default, or on API credits)\n'
   + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play] [--to HASH]  (new agent and supervisor code, same server, clients and map; HASH from candidate)\n       swarm play order [--name play] AGENT TEXT... [--add] | order --draw TEXT... | orders | unorder ID\n       swarm play candidate [--name play] [--without ITEM ...]\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
 
 export function parseBind(s: string | undefined): Bind {
@@ -63,10 +68,12 @@ export function parseAgents(s: string | undefined): string[] {
 }
 
 /** New limits given to swarm play reload; what is not given stays as the session has it. */
-export type Caps = { agentCap?: number; sessionCap?: number; strongCap?: number };
+export type Caps = { agentCap?: number; sessionCap?: number; strongCap?: number; maxShare?: number };
 export function parseCaps(rest: string[]): Caps {
   const a = parseArgs(rest, ['check']), out: Caps = {};
   for (const [f, k] of [['agent-cap', 'agentCap'], ['session-cap', 'sessionCap'], ['strong-cap', 'strongCap']] as const) { const v = flag(a, f); if (v !== undefined) out[k] = dollars('--' + f, v, 0); }
+  const share = flag(a, 'max-share');
+  if (share !== undefined) out.maxShare = parseMaxShare(share);
   return out;
 }
 /** The session with new limits: its options (what the agents are started with) and what status prints. A session stopped at its old limit may run on. */
@@ -127,7 +134,7 @@ export function parsePlayStart(rest: string[]): PlayOpts {
   return {
     name, owners, agents, ...(seed !== undefined ? { seed: Number(seed) } : {}), bind: parseBind(flag(a, 'bind')), autoPause: a.flags['no-auto-pause'] !== true,
     charter, planner, model: flag(a, 'model') ?? PLAY_MODEL, agentCap: dollars('--agent-cap', flag(a, 'agent-cap'), DEFAULT_AGENT_CAP), sessionCap: dollars('--session-cap', flag(a, 'session-cap'), DEFAULT_SESSION_CAP), ...(flag(a, 'strong-cap') !== undefined ? { strongCap: dollars('--strong-cap', flag(a, 'strong-cap'), 0) } : {}),
-    stream: a.flags['stream'] === true, streamProfile, jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, ownership, playbooks: named.length ? named : PLAYBOOKS, maxSteps, size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}), ...(pickMap !== undefined ? { pickMap } : {}),
+    stream: a.flags['stream'] === true, streamProfile, jev: a.flags['no-jev'] !== true, team: a.flags['no-team'] !== true, ownership, playbooks: named.length ? named : PLAYBOOKS, maxSteps, billing: parseBilling(flag(a, 'billing')), maxShare: parseMaxShare(flag(a, 'max-share')), size: '1280x720', dryRun: a.flags['dry-run'] === true, ...(passwordEnv ? { passwordEnv } : {}), ...(pickMap !== undefined ? { pickMap } : {}),
   };
 }
 
@@ -136,25 +143,28 @@ export const jevVarIn = (env: Record<string, string | undefined>): string | unde
 
 export type AgentPlan = { name: string; argv: string[]; env: Record<string, string>; envNames: string[]; shadowJev: boolean };
 
+export const billingOf = (o: Pick<PlayOpts, 'billing'> | undefined): Billing => o?.billing ?? DEFAULT_BILLING;
+
 /** Arguments of swarm agent run for one agent (after the script path). */
 export function agentArgs(o: PlayOpts, name: string, shadowJev: boolean): string[] {
-  return ['agent', 'run', name, '--charter', o.charter, ...(o.planner ? ['--planner'] : []), '--stay', ...(o.team && !o.planner ? ['--team'] : []), ...(o.ownership !== 'norm' ? ['--ownership', o.ownership] : []), '--model', o.model, '--cap', String(o.agentCap), ...(o.strongCap !== undefined ? ['--strong-cap', String(o.strongCap)] : []), '--max-steps', String(o.maxSteps),
+  return ['agent', 'run', name, '--charter', o.charter, ...(o.planner ? ['--planner'] : []), '--stay', ...(o.team && !o.planner ? ['--team'] : []), ...(o.ownership !== 'norm' ? ['--ownership', o.ownership] : []), '--model', o.model, '--cap', String(o.agentCap), ...(o.strongCap !== undefined ? ['--strong-cap', String(o.strongCap)] : []), '--max-steps', String(o.maxSteps), '--billing', billingOf(o), ...(billingOf(o) === 'subscription' ? ['--max-share', String(o.maxShare ?? DEFAULT_MAX_SHARE)] : []),
     ...o.playbooks.flatMap((p) => ['--playbook', p]), ...o.owners.flatMap((w) => ['--owner', w]), ...(shadowJev ? ['--shadow-jev'] : [])];
 }
 
 /**
  * The environment of one agent process: the operator's own, without RCON and test-root settings and without any Jev key but the one
- * that wins, plus the API profile (this child only: never exported, never written to a file, never put in the supervisor's own
- * environment) and the board name. The key comes only from the environment of this command; no file is read.
+ * that wins, plus the board name. On the subscription nothing of the API gets through: no key, no profile, no token. With --billing api the
+ * API profile is added (this child only: never exported, never written to a file, never put in the supervisor's own environment). The key comes only from the environment of this command; no file is read.
  */
 export function agentEnv(o: PlayOpts, base: Record<string, string | undefined>, jevVar: string | undefined): Record<string, string> {
-  const env: Record<string, string> = {};
+  const env: Record<string, string> = {}, api = billingOf(o) === 'api';
   for (const [k, v] of Object.entries(base)) {
+    if (!api && k.startsWith('ANTHROPIC_')) continue;
     if (v === undefined || AGENT_ENV_BLOCKED.test(k) || k === 'ANTHROPIC_PROFILE' || k === 'FSWARM_BOARD' || k === 'FSWARM_AGENTS' || k === 'FSWARM_TEST_HOLD_DONE') continue;
     if (JEV_KEY_VARS.includes(k) && !(o.jev && k === jevVar)) continue;
     env[k] = v;
   }
-  env.ANTHROPIC_PROFILE = 'swarm';
+  if (api) env.ANTHROPIC_PROFILE = 'swarm';
   if (o.team) env.FSWARM_BOARD = o.name;
   env.FSWARM_AGENTS = o.agents.join(','); // the session's agents: any other player, whatever client directories exist, is a human
   return env;
@@ -164,7 +174,7 @@ export function buildAgents(o: PlayOpts, base: Record<string, string | undefined
   const jevVar = o.jev ? jevVarIn(base) : undefined;
   return o.agents.map((name) => {
     const env = agentEnv(o, base, jevVar);
-    const added = ['ANTHROPIC_PROFILE', 'FSWARM_AGENTS', ...(o.team ? ['FSWARM_BOARD'] : []), ...(jevVar ? [jevVar] : [])];
+    const added = [...(billingOf(o) === 'api' ? ['ANTHROPIC_PROFILE'] : []), 'FSWARM_AGENTS', ...(o.team ? ['FSWARM_BOARD'] : []), ...(jevVar ? [jevVar] : [])];
     return { name, argv: [path.join(ROOT, 'rig/src/cli.ts'), ...agentArgs(o, name, jevVar !== undefined)], env, envNames: added, shadowJev: jevVar !== undefined };
   });
 }
@@ -214,7 +224,7 @@ export type Check = { name: string; ok: boolean; detail: string; warn?: boolean 
 export type CheckDeps = {
   env: Record<string, string | undefined>; exists: (p: string) => boolean; version: () => string | undefined; availableGb: () => number; load: () => number; cores: number;
   freePorts: () => Promise<{ port: number; rconPort: number }>; serverExists: (name: string) => boolean;
-  clientRunning: (name: string) => boolean; listModels: (env: Record<string, string>) => Promise<string>; grafana: () => Promise<boolean>; sessionRunning: (name: string) => boolean;
+  clientRunning: (name: string) => boolean; listModels: (env: Record<string, string>) => Promise<string>; /** Asks the claude program about its login (no model call). */ claudeLogin?: () => Promise<LoginStatus>; /** What the agents last heard about the plan's limits. */ plan?: () => PlanState | undefined; grafana: () => Promise<boolean>; sessionRunning: (name: string) => boolean;
 };
 
 export async function runChecks(o: PlayOpts, d: CheckDeps, preflight: (x: { availableGb: number; load: number; cores: number; newClients: number }) => string | undefined): Promise<Check[]> {
@@ -240,9 +250,14 @@ export async function runChecks(o: PlayOpts, d: CheckDeps, preflight: (x: { avai
   if (!o.jev) add('jev', true, 'off (--no-jev): nothing is sent to Jev', true);
   else if (key) add('jev', true, `shadow mode on, key variable ${key} is set (value not shown): the chat lines the agents hear are also sent to TypeSafe`, true);
   else add('jev', true, `shadow mode off: none of ${JEV_KEY_VARS.join(', ')} is set in this shell (docs/play.md says how to load it)`, true);
-  try {
+  if (billingOf(o) === 'subscription') {
+    const s = await (d.claudeLogin?.() ?? Promise.resolve<LoginStatus>({ ok: false, why: 'the claude login was not checked' }));
+    add('claude login', s.ok, s.ok ? `subscription (${s.plan}): the agents' calls are not billed` : s.why);
+    const share = o.maxShare ?? DEFAULT_MAX_SHARE, plan = d.plan?.();
+    add('claude plan', true, planLine(plan, share) + (judgeLimit(plan, share, Date.now()).stop ? ': the agents will only stand and wait; give a higher --max-share to let them play' : ''), true);
+  } else try {
     await d.listModels(agentEnv(o, d.env, undefined));
-    add('claude api', true, 'profile swarm answered a models list call (free)');
+    add('claude api', true, 'API credits: profile swarm answered a models list call (free)');
   } catch (e) {
     add('claude api', false, scrub(`profile swarm did not answer: ${(e as Error).message.split('\n')[0].slice(0, 160)}; run: ant auth login --profile swarm`, secretValues(d.env)));
   }
@@ -261,6 +276,11 @@ export function realCheckDeps(env: Record<string, string | undefined>, available
     load: () => os.loadavg()[0], cores: os.cpus().length,
     serverExists: (n) => fs.existsSync(path.join(serverDir(n), 'server.json')),
     listModels: (e) => new Promise((resolve, reject) => execFile('ant', ['models', 'list', '--limit', '1'], { env: e, timeout: 20_000, maxBuffer: 1 << 20 }, (err, out, errOut) => (err ? reject(new Error((errOut || err.message).trim())) : resolve(out)))),
+    claudeLogin: async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-login-'));
+      try { return await loginStatus(claudeEnv(env, dir)); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    },
+    plan: () => readPlan(),
     grafana: async () => { try { return (await fetch(GRAFANA + '/api/health', { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; } },
     sessionRunning: (n) => { const s = readSession(n); return !!s && sessionAlive(s); },
   };
@@ -875,7 +895,7 @@ export function currentStage(agent: string, sinceMs: number, root: string = RUNT
   } catch { return undefined; }
 }
 
-export type Live = { online?: string[]; grafana: boolean; goals: Record<string, string | undefined>; /** Stage of each agent playing a chain of charters. */ stages?: Record<string, { stage: number; of: number; charter: string } | undefined>; spent: number; lastHour?: number; alive: (a: SessionAgent) => boolean; now?: number };
+export type Live = { /** What the agents last heard about the subscription's limits. */ plan?: PlanState; online?: string[]; grafana: boolean; goals: Record<string, string | undefined>; /** Stage of each agent playing a chain of charters. */ stages?: Record<string, { stage: number; of: number; charter: string } | undefined>; spent: number; lastHour?: number; alive: (a: SessionAgent) => boolean; now?: number };
 const age = (ms: number) => { const m = Math.round(ms / 60_000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 
 /** The last hour's spend and, at that rate, when the session cap is reached (local time). */
@@ -915,7 +935,8 @@ export function statusLines(s: Session, live: Live): string[] {
     }
     l.push(`agent     ${a.name.padEnd(8)} ${state.padEnd(14)} goal: ${live.goals[a.name] ?? '(none seen yet)'}${live.stages?.[a.name] ? `  [stage ${live.stages[a.name]!.stage} of ${live.stages[a.name]!.of}: ${live.stages[a.name]!.charter}]` : ''}`);
   }
-  l.push(`spend     $${live.spent.toFixed(2)} of $${s.sessionCap.toFixed(2)} session cap${s.capReached ? ' (REACHED: agents stopped)' : ''}; agent cap $${s.agentCap.toFixed(2)} per hour each; model ${s.model}`);
+  l.push(`spend     $${live.spent.toFixed(2)} of $${s.sessionCap.toFixed(2)} session cap${s.capReached ? ' (REACHED: agents stopped)' : ''}; agent cap $${s.agentCap.toFixed(2)} per hour each; model ${s.model}${billingOf(s.opts) === 'subscription' ? '; nominal at list price, not billed' : ''}`);
+  l.push(`billing   ${billingOf(s.opts) === 'subscription' ? planLine(live.plan, s.opts?.maxShare ?? DEFAULT_MAX_SHARE, now) : 'API credits (profile swarm)'}`);
   if (live.lastHour !== undefined) l.push(rateLine(s, live.spent, live.lastHour, live.now ?? Date.now()));
   l.push(`mode      charter ${s.charter}, team board ${s.team ? 'on' : 'off'}, Jev shadow ${s.jev ? 'on' : 'off'}, ownership ${s.ownership ?? 'norm'}`);
   l.push(`watch     ${LIVE_PAGE}  (Grafana ${live.grafana ? 'up' : 'not running: swarm obs up'})`);
