@@ -109,8 +109,9 @@ export const HELD_ENDS_MS = 60_000;
 export const HELD_PAUSE_MS = 2 * 60_000;
 /**
  * Turrets that need nobody (see alone): only turrets or walls hit, none fallen, and ALONE_TURRETS loaded ones within HELD_TILES of each turret hit, at
- * most ALONE_HIT of them hit (25 min of a live board: one in all 9 attacks with no loss, two or more in 10 of 13 with one). Up to UPTO_ONE enemies seen; up to UPTO_TWO with HELD_TURRETS. Loaded: ALONE_AMMO magazines left by the last look (at most
- * HELD_FRESH_MS old) less RAID_AMMO for each attack there since. It ends with a loss, and see strained. Measured in docs/team.md.
+ * most ALONE_HIT hit in all (39 min of a live board: one in 26 of 27 attacks with no loss, two or more in 14 of 22 with one). Up to UPTO_ONE
+ * enemies seen; up to UPTO_TWO with HELD_TURRETS. Loaded: ALONE_AMMO magazines left by the last look (at most HELD_FRESH_MS old) less RAID_AMMO
+ * for each attack there since. It ends with a loss, or when strained (see strain). Measured in docs/team.md.
  */
 export const ALONE_TURRETS = 4;
 export const ALONE_HIT = 1;

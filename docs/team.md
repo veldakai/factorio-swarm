@@ -236,14 +236,30 @@ those had 4 turrets or more within 15 tiles (standing by the build records, take
 
 | Of these 110 | |
 | --- | --- |
-| Nothing fell | 54. No agent that went there met an enemy |
+| Nothing fell | 54. In the 47 with a fight on record no agent met an enemy |
 | Something fell | 56, half of them within 7 s of the first hit |
-| Calls the rule saves | 142 of the 272 in the 125 attacks |
+| Calls the rule saves | At most 142 of the 272 in the 125 attacks: the logs hold neither the magazines nor how many turrets were hit |
 | Loss with a known time, and an agent could have arrived before it | 11 of 44. In all 11 one had been called at the first hit and had set out before the turret fell |
 | Loss known only to a window of 30 s | 12: whether an earlier call would have helped cannot be told |
 
 `node agent/test/sim/alarms.ts` plays an hour of attacks drawn from those places with scripted
 agents (`--seeds`, `--agents`, `--at` for start positions, `--tree` to compare another checkout).
+Sums over seeds 1 to 3, 52 places in need of somebody (waiting: nobody fights there, from the first
+hit on):
+
+| Agents | Code | Calls | to places that held | Tiles walked | Longest wait | Total wait | Work lost |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 3 | Neither | 295 | 48 | 23100 | 54 s | 1064 s | 4049 s |
+| 3 | Zones only | 364 | 51 | 29386 | 65 s | 1277 s | 5141 s |
+| 3 | This rule only | 263 | 34 | 20282 | 47 s | 971 s | 3546 s |
+| 3 | Both | 272 | 30 | 22515 | 54 s | 1124 s | 3802 s |
+| 4 | Neither | 360 | 60 | 28133 | 40 s | 939 s | 4888 s |
+| 4 | Zones only | 429 | 55 | 33578 | 50 s | 1129 s | 5809 s |
+| 4 | This rule only | 305 | 30 | 24084 | 51 s | 939 s | 4143 s |
+| 4 | Both | 308 | 32 | 24619 | 54 s | 1111 s | 4245 s |
+
+So the rule saves calls, and zones make places wait longer. With `--steady` (each agent works in
+one part of the base) the order is the same.
 
 ## Zones on a wide base
 
