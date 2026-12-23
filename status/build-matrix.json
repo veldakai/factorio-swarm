@@ -501,7 +501,7 @@
           "title": "Belt-fed boiler looks: rare, shared, on signs",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "second round: simulate pole look and boiler claim"
+          "note": "power look into hands, per-network alarm, at-limit, 60s look"
         },
         {
           "id": "insert-exact",
@@ -515,7 +515,7 @@
           "title": "Orders: withdrawn, changed or new orders reach the running task at once",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 584e524 order switching"
+          "note": "7 review findings on order switching"
         },
         {
           "id": "path-out",
