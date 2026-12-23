@@ -1524,7 +1524,9 @@
           "title": "A stopped base build goes on at its place; refusals name the right next step",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "resume after a stop, find at a half-built place, next step of refusals, playbook"
+          "note": "resume after a stop, find at a half-built place, next step of refusals, playbook",
+          "loadable": true,
+          "loadableAt": "9dd30bee0b668fa13706d0bdd6a5fb3cc7755b30"
         }
       ]
     },
