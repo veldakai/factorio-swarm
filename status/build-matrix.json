@@ -303,7 +303,7 @@
         {
           "id": "route-pipe",
           "title": "An agent lays a long pipeline and joins oil machines with it",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "findings fixed and landed (7ca069e); awaiting review"
         },
@@ -324,9 +324,9 @@
         {
           "id": "attack-next-nearest",
           "title": "An unanswered attack call goes to the next nearest, not to everybody",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
-          "note": "review fixes: pick nearest anew after lull, dead agent leaves arrived list, docs"
+          "note": "review fixes landed e3102fa; awaiting review"
         },
         {
           "id": "walk-detour",
@@ -338,9 +338,9 @@
         {
           "id": "order-done",
           "title": "An agent reports a NOW order done and it leaves the prompt",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
-          "note": "review fixes: busy only for unreported orders, no hint for feed_lab/put_in_slot"
+          "note": "review fixes landed e3102fa; awaiting review"
         },
         {
           "id": "upkeep-near",
@@ -1589,7 +1589,7 @@
           "title": "Playbook from crude oil to blue science",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 37c339f..b0f0ad4"
+          "note": "correcting plastic rates in oil playbook"
         }
       ]
     },

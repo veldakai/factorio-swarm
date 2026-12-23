@@ -832,3 +832,9 @@
 {"at":"2026-12-23T01:20:25.438Z","item":"belt-junk","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed: report only, safer judge; clearing still off"}
 {"at":"2026-12-23T01:20:43.781Z","item":"belt-junk","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing a051500 and 3069ada: judge-only duty"}
 {"at":"2026-12-23T01:23:46.553Z","item":"upkeep-near","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"one look per power-shortage episode"}
+{"at":"2026-12-23T01:23:55.423Z","item":"order-done","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes landed e3102fa; awaiting review"}
+{"at":"2026-12-23T01:23:55.531Z","item":"attack-next-nearest","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes landed e3102fa; awaiting review"}
+{"at":"2026-12-23T01:24:05.905Z","item":"order-done","phase":"accepted"}
+{"at":"2026-12-23T01:24:06.019Z","item":"attack-next-nearest","phase":"accepted"}
+{"at":"2026-12-23T01:24:06.129Z","item":"route-pipe","phase":"accepted"}
+{"at":"2026-12-23T01:24:20.967Z","item":"oil-playbook","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"correcting plastic rates in oil playbook"}
