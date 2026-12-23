@@ -14,7 +14,7 @@ import { noteWorms } from '../refuge.ts';
 /** Beside every walk the screen is read this often: a cut walk stands within a second, so attackers are met in under 2 s. */
 export const LOOK_MS = 1000;
 
-export const CLEAR_NEST = { name: 'clear_nest', version: 7 };
+export const CLEAR_NEST = { name: 'clear_nest', version: 8 };
 export const MAX_CLEAR_SECONDS = 420;
 export const TURRET = 'gun-turret', AMMO = 'firearm-magazine';
 export const MIN_TURRETS = 4, PER_TURRET = 10, SPARE_AMMO = 40;
@@ -94,6 +94,8 @@ const GUN_RESERVE = 10;
 const BEHIND = 4, CHAT_EVERY_MS = 500;
 /** Seconds kept back for picking the turrets up again. */
 const PACK_SECONDS = 35;
+/** The walk home comes on top of the time of a call, at most this much. */
+export const HOME_MAX_MS = 120_000;
 /** How long after its time the call may still be on the walk home. */
 const LATE_MS = 25_000;
 const WAIT_MS = 300, REFILL_MS = 5000, QUIET_MS = 2000;
@@ -307,6 +309,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
   const empty = new Set<string>(); // own turrets last seen without ammunition
   let chart: Nest[] | undefined; // nests the map shows round the whole way, read once
   let approaching = true, outLen = 0, winding = 1; // the way out as walked, and how much longer it was than the straight line
+  let luring = false; // drawing biters back and forth is no way out
   const told: string[] = [];
   /** Something that could not be read or found on a walk: it stands in the answer. */
   const tell = (what: string) => { if (!told.includes(what)) told.push(what); note(what); };
@@ -334,7 +337,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     await heard();
     const was = last?.position, c = last = await read();
     if (c.health === null) throw new Error('you died');
-    if (approaching && was) outLen += dist(was, c.position);
+    if (approaching && !luring && was) outLen += dist(was, c.position);
     alive = c;
     seenTurrets = [...noteSeen(h.bridge ?? h, c).turrets.values()];
     for (const t of c.turrets) if (t.loaded === false) empty.add(turretKey(t)); else empty.delete(turretKey(t));
@@ -828,7 +831,11 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
       const b = nearestBiter(c), n = biters(c), covered = c.turrets.some((t) => t.loaded && dist(t, me) <= COVERED);
       if (b && (b.distance <= COUNT_AT || d <= 2)) {
         if (!noCover && lures < MAX_LURES && n >= (lures ? LURE_UNTIL : CROWD_MEASURED + 1)) {
+          const stood = last!.position;
+          luring = true;
           noCover = !(await lure(from, ahead));
+          luring = false;
+          outLen = Math.max(0, outLen - dist(last!.position, stood)); // the way back up to there is counted again
           if (!noCover) { fresh(); continue; }
         }
         if (!covered && hops < HOPS && ((n >= CROWD_MANY && b.distance <= CROWD_AT) || b.distance <= CROWD_NEAR)) {
@@ -960,9 +967,14 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     const d = began && last ? dist(last.position, began) : 0;
     return d <= 3 ? 0 : (approaching ? Math.max(d, outLen) : d * winding) / SPEED * 1000 * HOME_SPARE + Math.min(HOME_EXTRA_MS, d * 100);
   };
-  const timeUp = () => now() >= end - PACK_SECONDS * 1000 - homeMs();
-  /** No walk or fight goes on after this: a late one still comes home inside the 45 s the tool adds to its time. */
-  const latest = () => end + LATE_MS;
+  /** The end of the run: the time given is for the way out and the fight, the walk home is added to it. Never taken back
+   *  while the body walks home and the estimate shrinks. */
+  let added = 0;
+  const runEnd = () => end + (added = Math.max(added, Math.min(HOME_MAX_MS, homeMs())));
+  /** Only a walk home estimated at over HOME_MAX_MS shortens the fight. */
+  const timeUp = () => now() >= end - PACK_SECONDS * 1000 - Math.max(0, homeMs() - HOME_MAX_MS);
+  /** No walk or fight goes on after this: a late one still comes home before the tool's deadline. */
+  const latest = () => runEnd() + LATE_MS;
   /** Where no turret goes down: shoot what is near and try other ground towards home; after a few such moves end the call. */
   const shift = async () => {
     await fend(CROWD_NEAR, 600);
@@ -997,6 +1009,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
       await approach(start, large ? LARGE_STAGE_AT : STAGE_AT);
       winding = Math.min(3, Math.max(1, outLen / Math.max(1, dist(last!.position, start))));
       approaching = false;
+      note(`way out ${Math.round(outLen)}`);
       if (!reason && nests.length && !tooBig(nests)) {
         const first = outermost(start);
         const failed: ('away' | 'reach' | 'ground')[] = [];
@@ -1080,7 +1093,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
       await hold(false);
       if (!reason.startsWith('too hurt') && last!.health! / last!.maxHealth >= GIVE_UP_BELOW) {
         const skip: Pos[] = [], failed: Pos[] = []; // a second try for each
-        for (let i = 0; i < 16 && now() < end - homeMs(); i++) {
+        for (let i = 0; i < 16 && now() < runEnd() - homeMs(); i++) {
           c = await look();
           if (c.health! / c.maxHealth < GIVE_UP_BELOW) break;
           if (c.enemies.some((e) => e.kind === 'unit' && e.distance <= 10)) { await fend(10, 300); await hold(false); }

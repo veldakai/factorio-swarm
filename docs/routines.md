@@ -19,7 +19,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
-| `clear_nest` | 7 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together, or up to 4 spawners and 6 small worms, 10 together, with 20 turrets; refuses bigger ones, see [clear_nest](#clear_nest) |
+| `clear_nest` | 8 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together, or up to 4 spawners and 6 small worms, 10 together, with 20 turrets; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `launch_rocket` | 1 | working: a rocket from parts and starter pack to a platform in orbit, and cargo to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
@@ -655,7 +655,7 @@ is no way with 45; the answer says so). On every walk:
 | A nest nearer than 30 tiles that was not known | a new search from there, at most 3 times a walk |
 | No place 5 tiles from all it has been to for 12 s of walking, or two failed legs at one place | the walk ends as stuck |
 | A failed read of the nests or a failed search | said in the answer; it walks straight only when no known nest is on the line |
-| Time | the walk home, by the length of the way out, is kept back from `max_seconds` |
+| Time | `max_seconds` is for the way out and the fight. The estimated walk home, by the length of the way out (luring walks not counted), is added to it, at most 120 s; only what is over that shortens the fight |
 
 Short legs and steps use the near planner alone, never the long way over the known map; so does
 self-defence's step away. A cleared nest is dropped from the remembered nests.

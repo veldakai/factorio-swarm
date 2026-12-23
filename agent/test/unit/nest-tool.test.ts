@@ -106,3 +106,7 @@ test('dry run names the way and the armour: none worn, and the steel for heavy a
   assert.equal(armourAdvice('light-armor', 49), undefined);
   assert.equal(armourAdvice('heavy-armor', 500), undefined);
 });
+
+test('the deadline leaves room for the walk home on top of the time given', () => {
+  assert.equal(nestTool().deadlineSeconds!({ max_seconds: 420, dry_run: false }), 420 + 45 + 120);
+});

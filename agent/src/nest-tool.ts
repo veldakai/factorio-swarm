@@ -3,7 +3,7 @@ import type { Looks } from '../../rig/src/looks.ts';
 import { readCombat } from '../../rig/src/combat.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { readThreats } from '../../rig/src/threats.ts';
-import { clearNest, bring, lacking, linkedBase, mergeNests, readScreen, tooBig, biters, CLEAR_NEST, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
+import { clearNest, bring, lacking, linkedBase, mergeNests, readScreen, tooBig, biters, CLEAR_NEST, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, HOME_MAX_MS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
 import { LINK_TILES } from '../../rig/src/threats.ts';
 import { dropNests, recallNests } from './threats-tool.ts';
 import { powerHands } from './hands-guard.ts';
@@ -76,13 +76,13 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
     type: 'object', additionalProperties: false, required: ['x', 'y', 'max_seconds', 'dry_run'],
     properties: {
       x: { type: 'number', description: 'World x of the nest.' }, y: { type: 'number', description: 'World y of it.' },
-      max_seconds: { type: 'integer', description: `Upper limit in seconds, 60 to ${MAX_CLEAR_SECONDS}; 240 is usual, 420 for a large nest.` },
+      max_seconds: { type: 'integer', description: `Seconds for the way out and the fight, 60 to ${MAX_CLEAR_SECONDS}; 240 is usual, 420 for a large nest. The walk home comes on top (at most ${HOME_MAX_MS / 1000} s).` },
       dry_run: { type: 'boolean', description: 'true: only look and report, do not go.' },
     },
   },
   routine: { name: CLEAR_NEST.name, version: CLEAR_NEST.version },
   effect: 'global', // turrets go down far from the base and come back
-  deadlineSeconds: (i) => (i.dry_run ? 60 : Math.min(Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), MAX_CLEAR_SECONDS) + 45),
+  deadlineSeconds: (i) => (i.dry_run ? 60 : Math.min(Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), MAX_CLEAR_SECONDS) + 45 + HOME_MAX_MS / 1000),
   // Chat is not watched here: a stopped call may send no input, and the body has to walk out first (the routine asks).
   watch: (h) => {
     const died = hasDied(h);
