@@ -8,7 +8,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { makeUpkeep, boardBoilerTeam, ALL_FED_LINE, SHORTAGE_END_TICKS, SHORTAGE_LOOK_TICKS, YIELD_TICKS, type UpkeepHands } from '../../src/upkeep.ts';
+import { makeUpkeep, boardBoilerTeam, ALL_FED_LINE, SHORTAGE_END_TICKS, SHORTAGE_LOOK_TICKS, EXTRA_LOOK_TICKS, YIELD_TICKS, type UpkeepHands } from '../../src/upkeep.ts';
 import { Board } from '../../src/board.ts';
 
 const burn = burnOf(loadGameData());
@@ -21,7 +21,7 @@ const inserters = (m: Memory) => boilers.forEach((p) => {
 });
 const tmpBoard = () => new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'near-board-')));
 
-function agent(board: Board, name: string, home: Pos, tick: { v: number }, coal = 5, world = { coal }) {
+function agent(board: Board, name: string, home: Pos, tick: { v: number }, coal = 5, world = { coal }, partial = () => false) {
   const memory = new Memory();
   inserters(memory);
   for (const p of boilers) see(memory, boiler(p, coal), 0);
@@ -31,7 +31,7 @@ function agent(board: Board, name: string, home: Pos, tick: { v: number }, coal 
     guiOpen: async () => false, cursor: async () => null, position: async () => home, carried: async () => 200,
     walkTo: async () => ({ ok: true }), takeFrom: async () => ({ ok: false, reason: 'no' }), changed: () => {},
     round: async (r) => {
-      for (const m of r.machines) { walk(m.position); see(memory, boiler(m.position, r.lookOnly ? world.coal : r.target), tick.v); }
+      for (const m of partial() ? r.machines.slice(0, 3) : r.machines) { walk(m.position); see(memory, boiler(m.position, r.lookOnly ? world.coal : r.target), tick.v); }
       r.lookOnly ? st.looks++ : st.fills++;
       return { ok: true, item: 'coal', target: r.target, reserve: 0, carried: 200, left: 200, machines: r.machines.map((m) => ({ name: m.name, x: m.position.x, y: m.position.y, had: 0, added: r.lookOnly ? 0 : r.target, now: r.target, status: 'working' })), unreachable: [], seconds: 1, routine: 'refuel_round', version: 4 } as RefuelResult;
     },
@@ -235,4 +235,55 @@ test('a shortage look that finds boilers without fuel: they are fuelled, and not
   await kit.up.step();
   assert.deepEqual([kit.st.looks, kit.st.fills], [1, 1]);
   assert.equal((await board.list('pax')).messages.filter((m) => m.text === ALL_FED_LINE).length, 0);
+});
+
+for (const off of [2, -2, 120, -120]) {
+  test(`a second agent ${off} ticks off does not reset the episode: one look, one line`, async () => {
+    const board = tmpBoard(), a = { v: 0 }, b = { v: 0 };
+    const team = [agent(board, 'ada', { x: -10, y: -20 }, a), agent(board, 'kit', { x: 0, y: -20 }, b)];
+    for (let s = 0; s < 540; s += 10) {
+      a.v = 3 * 3600 + s * 60; b.v = a.v + off;
+      for (const [i, x] of team.entries()) { see(x.memory, lab('low_power'), [a, b][i]!.v); await x.up.step(); }
+    }
+    assert.equal(team[0]!.st.looks + team[1]!.st.looks, 1);
+    assert.equal((await board.list('pax')).messages.filter((m) => m.text.startsWith('low-power')).length, 1);
+  });
+}
+
+test('a look that saw only some boilers does not close the question: a teammate goes', async () => {
+  const board = tmpBoard(), tick = { v: 3 * 3600 };
+  let partial = true;
+  const ada = agent(board, 'ada', NEAR, tick, 5, undefined, () => partial), kit = agent(board, 'kit', NEAR, tick);
+  see(ada.memory, lab('low_power'), tick.v);
+  see(kit.memory, lab('low_power'), tick.v);
+  await ada.up.step();
+  partial = false;
+  tick.v += 600;
+  await kit.up.step();
+  assert.deepEqual([ada.st.looks, kit.st.looks], [1, 1]);
+});
+
+test('after all were full, a worsening allows one more look at once, at most one in 3 minutes', async () => {
+  const board = tmpBoard(), tick = { v: 3 * 3600 };
+  const kit = agent(board, 'kit', { x: -10, y: -20 }, tick);
+  const engine = (x: number, status: string) => ({ name: 'steam-engine', type: 'generator', position: { x, y: -60 }, status } as Hovered);
+  const step = async (...seen: Hovered[]) => { tick.v += 600; see(kit.memory, lab('low_power'), tick.v); for (const h of seen) see(kit.memory, h, tick.v); await kit.up.step(); return kit.st.looks; };
+  assert.equal(await step(engine(0, 'working')), 1);
+  assert.equal(await step(), 1);
+  assert.equal(await step(engine(0, 'no_input_fluid')), 2); // turned dry
+  assert.equal(await step(lab('no_power', 40)), 2); // never seen low there
+  assert.equal(await step(lab('low_power', 40)), 2);
+  assert.equal(await step(lab('no_power', 40)), 2); // worse, but inside 3 minutes
+  tick.v += EXTRA_LOOK_TICKS;
+  assert.equal(await step(), 3);
+  tick.v += EXTRA_LOOK_TICKS;
+  assert.equal(await step(engine(0, 'no_input_fluid')), 3); // still dry is not worse
+});
+
+test('lasting low power with engines that stay without steam, one hour: at most 7 looks', async () => {
+  const r = await hour((team, t) => team.forEach((a) => {
+    see(a.memory, lab('low_power'), t);
+    for (let x = 0; x < Math.min(8, Math.floor(t / 7200)); x++) see(a.memory, { name: 'steam-engine', type: 'generator', position: { x, y: -60 }, status: 'no_input_fluid' } as Hovered, t);
+  }));
+  assert.ok(r.looks <= 7, String(r.looks));
 });

@@ -55,6 +55,10 @@ export const DARK_LOOK_TICKS = 2 * 3600;
 export const SHORTAGE_END_TICKS = 5 * 3600;
 /** In an episode one agent looks at the boilers, then nobody for this long. */
 export const SHORTAGE_LOOK_TICKS = 10 * 3600;
+/** The agents' clients differ by a few ticks: only a record further ahead than this is from a game left for an older save. */
+export const SKEW_TICKS = 3600;
+/** After a look that found every boiler fuelled, a worsening allows one more look at once, at most one per this long. */
+export const EXTRA_LOOK_TICKS = 3 * 3600;
 /** A no_power machine with a working electric one this near (seen no more than 30 s earlier) has lost its pole: no plant shortage. */
 export const BESIDE_TILES = 10;
 export const ALL_FED_LINE = 'all boilers have fuel but machines lack power: the plant is too small or a pole is missing';
@@ -444,6 +448,17 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const n = Math.max(1, boilerFacts(now).filter((b) => b.status === 'working' && b.items > 0).length);
     return measured ?? boilerRate(o.memory, now, o.burn, 1.8e6 * n) / n;
   };
+  /** What this file keeps on the episode besides the board's fields. level: 0 fine, 1 low power, 2 no power, fuel or steam. */
+  type Episode = NonNullable<ShortageBox['shortage']> & { full?: boolean; worse?: number; extra?: number; newDry?: boolean; was?: Record<string, { tick: number; level: number }> };
+  /** Notes what a machine shows. Worse: low power turned no power, or a boiler or engine turned dry (never seen before: once per episode). */
+  const noteLevel = (e: Episode, key: string, level: number, at_: number, plant: boolean) => {
+    const was = (e.was ??= {}), p = was[key];
+    if (p && at_ < p.tick) return;
+    let worse = level === 2 && p?.level === (plant ? 0 : 1);
+    if (plant && level === 2 && !p && !e.newDry) worse = e.newDry = true;
+    if (worse) e.worse = Math.max(e.worse ?? at_, at_);
+    was[key] = { tick: at_, level };
+  };
   const ownShortage: ShortageBox = {}; // with no board: this agent's own record
   const shortage = async <T>(f: (box: ShortageBox) => T): Promise<T> => (o.boilerTeam?.shortage ? o.boilerTeam.shortage(f).catch(() => f(ownShortage)) : f(ownShortage));
   /** Takes in what this agent sees of low or no power; returns when the open episode began, if one is. */
@@ -453,18 +468,25 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     let saw: (typeof facts)[number] | undefined;
     for (const f of facts) if (f.ageTicks <= DARK_LOOK_TICKS && /^(no|low)_power$/.test(f.value.status ?? '') && !lostPole(f) && (!saw || f.tick > saw.tick)) saw = f;
     const r = await shortage((box) => {
-      let cur = box.shortage;
-      if (cur && (cur.seen > tick || tick - cur.seen >= SHORTAGE_END_TICKS)) cur = undefined; // over, or from a game left for an older save
+      let cur = box.shortage as Episode | undefined;
+      if (cur && (cur.seen - tick > SKEW_TICKS || tick - cur.seen >= SHORTAGE_END_TICKS)) cur = undefined; // over, or from a game left for an older save
       const began = !cur && !!saw;
       if (saw) cur = cur ? { ...cur, seen: Math.max(cur.seen, saw.tick) } : { since: saw.tick, seen: saw.tick };
       box.shortage = cur;
+      if (cur) for (const f of facts) {
+        if (f.ageTicks > DARK_LOOK_TICKS) continue;
+        const { name, status = '', position } = f.value, plant = name === BOILER || name === 'steam-engine';
+        if (!plant && !o.burn.electric?.(name)) continue;
+        const level = plant ? (status === (name === BOILER ? 'no_fuel' : 'no_input_fluid') ? 2 : 0) : status === 'no_power' && !lostPole(f) ? 2 : status === 'low_power' ? 1 : 0;
+        noteLevel(cur, `${name}@${keyOf({ name, position: position! })}`, level, f.tick, plant);
+      }
       return { since: cur?.since, began };
     });
     if (r.began && saw) await o.boilerTeam?.say?.(`low-power: the ${saw.value.name} at ${saw.value.position!.x}, ${saw.value.position!.y} shows ${saw.value.status!.replace('_', ' ')}`, saw.tick, true).catch(() => {});
     return r.since;
   };
-  let shortageFailedAt: number | undefined; // this agent's own look that saw nothing
-  /** The one look of an episode, at all boilers (nothing is put in): the board decides who goes, and again only after SHORTAGE_LOOK_TICKS. */
+  let shortageFailedAt: number | undefined; // this agent's own look that did not see every boiler
+  /** The one look of an episode, at all boilers (nothing is put in): the board decides who goes, and again only after SHORTAGE_LOOK_TICKS, or sooner when it gets worse after all were found fuelled. */
   const shortageLook = async (boilers: BoilerFact[], episode: number, tick: number, s: { signal?: AbortSignal }): Promise<UpkeepReport | undefined> => {
     if (shortageFailedAt !== undefined && tick - shortageFailedAt < SHORTAGE_LOOK_TICKS && tick >= shortageFailedAt) return undefined;
     if ((await o.hands.guiOpen()) || (await o.hands.cursor())) return undefined;
@@ -472,27 +494,38 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const order = [...boilers].sort((x, y) => dist(me, x.m.position) - dist(me, y.m.position));
     if (leaveIt(`shortage@${episode}`, order[0].m.position, me, team, tick)) return undefined;
     const mine = await shortage((box) => {
-      const c = box.shortage;
-      if (!c || (c.looked !== undefined && c.looked <= tick && tick - c.looked < SHORTAGE_LOOK_TICKS)) return false;
+      const c = box.shortage as Episode | undefined;
+      if (!c) return false;
+      if (c.looked !== undefined && Math.abs(tick - c.looked) < SHORTAGE_LOOK_TICKS) {
+        if (!c.full || (c.worse ?? -Infinity) <= c.looked || (c.extra !== undefined && Math.abs(tick - c.extra) < EXTRA_LOOK_TICKS)) return false;
+        c.extra = tick;
+      }
       c.looked = tick;
+      c.full = false;
       return true;
     });
     if (!mine) return undefined;
-    let saw = false;
+    let complete = false;
     try {
       const r = await o.hands.round({ machines: order.map((b) => b.m), target, maxSeconds: o.maxSeconds ?? MAX_SECONDS, lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) });
       const facts = boilerFacts({ tick: await o.tick(), wall: 0 });
       const seen = order.map((b) => facts.find((x) => dist(x.m.position, b.m.position) < 0.5 && x.lookTick > b.lookTick));
       for (const x of seen) if (x) await o.boilerTeam?.looked?.(x.m, x.items, x.lookTick).catch(() => {});
-      saw = seen.some((x) => !!x);
+      complete = seen.every((x) => !!x);
       const fed = seen.every((x) => !!x && x.items > 0);
+      if (complete) await shortage((box) => {
+        const c = box.shortage as Episode | undefined;
+        if (!c) return;
+        c.full = fed;
+        for (const x of seen) noteLevel(c, `${BOILER}@${keyOf(x!.m)}`, x!.items > 0 ? 0 : 2, x!.lookTick, true);
+      });
       if (fed && (await shortage((box) => { const c = box.shortage; if (!c || c.told) return false; c.told = true; return true; }))) await o.boilerTeam?.say?.(ALL_FED_LINE, tick).catch(() => {});
       return { ran: true, ok: r.ok, quiet: !fed, line: `looked at the boilers (machines have low or no power): ${fed ? ALL_FED_LINE : `${seen.filter((x) => x && x.items <= 0).length} without fuel, ${seen.filter((x) => !x).length} not seen`}`, detail: { boiler: true, shortage: true } };
     } catch (e) {
       o.hands.changed('at');
       return { ran: true, ok: false, quiet: true, line: `looking at the boilers failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, detail: { boiler: true, shortage: true } };
     } finally {
-      if (!saw) { shortageFailedAt = tick; await shortage((box) => { if (box.shortage?.looked === tick) delete box.shortage.looked; }).catch(() => {}); }
+      if (!complete) { shortageFailedAt = tick; await shortage((box) => { if (box.shortage?.looked === tick) delete box.shortage.looked; }).catch(() => {}); }
     }
   };
   /**
