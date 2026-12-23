@@ -593,14 +593,16 @@
           "title": "URGENT orders keep their agent; rebuild not refused without enemies",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "URGENT sparing must still send a defender; order timeout; position test"
+          "note": "revert rejected core defence landing; smallest rule for simultaneous attacks and repeated stops",
+          "loadable": true,
+          "loadableAt": "0720fb8c138f5f43f5d6ae1c5581e1e0099e2194"
         },
         {
           "id": "boiler-signs",
           "title": "Boiler signs: walk only when the coal supply is really in doubt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 70fb1c3..120e145",
+          "note": "fixing 6 review findings on boiler signs",
           "loadable": true,
           "loadableAt": "4cc5da7d1cd10c087db018c427f962dad74d5a0f"
         },
@@ -609,7 +611,7 @@
           "title": "Attacks: a flood of alerts costs little and a written-off place is said once",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "board CPU and message flood under attack",
+          "note": "review d3fd69b..4cc5da7",
           "loadable": true,
           "loadableAt": "4cc5da7d1cd10c087db018c427f962dad74d5a0f"
         },
@@ -621,6 +623,13 @@
           "note": "trim order for full loss list; rebuild_losses sees ghosts",
           "loadable": true,
           "loadableAt": "4cc5da7d1cd10c087db018c427f962dad74d5a0f"
+        },
+        {
+          "id": "fight-crowd",
+          "title": "fight weighs a crowd before walking in",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "fight weighs the crowd before walking in"
         }
       ]
     },

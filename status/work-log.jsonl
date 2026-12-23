@@ -1055,3 +1055,8 @@
 {"at":"2026-12-23T06:34:47.085Z","item":"loss-cap","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"trim order for full loss list; rebuild_losses sees ghosts"}
 {"at":"2026-12-23T06:36:55.607Z","item":"boiler-signs","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 70fb1c3..120e145"}
 {"at":"2026-12-23T06:36:56.675Z","item":"urgent-order","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"URGENT sparing must still send a defender; order timeout; position test"}
+{"at":"2026-12-23T06:43:59.022Z","item":"attack-flood","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review d3fd69b..4cc5da7"}
+{"at":"2026-12-23T06:43:59.171Z","item":"urgent-order","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 4cc5da7..0720fb8"}
+{"at":"2026-12-23T06:46:35.308Z","item":"boiler-signs","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing 6 review findings on boiler signs"}
+{"at":"2026-12-23T06:47:26.990Z","item":"urgent-order","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"revert rejected core defence landing; smallest rule for simultaneous attacks and repeated stops"}
+{"at":"2026-12-23T06:47:51.698Z","item":"fight-crowd","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fight weighs the crowd before walking in"}
