@@ -1133,7 +1133,7 @@
           "title": "One call builds a mine: drills along belts on a patch, track play, stage s2",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fixing build_mine review findings: ore-amount ranking, new drill count, trees on patch, live test"
+          "note": "re-review 6c32408..0849d23"
         }
       ]
     },

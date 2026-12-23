@@ -854,3 +854,5 @@
 {"at":"2026-12-23T01:41:03.057Z","item":"oil-playbook","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"plastic rate fix landed"}
 {"at":"2026-12-23T01:41:59.114Z","item":"fight-still","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"reproducing the standing fight"}
 {"at":"2026-12-23T01:42:17.012Z","item":"upkeep-near","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"skew between clients, partial looks, extra look when shortage worsens"}
+{"at":"2026-12-23T01:43:40.508Z","item":"build-mine","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"fixes landed, awaiting review"}
+{"at":"2026-12-23T01:43:57.882Z","item":"build-mine","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 6c32408..0849d23"}
