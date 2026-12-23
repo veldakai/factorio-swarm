@@ -882,3 +882,4 @@
 {"at":"2026-12-23T02:24:24.608Z","item":"route-pipe","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing route_pipe honest ok and part cap"}
 {"at":"2026-12-23T02:28:50.533Z","item":"plan-feeds","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"landed; not run live"}
 {"at":"2026-12-23T02:30:19.615Z","item":"plan-feeds","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review: live plastic/gap/side-feed, trace judgement"}
+{"at":"2026-12-23T02:31:52.354Z","item":"nest-aim","phase":"review","agent":"rig-builder","model":"claude-sonnet-5-6","note":"landed; awaiting review"}
