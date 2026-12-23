@@ -656,9 +656,9 @@
           "title": "Research goes on with topics whose packs really flow",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "unknown pack stock counts as slow; labs seen empty are sightings of 0",
+          "note": "review of 8f350b6..de595ec: unknown stock, empty labs",
           "loadable": true,
-          "loadableAt": "3c0696b289cd7922adf57138337c8ad6c1baf3c8"
+          "loadableAt": "de595ec1b8ed516eb03adf7d444f691c4a25131e"
         },
         {
           "id": "front-line-safety",
@@ -666,8 +666,7 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "safe-side: empty turrets filled again, partial fill not counted, side by enemy count",
-          "loadable": true,
-          "loadableAt": "3c0696b289cd7922adf57138337c8ad6c1baf3c8"
+          "loadable": false
         }
       ]
     },

@@ -1102,3 +1102,4 @@
 {"at":"2026-12-23T09:07:27.247Z","item":"front-line-safety","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review findings: repeated call skips filled turrets, fresh readings decide the side, all unfilled named; tools.ts lines moved"}
 {"at":"2026-12-23T09:10:39.888Z","item":"front-line-safety","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 132422f..8f350b6 turret blocks"}
 {"at":"2026-12-23T09:12:53.457Z","item":"front-line-safety","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"safe-side: empty turrets filled again, partial fill not counted, side by enemy count"}
+{"at":"2026-12-23T09:13:09.931Z","item":"research-packs-flow","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 8f350b6..de595ec: unknown stock, empty labs"}
