@@ -109,7 +109,8 @@ end
 local groups, match = {}, {}
 for n, rc in pairs(F.recipes) do
   local p = prototypes.recipe[n]
-  if rc.enabled and not rc.hidden and not p.hide_from_player_crafting and handok(p) then
+  -- the panel lists what a machine must make too (seen 2.1.25: thruster-fuel beside thruster): no hand test here
+  if rc.enabled and not rc.hidden and not p.hide_from_player_crafting then
     groups[p.group.name] = p.group.order
     local hit = string.find(words(n), label, 1, true)
     if hit then match[#match+1] = {n = n, g = p.group.name, go = p.group.order, sn = p.subgroup.name, so = p.subgroup.order, o = p.order} end

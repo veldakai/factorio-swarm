@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { loadGameData } from '../../src/gamedata.ts';
 import { shortfall, missingText, gridIndexes, queueNames, wrongGain } from '../../src/craft-why.ts';
 import { SHOWN_NAMES, shownName } from '../../src/shown-names.ts';
-import { Player } from '../../src/player.ts';
+import { Player, CRAFTABLE } from '../../src/player.ts';
 
 const data = loadGameData();
 const HAND = new Set(['crafting', 'hand-crafting', 'electromagnetics', 'basic-crafting', 'advanced-crafting']);
@@ -243,6 +243,18 @@ test('crafts finished before the look are counted from the bag (transport-belt g
     assert.deepEqual([r.ok, r.queued], [true, count]);
     assert.equal(f.clicks.length - 1, clicks, `${count}`);
   }
+});
+
+test('machine-only recipes are in the list too: the search list is not filtered by hand categories', async () => {
+  const list = CRAFTABLE.slice(CRAFTABLE.indexOf('for n, rc in pairs(F.recipes)'), CRAFTABLE.indexOf('local function before'));
+  assert.match(list, /rc\.enabled and not rc\.hidden and not p\.hide_from_player_crafting then/);
+  assert.doesNotMatch(list, /handok/);
+  const peers: [string, string][] = [['thruster', 'space-platform'], ['thruster-fuel', 'space-processing'], ['thruster-oxidizer', 'space-processing']];
+  assert.deepEqual(gridIndexes(peers, COLS), [0, 10, 11]); // the places seen in the live fault
+  const f = fake2('thruster', peers);
+  const r = await f.p.craft('thruster', 1) as any;
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(f.queue, [{ recipe: 'thruster', count: 1 }]);
 });
 
 test('the cell count differs from the expected recipes: nothing is clicked on a cell', async () => {
