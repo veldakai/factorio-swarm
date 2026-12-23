@@ -444,7 +444,7 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
         else refuse = passesNest(h, from, to);
       }
       const takes = tool.name === 'take_from' || tool.name === 'pick_from_slot';
-      const nearer = takes && far > TIMED_WALK_TILES ? await places?.nearer(to, from).catch(() => undefined) : undefined;
+      const nearer = takes && far > TIMED_WALK_TILES ? await places?.nearer(to, from, i.item ? String(i.item) : undefined).catch(() => undefined) : undefined;
       const hint = nearer ? { nearer_chest: nearer } : {};
       if (refuse) {
         const t = farTold.get(h);
@@ -489,7 +489,7 @@ function passesNest(h: Hands, from: { x: number; y: number }, to: { x: number; y
   return length * MS_PER_TILE < WALK_SECONDS * 1000 - 2000 ? undefined : `and the way passes a nest at ${Math.round(route.nest.x)},${Math.round(route.nest.y)} that one walk cannot go round`;
 }
 
-const REACH_NOTE = ' A thing of ours known there is walked to from up to 800 tiles.' + ' The character may have moved: when it walked, the result has "walked" and "now_at" (its new position).';
+const REACH_NOTE = ' A thing of ours known there is walked to from up to 800 tiles (100 tiles take about 11 s).' + ' The character may have moved: when it walked, the result has "walked" and "now_at" (its new position).';
 
 export const lookAt: Tool = {
   name: 'look_at',

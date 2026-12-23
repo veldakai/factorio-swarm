@@ -101,4 +101,12 @@ test('ours: what is remembered or written on the board, never a nest or an ore',
   assert.equal(await p.own('iron-ore', { x: 700, y: 0 }), false);
   assert.equal(await p.nearer({ x: 700, y: 0 }, { x: 0, y: 0 }), '30 iron-plate seen in the wooden-chest at 40,0, 40 tiles from where you were');
   assert.equal(await p.nearer({ x: 40, y: 0 }, { x: 0, y: 0 }), undefined);
+  // Only the item asked for: the far chest holds more iron, copper is what is wanted.
+  await board.chests('kit', () => [
+    { name: 'iron-chest', x: 700, y: 0, items: { 'iron-plate': 200, 'copper-plate': 20 }, tick: 100 },
+    { name: 'wooden-chest', x: 40, y: 0, items: { 'iron-plate': 30 }, tick: 100 },
+    { name: 'steel-chest', x: 90, y: 0, items: { 'copper-plate': 60 }, tick: 100 },
+  ]);
+  assert.match((await p.nearer({ x: 700, y: 0 }, { x: 0, y: 0 }, 'copper-plate'))!, /^60 copper-plate seen in the steel-chest at 90,0/);
+  assert.equal(await p.nearer({ x: 700, y: 0 }, { x: 0, y: 0 }, 'steel-plate'), undefined);
 });

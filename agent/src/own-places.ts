@@ -8,8 +8,8 @@ import { isNatural, type Ownership } from './ownership.ts';
 
 export type OwnPlaces = {
   own(name: string | undefined, at: Pos): Promise<boolean>;
-  /** A chest much nearer to `from` that holds what the chest at `at` holds, as words; undefined: none known. */
-  nearer(at: Pos, from: Pos): Promise<string | undefined>;
+  /** A chest much nearer to `from` that holds `item`, or without one what the chest at `at` holds, as words; undefined: none known. */
+  nearer(at: Pos, from: Pos, item?: string): Promise<string | undefined>;
 };
 
 /** A position this close names the same thing (as look_at allows). */
@@ -36,14 +36,14 @@ export function ownPlaces(o: { agent: string; memory: Memory; tick?: () => Promi
       const is = (t: Thing) => dist(t, at) <= SAME_TILES && (!name || !t.name || t.name === name) && !(t.name && (isNatural(t.name, t.type) || ENEMY.test(t.name)));
       return remembered().some(is) || (await chests()).some(is) || (await written()).some(is);
     },
-    async nearer(at, from) {
+    async nearer(at, from, item) {
       const list = await chests(), far = list.find((c) => dist(c, at) <= SAME_TILES);
-      if (!far) return undefined;
+      if (!far && !item) return undefined;
       const tick = o.tick ? await o.tick().catch(() => undefined) : undefined;
-      for (const [item, had] of Object.entries(far.items).sort((a, b) => b[1] - a[1])) {
-        const c = list.filter((c) => !c.feeds && (c.items[item] ?? 0) >= Math.min(SOME, had) && (tick === undefined || tick - c.tick <= CHEST_TICKS)
-          && dist(from, c) <= dist(from, far) - NEARER_TILES).sort((a, b) => dist(from, a) - dist(from, b))[0];
-        if (c) return `${c.items[item]} ${item} seen in the ${c.name} at ${c.x},${c.y}, ${Math.round(dist(from, c))} tiles from where you were`;
+      for (const [name, had] of item ? [[item, SOME] as const] : Object.entries(far!.items).sort((a, b) => b[1] - a[1])) {
+        const c = list.filter((c) => !c.feeds && (c.items[name] ?? 0) >= Math.min(SOME, had) && (tick === undefined || tick - c.tick <= CHEST_TICKS)
+          && dist(from, c) <= dist(from, at) - NEARER_TILES).sort((a, b) => dist(from, a) - dist(from, b))[0];
+        if (c) return `${c.items[name]} ${name} seen in the ${c.name} at ${c.x},${c.y}, ${Math.round(dist(from, c))} tiles from where you were`;
       }
       return undefined;
     },
