@@ -372,7 +372,8 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   clear_nest: no such wait); `turrets` says what each got. Turrets over 30 tiles from the first are
   refused, none is walked to with an enemy within 40 tiles, and a missing or destroyed one is named.
 - **`insertInto(entity, item, count?)`**: the result has `requested` and `moved`. With a count
-  below what is held, never more than `count` goes in:
+  below what is held, never more than `count` goes in, except into a fuel slot that could not be
+  counted out in 1.5 s (a half or whole stack goes in instead, and `why` says so):
 
   | Target | How | Count |
   | --- | --- | --- |
@@ -383,7 +384,9 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   Slot clicks take the whole or half of a bag stack (right click; half rounds up), then
   put surplus back or add singles, one click each. Nothing is clicked into the target while
   the hand holds more than is still wanted, so it never holds more than was asked for, not
-  even for a moment. The bag cannot halve twice: it sorts and merges the stacks. So a count
+  even for a moment (a fuel slot out of time excepted). The bag sorts and merges its stacks at
+  once, so surplus goes back into an empty cell, not the one it came from, and a stack cannot
+  be halved twice. So a count
   far from a whole or half stack costs one click per item of the difference. Measured on 2.1.25 (live test `insert-many`): about 1 s for 60 or
   100 of a stack, 9 s for 30 of 100. With no count, or all that is held, Ctrl+click moves whole stacks. If no
   slot takes a split (no recipe, say), presses are used, never a whole stack. A turret

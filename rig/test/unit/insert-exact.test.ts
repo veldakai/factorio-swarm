@@ -88,3 +88,22 @@ test('a gun holding 2 gives 1; holding 1 gives none', async () => {
     assert.deepEqual([one.w.presses, one.w.stacks, one.w.held, one.w.cursor], [0, 0, 1, false]);
   }
 });
+
+test('a fuel slot: surplus that does not go back in time goes in with the rest; elsewhere the slot is not clicked', async () => {
+  for (const until of [0, undefined]) {
+    let hand = 0, inside = 0;
+    const p: any = Object.create(Player.prototype);
+    Object.assign(p, {
+      bridge: { raw: async () => ({ ok: true, result: '[[1,"coal",50]]' }) },
+      self: async () => ({ cursor: hand ? { name: 'coal', count: hand } : null }),
+      guiSlot: async () => ({ ok: true, at: 'bag' }),
+      click: async (at: string, button?: number) => { if (at === 'slot') { inside += hand; hand = 0; } else hand = button === undefined ? 50 : 25; },
+      rightClicks: async () => {}, // dead clicks: nothing goes back
+      clearCursor: async () => { hand = 0; return { ok: true }; },
+      until: async (read: () => Promise<any>) => ({ held: true, value: await read() }),
+    });
+    const r = await p.putFromBag({}, 'slot', 'coal', 20, 16, until);
+    if (until === 0) assert.deepEqual([r.ok, r.count, inside], [true, 25, 25]);
+    else assert.deepEqual([r.ok, r.reason, inside], [false, 'could not take exactly that many', 0]);
+  }
+});

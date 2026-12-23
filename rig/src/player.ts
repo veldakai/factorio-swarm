@@ -140,6 +140,8 @@ const BURST_GAP_MS = 35;
 const TURRET_SPREAD = 30; // turrets farther than this from the first one of a call are not walked to
 const TURRET_CLEAR_TILES = 40; // more than the first go in only with no enemy on screen this close
 const BURST = 10; // presses of the drop-item key sent in a row into a turret before the count is read again
+/** How long insert_into counts out fuel before it puts in an easy number instead. */
+const FUEL_EXACT_MS = 1500;
 const BAG_FULL = 'your bag is full: put something away first (insert_into a chest), then call again';
 const STACK_CLICKS = 5; // stack clicks sent in one go, about half a second: a stopped call ends between two
 const GUN_KEEP = 2; // magazines left in the own gun when something is armed from it (at least 1)
@@ -1566,7 +1568,8 @@ export class Player {
   }
 
   /**
-   * Fast transfer into an entity in reach. With count, never more than count; from the own gun, never the last of it (up to
+   * Fast transfer into an entity in reach. With count, never more than count (a fuel slot excepted: when the exact number takes
+   * longer than FUEL_EXACT_MS, a half or whole stack goes in and why says so); from the own gun, never the last of it (up to
    * GUN_KEEP stay). Below what is held: slot clicks (chest, fuel, furnace, assembler with a recipe), else the drop-item key, once per
    * item, at most DROP_MAX per call; nothing moved is ok: false, never a whole stack instead. Otherwise takes a stack of item into
    * the hand and Ctrl+left-clicks the entity (fuel goes to fuel, ingredients to input, anything into a chest), stack by stack.
@@ -1722,6 +1725,8 @@ export class Player {
       let moved = 0, why = 'no slot takes it';
       try {
         let again = true, enough = count;
+        // A fuel slot: after this the count is given up for the nearest easy number.
+        const until = Date.now() + FUEL_EXACT_MS;
         while (moved < enough && again) {
           const o = await this.openEntity(e);
           if (!o.ok) { why = o.reason; break; }
@@ -1746,7 +1751,7 @@ export class Player {
           for (const slot of where.slots) {
             const n = Math.min(count - moved, pr.stack);
             const before = await this.held(item);
-            const put = await this.putInSlot(e, where.role, slot, { item, n, min: Math.min(n, Math.max(1, enough - moved)) });
+            const put = await this.putInSlot(e, where.role, slot, { item, n, min: Math.min(n, Math.max(1, enough - moved)), ...(where.role === 'fuel' ? { until } : {}) });
             await this.clearCursor();
             if (put.ok) { moved += put.count; again = true; break; }
             why = put.reason;
@@ -1761,6 +1766,7 @@ export class Player {
         await this.clearCursor().catch(() => {});
         throw err;
       }
+      if (moved > count) return { ok: true, moved, requested: count, why: `${moved} went in instead of ${count}: the exact number could not be counted out quickly, and extra fuel is no harm` };
       if (moved > 0) return { ok: true, moved, requested: count };
       if (why !== 'no slot takes it' && !/^assembling-machine/.test(e.name)) return { ok: false, reason: why, moved: 0 };
       // no known slot for this target (or an assembling machine's slot refused the split): fall through to the whole-stack move below
@@ -2343,9 +2349,9 @@ export class Player {
    * through), so a click that changed nothing is sent again, at most `most` clicks in all and never three dead ones in a row.
    * Where one item too many must not happen, `most` is the limit: a click that is only late still lands.
    */
-  private async rightClicks(at: Pos, n: number, done: () => Promise<number>, most = 3 * n): Promise<void> {
+  private async rightClicks(at: Pos, n: number, done: () => Promise<number>, most = 3 * n, until = Infinity): Promise<void> {
     let now = await done();
-    for (let sent = 0, dead = 0; now < n && sent < most && dead < 3; sent++) {
+    for (let sent = 0, dead = 0; now < n && sent < most && dead < 3 && Date.now() <= until; sent++) {
       await this.seq([
         { op: 'mouse_move', x: at.x, y: at.y }, { op: 'wait', ms: 40 },
         { op: 'mouse_button', button: MOUSE.right, down: true }, { op: 'wait', ms: 40 },
@@ -2363,20 +2369,22 @@ export class Player {
    * the slot (less than min when the bag stack is smaller or a click was lost: the caller comes again). Returns how many left the
    * hand.
    */
-  private async putFromBag(opened: machines.Opened, to: Pos, item: string, n: number, min: number): Promise<Result<{ item: string; count: number }>> {
+  private async putFromBag(opened: machines.Opened, to: Pos, item: string, n: number, min: number, until = Infinity): Promise<Result<{ item: string; count: number }>> {
     const hand = async () => (await this.self()).cursor?.count ?? 0;
     const changed = async (was: number) => (await this.until(hand, (c) => c !== was, 800)).value;
     let held = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       const slots: [number, string, number][] = await senses.query(this.bridge, SLOTS, { player: this.name });
-      let best: { slot: number; plan: ClickPlan } | undefined;
+      let best: { slot: number; count: number; plan: ClickPlan } | undefined;
       for (const [slot, name, count] of slots) {
         if (name !== item) continue;
         const plan = clickPlan(count, n, min);
-        if (!best || plan.cost < best.plan.cost) best = { slot, plan };
+        if (!best || plan.cost < best.plan.cost) best = { slot, count, plan };
       }
       if (!best) return { ok: false, reason: 'not in inventory' };
-      const { plan } = best;
+      let { plan } = best;
+      // Out of time (a fuel slot only): the half or the whole stack as it comes, one click.
+      if (Date.now() > until) plan = { half: Math.ceil(best.count / 2) >= min, back: 0, singles: 0, cost: 2 };
       const from = await this.guiSlot(opened, 'character', best.slot);
       if (!from.ok) return from;
       await this.click(from.at, plan.half ? MOUSE.right : MOUSE.left);
@@ -2384,10 +2392,24 @@ export class Player {
       const inHand = (await this.self()).cursor;
       if (inHand?.name !== item) return { ok: false, reason: 'layout mismatch', got: inHand?.name ?? null, at: from.at };
       const start = inHand.count;
-      if (plan.back && start > n) await this.rightClicks(from.at, start - n, async () => start - (await hand()));
+      if (plan.back && start > n && Date.now() <= until) {
+        // Surplus goes back into a bag cell that stays empty: the bag sorts itself, so the cell the stack came from may now
+        // hold a full stack, and a click there puts nothing back. Two cells past the last stack, as a remainder may add one.
+        const main = Number(await senses.query(this.bridge, MAIN_SIZE, { player: this.name }));
+        const free = 2 + slots.reduce((m, [i]) => Math.max(m, i), 0);
+        const spare = free <= main ? await this.guiSlot(opened, 'character', free) : from;
+        if (!spare.ok) return spare;
+        await this.rightClicks(spare.at, start - n, async () => start - (await hand()), undefined, until);
+      }
       const got = await hand();
-      if (plan.singles) await this.rightClicks(to, plan.singles, async () => got - (await hand()), n);
-      else if (got <= n) {
+      if (plan.singles) {
+        await this.rightClicks(to, plan.singles, async () => got - (await hand()), n, until);
+        if (got - (await hand()) < min && Date.now() > until) { // too slow one by one: the rest of the hand goes in whole
+          const was = await hand();
+          await this.click(to);
+          await changed(was);
+        }
+      } else if (got <= n || (until !== Infinity && (Date.now() > until || attempt === 2))) { // a fuel slot takes a surplus: more fuel is no harm
         await this.click(to);
         await changed(got);
       } else {
@@ -2411,7 +2433,7 @@ export class Player {
    * (with n: by the hand). What is left stays in the hand.
    * With min (and item), for a caller that clears the hand: between min and n go in, with the fewest clicks (putFromBag).
    */
-  async putInSlot(e: { name: string; position: Pos }, role: string, slot: number, opts: { item?: string; n?: number; min?: number } = {}):
+  async putInSlot(e: { name: string; position: Pos }, role: string, slot: number, opts: { item?: string; n?: number; min?: number; until?: number } = {}):
     Promise<Result<{ item: string; count: number }>> {
     const { item, n, min } = opts;
     let held = (await this.self()).cursor;
@@ -2426,7 +2448,7 @@ export class Player {
     if (!s.ok) return s;
     if (!held && item && n !== undefined && min !== undefined) {
       if (s.item && s.item.name !== item) return { ok: false, reason: `slot holds ${s.item.name}` };
-      return this.putFromBag(s.opened, s.at, item, n, min);
+      return this.putFromBag(s.opened, s.at, item, n, min, opts.until);
     }
     if (!held) {
       const slots: [number, string, number][] = await senses.query(this.bridge, SLOTS, { player: this.name });
