@@ -2,7 +2,7 @@
 // target, the distance of an interrupted walk, the time cap of the whole call.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Player } from '../../src/player.ts';
+import { detourNote, Player } from '../../src/player.ts';
 import { readThreats, seedNests } from '../../src/threats.ts';
 import { Cancelled } from '../../src/cancel.ts';
 
@@ -151,4 +151,20 @@ test('after a restart the nests the agent remembers are told to the sense; a lat
   seedNests(bridge as never, [nest]);
   await readThreats(bridge as never, 't', box);
   assert.deepEqual(known, [[nest], []]);
+});
+
+test('a detour is named above twice the straight way and from 40 tiles longer', () => {
+  const a = { x: 0, y: 0 }, at = (x: number) => ({ x, y: 0 });
+  assert.equal(detourNote(58, a, at(18), []), 'long detour, 58 tiles for 18 straight: water or buildings in the way');
+  assert.equal(detourNote(57, a, at(18), []), undefined);
+  assert.equal(detourNote(120, a, at(60), []), undefined);
+  assert.equal(detourNote(129, a, at(18), [{ x: 9, y: 200 }, { x: 9.2, y: 30 }]), 'long detour, 129 tiles for 18 straight: nest or enemies at 9,30');
+});
+
+test('the long way round says how far it went', async () => {
+  const { p } = fake((x, y) => x === 9 && Math.abs(y) < 60);
+  p.walkTo = async (w: Pos) => ({ ok: true, position: w });
+  const r = await p.walkRound({ x: 18.5, y: 0.5 }, 0.5, 60000, Date.now(), { ...failed, distance: 18 });
+  assert.equal(r.ok, true);
+  assert.match(r.note, /^long detour, 1\d\d tiles for 18 straight: water or buildings in the way$/);
 });

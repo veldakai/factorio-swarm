@@ -30,9 +30,24 @@ test('a look at the map that shows no nest there drops it from what is remembere
   assert.deepEqual(memory.recall<any>('threats', 'me', { tick: 1, wall: 1 })!.value.nests.map((n: any) => n.x), [30, 900]);
 });
 
+test('after a restart a fogged nest the memory holds stays known through a dry run', async () => {
+  const h = hands([{ x: 30, y: 0, worm: false }], []), memory = new Memory();
+  Object.assign((h as any).looks, { memory });
+  const bridge = (h as any).looks.p.bridge, raw = bridge.raw;
+  bridge.raw = async (r: any) => { // as the real sense: a fogged nest is listed only when the caller knows it
+    const res = await raw(r), sent = /\[==\[(.*)\]==\]/.exec(r.code ?? '')?.[1];
+    if (!sent || !r.code.includes('polluted')) return res;
+    const out = JSON.parse(res.result);
+    return { ok: true, result: JSON.stringify({ ...out, nests: [...out.nests, ...JSON.parse(sent).known.filter((n: any) => n.x === 100)] }) };
+  };
+  memory.remember('threats', 'me', { lines: [], radius: 96, nests: [{ x: 30, y: 0, worm: false }, { x: 100, y: 0, worm: false }] }, { tick: 1, wall: 1 });
+  await dry(h, 30);
+  assert.deepEqual(memory.recall<any>('threats', 'me', { tick: 1, wall: 1 })!.value.nests.map((n: any) => n.x), [30, 100]);
+});
+
 test('a waiting chat line is not a stop for the watch: the routine hears it and ends by itself', async () => {
   const h = hands([{ x: 30, y: 0, worm: false }], []);
-  Object.assign(h, { closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), looks: { ...(h as any).looks, changed() {}, memory: { invalidate() {} } } });
+  Object.assign(h, { closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), looks: { ...(h as any).looks, changed() {}, memory: { invalidate() {}, recall() {} } } });
   const tool = nestTool(async () => true);
   assert.equal(await tool.watch!(h)(), undefined);
   const r = await tool.run(h, { x: 30, y: 0, max_seconds: 240, dry_run: false }) as any;
@@ -72,7 +87,7 @@ test('the tool text says what ends the routine, what does not, and what 5 spawne
 test('a call that breaks off remembers what stands out there; a turret fetched since is not counted', async () => {
   const nests = [30, 36, 42].map((x) => ({ x, y: 0, worm: false }));
   const h = hands(nests, nests.map((n) => ({ ...n, name: 'biter-spawner' })), [{ x: 10, y: 0 }]);
-  Object.assign(h, { closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), self: async () => ({ inventory: [] }), looks: { ...(h as any).looks, changed() {}, memory: { invalidate() {} } } });
+  Object.assign(h, { closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), self: async () => ({ inventory: [] }), looks: { ...(h as any).looks, changed() {}, memory: { invalidate() {}, recall() {} } } });
   const key = (h.looks as any).p;
   begun.set(key, { at: { x: 30, y: 0 }, left: [{ x: 10, y: 0 }, { x: 12, y: 5 }] });
   assert.match((await dry(h, 30)).lacking.join(), /5 more gun-turret \(you carry 1,/);

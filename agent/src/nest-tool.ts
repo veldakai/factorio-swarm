@@ -5,7 +5,7 @@ import type { StopReason } from '../../rig/src/cancel.ts';
 import { readThreats } from '../../rig/src/threats.ts';
 import { clearNest, bring, lacking, linkedBase, mergeNests, readScreen, tooBig, biters, CLEAR_NEST, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
 import { LINK_TILES } from '../../rig/src/threats.ts';
-import { dropNests } from './threats-tool.ts';
+import { dropNests, recallNests } from './threats-tool.ts';
 import { powerHands } from './hands-guard.ts';
 import { hasDied, type Hands, type Tool, type ToolResult } from './tools.ts';
 
@@ -45,6 +45,7 @@ async function charted(h: Hands, x: number, y: number): Promise<Charted> {
   try {
     const shown = await looks.map({ left_top: { x: x - r, y: y - r }, right_bottom: { x: x + r, y: y + r } }, { refresh: true, keepOpen: true });
     if (!shown.ok) throw new Error(`could not look at the map there: ${shown.reason}`);
+    recallNests(looks); // after a restart the fogged nests are only in the agent's memory
     const t = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
     const { left_top: a, right_bottom: b } = shown.value.rect;
     const listed = (n: { x: number; y: number }) => t.nests.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5);

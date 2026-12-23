@@ -5,7 +5,7 @@
 import { Bridge, READ_ONLY, type Step } from './bridge.ts';
 import { Cancelled, cleanup, givenUp, inCleanup, inputStop, type StopReason } from './cancel.ts';
 import * as senses from './senses.ts';
-import { describeRing, findSafeWay, readBlock, readNames, searchArea, type Way } from './wayfind.ts';
+import { describeRing, findSafeWay, KEEP, readBlock, readNames, searchArea, type Way } from './wayfind.ts';
 import { readThreats } from './threats.ts';
 import { noteWorms } from './refuge.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
@@ -149,6 +149,20 @@ const GUN_KEEP = 2; // magazines left in the own gun when something is armed fro
 // Cursor offsets (tiles) select() tries around an entity's position: above it first (tall sprites), then the sides.
 const SELECT_OFFSETS: [number, number][] = [[0, -0.6], [0, -1.2], [-0.4, -0.6], [0.4, -0.6], [0, -1.8], [-0.4, 0], [0.4, 0], [-0.4, -1.2], [0.4, -1.2]];
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** A walk over twice the straight way and at least 40 tiles longer is named, with the foe nearest the straight way that the search kept off (foes unknown: a remembered way). */
+export function detourNote(walked: number, from: Pos, to: Pos, foes?: Pos[]): string | undefined {
+  const straight = dist(from, to);
+  if (walked <= 2 * straight || walked - straight < 40) return undefined;
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const off = (p: Pos) => {
+    const t = Math.max(0, Math.min(1, ((p.x - from.x) * dx + (p.y - from.y) * dy) / (dx * dx + dy * dy || 1)));
+    return dist(p, { x: from.x + t * dx, y: from.y + t * dy });
+  };
+  const foe = foes?.filter((f) => off(f) < KEEP[0]).sort((a, b) => off(a) - off(b))[0];
+  const why = foe ? `: nest or enemies at ${Math.round(foe.x)},${Math.round(foe.y)}` : foes ? ': water or buildings in the way' : '';
+  return `long detour, ${Math.round(walked)} tiles for ${Math.round(straight)} straight${why}`;
+}
 
 
 /**
@@ -728,6 +742,11 @@ export class Player {
     let note: string | undefined, unread = '';
     const blocks = new Map<string, Promise<string>>(), read = readBlock(this.bridge, this.name);
     let budget = timeLeft, last = failed, at = failed.position;
+    let walked = 0, round: Pos[] | undefined; // round: the foes the last search kept off
+    const arrived = (end: Pos) => {
+      const words = [note, unread, detourNote(walked, failed.position, end, round)].filter(Boolean).join('; ');
+      return words ? { note: words } : {};
+    };
     for (let search = 0; search < 3; search++) {
       let way: Way & { keeps?: number };
       let remembered: Unreachable | undefined;
@@ -737,6 +756,7 @@ export class Player {
         if (search === 0) remembered = hopeless;
         // Read afresh after a failed leg: something may stand there now.
         blocks.clear();
+        round = undefined;
         way = remembered ? { ok: true, points: remembered.points } : await findSafeWay((x, y) => {
           const key = `${x},${y}`;
           if (!blocks.has(key)) blocks.set(key, read(x, y));
@@ -745,7 +765,7 @@ export class Player {
           if (e instanceof Cancelled) throw e;
           unread = `nests could not be read (${(e as Error).message}): the way may pass them`;
           return noteWorms(this.bridge, []);
-        }));
+        }).then((f) => (round = f)));
         const stop = this.stopped(); // told to stop while the search ran
         if (stop) throw stop;
         if (!way.ok) {
@@ -767,6 +787,7 @@ export class Player {
       if (!way.points.length) return last;
       if (way.keeps) note = `there was no other way: it passes within 45 tiles of a nest or worm, keeping ${way.keeps}`;
       const told = [note, unread].filter(Boolean).join('; '), said = told ? { note: told } : {};
+      // said: for a failed walk; arrived(): for one that got there, naming a long detour too.
       const length = way.points.reduce((s, p, i) => s + dist(i ? way.points[i - 1] : at, p), 0);
       if (search === 0 && timeLeft > 50000) budget = Math.max(timeLeft, Math.min(110000 - spent, length * 250));
       const from = at;
@@ -775,6 +796,7 @@ export class Player {
         if (left <= 0) return { ...last, ...said, reason: 'timeout', position: at, distance: dist(at, target) };
         const final = i === way.points.length - 1 && dist(w, target) <= Math.max(tolerance, 1.5);
         const r = await this.walkTo(final ? target : w, final ? tolerance : 1.2, left, 4, false);
+        walked += dist(at, r.position as Pos);
         if (!r.ok) {
           if (r.interrupted) return { ...r, distance: dist(r.position as Pos, target) };
           at = r.position as Pos;
@@ -782,10 +804,10 @@ export class Player {
           break;
         }
         at = r.position;
-        if (final) return { ...r, ...said };
+        if (final) return { ...r, ...arrived(at) };
         if (i === way.points.length - 1) {
           // The end of a stage towards a far target (or beside a target the map shows as blocked): search on from here.
-          if (dist(at, target) <= Math.max(tolerance, 1.5)) return { ok: true, position: at, ...said };
+          if (dist(at, target) <= Math.max(tolerance, 1.5)) return { ok: true, position: at, ...arrived(at) };
           last = { ok: false, reason: failed.reason, position: at, distance: dist(at, target) };
           if (dist(at, from) > 100) search--;
         }

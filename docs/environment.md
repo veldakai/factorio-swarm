@@ -449,7 +449,8 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
     tiles, a farther target in stages) and walks it in legs of at most 32 tiles, searching again
     from where a leg failed (3 times). Its way points keep 45 tiles from the nests and worms on
     the map (charted land) or remembered, 25 when there is no other way (the result's `note` says
-    so); a circle holding the start or the target is entered no farther than needed. Only the
+    so; it also names a walk over twice the straight way and 40 tiles longer, with its length
+    and the reason); a circle holding the start or the target is entered no farther than needed. Only the
     long way does this: a walk the near planner manages is straight. A search that found no way
     (nests in the way and stages towards a far target too) is remembered for 60 seconds (not
     across a restart) for walks from within 4 tiles of the same spot that do not end within 45
