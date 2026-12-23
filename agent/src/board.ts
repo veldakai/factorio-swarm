@@ -210,6 +210,9 @@ export type BoardOptions = {
 
 /** A science job for the same step is given out at most this often. */
 export const SCIENCE_EVERY_MS = 10 * 60_000;
+/** The open power shortage (upkeep.ts): ticks of the first and latest sighting, of the last boiler look, and whether "all fed" was said. */
+export type ShortageBox = { shortage?: { since: number; seen: number; looked?: number; told?: boolean } };
+
 export class Board {
   readonly dir: string;
   private readonly now: () => number;
@@ -1019,6 +1022,11 @@ export class Board {
   }
 
   /** The machine facts teammates noted (not this agent's own). */
+  /** Reads and changes the team's power shortage record under the lock (the rules are in upkeep.ts). */
+  async shortage<T>(f: (box: ShortageBox) => T): Promise<T> {
+    return this.withLock((s) => f(s as State & ShortageBox));
+  }
+
   async teamFuel(agent: string, tick = Infinity): Promise<FuelFact[]> {
     // notes ahead of the game's clock come from a game that was left for an older save: they go
     return this.withLock((s) => (s.fuelFacts = (s.fuelFacts ?? []).filter((f) => f.tick <= tick)).filter((f) => f.by !== agent));

@@ -8,7 +8,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { makeUpkeep, boardBoilerTeam, YIELD_TICKS, type UpkeepHands } from '../../src/upkeep.ts';
+import { makeUpkeep, boardBoilerTeam, ALL_FED_LINE, SHORTAGE_END_TICKS, SHORTAGE_LOOK_TICKS, YIELD_TICKS, type UpkeepHands } from '../../src/upkeep.ts';
 import { Board } from '../../src/board.ts';
 
 const burn = burnOf(loadGameData());
@@ -116,8 +116,7 @@ test('low power sends the nearest agent to look, from any distance', async () =>
   const kit = agent(board, 'kit', { x: -230, y: 258 }, tick);
   see(kit.memory, { name: 'lab', type: 'lab', position: { x: 0, y: 0 }, status: 'low_power' } as Hovered, tick.v);
   const r = (await kit.up.step())!;
-  assert.match(r.line, /^looked at the belt-fed boiler at .*, \d+ tiles away \(machines have low or no power\): it holds 5 coal$/);
-  assert.equal(r.quiet, true);
+  assert.equal(r.line, `looked at the boilers (machines have low or no power): ${ALL_FED_LINE}`);
   assert.equal(kit.st.looks, 1);
 });
 
@@ -133,7 +132,7 @@ test('three agents, seven belt-fed boilers, one hour: one near agent looks, each
   if (process.env.NEAR_PRINT) console.log('looks', team.map((a) => a.st.looks), 'fills', sum('fills'), 'tiles', sum('tiles'));
   assert.equal(sum('fills'), 0);
   assert.equal(team[1]!.st.looks + team[2]!.st.looks, 0, 'the far two never walk');
-  assert.ok(sum('looks') <= 7 * 7, String(sum('looks')));
+  assert.ok(sum('looks') <= 28 && sum('tiles') <= 2100, `${sum('looks')} ${sum('tiles')}`);
 });
 
 test('steps 130 s apart: the yield to a nearer teammate still ends', async () => {
@@ -157,4 +156,83 @@ test('a dry boiler is left to a clearly nearer teammate, and fuelled after all w
   await stand(board, 'ada', { x: -10, y: -40 });
   await kit.up.step();
   assert.equal(kit.st.fills, 1);
+});
+
+const lab = (status: string, x = 0): Hovered => ({ name: 'lab', type: 'lab', position: { x, y: 0 }, status } as Hovered);
+/** An hour of three agents at 10 s steps (in turn, or all in the same moment); `sees` puts what they see into memory before each step. */
+async function hour(sees: (team: ReturnType<typeof agent>[], tick: number) => void, o: { homes?: Pos[]; atOnce?: boolean; coal?: number } = {}) {
+  const board = tmpBoard(), tick = { v: 0 }, world = { coal: o.coal ?? 5 };
+  const homes = o.homes ?? [{ x: -10, y: -20 }, { x: -230, y: 258 }, { x: 120, y: 40 }];
+  const names = ['ada', 'kit', 'pax'];
+  const team = homes.map((p, i) => agent(board, names[i]!, p, tick, 5, world));
+  for (let s = 10; s <= 3600; s += 10) {
+    tick.v = s * 60;
+    sees(team, tick.v);
+    for (const [i, a] of team.entries()) await stand(board, names[i]!, a.home);
+    if (o.atOnce) await Promise.all(team.map((a) => a.up.step()));
+    else for (const a of team) await a.up.step();
+  }
+  const sum = (k: 'looks' | 'fills' | 'tiles') => team.reduce((n, a) => n + a.st[k], 0);
+  const messages = (await board.list('reader')).messages;
+  const got = { looks: sum('looks'), fills: sum('fills'), tiles: sum('tiles') };
+  if (process.env.NEAR_PRINT) console.log(JSON.stringify(got));
+  return { ...got, team, messages };
+}
+
+for (const status of ['low_power', 'no_power']) {
+  for (const atOnce of [false, true]) {
+    test(`lasting ${status}, fed boilers, one hour${atOnce ? ', two agents in the same second' : ''}: at most 7 looks for the team`, async () => {
+      const r = await hour((team, t) => team.forEach((a) => see(a.memory, lab(status), t)), { atOnce, ...(atOnce ? { homes: [{ x: -10, y: -20 }, { x: 0, y: -20 }] } : {}) });
+      assert.ok(r.looks >= 1 && r.looks <= 7, String(r.looks));
+      assert.equal(r.fills, 0);
+      const low = r.messages.filter((m) => m.text.startsWith('low-power'));
+      assert.deepEqual([low.length, low[0]!.quiet], [1, true]);
+      assert.equal(r.messages.filter((m) => m.text === ALL_FED_LINE).length, 1);
+    });
+  }
+}
+
+test('one machine without a pole beside working ones, one hour: no shortage, no looks beyond a healthy hour', async () => {
+  const beside = { name: 'assembling-machine-1', type: 'assembling-machine', position: { x: 5, y: 0 }, status: 'working' } as Hovered;
+  const healthy = await hour((team, t) => team.forEach((a) => { see(a.memory, beside, t); see(a.memory, lab('working'), t); }));
+  const r = await hour((team, t) => team.forEach((a) => {
+    see(a.memory, beside, t);
+    see(a.memory, lab('no_power'), t);
+  }));
+  assert.deepEqual([r.looks, r.fills, r.tiles], [healthy.looks, healthy.fills, healthy.tiles]);
+  assert.equal(r.messages.length, healthy.messages.length);
+  // and from a distance, within the first 20 minutes, nobody walks at all
+  const board = tmpBoard(), tick = { v: 3 * 3600 };
+  const kit = agent(board, 'kit', { x: -230, y: 258 }, tick);
+  see(kit.memory, beside, tick.v);
+  see(kit.memory, lab('no_power'), tick.v);
+  await kit.up.step();
+  assert.equal(kit.st.looks, 0);
+});
+
+test('a shortage ends after 5 minutes without a sighting; the next look waits 10 minutes inside one episode', async () => {
+  const board = tmpBoard(), tick = { v: 3 * 3600 };
+  const kit = agent(board, 'kit', { x: -10, y: -20 }, tick);
+  const step = async (t: number, dark = false) => { tick.v = t; if (dark) see(kit.memory, lab('low_power'), t); await kit.up.step(); return kit.st.looks; };
+  const t0 = 3 * 3600, since = async () => board.shortage((b) => b.shortage?.since);
+  assert.equal(await step(t0, true), 1);
+  await step(t0 + SHORTAGE_END_TICKS - 1);
+  assert.equal(await since(), t0);
+  await step(t0 + SHORTAGE_END_TICKS);
+  assert.equal(await since(), undefined);
+  const t1 = 20 * 3600;
+  assert.equal(await step(t1, true), 2);
+  for (let t = t1 + 3600; t < t1 + SHORTAGE_LOOK_TICKS; t += 3600) assert.equal(await step(t, true), 2);
+  assert.equal(await step(t1 + SHORTAGE_LOOK_TICKS, true), 3);
+});
+
+test('a shortage look that finds boilers without fuel: they are fuelled, and nothing says all boilers have fuel', async () => {
+  const board = tmpBoard(), tick = { v: 3 * 3600 };
+  const kit = agent(board, 'kit', { x: -10, y: -20 }, tick, 5, { coal: 0 });
+  see(kit.memory, lab('no_power'), tick.v);
+  await kit.up.step();
+  tick.v += 600;
+  await kit.up.step();
+  assert.deepEqual([kit.st.looks, kit.st.fills], [1, 1]);
+  assert.equal((await board.list('pax')).messages.filter((m) => m.text === ALL_FED_LINE).length, 0);
 });
