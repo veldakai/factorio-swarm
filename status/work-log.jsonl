@@ -937,3 +937,5 @@
 {"at":"2026-12-23T03:42:08.762Z","item":"nest-approach","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"walks of clear_nest: detours, looks every 2 s, safe way home"}
 {"at":"2026-12-23T03:42:22.601Z","item":"order-mention","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing five review findings on orders"}
 {"at":"2026-12-23T03:42:58.832Z","item":"upgrade-in-place","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"fix landed 9591b70..60b9dec, ready for review"}
+{"at":"2026-12-23T03:45:47.102Z","item":"loss-taken","phase":"fix","agent":"ts-builder","model":"claude-sonnet-5-6","note":"wrecks must not count or change memory; pipe-to-ground direction on rebuild"}
+{"at":"2026-12-23T03:47:11.301Z","item":"plan-carries","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 5b12cd4"}

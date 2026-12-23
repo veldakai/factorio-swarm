@@ -452,7 +452,7 @@
           "title": "Inserters in plans are given by the way they carry",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "carries in build_plan and place"
+          "note": "review of 5b12cd4"
         },
         {
           "id": "order-mention",
@@ -466,7 +466,7 @@
           "title": "A loss whose spot is taken is closed, not offered for ever",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: remnants never buildings, only lasting refusals count, rest pauses, ore with character, left entries return"
+          "note": "wrecks must not count or change memory; pipe-to-ground direction on rebuild"
         },
         {
           "id": "board-fits",
