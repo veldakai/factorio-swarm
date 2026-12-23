@@ -175,6 +175,15 @@ test('full drop slots that no pod empties end the call', { timeout: 30_000 }, as
   ended(f);
 });
 
+test('drop slots still full from before are refused with no click and a time to call again', { timeout: 30_000 }, async () => {
+  const f = fake({ main: many(CHUNK, 3), dropFull: true, noPod: true });
+  const r = await orbitalDrop(f.h, { item: CHUNK });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /\(clicked nothing\).*call again in about 2 minutes/);
+  assert.deepEqual([f.state.clicks, f.left().length], [0, 3]);
+  ended(f);
+});
+
 test('a read that fails after the first move says what went into the slots, out of the view', async () => {
   const f = fake({ main: many(CHUNK, 40), throwAfterClicks: 1 });
   const r = await orbitalDrop(f.h, { item: CHUNK });
