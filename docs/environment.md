@@ -406,11 +406,12 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   slot takes a split (no recipe, say), presses are used, never a whole stack.
 - **Magazines in the weapon's ammo slots** (crafted, or quick-transferred by `takeFrom`) can be
   handed out: `insertInto` first moves what it needs to the bag (Shift+click on the HUD slot; no
-  window). 10 stay in the selected gun's slot (none when it holds another kind); a count that
-  cannot be met otherwise goes down to 2 (1 when the slots hold 2 or fewer). The slot that keeps
-  some is split by hand: taken up, single right clicks back, the rest into a free bag slot.
-  `kept` says what stayed. `takeFrom` names what landed in the slots in `in_ammo_slots`.
-  Checked live on 2.1.25 with a turret, a chest, `take_from` and 2 x 10 into turrets.
+  window). The slot of the gun in hand keeps 10, whatever the count, so a call may hand out less;
+  it keeps none when it holds another kind. A slot below 10 is filled first (`loadGun`: from
+  another slot or the bag, single right clicks), also after a stopped call. With a full bag, what
+  the bag holds goes first and the slots follow as room appears. The slot that keeps some is split
+  by hand: taken up, single right clicks back, the rest into a free bag slot. `kept` says what the
+  gun holds. `takeFrom` names what landed in the slots in `in_ammo_slots`.
 - **`releaseAll()`** releases every key and mouse button this Player may hold (it tracks what
   `key`, `click`, `seq` and the rest pressed). `ctrlClick` calls it when its sequence fails.
 - **Slot clicks.** Right click on a slot takes half, or with the same item in hand puts one

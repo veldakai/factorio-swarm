@@ -6,11 +6,15 @@ import { Player } from '../../src/player.ts';
 type Slot = [number, string, number];
 const M = 'firearm-magazine';
 
-function fake(slots: Slot[], selected = 1, bag = 0) {
-  const w = { slots: slots.map((s) => [...s] as Slot), bag, gestures: [] as string[] };
+/** The HUD slots, the bag and the hand: the real loadGun and handOut run on them. */
+function fake(slots: Slot[], selected = 1, bag = 0, other: Record<string, number> = {}) {
+  const w = { slots: slots.map((s) => [...s] as Slot), bag: { [M]: bag, ...other } as Record<string, number>, hand: undefined as { name: string; count: number; from?: number } | undefined, gestures: [] as string[], size: Infinity };
+  const gunSlot = () => w.slots.find(([i]) => i === selected);
   const take = (slot: Slot, keep: number) => {
     const s = w.slots.find(([i]) => i === slot[0])!;
-    w.bag += s[2] - keep;
+    // a full bag takes nothing in
+    if (!(w.bag[s[1]] ?? 0) && Object.values(w.bag).filter((n) => n > 0).length >= w.size) return { ok: false, reason: 'your bag is full' };
+    w.bag[s[1]] = (w.bag[s[1]] ?? 0) + s[2] - keep;
     s[2] = keep;
     w.gestures.push(`${slot[0]}:${keep}`);
     return { ok: true };
@@ -19,55 +23,118 @@ function fake(slots: Slot[], selected = 1, bag = 0) {
   Object.assign(p, {
     bridge: { raw: async () => ({ ok: true, result: String(selected) }) },
     ammoSlots: async () => w.slots.filter((s) => s[2] > 0),
-    held: async () => w.bag,
+    held: async (k: string) => w.bag[k] ?? 0,
     stackSize: async () => 100,
+    self: async () => ({ cursor: w.hand }),
+    ammoSlotAt: async ([i]: Slot) => ({ ok: true, at: { x: i, y: 0 } }),
+    pickItem: async (k: string) => { w.hand = { name: k, count: w.bag[k] }; w.bag[k] = 0; return { ok: true, count: w.hand.count }; },
+    takeFromAmmoSlot: async (k: string, i: number) => { const s = w.slots.find(([n]) => n === i)!; w.hand = { name: k, count: s[2], from: i }; s[2] = 0; return { ok: true, count: w.hand.count }; },
+    rightClicks: async (at: { x: number }, n: number) => {
+      let s = w.slots.find(([i]) => i === at.x);
+      if (!s) w.slots.push(s = [at.x, w.hand!.name, 0]);
+      s[1] = w.hand!.name; s[2] += n; w.hand!.count -= n;
+      w.gestures.push(`load ${n} ${w.hand!.name}`);
+    },
+    putBack: async () => { w.slots.find(([i]) => i === w.hand!.from)![2] += w.hand!.count; w.hand = undefined; return true; },
+    clearCursor: async () => { if (w.hand) w.bag[w.hand.name] = (w.bag[w.hand.name] ?? 0) + w.hand.count; w.hand = undefined; return { ok: true }; },
+    closeGui: async () => ({ ok: true }),
     unslotAll: async (slot: Slot) => take(slot, 0),
     unslotPart: async (slot: Slot, keep: number) => take(slot, keep),
   });
-  return { w, out: (count?: number, targets = 1) => p.handOut(M, count, targets) };
+  return { w, p, gun: () => gunSlot()?.[2] ?? 0, out: (count?: number, targets = 1) => p.handOut(M, count, targets) };
 }
 
 test('three full slots and nothing in the bag: the other slots go first, the gun is not touched', async () => {
   const f = fake([[1, M, 70], [2, M, 50], [3, M, 50]]);
-  assert.deepEqual(await f.out(10, 4), { ok: true, kept: '120 firearm-magazine stay in your own gun' });
-  assert.deepEqual([f.w.bag, f.w.gestures], [50, ['3:0']]);
+  assert.deepEqual(await f.out(10, 4), { ok: true, kept: '70 firearm-magazine stay in your own gun' });
+  assert.deepEqual([f.w.bag[M], f.w.gestures], [50, ['3:0']]);
 });
 
 test('everything asked: all but 10 in the gun', async () => {
   const f = fake([[1, M, 70], [2, M, 100]]);
   assert.deepEqual(await f.out(160), { ok: true, kept: '10 firearm-magazine stay in your own gun' });
-  assert.deepEqual([f.w.bag, f.w.gestures], [160, ['2:0', '1:10']]);
+  assert.deepEqual([f.w.bag[M], f.w.gestures], [160, ['2:0', '1:10']]);
 });
 
-test('a count that needs the reserve goes down to 2; one exactly met keeps 10', async () => {
-  const tight = fake([[1, M, 30]]);
-  await tight.out(20);
-  assert.equal(tight.w.bag, 20);
-  const over = fake([[1, M, 30]]);
-  await over.out(100);
-  assert.equal(over.w.bag, 28);
+test('a gun holding 3 with more in the second slot is filled to 10 first', async () => {
+  const f = fake([[1, M, 3], [2, M, 50]]);
+  assert.deepEqual(await f.out(20), { ok: true, kept: '10 firearm-magazine stay in your own gun' });
+  assert.deepEqual([f.gun(), f.w.gestures], [10, ['load 7 firearm-magazine', '2:0']]);
+});
+
+test('a count that needs more hands out less: the gun keeps exactly 10, never 2', async () => {
+  const f = fake([[1, M, 30]]);
+  assert.deepEqual(await f.out(100), { ok: true, kept: '10 firearm-magazine stay in your own gun' });
+  assert.deepEqual([f.gun(), f.w.bag[M]], [10, 20]);
+  const only = fake([[1, M, 10]]);
+  assert.match((await only.out(5)).reason, /your own gun keeps 10/);
+  assert.deepEqual(only.w.gestures, []);
+});
+
+test('a gun emptied by a stopped split is loaded again at the next call, from the bag too', async () => {
+  const f = fake([], 1, 30);
+  await f.out(5);
+  assert.deepEqual([f.gun(), f.w.bag[M]], [10, 20]);
+  const piercing = fake([], 1, 0, { 'piercing-rounds-magazine': 4 });
+  await piercing.out(5);
+  assert.equal(piercing.gun(), 4);
 });
 
 test('no count: one stack, never into the 10', async () => {
   const f = fake([[2, M, 25]], 2);
   await f.out();
-  assert.equal(f.w.bag, 15);
-  const little = fake([[1, M, 10]]);
-  assert.match((await little.out()).reason, /only 10 firearm-magazine in your own gun/);
-  assert.deepEqual(little.w.gestures, []);
+  assert.equal(f.w.bag[M], 15);
 });
 
-test('a gun holding another kind keeps none of this one; a bag that has enough opens nothing', async () => {
+test('a gun holding another kind is left alone and keeps none of this one', async () => {
   const other = fake([[1, 'piercing-rounds-magazine', 50], [2, M, 40]]);
   assert.deepEqual(await other.out(40), { ok: true });
-  assert.equal(other.w.bag, 40);
+  assert.deepEqual([other.w.bag[M], other.w.gestures], [40, ['2:0']]);
+});
+
+test('a bag that has enough and a loaded gun: nothing is touched', async () => {
   const enough = fake([[1, M, 40]], 1, 10);
   await enough.out(10);
   assert.deepEqual(enough.w.gestures, []);
 });
 
-test('a reserve larger than the gun slot holds stays in the next one', async () => {
-  const f = fake([[1, M, 4], [2, M, 50]]);
-  await f.out(44);
-  assert.deepEqual([f.w.bag, f.w.gestures], [44, ['2:6']]);
+test('insert with a full bag: the bag goes first, then the slots as room appears', async () => {
+  const f = fake([[1, M, 10], [2, M, 40]], 1, 0, { 'iron-plate': 1 });
+  f.w.size = 2;
+  f.w.bag['copper-plate'] = 1; // full: no magazine slot free
+  f.w.bag[M] = 0;
+  const got: number[] = [];
+  Object.assign(f.p, {
+    inReach: async () => ({ ok: true, entity: {} }),
+    putCarried: async (_e: unknown, _t: unknown, _i: string, count: number) => { const n = Math.min(count, f.w.bag[M]); f.w.bag[M] -= n; got.push(n); return { ok: true, moved: n, requested: count }; },
+  });
+  // with nothing in the bag the full bag is the answer
+  assert.equal((await f.p.insertItems({ name: 'wooden-chest' }, M, 30)).reason, 'your bag is full');
+  f.w.bag = { 'copper-plate': 1, [M]: 5 };
+  f.w.size = 1;
+  let tries = 0;
+  f.p.unslotAll = async (slot: Slot) => {
+    if (!tries++) return { ok: false, reason: 'your bag is full' };
+    f.w.bag[M] += slot[2]; f.w.slots.find(([i]) => i === slot[0])![2] = 0; return { ok: true };
+  };
+  const r = await f.p.insertItems({ name: 'wooden-chest' }, M, 30);
+  assert.deepEqual([r.ok, r.moved, r.requested, got, f.gun()], [true, 30, 30, [5, 25], 10]);
+});
+
+test('turrets with a full bag: what the bag holds goes in, then the slots follow', async () => {
+  const w = { held: 4, got: 0 };
+  const p: any = Object.create(Player.prototype);
+  Object.assign(p, {
+    name: 'a1',
+    have: async () => w.held, held: async () => w.held,
+    inReach: async (e: any) => ({ ok: true, entity: { ...e, type: 'ammo-turret' } }),
+    // the bag stays full until what it holds has been given away
+    handOut: async () => { if (w.held) return { ok: false, reason: 'your bag is full' }; w.held = 6; return { ok: true }; },
+    kindFor: async () => ({ kind: M }),
+    enemyNear: async () => '',
+    dropItems: async (_e: unknown, _i: string, n: number) => { w.got += n; w.held -= n; return { moved: n, why: '' }; },
+    clearCursor: async () => ({ ok: true }),
+  });
+  const r = await p.insertInto({ name: 'gun-turret', position: { x: 0, y: 0 } }, M, 10);
+  assert.deepEqual([r.ok, r.moved, w.got], [true, 10, 10]);
 });

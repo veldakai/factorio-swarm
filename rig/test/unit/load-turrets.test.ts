@@ -14,6 +14,7 @@ function fake(enemy: number | 'unreadable', held = 100) {
     have: async () => w.held,
     held: async () => w.held,
     ammoSlots: async () => [],
+    loadGun: async () => ({ ok: true, loaded: 0 }), // hand-out.test.ts
     inReach: async (e: any) => ({ ok: true, entity: { ...e, type: 'ammo-turret' } }),
     dropItems: async (e: any, _item: string, n: number) => { w.got[spots.findIndex((s) => s.x === e.position.x)] += n; w.held -= n; return { moved: n, why: '' }; },
     clearCursor: async () => ({ ok: true }),

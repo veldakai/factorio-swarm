@@ -622,7 +622,8 @@ Worms are those on screen, or seen by this player before on screen or on the map
 the screen while health falls or a worm is in sight. The result names the worm and its reach, and
 `walk_to` to a place in a known reach warns in its answer. `clear_nest` has its own rules.
 
-It needs a gun with magazines in the ammunition slot. It does not pick up armour, throw
+It needs a gun with magazines in the ammunition slot. A gun holding fewer than 10 is loaded from
+the bag before the fight (`loadGun`). It does not pick up armour, throw
 grenades or capsules, or kite. Enemies are read by `rig/src/combat.ts` (alerts, enemies on
 screen, health, gun; reads only).
 

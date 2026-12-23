@@ -12,7 +12,8 @@ function fake(e: typeof lab, over: Partial<World>) {
   const w: World = { held: 30, cursor: false, inGun: 0, inside: 0, room: 999, presses: 0, stacks: 0, selected: false, ...over };
   const p: any = Object.create(Player.prototype);
   Object.assign(p, {
-    bridge: { raw: async () => ({ ok: true, result: '{"fuel":false,"stack":200}' }) },
+    bridge: { raw: async (q: { code?: string }) => ({ ok: true, result: String(q.code).includes('selected_gun_index') ? '1' : '{"fuel":false,"stack":200}' }) },
+    loadGun: async () => ({ ok: true, loaded: 0 }), // hand-out.test.ts
     inReach: async () => ({ ok: true, entity: e }),
     held: async () => w.held,
     ammoSlots: async () => (w.inGun ? [[1, 'x', w.inGun]] : []),
@@ -59,7 +60,7 @@ test('a full machine stops the presses and reports what went in', async () => {
 });
 
 test('dead presses: ok false with a reason, no whole stack', async () => {
-  const f = fake(turret, { held: 0, inGun: 10, room: 0 });
+  const f = fake(turret, { held: 0, inGun: 20, room: 0 });
   assert.deepEqual(await f.run(5), { ok: false, reason: 'nothing moved (full, or it does not take this item)', moved: 0 });
   assert.deepEqual([f.w.presses, f.w.stacks, f.w.inside, f.w.cursor], [2, 0, 0, false]);
 });
@@ -70,9 +71,9 @@ test('a failed select: ok false with a reason, no press, no whole stack', async 
   assert.deepEqual([f.w.presses, f.w.stacks, f.w.held, f.w.cursor], [0, 0, 30, false]);
 });
 
-test('a turret armed from the own gun leaves 2 in it', async () => {
-  const f = fake(turret, { held: 0, inGun: 10 });
-  assert.deepEqual(await f.run(10), { ok: true, moved: 8, requested: 10, kept: '2 x stay in your own gun' });
+test('a turret armed from the own gun of 12 gets 2: the gun keeps 10', async () => {
+  const f = fake(turret, { held: 0, inGun: 12 });
+  assert.deepEqual(await f.run(10), { ok: true, moved: 2, requested: 10, kept: '10 x stay in your own gun' });
 });
 
 test('60 magazines in the gun and no count: 50 go, the rest stays', async () => {
@@ -81,11 +82,11 @@ test('60 magazines in the gun and no count: 50 go, the rest stays', async () => 
   assert.deepEqual([f.w.inGun, f.w.inside, f.w.stacks], [10, 50, 1]); // from the bag now: one Ctrl+click, as any bag stack
 });
 
-test('a gun holding 2 gives 1 to a count; holding 1, or without a count, gives none', async () => {
-  const two = fake(turret, { held: 0, inGun: 2 });
-  assert.equal((await two.run(5)).moved, 1);
-  assert.equal(two.w.inGun, 1);
-  for (const [inGun, count] of [[1, 5], [1, undefined], [2, undefined], [10, undefined]] as const) {
+test('a gun holding 11 gives 1 to a count; holding 10 or less gives none', async () => {
+  const eleven = fake(turret, { held: 0, inGun: 11 });
+  assert.equal((await eleven.run(5)).moved, 1);
+  assert.equal(eleven.w.inGun, 10);
+  for (const [inGun, count] of [[10, 5], [2, 5], [1, undefined], [10, undefined]] as const) {
     const f = fake(turret, { held: 0, inGun });
     const r = await f.run(count);
     assert.deepEqual([r.ok, r.moved], [false, 0]);

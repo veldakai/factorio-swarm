@@ -678,6 +678,7 @@ test('collect takes the output slot only: the iron plates a steel furnace holds 
     self: async () => ({ inventory: Object.entries(bag).map(([name, count]) => ({ name, count })) }),
     openEntity: async () => ({ ok: true, opened: { name: 'steel-furnace', inventories: Object.fromEntries(Object.entries(slots).map(([k, items]) => [k, { size: 1, items }])) } }),
     ammoSlots: async () => [],
+    loadGun: async () => ({ ok: true, loaded: 0 }),
     guiSlot: async (_o: unknown, role: string) => { pointed = role; return { ok: true, at: { x: 0, y: 0 } }; },
     ctrlClick: async () => { for (const s of slots[pointed]) bag[s.name] = (bag[s.name] ?? 0) + s.count; slots[pointed] = []; },
     until: async (f: () => Promise<unknown>, held: (v: any) => boolean) => { const value = await f(); return { held: held(value), value }; },

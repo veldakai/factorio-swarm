@@ -153,8 +153,7 @@ const BURST = 10; // presses of the drop-item key sent in a row into a turret be
 const FUEL_EXACT_MS = 1500;
 const BAG_FULL = 'your bag is full: put something away first (insert_into a chest), then call again';
 const STACK_CLICKS = 5; // stack clicks sent in one go, about half a second: a stopped call ends between two
-const GUN_RESERVE = 10; // magazines left in the own gun's slot when its magazines are handed out
-const GUN_FLOOR = 2; // a call with a count that cannot be met otherwise goes down to this (1 when the slots hold no more)
+const GUN_RESERVE = 10; // magazines the slot of the gun in hand keeps, always, when magazines are handed out
 
 // Cursor offsets (tiles) select() tries around an entity's position: above it first (tall sprites), then the sides.
 const SELECT_OFFSETS: [number, number][] = [[0, -0.6], [0, -1.2], [-0.4, -0.6], [0.4, -0.6], [0, -1.8], [-0.4, 0], [0.4, 0], [-0.4, -1.2], [0.4, -1.2]];
@@ -1224,13 +1223,62 @@ export class Player {
   }
 
   /**
+   * Fills the slot of the gun in hand to GUN_RESERVE: the magazines are taken up from another ammunition slot or the bag and put
+   * in with right clicks, one each, the rest back where it came from. A kind already in the slot stays; an empty slot takes item,
+   * else any magazine carried. Another kind of ammunition there is left alone. loaded says how many went in.
+   */
+  async loadGun(item?: string): Promise<Result<{ loaded: number }>> {
+    const gun = Number(await senses.query(this.bridge, SELECTED_GUN, { player: this.name }));
+    let loaded = 0;
+    // each round fills the gun or uses a source up; the cap is for a click that does nothing
+    for (let round = 0; round < 4; round++) {
+      const slots = await this.ammoSlots();
+      const [, kind, have] = slots.find(([i]) => i === gun) ?? [gun, undefined, 0];
+      if (have >= GUN_RESERVE || (kind && !MAGAZINES.includes(kind))) break;
+      let from: { kind: string; slot?: [number, string, number] } | undefined;
+      for (const k of kind ? [kind] : [...new Set([...(item ? [item] : []), ...MAGAZINES])].filter((k) => MAGAZINES.includes(k))) {
+        const slot = slots.find(([i, n]) => i !== gun && n === k);
+        if (slot || (await this.held(k))) { from = { kind: k, slot }; break; }
+      }
+      if (!from) break;
+      const n = GUN_RESERVE - have;
+      let source: Pos | undefined;
+      try {
+        if (from.slot) {
+          const s = await this.ammoSlotAt(from.slot);
+          if (!s.ok) return s;
+          source = s.at;
+        }
+        const taken = from.slot ? await this.takeFromAmmoSlot(from.kind, from.slot[0]) : await this.pickItem(from.kind);
+        if (!taken.ok) return taken;
+        const at = await this.ammoSlotAt([gun, from.kind, have]);
+        if (!at.ok) return at;
+        const placed = async () => taken.count - ((await this.self()).cursor?.count ?? 0);
+        const want = Math.min(n, taken.count);
+        await this.rightClicks(at.at, want, placed, want);
+        const put = await placed();
+        loaded += put;
+        if (!put) return { ok: false, reason: `the ${from.kind} did not go into your gun's slot` };
+      } finally {
+        // back into its own slot: with a full bag there is nowhere else for it
+        if (source && (await this.self()).cursor) await this.putBack(source);
+        await this.clearCursor().catch(() => {});
+        await this.closeGui().catch(() => {});
+      }
+    }
+    return { ok: true, loaded };
+  }
+
+  /**
    * Moves magazines (any ammunition) from the weapon's ammunition slots into the main inventory, as far as a call that hands out
-   * count of item to each of targets needs them there (no count: one stack). Shift+click on the HUD slot moves a whole stack; the slot
+   * count of item to each of targets needs them there (no count: one stack). The gun in hand is filled to GUN_RESERVE first and
+   * those stay in it, whatever the count: the call then hands out less. Shift+click on the HUD slot moves a whole stack; the slot
    * that keeps the reserve is taken up, the reserve put back with right clicks and the rest dropped into a free bag slot.
-   * GUN_RESERVE stay for the own gun (the selected one; none when it holds another kind); a count that needs more goes down to
-   * GUN_FLOOR. kept says what stayed, when something was moved. Verified by the bag.
+   * kept says what the gun holds, when something was looked for in the slots. Verified by the bag.
    */
   private async handOut(item: string, count: number | undefined, targets = 1): Promise<Result<{ kept?: string }>> {
+    // Also after a call that was stopped with the gun's stack taken up. A failed load does not stop the hand-out.
+    await this.loadGun(MAGAZINES.includes(item) ? item : undefined);
     const all = await this.ammoSlots();
     const mine = all.filter(([, n]) => n === item);
     if (!mine.length) return { ok: true };
@@ -1240,11 +1288,10 @@ export class Player {
     const total = mine.reduce((s, [, , c]) => s + c, 0);
     const selected = Number(await senses.query(this.bridge, SELECTED_GUN, { player: this.name }));
     const inGun = all.find(([i]) => i === selected);
-    const gun = inGun ? (inGun[1] === item ? inGun[0] : 0) : mine[0][0];
-    const floor = total > GUN_FLOOR ? GUN_FLOOR : 1;
-    const reserve = !gun ? 0 : Math.min(total, count === undefined ? GUN_RESERVE : Math.max(floor, Math.min(GUN_RESERVE, bag + total - want)));
+    const gun = !inGun || inGun[1] === item ? selected : 0;
+    const reserve = gun ? Math.min(total, GUN_RESERVE) : 0;
     const need = Math.min(want - bag, total - reserve);
-    if (need < 1) return bag ? { ok: true } : { ok: false, reason: `only ${total} ${item} in your own gun: ${count === undefined ? 'they stay there; give a count to hand them out' : 'the last one stays there'}` };
+    if (need < 1) return bag ? { ok: true, ...(inGun ? { kept: `${inGun[2]} ${item} stay in your own gun` } : {}) } : { ok: false, reason: `only ${total} ${item}, and your own gun keeps ${GUN_RESERVE}: none to hand out` };
     let owed = reserve, got = 0;
     // The gun's own slot keeps the reserve first, and is touched last.
     const order = [...mine].sort((a, b) => Number(b[0] === gun) - Number(a[0] === gun))
@@ -1256,7 +1303,7 @@ export class Player {
       if (!moved.ok) return moved;
       got = (await this.held(item)) - bag;
     }
-    const left = (await this.ammoSlots()).reduce((s, [, n, c]) => s + (n === item ? c : 0), 0);
+    const left = gun ? (await this.ammoSlots()).find(([i, n]) => i === gun && n === item)?.[2] : 0;
     return { ok: true, ...(left ? { kept: `${left} ${item} stay in your own gun` } : {}) };
   }
 
@@ -1807,7 +1854,7 @@ export class Player {
   /**
    * Fast transfer into an entity in reach. With count, never more than count (a fuel slot excepted: when the exact number takes
    * longer than FUEL_EXACT_MS, a half or whole stack goes in and why says so); from the own gun, never the last of it (up to
-   * GUN_KEEP stay). Below what is held: slot clicks (chest, fuel, furnace, assembler with a recipe), else the drop-item key, once per
+   * GUN_RESERVE stay). Below what is held: slot clicks (chest, fuel, furnace, assembler with a recipe), else the drop-item key, once per
    * item, at most DROP_MAX per call; nothing moved is ok: false, never a whole stack instead. Otherwise takes a stack of item into
    * the hand and Ctrl+left-clicks the entity (fuel goes to fuel, ingredients to input, anything into a chest), stack by stack.
    * Verified by the player's item total (inventory + hand).
@@ -1841,7 +1888,7 @@ export class Player {
    * Arms turrets with count of item each: first every one gets TURRET_FIRST, then, with no enemy on the minimap within TURRET_CLEAR_TILES,
    * the rest (exact: no such wait). One stack stays in the hand from turret to turret; items go in by bursts of the drop-item key, so no window opens on a
    * turret and never more than count goes in. Turrets after the first are walked to when out of reach, up to TURRET_SPREAD from the first and with no enemy
-   * within TURRET_CLEAR_TILES. A missing or destroyed turret is named and the others still get theirs. From the own gun, GUN_KEEP stay.
+   * within TURRET_CLEAR_TILES. A missing or destroyed turret is named and the others still get theirs. From the own gun, GUN_RESERVE stay.
    * A gun turret is hovered first: with a worse kind in it, that comes out and the better one goes in on the same visit (kindFor), and
    * a call stopped between the two still fills the turret in hand. A turret holding a better kind than asked is left alone.
    */
@@ -1942,7 +1989,12 @@ export class Player {
             if (holds(i) >= target) continue;
           }
           let held = await this.held(kind);
-          if (held === 0 && total() > 0) { notes.add(`no more ${kind} to give`); if (kind === item) break rounds; continue; } // the own gun is not opened half way
+          // A full bag stopped the hand-out: what was given since has made room.
+          if (handed && !handed.ok && kind === item && held < target - holds(i)) {
+            handed = await this.handOut(item, spots.length === 1 ? target - holds(i) : each, spots.length - failed.size);
+            held = await this.held(kind);
+          }
+          if (held === 0 && total() > 0 && (!handed || handed.ok)) { notes.add(`no more ${kind} to give`); if (kind === item) break rounds; continue; } // the own gun is not opened half way
           const n = Math.min(target - holds(i), held);
           if (n < 1) {
             first ||= !handed || handed.ok ? 'not in inventory' : handed.reason;
@@ -1994,7 +2046,7 @@ export class Player {
             first ||= d.why;
             failed.add(i);
             notes.add(d.moved ? `the ${name} takes no more: the rest stays in your bag` : `a ${name} took nothing: ${d.why}`);
-          }
+          } else if (handed && !handed.ok && kind === item && d.moved && holds(i) < target) i--; // the rest, from the slots
         }
       }
     } catch (err) {
@@ -2106,10 +2158,22 @@ export class Player {
   private async insertItems(e: { name: string; position: Pos }, item: string, count?: number): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
     const r = await this.inReach(e);
     if (!r.ok) return r;
-    // Crafted and quick-transferred ammunition lands in the weapon's ammo slots, not in the bag: it goes to the bag first.
-    const handed = await this.handOut(item, count);
-    if (!handed.ok) return { ...handed, moved: 0 };
-    const own = handed.kept ? { kept: handed.kept } : {};
+    let moved = 0;
+    // A full bag stops the hand-out from the gun's slots: what the bag holds goes first, then the slots as room appears.
+    for (let round = 0; ; round++) {
+      const left = count === undefined ? undefined : count - moved;
+      // Crafted and quick-transferred ammunition lands in the weapon's ammo slots, not in the bag: it goes to the bag first.
+      const handed = await this.handOut(item, left);
+      if (!handed.ok && !(await this.held(item))) return moved ? { ok: true, moved, requested: count ?? null, why: handed.reason } : { ...handed, moved: 0 };
+      const put = await this.putCarried(r.entity, e, item, left, handed.ok && handed.kept ? { kept: handed.kept } : {});
+      if (!put.ok) return moved ? { ok: true, moved, requested: count ?? null, why: put.reason } : put;
+      moved += put.moved;
+      if (handed.ok || left === undefined || !put.moved || put.moved >= left || round === 3) return { ...put, moved, requested: count ?? null };
+    }
+  }
+
+  /** insertItems' part for what the bag holds. */
+  private async putCarried(entity: Entity, e: { name: string; position: Pos }, item: string, count: number | undefined, own: { kept?: string }): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
     // A chest: stacks are moved inside its window, whatever the number.
     if (/chest/.test(e.name)) { const put = await this.fillChest(e, item, count); return put.ok ? { ...put, ...own } : put; }
     const start = await this.held(item);
@@ -2177,7 +2241,7 @@ export class Player {
       const n = Math.min(count ?? start, start);
       // Less than all of it: only presses can do that. A whole-stack move here would put in too much.
       if (n < start) {
-        const d = await this.dropItems(r.entity, item, Math.min(n, DROP_MAX));
+        const d = await this.dropItems(entity, item, Math.min(n, DROP_MAX));
         if (!d.moved) return { ok: false, reason: d.why, moved: 0 };
         const part = count === undefined ? undefined : d.moved < Math.min(n, DROP_MAX) ? `the ${e.name} takes no more: the rest stays in your bag` : d.moved < n ? `one call puts at most ${DROP_MAX} into a ${e.name}: call again for the rest` : undefined;
         return { ok: true, moved: d.moved, requested: count ?? null, ...own, ...(part ? { why: part } : {}) };
@@ -2187,9 +2251,9 @@ export class Player {
         if (!pick.ok) return { ...pick, moved: start - last };
         const g = await this.closeGui();
         if (!g.ok) return { ...g, moved: start - last };
-        const sel = await this.select(r.entity);
+        const sel = await this.select(entity);
         if (!sel.ok) return { ...sel, moved: start - last };
-        const aimed = await this.aim(sel.at, sel.screen, { entity: r.entity });
+        const aimed = await this.aim(sel.at, sel.screen, { entity: entity });
         if (!aimed.ok) return { ...aimed, moved: start - last };
         await this.ctrlClick(aimed.screen);
         const t = await this.until(() => this.held(item), (n) => n < last, 800);

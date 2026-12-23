@@ -9,11 +9,14 @@ import { MAX_NOTCHES, readScreen, SEE_HALF, type Screen } from './clear-nest.ts'
 import { capacity, closeCount, giveUpBelow, isWorm, moves, noteSeen, noteWorms, pickRefuge, retreatBelow, spot, weigh, without, type FellBack, type Refuge } from '../refuge.ts';
 import { aimShot, type AimHands } from './aim.ts';
 
-export const FIGHT = { name: 'fight', version: 3 };
+export const FIGHT = { name: 'fight', version: 4 };
 export const MAX_FIGHT_SECONDS = 150;
 export const ARRIVE_TILES = 15;
 export const CLOSE_TILES = 13; // a pistol reaches 15
 export const QUIET_MS = 3000;
+/** A fight starts by loading a gun that holds fewer magazines than this, when the bag has some. */
+export const LOAD_BELOW = 10;
+const LOAD_MS = 10_000;
 /** The fight zooms out until the screen shows this far up and down: a crowd is seen well before a spitter (13 tiles) reaches. */
 export const FIGHT_SEE = 28;
 /** Out of reach of a crowd with nowhere to go: no enemy nearer than this. */
@@ -92,6 +95,8 @@ export type FightHands = AimHands & {
   /** For filling turrets from behind them; without these none is filled. */
   hover?(world: Pos): Promise<unknown>;
   insertInto?(e: { name: string; position: Pos }, item: string, count?: number): Promise<unknown>;
+  /** Fills the gun in hand from the bag; without it the fight starts with what the gun holds. */
+  loadGun?(item?: string): Promise<unknown>;
 };
 export type FightOptions = {
   target: Pos; maxSeconds: number; signal?: AbortSignal;
@@ -332,6 +337,13 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     const outweighed = (x: Combat) => weigh(x, o.target).worth > capacity(x);
     const start = c.position;
     const foesOf = (x: Combat) => threatening(x.enemies).filter((e) => !isWorm(e)).filter((e) => o.leash === undefined || (e.kind !== 'turret' && e.kind !== 'unit-spawner' && dist(e.nearest, start) <= o.leash));
+    // Before anything else: a gun low on magazines is loaded from the bag.
+    if (h.loadGun && c.health !== null && c.gun && c.magazines < LOAD_BELOW && c.spare > 0) {
+      await h.closeGui();
+      const r = await stoppable(() => h.loadGun!(c.ammo ?? undefined), { hands: { releaseAll: () => h.releaseAll() }, limitMs: LOAD_MS, signals: o.signal ? [o.signal] : [] });
+      if (r.error && !(r.error instanceof Cancelled)) blocked = `your gun was not loaded: ${(r.error as Error).message}`;
+      c = await look();
+    }
     const why = unarmed(c);
     if (why) reason = why;
     else {
