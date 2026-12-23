@@ -4,7 +4,7 @@ import type { Bridge } from '../bridge.ts';
 import { Cancelled, cleanup, rest, stoppable } from '../cancel.ts';
 import { MAX_HALF, readCombat, type Combat, type Enemy } from '../combat.ts';
 import { hovered, type Pos } from '../senses.ts';
-import { SHORT_TILES } from '../safe-route.ts';
+import { planRoute, SHORT_TILES } from '../safe-route.ts';
 import { roundAcid, inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
 import { MAX_NOTCHES, readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
 import { capacity, closeCount, giveUpBelow, isWorm, moves, noteSeen, noteWorms, pickRefuge, retreatBelow, spot, weigh, without, type FellBack, type Refuge } from '../refuge.ts';
@@ -57,6 +57,8 @@ export const APPROACH_TILES = 40;
 export const APPROACH_MS = 110_000;
 /** Said to the walk, which takes the straight way when the way round does not fit: never for time. APPROACH_MS cuts it. */
 const JOURNEY_MS = 600_000;
+/** The notes of a journey that the result repeats. */
+const PASSED = /(?:found no way round, walked the plain way: )?the way passes a nest at -?\d+,-?\d+(?:: no time to go round)?|nests could not be read \(.*?\): the way may pass them/g;
 const SIDE_TILES = 7;
 const SIDES = [{ name: 'east', x: 1, y: 0 }, { name: 'south', x: 0, y: 1 }, { name: 'west', x: -1, y: 0 }, { name: 'north', x: 0, y: -1 }];
 /** A lone small enemy this near at the end of the time is reported as what could not be hit. */
@@ -93,7 +95,7 @@ export type FightHands = AimHands & {
   bridge: Bridge; name: string;
   key(control: string, down: boolean): Promise<void>;
   tap(key: string): Promise<void>;
-  walkTo(target: Pos, tolerance?: number, timeoutMs?: number, detours?: number, round?: boolean): Promise<{ ok: boolean; interrupted?: string; reason?: string }>;
+  walkTo(target: Pos, tolerance?: number, timeoutMs?: number, detours?: number, round?: boolean): Promise<{ ok: boolean; interrupted?: string; reason?: string; note?: string }>;
   closeMap(): Promise<unknown>;
   closeGui(): Promise<unknown>;
   releaseAll(): Promise<void>;
@@ -306,6 +308,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     o.onLook?.(last, acid);
     return last;
   };
+  const passed = new Set<string>(); // what the far walks said about nests on the way
   /** One leg of the way back. A walk around something takes many seconds, so the screen is read and the gun handled meanwhile;
    *  death, the end of the time or a stop of the call end the walk. */
   const walk = async (to: Pos, shootWithin: number, end: number, tolerance = 1, ms = HOP_MS, long: boolean | 'journey' = false, until?: (x: Combat) => boolean) => {
@@ -332,6 +335,9 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
       if (cut) await hold(false); // the stopped walk may have let go of every key
       if (r.error && !(r.error instanceof Cancelled)) throw r.error;
       if (r.value && !r.value.ok && !r.value.interrupted) why = r.value.reason;
+      // A journey says which nest it passed (player.ts travel), also when it was cut short here.
+      const said = long === 'journey' && r.value ? (r.value.ok ? r.value.note : r.value.reason) : undefined;
+      for (const m of said?.match(PASSED) ?? []) passed.add(m);
     }
     return why;
   };
@@ -549,7 +555,14 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           }
           from = c.position;
           await hold(!!mover && mover.distance <= CHASED_TILES, mover?.nearest);
-          await walk(back, CHASED_TILES, end, BACK_TILES - 1);
+          // A long way back keeps off the nests like the way there, on the same allowance.
+          if (dist(c.position, back) > SHORT_TILES) {
+            if (approached >= APPROACH_MS) { reason = `${why}; still ${Math.round(dist(c.position, back))} tiles from ${round(back.x)}, ${round(back.y)}, where it was going back to: walk_to there`; break; }
+            const since = now();
+            await walk(back, CHASED_TILES, since + APPROACH_MS - approached, BACK_TILES - 1, JOURNEY_MS, 'journey');
+            approached += now() - since;
+            end += now() - since;
+          } else await walk(back, CHASED_TILES, end, BACK_TILES - 1);
           continue;
         }
         if (near) {
@@ -580,8 +593,8 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         if (!there && dist(c.position, o.target) > ARRIVE_TILES && stuck < 3) {
           const long = far(c.position);
           if (long && approached >= APPROACH_MS) { reason = stillAway(c.position); break; }
-          // The far walk goes round the worms the map and the screen showed; the straight line is not what it takes.
-          const across = long ? undefined : inWay(c.position, o.target, worms);
+          // The far walk goes round the worms the map and the screen showed. With no way round, the straight line is what it takes.
+          const across = long && planRoute(c.position, o.target, worms).kind !== 'blocked' ? undefined : inWay(c.position, o.target, worms);
           if (across) { wormHit = across; reason = `not walking there: the way passes in reach of a ${across.name?.replace(/-turret$/, '') ?? 'worm'} at ${Math.round(across.x)}, ${Math.round(across.y)}`; break; }
           stuck = from && dist(from, c.position) < 0.5 ? stuck + 1 : 0;
           from = c.position;
@@ -622,6 +635,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     ok = false;
     reason += ', but your health is still dropping: something off the screen or on the ground hurts you';
   }
+  if (passed.size) reason += `; ${[...passed].join('; ')}`;
   const c = last;
   const standing = (c?.enemies ?? []).filter((e) => !moves(e));
   if (standing.length) {

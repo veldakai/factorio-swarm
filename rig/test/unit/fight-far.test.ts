@@ -3,18 +3,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Combat } from '../../src/combat.ts';
 import { APPROACH_MS, APPROACH_TILES, fight, type FightHands } from '../../src/routines/fight.ts';
+import { noteWorms } from '../../src/refuge.ts';
 import { KEEP_TILES, planRoute } from '../../src/safe-route.ts';
 import type { Pos } from '../../src/senses.ts';
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** A body that moves `step` tiles per read. A journey (no detours, no round) follows the route round `nest` until it is let go. */
-function world(target: Pos, o: { nest?: Pos; step?: number; tickMs?: number } = {}) {
+function world(target: Pos, o: { nest?: Pos; step?: number; tickMs?: number; worms?: (Pos & { name: string })[]; say?: string; health?: (at: Pos) => number } = {}) {
   const step = o.step ?? 5;
   const w = { at: { x: 0, y: 0 }, t: 0, walks: [] as { journey: boolean; from: Pos; end?: Pos }[], path: [] as Pos[] };
-  let points: Pos[] = [], release: (() => void) | undefined;
+  let points: Pos[] = [], release: (() => void) | undefined, arrive: (() => void) | undefined;
+  const bridge = {} as never;
+  if (o.worms) noteWorms(bridge, o.worms);
   const hands: FightHands = {
-    bridge: undefined as never, name: 'x',
+    bridge, name: 'x',
     key: async () => {}, tap: async () => {}, closeMap: async () => {}, closeGui: async () => {}, wheel: async () => {},
     releaseAll: async () => { release?.(); release = undefined; },
     walkTo: async (to, tolerance, _ms, detours, round) => {
@@ -23,10 +26,10 @@ function world(target: Pos, o: { nest?: Pos; step?: number; tickMs?: number } = 
       if (!walk.journey) { w.at = { ...to }; return { ok: true }; }
       const route = planRoute(w.at, to, o.nest ? [o.nest] : []);
       points = route.kind === 'round' ? [...route.points] : [to];
-      await new Promise<void>((r) => { release = r; });
+      const arrived = await new Promise<boolean>((r) => { release = () => r(false); arrive = () => r(true); });
       points = [];
       walk.end = { ...w.at };
-      return { ok: false, interrupted: 'takeover' };
+      return arrived ? { ok: true, position: w.at, note: o.say } : { ok: false, position: w.at, reason: `stopped; ${o.say}`, interrupted: 'takeover' };
     },
     view: async () => ({ position: w.at, zoom: 1, density: 1, render_mode: 'game' }),
     toScreen: (p) => ({ x: p.x, y: p.y }),
@@ -43,9 +46,10 @@ function world(target: Pos, o: { nest?: Pos; step?: number; tickMs?: number } = 
         }
         w.path.push(w.at);
       }
+      if (!points.length) arrive?.();
     }
     return {
-      tick: 0, position: w.at, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 100,
+      tick: 0, position: w.at, health: o.health?.(w.at) ?? 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 100,
       loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, alerts: [], turrets: [], enemies: [],
     };
   };
@@ -89,4 +93,41 @@ test('a walk longer than its allowance ends saying how far the place still is', 
   assert.equal(r.ok, false);
   assert.match(r.reason, /^the place at 160, 0 is still 110 tiles away: call fight again to go on$/);
   assert.equal(f.w.walks.length, 1);
+});
+
+test('hurt on the way: over 60 tiles the way back is a journey round the nest too', async () => {
+  const nest = { x: 90, y: 0 };
+  let hurt = false;
+  const f = world({ x: 220, y: 0 }, { nest, health: (at) => ((hurt ||= at.x > 140) ? 110 : 250) });
+  const r = await f.run(60);
+  assert.ok(r.turned_back, r.reason);
+  assert.deepEqual(f.w.walks.map((w) => w.journey).slice(0, 2), [true, true]);
+  assert.ok(f.w.path.every((p) => dist(p, nest) >= KEEP_TILES - 5), `near the nest: ${Math.min(...f.w.path.map((p) => dist(p, nest)))}`);
+  assert.ok(dist(f.w.at, { x: 0, y: 0 }) <= 4, 'back at the start');
+});
+
+test('far with no way round the worms: refused as for a short walk', async () => {
+  const worms = Array.from({ length: 31 }, (_, i) => ({ x: 100, y: (i - 15) * 30, name: 'small-worm-turret' }));
+  const target = { x: 200, y: 0 };
+  assert.equal(planRoute({ x: 0, y: 0 }, target, worms).kind, 'blocked');
+  const f = world(target, { worms });
+  const r = await f.run();
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^not walking there: the way passes in reach of a small-worm at 100, 0/);
+  assert.equal(f.w.walks.length, 0);
+});
+
+test('far with a way round the worm on the line: walked, not refused', async () => {
+  const f = world({ x: 200, y: 0 }, { worms: [{ x: 100, y: 0, name: 'small-worm-turret' }] });
+  await f.run();
+  assert.equal(f.w.walks[0]?.journey, true);
+});
+
+test('the result repeats what the far walk said about nests, also when it was cut short', async () => {
+  for (const say of ['the way passes a nest at 70,-3', 'found no way round, walked the plain way: the way passes a nest at -200,210', 'the way passes a nest at 70,0: no time to go round']) {
+    const cut = world({ x: 160, y: 0 }, { say });
+    const r = await cut.run();
+    assert.equal(cut.w.walks[0]!.end!.x < 160, true);
+    assert.equal(r.reason, `no enemy on screen any more; ${say}`);
+  }
 });

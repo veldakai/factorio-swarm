@@ -561,7 +561,8 @@ running out.
 
 Defends a place against biters (`rig/src/routines/fight.ts`, tool `fight {x, y, max_seconds}`).
 It walks to within 15 tiles (from over 60 tiles off first the long-walk way round
-known nests and worms, the same as any journey, until 40 tiles off; not in self-defence;
+known nests and worms, the same as any journey, until 40 tiles off; not in self-defence; the
+result repeats the walk's note when it passed a nest;
 up to 110 s of that walk come on top of `max_seconds`, after that or when the time ends
 far off the result says how many tiles are left and to call `fight` again), holds the game's shoot-enemy key (Space) while enemies are on
 screen, and lets go when the screen is quiet. First it zooms out with the mouse wheel until the
@@ -578,7 +579,7 @@ within 9 tiles and goes 8 tiles toward a further one (`rig/src/routines/aim.ts`)
 | Not moved and no enemy hurt for 3 s | tries the east, south, west, north side of the enemy in turn; the result's `blocked` says what was in the way |
 | The walk to the place does not move | goes the long way over the map, dropped as soon as an enemy shows |
 | In a worm's reach, or on acid | leaves it first: behind own turrets within 40 tiles if known, else straight away from it; also in self-defence |
-| On the way (over 15 tiles off), health under 50 % and falling | turns back to the nearest remembered loaded turret that is not ahead, else to where it started; ok false, `turned_back`. Crowd fall-back, shooting (8 tiles) and give-up stay on; back and still hunted (within 25 tiles or coming nearer), it goes on to the nearest known turrets; only such an enemy delays the end, and one out of the gun's reach that has come no nearer for 5 s does not |
+| On the way (over 15 tiles off), health under 50 % and falling | turns back to the nearest remembered loaded turret that is not ahead, else to where it started; ok false, `turned_back`. Crowd fall-back, shooting (8 tiles) and give-up stay on; over 60 tiles the way back is a journey round known nests too, on what is left of the 110 s; back and still hunted (within 25 tiles or coming nearer), it goes on to the nearest known turrets; only such an enemy delays the end, and one out of the gun's reach that has come no nearer for 5 s does not |
 | Health under 45 % and falling | falls back (as from a crowd, turrets within 40 tiles); stays until 80 % or quiet; not within 15 s of another fall back |
 | The place to go to is in a worm's reach | does not walk there, ok false |
 | More is seen than the player takes on in the open | goes behind turrets or stays out of reach (below), also on the way and in self-defence |
