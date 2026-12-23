@@ -126,3 +126,36 @@ test('the store is written at most every ten seconds, what waits is seen at once
   assert.ok(size < 100_000, `${size}`);
   s.end();
 });
+
+/** One lost drill; build_plan is told what to refuse, the characters on the spot are read before and after it. */
+async function drillRun(reason: string, characters: [boolean, boolean], entry: object = {}) {
+  const s = setup();
+  await s.board.losses('mira', (b) => { b.list.push({ name: 'electric-mining-drill', kind: 'mining-drill', x: 1.5, y: 1.5, direction: 0, tick: 1, at: 0, ...entry }); });
+  let reads = 0, built = 0;
+  const h = {
+    nearby: async () => (characters[reads++] ? [{ name: 'character' }] : []), self: async () => ({ crafting: [] }), craft: async () => ({ ok: true }),
+    looks: { inventory: async () => ({ ok: true, value: [{ name: 'electric-mining-drill', count: 1 }] }), changed: () => {} },
+  };
+  const build = (async () => { built++; return { ok: false, reason: 'x', placed: [], already: [], rotated: [], missing: {}, failed: [{ index: 0, name: 'electric-mining-drill', position: { x: 1.5, y: 1.5 }, reason }] }; }) as never;
+  await rebuildTool(s.board, 'kit', build).run(h as never, { x: 1.5, y: 1.5, radius: 3 });
+  const [l] = await s.board.losses('kit', (b) => b.list);
+  s.end();
+  return { l: l!, built };
+}
+
+test('no ore closes a drill only when no character was on its spot, before and after', async () => {
+  const no = 'no ore under it that this drill mines';
+  assert.equal((await drillRun(no, [false, false])).l.closed, `not possible: ${no}`);
+  for (const who of [[true, false], [false, true], [true, true]] as [boolean, boolean][]) {
+    const { l } = await drillRun(no, who);
+    assert.ok(!l.done && !l.tried && l.pauses === 1, `${who}`);
+  }
+});
+
+test('rebuild_losses called there takes up what was given up, for one try', async () => {
+  const { l, built } = await drillRun('stuck', [false, false], { left: true, tried: ['mira', 'kit'], gaveUp: 2 });
+  assert.equal(built, 1);
+  assert.ok(!l.left && !l.done && !l.gaveUp);
+  const again = await drillRun('the game does not allow it there', [false, false], { left: true, tried: ['mira', 'kit'] });
+  assert.ok(again.built === 1 && again.l.left);
+});

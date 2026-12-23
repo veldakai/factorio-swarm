@@ -34,13 +34,22 @@ export const WATCH_MS = 10_000;
 export const NEAR_TILES = 24;
 const CHEAP = new Set(['wall', 'gate', 'transport-belt', 'pipe', 'pipe-to-ground', 'electric-pole']);
 
-/** A group given up this often is dropped: the job's turns are capped for good. */
+/** A group given up this often is offered no more: the job's turns are capped. */
 export const GIVE_UPS = 2;
 
-export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; restUntil?: number; gaveUp?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board. */ left?: boolean };
+export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; restUntil?: number; gaveUp?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board, until it falls again or rebuild_losses is called there. */ left?: boolean; /** Refusals for passing reasons so far: each rests it longer. */ pauses?: number };
 
 /** After two agents failed, a loss waits this long for one last try. */
 export const TRY_REST_MS = 30 * 60_000;
+
+/** How long a loss is not offered after refusals for passing reasons: the first, the second, every later one. */
+export const PAUSES_MS = [2, 10, 30].map((m) => m * 60_000);
+/** The refusals of build_plan that will be the same next time; only these count as a failed try. A reason not listed is passing. */
+const LASTING = [
+  /^needs a finite /, /^no entity of that name/, /^cannot be built by hand/, /^unknown direction /, /^say underground/, /^an underground belt needs a direction/,
+  /^has no recipe to set/, /^unknown recipe /, /^cannot make /, /^an underground belt stands there/, /^stands there but makes /, / stands there: use upgrade /,
+  /^the game does not allow it there/, / trees and rocks on the site are more than /,
+];
 
 /** Tiers of one kind of thing, the worst first: the same or a later one on the spot stands in for the lost one. */
 const TIERS = [
@@ -62,7 +71,10 @@ const covers = (name: string, p: Pos, l: Loss): boolean => {
   return Math.abs(p.x - l.x) < reach && Math.abs(p.y - l.y) < reach;
 };
 /** What walks or drives, a ghost or an item lying there is no building. */
-const PASSING = /character|biter|spitter|worm|wriggler|strafer|stomper|demolisher|^car$|tank|spidertron|robot|ghost|item-on-ground|locomotive|wagon/;
+const PASSING = /character|biter|spitter|worm|wriggler|strafer|stomper|demolisher|^car$|^tank$|spidertron|robot|ghost|item-on-ground|locomotive|wagon/;
+/** What is left of a thing: never a building. */
+const WRECK = /remnants$|corpse$/;
+const wreck = (e: { name?: string; type?: string }): boolean => e.type === 'corpse' || e.type === 'character-corpse' || WRECK.test(e.name ?? '');
 
 function close(l: Loss, why: string): void {
   l.done = true;
@@ -73,12 +85,12 @@ const taken = (l: Loss, name: string, p: Pos): void => close(l, `${replaces(name
 
 /** What this agent's looks and builds since the loss show standing on its spot. */
 function closeSeen(open: Loss[], memory: Memory): void {
-  type Seen = { name?: string; position?: Pos };
+  type Seen = { name?: string; type?: string; position?: Pos };
   const zero = { tick: 0, wall: 0 };
   for (const kind of ['around', 'at', 'built']) for (const k of memory.keys(kind)) {
     const f = memory.recall<Seen & { entities?: Seen[] }>(kind, k, zero)!;
     for (const e of (kind === 'around' ? f.value?.entities ?? [] : [f.value]) as Seen[]) {
-      if (!e?.name || !e.position || PASSING.test(e.name)) continue;
+      if (!e?.name || !e.position || PASSING.test(e.name) || wreck(e)) continue;
       for (const l of open) {
         // resources, trees and the like are not buildings; a belt or pole is known by its kind's name
         if (l.done || f.tick <= l.tick || !BUILDING_NAME.test(e.name) || !covers(e.name, e.position, l)) continue;
@@ -90,19 +102,25 @@ function closeSeen(open: Loss[], memory: Memory): void {
 }
 
 /**
- * The answers of build_plan to a rebuild: what stands there or ground that does not take it closes the loss; any other reason is
- * a failed try. After tries of two agents it rests, and after one more it is offered no more.
+ * The answers of build_plan to a rebuild: what stands there or ground that does not take it closes the loss; a lasting reason
+ * (LASTING) is a failed try: after tries of two agents it rests, and after one more it is offered no more. Any other reason passes:
+ * the loss only rests, longer each time. free: nobody stood on the spot, so "no ore under it" is about the ground.
  */
-export function noteRefusals(book: LossBook, agent: string, refused: { loss: Loss; reason: string }[]): string[] {
+export function noteRefusals(book: LossBook, agent: string, refused: { loss: Loss; reason: string; free?: boolean }[]): string[] {
   const out: string[] = [];
-  for (const { loss, reason } of refused) {
+  for (const { loss, reason, free } of refused) {
     const l = book.list.find((x) => x.name === loss.name && same(x, loss));
     if (!l || l.done) continue;
     const [, name, x, y] = /^([a-z0-9-]+) at (-?[\d.]+), (-?[\d.]+) in the way$/.exec(reason) ?? [];
-    if (name === 'cliff' || reason === 'water in the way' || reason.startsWith('no ore under it')) close(l, `not possible: ${reason}`);
-    else if (name && !PASSING.test(name)) taken(l, name, { x: Number(x), y: Number(y) });
+    if (name === 'cliff' || reason === 'water in the way' || (free && reason.startsWith('no ore under it'))) close(l, `not possible: ${reason}`);
+    else if (name && !PASSING.test(name) && !WRECK.test(name)) taken(l, name, { x: Number(x), y: Number(y) });
     else {
       delete l.by;
+      if (!LASTING.some((re) => re.test(reason))) {
+        l.pauses = (l.pauses ?? 0) + 1;
+        l.restUntil = book.now + PAUSES_MS[Math.min(l.pauses, PAUSES_MS.length) - 1]!;
+        continue;
+      }
       const tried = l.tried ?? [];
       if (tried.length >= 2) l.left = true;
       else if (!tried.includes(agent)) {
@@ -119,11 +137,23 @@ export function noteRefusals(book: LossBook, agent: string, refused: { loss: Los
 /** Not offered: given up for good, or resting after the tries of two agents. */
 export const isHeldBack = (l: Loss, now: number): boolean => !!l.left || ((l.tried?.length ?? 0) >= 2 && (l.restUntil ?? 0) > now);
 
+/** Somebody asked for the losses of a place: what was given up there is offered again (the tries of two agents stay counted: one more each call). */
+export function revive(l: Loss): void {
+  if (!l.left) return;
+  delete l.left;
+  delete l.restUntil;
+  delete l.gaveUp;
+  delete l.pauses;
+}
+
+/** Resting after a passing refusal: not given out as a job, though rebuild_losses may still be called there. */
+const paused = (l: Loss, now: number): boolean => !!l.pauses && (l.restUntil ?? 0) > now;
+
 const BELT = /transport-belt$/;
 const LINE_KINDS = new Set(['transport-belt', 'underground-belt', 'splitter', 'inserter', 'electric-pole', 'mining-drill', 'pipe', 'pipe-to-ground']);
 const BUILDINGS = new Set([...LINE_KINDS, 'furnace', 'assembling-machine', 'ammo-turret', 'electric-turret', 'wall', 'gate', 'container', 'logistic-container', 'boiler', 'generator', 'offshore-pump', 'pump', 'lab', 'radar', 'solar-panel', 'accumulator']);
 /** The same by name, for what a look shows. */
-const BUILDING_NAME = /belt|splitter|inserter|electric-pole|substation|mining-drill|pumpjack|pipe|furnace|assembling-machine|turret|wall|gate|chest|boiler|engine|pump|lab|radar|solar-panel|accumulator|refinery|chemical-plant|rocket-silo/;
+const BUILDING_NAME = /belt|splitter|inserter|electric-pole|substation|mining-drill|pumpjack|pipe|furnace|assembling-machine|turret|wall|gate|chest|boiler|engine|pump|storage-tank|lab|radar|solar-panel|accumulator|refinery|chemical-plant|rocket-silo/;
 const DIRS: Record<number, string> = { 0: 'north', 4: 'east', 8: 'south', 12: 'west' };
 const STEP: Record<number, [number, number]> = { 0: [0, -1], 4: [1, 0], 8: [0, 1], 12: [-1, 0] };
 
@@ -164,15 +194,15 @@ function lookedBeside(memory: Memory, p: Pos): Shown[] {
 
 /** Where this agent knows the base to be. */
 const basePlaces = (memory: Memory): (Pos & { name?: string })[] => ['placed', 'at'].flatMap((kind) => memory.keys(kind).flatMap((k) => {
-  const v = memory.recall<{ position?: Pos; name?: string }>(kind, k, { tick: 0, wall: 0 })?.value;
-  return v?.position ? [{ ...v.position, ...(v.name ? { name: v.name } : {}) }] : [];
+  const v = memory.recall<{ position?: Pos; name?: string; type?: string }>(kind, k, { tick: 0, wall: 0 })?.value;
+  return v?.position && !wreck(v) ? [{ ...v.position, ...(v.name ? { name: v.name } : {}) }] : [];
 }));
 
 /** The buildings this agent has seen or placed that a defence piece could stand for. */
 const seenAnchors = (memory: Memory): (Pos & { name?: string })[] => [
   ...basePlaces(memory),
-  ...memory.keys('around').flatMap((k) => ((memory.recall<{ entities?: { name?: string; position?: Pos }[] }>('around', k, { tick: 0, wall: 0 })?.value?.entities ?? [])
-    .flatMap((e) => (e.position ? [{ ...e.position, ...(e.name ? { name: e.name } : {}) }] : [])))),
+  ...memory.keys('around').flatMap((k) => ((memory.recall<{ entities?: { name?: string; type?: string; position?: Pos }[] }>('around', k, { tick: 0, wall: 0 })?.value?.entities ?? [])
+    .flatMap((e) => (e.position && !wreck(e) ? [{ ...e.position, ...(e.name ? { name: e.name } : {}) }] : [])))),
 ];
 
 /**
@@ -219,7 +249,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     if (!BUILDINGS.has(lost.kind) || !base.some((p) => dist(p, lost) <= FAR_TILES)) continue;
     let l = book.list.find((x) => x.name === lost.name && same(x, lost));
     let anchored: boolean | undefined;
-    if (l?.done && lost.tick > l.tick) { anchored = l.anchored; book.list.splice(book.list.indexOf(l), 1); l = undefined; } // destroyed again
+    if ((l?.done || l?.left) && lost.tick > l.tick) { anchored = l.anchored; book.list.splice(book.list.indexOf(l), 1); l = undefined; } // destroyed again
     if (!l) book.list.push((l = { ...lost, at: now, ...(anchored ? { anchored } : {}) }));
     if (l.done) continue;
     const known = { ...(lost.direction !== undefined ? { direction: lost.direction } : {}), ...(lost.recipe ? { recipe: lost.recipe } : {}), ...(lost.underground ? { underground: lost.underground } : {}) };
@@ -334,7 +364,7 @@ function rank(book: LossBook, l: Loss): number {
 export function claimGroup(book: LossBook, agent: string, from: Pos): Loss[] | undefined {
   const now = book.now;
   const free = (l: Loss) => !l.by || l.by === agent || book.absent(l.by);
-  const all = groups(book.list.filter((l) => isListed(l) && !isHeldBack(l, now)));
+  const all = groups(book.list.filter((l) => isListed(l) && !isHeldBack(l, now) && !paused(l, now)));
   for (const g of all) { // a new loss joined two holders' groups: one of them has it all, or neither could take it
     const n = new Map<string, number>();
     for (const l of g) if (l.by && !book.absent(l.by)) n.set(l.by, (n.get(l.by) ?? 0) + 1);
@@ -462,7 +492,8 @@ export function lossTracker(o: LossTrackerOptions) {
             delete l.by;
             l.restUntil = book.now + REST_MS;
             l.gaveUp = (l.gaveUp ?? 0) + 1;
-            if (cheap || l.gaveUp >= GIVE_UPS) l.done = true;
+            if (cheap && !l.pauses) l.done = true; // never refused: a lone scrap nobody built in its turn
+            else if (cheap || l.gaveUp >= GIVE_UPS) l.left = true;
           }
           held = { key: '', turns: 0, left: 0 };
           return undefined;

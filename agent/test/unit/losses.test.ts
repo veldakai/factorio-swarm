@@ -166,11 +166,11 @@ test('far from the base does not count; a silent holder loses the job; a job tha
   for (let i = 1; i < JOB_TURNS; i++) { s.later(6000); assert.ok(await kit.job()); }
   s.later(6000);
   assert.equal(await kit.job(), undefined);
-  // one more round after the rest, then the group is dropped: the turns are capped
+  // one more round after the rest, then the group is offered no more: the turns are capped
   s.later(REST_MS);
   for (let i = 0; i < JOB_TURNS; i++) { assert.ok(await kit.job()); s.later(6000); }
   assert.equal(await kit.job(), undefined);
-  assert.deepEqual(await s.list(), []);
+  assert.ok((await s.list()).every((l) => l.left)); // offered no more, not forgotten
   s.end();
 });
 
