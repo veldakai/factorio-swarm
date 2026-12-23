@@ -22,8 +22,8 @@ recorded model replies through the loop with a fake player). Live tests are in
 | Command | Does |
 | --- | --- |
 | `swarm eval check` | validates every case file |
-| `swarm eval run --level action\|behaviour\|milestone [--case ID] [--seed N[,N]] [--slots N \| --slot ev1[,ev3]] [--budget USD] [--keep]` | runs a level; `--budget` is required at level 3; default 3 slots, at most 8; exit 1 unless all pass |
-| `swarm eval ab --case ID --playbook NAME --budget USD` | the same milestone case on the same seeds, without and with a playbook |
+| `swarm eval run --level action\|behaviour\|milestone [--case ID] [--seed N[,N]] [--slots N \| --slot ev1[,ev3]] [--budget USD] [--billing subscription\|api] [--keep]` | runs a level; `--budget` and `--billing` are required at level 3; default 3 slots, at most 8; exit 1 unless all pass |
+| `swarm eval ab --case ID --playbook NAME --budget USD --billing subscription\|api` | the same milestone case on the same seeds, without and with a playbook |
 | `swarm eval gate stage-1` | level 1 and free level 2 on development and held-out seeds; lists the other rows as NOT BUILT; spends nothing |
 | `swarm eval seeds screen --from N --count 60` / `choose` / `list` | screens maps and writes `eval/seeds.json` once; `list` hides held-out numbers |
 | `swarm eval saves build NAME` / `check` | builds or checks milestone saves; the only builder today is `burner-start` |
@@ -68,7 +68,9 @@ truth, within the limits, with no desync. Goals are sampled about every 600 tick
 | Level 1 and free level 2 failure | rerun twice; all failed is `fail`, a mix is `flaky`; flaky counts as a fail at a gate |
 | Levels 2 (operator) and 3 | a rate over runs, not a verdict |
 | Failure found | keep it as a case at the lowest level that shows it, and see it fail before the fix |
-| Money | level 3 needs `--budget`; the monthly ledger (`runtime/eval/spend.json`) stops at 30 USD |
+| Money | level 3 needs `--budget`; the monthly ledger (`runtime/eval/spend.json`) stops at 30 USD, counted at list price |
+| Who pays | level 3 needs `--billing`: `subscription` (your Claude plan) or `api` (API credits, profile `swarm`). There is no default; without it nothing starts |
+| On the subscription | an agent makes no calls once 50 % of a window of the plan is used ([play.md](play.md#billing-and-plan-limits)), and such an episode counts as a fail: look at `play status` or the last report first |
 | Sample size | one run per seed cannot show a change of less than about 30% |
 
 ## Seeds and overload

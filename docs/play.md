@@ -224,7 +224,8 @@ supervisor restarts it. These waits are not attempts. Known gap: each failed cal
 dead for the rest of a stream), logging the exit summary line; `play status` shows
 "restarted N times", and while a start is pending its time and reason (`client not ready, next try in 90 s: player juno: ...`).
 When an agent's hourly cap is spent it says "My AI has used up its allowance for this hour. I keep the base fuelled, and
-answer you when it is back.", keeps upkeep going and looks again every 2 minutes; your chat lines are kept and answered then.
+answer you when it is back." (when your Claude plan has no room: "My AI has used up its share for now and is back at 18:05. I keep the
+base fuelled, and answer you then.", with the day when it is not today), keeps upkeep going and looks again every 2 minutes; your chat lines are kept and answered then.
 A request the model refuses costs one failed attempt and a 30 s wait. The supervisor does not restart an agent on session
 stop or when the session cap is reached.
 
@@ -314,7 +315,7 @@ kept: the board and ownership records (already on disk), the plan.
 
 | --- | --- |
 | 1 | Refuses with one line when no session of that name runs, when it still starts, or when it was started by code from before reload existed (stop and start that one once) |
-| 2 | Checks that the code on disk loads and that the server and every client run. Nothing is touched if not |
+| 2 | Checks that the code on disk loads and that the server and every client run; then the running supervisor asks for the agents' Claude login ([below](#billing-and-plan-limits)). Nothing is touched if one fails |
 | 3 | The old supervisor stops the agents (the usual stop: grace 30 s, not counted as a crash, no restart) |
 | 4 | It saves the game (operator RCON, never the agents) and waits until the save file is written (60 s limit) |
 | 5 | It stops the stream control server if it runs it, and starts a new supervisor from the code on disk. The new one adopts the same server and clients (same pids), the same session file (owners, caps, spend, options, restart counters, a "reloaded" note) |
@@ -412,12 +413,28 @@ used, by you and the agents together.
 | `--max-share` of a window is used | make no call until that window resets |
 | near the limit (a warning) | play at half pace |
 | limit reached, or the next call would use paid extra usage | make no call until the reset |
+| `--max-share` of a limit that one model has to itself is used | make no call to that model until its reset; the others play on. When it is the stronger model, the everyday model does its tasks |
 
 While they wait they keep the base fuelled, as at a spent cap. `play status` shows the shares and
 until when (`billing ... STOPPED: ... no calls until 18:00`). The week counts too: with 51 % of it
 used, the default of 50 stops the agents until the weekly reset. Give a higher share at the start
 or with `play reload --max-share 80`. The last report is kept in `runtime/claude-plan.json` for
-all agents; before the first call nothing is known.
+all agents; before the first call nothing is known. The program reports with the first answer of
+a process and then whenever a number changes, so an agent that calls knows of every full percent.
+
+The line under `billing` says what became of the week since the agents play on the plan:
+`week: 52 % at 12:14, now 55 %: 3 % since then (report of 13:02; your own use is in it)`. The
+reports are whole percentages and do not say who used them.
+
+**Limits of single models.** The plan may give some models a limit of their own. The program
+names it by an id only; the agents learn from a model's own answers which one is its. Until then
+`play status` shows `a limit of models the agents have not used 25 %`. Proven with made-up
+reports only: no answer that counts toward such a limit was seen yet.
+
+**The login at a reload.** The agents use the login of the environment the session was started
+in, not of the shell that reloads. The running supervisor asks for it before it stops an agent.
+Without a login the reload is refused, says which login it looked at, and the old agents play on.
+The reload prints the `billing` line for the limits it was given, and warns when they mean a stop.
 
 **What is sent.** The agents' prompt, the game tools and what they see in the game. The program
 adds one line ("You are a Claude agent, built on Anthropic's Claude Agent SDK."), its version and

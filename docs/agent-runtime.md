@@ -527,7 +527,8 @@ loop runs the tools -> call(history + results) -> GameMcp answers -> next reques
 | Abort, no answer in 120 s, `max_tokens`, a refusal | The process is ended; the next call starts one |
 | The agent dies, also by SIGKILL | A small shell watchdog ends the program within a second. Without it the program would call the model without end |
 | 10 minutes without a call | The process is ended (its prompt cache is cold by then) |
-| Reflexes, planner | One process per question with `--json-schema` |
+| Reflexes, planner | One process per question with `--json-schema`. The answer goes on at once; the process stays up to 1 s more for the usage report that follows it |
+| The agent was killed | Its temporary directories (`swarm-claude-NAME-PID-*`) are removed at the next start of the same agent |
 
 | Measured (Haiku, one conversation of 30 steps, 35k tokens of prompt and tools) | |
 | --- | --- |
@@ -537,6 +538,7 @@ loop runs the tools -> call(history + results) -> GameMcp answers -> next reques
 | New process with a history of 30 steps | 0.9 s |
 | A reflex, start of the process included | 0.8 s |
 | A text in the middle of a task | about 60 tokens of the program's own words around it |
+| Usage reports | MEASURED |
 
 **Personal data.** The program puts the date, the machine, the folder and the account's email address
 into the first message. Switches in its environment remove all but the address. It takes the
