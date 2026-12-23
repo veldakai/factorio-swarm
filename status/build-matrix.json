@@ -256,7 +256,7 @@
           "title": "A nest with a crowd around it is thinned before the assault",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fixing crowd review findings of clear_nest: stuck, too-far cover, unloaded turrets, time limit"
+          "note": "review of bc9114c"
         },
         {
           "id": "attack-call-size",
