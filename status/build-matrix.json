@@ -305,7 +305,7 @@
           "title": "An agent lays a long pipeline and joins oil machines with it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "closing route_pipe review findings: foreign fluids on resume, half-line pickup, uncharted, partial text, walkable gaps"
+          "note": "reviewing c529490"
         },
         {
           "id": "belt-users-warning",
@@ -797,7 +797,7 @@
           "title": "The team finds and clears foreign items that block a belt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing belt-junk up to 42d7510"
+          "note": "close review findings of the foreign-item belt duty"
         }
       ]
     },

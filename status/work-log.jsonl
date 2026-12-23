@@ -791,3 +791,6 @@
 {"at":"2026-12-23T00:34:06.462Z","item":"order-done","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"NOW order can be reported, leaves the prompt, repeat hint"}
 {"at":"2026-12-23T00:34:43.216Z","item":"build-mine","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"planner and build_mine tool"}
 {"at":"2026-12-23T00:35:07.775Z","item":"hands-comfort","phase":"accepted"}
+{"at":"2026-12-23T00:37:22.713Z","item":"route-pipe","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"review findings fixed and landed 7c1ea10..89e8108; waiting for work-reviewer"}
+{"at":"2026-12-23T00:37:32.455Z","item":"belt-junk","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"close review findings of the foreign-item belt duty"}
+{"at":"2026-12-23T00:37:38.798Z","item":"route-pipe","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing c529490"}
