@@ -18,7 +18,7 @@ export const SIDE_MS = 40 * 60_000;
 const CLICK_X = 11, CLICK_Y = 5;
 /** This many enemies moving in one screen read are an attack; fewer are strays. */
 export const GROUP = 3;
-const LOT_TILES = 20;
+const LOT_TILES = 8;
 // Attack readings within this of the newest one are weighed together: a fight on two sides.
 const TOGETHER_MS = 60_000;
 // Attacks from two opposite sides within this: the body stays on a side that is not the latest group's, and goes round.

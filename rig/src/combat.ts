@@ -67,7 +67,7 @@ for _, e in ipairs(surf.find_entities_filtered{area = area, force = 'enemy', typ
     g.mean = {x = g.mean.x + (p.x - g.mean.x) / g.count, y = g.mean.y + (p.y - g.mean.y) / g.count}
     g.groups = g.groups or {}
     local lot
-    for _, l in ipairs(g.groups) do if not lot and (l.x - p.x) ^ 2 + (l.y - p.y) ^ 2 <= 400 then lot = l end end
+    for _, l in ipairs(g.groups) do if not lot and (l.x - p.x) ^ 2 + (l.y - p.y) ^ 2 <= 64 then lot = l end end
     if not lot then lot = {x = p.x, y = p.y, count = 0}; g.groups[#g.groups+1] = lot end
     lot.count = lot.count + 1
     lot.x, lot.y = lot.x + (p.x - lot.x) / lot.count, lot.y + (p.y - lot.y) / lot.count

@@ -258,7 +258,7 @@ self-defence. Biters at an agent's own body are still fought at once (self-defen
 **Turret blocks** (3 or more gun turrets within 12 tiles). `insert_into`, `place`,
 `build_ghosts` and `repair_area` there first walk behind the block: in reach, away from the
 latest attack this agent saw (3 or more moving enemies in one screen read, or a damage
-alarm; kept 40 minutes; enemies within 20 tiles of each other count as one lot at its mean;
+alarm; kept 40 minutes; enemies within 8 tiles of each other count as one lot at its mean;
 those within a minute of the newest are weighed by number; when attacks come from all round or
 from two opposite sides about alike, it stays where it is), else
 from the stray enemies it saw, else a nest it looked up, else the machines' side. One or two
