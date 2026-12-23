@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ALONE_AMMO, ALONE_TURRETS, Board, HELD_ENDS_MS, HELD_FRESH_MS, HELD_PAUSE_MS, HELD_TURRETS, MAX_TURRET_NOTES, OVER_MS, RAID_AMMO, STILL_HIT_MS, UPTO_ONE, UPTO_TWO, ZONE_CHECK_MS, ZONE_SETTLE_MS, type AlertKind, type Standing } from '../../src/board.ts';
+import { ALONE_AMMO, ALONE_HIT, ALONE_TURRETS, Board, HELD_ENDS_MS, HELD_FRESH_MS, HELD_PAUSE_MS, HELD_TURRETS, MAX_TURRET_NOTES, OVER_MS, RAID_AMMO, STILL_HIT_MS, UPTO_ONE, UPTO_TWO, ZONE_CHECK_MS, ZONE_SETTLE_MS, type AlertKind, type Standing } from '../../src/board.ts';
 import { attackText } from '../../src/fight-tool.ts';
 
 const HIT = 'entity_under_attack', FALLEN = 'entity_destroyed';
@@ -76,13 +76,13 @@ test('turrets last seen (nearly) empty call: too few magazines, a look too old, 
   }, ammo);
 });
 
-test('more enemies than the turrets can take, or half of the turrets hit, calls', async () => {
+test('more enemies than the turrets can take, or more than ALONE_HIT turrets hit, calls', async () => {
   for (const [n, foes, by] of [[ALONE_TURRETS, UPTO_ONE, ''], [ALONE_TURRETS, UPTO_ONE + 1, 'juno'], [HELD_TURRETS, UPTO_TWO, ''], [HELD_TURRETS, UPTO_TWO + 1, 'juno']] as const) {
     await place(n, async ({ hit }) => assert.equal((await hit(0, HIT, juno(30, { foes: true, enemies: foes }))).by, by, `${n} turrets, ${foes} enemies`));
   }
   await place(8, async ({ hit }) => {
-    for (let i = 0; i < 4; i++) assert.equal((await hit(i)).by, '', `${i + 1} of 8 hit`);
-    assert.equal((await hit(4)).by, 'juno');
+    for (let i = 0; i < ALONE_HIT; i++) { await hit(i); assert.equal((await hit(i)).by, '', `${i + 1} hit`); }
+    assert.equal((await hit(ALONE_HIT)).by, 'juno');
   });
 });
 
