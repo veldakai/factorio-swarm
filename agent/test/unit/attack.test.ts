@@ -199,6 +199,54 @@ test('a call for help after the answerer was fighting still calls, once; after 3
   assert.deepEqual(await b.attackCalls('mira', at(300)), []);
 }));
 
+test('sent back from a crowd: not called there again for ten minutes of damage, another free agent is, and new turrets let it back', () => withBoard(async (b, clock) => {
+  const called: Record<string, Set<string>> = { juno: new Set(), kit: new Set() };
+  const spots = { juno: at(10), kit: at(100) };
+  let tick = 0;
+  const look = async (n: 'juno' | 'kit') => {
+    const { verdicts, calls } = await b.attackLook(n, [{ x: 0, y: 0, name: 'wall', tick: tick, type: HIT }], { ...spots[n], armed: true });
+    let told = false;
+    for (const v of [...verdicts, ...calls.map((c) => c.verdict)]) if (v.call) { called[n]!.add(v.id!); told = true; }
+    return told;
+  };
+  const minutes = async (m: number) => {
+    for (let i = 0; i < m * 20; i++) {
+      clock.t += 3000; tick += 180;
+      await b.standing('juno', { ...spots.juno, armed: true });
+      await b.standing('kit', { ...spots.kit, armed: true });
+      // juno fights each time it is told, and is sent back each time
+      if (await look('juno')) {
+        await b.standing('juno', { ...spots.juno, armed: true, fighting: true, foes: true });
+        await b.sentBack('juno', { x: 0, y: 0 });
+      }
+      await look('kit');
+    }
+  };
+  await minutes(10);
+  assert.ok(called.juno!.size >= 1 && called.juno!.size <= 3, `juno called ${called.juno!.size} times`);
+  assert.ok(called.kit!.size >= 1, 'the free agent is called');
+  const before = called.juno!.size;
+  await b.turretLooks('kit', [{ x: 5, y: 0, ammo: 10, tick }]);
+  await minutes(1);
+  assert.equal(called.juno!.size, before + 1);
+}));
+
+test('the fight tool tells the board when it is sent back from a crowd', () => withBoard(async (b) => {
+  const memory = new Memory();
+  const enemy = { name: 'medium-biter', kind: 'unit', count: 20, nearest: { x: 36, y: 0 }, distance: 36 };
+  const screen = combat({ enemies: [enemy], alerts: [{ type: HIT, name: 'wall', x: 36, y: 0, tick: 10_000 }] });
+  await attackWatch(async () => screen, memory, Date.now, { board: b, agent: 'mira' }).line();
+  const hands = {
+    looks: { memory, changed: () => {} }, name: 'mira', bridge: { raw: async () => ({ ok: true, result: JSON.stringify(screen) }) },
+    self: async () => ({ tick: 10_000 }), key: async () => {}, tap: async () => {}, walkTo: async () => ({ ok: true }), releaseAll: async () => {},
+    closeMap: async () => ({ ok: true }), closeGui: async () => ({ ok: true }), wheel: async () => {}, moveMouse: async () => {},
+    view: async () => ({ position: { x: 0, y: 0 }, zoom: 1, density: 1, render_mode: 'game' }), toScreen: (p: { x: number; y: number }) => p,
+  };
+  const r = await fightTool().run(hands as never, { x: 36, y: 0, max_seconds: 20 }) as { reason: string };
+  assert.match(r.reason, /did not go in/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(b.dir, 'board.json'), 'utf8')).sentBack?.[0]?.agent, 'mira');
+}));
+
 test('during the fight tool the loop says on the board where the agent is and that it fights', () => withBoard(async (b) => {
   const enemy = { name: 'small-biter', kind: 'unit', count: 1, nearest: { x: 90, y: -12 }, distance: 30 };
   const model = new ScriptedModel([use('fight', { x: 76, y: -12, max_seconds: 10 }), say('done')]);

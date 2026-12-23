@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Cancelled, givenUp, rest, runningSignal } from '../../src/cancel.ts';
 import type { Combat } from '../../src/combat.ts';
 import { capacity, weigh, closeCount, crowdLimit, fallBackText, giveUpBelow, noteSeen, pickRefuge, retreatBelow, strength } from '../../src/refuge.ts';
-import { fight, type FightHands } from '../../src/routines/fight.ts';
+import { fight, type FightHands, type FightOptions } from '../../src/routines/fight.ts';
 import type { Pos } from '../../src/senses.ts';
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -125,6 +125,46 @@ test('a crowd at the place and no turret known: it does not go in and says what 
   assert.match(r.reason, /did not go in/);
   assert.equal(r.fell_back?.need, 10);
   assert.ok(walked.every((p) => p.x <= 0), JSON.stringify(walked));
+});
+
+/** A crowd that shows for 2 s, then only what `then` gives. Three loaded turrets 18 tiles back are known. */
+function behind(then: (ms: number) => { count: number; distance: number } | undefined, turrets = BEHIND.map((p) => ({ ...p, loaded: true }))) {
+  const w = world(1, BEHIND);
+  w.remember();
+  let t = 0;
+  const read = async (): Promise<Combat> => {
+    const foe = t < 2000 ? { count: 30, distance: 30 } : then(t);
+    return { tick: 0, position: { ...w.at }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 100, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, alerts: [],
+      turrets: turrets.filter((p) => Math.abs(p.x - w.at.x) <= 20 && Math.abs(p.y - w.at.y) <= 11),
+      enemies: foe ? [{ name: 'small-biter', kind: 'unit', count: foe.count, nearest: { x: foe.distance, y: 0 }, distance: Math.hypot(foe.distance - w.at.x, w.at.y) }] : [] };
+  };
+  const run = (o: Partial<FightOptions>, hands: Partial<FightHands> = {}) => fight({ ...w.hands, ...hands }, { target: { x: 14, y: 0 }, maxSeconds: 150, read, now: () => t, sleep: async (ms) => { t += ms; }, ...o });
+  return { at: w.at, run, time: () => t };
+}
+
+test('behind turrets, one idle enemy out of their reach does not hold the fight: it ends after about 10 s', async () => {
+  const w = behind(() => ({ count: 1, distance: 15 }));
+  const r = await w.run({});
+  assert.equal(r.fell_back?.reached, true);
+  assert.match(r.reason, /stays far off/);
+  assert.ok(w.time() >= 10_000 && w.time() < 45_000, `ended at ${w.time()}`);
+});
+
+test('behind turrets it fills those under 5 magazines, the nearest first, without walking to them', async () => {
+  const turrets = [{ x: -18, y: -2, loaded: true }, { x: -18, y: 0, loaded: true }, { x: -18, y: 2, loaded: false }];
+  const w = behind((ms) => (ms < 12_000 ? { count: 1, distance: -5 } : undefined), turrets);
+  const filled: { y: number; count: number | undefined; from: Pos }[] = [];
+  let over: Pos | undefined;
+  await w.run({ hovered: async () => ({ name: 'gun-turret', ammo: [{ count: over!.y === -2 ? 8 : 4 }] }) }, {
+    hover: async (p: Pos) => { over = p; },
+    insertInto: async (e, _item, count) => { filled.push({ y: e.position.y, count, from: { ...w.at } }); turrets.find((t) => t.y === e.position.y)!.loaded = true; },
+  });
+  const first = filled.slice(0, 2);
+  assert.deepEqual(first.map((f) => [f.y, f.count]).sort((a, b) => a[0]! - b[0]!), [[0, 6], [2, 10]]);
+  assert.ok(!filled.some((f) => f.y === -2), 'a full one is left');
+  const off = (f: { y: number; from: Pos }) => dist(f.from, { x: -18, y: f.y });
+  assert.ok(off(first[0]!) <= off(first[1]!), 'nearest first');
+  assert.ok(filled.every((f) => f.from.x < -18), `from behind them: ${JSON.stringify(filled)}`);
 });
 
 test('the health to step back at grows with the enemies close by', () => {

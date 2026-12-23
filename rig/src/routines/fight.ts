@@ -3,7 +3,7 @@
 import type { Bridge } from '../bridge.ts';
 import { Cancelled, cleanup, rest, stoppable } from '../cancel.ts';
 import { MAX_HALF, readCombat, type Combat, type Enemy } from '../combat.ts';
-import type { Pos } from '../senses.ts';
+import { hovered, type Pos } from '../senses.ts';
 import { roundAcid, inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
 import { MAX_NOTCHES, readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
 import { capacity, closeCount, giveUpBelow, isWorm, moves, noteSeen, noteWorms, pickRefuge, retreatBelow, spot, weigh, without, type FellBack, type Refuge } from '../refuge.ts';
@@ -18,6 +18,12 @@ export const QUIET_MS = 3000;
 export const FIGHT_SEE = 28;
 /** Out of reach of a crowd with nowhere to go: no enemy nearer than this. */
 export const STAND_OFF = 32;
+/** A gun turret shoots this far. An enemy farther from the turrets that has not come nearer for IGNORE_MS is left alone. */
+export const TURRET_RANGE = 18, IGNORE_MS = 10_000;
+/** Behind turrets: one with fewer magazines than this, within reach of where the body stands, is filled up to FILL_TO. */
+export const FILL_BELOW = 5, FILL_TO = 10, FILL_REACH = 9;
+/** A turret's ammunition is looked at again no sooner than this. */
+const TURRET_LOOK_MS = 5000;
 /** Behind turrets a crowd may still be on its way: this long with none on screen ends it. */
 export const HOLD_QUIET_MS = 8000;
 /** What one loaded gun turret holds, in small biters. Measured with 6 turrets against mixed waves at evolution 0.45:
@@ -83,6 +89,9 @@ export type FightHands = AimHands & {
   releaseAll(): Promise<void>;
   /** Mouse wheel: negative zooms out. */
   wheel(notches: number): Promise<unknown>;
+  /** For filling turrets from behind them; without these none is filled. */
+  hover?(world: Pos): Promise<unknown>;
+  insertInto?(e: { name: string; position: Pos }, item: string, count?: number): Promise<unknown>;
 };
 export type FightOptions = {
   target: Pos; maxSeconds: number; signal?: AbortSignal;
@@ -93,6 +102,8 @@ export type FightOptions = {
   read?: () => Promise<Combat>; now?: () => number; sleep?: (ms: number) => Promise<void>;
   /** Every read of the screen, with the acid seen: for what is told of a death. */
   onLook?: (c: Combat, acid: Pos[]) => void;
+  /** What is under the mouse: for a turret's magazines. */
+  hovered?: () => Promise<{ name: string; ammo?: { count: number }[] } | null | undefined>;
   /** Worms and acid on screen; the default is the turret creep's read. */
   screen?: () => Promise<Screen>;
 };
@@ -213,6 +224,30 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     await h.key(SHOOT_KEY, down);
     held = down;
   };
+  const lookedAt = new Map<string, number>(); // turrets whose magazines were looked at
+  /** Looks at the nearest turret in reach that is due, and fills it when low. It never walks, so never in front of them. */
+  const fill = async (c: Combat): Promise<boolean> => {
+    if (!h.hover || !h.insertInto || c.magazines + c.spare <= 1) return false;
+    const t = c.turrets.filter((t) => dist(t, c.position) <= FILL_REACH && now() - (lookedAt.get(spot(t)) ?? -Infinity) >= TURRET_LOOK_MS)
+      .sort((a, b) => dist(a, c.position) - dist(b, c.position))[0];
+    if (!t) return false;
+    lookedAt.set(spot(t), now());
+    await hold(false);
+    aimed = undefined; // the mouse leaves the body
+    let count = 0;
+    if (t.loaded !== false) {
+      await h.hover(t);
+      const seen = await (o.hovered ?? (() => hovered(h.bridge, h.name)))();
+      if (seen?.name !== 'gun-turret') return true;
+      count = seen.ammo?.[0]?.count ?? 0;
+    }
+    if (count < FILL_BELOW) {
+      const r = await stoppable(() => h.insertInto!({ name: 'gun-turret', position: { x: t.x, y: t.y } }, c.ammo ?? 'firearm-magazine', FILL_TO - count),
+        { hands: { releaseAll: () => h.releaseAll() }, limitMs: 10_000, signals: o.signal ? [o.signal] : [] });
+      if (r.error && !(r.error instanceof Cancelled)) throw r.error;
+    }
+    return true;
+  };
   let fell: FellBack | undefined, refuge: Refuge | undefined;
   const bad = new Set<string>(); // turrets and places given up in this fight
   const memo = {}; // for a read that is not readCombat (which remembers by the bridge itself)
@@ -315,6 +350,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
       let quiet: number | undefined, stuck = 0, from: Pos | undefined;
       let seenAt: { at: Pos; distance: number } | undefined; // the nearest mover at the last look
       let closing: { distance: number; since: number } | undefined; // back there: how near a mover has come, and since when no nearer
+      let came: { distance: number; since: number } | undefined; // the same, to the turrets it stands behind
       for (;;) {
         if (o.signal?.aborted) { const s = o.signal.reason as Error | undefined; reason = s instanceof Cancelled ? s.message : `stopped: ${s?.message ?? 'interrupted'}`; break; }
         c = await look();
@@ -396,12 +432,20 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           fell.reached ||= r.kind !== 'away' && at(r);
           // Kept out of a crowd with nowhere to go: one far enough off is as good as none.
           const standOff = !fell.why && r.kind === 'away', clear = fell.short ? DEEP_BEHIND : STAND_OFF;
-          if (!(back ? hunter : mover) || (standOff && mover!.distance > clear)) {
+          // One that stands about out of the turrets' reach does not hold the body here.
+          let idle = false;
+          if (!back && r.kind === 'turrets' && mover) {
+            const off = Math.min(...c.enemies.filter(moves).flatMap((e) => r.turrets.map((t) => dist(e.nearest, t))));
+            if (!came || off < came.distance - COMING_TILES || off > came.distance + 4) came = { distance: off, since: now() }; // much farther: others
+            idle = fell.reached && off > TURRET_RANGE && now() - came.since >= IGNORE_MS;
+          } else came = undefined;
+          const foe = idle ? undefined : mover;
+          if (!(back ? hunter : foe) || (standOff && mover!.distance > clear)) {
             await hold(false);
             quiet ??= now();
             if (now() - quiet >= (!fell.why && r.kind === 'turrets' ? HOLD_QUIET_MS : QUIET_MS)) {
               ok = fell.reached && !fell.short;
-              reason = fell.short ? 'the turrets cannot hold them: stayed far behind' : standOff ? 'did not go in: too many for the open and no loaded gun turret known; stayed out of reach' : 'fell back from a crowd; no enemy on screen any more';
+              reason = fell.short ? 'the turrets cannot hold them: stayed far behind' : standOff ? 'did not go in: too many for the open and no loaded gun turret known; stayed out of reach' : idle ? 'fell back from a crowd; what is left stays far off' : 'fell back from a crowd; no enemy on screen any more';
               break;
             }
             if (standOff) { await sleep(250); continue; } // far enough: no further
@@ -409,7 +453,9 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           if (fell.why && fell.reached && hurt >= HEALED) { ok = true; reason = 'fell back when hurt; health is back'; break; }
           if (fell.reached) {
             // Stand behind the turrets (or beside the teammate) and shoot from there, however hurt: there is nowhere better.
-            if (mover) await hold(true, mover.nearest);
+            if (r.kind === 'turrets' && !(foe && foe.distance <= BITING_TILES) && await fill(c)) continue;
+            if (foe) await hold(true, foe.nearest);
+            else await hold(false);
             await sleep(250);
           } else if (r.kind === 'away') {
             if (!mover) { await sleep(250); continue; }

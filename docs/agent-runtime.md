@@ -245,6 +245,10 @@ first takes some from a chest that adds at most
 - A large attack's line says how many enemies and buildings are known and to bring ammunition
   and turrets. A call for more than one stays on the board until the attack is over or 3
   minutes pass, also after the alert is gone.
+- An agent whose fight ended sent back (turrets too few, or the crowd too large) is not called
+  there again until a loaded turret not known then, or another armed agent not yet counted, is on
+  the way, or the attack is over (no damage or enemy seen for 10 s). Others are still called.
+  Unit tested only.
 
 During a fight the position is written every few seconds. Board writes and reads never hold up
 self-defence. Biters at an agent's own body are still fought at once (self-defence).

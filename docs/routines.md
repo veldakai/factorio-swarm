@@ -606,6 +606,11 @@ are fought where the body is; 3 medium are not.
 | Only a teammate seen in the last minute | runs to the teammate |
 | Neither | does not go in: backs off until the nearest is over 32 tiles away, shooting only within 8; ok false, says how many turrets or a second agent are missing |
 
+Behind turrets, an enemy farther than 18 tiles from them that has not come nearer for 10 s is left
+alone, and the fight ends after the 8 s above. A turret within 9 tiles with under 5 magazines is
+filled to 10, the nearest first, without walking (hover to count, then fast transfer). Unit tested
+only.
+
 A turret found empty, or gone when its place is on the screen, is forgotten; that, or a way
 that is blocked, makes it pick again. While running, a turret coming into sight is taken, and
 acid on the straight way is walked round. During a long walk the screen is still read twice a

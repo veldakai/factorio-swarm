@@ -80,6 +80,7 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
   const at = `${Math.round(a.x)}, ${Math.round(a.y)}`;
   if (v?.tidy) return `The attack at ${at} is over. When your work allows, refill the turrets there and repair once; it does not come before your work. No chat line is wanted.`;
   if (v?.over) return `The attack at ${at} is over: turn back to your work. No chat line is wanted.`;
+  if (v?.sentBack) return `Attack at ${at}: you were sent back from there. Keep on with your work; you are called again if more loaded turrets or help make a difference. No chat line is wanted.`;
   if (v?.nobody === 'lone') return `Attack at ${at}: a lone turret, written off; nobody goes. Keep on with your work.`;
   if (v?.nobody === 'bare') return `Attack at ${at}: nothing of ours works there, written off; nobody goes. Keep on with your work.`;
   if (v?.nobody) return `Attack at ${at}: the turrets there hold it; nobody is called. Keep on with your work.`;
@@ -112,6 +113,8 @@ type News = { a: Alert; v?: AttackVerdict; stored?: boolean };
 const wasCalled = (calls: string[], v: AttackVerdict) => calls.some((c) => c.startsWith(v.id!.replace(/\+(over|tidy)$/, '')));
 /** By an agent's memory: is the attack it was called to at this place over? For the fight tool's walk there. */
 const overAt = new WeakMap<Memory, (place: { x: number; y: number }) => Promise<boolean>>();
+/** By an agent's memory: tells the board that the fight sent it back from this place. */
+const sentBackFrom = new WeakMap<Memory, (place: { x: number; y: number }) => Promise<void>>();
 
 /** The promise's value, or a failure after ms. */
 const within = <T>(p: Promise<T>, ms: number): Promise<T> => new Promise((res, rej) => {
@@ -170,6 +173,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     await news();
     return !!c && stored.some((x) => x.verdict.over && wasCalled(heard(memory, c!.tick), x.verdict) && Math.hypot(x.alert.x - place.x, x.alert.y - place.y) <= SAME_TILES);
   });
+  if (team) sentBackFrom.set(memory, (place) => within(team.board.sentBack(team.agent, place), BOARD_WAIT_MS));
   let lastPlace: { x: number; y: number } | undefined, far = false;
   const called = (n: News | undefined): n is News => !!n && n.v?.call !== false && !n.v?.repair;
   return {
@@ -258,6 +262,11 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
       r = await fight(powerHands(h) as unknown as FightHands, { target, maxSeconds: Math.max(Number(i.max_seconds) || 60, 10), signal: AbortSignal.any(signals),
         known, onLook: (c, acid) => { noteFoes(h.looks.memory, c, acid); noteTurrets(h.looks?.memory, c); } });
     } finally { if (poll) clearInterval(poll); }
+    // Turrets too few or the crowd too large (not merely hurt): the board does not call it there again until that changes.
+    const f = r.fell_back;
+    if (!r.ok && f && !f.why && (f.short || f.need) && r.health !== null && !signals.some((s) => s.aborted)) {
+      await sentBackFrom.get(h.looks?.memory)?.(target).catch(() => {}); // no board this moment: it may be called again
+    }
     try { // what was remembered around the fight may be untrue now; a fight that ended well is no news any more
       for (const k of ['around', 'at', 'inventory']) h.looks.changed(k);
       if (r.ok && !r.fell_back) tell(h.looks.memory, target.x, target.y, (await h.self()).tick);
