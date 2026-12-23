@@ -887,3 +887,4 @@
 {"at":"2026-12-23T02:37:52.269Z","item":"route-pipe","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"truthful idle stop, order-done hint, timeout tile"}
 {"at":"2026-12-23T02:38:35.049Z","item":"plan-feeds","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"join rule: empty side feed refused, two-item gap accepted"}
 {"at":"2026-12-23T02:38:42.958Z","item":"build-mine","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"half-built mine completion: two trunks, poles, far-end drills, after-attack rebuild"}
+{"at":"2026-12-23T02:41:15.444Z","item":"fight-still","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"zoom out in fights so 16 tiles N/S are on screen; no ok true while health still drops"}

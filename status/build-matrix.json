@@ -375,7 +375,7 @@
           "title": "A fight walks up to the enemy and shoots, it never stands still",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review 7a61b3d: cause proof, old/new live, safety"
+          "note": "zoom out in fights so 16 tiles N/S are on screen; no ok true while health still drops"
         },
         {
           "id": "loss-details",
