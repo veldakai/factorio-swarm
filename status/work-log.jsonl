@@ -996,3 +996,5 @@
 {"at":"2026-12-23T04:53:23.485Z","item":"launch-rocket","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing launch_rocket and the shared hands it changed"}
 {"at":"2026-12-23T04:58:02.686Z","item":"attack-triage","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review: stale turret looks, tidy errands, magazine fetch, assertions"}
 {"at":"2026-12-23T05:04:42.765Z","item":"test-gate","phase":"accepted"}
+{"at":"2026-12-23T05:06:24.511Z","item":"launch-rocket","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fix review findings: stop after click, silo cargo, assembly wait, inserter wording, charter playbook, test RCON retry"}
+{"at":"2026-12-23T05:06:35.551Z","item":"fight-still","phase":"accepted"}

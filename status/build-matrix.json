@@ -373,7 +373,7 @@
         {
           "id": "fight-still",
           "title": "A fight walks up to the enemy and shoots, it never stands still",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "fix: unseen-damage rearm throw, idle far foe holds fight open, fight-zoom test assert"
         },
@@ -494,7 +494,7 @@
           "title": "Launch a rocket from a silo and make a space platform",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing launch_rocket and the shared hands it changed"
+          "note": "fix review findings: stop after click, silo cargo, assembly wait, inserter wording, charter playbook, test RCON retry"
         },
         {
           "id": "boiler-looks",
