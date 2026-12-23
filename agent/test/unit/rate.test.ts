@@ -130,6 +130,9 @@ test('look_production tool: schema, frame enum, rates as two maps, nothing else'
   assert.deepEqual(r.consumed_per_minute, { 'iron-plate': 12, 'iron-ore': 30 });
   assert.deepEqual(Object.keys(r).sort(), ['age_ticks', 'consumed_per_minute', 'frame', 'ok', 'produced_per_minute', 'remembered', 'seen_at_tick']);
   assert.deepEqual(calls[0], ['looks.production', '10m', { refresh: undefined }]);
+  const looks: any = { production: async () => ({ ok: true, value: { frame: '1m', rows: [] }, remembered: false, age_ticks: 0, seen_at_tick: 1 }) };
+  const none: any = await t.run({ ...fakeHands().hands, looks }, { frame: '1m' });
+  assert.equal(none.nothing, 'nothing was made or used here in the last 1m');
 });
 
 test('gap_report: names the first short item whose inputs are fine, and the inputs that were never measured', async () => {

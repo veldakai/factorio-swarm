@@ -161,6 +161,7 @@ test('production window: frame buttons in order with the selected one pressed in
   assert.deepEqual(w.frames.map((f) => f.toggled).slice(0, 5), [false, false, false, true, false]); // 1h selected
   assert.deepEqual(centre(w.frames[1].rect), { x: 400.75, y: 52.25 }); // 1m, where the measured table clicks
   assert.deepEqual(centre(w.tabs[0]), { x: 314.75, y: 83 });
+  assert.equal(w.rows, 1); // one item used, none made
   assert.equal(productionWindow(evTree('research')), null);
   assert.equal(productionWindow(tree('stone-furnace')), null); // old trees have no toggled column
 });

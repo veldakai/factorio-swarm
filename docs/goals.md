@@ -195,11 +195,10 @@ What the window cannot tell: which machine is slow or why (it shows totals, not 
 not flowed in the frame (no row), anything older than the frame, and net stock. Fluids, electricity and kill
 tabs are not read.
 
-**What is read.** The force's flow statistics for the frame that was *asked for*: the numbers the window shows once that
-frame is selected. The look clicks the frame button, but which frame the window really shows cannot be read back (no Lua
-property, no bridge signal), so a click that missed goes unnoticed. The window's open state is read (gui type). The
-layout was checked on a screenshot and is
-measured for 1280x720 at scale 1.25 only (other sizes fail with "no production window layout").
+**What is read.** The force's flow statistics, on the surface in view, for the frame that was *asked for*: the numbers the
+window shows once that frame is selected. The look finds the frame button on screen, clicks it and reads only once it shows
+pressed in. A window without a row means that nothing was made or used in the frame, and the look says so; the
+statistics are not asked for then ([why](bridge.md#the-one-rule-for-lua)). Without the bridge's `gui` op the look fails with a reason.
 
 ## Calculator
 

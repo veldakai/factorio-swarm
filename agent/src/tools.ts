@@ -527,6 +527,7 @@ export const lookProduction: Tool = {
         produced_per_minute: Object.fromEntries(f.list.filter((r) => r.produced > 0).map((r) => [r.item, r.produced])),
         consumed_per_minute: Object.fromEntries(f.list.filter((r) => r.consumed > 0).map((r) => [r.item, r.consumed])),
         ...(f.omitted ? { items_omitted: f.omitted } : {}),
+        ...(rows.length ? {} : { nothing: `nothing was made or used here in the last ${v.frame}` }),
       };
     });
   },

@@ -514,7 +514,7 @@ moves from y 258 on a fresh world to y 160. So the hands look the controls up on
 | Recipe picker | `picker`: magnifier, search box, result cells shown after the search, and the confirm button that appears once quality is researched (then a click on a cell only selects it). `recipeButton`: the button beside the recipe in the machine window |
 | Research screen | `researchScreen`: magnifier, search box, start button of the selected technology, the list cells inside its scrolled area, the seven queue cells |
 | Open windows | `coveringWindows`: research screen, recipe picker, game menu (`modalOpen` uses it; hovering an entity is the fallback) |
-| Production window | `productionWindow`: the time-frame buttons with the selected one pressed in, and the tabs. `lookProduction` reads only once the asked frame shows selected |
+| Production window | `productionWindow`: the time-frame buttons with the selected one pressed in, the tabs, and how many rows are listed. `lookProduction` reads only once the asked frame shows selected, and asks for the statistics only when there is a row ([bridge.md](bridge.md#the-one-rule-for-lua)); there is no table to fall back to |
 
 - Every answer is a `Found`: the point, `method` (`widget` or `table`), a confidence, the
   distance `off` to the measured table when there is one, and `fallback` (why) when the table

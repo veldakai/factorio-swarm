@@ -66,7 +66,7 @@ export const fallbacks = new Map<string, number>();
 const listeners: ((what: string, reason: string) => void)[] = [];
 /** Calls fn on every fallback (the agent run counts them as the metric swarm.gui.layout_fallbacks). */
 export function onFallback(fn: (what: string, reason: string) => void): void { listeners.push(fn); }
-/** Records that `what` (slot, picker, research, production, modal) was found by table, not on screen, and why. */
+/** Records that `what` (slot, picker, research, modal) was found by table, not on screen, and why. */
 export function noteFallback(what: string, reason: string): void {
   const k = `${what}: ${reason}`;
   fallbacks.set(k, (fallbacks.get(k) ?? 0) + 1);
@@ -144,8 +144,11 @@ export function coveringWindows(t: Tree): string[] {
 
 // ---------- production statistics ----------
 
-export type ProductionWindow = { frames: { rect: Rect; toggled: boolean }[]; tabs: Rect[] };
-/** The production window, when open: its row of time-frame buttons (5s, 1m, 10m, 1h, ... in order; the selected one pressed in) and its tabs (Items first). */
+export type ProductionWindow = { frames: { rect: Rect; toggled: boolean }[]; tabs: Rect[]; rows: number | null };
+/**
+ * The production window, when open: its row of time-frame buttons (5s, 1m, 10m, 1h, ... in order; the selected one pressed in), its tabs (Items first)
+ * and how many rows its lists (made and used) show now; rows is null when the two lists are not found.
+ */
 export function productionWindow(t: Tree): ProductionWindow | null {
   const win = dialog(t, (c) => c === 'ProductionGui');
   if (!win) return null;
@@ -154,7 +157,9 @@ export function productionWindow(t: Tree): ProductionWindow | null {
   const tabs = all.find((w) => w.cls === 'agui::TabbedPane');
   if (!row || !tabs) return null;
   const frames = t.children[row.i].map((k) => t.widgets[k]).filter((w) => w.cls === 'agui::TextButton' && w.toggled !== null).map((w) => ({ rect: w.rect, toggled: w.toggled! }));
-  return { frames, tabs: descendants(t, tabs.i).filter((w) => w.cls === 'agui::Tab').map((w) => w.rect) };
+  const lists = all.filter((w) => w.cls === 'agui::Table' && ancestry(t, w.i)[1] === 'agui::VerticalScrollPane');
+  const rows = lists.length === 2 ? lists.reduce((n, w) => n + t.children[w.i].length, 0) : null;
+  return { frames, tabs: descendants(t, tabs.i).filter((w) => w.cls === 'agui::Tab').map((w) => w.rect), rows };
 }
 
 // ---------- entity windows ----------

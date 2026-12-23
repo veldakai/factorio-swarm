@@ -1,12 +1,12 @@
 // Production like a player: open the production statistics window (P), click the time frame, read, close it.
 // What is read, exactly: the force's flow statistics (items made and used per minute) for the REQUESTED frame, which
-// are the numbers the window draws once that frame is selected. With the bridge's gui op the frame button is found on
-// screen and the look is only taken once that button shows pressed in (what the player sees selected); without the op the
-// measured layout is clicked and the frame cannot be checked. Open state is read by gui type production. Acts only
-// through bridge input; the Lua is read-only.
-import { query, type Pos } from './senses.ts';
+// are the numbers the window draws once that frame is selected. The frame button is found on screen with the bridge's gui
+// op and the look is only taken once that button shows pressed in (what the player sees selected). The game creates the
+// statistics of a surface when Lua first asks for them, which desyncs the client: they are asked for only while the
+// window shows a row, which proves that they exist. Without the gui op there is no look. Acts only through bridge input.
+import { query } from './senses.ts';
 import { closeModals } from './research.ts';
-import { readTree, productionWindow, centre, noteFallback, lastTreeError } from './layout.ts';
+import { readTree, productionWindow, centre, lastTreeError } from './layout.ts';
 import type { Player, Result } from './player.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -56,15 +56,11 @@ export type ProductionRow = { item: string; produced: number; consumed: number }
 /** What the Items tab shows for a frame: only items with some flow in it. */
 export type ProductionView = { frame: Frame; rows: ProductionRow[] };
 
-/** Where the window's controls sit, in window points, measured on a half-scale screenshot (Factorio 2.1.25). Keyed by window size and GUI scale. */
-export type ProductionLayout = { itemsTab: Pos; frames: Record<Frame, Pos> };
-export const PRODUCTION_LAYOUTS: Record<string, ProductionLayout> = {
-  '1280x720@1.25': { itemsTab: { x: 314, y: 82 }, frames: { '1m': { x: 400, y: 52 }, '10m': { x: 479, y: 52 }, '1h': { x: 558, y: 52 } } },
-};
-
-// Read-only: nothing when the window is not open.
+// Nothing when the window is not open. A.made: the window shows a row, so the statistics of this surface exist. Never ask for them
+// without that: get_item_production_statistics creates them on first use, a write that desyncs the client (measured, 2.1.28).
 const READ = `local P = game.get_player(A.player)
 if P.opened_gui_type ~= defines.gui_type.production then return helpers.table_to_json{open = false} end
+if not A.made then return helpers.table_to_json{open = true, rows = {}} end
 local st = P.force.get_item_production_statistics(P.surface)
 local idx = defines.flow_precision_index[A.index]
 local names = {}
@@ -79,11 +75,20 @@ end
 table.sort(rows, function(a, b) return a.item < b.item end)
 return helpers.table_to_json{open = true, rows = rows}`;
 
+/** Time for the window to redraw its rows after a click on a frame (measured: 30 ms). */
+const ROWS_MS = 200;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** The Items tab of the open window for a frame (read-only; `open: false` when the window is not open). */
+const onScreen = async (p: Player) => { const t = await readTree(p.bridge, p.window.pxPerPt); return t && productionWindow(t); };
+
+/**
+ * The Items tab of the open window for the frame selected in it (`open: false` when the window is not open). No row on screen: nothing
+ * was made or used in the frame, and the statistics are not asked for. Throws when the screen does not say whether there are rows.
+ */
 export async function readWindow(p: Player, frame: Frame): Promise<{ open: boolean; rows: ProductionRow[] }> {
-  const r = await query(p.bridge, READ, { player: p.name, index: FRAMES[frame].index });
+  const shown = (await onScreen(p))?.rows ?? null;
+  const r = await query(p.bridge, READ, { player: p.name, index: FRAMES[frame].index, made: (shown ?? 0) > 0 });
+  if (r.open === true && shown === null) throw new Error('the rows of the production window were not found on screen');
   const rows: ProductionRow[] = Array.isArray(r.rows) ? r.rows.map((x: ProductionRow) => ({ item: x.item, produced: r2(x.produced), consumed: r2(x.consumed) })) : [];
   return { open: r.open === true, rows };
 }
@@ -97,7 +102,7 @@ async function open(p: Player): Promise<Result> {
   const c = await p.clearCursor(); // a held item would be built by the click on the world if the window is not there
   if (!c.ok) return c;
   const o = (await p.self()).opened;
-  if (o !== 'none' && o !== 'production') { // the character screen or a machine window: close it, as a player would
+  if (o !== 'none') { // another window, or this one from before: a new one starts on Items of this surface, without a "Universe statistics" tick
     const g = await p.closeGui();
     if (!g.ok) return g;
   }
@@ -115,34 +120,26 @@ async function open(p: Player): Promise<Result> {
 
 /**
  * Look at production: open the window (P), click Items and the frame, read the rates, close it. Fails with a reason when the window
- * does not open or there is no layout for this window size. The window is closed on every exit path and no key is left held.
+ * does not open or its controls are not found on screen. The window is closed on every exit path and no key is left held.
  */
 export async function lookProduction(p: Player, frame: Frame): Promise<Result<{ view: ProductionView }>> {
   if (!FRAMES[frame]) return { ok: false, reason: `unknown time frame ${frame} (${FRAME_NAMES.join(', ')})` };
-  const key = `${p.window.w}x${p.window.h}@${(await p.self()).scale}`;
-  const l = PRODUCTION_LAYOUTS[key];
-  const widgets = (await readTree(p.bridge, p.window.pxPerPt)) !== null;
-  if (!l && !widgets) return { ok: false, reason: `no production window layout for ${key}` };
+  if ((await readTree(p.bridge, p.window.pxPerPt)) === null) return { ok: false, reason: `the screen cannot be read: ${lastTreeError() || 'no gui op'}` };
   try {
     const o = await open(p);
     if (!o.ok) return o;
-    const seen = async () => { const t = await readTree(p.bridge, p.window.pxPerPt); return t && productionWindow(t); };
-    const win = widgets ? await seen() : null;
-    if (win && win.tabs.length && win.frames.length > FRAMES[frame].button) {
-      await p.click(centre(win.tabs[0])); await sleep(200); // Items
-      let ok = false;
-      for (let attempt = 0; attempt < 2 && !ok; attempt++) {
-        await p.click(centre(win.frames[FRAMES[frame].button].rect));
-        const r = await p.until(seen, (w) => !!w?.frames[FRAMES[frame].button]?.toggled, 1000, 100);
-        ok = r.held;
-      }
-      if (!ok) return { ok: false, reason: `the ${frame} button did not show selected` };
-    } else {
-      if (!l) return { ok: false, reason: 'production window controls not found on screen' };
-      noteFallback('production', widgets ? 'production window controls not found on screen' : lastTreeError() || 'no gui op');
-      await p.click(l.itemsTab); await sleep(200);
-      await p.click(l.frames[frame]); await sleep(300);
+    const seen = () => onScreen(p);
+    const win = await seen();
+    if (!win?.tabs.length || win.frames.length <= FRAMES[frame].button) return { ok: false, reason: 'production window controls not found on screen' };
+    await p.click(centre(win.tabs[0])); await sleep(200); // Items
+    let ok = false;
+    for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+      await p.click(centre(win.frames[FRAMES[frame].button].rect));
+      const r = await p.until(seen, (w) => !!w?.frames[FRAMES[frame].button]?.toggled, 1000, 100);
+      ok = r.held;
     }
+    if (!ok) return { ok: false, reason: `the ${frame} button did not show selected` };
+    await sleep(ROWS_MS); // the rows of the frame are drawn a moment after its button
     const w = await readWindow(p, frame);
     if (!w.open) return { ok: false, reason: 'production window closed before it was read' };
     return { ok: true, view: { frame, rows: w.rows } };

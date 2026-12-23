@@ -1,5 +1,5 @@
 // `swarm sense smoke`: runs the reads of rig/src against one running client, so that a wrong Lua field name shows before it
-// counts as done. Unit fakes cannot see it. Reads only: the bridge handed to a read refuses every op but the Lua query.
+// counts as done. Unit fakes cannot see it. Reads only: the bridge handed to a read refuses every op but the two that only read, the Lua query and the list of widgets on screen.
 import type { Bridge, Reply, Step } from './bridge.ts';
 import * as senses from './senses.ts';
 import { BLOCK, readBlock, readNames } from './wayfind.ts';
@@ -190,7 +190,7 @@ export type Outcome = { name: string; ok: boolean; ms: number; bytes: number; er
 
 const short = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(-300); // a Lua error names its cause last
 
-/** The bridge a read gets: the query op only, with a timeout; failures are noted even when the read swallows them. */
+/** The bridge a read gets: the ops that only read (lua, gui), with a timeout; failures are noted even when the read swallows them. */
 function readOnly(real: Pick<Bridge, 'raw'>, seen: { calls: number; bytes: number; errors: string[] }): Bridge {
   const refuse = (op: string): never => {
     seen.errors.push(`refused op ${op}: sense smoke only reads`);
@@ -198,6 +198,7 @@ function readOnly(real: Pick<Bridge, 'raw'>, seen: { calls: number; bytes: numbe
   };
   return {
     async raw(req: Step): Promise<Reply> {
+      if (req.op === 'gui') return real.raw(req, CALL_MS); // a read that needs it says so itself when it fails
       if (req.op !== 'lua') refuse(req.op);
       seen.calls++;
       const r = await real.raw(req, CALL_MS);
