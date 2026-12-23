@@ -122,6 +122,7 @@ export const READS: SenseRead[] = [
   read('routines/belt-route.ts', 'JOINED', (s) => lua(s, JOINED, { x: spot(s).x, y: spot(s).y }), noBelt),
   read('routines/belt-route.ts', 'standing', (s) => standing(hands<Parameters<typeof standing>[0]>(s), [{ name: BELT, ...spot(s), direction: dirName(belt(s)) }]), noBelt),
   read('routines/build-plan.ts', 'planFeeds', (s) => lua(s, FEEDS, { tiles: [spot(s)] })),
+  read('routines/build-plan.ts', 'beltGaps', (s) => lua(s, FEEDS, { tiles: [spot(s), s.pos] })),
   read('routines/build-plan.ts', 'readSite', (s) => readSite(hands<Parameters<typeof readSite>[0]>(s), [{
     name: 'assembling-machine-1', position: s.pos, recipe: BELT,
     box: { left_top: { x: s.pos.x - 1.4, y: s.pos.y - 1.4 }, right_bottom: { x: s.pos.x + 1.4, y: s.pos.y + 1.4 } },
