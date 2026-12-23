@@ -175,6 +175,8 @@ export function selfDefence(o: DefenceOptions): Defence {
         if (got) { said.push(got); readAt = -Infinity; }
       } finally { busy = false; }
       if (!(await alarm())) return;
+      // No attacker in sight any more (only unseen damage, or acid): the ways above, never a fight.
+      if (!attacker(last!, hurt)) return defend();
     }
     const c = last!, foe = attacker(c, hurt)!, count = c.enemies.filter(moves).reduce((n, e) => n + e.count, 0);
     busy = true;

@@ -7,7 +7,7 @@ import { fight, type FightHands } from '../../../rig/src/routines/fight.ts';
 type P = { x: number; y: number };
 const TURRET = { x: 0, y: 20, loaded: true };
 /** The body walks east from 0, 0 towards 200, 0; at x = 30 it is hurt, and `then` says what is on the screen from there on. */
-function world(then: (at: P) => { count: number; distance: number } | undefined, turrets: (typeof TURRET)[] = []) {
+function world(then: (at: P, ms: number) => { count: number; distance: number } | undefined, turrets: (typeof TURRET)[] = []) {
   let at: P = { x: 0, y: 0 }, t = 0, hurtAt: number | undefined;
   const walks: P[] = [], keys: boolean[] = [];
   const hands = {
@@ -28,7 +28,7 @@ function world(then: (at: P) => { count: number; distance: number } | undefined,
   } satisfies FightHands;
   const read = async (): Promise<Combat> => {
     if (at.x >= 30) hurtAt ??= t;
-    const foes = hurtAt === undefined ? undefined : then(at);
+    const foes = hurtAt === undefined ? undefined : then(at, t - hurtAt);
     const enemies: Enemy[] = foes ? [{ name: 'small-biter', kind: 'unit', ...foes, nearest: { x: at.x + foes.distance, y: at.y } }] : [];
     return {
       tick: 1000, position: at, health: hurtAt === undefined ? 250 : 120, maxHealth: 250, gun: 'pistol', ammo: 'firearm-magazine',
@@ -37,7 +37,7 @@ function world(then: (at: P) => { count: number; distance: number } | undefined,
     };
   };
   const run = () => fight(hands, { target: { x: 200, y: 0 }, maxSeconds: 60, read, now: () => t, sleep: async (ms) => { t += ms; } });
-  return { run, walks, keys, where: () => at };
+  return { run, walks, keys, where: () => at, time: () => t };
 }
 
 test('turning back: the walk goes back to the start and ends there', async () => {
@@ -74,4 +74,18 @@ test('an idle enemy far off does not keep it from ending', async () => {
   const w = world((at) => ({ count: 1, distance: 60 - at.x }));
   const r = await w.run();
   assert.match(r.reason, /turned back/);
+});
+
+test('back there, a biter standing out of reach does not hold the fight open until the time ends', async () => {
+  const w = world(() => ({ count: 1, distance: 20 }));
+  const r = await w.run();
+  assert.match(r.reason, /turned back/);
+  assert.ok(w.time() < 30_000, `ended at ${w.time()} ms`);
+});
+
+test('back there, a slowly approaching biter keeps the fight open', async () => {
+  const w = world((_at, ms) => ({ count: 1, distance: 24 - ms / 5000 }));
+  const r = await w.run();
+  assert.match(r.reason, /could not hit|time is over/);
+  assert.ok(w.time() >= 60_000);
 });

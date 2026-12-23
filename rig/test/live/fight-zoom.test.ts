@@ -59,7 +59,7 @@ test('fight: spitters 11.5 north and 13 south are killed, the zoom goes back and
   const r = await fight(p, { target: home, maxSeconds: 40 });
   console.log('fight', usual, (await p.view()).zoom, JSON.stringify(r));
   assert.equal(r.ok, true, r.reason);
-  assert.equal(r.enemies_seen['small-spitter'], 2);
+  assert.ok((r.enemies_seen['small-spitter'] ?? 0) >= 1); // the most at once: one can die before the other shows
   assert.equal(await truth(`return P.surface.count_entities_filtered{position = P.position, radius = 60, force = 'enemy', type = 'unit'}`), 0);
   assert.ok(Math.abs((await p.view()).zoom - usual) < 0.02, 'zoom not back'); // the wheel has fixed steps: 1.5 comes back as 1.486
 

@@ -50,6 +50,9 @@ const BACK_TILES = 4;
 export const HUNTED_TILES = 25;
 /** An enemy this much nearer than at the last look, the body standing, is coming. */
 const COMING_TILES = 0.7;
+/** Back there, an enemy out of the gun's reach that has not come nearer for this long no longer keeps the fight from ending. */
+export const IDLE_MS = 5000;
+const gunReach = (gun: string | null) => gun === 'submachine-gun' ? 18 : 15;
 /** Legs at most to get out of a worm's reach or off acid, per fight. */
 const WAY_OUT_LEGS = 12;
 const fellAt = new WeakMap<object, number>();
@@ -298,6 +301,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
       const end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
       let quiet: number | undefined, stuck = 0, from: Pos | undefined;
       let seenAt: { at: Pos; distance: number } | undefined; // the nearest mover at the last look
+      let closing: { distance: number; since: number } | undefined; // back there: how near a mover has come, and since when no nearer
       for (;;) {
         if (o.signal?.aborted) { const s = o.signal.reason as Error | undefined; reason = s instanceof Cancelled ? s.message : `stopped: ${s?.message ?? 'interrupted'}`; break; }
         c = await look();
@@ -397,14 +401,16 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
             // Back and still hunted: on to the nearest own turrets, if it is not at some already.
             const on = hunter && turrets[0] && dist(turrets[0], c.position) > BACK_TILES ? turrets[0] : undefined;
             if (on) { back = { x: on.x, y: on.y }; from = undefined; backStuck = 0; continue; }
-            if (hunter) { quiet = undefined; await hold(true, hunter.nearest); await sleep(250); continue; }
+            if (hunter && (!closing || hunter.distance < closing.distance - COMING_TILES)) closing = { distance: hunter.distance, since: now() };
+            const idle = !!hunter && hunter.distance > gunReach(c.gun) && now() - closing!.since >= IDLE_MS;
+            if (hunter && !idle) { quiet = undefined; await hold(true, hunter.nearest); await sleep(250); continue; }
             await hold(false);
             quiet ??= now();
             if (now() - quiet >= QUIET_MS) { reason = why; break; }
             await sleep(250);
             continue;
           }
-          quiet = undefined;
+          quiet = undefined; closing = undefined;
           backStuck = from && dist(from, c.position) < 0.5 ? backStuck + 1 : 0;
           if (backStuck >= 3) {
             if (!hunter) { reason = `${why}; the way back is blocked`; break; }

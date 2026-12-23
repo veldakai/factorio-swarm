@@ -138,6 +138,18 @@ test('a fight that can wait fetches ammunition first; a bite does not', async ()
   assert.equal(fetched, 1);
 });
 
+test('after rearming only unseen damage is left: the body steps away, no fight and no exception', async () => {
+  const b = body({
+    rearm: async () => { b.st.c = combat({ health: 200 }); return 'Done for you first: you fetched 200.'; },
+    farLook: async () => combat({ health: 200 }),
+  });
+  b.st.c = combat({ enemies: [biter(12)] });
+  await b.d.defend();
+  assert.equal(b.st.fights, 0);
+  assert.equal(b.st.steps.length, 1);
+  assert.match(b.d.lines()!, /^Done for you first: you fetched 200\.\nSomething you could not see hurt you/);
+});
+
 /** Hurt by something not on the screen: health falls at every look while `burning`. */
 function unseenBody(far: Combat['enemies'] = []) {
   let health = 250, burning = true, looks = 0;
