@@ -12,14 +12,14 @@ resume are unit tested and the pause was tried by hand).
 | Check | How |
 | --- | --- |
 | The rig is set up | `./swarm setup` has run (game copy and bridge) |
-| Claude sign-in for the agents | `ant auth login --profile swarm` (lasts some weeks; a 401 means repeat it) |
+| Claude sign-in for the agents | `claude auth login` with your Claude subscription; see [Billing](#billing-and-plan-limits). Only with `--billing api`: `ant auth login --profile swarm` (lasts some weeks; a 401 means repeat it) |
 | Your game is the same version | The server runs Factorio **2.1.25** with Space Age (your version is shown in the main menu). Another version, or no Space Age, is refused when you press Connect |
 | Your in-game name | The name in your Factorio profile. The command asks for it and never guesses it. It may hold letters, digits, `-` and `_` only; if yours has other characters (a space or a dot), change it in your Factorio profile before you play, or the command refuses it |
 | Grafana (optional) | `./swarm obs up`, to watch the agents |
 | Jev key (optional) | See below |
 
 Check everything without starting a game (versions, free memory, ports, key variables by
-name, one free Claude call):
+name, the Claude login; no model call):
 
 ```sh
 ./swarm play start --owner YOUR_NAME --dry-run
@@ -47,6 +47,8 @@ About a minute later the agents are at work.
 | `--planner` | off | The planner (starter intent) sets the goals instead of the burner-city-2 charter |
 | `--agent-cap`, `--session-cap` | 1.00 per hour, 3.00 | USD limits per agent and for the session |
 | `--strong-cap` | 0.60 per hour | Sonnet's own limit per agent; 0 plays on Haiku only |
+| `--billing subscription\|api` | subscription | Who pays for the Claude calls, see [Billing](#billing-and-plan-limits) |
+| `--max-share PERCENT` | 50 | The agents stop when this share of a window of your Claude plan is used, by them or by you |
 | `--no-jev`, `--no-team` | on | Jev shadow mode, the shared team board |
 | `--ownership MODE` | `norm` | `open` or `norm`, see below |
 | `--stream` | off | Clients in the watch profile (capturable) and the stream control server for OBS and the Stream Deck; `--stream-profile stream` for full quality. See [streaming.md](streaming.md) |
@@ -56,8 +58,7 @@ Every agent plays on Claude Haiku 5.5 with the burner-city playbook. Two kinds o
 Claude Sonnet 5.6 at low effort: a first job from you (a `NOW NAME:` plan, see
 [team.md](team.md)) and a goal that failed before (`agent/src/two-models.ts`). Sonnet has its
 own limit of 0.60 USD per agent and hour; when that is used up, or a call to it fails, Haiku
-goes on in the same task. The Claude profile is
-given to the agent processes only, never exported.
+goes on in the same task.
 
 **Jev (optional).** Shadow mode asks Jev beside Claude about each chat line the agents
 hear, only to compare; Claude's answer is the one used. It sends those lines, with the
@@ -66,8 +67,12 @@ runs the command. The command never reads the `.envrc` file; you load it for tha
 command:
 
 ```sh
-( set -a; . ../.envrc; set +a; unset CLAUDE_CONFIG_DIR; ./swarm play start --owner YOUR_NAME )
+( set -a; . ../.envrc; set +a; ./swarm play start --owner YOUR_NAME )
 ```
+
+`CLAUDE_CONFIG_DIR` names the login the agents use. Leave it as it is in the shell where your
+subscription login works; without it the default `~/.claude` counts. The start refuses a login
+that is not a subscription.
 
 ## Map report
 
@@ -278,7 +283,7 @@ repository; not yet run against a live session.
 ## Reload (new code, same game)
 
 ```sh
-./swarm play reload [--name play] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR] [--to HASH]
+./swarm play reload [--name play] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR] [--max-share PERCENT] [--to HASH]
 ```
 
 New limits given here hold from the reload on; without them the session keeps its own.
@@ -385,6 +390,42 @@ Ctrl-C in the terminal, or `./swarm play stop` from another one. Both stop the a
 their clients and the server this session started, by name, and nothing else. A server
 that was already running is left alone. Your own game keeps running; it loses the
 connection.
+
+## Billing and plan limits
+
+Status: working. Seen live with one Haiku agent; Sonnet and the planner (Opus) were not called this way yet.
+
+| `--billing` | The agents call Claude through | Paid by |
+| --- | --- | --- |
+| `subscription` (default) | the installed `claude` program with its login | your Claude plan; nothing is billed |
+| `api` | the Messages API, profile `swarm` | API credits |
+
+The choice stays over a reload and is shown by `play status`. The agents never change from one to
+the other by themselves. A login that is not a subscription, or an API key in the
+`claude` program, stops the start with a line that says so.
+
+**Limits.** The program reports with its answers how much of the 5 hour window and of the week is
+used, by you and the agents together.
+
+| The plan says | The agents |
+| --- | --- |
+| `--max-share` of a window is used | make no call until that window resets |
+| near the limit (a warning) | play at half pace |
+| limit reached, or the next call would use paid extra usage | make no call until the reset |
+
+While they wait they keep the base fuelled, as at a spent cap. `play status` shows the shares and
+until when (`billing ... STOPPED: ... no calls until 18:00`). The week counts too: with 51 % of it
+used, the default of 50 stops the agents until the weekly reset. Give a higher share at the start
+or with `play reload --max-share 80`. The last report is kept in `runtime/claude-plan.json` for
+all agents; before the first call nothing is known.
+
+**What is sent.** The agents' prompt, the game tools and what they see in the game. The program
+adds one line ("You are a Claude agent, built on Anthropic's Claude Agent SDK."), its version and
+the ids of account, device and session. Your real name, email address, folders, date and git state
+are kept out: [agent-runtime.md](agent-runtime.md#claude-through-the-subscription).
+
+**Dollars.** All amounts and caps are computed at list price. On the subscription they are nominal:
+nothing is billed, but the caps still stop the agents.
 
 ## Cost
 

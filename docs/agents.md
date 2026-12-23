@@ -531,7 +531,7 @@ placing what the bag holds).
   a spend cap per agent per hour.
 - **Cost target per agent-hour** is a design number, set in the stage gates of
   [evaluation.md](evaluation.md#gates) and lowered as runs are measured. The game agents
-  run on the monthly API credit included in the owner's plan.
+  run on the owner's Claude subscription ([play.md](play.md#billing-and-plan-limits)).
 - The registry (runs, episodes, reviews, base registry, debt ledger) is Postgres, in the
   observability stack.
 - Prices (per million tokens, in/out) that drive routing: Haiku 5.5 $0.10 / $0.50,

@@ -17,9 +17,11 @@ swarm agent run a1 --goal "mine 10 iron ore" [--model ID] [--cap DOLLARS_PER_HOU
 | `--cap` | 1 | Spend cap, dollars per rolling hour, per agent. The spend is kept in `runtime/agents/AGENT/spend.json`, so the cap holds across restarts |
 | `--max-steps` | 50 | Model calls before the task stops |
 | `--playbook` | none | Load `playbooks/NAME.md` into the system prompt. Repeatable. See Playbooks |
+| `--billing` | `subscription` | `subscription`: calls through the `claude` program and its login. `api`: the Messages API on API credits. See [below](#claude-through-the-subscription) |
+| `--max-share` | 50 | No calls while this percentage of a window of the plan is used ([play.md](play.md#billing-and-plan-limits)) |
 
-It needs the agent's client running (`swarm status`) and Anthropic credentials
-(`ANTHROPIC_API_KEY`, or `ant auth login`). Without usable credentials it prints one line
+It needs the agent's client running (`swarm status`) and a Claude login: your
+subscription (`claude auth login`), or with `--billing api` `ANTHROPIC_API_KEY` or `ant auth login`. Without usable credentials it prints one line
 and exits 1 (the model is built first; if the SDK can only tell on its first request, the bridge is closed and the trace file removed). A first request the API rejects (`bad_request`) stops the same way with one line quoting the API message; nothing is run and no cost is booked. One run per agent: `runtime/agents/AGENT/run.lock` holds the pid; a second run is refused at once, and a lock whose process is dead is taken over. The task also stops after 30 minutes of wall clock. It prints the outcome, cost
 and the trace file path.
 
@@ -162,6 +164,9 @@ runTask: budget check -> model call -> tool calls, one after another -> one user
 | --- | --- |
 | `agent/src/loop.ts` | `runTask`, the loop and its outcome |
 | `agent/src/model.ts` | `Model` interface; `AnthropicModel` (Messages API, prompt caching on tools and system, adaptive thinking, refusal fallback); `ScriptedModel` for tests |
+| `agent/src/billing.ts` | Builds the models, reflexes and planner for `--billing`; the only place that chooses |
+| `agent/src/claude-cli.ts`, `agent/src/game-mcp.ts` | `ClaudeCliModel`: the `claude` program as a `Model`, and the tool server it calls |
+| `rig/src/claude-login.ts`, `rig/src/plan-limit.ts` | Login check, environment and account file of the program; the plan's limits |
 | `agent/src/tools.ts` | Tool registry and the first tool set; handlers take `Hands`: the Player primitives plus `looks` (built in `run.ts`) |
 | `agent/src/budget.ts` | Price table, cost from usage (cache read and write included), rolling cap |
 | `agent/src/trace.ts` | `Tracer` interface and the file writer |
@@ -501,6 +506,44 @@ FSWARM_LIVE=1 node --test --test-concurrency=1 agent/test/live/
 
 Observed: `insert_into` leaves no window open (it must click in the world), so
 `read_opened` right after it fails with "no entity window open"; open the entity again first.
+
+## Claude through the subscription
+
+Status: working (claude 2.1.356; Haiku measured, Sonnet and Opus not yet). `ClaudeCliModel` runs the
+installed `claude` program unmodified, without its own tools, settings, memory or hooks. No token
+is read here: the program finds its login itself.
+
+```
+loop -> call(history) -> stdin of claude -> model
+                         claude asks for a tool -> GameMcp (127.0.0.1) keeps it waiting
+loop <- answer with its tool calls
+loop runs the tools -> call(history + results) -> GameMcp answers -> next request
+```
+
+| Situation | What happens |
+| --- | --- |
+| The history goes on | Same process; a text in the middle goes in with the results |
+| Another task or a changed history | New process, given the whole history block by block. The end line of a run counts these |
+| Abort, no answer in 120 s, `max_tokens`, a refusal | The process is ended; the next call starts one |
+| The agent dies, also by SIGKILL | A small shell watchdog ends the program within a second. Without it the program would call the model without end |
+| 10 minutes without a call | The process is ended (its prompt cache is cold by then) |
+| Reflexes, planner | One process per question with `--json-schema` |
+
+| Measured (Haiku, one conversation of 30 steps, 35k tokens of prompt and tools) | |
+| --- | --- |
+| Time per step | median 1.0 s |
+| Cache | 34.7k tokens written once, then read; 80 to 440 written per step |
+| Memory | about 145 MB per process |
+| New process with a history of 30 steps | 0.9 s |
+| A reflex, start of the process included | 0.8 s |
+| A text in the middle of a task | about 60 tokens of the program's own words around it |
+
+**Personal data.** The program puts the date, the machine, the folder and the account's email address
+into the first message. Switches in its environment remove all but the address. It takes the
+address from its account file, so each agent has its own config directory
+(`runtime/agents/NAME/claude`), and the address and the names are removed from that file
+before every start; if that fails, nothing is started. Asked to repeat all it was given, the model
+quoted only the system prompt.
 
 ## Real API check
 

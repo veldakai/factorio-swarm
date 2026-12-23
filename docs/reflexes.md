@@ -83,8 +83,8 @@ swarm reflex eval chat-line --split held [--misses] [--cap 0.5] [--provider haik
 ```
 
 It prints accuracy per field (over all cases, and over the confident ones), the confusion
-table, accuracy per confidence band (below 0.6, 0.6 to 0.8, above 0.8), the escalation rate, cost per 1000 lines and latency. It needs credentials and spends
-real money, capped by `--cap` (default 0.50 USD). Unit tests use a scripted provider and
+table, accuracy per confidence band (below 0.6, 0.6 to 0.8, above 0.8), the escalation rate, cost per 1000 lines and latency. It always calls the Messages API with API
+credentials, also when the agents play on the subscription, and spends real money, capped by `--cap` (default 0.50 USD). Unit tests use a scripted provider and
 never touch the network.
 
 ## chat-line (version 2)
