@@ -568,7 +568,7 @@
           "title": "Build on a space platform from the ground",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review fixes: dead character ends platform_build; own-body alert and shield loss"
+          "note": "review of landing 51d9829..c919fbd"
         },
         {
           "id": "lead-tools",
@@ -721,6 +721,13 @@
           "note": "review 73949cde",
           "loadable": true,
           "loadableAt": "e0a76e2acbd50cbf52a6ae6189e8d21e986e14de"
+        },
+        {
+          "id": "subscription-model",
+          "title": "Game agents call Claude through the subscription login",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "claude CLI as model seam: long-lived process, MCP tool bridge, limits"
         }
       ]
     },
