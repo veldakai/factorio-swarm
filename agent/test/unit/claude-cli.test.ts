@@ -29,7 +29,8 @@ function setup(t: TestContext, script: object, o: Partial<CliOptions> = {}) {
   const limit = new PlanLimit({ file: path.join(dir, 'plan.json'), maxShare: 50 });
   const model = new ClaudeCliModel({ model: 'claude-haiku-5-5', login, limit, ...o });
   t.after(() => { model.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const log = (): any[] => fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  // No file yet: on a busy machine a program can be ended before it has written its first line.
+  const log = (): any[] => (fs.existsSync(path.join(dir, 'log.jsonl')) ? fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8') : '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   return { dir, login, limit, model, log, starts: () => log().filter((l) => l.start), requests: () => log().filter((l) => l.request !== undefined) };
 }
 const ask = (m: ClaudeCliModel, messages: Message[], signal = never, tools = TOOLS) => m.call({ system: 'SYS', tools, messages }, signal);
