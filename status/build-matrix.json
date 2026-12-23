@@ -359,9 +359,9 @@
         {
           "id": "rotate-carries",
           "title": "Turning an inserter uses the direction it carries, like placing one",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
-          "note": "rotate on inserters takes carry direction"
+          "note": "landed; awaiting review"
         }
       ]
     },
@@ -818,7 +818,7 @@
           "title": "The team finds and clears foreign items that block a belt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing a051500 and 3069ada: judge-only duty"
+          "note": "lane-aware judge, splitter branches, split the belt read"
         }
       ]
     },
