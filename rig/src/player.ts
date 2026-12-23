@@ -1735,6 +1735,7 @@ export class Player {
             pending = undefined;
             back[old.name] = (back[old.name] ?? 0) + old.count;
             if (!d.moved && !d.gone) { // never leave it empty: the old ones go back
+              if (!(await this.held(old.name))) await this.takeFromAmmoSlot(old.name); // they may have joined the gun's own
               const re = await this.dropItems(r.entity, old.name, old.count, BURST);
               back[old.name] -= re.moved;
               notes.add(re.moved ? `${at(position)}: the new ones did not go in, ${re.moved} ${old.name} are back in it` : `${at(position)} is EMPTY now: ${d.why}`);
@@ -1771,7 +1772,7 @@ export class Player {
     if (count > DROP_MAX) notes.add(`one call puts at most ${DROP_MAX} into a ${name}: call again for the rest`);
     if (spots.length > 1 && got.some((n) => n < each)) notes.add(`${got.filter((n) => n >= each).length} of ${spots.length} got all ${each}`);
     const kept = from ? await this.held(item) : 0;
-    for (const [n, c] of Object.entries(back)) notes.add(`${c} ${n} came out into your bag`);
+    for (const [n, c] of Object.entries(back)) notes.add(`${c} ${n} came out to you (your bag, or your gun's slot)`);
     return {
       ...cameBack(),
       ok: true, moved, requested: count * spots.length, ...(kept && keep ? { kept: `${kept} ${item} stay in your own gun` } : {}),

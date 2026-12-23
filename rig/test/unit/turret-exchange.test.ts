@@ -40,7 +40,7 @@ test('a row with plain magazines and 60 piercing: all hold 20 piercing, the plai
   const r = await f.run(P);
   assert.deepEqual(f.turrets, [{ name: P, count: 20 }, { name: P, count: 20 }, { name: P, count: 20 }]);
   assert.deepEqual([r.ok, r.moved, f.bag, r.came_back], [true, 60, { [P]: 0, [F]: 30 }, { [F]: 30 }]);
-  assert.match(r.why, /30 firearm-magazine came out into your bag/);
+  assert.match(r.why, /30 firearm-magazine came out to you/);
   assert.deepEqual(f.log.slice(0, 2), ['out 0', `in 0 10 ${P}`]);
 });
 

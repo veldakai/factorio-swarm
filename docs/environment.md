@@ -371,6 +371,12 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   first, the rest only with no enemy on the minimap within 40 tiles (`exact`, for routines such as
   clear_nest: no such wait); `turrets` says what each got. Turrets over 30 tiles from the first are
   refused, none is walked to with an enemy within 40 tiles, and a missing or destroyed one is named.
+- **Better magazines** (uranium, then piercing, then firearm; gun turrets): each turret is hovered
+  first. A worse kind in it comes out (`came_back`) and the better one goes in on the same visit,
+  when the bag holds at least 5; a better kind already in it is left alone. Asked for the kind that
+  lies there (or into an empty turret) with 20 better in the bag, the better ones go in. A call
+  stopped between out and in still fills the turret in hand. What comes out may land in the
+  weapon's ammo slot instead of the bag. `gear_up` and `clear_nest` take the better kind from 5.
 - **`insertInto(entity, item, count?)`**: the result has `requested` and `moved`. With a count
   below what is held, never more than `count` goes in, except into a fuel slot that could not be
   counted out in 1.5 s from the open window (a half or whole stack goes in instead, and `why` says so):
