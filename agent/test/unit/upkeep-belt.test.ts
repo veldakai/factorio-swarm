@@ -8,7 +8,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { makeUpkeep, boardBoilerTeam, powerShort, type UpkeepHands } from '../../src/upkeep.ts';
+import { makeUpkeep, boardBoilerTeam, powerShort, SIGN_WAIT_TICKS, type UpkeepHands } from '../../src/upkeep.ts';
 import { Board } from '../../src/board.ts';
 
 const burn = burnOf(loadGameData());
@@ -55,7 +55,7 @@ function setup(homes = HOMES, at = boilers) {
     }
     return false;
   };
-  const cut = () => board.losses('ada', (book) => { book.list.push({ name: 'transport-belt', kind: 'transport-belt', x: 0, y: 40, tick: tick.v, at: Date.now() }); });
+  const cut = (x = boilers[0]!.x, y = boilers[0]!.y + 2.5, name = 'transport-belt') => board.losses('ada', (book) => { book.list.push({ name, kind: name.replace(/^.*mining-drill$/, 'mining-drill'), x, y, tick: tick.v, at: Date.now() }); });
   return { board, tick, world, team, sum, run, cut };
 }
 
@@ -156,27 +156,31 @@ test('production at its maximum with demand above it is a shortage; a stray piec
   assert.ok(!powerShort({ satisfaction: 0, output: 0, max: 0, demand: 1e4 }));
 });
 
-test('a cut coal belt is noticed within 2 minutes and the empty boiler is filled', async () => {
+test('a cut coal belt is looked at after about 4 minutes, before the boilers are empty; then the empty boiler is filled', async () => {
   const s = setup();
   await s.run(1800); // proven
   const before = s.sum('walks');
   await s.run(2000);
   assert.equal(s.sum('walks'), before, 'proven: nobody walks without a sign');
-  s.world.coal = 0;
-  await s.cut();
+  await s.cut(); // the coal on the belt and in the boilers lasts: the power stays good
   const t0 = s.tick.v;
-  assert.ok(await s.run(2000 + 120, () => s.sum('walks') > before), 'somebody went');
-  assert.ok(s.tick.v - t0 <= 120 * 60);
-  assert.ok(await s.run(2000 + 240, () => s.sum('fills') > 0), 'found empty: filled by hand');
+  assert.ok(await s.run(2000 + 300, () => s.sum('walks') > before), 'somebody went');
+  assert.ok(s.tick.v - t0 >= SIGN_WAIT_TICKS, 'the power was good: waited for the repair');
+  assert.ok(s.tick.v - t0 <= 270 * 60);
+  s.world.coal = 0;
+  assert.ok(await s.run(2000 + 500, () => s.sum('fills') > 0), 'found empty: filled by hand');
 });
 
-test('an open order holds the look back, a sign of an outage does not; a rebuilt belt ends the sign', async () => {
+test('an open order holds the look for a sign back while the power is good; a failing power does not; a rebuilt belt ends the sign', async () => {
   const s = setup({ mira: HOMES.mira! });
   await s.board.addPlan('human:lead', 'NOW mira: build the line');
   await s.run(7200);
   assert.equal(s.sum('walks'), 0);
   await s.cut();
-  await s.run(7200 + 30);
+  await s.run(7200 + 400);
+  assert.equal(s.sum('walks'), 0);
+  await s.board.shortage((box) => { (box.power as Record<string, { out?: boolean }>)['2'] = { out: true }; }); // a network is known short, with no alarm of its own
+  await s.run(7200 + 500);
   assert.equal(s.sum('walks'), 1);
   await s.board.losses('mira', (book) => { for (const l of book.list) l.done = true; });
   await s.run(7200 + 1800);
@@ -237,3 +241,71 @@ for (const broken of ['throwCalm', 'throwPole'] as const) {
     assert.ok(await s.run(1800 + 240, () => s.sum('fills') > 0), 'filled by hand');
   });
 }
+
+/** Proven boilers 200 tiles off, then a test on them. */
+async function proven() {
+  const s = setup();
+  await s.run(1800);
+  const before = s.sum('rows');
+  return { s, walked: () => s.sum('rows') - before }; // rows: looks at the boilers (a drill's own refill is no walk for a sign)
+}
+
+test('14 belts destroyed far from the coal supply in ten minutes: no walk', async () => {
+  const { s, walked } = await proven();
+  for (let i = 0; i < 14; i++) { await s.cut(100 + 16 * i, 60); await s.run(1800 + (i + 1) * 43); }
+  assert.equal(walked(), 0);
+});
+
+test('a remembered coal path counts from anywhere: a belt far up the line, not one that carries ore', async () => {
+  const { s, walked } = await proven();
+  const b = boilers[0]!, far = { x: b.x, y: b.y + 80.5 };
+  for (const a of s.team) {
+    const entities = Array.from({ length: 79 }, (_, i) => ({ name: 'transport-belt', position: { x: b.x, y: b.y + 2.5 + i }, direction: 0 }));
+    a.memory.remember('around', 'line', { entities: [{ name: 'inserter', position: { x: b.x, y: b.y + 1.5 }, direction: 8 }, ...entities, { name: 'transport-belt', position: { x: 90, y: 10 }, contents: [{ name: 'iron-ore' }] }] }, { tick: s.tick.v, wall: 0 });
+  }
+  await s.cut(90, 10);
+  await s.run(2100);
+  assert.equal(walked(), 0);
+  await s.cut(far.x, far.y);
+  await s.run(2500);
+  assert.equal(walked(), 1);
+});
+
+test('the power known good: a repair within 4 minutes means no walk', async () => {
+  const { s, walked } = await proven();
+  await s.cut();
+  await s.run(1800 + 220);
+  await s.board.losses('ada', (book) => { for (const l of book.list) l.done = true; });
+  await s.run(2400);
+  assert.equal(walked(), 0);
+});
+
+test('one look that saw the row with coal clears the sign for all; a new sign within 10 minutes of the walk waits', async () => {
+  const { s, walked } = await proven();
+  await s.cut();
+  await s.run(1800 + 360);
+  assert.equal(walked(), 1);
+  await s.run(2400);
+  assert.equal(walked(), 1, 'cleared: the belt still lies torn');
+  await s.cut(boilers[1]!.x);
+  await s.run(1800 + 800);
+  assert.equal(walked(), 1, 'one walk per 10 minutes');
+});
+
+test('a belt look that saw no boiler is not made again at once', async () => {
+  const { s, walked } = await proven();
+  s.world.broken = 99;
+  await s.cut();
+  await s.run(1800 + 500);
+  assert.equal(walked(), 3, 'each of three agents once');
+});
+
+test('a coal drill that runs out of ore is still noticed', async () => {
+  const { s, walked } = await proven();
+  const drill = { x: 200, y: 0 };
+  const show = (status: string) => { for (const a of s.team) see(a.memory, { name: 'burner-mining-drill', type: 'mining-drill', position: drill, status, ...(status === 'working' ? { mining_target: { name: 'coal' } } : {}) } as Hovered, s.tick.v); };
+  show('working'); await s.run(1810);
+  show('no_minable_resources');
+  await s.run(1800 + 360);
+  assert.equal(walked(), 1);
+});

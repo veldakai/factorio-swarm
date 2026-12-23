@@ -139,6 +139,59 @@ function indexOf(memory: Memory): Index {
 /** The centre of the widest thing is this near to any spot it covers (a silo is 9 wide). */
 const HALF = 5;
 
+const BELTS = /transport-belt$|underground-belt$|splitter$/;
+/**
+ * Whether a destroyed belt, splitter, inserter or drill belonged to the coal supply of these boilers, as far as this agent remembers
+ * what stood there: true (on the belts that lead to their inserters, a belt seen with coal, a drill on coal), false (seen carrying
+ * or mining something else), undefined (not known).
+ */
+export function coalSupply(memory: Memory, boilers: Pos[]): (lost: FedMachine) => boolean | undefined {
+  const { near } = indexOf(memory);
+  const on = (t: Seen, p: Pos) => (t.box
+    ? p.x > t.box.left_top.x && p.x < t.box.right_bottom.x && p.y > t.box.left_top.y && p.y < t.box.right_bottom.y
+    : /splitter$/.test(t.name) && (t.direction ?? 0) % 8 === 0 ? Math.abs(p.x - t.position.x) < 1 && Math.abs(p.y - t.position.y) < 0.5
+      : /splitter$/.test(t.name) ? Math.abs(p.x - t.position.x) < 0.5 && Math.abs(p.y - t.position.y) < 1
+        : Math.max(Math.abs(p.x - t.position.x), Math.abs(p.y - t.position.y)) < 0.5);
+  const path = new Set<Seen>(), todo: Seen[] = [];
+  let walked = false;
+  const take = (t: Seen) => { if (!path.has(t)) { path.add(t); todo.push(t); } };
+  const beltsAt = (p: Pos) => near(p, 2).filter((t) => BELTS.test(t.name) && on(t, p));
+  /** Where an inserter takes from and puts to. */
+  const ends = (i: Seen) => {
+    const v = INSERTER.test(i.name) && i.direction !== undefined ? SIDE[i.direction] : undefined;
+    if (!v) return undefined;
+    const r = i.name.startsWith('long-handed') ? 2 : 1, p = i.position;
+    return { from: { x: p.x + v.x * r, y: p.y + v.y * r }, to: { x: p.x - v.x * r * 1.2, y: p.y - v.y * r * 1.2 } };
+  };
+  const feed = (i: Seen) => { const e = ends(i); if (e) { path.add(i); beltsAt(e.from).forEach(take); } };
+  /** From the boilers' inserters upstream: what moves items onto a tile of the path (a belt, an underground pair, an inserter). */
+  const walk = () => { walked = true;
+  for (const b of boilers) for (const i of near(b, HALF)) { const e = ends(i); if (e && Math.max(Math.abs(e.to.x - b.x), Math.abs(e.to.y - b.y)) <= 1.6) feed(i); }
+  for (let t = todo.pop(); t; t = todo.pop()) {
+    for (const q of near(t.position, /underground-belt$/.test(t.name) ? 12 : 3)) {
+      if (q === t || path.has(q)) continue;
+      const e = ends(q);
+      if (e) { if (on(t, e.to)) feed(q); continue; }
+      const v = BELTS.test(q.name) && q.direction !== undefined ? SIDE[q.direction] : undefined;
+      if (!v) continue;
+      const wide = /splitter$/.test(q.name) ? [-0.5, 0.5] : [0];
+      const pushes = wide.some((w) => on(t, { x: q.position.x + v.x + Math.abs(v.y) * w, y: q.position.y + v.y + Math.abs(v.x) * w }));
+      const dx = t.position.x - q.position.x, dy = t.position.y - q.position.y, ahead = dx * v.x + dy * v.y;
+      const under = /underground-belt$/.test(t.name) && /underground-belt$/.test(q.name) && q.direction === t.direction && Math.abs(dx * v.y - dy * v.x) < 0.5 && ahead > 0 && ahead <= 11;
+      if (pushes || under) take(q);
+    }
+  }
+  };
+  return (lost) => {
+    if (!walked) walk(); // asked about losses only: usually there are none
+    const seen = near(lost.position, 1).filter((t) => same(t, lost));
+    if (seen.some((t) => path.has(t))) return true;
+    const holds = seen.flatMap((t) => [...t.holds]);
+    if (holds.includes('coal')) return true;
+    return holds.length && !INSERTER.test(lost.name) ? false : undefined;
+  };
+}
+
 /**
  * Whether the screens and looks this agent remembers show an inserter that puts into this machine from a belt, a machine or a
  * chest that may carry fuel: its fuel arrives by itself. The one check of this kind, so that a sense of what runs by itself can replace it.
