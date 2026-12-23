@@ -4,7 +4,7 @@ import type { Bridge, Reply, Step } from './bridge.ts';
 import * as senses from './senses.ts';
 import * as build from './build.ts';
 import { pipeEnd } from './routines/pipe-route.ts';
-import { beltLine } from './belt-line.ts';
+import { beltLine, beltStakes } from './belt-line.ts';
 import { readByHand } from './by-hand.ts';
 import { readCombat } from './combat.ts';
 import { readLosses } from './losses.ts';
@@ -83,6 +83,7 @@ export const READS: SenseRead[] = [
   read('build.ts', 'dropOf', (s) => build.dropOf(s.b, s.player, sample(s, s.drill, 'burner-mining-drill')), no('drill')),
   read('build.ts', 'shoreSpots', (s) => build.shoreSpots(s.b, s.player, s.box, s.pos)),
   read('belt-line.ts', 'beltLine', (s) => beltLine(s.b, s.player, spot(s)), noBelt),
+  read('belt-line.ts', 'beltStakes', (s) => beltStakes(s.b, s.player, [{ ...spot(s), dir: null }, { ...spot(s), dir: 'north' }]), noBelt),
   read('by-hand.ts', 'readByHand', (s) => readByHand(s.b, s.player, s.box)),
   read('combat.ts', 'readCombat', (s) => readCombat(s.b, s.player)),
   read('losses.ts', 'readLosses', (s) => readLosses(s.b, s.player, [{ name: 'gun-turret', ...s.pos }])),

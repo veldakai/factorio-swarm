@@ -445,6 +445,8 @@ export type LayOptions = {
   /** The run may end by feeding a standing belt, from the side or from behind. */
   join?: boolean;
   dryRun?: boolean;
+  /** Asked with the path before anything is built: a reason holds the run back. */
+  holds?: (entities: PlanEntry[]) => Promise<string | undefined>;
   maxSeconds?: number;
   /** Aborted (rig/src/cancel.ts): the call ends within a moment as ok with what stands so far and interrupted: the reason. Default: the signal of the call it runs in. */
   signal?: AbortSignal;
@@ -522,6 +524,9 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
     missing = await lacking(h, billOf(route.entities.filter((_, i) => !stands[i])));
     if (o.dryRun) return { ok: true, ...summary() };
     if (Object.keys(missing).length) return fail(`not started: the bag is short of ${said(missing)}`);
+    // A run begun before was asked about then.
+    const held = !stands.some(Boolean) && await o.holds?.(route.entities);
+    if (held) return fail(held);
     h.looks.memory.remember('route', key, route, { tick: (await h.self()).tick, wall: now() });
     await buildParts(h, route.entities, { deadline, now, signal, into: b });
     if (b.belts_broken) return { ok: false, reason: b.stop?.reason ?? 'a standing belt is broken', ...summary() }; // a stop does not make this ok

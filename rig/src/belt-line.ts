@@ -1,7 +1,7 @@
 // Follows a belt as a player's eye does on the map: what loads it, where it ends, and which machines take from it. Read-only, charted land only.
 import type { Bridge } from './bridge.ts';
 import { CHARTED, query } from './senses.ts';
-import { shutSaid, SIDE_FEED } from './build.ts';
+import { shutSaid, SIDE_FEED, type Dir } from './build.ts';
 
 type Pos = { x: number; y: number };
 export type Count = { name: string; count: number };
@@ -63,6 +63,153 @@ end end
 return helpers.table_to_json{sides = sides, belts = #down + #up - 1, loaded_by = out(loads), also_loaded_downstream = out(later), feeds = out(feeds), ends = ends}`;
 
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []); // an empty Lua table comes as {}
+
+/** A tile a call is about to change: dir is the way the new or turned belt will run, null when the belt is taken away. */
+export type BeltChange = { x: number; y: number; dir: Dir | null; /** An underground entrance feeds no tile ahead of it. */ entrance?: boolean };
+/** feeds: machines whose inserters take from the belt; ends: its last tiles; items: what lies on it. */
+export type Downstream = { feeds: Count[]; ends: Pos[]; items: string[] };
+/** cut: a standing belt is turned or taken away, and this lies past it; other: what still reaches that part by another way.
+ *  join: the new belt feeds a standing line; brings: what the new belt would carry there. */
+export type Stakes = { cut?: Downstream & { at: Pos; other: string[] }; join?: Downstream & { at: Pos; brings: string[] } };
+
+// One walk of at most WALK belts for all the tiles of a call. A tile whose ghost says the same belt is being put back and is left out.
+const WALK = 400;
+const STAKES = `local P = game.get_player(A.player)
+` + CHARTED + `local s = P.surface
+local kinds = {'transport-belt', 'underground-belt', 'splitter'}
+local DIR = {north = 0, east = 4, south = 8, west = 12}
+local STEP = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
+local function key(x, y) return math.floor(x) .. ',' .. math.floor(y) end
+local function belt(x, y) local e = s.find_entities_filtered{type = kinds, position = {x, y}, limit = 1}[1] if e and shown(e) then return e end end
+local planned = {}
+for _, c in ipairs(A.changes) do planned[key(c.x, c.y)] = true end
+local function carried(e, into) for i = 1, e.get_max_transport_line_index() do for _, c in ipairs(e.get_transport_line(i).get_contents()) do into[c.name] = true end end end
+local function names(set) local l = {} for n in pairs(set) do l[#l + 1] = n end table.sort(l) return l end
+local budget = A.walk
+local function walk(from)
+  local seen, l, k = {}, {}, 1
+  for _, e in ipairs(from) do if not seen[e.unit_number] and budget > 0 then seen[e.unit_number] = true budget = budget - 1 l[#l + 1] = e end end
+  while l[k] do
+    local e, next = l[k], {}
+    for _, n in ipairs(e.belt_neighbours.outputs) do next[#next + 1] = n end
+    if e.type == 'underground-belt' and e.belt_to_ground_type == 'input' and e.underground_belt_neighbour then next[#next + 1] = e.underground_belt_neighbour end
+    for _, n in ipairs(next) do if budget > 0 and n.type ~= 'entity-ghost' and not seen[n.unit_number] and shown(n) then seen[n.unit_number] = true budget = budget - 1 l[#l + 1] = n end end
+    k = k + 1
+  end
+  return l, seen
+end
+local function tiles(l) local t = {} local a
+  for _, e in ipairs(l) do
+    local b, p = e.bounding_box, e.position
+    for x = math.floor(b.left_top.x + 0.1), math.ceil(b.right_bottom.x - 0.1) - 1 do for y = math.floor(b.left_top.y + 0.1), math.ceil(b.right_bottom.y - 0.1) - 1 do t[x .. ',' .. y] = true end end
+    a = a or {p.x, p.y, p.x, p.y}
+    a = {math.min(a[1], p.x), math.min(a[2], p.y), math.max(a[3], p.x), math.max(a[4], p.y)}
+  end
+  return t, a and {{a[1] - 4, a[2] - 4}, {a[3] + 4, a[4] + 4}}
+end
+local function down(l)
+  local t, area = tiles(l)
+  local feeds, done, items, ends = {}, {}, {}, {}
+  if area then for _, i in ipairs(s.find_entities_filtered{type = 'inserter', area = area}) do
+    local p = shown(i) and i.pickup_position
+    local d = p and t[key(p.x, p.y)] and i.drop_target
+    if d and shown(d) and d.unit_number and not done[d.unit_number] and not d.type:find('belt') then done[d.unit_number] = true feeds[d.name] = (feeds[d.name] or 0) + 1 end
+  end end
+  for _, e in ipairs(l) do
+    carried(e, items)
+    if #ends < 4 and #e.belt_neighbours.outputs == 0 and not (e.type == 'underground-belt' and e.belt_to_ground_type == 'input') then ends[#ends + 1] = e.position end
+  end
+  local f = {} for n, c in pairs(feeds) do f[#f + 1] = {name = n, count = c} end table.sort(f, function(a, b) return a.count > b.count end)
+  return {feeds = f, ends = ends, items = names(items)}, t, area
+end
+local cutFrom, cutTiles, joinAt, joinBelt = {}, {}, nil, nil
+local brings = {}
+for _, c in ipairs(A.changes) do
+  local x, y = math.floor(c.x) + 0.5, math.floor(c.y) + 0.5
+  local e, d = belt(x, y), c.dir and DIR[c.dir]
+  local ghost = s.find_entities_filtered{name = 'entity-ghost', position = {x, y}, limit = 1}[1]
+  local back = d and ghost and ghost.direction == d and ghost.ghost_type:find('belt')
+  if e and (not d or e.direction ~= d) then
+    cutTiles[key(x, y)] = true
+    if not d then cutFrom[#cutFrom + 1] = e
+    else for _, n in ipairs(e.belt_neighbours.outputs) do if n.type ~= 'entity-ghost' and shown(n) then cutFrom[#cutFrom + 1] = n end end end
+  end
+  if d and not back and not (e and e.direction == d) then
+    local t = belt(x + STEP[d][1], y + STEP[d][2])
+    if t and not joinBelt and not c.entrance and not planned[key(t.position.x, t.position.y)] and math.abs(t.direction - d) ~= 8 then joinBelt, joinAt = t, {x = x + STEP[d][1], y = y + STEP[d][2]} end
+  end
+  -- what the new belt would carry: what lies on it already, on a belt that runs into it, what a drill or inserter puts on it
+  if d then
+    if e then carried(e, brings) end
+    for way, v in pairs(STEP) do
+      local n = belt(x - v[1], y - v[2])
+      if n and n.direction == way and not planned[key(x - v[1], y - v[2])] then carried(n, brings) end
+    end
+    for _, m in ipairs(s.find_entities_filtered{type = {'mining-drill', 'inserter'}, area = {{x - 4, y - 4}, {x + 4, y + 4}}}) do
+      local p = shown(m) and m.drop_position
+      if p and key(p.x, p.y) == key(x, y) then
+        if m.type == 'mining-drill' then if m.mining_target then brings[m.mining_target.name] = true end
+        else
+          local from = m.pickup_target
+          if from and shown(from) and from.type == 'furnace' then for _, it in ipairs(from.get_output_inventory().get_contents()) do brings[it.name] = true end
+          elseif from and shown(from) and from.type == 'assembling-machine' and from.get_recipe() then for _, it in ipairs(from.get_recipe().products) do brings[it.name] = true end end
+        end
+      end
+    end
+  end
+end
+local out = {asked = true}
+if #cutFrom > 0 then
+  local l, seen = walk(cutFrom)
+  local cut, t, area = down(l)
+  if #cut.feeds > 0 then
+    local other = {}
+    for _, e in ipairs(l) do for _, n in ipairs(e.belt_neighbours.inputs) do
+      if n.type ~= 'entity-ghost' and not seen[n.unit_number] and shown(n) and not cutTiles[key(n.position.x, n.position.y)] then carried(n, other) end
+    end end
+    for _, m in ipairs(s.find_entities_filtered{type = 'mining-drill', area = area}) do
+      local p = shown(m) and m.drop_position
+      if p and t[key(p.x, p.y)] and not cutTiles[key(p.x, p.y)] and m.mining_target then other[m.mining_target.name] = true end
+    end
+    local first
+    for _, c in ipairs(A.changes) do if cutTiles[key(c.x, c.y)] then first = {x = c.x, y = c.y} break end end
+    cut.other, cut.at = names(other), first
+    out.cut = cut
+  end
+end
+if joinBelt and next(brings) then
+  local join = down((walk({joinBelt})))
+  join.at, join.brings = joinAt, names(brings)
+  if #join.feeds > 0 and #join.items > 0 then out.join = join end
+end
+return helpers.table_to_json(out)`;
+
+/** Who lives on the belts a call is about to change. Read-only: what a player sees by following the belt on the map. */
+export async function beltStakes(b: Bridge, player: string, changes: BeltChange[]): Promise<Stakes> {
+  if (!changes.length) return {};
+  const r = await query(b, STAKES, { player, changes, walk: WALK });
+  if (r?.asked !== true) throw new Error('the belt read gave nothing');
+  const side = (d: any) => ({ ...d, feeds: list<Count>(d.feeds), ends: list<Pos>(d.ends), items: list<string>(d.items) });
+  return {
+    ...(r.cut ? { cut: { ...side(r.cut), other: list<string>(r.cut.other) } } : {}),
+    ...(r.join ? { join: { ...side(r.join), brings: list<string>(r.join.brings) } } : {}),
+  };
+}
+
+/** The warning in words, or undefined when nobody is left without: another supply of the same stuff still reaches them, or the join brings nothing new. */
+export function stakesText(s: Stakes): string | undefined {
+  const at = (p: Pos) => `${p.x}, ${p.y}`;
+  const who = (d: Downstream) => `it feeds ${d.feeds.slice(0, 5).map((f) => `${f.count} ${f.name}`).join(', ')}${d.ends.length ? `, end at ${d.ends.map(at).join(' and ')}` : ''}`;
+  const out: string[] = [];
+  const c = s.cut;
+  if (c?.feeds.length && !(c.items.length ? c.items.some((n) => c.other.includes(n)) : c.other.length)) {
+    out.push(`machines live on the belt at ${at(c.at)} past this tile: ${who(c)}, ${c.items.length ? `carries ${c.items.join(', ')}` : 'nothing lies on it now'}. They would get nothing from it any more. The way out: keep it running and put a splitter on that tile, then take your branch off one output`);
+  }
+  const j = s.join;
+  const news = j ? j.brings.filter((n) => !j.items.includes(n)) : [];
+  if (j?.feeds.length && news.length) out.push(`this puts ${news.join(', ')} onto the belt at ${at(j.at)}, which carries ${j.items.join(', ')}: ${who(j)}. The way out: give ${news.join(', ')} a belt of its own`);
+  return out.length ? out.join('. Also ') : undefined;
+}
 /** The belt line through a tile, or undefined when no belt is there. */
 export async function beltLine(b: Bridge, player: string, at: Pos): Promise<BeltLine | undefined> {
   const r = await query(b, LINE, { player, x: at.x, y: at.y });

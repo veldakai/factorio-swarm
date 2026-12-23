@@ -43,7 +43,7 @@ import { nestTool } from './nest-tool.ts';
 import { repairTool } from './repair.ts';
 import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands } from './hands-guard.ts';
 import { seenLying, SEEN_MS } from './seen-lying.ts';
-import { beltLine, lineText, type BeltLine } from '../../rig/src/belt-line.ts';
+import { beltLine, beltStakes, lineText, stakesText, type BeltChange, type BeltLine } from '../../rig/src/belt-line.ts';
 import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
 import { nearTarget } from './near.ts';
@@ -518,7 +518,7 @@ export const mine: Tool = changing({
     'Returns what was added to your inventory. Fails with "not found", "not selectable" (something covers it), "out of reach" or "timeout". Ore tiles stay after mining; trees and rocks vanish. ' +
     'Mining one thing is slow work: for more than a couple of items use gather, which does the walking and the mining of many tiles in one call.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "iron-ore" or "tree-01".' }, x, y }),
-  run: (h, i) => guardingPower(h, i.name as string, { x: i.x as number, y: i.y as number }, () => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } })),
+  run: (h, i) => guardingPower(h, 'mine', i.name as string, { x: i.x as number, y: i.y as number }, () => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } })),
 }, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust an ore tile: its amount and the patch change
 
 /** Slack on top of a routine's own cap in deadlineSeconds: a routine may end a little after its limit (a walk or a look in progress). */
@@ -688,7 +688,11 @@ export const place: Tool = changing({
     if (off) return { ok: false, reason: off };
     const pos = { x: i.x as number, y: i.y as number };
     const act = () => placeMakingRoom(h, i.item as string, pos, i.direction as (typeof DIRS)[number] | undefined);
-    return BELTLIKE.test(String(i.item)) ? guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.item), pos), act) : act();
+    if (!BELTLIKE.test(String(i.item))) return act();
+    const dir = i.direction as BeltChange['dir'] | undefined;
+    const users = dir ? await tellUsers(h, 'place', i, ownTiles(String(i.item), pos).map((q) => ({ ...q, dir }))) : {};
+    if (users.reason) return { ok: false, reason: users.reason };
+    return told(await guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.item), pos), act), users);
   },
 }, ['inventory', 'around', 'at']); // map and richness left: charted ore patches and ore amounts do not change by building
 
@@ -696,13 +700,15 @@ export const rotate: Tool = changing({
   name: 'rotate',
   description:
     'Turn a building so that it faces a direction (hovers it and presses R until it does). Stand within about 10 tiles of it first (walk_to). ' +
-    'Use it to fix a belt, inserter or drill that was placed facing the wrong way. An inserter picks up from the side you give and drops on the opposite one: to make it carry north, give south. Fails with "cannot be rotated", "out of reach" or "did not turn (blocked by a neighbour?)".',
+    'Use it to fix a belt, inserter or drill that was placed facing the wrong way. An inserter picks up from the side you give and drops on the opposite one: to make it carry north, give south. Fails with "cannot be rotated", "out of reach" or "did not turn (blocked by a neighbour?)". Before a belt that machines live on is turned, or faced into a line with other items, it says so; the same call again acts.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y, direction }),
   run: async (h, i) => {
     const d = i.direction as (typeof DIRS)[number];
     const pos = { x: i.x as number, y: i.y as number };
     const act = () => h.rotateEntity({ name: i.name as string, position: pos }, d);
-    const r = BELTLIKE.test(String(i.name)) ? await guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.name), pos), act) : await act();
+    const users = BELTLIKE.test(String(i.name)) ? await tellUsers(h, 'rotate', i, ownTiles(String(i.name), pos).map((q) => ({ ...q, dir: d }))) : {};
+    if (users.reason) return { ok: false, reason: users.reason };
+    const r = BELTLIKE.test(String(i.name)) ? told(await guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.name), pos), act), users) : await act();
     // agents turned a whole row the wrong way twice: say in words what the direction means for an inserter
     return r.ok && /inserter$/.test(i.name as string) ? { ...r, carries: opposite(d), note: `it picks up from the ${d} side and drops on the ${opposite(d)} side; wrong way round? rotate it to ${opposite(d)}` } : r;
   },
@@ -727,12 +733,35 @@ async function feedsPower(h: Hands, name: string, p: { x: number; y: number }): 
   powerAsked.set(key, Date.now());
   return `not taken away yet: it belongs to the belt that keeps the BOILERS burning (${lineText(line)}). Without it the electricity goes. Put the replacement in place first; to take it all the same, call again`;
 }
+/** Who lives on a belt is told before it is cut, turned or given other items: the same call again within this time acts. */
+const USERS_AGAIN_MS = 2 * 60_000;
+const usersAsked = new WeakMap<object, Map<string, number>>();
+type Told = { reason?: string; unchecked?: true };
+async function tellUsers(h: Hands, call: string, args: unknown, changes: BeltChange[]): Promise<Told> {
+  const via = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } } | undefined)?.p;
+  if (!changes.length || !via?.bridge || !via.name) return {};
+  const asked = usersAsked.get(via.bridge) ?? new Map<string, number>();
+  usersAsked.set(via.bridge, asked);
+  const key = `${call} ${JSON.stringify(args)}`;
+  if (Date.now() - (asked.get(key) ?? -Infinity) <= USERS_AGAIN_MS) return {};
+  let text: string | undefined;
+  try { text = stakesText(await beltStakes(via.bridge, via.name, changes)); } catch { return { unchecked: true }; }
+  if (!text) return {};
+  asked.set(key, Date.now());
+  return { reason: `not done yet: ${text}. To do it all the same, make the same call again within 2 minutes` };
+}
+const UNTOLD = 'the belt could not be followed: who lives on it was not checked';
+const told = (r: ToolResult, u: Told): ToolResult => (u.unchecked ? { ...r, note: [(r as { note?: string }).note, UNTOLD].filter(Boolean).join('; ') } : r);
+
 /** Every tool that takes a building away goes through this: it asks once for the boilers' sake; a check that fails lets the removal go on and says so. */
-async function guardingPower(h: Hands, name: string, p: { x: number; y: number }, act: () => Promise<ToolResult>): Promise<ToolResult> {
+async function guardingPower(h: Hands, call: string, name: string, p: { x: number; y: number }, act: () => Promise<ToolResult>): Promise<ToolResult> {
   let ask: string | undefined, unchecked = false;
+  const asked = powerAsked.has(`${name}@${p.x},${p.y}`); // told about the boilers already: not asked a second time about the same belt
   try { ask = await feedsPower(h, name, p); } catch { unchecked = true; }
   if (ask) return { ok: false, reason: ask };
-  const r = await act();
+  const users = asked || !BELTLIKE.test(name) ? {} : await tellUsers(h, call, { name, ...p }, ownTiles(name, p).map((q) => ({ ...q, dir: null })));
+  if (users.reason) return { ok: false, reason: users.reason };
+  const r = told(await act(), users);
   return unchecked ? { ...r, note: 'the belt could not be checked: whether this fed the boilers is not known. Look at the boilers' } : r;
 }
 
@@ -740,9 +769,9 @@ export const pickUpEntity: Tool = changing({
   name: 'pick_up_entity',
   description:
     'Pick up a building (hold the mining button on it): it goes back to your inventory with everything inside it. Use it to undo a misplaced belt, inserter or machine, or to help take a build down. ' +
-    'Fails with "not found" or "cannot be picked up".',
+    'Fails with "not found" or "cannot be picked up". Before a belt that feeds machines is taken away it says who lives on it; the same call again acts.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y }),
-  run: (h, i) => guardingPower(h, i.name as string, { x: i.x as number, y: i.y as number }, () => h.pickUpEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } })),
+  run: (h, i) => guardingPower(h, 'pick_up_entity', i.name as string, { x: i.x as number, y: i.y as number }, () => h.pickUpEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } })),
 }, ['inventory', 'around', 'at']);
 
 export const placeInserterTool: Tool = checkingPower(changing({
@@ -835,7 +864,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     'Checks everything first (names, free ground, items in your bag, entries overlapping each other) and starts only when all of it can be built, unless partial is true. ' +
     `Then walks, clears up to ${MAX_CLEAR} trees and rocks, builds, sets recipes and checks each one. What already stands right is skipped and a wrong direction is turned, so call it again with the same list to finish a plan. ` +
     'It never replaces what stands in the way: that is reported. Positions are entity centres in tiles: an entity with an even side sits on a whole number on that axis and one with an odd side on .5 (others are moved and listed in moved), e.g. relative to the anchor: burner drill (10,0) south, inserter (10.5,2.5) north, furnace (11,4). ' +
-    'Returns placed (counts by name), already_there, turned, cleared, failed (each with its reason), missing (items you lack), warnings (poles too far apart to join) and move_by (a nearby shift of the whole plan that fits).',
+    'Returns placed (counts by name), already_there, turned, cleared, failed (each with its reason), missing (items you lack), warnings (poles too far apart to join) and move_by (a nearby shift of the whole plan that fits). A belt entry that would cut a belt machines live on, or join other items into one, is first only told; the same call again builds.',
   input_schema: schema({
     entities: loose({
       type: 'array', description: 'What to build, for example {"name": "stone-furnace", "x": 10, "y": 4} or {"name": "transport-belt", "x": 12.5, "y": 4.5, "direction": "south"}.',
@@ -868,6 +897,10 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     if (fed) return { ok: false, reason: `not built: the electric drill at ${fed.x}, ${fed.y} would drop straight into a furnace, which then wants coal by hand for ever. The owner's rule: electric drills face an ore belt, the belt runs to one central smelting array where coal comes by belt too` };
     const off = await offTheDrawing(h, pe.filter((e) => /furnace$/.test(e.name)).map((e) => ({ x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) })));
     if (off) return { ok: false, reason: off };
+    const changes = (planEntries(i) as (PlanEntry & { direction?: BeltChange['dir']; underground?: string })[]).filter((e) => BELTLIKE.test(e.name))
+      .flatMap((e) => ownTiles(e.name, { x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) }).map((q) => ({ ...q, dir: e.direction ?? 'north' as const, ...(e.underground === 'input' ? { entrance: true } : {}) })));
+    const users = i.dry_run === true ? {} : await tellUsers(h, 'build_plan', i, changes);
+    if (users.reason) return { ok: false, reason: users.reason };
     const r = await buildPlan(planHands(h), { entities: planEntries(i), anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, ...ctx });
     if (r.placed.length) {
       try { // like the place tool: the agent knows its own buildings before it has hovered them
@@ -883,7 +916,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
       ...(r.rotated.length ? { turned: names(r.rotated) } : {}), ...(some(r.clear) ? { [r.started ? 'cleared' : 'would_clear']: r.clear } : {}),
       ...(list.length ? { failed: list.map((f) => ({ name: f.name, at: pos1(f.position), reason: f.reason })) } : {}), ...(omitted ? { failed_not_listed: omitted } : {}),
       ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}), ...(r.warnings ? { warnings: r.warnings } : {}), ...(r.side_feeds ? { side_feeds: r.side_feeds } : {}), ...(r.moved ? { moved: r.moved.map((m) => ({ name: m.name, asked: pos1(m.asked), at: pos1(m.at) })) } : {}),
-      ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next ? { next: r.next } : {}), seconds: r.seconds,
+      ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next ? { next: r.next } : {}), seconds: r.seconds, ...(users.unchecked ? { note: UNTOLD } : {}),
     } as ToolResult;
   },
 }, ['inventory', 'around', 'at']); // builds, turns and sets recipes; ore and map facts are unchanged
@@ -901,7 +934,7 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
     `Lay a belt from one tile to another that finds its own way over charted land (up to ${MAX_RUN} tiles): few turns, round water, cliffs, buildings, trees and ore patches (drills go there), and with undergrounds true under a belt, pipe or other gap of up to 4 tiles. ` +
     'Looks at the land on the map, chooses the path, checks your bag for all of it, then builds and reads every tile back. Use lay_belt for a short straight run on open ground. ' +
     'Both end tiles must be free, and it feeds no standing belt: with join true the last belt may face one and feed it from the side or from behind (the result says which, in joined). With dry_run true it only says the length, what it needs and what is missing. ' +
-    'Call it again with the same ends to finish or repair a run. Returns tiles, turns, needs, placed, end (the last tile and the way it faces). Fails with "the last tile X,Y is taken", "no way for a belt" or "the bag is short of".',
+    'Call it again with the same ends to finish or repair a run. Returns tiles, turns, needs, placed, end (the last tile and the way it faces). Fails with "the last tile X,Y is taken", "no way for a belt" or "the bag is short of". A join that would put other items on a line machines live on is first only told; the same call again does it.',
   input_schema: schema({
     from_x: { type: 'number', description: 'World x of the first belt tile.' }, from_y: { type: 'number', description: 'World y of the first belt tile.' },
     to_x: { type: 'number', description: 'World x of the last belt tile.' }, to_y: { type: 'number', description: 'World y of the last belt tile.' },
@@ -916,12 +949,17 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
   deadlineSeconds: () => ROUTE_MAX_SECONDS + DEADLINE_MARGIN_SECONDS,
   watch: chatOrDeath(interrupted),
   async run(h, i, ctx) {
-    const r = await layRoute(routeHands(h), {
+    let users: Told = {};
+    const holds = i.join === true ? async (list: PlanEntry[]) => {
+      users = await tellUsers(h, 'route_belt', i, list.flatMap((e) => ownTiles(e.name, e).map((q) => ({ ...q, dir: e.direction ?? 'north' as const, ...(e.underground === 'input' ? { entrance: true } : {}) }))));
+      return users.reason;
+    } : undefined;
+    const r = await layRoute(routeHands(h), { holds,
       from: { x: i.from_x as number, y: i.from_y as number }, to: { x: i.to_x as number, y: i.to_y as number }, underground: i.undergrounds === true, dryRun: i.dry_run === true, join: i.join === true,
       ...(i.end_direction === 'any' ? {} : { endDirection: i.end_direction as (typeof DIRS)[number] }), ...ctx,
     });
     const { failed, already, end, endDirection, cleared, ...rest } = r;
-    return { ...rest, ...(i.dry_run === true ? { dry_run: true } : {}), already_there: already, ...(end ? { end: { ...end, faces: endDirection } } : {}), ...(Object.keys(cleared).length ? { cleared } : {}), ...failedOut(failed) } as ToolResult;
+    return { ...rest, ...(i.dry_run === true ? { dry_run: true } : {}), already_there: already, ...(end ? { end: { ...end, faces: endDirection } } : {}), ...(Object.keys(cleared).length ? { cleared } : {}), ...failedOut(failed), ...(users.unchecked ? { note: UNTOLD } : {}) } as ToolResult;
   },
 }, ['inventory', 'around', 'at']);
 

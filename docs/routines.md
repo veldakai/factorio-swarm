@@ -729,6 +729,20 @@ log). A unit test checks the entity fields the Lua reads against the game's API 
 who has walked away, or who works from the map view, is not recognised and is put back. The team board is not consulted.
 `build_assemblers` is never ok while `belts_broken` is set.
 
+**Who lives on a belt is told first** (`beltStakes` in `rig/src/belt-line.ts`; checked once in a game with `rotate`).
+`place`, `rotate`, `pick_up_entity` and `mine` of a belt, `build_plan`, and `route_belt` with `join` follow the belt
+(one walk of at most 400 belts a call) before they act. The first call does nothing and says why; the same call again
+within 2 minutes does it. This is a warning, not a ban.
+
+| The call would | The answer names |
+|---|---|
+| turn or take away a belt, and machines past it would get nothing any more | the machines, the end, the items; the way out is a splitter on that tile |
+| feed a standing line with an item it does not carry | the items, the line's machines and end |
+
+No warning when no inserter feeds a machine from that part, when a drill or another belt still brings the same item, or
+when the belt is put back where its ghost stands. When the belt cannot be followed the call goes on and says so in `note`.
+`lay_belt` and `clear_belt` are not covered.
+
 A `clear_belt` that leaves the belt open is ok false and names the `lay_belt` or `place` call that closes it.
 
 `layBelt(from, to)` (tool `lay_belt`) and `placeInserter` (tool `place_inserter`) are single procedures in `rig/src/build.ts`.
