@@ -445,7 +445,7 @@
           "title": "A look at a far place on the map arrives",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "committed; landing runs checks"
+          "note": "reviewing d0e48c8: far map targets by zoom out/drag/zoom back"
         },
         {
           "id": "plan-carries",
