@@ -85,7 +85,7 @@ test('the sense the fake answers is the pipes one', () => assert.match(PIPES, /c
 
 test('a partial result says how many tiles are left and where the same call goes on', async () => {
   const w = world(), r = await layPipe(w.h, { ...RUN, build: w.builder(10) });
-  assert.ok(r.ok && r.next, JSON.stringify(r));
+  assert.ok(!r.ok && r.next && /^\d+ of \d+ parts stand, \d+ missing: time ran out/.test(r.reason), JSON.stringify(r));
   assert.match(r.next, /^time ran out, \d+ tiles left: call route_pipe again with the same ends, it goes on from \d+,0$/);
   const [, left, x] = r.next.match(/(\d+) tiles left.*from (\d+),0/)!;
   assert.equal(Number(left) + Number(x), 120);
@@ -100,7 +100,7 @@ test('a long run is pairs: the dry run says the surface tiles, and no stretch wa
 
 test('a teammate water pipe laid across between two calls is not joined: a new way goes round it', async () => {
   const w = world(), first = await layPipe(w.h, { ...RUN, build: w.builder(10) });
-  assert.ok(first.ok && first.next, JSON.stringify(first));
+  assert.ok(!first.ok && first.next, JSON.stringify(first));
   w.pipes('water', ...column(80));
   const r = await layPipe(w.h, { ...RUN, build: w.builder(999) });
   assert.ok(r.ok && !r.next, JSON.stringify(r));
@@ -112,7 +112,7 @@ test('a teammate water pipe laid across between two calls is not joined: a new w
 
 test('a foreign pipe already joined to the line stops the call and is named', async () => {
   const w = world(), first = await layPipe(w.h, { ...RUN, build: w.builder(1) });
-  assert.ok(first.ok, JSON.stringify(first));
+  assert.ok(!first.ok && first.next, JSON.stringify(first));
   w.pipes('water', P(0, 1), P(0, 2));
   const r = await layPipe(w.h, { ...RUN, build: w.builder(999) });
   assert.ok(!r.ok && /holding water at 0,1.*not of this line/.test(r.reason), JSON.stringify(r));
@@ -120,7 +120,7 @@ test('a foreign pipe already joined to the line stops the call and is named', as
 
 test('a wall of foreign pipe too wide to pass is named', async () => {
   const w = world(), first = await layPipe(w.h, { ...RUN, build: w.builder(1) });
-  assert.ok(first.ok, JSON.stringify(first));
+  assert.ok(!first.ok && first.next, JSON.stringify(first));
   for (let x = 60; x <= 75; x++) for (let y = -90; y <= 90; y++) w.pipes('water', P(x, y));
   const r = await layPipe(w.h, { ...RUN, build: w.builder(999) });
   assert.ok(!r.ok && /the pipe.* holding water at \d+,-?\d+ is across the way/.test(r.reason), JSON.stringify(r));
@@ -129,7 +129,7 @@ test('a wall of foreign pipe too wide to pass is named', async () => {
 for (const limit of [3, 10, 11]) {
   test(`with no remembered path the half-laid line of ${limit} pieces is followed and finished`, async () => {
     const w = world(), first = await layPipe(w.h, { ...RUN, build: w.builder(limit) });
-    assert.ok(first.ok && first.next, JSON.stringify(first));
+    assert.ok(!first.ok && first.next, JSON.stringify(first));
     const had = w.at.size;
     lost(w);
     const r = await layPipe(w.h, { ...RUN, build: w.builder(999) });

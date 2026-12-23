@@ -2,7 +2,7 @@
 // builds what place is asked for, so what counts is what stands afterwards.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestStand, buildPlan, poleGaps, MAX_CLEAR, MAX_ENTRIES, MAX_FAILS_IN_A_ROW, planOverlaps, planSeconds, MAX_MOVED, workOrder, type PlanEntry, type PlanHands } from '../../src/routines/build-plan.ts';
+import { bestStand, buildPlan, IDLE_MS, poleGaps, MAX_CLEAR, MAX_ENTRIES, MAX_FAILS_IN_A_ROW, planOverlaps, planSeconds, MAX_MOVED, workOrder, type PlanEntry, type PlanHands } from '../../src/routines/build-plan.ts';
 import { boxAt, DIR_NUM, snap, type Dir, type Proto } from '../../src/build.ts';
 import { clickable, clickBox } from '../../src/player.ts';
 import { Cancelled, STOP_WORDS, type StopReason } from '../../src/cancel.ts';
@@ -70,6 +70,27 @@ function world(o: { bag?: Record<string, number>; ents?: Ent[]; over?: (h: any, 
 }
 const belts = (n: number, y = 0.5): PlanEntry[] => Array.from({ length: n }, (_, k) => ({ name: 'transport-belt', x: k + 0.5, y, direction: 'east' as const }));
 const ent = (name: string, x: number, y: number, dir: Dir = 'north', more: Partial<Ent> = {}): Ent => ({ name, type: TYPES[name][0], x, y, dir: DIR_NUM[dir], ...more });
+
+test('an entry in reach is built from where the body stands, although that is no spot to choose (a building against the body)', async () => {
+  const w = world({ bag: { 'transport-belt': 1 } });
+  w.st.pos = P(2.9, 0.5);
+  w.st.ents.push(ent('stone-furnace', 3.8, 0.5));
+  const r = await buildPlan(w.h, { entities: [{ name: 'transport-belt', x: 0.5, y: 2.5, direction: 'east' }] });
+  assert.deepEqual([r.ok, w.did('walk').length, w.did('place').length], [true, 0, 1], JSON.stringify(r));
+});
+
+test('a walk that gets nowhere is tried twice, then that entry is left out with the reason and the next ones are built', async () => {
+  const w = world({ bag: { 'transport-belt': 2 }, over: () => ({ walkTo: async () => ({ ok: false, reason: 'stuck' }) }) });
+  const r = await buildPlan(w.h, { entities: [{ name: 'transport-belt', x: 1.5, y: 0.5 }, { name: 'transport-belt', x: 40.5, y: 0.5 }] });
+  assert.deepEqual([r.ok, r.placed.length, r.failed.map((f) => [f.index, f.reason]), r.left], [false, 1, [[1, 'stuck']], 0], JSON.stringify(r));
+});
+
+test('with no part placed and no step made for 10 s the call ends', async () => {
+  let t = 0;
+  const w = world({ bag: { 'transport-belt': 3 }, over: () => ({ walkTo: async () => { t += IDLE_MS / 2; return { ok: false, reason: 'stuck' }; } }) });
+  const r = await buildPlan(w.h, { entities: [40, 41, 42].map((x) => ({ name: 'transport-belt', x: x + 0.5, y: 0.5 })), now: () => t });
+  assert.ok(!r.ok && /no part placed and no step made for 10 s/.test(r.reason) && t <= IDLE_MS, JSON.stringify([t, r]));
+});
 
 test('build_plan: a belt into the side of an underground of the plan is built as asked and said', async () => {
   const w = world({ over: (h: any) => { const raw = h.bridge.raw; return { bridge: { raw: async (r: any) => (r.code.includes("type = {'transport-belt', 'underground-belt'}, position") ? { ok: true, result: '{}' } : raw(r)) } }; } });

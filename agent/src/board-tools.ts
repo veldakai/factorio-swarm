@@ -415,6 +415,9 @@ export const ORDER_REPEAT_MS = 10 * 60_000;
 /** Calls that are fine to repeat, or are the report itself. */
 const MAY_REPEAT = /^(board_|look_|walk_|(close_gui|finish_task|insert_into|take_from|feed_lab|put_in_slot|refuel_round|fight|gather|mine|wait_until|chat|craft)$)/;
 
+/** A build result whose list of what it placed is there and empty. */
+const builtNothing = (placed: unknown): boolean => typeof placed === 'object' && placed !== null && !Object.keys(placed).length;
+
 /**
  * The same tools, with a NOW order in view: finish_task that names an open order's plan id reports it, and a world-changing call that
  * succeeds a second time with the same arguments while an order is open carries the hint to report it. Remembered per run only.
@@ -436,6 +439,8 @@ function followsOrders(reg: ToolRegistry, board: Board, agent: string): ToolRegi
         for (const p of open) if (named.has(p.id)) await board.report(p.id, agent, i.status === 'done' ? 'done' : 'failed', String(i.reason)).catch(() => undefined);
         return r;
       }
+      // a dry run, a call with more to do and a call that built nothing are no sign that the order is done
+      if (i.dry_run === true || r.next || builtNothing(r.placed)) return r;
       const ids = open.map((p) => p.id).join(', ');
       // a reworded reason does not make it another call
       const key = `${ids} ${tool.name} ${JSON.stringify({ ...i, reason: undefined })}`, last = did.get(key);

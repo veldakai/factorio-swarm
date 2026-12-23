@@ -45,7 +45,7 @@ test('a pumpjack is joined to a refinery over 125 tiles', async (t) => {
   t.diagnostic('dry ' + JSON.stringify(dry));
   assert.ok(dry.ok && !dry.missing, JSON.stringify(dry));
   let r = await layPipe(hands, { from, to });
-  for (let i = 0; i < 2 && r.ok && r.next; i++) r = await layPipe(hands, { from, to });
+  for (let i = 0; i < 2 && !r.ok && r.next; i++) r = await layPipe(hands, { from, to });
   t.diagnostic(JSON.stringify(r));
   assert.ok(r.ok && !r.next, JSON.stringify(r));
   assert.equal(r.from_end?.joined[0]?.name, 'pumpjack');
@@ -93,7 +93,7 @@ test('a line stopped half way goes on round a water pipe laid across it meanwhil
     return true`);
   await settle(1500);
   let r = await layPipe(hands, { from, to });
-  for (let i = 0; i < 3 && r.ok && r.next; i++) r = await layPipe(hands, { from, to });
+  for (let i = 0; i < 3 && !r.ok && r.next; i++) r = await layPipe(hands, { from, to });
   t.diagnostic(JSON.stringify(r));
   assert.ok(r.ok && !r.next, JSON.stringify(r));
   await settle(3000);
@@ -101,4 +101,33 @@ test('a line stopped half way goes on round a water pipe laid across it meanwhil
     return f(${o.x + 126}, ${o.y + 1}) .. ',' .. f(${o.x + 90}, ${o.y - 6}) .. ',' .. f(${o.x + 5}, ${o.y + 1})`);
   t.diagnostic('fluids tank,water line,start: ' + read);
   assert.equal(read, 'crude-oil,water,crude-oil');
+});
+
+test('from an offshore pump with a boiler against the body, the pipe is laid from where the body stands', async (t) => {
+  const home = await arena(truth, { x: 0, y: 24 });
+  const o = { x: Math.floor(home.x), y: Math.floor(home.y) };
+  await truth(`local s = P.surface
+    s.request_to_generate_chunks({${o.x - 30}, ${o.y + 70}}, 6) s.force_generate_chunk_requests()
+    P.force.research_all_technologies()
+    P.force.chart(s, {{${o.x - 150}, ${o.y - 60}}, {${o.x + 80}, ${o.y + 200}}})
+    local tiles = {}
+    for x = ${o.x - 90}, ${o.x + 20} do for y = ${o.y - 12}, ${o.y + 150} do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(tiles)
+    for _, e in ipairs(s.find_entities_filtered{area = {{${o.x - 90}, ${o.y - 12}}, {${o.x + 20}, ${o.y + 150}}}}) do if e.type ~= 'character' then e.destroy() end end
+    tiles = {}
+    for x = ${o.x - 9}, ${o.x - 1} do for y = ${o.y - 7}, ${o.y + 4} do tiles[#tiles + 1] = {name = 'water', position = {x, y}} end end s.set_tiles(tiles)
+    s.create_entity{name = 'offshore-pump', position = {${o.x + 0.5}, ${o.y - 1.5}}, direction = defines.direction.north, force = P.force}
+    s.create_entity{name = 'boiler', position = {${o.x + 3.5}, ${o.y - 2}}, force = P.force}
+    s.create_entity{name = 'boiler', position = {${o.x + 6.5}, ${o.y - 2}}, force = P.force}
+    P.teleport({${o.x + 3.3}, ${o.y - 0.8}})
+    P.insert{name = 'pipe', count = 200} P.insert{name = 'pipe-to-ground', count = 60}
+    return true`);
+  await settle(1500);
+  const from = { x: o.x + 0.5, y: o.y + 0.5 }, to = { x: o.x - 74.5, y: o.y + 138.5 };
+  const count = () => truth(`return #P.surface.find_entities_filtered{name = {'pipe', 'pipe-to-ground'}, area = {{${o.x - 90}, ${o.y - 12}}, {${o.x + 20}, ${o.y + 150}}}}`);
+  let r = await layPipe(hands, { from, to });
+  t.diagnostic('first ' + JSON.stringify(r));
+  assert.ok((await count()) > 0, 'the first call built something: ' + JSON.stringify(r));
+  for (let i = 0; i < 2 && !r.ok && r.next; i++) { r = await layPipe(hands, { from, to }); t.diagnostic(JSON.stringify(r)); }
+  assert.ok(r.ok && !r.next, JSON.stringify(r));
+  assert.equal(await count(), Object.values(r.needs!).reduce((a, b) => a + b, 0));
 });

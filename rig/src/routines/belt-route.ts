@@ -9,7 +9,7 @@ import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, query, type Box, type Pos } from '../senses.ts';
 import { beltsAt, centre, DIR_NUM, DIRS, dirOf, laneIn, NOT_CHARTED, opposite, protos, tileOf, vec, type BeltAt, type Dir } from '../build.ts';
 import type { Mend } from './belt-guard.ts';
-import { buildPlan, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
+import { buildPlan, IDLE_MS, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
 
 export const ROUTE_BELT = { name: 'route_belt', version: 4 } as const;
 export const BELT = 'transport-belt', UNDER = 'underground-belt';
@@ -391,6 +391,7 @@ export function parts(list: PlanEntry[], size = MAX_ENTRIES): PlanEntry[][] {
 }
 
 export type Built = Mend & {
+  /** When a part last stood (leaveOut). */ builtAt?: number;
   placed: Record<string, number>; already: number; turned: number; failed: Problem[]; cleared: Record<string, number>;
   /** Why it stopped before the end; null when all of it stands. */
   /** interrupted: the call was stopped, and why. */
@@ -399,7 +400,7 @@ export type Built = Mend & {
 const add = (to: Record<string, number>, from: Record<string, number>) => { for (const [k, n] of Object.entries(from)) to[k] = (to[k] ?? 0) + n; };
 
 /** Builds a list of any length in order, part by part, with buildPlan. Stops at the first part that does not stand in full. */
-export async function buildParts(h: PlanHands, list: PlanEntry[], o: { deadline: number; now: () => number; signal?: AbortSignal; into?: Built; size?: number }): Promise<Built> {
+export async function buildParts(h: PlanHands, list: PlanEntry[], o: { deadline: number; now: () => number; signal?: AbortSignal; into?: Built; size?: number; /** A part that cannot be built is left out (into failed) and the others are built. */ leaveOut?: boolean }): Promise<Built> {
   const b: Built = o.into ?? { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
   const signal = o.signal ?? runningSignal();
   const stopped = (why: StopReason) => { b.stop = { why: 'interrupted', reason: STOP_WORDS[why], interrupted: why }; return b; };
@@ -407,13 +408,21 @@ export async function buildParts(h: PlanHands, list: PlanEntry[], o: { deadline:
     if (signal?.aborted) return stopped(stopReason(signal)!);
     const left = (o.deadline - o.now()) / 1000;
     if (left < 5) { b.stop = { why: 'time', reason: 'time ran out' }; return b; }
-    const r: PlanResult = await buildPlan(h, { entities: part, maxSeconds: left, now: o.now, ...(signal ? { signal } : {}) });
+    const began = o.now();
+    const r: PlanResult = await buildPlan(h, { entities: part, maxSeconds: Math.min(left, 30 + 2 * part.length), now: o.now, ...(o.leaveOut ? { partial: true, tries: 2 } : {}), ...(signal ? { signal } : {}) });
     add(b.placed, billOf(r.placed)); add(b.cleared, r.started ? r.clear : {});
     b.already += r.already.length; b.turned += r.rotated.length; b.failed.push(...r.failed);
     if (r.belts_repaired) (b.belts_repaired ??= []).push(...r.belts_repaired);
     if (r.belts_broken) (b.belts_broken ??= []).push(...r.belts_broken);
     if (r.ok && r.interrupted) return stopped(r.interrupted);
+    if (!r.ok && o.leaveOut && !r.belts_broken && /^\d+ of \d+ entries (were not|cannot be) built$/.test(r.reason)) {
+      // parts left out one after another, with none standing for a while: the call ends
+      if (r.placed.length || r.already.length) b.builtAt = o.now();
+      else if (o.now() - (b.builtAt ??= began) >= IDLE_MS) { b.stop = { why: 'failed', reason: `no part placed for ${IDLE_MS / 1000} s` }; return b; }
+      continue;
+    }
     if (!r.ok) { b.stop = { why: /^timeout/.test(r.reason) ? 'time' : 'failed', reason: r.reason }; return b; }
+    b.builtAt = o.now();
     if (r.next) { b.stop = { why: 'time', reason: 'time ran out' }; return b; }
   }
   return b;
@@ -460,7 +469,9 @@ export type Joined = { name: string; x: number; y: number; from: 'behind' | 'sid
 export const JOINED = `local P = game.get_player(A.player)
 ${CHARTED}local e = P.surface.find_entities_filtered{area = {{A.x + 0.1, A.y + 0.1}, {A.x + 0.9, A.y + 0.9}}, type = {'transport-belt', 'underground-belt', 'splitter'}}[1]
 return helpers.table_to_json(e and shown(e) and {name = e.name, direction = e.direction} or {})`;
-export type LayResult = ({ ok: true; interrupted?: StopReason; next?: string } & LaySummary) | ({ ok: false; reason: string } & LaySummary);
+export type LayResult = ({ ok: true; interrupted?: StopReason; next?: string } & LaySummary) | ({ ok: false; reason: string; next?: string } & LaySummary);
+/** Which parts are missing and why, for a result's reason. */
+export const leftOut = (failed: Problem[]): string => failed.slice(0, 5).map((f) => `${f.name} at ${tileOf(f.position).x},${tileOf(f.position).y}: ${f.reason}`).join('; ') + (failed.length > 5 ? ` and ${failed.length - 5} more` : '');
 export const ROUTE_MAX_SECONDS = 240;
 /** Longest run asked for, as tiles straight across and down. */
 export const MAX_RUN = 300;
@@ -529,12 +540,14 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
     const held = !stands.some(Boolean) && await o.holds?.(route.entities);
     if (held) return fail(held);
     h.looks.memory.remember('route', key, route, { tick: (await h.self()).tick, wall: now() });
-    await buildParts(h, route.entities, { deadline, now, signal, into: b });
+    await buildParts(h, route.entities, { deadline, now, signal, into: b, leaveOut: true });
     if (b.belts_broken) return { ok: false, reason: b.stop?.reason ?? 'a standing belt is broken', ...summary() }; // a stop does not make this ok
-    if (!b.stop) return { ok: true, ...summary() };
-    if (b.stop.interrupted) return stopped(b.stop.interrupted);
-    if (b.stop.why === 'failed') return fail(b.stop.reason);
-    return { ok: true, next: `${b.stop.reason}: call route_belt again with the same ends, it continues`, ...summary() };
+    if (!b.stop && !b.failed.length) return { ok: true, ...summary() };
+    if (b.stop?.interrupted) return stopped(b.stop.interrupted);
+    const total = route.entities.length, stand = Math.min(total, b.already + b.turned + Object.values(b.placed).reduce((n, x) => n + x, 0));
+    const next = 'call route_belt again with the same ends, it continues';
+    const why = [b.stop?.reason, leftOut(b.failed)].filter(Boolean).join(': ');
+    return { ok: false, reason: `${stand} of ${total} parts stand, ${total - stand} missing: ${why} (${next})`, next, ...summary() };
   } catch (e) {
     await h.releaseAll().catch(() => {});
     await h.clearCursor().catch(() => {});

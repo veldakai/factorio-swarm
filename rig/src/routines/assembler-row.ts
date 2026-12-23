@@ -413,7 +413,7 @@ export type RowSummary = {
   placed: Record<string, number>; already: number; failed: Built['failed']; built: PlanEntry[];
   note?: string; flow?: RowFlow; seconds: number;
 };
-export type RowResult = ({ ok: true; interrupted?: StopReason; next?: string } & RowSummary) | ({ ok: false; reason: string } & RowSummary);
+export type RowResult = ({ ok: true; interrupted?: StopReason; next?: string } & RowSummary) | ({ ok: false; reason: string; next?: string } & RowSummary);
 export const ASSEMBLERS_SECONDS = 330;
 const AGAIN = 'call build_assemblers again with the same arguments: it goes on where it stopped';
 /** What build_plan says of an entry when a click, a turn or a step had no effect (the first four measured on a loaded machine, the others are refusals of Player.aim); a second pass mends each. */
@@ -593,7 +593,7 @@ export async function buildAssemblers(h: RowHands, o: RowOptions): Promise<RowRe
       if (b.belts_broken) return { ok: false, reason: brokenSaid(b.belts_broken), ...done() };
       if (b.stop?.interrupted) return stopped(b.stop.interrupted);
       if (b.stop?.why === 'failed') return fail(b.stop.reason + '. When that is solved, ' + AGAIN);
-      if (b.stop) return { ok: true, next: b.stop.reason + ': ' + AGAIN, ...done() };
+      if (b.stop) return { ok: false, reason: (b.already + count(b.placed)) + ' parts stand, the row is not all built: ' + b.stop.reason + ' (' + AGAIN + ')', next: AGAIN, ...done() };
       sum.built.push(...step);
     }
 

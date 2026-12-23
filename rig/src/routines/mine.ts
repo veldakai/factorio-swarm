@@ -480,7 +480,7 @@ type MineSummary = {
   /** Drills standing already: of this mine, and others on the patch. */ drillsThere?: number; cleared: Record<string, number>; needs: Record<string, number>; missing: Record<string, number>;
   placed: Record<string, number>; already: number; failed: Problem[]; built: PlanEntry[]; notes: string[]; check?: MineCheck; seconds: number;
 };
-export type MineResult = ({ ok: true; interrupted?: StopReason; next?: string } & MineSummary) | ({ ok: false; reason: string } & MineSummary);
+export type MineResult = ({ ok: true; interrupted?: StopReason; next?: string } & MineSummary) | ({ ok: false; reason: string; next?: string } & MineSummary);
 const AGAIN = 'call build_mine again with the same arguments: it keeps what stands';
 
 export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResult> {
@@ -544,14 +544,14 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
     // ----- 2. clear the trees and rocks under the plan, then build: the belts first, so no drill drops on the ground -----
     const trouble = await clear(under(nature, toBuild, CLEAR_MARGIN));
     if (signal?.aborted) return stopped(stopReason(signal)!);
-    if (trouble === 'time') return { ok: true, next: `time ran out while clearing trees and rocks: ${AGAIN}`, ...done() };
+    if (trouble === 'time') return { ok: false, reason: `time ran out while clearing trees and rocks, the mine is not built: ${AGAIN}`, next: AGAIN, ...done() };
     if (trouble) return fail(trouble);
     for (const list of [plan.belts, plan.drills, plan.poles].flatMap((l) => parts(l, 20))) {
       await stepOff(list, all);
       await buildParts(h, list, { deadline, now, signal, into: b, size: 20 });
       if (b.stop?.why === 'interrupted') { sum.built = all; return stopped(b.stop.interrupted!); }
       if (b.stop?.why === 'failed') { sum.built = all; return fail(`${b.stop.reason}. When that is solved, ${AGAIN}`); }
-      if (b.stop) { sum.built = all; return { ok: true, next: `${b.stop.reason}: ${AGAIN}`, ...done() }; }
+      if (b.stop) { sum.built = all; return { ok: false, reason: `${b.already + Object.values(b.placed).reduce((n, x) => n + x, 0)} of ${all.length} parts stand, the mine is not all built: ${b.stop.reason} (${AGAIN})`, next: AGAIN, ...done() }; }
     }
     sum.built = all;
 

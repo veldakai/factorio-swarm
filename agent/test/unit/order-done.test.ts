@@ -71,6 +71,24 @@ function wired(b: Board) {
   return (name: string, input: Record<string, unknown>) => tools.get(name)!.run(fakeHands().hands, input) as Promise<{ ok: boolean; hint?: string }>;
 }
 
+test('no "looks done" hint after a dry run, a result with more to do or one that built nothing', async () => {
+  const { b, rm } = make();
+  let out: Record<string, unknown> = {};
+  const reg = new ToolRegistry();
+  reg.add({ ...belt, run: async () => ({ ok: true, ...out }) });
+  const tool = withBoard(reg, b, 'juno').tools.get('clear_belt')!;
+  await order(b, 'NOW juno: lay the pipe');
+  const twice = async (input: Record<string, unknown>) => { await tool.run(fakeHands().hands, input); return ((await tool.run(fakeHands().hands, input)) as { hint?: string }).hint; };
+  assert.equal(await twice({ dry_run: true }), undefined);
+  out = { next: '214 tiles left' };
+  assert.equal(await twice({ x: 1 }), undefined);
+  out = { placed: {} };
+  assert.equal(await twice({ x: 2 }), undefined);
+  out = { placed: { pipe: 3 } };
+  assert.match((await twice({ x: 3 }))!, /looks done/);
+  rm();
+});
+
 test('the same successful call twice within 10 minutes with an order open carries the hint', async () => {
   const { b, clock, rm } = make(), call = wired(b);
   await call('clear_belt', { x: 1 });

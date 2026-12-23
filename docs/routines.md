@@ -270,6 +270,21 @@ Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 | Never under a standing pipe-to-ground on the same axis | It would pair with the wrong end |
 | Belts are passed underground; water, cliffs and buildings are gone round or under | |
 
+### Building and the result (route_pipe and route_belt)
+
+| Rule | What happens |
+|---|---|
+| A part within reach and on screen | Placed from where the body stands, no step (all of `build_plan`) |
+| Out of reach | The body walks to any place the part can be reached from |
+| A part that fails 2 times | Left out, the others are built, the result names it and why |
+| 10 s with no part placed and no step (1 tile) | The call ends (all of `build_plan`) |
+| `ok` | True only when every part stands, or on a dry run. A stop (chat, takeover) still answers ok with `interrupted` |
+| Parts missing | `ok` false; the reason says how many stand, what is missing and why; `next` when to call again |
+
+`build_assemblers` and `build_mine` also answer `ok` false when time runs out with parts
+missing. The live case of a boiler against the body at the start tile is in
+`rig/test/live/pipe-route.test.ts`.
+
 The line's fluid is that of the very machine connection an end touches (what the recipe
 wants or gives there, what a drill mines), so a refinery's ports are told apart (not yet run
 in the game).

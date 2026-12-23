@@ -20,6 +20,10 @@ export const MAX_SHIFT = 6;
 export const MAX_MOVED = 12;
 /** Entries failing one after another before the call gives up: something is wrong that the next entry will not fix. */
 export const MAX_FAILS_IN_A_ROW = 5;
+/** Longest a call goes on with no part placed and no step (a tile) made. */
+export const IDLE_MS = 10_000;
+/** Tries before a part is left out. */
+const TRIES = 2;
 
 export type PlanEntry = {
   name: string; x: number; y: number; direction?: Dir;
@@ -36,6 +40,8 @@ export type PlanOptions = {
   dryRun?: boolean;
   /** Build what can be built although some entries cannot. */
   partial?: boolean;
+  /** Times one entry is tried before it counts as failed (route_belt, route_pipe). Default 1. */
+  tries?: number;
   /** Default planSeconds(entities). */
   maxSeconds?: number;
   /** Aborted (rig/src/cancel.ts): the call ends within a moment as ok with what stands so far and interrupted: the reason. Default: the signal of the call it runs in. */
@@ -209,6 +215,9 @@ export function bestStand(from: Pos, targets: Pos[], box: ClickBox, reach: numbe
   }
   return best;
 }
+
+/** Whether the body standing at p is on the ground of a box. */
+const onSpot = (b: Box, p: Pos) => p.x > b.left_top.x - 0.2 && p.x < b.right_bottom.x + 0.2 && p.y > b.left_top.y - 0.2 && p.y < b.right_bottom.y + 0.2;
 
 /** The order of work at one spot: item by item (the hand keeps the stack), one direction after the other, then along the row. Underground belts last, inputs before outputs. */
 export function workOrder<T extends { name: string; position: Pos; direction?: Dir; underground?: string }>(list: T[]): T[] {
@@ -397,25 +406,46 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
     const MARGIN = 0.35; // half the character's body and a little
     const standable = (p: Pos) => !badSpots.has(at(p)) && !no.some(([ax, ay, bx, by]) => p.x > ax - MARGIN && p.x < bx + MARGIN && p.y > ay - MARGIN && p.y < by + MARGIN);
     let row = 0; // failures one after another
+    const lost = new Map<number, number>(); // times no place was found from which an entry could be clicked
+    let progressAt = now(), mark = (await h.self()).position, lastWhy = '';
+    const idle = () => now() - progressAt;
+    const halted = () => `no part placed and no step made for ${IDLE_MS / 1000} s, the last: ${lastWhy}`;
     while (work.length) {
       const s0 = stop();
       if (s0) return s0;
       const [v, body] = await Promise.all([h.view(), h.self()]);
       if (!body.reach) return 'no character';
       const box = clickBox(h.window, h.ptsPerTile(v), await h.guiRects(body.scale)), reach = Math.min(body.reach.build, body.reach.reach) - DRIFT;
-      const spot = badSpots.size < 6 ? bestStand(body.position, work.map((i) => i.position), box, reach, standable) : null;
       let here = body.position;
-      if (spot && dist(spot, here) > 0.3) {
-        const w = await h.walkTo(spot, 0.3, 20000);
-        here = await still(h);
-        if (!w.ok) { if (gone(w)) return w.reason; badSpots.add(at(spot)); if (!standable(here)) continue; }
-      }
-      let group = work.filter((i) => clickable({ x: i.position.x - here.x, y: i.position.y - here.y }, box, reach));
-      // No spot found, or the walk ended out of reach: the nearest entry alone, place walks by itself.
+      if (dist(here, mark) >= 1) { mark = here; progressAt = now(); }
+      // What can be built from where the body is, it being in the way of none of it: then no step is taken.
+      const inHand = () => work.filter((i) => clickable({ x: i.position.x - here.x, y: i.position.y - here.y }, box, reach) && !onSpot(i.box, here));
+      let group = inHand();
       if (!group.length) {
-        if (spot) badSpots.add(at(spot));
-        group = [work.reduce((a, b) => (dist(b.position, here) < dist(a.position, here) ? b : a))];
-        if (dist(group[0].position, here) > reach) { await h.walkTo(group[0].position, reach - 1, 20000); here = await still(h); } // place would walk too, and click while the body still glides
+        const next = work.reduce((a, b) => (dist(b.position, here) < dist(a.position, here) ? b : a));
+        if (idle() >= IDLE_MS) { problem(next, lastWhy || 'not reached'); return halted(); }
+        const spot = badSpots.size < 6 ? bestStand(here, work.map((i) => i.position), box, reach, standable) : null;
+        // Any place from which the entry is in reach will do: never the entry's own tile.
+        const goal = spot ?? next.position, far = dist(goal, here);
+        let why = 'no place found from which it can be clicked';
+        if (far > 0.3) {
+          const w = await h.walkTo(goal, spot ? 0.3 : reach - 2, far > 30 ? 20000 : Math.min(8000, Math.max(2000, IDLE_MS - idle())));
+          here = await still(h);
+          if (!w.ok) { if (gone(w)) return w.reason; why = w.reason; }
+        }
+        group = inHand();
+        if (!group.length) {
+          if (signal?.aborted) continue;
+          if (spot) badSpots.add(at(spot));
+          lastWhy = why;
+          lost.set(next.index, (lost.get(next.index) ?? 0) + 1);
+          if (lost.get(next.index)! >= TRIES) {
+            problem(next, why);
+            work = work.filter((i) => i !== next);
+            if (++row >= MAX_FAILS_IN_A_ROW && work.length) return `${row} entries in a row failed, the last: ${why}`;
+          }
+          continue;
+        }
       }
       const why = new Map<number, string>();
       const tried: Item[] = [];
@@ -428,14 +458,21 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
           if (halt) break;
           tried.push(i);
           let r = await one(h, i, sites.get(i.index)!.there);
+          for (let n = 1; n < (o.tries ?? 1) && !r.ok && !signal?.aborted && !gone(r) && r.reason !== `occupied by an existing ${i.name}` && idle() < IDLE_MS; n++) {
+            // The map came up over the work: closed before the same entry again.
+            if (r.reason === 'not in game view' && !(await h.closeMap()).ok) break;
+            r = await one(h, i, sites.get(i.index)!.there);
+          }
           // The map came up over the work (a glance at it, an alert): closed, and the same entry again.
           if (!r.ok && r.reason === 'not in game view' && (await h.closeMap()).ok) r = await one(h, i, sites.get(i.index)!.there);
-          if (r.ok) { row = 0; continue; }
+          if (r.ok) { row = 0; progressAt = now(); continue; }
           if (signal?.aborted) { halt = 'interrupted'; break; } // it failed because of the stop: the entry is left, not failed
           if (r.reason === `occupied by an existing ${i.name}`) { row = 0; continue; } // a teammate built it meanwhile: the look below judges what stands
           why.set(i.index, r.reason);
           if (gone(r)) { halt = r.reason; break; }
+          lastWhy = r.reason;
           if (++row >= MAX_FAILS_IN_A_ROW) { halt = `${row} entries in a row failed, the last: ${r.reason}`; break; }
+          if (idle() >= IDLE_MS) { halt = halted(); break; }
         }
         const c = await h.clearCursor(); // the windows of the recipes need an empty hand
         for (const i of tried) if (i.recipe && !why.has(i.index)) {

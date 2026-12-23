@@ -8,7 +8,7 @@
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { DIR_NUM, NOT_CHARTED, opposite, protos, tileOf } from '../build.ts';
 import { CHARTED, query, type Pos } from '../senses.ts';
-import { billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, parts, routeBelt, said, showBox, MARGINS, PIPE, PIPE_UNDER, UNKNOWN, type Built, type Ground, type Route, type RouteHands } from './belt-route.ts';
+import { billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, leftOut, parts, routeBelt, said, showBox, MARGINS, PIPE, PIPE_UNDER, UNKNOWN, type Built, type Ground, type Route, type RouteHands } from './belt-route.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
 
 export const ROUTE_PIPE = { name: 'route_pipe', version: 1 } as const;
@@ -298,7 +298,7 @@ type PipeSummary = {
   /** Tiles still to get a piece (those passed underground are free), and the longest unbroken stretch of pieces. */ surface_tiles?: number; longest_wall?: number;
   placed: Record<string, number>; already: number; cleared: Record<string, number>; failed: Problem[]; seconds: number;
 };
-export type PipeResult = ({ ok: true; interrupted?: StopReason; next?: string } & PipeSummary) | ({ ok: false; reason: string } & PipeSummary);
+export type PipeResult = ({ ok: true; interrupted?: StopReason; next?: string } & PipeSummary) | ({ ok: false; reason: string; next?: string } & PipeSummary);
 
 export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult> {
   const now = o.now ?? Date.now, t0 = now(), deadline = t0 + (o.maxSeconds ?? PIPE_MAX_SECONDS) * 1000;
@@ -438,9 +438,13 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
         continue;
       }
       const before = b.already + Object.values(b.placed).reduce((n, x) => n + x, 0);
-      await (o.build ?? buildParts)(h, part, { deadline, now, signal, into: b, size: PART });
-      const stood = Math.min(part.length, b.already + Object.values(b.placed).reduce((n, x) => n + x, 0) - before);
-      done = i + stood; built = Math.max(built, done);
+      const lost = b.failed.length;
+      await (o.build ?? buildParts)(h, part, { deadline, now, signal, into: b, size: PART, leaveOut: true });
+      const gaps = new Set(b.failed.slice(lost).map((f) => k(tileOf(f.position))));
+      const first = part.findIndex((e) => gaps.has(k(tileOf(e))));
+      const stood = first >= 0 ? first : Math.min(part.length, b.already + Object.values(b.placed).reduce((n, x) => n + x, 0) - before);
+      // past a part left out, the count of what stands from the start goes no further
+      if (done >= i) { done = i + stood; built = Math.max(built, done); }
       for (const e of part.slice(0, stood)) line.set(k(tileOf(e)), { name: e.name, type: e.name, d: 0, x0: tileOf(e).x, y0: tileOf(e).y, x1: tileOf(e).x, y1: tileOf(e).y, conns: [] });
       await remember().catch(() => {});
       if (b.stop) break;
@@ -450,24 +454,30 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
       fluid ??= endFluid(world, [A, B]);
       i += part.length;
     }
-    if (!b.stop) {
-      // the ends are shown again (the walk may have left them off screen), then read
-      const at: PipeEnd[] = [];
-      for (const t of [A, B]) {
-        const s = await showBox(h, boxAround([t], 16));
-        if (!s.ok) return fail(`built, but the ends could not be looked at: ${s.reason}`);
-        at.push(await pipeEnd(h, t, route!.entities));
-      }
-      // what the last part joined, now that all of it stands
-      await lookAlong(route!.entities);
-      const bad = joinedForeign(world, line, fluid, [A, B]);
-      ends = { from_end: at[0], to_end: at[1] };
-      if (bad) return fail(`built, but the line is joined to ${named(bad)}, which is not of this line: pick that piece up`);
-      return { ok: true, ...summary() };
+    if (b.stop?.interrupted) return stopped(b.stop.interrupted);
+    // What counts is what stands: the whole path is looked at again.
+    await lookAlong(route!.entities);
+    const gone = route!.entities.filter((e) => !stands(world, e));
+    if (gone.length) {
+      const total = route!.entities.length, first = route!.entities.indexOf(gone[0]);
+      done = Math.min(done, first);
+      const next = b.stop ? `${b.stop.reason}, ${goOn()}` : goOn();
+      const why = leftOut(b.failed) || b.stop?.reason || `${gone[0].name} at ${tileOf(gone[0]).x},${tileOf(gone[0]).y} does not stand`;
+      return { ok: false, reason: `${total - gone.length} of ${total} parts stand, ${gone.length} missing: ${why} (${next})`, next, ...summary() };
     }
-    if (b.stop.interrupted) return stopped(b.stop.interrupted);
-    if (b.stop.why === 'failed') return fail(`${b.stop.reason} (${goOn()})`);
-    return { ok: true, next: `${b.stop.reason}, ${goOn()}`, ...summary() };
+    // the ends are shown again (the walk may have left them off screen), then read
+    const at: PipeEnd[] = [];
+    for (const t of [A, B]) {
+      const s = await showBox(h, boxAround([t], 16));
+      if (!s.ok) return fail(`built, but the ends could not be looked at: ${s.reason}`);
+      at.push(await pipeEnd(h, t, route!.entities));
+    }
+    // what the last part joined, now that all of it stands
+    await lookAlong(route!.entities);
+    const bad = joinedForeign(world, line, fluid, [A, B]);
+    ends = { from_end: at[0], to_end: at[1] };
+    if (bad) return fail(`built, but the line is joined to ${named(bad)}, which is not of this line: pick that piece up`);
+    return { ok: true, ...summary() };
   } catch (e) {
     await h.releaseAll().catch(() => {});
     await h.clearCursor().catch(() => {});
