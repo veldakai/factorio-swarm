@@ -393,14 +393,16 @@ game, a human connected during the reload.
 ./swarm play reload --remove juno                  # juno leaves, the others stay
 ```
 
-Status: working. Seen live once (one agent plus one, then removed; local server, no human, no
-model calls): the new agent ran 30 s after the command began, the other agent was away 1.2 s.
+Status: working. Seen live once, with the first version only (commit fd522cbd: add, plain
+reload, remove; local server, no human, no model calls): the new agent ran 30 s after the
+command began, the other agent was away 1.2 s. `--remove` and the refusal of an incomplete
+list are tested with fakes only.
 
 | | What happens |
 | --- | --- |
 | Refused, nothing touched | A list that leaves out a playing agent without `--remove` naming exactly those who leave (the refusal gives the command; `--remove` may repeat or take a comma list). `--agents` or `--remove` with `--to` code that does not know them. An owner's name, a name whose client already runs, too little free memory (2.5 GB per new client) or too high a load. At most 4 agents |
 | Adding | The reload runs and the others play on. Then the new client starts (session's profile, parked, never in front), joins, and its agent starts with the session's options, billing and limits. The command waits and says how it went |
-| The client does not come up | One try. The agent is dropped, the command fails with the reason, the session goes on as before |
+| The client does not come up | One try. The agent is dropped, the command fails with the reason, the session goes on as before. A client that also would not stop stays in the session without an agent until a later reload or stop ends it |
 | Removing | Its agent and its client are stopped, only if this session started them. Its tasks and claims go back to the board. Its spend still counts for the session cap. A client whose folder is already gone counts as stopped |
 
 A paused game starts the new agent when it runs again. The team board keeps a removed name for a

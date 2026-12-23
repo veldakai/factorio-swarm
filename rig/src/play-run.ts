@@ -182,7 +182,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
     mayAct: () => !stopping && !ceded && !gate.handing,
     note: (t) => { note(s, scrub(t, secrets)); say(t); },
     persist: () => persist(),
-    giveUp: (n, why) => { dropAgent(s, n, scrub(why, secrets)); say(`agent ${n} not added: ${scrub(why, secrets).slice(0, 160)}; the session goes on without it`); },
+    giveUp: (n, why, notStopped) => { dropAgent(s, n, scrub(why, secrets), notStopped); say(`agent ${n} not added: ${scrub(why, secrets).slice(0, 160)}; the session goes on without it`); },
   });
   const shutdown = (why: string): Promise<void> => (stopping ??= (async () => {
     note(s, ` stopping: ${why}`);

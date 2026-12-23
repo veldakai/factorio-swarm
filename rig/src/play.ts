@@ -338,10 +338,11 @@ export const clientDelay = (tries: number): number => CLIENT_DELAYS_MS[tries] ??
 /** A refused connection (the server still lists the lost player) is tried again after the short pause, this many tries long. */
 export const REFUSED_FAST_TRIES = 4;
 
-/** Starts a client; a failed start is stopped, so that nothing half-started counts as running. One somebody else started is left alone. */
+/** Starts a client; a failed start is stopped, so that nothing half-started counts as running. One somebody else started is left alone. When the stop fails too, the error says notStopped. */
+type StartError = Error & { notStopped?: boolean };
 export async function startOrClean(name: string, start: () => Promise<unknown>, stop: (name: string) => Promise<unknown>): Promise<void> {
   try { await start(); } catch (e) {
-    if (!(e as Error).message.startsWith(`client ${name} is already running`)) await stop(name).catch(() => {});
+    if (!(e as Error).message.startsWith(`client ${name} is already running`)) await stop(name).catch((x) => { if (!(x as Error).message.startsWith(`no client named ${name} `)) (e as StartError).notStopped = true; });
     throw e;
   }
 }
@@ -359,7 +360,7 @@ export type ClientKeeperDeps = {
   note: (text: string) => void;
   persist: () => void;
   /** An added client did not come up: take its agent out of the session again. */
-  giveUp?: (client: string, error: string) => void;
+  giveUp?: (client: string, error: string, notStopped?: boolean) => void;
 };
 
 /**
@@ -400,7 +401,7 @@ export function clientKeeper(s: Session, d: ClientKeeperDeps) {
       d.note(added ? `client ${c.name}: in the game (added)` : `client ${c.name}: in game again (try ${l.tries})`);
     } catch (e) {
       l.error = (e as Error).message.slice(0, 160);
-      if (l.added && d.giveUp) { if (d.mayAct()) { d.giveUp(c.name, l.error); d.persist(); } return; }
+      if (l.added && d.giveUp) { if (d.mayAct()) { d.giveUp(c.name, l.error, (e as StartError).notStopped); d.persist(); } return; }
       const delay = l.error.startsWith('connection refused') && l.tries <= REFUSED_FAST_TRIES ? CLIENT_DELAYS_MS[0]! : clientDelay(l.tries);
       l.nextAt = d.now() + delay;
       d.note(`client ${c.name}: try ${l.tries} failed, next in ${delay / 1000} s: ${l.error.slice(0, 80)}`);
@@ -591,12 +592,17 @@ export function withAgents(s: Session, next: string[], now = Date.now()): Sessio
   };
 }
 
-/** Takes an added agent whose client did not come up out of the session again. Changes s and its options in place (the supervisor holds both). */
-export function dropAgent(s: Session, name: string, why: string): void {
+/**
+ * Takes an added agent whose client did not come up out of the session again. Changes s and its options in place (the supervisor holds both).
+ * A client that would not stop (notStopped) stays in clients and is marked in removing: no agent, no restart, and a later reload or stop ends it.
+ */
+export function dropAgent(s: Session, name: string, why: string, notStopped?: boolean): void {
   const names = s.opts?.agents;
   if (names && names.includes(name)) names.splice(names.indexOf(name), 1);
   s.agents = s.agents.filter((a) => a.name !== name);
-  s.clients = s.clients.filter((c) => c.name !== name);
+  const kept = notStopped ? s.clients.find((c) => c.name === name) : undefined;
+  if (kept) { delete kept.lost; s.removing = [...new Set([...(s.removing ?? []), name])]; note(s, `client ${name} could not be stopped: the next reload or stop tries again`); }
+  else s.clients = s.clients.filter((c) => c.name !== name);
   s.addFailed = { ...s.addFailed, [name]: why };
   note(s, `agent ${name} not added: ${why.slice(0, 100)}`);
 }

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Board } from '../../../agent/src/board.ts';
-import { AGENTS_KNOWN, adopt, agentChange, agentList, knowsAgents, parseRemove, putBackPlan, agentsRefusal, clientKeeper, dropAgent, parsePlayStart, removeAgents, spendAgents, withAgents, type Session } from '../../src/play.ts';
+import { AGENTS_KNOWN, adopt, agentChange, agentList, knowsAgents, parseRemove, putBackPlan, agentsRefusal, clientKeeper, dropAgent, parsePlayStart, removeAgents, spendAgents, startOrClean, teardown, withAgents, type Session } from '../../src/play.ts';
 import { awaitAdded, releaseHeld } from '../../src/play-run.ts';
 
 const base = (): Session => ({
@@ -48,7 +48,7 @@ const keeperFor = (s: Session, start: (n: string) => Promise<void>, running: (n:
   const started: string[] = [];
   const k = clientKeeper(s, {
     now: () => 100, running, start, stopAgent: async () => assert.fail('no agent to stop'), startAgent: (n) => started.push(n), mayAct: () => true, note: () => {}, persist: () => {},
-    giveUp: (n, why) => dropAgent(s, n, why),
+    giveUp: (n, why, notStopped) => dropAgent(s, n, why, notStopped),
   });
   return { k, started };
 };
@@ -79,6 +79,26 @@ test('an added client that comes up gets its agent started; a client of that nam
   other.k.step(); await other.k.settled();
   assert.equal(t.clients.some((c) => c.name === 'paz'), false);
   assert.deepEqual(other.started, []);
+});
+
+test('a failed client that will not stop stays in the session: no agent, no restart, and a later reload or stop ends it', async () => {
+  const s = withAgents(base(), ['pax', 'pay', 'paz'], 0);
+  let tries = 0;
+  const { k, started } = keeperFor(s, (n) => startOrClean(n, async () => { tries++; throw new Error('did not join in time'); }, async () => { throw new Error('still alive'); }), (n) => n !== 'paz');
+  k.step(); await k.settled(); k.step(); await k.settled();
+  assert.equal(tries, 1);
+  assert.deepEqual(started, []);
+  assert.deepEqual(s.agents.map((a) => a.name), ['pax', 'pay']);
+  assert.deepEqual(s.clients.map((c) => c.name), ['pax', 'pay', 'paz']);
+  assert.deepEqual(s.removing, ['paz']);
+
+  const stopped: string[] = [];
+  const stopClient = async (n: string) => { stopped.push(n); return 'stopped'; };
+  await teardown(structuredClone(s), { alive: () => false, signal: () => {}, sleep: async () => {}, stopClient, stopServer: async () => 'stopped', graceMs: 0 });
+  assert.ok(stopped.includes('paz'));
+  await removeAgents(s, { stopClient, release: async () => 0 });
+  assert.deepEqual(s.clients.map((c) => c.name), ['pax', 'pay']);
+  assert.deepEqual(s.removing, []);
 });
 
 test('removing stops only the client of the leaving agent and gives its tasks and claims back to the board', async () => {
