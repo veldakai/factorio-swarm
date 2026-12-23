@@ -305,7 +305,7 @@
           "title": "An agent lays a long pipeline and joins oil machines with it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing route_pipe honest ok and part cap"
+          "note": "truthful idle stop, order-done hint, timeout tile"
         },
         {
           "id": "belt-users-warning",
@@ -389,7 +389,7 @@
           "title": "build_plan refuses a belt that runs into a standing belt by accident",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review: live plastic/gap/side-feed, trace judgement"
+          "note": "join rule: empty side feed refused, two-item gap accepted"
         },
         {
           "id": "nest-aim",
@@ -397,6 +397,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "landed; awaiting review"
+        },
+        {
+          "id": "upkeep-fast",
+          "title": "Agents do not compute for 10 to 20 s after every step",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "remembered things sorted by place and kept once"
         }
       ]
     },
@@ -1154,7 +1161,7 @@
           "title": "One call builds a mine: drills along belts on a patch, track play, stage s2",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "live check of 715bb28 mine completion"
+          "note": "half-built mine completion: two trunks, poles, far-end drills, after-attack rebuild"
         }
       ]
     },
