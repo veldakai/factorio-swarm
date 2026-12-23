@@ -382,7 +382,7 @@
           "title": "What was destroyed is rebuilt as it stood, with direction, recipe and contents",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "remember entity details, rebuild_losses, grouped loss list"
+          "note": "review 699be58"
         },
         {
           "id": "plan-feeds",
