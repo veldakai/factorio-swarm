@@ -1319,3 +1319,20 @@
 {"at":"2026-12-23T21:19:38.101Z","item":"alarm-areas-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"areas hold for the second place too: diagnosing the board events of 22:16"}
 {"at":"2026-12-23T21:19:51.867Z","item":"drive-tool","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"car motor, drive_to tool, trunk, live runs on an own lab server"}
 {"at":"2026-12-23T21:20:31.837Z","item":"turret-direction-3","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"rebase turret-direction-2 on main, fix build-plan side direction"}
+{"at":"2026-12-23T21:25:42.915Z","item":"turret-direction-3","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"last check of 69bec3f5: live turret and machine builds"}
+{"at":"2026-12-23T21:28:22.272Z","item":"base-layout-tool","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 04d12673"}
+{"at":"2026-12-23T21:28:29.324Z","item":"cliff-boxes","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"true cliff collision shape in the walker map"}
+{"at":"2026-12-23T21:29:35.178Z","item":"agent-surfaces-2","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review of c1210484: fixes 2-7, orders across planets, home parity"}
+{"at":"2026-12-23T21:30:08.795Z","item":"planet-travel-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 5b549d2e"}
+{"at":"2026-12-23T21:33:53.530Z","item":"planet-travel-3","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"travel needs an order to travel, not to build or load"}
+{"at":"2026-12-23T21:37:55.582Z","item":"alarm-areas-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"built and tested on branch alarm-areas-2, waits for review"}
+{"at":"2026-12-23T21:38:18.378Z","item":"alarm-areas-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing abc8b1e7"}
+{"at":"2026-12-23T21:40:09.624Z","item":"agent-surfaces-4","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing review findings"}
+{"at":"2026-12-23T21:42:11.909Z","item":"base-layout-tool-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"planet check, claims before building, next advice, merge with turret-direction-3"}
+{"at":"2026-12-23T21:42:16.964Z","item":"bridge-null-coordinates","phase":"build","agent":"bridge-engineer","model":"claude-opus-5-6","note":"type checks for every value the bridge reads from a request; rig refuses non-finite coordinates"}
+{"at":"2026-12-23T21:51:27.458Z","item":"bridge-null-coordinates","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of 29c04abf: request types in the native bridge"}
+{"at":"2026-12-23T21:54:44.598Z","item":"obs-loader-cpu","phase":"build","agent":"obs-engineer","model":"claude-sonnet-5-6","note":"incremental loader: offsets, changed rows only, longer pauses"}
+{"at":"2026-12-23T21:55:27.352Z","item":"obs-loader-cpu","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 0b80643a: incremental loader"}
+{"at":"2026-12-23T21:58:01.541Z","item":"gather-near-home","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"gather: leave out sources near nests, refuse far ones"}
+{"at":"2026-12-23T21:58:04.025Z","item":"vulcanus-base-3","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"base_layout: groups that replace each other, claimed places, first landing, live stage A and B with the cargo of trip 1"}
+{"at":"2026-12-23T21:58:20.405Z","item":"gather-near-home","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 97769553"}

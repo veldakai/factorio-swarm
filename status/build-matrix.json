@@ -1239,7 +1239,9 @@
           "title": "Rebuild duty never sends an agent to its death at a nest for a lost part",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "re-review losses-not-at-nests-5"
+          "note": "re-review losses-not-at-nests-5",
+          "loadable": true,
+          "loadableAt": "6793c5f82d2b97854e66d5d974411ac62d2c5731"
         },
         {
           "id": "team-zones-5",
@@ -1255,14 +1257,18 @@
           "title": "Losses near nests are left: 60 tiles, build_ghosts and the way too",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing fb2e180d"
+          "note": "reviewing fb2e180d",
+          "loadable": true,
+          "loadableAt": "6793c5f82d2b97854e66d5d974411ac62d2c5731"
         },
         {
           "id": "losses-not-at-nests-3",
           "title": "A needed line near a nest and its turrets stay rebuildable",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "re-review of 4142f87b: the four fixes, the lay onto main, a replay of the session"
+          "note": "re-review of 4142f87b: the four fixes, the lay onto main, a replay of the session",
+          "loadable": true,
+          "loadableAt": "6793c5f82d2b97854e66d5d974411ac62d2c5731"
         },
         {
           "id": "turret-direction",
@@ -1277,21 +1283,24 @@
           "title": "Planet travel: only on an order, and an agent can restart in orbit",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "rebasing planet-travel; travel only on purpose, restart in orbit"
+          "note": "re-review 5b549d2e",
+          "loadable": false
         },
         {
           "id": "long-walks",
           "title": "Walk-first over long distances to own places",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review c9f0a015"
+          "note": "review c9f0a015",
+          "loadable": true,
+          "loadableAt": "6793c5f82d2b97854e66d5d974411ac62d2c5731"
         },
         {
           "id": "base-layout-tool",
           "title": "base_layout: a known base from a layout file in a few calls",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "base_layout tool for rig/data/bases"
+          "note": "reviewing 04d12673"
         },
         {
           "id": "vulcanus-base-2",
@@ -1305,21 +1314,27 @@
           "title": "Needed turrets, flamethrower turrets included, are not refused as far or lone",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "needed turrets are never far or lone; flamethrower turrets are listed"
+          "note": "needed turrets are never far or lone; flamethrower turrets are listed",
+          "loadable": true,
+          "loadableAt": "6793c5f82d2b97854e66d5d974411ac62d2c5731"
         },
         {
           "id": "research-search",
           "title": "start_research queues every queueable technology",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review 6c244df6"
+          "note": "review 6c244df6",
+          "loadable": true,
+          "loadableAt": "6793c5f82d2b97854e66d5d974411ac62d2c5731"
         },
         {
           "id": "belt-guard-underground",
           "title": "Belt users check knows underground belts and splitters",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review belt-guard-underground 622b047d"
+          "note": "review belt-guard-underground 622b047d",
+          "loadable": true,
+          "loadableAt": "6793c5f82d2b97854e66d5d974411ac62d2c5731"
         },
         {
           "id": "memory-size",
@@ -1328,14 +1343,14 @@
           "changed": "2026-12-23",
           "note": "review of b7191c1f..9633c45f",
           "loadable": true,
-          "loadableAt": "22e0b0f2a5271f2c606d1d1c2a4cc4f651d6525a"
+          "loadableAt": "6793c5f82d2b97854e66d5d974411ac62d2c5731"
         },
         {
           "id": "agent-surfaces-2",
           "title": "Agents that travel or start away from Nauvis get the right duties",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "merging main, losses-not-at-nests-5 and long-walks, then the review fixes"
+          "note": "re-review of c1210484: fixes 2-7, orders across planets, home parity"
         },
         {
           "id": "turret-direction-2",
@@ -1370,14 +1385,67 @@
           "title": "Alarm areas hold: nobody from outside while the one who covers the place can come",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "areas hold for the second place too: diagnosing the board events of 22:16"
+          "note": "reviewing abc8b1e7",
+          "loadable": true,
+          "loadableAt": "6793c5f82d2b97854e66d5d974411ac62d2c5731"
         },
         {
           "id": "turret-direction-3",
           "title": "Turret direction fixes: build-plan side direction on 45 degree turrets",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "rebase turret-direction-2 on main, fix build-plan side direction"
+          "note": "last check of 69bec3f5: live turret and machine builds",
+          "loadable": true,
+          "loadableAt": "6793c5f82d2b97854e66d5d974411ac62d2c5731"
+        },
+        {
+          "id": "cliff-boxes",
+          "title": "Walker map has the true shape of cliffs",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "true cliff collision shape in the walker map"
+        },
+        {
+          "id": "planet-travel-3",
+          "title": "Only an order to travel permits travel",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "travel needs an order to travel, not to build or load"
+        },
+        {
+          "id": "agent-surfaces-4",
+          "title": "Surfaces: planet of order places, away close, new map",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "fixing review findings"
+        },
+        {
+          "id": "base-layout-tool-2",
+          "title": "base_layout: only on its own planet, claims checked first, better next advice",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "planet check, claims before building, next advice, merge with turret-direction-3"
+        },
+        {
+          "id": "bridge-null-coordinates",
+          "title": "A bad value in a bridge request returns an error and never ends the client",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review of 29c04abf: request types in the native bridge"
+        },
+        {
+          "id": "gather-near-home",
+          "title": "gather keeps off nests and does not walk far unasked",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review 97769553"
+        },
+        {
+          "id": "vulcanus-base-3",
+          "title": "Agents build the first Vulcanus base with base_layout in our research state",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "base_layout: groups that replace each other, claimed places, first landing, live stage A and B with the cargo of trip 1"
         }
       ]
     },
@@ -2379,6 +2447,13 @@
           "state": "done",
           "changed": "2026-12-22",
           "note": "closing remaining ways the Code scene could show private content"
+        },
+        {
+          "id": "obs-loader-cpu",
+          "title": "Watching loader reads only new data and stays off the CPU",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review 0b80643a: incremental loader"
         }
       ]
     },
