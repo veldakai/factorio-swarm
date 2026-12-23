@@ -24,6 +24,7 @@ export type Way =
 /** Tiles kept from nests and worms: the first that has a way. */
 export const KEEP = [45, 25];
 const DANGER_COST = 8; // inside a circle that holds the start or the target: go in no farther than needed
+const SLICE_MS = 50; // the longest a search computes before it lets the process do other things
 
 const BLOCKS = `local P = game.get_player(A.player)
 local S = P.surface
@@ -43,8 +44,10 @@ for cy = 0, n / 32 - 1 do for cx = 0, n / 32 - 1 do
 end end
 local skip = {character = true, unit = true, car = true, ['spider-vehicle'] = true, ['spider-leg'] = true, gate = true, ['combat-robot'] = true}
 for _, e in ipairs(S.find_entities_filtered{area = {{x0, y0}, {x0 + n, y0 + n}}, collision_mask = 'player'}) do
-  if not skip[e.type] and shown(e) then
-    local b = e.bounding_box
+  local b = e.bounding_box
+  -- Inserters and small poles: a character passes beside them, and they must not seal a gap one tile wide.
+  local thin = b.right_bottom.x - b.left_top.x < 0.5 and b.right_bottom.y - b.left_top.y < 0.5
+  if not skip[e.type] and not thin and shown(e) then
     for j = math.max(0, math.ceil(b.left_top.y - 0.7) - y0), math.min(n - 1, math.floor(b.right_bottom.y - 0.3) - y0) do
       for i = math.max(0, math.ceil(b.left_top.x - 0.7) - x0), math.min(n - 1, math.floor(b.right_bottom.x - 0.3) - x0) do
         if cell[j * n + i + 1] ~= '?' then cell[j * n + i + 1] = '1' end
@@ -129,7 +132,14 @@ export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: n
   const w = x1 - x0, h = y1 - y0;
   const cells = new Uint8Array(w * h), loaded = new Uint8Array((w / BLOCK) * (h / BLOCK));
   const zone = new Uint8Array(w * h); // 1: too near a foe, 2: near one, but passable at a price
+  let slice = performance.now();
+  const breathe = async () => {
+    if (performance.now() - slice < SLICE_MS) return;
+    await new Promise((r) => setImmediate(r));
+    slice = performance.now();
+  };
   for (const f of foes) {
+    await breathe();
     const dt = Math.hypot(f.x - target.x, f.y - target.y), exempt = dt < keep || Math.hypot(f.x - from.x, f.y - from.y) < keep;
     // A stage's aim inside a circle cannot be reached: stop short of it, outside.
     const da = Math.hypot(f.x - aim.x, f.y - aim.y);
@@ -191,7 +201,9 @@ export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: n
   g[start] = 0; push(gap(si, sj), start);
   let goal = -1, open = false, hit = false, best = start; // open: the search left the known, walled area (map edge of the search, uncharted land)
   const ring = new Set<number>();
+  let popped = 0;
   while (heap.length) {
+    if (++popped % 256 === 0) await breathe();
     const k = pop()[1];
     if (done[k]) continue;
     done[k] = 1;
@@ -220,11 +232,12 @@ export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: n
     }
     return true;
   };
-  const straighten = (end: number) => {
+  const straighten = async (end: number) => {
     const path: number[] = [];
     for (let k = end; k >= 0; k = prev[k]) path.unshift(k);
     const points: Pos[] = [];
     for (let n = 0; n < path.length - 1;) {
+      await breathe();
       let next = n + 1;
       const a = at(path[n]);
       for (let m = Math.min(path.length - 1, n + 2 * LEG); m > n + 1; m--) {
@@ -239,10 +252,8 @@ export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: n
   if (goal < 0) {
     const d = (k: number) => Math.hypot(at(k).x - from.x, at(k).y - from.y);
     const tiles = open ? [] : [...ring].sort((a, b) => d(a) - d(b)).slice(0, 400).map((k) => ({ x: at(k).x - 0.5, y: at(k).y - 0.5 }));
-    const near = { gap: gap(best % w, Math.floor(best / w)), points: straighten(best) };
+    const near = { gap: gap(best % w, Math.floor(best / w)), points: await straighten(best) };
     return { ok: false, closed: !open, ring: tiles, foes: hit, near };
   }
-  const path: number[] = [];
-  for (let k = goal; k >= 0; k = prev[k]) path.unshift(k);
-  return { ok: true, points: straighten(goal) };
+  return { ok: true, points: await straighten(goal) };
 }

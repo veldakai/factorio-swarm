@@ -21,6 +21,7 @@ import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, REPLACEABLE, upg
 const LIFE_EVERY_MS = 1000;
 /** How long a target the map showed no way to is not searched for again. */
 const UNREACHABLE_MS = 60_000;
+type Unreachable = { at: number; from: Pos; gap: number; points: Pos[]; why: string };
 const ATTACK_TILES = 45; // a walk that ends this near a nest or worm goes to attack it
 /** The longest an input call waits for the life read; a hung read lets the input through and the next call asks again. */
 const LIFE_READ_MS = 2000;
@@ -663,6 +664,7 @@ export class Player {
           await set(new Set());
           let from = pos;
           for (const w of path) {
+            if (Date.now() - start > timeoutMs) return { ok: false, reason: 'timeout', position: (await this.view()).position, distance: d };
             const last = w === path[path.length - 1];
             if (last && w.offTarget === undefined) break; // the final straight walk below ends at the target itself
             // short hops are the steps out of a pinned start: arrive closely, the gap is narrow
@@ -712,28 +714,24 @@ export class Player {
    * leg by leg, searched again from where a leg failed. `failed` is the answer when the map knows no way either;
    * a walled-in start is told what closes the ring. A call with the default time limit or more gets the time the
    * way needs, up to 110 s for the whole call, walking before this one counted (under the agents' 120 s tool
-   * deadline). The way keeps off the nests and worms on the map or remembered. A target the map shows no way to, nests
-   * aside, is remembered for 60 seconds (this process only) for a walk from within 4 tiles of the same spot, unless it
-   * goes to attack: no new search, and only a wider tolerance walks to the nearest spot found.
+   * deadline). The way keeps off the nests and worms on the map or remembered. A search that found no way (nests in the
+   * way and stages towards a far target too) is remembered for 60 seconds (this process only) for a walk from within
+   * 4 tiles of the same spot, unless it goes to attack: no new search, and only a wider tolerance walks to the nearest
+   * spot found.
    */
   private async walkRound(target: Pos, tolerance: number, timeoutMs: number, walkStart: number, failed: WalkFail): Promise<Result<{ position: Pos; offTarget?: number; note?: string }>> {
     const start = Date.now(), spent = start - walkStart, timeLeft = timeoutMs - spent;
-    const key = `${Math.floor(target.x)},${Math.floor(target.y)}`, memo = this.unreachable.get(key);
-    let remembered = memo && start - memo.at < UNREACHABLE_MS && dist(failed.position, memo.from) <= 4 ? memo : undefined;
-    if (remembered) {
-      const foes = await this.foes(failed.position, target).catch((e) => {
-        if (e instanceof Cancelled) throw e;
-        return noteWorms(this.bridge, []);
-      });
-      if (foes.some((f) => dist(f, target) < ATTACK_TILES)) remembered = undefined;
-    }
-    if (remembered && tolerance < remembered.gap) return { ...failed, reason: `${failed.reason}; the map showed no way there ${Math.round((start - remembered.at) / 1000)} s ago` };
+    const key = `${Math.floor(target.x)},${Math.floor(target.y)}`;
     let note: string | undefined, unread = '';
     const blocks = new Map<string, Promise<string>>(), read = readBlock(this.bridge, this.name);
     let budget = timeLeft, last = failed, at = failed.position;
     for (let search = 0; search < 3; search++) {
       let way: Way & { keeps?: number };
+      let remembered: Unreachable | undefined;
       try {
+        const hopeless = await this.hopeless(key, at, target);
+        if (hopeless && !(tolerance >= hopeless.gap)) return { ...last, reason: `${last.reason}; ${hopeless.why} ${Math.round((Date.now() - hopeless.at) / 1000)} s ago` };
+        if (search === 0) remembered = hopeless;
         // Read afresh after a failed leg: something may stand there now.
         blocks.clear();
         way = remembered ? { ok: true, points: remembered.points } : await findSafeWay((x, y) => {
@@ -745,10 +743,14 @@ export class Player {
           unread = `nests could not be read (${(e as Error).message}): the way may pass them`;
           return noteWorms(this.bridge, []);
         }));
+        const stop = this.stopped(); // told to stop while the search ran
+        if (stop) throw stop;
         if (!way.ok) {
-          const area = searchArea(at, target);
-          if (!way.closed && !way.foes && way.near && area.aim === target) {
-            this.unreachable.set(key, { at: Date.now(), from: at, gap: way.near.gap, points: way.near.points });
+          // Hopeless from here for a while. Only a target of this search's own has a nearest spot worth walking to.
+          const own = !way.foes && searchArea(at, target).aim === target && way.near;
+          if (way.foes || !way.closed) {
+            const why = way.foes ? 'no way there keeps 25 tiles from the nests and worms, searched' : 'the map showed no way there';
+            this.unreachable.set(key, { at: Date.now(), from: at, gap: own ? own.gap : Infinity, points: own ? own.points : [], why });
           }
           if (way.foes) return { ...last, reason: `${last.reason}; no way there keeps 25 tiles from the nests and worms` };
           if (!way.closed || !way.ring.length) return last;
@@ -790,7 +792,18 @@ export class Player {
     return note || unread ? { ...last, reason: `${last.reason}; ${[note, unread].filter(Boolean).join('; ')}` } : last;
   }
 
-  private unreachable = new Map<string, { at: number; from: Pos; gap: number; points: Pos[] }>();
+  private unreachable = new Map<string, Unreachable>();
+
+  /** A search for this target from within 4 tiles of here that found no way, if not too old; never for a walk to an attack. */
+  private async hopeless(key: string, at: Pos, target: Pos): Promise<Unreachable | undefined> {
+    const memo = this.unreachable.get(key);
+    if (!memo || Date.now() - memo.at >= UNREACHABLE_MS || dist(at, memo.from) > 4) return undefined;
+    const foes = await this.foes(at, target).catch((e) => {
+      if (e instanceof Cancelled) throw e;
+      return noteWorms(this.bridge, []);
+    });
+    return foes.some((f) => dist(f, target) < ATTACK_TILES) ? undefined : memo;
+  }
 
   /** Nests and worms where a search would go: those the map shows on charted ground, and remembered worms. */
   private async foes(from: Pos, target: Pos): Promise<Pos[]> {

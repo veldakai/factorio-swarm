@@ -38,7 +38,7 @@ import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Waite
 import { upkeepHandsOf } from './upkeep.ts';
 import type { GuardedHands } from './hands-guard.ts';
 import { powerLine, withPower } from './power-feedback.ts';
-import { lookThreats } from './threats-tool.ts';
+import { lookThreats, recallNests } from './threats-tool.ts';
 import { lookByHand } from './by-hand-tool.ts';
 import { nestTool } from './nest-tool.ts';
 import { repairTool } from './repair.ts';
@@ -384,6 +384,8 @@ const farTold = new WeakMap<object, { from: { x: number; y: number }; to: { x: n
 export const WALK_FIRST_TOLERANCE = 4;
 /** look_at walks farther: it only looks, and 250 tiles is under half of the walk's own time limit at running speed. */
 export const LOOK_WALK_MAX_TILES = 250;
+/** One walk's cap, all its retries together (Player.walkTo gives a long way round no more). */
+export const WALK_SECONDS = 110;
 
 /**
  * A tool that needs its target on screen or in reach: when it fails for that reason (`why`), walk to within reach of the target with
@@ -394,6 +396,8 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
   const whys = Array.isArray(why) ? why : [why];
   return {
     ...tool,
+    // The walk may take its whole cap (WALK_SECONDS) before the tool runs.
+    deadlineSeconds: (i) => WALK_SECONDS + DEADLINE_MARGIN_SECONDS + (tool.deadlineSeconds?.(i) ?? 0),
     async run(h, i, ctx) {
       const first = await tool.run(h, i, ctx);
       if (first.ok || !whys.some((w) => String(first.reason ?? '').includes(w))) return first;
@@ -407,6 +411,7 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
         farTold.set(h, { from, to, at: Date.now() });
         return { ok: false, reason: `too far to walk first: ${Math.round(far)} tiles (at most ${maxTiles}); walk_to a nearer place, then try again`, distance: round(far) };
       }
+      recallNests(h.looks);
       const w = await h.walkTo(to, WALK_FIRST_TOLERANCE);
       const at = w.ok ? (w.position as { x: number; y: number }) : (await h.self()).position;
       if (!w.ok) return { ok: false, reason: `could not walk there first: ${w.reason}`, stopped_at: pos(at), tiles_from_target: round(Math.hypot(to.x - at.x, to.y - at.y)) };
@@ -578,12 +583,17 @@ export const walkTo: Tool = {
   input_schema: schema({ x, y, tolerance: bounded({ type: 'number', description: 'Stop when this close, in tiles. Default 0.5.' }, 0.3, 20) }, ['x', 'y']),
   run: async (h, i) => {
     const target = { x: i.x as number, y: i.y as number };
+    recallNests(h.looks);
+    const end = Date.now() + WALK_SECONDS * 1000;
     let r = await h.walkTo(target, i.tolerance as number | undefined);
     // No way to the tile itself (dense buildings, a wall, water): the nearest the path finder reaches, trying wider circles.
     const why = r.ok ? '' : r.reason; // what is in the way, kept when a wider circle succeeds
     for (const near of [2, 4, 6]) {
       if (r.ok || !/^(no path|cannot be reached)/.test(r.reason) || near <= ((i.tolerance as number | undefined) ?? 0.5)) break;
-      const n = await h.walkTo(target, near);
+      // 50 s at most: a walk given more may take the whole 110 s for itself (see walkRound).
+      const left = end - Date.now();
+      if (left < 1000) break;
+      const n = await h.walkTo(target, near, Math.min(50000, left));
       if (n.ok) r = { ...n, note: `${target.x}, ${target.y} itself is not reachable from here (${why}): stopped at ${round(n.position.x)}, ${round(n.position.y)}, ${round(Math.hypot(n.position.x - target.x, n.position.y - target.y))} tiles from it` } as typeof n;
     }
     // Worms this player has seen (memory only, no new look).

@@ -442,15 +442,19 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
     distance from the asked target. `no path ... near the target` stays for a target walled in.
     When the near planner finds nothing, or the walk stays stuck, `walkTo` searches the known
     map in 1 tile cells for the long way round (`rig/src/wayfind.ts`: water and building
-    footprints of charted land, uncharted land counted as probably open, up to 640 x 640
+    footprints of charted land (not entities under half a tile both ways, such as inserters and small poles), uncharted land counted as probably open, up to 640 x 640
     tiles, a farther target in stages) and walks it in legs of at most 32 tiles, searching again
     from where a leg failed (3 times). Its way points keep 45 tiles from the nests and worms on
     the map (charted land) or remembered, 25 when there is no other way (the result's `note` says
     so); a circle holding the start or the target is entered no farther than needed. Only the
-    long way does this: a walk the near planner manages is straight. A target the map shows no
-    way to (nests aside) is remembered for 60 seconds (not across a restart) for walks from
-    within 4 tiles of the same spot that do not end within 45 tiles of a nest or worm: no new
-    search, the failure says when it was searched. One call walks at most 110 s. A really walled-in start gets `walled in, no path: the
+    long way does this: a walk the near planner manages is straight. A search that found no way
+    (nests in the way and stages towards a far target too) is remembered for 60 seconds (not
+    across a restart) for walks from within 4 tiles of the same spot that do not end within 45
+    tiles of a nest or worm: no new search, the failure says when it was searched. A search
+    lets the process work between slices of 50 ms, and a walk stopped meanwhile returns
+    `interrupted`. One call walks at most 110 s; `walk_to` shares 110 s among its retries, and
+    a tool that walks first declares that time on top of its own. After a restart the nests
+    under fog are those of the agent's last `look_threats`. A really walled-in start gets `walled in, no path: the
     ring round you is NAME from X,Y to X,Y; water on the west`. Measured (2.1.25, background
     client, live check): reads of one 64 x 64 block median 1.6 ms, max 6.4 ms round trip, all 100
     blocks of 640 x 640 tiles 190 ms; a walk out of a pocket of walls 60 x 44 tiles open away

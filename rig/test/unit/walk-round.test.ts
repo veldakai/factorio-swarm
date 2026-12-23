@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Player } from '../../src/player.ts';
-import { readThreats } from '../../src/threats.ts';
+import { readThreats, seedNests } from '../../src/threats.ts';
+import { Cancelled } from '../../src/cancel.ts';
 
 type Pos = { x: number; y: number };
 /** A player standing at 0,0 whose near planner finds nothing, over a map with the given solid tiles. */
@@ -78,8 +79,42 @@ test('the memory of an unreachable target holds only within 4 tiles of where it 
   assert.equal(await searchesAgain([], at(-4)), true);
 });
 
-test('a failure with a nest in the way is not remembered', async () => {
-  assert.equal(await searchesAgain([{ x: 30.5, y: 90.5, worm: false }]), true);
+test('a failure with a nest in the way is remembered too', async () => {
+  assert.equal(await searchesAgain([{ x: 30.5, y: 90.5, worm: false }]), false);
+});
+
+test('a stage towards a far target that found no way is not searched again from the same spot', async () => {
+  const { p, reads } = fake((x, y) => Math.hypot(x - 448, y) < 40);
+  assert.equal((await p.walkTo({ x: 900.5, y: 0.5 })).ok, false);
+  const once = reads.blocks;
+  assert.equal((await p.walkTo({ x: 900.5, y: 0.5 }, 20)).ok, false);
+  assert.equal(reads.blocks, once);
+});
+
+test('a walk stopped while the map was searched returns interrupted and walks no leg', async () => {
+  const { p } = fake();
+  let stop = false, legs = 0;
+  p.stopped = () => (stop ? new Cancelled('chat') : undefined);
+  const raw = p.bridge.raw;
+  p.bridge.raw = async (r: { op: string; code: string }) => { if (r.code.includes('find_tiles_filtered')) stop = true; return raw(r); };
+  p.walkTo = async () => { legs++; return { ok: true, position: { x: 0, y: 0 } }; };
+  await assert.rejects(p.walkRound({ x: 100.5, y: 0.5 }, 0.5, 60000, Date.now(), failed), Cancelled);
+  assert.equal(legs, 0);
+});
+
+test('10,000 blocked tiles and a walled-in target: the search never holds the process for 300 ms; a repeat reads nothing', async () => {
+  const cage = (x: number, y: number) => Math.max(Math.abs(x - 300), Math.abs(y)) === 3 || (x * 7 + y * 13) % 41 === 0 && Math.abs(x - 150) < 160 && Math.abs(y) < 130;
+  const { p, reads } = fake(cage);
+  let last = performance.now(), worst = 0, on = true;
+  const beat = () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; if (on) setImmediate(beat); };
+  setImmediate(beat);
+  assert.equal((await p.walkTo({ x: 300.5, y: 0.5 })).ok, false);
+  on = false;
+  assert.ok(worst < 300, `held for ${Math.round(worst)} ms`);
+  const once = reads.blocks;
+  assert.ok(once > 0);
+  assert.equal((await p.walkTo({ x: 300.5, y: 0.5 })).ok, false);
+  assert.equal(reads.blocks, once);
 });
 
 test('a walk to an attack is never refused from memory', async () => {
@@ -105,4 +140,15 @@ test('nests under fog are only those seen before: the sense is told what the age
   await read();
   assert.deepEqual(sent.map((s) => s.known), [[], [nest], [nest], []]);
   assert.match(sent[0].code, /is_chunk_visible\(surf, chunk\(p\.x, p\.y\)\) then nests/);
+});
+
+test('after a restart the nests the agent remembers are told to the sense; a later seed does not bring back a gone one', async () => {
+  const known: unknown[] = [];
+  const bridge = { raw: async (r: { code: string }) => { known.push(JSON.parse(/\[==\[(.*)\]==\]/.exec(r.code)![1]).known); return { ok: true, result: JSON.stringify({ nests: [], own: {}, polluted: {}, turrets: {} }) }; } };
+  const nest = { x: 10, y: 10, worm: false }, box = { left_top: { x: 0, y: 0 }, right_bottom: { x: 100, y: 100 } };
+  seedNests(bridge as never, [nest]);
+  await readThreats(bridge as never, 't', box);
+  seedNests(bridge as never, [nest]);
+  await readThreats(bridge as never, 't', box);
+  assert.deepEqual(known, [[nest], []]);
 });

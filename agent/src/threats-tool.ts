@@ -4,7 +4,7 @@ import type { Looks } from '../../rig/src/looks.ts';
 import type { Memory, Clock } from '../../rig/src/memory.ts';
 import { rememberedBurners } from '../../rig/src/routines/refuel.ts';
 import { tick } from '../../rig/src/senses.ts';
-import { assess, direction, readThreats, COMPASS, type NestBase, type Threats } from '../../rig/src/threats.ts';
+import { assess, direction, readThreats, seedNests, COMPASS, type NestBase, type Threats } from '../../rig/src/threats.ts';
 import type { Tool } from './tools.ts';
 import type { Upkeep, UpkeepReport } from './upkeep.ts';
 
@@ -63,7 +63,14 @@ export function threatLines(t: Threats, radius: number): string[] {
   return lines;
 }
 
-type Remembered = { lines: string[]; radius: number };
+type Remembered = { lines: string[]; radius: number; nests?: Parameters<typeof seedNests>[1] };
+
+/** Before a walk: after a restart the nests under fog are those the agent's memory holds. */
+export function recallNests(looks: unknown): void {
+  const l = looks as Partial<Looks> | undefined;
+  const bridge = l?.p?.bridge, nests = l?.memory?.recall<Remembered>('threats', 'me', { tick: 0, wall: 0 })?.value.nests;
+  if (bridge && nests) seedNests(bridge, nests);
+}
 
 export const lookThreats: Tool = {
   name: 'look_threats',
@@ -85,8 +92,11 @@ export const lookThreats: Tool = {
       try {
         const shown = await looks.map({ left_top: { x: from.x - radius, y: from.y - radius }, right_bottom: { x: from.x + radius, y: from.y + radius } }, { refresh: true, keepOpen: true });
         if (!shown.ok) { why = shown.reason; await h.closeMap(); if (/fit/.test(why)) continue; break; }
-        const lines = threatLines(assess(await readThreats(looks.p.bridge, looks.p.name, shown.value.rect), from), radius);
-        looks.memory.remember('threats', 'me', { lines, radius }, now);
+        const read = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
+        const lines = threatLines(assess(read, from), radius);
+        const { left_top: a, right_bottom: z } = shown.value.rect;
+        const beyond = (old?.value.nests ?? []).filter((n) => n.x < a.x || n.x >= z.x || n.y < a.y || n.y >= z.y);
+        looks.memory.remember('threats', 'me', { lines, radius, nests: [...beyond, ...read.nests] }, now); // the nests survive a restart here
         return { ok: true, lines, age_ticks: 0, remembered: false };
       } catch (e) {
         why = e instanceof Error ? e.message : String(e);

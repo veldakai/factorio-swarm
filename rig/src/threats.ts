@@ -55,8 +55,19 @@ for ch in surf.get_chunks() do
 end
 return helpers.table_to_json({nests = nests, own = own, polluted = polluted, turrets = turrets})`;
 
-/** Nests seen, per client: what the map still shows of them under fog. Lost on a restart. */
+/** Nests seen, per client: what the map still shows of them under fog. After a restart: what seedNests was given. */
 const seenNests = new WeakMap<Bridge, Map<string, ThreatRead['nests'][number]>>();
+
+const seeded = new WeakSet<Bridge>();
+
+/** Nests the agent remembers from before a restart, so that those under fog are still known. Once per client. */
+export function seedNests(b: Bridge, nests: ThreatRead['nests']): void {
+  if (seeded.has(b)) return;
+  seeded.add(b);
+  let memo = seenNests.get(b);
+  if (!memo) seenNests.set(b, (memo = new Map()));
+  for (const n of nests) memo.set(`${n.x},${n.y}`, n);
+}
 
 /** What the map shows of nests and pollution inside `box`. Call it with the map open on that box. */
 export async function readThreats(b: Bridge, player: string, box: Box): Promise<ThreatRead> {
