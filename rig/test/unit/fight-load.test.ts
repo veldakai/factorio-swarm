@@ -110,3 +110,18 @@ test('a crowd that left the screen from out of reach is not called dead', async 
   const r = await crowd(25);
   assert.equal(r.ok, false, r.reason);
 });
+
+for (const [kind, name, at] of [['unit-spawner', 'biter-spawner', 19], ['turret', 'small-worm-turret', 20]] as const) {
+  test(`a ${name} left at ${at} tiles is a success that names it, not every enemy dead`, async () => {
+    for (const biters of [true, false]) {
+      const f = world(10, 30, biters ? 3 : undefined);
+      const r = await f.run(async () => {
+        const c = await f.read();
+        return { ...c, enemies: [...c.enemies, { name, kind, count: 1, near: 0, nearest: { x: at, y: 0 }, distance: at }] };
+      });
+      assert.equal(r.ok, true, r.reason);
+      assert.doesNotMatch(r.reason, /every enemy is dead|no enemy on screen/);
+      assert.ok(r.reason.includes(`still standing: ${name} at ${at}, 0`), r.reason);
+    }
+  });
+}

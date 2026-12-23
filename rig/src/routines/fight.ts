@@ -604,6 +604,12 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     reason += ', but your health is still dropping: something off the screen or on the ground hurts you';
   }
   const c = last;
+  const standing = (c?.enemies ?? []).filter((e) => !moves(e));
+  if (standing.length) {
+    const what = standing.map((e) => `${e.count > 1 ? `${e.count} ${e.name}, nearest` : e.name} at ${Math.round(e.nearest.x)}, ${Math.round(e.nearest.y)}`).join('; ');
+    const moving = reason.replace('every enemy is dead', 'every enemy that moves is dead').replace('no enemy on screen', 'nothing that moves on screen');
+    reason = `${moving}; still standing: ${what}`;
+  }
   return {
     ok, reason, enemies_seen: seen,
     enemies_left: c ? threatening(c.enemies).reduce((n, e) => n + e.count, 0) : 0,
