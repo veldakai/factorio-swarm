@@ -1287,3 +1287,4 @@
 {"at":"2026-12-23T20:13:40.236Z","item":"artery-first-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 697e6f72"}
 {"at":"2026-12-23T20:17:04.980Z","item":"losses-not-at-nests-2","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"nest check at 60 tiles, build_ghosts, the way, needed machines"}
 {"at":"2026-12-23T20:17:10.342Z","item":"losses-not-at-nests-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"nest check at 60 tiles, build_ghosts, the way, needed machines (the line before named a wrong agent type)"}
+{"at":"2026-12-23T20:26:43.003Z","item":"planet-travel","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 53286a15: board_platform, drop_to_planet"}

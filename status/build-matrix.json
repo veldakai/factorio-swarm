@@ -1211,7 +1211,7 @@
           "title": "Travel as a passenger: silo to platform, platform down to the planet",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "board_platform and drop_to_planet: passenger to orbit and down"
+          "note": "reviewing 53286a15: board_platform, drop_to_planet"
         },
         {
           "id": "agent-surfaces",
