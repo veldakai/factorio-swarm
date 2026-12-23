@@ -2,13 +2,15 @@
 // biters took are mended at once. As soon as the attack there is over (or its turrets hold) the nearest agent that is not fighting and
 // not under an urgent order is called; its running tool ends, coded steps craft the parts, walk there and build, with no model call, and
 // one line tells the model what was done. Its order goes on. What still stands broken after STANDS_MS is said once in the game chat.
+// Nobody is called out of a rocket launch or a platform job (UNCUT), and nobody builds where biters are: the call is given back.
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { richLine } from '../../rig/src/chat-text.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
+import { CHEST_TICKS, teamChests, type Chest } from './chests.ts';
 import { dist, groups, hold, HOT_TILES, isHeldBack, isListed, lineRank, lossLines, ofLine, planOf, release, type Crew, type Loss, type Worker } from './losses.ts';
-import { buildBack, type BuildBack } from './rebuild.ts';
-import type { Hands } from './tools.ts';
+import { buildBack, underAttack, type BuildBack } from './rebuild.ts';
+import { ToolRegistry, type Hands, type Tool } from './tools.ts';
 
 /** The attack counts as over this long after the last loss, hit or biter seen near the place. */
 export const CALL_QUIET_MS = 15_000;
@@ -26,6 +28,15 @@ const SAID_PLACES = 3;
 /** A coded call: inside the loop's own limit for what runs before a model step (90 s). */
 export const MEND_MS = 75_000;
 const NEAR_TILES = 6;
+/** Tools a call never cuts, and during which nobody is called: a half-done launch or platform costs more than a belt that waits. */
+export const UNCUT = new Set(['launch_rocket', 'platform_build', 'orbital_drop', 'pad_request', 'platform_go']);
+/** After a dry run of launch_rocket that went well the real call is awaited this long. */
+export const LAUNCH_NEXT_MS = 3 * 60_000;
+/** Parts that cannot be crafted are fetched from a chest this near, or one that makes the way there at most ON_WAY_TILES longer. */
+export const FETCH_TILES = 60;
+export const ON_WAY_TILES = 15;
+/** Chests tried for one kind of part: what a chest holds is known from an earlier look. */
+const CHEST_TRIES = 2;
 
 type Book = LossBook & Crew;
 const open = (book: Book, l: Loss): boolean => isListed(l) && ofLine(l) && !isHeldBack(l, book.now);
@@ -41,15 +52,15 @@ export function readyAt(book: Book, g: Loss[]): number {
   return at <= book.now ? at : Infinity;
 }
 
-/** Who may be called: not fighting, no urgent order, at no other broken line, and not building now. */
-const fit = (book: Book, w: Worker): boolean => !w.fighting && !w.urgent && !book.absent(w.name) && !book.list.some((l) => !l.done && l.by === w.name && (l.call || l.running));
+/** Who may be called: not fighting, not at a tool of UNCUT, no urgent order, at no other broken line, and not building now. */
+const fit = (book: Book, w: Worker): boolean => !w.fighting && !w.busy && !w.urgent && !book.absent(w.name) && !book.list.some((l) => !l.done && l.by === w.name && (l.call || l.running));
 
 /** The broken line this agent mends now, reserved for it; undefined when it is somebody else's or nothing is due. */
 export function callFor(book: Book, agent: string): Loss[] | undefined {
   const mine = book.list.filter((l) => l.by === agent && l.call && !l.done);
   if (mine.length) {
     const me = book.who?.find((w) => w.name === agent);
-    if (mine.some((l) => l.running) || (me && !me.fighting && !me.urgent)) return mine;
+    if (mine.some((l) => l.running) || (me && !me.fighting && !me.busy && !me.urgent)) return mine;
     mine.forEach(release); // held up: the next one goes
     return undefined;
   }
@@ -105,20 +116,73 @@ export type LineMenderOptions = {
   /** After an alarm: the fight. */
   defend?: () => Promise<unknown>;
   build?: BuildBack['build'];
+  now?: () => number;
   /** For the trace. */
   done?: (r: { what: string; ok: boolean; seconds: number; result: string }) => void;
 };
 
+/** The nearest chest known to hold n of an item, within FETCH_TILES or on the way; no chest that feeds something. */
+export function chestFor(chests: Chest[], item: string, n: number, me: Pos, to: Pos, tick: number): Chest | undefined {
+  return chests.filter((c) => !c.feeds && tick - c.tick <= CHEST_TICKS && (c.items[item] ?? 0) >= n
+    && (dist(me, c) <= FETCH_TILES || dist(me, c) + dist(c, to) - dist(me, to) <= ON_WAY_TILES)).sort((a, b) => dist(me, a) - dist(me, b))[0];
+}
+
 export function lineMender(o: LineMenderOptions) {
   let called = false, late = false;
-  const { board, agent, hands: h } = o;
+  const { board, agent, hands: h, now = Date.now } = o;
+  let uncut = 0, launchUntil = -Infinity;
+  const busy = (): boolean => uncut > 0 || now() < launchUntil;
+  /** Held up by something more important: the call is anybody's again. */
+  const drop = async (): Promise<void> => {
+    if (!called) return;
+    called = false;
+    await board.losses(agent, (book) => { for (const l of book.list) if (l.by === agent && l.call && !l.running) release(l); }).catch(() => {});
+  };
+  const keep = (tool: Tool): Tool => (!UNCUT.has(tool.name) ? tool : { ...tool, run: async (hands, input, ctx) => {
+    let on = true;
+    const end = () => { if (on) { on = false; uncut--; } }; // a call that was given up may never return
+    uncut++;
+    ctx?.signal.addEventListener('abort', end, { once: true });
+    void drop();
+    if (tool.name === 'launch_rocket') launchUntil = -Infinity;
+    try {
+      const r = await tool.run(hands, input, ctx);
+      if (tool.name === 'launch_rocket' && input.dry_run === true && r.ok) launchUntil = now() + LAUNCH_NEXT_MS;
+      return r;
+    } finally { end(); ctx?.signal.removeEventListener('abort', end); }
+  } });
 
-  const mend = async (g: Loss[], signal: AbortSignal): Promise<Awaited<ReturnType<typeof buildBack>>> => {
+  /** What of the losses' place is under attack now, by what is on the screen and the alerts; the losses' own times are the call's business. */
+  const attacked = async (g: Loss[]): Promise<string | undefined> => underAttack(await h.looks.combat(), g, Infinity)?.split('. ')[0];
+
+  /** Takes from chests what could be neither carried nor crafted; what it got leaves the list. */
+  const fetch = async (lacking: Record<string, number>, to: Pos, walk: (p: Pos, tiles: number) => Promise<{ ok: boolean }>, signal: AbortSignal): Promise<void> => {
+    for (const item of Object.keys(lacking)) for (let i = 0; i < CHEST_TRIES && lacking[item] && !signal.aborted; i++) {
+      const { tick, position } = await h.self();
+      const c = chestFor(await teamChests(board, agent, h.looks.memory, tick), item, lacking[item], position, to, tick);
+      if (!c || !(await walk(c, 4)).ok) break;
+      const chest = { name: c.name, position: { x: c.x, y: c.y } }, r = await h.takeFrom(chest, item, { count: lacking[item] });
+      const got = (r as { taken?: Record<string, number> }).taken?.[item] ?? 0;
+      lacking[item] -= got;
+      if (lacking[item]! <= 0) delete lacking[item];
+      h.looks.changed('inventory');
+      await h.looks.at(chest, { refresh: true }).catch(() => {}); // what is left in it, for the team
+    }
+  };
+
+  /** st.hot: the place is under attack, nothing was built. st.walking: the watch looks out for that. */
+  const mend = async (g: Loss[], signal: AbortSignal, st: { hot?: string; walking?: boolean }): Promise<Awaited<ReturnType<typeof buildBack>>> => {
     const centre = { x: g.reduce((s, l) => s + l.x, 0) / g.length, y: g.reduce((s, l) => s + l.y, 0) / g.length };
     const near = g.reduce((a, b) => (dist(b, centre) < dist(a, centre) ? b : a));
+    const quiet = async (): Promise<string | undefined> => (st.hot = await attacked(g));
+    const going = async (p: Pos, tiles: number) => {
+      st.walking = true;
+      try { return await h.walkTo({ x: p.x, y: p.y }, tiles, MEND_MS - 25_000); } finally { st.walking = false; }
+    };
+    if (await quiet()) return { ok: false, reason: st.hot! };
     const walk = async (): Promise<string | undefined> => {
       if (away(g, (await h.self()).position) <= NEAR_TILES * 2) return undefined;
-      const w = await h.walkTo({ x: near.x, y: near.y }, NEAR_TILES, MEND_MS - 25_000);
+      const w = await going(near, NEAR_TILES);
       return w.ok ? undefined : `could not walk there: ${w.reason}`;
     };
     let picked = g;
@@ -129,21 +193,26 @@ export function lineMender(o: LineMenderOptions) {
       picked = await board.losses(agent, (book) => book.list.filter((l) => !l.done && l.by === agent && l.call));
       if (!picked.length) return { ok: true, rebuilt: 0, still_open: 0 };
     }
-    return buildBack(board, agent, picked, h, { signal, ...(o.build ? { build: o.build } : {}),
-      go: async (lacking, entries) => (Object.values(lacking).reduce((s, n) => s + n, 0) >= entries ? 'the parts are missing' : signal.aborted ? 'stopped' : walk()) });
+    return buildBack(board, agent, picked, h, { signal, ready: quiet, ...(o.build ? { build: o.build } : {}),
+      go: async (lacking, entries) => {
+        await fetch(lacking, near, going, signal);
+        return Object.values(lacking).reduce((s, n) => s + n, 0) >= entries ? 'the parts are missing' : signal.aborted ? 'stopped' : walk();
+      } });
   };
 
   return {
     /** Under the board's lock, after every read of the losses: is this agent called, is a chat line due? */
-    judge(book: Book): void { called = !!callFor(book, agent); late = overdue(book).length > 0; },
-    /** This agent is called: its running tool is to end. */
-    called: (): boolean => called,
-    /** Held up by something more important: the call is anybody's again. */
-    async drop(): Promise<void> {
-      if (!called) return;
-      called = false;
-      await board.losses(agent, (book) => { for (const l of book.list) if (l.by === agent && l.call && !l.running) release(l); }).catch(() => {});
+    judge(book: Book): void {
+      if (busy()) { called = false; for (const l of book.list) if (l.by === agent && l.call && !l.running) release(l); } else called = !!callFor(book, agent);
+      late = overdue(book).length > 0;
     },
+    /** This agent is called: its running tool is to end. */
+    called: (): boolean => called && !busy(),
+    /** At a tool of UNCUT, or between the dry run and the launch: it is not called. The board hears it with the agent's position. */
+    busy,
+    /** The tools as the model gets them: those of UNCUT say when they run. */
+    tools: (reg: ToolRegistry): ToolRegistry => new ToolRegistry().add(...reg.specs().map((s) => keep(reg.get(s.name)!))),
+    drop,
     /** Between two steps, the hands free: the chat line that is due, and the call. Returns the line for the model. */
     async step(signal?: AbortSignal): Promise<string | undefined> {
       if (late) {
@@ -151,6 +220,7 @@ export function lineMender(o: LineMenderOptions) {
         const now = await board.losses(agent, (book) => { const l = overdue(book).slice(0, SAID_PLACES); for (const g of l) for (const x of g) x.said = true; return l; }).catch(() => []);
         if (now.length) await o.say(overdueLine(now)).catch(() => {});
       }
+      if (busy()) await drop();
       if (!called) return undefined;
       called = false;
       const g = await board.losses(agent, (book) => {
@@ -159,8 +229,14 @@ export function lineMender(o: LineMenderOptions) {
         return mine;
       }).catch(() => undefined);
       if (!g?.length) return undefined;
-      const from = Date.now(), what = lossLines(g).join('; ');
-      const c = await stoppable((s) => mend(g, s), { hands: h as StopHands, limitMs: MEND_MS, ...(signal ? { signals: [signal] } : {}), ...(o.stop ? { watch: o.stop } : {}) });
+      const from = Date.now(), what = lossLines(g).join('; '), st: { hot?: string; walking?: boolean } = {};
+      const watch = async (): Promise<'alarm' | 'takeover' | undefined> => {
+        const why = await o.stop?.();
+        const hot = !why && st.walking ? await attacked(g) : undefined;
+        if (hot && st.walking) st.hot = hot;
+        return why ?? (hot && st.walking ? 'alarm' : undefined);
+      };
+      const c = await stoppable((s) => mend(g, s, st), { hands: h as StopHands, limitMs: MEND_MS, ...(signal ? { signals: [signal] } : {}), watch });
       const r = c.value;
       const left = await board.losses(agent, (book) => {
         // the list may have been replaced by a newer read: the losses are known by name and place
@@ -168,17 +244,24 @@ export function lineMender(o: LineMenderOptions) {
         const better = here.length < g.length;
         for (const l of here) {
           if (l.by === agent) release(l);
+          if (st.hot) { // nobody's failure: called again when it is quiet, the nearest first; the loss leaves the list after KEEP_MS
+            l.callHot = (l.callHot ?? 0) + 1;
+            l.callRest = book.now + CALL_RESTS_MS[Math.min(l.callHot, CALL_RESTS_MS.length) - 1]!;
+            continue;
+          }
           l.calls = better ? 1 : (l.calls ?? 0) + 1;
           l.callRest = book.now + CALL_RESTS_MS[Math.min(l.calls, CALL_RESTS_MS.length) - 1]!;
           if (!better && !l.callFailed?.includes(agent)) l.callFailed = [...l.callFailed ?? [], agent];
         }
         return here;
       }).catch(() => g);
+      called = false; // a read during the call saw it running: the next tool is not cut for it
       if (c.why === 'alarm') await o.defend?.();
-      const why = c.why === 'alarm' ? 'biters came at you' : c.why === 'takeover' ? 'an urgent order came in' : c.why ? 'it took too long' : r ? (r.ok ? '' : r.reason) : String((c.error as Error | undefined)?.message ?? 'it did not work').slice(0, 200);
+      const why = st.hot ? st.hot : c.why === 'alarm' ? 'biters came at you' : c.why === 'takeover' ? 'an urgent order came in' : c.why ? 'it took too long' : r ? (r.ok ? '' : r.reason) : String((c.error as Error | undefined)?.message ?? 'it did not work').slice(0, 200);
       o.done?.({ what, ok: !left.length, seconds: Math.round((Date.now() - from) / 1000), result: left.length ? why || 'part of it' : 'mended' });
       const head = `Biters had broken ${what}, and what hangs on it stood still.`;
       if (!left.length) return `${head} You were called as the nearest and have just mended it, without a call of yours. Your order or goal goes on where you left it.`;
+      if (st.hot) return `${head} You were called to mend it, but ${st.hot}. Nothing was built and the call was given back: the nearest free agent is called again when it is quiet there. Your order or goal goes on.`;
       const x = Math.round(left.reduce((s, l) => s + l.x, 0) / left.length), y = Math.round(left.reduce((s, l) => s + l.y, 0) / left.length);
       const radius = Math.ceil(Math.max(...left.map((l) => dist(l, { x, y })))) + 1;
       const more = [...(r?.not_crafted as string[] | undefined ?? []).map((m) => `missing ${m}`), ...(r?.nearest_chests ? [`nearest: ${r.nearest_chests as string}`] : []), ...(r?.failed as string[] | undefined ?? []).slice(0, 2), ...(r?.unknown as string[] | undefined ?? []).slice(0, 2).map((m) => `which way it faced is not known: ${m}`)].join('; ');

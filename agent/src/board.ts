@@ -153,7 +153,7 @@ const URGENT_RE = /^NOW(?: +[\w-]+)? *: *URGENT\b/;
 export const POSITION_FRESH_MS = 60_000;
 export type AlertKind = 'turret_fire' | 'entity_under_attack' | 'entity_destroyed';
 /** armed: a gun with ammunition; foes: enemies on its screen; fighting: in a fight now. Unknown when not given. */
-export type Standing = Pos & { alive: boolean; armed?: boolean; foes?: boolean; fighting?: boolean; /** biters and the like on its screen, how many */ enemies?: number };
+export type Standing = Pos & { alive: boolean; armed?: boolean; foes?: boolean; fighting?: boolean; /** It flies a rocket or builds a platform: no broken line calls it (losses-line.ts). */ busy?: boolean; /** biters and the like on its screen, how many */ enemies?: number };
 /** Why an agent is called: the answer is late (the next nearest, one at a time), the answerer died or asked (everybody), the attack is large (everybody who is free), or it is the second of two. */
 export type CallAll = 'died' | 'no answer' | 'asked for help' | 'large' | 'second';
 /** The alert an attack is told by later, when the game's own has grown old. */
@@ -489,7 +489,7 @@ export class Board {
     agentName(agent);
     const was = s.where?.[agent], fightingAt = me.fighting ? this.now() : was?.fightingAt;
     const fightFrom = me.fighting && (was?.fightingAt === undefined || this.now() - was.fightingAt >= ANSWERED_MS) ? this.now() : was?.fightFrom;
-    (s.where ??= {})[agent] = { ...(fightingAt === undefined ? {} : { fightingAt }), ...(fightFrom === undefined ? {} : { fightFrom }), x: me.x, y: me.y, alive: me.alive, ...(me.armed === undefined ? {} : { armed: me.armed }), ...(me.enemies ? { enemies: me.enemies } : {}), at: this.now() };
+    (s.where ??= {})[agent] = { ...(fightingAt === undefined ? {} : { fightingAt }), ...(fightFrom === undefined ? {} : { fightFrom }), x: me.x, y: me.y, alive: me.alive, ...(me.armed === undefined ? {} : { armed: me.armed }), ...(me.enemies ? { enemies: me.enemies } : {}), ...(me.busy ? { busy: true } : {}), at: this.now() };
     for (const a of s.attacks ?? []) if ((me.enemies || me.foes) && near(a, me) <= ATTACK_TILES) { a.seenAt = this.now(); this.stillOn(s, a); }
     for (const a of s.attacks ?? []) {
       if (!me.alive) a.there = a.there?.filter((n) => n !== agent); // it respawns elsewhere and has to be told again
@@ -1664,7 +1664,7 @@ export class Board {
   private workers(s: State): Worker[] {
     const now = this.now();
     return Object.entries(s.where ?? {}).filter(([n, w]) => w.alive && now - w.at <= POSITION_FRESH_MS && !isAbsent(s.seen?.[n], now)).map(([name, w]) => ({
-      name, x: w.x, y: w.y, fighting: w.fightingAt !== undefined && now - w.fightingAt < ANSWERED_MS,
+      name, x: w.x, y: w.y, busy: !!w.busy, fighting: w.fightingAt !== undefined && now - w.fightingAt < ANSWERED_MS,
       urgent: (s.plans ?? []).some((p) => orderFor(name)(p) && urgentOrder(`${p.id}: ${p.text}`) && (p.began?.[name] === undefined || (s.orderNow?.[name] === p.id && now - p.began[name]! < URGENT_HOLD_MS))),
       attacks: (s.attacks ?? []).filter((a) => (a.by === name || a.helper === name) && !isOver(a, now) && now - (a.hitLast ?? a.at) < LIVE_MS).map((a) => ({ x: a.x, y: a.y })),
     }));

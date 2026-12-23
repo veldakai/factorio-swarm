@@ -200,7 +200,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const note = (c: Combat, fighting: boolean) => {
     if (!team || noting || (Date.now() - notedAt < NOTE_POSITION_MS && c.health !== null)) return;
     notedAt = Date.now(); noting = true;
-    void team.board.standing(a.agent, standingOf(c, fighting)).catch(() => undefined).finally(() => { noting = false; });
+    void team.board.standing(a.agent, { ...standingOf(c, fighting), ...(mender?.busy() ? { busy: true } : {}) }).catch(() => undefined).finally(() => { noting = false; });
   };
   // Coded routines of this agent that are running now: the production window is not opened meanwhile (productionLook).
   let routines = 0;
@@ -402,7 +402,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let jamLine: (() => Promise<string | undefined>) | undefined; // beltOffer, made with a charter's duties below
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
-      tools: wired ? wired.tools : toolset(), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
+      tools: ((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset()), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
       ...(hooks ? { afterTool: hooks.afterTool } : {}), ...(hooks?.ordered ? { ordered: hooks.ordered } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),

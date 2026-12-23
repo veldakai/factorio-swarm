@@ -99,8 +99,10 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
 }
 
 export type BuildBack = { signal?: AbortSignal; build?: typeof buildPlan; beatMs?: number;
-  /** Called once the missing parts are in the crafting queue: the walk there. A reason ends the call. lacking: what could not be crafted. */
-  go?: (lacking: Record<string, number>, entries: number) => Promise<string | undefined> };
+  /** Called once the missing parts are in the crafting queue: the walk there. A reason ends the call. lacking: what could not be crafted; what is fetched on the way is taken off it. */
+  go?: (lacking: Record<string, number>, entries: number) => Promise<string | undefined>;
+  /** Asked right before building: a reason ends the call. */
+  ready?: () => Promise<string | undefined> };
 
 /** Builds these losses back and marks them. They are reserved by this agent, with `running` set. */
 export async function buildBack(board: Board, agent: string, picked: Loss[], h: Hands, o: BuildBack = {}): Promise<ToolResult> {
@@ -127,18 +129,21 @@ export async function buildBack(board: Board, agent: string, picked: Loss[], h: 
       const need = new Map<string, number>();
       for (const e of entries) need.set(e.name, (need.get(e.name) ?? 0) + 1);
       const bag = await h.looks.inventory({ refresh: true });
-      const not_crafted: string[] = [], lacking: Record<string, number> = {};
+      const whyNot: Record<string, string> = {}, lacking: Record<string, number> = {};
       let crafting = false;
       for (const [name, n] of need) {
         const short = n - (bag.ok ? bag.value.filter((x) => x.name === name).reduce((s, x) => s + x.count, 0) : 0);
         if (short <= 0) continue;
         const c = await h.craft(name, PAIRS.test(name) ? Math.ceil(short / 2) : short);
-        if (c.ok) crafting = true; else { lacking[name] = short; not_crafted.push(`${short} ${name}: ${(c as { why?: string }).why ?? c.reason}`); }
+        if (c.ok) crafting = true; else { lacking[name] = short; whyNot[name] = (c as { why?: string }).why ?? c.reason; }
       }
       const halt = await o.go?.(lacking, entries.length);
+      const not_crafted = Object.entries(lacking).map(([name, n]) => `${n} ${name}: ${whyNot[name]}`);
       const fetch = not_crafted.length ? await chestsFor(board, agent, h, lacking) : '';
       if (halt) return { ok: false, reason: halt, still_open: picked.length, ...(not_crafted.length ? { not_crafted } : {}), ...(fetch ? { nearest_chests: fetch } : {}) };
       for (const end = Date.now() + CRAFT_WAIT_MS; crafting && Date.now() < end && !signal?.aborted && (await h.self()).crafting.length;) await sleep(1000);
+      const wait = await o.ready?.();
+      if (wait) return { ok: false, reason: wait, still_open: picked.length };
 
       // somebody may step off the spot while the others are built: looked at before and after
       const before = await freeDrills(h, plan.of);

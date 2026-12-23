@@ -11,7 +11,9 @@ import { claimGroup, QUIET_MS, type Crew, type Loss } from '../../src/losses.ts'
 import { calls, say, ScriptedModel } from '../../src/model.ts';
 import { executeRun } from '../../src/run.ts';
 import { fakeHands } from './helpers.ts';
-import { callFor, CALL_QUIET_MS, CALL_RESTS_MS, lineMender, NEXT_AGENT_MS, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
+import { callTool } from '../../src/loop.ts';
+import { ToolRegistry, type Tool } from '../../src/tools.ts';
+import { callFor, CALL_QUIET_MS, CALL_RESTS_MS, chestFor, FETCH_TILES, LAUNCH_NEXT_MS, lineMender, ON_WAY_TILES, UNCUT, NEXT_AGENT_MS, overdueLine, STANDS_MS, TURRETS_HOLD, type LineMenderOptions } from '../../src/losses-line.ts';
 
 const KIND: Record<string, string> = { 'gun-turret': 'ammo-turret', 'small-electric-pole': 'electric-pole', pumpjack: 'mining-drill', 'stone-wall': 'wall' };
 const lost = (name: string, x: number, y: number, at: number, more: Partial<Loss> = {}): Loss => ({ name, kind: KIND[name] ?? name, x, y, tick: 1, at, direction: 0, near: true, ...more });
@@ -23,7 +25,7 @@ function setup(t0 = 10_000_000) {
   return {
     dir, board, clock,
     lose: (...l: Loss[]) => board.losses('lead', (b) => { b.list.push(...l); }),
-    stand: (agent: string, p: Pos, more: { alive?: boolean; fighting?: boolean } = {}) => board.standing(agent, { ...p, alive: true, ...more }),
+    stand: (agent: string, p: Pos, more: { alive?: boolean; fighting?: boolean; busy?: boolean } = {}) => board.standing(agent, { ...p, alive: true, ...more }),
     call: (agent: string) => board.losses(agent, (b) => callFor(b, agent)?.map((l) => l.name)),
     open: () => board.losses('lead', (b) => b.list.filter((l) => !l.done)),
     end: () => fs.rmSync(dir, { recursive: true, force: true }),
@@ -39,7 +41,8 @@ function hands(at: Pos, bag: Record<string, number>, canCraft = true) {
     walkTo: async (p: Pos) => { did.push(`walk ${p.x},${p.y}`); me.x = p.x; me.y = p.y; return { ok: true, position: p }; },
     craft: async (name: string, n: number) => { did.push(`craft ${n} ${name}`); return canCraft ? { ok: true } : { ok: false, reason: 'missing 1 iron plate' }; },
     nearby: async () => [],
-    looks: { memory: new Memory(), combat: async () => ({ tick: 0, enemies: [], alerts: [] }), inventory: async () => ({ ok: true, value: Object.entries(bag).map(([name, count]) => ({ name, count })) }), changed: () => {} },
+    takeFrom: async (e: { position: Pos }, item: string, q: { count: number }) => { did.push(`take ${q.count} ${item} at ${e.position.x},${e.position.y}`); bag[item] = (bag[item] ?? 0) + q.count; return { ok: true, taken: { [item]: q.count } }; },
+    looks: { memory: new Memory(), combat: async () => ({ tick: 0, enemies: [], alerts: [] }), inventory: async () => ({ ok: true, value: Object.entries(bag).map(([name, count]) => ({ name, count })) }), changed: () => {}, at: async () => ({ ok: true }) },
   };
   return h;
 }
@@ -162,12 +165,12 @@ test('without the parts nobody walks: what is missing and the nearest chest are 
   const s = setup();
   await s.lose(lost('pipe', 100.5, 0.5, 0));
   await s.board.losses('lead', (b) => { b.list[0]!.at = b.now - CALL_QUIET_MS; });
-  await s.board.chests('lead', () => [{ name: 'iron-chest', x: 30.5, y: 0.5, items: { pipe: 40 }, tick: 9000 }, { name: 'iron-chest', x: 300.5, y: 0.5, items: { pipe: 900 }, tick: 9000 }]);
+  await s.board.chests('lead', () => [{ name: 'iron-chest', x: -80.5, y: 0.5, items: { pipe: 40 }, tick: 9000 }, { name: 'iron-chest', x: 300.5, y: 0.5, items: { pipe: 900 }, tick: 9000 }]);
   const h = hands({ x: 0, y: 0 }, {}, false), k = mender(s, 'kit', h);
   await s.stand('kit', { x: 0, y: 0 });
   await s.stand('mira', { x: -200, y: 0 });
   const line = await k.turn();
-  assert.match(line!, /still open: 1 pipe round 101, 1 \(the parts are missing; missing 1 pipe: missing 1 iron plate; nearest: 40 pipe in the iron-chest at 30\.5, 0\.5/);
+  assert.match(line!, /still open: 1 pipe round 101, 1 \(the parts are missing; missing 1 pipe: missing 1 iron plate; nearest: 40 pipe in the iron-chest at -80\.5, 0\.5/);
   assert.match(line!, /call rebuild_losses with x 101, y 1, radius \d+; it takes a minute\. Then your order or goal goes on\.$/);
   assert.deepEqual(h.did, ['craft 1 pipe']);
   s.clock.t += CALL_RESTS_MS[0]!;
@@ -183,6 +186,145 @@ test('without the parts nobody walks: what is missing and the nearest chest are 
     if (await k.turn()) calls++;
   }
   assert.equal(calls, CALL_RESTS_MS.length + 1);
+  s.end();
+});
+
+test('parts that can neither be carried nor crafted come from the nearest chest within reach or on the way', async () => {
+  const s = setup();
+  await s.lose(lost('pipe', 100.5, 0.5, 0), lost('pipe', 101.5, 0.5, 0), lost('transport-belt', 100.5, 1.5, 0));
+  await s.board.losses('lead', (b) => { for (const l of b.list) l.at = b.now - CALL_QUIET_MS; });
+  const chest = (x: number, items: Record<string, number>, more = {}) => ({ name: 'iron-chest', x, y: 0.5, items, tick: 9000, ...more });
+  // one that feeds a machine, one with too few, then the one that holds them
+  await s.board.chests('lead', () => [chest(5.5, { pipe: 40 }, { feeds: true }), chest(10.5, { pipe: 1 }), chest(-30.5, { pipe: 40 })]);
+  await s.stand('kit', { x: 0, y: 0 });
+  const h = hands({ x: 0, y: 0 }, { 'transport-belt': 1 }, false), k = mender(s, 'kit', h);
+  assert.match((await k.turn())!, /have just mended it/);
+  assert.deepEqual(h.did, ['craft 2 pipe', 'walk -30.5,0.5', 'take 2 pipe at -30.5,0.5', 'walk 100.5,0.5', 'build pipe', 'build pipe', 'build transport-belt']);
+  const at = (x: number, y = 0) => ({ name: 'iron-chest', x, y, items: { pipe: 5 }, tick: 0 }), me = { x: 0, y: 0 };
+  const found = (c: ReturnType<typeof at>, to: Pos, n = 5) => !!chestFor([c], 'pipe', n, me, to, 0);
+  assert.equal(found(at(-FETCH_TILES), { x: 100, y: 0 }), true);
+  assert.equal(found(at(-FETCH_TILES - 0.1), { x: 100, y: 0 }), false);
+  assert.equal(found(at(-FETCH_TILES), { x: 100, y: 0 }, 6), false);
+  assert.equal(found(at(200), { x: 200 - ON_WAY_TILES / 2, y: 0 }), true, 'on the way');
+  assert.equal(found(at(200), { x: 200 - ON_WAY_TILES / 2 - 0.1, y: 0 }), false);
+  s.end();
+});
+
+test('a place under attack: nobody sets off and nobody builds, the call is given back and comes again when it is quiet', async () => {
+  const s = setup();
+  await s.lose(lost('pipe', 100.5, 0.5, s.clock.t - CALL_QUIET_MS));
+  const h = hands({ x: 0, y: 0 }, { pipe: 5 }), k = mender(s, 'kit', h);
+  const biters = { tick: 0, enemies: [{ name: 'small-biter', kind: 'unit', count: 20, distance: 14, nearest: { x: 114, y: 0 } }], alerts: [] };
+  const calm = await h.looks.combat();
+  let combat: unknown = biters;
+  h.looks.combat = async () => combat as typeof calm;
+  await s.stand('kit', { x: 0, y: 0 });
+  assert.match((await k.turn())!, /You were called to mend it, but the place is still under attack: 20 small-biter at 114, 0\. Nothing was built and the call was given back/);
+  assert.deepEqual(h.did, [], 'not even set off');
+  assert.deepEqual((await s.open()).map((l) => [l.by, l.calls, l.callFailed, l.callHot]), [[undefined, undefined, undefined, 1]]);
+  // quiet when it sets off, biters when it is there (its walk is over before the watch looks again)
+  s.clock.t += CALL_RESTS_MS[0]!;
+  combat = calm;
+  const walk = h.walkTo;
+  h.walkTo = async (p) => { const r = await walk(p); combat = biters; return r; };
+  await s.stand('kit', { x: 0, y: 0 });
+  assert.match((await k.turn())!, /still under attack/);
+  assert.deepEqual(h.did, ['walk 100.5,0.5']);
+  assert.equal((await s.open())[0]!.callHot, 2);
+  // seen on the way: the walk ends
+  s.clock.t += CALL_RESTS_MS[1]!;
+  combat = calm; h.me.x = 0; h.did.length = 0;
+  let released = () => {}, fought = 0;
+  h.walkTo = async () => { combat = biters; await new Promise<void>((r) => { released = r; }); return { ok: false, reason: 'released' } as never; };
+  Object.assign(h, { releaseAll: async () => { released(); } });
+  const k2 = mender(s, 'kit', h, { stop: async () => undefined, defend: async () => { fought++; } });
+  await s.stand('kit', { x: 0, y: 0 });
+  assert.match((await k2.turn())!, /still under attack/);
+  assert.deepEqual([h.did, fought], [[], 1]);
+  // quiet: it comes again, not before the rest is over
+  h.walkTo = walk; combat = calm;
+  s.clock.t += CALL_RESTS_MS[2]! - 1;
+  await s.stand('kit', { x: 0, y: 0 });
+  assert.equal(await k.turn(), undefined);
+  s.clock.t += 1;
+  assert.match((await k.turn())!, /have just mended it/);
+  s.end();
+});
+
+test('a read during the call does not cut the tool after it', async () => {
+  const s = setup();
+  await s.lose(lost('pipe', 100.5, 0.5, s.clock.t - CALL_QUIET_MS));
+  await s.stand('kit', { x: 0, y: 0 });
+  const h = hands({ x: 0, y: 0 }, { pipe: 5 }), k = mender(s, 'kit', h), walk = h.walkTo;
+  let during: boolean | undefined;
+  h.walkTo = async (p) => { await s.board.losses('kit', (b) => k.m.judge(b)); during = k.m.called(); return walk(p); };
+  assert.match((await k.turn())!, /have just mended it/);
+  assert.equal(during, true);
+  assert.equal(k.m.called(), false);
+  s.end();
+});
+
+test('nobody is called out of a launch or a platform job, nor between the dry run and the launch: another agent goes, and when all are so busy it waits', async () => {
+  const s = setup();
+  await s.lose(lost('pipe', 0.5, 0.5, s.clock.t - CALL_QUIET_MS));
+  await s.stand('kit', { x: 5, y: 0 }, { busy: true });
+  await s.stand('mira', { x: 90, y: 0 }, { busy: true });
+  await s.stand('zoe', { x: 300, y: 0 }, { busy: true });
+  for (const a of ['kit', 'mira', 'zoe']) assert.equal(await s.call(a), undefined, a);
+  await s.stand('mira', { x: 90, y: 0 });
+  assert.deepEqual(await s.call('mira'), ['pipe'], 'at once, without a turn for kit');
+  await s.stand('mira', { x: 90, y: 0 }, { busy: true });
+  assert.equal(await s.call('mira'), undefined, 'called, then it began to launch');
+  assert.equal((await s.open())[0]!.by, undefined);
+  s.end();
+});
+
+test('the tools of UNCUT: no cut while one runs, an earlier call is given back, a launch is awaited after its dry run, a given-up call ends it', async () => {
+  const s = setup();
+  await s.lose(lost('pipe', 0.5, 0.5, s.clock.t - CALL_QUIET_MS));
+  await s.stand('kit', { x: 5, y: 0 });
+  const h = hands({ x: 0, y: 0 }, { pipe: 1 }), k = mender(s, 'kit', h, { now: () => s.clock.t });
+  let let_go = () => {}, ok = true;
+  const names = [...UNCUT, 'walk_to'];
+  const fakes = names.map((name) => ({ name, description: '', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, run: () => new Promise((r) => { let_go = () => r(ok ? { ok: true } : { ok: false, reason: 'not ready' }); }) }) as unknown as Tool);
+  const tools = k.m.tools(new ToolRegistry().add(...fakes));
+  assert.deepEqual(tools.specs().map((t) => t.name), names);
+  const judge = () => s.board.losses('kit', (b) => k.m.judge(b));
+  const run = async (name: string, input = {}) => {
+    const c = callTool(tools.get(name)!, h as never, input, { limitMs: 20_000, defence: { alarm: async () => k.m.called() && 'far', defend: async () => {} } as never });
+    await judge();
+    await new Promise((r) => setTimeout(r, 600)); // the watch asks twice a second
+    const called = k.m.called();
+    let_go();
+    return { why: (await c).why, called };
+  };
+  for (const name of UNCUT) {
+    await judge();
+    assert.equal(k.m.called(), true, name);
+    assert.deepEqual(await run(name), { why: undefined, called: false }, name);
+    assert.equal((await s.open())[0]!.by, undefined, name);
+  }
+  await run('launch_rocket', { dry_run: true });
+  s.clock.t += LAUNCH_NEXT_MS - 1;
+  await s.stand('kit', { x: 5, y: 0 });
+  await judge();
+  assert.deepEqual([k.m.busy(), k.m.called(), await k.m.step()], [true, false, undefined]);
+  s.clock.t += 1;
+  assert.equal(k.m.busy(), false, 'no launch came');
+  await run('launch_rocket', { dry_run: true });
+  await run('launch_rocket', { dry_run: false });
+  assert.equal(k.m.busy(), false, 'launched');
+  ok = false;
+  await run('launch_rocket', { dry_run: true });
+  assert.equal(k.m.busy(), false, 'the dry run found something missing');
+  const stop = new AbortController(), hung = tools.get('platform_build')!.run(h as never, {}, { signal: stop.signal });
+  assert.equal(k.m.busy(), true);
+  stop.abort();
+  assert.equal(k.m.busy(), false, 'given up');
+  let_go(); await hung;
+  assert.equal(k.m.busy(), false);
+  await s.stand('kit', { x: 5, y: 0 });
+  assert.equal((await run('walk_to')).why, 'alarm', 'any other tool is cut');
   s.end();
 });
 
@@ -220,7 +362,8 @@ test('still broken after 3 minutes: one chat line with the place, once for the t
   s.end();
 });
 
-test('a run in the middle of a long tool: the tool ends, the call goes out before the next model step, and the same task goes on', async () => {
+/** A run whose model calls one tool that walks: the belts break meanwhile. The walk ends at a release, or by itself after ms. */
+async function cutRun(tool: string, input: Record<string, unknown>, ms = 60_000): Promise<{ walks: number[]; heard: string }> {
   const s = setup(Date.now()), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'line-run-'));
   s.clock.t = Date.now();
   const board = new Board(s.dir);
@@ -230,20 +373,32 @@ test('a run in the middle of a long tool: the tool ends, the call goes out befor
   let end = () => {};
   Object.assign(h, {
     self: async () => ({ position: { x: 0, y: 0 }, crafting: [], tick: 100, inventory: [], reach: { build: 10, reach: 10 }, opened: 'none', cursor: null }),
-    releaseAll: async () => { end(); }, nearby: async () => [],
-    // the first walk is the model's and would never end; the second is the coded one
-    walkTo: async (p: Pos) => { walks.push(p); if (walks.length > 1) return { ok: false, reason: 'no path' }; await breaks(); await new Promise<void>((r) => { end = r; }); return { ok: false, reason: 'released' }; },
+    releaseAll: async () => { end(); }, nearby: async (_r: number, q?: { names?: string[] }) => (q?.names?.includes('rocket-silo') ? [{ name: 'rocket-silo', type: 'rocket-silo', position: { x: 200, y: 0 }, reachable: false }] : []),
+    // the first walk is the model's; the second is the coded one
+    walkTo: async (p: Pos) => { walks.push(p); if (walks.length > 1) return { ok: false, reason: 'no path' }; await breaks(); let timer; const why = await Promise.race([new Promise<string>((r) => { end = () => r('released'); }), new Promise<string>((r) => { timer = setTimeout(r, ms, 'a cliff'); })]); clearTimeout(timer); return { ok: false, reason: why }; },
   });
   const combat = async () => ({ tick: 100, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 50, loadedSlot: 1, selectedSlot: 1, spare: 50, armour: null, alerts: [], turrets: [], enemies: [] });
+  Object.assign(h.looks as object, { combat }); // the call looks for biters
   const heard: string[] = [];
   const last = async (m: { messages: { content: unknown }[] }) => { heard.push(JSON.stringify(m.messages)); return say('done'); };
-  const model = new ScriptedModel([calls([['walk_to', { x: 200, y: 0 }]]), last as never]);
+  const model = new ScriptedModel([calls([[tool, input]]), last as never]);
   await executeRun({ agent: 'kit', goal: 'g', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 3, stay: true } as never, {
     model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 's.json'), lockFile: path.join(dir, 'l.lock'), board, lossEveryMs: 50,
     connect: async () => ({ hands: h as never, close: () => {}, memory: new Memory(), tick: async () => 100, combat: combat as never, losses: async () => ({ tick: 100, position: { x: 0, y: 0 }, lost: [], hot: [], places: [] }) }) });
-  assert.deepEqual(walks.map((p) => p.x), [200, 100.5]);
-  assert.match(heard[0]!, /stopped: something needs you at once/);
-  assert.match(heard[0]!, /Biters had broken 1 transport-belt round 101, 1, .*still open.*could not walk there: no path.*Then your order or goal goes on/);
   fs.rmSync(dir, { recursive: true, force: true });
   s.end();
+  return { walks: walks.map((p) => p.x), heard: heard[0]! };
+}
+
+test('a run in the middle of a long tool: the tool ends, the call goes out before the next model step, and the same task goes on', async () => {
+  const { walks, heard } = await cutRun('walk_to', { x: 200, y: 0 });
+  assert.deepEqual(walks, [200, 100.5]);
+  assert.match(heard, /stopped: something needs you at once/);
+  assert.match(heard, /Biters had broken 1 transport-belt round 101, 1, .*still open.*could not walk there: no path.*Then your order or goal goes on/);
+});
+
+test('a run in the middle of launch_rocket: the call does not end it', async () => {
+  const { heard } = await cutRun('launch_rocket', { x: 200, y: 0, target: 'new platform', cargo: [], count: 0, dry_run: false }, 7500); // the losses are read every 5 s
+  assert.match(heard, /could not walk to the silo: a cliff/);
+  assert.doesNotMatch(heard, /something needs you at once/);
 });
