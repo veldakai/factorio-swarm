@@ -554,9 +554,17 @@ refuses a move ahead of a prerequisite); hovering a cell shows its drag handle a
 
 `npm test` takes one of 2 slots shared by all worktrees of the repository before a full
 run (8 processes), so parallel builders queue up, first come first served. While it waits
-it prints a line a minute with its place and who holds the slots; there is no time limit,
-and the slot of a dead process is taken over. `swarm land` queues the same way, before it
-takes the landing lock.
+it prints a line a minute with its place and who holds the slots. `swarm land` queues the
+same way, before it takes the landing lock.
+
+| Limit | What happens |
+| --- | --- |
+| 40 min waiting for a slot | the run (or landing) fails and names the holders |
+| 20 min of one run | its process group is ended and the run fails |
+| 30 min holding a slot | the slot is free again, as that of a dead process is at once |
+
+SIGINT, SIGTERM and SIGHUP end the whole process group of a run. A run that found no tests
+(empty directory, pattern without a match) fails. SIGKILL of the gate leaves its run going.
 
 | Command | Slot |
 | --- | --- |

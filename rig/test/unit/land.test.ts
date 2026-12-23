@@ -185,6 +185,18 @@ test('a landing queues for a test slot before it takes the landing lock, and its
   (await takeSlot({ ...testGate, log: () => assert.fail('the landing kept its slot') }))();
 });
 
+test('a landing that gets no test slot in time is refused and names the holder', async () => {
+  const r = repo(); const w = r.wt('f1');
+  commit(w, 'c.txt', 'c\n');
+  const testGate = { dir: path.join(path.dirname(r.main), 'gate'), slots: 1 };
+  const free = await takeSlot({ ...testGate, who: 'other-tree' });
+  try {
+    const res = await land({ cwd: w, checks: OK, testGate: { ...testGate, maxWaitMs: 100 } });
+    assert.equal(res.ok, false);
+    assert.match(res.reason!, /no test slot .*held by other-tree/);
+  } finally { free(); }
+});
+
 test('dry run changes nothing', async () => {
   const r = repo(); const w = r.wt('f1');
   commit(w, 'c.txt', 'c\n'); commit(r.main, 'b.txt', 'b2\n');

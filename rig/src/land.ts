@@ -55,7 +55,7 @@ export type LandOpts = {
   cwd: string; dryRun?: boolean; checks?: Check[]; checkTimeoutMs?: number; lockWaitMs?: number;
   log?: (line: string) => void;
   /** Where to queue for a test slot; by default the repository's gate, and none when the checks are given. */
-  testGate?: { dir: string; slots: number };
+  testGate?: { dir: string; slots: number; maxWaitMs?: number };
 };
 
 /** Lands the branch checked out in the worktree cwd on main. Never throws for an expected refusal: ok false and a reason. */
@@ -111,7 +111,7 @@ export async function land(o: LandOpts): Promise<LandResult> {
   let slot = () => {};
   let release: () => void;
   try {
-    if (dir) slot = await takeSlot({ dir, slots: o.testGate?.slots ?? slotCount(), log });
+    if (dir) slot = await takeSlot({ dir, slots: o.testGate?.slots ?? slotCount(), maxWaitMs: o.testGate?.maxWaitMs, log });
     release = await takeLock(lockDir('land', 'main'), { what: 'another landing', timeoutMs: o.lockWaitMs ?? 15 * 60_000 });
   } catch (e) { slot(); return refuse((e as Error).message); }
   try {
