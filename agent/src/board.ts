@@ -641,7 +641,7 @@ export class Board {
     const w = s.where?.[n], now = this.now();
     if (!w || near(w, place) <= ATTACK_TILES) return false;
     return (s.plans ?? []).some((p) => orderFor(n)(p) && URGENT_RE.test(p.text) && !placesOf(p).some((q) => distTo(q, place) <= ATTACK_TILES)
-      && (p.began?.[n] === undefined || (s.orderNow?.[n] === p.id && now - p.began[n]! < URGENT_HOLD_MS)));
+      && (p.began?.[n] === undefined ? now - p.at < URGENT_HOLD_MS : s.orderNow?.[n] === p.id && now - p.began[n]! < URGENT_HOLD_MS));
   }
 
   /** It fought, has an order open, and this far attack of somebody else's began during that fight. */
@@ -651,14 +651,24 @@ export class Board {
       && a.at >= w.fightFrom && a.at <= w.fightingAt + ANSWERED_MS && (s.plans ?? []).some(orderFor(n));
   }
 
-  /** Not to be called to this attack for its order. When every candidate is such, the one on it, or else the nearest, goes. */
+  /** A large attack on a core place: it gets two, whatever their orders. */
+  private coreLarge(s: State, a: Attack): boolean {
+    return !!a.large && this.worth(s, a).core;
+  }
+
+  /**
+   * Not to be called to this attack for its order. When every candidate is such, the one on it goes, or else the nearest that is not busy
+   * elsewhere. One called because the answer failed (late), or second to a large attack on the core, is not spared.
+   */
   private spared(s: State, a: Attack, n: string): boolean {
+    if (a.late?.includes(n) || (a.helper === n && this.coreLarge(s, a))) return false;
     const kept = (m: string) => this.urgent(s, a, m) || this.returning(s, a, m);
     if (!kept(n)) return false;
     if (this.returning(s, a, n) && a.by && s.where?.[a.by]?.alive) return true;
     const all = this.alive(s, a);
     if (all.some(([m]) => !kept(m))) return true;
-    return n !== (all.some(([m]) => m === a.by) ? a.by : all[0]?.[0]);
+    if (all.some(([m]) => m === a.by)) return n !== a.by;
+    return n !== all.sort(([m], [o]) => Number(this.busy(s, a, m, a)) - Number(this.busy(s, a, o, a)))[0]?.[0];
   }
 
   /** The order the agent's running task is for (undefined: none). The first task of each order starts its URGENT time. */
@@ -872,8 +882,9 @@ export class Board {
     if (a.helper && this.spared(s, a, a.helper)) delete a.helper;
     if (!lone && !a.by) this.pick(s, a, strong && !lostTurrets && !a.two && !breach, emit);
     if (a.two && !a.helper && !lone) {
+      const core = this.coreLarge(s, a);
       const helper = Object.entries(s.where ?? {})
-        .filter(([n, w]) => n !== a.by && w.alive && w.armed !== false && now - w.at <= POSITION_FRESH_MS && near(w, a) <= FAR_TILES && !this.busy(s, a, n, a) && !this.spared(s, a, n))
+        .filter(([n, w]) => n !== a.by && w.alive && w.armed !== false && now - w.at <= POSITION_FRESH_MS && (core || near(w, a) <= FAR_TILES) && !this.busy(s, a, n, a) && !(core ? this.returning(s, a, n) : this.spared(s, a, n)))
         .sort(([n, v], [m, w]) => this.ordered(s, a, n, v) - this.ordered(s, a, m, w) || near(v, a) - near(w, a) || (n < m ? -1 : 1))[0]?.[0];
       if (helper) { a.helper = helper; emit({ kind: 'attack_second', agent: helper, x: a.x, y: a.y }); }
     }
@@ -881,18 +892,25 @@ export class Board {
     if (asked) { a.help = true; a.all ??= 'asked for help'; a.seenAt = Math.max(a.seenAt ?? 0, asked.at + OVER_MS); } // asking: not over yet, and time to hear it
     if (a.all && !was) emit({ kind: 'attack_call_all', agent: a.by, x: a.x, y: a.y, why: a.all });
     else if (a.large && !a.outpost && !wasAll && !was) emit({ kind: 'attack_call_all', agent: a.by, x: a.x, y: a.y, why: 'large' });
-    if (a.by && !a.all && !isOver(a, now) && a.hitAt !== undefined && now - a.hitAt >= ANSWER_MS + (a.walk ?? 0)) this.callNext(s, a, emit);
+    if (!a.by || isOver(a, now)) return;
+    const overdue = a.hitAt !== undefined && now - a.hitAt >= ANSWER_MS + (a.walk ?? 0);
+    // With somebody held back by an URGENT order, a defender must still come: the next one at once when the one on it asked for help,
+    // died or is busy elsewhere, then one at a time as they are overdue.
+    const held = this.alive(s, a).some(([n]) => this.urgent(s, a, n));
+    const failed = held && !a.late?.length && (!!a.all || (a.hitAt !== undefined && !!s.where?.[a.by] && this.busy(s, a, a.by, a)));
+    if (failed || ((!a.all || held) && overdue)) this.callNext(s, a, emit, held);
   }
 
-  /** Nobody is there in time: the next nearest free agent is called, one at a time. A far one only when nobody nearer is free. */
-  private callNext(s: State, a: Attack, emit: (e: Omit<BoardEvent, 'at'>) => void) {
+  /** Nobody is there in time: the next nearest free agent is called, one at a time, also under an URGENT order. A far one only when nobody nearer is free. */
+  private callNext(s: State, a: Attack, emit: (e: Omit<BoardEvent, 'at'>) => void, urgent: boolean) {
     const now = this.now();
     if (a.outpost && (a.helper || a.late?.length)) return; // the nearest and one more, no further
-    const held = this.strong(s, a) && !turretsLost(a) && !a.two && !this.breach(s, a); // its turrets hold it: only a near agent without an order
+    const held = !a.all && this.strong(s, a) && !turretsLost(a) && !a.two && !this.breach(s, a); // its turrets hold it: only a near agent without an order
     const free = Object.entries(s.where ?? {}).filter(([n, w]) => w.alive && w.armed !== false && now - w.at <= POSITION_FRESH_MS && !fightingElsewhere(w, a, now)
       && (!held || (near(w, a) <= ONE_TILES && !(s.plans ?? []).some(orderFor(n)))));
-    const close = free.some(([, w]) => near(w, a) <= CALL_TILES);
-    const next = free.filter(([n, w]) => n !== a.by && n !== a.helper && !a.late?.includes(n) && !this.spared(s, a, n) && (!close || near(w, a) <= CALL_TILES))
+    // with URGENT orders about, the ones already called do not keep a far one from coming
+    const close = free.some(([n, w]) => near(w, a) <= CALL_TILES && !(urgent && (n === a.by || n === a.helper || a.late?.includes(n))));
+    const next = free.filter(([n, w]) => n !== a.by && n !== a.helper && !a.late?.includes(n) && !this.returning(s, a, n) && (!close || near(w, a) <= CALL_TILES))
       .sort(([n, v], [m, w]) => Number(this.busy(s, a, n, a)) - Number(this.busy(s, a, m, a)) || this.ordered(s, a, n, v) - this.ordered(s, a, m, w) || near(v, a) - near(w, a) || (n < m ? -1 : 1))[0];
     if (!next) return;
     (a.late ??= []).push(next[0]);

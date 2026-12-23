@@ -23,7 +23,7 @@ const order = async (b: Board, agent: string, text: string) => {
 /** Is kit called to an attack at x, as the only one near it besides mira far behind? */
 const who = async (b: Board, x: number) => (await b.answerAttack('mira', { x, y: 0 }, HIT, at(x + 500))).by;
 
-test('the replay: kit repairs the refinery under an URGENT order; a turret 250 tiles off is the next nearest one\'s, also when nobody gets there', () => withBoard(async (b, clock) => {
+test('the replay: kit repairs the refinery under an URGENT order; a turret 250 tiles off is the next nearest one\'s, kit\'s only when nobody gets there', () => withBoard(async (b, clock) => {
   await b.standing('kit', at(0));
   const id = await order(b, 'kit', 'URGENT refinery at 10, 0: rebuild_losses');
   await b.orderRunning('kit', id);
@@ -32,8 +32,7 @@ test('the replay: kit repairs the refinery under an URGENT order; a turret 250 t
   clock.t += ANSWER_MS * 2;
   await b.standing('kit', at(0));
   await b.standing('juno', at(600));
-  assert.equal((await b.answerAttack('kit', { x: 250, y: 0 }, HIT, at(0))).call, false);
-  assert.ok((await b.attackCalls('kit', at(0))).every((c) => !c.verdict.call));
+  assert.equal((await b.answerAttack('kit', { x: 250, y: 0 }, HIT, at(0))).call, true); // a defender must come: juno is overdue
 }));
 
 test('an attack within 40 tiles of the agent or of the place the order names calls it as before', async () => {
@@ -88,4 +87,66 @@ test('after a fight an agent with an open order is not taken by a far attack tha
   await b.standing('juno', at(2000));
   await b.standing('kit', at(0));
   assert.equal((await b.answerAttack('kit', { x: -150, y: 0 }, HIT, at(0))).by, 'kit');
+}));
+
+/** All three under URGENT orders, kit nearest to the attack at 250, 0, mira farthest. */
+const allUrgent = async (b: Board) => {
+  for (const [n, x] of [['kit', 100], ['juno', 0], ['mira', -100]] as const) {
+    await b.standing(n, at(x));
+    await order(b, n, 'URGENT refinery at 0, 900');
+  }
+};
+const hit = (b: Board, n: string, x: number, tick = 0) => b.answerAttack(n, { x: 250, y: 0, tick }, HIT, at(x));
+
+test('all under URGENT and the one on it fights elsewhere: the next nearest goes at once', () => withBoard(async (b) => {
+  await allUrgent(b);
+  assert.equal((await hit(b, 'kit', 100)).call, true);
+  assert.equal((await hit(b, 'juno', 0)).call, false);
+  await b.standing('kit', { ...at(100), fighting: true });
+  assert.equal((await hit(b, 'juno', 0, 60)).call, true);
+  assert.equal((await hit(b, 'mira', -100, 60)).call, false, 'one at a time');
+}));
+
+test('all under URGENT and the nearest already fights elsewhere: the next one is picked', () => withBoard(async (b) => {
+  await allUrgent(b);
+  await b.standing('kit', { ...at(100), fighting: true });
+  assert.equal((await hit(b, 'juno', 0)).by, 'juno');
+}));
+
+test('all under URGENT and the one on it asks for help: the next nearest goes, one at a time', () => withBoard(async (b) => {
+  await allUrgent(b);
+  await hit(b, 'kit', 100);
+  await b.request('kit', 'help at the turrets');
+  assert.equal((await hit(b, 'juno', 0, 60)).call, true);
+  assert.equal((await hit(b, 'mira', -100, 60)).call, false);
+}));
+
+test('all under URGENT and nobody gets there: one more after the usual time, then the next', () => withBoard(async (b, clock) => {
+  await allUrgent(b);
+  await hit(b, 'kit', 100);
+  const joined: [string, number][] = [];
+  for (let i = 1; i <= 48; i++) { // a hit every 5 s, nobody moving
+    clock.t += 5000;
+    for (const [n, x] of [['kit', 100], ['juno', 0], ['mira', -100]] as const) await b.standing(n, at(x));
+    for (const [n, x] of [['juno', 0], ['mira', -100]] as const) if ((await hit(b, n, x, i)).call && !joined.some(([m]) => m === n)) joined.push([n, i * 5]);
+  }
+  assert.deepEqual(joined.map(([n]) => n), ['juno', 'mira']);
+  assert.ok(joined[0]![1] >= ANSWER_MS / 1000 && joined[1]![1] >= joined[0]![1] + ANSWER_MS / 1000, JSON.stringify(joined));
+}));
+
+test('a large attack on the core calls two, though all are under URGENT orders', () => withBoard(async (b) => {
+  await allUrgent(b);
+  const lose = (x: number, name: string) => b.answerAttack('kit', { x, y: 0, name, stands: [{ x: 250, y: 3, name: 'boiler' }] }, 'entity_destroyed', at(100));
+  await lose(250, 'gun-turret');
+  await lose(252, 'gun-turret');
+  assert.equal((await hit(b, 'juno', 0)).call, true);
+  assert.equal((await hit(b, 'kit', 100)).call, true);
+  assert.equal((await hit(b, 'mira', -100)).call, false);
+}));
+
+test('an order that never gets a start holds for 6 minutes from its posting', () => withBoard(async (b, clock) => {
+  await order(b, 'kit', 'URGENT refinery');
+  clock.t += URGENT_HOLD_MS;
+  await b.standing('kit', at(0));
+  assert.equal((await b.answerAttack('juno', { x: 250, y: 0 }, HIT, at(600))).by, 'kit');
 }));

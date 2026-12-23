@@ -10,7 +10,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
 import { Details, factsOf, MAX_DETAILS, merge, WRITE_EVERY_MS } from '../../src/details.ts';
 import { lossTracker, planOf, rebuildText } from '../../src/losses.ts';
-import { rebuildTool, ENEMY_TILES, HIT_MS } from '../../src/rebuild.ts';
+import { rebuildTool, underAttack, ENEMY_TILES, HIT_MS } from '../../src/rebuild.ts';
 
 const thing = (name: string, x: number, y: number, direction: number, more: { recipe?: string; underground?: 'input' | 'output' } = {}) => ({ name, x, y, direction, ...more });
 const LINE = [
@@ -174,4 +174,11 @@ test('rebuild_losses called there takes up what was given up, for one try', asyn
   assert.ok(!l.left && !l.done && !l.gaveUp);
   const again = await drillRun('the game does not allow it there', [false, false], { left: true, tried: ['mira', 'kit'] });
   assert.ok(again.built === 1 && again.l.left);
+});
+
+test('under attack compares world positions: an enemy far from 0,0 counts by where it is, not by how far it is from the character', () => {
+  const lost = [{ name: 'gun-turret', x: 1000, y: -800, at: 0 }] as never;
+  const c = (nearest: { x: number; y: number }, distance: number) => ({ tick: 0, alerts: [], enemies: [{ name: 'small-biter', kind: 'unit', count: 1, distance, nearest }] }) as never;
+  assert.match(underAttack(c({ x: 1005, y: -800 }, 900), lost, 1e6)!, /small-biter at 1005, -800/);
+  assert.equal(underAttack(c({ x: 5, y: 0 }, 5), lost, 1e6), undefined);
 });
