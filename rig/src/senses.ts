@@ -365,7 +365,11 @@ export type Hovered = {
   fluid?: { name: string; amount: number }; // pipes, pipe-to-ground, tanks: what is in them
   /** Machines with fluid boxes: the arrows alt mode draws. pipe_tile is the middle of the tile a pipe must stand on to join. */
   fluid_connections?: { flow: string; fluid?: string; pipe_tile: Pos; joined?: string }[];
+  /** Inserters: what stands where the arrows point (the tile it takes from and the one it puts into); no name means empty ground. */
+  ends?: { pickup: InserterEnd; drop: InserterEnd };
 };
+
+export type InserterEnd = { position: Pos; name?: string; type?: string; ghost?: true };
 
 export const HOVERED = PRE + `
 local e = P.selected
@@ -417,6 +421,19 @@ elseif t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' then
 elseif t == 'ammo-turret' then
   ammo = items(e.get_inventory(defines.inventory.turret_ammo))
 end
+local ends
+if t == 'inserter' then
+  local function at(p)
+    for _, o in ipairs(e.surface.find_entities_filtered{area = {{p.x - 0.05, p.y - 0.05}, {p.x + 0.05, p.y + 0.05}}}) do
+      if o ~= e and o.type ~= 'resource' and o.type ~= 'character' and o.type ~= 'item-entity' and o.type ~= 'corpse' then
+        local g = o.type == 'entity-ghost'
+        return {name = g and o.ghost_name or o.name, type = g and o.ghost_type or o.type, position = o.position, ghost = g or nil}
+      end
+    end
+    return {position = {x = math.floor(p.x) + 0.5, y = math.floor(p.y) + 0.5}}
+  end
+  ends = {pickup = at(e.pickup_position), drop = at(e.drop_position)}
+end
 local el
 local es = e.prototype.electric_energy_source_prototype
 if es and (es.usage_priority == 'primary-input' or es.usage_priority == 'secondary-input') then
@@ -467,7 +484,7 @@ return J{fluid = fluid, fluid_connections = ports, name = e.name, type = t, posi
   marked = e.to_be_deconstructed() or nil,
   health = e.health and {now = e.health, max = e.max_health} or nil,
   amount = t == 'resource' and e.amount or nil,
-  contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
+  ends = ends, contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
 
 /** The entity under this player's cursor with what the hover panel shows, or null. */
 export async function hovered(b: Bridge, player: string): Promise<Hovered | null> {

@@ -4,7 +4,7 @@
 // the glance tool shows only what the HUD always shows.
 import type { Player } from '../../rig/src/player.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
-import type { Hovered, Item } from '../../rig/src/senses.ts';
+import type { Hovered, InserterEnd, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
 import { gather as gatherRoutine, GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
 import { power as powerRoutine, POWER, rememberedPlant } from '../../rig/src/routines/power.ts';
@@ -300,16 +300,38 @@ function hoveredOut(v: Hovered): Record<string, unknown> {
     const l = v[k];
     if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }
   }
+  if (v.ends) out.ends = endsText(v);
   if (v.fluid) out.fluid = v.fluid;
   if (v.fluid_connections) out.fluid_connections = v.fluid_connections.map((c) => ({ ...c, pipe_tile: pos(c.pipe_tile) }));
   return out;
+}
+
+const endName = (e: InserterEnd) => `${e.name ? (e.ghost ? `a ghost of ${e.name}` : e.name) : 'empty ground'} at ${e.position.x},${e.position.y}`;
+/** What stands at both ends of an inserter, as its arrows show, and when it carries from a belt into a full chest. */
+export function endsText(v: Hovered): string | undefined {
+  if (!v.ends) return undefined;
+  const { pickup, drop } = v.ends;
+  const full = v.status === 'waiting_for_space_in_destination' && /belt|splitter/.test(pickup.type ?? '') && /container/.test(drop.type ?? '');
+  return `takes from ${endName(pickup)}, puts into ${endName(drop)}${full ? '; it carries from a belt into a chest that is full' : ''}`;
+}
+
+/** An inserter is hovered and the result says what stands at its ends; a failing look leaves the result as it was. */
+async function withEnds(h: Hands, r: ToolResult, name: string, position: { x: number; y: number }): Promise<ToolResult> {
+  try {
+    const l = await h.looks.at({ name, position }, { refresh: true });
+    const ends = l.ok ? endsText(l.value) : undefined;
+    return ends ? { ...r, ends } : r;
+  } catch { return r; }
 }
 
 /** Reasons a hand gives when the target is too far: not on screen, or beyond reach. */
 const REACH_WHYS = ['off screen', 'out of reach'];
 
 /** Farthest walk a tool makes on its own before its job, in tiles. */
-export const WALK_FIRST_MAX_TILES = 150;
+export const WALK_FIRST_MAX_TILES = 250;
+/** A refusal for distance is told once: the same again, from the same spot to about the same place within this time, is brief. */
+const FAR_AGAIN_MS = 20_000;
+const farTold = new WeakMap<object, { from: { x: number; y: number }; to: { x: number; y: number }; at: number }>();
 /** How close such a walk stops to the target: on screen and well inside reach (about 10 tiles). */
 export const WALK_FIRST_TOLERANCE = 4;
 /** look_at walks farther: it only looks, and 250 tiles is under half of the walk's own time limit at running speed. */
@@ -331,7 +353,12 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
       const from = (await h.self()).position;
       const far = Math.hypot(to.x - from.x, to.y - from.y);
       if (far <= WALK_FIRST_TOLERANCE) return first;
-      if (far > maxTiles) return { ok: false, reason: `too far to walk first: ${Math.round(far)} tiles (at most ${maxTiles}); walk_to a nearer place, then try again`, distance: round(far) };
+      if (far > maxTiles) {
+        const t = farTold.get(h);
+        if (t && Date.now() - t.at < FAR_AGAIN_MS && Math.hypot(from.x - t.from.x, from.y - t.from.y) < 1 && Math.hypot(to.x - t.to.x, to.y - t.to.y) <= 10) return { ok: false, reason: 'too far, as just said' };
+        farTold.set(h, { from, to, at: Date.now() });
+        return { ok: false, reason: `too far to walk first: ${Math.round(far)} tiles (at most ${maxTiles}); walk_to a nearer place, then try again`, distance: round(far) };
+      }
       const w = await h.walkTo(to, WALK_FIRST_TOLERANCE);
       const at = w.ok ? (w.position as { x: number; y: number }) : (await h.self()).position;
       if (!w.ok) return { ok: false, reason: `could not walk there first: ${w.reason}`, stopped_at: pos(at), tiles_from_target: round(Math.hypot(to.x - at.x, to.y - at.y)) };
@@ -503,7 +530,13 @@ export const walkTo: Tool = {
   input_schema: schema({ x, y, tolerance: bounded({ type: 'number', description: 'Stop when this close, in tiles. Default 0.5.' }, 0.3, 20) }, ['x', 'y']),
   run: async (h, i) => {
     const target = { x: i.x as number, y: i.y as number };
-    const r = await h.walkTo(target, i.tolerance as number | undefined);
+    let r = await h.walkTo(target, i.tolerance as number | undefined);
+    // No way to the tile itself (dense buildings): the nearest the path finder reaches, trying wider circles.
+    for (const near of [2, 4, 6]) {
+      if (r.ok || !/^(no path|cannot be reached)/.test(r.reason) || near <= ((i.tolerance as number | undefined) ?? 0.5)) break;
+      const n = await h.walkTo(target, near);
+      if (n.ok) r = { ...n, note: `no way to ${target.x}, ${target.y} itself: stopped at ${round(n.position.x)}, ${round(n.position.y)}, ${round(Math.hypot(n.position.x - target.x, n.position.y - target.y))} tiles from it` } as typeof n;
+    }
     // Worms this player has seen (memory only, no new look).
     const bridge = (h.looks as { p?: { bridge?: object } } | undefined)?.p?.bridge;
     const worm = bridge && reaching(target, noteWorms(bridge, []));
@@ -699,7 +732,7 @@ export const place: Tool = changing({
 export const rotate: Tool = changing({
   name: 'rotate',
   description:
-    'Turn a building so that it faces a direction (hovers it and presses R until it does). Stand within about 10 tiles of it first (walk_to). ' +
+    'Turn a building so that it faces a direction (hovers it and presses R until it does). Walks within reach first when farther (up to 250 tiles). ' +
     'Use it to fix a belt, inserter or drill that was placed facing the wrong way. An inserter picks up from the side you give and drops on the opposite one: to make it carry north, give south. Fails with "cannot be rotated", "out of reach" or "did not turn (blocked by a neighbour?)". Before a belt that machines live on is turned, or faced into a line with other items, it says so; the same call again acts.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y, direction }),
   run: async (h, i) => {
@@ -710,7 +743,8 @@ export const rotate: Tool = changing({
     if (users.reason) return { ok: false, reason: users.reason };
     const r = BELTLIKE.test(String(i.name)) ? told(await guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.name), pos), act), users) : await act();
     // agents turned a whole row the wrong way twice: say in words what the direction means for an inserter
-    return r.ok && /inserter$/.test(i.name as string) ? { ...r, carries: opposite(d), note: `it picks up from the ${d} side and drops on the ${opposite(d)} side; wrong way round? rotate it to ${opposite(d)}` } : r;
+    if (!r.ok || !/inserter$/.test(i.name as string)) return r;
+    return withEnds(h, { ...r, carries: opposite(d), note: `it picks up from the ${d} side and drops on the ${opposite(d)} side; wrong way round? rotate it to ${opposite(d)}` }, i.name as string, pos);
   },
 }, ['around', 'at']); // nothing enters or leaves the inventory by turning
 
@@ -802,7 +836,10 @@ function checkingPower(tool: Tool): Tool {
       if (!r.ok) return r;
       try {
         const l = await h.looks.at({ name: r.name as string, position: { x: i.x as number, y: i.y as number } }, { refresh: true });
-        if (l.ok) return withPower(r, await powerLine(h, l.value, true));
+        if (l.ok) {
+          const ends = endsText(l.value);
+          return withPower(ends ? { ...r, ends } : r, await powerLine(h, l.value, true));
+        }
       } catch { /* the inserter stands; the look is only a memory */ }
       return r;
     },
@@ -854,6 +891,22 @@ function planShape(i: Record<string, unknown>): string | null {
     if (e.recipe !== undefined && typeof e.recipe !== 'string') return `entry ${k + 1}: recipe must be a name`;
   }
   return null;
+}
+
+const HOVER_INSERTERS = 30; // of one plan, a second or so each at worst
+const NAMED_ENDS = 5;
+/** One line for the plan's inserters (hovered, those on screen) with an end on empty ground; undefined when there is none. */
+export async function emptyEnds(h: Hands, inserters: { name: string; x: number; y: number }[], signal?: AbortSignal): Promise<string | undefined> {
+  const bad: string[] = [];
+  for (const e of inserters.slice(0, HOVER_INSERTERS)) {
+    if (signal?.aborted) break;
+    try {
+      const l = await h.looks.at({ name: e.name, position: { x: e.x, y: e.y } }, { refresh: true });
+      const v = l.ok ? l.value : undefined;
+      if (v?.ends && (!v.ends.pickup.name || !v.ends.drop.name)) bad.push(`${e.name} at ${e.x},${e.y} ${endsText(v)}`);
+    } catch { break; }
+  }
+  return bad.length ? `${bad.length} inserter${bad.length === 1 ? ' has' : 's have'} an end on empty ground: ${bad.slice(0, NAMED_ENDS).join('; ')}${bad.length > NAMED_ENDS ? `; and ${bad.length - NAMED_ENDS} more` : ''}` : undefined;
 }
 
 /** The build_plan tool; interrupted tells it when a chat line is waiting. */
@@ -909,10 +962,13 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
       } catch { /* they stand; the note is only a memory */ }
     }
     const names = (l: Standing[]) => countBy(l, (e) => e.name).counts;
+    const loose = i.dry_run === true || !(r.placed.length || r.already.length) ? undefined
+      : await emptyEnds(h, (planEntries(i) as PlanEntry[]).filter((e) => /inserter$/.test(e.name)).map((e) => ({ name: e.name, x: Math.floor(e.x + (i.anchor_x as number)) + 0.5, y: Math.floor(e.y + (i.anchor_y as number)) + 0.5 })), ctx?.signal);
     const { list, omitted } = first(r.failed, MAX_LISTED);
     const some = (o: Record<string, number>) => Object.keys(o).length > 0;
     return {
       ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}), placed: names(r.placed), already_there: r.already.length,
+      ...(loose ? { inserter_ends: loose } : {}),
       ...(r.rotated.length ? { turned: names(r.rotated) } : {}), ...(some(r.clear) ? { [r.started ? 'cleared' : 'would_clear']: r.clear } : {}),
       ...(list.length ? { failed: list.map((f) => ({ name: f.name, at: pos1(f.position), reason: f.reason })) } : {}), ...(omitted ? { failed_not_listed: omitted } : {}),
       ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}), ...(r.warnings ? { warnings: r.warnings } : {}), ...(r.side_feeds ? { side_feeds: r.side_feeds } : {}), ...(r.moved ? { moved: r.moved.map((m) => ({ name: m.name, asked: pos1(m.asked), at: pos1(m.at) })) } : {}),
@@ -1352,7 +1408,7 @@ export const openEntity: Tool = changing({
   name: 'open_entity',
   description:
     'Walk up to a chest, furnace or machine and click it to open its window; returns what the window shows (contents by role, recipe, status). ' +
-    'Prefer it before moving items in or out by slot. Walks within reach first when it is farther (up to 150 tiles). Opening a window empties your hand.' + REACH_NOTE,
+    'Prefer it before moving items in or out by slot. Walks within reach first when it is farther (up to 250 tiles). Opening a window empties your hand.' + REACH_NOTE,
   input_schema: schema(target),
   async run(h, i) {
     const r = await h.openEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } });
@@ -1414,7 +1470,7 @@ const alsoSpots = (i: Record<string, unknown>): ({ x: number; y: number } | unde
 export const insertInto: Tool = changing({
   name: 'insert_into',
   description:
-    'Put items from your inventory into a chest or machine with the fast clicks, whole stacks at a time (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). With count, never more than count goes in (into a fuel slot, a chest, a furnace and an assembling machine with its recipe set, so one bag can serve several machines; a lab or gun turret takes at most 50 per call). Into a fuel slot, a furnace or an assembling machine a count of 20 or more may go in up to 20 percent short, which is much faster: moved and requested say how many. ' +
+    'Put items from your inventory into a chest or machine with the fast clicks, whole stacks at a time (walks within reach first when it is farther, up to 250 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). With count, never more than count goes in (into a fuel slot, a chest, a furnace and an assembling machine with its recipe set, so one bag can serve several machines; a lab or gun turret takes at most 50 per call). Into a fuel slot, a furnace or an assembling machine a count of 20 or more may go in up to 20 percent short, which is much faster: moved and requested say how many. ' +
     'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved. ' +
     'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. Several turrets: name the first by x and y and the others in also, one call: every turret gets 10 first, then the rest up to count only when no enemy is within 40 tiles. ' +
     'Ammunition you craft sits in your weapon\'s ammo slot (look_inventory shows it as ammo_slot): when your bag has none, insert_into takes from that slot, and says so; 2 magazines stay in your gun (1 when it holds 2 or fewer).' + REACH_NOTE,
@@ -1431,7 +1487,7 @@ export const insertInto: Tool = changing({
 export const takeFrom: Tool = changing({
   name: 'take_from',
   description:
-    'Take the output or contents of a chest or machine into your inventory with the fast clicks (walks within reach first when it is farther, up to 150 tiles; no need to walk_to before). Needs an empty hand. Returns what you gained. ' +
+    'Take the output or contents of a chest or machine into your inventory with the fast clicks (walks within reach first when it is farther, up to 250 tiles; no need to walk_to before). Needs an empty hand. Returns what you gained. ' +
     'count says how many you want: exactly that many come out, 0 takes all of it. Prefer it to collect furnace or assembler output or empty a chest.' + REACH_NOTE,
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item wanted; omit to take whatever is there (with a count: only when it holds one kind of item).' }, count: bounded({ type: 'integer', description: 'How many to take; 0 for all.' }, 0, 100000) }, ['name', 'x', 'y', 'count']),
   async run(h, i) {
@@ -1461,7 +1517,7 @@ export const pickFromSlot: Tool = changing({
 export const putInSlot: Tool = changing({
   name: 'put_in_slot',
   description:
-    'Put items into one slot of a chest or machine (walks within reach first when it is farther, up to 150 tiles). With item: opens it and takes that item from your inventory first. Without: your hand must already hold a stack and its window be open. ' +
+    'Put items into one slot of a chest or machine (walks within reach first when it is farther, up to 250 tiles). With item: opens it and takes that item from your inventory first. Without: your hand must already hold a stack and its window be open. ' +
     'With n, puts exactly n. What is left stays in your hand. Use it for a particular slot or amount; otherwise insert_into is simpler. Not for ammunition: use insert_into for a turret.' + REACH_NOTE,
   input_schema: schema({ ...slotProps, item: { type: 'string', description: 'Item to take from your inventory; omit to use what is in your hand.' }, n: bounded({ type: 'integer', description: 'Put exactly this many; omit for the whole stack.' }, 1, 10000) }, ['name', 'x', 'y', 'role', 'slot']),
   run: (h, i) => /-turret$/.test(String(i.name)) ? Promise.resolve(TURRET_SLOT_REFUSAL) : h.putInSlot({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.role as string, i.slot as number, { item: i.item as string | undefined, n: i.n as number | undefined }),
@@ -1502,7 +1558,7 @@ export const setRecipe: Tool = changing({
   description:
     'Choose what an assembling machine in reach makes: opens its window, opens the recipe picker, searches the recipe and clicks it, then closes the window. ' +
     'Afterwards put the ingredients in with insert_into and collect the product with take_from. Changing a recipe returns the old contents to your inventory. ' +
-    'Walks within reach first when it is farther (up to 150 tiles; no need to walk_to before).' + REACH_NOTE + ' Fails with "unknown recipe", "recipe not researched", "... cannot make this recipe" or the walk\'s reason.',
+    'Walks within reach first when it is farther (up to 250 tiles; no need to walk_to before).' + REACH_NOTE + ' Fails with "unknown recipe", "recipe not researched", "... cannot make this recipe" or the walk\'s reason.',
   input_schema: schema({ ...target, recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' } }),
   run: (h, i) => h.looks.setRecipe({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.recipe as string),
 }, ['inventory', 'at']); // the machine's hover panel shows its recipe; around lists names and positions only
@@ -1510,7 +1566,7 @@ export const setRecipe: Tool = changing({
 export const feedLab: Tool = changing({
   name: 'feed_lab',
   description:
-    'Put science packs from your inventory into a lab (Ctrl+click; walks within reach first when it is farther, up to 150 tiles; with count never more than count goes in, at most 50 per call) and read the lab: its status ' +
+    'Put science packs from your inventory into a lab (Ctrl+click; walks within reach first when it is farther, up to 250 tiles; with count never more than count goes in, at most 50 per call) and read the lab: its status ' +
     '(for example "working", "no_power", "no_research_in_progress", "missing_science_packs") and the packs inside. Returns how many moved.' + REACH_NOTE,
   input_schema: schema({ ...target, pack: { type: 'string', description: 'Science pack item, for example "automation-science-pack".' }, count: bounded({ type: 'integer', description: 'Never more than this many (at most 50 per call); omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'pack']),
   async run(h, i) {
@@ -1548,14 +1604,14 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       until: { type: 'string', description: 'What kind of thing you wait for.', enum: ['items', 'status', 'research', 'seconds'] },
       what: { type: 'string', description: 'The item (iron-plate), the status (working) or the technology (automation) to wait for. Empty for seconds.' },
       where: { type: 'string', description: 'For items: "inventory" or the machine or chest written name@x,y. For status: the machine, name@x,y. Otherwise empty.' },
-      count: bounded({ type: 'integer', description: 'For items: how many are enough. Otherwise 0.' }, 0, 10000),
+      count: bounded({ type: 'integer', description: 'For items: how many are enough (over 10000 counts as 10000). Otherwise 0.' }, 0, Number.MAX_SAFE_INTEGER),
       max_seconds: bounded({ type: 'integer', description: 'The longest this wait may take.' }, 1, MAX_WAIT_SECONDS),
     }),
     effect: 'global', // it walks, mines and crafts as the filler does
     watch: chatOrDeath(interrupted),
     deadlineSeconds: (i) => ((i.max_seconds as number | undefined) ?? MAX_WAIT_SECONDS) + 2 * DEADLINE_MARGIN_SECONDS, // a filler step in progress ends after the wait's own limit
     async run(h, i, ctx) {
-      const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: i.count as number });
+      const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: Math.min(i.count as number, 10_000) });
       if (!p.ok) return { ok: false, reason: p.reason };
       const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick }); // no focus: it only looks
       // An item for the own bag comes from a craft in the queue or from somebody's hand: with no craft running it is a wait for a delivery, and that stays short.
@@ -1643,7 +1699,10 @@ export function lookingAfterPlace(tool: Tool): Tool {
       const e = r.entity as { name?: string; position?: { x: number; y: number } } | undefined;
       try {
         const l = await h.looks.at({ name: e?.name ?? (i.item as string), position: e?.position ?? { x: i.x as number, y: i.y as number } }, { refresh: true });
-        if (l.ok) return withPower(r, await powerLine(h, l.value, true)); // a machine that draws power and has none: the first field says why
+        if (l.ok) {
+          const ends = endsText(l.value);
+          return withPower(ends ? { ...r, ends } : r, await powerLine(h, l.value, true)); // a machine that draws power and has none: the first field says why
+        }
       } catch { /* the entity is placed; its look is only a memory */ }
       return r;
     },
@@ -1952,7 +2011,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   const told = (t: Tool): Tool => (!opts.waiter?.acted || ONLY_LOOKS.test(t.name) ? t : { ...t, run: (h, i, ctx) => { opts.waiter!.acted!(); return t.run(h, i, ctx); } });
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(rotate, { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool,

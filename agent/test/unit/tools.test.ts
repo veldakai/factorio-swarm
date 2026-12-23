@@ -491,15 +491,15 @@ test('a failed walk fails the tool with the walk reason and the place it got to'
   assert.deepEqual(await run('insert_into', hands, { ...far, item: 'coal' }), { ok: false, reason: 'could not walk there first: no path', stopped_at: { x: 20, y: 2 }, tiles_from_target: 21 });
 });
 
-test('the walk is limited to 150 tiles, exactly at the boundary', async () => {
+test('the walk is limited to 250 tiles, exactly at the boundary', async () => {
   const mk = () => fakeHands({ takeFrom: async () => ({ ok: false, reason: 'out of reach' }) });
   const a = mk();
-  const tooFar = await run('take_from', a.hands, { name: 'stone-furnace', x: 152, y: 2 }); // 151 tiles from x = 1.04... rounded below
+  const tooFar = await run('take_from', a.hands, { name: 'stone-furnace', x: 252, y: 2 }); // 251 tiles from x = 1.04... rounded below
   assert.equal(tooFar.ok, false);
-  assert.match(tooFar.reason, /too far to walk first: \d+ tiles \(at most 150\)/);
+  assert.match(tooFar.reason, /too far to walk first: \d+ tiles \(at most 250\)/);
   assert.ok(!a.calls.some((c) => c[0] === 'walkTo'));
   const b = mk();
-  await run('take_from', b.hands, { name: 'stone-furnace', x: 151, y: 2 }); // 149.96 tiles: still walked
+  await run('take_from', b.hands, { name: 'stone-furnace', x: 251, y: 2 }); // 249.96 tiles: still walked
   assert.ok(b.calls.some((c) => c[0] === 'walkTo'));
 });
 
