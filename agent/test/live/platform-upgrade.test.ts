@@ -100,7 +100,7 @@ test('nothing in the hub: the upgrade and two modules are ordered, the ghost goe
 test('all in the hub: one call upgrades and orders four modules; an inserter keeps its direction when upgraded', { timeout: 200_000 }, async () => {
   await setup();
   for (const [n, c] of [['assembling-machine-3', 1], ['speed-module', 4], ['fast-inserter', 1]] as const) await give(n, c);
-  const r = await build([ROW, { name: 'fast-inserter', x: 1.5, y: 4.5 }]);
+  const r = await build([ROW, { name: 'fast-inserter', x: 1.5, y: 4.5, direction: 'south' }]);
   assert.equal(r.ok, true, r.reason);
   assert.match(r.changes.join(), /assembling-machine-3 1.5,6.5: upgraded from assembling-machine-2, recipe space-science-pack stays/);
   const s = (await p.until(server, (x) => x.m.modules === 4 && x.list.includes('fast-inserter 1.5,4.5 8'), 10_000, 300)).value;

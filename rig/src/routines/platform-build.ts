@@ -47,6 +47,7 @@ export function normalize(entries: Entry[], protos: Map<string, Proto>): { plan:
   const tiles = new Map<string, [number, number]>(), things: Placed[] = [], removals: Entry[] = [], faults: string[] = [];
   for (const e of entries) {
     const p = protos.get(e.name);
+    if (e.remove && e.name === HUB) { faults.push(`${e.name}: the hub is not removed`); continue; }
     if (!p || p.module) { faults.push(`${e.name}: nothing of that name can be built${p ? ' (modules go into the row of their machine: modules)' : ''}`); continue; }
     if (e.remove) { if (p.tile) faults.push(`${e.name}: foundation is not removed`); else removals.push(e); continue; }
     if (p.refused) { faults.push(`${e.name}: not allowed (${p.refused})`); continue; }
@@ -149,6 +150,17 @@ export const filtersShown = (t: Thing | undefined, want: string[]): boolean => {
 export const riskyTurns = (plan: Plan, s: Surface): string[] => plan.things
   .filter((p) => p.over && s.things.find((t) => sameSpot(t, p))?.filter?.mode !== 'whitelist' && Object.values(DIRECTIONS).some((dir) => spills({ ...p, dir }, plan, s)))
   .map((p) => `${p.name} at ${p.x}, ${p.y}: the upgrade could turn it for a moment and throw the hub into space. Remove ${p.over} first, then place it`);
+
+/** Rows that take away a machine which another row upgrades in place, with no better one in the hub: only a ghost would be left. */
+export const emptied = (plan: Plan, goes: Thing[], protos: Map<string, Proto>, stock: Record<string, number>): string[] => plan.things.flatMap((p) => {
+  const item = protos.get(p.name)!.item;
+  const t = goes.find((x) => !x.ghost && !x.marked && samePlace(x, p) && x.w === p.w && x.h === p.h && protos.get(x.name)?.better?.includes(p.name));
+  return !p.reach && t && !stock[item] ? [`${p.name} at ${p.x}, ${p.y}: removing ${t.name} for it would leave only a ghost, the hub holds no ${item}. Send only the row with the better machine, not the remove row`] : [];
+});
+/** An inserter upgrade turns it to the ghost in the hand: without a direction, a call that stops or is repeated leaves it turned north. */
+export const unaimed = (plan: Plan): string[] => plan.things
+  .filter((p) => p.over && p.reach && p.anyDir)
+  .map((p) => `${p.name} at ${p.x}, ${p.y}: an inserter upgrade needs direction, ${p.over} there faces ${face(p.dir)}`);
 
 /** What of the plan cannot go where it is meant to: on top of something else, off the foundation, a collector with no space ahead. */
 export function misfits(plan: Plan, s: Surface): string[] {
@@ -631,7 +643,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
       const held = (stock[item] ?? 0) + back;
       if (held) faults.push(`${p.name} at ${p.x}, ${p.y}: the hub holds ${held} ${item}${back ? ' once the removal is done' : ''} and would build it before its filters are set, so it would throw the hub into space. First bring them down (orbital_drop, item ${item}) or leave this row out until they are used up; launch ${item} again after the ghost has its filters`);
     }
-    const problems = [...faults, ...throwers(plan, s), ...riskyTurns(plan, s), ...misfits(plan, s)];
+    const problems = [...faults, ...emptied(plan, goes.things, protos, stock), ...unaimed(plan), ...throwers(plan, s), ...riskyTurns(plan, s), ...misfits(plan, s)];
     if (problems.length) res.problems = problems.slice(0, 20);
     if (o.dryRun || !entries.length || problems.length) {
       if (goes.things.length) (res.changes ??= []).push(...goes.things.map((t) => `${t.name} ${t.x},${t.y}: would be removed${t.ghost ? ' (a ghost)' : ''}`));

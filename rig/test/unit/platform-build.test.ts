@@ -604,3 +604,38 @@ test('the line says the free slots of the hub; at five or fewer also the biggest
   const room = await platformBuild(fake({ stock, free: 6 }).h, {});
   assert.match(room.line!, /; hub: 6 of 59 slots free$/);
 });
+
+/** The same refused call twice: nothing is touched either time. */
+async function refusedTwice(things: Surface['things'], entities: Entry[], why: RegExp) {
+  const f = fake({ stock: {}, things });
+  const before = JSON.stringify(things);
+  for (let call = 0; call < 2; call++) {
+    const r = await platformBuild(f.h, { entities });
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, why);
+  }
+  assert.equal(JSON.stringify(f.things), before);
+  assert.ok(!f.sent.includes('right') && !f.sent.includes('click') && !f.sent.includes('rotate'));
+}
+
+test('removing a machine for the better one that is not in the hub is refused', async () => {
+  await refusedTwice([am(2, { y: 1.5 })], [{ name: 'assembling-machine-2', x: 1.5, y: 1.5, remove: true }, { ...AM3, y: 1.5 }], /would leave only a ghost.*Send only the row with the better machine/);
+});
+
+const burner = (more: Partial<Surface['things'][number]> = {}) => ({ name: 'burner-inserter', ghost: false, x: 1.5, y: 1.5, dir: 8, w: 1, h: 1, ...more });
+
+test('an inserter upgrade without direction is refused; with it, a call after a stop turns the inserter back', async () => {
+  const bare = { name: 'inserter', x: 1.5, y: 1.5 };
+  await refusedTwice([burner()], [bare], /needs direction, burner-inserter there faces south/);
+  // Stopped after the click: the upgrade is ordered, the inserter faces north.
+  const f = fake({ stock: {}, things: [burner({ dir: 0, upgrade: 'inserter' })] });
+  for (let call = 0; call < 2; call++) {
+    const r = await platformBuild(f.h, { entities: [{ ...bare, direction: 'south' }] });
+    assert.equal(r.ok, true, r.reason);
+    assert.equal(f.things[0].dir, 8);
+  }
+});
+
+test('removing the hub is refused', async () => {
+  await refusedTwice([HUB_THING], [{ name: 'space-platform-hub', x: 0, y: 0, remove: true }], /the hub is not removed/);
+});

@@ -922,6 +922,8 @@ Upgrades, modules and removals, each named in `changes` (with `dry_run` as "woul
 | A better machine over the ghost of a lesser one | refused: remove the ghost first |
 | `modules` | ordered slot by slot, empty slots first; modules that are in or ordered count. With the upgrade in the hub one call does both; else the old machine's slots get theirs (they stay through the upgrade) and `next` says to call again |
 | `remove` | first of all, so another row may use the place. Another name there: nothing is done. An empty place counts as done. Not for foundation or the hub |
+| `remove` of a machine that another row upgrades in place, no better one in the hub | refused: send only the row with the better machine |
+| An inserter's upgrade without `direction` | refused, naming the way it faces. With it, a call after a stop turns the inserter back |
 | An inserter's upgrade that could throw the hub into space while it turns | refused: remove it first |
 
 An inserter that takes from the hub and drops where there is no foundation and no thing (built, ghost or in the plan) throws
