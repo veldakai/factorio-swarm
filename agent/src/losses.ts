@@ -5,6 +5,7 @@ import { ANCHOR_TILES, type LossRead, type Lost, type Shown } from '../../rig/sr
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
+import { Details, factsOf, type Detail } from './details.ts';
 
 /** A loss farther than this from everything the noting agent knows of the base does not count. */
 export const FAR_TILES = 150;
@@ -116,7 +117,7 @@ export const lossLines = (list: Loss[]): string[] => groups(list).map((g) => { c
 export const isListed = (l: Loss): boolean => !l.done && !l.lone;
 
 /** Puts one agent's read into the list: new losses, what stands again, what the team took down itself, where it is still hot. */
-export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked: Set<string> = new Set()): void {
+export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked: Set<string> = new Set(), details?: (name: string, p: Pos) => Detail | undefined): void {
   const now = book.now;
   /** This agent's earlier looks are searched once for each loss, whoever noted it. */
   const recall = (l: Loss) => {
@@ -148,7 +149,10 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     else if (seen) l.ends = seen.ends;
     if (book.removals.some((r) => r.name === l.name && same(r, l) && r.at >= l.at)) l.done = true;
     if (!l.done && solid.some((p) => dist(p, l) <= NEAR_TILES && !same(p, l))) l.near = true;
-    if (!l.done) recall(l);
+    if (l.done) continue;
+    const d = details?.(l.name, l); // what a teammate or this agent built or saw there
+    if (d) { l.direction ??= d.direction; l.recipe ??= d.recipe; l.underground ??= d.underground; }
+    recall(l);
   }
   judgeDefence(book, memory, read);
   book.list = book.list.slice(-MAX_KEPT);
@@ -273,31 +277,42 @@ const lone = (book: LossBook, g: Loss[]): boolean =>
 
 const summary = (group: Loss[]): { what: string; centre: string } => {
   const counts = new Map<string, number>();
-  for (const l of group) counts.set(l.name, (counts.get(l.name) ?? 0) + 1);
+  for (const l of group) { const n = l.recipe && l.kind === 'assembling-machine' ? `${l.name} (${l.recipe})` : l.name; counts.set(n, (counts.get(n) ?? 0) + 1); }
   return { what: [...counts].map(([n, c]) => `${c} ${n}`).join(', '), centre: `${Math.round(group.reduce((s, l) => s + l.x, 0) / group.length)}, ${Math.round(group.reduce((s, l) => s + l.y, 0) / group.length)}` };
 };
 
-/** The job as the model reads it. */
-export function rebuildText(group: Loss[]): string {
+export type Entry = { name: string; x: number; y: number; direction?: 'north' | 'east' | 'south' | 'west'; recipe?: string; underground?: 'input' | 'output' };
+/** The build_plan entries of these losses, the loss each stands for, and the ones whose facing nobody knows (they stay open). */
+export function planOf(group: Loss[]): { entries: Entry[]; of: Loss[]; unknown: Loss[] } {
   const dirs = beltDirections(group);
   const directed = (l: Loss) => BELT.test(l.name) || ['underground-belt', 'splitter', 'inserter', 'mining-drill'].includes(l.kind);
-  const entries: object[] = [], unknown: Loss[] = [];
-  const beside = (l: Loss) => {
-    const ends = (l.ends ?? []).map((e) => `${e.name} at ${e.x}, ${e.y}${e.direction === undefined ? '' : ` running ${DIRS[e.direction]}`}`);
-    return ends.length ? `standing beside it: ${ends.join(', ')}` : 'no belt seen standing beside it';
-  };
-  for (const l of group.slice(0, MAX_JOB)) {
+  const entries: Entry[] = [], of: Loss[] = [], unknown: Loss[] = [];
+  for (const l of group) {
     const d = dirs.get(l) ?? l.direction;
     if (directed(l) && (d === undefined || (l.kind === 'underground-belt' && !l.underground))) { unknown.push(l); continue; }
-    entries.push({ name: l.name, x: l.x, y: l.y, ...(directed(l) ? { direction: DIRS[d!] } : {}), ...(l.recipe ? { recipe: l.recipe } : {}), ...(l.underground ? { underground: l.underground } : {}) });
+    of.push(l);
+    entries.push({ name: l.name, x: l.x, y: l.y, ...(directed(l) ? { direction: DIRS[d!] as Entry['direction'] } : {}), ...(l.recipe && l.kind === 'assembling-machine' ? { recipe: l.recipe } : {}), ...(l.underground ? { underground: l.underground } : {}) });
   }
+  return { entries, of, unknown };
+}
+
+/** A part whose facing nobody knows, named with what stands beside it. */
+export const unknownLine = (l: Loss): string => {
+  const ends = (l.ends ?? []).map((e) => `${e.name} at ${e.x}, ${e.y}${e.direction === undefined ? '' : ` running ${DIRS[e.direction]}`}`);
+  return `${l.name} at ${l.x}, ${l.y} (${ends.length ? `standing beside it: ${ends.join(', ')}` : 'no belt seen standing beside it'})`;
+};
+
+/** The job as the model reads it: short, the parts themselves are rebuild_losses' business. */
+export function rebuildText(group: Loss[]): string {
+  const { unknown } = planOf(group);
   const { what, centre } = summary(group);
+  const [x, y] = centre.split(', ').map(Number) as [number, number];
+  const radius = Math.ceil(Math.max(...group.map((l) => Math.hypot(l.x - x, l.y - y)))) + 1;
   return [
     `Rebuild first, before your goal: biters destroyed ${what} round ${centre} and are gone. You alone have this job (an owner's FIRST job still comes before it). Take gun turrets and magazines from a team stock first; craft only what no stock holds. Get the parts all at once.`,
-    entries.length ? `Then call build_plan with anchor_x 0, anchor_y 0, dry_run false, partial true, entities ${JSON.stringify(entries)}` : '',
-    unknown.length ? `Which way these faced is not known: ${unknown.map((l) => `${l.name} at ${l.x}, ${l.y} (${beside(l)})`).join('; ')}. Look at what stands beside them (look_around) and build them as the line runs.` : '',
+    `Then call rebuild_losses with x ${x}, y ${y}, radius ${radius}, reason "": it builds them back as they stood (direction, recipe), crafts what your bag lacks and marks them done.`,
+    unknown.length ? `Which way these faced is not known: ${unknown.slice(0, 8).map(unknownLine).join('; ')}${unknown.length > 8 ? ` and ${unknown.length - 8} more` : ''}. Look at what stands beside them (look_around) and build them as the line runs.` : '',
     group.some((l) => l.kind === 'ammo-turret') ? 'Load 10 magazines into each turret you build.' : '',
-    group.length > MAX_JOB ? `${group.length - MAX_JOB} more follow in the next such job.` : '',
     'Then call finish_task with status done.',
   ].filter(Boolean).join('\n');
 }
@@ -311,6 +326,8 @@ export function lossTracker(o: LossTrackerOptions) {
   let scannedAt = -Infinity, position: Pos = { x: 0, y: 0 }, scanning: Promise<void> | undefined;
   let held = { key: '', turns: 0, left: 0 };
   const asked = new Set<string>();
+  const details = new Details(o.board.dir);
+  let harvested = -1;
   let unnamed: Loss[] = []; // to be named in the next attack line
   const told = new Set<LossFailure>();
   const fail = (kind: LossFailure, e: unknown): undefined => {
@@ -325,8 +342,9 @@ export function lossTracker(o: LossTrackerOptions) {
       const r = await o.read(places);
       position = r.position;
       kind = 'board';
+      if (o.memory.version !== harvested) { const v = o.memory.version; await details.add(factsOf(o.memory), r.tick); harvested = v; }
       if (places.length || r.lost.length || r.hot.length) await o.board.losses(o.agent, (book) => {
-        noteLosses(book, r, o.memory, asked);
+        noteLosses(book, r, o.memory, asked, details.lookup());
         for (const l of book.list) if (l.lone && !l.done && !l.told) { l.told = true; unnamed.push(l); }
       });
     } catch (e) { fail(kind, e); }

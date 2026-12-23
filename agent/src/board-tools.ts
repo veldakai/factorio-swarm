@@ -1,6 +1,6 @@
 // The board as the operator sees it: six tools, the guard that refuses world-changing calls inside areas claimed by others,
 // and the hook that puts the active claims and open tasks (and quoted messages) into the prompt.
-import { ToolRegistry, loose, type Effect, type Hands, type Tool, type ToolResult, type Schema } from './tools.ts';
+import { ToolRegistry, loose, withReason, type Effect, type Hands, type Tool, type ToolResult, type Schema } from './tools.ts';
 import { Board, rectOf, type BoardEvent, type Claim, type Msg, type Rect } from './board.ts';
 import type { Tracer } from './trace.ts';
 import { tagPlaces } from '../../rig/src/chat-text.ts';
@@ -8,6 +8,7 @@ import { TEAMMATE_NORM } from './prompt.ts';
 import type { Ownership, OwnershipMode } from './ownership.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { isListed, lossLines } from './losses.ts';
+import { rebuildTool } from './rebuild.ts';
 import { watchPlace } from './hands-guard.ts';
 import { ago, seenLying, SEEN_MS } from './seen-lying.ts';
 import { chestsWith, ownChests, teamChests } from './chests.ts';
@@ -387,7 +388,8 @@ export const BOARD_PROMPT = boardPrompt('norm');
 /** Everything one agent needs to use the board: the guarded registry with the board tools, and a hook for the prompt. */
 export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership): { tools: ToolRegistry; beforeStep: () => Promise<string | undefined> } {
   const tools = guardTools(sharesChests(refusingIdleWait(followsOrders(tellsMachines(reg, board, agent), board, agent), board, agent, gameTick), board, agent, gameTick), board, agent);
-  tools.add(...boardTools(board, agent, gameTick, own));
+  const rebuild = guardTools(new ToolRegistry().add(withReason(rebuildTool(board, agent))), board, agent).get('rebuild_losses')!; // it builds, so it is guarded too
+  tools.add(rebuild, ...boardTools(board, agent, gameTick, own));
   let lastSummary = '', lastMessage = 0, lastMade = Date.now() - NEWS_MS;
   return {
     tools,

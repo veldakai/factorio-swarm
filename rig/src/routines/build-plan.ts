@@ -219,8 +219,24 @@ export function workOrder<T extends { name: string; position: Pos; direction?: D
     || (a.direction ?? '').localeCompare(b.direction ?? '') || a.position.y - b.position.y || a.position.x - b.position.x);
 }
 
+/** What stands of the plan, noted in the agent's memory as its builder knows it (a thing destroyed later is rebuilt from this). */
+async function noteBuilt(h: PlanHands, o: PlanOptions, r: PlanResult): Promise<void> {
+  const memory = (h.looks as Partial<Pick<Looks, 'memory'>>).memory;
+  const stood = [...r.placed, ...r.already, ...r.rotated];
+  if (!memory || o.dryRun || !stood.length) return;
+  try {
+    const clock = { tick: (await h.self()).tick, wall: Date.now() };
+    for (const s of stood) {
+      const e = o.entities[s.index]!;
+      memory.remember('built', `${s.position.x},${s.position.y}`, { name: s.name, position: s.position,
+        ...(s.direction ? { direction: ['north', 'east', 'south', 'west'].indexOf(s.direction) * 4 } : {}), ...(e.recipe ? { recipe: e.recipe } : {}), ...(e.underground ? { underground: e.underground } : {}) }, clock);
+    }
+  } catch { /* they stand; the note is only a memory */ }
+}
+
 export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
   const r = await runPlan(h, o);
+  await noteBuilt(h, o, r);
   const belts = o.entities.flatMap((e): BeltAt[] => {
     const under = String(e.name).endsWith('underground-belt');
     const x = e.x + (o.anchor?.x ?? 0), y = e.y + (o.anchor?.y ?? 0), direction = e.direction ?? 'north';

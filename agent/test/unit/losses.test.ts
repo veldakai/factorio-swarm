@@ -12,7 +12,7 @@ import { Budget } from '../../src/budget.ts';
 import { runCharter } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { runTask } from '../../src/loop.ts';
-import { beltDirections, JOB_TURNS, lossTracker, noteLosses, QUIET_MS, rebuildText, REST_MS, type Loss } from '../../src/losses.ts';
+import { beltDirections, JOB_TURNS, lossTracker, noteLosses, planOf, QUIET_MS, rebuildText, REST_MS, type Loss } from '../../src/losses.ts';
 import { executeRun } from '../../src/run.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
 import { defaultTools } from '../../src/tools.ts';
@@ -62,9 +62,14 @@ function setup() {
   return { board, clock, w, mk, list, later, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-const entries = (text: string): { name: string; x: number; y: number; direction?: string }[] => JSON.parse(/entities (\[.*\])$/m.exec(text)![1]!);
-const build = (w: ReturnType<typeof world>, text: string) => {
-  for (const e of entries(text)) if (!w.things.some((t) => t.name === e.name && same(t, e))) w.things.push({ name: e.name, x: e.x, y: e.y, ...(e.direction ? { direction: DIR[e.direction] } : {}) });
+/** What rebuild_losses builds for the job: the plan of the open losses. */
+const entries = async (s: ReturnType<typeof setup>, text: string) => {
+  assert.match(text, /call rebuild_losses with x -?\d+, y -?\d+, radius \d+/);
+  return planOf(await s.list()).entries;
+};
+const build = async (s: ReturnType<typeof setup>, text: string) => {
+  const w = s.w;
+  for (const e of await entries(s, text)) if (!w.things.some((t) => t.name === e.name && same(t, e))) w.things.push({ name: e.name, x: e.x, y: e.y, ...(e.direction ? { direction: DIR[e.direction] } : {}) });
 };
 
 test('12 belt tiles and an inserter: one list, one job for one agent with the directions they had, and the list is empty afterwards', async () => {
@@ -80,7 +85,7 @@ test('12 belt tiles and an inserter: one list, one job for one agent with the di
   assert.match(text, /destroyed (12 transport-belt, 1 inserter|1 inserter, 12 transport-belt) /);
   assert.equal(await mira.job(), undefined); // no two agents on one group
   assert.equal(await ada.job(), undefined);
-  build(s.w, text);
+  await build(s, text);
   const key = (t: Shown) => `${t.name} ${t.x},${t.y} ${t.direction}`;
   assert.deepEqual(s.w.things.map(key).sort(), before.map(key).sort());
   s.later(6000);
@@ -114,8 +119,8 @@ test('an agent that never looked gets the directions from the standing ends; an 
   await kit.scan();
   s.later(QUIET_MS);
   const text = (await kit.job())!;
-  assert.equal(entries(text).length, 12);
-  assert.ok(entries(text).every((e) => e.direction === 'east'));
+  assert.equal((await entries(s, text)).length, 12);
+  assert.ok((await entries(s, text)).every((e) => e.direction === 'east'));
   assert.match(text, /not known: inserter at 14.5, 1.5/);
   s.end();
 });
@@ -282,7 +287,7 @@ test('a new loss that joins two claimed groups leaves the whole to one of them',
   s.later(QUIET_MS);
   const got = [await mira.job(), await kit.job()].filter(Boolean);
   assert.equal(got.length, 1);
-  assert.equal(entries(got[0]!).length, 18);
+  assert.equal((await entries(s, got[0]!)).length, 18);
   s.end();
 });
 
