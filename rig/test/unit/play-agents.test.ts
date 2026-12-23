@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Board } from '../../../agent/src/board.ts';
-import { adopt, agentChange, agentsRefusal, clientKeeper, dropAgent, parsePlayStart, removeAgents, spendAgents, withAgents, type Session } from '../../src/play.ts';
+import { AGENTS_KNOWN, adopt, agentChange, agentList, knowsAgents, parseRemove, putBackPlan, agentsRefusal, clientKeeper, dropAgent, parsePlayStart, removeAgents, spendAgents, withAgents, type Session } from '../../src/play.ts';
 import { awaitAdded, releaseHeld } from '../../src/play-run.ts';
 
 const base = (): Session => ({
@@ -117,4 +117,44 @@ test('the reload command waits for the added agent and fails when it was dropped
   const bad = withAgents(base(), ['pax', 'pay', 'paz'], 0);
   dropAgent(bad, 'paz', 'did not join');
   await assert.rejects(run(bad), /paz not added; the session goes on as before/);
+});
+
+test('an agent leaves only when --remove names exactly those who leave', () => {
+  const now = ['mira', 'kit', 'juno'];
+  assert.equal(agentList('s', now, undefined, []), undefined);
+  assert.deepEqual(agentList('s', now, [...now, 'otto'], []), [...now, 'otto']);
+  assert.throws(() => agentList('s', now, ['mira', 'kit', 'otto'], []), /would remove juno, which is playing.*\.\/swarm play reload --name s --agents mira,kit,otto --remove juno$/);
+  assert.throws(() => agentList('s', now, ['mira'], ['juno']), /--remove kit,juno$/);
+  assert.throws(() => agentList('s', now, ['mira', 'kit'], ['juno', 'kit']), /still lists kit/);
+  assert.throws(() => agentList('s', now, undefined, ['jnuo']), /not an agent of this session/);
+  assert.throws(() => agentList('s', now, undefined, now), /no agent/);
+  assert.deepEqual(agentList('s', now, ['mira', 'kit', 'otto'], ['juno']), ['mira', 'kit', 'otto']);
+  assert.deepEqual(agentList('s', now, undefined, parseRemove(['--remove', 'juno'])), ['mira', 'kit']);
+  assert.deepEqual(parseRemove(['--remove', 'a,b', '--name', 's', '--remove', 'c']), ['a', 'b', 'c']);
+});
+
+test('a put-back starts neither a dropped agent nor one still being added, and all the others', () => {
+  const plan = [{ name: 'pax' }, { name: 'paz' }, { name: 'pay' }];
+  const s = withAgents(base(), ['pax', 'paz', 'pay'], 0);
+  assert.deepEqual(putBackPlan(plan, s).map((p) => p.name), ['pax', 'pay']);
+  dropAgent(s, 'paz', 'did not join');
+  assert.deepEqual(putBackPlan(plan, s).map((p) => p.name), ['pax', 'pay']);
+});
+
+test('a leaving agent whose client.json is gone is removed, and the keeper does not start its client', async () => {
+  const s = withAgents(base(), ['pax']);
+  const tried: string[] = [];
+  const { k } = keeperFor(s, async (n) => { tried.push(n); }, (n) => n !== 'pay');
+  k.step(); k.step(); k.step(); await k.settled();
+  assert.deepEqual(tried, []);
+  assert.equal(s.clients.find((c) => c.name === 'pay')!.lost, undefined);
+  const lines = await removeAgents(s, { stopClient: async (n) => { throw new Error(`no client named ${n} (run: swarm client start ${n} ...)`); }, release: async () => 0 });
+  assert.match(lines[0]!, /agent pay: removed, client not running/);
+  assert.deepEqual(s.removing, []);
+  assert.deepEqual(s.clients.map((c) => c.name), ['pax']);
+});
+
+test('code whose adopt check does not say it knows --agents is not given them', () => {
+  assert.equal(knowsAgents(`claude login: ok\nadopt check ok: the options\n${AGENTS_KNOWN}\n`), true);
+  assert.equal(knowsAgents('adopt check ok: the options, the server and the clients are there\n'), false);
 });

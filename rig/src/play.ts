@@ -43,7 +43,7 @@ export type PlayOpts = {
 export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N | --pick-map [N]] [--bind local|lan|IPV4]\n'
   + '       [--no-auto-pause] [--planner] [--charter NAME] [--playbook NAME]... [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR]\n'
   + '       [--billing subscription|api] [--max-share PERCENT]  (Claude calls on your Claude subscription, the default, or on API credits)\n'
-  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play] [--to HASH] [--agents name,name]  (new agent and supervisor code, same server, clients and map; HASH from candidate;\n           --agents is the whole new list: a new name gets a client and an agent, a missing one is stopped)\n       swarm play order [--name play] AGENT TEXT... [--add] | order --draw TEXT... | orders | unorder ID\n       swarm play candidate [--name play] [--without ITEM ...]\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
+  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play] [--to HASH] [--agents name,name] [--remove NAME]  (new agent and supervisor code, same server, clients and map; HASH from candidate;\n           --agents is the whole new list: a new name gets a client and an agent; a playing one is\n           left out only when --remove names it, which also works alone)\n       swarm play order [--name play] AGENT TEXT... [--add] | order --draw TEXT... | orders | unorder ID\n       swarm play candidate [--name play] [--without ITEM ...]\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
 
 export function parseBind(s: string | undefined): Bind {
   if (s === undefined || s === 'local') return { mode: 'local', address: '127.0.0.1' };
@@ -418,7 +418,7 @@ export function clientKeeper(s: Session, d: ClientKeeperDeps) {
     },
     step(): void {
       if (!d.mayAct()) return;
-      for (const c of s.clients.filter((x) => x.startedByUs)) {
+      for (const c of s.clients.filter((x) => x.startedByUs && !s.removing?.includes(x.name))) { // one that is leaving is not started again
         const l = c.lost;
         if (l?.down) {
           if (starting) continue; // one at a time; a client that is starting counts as running already
@@ -530,6 +530,35 @@ export function adopt(s: Session, pid: number, now = Date.now()): Session {
 // ----- adding and removing agents (reload --agents) -----
 export const agentChange = (now: string[], next: string[]): { added: string[]; removed: string[] } => ({ added: next.filter((n) => !now.includes(n)), removed: now.filter((n) => !next.includes(n)) });
 
+/** --remove NAME, repeatable or a comma list. */
+export const parseRemove = (rest: string[]): string[] => rest.flatMap((a, i) => (rest[i - 1] === '--remove' ? a.split(',').map((n) => n.trim()).filter(Boolean) : []));
+
+/**
+ * The new list of agents from reload --agents and --remove, or undefined when neither was given. An agent leaves only when --remove
+ * names it (exactly those who leave), so that a typo in --agents takes no playing agent out. Throws with the reason.
+ */
+export function agentList(session: string, now: string[], list: string[] | undefined, remove: string[], to?: string): string[] | undefined {
+  if (!list && !remove.length) return undefined;
+  const no = (why: string): never => { throw new Error(`not reloading, nothing was touched: ${why}`); };
+  const unknown = remove.filter((n) => !now.includes(n));
+  if (unknown.length) no(`--remove ${unknown.join(', ')}: not an agent of this session (playing: ${now.join(', ')})`);
+  const next = list ?? now.filter((n) => !remove.includes(n));
+  if (!next.length) no('that would leave no agent: stop the session with swarm play stop');
+  const leaving = agentChange(now, next).removed;
+  const stays = remove.filter((n) => next.includes(n));
+  if (stays.length) no(`--remove ${stays.join(', ')}, but --agents still lists ${stays.join(', ')}`);
+  if (leaving.some((n) => !remove.includes(n))) no(`--agents ${next.join(',')} would remove ${leaving.join(', ')}, which ${leaving.length === 1 ? 'is' : 'are'} playing. If that is meant: ./swarm play reload --name ${session}${to === undefined ? '' : ` --to ${to}`} --agents ${next.join(',')} --remove ${leaving.join(',')}`);
+  return next;
+}
+
+/** What the adopt check prints when this code knows --agents; older code loaded with --to would ignore them without a word. */
+export const AGENTS_KNOWN = 'adopt knows: agents';
+export const knowsAgents = (checkOutput: string): boolean => checkOutput.split('\n').includes(AGENTS_KNOWN);
+
+/** The agent processes to start again when a reload is put back: not one that was dropped, nor one still being added (the watch starts it). */
+export const putBackPlan = <T extends { name: string }>(plan: T[], s: Pick<Session, 'agents' | 'clients'>): T[] =>
+  plan.filter((p) => s.agents.some((a) => a.name === p.name) && !s.clients.some((c) => c.name === p.name && c.lost?.added));
+
 /** Every agent that played in this session: the session cap counts the money of those who left too. */
 export const spendAgents = (s: Pick<Session, 'agents' | 'pastAgents'>): string[] => [...new Set([...s.agents.map((a) => a.name), ...(s.pastAgents ?? [])])];
 
@@ -578,7 +607,10 @@ export async function removeAgents(s: Session, d: { stopClient: (name: string) =
   for (const n of s.removing ?? []) {
     const c = s.clients.find((x) => x.name === n);
     let client = 'left running (this session did not start it)';
-    if (c?.startedByUs) try { client = await d.stopClient(n); } catch (e) { lines.push(`agent ${n}: client not stopped: ${(e as Error).message.slice(0, 100)}`); continue; } // stays in the session: stop closes it
+    if (c?.startedByUs) try { client = await d.stopClient(n); } catch (e) {
+      if (!(e as Error).message.startsWith(`no client named ${n} `)) { lines.push(`agent ${n}: client not stopped: ${(e as Error).message.slice(0, 100)}`); continue; } // stays in the session: stop closes it
+      client = 'not running (its client.json is gone)';
+    }
     s.clients = s.clients.filter((x) => x.name !== n);
     s.removing = s.removing!.filter((x) => x !== n);
     let given = '';

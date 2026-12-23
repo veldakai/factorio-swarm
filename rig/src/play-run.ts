@@ -25,7 +25,7 @@ import {
   restartDecision, restartTimers, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, reloadFailureLine, secretValues, sessionAlive, sessionDir, lastHourSpend, sessionSpend, statusLines, tracedSpend, teardown, watchStep, writeSession, GRAFANA,
   type PlayOpts, type Session, type StopDeps, type Want,
   billingOf, planCheck, reloadChecks, parseCaps, withCaps, type Caps, clientKeeper, modelLines,
-  agentChange, agentsRefusal, dropAgent, parseAgents, removeAgents, spendAgents, withAgents,
+  agentChange, agentsRefusal, dropAgent, parseAgents, removeAgents, spendAgents, withAgents, AGENTS_KNOWN, agentList, knowsAgents, parseRemove, putBackPlan,
 } from './play.ts';
 
 const TICK_MS = 5000;
@@ -49,8 +49,15 @@ export async function playCommand(sub: string | undefined, rest: string[]): Prom
   if (sub === 'status') return statusCommand(name);
   if (sub === 'stop') return stopCommand(name);
   if (sub === 'reload') {
-    const agents = flag(a, 'agents') === undefined ? undefined : parseAgents(flag(a, 'agents'));
-    return flag(a, 'to') === undefined ? reloadCommand(name, parseCaps(rest), ROOT, undefined, agents) : reloadTo(name, flag(a, 'to')!, parseCaps(rest), agents);
+    const list = flag(a, 'agents') === undefined ? undefined : parseAgents(flag(a, 'agents'));
+    const to = flag(a, 'to'), remove = parseRemove(rest);
+    let agents: string[] | undefined;
+    if (list || remove.length) { // decided before --to moves the worktree
+      const s = readSession(name), refused = reloadRefusal(s, name);
+      if (refused) throw new Error(refused);
+      agents = agentList(name, s!.agents.map((x) => x.name), list, remove, to);
+    }
+    return to === undefined ? reloadCommand(name, parseCaps(rest), ROOT, undefined, agents) : reloadTo(name, to, parseCaps(rest), agents);
   }
   if (sub === 'adopt') return adoptCommand(name, rest.includes('--check'), flag(a, 'login') !== undefined); // internal: started by the old supervisor
   throw new Error(USAGE);
@@ -375,7 +382,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         pauseWatch: async () => { clearInterval(timer); const end = Date.now() + 15_000; while ((busy || keeper.busy()) && Date.now() < end) await sleep(100); if (busy) throw new Error('a watch step did not finish in 15 s'); if (keeper.busy()) throw new Error('a lost client is being started again: reload when it is in game'); },
         resumeWatch: () => startTimer(),
         stopAgents: async () => { const lines = await stopAgents(s, realStopDeps(GRACE_MS)); s.reload!.stoppedAt = Date.now(); return lines; },
-        startAgents: async () => { for (const p of plan) { launch(p, true); persist(); await sleep(AGENT_STAGGER_MS); } },
+        startAgents: async () => { for (const p of putBackPlan(plan, s)) { launch(p, true); persist(); await sleep(AGENT_STAGGER_MS); } },
         save: () => saveGame(o.name),
         stopStream: async () => { await streaming?.stop(); streaming = undefined; },
         startStream: async () => { if (o.stream) await beginStream(false); },
@@ -526,7 +533,7 @@ async function adoptCommand(name: string, check: boolean, login: boolean): Promi
   const next = req?.agents ? withAgents(capped, req.agents) : capped;
   // this process has the environment of the old supervisor when that one started it (not when the reload command did): its login is the agents' login
   if (login || !check) (await reloadChecks(next.opts!, realCheckDeps(process.env, () => 0, freePorts, () => false))).forEach((l) => console.log(l));
-  if (check) { console.log('adopt check ok: the options, the server and the clients are there'); return; }
+  if (check) { console.log(`adopt check ok: the options, the server and the clients are there\n${AGENTS_KNOWN}`); return; }
   console.log(`adopting session ${name}`);
   if (Object.keys(caps).length) console.log(`new limits: ${JSON.stringify(caps)}`);
   await startSession(next.opts!, process.env, next);
@@ -593,6 +600,7 @@ async function reloadCommand(name: string, caps: Caps = {}, root: string = ROOT,
   const here = path.join(root, 'rig/src/cli.ts');
   const chk = spawnSync(process.execPath, [here, 'play', 'adopt', '--name', name, '--check'], { cwd: root, encoding: 'utf8', timeout: 40_000 });
   if (chk.status !== 0) throw new Error(`not reloading, nothing was touched: ${((chk.stderr || chk.stdout || 'the check did not finish') + '').trim().split('\n').slice(-3).join(' | ')}`);
+  if (agents && !knowsAgents(chk.stdout)) throw new Error('not reloading, nothing was touched: the code to be loaded does not know --agents or --remove; reload without them, or load newer code');
   fs.mkdirSync(sessionDir(name), { recursive: true });
   writeJson(path.join(sessionDir(name), 'reload-request.json'), { cli: here, restore, at: new Date().toISOString(), ...(Object.keys(caps).length ? { caps } : {}), ...(agents ? { agents } : {}) });
   const opts = withCaps(s!, caps).opts;

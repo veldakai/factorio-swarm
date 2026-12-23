@@ -389,7 +389,8 @@ game, a human connected during the reload.
 
 ```sh
 ./swarm play reload --agents mira,kit,juno,otto   # the whole new list: otto is new
-./swarm play reload --agents mira,kit             # juno and otto leave
+./swarm play reload --agents mira,kit --remove juno,otto   # juno and otto leave
+./swarm play reload --remove juno                  # juno leaves, the others stay
 ```
 
 Status: working. Seen live once (one agent plus one, then removed; local server, no human, no
@@ -397,10 +398,10 @@ model calls): the new agent ran 30 s after the command began, the other agent wa
 
 | | What happens |
 | --- | --- |
-| Refused, nothing touched | An owner's name, a name whose client already runs, too little free memory (2.5 GB per new client) or too high a load. At most 4 agents |
+| Refused, nothing touched | A list that leaves out a playing agent without `--remove` naming exactly those who leave (the refusal gives the command; `--remove` may repeat or take a comma list). `--agents` or `--remove` with `--to` code that does not know them. An owner's name, a name whose client already runs, too little free memory (2.5 GB per new client) or too high a load. At most 4 agents |
 | Adding | The reload runs and the others play on. Then the new client starts (session's profile, parked, never in front), joins, and its agent starts with the session's options, billing and limits. The command waits and says how it went |
 | The client does not come up | One try. The agent is dropped, the command fails with the reason, the session goes on as before |
-| Removing | Its agent and its client are stopped, only if this session started them. Its tasks and claims go back to the board. Its spend still counts for the session cap |
+| Removing | Its agent and its client are stopped, only if this session started them. Its tasks and claims go back to the board. Its spend still counts for the session cap. A client whose folder is already gone counts as stopped |
 
 A paused game starts the new agent when it runs again. The team board keeps a removed name for a
 few minutes: a shared task or an order to all may wait that long for it.
