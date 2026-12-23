@@ -1189,3 +1189,12 @@
 {"at":"2026-12-23T16:12:59.151Z","item":"look-flame-turret","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing look_at crash on fluid turrets; pipe-to-ground partner warning"}
 {"at":"2026-12-23T16:14:39.645Z","item":"look-flame-turret","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 5a3d6701"}
 {"at":"2026-12-23T16:16:38.326Z","item":"look-flame-turret-2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"pipe-to-ground sentence: joined end and side-by-side pair"}
+{"at":"2026-12-23T16:27:47.134Z","item":"orbital-drop","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"orbital_drop: hub items into the drop slots by hand, pod to the planet"}
+{"at":"2026-12-23T16:28:54.816Z","item":"hub-full","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"launch_rocket and platform_build say the hub's free slots"}
+{"at":"2026-12-23T16:29:17.715Z","item":"hub-full","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing d4ad16a7"}
+{"at":"2026-12-23T16:32:04.226Z","item":"hub-full-2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"alarm and stuck platform view in the launch_rocket hub check"}
+{"at":"2026-12-23T16:45:15.145Z","item":"hub-full-2","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"join orbital-drop and hub-full-2 on one branch"}
+{"at":"2026-12-23T16:45:16.387Z","item":"orbital-drop","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing ca42512d"}
+{"at":"2026-12-23T16:45:23.970Z","item":"safe-route","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"long walks go round nests the map shows"}
+{"at":"2026-12-23T16:45:46.496Z","item":"safe-route","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing e248a14e"}
+{"at":"2026-12-23T16:49:40.511Z","item":"safe-route-2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review findings: seen nests only, detour time limit, plain fallback, ends inside a circle"}

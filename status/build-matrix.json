@@ -810,14 +810,55 @@
           "title": "look_at works on a flamethrower-turret; unpaired pipe-to-ground is reported",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 5a3d6701"
+          "note": "reviewing 5a3d6701",
+          "loadable": true,
+          "loadableAt": "ded231f4a87e7d98b288a07a93f75e18ec70d33b"
         },
         {
           "id": "look-flame-turret-2",
           "title": "The unpaired pipe-to-ground sentence never advises turning a right end",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "pipe-to-ground sentence: joined end and side-by-side pair"
+          "note": "pipe-to-ground sentence: joined end and side-by-side pair",
+          "loadable": true,
+          "loadableAt": "ded231f4a87e7d98b288a07a93f75e18ec70d33b"
+        },
+        {
+          "id": "orbital-drop",
+          "title": "Bring items from a platform hub down to the planet",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing ca42512d",
+          "loadable": false
+        },
+        {
+          "id": "hub-full",
+          "title": "A full platform hub is said in plain words before a launch",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing d4ad16a7",
+          "loadable": false
+        },
+        {
+          "id": "hub-full-2",
+          "title": "Hub-full check safe on alarm and on a view that stays open",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "join orbital-drop and hub-full-2 on one branch"
+        },
+        {
+          "id": "safe-route",
+          "title": "Long walks keep clear of known nests",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing e248a14e"
+        },
+        {
+          "id": "safe-route-2",
+          "title": "Detours round nests never break a walk that worked, and use only seen nests",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review findings: seen nests only, detour time limit, plain fallback, ends inside a circle"
         }
       ]
     },
