@@ -636,7 +636,14 @@
           "title": "A loaded turret block does not call builders from afar",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "held turret blocks: distance limit for defenders"
+          "note": "fixing three review gaps: held clock across pauses, lost turret notes, note turrets after fill or look"
+        },
+        {
+          "id": "ghost-sweep",
+          "title": "Small gaps that stop a lot are closed first",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "ghost sweep: find and close small pole/belt gaps"
         }
       ]
     },
