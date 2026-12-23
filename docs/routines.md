@@ -713,7 +713,7 @@ The second size, measured on 2.1.25 with one agent: heavy armor, research gun tu
 | Nest | Carried | Result |
 | --- | --- | --- |
 | 4 spawners, 6 small worms, 40 biters | 14 turrets, 900 magazines | the body died at 213 s, 13 turrets lost, 4 of 10 nests left |
-| the same | 20 turrets, 1100 magazines | no death 4 of 4: the nest gone 3 times, once the last of it fell as half the turrets were lost and it broke off; 238 to 293 s, 5 to 10 turrets lost, 199 to 285 magazines used, lowest health 109 to 246 of 250 |
+| the same | 20 turrets, 1100 magazines | no death 5 of 5: the nest gone 4 times, once the last of it fell as half the turrets were lost and it broke off; 238 to 293 s, 5 to 10 turrets lost, 199 to 285 magazines used, lowest health 98 to 246 of 250 |
 | 7 spawners, 3 small worms, 60 biters | 14 turrets, 900 magazines | the body died at 196 s, 8 of 10 left |
 | the same | 20 turrets, 1100 magazines | the body died at 172 s, 10 of 10 left |
 
