@@ -1747,11 +1747,12 @@ export class Player {
       let moved = 0, why = 'no slot takes it';
       try {
         let again = true, enough = count;
-        // A fuel slot: after this the count is given up for the nearest easy number.
-        const until = Date.now() + FUEL_EXACT_MS;
+        // A fuel slot: after this, counted from the open window, the count is given up for the nearest easy number.
+        let until: number | undefined;
         while (moved < enough && again) {
           const o = await this.openEntity(e);
           if (!o.ok) { why = o.reason; break; }
+          until ??= Date.now() + FUEL_EXACT_MS;
           const inv = o.opened.inventories;
           let where: { role: string; slots: number[] } | null = null;
           if (inv.contents) {
@@ -2418,8 +2419,8 @@ export class Player {
         // Surplus goes back into a bag cell that stays empty: the bag sorts itself, so the cell the stack came from may now
         // hold a full stack, and a click there puts nothing back. Two cells past the last stack, as a remainder may add one.
         const main = Number(await senses.query(this.bridge, MAIN_SIZE, { player: this.name }));
-        const free = 2 + slots.reduce((m, [i]) => Math.max(m, i), 0);
-        const spare = free <= main ? await this.guiSlot(opened, 'character', free) : from;
+        const last = slots.reduce((m, [i]) => Math.max(m, i), 0);
+        const spare = last < main ? await this.guiSlot(opened, 'character', Math.min(last + 2, main)) : from;
         if (!spare.ok) return spare;
         await this.rightClicks(spare.at, start - n, async () => start - (await hand()), undefined, until);
       }

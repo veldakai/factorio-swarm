@@ -373,7 +373,7 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   refused, none is walked to with an enemy within 40 tiles, and a missing or destroyed one is named.
 - **`insertInto(entity, item, count?)`**: the result has `requested` and `moved`. With a count
   below what is held, never more than `count` goes in, except into a fuel slot that could not be
-  counted out in 1.5 s (a half or whole stack goes in instead, and `why` says so):
+  counted out in 1.5 s from the open window (a half or whole stack goes in instead, and `why` says so):
 
   | Target | How | Count |
   | --- | --- | --- |

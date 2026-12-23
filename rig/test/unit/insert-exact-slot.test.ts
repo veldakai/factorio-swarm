@@ -38,7 +38,7 @@ function fake(over: Over = {}) {
     seq: async (ops: any[]) => click(ops[0].x ? 'slot' : 'bag', true),
     until: async (read: () => Promise<any>, ok: (v: any) => boolean) => { const value = await read(); return { held: ok(value), value }; },
   });
-  return { w, run: (count: number) => p.insertInto({ name: 'stone-furnace', position: { x: 0, y: 0 } }, 'coal', count) };
+  return { w, p, run: (count: number) => p.insertInto({ name: 'stone-furnace', position: { x: 0, y: 0 } }, 'coal', count) };
 }
 
 // counts that split every way: a whole stack, a half, a half with put-backs, singles
@@ -105,4 +105,29 @@ test('the hand holds more than asked after the pick up: nothing is clicked into 
   const f = fake({ bag: 80, on: (c, w) => { if (c.no === 1) w.bag = 83; if (c.at === 'slot') into.push(w.hand); } });
   landed(f.w, await f.run(40), 40);
   assert.ok(into.every((h) => h <= 40), String(into));
+});
+
+test('a slow window does not use up the time for counting fuel: the count lands', async (t) => {
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  const f = fake();
+  const open = f.p.openEntity;
+  f.p.openEntity = async () => { now += 2000; return open(); };
+  landed(f.w, await f.run(30), 30);
+});
+
+test('one empty cell in the bag: the surplus goes back into it, not to where the stack came from', async () => {
+  let hand = 0, main = 2;
+  const asked: number[] = [];
+  const p: any = Object.create(Player.prototype);
+  Object.assign(p, {
+    bridge: { raw: async (o: { code: string }) => ({ ok: true, result: o.code.includes('count') ? '[[1,"coal",50]]' : String(main) }) },
+    self: async () => ({ cursor: hand ? { name: 'coal', count: hand } : null }),
+    guiSlot: async (_o: unknown, _r: string, slot: number) => { asked.push(slot); return { ok: true, at: slot }; },
+    click: async (at: unknown) => { if (at === 'slot') hand = 0; else hand = 50; },
+    rightClicks: async (_at: unknown, n: number) => { hand -= n; },
+    until: async (read: () => Promise<any>) => ({ held: true, value: await read() }),
+  });
+  const r = await p.putFromBag({}, 'slot', 'coal', 45, 45);
+  assert.deepEqual([r.ok, r.count, asked], [true, 45, [1, 2]]);
 });
