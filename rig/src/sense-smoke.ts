@@ -3,7 +3,7 @@
 import type { Bridge, Reply, Step } from './bridge.ts';
 import * as senses from './senses.ts';
 import * as build from './build.ts';
-import { pipeEnd } from './routines/pipe-route.ts';
+import { pipeEnd, PIPES } from './routines/pipe-route.ts';
 import { beltLine, beltStakes } from './belt-line.ts';
 import { beltEnds } from './belt-junk.ts';
 import { readByHand } from './by-hand.ts';
@@ -119,6 +119,7 @@ export const READS: SenseRead[] = [
     name: 'assembling-machine-1', position: s.pos, recipe: BELT,
     box: { left_top: { x: s.pos.x - 1.4, y: s.pos.y - 1.4 }, right_bottom: { x: s.pos.x + 1.4, y: s.pos.y + 1.4 } },
   } as Parameters<typeof readSite>[1][number]])),
+  read('routines/pipe-route.ts', 'PIPES', (s) => lua(s, PIPES, around(s))),
   read('routines/clear-belt.ts', 'readPath', (s) => readPath(s.b, s.player, spot(s), spot(s)), noBelt),
   read('routines/clear-nest.ts', 'readScreen', (s) => readScreen(s.b, s.player)),
   read('routines/coal-feed.ts', 'lookOre', (s) => lookOre(hands<Parameters<typeof lookOre>[0]>(s), s.pos, { ...around(s), cells: new Uint8Array() })),
@@ -144,7 +145,8 @@ export const EXCEPTIONS: Record<string, string> = {
   'routines/assembler-row.ts:buildAssemblers': 'builds; its read is RECIPE',
   'routines/belt-route.ts:lookGround': 'moves the map; its read is GROUND',
   'routines/belt-route.ts:layRoute': 'builds; its read is JOINED',
-  'routines/pipe-route.ts:layPipe': 'builds; its reads are IRON and pipeEnd',
+  'routines/pipe-route.ts:layPipe': 'builds; its reads are IRON, PIPES and pipeEnd',
+  'routines/pipe-route.ts:lookPipes': 'its read is PIPES',
   'routines/coal-feed.ts:onScreenBelts': 'needs a looked-at screen; its read is ON_BELT',
 };
 

@@ -276,6 +276,7 @@ local function drop(x, y) if not (A.start and x == A.start.x and y == A.start.y)
 local area = {{X, Y}, {X + W, Y + H}}
 -- For a pipe (A.fluid): the tiles beside anything with a fluid box are taken, except the two ends, which are there to join.
 local beside = {}
+local function isOwn(e) for _, p in ipairs(A.own or {}) do if p.x == math.floor(e.position.x) and p.y == math.floor(e.position.y) then return true end end return false end
 local function isEnd(x, y) for _, p in ipairs(A.ends or {}) do if p.x == x and p.y == y then return true end end return false end
 for _, t in ipairs(s.find_tiles_filtered{area = area, collision_mask = 'player'}) do set(math.floor(t.position.x), math.floor(t.position.y), 1) end
 local skip = {resource = true, ['item-entity'] = true, corpse = true, ['character-corpse'] = true, ['entity-ghost'] = true, ['tile-ghost'] = true, fish = true, character = true}
@@ -293,7 +294,7 @@ for _, e in ipairs(s.find_entities_filtered{area = A.fluid and {{X - 1, Y - 1}, 
       local natural = e.minable and (e.type == 'tree' or e.type == 'simple-entity') and e.force.name == 'neutral'
       local belt = e.type == 'transport-belt' or e.type == 'splitter' or e.type == 'underground-belt'
       for x = x0, x1 do for y = y0, y1 do set(x, y, natural and 8 or ((belt and not A.fluid) and 17 or 1)) end end
-      if A.fluid and e.fluids_count > 0 then
+      if A.fluid and e.fluids_count > 0 and not isOwn(e) then
         for x = x0, x1 do for y = y0, y1 do
           for _, q in pairs(step) do if not isEnd(x + q[1], y + q[2]) then beside[#beside + 1] = {x + q[1], y + q[2]} end end
         end end
@@ -355,13 +356,13 @@ export async function showBox(h: RouteHands, box: Box): Promise<{ ok: true; box:
 
 /** The tiles of an area as a belt sees them. The area is shown first; what it did not show, or is not charted, is UNKNOWN. */
 export async function lookGround(h: RouteHands, area: Box, /** The tile a new belt begins on: what drops there does not take it. */ start?: Pos,
-  /** For a pipe: its two end tiles and how far a pipe-to-ground pair reaches. */ fluid?: { ends: Pos[]; reach: number }): Promise<{ ok: true; ground: Ground } | { ok: false; reason: string }> {
+  /** For a pipe: its two end tiles, how far a pipe-to-ground pair reaches, and the standing pipes of the line that may be gone on from. */ fluid?: { ends: Pos[]; reach: number; own?: Pos[] }): Promise<{ ok: true; ground: Ground } | { ok: false; reason: string }> {
   const s = await showBox(h, { left_top: tileOf(area.left_top), right_bottom: { x: Math.ceil(area.right_bottom.x), y: Math.ceil(area.right_bottom.y) } });
   if (!s.ok) return s;
   const { left_top: a, right_bottom: b } = s.box, w = b.x - a.x, hh = b.y - a.y;
   if (w < 1 || hh < 1) return { ok: false, reason: 'the map did not show the land' };
   const rows: string[] = await query(h.bridge, GROUND, { player: h.name, x: a.x, y: a.y, w, h: hh, belt: fluid ? PIPE : BELT, under: fluid ? PIPE_UNDER : UNDER,
-    ...(start ? { start: tileOf(start), ore: true } : {}), ...(fluid ? { fluid: true, ends: fluid.ends.map(tileOf), reach: fluid.reach } : {}) });
+    ...(start ? { start: tileOf(start), ore: true } : {}), ...(fluid ? { fluid: true, ends: fluid.ends.map(tileOf), reach: fluid.reach, own: (fluid.own ?? []).map(tileOf) } : {}) });
   const g = groundOf(a.x, a.y, w, hh);
   rows.forEach((r, y) => { for (let x = 0; x < w; x++) g.cells[y * w + x] = parseInt(r[x], 36); });
   return { ok: true, ground: g };

@@ -260,6 +260,7 @@ same call again 3.8 s; three belts mended 15.3 s. 200 tiles over broken ground a
 Status: working, unit and live tested (`rig/test/live/pipe-route.test.ts`). `layPipe(hands, {from, to})`
 (`rig/src/routines/pipe-route.ts`, tool `route_pipe`) lays a pipe for any fluid, up to 600 tiles. Look, path, bill check,
 build and the repeat call work as in `route_belt`; the same pure router is used with `pipe: true`.
+Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 
 | Rule | Why |
 |---|---|
@@ -267,6 +268,20 @@ build and the repeat call work as in `route_belt`; the same pure router is used 
 | A tile off everything with a fluid box, except at the two ends | Pipes join every neighbour by themselves |
 | Never under a standing pipe-to-ground on the same axis | It would pair with the wrong end |
 | Belts are passed underground; water, cliffs and buildings are gone round or under | |
+
+Going on with a line, the world is looked at again, at the start of the call and before each part:
+
+| Found | What the call does |
+|---|---|
+| A pipe, tank or machine connection on the remaining way, or leading into it | Plans a new way from the last own piece; stops and names the tile when there is none |
+| A piece joined to the line that holds another fluid | Stops and names it: pick it up, then call again |
+| No remembered path (reload, another agent) | Follows the line from `from` by its pipe connections and goes on from the open end nearest `to` |
+| The line ends in a pipe-to-ground without its pair, with no way past it | Stops and names it |
+| The only way leads over uncharted land | Says `not charted` and the first such tile |
+
+A result that stops short gives the tiles left and the tile it goes on from. `dry_run` also gives `surface_tiles` (pieces
+still to place) and `longest_wall` (the longest unbroken stretch of them; a player passes between pairs, at least every
+11 tiles).
 
 `from` and `to` are the free tiles beside the two fluid connections (`look_at` a machine: `fluid_connections`).
 `set_recipe` works on a refinery and a chemical plant, and `build_plan` places a turned refinery
