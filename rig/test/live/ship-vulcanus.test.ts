@@ -1,0 +1,51 @@
+// Live, a lab: the ship of rig/data/platforms/vulcanus-ship.json on a server of its own (no client), from empty tanks and the hub
+// stock of the file, five round trips Nauvis to Vulcanus with nobody on board. About 20 minutes, so it runs only when asked for:
+//   FSWARM_LIVE=1 FSWARM_SHIP=1 node --test rig/test/live/ship-vulcanus.test.ts
+import '../../src/live-guard.ts';
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createServer, loadServer, serverRunning, startServer, stopServer } from '../../src/server.ts';
+import { serverDir } from '../../src/paths.ts';
+import * as S from './ship-fixture.ts';
+
+const NAME = 'sl-ship', TRIPS = 5, SPEED = 200, HOURS = 1.5; // the game runs as fast as the machine lets it
+const skip = process.env.FSWARM_SHIP === '1' ? false : 'a long lab run: set FSWARM_SHIP=1';
+let mine = false;
+const stop = async () => { if (mine) { mine = false; await stopServer(NAME); } };
+after(stop);
+for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => { void stop().finally(() => process.exit(1)); });
+
+test('the ship flies five round trips by its schedule, supplies itself and loses nothing', { skip, timeout: HOURS * 3_600_000 }, async () => {
+  if (!fs.existsSync(path.join(serverDir(NAME), 'server.json'))) await createServer(NAME, { seed: 4242, autoPause: false });
+  assert.ok(!serverRunning(loadServer(NAME)), NAME + ' runs already: someone else uses it');
+  await startServer(NAME, false);
+  mine = true;
+  const lab = await S.lab(NAME);
+  try {
+    const ship = S.readShip(new URL('../../data/platforms/vulcanus-ship.json', import.meta.url));
+    await lab.lua(S.research(S.TECHS));
+    await lab.lua(S.FRESH);
+    for (const g of ship.groups) assert.deepEqual((await lab.lua<{ bad: unknown }>(S.place(g.rows))).bad, {}, g.name);
+    await lab.lua(S.WATCH);
+    await lab.lua(S.fill(ship.hub));
+    await lab.lua(S.fly(SPEED));
+    let marks: S.Mark[] = [];
+    const trips = () => marks.filter((m, i) => i > 0 && m.at === 'nauvis' && !marks[i - 1].at).length;
+    while (trips() < TRIPS) {
+      await new Promise((r) => setTimeout(r, 5000));
+      const s = await lab.lua<{ lost: Record<string, number>; belts: Record<string, Record<string, number>> }>(S.STATUS);
+      assert.deepEqual(Object.keys(s.belts.ammo ?? {}).filter((n) => n !== 'firearm-magazine'), [], 'something else on the magazine belt');
+      assert.ok(Object.values(s.belts.chunks ?? {}).reduce((a, b) => a + b, 0) < 60, 'the chunk belt fills up: ' + JSON.stringify(s.belts.chunks));
+      assert.deepEqual(s.lost, {}, 'lost on the way');
+      marks = await lab.lua<S.Mark[]>('return storage.ship.marks');
+      if (!Array.isArray(marks)) marks = [];
+    }
+    const legs = S.legs(marks);
+    console.table(legs);
+    assert.ok(legs.every((l) => l.lost === 0));
+    assert.ok(legs.filter((l) => l.what.startsWith('to ')).every((l) => l.hubLeft > 0 && l.lowestTurret > 0), 'no reserve left');
+    assert.ok(marks.every((m) => m.tiles === marks[0].tiles));
+  } finally { lab.close(); await stop(); }
+});

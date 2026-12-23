@@ -1,0 +1,130 @@
+// Unit: rig/data/platforms/vulcanus-ship.json as platform_build would take it: it fits, hangs together, every inserter takes
+// from and gives to what it is meant for, the three fluids stay apart, and the parts list is what the rows add up to.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { FOUNDATION, misfits, normalize, throwers, type Entry, type Placed } from '../../src/routines/platform-build.ts';
+import type { Proto, Surface } from '../../src/routines/platform-look.ts';
+
+type Ship = {
+  tiles: number; hub: Record<string, number>; spares: Record<string, number>;
+  parts: Record<string, { count: number; kg: number; rockets: number }>;
+  groups: { name: string; rows: Entry[] }[];
+};
+const ship = JSON.parse(fs.readFileSync(new URL('../../data/platforms/vulcanus-ship.json', import.meta.url), 'utf8')) as Ship;
+const group = (name: string) => ship.groups.find((g) => g.name === name)!.rows;
+const rows = ship.groups.flatMap((g) => g.rows);
+
+/** Width, height and kilograms on 2.1.28 (read from the game's prototypes in the lab). */
+const SIZES: Record<string, [number, number, number]> = {
+  'assembling-machine-2': [3, 3, 20], 'asteroid-collector': [3, 3, 100], 'chemical-plant': [3, 3, 100], crusher: [2, 3, 100], 'electric-furnace': [3, 3, 20],
+  'fast-inserter': [1, 1, 20], 'gun-turret': [2, 2, 20], inserter: [1, 1, 20], 'long-handed-inserter': [1, 1, 20], pipe: [1, 1, 5], 'solar-panel': [3, 3, 20],
+  'storage-tank': [3, 3, 20], thruster: [4, 5, 200], 'transport-belt': [1, 1, 10], [FOUNDATION]: [1, 1, 20],
+};
+const reach = (name: string) => (name === 'long-handed-inserter' ? { pick: [0, -2], drop: [0, 2.2] } : { pick: [0, -1], drop: [0, 1.2] }) as Proto['reach'];
+const protos = new Map(Object.entries(SIZES).map(([name, [w, h, kg]]): [string, Proto] => [name, {
+  name, w, h, item: name, tile: name === FOUNDATION, weight: kg * 1000, refused: null, rotates: !['pipe', 'solar-panel', 'gun-turret', 'electric-furnace'].includes(name),
+  collector: name === 'asteroid-collector', ...(name.endsWith('inserter') ? { reach: reach(name) } : {}),
+}]));
+const pack: [number, number][] = Array.from({ length: 100 }, (_, i) => [(i % 10) - 5, Math.floor(i / 10) - 5]);
+const fresh: Surface = { surface: 'platform-1', hub: { x: 0, y: 0 }, tiles: pack, tileGhosts: [], things: [{ name: 'space-platform-hub', ghost: false, x: 0, y: 0, dir: 0, w: 8, h: 8 }] };
+const { plan, faults } = normalize(rows, protos);
+
+const key = (x: number, y: number) => x + ',' + y;
+const boxes = [...plan.things, { name: 'hub', x: 0, y: 0, w: 8, h: 8 } as Placed];
+const on = (x: number, y: number) => boxes.find((b) => Math.abs(x - b.x) < b.w / 2 && Math.abs(y - b.y) < b.h / 2);
+const at = (name: string) => plan.things.filter((t) => t.name === name);
+
+test('the groups come in the order that must be kept, and platform_build finds nothing wrong with the rows', () => {
+  assert.deepEqual(ship.groups.map((g) => g.name), ['foundation', 'filtered-inserters', 'machines-belts-pipes', 'other-inserters']);
+  assert.deepEqual(faults, []);
+  assert.deepEqual(misfits(plan, fresh), []);
+  assert.deepEqual(throwers(plan, fresh), []);
+});
+
+test('foundation: connected in the order of the rows, nothing spare, nothing behind the thruster', () => {
+  const have = new Set(pack.map(([x, y]) => key(x, y)));
+  for (const r of group('foundation')) {
+    const mine: [number, number][] = [];
+    for (let y = r.y; y < r.y + r.h!; y++) for (let x = r.x; x < r.x + r.w!; x++) mine.push([x, y]);
+    assert.ok(mine.some(([x, y]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => have.has(key(x + a, y + b)))), JSON.stringify(r) + ' touches nothing');
+    for (const [x, y] of mine) { assert.ok(!have.has(key(x, y)), key(x, y) + ' twice'); have.add(key(x, y)); }
+  }
+  assert.equal(have.size, ship.tiles);
+  const bare = [...have].map((k) => k.split(',').map(Number)).filter(([x, y]) => !on(x + 0.5, y + 0.5) && !pack.some(([a, b]) => a === x && b === y));
+  assert.deepEqual(bare, []);
+  const [thruster] = at('thruster');
+  assert.deepEqual([...have].map((k) => k.split(',').map(Number)).filter(([x, y]) => y >= thruster.y + thruster.h / 2 && x >= thruster.x - 2 && x < thruster.x + 2), []);
+});
+
+test('every inserter takes from and gives to what it is meant for', () => {
+  const turn = ([x, y]: [number, number], dir: number) => (dir === 4 ? [-y, x] : dir === 8 ? [-x, -y] : dir === 12 ? [y, -x] : [x, y]);
+  const what = (t?: Placed) => (t ? t.name + (t.recipe ? ' ' + t.recipe : '') : 'space');
+  const moves: Record<string, number> = {};
+  for (const t of plan.things.filter((x) => x.reach)) {
+    const [from, to] = [t.reach!.pick, t.reach!.drop].map((v) => { const [dx, dy] = turn(v, t.dir); return on(Math.floor(t.x + dx) + 0.5, Math.floor(t.y + dy) + 0.5); });
+    const line = t.name + ': ' + what(from) + ' > ' + what(to) + (t.filters ? ' only ' + t.filters.join() : '');
+    moves[line] = (moves[line] ?? 0) + 1;
+  }
+  // A crusher takes only its own chunks; what needs the filter is the way out: the chunk that is left over, not the ore.
+  const kinds = ['oxide', 'carbonic', 'metallic'];
+  assert.deepEqual(moves, {
+    ...Object.fromEntries(kinds.flatMap((k) => [['inserter: transport-belt > crusher ' + k + '-asteroid-crushing', 1], ['inserter: crusher ' + k + '-asteroid-crushing > transport-belt only ' + k + '-asteroid-chunk', 1]])),
+    'fast-inserter: hub > transport-belt only firearm-magazine': 2,
+    'fast-inserter: transport-belt > gun-turret': 6,
+    'inserter: asteroid-collector > transport-belt': 2,
+    'inserter: crusher metallic-asteroid-crushing > electric-furnace': 2,
+    'inserter: electric-furnace > assembling-machine-2 firearm-magazine': 2,
+    'inserter: transport-belt > space': 1,
+    'long-handed-inserter: crusher oxide-asteroid-crushing > chemical-plant ice-melting': 1,
+    'long-handed-inserter: crusher carbonic-asteroid-crushing > chemical-plant thruster-fuel': 1,
+    'long-handed-inserter: crusher metallic-asteroid-crushing > chemical-plant thruster-oxidizer': 1,
+    'long-handed-inserter: assembling-machine-2 firearm-magazine > hub': 1,
+  });
+});
+
+test('two belts that never meet: magazines past every turret, chunks past the crushers and overboard', () => {
+  const step: Record<number, [number, number]> = { 0: [0, -1], 4: [1, 0], 8: [0, 1], 12: [-1, 0] };
+  const belts = new Map(at('transport-belt').map((b) => [key(b.x, b.y), b]));
+  const follow = (x: number, y: number) => { const path: string[] = []; for (let b = belts.get(key(x, y)); b && !path.includes(key(b.x, b.y)); b = belts.get(key(b.x + step[b.dir][0], b.y + step[b.dir][1]))) path.push(key(b.x, b.y)); return path; };
+  const ammo = follow(5.5, 3.5), chunks = follow(-12.5, -3.5);
+  assert.equal(ammo.length + chunks.length, belts.size);
+  assert.deepEqual(ammo.filter((k) => chunks.includes(k)), []);
+  for (const t of plan.things.filter((x) => x.y === -6.5)) assert.ok(ammo.includes(key(t.x, -5.5)), 'no magazines pass ' + t.x);
+  assert.equal(chunks.at(-1), key(-3.5, 5.5));
+});
+
+test('water, fuel and oxidizer are three networks and each reaches its machines', () => {
+  // The tile outside each port on 2.1.28, from the middle of the thing as it stands here (read in the lab).
+  const plant = (x: number, s: number) => [[x - 1, s], [x + 1, s]] as [number, number][];
+  const ports: Record<string, { fluid: string; tiles: [number, number][] }[]> = {
+    'chemical-plant ice-melting': [{ fluid: 'water', tiles: plant(0, -2) }],
+    'chemical-plant thruster-fuel': [{ fluid: 'water', tiles: plant(0, -2) }, { fluid: 'fuel', tiles: plant(0, 2) }],
+    'chemical-plant thruster-oxidizer': [{ fluid: 'water', tiles: plant(0, -2) }, { fluid: 'oxidizer', tiles: plant(0, 2) }],
+    'storage-tank 4': [{ fluid: 'fuel', tiles: [[2, -1], [-2, 1], [1, -2], [-1, 2]] }],
+    'storage-tank 0': [{ fluid: 'oxidizer', tiles: [[-2, -1], [2, 1], [-1, -2], [1, 2]] }],
+    thruster: [{ fluid: 'fuel', tiles: [[-2.5, -2], [2.5, 0]] }, { fluid: 'oxidizer', tiles: [[2.5, -2], [-2.5, 0]] }],
+  };
+  const left = new Set(at('pipe').map((p) => key(p.x, p.y))), nets: Set<string>[] = [];
+  while (left.size) {
+    const net = new Set<string>(), todo = [[...left][0]];
+    for (let k = todo.pop(); k; k = todo.pop()) { if (!left.delete(k)) continue; net.add(k); const [x, y] = k.split(',').map(Number); todo.push(key(x + 1, y), key(x - 1, y), key(x, y + 1), key(x, y - 1)); }
+    nets.push(net);
+  }
+  const carries = nets.map(() => new Set<string>()), reached: Record<string, number> = {};
+  for (const t of plan.things) for (const port of ports[t.recipe ? t.name + ' ' + t.recipe : t.name === 'storage-tank' ? t.name + ' ' + t.dir : t.name] ?? []) {
+    const touching = nets.flatMap((n, i) => (port.tiles.some(([dx, dy]) => n.has(key(t.x + dx, t.y + dy))) ? [i] : []));
+    assert.equal(touching.length, 1, t.name + ' ' + t.x + ' ' + port.fluid);
+    carries[touching[0]].add(port.fluid);
+    reached[port.fluid] = (reached[port.fluid] ?? 0) + 1;
+  }
+  assert.deepEqual(carries.map((c) => [...c].join()).sort(), ['fuel', 'oxidizer', 'water']);
+  assert.deepEqual(reached, { water: 3, fuel: 3, oxidizer: 3 });
+});
+
+test('the parts list: what the rows add up to beyond the starter pack, its weight, and rockets of one kind each', () => {
+  const count: Record<string, number> = { [FOUNDATION]: plan.tiles.length - 10 }; // the pack lays 100 and brings 10
+  for (const t of plan.things) count[t.name] = (count[t.name] ?? 0) + 1;
+  const parts = Object.fromEntries(Object.entries(count).map(([n, c]) => [n, { count: c, kg: c * SIZES[n][2], rockets: Math.ceil((c * SIZES[n][2]) / 1000) }]));
+  assert.deepEqual(ship.parts, parts);
+});
