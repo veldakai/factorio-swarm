@@ -304,10 +304,13 @@ export const lookAround: Tool = {
 const PIPE_REACH = 10;
 const PIPE_STEP = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as const;
 /** What a pipe end can join on its open side. */
-const FLUID = ['pipe', 'pipe-to-ground', 'boiler', 'steam-engine', 'offshore-pump', 'pump', 'pumpjack', 'oil-refinery', 'chemical-plant', 'storage-tank', 'assembling-machine-2', 'assembling-machine-3'];
+const FLUID = ['pipe', 'pipe-to-ground', 'boiler', 'steam-engine', 'offshore-pump', 'pump', 'pumpjack', 'oil-refinery', 'chemical-plant', 'storage-tank', 'assembling-machine-2', 'assembling-machine-3', 'flamethrower-turret'];
 type PipeSeen = { name: string; position: { x: number; y: number }; direction?: number; box?: { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } } };
 
-/** Where a pipe-to-ground facing d opens, what it pairs with, and, when it does neither that nor joins, whether turned round it would do both. */
+/**
+ * Where a pipe-to-ground facing d opens and what it pairs with. An end that joins something is never told to turn; one that neither
+ * pairs nor joins is told whether turned round it would do both; a partner right beside it is called out.
+ */
 export function pipeOpening(at: { x: number; y: number }, d: (typeof DIRS)[number], seen: PipeSeen[]): string {
   const tile = (way: (typeof DIRS)[number], k: number) => ({ x: at.x + PIPE_STEP[way][0] * k, y: at.y + PIPE_STEP[way][1] * k });
   const on = (e: PipeSeen, p: { x: number; y: number }) => Math.hypot(e.position.x - p.x, e.position.y - p.y) < 0.5;
@@ -329,7 +332,9 @@ export function pipeOpening(at: { x: number; y: number }, d: (typeof DIRS)[numbe
   const p = pair(d), text = `opens to the ${d}, underground to the ${opposite(d)}, ${p ? `pairs with the one at ${name(p)}` : `no pair within ${PIPE_REACH} tiles`}`;
   const alone = `${text}. Unless its other end is still to be built, the opening at ${at.x},${at.y} probably has to face ${opposite(d)}`;
   const back = opposite(d), bp = pair(back), bj = joins(back);
-  return !p && !joins(d) && bp && bj ? `${text}. Turned round it would pair with the one at ${name(bp)} and join the ${bj.name} at ${name(bj)}: rotate it to ${back}` : p ? text : alone;
+  if (p) return on(p, tile(back, 1)) ? `${text}. The two are side by side and pair only with each other; if they should join two longer runs, both have to face the other way` : text;
+  if (joins(d)) return `${text}. The underground end has no partner yet: one may stand up to ${PIPE_REACH} tiles to the ${back}`;
+  return bp && bj ? `${text}. Turned round it would pair with the one at ${name(bp)} and join the ${bj.name} at ${name(bj)}: rotate it to ${back}` : alone;
 }
 
 /** pipeOpening from what stands round it now; asked is used where the end itself is not read. Nothing when the look fails. */

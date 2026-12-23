@@ -120,6 +120,20 @@ test('pipe-to-ground wording in four directions, with and without a pair, and tu
   }
 });
 
+test('an end whose opening joins something is not told to turn; side by side ends are told they pair only with each other', () => {
+  const end = (x: number, y: number, direction: number) => ({ name: 'pipe-to-ground', position: { x, y }, direction });
+  const me = { x: 0.5, y: 0.5 }, lead = 'opens to the north, underground to the south, ';
+  const joined = `${lead}no pair within 10 tiles. The underground end has no partner yet: one may stand up to 10 tiles to the south`;
+  assert.equal(pipeOpening(me, 'north', [{ name: 'pipe', position: { x: 0.5, y: -0.5 } }]), joined);
+  const turret = { name: 'flamethrower-turret', position: { x: 0.5, y: -1.5 }, box: { left_top: { x: -0.5, y: -3 }, right_bottom: { x: 1.5, y: 0 } } };
+  assert.equal(pipeOpening(me, 'north', [turret]), joined);
+  // swapped ends put back touching: each lies behind the other and opens away from it
+  const beside = (y: number) => `pairs with the one at 0.5,${y}. The two are side by side and pair only with each other; if they should join two longer runs, both have to face the other way`;
+  assert.equal(pipeOpening(me, 'north', [end(0.5, 1.5, 8)]), lead + beside(1.5));
+  assert.equal(pipeOpening({ x: 0.5, y: 1.5 }, 'south', [end(0.5, 0.5, 0)]), 'opens to the south, underground to the north, ' + beside(0.5));
+  assert.equal(pipeOpening(me, 'north', [end(0.5, 2.5, 8)]), lead + 'pairs with the one at 0.5,2.5');
+});
+
 test('a far order leaves the claim of an owner who is inside it, until a fresh position is more than 40 tiles away', () => world(async (b, wait) => {
   await b.claimArea('kit', R(0, 150, 24, 167), 'refineries');
   wait(1000);
