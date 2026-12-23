@@ -112,13 +112,15 @@ const stands = (book: LossBook, p: Pos) => !book.list.some((o) => !o.done && dis
 const isNeeded = (book: LossBook, p: Pos & { feeds?: boolean }): boolean => !!p.feeds || (book.works ?? []).some((w) => dist(w, p) <= NEEDED_TILES && MACHINE.test(w.name) && stands(book, w));
 const isCovered = (book: LossBook, p: Pos): boolean => book.turrets.some((t) => !t.dead && t.ammo > 0 && dist(t, p) <= COVER_TILES && stands(book, t));
 
-const LINES = [/transport-belt$|underground-belt$|splitter$/, /^pipe$|^pipe-to-ground$|^pump$|^storage-tank$/, /electric-pole$|^substation$/];
+const FLAMES = 'flamethrower-turret';
+/** A flamethrower turret passes its crude on to the next: it is a part of the pipe line, and what the line feeds. */
+const LINES = [/transport-belt$|underground-belt$|splitter$/, /^pipe$|^pipe-to-ground$|^pump$|^storage-tank$|^flamethrower-turret$/, /electric-pole$|^substation$/];
 const UNDER = /underground-belt$|^pipe-to-ground$/;
 const joined = (a: Thing, b: Thing): boolean => {
   const d = dist(a, b);
   if (WIRE[a.name] && WIRE[b.name]) return d <= Math.min(WIRE[a.name]!, WIRE[b.name]!);
   if (UNDER.test(a.name) && UNDER.test(b.name) && (a.x === b.x || a.y === b.y)) return d <= 11;
-  return d <= (a.name === 'storage-tank' || b.name === 'storage-tank' ? 2.5 : 1.5);
+  return d <= ([a.name, b.name].some((n) => n === 'storage-tank' || n === FLAMES) ? 2.5 : 1.5);
 };
 
 /** Things by their square: the ones within some tiles of a place, without going through all of them. */
@@ -167,19 +169,20 @@ function between(links: Set<number>[], ends: Set<number>): Set<number> {
   return out;
 }
 
-const TURRET = 'gun-turret';
+const isTurret = (t: Thing): boolean => t.name === 'gun-turret' || t.name === FLAMES;
 /**
  * Those of the gone things that something of ours needs, by what this agent remembers: a machine it saw working stands beside the place; or
  * it is a belt, pipe or pole whose line has a working machine on both sides of the gap (a drill and a furnace, a pumpjack and the refinery,
- * the power plant and what it powers), over further gaps too; or it is a gun turret that covers a part of such a line, lost or standing. A
- * spur to a place where nothing works is not among them.
+ * the power plant and what it powers), over further gaps too; or it is a gun or flamethrower turret that covers a part of such a line, lost
+ * or standing. A flamethrower turret, lost or standing, counts as such a machine for its pipes, and is needed itself with the turrets round
+ * it: a place with one is a stronghold. A spur to a place where nothing works is not among them.
  */
 export function feeding<T extends Thing>(gone: T[], memory: Memory, book: LossBook): Set<T> {
   if (!gone.length) return new Set();
   const open = (book.list as Marked[]).filter((l) => !l.done), isOpen = new Set<Thing>(open), down = new Grid<Thing>(8, new Set<Thing>([...gone, ...open]));
   const up = (p: Pos) => !down.near(p, 1).some((o) => dist(o, p) < (isOpen.has(o) ? 1 : 0.5));
   // a long game's memory holds 250,000 such notes: only the kinds asked about are gone through
-  const guards = gone.some((g) => g.name === TURRET), kinds = LINES.filter((k) => guards || gone.some((g) => k.test(g.name)));
+  const guards = gone.some(isTurret), kinds = LINES.filter((k) => guards || gone.some((g) => k.test(g.name)));
   const machines = new Grid<Thing>(8), standing = kinds.map((k) => new Grid<Thing>(k === LINES[2] ? 8 : 4)), use = new Map<string, Grid<Thing> | undefined>();
   for (const p of [...seenAnchors(memory), ...(book.works ?? []).map((w) => ({ ...w, worked: 0 }))]) {
     if (!p.name) continue;
@@ -187,7 +190,9 @@ export function feeding<T extends Thing>(gone: T[], memory: Memory, book: LossBo
     const to = use.get(p.name);
     if (to && (to !== machines || p.worked !== undefined) && up(p)) to.once(p as Thing);
   }
-  const out = new Set(gone.filter((g) => machines.near(g, NEEDED_TILES).length)), turrets = gone.filter((g) => g.name === TURRET && !out.has(g));
+  const out = new Set(gone.filter((g) => machines.near(g, NEEDED_TILES).length)), lostFlames = new Grid(8, [...gone, ...open].filter((g) => g.name === FLAMES)), pipes = standing[kinds.indexOf(LINES[1]!)];
+  for (const g of gone) if (isTurret(g) && (lostFlames.near(g, COVER_TILES).length || pipes?.near(g, COVER_TILES).some((p) => p.name === FLAMES))) out.add(g);
+  const turrets = gone.filter((g) => isTurret(g) && !out.has(g));
   /** The parts of needed lines, for the turrets beside them. */
   const lines: Pos[] = [];
   for (const [i, kind] of kinds.entries()) {
@@ -203,7 +208,7 @@ export function feeding<T extends Thing>(gone: T[], memory: Memory, book: LossBo
     const add = (first: Thing, next: (p: Thing) => Iterable<Thing>): number => {
       const n = nodes.push(chain(first, seen, next)) - 1, near = new Map<Thing | number, Thing>();
       links.push(new Set());
-      for (const p of nodes[n]!) { nodeOf.set(p, n); for (const m of machines.near(p, FEED_TILES)) { const o = near.get(m); if (!o || dist(p, m) < dist(o, m)) near.set(m, p); } }
+      for (const p of nodes[n]!) { nodeOf.set(p, n); for (const m of p.name === FLAMES ? [p] : machines.near(p, FEED_TILES)) { const o = near.get(m); if (!o || dist(p, m) < dist(o, m)) near.set(m, p); } }
       tips.set(n, near);
       return n;
     };
@@ -221,9 +226,10 @@ export function feeding<T extends Thing>(gone: T[], memory: Memory, book: LossBo
       for (const q of beside(p, line)) { const m = piece(q); join(n, m); tips.get(m)!.set(n, q); }
     }
     // a gap that reaches to a machine is an end too, but not by a machine its line is already at: that would make every spur a way through
+    // (a lost flamethrower turret is in the gap itself)
     for (let n = 0; n < gaps; n++) {
       const old = [...links[n]!].filter((o) => ends.has(o)).flatMap((o) => [...tips.get(o)!.keys()]).filter((m) => typeof m !== 'number');
-      if ([...tips.get(n)!.keys()].some((m) => typeof m !== 'number' && !old.some((o) => dist(o, m) <= NEEDED_TILES))) ends.add(n);
+      if ([...tips.get(n)!.keys()].some((m) => typeof m !== 'number' && (m.name === FLAMES || !old.some((o) => dist(o, m) <= NEEDED_TILES)))) ends.add(n);
     }
     const needed = between(links, ends), isGone = new Set<Thing>(gone);
     for (const n of needed) if (n < gaps) for (const p of nodes[n]!) { lines.push(p); if (isGone.has(p)) out.add(p as T); }

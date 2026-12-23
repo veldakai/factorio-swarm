@@ -8,7 +8,7 @@ import type { LossRead, Lost } from '../../../rig/src/losses.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board, type LossBook } from '../../src/board.ts';
 import { boardTools } from '../../src/board-tools.ts';
-import { claimGroup, isHeldBack, lossTracker, QUIET_MS, type Loss } from '../../src/losses.ts';
+import { claimGroup, isHeldBack, lossTracker, noteLosses, planOf, QUIET_MS, unknownLine, type Loss } from '../../src/losses.ts';
 import { AGAIN_MS, BEYOND_TILES, CALM_MS, clearRun, COVER_TILES, feeding, goClear, judgePlaces, keepOff, NEEDED_TILES, nestTeam, newlyLeft, noteFeeds, SCREEN_TICKS, SPAWNER_TILES, TeamNests, useNests, type Marked, type Nest } from '../../src/losses-nests.ts';
 import { buildGhostsTool, ghostsLine } from '../../src/ghosts-tool.ts';
 import { ghostSweep } from '../../src/ghost-sweep.ts';
@@ -20,7 +20,7 @@ import { ScriptedModel, say } from '../../src/model.ts';
 import { fakeHands } from './helpers.ts';
 import { rebuildTool } from '../../src/rebuild.ts';
 
-const KIND: Record<string, string> = { 'gun-turret': 'ammo-turret', 'small-electric-pole': 'electric-pole' };
+const KIND: Record<string, string> = { 'gun-turret': 'ammo-turret', 'flamethrower-turret': 'fluid-turret', 'small-electric-pole': 'electric-pole' };
 const lost = (name: string, x: number, y: number, tick = 100): Lost => ({ name, kind: KIND[name] ?? name, x, y, tick });
 /** What look_threats showed north of the base, and some of the turret line there. */
 const NORTH: Nest[] = [{ x: 30.5, y: -119.5, worm: false }, { x: 15.5, y: -132.5, worm: false }, { x: 18.5, y: -144.5, worm: false }, { x: 17.84, y: -119.34, worm: true }];
@@ -161,14 +161,15 @@ test('3: the turret at -36, -152, alone 69 tiles beyond the line, is no duty; an
 });
 
 function callable(s: ReturnType<typeof setup>) {
-  const built: { x: number; y: number }[] = [];
+  const built: { x: number; y: number }[] = [], entries: unknown[] = [];
   const h = { self: async () => ({ crafting: [] }), craft: async () => ({ ok: true }), nearby: async () => [],
     walkTo: async (p: { x: number; y: number }) => ({ ok: true, position: p }), looks: { memory: new Memory(), combat: async () => ({ tick: 90_000, position: { x: 0, y: 0 }, enemies: [], alerts: [] }), inventory: async () => ({ ok: true, value: [{ name: 'gun-turret', count: 50 }] }), changed: () => {} } };
   const tool = rebuildTool(s.board, 'mira', (async (_: unknown, o: { entities: { x: number; y: number }[] }) => {
     built.push(...o.entities.map(({ x, y }) => ({ x, y })));
+    entries.push(...o.entities);
     return { ok: true, placed: o.entities.map((_e, index) => ({ index })), already: [], rotated: [], missing: {}, failed: [] };
   }) as never);
-  return { built, call: async (x: number, y: number, radius = 2) => await tool.run(h as never, { x, y, radius }) as unknown as { ok: boolean; reason: string; rebuilt?: number; left_alone?: string } };
+  return { built, entries, call: async (x: number, y: number, radius = 2) => await tool.run(h as never, { x, y, radius }) as unknown as { ok: boolean; reason: string; rebuilt?: number; left_alone?: string } };
 }
 
 test('4: rebuild_losses there is refused with the reason and the next step, once; after that in one short line; an order lets the second call build', async () => {
@@ -597,6 +598,73 @@ test('fourth round, 2: a turret beside a pole line between a steam engine and a 
   s.end();
 });
 
+test('fourth round, 3: a lost flamethrower turret is listed, also beside one that stands, and rebuild_losses places it the way it faced', async () => {
+  const alerts = [{ ...lost('flamethrower-turret', -306, 85.5), direction: 12 }], s = setup(alerts, [], false);
+  Object.assign(s.at, { x: -290, y: 80 });
+  // the one beside it is seen after the loss: it does not stand on the spot
+  const memory = new Memory();
+  memory.remember('around', 'a', { entities: [{ name: 'flamethrower-turret', position: { x: -304, y: 85.5 } }] }, { tick: 900, wall: 0 });
+  const mira = s.agent('mira', looked([], memory));
+  await s.scan(mira); await s.scan(mira);
+  assert.deepEqual(await s.listed(), ['1 flamethrower-turret round -306, 86']);
+  s.clock.t += QUIET_MS;
+  assert.match((await mira.tracker.job())!, /1 flamethrower-turret/);
+  const { entries, call } = callable(s);
+  const r = await call(-306, 85.5);
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(entries, [{ name: 'flamethrower-turret', x: -306, y: 85.5, direction: 'west' }]);
+  s.end();
+  // one that faced between two straight ways keeps that; one whose facing nobody knows is not guessed
+  assert.equal(planOf([loss('flamethrower-turret', 0, 0.5, { direction: 2 })]).entries[0]!.direction, 'north-east');
+  const blind = loss('flamethrower-turret', 0, 0.5);
+  assert.deepEqual(planOf([blind]), { entries: [], of: [], unknown: [blind] });
+  assert.equal(unknownLine(blind), 'flamethrower-turret at 0, 0.5');
+});
+
+/** The stronghold in the west: guns and flamethrower turrets, nothing that works near. */
+const FIRE = [[-306, 85.5], [-282, 85.5]].map(([x, y]) => ({ name: 'flamethrower-turret', x: x!, y: y! })), GUNS = [[-306, 90], [-285, 90]] as const;
+
+test('fourth round, 4: guns round flamethrower turrets, standing or lost, are not written off; after two falls or beside a nest they are needed', () => {
+  const far = { name: 'stone-furnace', x: 0, y: 100 }, nest: Nest[] = [{ x: -295, y: 133, worm: false }];
+  const judged = (flames: 'stand' | 'lost' | 'none', o: Partial<Marked>, nests: Nest[] = []) => {
+    const guns = GUNS.map(([x, y]) => loss('gun-turret', x, y, { at: 9_990_000, ...o })), down = flames === 'lost' ? FIRE.map((f) => loss(f.name, f.x, f.y, { at: 9_990_000, ...o })) : [];
+    const b = book([...guns, ...down]), memory = saw([far, ...(flames === 'stand' ? FIRE : [])]);
+    noteLosses(b, { tick: 1000, position: { x: -290, y: 90 }, lost: [], hot: [], places: b.list.map(({ name, x, y }) => ({ name, x, y, stands: false, ends: [] })) }, memory);
+    noteFeeds(b, nests, memory, new Set());
+    judgePlaces(b, nests);
+    return (b.list as Marked[]).map((l) => (l.lone ? 'lone' : l.leave ? `${l.leave.why}${l.leave.needed ? ' needed' : ''}` : 'job'));
+  };
+  const twice = { falls: [9_500_000, 9_900_000], hitAt: 9_900_000 };
+  assert.deepEqual(judged('none', {}), ['lone', 'lone']);
+  assert.deepEqual(judged('stand', {}), ['job', 'job']);
+  assert.deepEqual(judged('stand', twice), ['again needed', 'again needed']);
+  assert.deepEqual(judged('stand', {}, nest), ['nest needed', 'nest needed']);
+  assert.deepEqual(judged('lost', {}), ['job', 'job', 'job', 'job']);
+  assert.deepEqual(judged('lost', twice), Array(4).fill('again needed'));
+  assert.deepEqual(judged('lost', {}, nest), Array(4).fill('nest needed'));
+  // to exactly 18 tiles
+  const at = (d: number) => { const t = loss('gun-turret', -306, 85.5 + d); return feeding([t], saw([far, ...FIRE]), book([t])).size; };
+  assert.deepEqual([at(COVER_TILES), at(COVER_TILES + 0.1)], [1, 0]);
+});
+
+test('fourth round, 4: crude pipes to a flamethrower turret are a needed line, from one turret to the next too; a spur beside them is not', () => {
+  const pump = { name: 'pumpjack', x: -340, y: 86, status: 'working' }, a = { name: 'flamethrower-turret', x: -306, y: 85.5 }, c = { ...a, x: -290 };
+  const line = [...row('pipe', -338, -308, 86), ...row('pipe', -304, -292, 86)], spur = Array.from({ length: 30 }, (_, i) => ({ name: 'pipe', x: -300, y: 87 + i }));
+  const feeds = (x1: number, x2: number, things: { name: string; x: number; y: number; status?: string }[], more: Marked[] = []) => {
+    const gone = [...line.filter((p) => p.x >= x1 && p.x <= x2).map((p) => loss(p.name, p.x, p.y)), ...more];
+    return feeding(gone, saw([...things, ...line.filter((p) => p.x < x1 || p.x > x2)]), book(gone));
+  };
+  assert.equal(feeds(-320, -318, [pump, a, c]).size, 3);
+  assert.equal(feeds(-299, -297, [pump, a, c]).size, 3, 'behind the first turret');
+  assert.equal(feeds(-320, -318, [pump]).size, 0, 'no turret at the end');
+  assert.equal(feeds(-294, -292, [pump, a], [loss(c.name, c.x, c.y)]).size, 4, 'the turret is lost with its pipes');
+  const off = spur.filter((p) => p.y > 100 && p.y < 104).map((p) => loss('pipe', p.x, p.y));
+  assert.equal(feeds(0, 0, [pump, a, c, ...spur.filter((p) => p.y <= 100 || p.y >= 104)], off).size, 0);
+  // a gun beside such a line, far from the turrets
+  const gun = loss('gun-turret', -330, 90);
+  assert.equal(feeds(0, 0, [pump, a, c], [gun]).size, 1);
+});
+
 /** A long game's memory: 260,000 things seen, most of them belts, pipes and poles, and working machines among them. */
 const longGame = () => {
   const m = new Memory(), names = ['transport-belt', 'pipe', 'small-electric-pole', 'transport-belt', 'inserter', 'stone-furnace', 'transport-belt', 'pipe', 'stone-wall', 'iron-chest'];
@@ -610,9 +678,12 @@ const quickest = (f: () => void) => Math.min(...[0, 1, 2, 3, 4].map(() => { cons
 test('third round, 4: the notes on 60 losses in a memory of 260,000 facts take less than 300 ms', (t) => {
   const memory = longGame(), nests: Nest[] = [{ x: 150, y: 1050, worm: false }];
   const list = Array.from({ length: 60 }, (_, i) => loss(['pipe', 'transport-belt', 'small-electric-pole', 'gun-turret'][i % 4]!, 120 + i, 1000 + (i % 4)));
-  const ms = quickest(() => noteFeeds(book(list.map((l) => ({ ...l }))), nests, memory, new Set()));
-  t.diagnostic(`${Math.round(ms)} ms`);
-  assert.ok(ms < 300, `${ms} ms`);
+  const flames = list.map((l, i) => (i % 8 === 3 ? loss('flamethrower-turret', l.x, l.y) : l));
+  for (const [what, of] of [['guns', list], ['guns and flamethrower turrets', flames]] as const) {
+    const ms = quickest(() => noteFeeds(book(of.map((l) => ({ ...l }))), nests, memory, new Set()));
+    t.diagnostic(`${what}: ${Math.round(ms)} ms`);
+    assert.ok(ms < 300, `${what}: ${ms} ms`);
+  }
 });
 
 test('third round, 4: the gap job with 700 ghosts holds the board lock for less than 100 ms', async (t) => {

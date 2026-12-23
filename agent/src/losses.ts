@@ -28,9 +28,9 @@ export const THIN_TILES = 5;
 export const MAX_JOB = 30;
 /** A turret or wall that falls farther than this from every building that is not defence protects nothing: it is not rebuilt. */
 export const LONE_TILES = ANCHOR_TILES;
-const DEFENCE = new Set(['ammo-turret', 'electric-turret', 'wall', 'gate']);
-/** What a defence piece can stand for: a belt, inserter or pumpjack may feed or supply it, standing or lost. Poles are not here. */
-const ANCHOR = /mining-drill|furnace|assembling-machine|boiler|steam-engine|offshore-pump|^pump$|^lab$|chest|radar|solar-panel|accumulator|refinery|chemical-plant|rocket-silo|belt|splitter|inserter|pumpjack/;
+const DEFENCE = new Set(['ammo-turret', 'electric-turret', 'fluid-turret', 'wall', 'gate']);
+/** What a defence piece can stand for: a belt, inserter or pumpjack may feed or supply it, standing or lost; a flamethrower turret (it stands for itself too) is a stronghold's. Poles are not here. */
+const ANCHOR = /flamethrower-turret|mining-drill|furnace|assembling-machine|boiler|steam-engine|offshore-pump|^pump$|^lab$|chest|radar|solar-panel|accumulator|refinery|chemical-plant|rocket-silo|belt|splitter|inserter|pumpjack/;
 const SCAN_EVERY_MS = 5000;
 /** The timer's read: a "destroyed" alert stays in the player's list for 30 s only, whatever the agent is doing meanwhile. */
 export const WATCH_MS = 10_000;
@@ -115,8 +115,8 @@ const TIERS = [
 ];
 const replaces = (there: string, lost: string): boolean =>
   there === lost || TIERS.some((t) => t.includes(lost) && t.indexOf(there) >= t.indexOf(lost));
-/** Tiles a side; what is not listed counts as 1, so that a neighbour is never taken for something on the spot. */
-const SIDE: [RegExp, number][] = [[/^(burner-mining-drill|gun-turret|laser-turret|.*-furnace|accumulator)$/, 2], [/^(electric-mining-drill|flamethrower-turret|assembling-machine-\d|electric-furnace|lab|radar|solar-panel|chemical-plant)$/, 3]];
+/** Tiles a side, the shorter one (a flamethrower turret is 2 by 3, and they stand in rows); what is not listed counts as 1, so that a neighbour is never taken for something on the spot. */
+const SIDE: [RegExp, number][] = [[/^(burner-mining-drill|gun-turret|laser-turret|flamethrower-turret|.*-furnace|accumulator)$/, 2], [/^(electric-mining-drill|assembling-machine-\d|electric-furnace|lab|radar|solar-panel|chemical-plant)$/, 3]];
 const side = (name: string): number => SIDE.find(([re]) => re.test(name))?.[1] ?? 1;
 const covers = (name: string, p: Pos, l: Loss): boolean => {
   const reach = (side(name) + side(l.name)) / 2 - 0.01;
@@ -201,10 +201,11 @@ const paused = (l: Loss, now: number): boolean => !!l.pauses && (l.restUntil ?? 
 
 const BELT = /transport-belt$/;
 const LINE_KINDS = new Set(['transport-belt', 'underground-belt', 'splitter', 'inserter', 'electric-pole', 'mining-drill', 'pipe', 'pipe-to-ground', 'pump', 'offshore-pump']);
-const BUILDINGS = new Set([...LINE_KINDS, 'furnace', 'assembling-machine', 'ammo-turret', 'electric-turret', 'wall', 'gate', 'container', 'logistic-container', 'boiler', 'generator', 'offshore-pump', 'pump', 'lab', 'radar', 'solar-panel', 'accumulator']);
+const BUILDINGS = new Set([...LINE_KINDS, 'furnace', 'assembling-machine', 'ammo-turret', 'electric-turret', 'fluid-turret', 'wall', 'gate', 'container', 'logistic-container', 'boiler', 'generator', 'offshore-pump', 'pump', 'lab', 'radar', 'solar-panel', 'accumulator']);
 /** The same by name, for what a look shows. */
 const BUILDING_NAME = /belt|splitter|inserter|electric-pole|substation|mining-drill|pumpjack|pipe|furnace|assembling-machine|turret|wall|gate|chest|boiler|engine|pump|storage-tank|lab|radar|solar-panel|accumulator|refinery|chemical-plant|rocket-silo/;
-const DIRS: Record<number, string> = { 0: 'north', 4: 'east', 8: 'south', 12: 'west' };
+/** A flamethrower turret turns in steps of 45 degrees. */
+const DIRS: Record<number, string> = { 0: 'north', 2: 'north-east', 4: 'east', 6: 'south-east', 8: 'south', 10: 'south-west', 12: 'west', 14: 'north-west' };
 const STEP: Record<number, [number, number]> = { 0: [0, -1], 4: [1, 0], 8: [0, 1], 12: [-1, 0] };
 
 export const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -289,7 +290,7 @@ function judgeDefence(book: LossBook, memory: Memory, read: LossRead, asked: Set
 
 const RUN_KINDS = new Set(['transport-belt', 'underground-belt', 'splitter', 'pipe', 'pipe-to-ground']);
 /** Machines, power things, turrets, inserters and drills: they go last. */
-const VITAL = new Set(['furnace', 'assembling-machine', 'boiler', 'generator', 'offshore-pump', 'pump', 'lab', 'radar', 'solar-panel', 'accumulator', 'electric-pole', 'ammo-turret', 'electric-turret', 'inserter', 'mining-drill']);
+const VITAL = new Set(['furnace', 'assembling-machine', 'boiler', 'generator', 'offshore-pump', 'pump', 'lab', 'radar', 'solar-panel', 'accumulator', 'electric-pole', 'ammo-turret', 'electric-turret', 'fluid-turret', 'inserter', 'mining-drill']);
 
 /**
  * A full list loses, oldest first each: done entries, entries at places written off (lone), belts and pipes of a square that
@@ -517,7 +518,7 @@ export type Entry = { name: string; x: number; y: number; direction?: 'north' | 
 /** The build_plan entries of these losses, the loss each stands for, and the ones whose facing nobody knows (they stay open). */
 export function planOf(group: Loss[]): { entries: Entry[]; of: Loss[]; unknown: Loss[] } {
   const dirs = beltDirections(group);
-  const directed = (l: Loss) => BELT.test(l.name) || ['underground-belt', 'pipe-to-ground', 'splitter', 'inserter', 'mining-drill'].includes(l.kind);
+  const directed = (l: Loss) => BELT.test(l.name) || ['underground-belt', 'pipe-to-ground', 'splitter', 'inserter', 'mining-drill', 'fluid-turret'].includes(l.kind);
   const entries: Entry[] = [], of: Loss[] = [], unknown: Loss[] = [];
   for (const l of group) {
     const d = dirs.get(l) ?? l.direction;
@@ -531,6 +532,7 @@ export function planOf(group: Loss[]): { entries: Entry[]; of: Loss[]; unknown: 
 /** A part whose facing nobody knows, named with what stands beside it. */
 export const unknownLine = (l: Loss): string => {
   const ends = (l.ends ?? []).map((e) => `${e.name} at ${e.x}, ${e.y}${e.direction === undefined ? '' : ` ${e.name === 'pipe-to-ground' ? 'opening' : 'running'} ${DIRS[e.direction]}`}`);
+  if (l.kind === 'fluid-turret') return `${l.name} at ${l.x}, ${l.y}`;
   return `${l.name} at ${l.x}, ${l.y} (${ends.length ? `standing beside it: ${ends.join(', ')}` : `no ${l.name.startsWith('pipe') ? 'pipe' : 'belt'} seen standing beside it`})`;
 };
 
