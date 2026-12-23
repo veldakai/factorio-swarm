@@ -1336,3 +1336,8 @@
 {"at":"2026-12-23T21:58:01.541Z","item":"gather-near-home","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"gather: leave out sources near nests, refuse far ones"}
 {"at":"2026-12-23T21:58:04.025Z","item":"vulcanus-base-3","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"base_layout: groups that replace each other, claimed places, first landing, live stage A and B with the cargo of trip 1"}
 {"at":"2026-12-23T21:58:20.405Z","item":"gather-near-home","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 97769553"}
+{"at":"2026-12-23T22:07:32.274Z","item":"cliff-boxes","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing true cliff shape cc5bc4f7"}
+{"at":"2026-12-23T22:10:16.239Z","item":"nest-refuse","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing b691921f"}
+{"at":"2026-12-23T22:13:11.467Z","item":"gather-near-home-2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes done, merged main, unit tests green"}
+{"at":"2026-12-23T22:20:47.565Z","item":"walk-clear-of-nests","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"measuring what mira knew, then one distance rule for every walk"}
+{"at":"2026-12-23T22:21:09.426Z","item":"gear-armour","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing e4f00e58"}

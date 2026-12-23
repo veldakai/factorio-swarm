@@ -1284,7 +1284,8 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "re-review 5b549d2e",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "7d441bac62ffd0ec4169197603af6c527a808465"
         },
         {
           "id": "long-walks",
@@ -1366,7 +1367,7 @@
           "title": "clear_nest refuses nests it cannot win: enemy kinds seen, health on the way in",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "refuse by enemy kind, stop baiting when hurt, playbook, armour tip"
+          "note": "reviewing b691921f"
         },
         {
           "id": "nest-weapons-lab",
@@ -1380,7 +1381,7 @@
           "title": "Agents always wear the best armour worth its price, with a useful grid",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "armour duty, grid by mouse, corpse re-wear"
+          "note": "reviewing e4f00e58"
         },
         {
           "id": "alarm-areas-2",
@@ -1389,7 +1390,7 @@
           "changed": "2026-12-23",
           "note": "reviewing abc8b1e7",
           "loadable": true,
-          "loadableAt": "6793c5f82d2b97854e66d5d974411ac62d2c5731"
+          "loadableAt": "7d441bac62ffd0ec4169197603af6c527a808465"
         },
         {
           "id": "turret-direction-3",
@@ -1405,14 +1406,16 @@
           "title": "Walker map has the true shape of cliffs",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "true cliff collision shape in the walker map"
+          "note": "reviewing true cliff shape cc5bc4f7"
         },
         {
           "id": "planet-travel-3",
           "title": "Only an order to travel permits travel",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "travel needs an order to travel, not to build or load"
+          "note": "travel needs an order to travel, not to build or load",
+          "loadable": true,
+          "loadableAt": "7d441bac62ffd0ec4169197603af6c527a808465"
         },
         {
           "id": "agent-surfaces-4",
@@ -1452,6 +1455,20 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "base_layout: groups that replace each other, claimed places, first landing, live stage A and B with the cargo of trip 1"
+        },
+        {
+          "id": "gather-near-home-2",
+          "title": "gather keeps off known nests in every caller",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review fixes done, merged main, unit tests green"
+        },
+        {
+          "id": "walk-clear-of-nests",
+          "title": "Every walk goes round the nests the team knows and says so",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "measuring what mira knew, then one distance rule for every walk"
         }
       ]
     },
@@ -2459,7 +2476,9 @@
           "title": "Watching loader reads only new data and stays off the CPU",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review 0b80643a: incremental loader"
+          "note": "review 0b80643a: incremental loader",
+          "loadable": true,
+          "loadableAt": "7d441bac62ffd0ec4169197603af6c527a808465"
         }
       ]
     },
