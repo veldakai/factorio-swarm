@@ -354,7 +354,7 @@
           "title": "Research finds every technology by its shown name and says which pack holds it back",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "shown-name search, no-pack-left notice, failed-name hold"
+          "note": "review of b5022a8"
         },
         {
           "id": "rotate-carries",

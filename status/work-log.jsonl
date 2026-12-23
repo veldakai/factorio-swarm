@@ -841,3 +841,5 @@
 {"at":"2026-12-23T01:26:30.402Z","item":"rotate-carries","phase":"review","agent":"rig-builder","model":"claude-sonnet-5-6","note":"landed; awaiting review"}
 {"at":"2026-12-23T01:26:38.771Z","item":"rotate-carries","phase":"accepted"}
 {"at":"2026-12-23T01:28:18.646Z","item":"belt-junk","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"lane-aware judge, splitter branches, split the belt read"}
+{"at":"2026-12-23T01:29:23.932Z","item":"research-names","phase":"review","note":"landed b5022a8; awaiting review"}
+{"at":"2026-12-23T01:29:43.161Z","item":"research-names","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of b5022a8"}
