@@ -14,9 +14,15 @@ export function parseMaxShare(s: string | undefined): number {
 }
 
 export type Window = { utilization?: number; resetsAt?: number; status?: string };
-/** rate_limit_info of a rate_limit_event; resetsAt in seconds. */
-export type RateLimitInfo = { status?: string; resetsAt?: number; rateLimitType?: string; isUsingOverage?: boolean; unifiedWindows?: Record<string, Window> };
-export type PlanState = { at: number; windows: Record<string, Window>; /** Calls stopped by the plan itself: refused, or (paid) the next one would use paid extra usage. until in ms. */ shut?: { until: number; why: string; paid?: true } };
+type RawScope = { usage_scope?: string; utilization?: number; resets_at?: number; at_limit?: boolean };
+/**
+ * rate_limit_info of a rate_limit_event; resetsAt in seconds. usageScopes: limits that some models have to themselves, under an id that names no
+ * model. claimed is the one the request counted toward, others the rest. Only others was seen so far, so claimed is read both as one entry and by id.
+ */
+export type RateLimitInfo = { status?: string; resetsAt?: number; rateLimitType?: string; isUsingOverage?: boolean; unifiedWindows?: Record<string, Window>;
+  usageScopes?: { claimed?: RawScope | Record<string, RawScope>; others?: Record<string, RawScope> } };
+export type Scope = { utilization?: number; resetsAt?: number; atLimit?: boolean };
+export type PlanState = { at: number; windows: Record<string, Window>; /** Limits of some models only, by id. */ scopes?: Record<string, Scope>; /** Model -> the scope its calls count toward, learned from its own answers. */ scopeOf?: Record<string, string>; /** Calls stopped by the plan itself: refused, or (paid) the next one would use paid extra usage. until in ms. */ shut?: { until: number; why: string; paid?: true } };
 
 export const planFile = (root: string = RUNTIME): string => path.join(root, 'claude-plan.json');
 export const readPlan = (file: string = planFile()): PlanState | undefined => { const s = readJson<PlanState>(file); return s && typeof s.at === 'number' && s.windows ? s : undefined; };
@@ -27,34 +33,74 @@ const clock = (ms: number, now: number): string => { const d = new Date(ms); ret
 /** A refusal that names no reset time is tried again after this. */
 const UNKNOWN_RESET_MS = 5 * 60_000;
 
-/** The state after one event. */
-export function noteLimit(old: PlanState | undefined, i: RateLimitInfo, now: number): PlanState {
+const scopeFrom = (r: RawScope): Scope => ({ ...(typeof r.utilization === 'number' ? { utilization: r.utilization } : {}), ...(typeof r.resets_at === 'number' ? { resetsAt: r.resets_at } : {}), ...(r.at_limit === true ? { atLimit: true } : {}) });
+function claimedOf(c: NonNullable<RateLimitInfo['usageScopes']>['claimed'], model: string | undefined): [string, RawScope] | undefined {
+  if (!c || typeof c !== 'object') return undefined;
+  if (['usage_scope', 'utilization', 'resets_at', 'at_limit'].some((k) => k in c)) { const one = c as RawScope, id = one.usage_scope ?? model; return id ? [id, one] : undefined; }
+  return Object.entries(c as Record<string, RawScope>)[0];
+}
+
+/** The state after one event, which came with an answer of this model. */
+export function noteLimit(old: PlanState | undefined, i: RateLimitInfo, now: number, model?: string): PlanState {
   const windows = { ...(old?.windows ?? {}), ...(i.unifiedWindows ?? {}) };
   if (i.rateLimitType && !i.unifiedWindows?.[i.rateLimitType]) windows[i.rateLimitType] = { ...windows[i.rateLimitType], status: i.status, resetsAt: i.resetsAt };
+  const claimed = claimedOf(i.usageScopes?.claimed, model);
+  const scopes = { ...(old?.scopes ?? {}), ...Object.fromEntries([...Object.entries(i.usageScopes?.others ?? {}), ...(claimed ? [claimed] : [])].map(([k, r]) => [k, scopeFrom(r)])) };
+  const scopeOf = { ...(old?.scopeOf ?? {}) };
+  if (model && i.usageScopes) { if (claimed) scopeOf[model] = claimed[0]; else delete scopeOf[model]; }
+  /** Refused by the limit of this model alone: the others play on. */
+  const ownOnly = claimed?.[1].at_limit === true && !Object.values(i.unifiedWindows ?? {}).some((w) => w.status === 'rejected');
   const until = i.resetsAt ? i.resetsAt * 1000 : now + UNKNOWN_RESET_MS;
   const of = i.rateLimitType ? ` (${nameOf(i.rateLimitType)})` : '';
-  const shut = i.status === 'rejected' ? { until, why: `the plan limit is reached${of}` } : i.isUsingOverage ? { until, why: `the plan limit is reached${of} and calls would use paid extra usage`, paid: true as const }
+  const shut = i.status === 'rejected' && !ownOnly ? { until, why: `the plan limit is reached${of}` } : i.isUsingOverage ? { until, why: `the plan limit is reached${of} and calls would use paid extra usage`, paid: true as const }
     : old?.shut?.paid && old.shut.until > now ? old.shut : undefined; // an answer to another agent does not lift it; a plain refusal is lifted by one
-  return { at: now, windows, ...(shut ? { shut } : {}) };
+  return { at: now, windows, ...(Object.keys(scopes).length ? { scopes } : {}), ...(Object.keys(scopeOf).length ? { scopeOf } : {}), ...(shut ? { shut } : {}) };
 }
 
 export type Verdict = { stop?: { untilMs: number; reason: string }; slow: boolean };
-/** What the state means at this moment for agents that may use maxShare percent of each window. A window whose reset time has passed counts for nothing. */
-export function judgeLimit(s: PlanState | undefined, maxShare: number, now: number): Verdict {
+/** How the reason of every stop by the plan begins (the money cap has other words). */
+export const PLAN_STOP = 'subscription: ';
+/** What the state means at this moment for agents that may use maxShare percent of each window, and for calls to this model. A window whose reset time has passed counts for nothing. */
+export function judgeLimit(s: PlanState | undefined, maxShare: number, now: number, model?: string): Verdict {
   if (!s) return { slow: false };
+  const own = model ? s.scopes?.[s.scopeOf?.[model] ?? ''] : undefined, ownUsed = (own?.utilization ?? 0) * 100;
   const live = Object.entries(s.windows).filter(([, w]) => (w.resetsAt ?? 0) * 1000 > now);
   const stops = [
     ...(s.shut && s.shut.until > now ? [{ untilMs: s.shut.until, why: s.shut.why }] : []),
     ...live.filter(([, w]) => (w.utilization ?? 0) * 100 >= maxShare).map(([k, w]) => ({ untilMs: w.resetsAt! * 1000, why: `${Math.round(w.utilization! * 100)} % of the ${nameOf(k)} window is used, the agents may use it up to ${maxShare} % (--max-share)` })),
+    ...(own && (own.resetsAt ?? 0) * 1000 > now && (own.atLimit || ownUsed >= maxShare) ? [{ untilMs: own.resetsAt! * 1000, why: own.atLimit ? `the plan's own limit for ${model} is reached` : `${Math.round(ownUsed)} % of the plan's own limit for ${model} is used, the agents may use it up to ${maxShare} % (--max-share)` }] : []),
   ].sort((a, b) => b.untilMs - a.untilMs);
-  return { ...(stops[0] ? { stop: { untilMs: stops[0].untilMs, reason: `subscription: ${stops[0].why}; no calls until ${clock(stops[0].untilMs, now)}` } } : {}), slow: live.some(([, w]) => /warning/.test(w.status ?? '')) };
+  return { ...(stops[0] ? { stop: { untilMs: stops[0].untilMs, reason: `${PLAN_STOP}${stops[0].why}; no calls until ${clock(stops[0].untilMs, now)}` } } : {}), slow: live.some(([, w]) => /warning/.test(w.status ?? '')) };
 }
 
 /** For swarm play status. */
 export function planLine(s: PlanState | undefined, maxShare: number, now: number = Date.now()): string {
   const v = judgeLimit(s, maxShare, now);
-  const used = Object.entries(s?.windows ?? {}).filter(([, w]) => (w.resetsAt ?? 0) * 1000 > now && w.utilization !== undefined).map(([k, w]) => `${nameOf(k)} ${Math.round(w.utilization! * 100)} %`).join(', ');
-  return `Claude subscription${used ? ` (used: ${used}; agents stop at ${maxShare} %)` : ` (agents stop at ${maxShare} % of a window)`}${v.stop ? `; STOPPED: ${v.stop.reason.replace(/^subscription: /, '')}` : v.slow ? '; near the limit: half pace' : ''}`;
+  const used = Object.entries(s?.windows ?? {}).filter(([, w]) => (w.resetsAt ?? 0) * 1000 > now && w.utilization !== undefined).map(([k, w]) => `${nameOf(k)} ${Math.round(w.utilization! * 100)} %`);
+  const models = Object.keys(s?.scopeOf ?? {});
+  for (const [id, w] of Object.entries(s?.scopes ?? {})) {
+    if ((w.resetsAt ?? 0) * 1000 <= now || w.utilization === undefined) continue;
+    const of = models.filter((m) => s!.scopeOf![m] === id);
+    used.push(`${of.length ? `own limit of ${of.join(' and ')}` : 'a limit of models the agents have not used'} ${Math.round(w.utilization * 100)} %`);
+  }
+  const held = v.stop ? [] : models.flatMap((m) => { const r = judgeLimit(s, maxShare, now, m).stop; return r ? [`; no calls to ${m}: ${r.reason.slice(PLAN_STOP.length)}`] : []; });
+  return `Claude subscription${used.length ? ` (used: ${used.join(', ')}; agents stop at ${maxShare} %)` : ` (agents stop at ${maxShare} % of a window)`}${v.stop ? `; STOPPED: ${v.stop.reason.slice(PLAN_STOP.length)}` : v.slow ? '; near the limit: half pace' : ''}${held.join('')}`;
+}
+
+/** The week as the first report of a session showed it, for how much was used since. */
+export type PlanMark = { at: number; utilization: number; resetsAt?: number };
+export function markWeek(s: PlanState | undefined): PlanMark | undefined {
+  const w = s?.windows.seven_day;
+  return s && w?.utilization !== undefined ? { at: s.at, utilization: w.utilization, ...(w.resetsAt !== undefined ? { resetsAt: w.resetsAt } : {}) } : undefined;
+}
+/** For swarm play status: the share of the week used since the mark. The reports are whole percentages of all use of the plan. */
+export function weekLine(from: PlanMark | undefined, s: PlanState | undefined, now: number = Date.now()): string {
+  const to = markWeek(s);
+  if (!from || !to || to.at < from.at) return 'week: no report of the agents yet';
+  const pc = (n: number): number => Math.round(n * 100), said = `(report of ${clock(to.at, now)}; your own use is in it)`;
+  // another reset time: a new week began, and what the old one still got is not known
+  if (Math.abs((to.resetsAt ?? 0) - (from.resetsAt ?? 0)) > 3600) return `week: reset since ${clock(from.at, now)}; ${pc(to.utilization)} % of the new week used ${said}`;
+  return `week: ${pc(from.utilization)} % at ${clock(from.at, now)}, now ${pc(to.utilization)} %: ${pc(to.utilization) - pc(from.utilization)} % since then ${said}`;
 }
 
 /** The longest extra wait of the half pace: a slow tool before the call is no reason to stand still as long again. */
@@ -68,12 +114,12 @@ export class PlanLimit {
   private doneAt?: number;
   constructor(o: { maxShare?: number; file?: string; now?: () => number } = {}) { this.file = o.file ?? planFile(); this.maxShare = o.maxShare ?? DEFAULT_MAX_SHARE; this.now = o.now ?? Date.now; }
 
-  private verdict(): Verdict { return judgeLimit(readPlan(this.file), this.maxShare, this.now()); }
-  /** Set while no call may be made (Budget asks this before every step). */
-  hold = (): { untilMs: number; reason: string } | undefined => this.verdict().stop;
+  private verdict(model?: string): Verdict { return judgeLimit(readPlan(this.file), this.maxShare, this.now(), model); }
+  /** Set while no call to this model may be made (Budget asks this before every step). */
+  hold = (model?: string): { untilMs: number; reason: string } | undefined => this.verdict(model).stop;
 
-  note(i: RateLimitInfo): void {
-    const next = noteLimit(readPlan(this.file), i, this.now());
+  note(i: RateLimitInfo, model?: string): void {
+    const next = noteLimit(readPlan(this.file), i, this.now(), model);
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     const tmp = `${this.file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(next));

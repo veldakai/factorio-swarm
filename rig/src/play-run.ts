@@ -1,7 +1,7 @@
 // swarm play start | status | stop. The supervisor of a play session: starts (or reuses) a named server on the game's default map,
 // the agents' clients and one agent process per client, then keeps watch while it runs: pauses the game and the agents when no human
 // is online, stops the agents at the session's spend cap. It stops only what it started, by name, on Ctrl-C, SIGTERM or swarm play stop. RCON is used here as an operator tool only: the agents never get it.
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,12 +17,12 @@ import { cleanAtStart, clientRunning, loadClient, startClient, stopClient } from
 import { availableGb, preflight, requireRoom, staggerClientStart } from './eval/slots.ts';
 import { Rulebook } from '../../agent/src/rulebook.ts';
 import { STANDING_RULE } from '../../agent/src/prompt.ts';
-import { DEFAULT_MAX_SHARE, readPlan } from './plan-limit.ts';
+import { DEFAULT_MAX_SHARE, markWeek, readPlan } from './plan-limit.ts';
 import {
-  SAVE_WAIT_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, startOrClean, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, buildAgents, currentGoal, currentStage, describeAgent, formatChecks, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
+  SAVE_WAIT_MS, STEP_MAX_MS, SUPERVISOR_ARG, USAGE, addReloadStep, clearStopRequest, startOrClean, stopFlow, stopRequested, writeStopRequest, adopt, adoptRefusal, handover, reapAgents, reloadRefusal, signalGate, strayAgentPids, stopAgents, parsePlayers, buildAgents, currentGoal, currentStage, describeAgent, formatChecks, joinLines, newWatch, note, parsePlayStart, readSession, realCheckDeps, resolvePassword, runChecks, scrub,
   restartDecision, restartTimers, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, reloadFailureLine, secretValues, sessionAlive, sessionDir, lastHourSpend, sessionSpend, statusLines, tracedSpend, teardown, watchStep, writeSession, GRAFANA,
   type PlayOpts, type Session, type StopDeps, type Want,
-  billingOf, parseCaps, withCaps, type Caps, clientKeeper, modelLines,
+  billingOf, planCheck, reloadChecks, parseCaps, withCaps, type Caps, clientKeeper, modelLines,
 } from './play.ts';
 
 const TICK_MS = 5000;
@@ -46,7 +46,7 @@ export async function playCommand(sub: string | undefined, rest: string[]): Prom
   if (sub === 'status') return statusCommand(name);
   if (sub === 'stop') return stopCommand(name);
   if (sub === 'reload') return flag(a, 'to') === undefined ? reloadCommand(name, parseCaps(rest)) : reloadTo(name, flag(a, 'to')!, parseCaps(rest));
-  if (sub === 'adopt') return adoptCommand(name, rest.includes('--check')); // internal: started by the old supervisor
+  if (sub === 'adopt') return adoptCommand(name, rest.includes('--check'), flag(a, 'login') !== undefined); // internal: started by the old supervisor
   throw new Error(USAGE);
 }
 
@@ -91,6 +91,7 @@ export function seedAgents(o: Pick<PlayOpts, 'agents' | 'ownership'>, newMap: bo
 }
 
 export async function startSession(o: PlayOpts, env: Record<string, string | undefined> = process.env, adopted?: Session): Promise<void> {
+  const bootAt = Date.now();
   const adopting = adopted !== undefined; // a reload: the server and the clients run already and are not touched
   const secrets = secretValues(env);
   if (adopting) { const pw = readJson<{ game_password?: string }>(path.join(serverDir(o.name), 'server-settings.json'))?.game_password; if (pw) secrets.push(pw); }
@@ -349,6 +350,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
       const step = (text: string): void => { addReloadStep(s, text); say(text); persist(); };
       const r = await handover({
         step,
+        login: () => askNewCode(cli, o.name, process.env, STEP_MAX_MS.login!),
         restoreTree: treeRestorer(req?.restore),
         pauseWatch: async () => { clearInterval(timer); const end = Date.now() + 15_000; while ((busy || keeper.busy()) && Date.now() < end) await sleep(100); if (busy) throw new Error('a watch step did not finish in 15 s'); if (keeper.busy()) throw new Error('a lost client is being started again: reload when it is in game'); },
         resumeWatch: () => startTimer(),
@@ -437,6 +439,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
         try { const l = (await import('./obs.ts')).startTile(); if (l.startsWith('tile started')) note(s, `stream: ${l}`); } catch { /* the panel is not worth the session */ }
       }
       keeper.step(); // never waits for a client start
+      if (!s.planStart && billingOf(o) === 'subscription') { const p = readPlan(); if (p && p.at >= bootAt) s.planStart = markWeek(p); }
       const spent = sessionSpend(o.agents, since, s.spendSeed);
       if (spent >= o.sessionCap && !s.capReached) {
         s.capReached = true;
@@ -475,15 +478,30 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   }
 }
 
+/**
+ * Asks the code a reload would start, in the environment it would inherit, whether its agents will have a Claude login. Its lines about Claude; throws
+ * with its reason when not. The value after --login keeps older code, which does not know it, from refusing the flag.
+ */
+export function askNewCode(cli: string, name: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, [cli, 'play', 'adopt', '--name', name, '--check', '--login', 'yes'], { cwd: path.resolve(path.dirname(cli), '../..'), env, timeout: timeoutMs, encoding: 'utf8' }, (err, out, errOut) => {
+      if (!err) return resolve(out.split('\n').filter((l) => l.startsWith('claude ')));
+      reject(new Error(((errOut || out || 'the login check did not finish') + '').trim().split('\n').at(-1)!.replace(/^swarm: /, '').slice(0, 700)));
+    });
+  });
+}
+
 /** The new supervisor (started by the old one): checks that the server and the clients still run, then takes the session over. */
-async function adoptCommand(name: string, check: boolean): Promise<void> {
+async function adoptCommand(name: string, check: boolean, login: boolean): Promise<void> {
   const s = readSession(name);
   const why = adoptRefusal(s, { serverRunning: (n) => { try { return serverRunning(loadServer(n)); } catch { return false; } }, clientRunning: (n) => { try { return clientRunning(loadClient(n)); } catch { return false; } } });
   if (why) throw new Error(`not adopting: ${why}`);
-  if (check) { console.log('adopt check ok: the options, the server and the clients are there'); return; }
-  console.log(`adopting session ${name}`);
   const caps = readJson<{ caps?: Caps }>(path.join(sessionDir(name), 'reload-request.json'))?.caps ?? {};
   const next = withCaps(s!, caps);
+  // this process has the environment of the old supervisor when that one started it (not when the reload command did): its login is the agents' login
+  if (login || !check) (await reloadChecks(next.opts!, realCheckDeps(process.env, () => 0, freePorts, () => false))).forEach((l) => console.log(l));
+  if (check) { console.log('adopt check ok: the options, the server and the clients are there'); return; }
+  console.log(`adopting session ${name}`);
   if (Object.keys(caps).length) console.log(`new limits: ${JSON.stringify(caps)}`);
   await startSession(next.opts!, process.env, next);
 }
@@ -542,6 +560,8 @@ async function reloadCommand(name: string, caps: Caps = {}, root: string = ROOT,
   if (chk.status !== 0) throw new Error(`not reloading, nothing was touched: ${((chk.stderr || chk.stdout || 'the check did not finish') + '').trim().split('\n').slice(-3).join(' | ')}`);
   fs.mkdirSync(sessionDir(name), { recursive: true });
   writeJson(path.join(sessionDir(name), 'reload-request.json'), { cli: here, restore, at: new Date().toISOString(), ...(Object.keys(caps).length ? { caps } : {}) });
+  const opts = withCaps(s!, caps).opts;
+  if (opts && billingOf(opts) === 'subscription') out(planCheck(opts, readPlan()).detail);
   process.kill(s!.supervisor, 'SIGUSR2');
   const seen = new Set<string>();
   const end = Date.now() + 5 * 60_000;

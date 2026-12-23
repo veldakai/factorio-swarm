@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { isRunning, parseArgs, flag } from './proc.ts';
 import { AGENT_ENV_BLOCKED } from './eval/milestone.ts';
 import { claudeEnv, DEFAULT_BILLING, loginStatus, parseBilling, type Billing, type LoginStatus } from './claude-login.ts';
-import { DEFAULT_MAX_SHARE, judgeLimit, parseMaxShare, planLine, readPlan, type PlanState } from './plan-limit.ts';
+import { DEFAULT_MAX_SHARE, judgeLimit, parseMaxShare, planLine, readPlan, weekLine, type PlanMark, type PlanState } from './plan-limit.ts';
 
 export const HANDLES = ['mira', 'kit', 'juno', 'otto'];
 export const MAX_AGENTS = HANDLES.length;
@@ -227,6 +227,34 @@ export type CheckDeps = {
   clientRunning: (name: string) => boolean; listModels: (env: Record<string, string>) => Promise<string>; /** Asks the claude program about its login (no model call). */ claudeLogin?: () => Promise<LoginStatus>; /** What the agents last heard about the plan's limits. */ plan?: () => PlanState | undefined; grafana: () => Promise<boolean>; sessionRunning: (name: string) => boolean;
 };
 
+/** What the agents are allowed of the plan now; a warning when that means a stop. */
+export function planCheck(o: PlayOpts, plan: PlanState | undefined, now = Date.now()): Check {
+  const share = o.maxShare ?? DEFAULT_MAX_SHARE;
+  return { name: 'claude plan', ok: true, warn: true, detail: planLine(plan, share, now) + (judgeLimit(plan, share, now, o.model).stop ? ': the agents will only stand and wait; give a higher --max-share to let them play' : '') };
+}
+
+/** Whether the agents of a session with these options can call Claude from this environment. No model call. */
+export async function claudeChecks(o: PlayOpts, d: Pick<CheckDeps, 'env' | 'listModels' | 'claudeLogin' | 'plan'>): Promise<Check[]> {
+  if (billingOf(o) === 'subscription') {
+    const s = await (d.claudeLogin?.() ?? Promise.resolve<LoginStatus>({ ok: false, why: 'the claude login was not checked' }));
+    return [{ name: 'claude login', ok: s.ok, detail: s.ok ? `subscription (${s.plan}): the agents' calls are not billed` : s.why }, planCheck(o, d.plan?.())];
+  }
+  try {
+    await d.listModels(agentEnv(o, d.env, undefined));
+    return [{ name: 'claude api', ok: true, detail: 'API credits: profile swarm answered a models list call (free)' }];
+  } catch (e) {
+    return [{ name: 'claude api', ok: false, detail: scrub(`profile swarm did not answer: ${(e as Error).message.split('\n')[0].slice(0, 160)}; run: ant auth login --profile swarm`, secretValues(d.env)) }];
+  }
+}
+
+/** Before a reload: the checks as lines, from the environment the new agents inherit. Throws when they would have no login. */
+export async function reloadChecks(o: PlayOpts, d: Pick<CheckDeps, 'env' | 'listModels' | 'claudeLogin' | 'plan'>): Promise<string[]> {
+  const checks = await claudeChecks(o, d), bad = checks.find((c) => !c.ok);
+  if (!bad) return checks.map((c) => `${c.name}: ${c.detail}`);
+  const where = billingOf(o) === 'subscription' ? `; the agents use the login of the environment the session was started in (${d.env.CLAUDE_CONFIG_DIR ? `CLAUDE_CONFIG_DIR=${d.env.CLAUDE_CONFIG_DIR}` : 'CLAUDE_CONFIG_DIR not set, so ~/.claude'}): sign in there, or stop the session and start it from a shell where the login works` : '';
+  throw new Error(`the new agents would have no Claude login: ${bad.detail}${where}`);
+}
+
 export async function runChecks(o: PlayOpts, d: CheckDeps, preflight: (x: { availableGb: number; load: number; cores: number; newClients: number }) => string | undefined): Promise<Check[]> {
   const out: Check[] = [];
   const add = (name: string, ok: boolean, detail: string, warn = false) => out.push({ name, ok, detail, ...(warn ? { warn } : {}) });
@@ -250,17 +278,7 @@ export async function runChecks(o: PlayOpts, d: CheckDeps, preflight: (x: { avai
   if (!o.jev) add('jev', true, 'off (--no-jev): nothing is sent to Jev', true);
   else if (key) add('jev', true, `shadow mode on, key variable ${key} is set (value not shown): the chat lines the agents hear are also sent to TypeSafe`, true);
   else add('jev', true, `shadow mode off: none of ${JEV_KEY_VARS.join(', ')} is set in this shell (docs/play.md says how to load it)`, true);
-  if (billingOf(o) === 'subscription') {
-    const s = await (d.claudeLogin?.() ?? Promise.resolve<LoginStatus>({ ok: false, why: 'the claude login was not checked' }));
-    add('claude login', s.ok, s.ok ? `subscription (${s.plan}): the agents' calls are not billed` : s.why);
-    const share = o.maxShare ?? DEFAULT_MAX_SHARE, plan = d.plan?.();
-    add('claude plan', true, planLine(plan, share) + (judgeLimit(plan, share, Date.now()).stop ? ': the agents will only stand and wait; give a higher --max-share to let them play' : ''), true);
-  } else try {
-    await d.listModels(agentEnv(o, d.env, undefined));
-    add('claude api', true, 'API credits: profile swarm answered a models list call (free)');
-  } catch (e) {
-    add('claude api', false, scrub(`profile swarm did not answer: ${(e as Error).message.split('\n')[0].slice(0, 160)}; run: ant auth login --profile swarm`, secretValues(d.env)));
-  }
+  out.push(...await claudeChecks(o, d));
   add('grafana', true, (await d.grafana()) ? `up: ${LIVE_PAGE}` : 'not running: start it with swarm obs up to watch the agents (the game works without it)', true);
   return out;
 }
@@ -447,6 +465,7 @@ export type Session = {
   /** True once the supervisor watches and the agents run: only then can a reload hand it over. */ ready?: boolean;
   /** When the supervisor started each agent again after an exit (the hourly cap counts these); kept across a reload. */ restartHistory?: Record<string, number[]>;
   reload?: ReloadState; reloads?: number;
+  /** The week of the Claude plan at the first report since the agents play on it. */ planStart?: PlanMark;
   /** The checkout the supervisor runs from. Absent: started by code without it. */ root?: string;
   /** The map report of the start (lines for the owner; read only by swarm play status). */ map?: { line: string; verdict: string; kept?: string };
 };
@@ -504,6 +523,7 @@ export function adopt(s: Session, pid: number, now = Date.now()): Session {
 
 export type HandoverDeps = {
   step: (text: string) => void;
+  /** Whether the new agents will have a login, asked before anything is stopped; its lines are printed. */ login?: () => Promise<string[]>;
   pauseWatch: () => Promise<void>; resumeWatch: () => void;
   stopAgents: () => Promise<string[]>; startAgents: () => Promise<void>;
   save: () => Promise<string>;
@@ -520,7 +540,7 @@ export const PROGRESS_MS = 10_000;
 /** After the limit, the put-back waits this long for a cut-off step to end. */
 export const SETTLE_MS = 30_000;
 /** The longest each step may take on its own (ms); the whole reload limit cuts it further. */
-export const STEP_MAX_MS: Record<string, number> = { watch: 15_000, agents: 36_000, save: 75_000, stream: 15_000, new: 5000, adopted: ADOPT_WAIT_MS, done: DONE_WAIT_MS };
+export const STEP_MAX_MS: Record<string, number> = { login: 30_000, watch: 15_000, agents: 36_000, save: 75_000, stream: 15_000, new: 5000, adopted: ADOPT_WAIT_MS, done: DONE_WAIT_MS };
 
 /**
  * The old supervisor's side of a reload, in order: pause the watch, stop the agents, save, stop the stream server, start the new
@@ -551,6 +571,7 @@ export async function handover(d: HandoverDeps, o: { limitMs?: number; progressM
     } finally { clearInterval(tick); clearTimeout(timeout); }
   };
   try {
+    if (d.login) await run('login', 'checking the Claude login the new agents will use', 'the login check', async () => { (await d.login!()).forEach((l) => d.step(l)); });
     await run('watch', 'pausing the watch', 'the watch step to finish', d.pauseWatch);
     await run('agents', 'stopping the agents at a safe point', 'the agents to stop', async () => { (await d.stopAgents()).forEach((l) => d.step(l)); });
     await run('save', 'saving the game', 'the save file', async () => { d.step(await d.save()); });
@@ -937,6 +958,7 @@ export function statusLines(s: Session, live: Live): string[] {
   }
   l.push(`spend     $${live.spent.toFixed(2)} of $${s.sessionCap.toFixed(2)} session cap${s.capReached ? ' (REACHED: agents stopped)' : ''}; agent cap $${s.agentCap.toFixed(2)} per hour each; model ${s.model}${billingOf(s.opts) === 'subscription' ? '; nominal at list price, not billed' : ''}`);
   l.push(`billing   ${billingOf(s.opts) === 'subscription' ? planLine(live.plan, s.opts?.maxShare ?? DEFAULT_MAX_SHARE, now) : 'API credits (profile swarm)'}`);
+  if (billingOf(s.opts) === 'subscription') l.push(`          ${weekLine(s.planStart, live.plan, now)}`);
   if (live.lastHour !== undefined) l.push(rateLine(s, live.spent, live.lastHour, live.now ?? Date.now()));
   l.push(`mode      charter ${s.charter}, team board ${s.team ? 'on' : 'off'}, Jev shadow ${s.jev ? 'on' : 'off'}, ownership ${s.ownership ?? 'norm'}`);
   l.push(`watch     ${LIVE_PAGE}  (Grafana ${live.grafana ? 'up' : 'not running: swarm obs up'})`);

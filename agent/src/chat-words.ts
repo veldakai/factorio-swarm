@@ -35,6 +35,11 @@ export const ALL_DONE_LINE = 'All planned work is done: I keep improving the bas
 export const WAITING_RESPAWN_LINE = 'Still waiting to respawn.';
 export const MODEL_DOWN_LINE = 'My AI is not answering, I keep the base fuelled and try again.';
 export const MODEL_SPENT_LINE = 'My AI has used up its allowance for this hour. I keep the base fuelled, and answer you when it is back.';
+/** The plan has no room until a time that is known: the hour, and the day when it is not today. */
+export function planSpentLine(untilMs: number, now: number = Date.now()): string {
+  const d = new Date(untilMs), day = d.toDateString() === new Date(now).toDateString() ? '' : `on ${d.getDate()} ${d.toLocaleString('en', { month: 'long' })} `;
+  return `My AI has used up its share for now and is back ${day}at ${d.toTimeString().slice(0, 5)}. I keep the base fuelled, and answer you then.`;
+}
 export const MODEL_BACK_LINE = 'My AI answers again, back to work.';
 
 const MAX_LINE = 250;

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { ClaudeLogin, type Billing } from '../../rig/src/claude-login.ts';
 import { PlanLimit } from '../../rig/src/plan-limit.ts';
 import { Budget, type BudgetHold } from './budget.ts';
-import { askJson, ClaudeCliModel, type CliOptions } from './claude-cli.ts';
+import { askJson, ClaudeCliModel, clearTemp, type CliOptions } from './claude-cli.ts';
 import { STRONG_CAP_USD_PER_HOUR, STRONG_MODEL } from './defaults.ts';
 import { AnthropicModel, type Model } from './model.ts';
 import { AnthropicPlanModel, PLAN_CALL_MS, PLAN_MAX_TOKENS, PLAN_SCHEMA, PLANNER_MODEL, type PlanModel } from './planner.ts';
@@ -21,7 +21,7 @@ export type Claude = {
 };
 export type ClaudeOptions = { agent: string; billing: Billing; maxShare: number; model: string; stay?: boolean; strongCapUsdPerHour?: number; planner?: boolean; runtime: string; /** Tests: the login and the plan file. */ login?: CliOptions['login']; limit?: CliOptions['limit'] };
 
-type Common = Pick<CliOptions, 'login' | 'limit'>;
+type Common = Pick<CliOptions, 'login' | 'limit' | 'agent'>;
 /** The reflexes: one short process per question, no thinking. */
 export const cliReflexes = (c: Common, model: string = REFLEX_MODEL): ReflexProvider => ({
   id: model,
@@ -35,20 +35,21 @@ export const cliPlanModel = (c: Common, model: string = PLANNER_MODEL): PlanMode
 export function claudeFor(o: ClaudeOptions): Claude {
   const dir = path.join(o.runtime, 'agents', o.agent);
   /** Live play on Haiku has a stronger model for some tasks. */
-  const mixed = (every: Model, strong: () => Model): Model => (o.stay && /haiku/.test(every.id)
-    ? new TwoModels({ every, strong: strong(), budget: new Budget({ capUsdPerHour: o.strongCapUsdPerHour ?? STRONG_CAP_USD_PER_HOUR, file: path.join(dir, 'strong-spend.json') }) }) : every);
+  const mixed = (every: Model, strong: () => Model, hold?: BudgetHold): Model => (o.stay && /haiku/.test(every.id)
+    ? new TwoModels({ every, strong: strong(), budget: new Budget({ capUsdPerHour: o.strongCapUsdPerHour ?? STRONG_CAP_USD_PER_HOUR, file: path.join(dir, 'strong-spend.json'), ...(hold ? { hold } : {}) }) }) : every);
   if (o.billing === 'api') {
     return { model: mixed(new AnthropicModel({ model: o.model }), () => new AnthropicModel({ model: STRONG_MODEL, effort: 'low' })), reflexes: new HaikuProvider(),
       ...(o.planner ? { planModel: new AnthropicPlanModel() } : {}), ready: async () => {}, lines: () => [], close: () => {} };
   }
   const login = o.login ?? new ClaudeLogin({ configDir: path.join(dir, 'claude') });
   const limit = o.limit ?? new PlanLimit({ maxShare: o.maxShare });
+  const common: Common = { login, limit, agent: o.agent };
   const made: ClaudeCliModel[] = [];
-  const cli = (model: string, effort: CliOptions['effort']): ClaudeCliModel => { const m = new ClaudeCliModel({ model, effort, login, limit }); made.push(m); return m; };
-  const model = mixed(cli(o.model, 'medium'), () => cli(STRONG_MODEL, 'low'));
+  const cli = (model: string, effort: CliOptions['effort']): ClaudeCliModel => { const m = new ClaudeCliModel({ model, effort, ...common }); made.push(m); return m; };
+  const model = mixed(cli(o.model, 'medium'), () => cli(STRONG_MODEL, 'low'), () => limit.hold(STRONG_MODEL));
   return {
-    model, reflexes: cliReflexes({ login, limit }), ...(o.planner ? { planModel: cliPlanModel({ login, limit }) } : {}), hold: limit.hold,
-    ready: () => login.prepare(),
+    model, reflexes: cliReflexes(common), ...(o.planner ? { planModel: cliPlanModel(common) } : {}), hold: () => limit.hold(o.model),
+    ready: () => { clearTemp(o.agent); return login.prepare(); },
     lines: () => made.filter((m) => m.stats.calls).map((m) => `claude ${m.id}: ${m.stats.calls} calls, ${m.stats.started} processes, ${m.stats.replayed} of them given an earlier history`),
     close: () => { for (const m of made) m.close(); },
   };

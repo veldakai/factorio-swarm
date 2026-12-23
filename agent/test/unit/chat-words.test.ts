@@ -1,7 +1,7 @@
 // The lines the code types into game chat: exact text, and no internal ids.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_DONE_LINE, MODEL_BACK_LINE, MODEL_DOWN_LINE, MODEL_SPENT_LINE, WAITING_RESPAWN_LINE, charterTitle, claimLine, deathLine, plainWords, stageDoneLine, stageOpenLine, stuckLine } from '../../src/chat-words.ts';
+import { ALL_DONE_LINE, MODEL_BACK_LINE, MODEL_DOWN_LINE, MODEL_SPENT_LINE, WAITING_RESPAWN_LINE, charterTitle, claimLine, deathLine, planSpentLine, plainWords, stageDoneLine, stageOpenLine, stuckLine } from '../../src/chat-words.ts';
 import { deathChat } from '../../src/death.ts';
 
 const ID = /\b[rtb]\d+\b/;
@@ -35,11 +35,14 @@ test('death, claim and the fixed lines, exactly', () => {
   assert.equal(WAITING_RESPAWN_LINE, 'Still waiting to respawn.');
   assert.equal(MODEL_DOWN_LINE, 'My AI is not answering, I keep the base fuelled and try again.');
   assert.equal(MODEL_SPENT_LINE, 'My AI has used up its allowance for this hour. I keep the base fuelled, and answer you when it is back.');
+  const now = new Date(2026, 11, 23, 12, 0).getTime();
+  assert.equal(planSpentLine(new Date(2026, 11, 23, 18, 5).getTime(), now), 'My AI has used up its share for now and is back at 18:05. I keep the base fuelled, and answer you then.');
+  assert.equal(planSpentLine(new Date(2026, 11, 27, 9, 0).getTime(), now), 'My AI has used up its share for now and is back on 27 December at 09:00. I keep the base fuelled, and answer you then.');
   assert.equal(MODEL_BACK_LINE, 'My AI answers again, back to work.');
 });
 
 test('no coded line holds an id pattern, a charter name or a leading speaker name', () => {
-  const lines = [ALL_DONE_LINE, WAITING_RESPAWN_LINE, MODEL_DOWN_LINE, MODEL_SPENT_LINE, MODEL_BACK_LINE, deathLine(false, { x: 1, y: 2 }), claimLine({ x: 1, y: 2 }, 3, 4, 'a drill'),
+  const lines = [ALL_DONE_LINE, WAITING_RESPAWN_LINE, MODEL_DOWN_LINE, MODEL_SPENT_LINE, planSpentLine(0), MODEL_BACK_LINE, deathLine(false, { x: 1, y: 2 }), claimLine({ x: 1, y: 2 }, 3, 4, 'a drill'),
     stuckLine('Drills', 'no coal'), stageOpenLine('electric-start-1', 'burner-city-2', ['Drills']), ...CHARTERS.slice(1).map((n, i) => stageDoneLine(CHARTERS[i]!, n))];
   for (const l of lines) {
     assert.doesNotMatch(l, ID, l);

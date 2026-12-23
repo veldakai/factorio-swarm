@@ -6,13 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ClaudeCliModel, askJson, type CliOptions } from '../../src/claude-cli.ts';
+import { ClaudeCliModel, askJson, clearTemp, type CliOptions } from '../../src/claude-cli.ts';
 import { claudeFor } from '../../src/billing.ts';
 import { Budget } from '../../src/budget.ts';
 import { parseRunArgs } from '../../src/args.ts';
 import { ModelError, toolUses, type Message } from '../../src/model.ts';
 import { ClaudeLogin, DEFAULT_BILLING, judgeStatus, stripAccount } from '../../../rig/src/claude-login.ts';
-import { PlanLimit, judgeLimit, noteLimit, planLine } from '../../../rig/src/plan-limit.ts';
+import { STRONG_MODEL } from '../../src/defaults.ts';
+import { PlanLimit, judgeLimit, markWeek, noteLimit, planLine, readPlan, weekLine } from '../../../rig/src/plan-limit.ts';
 
 const FAKE = fileURLToPath(new URL('./fake-claude.ts', import.meta.url));
 const TOOLS = ['look', 'walk'].map((name) => ({ name, description: name, input_schema: { type: 'object', properties: {} } }));
@@ -224,8 +225,88 @@ test('billing: the options of an agent run, and one choice for all models of the
   assert.throws(() => run('--billing', 'x'), /--billing must be/);
   const s = setup(t, {});
   const c = claudeFor({ agent: 'x', billing: 'subscription', maxShare: 50, model: 'claude-haiku-5-5', runtime: s.dir, stay: true, planner: true, login: s.login, limit: s.limit });
-  assert.equal(c.hold, s.limit.hold);
+  const now = Date.now() / 1000;
+  assert.equal(c.hold!(), undefined);
+  s.limit.note({ status: 'allowed', usageScopes: { claimed: { usage_scope: 'own', utilization: 0.9, resets_at: now + 600 } } }, STRONG_MODEL);
+  assert.equal(c.hold!(), undefined, 'the limit of the stronger model does not stop the agent');
+  s.limit.note({ status: 'allowed', usageScopes: { claimed: { usage_scope: 'own', utilization: 0.9, resets_at: now + 600 } } }, 'claude-haiku-5-5');
+  assert.match(c.hold!()!.reason, /own limit for claude-haiku-5-5/);
   assert.ok(c.planModel);
   assert.equal(c.reflexes.id, 'claude-haiku-5-5');
   assert.deepEqual(c.lines(), []);
+});
+
+const report = (five: number, at = Math.round(Date.now() / 1000) + 600) => ({ status: 'allowed', unifiedWindows: { five_hour: { utilization: five, resetsAt: at, status: 'allowed' } } });
+const five = (s: { dir: string }) => readPlan(path.join(s.dir, 'plan.json'))?.windows.five_hour?.utilization;
+
+test('the usage report that follows an answer is kept, also from a one-question process, and the caller does not wait for it', async (t) => {
+  const q = { system: 'S', user: 'U', schema: {} };
+  const s = setup(t, { answers: [{ content: [text('a')], limitAfter: report(0.2), limitAfterMs: 400 }, { content: [text('b')] }, { content: [text('c')], limitAfter: report(0.4), limitAfterMs: 3000 }] });
+  const o = { model: 'claude-haiku-5-5', login: s.login, limit: s.limit };
+  assert.equal((await askJson(o, q, never)).text, 'a');
+  assert.equal(five(s), undefined, 'the answer came first');
+  assert.ok(await until(() => five(s) === 0.2), 'and the report was still taken');
+  assert.ok(await until(() => !alive(s.starts()[0].pid), 500), 'then the process is ended at once');
+  for (const i of [1, 2]) { // no report, or one that comes too late
+    await askJson(o, q, never);
+    const from = Date.now(), { pid } = s.starts()[i];
+    assert.ok(alive(pid));
+    assert.ok(await until(() => !alive(pid), 2500) && Date.now() - from > 700, 'it waits about a second, not longer');
+  }
+  assert.equal(five(s), 0.2);
+});
+
+test('a long process: every rise it reports after an answer counts for the next call', async (t) => {
+  const s = setup(t, { answers: [{ content: [text('a')], limitAfter: report(0.49) }, { content: [text('b')], limitAfter: report(0.5) }] });
+  const messages: Message[] = [{ role: 'user', content: 'go' }];
+  const a = await ask(s.model, messages);
+  assert.ok(await until(() => five(s) === 0.49));
+  messages.push({ role: 'assistant', content: a.content }, { role: 'user', content: 'on' });
+  const b = await ask(s.model, messages);
+  assert.ok(await until(() => five(s) === 0.5));
+  await assert.rejects(ask(s.model, [...messages, { role: 'assistant', content: b.content }, { role: 'user', content: 'on' }]), kind('rate_limit', /50 %/), 'exactly at the share is a stop');
+  assert.equal(s.model.stats.started, 1);
+});
+
+test('a limit that some models have to themselves counts for the calls of those models only', () => {
+  const at = sec + HOUR, claimed = (utilization: number, o: object = {}) => ({ usageScopes: { claimed: { x1: { utilization, resets_at: at, at_limit: false, ...o } }, others: { x2: { utilization: 0.9, resets_at: at, at_limit: false } } } });
+  const s = noteLimit(undefined, info(0.1, 0.1, claimed(0.6)), NOW, 'big');
+  assert.match(judgeLimit(s, 60, NOW, 'big').stop!.reason, /^subscription: 60 % of the plan's own limit for big is used.*up to 60 %.*no calls until/);
+  for (const [share, now, model] of [[61, NOW, 'big'], [60, NOW, 'small'], [60, NOW, undefined], [60, at * 1000, 'big']] as const) assert.equal(judgeLimit(s, share, now, model).stop, undefined);
+  assert.match(planLine(s, 60, NOW), /a limit of models the agents have not used 90 %, own limit of big 60 %; agents stop at 60 %\); no calls to big: 60 %/);
+  // another model's answer refreshes the number and does not change whose limit it is; an answer that counts toward none ends it
+  const later = noteLimit(s, info(0.1, 0.1, { usageScopes: { others: { x1: { utilization: 0.7, resets_at: at } } } }), NOW, 'small');
+  assert.match(judgeLimit(later, 65, NOW, 'big').stop!.reason, /70 %/);
+  assert.equal(judgeLimit(noteLimit(later, info(0.1, 0.1, { usageScopes: { others: { x1: { utilization: 0.7, resets_at: at } } } }), NOW, 'big'), 65, NOW, 'big').stop, undefined);
+  // refused by the limit of this model alone: the others play on
+  const no = noteLimit(undefined, info(0.1, 0.1, { status: 'rejected', ...claimed(1, { at_limit: true }) }), NOW, 'big');
+  assert.match(judgeLimit(no, 100, NOW, 'big').stop!.reason, /own limit for big is reached/);
+  assert.equal(judgeLimit(no, 100, NOW, 'small').stop, undefined);
+  // claimed as one entry with its id, and without one
+  for (const id of [{ usage_scope: 'x9' }, {}]) assert.ok(judgeLimit(noteLimit(undefined, info(0, 0, { usageScopes: { claimed: { ...id, utilization: 0.5, resets_at: at } } }), NOW, 'big'), 50, NOW, 'big').stop);
+});
+
+test('the week since the start of the session: whole percentages of two reports, and a reset in between is said', () => {
+  const s0 = noteLimit(undefined, info(0.1, 0.52), NOW), from = markWeek(s0);
+  assert.match(weekLine(from, noteLimit(s0, info(0.2, 0.55), NOW + 60_000), NOW + 60_000), /^week: 52 % at \d\d:\d\d, now 55 %: 3 % since then \(report of \d\d:\d\d; your own use is in it\)$/);
+  const next = noteLimit(s0, { status: 'allowed', unifiedWindows: { seven_day: { utilization: 0.02, resetsAt: sec + 218 * HOUR } } }, NOW);
+  assert.match(weekLine(from, next, NOW), /reset since .*; 2 % of the new week used/);
+  assert.equal(weekLine(undefined, s0, NOW), 'week: no report of the agents yet');
+});
+
+test('temporary directories: the next start of an agent removes those of its killed runs, no others', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-tmp-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  const mine = `swarm-claude-kit-${gone}-AbC123`, others = [`swarm-claude-kit-${process.pid}-AbC123`, `swarm-claude-kit-2-${gone}-AbC123`, `swarm-claude-mira-${gone}-AbC123`, 'swarm-claude-AbC123', `swarm-claude-kit-${gone}-AbC123-notes`];
+  for (const d of [mine, ...others]) fs.mkdirSync(path.join(root, d, 'work'), { recursive: true });
+  assert.deepEqual(clearTemp('kit', root), [mine]);
+  assert.deepEqual(fs.readdirSync(root).sort(), [...others].sort());
+  // the names a running conversation really uses, and none left after it
+  const s = setup(t, {}, { agent: 'fake-kit' }), left = () => fs.readdirSync(os.tmpdir()).filter((d) => d.startsWith(`swarm-claude-fake-kit-${process.pid}-`));
+  await ask(s.model, [{ role: 'user', content: 'go' }]);
+  assert.equal(left().length, 1);
+  assert.deepEqual(clearTemp('fake-kit'), []);
+  s.model.close();
+  assert.deepEqual(left(), []);
 });

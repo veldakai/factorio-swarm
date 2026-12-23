@@ -5,7 +5,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 
 const [dir, ...args] = process.argv.slice(2);
-type Answer = { content?: any[]; stop?: string; usage?: object; delayMs?: number; limit?: object; error?: string; onItsOwn?: boolean };
+type Answer = { content?: any[]; stop?: string; usage?: object; delayMs?: number; limit?: object; /** A usage report after the answer, as the real program sends it, this long after. */ limitAfter?: object; limitAfterMs?: number; error?: string; onItsOwn?: boolean };
 const script: { login?: object; keySource?: string; answers?: Answer[]; noAccount?: boolean; dropTool?: boolean } = JSON.parse(fs.readFileSync(path.join(dir, 'script.json'), 'utf8'));
 const logFile = path.join(dir, 'log.jsonl');
 const log = (o: object) => fs.appendFileSync(logFile, JSON.stringify({ pid: process.pid, ...o }) + '\n');
@@ -44,6 +44,7 @@ async function request(input: any): Promise<void> {
   const uses = content.filter((b) => b.type === 'tool_use');
   ev({ type: 'message_delta', delta: { stop_reason: a.stop ?? (uses.length ? 'tool_use' : 'end_turn') }, usage: { output_tokens: 20, ...a.usage } });
   ev({ type: 'message_stop' });
+  if (a.limitAfter) { await sleep(a.limitAfterMs ?? 0); out({ type: 'rate_limit_event', rate_limit_info: a.limitAfter }); }
   if (a.onItsOwn) return request('on its own');
   if (!uses.length || a.stop) { out({ type: 'result', is_error: false, result: 'ok', num_turns: 1 }); return; }
   const results = [];

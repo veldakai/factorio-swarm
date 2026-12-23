@@ -4,12 +4,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BudgetGuard, addSpend, checkBudget, monthSpent, readTrace } from '../../src/eval/milestone.ts';
+import { BudgetGuard, addSpend, checkBudget, episodeEnv, monthSpent, readTrace, requireBilling } from '../../src/eval/milestone.ts';
 import type { Evaluation } from '../../src/eval/charter-truth.ts';
 import { AGENT_ENV_BLOCKED } from '../../src/eval/milestone.ts';
 import { testRootWarning } from '../../src/paths.ts';
 import { beliefAgreement, falseDoneAtEnd, earlyDone, truthAt, finalAgreement, firstTrue, record, timeToKnow, loadCharter, luaFor, nodesOf, pollLua, windowHolds, type Node, type Sample } from '../../src/eval/charter-truth.ts';
-import { cleanMedian, loadFacts, summary, type Episode } from '../../src/eval/run.ts';
+import { runAb } from '../../src/eval/ab.ts';
+import { cleanMedian, loadFacts, runSuite, summary, type Episode } from '../../src/eval/run.ts';
 import { finalUnknown } from '../../src/eval/charter-truth.ts';
 import { evalGoalRows, evalRows } from '../../../obs/rows.ts';
 
@@ -20,6 +21,16 @@ test('the cost guard refuses without --budget, over budget and over the month, a
   assert.throws(() => checkBudget(jobs(4, 0.03), 0.1, 0), /over --budget 0.1/);
   assert.throws(() => checkBudget(jobs(4, 0.03), 5, 29.95), /cap/);
   assert.equal(checkBudget(jobs(4, 0.03), 0.6, 0), 0.12);
+});
+
+test('a milestone evaluation without --billing is refused before anything starts; the agent gets only what its way of paying needs', async () => {
+  assert.throws(() => requireBilling(undefined), /say who pays, --billing subscription .* or --billing api .*nothing was started/);
+  assert.throws(() => requireBilling('both'), /--billing must be/);
+  await assert.rejects(runSuite({ level: 'milestone', slots: ['ev1'], budget: 1, log: () => {} }), /say who pays/);
+  await assert.rejects(runAb({ caseId: 'none', playbook: 'x', slots: ['ev1'], budget: 1 }), /say who pays/);
+  const base = { PATH: '/bin', ANTHROPIC_API_KEY: 'k', ANTHROPIC_PROFILE: 'other', FSWARM_RCON_PASS: 'r', CLAUDE_CONFIG_DIR: '/c' };
+  assert.deepEqual(episodeEnv(base, 'subscription'), { PATH: '/bin', CLAUDE_CONFIG_DIR: '/c' });
+  assert.deepEqual(episodeEnv(base, 'api'), { PATH: '/bin', CLAUDE_CONFIG_DIR: '/c', ANTHROPIC_API_KEY: 'k', ANTHROPIC_PROFILE: 'swarm' });
 });
 
 test('the monthly ledger adds up per month', () => {

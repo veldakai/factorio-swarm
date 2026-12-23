@@ -1,10 +1,11 @@
 // Level 3: one agent runs a charter from a fresh map or a save. The agent is the real `swarm agent run` in a child process
 // (its own environment: no RCON variables, the model profile only there); the runner watches the game over RCON, polls the
-// truth twin of every charter check, and scores from the game and the agent's trace. Costs money: --budget is required.
+// truth twin of every charter check, and scores from the game and the agent's trace. Costs money: --budget and --billing are required.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, RUNTIME } from '../paths.ts';
+import { parseBilling, type Billing } from '../claude-login.ts';
 import { sleep } from '../proc.ts';
 import { onShutdown } from './shutdown.ts';
 import type { MilestoneCase } from './schema.ts';
@@ -57,6 +58,18 @@ export const AGENT_ENV_BLOCKED = /^(FSWARM_RCON|FSWARM_SERVERS_ROOT$|FSWARM_LOCK
 
 const RELEASE = [...['W', 'A', 'S', 'D', 'E', 'Left Ctrl', 'Left Shift', 'Left Option'].map((key) => ({ op: 'key', key, down: false })), ...[1, 2, 3].map((button) => ({ op: 'mouse_button', button, down: false }))];
 
+/** Who pays for the episodes is said by whoever starts them: neither the plan nor the API credits are used by default. */
+export function requireBilling(s: string | undefined): Billing {
+  if (s === undefined) throw new Error('a milestone evaluation calls Claude: say who pays, --billing subscription (your Claude plan, up to 50 % of a window) or --billing api (API credits, profile swarm); nothing was started');
+  return parseBilling(s);
+}
+/** The agent's own environment: no RCON settings, and of the API variables only the profile, only with --billing api. */
+export function episodeEnv(base: Record<string, string | undefined>, billing: Billing): Record<string, string> {
+  const env = Object.fromEntries(Object.entries(base).filter(([k, v]) => v !== undefined && !AGENT_ENV_BLOCKED.test(k) && (billing === 'api' || !k.startsWith('ANTHROPIC_')))) as Record<string, string>;
+  if (billing === 'api') env.ANTHROPIC_PROFILE = 'swarm';
+  return env;
+}
+
 /** The newest trace file of this agent written since `since` (ms). */
 function findTrace(agent: string, since: number): string | undefined {
   const dir = path.join(RUNTIME, 'traces');
@@ -66,7 +79,7 @@ function findTrace(agent: string, since: number): string | undefined {
 }
 
 /** One episode on an open slot: the agent run, the truth polling, the score. */
-export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: string) => void): Promise<MilestoneResult> {
+export async function attemptMilestone(slot: Slot, c: MilestoneCase, billing: Billing, log: (s: string) => void): Promise<MilestoneResult> {
   const t0 = Date.now();
   const agentCfg = c.agents[0];
   const charter = loadCharter(c.charter);
@@ -86,11 +99,9 @@ export async function attemptMilestone(slot: Slot, c: MilestoneCase, log: (s: st
     const startedAt = Date.now();
     const first = await poll(slot, nodes);
     record(nodes, samples, first);
-    // The agent's own environment: no RCON settings; the model profile only here, never exported.
-    const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && !AGENT_ENV_BLOCKED.test(k)) as [string, string][]);
-    env.ANTHROPIC_PROFILE = 'swarm';
+    const env = episodeEnv(process.env, billing);
     checks.push({ check: 'fair_play_env', ok: !Object.keys(env).some((k) => AGENT_ENV_BLOCKED.test(k)), actual: 'no FSWARM_RCON*, FSWARM_SERVERS_ROOT or FSWARM_LOCKS_ROOT in the agent environment', expected: 'no RCON or test-only root settings reach the agent' });
-    const args = ['rig/src/cli.ts', 'agent', 'run', slot.client, '--charter', c.charter, '--model', agentCfg.model, '--cap', String(c.limits.usd), '--max-steps', String(agentCfg.stepsPerTask), ...agentCfg.playbooks.flatMap((p) => ['--playbook', p])];
+    const args = ['rig/src/cli.ts', 'agent', 'run', slot.client, '--charter', c.charter, '--model', agentCfg.model, '--cap', String(c.limits.usd), '--max-steps', String(agentCfg.stepsPerTask), '--billing', billing, ...agentCfg.playbooks.flatMap((p) => ['--playbook', p])];
     slot.player.close(); // the agent is the only one on the bridge while it plays
     const child = spawn(process.execPath, args, { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';

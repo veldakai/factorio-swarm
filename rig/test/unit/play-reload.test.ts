@@ -8,9 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lockDir, takeLock } from '../../src/lock.ts';
+import { askNewCode } from '../../src/play-run.ts';
 import {
   restartTimers, reloadFailureLine, addReloadStep, adopt, adoptRefusal, handover, parsePlayStart, agentEnv, psAgentPids, reapAgents, reloadRefusal, restartDecision, signalGate, statusLines, stopAgents, stopFlow, strayAgentPids, supervisorsOf, teardown,
-  parseCaps, withCaps, type HandoverDeps, type StopFlowDeps, type ReapDeps, type Session, type StopDeps,
+  parseCaps, planCheck, reloadChecks, withCaps, type HandoverDeps, type StopFlowDeps, type ReapDeps, type Session, type StopDeps,
 } from '../../src/play.ts';
 
 const base = (more: Partial<Session> = {}): Session => ({
@@ -114,6 +115,47 @@ test('the handover runs in order: pause, stop agents, save, stop stream, start t
   const { d, log } = fake();
   assert.deepEqual(await handover(d), { ok: true });
   assert.deepEqual(log, ['pause', 'stopAgents', 'save', 'stopStream', 'spawnNew', 'awaitAdopted', 'awaitDone']);
+});
+
+test('the login of the new agents is asked before anything is stopped: a bad one leaves the old agents running', async () => {
+  const { d, log } = fake();
+  d.login = async () => { log.push('login'); throw new Error('claude is not signed in'); };
+  const r = await handover(d);
+  assert.ok(!r.ok && r.restored && /not signed in/.test(r.error));
+  assert.deepEqual(log, ['login'], 'no agent, save, stream or watch was touched, so nothing is started again either');
+  const good = fake(), said: string[] = [];
+  good.d.login = async () => { good.log.push('login'); return ['claude login: subscription (max)']; };
+  good.d.step = (l) => said.push(l);
+  assert.deepEqual(await handover(good.d), { ok: true });
+  assert.deepEqual(good.log.slice(0, 3), ['login', 'pause', 'stopAgents']);
+  assert.ok(said.includes('claude login: subscription (max)'));
+  assert.match(fs.readFileSync(new URL('../../src/play-run.ts', import.meta.url), 'utf8'), /login: \(\) => askNewCode\(cli, o\.name, process\.env, /, 'the running supervisor asks, with its own environment');
+});
+
+test('the login check asks the new code in the given environment, and its refusal says which login was looked at', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ask-new-')), cli = path.join(dir, 'rig/src/cli.ts');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  fs.writeFileSync(cli, "if (process.env.CLAUDE_CONFIG_DIR !== '/good') { console.error('swarm: no login in ' + process.env.CLAUDE_CONFIG_DIR); process.exit(1); }\nconsole.log('claude login: ' + process.argv.slice(2).join(' ') + '\\nother');\n");
+  const env = (d: string) => ({ PATH: process.env.PATH, CLAUDE_CONFIG_DIR: d });
+  assert.deepEqual(await askNewCode(cli, 'rl', env('/good'), 20_000), ['claude login: play adopt --name rl --check --login yes']);
+  await assert.rejects(askNewCode(cli, 'rl', env('/bad'), 20_000), /^Error: no login in \/bad$/);
+  fs.writeFileSync(cli, 'setTimeout(() => {}, 20_000);');
+  await assert.rejects(askNewCode(cli, 'rl', env('/good'), 300), /did not finish/);
+
+  const o = base().opts!, deps = (ok: boolean, e: Record<string, string> = {}) => ({ env: e, listModels: async () => { throw new Error('401'); }, claudeLogin: async () => (ok ? { ok: true as const, plan: 'max' } : { ok: false as const, why: 'claude is not signed in' }), plan: () => undefined });
+  assert.match((await reloadChecks(o, deps(true))).join('\n'), /^claude login: subscription \(max\).*\nclaude plan: .*agents stop at 50 %/);
+  await assert.rejects(reloadChecks(o, deps(false, { CLAUDE_CONFIG_DIR: '/c' })), /no Claude login: claude is not signed in.*CLAUDE_CONFIG_DIR=\/c/);
+  await assert.rejects(reloadChecks(o, deps(false)), /CLAUDE_CONFIG_DIR not set, so ~\/\.claude/);
+  await assert.rejects(reloadChecks({ ...o, billing: 'api' }, deps(true)), /profile swarm did not answer: 401/);
+});
+
+test('a reload says what the new --max-share means now', () => {
+  const now = Date.now(), plan = { at: now, windows: { seven_day: { utilization: 0.52, resetsAt: now / 1000 + 3600, status: 'allowed' } } }, s = base();
+  assert.match(planCheck(s.opts!, plan, now).detail, /week 52 %; agents stop at 50 %.*STOPPED.*only stand and wait/);
+  assert.doesNotMatch(planCheck(withCaps(s, parseCaps(['--max-share', '60'])).opts!, plan, now).detail, /STOPPED|wait/);
+  const lines = statusLines({ ...s, planStart: { at: now - 3600_000, utilization: 0.5, resetsAt: now / 1000 + 3600 } }, { plan, grafana: true, goals: {}, spent: 0, alive: () => true, now }).join('\n');
+  assert.match(lines, /\n {10}week: 50 % at .*, now 52 %: 2 % since then \(.*your own use is in it\)/);
 });
 
 test('the old supervisor leaves only when the new one reports done: a crash after adopting but before done runs the fallback', async () => {

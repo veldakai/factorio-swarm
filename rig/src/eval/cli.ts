@@ -8,11 +8,12 @@ import { DEFAULT_SLOTS, expandSlots } from './slots.ts';
 import { runGate } from './gate.ts';
 import { cleanAtStart } from '../client.ts';
 import { runAb } from './ab.ts';
+import { requireBilling } from './milestone.ts';
 import { BUILDERS, buildSave, gameVersion, readManifest, staleReason } from './saves.ts';
 
 const USAGE = `usage: swarm eval check
-       swarm eval run --level action|behaviour|milestone [--case ID] [--budget USD] [--seed N[,N]] [--slot ev1[,ev2] | --slots N (default 3)] [--keep]
-       swarm eval ab --case ID --playbook NAME --budget USD [--seed N[,N]] [--slot ev1[,ev2]]
+       swarm eval run --level action|behaviour|milestone [--case ID] [--budget USD --billing subscription|api (both required at milestone)] [--seed N[,N]] [--slot ev1[,ev2] | --slots N (default 3)] [--keep]
+       swarm eval ab --case ID --playbook NAME --budget USD --billing subscription|api [--seed N[,N]] [--slot ev1[,ev2]]
        swarm eval seeds screen --from N --count 60 [--step 104729] [--map default|peaceful] | choose [--force] | list
        swarm eval saves build NAME [--seeds N,N] | check
        swarm eval gate stage-1 [--slot ev1] [--seed N]`;
@@ -98,13 +99,14 @@ export async function evalCommand(sub: string | undefined, rest: string[]): Prom
   if (sub === 'seeds') return seedsCommand(rest[0], rest.slice(1));
   if (sub === 'ab') {
     const a = parseArgs(rest);
-    onlyFlags(a, ['case', 'playbook', 'budget', 'seed', 'slot', 'slots'], 'eval ab');
+    onlyFlags(a, ['case', 'playbook', 'budget', 'billing', 'seed', 'slot', 'slots'], 'eval ab');
     const caseId = flag(a, 'case'), playbook = flag(a, 'playbook'), b = flag(a, 'budget');
     if (!caseId || !playbook || b === undefined || !Number.isFinite(Number(b))) throw new Error(USAGE);
+    const billing = requireBilling(flag(a, 'billing'));
     const seeds = flag(a, 'seed')?.split(',').map(Number);
     if (seeds?.some((n) => !Number.isInteger(n))) throw new Error('--seed must be whole numbers');
     for (const s of seeds ?? []) requireNotHeldOut(s, false);
-    const r = await runAb({ caseId, playbook, slots: slotsOf(a), seeds, budget: Number(b) });
+    const r = await runAb({ caseId, playbook, slots: slotsOf(a), seeds, budget: Number(b), billing });
     console.log(r.lines.join('\n'));
     return;
   }
@@ -119,16 +121,17 @@ export async function evalCommand(sub: string | undefined, rest: string[]): Prom
   }
   if (sub !== 'run') throw new Error(USAGE);
   const a = parseArgs(rest, ['keep']);
-  onlyFlags(a, ['level', 'case', 'budget', 'seed', 'slot', 'slots', 'keep'], 'eval run');
+  onlyFlags(a, ['level', 'case', 'budget', 'billing', 'seed', 'slot', 'slots', 'keep'], 'eval run');
   const level = flag(a, 'level');
   if (level !== 'action' && level !== 'behaviour' && level !== 'milestone') throw new Error(level ? `level "${level}" has no runner yet (action, behaviour, milestone)` : USAGE);
   const budget = flag(a, 'budget') === undefined ? undefined : Number(flag(a, 'budget'));
   if (budget !== undefined && !Number.isFinite(budget)) throw new Error('--budget must be a number of USD');
+  const billing = level === 'milestone' ? requireBilling(flag(a, 'billing')) : undefined;
   const seeds = flag(a, 'seed')?.split(',').map(Number);
   if (seeds?.some((n) => !Number.isInteger(n))) throw new Error('--seed must be whole numbers');
   for (const s of seeds ?? []) requireNotHeldOut(s, false);
   cleanAtStart(console.log);
-  const { episodes, file } = await runSuite({ level, slots: slotsOf(a), seeds, caseId: flag(a, 'case'), budget, keep: a.flags.keep === true });
+  const { episodes, file } = await runSuite({ level, slots: slotsOf(a), seeds, caseId: flag(a, 'case'), budget, billing, keep: a.flags.keep === true });
   console.log(summary(episodes) + `\nresults: ${file}`);
   if (episodes.some((e) => !e.pass)) throw new Error('some cases did not pass');
 }

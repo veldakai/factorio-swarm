@@ -11,7 +11,8 @@ import type { Focus } from './filler.ts';
 import { ORDER_STOP, type Upkeep, type WatchSpec } from './upkeep.ts';
 import type { Waiter } from './wait.ts';
 import { DEATH_SLICE_MS, type DeathFact, type DeathWatch } from './death.ts';
-import { MODEL_BACK_LINE, MODEL_DOWN_LINE, MODEL_SPENT_LINE, WAITING_RESPAWN_LINE } from './chat-words.ts';
+import { MODEL_BACK_LINE, MODEL_DOWN_LINE, MODEL_SPENT_LINE, planSpentLine, WAITING_RESPAWN_LINE } from './chat-words.ts';
+import { PLAN_STOP } from '../../rig/src/plan-limit.ts';
 
 /** Stay mode, the model does not answer: waits before the next try (the last one repeats), and how long without a successful call before the run ends. */
 export const MODEL_BACKOFF_MS = [30_000, 60_000, 120_000];
@@ -227,7 +228,7 @@ export class Turns {
         const w = await d.waiter.waitFor({ reason: `the model refused (${detail})`, maxMs: REFUSAL_WAIT_MS, wakeOn: ['chat'] });
         return w.woke === 'killed' ? { kind: 'killed' } : { kind: 'capped', reason, detail };
       }
-      if (reason === 'budget') return this.broke(detail);
+      if (reason === 'budget') return this.broke(detail, out.resumeAtMs);
       if (reason === 'model_down' || (reason === 'model_error' && !first)) return this.outage(detail); // bad credentials still fail loudly at the start
     }
     return { kind: reason === 'budget' ? 'budget' : 'stopped', reason, detail };
@@ -258,13 +259,13 @@ export class Turns {
   }
 
   /**
-   * Stay mode, the hourly budget is spent: says so once in chat and waits, with the upkeep running, for as long as it takes. Chat does not end the wait:
+   * Stay mode, the hourly budget is spent or the plan has no room: says so once in chat and waits, with the upkeep running, for as long as it takes. Chat does not end the wait:
    * nothing could answer it. The line stays unread (the budget is checked before the chat is polled), so the first turn after the outage has it.
    */
-  private async broke(detail: string): Promise<Ending> {
-    const { d } = this;
-    if (!this.spent) { this.spent = true; await d.say(MODEL_SPENT_LINE); }
-    const w = await this.waitModel({ reason: `the hourly budget is spent (${detail})`, maxMs: BUDGET_WAIT_MS, wakeOn: [] });
+  private async broke(detail: string, untilMs: number | undefined): Promise<Ending> {
+    const { d } = this, plan = detail.startsWith(PLAN_STOP);
+    if (!this.spent) { this.spent = true; await d.say(plan && untilMs !== undefined ? planSpentLine(untilMs) : MODEL_SPENT_LINE); }
+    const w = await this.waitModel({ reason: `${plan ? 'the plan has no room' : 'the hourly budget is spent'} (${detail})`, maxMs: BUDGET_WAIT_MS, wakeOn: [] });
     return { kind: w.woke === 'killed' ? 'killed' : 'model_down' };
   }
 

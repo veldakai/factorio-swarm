@@ -1,8 +1,8 @@
 // swarm eval ab: the same milestone case on the same seeds and save, once without and once with one playbook, and a paired
-// summary per seed. Playbook changes are judged by this, not by one run. Costs money: --budget is required.
+// summary per seed. Playbook changes are judged by this, not by one run. Costs money: --budget and --billing are required.
 import { runSuite, type Episode } from './run.ts';
 import { loadCases, type MilestoneCase } from './schema.ts';
-import { checkBudget } from './milestone.ts';
+import { checkBudget, requireBilling } from './milestone.ts';
 
 export function variantsOf(base: string[], playbook: string): { off: string[]; on: string[] } {
   return { off: base.filter((p) => p !== playbook), on: base.includes(playbook) ? [...base] : [...base, playbook] };
@@ -40,8 +40,9 @@ export function pairedSummary(off: Episode[], on: Episode[]): string[] {
   return lines;
 }
 
-export async function runAb(o: { caseId: string; playbook: string; slots: string[]; seeds?: number[]; budget?: number; log?: (s: string) => void }): Promise<{ lines: string[]; off: Episode[]; on: Episode[] }> {
+export async function runAb(o: { caseId: string; playbook: string; slots: string[]; seeds?: number[]; budget?: number; billing?: string; log?: (s: string) => void }): Promise<{ lines: string[]; off: Episode[]; on: Episode[] }> {
   const log = o.log ?? console.log;
+  const billing = requireBilling(o.billing);
   const loaded = loadCases().find((l) => l.case.level === 'milestone' && l.case.id === o.caseId);
   if (!loaded) throw new Error(`no milestone case ${o.caseId}`);
   const c = loaded.case as MilestoneCase;
@@ -50,9 +51,9 @@ export async function runAb(o: { caseId: string; playbook: string; slots: string
   const expect = c.limits.expectUsd ?? c.limits.usd;
   const est = checkBudget(Array.from({ length: 2 * n }, () => ({ expectUsd: expect })), o.budget);
   log(`A/B ${c.id}: playbook ${o.playbook} off (${v.off.join(', ') || 'none'}) and on (${v.on.join(', ')}) on ${n} seed(s); estimate ${est.toFixed(2)} USD, budget ${o.budget} USD`);
-  const off = await runSuite({ level: 'milestone', slots: o.slots, seeds: o.seeds, caseId: c.id, budget: o.budget, playbooks: v.off, variant: 'off', log });
+  const off = await runSuite({ level: 'milestone', slots: o.slots, seeds: o.seeds, caseId: c.id, budget: o.budget, billing, playbooks: v.off, variant: 'off', log });
   const spent = off.episodes.reduce((t, e) => t + e.costUsd, 0);
-  const on = await runSuite({ level: 'milestone', slots: o.slots, seeds: o.seeds, caseId: c.id, budget: o.budget! - spent, playbooks: v.on, variant: 'on', log });
+  const on = await runSuite({ level: 'milestone', slots: o.slots, seeds: o.seeds, caseId: c.id, budget: o.budget! - spent, billing, playbooks: v.on, variant: 'on', log });
   const lines = pairedSummary(off.episodes, on.episodes);
   return { lines, off: off.episodes, on: on.episodes };
 }

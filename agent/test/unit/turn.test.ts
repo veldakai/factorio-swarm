@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Outcome } from '../../src/loop.ts';
-import { MODEL_BACK_LINE, MODEL_DOWN_LINE, MODEL_SPENT_LINE } from '../../src/chat-words.ts';
+import { MODEL_BACK_LINE, MODEL_DOWN_LINE, MODEL_SPENT_LINE, planSpentLine } from '../../src/chat-words.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import { BUDGET_WAIT_MS, MODEL_BACKOFF_MS, MODEL_DOWN_MAX_MS, MODEL_DOWN_MARK, MODEL_UP_MARK, REFUSAL_WAIT_MS, Turns, type TaskHooks, type TurnDeps, type TurnGoal } from '../../src/turn.ts';
 import { POLL_MS, Waiter } from '../../src/wait.ts';
@@ -187,6 +187,13 @@ test('spent budget: one line however long it lasts, waits of 120 s that chat doe
   spent = true;
   await s.turns.modelTurn('wake', 'go');
   assert.deepEqual(s.said.slice(2), [MODEL_SPENT_LINE], 'the next outage is said again');
+});
+
+test('no room in the plan: the chat line names the time, not the hour', async () => {
+  const untilMs = Date.now() + 3 * 3600_000, plan = { ...stop('budget'), detail: 'subscription: 50 % of the 5 h window is used; no calls until 18:00', resumeAtMs: untilMs } as Outcome;
+  const s = setup({ run: () => plan });
+  for (let i = 0; i < 2; i++) assert.equal((await s.turns.modelTurn('wake', 'go')).kind, 'model_down');
+  assert.deepEqual(s.said, [planSpentLine(untilMs)]);
 });
 
 test('a kill during the wait for a refusal, a budget or a model error ends the turn as killed, at the next poll', async () => {

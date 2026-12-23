@@ -9,7 +9,7 @@ import { clientRunning, loadClient } from '../client.ts';
 import { LOAD_FRACTION, NoRoomError, machine, openSlot, requireRoom, slotNames, watchLoad, type MapProfile, type Slot } from './slots.ts';
 import { readSeedSets, requireNotHeldOut, seedSetOf } from './seeds.ts';
 import { CALLS, loadCases, type ActionCase, type BehaviourCase, type Check, type Loaded, type MilestoneCase } from './schema.ts';
-import { AGENT_ENV_BLOCKED, BudgetGuard, attemptMilestone, checkBudget, type GoalRow } from './milestone.ts';
+import { AGENT_ENV_BLOCKED, BudgetGuard, attemptMilestone, checkBudget, requireBilling, type GoalRow } from './milestone.ts';
 import type { Threat } from './threat.ts';
 import { runBrain } from './brains.ts';
 import { resolveHandle, resolvePos, luaPos, type Ctx } from './ctx.ts';
@@ -148,7 +148,7 @@ function git(args: string[]): string {
   return spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', timeout: 10_000 }).stdout?.trim() ?? '';
 }
 
-export type SuiteOptions = { level: 'action' | 'behaviour' | 'milestone'; slots: string[]; seed?: number; seeds?: number[]; budget?: number; /** Replaces the case's playbooks (an A/B variant, named by variant). */ playbooks?: string[]; variant?: string; caseId?: string; keep?: boolean; viaGate?: boolean; log?: (line: string) => void };
+export type SuiteOptions = { level: 'action' | 'behaviour' | 'milestone'; slots: string[]; seed?: number; seeds?: number[]; budget?: number; /** Who pays (level milestone; required there): subscription or api. */ billing?: string; /** Replaces the case's playbooks (an A/B variant, named by variant). */ playbooks?: string[]; variant?: string; caseId?: string; keep?: boolean; viaGate?: boolean; log?: (line: string) => void };
 
 /** The seeds a case runs on: the --seed given, the chosen dev seeds, or its own list. Level 1 runs on the one seed of the slot. */
 export function seedsFor(c: ActionCase | BehaviourCase | MilestoneCase, override: number[] | undefined): (number | undefined)[] {
@@ -166,6 +166,7 @@ export function seedsFor(c: ActionCase | BehaviourCase | MilestoneCase, override
  *  a case that fails is rerun twice. Returns the episodes and the results file. */
 export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; file: string; suite: string }> {
   const log = o.log ?? console.log;
+  const billing = o.level === 'milestone' ? requireBilling(o.billing) : undefined;
   const removed = stripRconEnv();
   if (removed.length) log(`note: removed ${removed.join(', ')} from this process's environment`);
   const cases = loadCases().map((l) => l).filter((l): l is Loaded & { case: ActionCase | BehaviourCase | MilestoneCase } => l.case.level === o.level && (!o.caseId || l.case.id === o.caseId));
@@ -189,7 +190,7 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
   if (o.level === 'milestone') { // money: refuse before anything starts
     const jobs = [...bySeed.values()].flatMap((j) => j.list.map((l) => { const c = l.case as MilestoneCase; return { expectUsd: c.limits.expectUsd ?? c.limits.usd }; }));
     const est = checkBudget(jobs, o.budget);
-    log(`estimated cost ${est.toFixed(2)} USD for ${jobs.length} episode(s), budget ${o.budget} USD`);
+    log(`estimated cost ${est.toFixed(2)} USD for ${jobs.length} episode(s), budget ${o.budget} USD, billing ${billing}`);
   }
   // Pre-flight: refuse before anything starts when the machine cannot take the clients this run will add (one seed per slot at a time).
   const used = o.slots.slice(0, Math.max(1, queue.length));
@@ -222,7 +223,7 @@ export async function runSuite(o: SuiteOptions): Promise<{ episodes: Episode[]; 
             const startedAt = new Date().toISOString();
             const commit = git(['rev-parse', '--short', 'HEAD']), dirty = git(['status', '--porcelain']).length > 0; // the code this episode runs on
             const m0 = machine(), watch = watchLoad();
-            const r = await attemptMilestone(slot, o.playbooks ? { ...mc, agents: [{ ...mc.agents[0], playbooks: o.playbooks }] } : mc, log);
+            const r = await attemptMilestone(slot, o.playbooks ? { ...mc, agents: [{ ...mc.agents[0], playbooks: o.playbooks }] } : mc, billing!, log);
             const load = loadFacts(m0, watch.stop());
             actual = r.costUsd;
             const verdict: Verdict = r.infra ? 'infra' : r.pass ? 'pass' : 'fail';

@@ -19,6 +19,8 @@ const PREFIX = 'mcp__g__';
 const STRUCTURED = 'StructuredOutput';
 /** A process nobody called for this long is ended: its prompt cache (5 minutes) is cold, so starting anew with the history costs the same. */
 const IDLE_MS = 10 * 60_000;
+/** The program reports the plan's usage just after an answer; a process with no further question is kept this long for it. */
+const REPORT_WAIT_MS = 1000;
 /** The program reads a text on its input before it sees the last tool result, which starts the next request. */
 const TEXT_FIRST_MS = 30;
 
@@ -26,6 +28,8 @@ export type CliOptions = {
   model: string;
   login: Pick<ClaudeLogin, 'env' | 'command' | 'prepare'>;
   limit?: Pick<PlanLimit, 'hold' | 'note' | 'paceMs' | 'answered'>;
+  /** In the names of the temporary directories, so that the next start of this agent finds what a killed one left. */
+  agent?: string;
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   maxTokens?: number;
   /** One answer: from the request to its end. */
@@ -55,6 +59,19 @@ type Ev = { type?: string; subtype?: string; apiKeySource?: string; tools?: stri
   rate_limit_info?: RateLimitInfo; message?: { id?: string; model?: string; content?: Block[] }; event?: { type?: string; message?: { id: string; model: string; usage?: RawUsage }; delta?: { stop_reason?: string; stop_details?: ModelResponse['stopDetails'] }; usage?: RawUsage } };
 type RawUsage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
 
+const TEMP = 'swarm-claude-';
+const tempPrefix = (agent: string | undefined): string => `${TEMP}${agent ? `${agent}-` : ''}${process.pid}-`;
+const running = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
+/** Removes the temporary directories of this agent whose process is gone (it was killed). Those of other agents and of a run that is still going stay. */
+export function clearTemp(agent: string, root: string = os.tmpdir()): string[] {
+  const gone = fs.readdirSync(root).filter((d) => {
+    const m = d.startsWith(`${TEMP}${agent}-`) ? /^(\d+)-[A-Za-z0-9]{6}$/.exec(d.slice(TEMP.length + agent.length + 1)) : null;
+    return m !== null && !running(Number(m[1]));
+  });
+  for (const d of gone) fs.rmSync(path.join(root, d), { recursive: true, force: true });
+  return gone;
+}
+
 const blocksOf = (m: Message): Block[] => (typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content);
 const resultText = (c: unknown): string => (typeof c === 'string' ? c : JSON.stringify(c));
 
@@ -76,6 +93,9 @@ class Conversation {
   private quiet?: () => void; // a message that asks for no answer was taken
   /** The last answer ended the turn: its result line is still to come, perhaps after the next question went out. */
   private closing = false;
+  /** The usage report of the last answer was seen; leaving: no more questions, the process waits only for that report. */
+  private reported = false;
+  private leaving = false;
   private stderr = '';
   private idle?: ReturnType<typeof setTimeout>;
 
@@ -109,7 +129,7 @@ class Conversation {
   static async start(o: CliOptions, s: Start, key = ''): Promise<Conversation> {
     try { await o.login.prepare(); } catch (e) { throw new ModelError('auth', (e as Error).message); }
     const mcp = s.tools.length ? await GameMcp.open(s.tools) : undefined;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-claude-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), tempPrefix(o.agent)));
     try { return new Conversation(o, s, key, dir, mcp); } catch (e) { mcp?.close(); fs.rmSync(dir, { recursive: true, force: true }); throw e; }
   }
 
@@ -128,6 +148,16 @@ class Conversation {
     this.quiet?.();
   }
 
+  /** No more questions: ends the process as soon as it has reported the plan's usage, at the latest after REPORT_WAIT_MS. Nobody waits for this. */
+  retire(): void {
+    if (this.dead) return;
+    if (this.reported) return this.end();
+    this.leaving = true;
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => this.end(), REPORT_WAIT_MS);
+    this.idle.unref(); // at the end of the run the exit hook ends the process
+  }
+
   private put(o: object): void { this.child.stdin.write(JSON.stringify(o) + '\n'); }
   private user(content: Block[], quiet = false): void { this.put({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: '', ...(quiet ? { shouldQuery: false } : {}) }); }
 
@@ -141,7 +171,9 @@ class Conversation {
       const have = (e.tools ?? []).filter((t) => t.startsWith(PREFIX)).length;
       if (have !== this.tools) return this.end(new ModelError('connection', `claude has ${have} of the ${this.tools} game tools`));
     } else if (e.type === 'rate_limit_event' && e.rate_limit_info) {
-      try { this.o.limit?.note(e.rate_limit_info); } catch { /* the next event says it again */ }
+      try { this.o.limit?.note(e.rate_limit_info, this.o.model); } catch (x) { console.error(`the plan's usage could not be kept: ${(x as Error).message.slice(0, 160)}`); }
+      this.reported = true;
+      if (this.leaving) this.end();
     } else if (e.type === 'stream_event') this.stream(e.event!);
     else if (e.type === 'assistant') {
       if (e.error) return this.end(new ModelError(KINDS[e.error] ?? 'unknown', String(blocksOf({ role: 'assistant', content: e.message?.content ?? [] })[0]?.text ?? e.error).slice(0, 300)));
@@ -206,6 +238,7 @@ class Conversation {
     const more = messages.slice(this.known.length).filter((m) => m.role === 'user').flatMap(blocksOf);
     const results = this.open.length ? more.filter((b) => b.type === 'tool_result') : [];
     const rest = this.open.length ? more.filter((b) => b.type !== 'tool_result') : more;
+    this.reported = false;
     return new Promise<ModelResponse>((ok, bad) => {
       if (this.dead) return bad(this.dead);
       const abort = () => this.end(new ModelError('aborted', 'the call was aborted'));
@@ -235,7 +268,7 @@ class Conversation {
 
 /** A call the plan has no room for fails here, before anything is sent. */
 function refuseOverLimit(o: CliOptions): void {
-  const stop = o.limit?.hold();
+  const stop = o.limit?.hold(o.model);
   if (stop) throw new ModelError('rate_limit', stop.reason);
 }
 
@@ -310,5 +343,5 @@ export async function askJson(o: CliOptions & { think?: boolean }, q: { system: 
     const typed = r.content.find((b) => b.type === 'tool_use' && b.name === STRUCTURED);
     const text = typed ? JSON.stringify(typed.input) : r.content.filter((b) => b.type === 'text').map((b) => String(b.text)).join('');
     return { text, usage: r.usage, model: r.model, stopReason: typed ? 'end_turn' : r.stopReason, ...(r.stopDetails ? { stopDetails: r.stopDetails } : {}) };
-  } finally { talk.end(); }
+  } finally { talk.retire(); }
 }
