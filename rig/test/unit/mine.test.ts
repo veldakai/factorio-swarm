@@ -1,7 +1,7 @@
 // Unit: the build_mine planner on drawn patches.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { entriesOf, planMine, sampleTiles, type MinePlan, type MineSurvey, type Stand } from '../../src/routines/mine.ts';
+import { chooseMine, entriesOf, planMine, sampleTiles, shortNote, type MinePlan, type MineSurvey, type Stand } from '../../src/routines/mine.ts';
 import { groundOf, TAKEN } from '../../src/routines/belt-route.ts';
 
 const IRON = 'iron-ore';
@@ -257,4 +257,50 @@ test('after an attack: 20 of 30 drills, 38 belts and 6 poles gone, the output be
   completes(p, entriesOf(p).filter((e) => !start.has(e)), 'start destroyed, joining poles stand');
   const eastGone = new Set([...[...p.drills].sort((a, b) => b.x - a.x).slice(0, 20), ...p.poles.slice(-6)]);
   completes(p, entriesOf(p).filter((e) => !eastGone.has(e)), 'east destroyed');
+});
+
+/** A first call's plan as it is remembered. */
+const first = (drills: number) => {
+  const w = survey([[IRON, long]]);
+  w.amounts = sampled(() => 5000);
+  const r = chooseMine(w, { ...wish, drills });
+  assert.ok(r.ok && r.mine === 'new');
+  return { plan: r.plan, completes: r.completes };
+};
+const again = (saved: ReturnType<typeof first>, standing: MinePlan['drills'], drills: number) => {
+  const r = chooseMine(withStanding(long, stood(saved.plan, standing), () => 5000), { ...wish, drills }, saved);
+  assert.ok(r.ok, r.ok ? '' : r.reason);
+  return r;
+};
+
+test('the same call again after a stop builds exactly its first plan', () => {
+  const saved = first(30), p = saved.plan;
+  const stops = { '10 belts': p.belts.slice(0, 10), 'in the drills': [...p.belts, ...p.drills.slice(0, 13)], 'before the poles': [...p.belts, ...p.drills], 'nothing built': [] };
+  for (const [what, standing] of Object.entries(stops)) {
+    const r = again(saved, standing, 30);
+    assert.equal(r.mine, 'same', what);
+    assert.deepEqual(entriesOf(r.plan), entriesOf(p), what);
+    assert.equal(r.plan.standing, standing.length, what);
+  }
+});
+
+test('a finished mine of 23 drills, called again, adds nothing', () => {
+  for (const n of [23, 25]) {
+    const saved = first(n), r = again(saved, entriesOf(saved.plan), n);
+    assert.equal(r.plan.drills.length, n);
+    assert.equal(r.plan.standing, entriesOf(r.plan).length);
+  }
+});
+
+test('a remembered plan is dropped only when nothing of it stands and something else is there', () => {
+  const saved = first(14), d = saved.plan.drills[0];
+  const other: Stand = { name: 'stone-furnace', type: 'furnace', x: d.x, y: d.y, direction: null };
+  const r = chooseMine(survey([[IRON, long]], [], [other]), wish, saved);
+  assert.ok(r.ok && r.mine === 'new');
+});
+
+test('a mine smaller than asked says asked, standing, missing and why', () => {
+  const { plan } = first(14);
+  assert.equal(shortNote(14, plan, 14, false), null);
+  assert.match(shortNote(30, plan, 6, true)!, /asked for 30 drills, 6 stand, 24 missing: .*only 14/);
 });

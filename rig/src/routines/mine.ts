@@ -485,6 +485,49 @@ for _, e in ipairs(P.surface.find_entities_filtered{area = {{A.x1, A.y1}, {A.x2,
 end
 return helpers.table_to_json(out)`;
 
+// ---------- which plan ----------
+
+/** What a call keeps of its plan, so that the same call again builds exactly that. completes: it was an unfinished mine that stood. */
+export type SavedMine = { plan: MinePlan; completes: boolean };
+export type Choice = { ok: true; plan: MinePlan; mine: MineCase; completes: boolean } | { ok: false; reason: string };
+
+/** The parts of a saved plan that stand now, when it still holds: any of them stands, or nothing else is built on its tiles. */
+function standingOf(entities: Stand[], plan: MinePlan): number | null {
+  const real = entities.filter((e) => e.type !== 'entity-ghost');
+  const n = entriesOf(plan).filter((p) => real.some((e) => e.name === p.name && e.x === p.x && e.y === p.y
+    && (!p.direction || e.direction === p.direction) && (!p.underground || e.underground === p.underground))).length;
+  if (n) return n;
+  const taken = under(real.map((e) => ({ name: e.name, x: e.x, y: e.y, x1: e.x - (e.name === DRILL ? 1.4 : 0.4), y1: e.y - (e.name === DRILL ? 1.4 : 0.4), x2: e.x + (e.name === DRILL ? 1.4 : 0.4), y2: e.y + (e.name === DRILL ? 1.4 : 0.4) })), entriesOf(plan));
+  return taken.length ? null : 0;
+}
+
+/**
+ * The same call again builds the plan it made before, part for part. Else an unfinished mine of this ore and output side comes first,
+ * whatever the call asks for; else a new one is planned.
+ */
+export function chooseMine(seen: MineSurvey, o: MineWish, saved?: SavedMine): Choice {
+  const standing = saved ? standingOf(seen.entities, saved.plan) : null;
+  if (saved && standing !== null) {
+    const had = new Set(saved.plan.drills.map((d) => key(d.x, d.y))), patch = patchOf(seen.ore, o.ore, o.at);
+    const others = seen.entities.filter((e) => e.name === DRILL && e.type !== 'entity-ghost' && !had.has(key(e.x, e.y))
+      && [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => patch?.has(key(Math.floor(e.x) + dx, Math.floor(e.y) + dy))))).length;
+    return { ok: true, plan: { ...saved.plan, standing, others, notes: [...saved.plan.notes] }, mine: 'same', completes: saved.completes };
+  }
+  const rest = planMine(seen, { ...o, finish: true });
+  if (rest.ok) return { ok: true, plan: rest.plan, mine: 'completed', completes: true };
+  const fresh = planMine(seen, o);
+  return fresh.ok ? { ok: true, plan: fresh.plan, mine: 'new', completes: false } : fresh;
+}
+
+/** Said whenever a mine holds fewer drills than the call asks for. */
+export function shortNote(asked: number, plan: MinePlan, standing: number, completes: boolean): string | null {
+  const places = plan.drills.length;
+  if (places >= asked) return null;
+  const why = completes ? `this mine was completed from the unfinished one that stood, which has places for only ${places}`
+    : `only ${places} drill places could be planned on this patch`;
+  return `asked for ${asked} drills, ${standing} stand, ${asked - standing} missing: ${why}`;
+}
+
 // ---------- the routine ----------
 
 /** A tree or rock: its place and the box it takes up. */
@@ -521,7 +564,14 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
   const deadline = started + (o.maxSeconds ?? MINE_SECONDS) * 1000;
   const b: Built = { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
   const sum: MineSummary = { needs: {}, missing: {}, placed: b.placed, cleared: b.cleared, already: 0, failed: b.failed, built: [], notes: [], seconds: 0 };
-  const done = () => { sum.already = b.already; sum.seconds = Math.round((now() - started) / 100) / 10; return sum; };
+  /** Set once there is a plan: the note on a mine smaller than asked, with what stands at the end of the call. */
+  let short: (() => string | null) | undefined;
+  const done = () => {
+    sum.already = b.already; sum.seconds = Math.round((now() - started) / 100) / 10;
+    const note = short?.();
+    if (note && !sum.notes.includes(note)) sum.notes.unshift(note);
+    return sum;
+  };
   const fail = (reason: string): MineResult => ({ ok: false, reason, ...done() });
   const stopped = (why: StopReason): MineResult => ({ ok: true, interrupted: why, next: `${STOP_WORDS[why]}: ${AGAIN}`, ...done() });
 
@@ -543,24 +593,16 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
     const patch = patchOf(ore, o.ore, o.at);
     const amounts = patch ? await hoverAmounts(patch, entities, nature) : { seen: [], failed: 0 };
     if (signal?.aborted) return stopped(stopReason(signal)!);
-    // What an earlier call with the same arguments planned, if any of it stands: that mine is completed.
     const memo = `${o.ore}|${Math.round(o.at.x)},${Math.round(o.at.y)}|${o.side}|${o.drills}|${o.to ? at(o.to) : ''}`;
-    const old = h.looks.memory.recall<string[]>('mine', memo, { tick: 0, wall: 0 })?.value;
+    const saved = h.looks.memory.recall<SavedMine>('mine', memo, { tick: 0, wall: 0 })?.value;
     const stoodDrills = new Set(entities.filter((e) => e.name === DRILL).map((e) => key(e.x, e.y)));
-    const mineSet = old?.some((k) => stoodDrills.has(k)) ? new Set(old) : undefined;
-    const survey: MineSurvey = { ground: gr, ore, entities, amounts: amounts.seen };
-    // An unfinished mine comes first, whatever this call asks for; the same call again knows its own drills best.
-    let planned = mineSet ? planMine(survey, { ...o, mine: mineSet }) : undefined;
-    let which: MineCase = 'same';
-    if (!planned?.ok || entriesOf(planned.plan).length === planned.plan.standing) {
-      const rest = planMine(survey, { ...o, mine: mineSet, finish: true });
-      if (rest.ok) { planned = rest; which = 'completed'; }
-      else if (planned?.ok) planned.plan.notes.push(...(rest.notes ?? []));
-    }
-    if (!planned) { planned = planMine(survey, o); which = 'new'; }
+    const planned = chooseMine({ ground: gr, ore, entities, amounts: amounts.seen }, o, saved);
     if (!planned.ok) return fail(planned.reason);
-    const plan = planned.plan, all = entriesOf(plan);
+    const { plan, completes, mine: which } = planned, all = entriesOf(plan);
+    // Kept as planned: the notes added below are of this call only.
+    const keep: SavedMine = { plan: { ...plan, notes: [...plan.notes] }, completes };
     sum.mine = which;
+    short = () => shortNote(o.drills, plan, plan.drills.filter((e) => stoodDrills.has(key(e.x, e.y))).length + (b.placed[DRILL] ?? 0), completes);
     if (which === 'completed') plan.notes.unshift('an unfinished mine of this ore and output side stands: it is completed, no new one is started');
     if (patch && !amounts.seen.length) plan.notes.push('the amount of no ore tile could be read: rows are ranked by ore tiles and none is left out as dry');
     else if (amounts.failed) plan.notes.push(`${amounts.failed} of ${amounts.failed + amounts.seen.length} sample tiles showed no amount`);
@@ -573,7 +615,7 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
     if (o.dryRun) return { ok: true, ...done() };
     if (Object.keys(sum.missing).length) return fail(`not started: the bag is short of ${said(sum.missing)}`);
 
-    h.looks.memory.remember('mine', memo, plan.drills.map((e) => key(e.x, e.y)), { tick: (await h.self()).tick, wall: now() });
+    h.looks.memory.remember('mine', memo, keep, { tick: (await h.self()).tick, wall: now() });
 
     // ----- 2. clear the trees and rocks under the plan, then build: the belts first, so no drill drops on the ground -----
     const trouble = await clear(under(nature, toBuild, CLEAR_MARGIN));

@@ -355,7 +355,8 @@ ore patch, with one output belt.
 | Drills | only with the ore under their 5x5 area and no other resource there; rows with the most ore first; a row that would run dry within 30 minutes is left out, and the result says so |
 | Unfinished first | a standing mine of the same ore and output side that lacks something is completed, whatever start point or number is given: a belt under a drill, a drill beside a trunk belt (one with under 900 ore below it is named, not built; with no amount read, one odd place is only named), a pole over a drill or in the pole network. The standing splitter and the north turns say how far the rows went, so a mine destroyed in an attack is rebuilt. The result's `mine` is `completed`, `same` or `new` |
 | Limit | a far end with no drill, belt or joining pole left is rebuilt only by the same call in the same process (it remembers its drills) |
-| Number | `drills` is the number of drills of a new mine; drills already standing on the patch are not counted. The same call again (same arguments) counts its own drills and only checks a finished mine. That is remembered by the agent's process: after a restart it plans a new one |
+| Number | `drills` is the number of drills of a new mine; drills already standing on the patch are not counted. A mine with fewer drill places than asked says so first in `notes`: asked, standing, missing and why |
+| Same call again | the same arguments reuse the whole plan (belts, drills, poles) while any part of it stands, or while nothing else is built on its place: nothing is moved or added, and a finished mine is only checked. The plan is remembered by the agent's process: after a restart it plans anew |
 | Trees and rocks | those on or within 1.5 tiles of a part are mined first |
 | Time | when it ends, the result is ok with `next`; the same call goes on |
 | Poles | small poles in a row beyond the drills, one joining pole at the far end of each trunk |
