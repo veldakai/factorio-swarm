@@ -375,7 +375,7 @@
           "title": "A fight walks up to the enemy and shoots, it never stands still",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reproducing the standing fight"
+          "note": "review 7a61b3d: cause proof, old/new live, safety"
         },
         {
           "id": "loss-details",
@@ -390,6 +390,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "build_plan refuses belts feeding a standing belt"
+        },
+        {
+          "id": "nest-aim",
+          "title": "Clearing a nest aims at far enemies too",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "share fight aim with clear-nest"
         }
       ]
     },
@@ -1147,7 +1154,7 @@
           "title": "One call builds a mine: drills along belts on a patch, track play, stage s2",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review fix: finish an unfinished mine first; shorter look"
+          "note": "live check of 715bb28 mine completion"
         }
       ]
     },

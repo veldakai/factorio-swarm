@@ -870,3 +870,8 @@
 {"at":"2026-12-23T02:06:01.403Z","item":"team-answers","phase":"accepted"}
 {"at":"2026-12-23T02:09:57.454Z","item":"upkeep-near","phase":"accepted"}
 {"at":"2026-12-23T02:10:12.978Z","item":"plan-feeds","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"build_plan refuses belts feeding a standing belt"}
+{"at":"2026-12-23T02:10:41.497Z","item":"fight-still","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed 7a61b3d; awaiting review"}
+{"at":"2026-12-23T02:11:10.127Z","item":"nest-aim","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"share fight aim with clear-nest"}
+{"at":"2026-12-23T02:11:14.311Z","item":"fight-still","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 7a61b3d: cause proof, old/new live, safety"}
+{"at":"2026-12-23T02:12:17.646Z","item":"build-mine","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes landed 16197ce..1f1d39d, awaiting review"}
+{"at":"2026-12-23T02:12:33.965Z","item":"build-mine","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"live check of 715bb28 mine completion"}
