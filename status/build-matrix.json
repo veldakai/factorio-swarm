@@ -568,7 +568,7 @@
           "title": "Build on a space platform from the ground",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fixing review findings of a907382 and 36d2e42"
+          "note": "review of 99c2afb..23fe407"
         },
         {
           "id": "lead-tools",
@@ -691,6 +691,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "limit_chest tool: red X by mouse, read back"
+        },
+        {
+          "id": "long-orders",
+          "title": "An order of the lead stays in one piece",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "orders up to 900 characters, first line in lists"
         }
       ]
     },

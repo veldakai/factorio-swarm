@@ -1124,3 +1124,5 @@
 {"at":"2026-12-23T09:52:45.520Z","item":"turret-ammo-slots","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings: load gun outside fight, shoot first, clear cursor on stop, full bag hand-out"}
 {"at":"2026-12-23T09:56:32.020Z","item":"play-tool-faults-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review findings: stamp failure tick, player/lead retries of resting ghosts, empty open_entity name"}
 {"at":"2026-12-23T09:56:52.932Z","item":"chest-limit","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"limit_chest tool: red X by mouse, read back"}
+{"at":"2026-12-23T09:58:10.098Z","item":"platform-build","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 99c2afb..23fe407"}
+{"at":"2026-12-23T09:58:29.167Z","item":"long-orders","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"orders up to 900 characters, first line in lists"}
