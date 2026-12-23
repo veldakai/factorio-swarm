@@ -5,7 +5,8 @@ import { loose, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
 
 const FORM = '{"name": "crusher", "x": -6, "y": -2.5}';
-const OPTIONAL = ['direction', 'recipe', 'w', 'h', 'filters'];
+const OPTIONAL = ['direction', 'recipe', 'w', 'h', 'filters', 'modules', 'remove'];
+const names = (v: unknown): boolean => Array.isArray(v) && v.every((n) => typeof n === 'string' && n);
 const unjson = (v: unknown): unknown => {
   if (typeof v !== 'string') return v;
   try { return JSON.parse(v); } catch { return v; }
@@ -20,10 +21,12 @@ export function planRows(given: unknown): { rows: Entry[] } | { error: string } 
     // An optional field sent as null is not given.
     const e = (typeof given === 'object' && given !== null && !Array.isArray(given) ? Object.fromEntries(Object.entries(given).filter(([n, x]) => x !== null || !OPTIONAL.includes(n))) : given) as Entry;
     if (typeof e?.filters === 'string') e.filters = unjson(e.filters) as string[];
+    if (typeof e?.modules === 'string') e.modules = unjson(e.modules) as string[];
     const ok = typeof e === 'object' && e !== null && typeof e.name === 'string' && Number.isFinite(e.x) && Number.isFinite(e.y)
       && [e.w, e.h].every((n) => n === undefined || Number.isFinite(n)) && (e.recipe === undefined || typeof e.recipe === 'string')
-      && (e.filters === undefined || (Array.isArray(e.filters) && e.filters.length >= 1 && e.filters.length <= MAX_FILTERS && e.filters.every((n) => typeof n === 'string' && n)));
-    if (!ok) return { error: `entities row ${k + 1} is wrong, nothing was placed: each row is an object like ${FORM} (x, y, w, h are numbers, name and recipe are text, filters is a list of 1 to ${MAX_FILTERS} item names)` };
+      && (e.filters === undefined || (names(e.filters) && e.filters.length >= 1 && e.filters.length <= MAX_FILTERS))
+      && (e.modules === undefined || names(e.modules)) && (e.remove === undefined || typeof e.remove === 'boolean');
+    if (!ok) return { error: `entities row ${k + 1} is wrong, nothing was placed: each row is an object like ${FORM} (x, y, w, h are numbers, name and recipe are text, filters is a list of 1 to ${MAX_FILTERS} item names, modules a list of module names, remove true or false)` };
     rows.push(e);
   }
   return { rows };
@@ -32,7 +35,7 @@ export function planRows(given: unknown): { rows: Entry[] } | { error: string } 
 export const platformTool = (watch: Tool['watch'], build: typeof platformBuild = platformBuild): Tool => ({
   name: 'platform_build',
   description:
-    'Look at or build on your space platform from the ground (remote view): ghosts of foundation and machines, which the hub builds from what rockets brought; ' +
+    'Look at or build on your space platform from the ground (remote view): ghosts of foundation and machines, which the hub builds from what rockets brought; also upgrades, modules, removal; ' +
     'says what is placed and what is still to be launched. dry_run true only looks. Layout and steps: playbook rocket-and-platform.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['platform', 'entities', 'dry_run'],
@@ -43,12 +46,14 @@ export const platformTool = (watch: Tool['watch'], build: typeof platformBuild =
         items: {
           type: 'object', additionalProperties: false, required: ['name', 'x', 'y'],
           properties: {
-            name: { type: 'string', description: 'e.g. crusher' },
+            name: { type: 'string', description: 'e.g. crusher. A better machine over the one that stands is an upgrade.' },
             x: { type: 'number', description: 'Middle of an entity; west tile of a foundation rectangle.' },
             y: { type: 'number', description: 'Middle; north tile for foundation.' },
             direction: { type: 'string', enum: ['north', 'east', 'south', 'west'], description: 'Game direction.' },
             recipe: { type: 'string', description: 'Crusher, assembler.' },
             filters: { type: 'array', items: { type: 'string' }, description: 'Inserter: takes only these 1 to 5 items. Needed when it throws from the hub into space.' },
+            modules: { type: 'array', items: { type: 'string' }, description: 'One name per module slot, e.g. speed-module.' },
+            remove: { type: 'boolean', description: 'true: take the thing of this name here away.' },
             w: { type: 'integer', description: 'Foundation only.' },
             h: { type: 'integer', description: 'Foundation only.' },
           },

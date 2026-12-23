@@ -23,7 +23,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `launch_rocket` | 1 | working: a rocket from parts and starter pack to a platform in orbit, and cargo to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
-| `platform_build` | 2 | working: foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view (live tested, 2.1.28); see [platform_build](#platform_build) |
+| `platform_build` | 3 | working: foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
@@ -902,7 +902,7 @@ ground; the hub builds them from its stock. Plans for it: [rocket-and-platform](
 | Input | Meaning |
 |---|---|
 | `platform` | its name; may be left out when there is one |
-| `entities` | `{name, x, y, direction?, recipe?, filters?, w?, h?}`; x, y in tiles from the hub's middle (y south). An entity: its middle. Foundation: the north-west tile of a w by h rectangle. `filters`: 1 to 5 items, the only ones an inserter takes. An optional field that is null counts as not given |
+| `entities` | `{name, x, y, direction?, recipe?, filters?, modules?, remove?, w?, h?}`; x, y in tiles from the hub's middle (y south). An entity: its middle. Foundation: the north-west tile of a w by h rectangle. `filters`: 1 to 5 items, the only ones an inserter takes. `modules`: one name per slot, at most the machine's slots. `remove` true: take the thing of that name on that tile away. An optional field that is null counts as not given |
 | `dry_run` | only look; also what happens with no entities |
 
 Result: the foundation, what stands, open ghosts, `not_placed` (parts of the plan that are neither built nor a ghost), the hub's
@@ -912,6 +912,17 @@ as far as it reaches: a collector whose foundation is not built yet is left for 
 cursor is on the hub, and remembered for 20 s. A machine that lacks the recipe asked for is named as open in `next`. A ghost
 that was not taken into the hand is tried up to three times. `stands` and `ghosts` show the filter icons of inserters (at most 4, in
 alt mode); `filters` says those of the plan's inserters after setting them.
+
+Upgrades, modules and removals, each named in `changes` (with `dry_run` as "would be"):
+
+| Row | Behaviour |
+|---|---|
+| A better machine where a lesser one stands (the game's own upgrade steps, same size) | the upgrade is ordered; the hub carries it out with the item, the recipe stays. Without the item it is in `send` |
+| A lesser machine where a better one stands, or its ghost | left as it is, so an older plan undoes nothing |
+| A better machine over the ghost of a lesser one | refused: remove the ghost first |
+| `modules` | ordered slot by slot, empty slots first; modules that are in or ordered count. With the upgrade in the hub one call does both; else the old machine's slots get theirs (they stay through the upgrade) and `next` says to call again |
+| `remove` | first of all, so another row may use the place. Another name there: nothing is done. An empty place counts as done. Not for foundation or the hub |
+| An inserter's upgrade that could throw the hub into space while it turns | refused: remove it first |
 
 An inserter that takes from the hub and drops where there is no foundation and no thing (built, ghost or in the plan) throws
 items into space: the way to get rid of surplus chunks. It is guarded, since without a filter it would empty the hub:
@@ -945,7 +956,9 @@ read. The alert and health looks run twice a second. Outside this tool the agent
 | Recipe | click the ghost or the machine with an empty hand: the recipe picker opens |
 | Filters | click the ghost or the inserter with an empty hand: the inserter window opens, also for a ghost, and stays open when the hub builds it. Three items took about 5 s |
 | Time to build | with the item in the hub a ghost was built 0.6 s later: too soon to filter it |
-| Remove a ghost | hold the right button on it; a short click does nothing |
+| Remove a ghost or a machine | hold the right button on it; a short click does nothing. The hub takes a machine at once; a full hub leaves it marked until there is room. An inserter that fed it then takes a handful more out of the hub (it drops one item on the floor) |
+| Upgrade | click with the better machine's ghost: marked at once, built within 2 s when the hub holds the item, the old machine goes into the hub. An inserter turns at once to where the ghost faces (the call turns it back). On a ghost the click does nothing |
+| Modules | a module's ghost in the hand, click the machine: its window opens; each click on a module slot orders one, also over another order. Right click takes no order back. A machine without a recipe shows no slots |
 | Cargo bay | an inserter beside it takes nothing from the hub |
 | Collector | 3 x 3, two rows on foundation and the row it faces over empty space, nothing beyond it |
 | Not allowed | what needs gravity (chests) |
@@ -957,7 +970,7 @@ read. The alert and health looks run twice a second. Outside this tool the agent
 | Any end, also a stop or an error | windows closed, ghost hand emptied, remote view left |
 | A stop (attack, urgent order, chat) during a wait | the wait ends at once |
 | The process is killed mid-call | the client stays in the remote view; `close_map` leaves it, and an agent's start closes it (`Player.ready`) |
-| Removing what is built, logistic requests | not done |
+| Removing foundation, taking back an upgrade order, logistic requests | not done |
 
 ## orbital_drop
 

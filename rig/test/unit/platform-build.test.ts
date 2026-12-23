@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fitZoom, floorBuilt, misfits, needs, normalize, platformBuild, runs, shipping, snap, filtersShown, spills, throwers, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
+import { fitZoom, floorBuilt, misfits, moduleSteps, overStanding, riskyTurns, toRemove, needs, normalize, platformBuild, runs, shipping, snap, filtersShown, spills, throwers, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
 import { ATTACK_GAP } from '../../src/routines/platform-view.ts';
 import { stoppable } from '../../src/cancel.ts';
 import { DANGER, ALERT_TILES, type Proto, type Surface } from '../../src/routines/platform-look.ts';
@@ -14,6 +14,8 @@ const PROTOS = new Map([
   proto(FOUNDATION, 1, 1, { tile: true }), proto('crusher', 2, 3, { weight: 100000 }), proto('inserter', 1, 1, { reach: { pick: [0, -1], drop: [0, 1.2] } }),
   proto('long-handed-inserter', 1, 1, { reach: { pick: [0, -2], drop: [0, 2.2] } }),
   proto('asteroid-collector', 3, 3, { collector: true, weight: 100000 }), proto('iron-chest', 1, 1, { refused: 'gravity 0' }),
+  proto('assembling-machine-1', 3, 3, { better: ['assembling-machine-2', 'assembling-machine-3'] }), proto('assembling-machine-2', 3, 3, { slots: 2, better: ['assembling-machine-3'] }), proto('assembling-machine-3', 3, 3, { slots: 4 }),
+  proto('burner-inserter', 1, 1, { reach: { pick: [0, -1], drop: [0, 1.2] }, better: ['inserter'] }), proto('speed-module', 0, 0, { module: true }),
 ]);
 const floor = (x0: number, y0: number, x1: number, y1: number): [number, number][] =>
   Array.from({ length: (x1 - x0 + 1) * (y1 - y0 + 1) }, (_, i) => [x0 + (i % (x1 - x0 + 1)), y0 + Math.floor(i / (x1 - x0 + 1))]);
@@ -69,19 +71,19 @@ test('the zoom keeps the plan clear of the side panels and the hotbar', () => {
 const WALL = { key: 'entity_under_attack 5 0', d: 5, fresh: true };
 
 /** A game that answers the reads by their Lua, with a remote view that opens on M, a cursor that selects the hub and a ghost cursor. */
-type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; free?: number; builds?: boolean; hand?: string; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
+type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; free?: number; builds?: boolean; hand?: string; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean; full?: boolean; blind?: boolean };
 function fake(o: FakeOptions = {}) {
   const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false, window: null as Surface['things'][number] | null };
   const things = o.things ?? [];
   const sent: string[] = [];
   // The camera of the remote view, in tiles; a drag of d points moves it d / 16 tiles the other way.
   const camera = { ...(o.camera ?? { x: 0, y: 0 }) };
-  let held: { x: number; y: number } | null = null, at = { x: 0, y: 0 };
+  let pressed = false, held: { x: number; y: number } | null = null, at = { x: 0, y: 0 };
   const drag = (steps: { op: string; x?: number; y?: number; down?: boolean }[]) => {
     for (const s of steps) {
       if (s.op === 'mouse_move') at = { x: s.x!, y: s.y! };
       if (s.op !== 'mouse_button') continue;
-      if ((s as { button?: number }).button === 3) { if (s.down) for (let i = things.length - 1; i >= 0; i--) if (things[i].ghost && hit(things[i])) things.splice(i, 1); continue; }
+      if ((s as { button?: number }).button === 3) { if (s.down) for (let i = things.length - 1; i >= 0; i--) if (hit(things[i])) { if (things[i].ghost || !o.full) things.splice(i, 1); else things[i].marked = true; } pressed = !!s.down; if (s.down) sent.push('right'); continue; }
       if (s.down) { held = at; if (o.opens) { o.opens = false; state.opened = 1; } }
       else if (held && !o.deaf && !state.opened) { camera.x -= (at.x - held.x) / 16; camera.y -= (at.y - held.y) / 16; held = null; }
     }
@@ -91,7 +93,7 @@ function fake(o: FakeOptions = {}) {
     if (o.throwAt && lua.includes(o.throwAt)) throw new Error('lost');
     if (lua.includes('physical_position')) return { health: o.health === undefined ? 300 : o.health, shield: o.shield, now: o.now ?? 0, alerts: o.alerts ?? [] };
     if (lua.includes('A.label')) { sent.push('cells'); return { names: o.cells ?? [], tab: 0, first: true }; }
-    if (lua.includes('cursor_ghost')) return { ...state, selected: undefined, zoom: 0.5, tick: 1 };
+    if (lua.includes('cursor_ghost')) { const t = o.blind ? undefined : things.find(hit); return { ...state, selected: t && (t.ghost ? 'entity-ghost' : t.name), at: t && { x: t.x, y: t.y }, zoom: 0.5, tick: 1 }; }
     if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'one', location: 'nauvis', state: 'waiting_at_station', hub: true }] };
     if (lua.includes('items_to_place_this') && lua.includes('A.names')) return [...PROTOS.values()];
     if (lua.includes('q.surface.name')) return { name: 'platform-1' };
@@ -121,7 +123,7 @@ function fake(o: FakeOptions = {}) {
     },
     until: async <T>(read: () => Promise<T>, ok: (v: T) => boolean) => { let value = await read(); for (let i = 0; i < 3 && !ok(value); i++) value = await read(); return { held: ok(value), value }; },
   };
-  return { h: h as unknown as BuildHands, state, sent, camera, things };
+  return { h: h as unknown as BuildHands, state, sent, camera, things, right: () => pressed };
 }
 const COLLECTOR: Entry[] = [{ name: FOUNDATION, x: -4, y: -7, w: 3, h: 2 }, { name: 'asteroid-collector', x: -2.5, y: -6.5 }];
 const PAINTED: [number, number][] = floor(-4, -7, -2, -6);
@@ -473,6 +475,118 @@ test('the look names the filters of inserters; an unset one of the plan is open'
   const other = await platformBuild(fake({ stock: {}, things }).h, { dryRun: true, entities: [{ ...EDGE, filters: ['coal'] }] });
   assert.match(other.line!, /1 without their filters/);
   assert.match(other.next!, /filters not set yet: inserter 3\.5,4\.5.*dry_run false/);
+});
+
+const am = (n: number, more: Partial<Surface['things'][number]> = {}) => ({ name: `assembling-machine-${n}`, ghost: false, x: 1.5, y: 6.5, dir: 0, w: 3, h: 3, ...more });
+const AM3: Entry = { name: 'assembling-machine-3', x: 1.5, y: 6.5 };
+const FOUR = Array<string>(4).fill('speed-module');
+
+test('a better machine over a lesser one is an upgrade, step by step or over two; what is better or its ghost stays; another kind does not fit', () => {
+  const over = (n: number, e: Entry, more = {}) => overStanding(plan([e]), surface({ things: [am(n, more)] }), PROTOS);
+  assert.equal(over(2, AM3).plan.things[0].over, 'assembling-machine-2');
+  assert.equal(over(1, AM3).plan.things[0].over, 'assembling-machine-1');
+  assert.equal(over(3, AM3).plan.things[0].over, undefined);
+  for (const more of [{}, { ghost: true }]) {
+    const kept = over(3, { ...AM3, name: 'assembling-machine-2' }, more);
+    assert.equal(kept.plan.things[0].name, 'assembling-machine-3');
+    assert.match(kept.kept[0], /assembling-machine-3 1\.5,6\.5: kept, it is better than assembling-machine-2/);
+  }
+  // A ghost takes no upgrade (measured), nor is a thing marked for removal upgraded.
+  for (const more of [{ ghost: true }, { marked: true }]) {
+    const no = over(2, AM3, more);
+    assert.equal(no.plan.things[0].over, undefined);
+    assert.match(misfits(no.plan, surface({ tiles: floor(-5, -5, 4, 9), things: [am(2, more)] }))[0], /overlaps assembling-machine-2 \(to replace it, add a row with its name and place and remove true\)/);
+  }
+  assert.equal(over(2, { ...AM3, x: 2.5 }).plan.things[0].over, undefined);
+});
+
+test('an upgraded inserter keeps its direction unless the row names one; one that could empty the hub while it turns is refused', () => {
+  const s = surface({ things: [HUB_THING, { name: 'burner-inserter', ghost: false, x: 3.5, y: 4.5, dir: 8, w: 1, h: 1 }] });
+  const dir = (e: Entry) => overStanding(plan([e]), s, PROTOS).plan;
+  assert.equal(dir({ name: 'inserter', x: 3.5, y: 4.5 }).things[0].dir, 8);
+  assert.equal(dir({ name: 'inserter', x: 3.5, y: 4.5, direction: 'east' }).things[0].dir, 4);
+  assert.match(riskyTurns(dir({ name: 'inserter', x: 3.5, y: 4.5 }), s)[0], /could turn it for a moment and throw the hub into space\. Remove burner-inserter first/);
+  const filtered = { ...s, things: [s.things[0], { ...s.things[1], filter: { mode: 'whitelist' as const, items: [CHUNK] } }] };
+  assert.deepEqual(riskyTurns(overStanding(plan([{ name: 'inserter', x: 3.5, y: 4.5 }]), filtered, PROTOS).plan, filtered), []);
+});
+
+test('modules: at most the slots of the machine asked for, only modules, and never a row of their own', () => {
+  const faults = (e: Partial<Entry>) => normalize([{ ...AM3, ...e }], PROTOS).faults;
+  assert.deepEqual(faults({ modules: FOUR }), []);
+  assert.match(faults({ modules: [...FOUR, 'speed-module'] })[0], /it has 4 module slots, not 5/);
+  assert.match(faults({ modules: ['inserter'] })[0], /no such module: inserter/);
+  assert.match(faults({ name: 'speed-module' })[0], /row of their machine/);
+  assert.match(faults({ name: 'inserter', modules: ['speed-module'] })[0], /it has no module slots/);
+});
+
+test('module steps: what is in or ordered counts, empty slots come first, a slot too few has no number', () => {
+  const steps = (want: string[], modules?: string[], orders = modules?.map(() => '')) => moduleSteps(want, modules && { modules, orders });
+  assert.deepEqual(steps(['a', 'a'], ['', '']), [{ item: 'a', slot: 0 }, { item: 'a', slot: 1 }]);
+  assert.deepEqual(steps(['a', 'b'], ['b', ''], ['', 'a']), []);
+  assert.deepEqual(steps(['a', 'b'], ['c', '', 'b']), [{ item: 'a', slot: 1 }]);
+  assert.deepEqual(steps(['a', 'a'], ['a', 'c'], ['b', '']), [{ item: 'a', slot: 0 }, { item: 'a', slot: 1 }]);
+  assert.deepEqual(steps(['a', 'a', 'a'], ['a', '']), [{ item: 'a', slot: 1 }, { item: 'a' }]);
+  assert.deepEqual(steps(['a']), [{ item: 'a' }]);
+});
+
+test('an upgrade and modules count as needed until the hub has carried them out', () => {
+  const need = (t: Surface['things'][number]) => { const s = surface({ things: [t] }); return needs(overStanding(plan([{ ...AM3, modules: FOUR }]), s, PROTOS).plan, s, PROTOS); };
+  const all = { 'assembling-machine-3': 1, 'speed-module': 4 };
+  assert.deepEqual(need(am(2, { modules: ['', ''], orders: ['', ''] })), all);
+  assert.deepEqual(need(am(2, { upgrade: 'assembling-machine-3', modules: ['', ''], orders: ['speed-module', 'speed-module'] })), all);
+  assert.deepEqual(need(am(3, { modules: ['speed-module', 'speed-module', '', ''], orders: ['', '', 'speed-module', ''] })), { 'speed-module': 2 });
+});
+
+test('remove: by name at any tile of the thing; another name is a fault, an empty place or what the plan put there is done', () => {
+  const ghost = { name: 'asteroid-collector', ghost: true, x: -2.5, y: -6.5, dir: 0, w: 3, h: 3 }, s = surface({ things: [ghost] });
+  const go = (e: Entry[]) => toRemove(plan(e), s), row = { name: 'asteroid-collector', x: -2.5, y: -6.5, remove: true };
+  assert.deepEqual(go([row]).things, [ghost]);
+  assert.deepEqual(go([{ ...row, x: -4, y: -8 }]).things, [ghost]);
+  assert.match(go([{ ...row, name: 'crusher' }]).faults[0], /crusher at -2\.5, -6\.5: not removed, asteroid-collector is there/);
+  assert.equal(go([{ ...row, x: 2.5 }]).gone.length, 1);
+  const swapped = go([{ ...row, name: 'crusher' }, { name: 'asteroid-collector', x: -2.5, y: -6.5 }]);
+  assert.deepEqual([swapped.faults.length, swapped.gone.length], [0, 1]);
+  assert.match(normalize([{ name: FOUNDATION, x: 0, y: 0, remove: true }], PROTOS).faults[0], /foundation is not removed/);
+});
+
+test('a removal holds the right button on the thing and lets go; a full hub leaves it marked; a dry run touches nothing', async () => {
+  const crusher = () => [{ name: 'crusher', ghost: false, x: 1, y: -3.5, dir: 0, w: 2, h: 3 }], entities = [{ name: 'crusher', x: 1, y: -3.5, remove: true }];
+  const dry = fake({ stock: {}, things: crusher() });
+  const looked = await platformBuild(dry.h, { dryRun: true, entities });
+  assert.deepEqual(looked.changes, ['crusher 1,-3.5: would be removed']);
+  assert.match(looked.next!, /1 parts of the plan are not done yet/);
+  assert.ok(!dry.sent.includes('right'));
+  const f = fake({ stock: {}, things: crusher() });
+  const r = await platformBuild(f.h, { entities });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual([r.changes, f.things, f.right()], [['crusher 1,-3.5: removed'], [], false]);
+  const full = fake({ stock: {}, things: crusher(), full: true });
+  assert.match((await platformBuild(full.h, { entities })).changes![0], /marked for removal, the hub has not taken it yet \(a full hub takes nothing\)/);
+  assert.equal(full.right(), false);
+  assert.deepEqual([full.state.mode, full.state.ghost], [1, null]);
+});
+
+test('what the cursor does not select is not removed', async () => {
+  const f = fake({ stock: {}, blind: true, things: [{ name: 'crusher', ghost: false, x: 1, y: -3.5, dir: 0, w: 2, h: 3 }] });
+  const r = await platformBuild(f.h, { entities: [{ name: 'crusher', x: 1, y: -3.5, remove: true }] });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /not removed, the cursor did not select it/);
+  assert.ok(!f.sent.includes('right') && f.things.length === 1);
+});
+
+test('an inserter taken away at the edge would come back out of the hub before its new ghost has filters: refused', async () => {
+  const f = fake({ stock: {}, things: [HUB_THING, { name: 'inserter', ghost: false, x: 3.5, y: 4.5, dir: 8, w: 1, h: 1 }] });
+  const r = await platformBuild(f.h, { entities: [{ name: 'inserter', x: 3.5, y: 4.5, remove: true }, { ...EDGE, filters: [CHUNK] }] });
+  assert.match(r.reason!, /the hub holds 1 inserter once the removal is done and would build it before its filters are set/);
+  assert.ok(!f.sent.includes('right'));
+});
+
+test('an upgrade the game does not take is said, with nothing left in the hand', async () => {
+  const f = fake({ stock: {}, things: [{ name: 'assembling-machine-2', ghost: false, x: 1.5, y: 1.5, dir: 0, w: 3, h: 3 }], cells: ['assembling-machine-3'], hand: 'assembling-machine-3' });
+  const r = await platformBuild(f.h, { entities: [{ ...AM3, y: 1.5 }] });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /assembling-machine-3 at 1\.5, 1\.5: the game did not take the upgrade of assembling-machine-2/);
+  assert.deepEqual([f.state.mode, f.state.ghost], [1, null]);
 });
 
 test('the playbook says how the cargo is made and that each launch needs a new rocket', () => {

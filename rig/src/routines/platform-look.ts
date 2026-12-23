@@ -11,11 +11,14 @@ type Hands = Pick<Player, 'bridge' | 'name'>;
 
 /** An entity or a ghost on the platform. dir: the game's direction (0 north, 4 east, 8 south, 12 west). filter: the icons on an inserter
  *  in alt mode (senses.FILTER_ICONS at most). */
-export type Thing = { name: string; ghost: boolean; x: number; y: number; dir: number; w: number; h: number; recipe?: string; filter?: senses.ShownFilter };
+export type Thing = { name: string; ghost: boolean; x: number; y: number; dir: number; w: number; h: number; recipe?: string; filter?: senses.ShownFilter } & Orders;
+/** What the icons on a thing say: the better machine it is to become, marked for removal, and by slot ('' is none) the modules in it and those ordered. */
+export type Orders = { upgrade?: string; marked?: boolean; modules?: string[]; orders?: string[] };
 export type Surface = { surface: string; hub: Pos | null; tiles: [number, number][]; tileGhosts: [number, number][]; things: Thing[] };
-export type Screen = { surface: string; mode: number; zoom: number; opened: number; ghost: string | null; selected: string | null; tick: number };
-export type Proto = { name: string; w: number; h: number; item: string; tile: boolean; weight: number; refused: string | null; rotates: boolean; collector: boolean; reach?: Reach };
-/** An inserter that faces north: where it takes from and where it drops, in tiles from its middle. */
+export type Screen = { surface: string; mode: number; zoom: number; opened: number; ghost: string | null; selected: string | null; at?: Pos; tick: number };
+export type Proto = { name: string; w: number; h: number; item: string; tile: boolean; weight: number; refused: string | null; rotates: boolean; collector: boolean; reach?: Reach; slots?: number; better?: string[]; module?: boolean };
+/** Proto: slots: how many modules it takes; better: what the game upgrades it to, step by step; module: an item for a machine's module slot, no thing to place.
+ *  Reach: an inserter that faces north: where it takes from and where it drops, in tiles from its middle. */
 export type Reach = { pick: [number, number]; drop: [number, number] };
 
 const SURFACE_OF = `local P = game.get_player(A.player)
@@ -27,13 +30,31 @@ export async function readSurfaceName(h: Hands, index: number): Promise<string |
 
 const SCREEN = `local P = game.get_player(A.player)
 local g = P.cursor_ghost
-return helpers.table_to_json{surface = P.surface.name, mode = P.render_mode, zoom = P.zoom, opened = P.opened_gui_type, ghost = g and g.name.name or nil, selected = P.selected and P.selected.name or nil, tick = game.tick}`;
+return helpers.table_to_json{surface = P.surface.name, mode = P.render_mode, zoom = P.zoom, opened = P.opened_gui_type, ghost = g and g.name.name or nil, selected = P.selected and P.selected.name or nil, at = P.selected and P.selected.position or nil, tick = game.tick}`;
 export async function readScreen(h: Hands): Promise<Screen> {
   const r = await senses.query(h.bridge, SCREEN, { player: h.name });
   return { ...r, ghost: r.ghost ?? null, selected: r.selected ?? null };
 }
 
-const SURFACE = senses.FILTER_LUA + `local P = game.get_player(A.player)
+/** The modules in a machine and those ordered for it (its own or its ghost's), by slot. */
+const MODULE_LUA = `local function moduleslots(e, p, ghost)
+  local n = p.module_inventory_size or 0
+  if n == 0 then return end
+  local has, order = {}, {}
+  local inv = not ghost and e.get_module_inventory() or nil
+  for i = 1, n do has[i] = inv and i <= #inv and inv[i].valid_for_read and inv[i].name or '' order[i] = '' end
+  local proxy = not ghost and e.item_request_proxy or nil
+  for _, r in pairs(ghost and e.insert_plan or proxy and proxy.insert_plan or {}) do
+    local id = type(r.id.name) == 'string' and r.id.name or r.id.name.name
+    if prototypes.item[id] and prototypes.item[id].type == 'module' then
+      for _, q in pairs(r.items.in_inventory or {}) do if q.stack < n then order[q.stack + 1] = id end end
+    end
+  end
+  return has, order
+end
+`;
+
+const SURFACE = senses.FILTER_LUA + MODULE_LUA + `local P = game.get_player(A.player)
 local alt = P.game_view_settings.show_entity_info
 local s = P.surface
 if not s.platform or s.platform.force ~= P.force then return helpers.table_to_json{surface = s.name} end
@@ -55,8 +76,12 @@ for _, e in ipairs(s.find_entities_filtered{force = P.force}) do
       for i = 1, e.filter_slot_count do local n = fname(e.get_filter(i)) if n and #l < ${senses.FILTER_ICONS} then l[#l+1] = n end end
       if #l > 0 then filter = {mode = e.inserter_filter_mode, items = l} end
     end
+    local modules, orders
+    if alt then modules, orders = moduleslots(e, p, ghost) end
+    local up = not ghost and e.to_be_upgraded() and e.get_upgrade_target() or nil
     o.things[#o.things+1] = {name = ghost and e.ghost_name or e.name, ghost = ghost, x = e.position.x, y = e.position.y, dir = e.direction,
-      w = turned and p.tile_height or p.tile_width, h = turned and p.tile_width or p.tile_height, recipe = recipe, filter = filter}
+      w = turned and p.tile_height or p.tile_width, h = turned and p.tile_width or p.tile_height, recipe = recipe, filter = filter,
+      upgrade = up and up.name or nil, marked = e.to_be_deconstructed() or nil, modules = modules, orders = orders}
   end
 end
 return helpers.table_to_json(o)`;
@@ -82,6 +107,20 @@ return helpers.table_to_json{name = ghost and e.ghost_name or e.name, type = t, 
 export async function readFilterWindow(h: Hands): Promise<Opened | null> {
   const r = await senses.query(h.bridge, FILTER_WINDOW, { player: h.name });
   return r?.name ? { status: 'normal', recipe: null, progress: null, inventories: {}, ...r } : null;
+}
+
+/** The module slots of the open window of a machine or of its ghost on the own platform; null when no such window is open. */
+const MODULE_WINDOW = MODULE_LUA + `local P = game.get_player(A.player)
+if P.opened_gui_type ~= defines.gui_type.entity then return 'null' end
+local e = P.opened
+if not e or not e.valid or e.force ~= P.force then return 'null' end
+local ghost = e.name == 'entity-ghost'
+local modules, orders = moduleslots(e, ghost and e.ghost_prototype or e.prototype, ghost)
+return helpers.table_to_json{name = ghost and e.ghost_name or e.name, x = e.position.x, y = e.position.y, modules = modules, orders = orders}`;
+export type ModuleWindow = { name: string; x: number; y: number; modules?: string[]; orders?: string[] };
+export async function readModuleWindow(h: Hands): Promise<ModuleWindow | null> {
+  const r = await senses.query(h.bridge, MODULE_WINDOW, { player: h.name });
+  return r?.name ? r : null;
 }
 
 /** The hub's inventory, answered only while the cursor is on the hub: what its tooltip shows. */
@@ -129,15 +168,19 @@ for _, n in ipairs(A.names) do
     end
     local reach
     if proto and proto.type == 'inserter' then reach = {pick = proto.inserter_pickup_position, drop = proto.inserter_drop_position} end
-    o[#o+1] = {name = n, w = tile and 1 or proto.tile_width, h = tile and 1 or proto.tile_height, item = it.name, tile = tile ~= nil, weight = prototypes.item[it.name].weight,
+    local better, q = {}, proto and proto.next_upgrade
+    while q do better[#better+1] = q.name q = q.next_upgrade end
+    o[#o+1] = {name = n, slots = proto and proto.module_inventory_size or 0, better = better, w = tile and 1 or proto.tile_width, h = tile and 1 or proto.tile_height, item = it.name, tile = tile ~= nil, weight = prototypes.item[it.name].weight,
       refused = refused, rotates = proto ~= nil and proto.supports_direction, collector = proto ~= nil and proto.type == 'asteroid-collector', reach = reach}
+  elseif not p and prototypes.item[n] and prototypes.item[n].type == 'module' then
+    o[#o+1] = {name = n, w = 0, h = 0, item = n, tile = false, weight = prototypes.item[n].weight, rotates = false, collector = false, module = true}
   end
 end
 return #o > 0 and helpers.table_to_json(o) or '[]'`;
 /** Facts of the named entities and tiles; a name the game cannot place is missing from the answer. */
 export async function readProtos(h: Hands, names: string[], surface: string): Promise<Map<string, Proto>> {
   const r = list<Proto & { refused?: string }>(await senses.query(h.bridge, PROTOS, { player: h.name, names, surface }));
-  return new Map(r.map((p) => [p.name, { ...p, refused: p.refused ?? null }]));
+  return new Map(r.map((p) => [p.name, { ...p, better: list(p.better), refused: p.refused ?? null }]));
 }
 
 /** The results a search of the ghost picker (kind item) or a machine's recipe picker (kind recipe) shows, in their order, with the tab. */
@@ -148,7 +191,7 @@ local function add(n, p, label)
   if string.find(words(label), A.label, 1, true) then match[#match+1] = {n = n, g = p.group.name, go = p.group.order, sn = p.subgroup.name, so = p.subgroup.order, o = p.order} end
 end
 if A.kind == 'item' then
-  for n, p in pairs(prototypes.item) do if not p.hidden and (p.place_result or p.place_as_tile_result) then add(n, p, n) end end
+  for n, p in pairs(prototypes.item) do if not p.hidden and (p.place_result or p.place_as_tile_result or p.type == 'module') then add(n, p, n) end end
 else
   local m = prototypes.entity[A.machine]
   for n, r in pairs(P.force.recipes) do

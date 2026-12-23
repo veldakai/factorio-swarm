@@ -1,5 +1,5 @@
 // platform_build: from the ground, in remote view, place ghosts on an own space platform (foundation and entities, with direction,
-// recipe and an inserter's item filters), and say what stands, what is open, what the hub holds (seen by hovering it) and what rockets still have to bring.
+// recipe, an inserter's item filters and a machine's modules), order a better machine over the one that stands, take things away, and say what stands, what is open, what the hub holds (seen by hovering it) and what rockets still have to bring.
 // The hub builds the ghosts by itself from its stock; a delivery that covers only part is built as far as it reaches. Only mouse and keyboard; every action is verified by reading the platform. However a call
 // ends, it leaves the remote view with empty hands. Measured on 2.1.28 (docs/routines.md, platform_build).
 import * as look from './platform-look.ts';
@@ -11,10 +11,10 @@ import { cleanup, inCleanup } from '../cancel.ts';
 import { filterText, readItems, setItemFilter, type FilterHands } from '../item-filter.ts';
 import { FILTER_ICONS } from '../senses.ts';
 import type { Player } from '../player.ts';
-import type { Proto, Surface, Thing } from './platform-look.ts';
+import type { Orders, Proto, Surface, Thing } from './platform-look.ts';
 import type { Pos } from '../senses.ts';
 
-export const PLATFORM_BUILD = { name: 'platform_build', version: 2 } as const;
+export const PLATFORM_BUILD = { name: 'platform_build', version: 3 } as const;
 export const PLATFORM_SECONDS = 170;
 export const FOUNDATION = 'space-platform-foundation';
 /** How long a look into the hub is remembered. */
@@ -29,10 +29,12 @@ const DIRECTIONS = { north: 0, east: 4, south: 8, west: 12 } as const;
 export const MAX_FILTERS = 5;
 export type Direction = keyof typeof DIRECTIONS;
 
-/** x, y: tiles from the hub's middle. An entity: its middle. Foundation: the north-west tile of a w by h rectangle. filters: the only items an inserter takes. */
-export type Entry = { name: string; x: number; y: number; direction?: Direction; recipe?: string; filters?: string[]; w?: number; h?: number };
-export type Placed = { name: string; x: number; y: number; dir: number; w: number; h: number; recipe?: string; filters?: string[]; reach?: look.Reach; collector: boolean; rotates: boolean };
-export type Plan = { tiles: [number, number][]; things: Placed[] };
+/** x, y: tiles from the hub's middle. An entity: its middle. Foundation: the north-west tile of a w by h rectangle. filters: the only items an inserter takes. modules: what its module slots
+ *  hold. remove: take the thing of that name at that place away. */
+export type Entry = { name: string; x: number; y: number; direction?: Direction; recipe?: string; filters?: string[]; modules?: string[]; remove?: boolean; w?: number; h?: number };
+/** over: the lesser machine that stands there and is upgraded to this one; anyDir: the row names no direction. */
+export type Placed = { name: string; x: number; y: number; dir: number; w: number; h: number; recipe?: string; filters?: string[]; modules?: string[]; over?: string; anyDir?: boolean; reach?: look.Reach; collector: boolean; rotates: boolean };
+export type Plan = { tiles: [number, number][]; things: Placed[]; removals: Entry[] };
 const HUB = 'space-platform-hub';
 export type Send = { item: string; count: number; per_rocket: number; rockets: number };
 
@@ -42,10 +44,11 @@ export const snap = (v: number, size: number): number => (size % 2 ? Math.floor(
 
 /** The plan as tiles and snapped entities; the faults name entries the game cannot place. */
 export function normalize(entries: Entry[], protos: Map<string, Proto>): { plan: Plan; faults: string[] } {
-  const tiles = new Map<string, [number, number]>(), things: Placed[] = [], faults: string[] = [];
+  const tiles = new Map<string, [number, number]>(), things: Placed[] = [], removals: Entry[] = [], faults: string[] = [];
   for (const e of entries) {
     const p = protos.get(e.name);
-    if (!p) { faults.push(`${e.name}: nothing of that name can be built`); continue; }
+    if (!p || p.module) { faults.push(`${e.name}: nothing of that name can be built${p ? ' (modules go into the row of their machine: modules)' : ''}`); continue; }
+    if (e.remove) { if (p.tile) faults.push(`${e.name}: foundation is not removed`); else removals.push(e); continue; }
     if (p.refused) { faults.push(`${e.name}: not allowed (${p.refused})`); continue; }
     if (p.tile) {
       if (e.name !== FOUNDATION) { faults.push(`${e.name}: the only floor of a platform is ${FOUNDATION}`); continue; }
@@ -58,12 +61,15 @@ export function normalize(entries: Entry[], protos: Map<string, Proto>): { plan:
     }
     if (e.filters && !p.reach) { faults.push(`${e.name}: only an inserter takes filters`); continue; }
     if (e.filters && (!e.filters.length || e.filters.length > MAX_FILTERS)) { faults.push(`${e.name}: filters is a list of 1 to ${MAX_FILTERS} item names`); continue; }
+    const alien = e.modules?.filter((m) => !protos.get(m)?.module);
+    if (alien?.length) { faults.push(`${e.name}: no such module: ${alien.join(', ')}`); continue; }
+    if (e.modules && e.modules.length > (p.slots ?? 0)) { faults.push(`${e.name}: it has ${p.slots || 'no'} module slots, not ${e.modules.length}`); continue; }
     const dir = DIRECTIONS[e.direction ?? 'north'];
     if (dir === undefined) { faults.push(`${e.name}: direction is north, east, south or west`); continue; }
     const turned = dir === 4 || dir === 12, w = turned ? p.h : p.w, h = turned ? p.w : p.h;
-    things.push({ name: e.name, x: snap(e.x, w), y: snap(e.y, h), dir: p.rotates ? dir : 0, w, h, ...(e.recipe ? { recipe: e.recipe } : {}), ...(e.filters ? { filters: [...new Set(e.filters)] } : {}), ...(p.reach ? { reach: p.reach } : {}), collector: p.collector, rotates: p.rotates });
+    things.push({ name: e.name, x: snap(e.x, w), y: snap(e.y, h), dir: p.rotates ? dir : 0, w, h, ...(e.recipe ? { recipe: e.recipe } : {}), ...(e.filters ? { filters: [...new Set(e.filters)] } : {}), ...(e.modules?.length ? { modules: e.modules } : {}), ...(e.direction ? {} : { anyDir: true }), ...(p.reach ? { reach: p.reach } : {}), collector: p.collector, rotates: p.rotates });
   }
-  return { plan: { tiles: [...tiles.values()], things }, faults };
+  return { plan: { tiles: [...tiles.values()], things, removals }, faults };
 }
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -72,7 +78,45 @@ const covered = (b: Box): [number, number][] => {
   for (let y = Math.round(b.y - b.h / 2); y < Math.round(b.y + b.h / 2); y++) for (let x = Math.round(b.x - b.w / 2); x < Math.round(b.x + b.w / 2); x++) out.push([x, y]);
   return out;
 };
-export const sameSpot = (t: Thing, p: Placed): boolean => t.name === p.name && Math.abs(t.x - p.x) < 0.1 && Math.abs(t.y - p.y) < 0.1;
+const samePlace = (a: Pos, b: Pos): boolean => Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1;
+/** What stands there is what the row asks for, or the machine it upgrades. */
+export const sameSpot = (t: Thing, p: Placed): boolean => (t.name === p.name || t.name === p.over) && samePlace(t, p);
+
+/** Rows over another machine of the same size: a better one is an upgrade; for a lesser one what stands (or its ghost) stays, so that an older plan undoes nothing. */
+export function overStanding(plan: Plan, s: Surface, protos: Map<string, Proto>): { plan: Plan; kept: string[] } {
+  const kept: string[] = [];
+  const things = plan.things.map((p) => {
+    const t = s.things.find((x) => x.name !== p.name && samePlace(x, p) && x.w === p.w && x.h === p.h);
+    if (!t) return p;
+    if (!t.ghost && !t.marked && protos.get(t.name)?.better?.includes(p.name)) return { ...p, over: t.name, ...(p.anyDir ? { dir: t.dir } : {}) };
+    if (!protos.get(p.name)?.better?.includes(t.name)) return p;
+    kept.push(`${t.name} ${t.x},${t.y}: kept, it is better than ${p.name}`);
+    const reach = protos.get(t.name)!.reach;
+    return { ...p, name: t.name, ...(reach ? { reach } : {}) };
+  });
+  return { plan: { ...plan, things }, kept };
+}
+/** What the rows with remove take away. An empty place is done already; another name there is a fault, unless the plan itself puts it there. */
+export function toRemove(plan: Plan, s: Surface): { things: Thing[]; gone: string[]; faults: string[] } {
+  const things: Thing[] = [], gone: string[] = [], faults: string[] = [];
+  for (const r of plan.removals) {
+    const here = s.things.filter((t) => covered(t).some(([x, y]) => x === Math.floor(r.x) && y === Math.floor(r.y))), t = here.find((x) => x.name === r.name);
+    const other = here.find((x) => !plan.things.some((p) => p.name === x.name && samePlace(x, p)));
+    if (t) { if (!things.includes(t)) things.push(t); }
+    else if (other) faults.push(`${r.name} at ${r.x}, ${r.y}: not removed, ${other.name} is there`);
+    else gone.push(`${r.name} ${r.x},${r.y}: nothing of that name is there any more`);
+  }
+  return { things, gone, faults };
+}
+
+/** The modules a machine still lacks, each with the slot (from 0) to order it into: empty slots first, then those of modules not wanted. No slot: the machine has too few now. */
+export function moduleSteps(want: string[], t: Orders | undefined): { item: string; slot?: number }[] {
+  const left = [...want], will = (t?.modules ?? []).map((m, i) => t!.orders?.[i] || m);
+  const free = will.flatMap((m, i) => { const k = m ? left.indexOf(m) : -1; if (k < 0) return [i]; left.splice(k, 1); return []; });
+  free.sort((a, b) => Number(!!will[a]) - Number(!!will[b]) || a - b);
+  return left.map((item, i) => ({ item, ...(free[i] === undefined ? {} : { slot: free[i] }) }));
+}
+const countText = (names: string[]): string => [...new Set(names)].map((n) => `${names.filter((x) => x === n).length} ${n}`).join(', ');
 /** The row of a collector that hangs over empty space: the one it faces (measured on 2.1.28: its tile rules). */
 const overhang = (p: Placed) => (x: number, y: number): boolean => {
   if (!p.collector) return false;
@@ -101,6 +145,11 @@ export const filtersShown = (t: Thing | undefined, want: string[]): boolean => {
   return has.length === Math.min(want.length, FILTER_ICONS) && has.every((n) => want.includes(n));
 };
 
+/** An upgrade turns the machine to the ghost in the hand until it is turned back (measured): an inserter that could throw the hub into space meanwhile. */
+export const riskyTurns = (plan: Plan, s: Surface): string[] => plan.things
+  .filter((p) => p.over && s.things.find((t) => sameSpot(t, p))?.filter?.mode !== 'whitelist' && Object.values(DIRECTIONS).some((dir) => spills({ ...p, dir }, plan, s)))
+  .map((p) => `${p.name} at ${p.x}, ${p.y}: the upgrade could turn it for a moment and throw the hub into space. Remove ${p.over} first, then place it`);
+
 /** What of the plan cannot go where it is meant to: on top of something else, off the foundation, a collector with no space ahead. */
 export function misfits(plan: Plan, s: Surface): string[] {
   const floor = new Set([...s.tiles, ...s.tileGhosts, ...plan.tiles].map(([x, y]) => key(x, y)));
@@ -113,7 +162,7 @@ export function misfits(plan: Plan, s: Surface): string[] {
     let fault = '';
     for (const [x, y] of covered(p)) {
       const other = used.get(key(x, y));
-      if (other) fault = `overlaps ${other}`;
+      if (other) fault = `overlaps ${other}${other === HUB || !s.things.some((t) => t.name === other) ? '' : ' (to replace it, add a row with its name and place and remove true)'}`;
       else if (over(x, y)) { if (floor.has(key(x, y))) fault = 'its front row must hang over empty space, not foundation'; }
       else if (!floor.has(key(x, y))) fault = `no foundation under tile ${x}, ${y} (add it to the plan)`;
       if (fault) break;
@@ -130,8 +179,16 @@ export function needs(plan: Plan, s: Surface, protos: Map<string, Proto>): Recor
   const add = (name: string, n = 1) => { const item = protos.get(name)?.item ?? name; if (n) out[item] = (out[item] ?? 0) + n; };
   const floor = new Set([...s.tiles, ...s.tileGhosts].map(([x, y]) => key(x, y)));
   add(FOUNDATION, s.tileGhosts.length + plan.tiles.filter(([x, y]) => !floor.has(key(x, y))).length);
-  for (const t of s.things) if (t.ghost) add(t.name);
-  for (const p of plan.things) if (!s.things.some((t) => sameSpot(t, p))) add(p.name);
+  for (const t of s.things) {
+    if (t.ghost) add(t.name);
+    if (t.upgrade) add(t.upgrade);
+    for (const m of t.orders ?? []) if (m) add(m);
+  }
+  for (const p of plan.things) {
+    const t = s.things.find((x) => sameSpot(x, p));
+    if (!t || (t.name !== p.name && t.upgrade !== p.name)) add(p.name);
+    for (const m of moduleSteps(p.modules ?? [], t)) add(m.item);
+  }
   return out;
 }
 
@@ -179,12 +236,18 @@ export type BuildResult = ViewResult & {
   stands?: string[]; ghosts?: string[]; not_placed?: string[]; stock?: Record<string, number>; stock_seen_seconds_ago?: number;
   slots?: look.Slots; needs?: Record<string, number>; send?: Send[]; launches?: number; problems?: string[];
   placed?: number;
+  /** Upgrades, modules and removals of the plan: what was done, or with dry_run would be. */
+  changes?: string[];
   /** The filters of the plan's inserters as their windows or icons show them now. */
   filters?: string[];
 };
 
 const face = (dir: number) => Object.keys(DIRECTIONS)[dir / 4] ?? String(dir);
-const row = (t: Thing) => `${t.name} ${t.x},${t.y}${t.dir ? ` ${face(t.dir)}` : ''}${t.recipe ? ` (${t.recipe})` : ''}${t.filter ? ` (${filterText('inserter', t.filter, true)})` : ''}`;
+const modulesText = (t: Thing): string => {
+  const has = (t.modules ?? []).filter((m, i) => m && !t.orders?.[i]), want = (t.orders ?? []).filter(Boolean);
+  return `${has.length ? ` (modules: ${countText(has)})` : ''}${want.length ? ` (modules ordered: ${countText(want)})` : ''}`;
+};
+const row = (t: Thing) => `${t.name} ${t.x},${t.y}${t.dir ? ` ${face(t.dir)}` : ''}${t.recipe ? ` (${t.recipe})` : ''}${t.filter ? ` (${filterText('inserter', t.filter, true)})` : ''}${modulesText(t)}${t.upgrade ? ` (upgrade to ${t.upgrade} ordered)` : ''}${t.marked ? ' (marked for removal)' : ''}`;
 
 export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<BuildResult> {
   const res: BuildResult = { ok: false };
@@ -320,8 +383,9 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
   };
   const setRecipe = async (p: Placed): Promise<string | null> => {
     const fail = (why: string) => `${p.name} at ${p.x}, ${p.y}: ${why}`;
-    if ((await thingAt(p))?.recipe === p.recipe) return null;
-    const c = await look.readCells(h, p.recipe!, 'recipe', p.name);
+    const stands = await thingAt(p);
+    if (stands?.recipe === p.recipe) return null;
+    const c = await look.readCells(h, p.recipe!, 'recipe', stands?.name ?? p.name);
     const index = c.names.indexOf(p.recipe!);
     if (index < 0) return fail(`it cannot make ${p.recipe}, or the recipe is not researched`);
     await emptyHand();
@@ -335,6 +399,80 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const got = chosen ? await until(() => thingAt(p), (x) => x?.recipe === p.recipe, 1500) : null;
     await closeWindows();
     return got?.held ? null : fail(`the recipe could not be set to ${p.recipe}`);
+  };
+
+  /** The better machine's ghost clicked onto the lesser one: the game marks the upgrade, the hub carries it out with the item. */
+  const upgrade = async (p: Placed, item: string, inHub: boolean): Promise<string | null> => {
+    const done = (t: Thing | undefined) => t?.name === p.name || t?.upgrade === p.name;
+    if (!done(await thingAt(p))) {
+      await guard();
+      await holdGhost(item);
+      if (p.reach && facing.has(item)) { await turn((p.dir - facing.get(item)! + 16) % 16 / 4); facing.set(item, p.dir); }
+      const at = await pointOf(p);
+      await h.moveMouse(at);
+      await wait(120);
+      await h.click(at);
+      const got = await until(() => thingAt(p), done, 1000);
+      await emptyHand();
+      if (!got.held) return `${p.name} at ${p.x}, ${p.y}: the game did not take the upgrade of ${p.over}`;
+      if (p.reach) facing.set(item, got.value!.dir);
+    }
+    if (inHub) await until(() => thingAt(p), (t) => t?.name === p.name, 5000);
+    return null;
+  };
+  /** Holds the right button on a thing until it is gone or marked; the hub then takes it, a full one leaves it standing. */
+  const takeAway = async (t: Thing): Promise<string | null> => {
+    const what = `${t.name} ${t.x},${t.y}`, now = async () => (await platform()).things.find((x) => x.name === t.name && samePlace(x, t));
+    if (!t.marked) {
+      await guard();
+      await emptyHand();
+      await closeWindows();
+      await h.moveMouse(await pointOf(t));
+      const under = await until(screen, (x) => x.selected === (t.ghost ? 'entity-ghost' : t.name) && !!x.at && samePlace(x.at, t), 1000);
+      if (!under.held) return `${what}: not removed, the cursor did not select it`;
+      await h.seq([{ op: 'mouse_button', button: MOUSE.right, down: true }]);
+      const got = await until(now, (x) => !x || !!x.marked, 1500).finally(() => h.seq([{ op: 'mouse_button', button: MOUSE.right, down: false }]));
+      if (!got.held) return `${what}: the game did not remove it`;
+    }
+    const left = await until(now, (x) => !x, 2500);
+    (res.changes ??= []).push(`${what}: ${left.held ? `removed${t.ghost ? ' (a ghost)' : ''}` : 'marked for removal, the hub has not taken it yet (a full hub takes nothing)'}`);
+    return null;
+  };
+  /** The module slots in the open window of a machine: its last slot table of that size. */
+  const slotTable = (t: Tree | null, size: number) => {
+    const tables = new Map<number, Tree['widgets']>();
+    for (const w of t?.widgets ?? []) {
+      if (w.cls !== 'InventoryGuiSlot' || !w.clip) continue;
+      let up = w.parent;
+      while (up >= 0 && t!.widgets[up].cls !== 'InventoryGui') up = t!.widgets[up].parent;
+      if (up >= 0) tables.set(w.parent, [...(tables.get(w.parent) ?? []), w]);
+    }
+    return [...tables.values()].filter((x) => x.length === size).pop() ?? null;
+  };
+  /** Each kind of module as a ghost in the hand, clicked into the slots of the machine's window; what the machine has no slot for yet is left open. */
+  const setModules = async (p: Placed): Promise<string | null> => {
+    const fail = async (why: string) => { await closeWindows(); return `${p.name} at ${p.x}, ${p.y}: ${why}`; };
+    const t = await thingAt(p);
+    if (!t || t.marked) return null;
+    for (const item of new Set(moduleSteps(p.modules!, t).flatMap((m) => (m.slot === undefined ? [] : [m.item])))) {
+      await guard();
+      await holdGhost(item);
+      await h.click(await pointOf(p));
+      const w = await until(() => look.readModuleWindow(h), (x) => !!x && (x.name === p.name || x.name === p.over) && samePlace(x, p), 1500);
+      if (!w.held) return fail('its window did not open for the modules');
+      const size = w.value!.modules?.length ?? 0;
+      const slots = slotTable((await until(tree, (x) => !!slotTable(x, size), 1500)).value, size);
+      if (!slots) return fail('its window shows no module slots (a machine without a recipe shows only the recipes: give the row its recipe)');
+      for (const m of moduleSteps(p.modules!, w.value!)) {
+        if (m.item !== item || m.slot === undefined) continue;
+        const at = m.slot;
+        await h.click(centre(slots[at].rect));
+        const took = await until(() => look.readModuleWindow(h), (x) => (x?.orders?.[at] || x?.modules?.[at]) === item, 1000);
+        if (!took.held) return fail(`the game did not take ${item} in slot ${at + 1} (it may not be allowed there)`);
+      }
+      await closeWindows();
+    }
+    return null;
   };
 
   // From here to setFilters: no wait that a stopped call skips, for the cleanup uses them too.
@@ -388,7 +526,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     await emptyHand();
     await closeWindows();
     await guard();
-    const r = await setItemFilter(filterHands(mine), { name: p.name, position: { x: p.x, y: p.y } }, { items: p.filters! });
+    const r = await setItemFilter(filterHands(mine), { name: t?.name ?? p.name, position: { x: p.x, y: p.y } }, { items: p.filters! });
     if (r.ok) { say(r.filter); return null; }
     if (!mine && r.filter) say(r.filter);
     const cause = mine ? r.reason.split('; the filter could not be read')[0] : r.reason; // what is taken back needs no look
@@ -410,7 +548,22 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     return why;
   };
 
-  const report = (s: Surface, plan: Plan, protos: Map<string, Proto>, grams: Record<string, number>, stock: Record<string, number>): void => {
+  /** How many things the plan still takes away. */
+  let going = 0;
+  /** What became of the plan's upgrades and modules, or (looked: nothing was done) what would. */
+  const orders = (s: Surface, plan: Plan, looked: boolean): string[] => plan.things.flatMap((p) => {
+    const t = s.things.find((x) => sameSpot(x, p)), at = `${p.name} ${p.x},${p.y}`, out: string[] = [];
+    const recipe = t?.recipe ? `, recipe ${t.recipe} stays` : '';
+    if (p.over && t) out.push(t.name === p.name ? `${at}: upgraded from ${p.over}${recipe}` : `${at}: upgrade of ${p.over} ${t.upgrade === p.name ? 'is' : looked ? 'would be' : 'not'} ordered${recipe}`);
+    if (p.modules) {
+      const open = moduleSteps(p.modules, t).map((m) => m.item), has = (t?.modules ?? []).filter((m, i) => m && !t!.orders?.[i]), sent = (t?.orders ?? []).filter(Boolean);
+      out.push(`${at}: modules ${[has.length ? `in it: ${countText(has)}` : '', sent.length ? `ordered: ${countText(sent)}` : '', open.length ? `${looked ? 'would be ordered' : 'not ordered yet'}: ${countText(open)}` : ''].filter(Boolean).join('; ')}`);
+    }
+    return out;
+  });
+  const report = (s: Surface, plan: Plan, protos: Map<string, Proto>, grams: Record<string, number>, stock: Record<string, number>, looked: boolean): void => {
+    const changes = [...(res.changes ?? []), ...orders(s, plan, looked)];
+    if (changes.length) res.changes = changes.slice(0, 40);
     const built = s.things.filter((t) => !t.ghost), ghosts = s.things.filter((t) => t.ghost);
     const xs = s.tiles.map((t) => t[0]), ys = s.tiles.map((t) => t[1]);
     res.foundation = { tiles: s.tiles.length, ghosts: s.tileGhosts.length, from: [Math.min(...xs), Math.min(...ys)], to: [Math.max(...xs), Math.max(...ys)] };
@@ -429,16 +582,23 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
       return t && t.recipe !== p.recipe ? [`${p.name} ${p.x},${p.y} (${p.recipe})`] : [];
     });
     const bald = plan.things.filter((p) => { const t = p.filters && s.things.find((x) => sameSpot(x, p)); return t && !filtersShown(t, p.filters!); }).map((p) => `${p.name} ${p.x},${p.y}`);
-    const open = left.length + bare, again = 'call platform_build again with the same entities and dry_run false';
-    const noRecipe = [unset.length ? `recipe not set yet: ${unset.slice(0, 8).join(', ')}` : '', bald.length ? `filters not set yet: ${bald.slice(0, 8).join(', ')}` : ''].filter(Boolean).join('; ');
+    const find = (p: Placed) => s.things.find((x) => sameSpot(x, p));
+    const lesser = plan.things.filter((p) => { const t = p.over && find(p); return t && t.name !== p.name && t.upgrade !== p.name; });
+    const unmoduled = plan.things.filter((p) => { const t = p.modules && find(p); return t && moduleSteps(p.modules!, t).length; }).map((p) => `${p.name} ${p.x},${p.y}`);
+    const away = looked ? going : 0;
+    const waits = s.things.filter((t) => t.upgrade || t.orders?.some(Boolean)).length;
+    const open = left.length + bare + lesser.length + away, again = 'call platform_build again with the same entities and dry_run false';
+    const noRecipe = [unset.length ? `recipe not set yet: ${unset.slice(0, 8).join(', ')}` : '', bald.length ? `filters not set yet: ${bald.slice(0, 8).join(', ')}` : '', unmoduled.length ? `modules not ordered yet: ${unmoduled.slice(0, 8).join(', ')}` : ''].filter(Boolean).join('; ');
     if (bald.length) res.line += `, ${bald.length} without their filters`;
     if (unset.length) res.line += `, ${unset.length} without their recipe`;
+    if (waits) res.line += `, ${waits} with an upgrade or modules ordered`;
     if (res.slots) res.line += `; ${look.hubLine(res.slots, stock)}`;
     res.next = res.send.length
-      ? `still to be launched: ${res.send.map((x) => `${x.count} ${x.item} (${x.rockets} rocket${x.rockets > 1 ? 's' : ''})`).join(', ')}. launch_rocket, target ${res.platform}, that cargo, count 0 (takes what your bag has, one ton a rocket); after it arrives ${open || noRecipe ? again : 'the hub builds the ghosts'}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
-      : open ? `${open} parts of the plan are not placed yet: ${again}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
+      ? `still to be launched: ${res.send.map((x) => `${x.count} ${x.item} (${x.rockets} rocket${x.rockets > 1 ? 's' : ''})`).join(', ')}. launch_rocket, target ${res.platform}, that cargo, count 0 (takes what your bag has, one ton a rocket); after it arrives ${open || noRecipe ? again : `the hub ${waits ? 'does what is ordered' : 'builds the ghosts'}`}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
+      : open ? `${open} parts of the plan are not ${lesser.length + away ? 'done' : 'placed'} yet: ${again}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
       : noRecipe ? `${noRecipe}: ${again}`
-      : ghosts.length + s.tileGhosts.length ? 'the hub is building the ghosts from its stock: look again in a minute' : 'nothing is open';
+      : ghosts.length + s.tileGhosts.length ? 'the hub is building the ghosts from its stock: look again in a minute'
+      : waits ? 'the hub is carrying out the upgrades and modules from its stock: look again in a minute' : 'nothing is open';
     // An inserter in the hub before the ghost has its filters would be built without them.
     const edge = plan.things.filter((p) => { const t = s.things.find((x) => sameSpot(x, p)); return (!t || (t.ghost && !filtersShown(t, p.filters ?? []))) && spills(p, plan, s); }).map((p) => `${p.name} ${p.x},${p.y}`);
     if (edge.length) res.next = `launch no inserter yet: first ${res.problems ? 'solve what problems says, then ' : ''}${again}, which gives the ghost of ${edge.join(', ')} its filters. Launch inserters after that`;
@@ -449,10 +609,17 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const { surface: surfaceName } = await remote.enter(o.platform);
     let s = await platform();
     const entries = o.entities ?? [];
-    const names = [...new Set([FOUNDATION, ...entries.map((e) => e.name), ...s.things.map((t) => t.name)])];
+    const names = [...new Set([FOUNDATION, ...entries.flatMap((e) => [e.name, ...(e.modules ?? [])]), ...s.things.flatMap((t) => [t.name, ...(t.upgrade ? [t.upgrade] : []), ...(t.orders ?? []).filter(Boolean)])])];
     const protos = await look.readProtos(h, names, surfaceName);
     let stock = await stockOf(surfaceName, s.hub!);
-    const { plan, faults } = normalize(entries, protos);
+    const { plan: asked, faults } = normalize(entries, protos);
+    const goes = toRemove(asked, s);
+    going = goes.things.length;
+    const now = s; // before anything is taken away
+    s = { ...s, things: s.things.filter((t) => !goes.things.includes(t)) };
+    const { plan, kept } = overStanding(asked, s, protos);
+    faults.push(...goes.faults);
+    if (goes.gone.length + kept.length) res.changes = [...goes.gone, ...kept];
     const grams = Object.fromEntries([...protos.values()].map((p) => [p.item, p.weight]));
     const wanted = plan.things.flatMap((p) => p.filters ?? []);
     if (wanted.length) for (const n of (await readItems(h, '-', wanted)).unknown) faults.push(`filters: no such item: ${n}`);
@@ -460,15 +627,23 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const early = unplaced(plan, s).filter((p) => p.filters && spills(p, plan, s));
     if (early.length) stock = await stockOf(surfaceName, s.hub!, true);
     for (const p of early) {
-      const item = protos.get(p.name)!.item;
-      if (stock[item]) faults.push(`${p.name} at ${p.x}, ${p.y}: the hub holds ${stock[item]} ${item} and would build it before its filters are set, so it would throw the hub into space. First bring them down (orbital_drop, item ${item}) or leave this row out until they are used up; launch ${item} again after the ghost has its filters`);
+      const item = protos.get(p.name)!.item, back = goes.things.filter((t) => !t.ghost && protos.get(t.name)?.item === item).length; // what is removed goes into the hub
+      const held = (stock[item] ?? 0) + back;
+      if (held) faults.push(`${p.name} at ${p.x}, ${p.y}: the hub holds ${held} ${item}${back ? ' once the removal is done' : ''} and would build it before its filters are set, so it would throw the hub into space. First bring them down (orbital_drop, item ${item}) or leave this row out until they are used up; launch ${item} again after the ghost has its filters`);
     }
-    const problems = [...faults, ...throwers(plan, s), ...misfits(plan, s)];
+    const problems = [...faults, ...throwers(plan, s), ...riskyTurns(plan, s), ...misfits(plan, s)];
     if (problems.length) res.problems = problems.slice(0, 20);
-    if (o.dryRun || !entries.length) { report(s, plan, protos, grams, stock); res.ok = !problems.length; if (problems.length) res.reason = 'the plan does not fit, see problems'; return; }
-    if (problems.length) { report(s, plan, protos, grams, stock); refuse(`the plan does not fit, nothing was placed: ${problems[0]}. Next: change the plan (dry_run true checks it)`); }
+    if (o.dryRun || !entries.length || problems.length) {
+      if (goes.things.length) (res.changes ??= []).push(...goes.things.map((t) => `${t.name} ${t.x},${t.y}: would be removed${t.ghost ? ' (a ghost)' : ''}`));
+      // Counted as it will be, shown as it is.
+      report(s, plan, protos, grams, stock, true);
+      res.stands = now.things.filter((t) => !t.ghost).slice(0, 80).map(row);
+      res.ghosts = now.things.filter((t) => t.ghost).slice(0, 80).map(row);
+    }
+    if (o.dryRun || !entries.length) { res.ok = !problems.length; if (problems.length) res.reason = 'the plan does not fit, see problems'; return; }
+    if (problems.length) refuse(`the plan does not fit, nothing was placed: ${problems[0]}. Next: change the plan (dry_run true checks it)`);
 
-    const reach = [...plan.tiles.map(([x, y]) => ({ x: x + 0.5, y: y + 0.5 })), ...plan.things];
+    const reach = [...plan.tiles.map(([x, y]) => ({ x: x + 0.5, y: y + 0.5 })), ...plan.things, ...goes.things];
     const max = (a: 'x' | 'y') => Math.max(4, ...reach.map((p) => Math.abs(p[a]) + 1));
     const v = await h.view();
     const k = (32 * v.density) / h.window.pxPerPt;
@@ -479,6 +654,8 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     await wait(200);
 
     const failed: string[] = [];
+    for (const t of goes.things) { const why = await takeAway(t); if (why) failed.push(why); }
+    if (goes.things.length) s = await platform();
     await paint(plan.tiles);
     const open = plan.things.filter((p) => !s.things.some((t) => sameSpot(t, p)));
     // A collector needs built floor: wait while the hub goes on building it.
@@ -500,16 +677,20 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
       const item = protos.get(p.name)!.item, why = p.filters ? await putFiltered(p, item, spills(p, plan, s)) : await put(p, item);
       if (why) { failed.push(why); if (p.filters) unfiltered.add(p); } else res.placed++;
     }
+    for (const p of plan.things) if (p.over) { const item = protos.get(p.name)!.item, why = await upgrade(p, item, !!stock[item]); if (why) failed.push(why); }
     await emptyHand();
     // The filters of what stood already, before it is turned.
     for (const p of plan.things) if (p.filters && !open.includes(p) && await thingAt(p)) { const why = await setFilters(p, false, false); if (why) { failed.push(why); unfiltered.add(p); } }
     for (const p of plan.things) if (!unfiltered.has(p)) { const why = await setFacing(p); if (why) failed.push(why); }
     for (const p of plan.things) if (p.recipe && await thingAt(p)) { const why = await setRecipe(p); if (why) failed.push(why); }
+    // After the recipe: a machine without one shows no module slots.
+    for (const p of plan.things) if (p.modules && await thingAt(p)) { const why = await setModules(p); if (why) failed.push(why); }
+    if (plan.things.some((p) => p.modules)) { await emptyHand(); await closeWindows(); }
 
     s = await platform();
     seen.get(h.bridge)?.delete(surfaceName); // the hub has been taking from its stock
     stock = await stockOf(surfaceName, s.hub!);
-    report(s, plan, protos, grams, stock);
+    report(s, plan, protos, grams, stock, false);
     const floor = new Set([...s.tiles, ...s.tileGhosts].map(([x, y]) => key(x, y)));
     const bare = plan.tiles.filter(([x, y]) => !floor.has(key(x, y))).length;
     if (bare) failed.push(`${bare} foundation tiles were not taken (they must touch the floor there is)`);

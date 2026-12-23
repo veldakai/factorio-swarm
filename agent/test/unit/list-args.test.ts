@@ -68,6 +68,13 @@ test('an optional field sent as null is not given; filters arrive as a list', as
   assert.ok('error' in planRows([{ ...row, x: null }]));
 });
 
+test('modules and remove arrive; a row with them in another shape is refused', async () => {
+  const { t, got } = tool(), row = { name: 'assembling-machine-3', x: 1.5, y: 6.5 };
+  assert.equal((await t.run(hands, { platform: '', dry_run: false, entities: [{ ...row, modules: '["speed-module"]', remove: null }, { ...row, modules: null, remove: true }] })).ok, true);
+  assert.deepEqual(got, [[{ ...row, modules: ['speed-module'] }, { ...row, remove: true }]]);
+  for (const more of [{ modules: 'speed-module' }, { modules: [1] }, { remove: 'yes' }]) assert.ok('error' in planRows([{ ...row, ...more }]), JSON.stringify(more));
+});
+
 test('a wrong row is named with the right form, and the routine is not called', async () => {
   const good = { name: 'inserter', x: 0, y: 0 };
   for (const bad of ['crusher', '{"name": "crusher"}', 5, null, [], { x: 1, y: 1 }, { name: 'crusher', x: '1', y: 1 }, { ...good, w: 'wide' }]) {
