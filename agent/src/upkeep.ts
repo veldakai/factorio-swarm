@@ -1260,6 +1260,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       for (const m of r.machines) lost.delete(keyOf({ name: m.name, position: { x: m.x, y: m.y } }));
       for (const u of r.unreachable) {
         if (u.reason === GONE) { forget({ name: u.name, position: { x: u.x, y: u.y } }); continue; } // no second trip, no retry
+        if (s.signal?.aborted) continue; // a round stopped on the way says nothing about reaching it
         const k = keyOf({ name: u.name, position: { x: u.x, y: u.y } });
         const l = lost.get(k) ?? { count: 0 };
         l.count++;

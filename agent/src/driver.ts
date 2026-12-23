@@ -263,8 +263,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     world: async () => { await check(true); return JSON.stringify([[...b.standings().values()].map((v) => v.status), b.failing().map((g) => g.id), turns.low]); },
     ...(o.sleep ? { sleep: o.sleep } : {}), ...(o.stay?.waitMs !== undefined ? { pollMs: Math.min(o.stay.waitMs, MAX_WAIT_MS) } : {}),
   });
-  /** An URGENT or POWER order is open and not resting: coded upkeep waits for it. */
-  const urgentWaits = async (): Promise<boolean> => (await awake(await orderTexts())).some(urgentOrder);
+  /** An URGENT or POWER order waits to be tried, or is worked on: coded upkeep waits for it. One given back, blocked or resting does not. */
+  const urgentWaits = async (): Promise<boolean> => (await awake(await orderTexts())).some((x) => urgentOrder(x) && (x === workingOrder || !orderTurns.has(x)));
   const turns = new Turns({
     urgent: urgentWaits,
     agent: o.agent, runOne: o.runOne, tracer: o.tracer, parent: span, stay: !!o.stay, killed: () => killed, waiter, say,
@@ -380,6 +380,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const knownOrders = new KnownOrders(); // this run
   let orderNote: string | undefined; // why the last task was ended by the orders: the first line of the next one
   const orderTurns = new Map<string, { n: number; until?: number }>(); // per order text, this run (not kept over a restart)
+  let workingOrder: string | undefined; // the order whose own task runs
   const finalGoal: Goal = { id: FINAL, title: 'Final check', kind: 'task' };
   const finalText = (knownList: string[]) => [
     `Charter ${charter.name} v${charter.version}: ${charter.text}`,
@@ -763,8 +764,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     for (const x of open) knownOrders.add(x); // what is open now was weighed here: it does not stop this task
     const running = async (now?: string) => { try { await o.orderRunning?.(now); } catch { /* the board is busy: this order holds as one not begun */ } };
     await running(id);
+    workingOrder = text;
     const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}. When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for: it stays open.`, ...await openDuties(false)].join('\n'),
-      { attributes: { 'swarm.order': id }, order: text }).finally(() => running());
+      { attributes: { 'swarm.order': id }, order: text }).finally(() => { workingOrder = undefined; return running(); });
     if (r.kind === 'ordered' || r.kind === 'died' || r.kind === 'model_down') { if (!killed) await check(); return true; } // ended by the orders, a death or an outage: no try
     taskEnded = false;
     const n = tried(text) + 1;

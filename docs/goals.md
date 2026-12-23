@@ -250,9 +250,10 @@ itself (`agent/src/upkeep.ts`): walking to the chest and `take_from` it first wh
 and hovering as the tool does, and tells the model in one line what it did and where the body now stands. Limits: one round
 per 300 game seconds, 20 per run (a note that coal is missing, with the nearest charted coal patch, at most 10), never while
 a window is open, a failure is a line to the model, never an exception. The caps live in the process: a restarted run
-starts them again. While an `URGENT` or `POWER` order is open for the agent (and not resting after
-its turns) no coded upkeep or final supply starts; one under way stops at its next step, and what it left
-undone stays due, using none of the limits. Other orders change nothing (unit-tested, not yet seen live).
+starts them again. While an `URGENT` or `POWER` order waits to be tried, or its own task runs, no coded
+upkeep or final supply starts; one under way stops at its next step, and what it left undone stays due,
+using none of the limits. A stopped round counts no machine as unreachable. An order given back or blocked
+holds nothing back. Other orders change nothing (unit-tested, not yet seen live).
 Spans: `upkeep` under the charter span, `swarm.upkeep_rounds` on it and `upkeepRounds` in the result.
 Not yet measured against the real game apart from the run in [evaluation.md](evaluation.md#variance-baseline).
 The run's cost includes the model calls of a task that was killed (summed from their spans).
