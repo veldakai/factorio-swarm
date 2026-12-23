@@ -121,6 +121,21 @@ test('1: an entrance is fed from the side and by an inserter; an exit not from b
   assert.equal(await warned([...lived(3.5, 5.5, 'west').slice(1), ...pair([9.5, 5.5], [3.5, 5.5], 'west', 'advanced-circuit'), b(7.5, 5.5, 'west', 'rail')], [c(4.5, 5.5, 'west'), c(5.5, 5.5, 'west')]), undefined);
 });
 
+test('1: a new exit takes over what a standing entrance behind it carries', { skip: NO_LUA }, async () => {
+  const end = lived(3.5, 5.5, 'west');
+  const plan = [c(5.5, 5.5, 'west', OUT), c(4.5, 5.5, 'west')];
+  const lone = (x: number, d: Dir): Part => ({ kind: 'i', x, y: 5.5, d, item: 'rail' });
+  for (const x of [6.5, 8.5]) assert.match((await warned([...end, lone(x, 'west')], plan))!, /puts rail onto/, `entrance at ${x}`);
+  assert.match((await warned([...end, ...pair([8.5, 5.5], [0.5, 5.5], 'west', 'rail')], plan))!, /puts rail onto/); // steals the exit of a pair
+  assert.equal(await warned([...end, lone(8.5, 'west')], [...plan, c(7.5, 5.5, 'west', IN)]), undefined); // the plan's own entrance is nearer
+  assert.equal(await warned([...end, lone(8.5, 'north')], plan), undefined);
+});
+
+test('3: one listed end of a pair that turns brings the mix at the other end', { skip: NO_LUA }, async () => {
+  const world = [...pair([3.5, 5.5], [6.5, 5.5], 'east', 'rail'), ...lived(2.5, 5.5, 'north')];
+  assert.match((await warned(world, [c(6.5, 5.5, 'west', IN)]))!, /puts rail onto the belt at 2\.5, 5\.5/);
+});
+
 test('3: a turned pair swaps its ends: the old entrance is now the end that feeds', { skip: NO_LUA }, async () => {
   const world = [...pair([3.5, 5.5], [6.5, 5.5], 'east', 'rail'), ...lived(2.5, 5.5, 'north')];
   // R on the old exit: it turns west and takes; the old entrance at 3.5 comes out into the line at 2.5

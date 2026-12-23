@@ -108,15 +108,17 @@ local function key(x, y) return math.floor(x) .. ',' .. math.floor(y) end
 local function belt(x, y) local e = s.find_entities_filtered{type = kinds, position = {x, y}, limit = 1}[1] if e and shown(e) then return e end end
 local planned = {}
 for _, c in ipairs(A.changes) do planned[key(c.x, c.y)] = true end
+-- how far this kind reaches (its own prototype says it)
+local function within(e, k) local r = e.prototype and e.prototype.max_underground_distance return not r or k <= r end
 -- R on one end of an underground pair turns both, and the ends swap: the other end is a changed tile too
 for i = 1, #A.changes do
   local c = A.changes[i]
-  local e = c.dir and not c.entrance and not c.exit and belt(math.floor(c.x) + 0.5, math.floor(c.y) + 0.5)
+  local e = c.dir and belt(math.floor(c.x) + 0.5, math.floor(c.y) + 0.5)
   if e and e.type == 'underground-belt' then
     local entrance = e.belt_to_ground_type == 'input'
     local turned = math.abs(e.direction - DIR[c.dir]) == 8
     if turned then entrance = not entrance end
-    c.entrance, c.exit = entrance, not entrance
+    if not c.entrance and not c.exit then c.entrance, c.exit = entrance, not entrance end
     local p = turned and e.underground_belt_neighbour
     if p and not planned[key(p.position.x, p.position.y)] then
       planned[key(p.position.x, p.position.y)] = true
@@ -172,6 +174,8 @@ local function down(l)
   return {feeds = f, ends = ends, items = names(items)}, t, area
 end
 local cutFrom, cutTiles, toJoin, brought = {}, {}, {}, {}
+local ends = {} -- planned ends of underground pairs: the nearest one is the partner
+for _, c in ipairs(A.changes) do if c.entrance or c.exit then ends[key(c.x, c.y)] = true end end
 local intoLine = {} -- a splitter put into a line: the way out this warning recommends, so its own tiles join nothing
 for _, c in ipairs(A.changes) do
   local e = c.split and c.dir and belt(math.floor(c.x) + 0.5, math.floor(c.y) + 0.5)
@@ -200,6 +204,16 @@ for _, c in ipairs(A.changes) do
       local n = belt(x - v[1], y - v[2])
       if n and n.direction == way and ahead(n) and takes(c.split, c.exit, d, way) and not planned[key(x - v[1], y - v[2])] then carried(n, brings) end
     end
+    -- a new exit pairs with the nearest standing entrance behind it, also one that had another exit
+    if c.exit then for k = 1, ${UNDER_REACH} do
+      local bx, by = x - STEP[d][1] * k, y - STEP[d][2] * k
+      if ends[key(bx, by)] then break end
+      local n = belt(bx, by)
+      if n and n.type == 'underground-belt' and n.direction % 8 == d % 8 and not planned[key(bx, by)] then
+        if n.direction == d and n.belt_to_ground_type == 'input' and within(n, k) then carried(n, brings) end
+        break
+      end
+    end end
     for _, m in ipairs(s.find_entities_filtered{type = {'mining-drill', 'inserter'}, area = {{x - 4, y - 4}, {x + 4, y + 4}}}) do
       local p = shown(m) and m.drop_position
       if p and key(p.x, p.y) == key(x, y) then
