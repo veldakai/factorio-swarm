@@ -361,7 +361,7 @@ test('a chest an inserter empties gives one quarter in ten minutes, to the whole
   assert.match((await a.arm.duty())!.line, /took 100 /);
   const first = w.st.tick;
   for (const x of [a, c]) {
-    w.st.magazines = 0;
+    w.st.magazines = 20; // not an empty gun: that one is served beyond the quarter
     w.st.tick = first + ARM_GAP_TICKS;
     w.see(x.memory, w.chest(), w.st.tick - 1); // a later look does not make it forget
     assert.equal((await x.arm.duty())?.ran ?? false, false);
@@ -384,4 +384,21 @@ test('a feeding chest with too little to give does not end the search: the agent
   assert.deepEqual((await a.stocks.sync()).map((s) => [s.items[MAG], s.feeds]), [[3, true]]);
   assert.match((await a.arm.duty())!.line, /took 200 firearm-magazine from the iron-chest at 60.5,0.5/);
   assert.equal(w.chest(), 100);
+});
+
+test('the quarter of ten minutes is no refusal for an empty gun: under 20 magazines an agent is brought to 60', async () => {
+  for (const [have, took] of [[0, 60], [19, 41], [20, 0], [30, 0]] as const) {
+    const w = world({ count: 800 }), b = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'stocks-')), { now: () => w.st.ms });
+    const a = w.agent('a', b), c = w.agent('b', b);
+    w.see(a.memory, 800);
+    screen(a.memory, [inserterAt(61.5, 0.5, 12)]);
+    assert.match((await a.arm.duty())!.line, /took 200 /);
+    w.st.tick += 3600; // a minute of the game
+    w.st.ms += 91_000; // the first agent's claim has run out
+    w.st.magazines = have;
+    const r = await c.arm.duty();
+    assert.equal(w.chest(), 600 - took, `carrying ${have}`);
+    assert.equal(r?.ran ?? false, took > 0);
+    assert.equal((await c.stocks.sync())[0]!.gave![MAG]!.n, 200 + took);
+  }
 });

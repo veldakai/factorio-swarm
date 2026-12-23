@@ -3,7 +3,7 @@
 // low on magazines walks to the nearest one and takes its share by itself (no model call), before a call to an attack as well,
 // and the rebuilding of turrets is supplied the same way. With no stock known it hovers the chests it knows, a few per try.
 // A stock that can bring the agent to ARM_BELOW goes before a nearer one that cannot; one that failed is left alone for a while;
-// a chest an inserter empties (it feeds a machine or a belt) comes last and gives at most a quarter in ten minutes; a new order or a chat line ends a walk. What this agent skips is kept in the process only (the mark for the team is on the board).
+// a chest an inserter empties (it feeds a machine or a belt) comes last and gives at most a quarter in ten minutes (an empty gun is still served); a new order or a chat line ends a walk. What this agent skips is kept in the process only (the mark for the team is on the board).
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import type { Combat } from '../../rig/src/combat.ts';
@@ -79,6 +79,10 @@ export function mergeStocks(list: Stock[], seen: Stock[], tick: number): Stock[]
 const gaveOf = (s: Stock, item: string, tick: number) => { const g = s.gave?.[item]; return g && tick - g.tick < GAVE_TICKS ? g.n : 0; };
 /** What of the item an agent may take from the stock now. */
 const freeOf = (s: Stock, item: string, tick: number) => spare(s.items[item] ?? 0, s.feeds, gaveOf(s, item, tick));
+/** Magazines an agent carrying `have` is owed although the quarter is given: what brings it to ARM_BELOW, under URGENT_BELOW only. */
+const owed = (item: string, have?: number) => (have !== undefined && have < URGENT_BELOW && MAGAZINES.some((m) => m === item) ? ARM_BELOW - have : 0);
+/** freeOf for this agent: an empty gun still has a quarter of what is there now, up to what it is owed. */
+const freeFor = (s: Stock, item: string, tick: number, have?: number) => Math.max(freeOf(s, item, tick), Math.min(spare(s.items[item] ?? 0, s.feeds), owed(item, have)));
 
 /** Whether a biter seen in the last minute is at the stock or on the straight way to it. */
 export function amongBiters(dangers: Danger[], from: Pos, to: Pos, now: number): boolean {
@@ -169,10 +173,10 @@ export class Stocks {
    * inserter empties only when there is no other, counted at what may be taken of it. attack: where
    * the called attack is, no stock that way.
    */
-  nearest(list: Stock[], items: string[], from: Pos, o: { need?: number; within?: number; attacks?: Pos[]; /** The fight the agent goes to: chests little off the way. */ to?: Pos } = {}): { stock: Stock; item: string } | undefined {
+  nearest(list: Stock[], items: string[], from: Pos, o: { need?: number; within?: number; attacks?: Pos[]; /** The fight the agent goes to: chests little off the way. */ to?: Pos; /** Magazines the agent carries. */ have?: number } = {}): { stock: Stock; item: string } | undefined {
     const need = o.need ?? 1;
     return list.flatMap((stock) => {
-      const free = (i: string) => freeOf(stock, i, this.tick);
+      const free = (i: string) => freeFor(stock, i, this.tick, o.have);
       const held = items.filter((i) => free(i) > 0);
       if (!held.length || dist(from, stock) > (o.within ?? Infinity) || (this.skip.get(stock.key) ?? -Infinity) > this.now() || !this.safe(from, stock)) return [];
       const to = o.to;
@@ -228,11 +232,14 @@ export function armer(o: ArmOptions) {
   const carried = (c: Combat) => c.magazines + c.spare;
 
   /** Walks there and takes; the chest as the window showed it goes on the list. A claim keeps a teammate off the same chest. */
-  const fetch = async (s: Stock, item: string, howMany: (n: number) => number, p: { signal?: AbortSignal; ms: number }) => {
+  const fetch = async (s: Stock, item: string, howMany: (n: number) => number, p: { signal?: AbortSignal; ms: number; have: number }) => {
     if (o.board && !(await o.board.claimFuel(o.agent, [`arm:${s.key}`], CLAIM_MS).catch(() => [true])).length) return undefined;
     const given = gaveOf(s, item, await o.tick());
-    const { value: r, cut } = await cuttable((signal) => takeStock(hands, { name: s.name, position: { x: s.x, y: s.y } }, item, howMany,
-      { ...(signal ? { signal } : {}), ...(s.feeds === undefined ? {} : { emptied: s.feeds }), gave: given, deadline: stocks.now() + p.ms, now: stocks.now }), p.ms, p.signal);
+    // an empty gun: the quarter is of what is there now, and past the team's quarter only what it is owed is taken
+    const due = given ? owed(item, p.have) : 0;
+    const wish = due ? (n: number) => Math.min(howMany(n), Math.max(spare(n, true, given), due)) : howMany;
+    const { value: r, cut } = await cuttable((signal) => takeStock(hands, { name: s.name, position: { x: s.x, y: s.y } }, item, wish,
+      { ...(signal ? { signal } : {}), ...(s.feeds === undefined ? {} : { emptied: s.feeds }), gave: due ? 0 : given, deadline: stocks.now() + p.ms, now: stocks.now }), p.ms, p.signal);
     if (!r) return undefined;
     // a window that showed none of it, and a chest that is gone, take the stock off the list
     const gone = !r.contents && /no such|not found|nothing there|no entity/i.test(r.reason ?? '');
@@ -288,16 +295,16 @@ export function armer(o: ArmOptions) {
         if (tick - last < gap(failures) || await interrupted()) return undefined;
         const me = await hands.self();
         if (me.opened !== 'none' || me.cursor) return undefined;
-        const need = ARM_BELOW - carried(c);
-        let list = await stocks.sync(), found = stocks.nearest(list, MAGAZINES, me.position, { need, within: ARM_TILES });
+        const have = carried(c), need = ARM_BELOW - have;
+        let list = await stocks.sync(), found = stocks.nearest(list, MAGAZINES, me.position, { need, have, within: ARM_TILES });
         if (!found) {
           last = tick;
-          if (list.some((s) => MAGAZINES.some((m) => freeOf(s, m, tick) > 0))) return undefined; // among biters, or failed lately: not now
+          if (list.some((s) => MAGAZINES.some((m) => freeFor(s, m, tick, have) > 0))) return undefined; // among biters, or failed lately: not now
           if (tick - searched < gap(empty)) return undefined;
           searched = tick;
           const { n, cut } = await search(me.position, tick, signal);
           list = await stocks.sync();
-          found = stocks.nearest(list, MAGAZINES, (await hands.self()).position, { need, within: ARM_TILES });
+          found = stocks.nearest(list, MAGAZINES, (await hands.self()).position, { need, have, within: ARM_TILES });
           if (!found) {
             if (!cut) empty++; // a search that was cut short says nothing about what is out there
             return n ? report(`looked into ${n} chests, no magazines in them.`, true, false) : undefined;
@@ -306,7 +313,7 @@ export function armer(o: ArmOptions) {
         empty = 0;
         last = tick;
         const { stock, item } = found;
-        const r = await fetch(stock, item, (n) => share(n, need), { ms: QUIET_WALK_MS, ...(signal ? { signal } : {}) });
+        const r = await fetch(stock, item, (n) => share(n, need), { have, ms: QUIET_WALK_MS, ...(signal ? { signal } : {}) });
         if (!r || (r.cut && !r.taken)) return undefined; // a teammate is at that chest, or something came first
         if (r.ok) failures = 0;
         else if (!signal?.aborted && /bag has no room/.test(r.reason ?? '')) failures++;
@@ -325,9 +332,9 @@ export function armer(o: ArmOptions) {
         if (stocks.now() < urgentAfter || await interrupted()) return undefined;
         const need = ARM_BELOW - carried(c);
         const attacks = (c.alerts ?? []).filter((a) => c.tick - a.tick < ALERT_TICKS);
-        const found = stocks.nearest(await stocks.sync(), MAGAZINES, c.position, { need, attacks, ...(attack ? { to: attack } : { within: URGENT_TILES }) });
+        const found = stocks.nearest(await stocks.sync(), MAGAZINES, c.position, { need, have: carried(c), attacks, ...(attack ? { to: attack } : { within: URGENT_TILES }) });
         if (!found) return undefined;
-        const r = await fetch(found.stock, found.item, (n) => share(n, need), { ms: Math.max(URGENT_MS, dist(c.position, found.stock) / WALK_TILES_PER_S * 1000 + 10_000), ...(signal ? { signal } : {}) });
+        const r = await fetch(found.stock, found.item, (n) => share(n, need), { have: carried(c), ms: Math.max(URGENT_MS, dist(c.position, found.stock) / WALK_TILES_PER_S * 1000 + 10_000), ...(signal ? { signal } : {}) });
         if (r && !r.taken && !r.cut) urgentAfter = stocks.now() + URGENT_GAP_MS;
         return r?.taken ? `Done for you first: you fetched ${r.taken} ${found.item} at ${found.stock.x},${found.stock.y}.` : undefined;
       } catch {
@@ -347,9 +354,9 @@ export function armer(o: ArmOptions) {
           const have = items[0] === 'gun-turret' ? bag.inventory.filter((i) => i.name === 'gun-turret').reduce((s, i) => s + i.count, 0) : carried(c);
           if (have >= wanted) continue;
           if (await interrupted()) break;
-          const found = stocks.nearest(await stocks.sync(), [...items], bag.position, { need: wanted - have, within: ARM_TILES });
+          const found = stocks.nearest(await stocks.sync(), [...items], bag.position, { need: wanted - have, have: carried(c), within: ARM_TILES });
           if (!found) continue;
-          const r = await fetch(found.stock, found.item, (n) => Math.min(n, wanted - have), { ms: QUIET_WALK_MS, ...(signal ? { signal } : {}) });
+          const r = await fetch(found.stock, found.item, (n) => Math.min(n, wanted - have), { have: carried(c), ms: QUIET_WALK_MS, ...(signal ? { signal } : {}) });
           if (r?.taken) got.push(`${r.taken} ${found.item}`);
         }
         return got.length ? `Fetched for this job from the team's stocks (done for you): ${got.join(', ')}. Craft only what is still missing.` : undefined;

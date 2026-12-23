@@ -818,7 +818,7 @@ wins; an emptied chest goes off. Machines' own inventories are not stocks.
 | When | Rule |
 | --- | --- |
 | Quiet, under 60 magazines | walks to the nearest stock that holds enough to reach 60 (else the nearest with any) and takes 200, or half of a smaller stock but at least what reaches 60; a try per 2 game minutes; a walk of at most 30 s |
-| A chest an inserter empties (it feeds a machine or a belt) | only when no other stock can be had, and at most a quarter of what it holds in 10 game minutes, for the whole team. With nothing left to give it does not stop the search for other chests. Known from the screens and looks the agent remembers, shared on the board, and seen again beside the chest before taking |
+| A chest an inserter empties (it feeds a machine or a belt) | only when no other stock can be had, and at most a quarter of what it holds in 10 game minutes, for the whole team. An agent with under 20 magazines is not refused: it may still take up to a quarter of what is there now, enough to reach 60. With nothing left to give it does not stop the search for other chests. Known from the screens and looks the agent remembers, shared on the board, and seen again beside the chest before taking |
 | A stock that failed (no way there, gone window) | this agent skips it for 10 minutes; the board line says who could not get it. The skip does not survive a restart |
 | A new order or a chat line | handled first: no walk starts, one under way ends |
 | Call to an attack or self-defence, under 20 | fetches first if a stock is within 80 tiles, at most 15 s; not with a biter within 8 tiles or while being bitten; no stock toward or beyond the attack; 2 minutes' wait after a fetch that got nothing |
