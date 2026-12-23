@@ -34,7 +34,8 @@ nest and the drills and boilers, beside the ore, never on it.
 
 ## Clearing a small nest (`clear_nest`)
 Takes at most 5 spawners and 3 small worms, counting the whole linked base (nests within 40 tiles of the place, and all
-linked by gaps of up to 40): aiming at a big base's edge does not make it small. A medium or bigger worm: not at all.
+linked by gaps of up to 40): aiming at a big base's edge does not make it small. One medium worm is possible with 20 turrets,
+900 magazines (400 of them piercing), a submachine gun and heavy armour. Two medium worms or a big one: not at all.
 A nest that keeps attacking the base is worth clearing: the attacks stop with it.
 - Who goes: one agent, the one with the submachine gun. The others hold the base turrets and keep them loaded; go only
   then, and say so in chat.
