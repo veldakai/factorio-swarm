@@ -1314,12 +1314,14 @@ export class Player {
     if (!sel.ok) return sel;
     const turns = (d: number) => turnsFor(dirOf(d) ?? 'north', direction);
     let cur = found.entity;
-    for (let i = 0; i < 3 && cur.direction !== DIR_NUM[direction]; i++) {
+    let missed = false; // one press may get lost while the game is slow: it is pressed once more
+    for (let i = 0; i < 4 && cur.direction !== DIR_NUM[direction]; i++) {
       const before = cur.direction;
       const aimed = await this.aim(sel.at, sel.screen, { entity: found.entity });
       if (!aimed.ok) return { ...aimed, entity: cur, turnsLeft: turns(cur.direction) };
       await this.tap('rotate');
       const r = await this.until(() => this.nearby(0.5, { center: e.position, names: [e.name], limit: 1 }), (x) => x.length > 0 && x[0].direction !== before, 900);
+      if (!r.held && !missed) { missed = true; continue; }
       if (!r.held) return { ok: false, reason: `${e.name} did not turn (blocked by a neighbour?)`, entity: r.value[0] ?? cur, turnsLeft: turns(cur.direction) };
       cur = r.value[0];
     }
