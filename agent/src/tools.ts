@@ -307,12 +307,12 @@ function hoveredOut(v: Hovered): Record<string, unknown> {
 }
 
 const endName = (e: InserterEnd) => `${e.name ? (e.ghost ? `a ghost of ${e.name}` : e.name) : 'empty ground'} at ${e.position.x},${e.position.y}`;
-/** What stands at both ends of an inserter, as its arrows show, and when it carries from a belt into a full chest. */
+/** What stands at both ends of an inserter, as its arrows show, and when the chest it puts into is full. */
 export function endsText(v: Hovered): string | undefined {
   if (!v.ends) return undefined;
   const { pickup, drop } = v.ends;
-  const full = v.status === 'waiting_for_space_in_destination' && /belt|splitter/.test(pickup.type ?? '') && /container/.test(drop.type ?? '');
-  return `takes from ${endName(pickup)}, puts into ${endName(drop)}${full ? '; it carries from a belt into a chest that is full' : ''}`;
+  const full = v.status === 'waiting_for_space_in_destination' && /container/.test(drop.type ?? '');
+  return `takes from ${endName(pickup)}, puts into ${endName(drop)}${full ? '; the chest it puts into is full' : ''}`;
 }
 
 /** An inserter is hovered and the result says what stands at its ends; a failing look leaves the result as it was. */
@@ -531,11 +531,12 @@ export const walkTo: Tool = {
   run: async (h, i) => {
     const target = { x: i.x as number, y: i.y as number };
     let r = await h.walkTo(target, i.tolerance as number | undefined);
-    // No way to the tile itself (dense buildings): the nearest the path finder reaches, trying wider circles.
+    // No way to the tile itself (dense buildings, a wall, water): the nearest the path finder reaches, trying wider circles.
+    const why = r.ok ? '' : r.reason; // what is in the way, kept when a wider circle succeeds
     for (const near of [2, 4, 6]) {
       if (r.ok || !/^(no path|cannot be reached)/.test(r.reason) || near <= ((i.tolerance as number | undefined) ?? 0.5)) break;
       const n = await h.walkTo(target, near);
-      if (n.ok) r = { ...n, note: `no way to ${target.x}, ${target.y} itself: stopped at ${round(n.position.x)}, ${round(n.position.y)}, ${round(Math.hypot(n.position.x - target.x, n.position.y - target.y))} tiles from it` } as typeof n;
+      if (n.ok) r = { ...n, note: `${target.x}, ${target.y} itself is not reachable from here (${why}): stopped at ${round(n.position.x)}, ${round(n.position.y)}, ${round(Math.hypot(n.position.x - target.x, n.position.y - target.y))} tiles from it` } as typeof n;
     }
     // Worms this player has seen (memory only, no new look).
     const bridge = (h.looks as { p?: { bridge?: object } } | undefined)?.p?.bridge;
@@ -905,18 +906,23 @@ function planShape(i: Record<string, unknown>): string | null {
 
 const HOVER_INSERTERS = 30; // of one plan, a second or so each at worst
 const NAMED_ENDS = 5;
-/** One line for the plan's inserters (hovered, those on screen) with an end on empty ground; undefined when there is none. */
+/** One line for the plan's inserters (hovered, those on screen) with an end on empty ground, and how many could not be checked; undefined when all were checked and none has one. */
 export async function emptyEnds(h: Hands, inserters: { name: string; x: number; y: number }[], signal?: AbortSignal): Promise<string | undefined> {
   const bad: string[] = [];
+  let checked = 0;
   for (const e of inserters.slice(0, HOVER_INSERTERS)) {
     if (signal?.aborted) break;
     try {
       const l = await h.looks.at({ name: e.name, position: { x: e.x, y: e.y } }, { refresh: true });
       const v = l.ok ? l.value : undefined;
+      if (v?.ends) checked++;
       if (v?.ends && (!v.ends.pickup.name || !v.ends.drop.name)) bad.push(`${e.name} at ${e.x},${e.y} ${endsText(v)}`);
     } catch { break; }
   }
-  return bad.length ? `${bad.length} inserter${bad.length === 1 ? ' has' : 's have'} an end on empty ground: ${bad.slice(0, NAMED_ENDS).join('; ')}${bad.length > NAMED_ENDS ? `; and ${bad.length - NAMED_ENDS} more` : ''}` : undefined;
+  const lines = bad.length ? [`${bad.length} inserter${bad.length === 1 ? ' has' : 's have'} an end on empty ground: ${bad.slice(0, NAMED_ENDS).join('; ')}${bad.length > NAMED_ENDS ? `; and ${bad.length - NAMED_ENDS} more` : ''}`] : [];
+  const unchecked = inserters.length - checked;
+  if (unchecked) lines.push(`${unchecked} inserter${unchecked === 1 ? ' was' : 's were'} not checked (off screen or could not be hovered)`);
+  return lines.join('. ') || undefined;
 }
 
 /** The build_plan tool; interrupted tells it when a chat line is waiting. */
