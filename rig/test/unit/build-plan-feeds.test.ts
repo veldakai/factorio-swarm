@@ -56,3 +56,13 @@ test('a plan with its own corner is built; a standing belt that runs into the pl
 test('a belt facing head on into a standing belt takes nothing from it: allowed', async () => {
   assert.equal((await run([{ x: 1, y: 0, d: 'west', items: ['coal'] }], [belt(0, 0)])).ok, true);
 });
+
+test('an empty belt that feeds a dead end of a coal line from the side is refused without join', async () => {
+  assert.equal((await run([{ x: 0, y: 0, d: 'north', items: ['coal'] }], [belt(-2, 0), belt(-1, 0)])).ok, false);
+});
+
+test('a gap in a line with an item on each lane is rebuilt without join', async () => {
+  const items = ['coal', 'iron-plate'];
+  const line: Belt[] = [0, 1, 5, 6].map((x) => ({ x, y: 0, d: 'east', items }));
+  assert.equal((await run(line, [belt(2, 0), belt(3, 0), belt(4, 0)])).ok, true);
+});

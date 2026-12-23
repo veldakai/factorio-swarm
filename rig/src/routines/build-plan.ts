@@ -282,8 +282,8 @@ const takes = (type: string, end: 'input' | 'output' | undefined, d: Dir, feed: 
 
 /**
  * The standing belts a plan's belts would feed (into: their tiles, those allowed left out) and those that run into the plan (fedBy).
- * Allowed: the standing belt goes on the plan's line (fed from behind, or nothing else feeds it) and carries the same item as the
- * standing belts that feed the run, or one of the two is empty and nothing else feeds it: a gap repaired needs no join.
+ * Allowed: the standing belt goes on the plan's line (fed from behind, or nothing else feeds it) and carries only what the standing
+ * belts that feed the run carry; or nothing else feeds it and either it is empty, or the run is and goes the same way.
  */
 export async function planFeeds(h: Pick<Player, 'bridge' | 'name'>, plan: Part[], stands: Set<Part>): Promise<{ into: Pos[]; fedBy: Pos[] }> {
   if (!plan.length) return { into: [], fedBy: [] };
@@ -328,8 +328,8 @@ export async function planFeeds(h: Pick<Player, 'bridge' | 'name'>, plan: Part[]
       const alone = s.from.every((f) => own.has(tileKey(f)));
       const goesOn = p.d === d || (alone && s.type === 'transport-belt');
       const carried = upstream(p), lies = new Set(s.items);
-      const same = carried.length === 1 && lies.size === 1 && lies.has(carried[0]!);
-      if (!(goesOn && (same || ((!carried.length || !lies.size) && alone)))) into.set(tileKey(hit), hit);
+      const same = lies.size > 0 && [...lies].every((i) => carried.includes(i));
+      if (!(goesOn && (same || (alone && (carried.length ? !lies.size : p.d === d))))) into.set(tileKey(hit), hit);
     }
   }
   return { into: [...into.values()], fedBy: fedBy.map((s) => s.tiles[0]!) };
