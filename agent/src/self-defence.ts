@@ -111,8 +111,9 @@ function uncovered(c: Combat): Enemy[] {
 const openGroup = (c: Combat): Enemy | undefined => { const enemies = uncovered(c); return tooStrong({ ...c, enemies }) ? enemies[0] : undefined; };
 /** A body that walks towards a group stronger than it can beat in the open, neither it nor they under a loaded turret: the nearest of them. */
 export function groupAhead(before: Combat | undefined, c: Combat): Enemy | undefined {
-  const e = c.health === null ? undefined : openGroup(c);
-  if (!before || !e) return undefined;
+  if (!before || c.health === null) return undefined;
+  const e = openGroup(c);
+  if (!e) return undefined;
   const dx = c.position.x - before.position.x, dy = c.position.y - before.position.y;
   if (Math.hypot(dx, dy) < WALKS_TILES || dx * (e.nearest.x - c.position.x) + dy * (e.nearest.y - c.position.y) <= 0) return undefined;
   if (c.turrets.some((t) => t.loaded && Math.hypot(t.x - c.position.x, t.y - c.position.y) <= TURRET_TILES)) return undefined;

@@ -688,7 +688,8 @@ agent's last `look_threats` and the team's list (`nests.json`, see [team.md](tea
 
 **A group ahead.** While the body walks, the screen is read every 0.6 s. When enemies stronger than
 the agent can beat alone in the open come into view ahead, and no loaded turret covers it, the walk ends at
-once (enemies within 18 tiles of a loaded turret on the screen are that turret's and do not count), not only when they are within 12 tiles or bite. Self-defence takes over (`agent/src/self-defence.ts`): it falls
+once, not only when they are within 12 tiles or bite. Enemies within 18 tiles of a loaded turret on
+the screen are left to that turret and do not count. Self-defence takes over (`agent/src/self-defence.ts`): it falls
 back while shooting, as in the table of [fight](#fight), and also knows the loaded turrets on the team's
 board. Turrets that lie past the enemy are not run to, and a crowd of medium spitters is faster than a player.
 

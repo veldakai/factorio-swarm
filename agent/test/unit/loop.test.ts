@@ -37,7 +37,7 @@ test('a scripted multi-step task reaches done', async () => {
     assert.equal(out.steps, 3);
     assert.ok(out.costUsd > 0);
   }
-  assert.deepEqual(t.calls.map((c) => c[0]), ['self', 'walkTo']);
+  assert.deepEqual(t.calls.map((c) => c[0]), ['self', 'self', 'walkTo']); // glance, then where walk_to starts
   // The goal opens the conversation, and each request carries the history so far.
   assert.deepEqual(model.requests[0].messages, [{ role: 'user', content: 'get iron' }]);
   assert.equal(model.requests[0].system, 'SYS');
