@@ -987,3 +987,5 @@
 {"at":"2026-12-23T04:41:35.862Z","item":"fight-still","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review fight series ae8e54a..main"}
 {"at":"2026-12-23T04:41:35.950Z","item":"fight-approach","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review fight series ae8e54a..main"}
 {"at":"2026-12-23T04:43:17.881Z","item":"walk-detour","phase":"accepted"}
+{"at":"2026-12-23T04:47:04.995Z","item":"insert-exact","phase":"accepted"}
+{"at":"2026-12-23T04:47:24.665Z","item":"test-gate","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 60d5fa9 test-gate"}

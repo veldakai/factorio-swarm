@@ -506,7 +506,7 @@
         {
           "id": "insert-exact",
           "title": "insert_into with a count into a fuel slot works at once",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "empty-cell overflow and fuel deadline start in insert"
         },
@@ -875,9 +875,9 @@
         {
           "id": "test-gate",
           "title": "Full test runs of parallel builders queue up instead of slowing each other down",
-          "state": "blocked",
+          "state": "doing",
           "changed": "2026-12-23",
-          "note": "committed on branch test-gate, not landed: land lock busy with other landings past the time limit"
+          "note": "reviewing 60d5fa9 test-gate"
         }
       ]
     },
