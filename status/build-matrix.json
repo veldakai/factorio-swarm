@@ -312,14 +312,28 @@
           "title": "An agent hears who lives on a belt before it cuts or turns it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fixing warning review findings: override key, per-run join, splitter tiles, lay_belt"
+          "note": "review of belt-users-fix 400b130..d8a453a"
         },
         {
           "id": "hands-comfort",
           "title": "Inserter answers name both ends, tools walk further by themselves",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing b95517e before load"
+          "note": "fixing b95517e findings: walk note, full chest, unchecked inserters"
+        },
+        {
+          "id": "attack-next-nearest",
+          "title": "An unanswered attack call goes to the next nearest, not to everybody",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "next nearest instead of everybody, far agents spared, over message"
+        },
+        {
+          "id": "walk-detour",
+          "title": "Walking finds the way round lakes and buildings",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "coarse map search fallback for walking out of pockets"
         }
       ]
     },

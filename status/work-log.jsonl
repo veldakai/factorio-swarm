@@ -781,3 +781,8 @@
 {"at":"2026-12-23T00:21:07.146Z","item":"hands-comfort","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed b95517e, awaiting review"}
 {"at":"2026-12-23T00:21:26.118Z","item":"hands-comfort","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing b95517e before load"}
 {"at":"2026-12-23T00:22:48.912Z","item":"belt-junk","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"belt-junk duty: read, judge, duty, tests"}
+{"at":"2026-12-23T00:23:48.601Z","item":"belt-users-warning","phase":"review","agent":"builder","note":"review findings fixed and landed; awaiting review"}
+{"at":"2026-12-23T00:24:00.245Z","item":"belt-users-warning","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of belt-users-fix 400b130..d8a453a"}
+{"at":"2026-12-23T00:25:12.171Z","item":"attack-next-nearest","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"next nearest instead of everybody, far agents spared, over message"}
+{"at":"2026-12-23T00:28:04.700Z","item":"hands-comfort","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing b95517e findings: walk note, full chest, unchecked inserters"}
+{"at":"2026-12-23T00:28:36.801Z","item":"walk-detour","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"coarse map search fallback for walking out of pockets"}
