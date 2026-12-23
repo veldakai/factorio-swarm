@@ -106,16 +106,32 @@ test('another number changes the same slot; the same number clicks nothing; 0 cl
   closed(f);
 });
 
-test('among several cells one piece is asked for first; a wrong pick is cleared and the next cell tried', async () => {
-  // The window lists one more cell in front than the recipes tell.
+/** The window lists one more cell in front than the recipes tell: the first pick is wrong. */
+function misled() {
   const f = fake({ order: ['burner-inserter', 'inserter', 'fast-inserter'] });
   const list = f.h.bridge.raw.bind(f.h.bridge);
   (f.h.bridge as any).raw = async (q: any) => { const r = await list(q) as any; if (q.op !== 'gui' && r.result.includes('"groups"')) { const v = JSON.parse(r.result); v.list = v.list.map((x: any) => ({ ...x, shown: x.n !== 'burner-inserter' })); return { ok: true, result: JSON.stringify(v) }; } return r; };
+  return f;
+}
+
+test('among several cells one piece is asked for first; a wrong pick is cleared and the next cell tried', async () => {
+  const f = misled();
   const r = await padRequest(f.h, { at: AT, item: 'inserter', count: 5 });
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(f.reqs(), [{ name: 'inserter', min: 5 }]);
   assert.ok(f.s.seen.includes('cleared'));
   assert.deepEqual(f.s.typed.filter((t) => /\d/.test(t)), ['1', '1', '5']);
+  closed(f);
+});
+
+test('the pad window closes after a wrong pick: nothing is clicked in the world, the reason says what may stand', async () => {
+  const f = misled(), click = f.h.click.bind(f.h);
+  (f.h as any).click = async (...a: Parameters<typeof click>) => { await click(...a); if (f.s.seen.at(-1) === 'set') f.s.pad = false; };
+  const r = await padRequest(f.h, { at: AT, item: 'inserter', count: 5 });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /pad window closed.*a wrong item may still be requested/);
+  assert.equal(f.s.seen.at(-1), 'set');
+  assert.deepEqual(f.reqs(), [{ name: 'burner-inserter', min: 1 }]);
   closed(f);
 });
 
@@ -165,7 +181,8 @@ test('a new request goes past the slots under a tip', async () => {
 test('a read that fails in the middle and a stop both end in a reason and closed windows', async () => {
   const f = fake({ throwAt: 'set' });
   const r = await padRequest(f.h, { at: AT, item: PACK, count: 5 });
-  assert.deepEqual([r.ok, r.reason], [false, 'lost']);
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /^lost; a wrong item may still be requested/); // the window cannot be read: no click
   closed(f);
   const g = fake(), stop = new AbortController(), click = g.h.click.bind(g.h);
   (g.h as any).click = async (...a: Parameters<typeof click>) => { await click(...a); if (g.s.picker?.field) stop.abort(); };

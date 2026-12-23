@@ -19,7 +19,7 @@ export const padTool = (run: typeof padRequest = padRequest): Tool => ({
     properties: {
       x: { type: 'number', description: 'x of the pad.' }, y: { type: 'number', description: 'y of the pad.' },
       item: { type: 'string', description: 'e.g. space-science-pack; empty: only look.' },
-      count: loose({ type: 'integer', description: 'How many the pad shall hold; 0 removes the request.' }),
+      count: loose({ type: 'integer', description: 'How many the pad shall hold, e.g. 200 science packs; 0 removes the request.' }),
     },
   },
   routine: { name: PAD_REQUEST.name, version: PAD_REQUEST.version },

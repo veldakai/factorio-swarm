@@ -150,6 +150,7 @@ test('a free-play turn that moved an item or placed something resets the no-effe
   assert.equal(madeAChange([call('1', 'insert_into'), res('1', { ok: true })]), true);
   assert.equal(madeAChange([call('1', 'place'), res('1', { ok: true })]), true);
   assert.equal(madeAChange([call('1', 'build_plan'), res('1', { ok: true })]), true);
+  assert.equal(madeAChange([call('1', 'pad_request'), res('1', { ok: true })]), true);
   assert.equal(madeAChange([call('1', 'insert_into'), res('1', { ok: false, reason: 'no room' })]), false);
   assert.equal(madeAChange([call('1', 'place'), res('1', { ok: true }, true)]), false);
   assert.equal(madeAChange([call('1', 'look_inventory'), res('1', { ok: true }), call('2', 'board_message'), res('2', { ok: true })]), false);

@@ -1035,6 +1035,7 @@ Result: every request with what of it is in the pad, on the way and in orbit, wh
 | Requests of another quality, or set by the circuit network | not changed |
 | Request slot scrolled out of sight or under a tip | refused |
 | A stop in the middle | windows closed, the answer says what the pad requests then |
+| The pad window closes or cannot be read after a pick | nothing more is clicked; the reason says a wrong item may still be requested |
 
 ## repair_area
 

@@ -264,7 +264,10 @@ export async function padRequest(h: PadHands, o: PadOptions): Promise<PadResult>
         await h.tap('toggle-menu');
         await pause(150);
       }
-      if (wrong) await h.click(centre(wrong), MOUSE.right);
+      if (wrong) { // without the window the click would land in the world
+        if (await readPad(h).catch(() => null)) await h.click(centre(wrong), MOUSE.right);
+        else res.reason = `${res.reason}; a wrong item may still be requested there. Next: call with an empty item to see the requests`;
+      }
       if (!res.ok) { const p = await readPad(h).catch(() => null); if (p) tell(res, p); } // what stands now, also after a stop
       if (!(await h.closeGui()).ok) res.next = 'the pad window did not close: call close_gui';
     }, stopped ? SETTLE_MS - 300 : CLOSE_MS).catch(() => {});
