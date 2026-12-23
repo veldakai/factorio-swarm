@@ -296,6 +296,18 @@ export const SWAPS = `local function swaps(old, new)
 end
 `;
 
+/** Lua, after SWAPS: why a swap the game allows is still refused (a lower tier, or electric turned burner), or nil. */
+export const WORSE = `local function worse(old, new)
+  local p = new
+  for _ = 1, 10 do -- next_upgrade leading from the new one to the old one: the new one is the lower tier
+    p = p.next_upgrade
+    if not p then break end
+    if p.name == old.name then return new.name .. ' is a lower tier than the ' .. old.name .. ' that stands: upgrade never downgrades' end
+  end
+  if old.electric_energy_source_prototype and new.burner_prototype then return old.name .. ' is electric and ' .. new.name .. ' burns fuel: upgrade does not swap that' end
+end
+`;
+
 /** The standing own thing centred on a spot that the item's entity would replace (its name), or false. */
 export const REPLACEABLE = `local P = game.get_player(A.player)
 ${SWAPS}local new = prototypes.item[A.item] and prototypes.item[A.item].place_result

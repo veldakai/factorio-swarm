@@ -184,7 +184,10 @@ things for a better kind: it takes the item into the hand, turns it as the old o
 |---|---|
 | Which swaps | What the game swaps by hand: same type, same `fast_replaceable_group`, same collision box (read from the prototypes) |
 | Kept | Direction, recipe, contents, items on belts, connections; the old one goes into the bag |
+| Refused | A lower tier (`next_upgrade` leads from the new one to the old one), and electric turned into burner; burner to electric is fine |
 | Before the start | `missing` says how many are needed and how many the bag holds; it swaps as many as are carried |
+| Underground belts | Both ends together (the game swaps both with one click), also an end that was not named; fewer than 2 carried or allowed by `count`: neither |
+| Full bag | Stops before a swap whose old item has no room (the game would drop it); a last single item frees its own slot |
 | Checked | Each new one stands, faces the same way, has the same recipe and underground end |
 | Limits | 100 swaps a call, an area of 200 tiles a side; 4 failures in a row end the call |
 | Stop | An attack or a chat line stops it; the same call again does the rest |

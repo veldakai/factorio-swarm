@@ -4,7 +4,7 @@ import { upgrade, type UpgradeHands, type Found } from '../../src/routines/upgra
 
 const NEW = 'assembling-machine-2';
 function fake(bag: number, extra: Partial<UpgradeHands> = {}) {
-  const world: Found[] = [1, 5, 9].map((x) => ({ name: 'assembling-machine-1', position: { x, y: 0 }, direction: 0, recipe: 'iron-gear-wheel', ok: true, already: false }));
+  const world: Found[] = [1, 5, 9].map((x) => ({ name: 'assembling-machine-1', position: { x, y: 0 }, direction: 0, recipe: 'iron-gear-wheel', ok: true, already: false, back: 'assembling-machine-1', room: 50 }));
   const clicked: number[] = [];
   const h = {
     name: 'a1',
@@ -26,7 +26,7 @@ function fake(bag: number, extra: Partial<UpgradeHands> = {}) {
     const list = a.area ? world.map((f) => ({ ...f })) : points.flatMap((p, k) => world.filter((f) => f.position.x === p.x).map((f) => ({ ...f, k: k + 1 })));
     return { ok: true, result: JSON.stringify({ to: NEW, list }) };
   } };
-  return { h, clicked };
+  return { h, clicked, world };
 }
 const area = { x1: -5, y1: -5, x2: 15, y2: 5 };
 
@@ -58,4 +58,14 @@ test('upgrade: a sense that throws mid-run ends with ok false, keys released, wh
   assert.match(r.reason!, /you are dead/);
   assert.equal(r.swapped.length, 1);
   assert.ok(released);
+});
+
+test('upgrade: room for the old one exactly at the need swaps, one short stops before the click', async () => {
+  for (const [room, clicks] of [[1, 3], [0, 0]] as const) {
+    const { h, clicked, world } = fake(3);
+    for (const f of world) f.room = room;
+    const r = await upgrade(h, { item: NEW, area });
+    assert.equal(clicked.length, clicks, JSON.stringify(r));
+    if (!clicks) assert.match(r.reason!, /no room for the old assembling-machine-1/);
+  }
 });
