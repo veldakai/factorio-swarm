@@ -375,7 +375,7 @@
           "title": "A fight walks up to the enemy and shoots, it never stands still",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing dadaea5 + 2ca3490: first shot before zoom, loops, unseen foe"
+          "note": "off-screen damage: spawner not attacker, honest step text, shoot mid zoom, leave persisting unseen source, death kinds in self-defence"
         },
         {
           "id": "loss-details",
@@ -480,7 +480,7 @@
           "title": "A walk to a fight gets there alive or turns back",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "finding why mira died walking to a fight"
+          "note": "reviewing a7e0814..773759b"
         }
       ]
     },

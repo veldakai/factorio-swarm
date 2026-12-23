@@ -948,3 +948,5 @@
 {"at":"2026-12-23T03:51:43.852Z","item":"fight-still","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing dadaea5 + 2ca3490: first shot before zoom, loops, unseen foe"}
 {"at":"2026-12-23T03:55:42.506Z","item":"walk-detour","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second round review of 9c6249a..c049e36"}
 {"at":"2026-12-23T03:58:30.516Z","item":"walk-detour","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"flight steps without map search, forget destroyed nests, one threat read per walk"}
+{"at":"2026-12-23T04:00:19.347Z","item":"fight-approach","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing a7e0814..773759b"}
+{"at":"2026-12-23T04:00:22.884Z","item":"fight-still","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"off-screen damage: spawner not attacker, honest step text, shoot mid zoom, leave persisting unseen source, death kinds in self-defence"}
