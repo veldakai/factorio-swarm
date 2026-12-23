@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 12
+version: 13
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -31,6 +31,17 @@ cloud reaches sends biters. `look_threats` says where cloud and nests are and wh
 
 Gun turret: 20 iron plates, 10 gears, 10 copper plates, research `gun-turret`; range 18 tiles. Stand a group between the
 nest and the drills and boilers, beside the ore, never on it.
+
+## Large waves (medium biters and spitters)
+From about evolution 0.35 waves of 50 to 180 come from every side, several at once. Measured: a block of 16 loaded turrets
+killed 164 and 180 without losing one; 86 walked through a side with no block and tore down a factory quarter. Pairs and
+lines of 7 were overrun.
+- One block on each side of what must not stop (power plant, refinery, smelters, science): 12 to 16 turrets in 3 to 4 rows,
+  3 tiles apart, 20 or more magazines in each. First the side where the last wave walked in.
+- A finished block beats three half ones: place, load, then the next. An empty turret is worth nothing.
+- Turrets, magazines and piercing rounds come from machines into a chest, all the time, before they are needed.
+- Never walk to a crowd. Stand behind the nearest block or loaded turrets and `fight` from there, together.
+- After the wave: turrets and magazines, power, the smelters, then the rest.
 
 ## Clearing a small nest (`clear_nest`)
 Takes at most 5 spawners and 3 small worms, counting the whole linked base (nests within 40 tiles of the place, and all
