@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Player } from '../../src/player.ts';
 import { Cancelled } from '../../src/cancel.ts';
+import { MOUSE } from '../../src/keys.ts';
 
 const F = 'firearm-magazine', P = 'piercing-rounds-magazine';
 const spots = [{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 6, y: 0 }];
@@ -87,6 +88,68 @@ test('the new ones do not go in: the old ones go back', async () => {
   const r = await f.run(P, 10, 1);
   assert.equal(r.ok, false);
   assert.deepEqual([f.turrets[0], f.bag[F]], [{ name: F, count: 10 }, 0]);
+});
+
+test('an unreadable hover after the Ctrl+click: the emptied turret is still filled', async () => {
+  const f = fake({ [P]: 20 }, [[F, 10]]);
+  const read = f.p.turretAmmo;
+  let clicked = false;
+  Object.assign(f.p, {
+    emptyTurret: (Player.prototype as any).emptyTurret,
+    closeGui: async () => ({ ok: true }), select: async () => ({ ok: true, at: spots[0], screen: spots[0] }),
+    aim: async () => ({ ok: true, screen: spots[0] }),
+    ctrlClick: async () => { clicked = true; f.turrets[0] = null; f.bag[F] = 10; },
+    turretAmmo: async (e: any) => (clicked ? undefined : read(e)),
+  });
+  const r = await f.run(P, 10, 1);
+  assert.deepEqual([r.ok, f.turrets[0]], [true, { name: P, count: 10 }]);
+});
+
+test('the hover still shows the old kind: the turret keeps it', async () => {
+  const f = fake({ [P]: 20 }, [[F, 10]]);
+  Object.assign(f.p, {
+    emptyTurret: (Player.prototype as any).emptyTurret, select: async () => ({ ok: true, at: spots[0], screen: spots[0] }),
+    aim: async () => ({ ok: true, screen: spots[0] }), ctrlClick: async () => {},
+  });
+  const r = await f.run(P, 10, 1);
+  assert.match(r.reason, /did not come out/);
+  assert.deepEqual([f.turrets[0], f.log], [{ name: F, count: 10 }, []]);
+});
+
+test('fewer than 3 piercing and only plain carried: changed to plain; exactly 3 is kept', async () => {
+  const low = fake({ [F]: 20 }, [[P, 2]]);
+  const r = await low.run(F, 10, 1);
+  assert.deepEqual([r.ok, low.turrets[0], low.bag[P]], [true, { name: F, count: 10 }, 2]);
+  const row = fake({ [F]: 40 }, [[P, 2], [P, 2], [P, 2]]);
+  await row.run(F, 10);
+  assert.deepEqual([row.turrets.map((t) => t?.name), row.bag[P]], [[F, F, F], 6]);
+  const three = fake({ [F]: 20 }, [[P, 3]]);
+  assert.match((await three.run(F, 10, 1)).reason, /left alone/);
+});
+
+test('a plain row with only plain carried is not hovered', async () => {
+  const f = fake({ [F]: 60 });
+  let hovers = 0;
+  const read = f.p.turretAmmo;
+  f.p.turretAmmo = async (e: any) => { hovers++; return read(e); };
+  const r = await f.run(F, 20);
+  assert.deepEqual([r.moved, hovers], [60, 0]);
+});
+
+test('take_from a turret: all by Ctrl+click, half by Ctrl+right click, less than half is refused', async () => {
+  for (const [count, button, got] of [[undefined, 0, 9], [4, 1, 4], [3, -1, 0]] as const) {
+    const f = fake({}, [[P, 9]]);
+    let used = -1;
+    Object.assign(f.p, {
+      self: async () => ({ inventory: [] }), have: async (n: string) => f.bag[n] ?? 0,
+      select: async () => ({ ok: true, at: spots[0], screen: spots[0] }), aim: async () => ({ ok: true, screen: spots[0] }),
+      ctrlClick: async (_: any, b: number) => { used = b === MOUSE.right ? 1 : 0; f.bag[P] = used ? 4 : 9; },
+    });
+    const r = await f.p.takeFrom({ name: 'gun-turret', position: spots[0] }, P, count ? { count } : {});
+    assert.equal(used, button);
+    if (got) assert.deepEqual(r.taken, { [P]: got });
+    else assert.match(r.reason, /all 9 or half \(4\)/);
+  }
 });
 
 test('without a count a turret with another kind is exchanged too', async () => {

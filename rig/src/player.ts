@@ -137,6 +137,7 @@ const sum = (items: { name: string; count: number }[]) => {
   return m;
 };
 const EXCHANGE_MIN = 5; // of a better kind in the bag before old magazines are taken out of a turret for it
+const KEEP_BETTER = 3; // a turret with fewer of a better kind gets the worse one carried rather than run empty
 const UPGRADE_MIN = 20; // of a better kind in the bag before a turret that is refilled anyway gets it instead of what was asked
 const FINISH_MS = 4000; // to put the new magazines into a turret emptied by a call that was then stopped
 const DROP_MAX = 50; // presses of the drop-item key per insert, so the most one call moves that way
@@ -1759,6 +1760,7 @@ export class Player {
     const cameBack = () => (Object.keys(back).length ? { came_back: back } : {});
     let current = 0;
     const kinds: string[] = []; // what each turret gets, decided on the first visit
+    const looked = new Set<number>(); // turrets that refused what was asked without a hover: hovered on the second try
     const back: Record<string, number> = {}; // what came out of turrets into the bag
     /** The turret being exchanged, until the new magazines are in it. */
     let pending: { i: number; entity: Entity; kind: string; old: { name: string; count: number }; n: number; start: number } | undefined;
@@ -1767,7 +1769,7 @@ export class Player {
       pending = undefined;
       if (!x) return;
       const lies = await this.turretAmmo(x.entity);
-      if (lies === undefined || lies?.name === x.old.name) return; // not taken out, or gone
+      if (lies?.name === x.old.name) return; // clearly still in it: an unreadable hover is filled
       back[x.old.name] = (back[x.old.name] ?? 0) + x.old.count;
       const n = x.n - (x.start - (await this.held(x.kind)));
       if (n > 0) await this.dropItems(x.entity, x.kind, n, BURST);
@@ -1779,7 +1781,8 @@ export class Player {
           const near = await this.enemyNear();
           if (near) { notes.add(`${near}: only the first ${TURRET_FIRST} went into each; call again when it is clear for the rest`); break; }
         }
-        for (const [i, position] of spots.entries()) {
+        for (let i = 0; i < spots.length; i++) {
+          const position = spots[i];
           if (failed.has(i) || got[i] >= target) continue;
           current = i;
           if (dist(spots[0], position) > TURRET_SPREAD) {
@@ -1808,7 +1811,7 @@ export class Player {
           }
           let old: { name: string; count: number } | undefined;
           if (kinds[i] === undefined) {
-            const d = name === 'gun-turret' && MAGAZINES.includes(item) ? await this.kindFor(r.entity, item) : { kind: item };
+            const d = name === 'gun-turret' && MAGAZINES.includes(item) ? await this.kindFor(r.entity, item, looked.has(i), back) : { kind: item };
             if ('skip' in d) {
               first ||= d.skip;
               failed.add(i);
@@ -1847,10 +1850,20 @@ export class Player {
           }
           const d = await this.dropItems(r.entity, kind, n, BURST);
           got[i] += d.moved;
+          // Refused without a hover: look, it may hold a few of a better kind (changed back) or many (left alone).
+          if (!d.moved && !d.gone && !old && !got[i] && name === 'gun-turret' && MAGAZINES.includes(item) && !looked.has(i)) {
+            looked.add(i);
+            delete kinds[i];
+            i--;
+            continue;
+          }
           if (old) {
             pending = undefined;
             back[old.name] = (back[old.name] ?? 0) + old.count;
-            if (!d.moved && !d.gone) { // never leave it empty: the old ones go back
+            if (!d.moved && !d.gone && (await this.turretAmmo(r.entity))?.name === old.name) {
+              back[old.name] -= old.count;
+              notes.add(`${at(position)}: its ${old.name} did not come out`);
+            } else if (!d.moved && !d.gone) { // never leave it empty: the old ones go back
               if (!(await this.held(old.name))) await this.takeFromAmmoSlot(old.name); // they may have joined the gun's own
               const re = await this.dropItems(r.entity, old.name, old.count, BURST);
               back[old.name] -= re.moved;
@@ -1910,20 +1923,30 @@ export class Player {
     }
   }
 
-  /** Which magazine this turret gets when item was asked, and what has to come out of it first. */
-  private async kindFor(e: Entity, item: string): Promise<{ kind: string; old?: { name: string; count: number } } | { skip: string }> {
+  /**
+   * Which magazine this turret gets when item was asked, and what has to come out of it first. The hover is skipped when nothing carried
+   * could make an exchange (the worst kind asked, too few of a better one), unless look says the turret refused it.
+   */
+  private async kindFor(e: Entity, item: string, look = false, came: Record<string, number> = {}): Promise<{ kind: string; old?: { name: string; count: number } } | { skip: string }> {
+    let upgrade: string | undefined;
+    for (const kind of MAGAZINES) {
+      if (betterAmmo(kind, item) && (await this.held(kind)) >= UPGRADE_MIN) { upgrade = kind; break; }
+    }
+    if (!look && !upgrade && !MAGAZINES.some((k) => betterAmmo(item, k))) return { kind: item };
     const lies = await this.turretAmmo(e);
     if (lies === undefined) return { kind: item };
+    if (lies && lies.name !== item && !betterAmmo(item, lies.name)) {
+      // Nearly empty and nothing better to give: what is carried beats an empty turret.
+      // (What this call itself took out of turrets does not count as carried.)
+      if (lies.count < KEEP_BETTER && (await this.held(lies.name)) - (came[lies.name] ?? 0) < EXCHANGE_MIN && (await this.held(item)) >= EXCHANGE_MIN) return { kind: item, old: lies };
+      return { skip: `it holds ${lies.name}, as good as or better than ${item}: left alone` };
+    }
     if (lies && lies.name !== item) {
-      if (!betterAmmo(item, lies.name)) return { skip: `it holds ${lies.name}, as good as or better than ${item}: left alone` };
       const held = await this.held(item);
       if (held < EXCHANGE_MIN) return { skip: `only ${held} ${item} in your bag (${EXCHANGE_MIN} needed): its ${lies.name} stay in it` };
       return { kind: item, old: lies };
     }
-    for (const kind of MAGAZINES) {
-      if (betterAmmo(kind, item) && (await this.held(kind)) >= UPGRADE_MIN) return { kind, ...(lies ? { old: lies } : {}) };
-    }
-    return { kind: item };
+    return upgrade ? { kind: upgrade, ...(lies ? { old: lies } : {}) } : { kind: item };
   }
 
   /** Ctrl+click with an empty hand on a turret takes its magazines into the bag; verified by the hover. */
@@ -1938,7 +1961,8 @@ export class Player {
     if (!aimed.ok) return aimed;
     await this.ctrlClick(aimed.screen);
     const r = await this.until(() => this.turretAmmo(e), (a) => a === null, 800);
-    return r.held ? { ok: true } : { ok: false, reason: 'its old magazines did not come out (bag full?)' };
+    // Only a hover that shows them still there stops the exchange: an unreadable one is treated as emptied, and filled.
+    return r.value ? { ok: false, reason: 'its old magazines did not come out (bag full?)' } : { ok: true };
   }
 
   /** Why more than the first magazines should wait, or '' when the minimap shows no enemy within TURRET_CLEAR_TILES. */
@@ -2152,6 +2176,7 @@ export class Player {
     let before: Map<string, number> | undefined;
     try {
       before = await bagged();
+      if (e.name === 'gun-turret') return await this.takeFromTurret(e, item, opts.count);
       return opts.count ? await this.takeCount(e, item, opts.count, !!opts.outputOnly) : await this.takeAll(e, item, opts);
     } catch (err) {
       if (!(err instanceof Cancelled)) throw err;
@@ -2161,6 +2186,30 @@ export class Player {
       const got = Object.entries(taken).map(([n, c]) => `${c} ${n}`).join(', ') || 'nothing';
       return { ok: false, reason: `${err.message}; took ${got} before that`, interrupted: err.why, taken };
     }
+  }
+
+  /** take_from on a gun turret, hand empty: Ctrl+click takes its magazines, Ctrl+right click half of them. No window opens. */
+  private async takeFromTurret(e: { name: string; position: Pos }, item?: string, count?: number): Promise<Result<{ taken: Record<string, number>; requested?: number; why?: string }>> {
+    const r = await this.inReach(e);
+    if (!r.ok) return r;
+    const c = await this.clearCursor();
+    if (!c.ok) return c;
+    const lies = await this.turretAmmo(r.entity);
+    if (lies === undefined) return { ok: false, reason: 'could not see what is in the turret: took nothing' };
+    if (!lies) return { ok: false, reason: 'the turret is empty' };
+    if (item !== undefined && item !== lies.name) return { ok: false, reason: `the turret holds ${lies.count} ${lies.name}, no ${item}` };
+    const half = !!count && count < lies.count;
+    const most = Math.max(1, Math.floor(lies.count / 2)); // the game rounds half down
+    if (half && count! < most) return { ok: false, reason: `a turret gives all ${lies.count} or half (${most}) at once: ask for one of those` };
+    const sel = await this.select(r.entity);
+    if (!sel.ok) return sel;
+    const aimed = await this.aim(sel.at, sel.screen, { entity: r.entity });
+    if (!aimed.ok) return aimed;
+    const before = await this.have(lies.name); // they may join the own gun's stack instead of the bag
+    await this.ctrlClick(aimed.screen, half ? MOUSE.right : MOUSE.left);
+    const got = (await this.until(async () => (await this.have(lies.name)) - before, (n) => n > 0, 800)).value;
+    if (got <= 0) return { ok: false, reason: 'nothing came out (bag full?)' };
+    return { ok: true, taken: { [lies.name]: got }, ...(count ? { requested: count, ...(got !== count ? { why: `a turret gives all or half: ${got} came out` } : {}) } : {}) };
   }
 
   private async takeAll(e: { name: string; position: Pos }, item: string | undefined, opts: { outputOnly?: boolean }): Promise<Result<{ taken: Record<string, number> }>> {
