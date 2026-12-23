@@ -44,6 +44,21 @@ export function underAttack(c: Combat, losses: Loss[], now: number): string | un
   return h && `the place is still under attack: ${h.name} at ${at(h)} was hit ${Math.round(h.ago / 1000)} s ago. Wait at most ${Math.ceil((HIT_MS - h.ago) / 1000)} s, then call again`;
 }
 
+const NONE = 'no open loss there';
+
+/** The list can have dropped or closed what the game still shows as ghosts: then the place is not done. */
+async function noneButGhosts(h: Hands, at: { x: number; y: number }, radius: number): Promise<string> {
+  const seen = await h.nearby(radius, { center: at, types: ['entity-ghost'], resources: false, limit: 3000 }).catch(() => undefined);
+  if (!seen) return `${NONE} on the list, but the ghosts there could not be looked at: NOT done, call again`;
+  const ghosts = seen.filter((e) => e.ghost);
+  if (!ghosts.length) return NONE;
+  const counts = new Map<string, number>();
+  for (const g of ghosts) counts.set(g.ghost!, (counts.get(g.ghost!) ?? 0) + 1);
+  const near = ghosts.reduce((a, b) => (dist(b.position, at) < dist(a.position, at) ? b : a)).position;
+  return `NOT done: the loss list has nothing there, but ${ghosts.length} ghosts still stand (${[...counts].map(([n, c]) => `${c} ${n}`).join(', ')}), so these things are still missing. ` +
+    `Call build_ghosts with x ${near.x}, y ${near.y}, dry_run false, area "" until ghosts_left is 0. Do not report this job or order as done before that.`;
+}
+
 /** build: build_plan; tests pass their own. */
 export function rebuildTool(board: Board, agent: string, build: typeof buildPlan = buildPlan, beatMs = 10_000): Tool {
   return {
@@ -70,13 +85,13 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
         // a teammate's reservation stands, unless a human's order sends this agent there and not the holder
         const held = here.filter((l) => l.by && l.by !== agent && !book.absent(l.by) && !(book.ordered?.(agent, l) && !book.ordered(l.by, l)));
         const mine = here.filter((l) => !held.includes(l));
-        if (!mine.length) return held.length ? heldLine(held, book.now) : 'no open loss there';
+        if (!mine.length) return held.length ? heldLine(held, book.now) : NONE;
         const hot = underAttack(combat, mine, book.now);
         if (hot) return hot;
         for (const l of mine) { revive(l); hold(l, agent, book.now); l.running = true; }
         return mine;
       });
-      if (typeof picked === 'string') return { ok: false, reason: picked };
+      if (typeof picked === 'string') return { ok: false, reason: picked === NONE ? await noneButGhosts(h, at, radius) : picked };
       // the reservation lives as long as this call: renewed while it runs, ended when it returns, throws or is called off
       const own = (book: LossBook) => book.list.filter((l) => l.by === agent && picked.some((p) => p.name === l.name && dist(p, l) < 0.5));
       const beat = setInterval(() => void board.losses(agent, (book) => { for (const l of own(book)) l.byAt = book.now; }).catch(() => {}), beatMs);

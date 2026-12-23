@@ -19,7 +19,10 @@ export const JOB_TURNS = 3;
 export const REST_MS = 10 * 60_000;
 /** Entries are dropped after this long. */
 export const KEEP_MS = 60 * 60_000;
-export const MAX_KEPT = 300;
+/** The board file stays under about 400 KB: an entry is about 330 bytes, the rest of a long game's board about 135 KB. */
+export const MAX_KEPT = 600;
+/** Trimming a full list leaves belts and pipes at least one entry in every square of this many tiles. */
+export const THIN_TILES = 5;
 /** The most entities one job names (one build_plan call). */
 export const MAX_JOB = 30;
 /** A turret or wall that falls farther than this from every building that is not defence protects nothing: it is not rebuilt. */
@@ -272,6 +275,38 @@ function judgeDefence(book: LossBook, memory: Memory, read: LossRead): void {
   }
 }
 
+const RUN_KINDS = new Set(['transport-belt', 'underground-belt', 'splitter', 'pipe', 'pipe-to-ground']);
+/** Machines, power things, turrets, inserters and drills: they go last. */
+const VITAL = new Set(['furnace', 'assembling-machine', 'boiler', 'generator', 'offshore-pump', 'pump', 'lab', 'radar', 'solar-panel', 'accumulator', 'electric-pole', 'ammo-turret', 'electric-turret', 'inserter', 'mining-drill']);
+
+/**
+ * A full list loses, oldest first each: done entries, entries at places written off (lone), belts and pipes of a square that
+ * keeps another entry, then the rest that is not vital, and only then the vital.
+ */
+export function trimLosses(list: Loss[], max: number = MAX_KEPT): Loss[] {
+  let over = list.length - max;
+  if (over <= 0) return list;
+  const gone = new Set<Loss>(), oldest = [...list].sort((a, b) => a.at - b.at);
+  const square = (l: Loss) => `${Math.floor(l.x / THIN_TILES)},${Math.floor(l.y / THIN_TILES)}`;
+  const open = new Map<string, number>();
+  for (const l of list) if (!l.done && !l.lone) open.set(square(l), (open.get(square(l)) ?? 0) + 1);
+  const drop = (which: (l: Loss) => boolean) => {
+    for (const l of oldest) {
+      if (over <= 0) return;
+      if (gone.has(l) || !which(l)) continue;
+      gone.add(l);
+      over--;
+      if (!l.done && !l.lone) open.set(square(l), open.get(square(l))! - 1);
+    }
+  };
+  drop((l) => !!l.done);
+  drop((l) => !!l.lone);
+  drop((l) => RUN_KINDS.has(l.kind) && open.get(square(l))! > 1);
+  drop((l) => !VITAL.has(l.kind));
+  drop(() => true);
+  return list.filter((l) => !gone.has(l));
+}
+
 /** The list in short, a line for each group of neighbours. */
 export const lossLines = (list: Loss[]): string[] => groups(list).sort((a, b) => Number(b.some(ofLine)) - Number(a.some(ofLine))).map((g) => { const s = summary(g); return `${s.what} round ${s.centre}`; });
 export const isListed = (l: Loss): boolean => !l.done && !l.lone;
@@ -316,7 +351,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
   }
   closeSeen(book.list.filter((l) => !l.done), memory);
   judgeDefence(book, memory, read);
-  book.list = book.list.slice(-MAX_KEPT);
+  book.list = trimLosses(book.list);
   book.hot = [...book.hot.filter((h) => now - h.at < QUIET_MS && !read.hot.some((p) => dist(p, h) < 4)), ...read.hot.map((p) => ({ x: p.x, y: p.y, at: now }))].slice(-100);
 }
 
@@ -528,7 +563,8 @@ export function lossTracker(o: LossTrackerOptions) {
     try {
       const places = await o.board.losses(o.agent, (book) => book.list.filter((l) => !l.done));
       kind = 'read';
-      const r = await o.read(places);
+      // the read looks at the first MAX_PLACES only: the nearest to where the agent was, so a long list is still seen to stand
+      const r = await o.read(places.sort((a, b) => dist(a, position) - dist(b, position)));
       position = r.position;
       kind = 'board';
       const v = o.memory.version;
