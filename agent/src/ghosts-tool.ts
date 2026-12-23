@@ -1,6 +1,7 @@
 // build_ghosts: builds what a player has planned as ghosts (the see-through blue entities), exactly as drawn. Before construction robots
 // exist this is how one player lays something out and another builds it.
 import { MAX_ENTRIES, type PlanEntry } from '../../rig/src/routines/build-plan.ts';
+import { shownEntry } from './inserter-plan.ts';
 import type { Clock, Memory } from '../../rig/src/memory.ts';
 import type { Tool, ToolResult } from './tools.ts';
 
@@ -91,7 +92,7 @@ export function buildGhostsTool(plan: Tool): Tool {
       const have = { ...bag };
       const now = inOrder(ghosts, (await h.self()).position).filter((g) => (have[g.name] ?? 0) > 0 && (have[g.name]!--, true)).slice(0, MAX_ENTRIES);
       if (!now.length) return { ok: false, reason: 'your bag holds none of what the ghosts need: craft or fetch it first', ghosts: ghosts.length, ...shortOf } as ToolResult;
-      const r = await plan.run(h, { entities: now.map(planOf), anchor_x: 0, anchor_y: 0, dry_run: false, partial: true, join: true, ...(i.reason ? { reason: i.reason } : {}) }, ctx);
+      const r = await plan.run(h, { entities: now.map((g) => shownEntry(planOf(g))), anchor_x: 0, anchor_y: 0, dry_run: false, partial: true, join: true, ...(i.reason ? { reason: i.reason } : {}) }, ctx);
       const rest = await read().catch(() => ghosts), left = rest.length;
       await note(whole).catch(() => {});
       return { ...r, ...shortOf, ghosts_left: left, ...(left ? { next: Object.keys(short).length ? 'get what short_of names, then call build_ghosts again' : 'call build_ghosts again at once' } : {}) } as ToolResult;

@@ -70,6 +70,7 @@ export type PlanSummary = Mend & {
   /** Moving the whole plan by this fits (only when places are blocked and nothing of the plan stands yet). */ shift?: Pos;
   /** Entries whose position was moved to the tile grid. */ moved?: { name: string; asked: Pos; at: Pos }[];
   /** Poles of the plan that will not join: farther apart than their wire reaches. */ warnings?: string[];
+  /** A tile missing between the end of a standing belt and the plan's first belt in the same line (looked at with join). */ belt_gaps?: string[];
   /** Standing belts that run into a tile of the plan: what they carry comes onto it. */ fed_by?: string[];
   /** Belts of the plan (or against its undergrounds) that run into the side of an underground, so one lane is shut. Built as asked. */ side_feeds?: string[];
   started: boolean; seconds: number;
@@ -185,6 +186,8 @@ export function planOverlaps(boxes: Box[]): Map<number, number> {
   return out;
 }
 
+const isInserter = (name: string) => /inserter$/.test(name);
+
 /** Machines without a front: R does not turn them (measured on assembling-machine-1), so a direction asked for them is ignored. */
 const NO_FRONT = new Set(['assembling-machine', 'furnace', 'lab', 'container', 'logistic-container', 'electric-pole', 'beacon', 'radar', 'lamp']);
 
@@ -282,6 +285,22 @@ const stepped = (t: Pos, d: Dir, k = 1): Pos => ({ x: t.x + k * vec(d).x, y: t.y
 const takes = (type: string, end: 'input' | 'output' | undefined, d: Dir, feed: Dir): boolean =>
   type === 'splitter' ? feed === d : type === 'underground-belt' ? (end === 'input' && feed === d) || laneIn(end!, d, feed) !== null : feed !== opposite(d);
 
+const MAX_GAPS = 5;
+/** Plan belts that begin one empty tile behind the end of a standing belt of the same line and way: the tile that is missing. */
+export async function beltGaps(h: Pick<Player, 'bridge' | 'name'>, plan: Part[], stands: Set<Part>): Promise<string[]> {
+  const own = new Set(plan.flatMap((p) => p.tiles.map(tileKey)));
+  const spots = plan.filter((p) => !stands.has(p) && p.end !== 'output').flatMap((p) => p.tiles.map((t) => ({ first: t, gap: stepped(t, p.d, -1), end: stepped(t, p.d, -2), d: p.d })))
+    .filter((s) => !own.has(tileKey(s.gap)) && !own.has(tileKey(s.end)));
+  if (!spots.length) return [];
+  const read = list<Standing_>(await query(h.bridge, FEEDS, { player: h.name, tiles: spots.flatMap((s) => [centre(s.gap), centre(s.end)]) }));
+  const at = new Map(read.flatMap((s) => list<Pos>(s.tiles).map((t) => [tileKey(t), s] as const)));
+  const where = (t: Pos) => `${centre(t).x},${centre(t).y}`;
+  return spots.filter((s) => {
+    const e = at.get(tileKey(s.end));
+    return !at.has(tileKey(s.gap)) && e !== undefined && e.end !== 'input' && dirOf(e.direction) === s.d;
+  }).slice(0, MAX_GAPS).map((s) => `standing belt ends at ${where(s.end)}, your first belt is at ${where(s.first)}: ${where(s.gap)} is missing`);
+}
+
 /**
  * The standing belts a plan's belts would feed (into: their tiles, those allowed left out) and those that run into the plan (fedBy).
  * Allowed: the standing belt goes on the plan's line (fed from behind, or nothing else feeds it) and carries only what the standing
@@ -358,11 +377,11 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
   let missing: Record<string, number> = {}, clear: Record<string, number> = {}, shift: Pos | undefined, started = false;
   const summary = (): PlanSummary => ({
     placed, already, rotated, failed: failed.sort((a, b) => a.index - b.index), left: o.entities.length - placed.length - already.length - rotated.length - failed.length,
-    missing, clear, ...(shift ? { shift } : {}), ...(shifted.length ? { moved: shifted } : {}), ...(warnings.length ? { warnings } : {}), ...(fedBy.length ? { fed_by: fedBy } : {}), started, seconds: Math.round((now() - t0) / 100) / 10, ...mend,
+    missing, clear, ...(shift ? { shift } : {}), ...(shifted.length ? { moved: shifted } : {}), ...(warnings.length ? { warnings } : {}), ...(fedBy.length ? { fed_by: fedBy } : {}), ...(gaps.length ? { belt_gaps: gaps } : {}), started, seconds: Math.round((now() - t0) / 100) / 10, ...mend,
   });
   const fail = (reason: string): PlanResult => ({ ok: false, reason, ...summary() });
   const signal = o.signal ?? runningSignal();
-  let warnings: string[] = [], fedBy: string[] = [];
+  let warnings: string[] = [], fedBy: string[] = [], gaps: string[] = [];
   let stood: Stood[] | null = null, mine: Pos[] = [], mend: Mend = {};
   const problem = (i: { index: number; name: string; position: Pos }, reason: string) => { if (!failed.some((f) => f.index === i.index)) failed.push({ index: i.index, name: i.name, position: i.position, reason }); };
   const standing = (i: Item, t: There): Standing => ({ index: i.index, name: i.name, position: i.position, direction: dirOf(t.direction) });
@@ -444,6 +463,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
         return [p];
       });
       const f = await planFeeds(h, parts, stands);
+      gaps = await beltGaps(h, parts, stands);
       fedBy = f.fedBy.map((t) => `the standing belt at ${t.x},${t.y} runs into this plan`);
       if (f.into.length && !o.join) return `not started: ${feedsSaid(f.into)}`;
     }
@@ -594,7 +614,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
       tried.forEach((i, k) => {
         const s = after[k], wrong = s.there ? mismatch(i, s.there) : null;
         if (s.there && !wrong) (sites.get(i.index)!.there ? rotated : placed).push(standing(i, s.there));
-        else if (s.there || why.has(i.index) || !signal?.aborted) problem(i, s.there ? why.get(i.index) ?? `stands, but ${wrong === 'turn' || wrong === 'end' ? `faces ${dirOf(s.there.direction)}${s.there.end ? ` as the ${s.there.end}` : ''}` : 'its recipe is not set'}`
+        else if (s.there || why.has(i.index) || !signal?.aborted) problem(i, s.there ? why.get(i.index) ?? `stands, but ${wrong === 'turn' || wrong === 'end' ? `${isInserter(i.name) ? 'carries' : 'faces'} ${isInserter(i.name) ? opposite(dirOf(s.there.direction)!) : dirOf(s.there.direction)}${s.there.end ? ` as the ${s.there.end}` : ''}` : 'its recipe is not set'}`
           : s.person ? `${s.person === 'you' ? 'your own character' : s.person} stands on the spot` : why.get(i.index) ?? 'it is not there after building');
       });
       work = work.filter((i) => !tried.includes(i));

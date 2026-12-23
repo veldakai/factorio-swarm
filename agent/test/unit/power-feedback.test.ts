@@ -82,7 +82,7 @@ test('place and look_at carry the line as their first field (a hover that fails 
   const hov = ins({ connected: false });
   const f = fakeHands({ place: async () => ({ ok: true, entity: { name: 'inserter', position: { x: 10.5, y: 0.5 } } }), self: async () => ({ position: { x: 9, y: 0 }, reach: { build: 10, reach: 10, resource: 2.7 } }) },
     { at: async () => ({ ok: true, value: hov, tick: 1, ageTicks: 0, remembered: false }), around: around([]) });
-  const placed = await defaultTools().get('place')!.run(f.hands as any, { item: 'inserter', x: 10.5, y: 0.5 }) as any;
+  const placed = await defaultTools().get('place')!.run(f.hands as any, { item: 'inserter', x: 10.5, y: 0.5, carries: 'south' }) as any;
   assert.equal(placed.ok, true);
   assert.equal(Object.keys(placed)[1], 'power', JSON.stringify(Object.keys(placed)));
   assert.match(placed.power, /^placed, but it has no power: it is outside every pole's supply area/);
@@ -90,7 +90,7 @@ test('place and look_at carry the line as their first field (a hover that fails 
   assert.equal(Object.keys(looked)[1], 'power');
   assert.match(looked.power, /^no power: it is outside every pole's supply area/);
   const dead = fakeHands({ place: async () => ({ ok: true, entity: { name: 'inserter', position: { x: 10.5, y: 0.5 } } }), self: async () => ({ position: { x: 9, y: 0 }, reach: { build: 10, reach: 10, resource: 2.7 } }) }, { at: async () => { throw new Error('dead'); } });
-  const quiet = await defaultTools().get('place')!.run(dead.hands as any, { item: 'inserter', x: 10.5, y: 0.5 }) as any;
+  const quiet = await defaultTools().get('place')!.run(dead.hands as any, { item: 'inserter', x: 10.5, y: 0.5, carries: 'south' }) as any;
   assert.equal(quiet.ok, true);
   assert.equal(quiet.power, undefined);
 });

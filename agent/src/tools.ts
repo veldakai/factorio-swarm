@@ -16,6 +16,7 @@ import { markFed, unfed } from '../../rig/src/fed.ts';
 import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { guardBelts, type MendHands } from '../../rig/src/routines/belt-guard.ts';
+import { inserterReport, isInserter, rawDirection, rawEntries } from './inserter-plan.ts';
 import { layBelt, placeInserter, DIRS, dirOf, opposite, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildGhostsTool, offTheDrawing, rememberGhosts } from './ghosts-tool.ts';
@@ -768,21 +769,33 @@ const ownTiles = (name: string, p: { x: number; y: number }, dir?: BeltChange['d
   return [-0.5, 0.5].map((d) => ({ x: p.x + (wide ? d : 0), y: p.y + (wide ? 0 : d), name, split: `${p.x},${p.y}` }));
 };
 
+/** A placed inserter told by the way it carries; the game's own direction is left out. */
+function carried(r: ToolResult, carries: string): ToolResult {
+  if (!r.ok) return r;
+  const { direction: _raw, entity, ...rest } = r as ToolResult & { direction?: unknown; entity?: Record<string, unknown> };
+  if (!entity) return { ...rest, carries } as ToolResult;
+  const { direction: _n, ...what } = entity;
+  return { ...rest, entity: what, carries } as ToolResult;
+}
+
 export const place: Tool = changing({
   name: 'place',
   description:
     'Build an item from your inventory at a world position: walks into reach, picks the item, closes windows and clicks the spot. ' +
-    'Things that face a way take "direction": a belt carries items that way, a mining drill drops on that side, an inserter picks up from that side ' +
-    '(and drops on the opposite one), a boiler puts its steam out that side, a pipe-to-ground opens on that side and runs underground the other way (the result says so and what it pairs with). Leave it out for things that do not turn. The result says which way it ended up facing. ' +
+    'Things that face a way take "direction": a belt carries items that way, a mining drill drops on that side, a boiler puts its steam out that side, a pipe-to-ground opens on that side and runs underground the other way (the result says so and what it pairs with). Give "" for things that do not turn. An inserter takes "carries" instead, the way the item travels (it picks up behind and drops in front). The result says which way it ended up facing. ' +
     'Returns the new entity once it is visible there; a mining drill also says where it drops ("drops_at": the tile a chest or furnace goes on). If your own character stands on the spot it steps aside and builds. ' +
     'Fails with "item cannot be placed", "not in inventory" or "not placed: blocked by NAME at X, Y" (another player\'s character, a building, a tree); items lying on the ground do not block. ' +
     'A machine that needs electricity (assembling machine, inserter, drill, lab) is hovered afterwards: with no power the first field "power" says why and what to do (the nearest pole and a spot for a new one).',
-  input_schema: schema({ item: { type: 'string', description: 'Item name, for example "burner-mining-drill".' }, x, y, direction }, ['item', 'x', 'y']),
+  input_schema: schema({ item: { type: 'string', description: 'Item name, for example "burner-mining-drill".' }, x, y, direction: { ...direction, description: 'north, east, south or west; "" for a thing that does not turn and for an inserter.', enum: ['', ...DIRS] }, carries: { ...direction, description: 'Inserters only, required for them: the way the item travels.' } }, ['item', 'x', 'y', 'direction']),
   run: async (h, i) => {
     const off = /furnace$/.test(String(i.item)) ? await offTheDrawing(h, [{ x: i.x as number, y: i.y as number }]) : undefined;
     if (off) return { ok: false, reason: off };
     const pos = { x: i.x as number, y: i.y as number };
-    const act = () => placeMakingRoom(h, i.item as string, pos, i.direction as (typeof DIRS)[number] | undefined);
+    i = { ...i, direction: i.direction || undefined };
+    const raw = rawDirection(String(i.item), i);
+    if ('reason' in raw) return { ok: false, reason: raw.reason };
+    const act = () => placeMakingRoom(h, i.item as string, pos, raw.direction);
+    if (isInserter(i.item)) return carried(await act(), i.carries as string);
     if (!BELTLIKE.test(String(i.item))) return withOpening(h, await act(), String(i.item), pos, (i.direction ?? 'north') as (typeof DIRS)[number]);
     const dir = i.direction as BeltChange['dir'] | undefined;
     const users = dir ? await tellUsers(h, ownTiles(String(i.item), pos, dir).map((q) => ({ ...q, dir }))) : {};
@@ -969,27 +982,6 @@ function planShape(i: Record<string, unknown>): string | null {
   return null;
 }
 
-const HOVER_INSERTERS = 30; // of one plan, a second or so each at worst
-const NAMED_ENDS = 5;
-/** One line for the plan's inserters (hovered, those on screen) with an end on empty ground, and how many could not be checked; undefined when all were checked and none has one. */
-export async function emptyEnds(h: Hands, inserters: { name: string; x: number; y: number }[], signal?: AbortSignal): Promise<string | undefined> {
-  const bad: string[] = [];
-  let checked = 0;
-  for (const e of inserters.slice(0, HOVER_INSERTERS)) {
-    if (signal?.aborted) break;
-    try {
-      const l = await h.looks.at({ name: e.name, position: { x: e.x, y: e.y } }, { refresh: true });
-      const v = l.ok ? l.value : undefined;
-      if (v?.ends) checked++;
-      if (v?.ends && (!v.ends.pickup.name || !v.ends.drop.name)) bad.push(`${e.name} at ${e.x},${e.y} ${endsText(v)}`);
-    } catch { break; }
-  }
-  const lines = bad.length ? [`${bad.length} inserter${bad.length === 1 ? ' has' : 's have'} an end on empty ground: ${bad.slice(0, NAMED_ENDS).join('; ')}${bad.length > NAMED_ENDS ? `; and ${bad.length - NAMED_ENDS} more` : ''}`] : [];
-  const unchecked = inserters.length - checked;
-  if (unchecked) lines.push(`${unchecked} inserter${unchecked === 1 ? ' was' : 's were'} not checked (off screen or could not be hovered)`);
-  return lines.join('. ') || undefined;
-}
-
 /** The build_plan tool; interrupted tells it when a chat line is waiting. */
 export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'build_plan',
@@ -998,7 +990,8 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     'Checks everything first (names, free ground, items in your bag, entries overlapping each other) and starts only when all of it can be built, unless partial is true. ' +
     `Then walks, clears up to ${MAX_CLEAR} trees and rocks, builds, sets recipes and checks each one. What already stands right is skipped and a wrong direction is turned, so call it again with the same list to finish a plan. ` +
     'It never replaces what stands in the way: that is reported. Positions are entity centres in tiles: an entity with an even side sits on a whole number on that axis and one with an odd side on .5 (others are moved and listed in moved), e.g. relative to the anchor: burner drill (10,0) south, inserter (10.5,2.5) north, furnace (11,4). ' +
-    'Returns placed (counts by name), already_there, turned, cleared, failed (each with its reason), missing (items you lack), warnings (poles too far apart to join) and move_by (a nearby shift of the whole plan that fits). A belt entry that would cut a belt machines live on, or join other items into one, is first only told; the same call again builds. ' +
+    'An inserter is given with carries (the way the item travels), never direction. ' +
+    'Returns inserters (from what to what each moves) and inserters_probably_wrong (turn those with rotate), belt_gaps (a tile missing between a standing belt and yours), placed (counts by name), already_there, turned, cleared, failed (each with its reason), missing (items you lack), warnings (poles too far apart to join) and move_by (a nearby shift of the whole plan that fits). A belt entry that would cut a belt machines live on, or join other items into one, is first only told; the same call again builds. ' +
     'A belt that would feed a standing belt by accident is refused unless join is true; fed_by names standing belts that run into the plan.',
   input_schema: schema({
     entities: loose({
@@ -1007,7 +1000,8 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
         type: 'object', additionalProperties: false, required: ['name', 'x', 'y'], properties: {
           name: { type: 'string', description: 'Entity name.' },
           x: { type: 'number', description: 'Tiles east of the anchor.' }, y: { type: 'number', description: 'Tiles south of the anchor.' },
-          direction: { ...direction, description: 'As in place: the way a belt runs, the side a drill drops on, the side an inserter picks up FROM. Default north.' },
+          direction: { ...direction, description: 'As in place: the way a belt runs, the side a drill drops on. Default north. Not for inserters.' },
+          carries: { ...direction, description: 'Inserters, required: the way the item travels.' },
           recipe: { type: 'string', description: 'Assembling machines: the recipe to set.' },
           underground: { type: 'string', description: 'Underground belts: input (items go in) or output; direction is the way items travel for both.', enum: ['input', 'output'] },
         },
@@ -1028,16 +1022,18 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
   async run(h, i, ctx) {
     const bad = planShape(i);
     if (bad) return { ok: false, reason: bad };
-    const pe = planEntries(i) as { name: string; x: number; y: number; direction?: string }[];
+    const given = rawEntries(planEntries(i));
+    if ('reason' in given) return { ok: false, reason: given.reason };
+    const pe = given.entries as { name: string; x: number; y: number; direction?: string }[];
     const fed = pe.find((e) => e.name === 'electric-mining-drill' && (() => { const d = dropTile(e.name, e, e.direction); return !!d && pe.some((f) => /furnace$/.test(f.name) && Math.abs(f.x - d.x) <= 1 && Math.abs(f.y - d.y) <= 1); })());
     if (fed) return { ok: false, reason: `not built: the electric drill at ${fed.x}, ${fed.y} would drop straight into a furnace, which then wants coal by hand for ever. The owner's rule: electric drills face an ore belt, the belt runs to one central smelting array where coal comes by belt too` };
     const off = await offTheDrawing(h, pe.filter((e) => /furnace$/.test(e.name)).map((e) => ({ x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) })));
     if (off) return { ok: false, reason: off };
-    const changes = (planEntries(i) as (PlanEntry & { direction?: BeltChange['dir']; underground?: string })[]).filter((e) => BELTLIKE.test(e.name))
+    const changes = (given.entries as (PlanEntry & { direction?: BeltChange['dir']; underground?: string })[]).filter((e) => BELTLIKE.test(e.name))
       .flatMap((e) => ownTiles(e.name, { x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) }, e.direction ?? 'north').map((q) => ({ ...q, dir: e.direction ?? 'north' as const, ...underEnd(e.underground) })));
     const users = i.dry_run === true ? {} : await tellUsers(h, changes);
     if (users.reason) return { ok: false, reason: users.reason };
-    const r = await buildPlan(planHands(h), { entities: planEntries(i), anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, join: i.join === true, ...ctx });
+    const r = await buildPlan(planHands(h), { entities: given.entries, anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, join: i.join === true, ...ctx });
     if (r.placed.length) {
       try { // like the place tool: the agent knows its own buildings before it has hovered them
         const clock = { tick: (await h.self()).tick, wall: Date.now() };
@@ -1050,13 +1046,13 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
       if (said) openings.push(`${e.position.x},${e.position.y} ${said}`);
     }
     const names = (l: Standing[]) => countBy(l, (e) => e.name).counts;
-    const loose = i.dry_run === true || !(r.placed.length || r.already.length) ? undefined
-      : await emptyEnds(h, (planEntries(i) as PlanEntry[]).filter((e) => /inserter$/.test(e.name)).map((e) => ({ name: e.name, x: Math.floor(e.x + (i.anchor_x as number)) + 0.5, y: Math.floor(e.y + (i.anchor_y as number)) + 0.5 })), ctx?.signal);
+    const moves = i.dry_run === true || !(r.placed.length || r.already.length) ? {}
+      : await inserterReport(h, given.entries.filter((e) => isInserter(e.name)).map((e) => ({ name: e.name, x: Math.floor(e.x + (i.anchor_x as number)) + 0.5, y: Math.floor(e.y + (i.anchor_y as number)) + 0.5 })), r.ok && !r.left && !r.failed.length, ctx?.signal);
     const { list, omitted } = first(r.failed, MAX_LISTED);
     const some = (o: Record<string, number>) => Object.keys(o).length > 0;
     return {
       ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}), placed: names(r.placed), already_there: r.already.length,
-      ...(loose ? { inserter_ends: loose } : {}), ...(openings.length ? { openings } : {}),
+      ...moves, ...(r.belt_gaps ? { belt_gaps: r.belt_gaps } : {}), ...(openings.length ? { openings } : {}),
       ...(r.rotated.length ? { turned: names(r.rotated) } : {}), ...(some(r.clear) ? { [r.started ? 'cleared' : 'would_clear']: r.clear } : {}),
       ...(list.length ? { failed: list.map((f) => ({ name: f.name, at: pos1(f.position), reason: f.reason })) } : {}), ...(omitted ? { failed_not_listed: omitted } : {}),
       ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}), ...(r.warnings ? { warnings: r.warnings } : {}), ...(r.side_feeds ? { side_feeds: r.side_feeds } : {}), ...(r.fed_by ? { fed_by: r.fed_by } : {}), ...(r.moved ? { moved: r.moved.map((m) => ({ name: m.name, asked: pos1(m.asked), at: pos1(m.at) })) } : {}),

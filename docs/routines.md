@@ -217,6 +217,17 @@ call. Code calls the same function; its result lists every entry by index.
 | The right machine without its recipe | The recipe is set; a different recipe is reported, not changed |
 | Anything else | Reported as in the way, never replaced. `move_by` names a shift of the whole plan (up to 6 tiles) that fits |
 
+Inserters at the tool surface (`build_plan` and `place`; code keeps the game's raw direction, the side picked up from):
+
+| | |
+|---|---|
+| Given as | `carries`, the way the item travels. `direction` on an inserter is refused before anything is built |
+| Answer, `inserters` | What each moves from and to, grouped (at most 30 are hovered) |
+| Answer, `inserters_probably_wrong` | It takes from an assembler into something holding that assembler's ingredient. With the plan complete also: an empty end, or an assembler two or more inserters empty and none fills |
+| Answer, `belt_gaps` | A belt of the plan begins one empty tile behind the end of a standing belt in the same line and direction |
+
+Unit tested only; not yet run live.
+
 `x` and `y` are centres. An even side of an entity sits on a whole number and an odd side on .5 (the prototype's tile size,
 swapped when turned); a position off that grid is moved and listed in `moved` (at most 12). `direction` means what it means for `place`; it is ignored for
 machines without a front (assembling machines, furnaces). An underground belt needs `underground`: input or output. The call stops

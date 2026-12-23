@@ -52,14 +52,14 @@ Rows from north to south; y = 0 is the plate belt. x = 0 is the coal belt; every
 | y | What | x |
 | --- | --- | --- |
 | -5 | feed belt, east | -3 to 51 |
-| -4 | inserters from the feed belt into the furnaces (they pick up from the north) | 4, 7, 8, 11, 12, 15, 16 and so on to 48; small poles at 2, 6, 10 to 50 |
-| -4 | burner inserter: coal from the belt at y -3 up to the feed belt (picks up from the south) | 0 |
+| -4 | inserters from the feed belt into the furnaces (they carry south) | 4, 7, 8, 11, 12, 15, 16 and so on to 48; small poles at 2, 6, 10 to 50 |
+| -4 | burner inserter: coal from the belt at y -3 up to the feed belt (carries north) | 0 |
 | -2.5 | 24 stone furnaces (centres) | 4.5, 6.5, 8.5 to 50.5 |
-| -1 | inserters from the furnaces down to the plate belt (pick up from the north) | as at -4, with poles |
+| -1 | inserters from the furnaces down to the plate belt (carry south) | as at -4, with poles |
 | 0 | plate belt, east | 4 to 50, and on to where plates are used |
-| 1 | inserters from the lower furnaces up to the plate belt (pick up from the south) | as at -4, no poles |
+| 1 | inserters from the lower furnaces up to the plate belt (carry north) | as at -4, no poles |
 | 2.5 | 24 stone furnaces | as above |
-| 4 | inserters from the lower feed belt (pick up from the south), poles; at x = 0 the burner inserter for coal (picks up from the north) | as at -4 |
+| 4 | inserters from the lower feed belt (carry north), poles; at x = 0 the burner inserter for coal (carries south) | as at -4 |
 | 5 | feed belt, east | -3 to 51 |
 
 Coal belt at x = 0, south: belt to y -9, underground in at -8, out at -3, belt to 2, underground in at 3, out at 8 (which is the -3 of the next module).

@@ -66,8 +66,8 @@ Gas into either end of the pipe row (y 0). Coal on the belt at y 5, plastic leav
 ```json
 [{"name":"pipe","x":0.5,"y":0.5},{"name":"pipe","x":1.5,"y":0.5},{"name":"pipe","x":2.5,"y":0.5},{"name":"pipe","x":3.5,"y":0.5},{"name":"pipe","x":4.5,"y":0.5},
  {"name":"pipe","x":5.5,"y":0.5},{"name":"chemical-plant","x":1.5,"y":2.5,"recipe":"plastic-bar"},{"name":"chemical-plant","x":4.5,"y":2.5,"recipe":"plastic-bar"},
- {"name":"inserter","x":0.5,"y":4.5,"direction":"south"},{"name":"long-handed-inserter","x":2.5,"y":4.5,"direction":"north"},
- {"name":"inserter","x":3.5,"y":4.5,"direction":"south"},{"name":"long-handed-inserter","x":5.5,"y":4.5,"direction":"north"},
+ {"name":"inserter","x":0.5,"y":4.5,"carries":"north"},{"name":"long-handed-inserter","x":2.5,"y":4.5,"carries":"south"},
+ {"name":"inserter","x":3.5,"y":4.5,"carries":"north"},{"name":"long-handed-inserter","x":5.5,"y":4.5,"carries":"south"},
  {"name":"small-electric-pole","x":1.5,"y":4.5},{"name":"small-electric-pole","x":4.5,"y":4.5},{"name":"transport-belt","x":0.5,"y":5.5,"direction":"east"},
  {"name":"transport-belt","x":1.5,"y":5.5,"direction":"east"},{"name":"transport-belt","x":2.5,"y":5.5,"direction":"east"},
  {"name":"transport-belt","x":3.5,"y":5.5,"direction":"east"},{"name":"transport-belt","x":2.5,"y":6.5,"direction":"east"},
@@ -82,7 +82,7 @@ it out and lay the belt to the blue pack there.
 
 ```json
 [{"name":"pipe","x":0.5,"y":0.5},{"name":"pipe","x":2.5,"y":0.5},{"name":"chemical-plant","x":1.5,"y":2.5,"recipe":"sulfur"},
- {"name":"inserter","x":1.5,"y":4.5,"direction":"north"},{"name":"wooden-chest","x":1.5,"y":5.5},{"name":"small-electric-pole","x":2.5,"y":4.5}]
+ {"name":"inserter","x":1.5,"y":4.5,"carries":"south"},{"name":"wooden-chest","x":1.5,"y":5.5},{"name":"small-electric-pole","x":2.5,"y":4.5}]
 ```
 
 ### Three-ingredient machine: engine, red circuit, blue pack
@@ -101,9 +101,9 @@ output leaves on y 7.
 [{"name":"transport-belt","x":0.5,"y":0.5,"direction":"east"},{"name":"transport-belt","x":1.5,"y":0.5,"direction":"east"},
  {"name":"transport-belt","x":2.5,"y":0.5,"direction":"east"},{"name":"transport-belt","x":0.5,"y":1.5,"direction":"east"},
  {"name":"transport-belt","x":1.5,"y":1.5,"direction":"east"},{"name":"transport-belt","x":2.5,"y":1.5,"direction":"east"},
- {"name":"inserter","x":0.5,"y":2.5,"direction":"north"},{"name":"small-electric-pole","x":1.5,"y":2.5},
- {"name":"long-handed-inserter","x":2.5,"y":2.5,"direction":"north"},{"name":"assembling-machine-1","x":1.5,"y":4.5,"recipe":"engine-unit"},
- {"name":"inserter","x":1.5,"y":6.5,"direction":"north"},{"name":"small-electric-pole","x":2.5,"y":6.5},{"name":"transport-belt","x":0.5,"y":7.5,"direction":"east"},
+ {"name":"inserter","x":0.5,"y":2.5,"carries":"south"},{"name":"small-electric-pole","x":1.5,"y":2.5},
+ {"name":"long-handed-inserter","x":2.5,"y":2.5,"carries":"south"},{"name":"assembling-machine-1","x":1.5,"y":4.5,"recipe":"engine-unit"},
+ {"name":"inserter","x":1.5,"y":6.5,"carries":"south"},{"name":"small-electric-pole","x":2.5,"y":6.5},{"name":"transport-belt","x":0.5,"y":7.5,"direction":"east"},
  {"name":"transport-belt","x":1.5,"y":7.5,"direction":"east"},{"name":"transport-belt","x":2.5,"y":7.5,"direction":"east"}]
 ```
 
