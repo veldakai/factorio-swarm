@@ -494,7 +494,7 @@
           "title": "Launch a rocket from a silo and make a space platform",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "learning the silo window in lab game lr2"
+          "note": "reviewing launch_rocket and the shared hands it changed"
         },
         {
           "id": "boiler-looks",
@@ -523,6 +523,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "reproducing walk-in/walk-out path failure"
+        },
+        {
+          "id": "attack-triage",
+          "title": "Attack call triage: who goes, no errands",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review: stale turret looks, tidy errands, magazine fetch, assertions"
         }
       ]
     },
