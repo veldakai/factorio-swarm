@@ -1086,3 +1086,6 @@
 {"at":"2026-12-23T08:23:05.182Z","item":"fight-crowd","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"recall the nearest sent-back agent while machines keep being destroyed"}
 {"at":"2026-12-23T08:28:23.481Z","item":"research-packs-flow","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review ff83f823"}
 {"at":"2026-12-23T08:31:34.667Z","item":"research-packs-flow","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"switch memory on the team board, only flowing topics, fewer screen openings and lines"}
+{"at":"2026-12-23T08:39:03.653Z","item":"front-line-safety","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 1371d1d..dfe4e47: turret block side and 20 magazines"}
+{"at":"2026-12-23T08:39:05.087Z","item":"fight-crowd","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 1371d1d..dfe4e47: recall while machines die"}
+{"at":"2026-12-23T08:42:51.088Z","item":"front-line-safety","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"safe-side: expiring enemy sides, all spare magazines, one walk behind, stand not on enemy side"}

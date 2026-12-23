@@ -629,7 +629,7 @@
           "title": "fight weighs a crowd before walking in",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "recall the nearest sent-back agent while machines keep being destroyed",
+          "note": "reviewing 1371d1d..dfe4e47: recall while machines die",
           "loadable": true,
           "loadableAt": "1e0632a60eed4c8920eb77450fe04053e400f5f4"
         },
@@ -663,7 +663,7 @@
           "title": "Turrets are served from behind, own gun first",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "turret work from the safe side, keep own magazines; fight-crowd recall fix"
+          "note": "safe-side: expiring enemy sides, all spare magazines, one walk behind, stand not on enemy side"
         }
       ]
     },
