@@ -305,7 +305,7 @@
           "title": "An agent lays a long pipeline and joins oil machines with it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "truthful idle stop, order-done hint, timeout tile"
+          "note": "fixes landed in ea71851, awaiting review"
         },
         {
           "id": "belt-users-warning",
@@ -411,6 +411,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "belt jam reports become team jobs"
+        },
+        {
+          "id": "claims-yield",
+          "title": "Old claims do not block repairs and orders",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "claims end by themselves; pipe-to-ground wording"
         }
       ]
     },

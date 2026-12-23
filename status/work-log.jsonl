@@ -891,3 +891,5 @@
 {"at":"2026-12-23T02:42:39.158Z","item":"upkeep-fast","phase":"accepted"}
 {"at":"2026-12-23T02:42:39.454Z","item":"nest-aim","phase":"accepted"}
 {"at":"2026-12-23T02:42:58.407Z","item":"belt-junk-job","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"belt jam reports become team jobs"}
+{"at":"2026-12-23T02:45:21.541Z","item":"route-pipe","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"fixes landed in ea71851, awaiting review"}
+{"at":"2026-12-23T02:47:33.222Z","item":"claims-yield","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"claims end by themselves; pipe-to-ground wording"}
