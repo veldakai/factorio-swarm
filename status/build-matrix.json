@@ -256,7 +256,7 @@
           "title": "A nest with a crowd around it is thinned before the assault",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of bc9114c"
+          "note": "fix: max_seconds retreat fights from cover first; tests for empty-turret filter and magazine guards"
         },
         {
           "id": "attack-call-size",
@@ -305,7 +305,7 @@
           "title": "An agent lays a long pipeline and joins oil machines with it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "landed c03120c..e9aa8a8; live on rp1 passed"
+          "note": "checking route_pipe before loading into the running game"
         },
         {
           "id": "belt-users-warning",

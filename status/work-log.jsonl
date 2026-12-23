@@ -763,3 +763,5 @@
 {"at":"2026-12-23T00:00:34.883Z","item":"belt-users-warning","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"warn before a belt that feeds machines is cut, turned or joined with other items"}
 {"at":"2026-12-23T00:02:20.509Z","item":"nest-crowd","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings fixed and landed (bc9114c): ready for review"}
 {"at":"2026-12-23T00:02:32.180Z","item":"nest-crowd","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of bc9114c"}
+{"at":"2026-12-23T00:04:54.938Z","item":"route-pipe","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"checking route_pipe before loading into the running game"}
+{"at":"2026-12-23T00:06:22.097Z","item":"nest-crowd","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix: max_seconds retreat fights from cover first; tests for empty-turret filter and magazine guards"}
