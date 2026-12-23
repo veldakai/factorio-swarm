@@ -536,7 +536,7 @@
           "title": "Turrets and the own gun move to piercing rounds",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: turret never left empty, take_from turrets, hover cost"
+          "note": "second-round review of turret-ammo-2"
         },
         {
           "id": "nest-medium",
@@ -558,6 +558,20 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "expiring loss claims, orders take over, production first"
+        },
+        {
+          "id": "platform-build",
+          "title": "Build on a space platform from the ground",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "measuring remote view on pb1"
+        },
+        {
+          "id": "lead-tools",
+          "title": "Lead tools: orders to a running session, and the state to load into it",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "play order, candidate, loadable"
         }
       ]
     },
