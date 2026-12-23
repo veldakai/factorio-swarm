@@ -257,11 +257,14 @@ self-defence. Biters at an agent's own body are still fought at once (self-defen
 
 **Turret blocks** (3 or more gun turrets within 12 tiles). `insert_into`, `place`,
 `build_ghosts` and `repair_area` there first walk behind the block: in reach, away from the
-enemies this agent saw (newer count more, 40 minutes at most), else its damage alarms, else
-a nest it looked up, else the machines' side. Enemies or alarms seen in the last minute decide
-alone. `insert_into` keeps 20 magazines for the own gun and fills place by place; with an
-enemy within 40 tiles it walks to no further place. It names every turret not filled, and for
-3 minutes the same call again leaves out the ones it did fill. No way behind: it works as
+latest attack this agent saw (3 or more moving enemies in one screen read, or a damage
+alarm; kept 40 minutes; those within a minute of the newest are weighed by number), else
+from the stray enemies it saw, else a nest it looked up, else the machines' side. One or two
+enemies never turn the side against a known attack. `insert_into` keeps 20 magazines for the
+own gun and fills place by place; with an enemy within 40 tiles it walks to no further place
+and names every turret not filled. No turret of a call is ever left out: those it has waited
+longest to visit come first (of one call, those that got less than asked), so the same call
+again goes on where it stopped. No way behind: it works as
 before. Coded refill routines are not covered. Unit tested only.
 
 **Fresh after act.** `insert_into`, `take_from` and `feed_lab` end with a hover of the machine they changed, `pick_from_slot` and `put_in_slot` read the window they left open (no hover, so the hand and window are untouched), and the result becomes the machine's fresh look at the current tick (act, then look, then record). Other machines' looks stay as they were, except those within 3 tiles of a chest or container that was acted on (what feeds or empties it may have changed status). A hover in the tick of the click can still show the old count: when the item that moved shows the same count as before, it reads again after the next tick (3 reads, 0.5 s at most) and, if still unchanged, records what it sees and says so in `now_in_it.note`. A look that fails leaves that one fact stale.

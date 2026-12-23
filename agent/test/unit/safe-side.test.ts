@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Memory } from '../../../rig/src/memory.ts';
-import { fromSafeSide, JUST_FILLED_MS, noteAttackSide, OWN_MAGAZINES } from '../../src/safe-side.ts';
+import { fromSafeSide, noteAttackSide, OWN_MAGAZINES } from '../../src/safe-side.ts';
 import type { Hands, Tool } from '../../src/tools.ts';
 
 type P = { x: number; y: number };
@@ -180,16 +180,13 @@ test('newer attacks count more, old ones expire, a repeated one is refreshed', a
     see(w, west);
     assert.ok((await stands(w))!.x > -248, `east after ${minutes} min`);
   }
-  const eight = setup();
-  see(eight, column(-285, 8));
-  t.mock.timers.tick(8 * 60_000);
-  see(eight, EAST);
-  assert.ok((await stands(eight))!.x < -248, 'one reading just made decides alone over eight of 8 min ago');
-  const three = setup();
-  see(three, column(-285, 3));
-  t.mock.timers.tick(30 * 60_000);
-  see(three, EAST);
-  assert.ok((await stands(three))!.x < -248, 'and over three of 30 min ago');
+  for (const [n, minutes] of [[8, 8], [3, 30]] as const) {
+    const w = setup();
+    see(w, column(-285, n));
+    t.mock.timers.tick(minutes * 60_000);
+    see(w, EAST);
+    assert.ok((await stands(w))!.x > -248, `one stray does not turn the side from ${n} of ${minutes} min ago`);
+  }
   const both = setup();
   see(both, EAST);
   t.mock.timers.tick(60_000);
@@ -209,47 +206,89 @@ test('newer attacks count more, old ones expire, a repeated one is refreshed', a
   assert.equal(await stands(old), undefined, 'forgotten after 40 min');
 });
 
-test('readings up to a minute old decide the side alone, alarms too; a moment older they are weighed with the rest', async (t) => {
+/** A block whose attacks are noted by see(); stands() is the x the body walks to for the next visit. */
+function block() {
+  const w = world({ turrets: LIVE.slice(4, 8), foes: [], at: { x: -248, y: 80 } });
+  const see = (foes: (P & { count?: number })[], alarms: P[] = []) => noteAttackSide(w.hands.looks.memory, { tick: 100, enemies: foes.map((p) => ({ name: 'small-biter', kind: 'unit', count: p.count ?? 1, nearest: p, distance: 30 })), alerts: alarms.map((p) => ({ ...p, type: 'entity_destroyed' as const, name: 'wall', tick: 100 })) });
+  const stands = async () => { await w.tool('repair_area').run(w.hands, { x: -248, y: 108 }, undefined as never); return w.walks.at(-1)!.x; };
+  return { see, stands };
+}
+const group = (x: number, count: number) => [{ x, y: 108, count }];
+
+test('one stray seen for a moment does not turn the side: not from eight seen 70 s ago, nor from fresh alarms', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
-  const see = (w: ReturnType<typeof world>, foes: P[], alarms: P[] = []) => noteAttackSide(w.hands.looks.memory, { tick: 100, enemies: foes.map((p) => ({ name: 'small-biter', kind: 'unit', count: 1, nearest: p, distance: 30 })), alerts: alarms.map((p) => ({ ...p, type: 'entity_destroyed' as const, name: 'wall', tick: 100 })) });
-  const west = Array.from({ length: 8 }, (_, k) => ({ x: -285, y: 92 + 4 * k }));
-  const after = async (ms: number, foes: P[], alarms: P[] = []) => {
-    const w = world({ turrets: LIVE.slice(4, 8), foes: [], at: { x: -248, y: 80 } });
-    see(w, west);
-    t.mock.timers.tick(8 * 60_000);
-    see(w, foes, alarms);
-    t.mock.timers.tick(ms);
-    await w.tool('repair_area').run(w.hands, { x: -248, y: 108 }, undefined as never);
-    return w.walks.at(-1)!.x;
-  };
-  assert.ok(await after(60_000, EAST) < -248, 'at one minute it still decides');
-  assert.ok(await after(60_001, EAST) > -248, 'just over a minute: the eight older ones weigh more');
-  assert.ok(await after(0, [], EAST) < -248, 'an alarm just raised beats older enemies');
+  const a = block();
+  a.see(group(-285, 8));
+  t.mock.timers.tick(70_000);
+  a.see(EAST);
+  assert.ok(await a.stands() > -248);
+  const b = block();
+  b.see([], [{ x: -285, y: 108 }]);
+  b.see(EAST);
+  assert.ok(await b.stands() > -248);
 });
 
-test('enemies stay 35 tiles off: the same call again goes on with the turrets not filled, for a while', async (t) => {
+test('after ten attacks from the east, one of 8 from the west: the next visit stands on the east side, also minutes later', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
-  let w!: ReturnType<typeof live>;
-  let calls = 0; // tool calls made before this call of the agent
-  w = live({ bag: 200, close: () => (w.ran.length > calls ? 1 : 0) });
-  const spots = () => w.stood.slice(calls).flatMap((s) => s.spots.map((p) => `${p.x},${p.y}`));
-  const done = new Set<string>();
-  let last!: { note?: string };
-  for (let n = 0; n < 11 && done.size < 11; n++) {
-    calls = w.ran.length;
-    last = await w.run() as { note?: string };
-    assert.ok(spots().length > 0 && spots().every((s) => !done.has(s)), `refilled: ${spots()} of ${[...done]}`);
-    for (const s of spots()) done.add(s);
+  const w = block();
+  for (let k = 0; k < 10; k++) { w.see(group(-210, 8)); t.mock.timers.tick(120_000); }
+  w.see(group(-285, 8));
+  t.mock.timers.tick(5 * 60_000);
+  assert.ok(await w.stands() > -248);
+});
+
+test('an alarm from a new side turns it at once', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const w = block();
+  w.see(group(-285, 8));
+  t.mock.timers.tick(8 * 60_000);
+  w.see([], EAST);
+  assert.ok(await w.stands() < -248);
+});
+
+/** A live block whose turrets take `takes(t)` of the 10 asked. */
+function tally(takes: (t: P) => number, close: () => boolean = () => false) {
+  const w = live({ bag: 500 });
+  let calls = 0;
+  const got: string[] = [];
+  const tool = fromSafeSide({ name: 'insert_into', async run(h: Hands, i: Record<string, unknown>) {
+    w.ran.push(i);
+    const spots = [`${i.x},${i.y}`, ...(i.also as string[])].map((s) => ({ x: Number(s.split(',')[0]), y: Number(s.split(',')[1]) }));
+    got.push(...spots.map((p) => `${p.x},${p.y}`));
+    return { ok: true, moved: 0, turrets: spots.map((p) => ({ ...p, moved: takes(p) })) };
+  } } as unknown as Tool);
+  const hands = { ...w.hands, looks: { ...(w.hands.looks as object), p: { name: 'tester', bridge: { raw: async () => ({ ok: true, result: JSON.stringify({ close: close() && w.ran.length > calls ? 1 : 0 }) }) } } } } as unknown as Hands;
+  const run = async () => { calls = w.ran.length; got.length = 0; await tool.run(hands, { name: 'gun-turret', ...LIVE[0]!, item: 'firearm-magazine', count: 10, also: LIVE.slice(1).map((p) => `${p.x},${p.y}`) }, undefined as never); return [...got]; };
+  return { run };
+}
+const key = (p: P) => `${p.x},${p.y}`;
+
+test('a turret that shot itself empty is filled by the next call, also when another takes nothing', async () => {
+  const w = tally((p) => (key(p) === key(LIVE[10]!) ? 0 : 10));
+  await w.run();
+  const second = await w.run();
+  assert.equal(new Set(second).size, 11);
+});
+
+test('a turret that got 3 of 10 comes first in the repeated call', async () => {
+  const short = key(LIVE[10]!);
+  let enemies = false;
+  const w = tally((p) => (key(p) === short ? 3 : 10), () => enemies);
+  await w.run();
+  enemies = true;
+  assert.ok((await w.run()).includes(short));
+});
+
+test('enemies 35 tiles off for an hour: repeated calls fill all 11, again and again, though one takes nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const w = tally((p) => (key(p) === key(LIVE[0]!) ? 0 : 10), () => true);
+  let seen = new Set<string>(), rounds = 0;
+  for (let n = 0; n < 60; n++) {
+    for (const k of await w.run()) seen.add(k);
+    if (seen.size === 11) { rounds++; seen = new Set(); }
+    t.mock.timers.tick(60_000);
   }
-  assert.equal(done.size, 11);
-  assert.doesNotMatch(String(last.note), /not filled/);
-  const again = async () => { calls = w.ran.length; return (await w.run() as { requested?: number }).requested; };
-  assert.equal(await again(), 110, 'all done: the next call starts over');
-  const rest = 110 - 10 * spots().length;
-  t.mock.timers.tick(JUST_FILLED_MS);
-  assert.equal(await again(), rest, 'left out up to JUST_FILLED_MS');
-  t.mock.timers.tick(JUST_FILLED_MS + 1);
-  assert.equal(await again(), 110, 'then forgotten');
+  assert.ok(rounds >= 10, `${rounds}`);
 });
 
 test('every turret not filled is named: a failed one, a refused call, and one the spare magazines did not reach', async () => {
