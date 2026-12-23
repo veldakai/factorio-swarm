@@ -442,7 +442,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: conn.lifeHands, memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}), ...(orders ? { orders } : {}), ...(losses ? { mend: () => losses.job() } : {}), ...(science ? { science: science.job } : {}), ...(research ? { research: () => research.job() } : {}), ...(jam ? { jam } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders, orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text) } : {}), ...(losses ? { mend: () => losses.job() } : {}), ...(science ? { science: science.job } : {}), ...(research ? { research: () => research.job() } : {}), ...(jam ? { jam } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent(), served: () => ears.ownerServed } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });

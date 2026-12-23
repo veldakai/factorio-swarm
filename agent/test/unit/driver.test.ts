@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Budget } from '../../src/budget.ts';
-import { runCharter, goalText, type CharterResult } from '../../src/driver.ts';
+import { MAX_ORDER_TURNS, runCharter, goalText, type CharterResult } from '../../src/driver.ts';
 import type { Charter, GameEvent } from '../../src/goals.ts';
 import { runTask } from '../../src/loop.ts';
 import { ModelError, ScriptedModel, calls, say } from '../../src/model.ts';
@@ -279,6 +279,32 @@ test('the prompt of the final check carries the first job', async () => {
   const final = prompts.filter((p) => /Final check:/.test(p));
   assert.ok(final.length > 0);
   assert.match(final[0]!, /Your FIRST job[^\n]*move the iron belt/);
+});
+
+test('a task that ends with an order open is followed by that order; only its end is passed on', async () => {
+  const prompts: string[] = [], ended: unknown[] = [], ac = new AbortController();
+  await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 }, signal: ac.signal,
+    orders: async () => (ended.length ? [] : ['p650: NOW a1: swap the engine machines']),
+    orderEnded: async (id, claim) => { ended.push([id, claim.status, claim.reason]); },
+    runOne: async (goal) => { if (prompts.push(goal) === 3) ac.abort(new Error('over')); return { kind: 'done', steps: 1, costUsd: 0, text: `turn ${prompts.length}`, claim: { status: 'done', reason: `turn ${prompts.length}` }, messages: [] } as any; } });
+  assert.doesNotMatch(prompts[0]!, /Your task now is this order/);
+  assert.match(prompts[1]!, /Your task now is this order[^\n]*swap the engine machines/);
+  assert.deepEqual(ended, [['p650', 'done', 'turn 2']]);
+});
+
+test('stay mode: an order comes before mending, a second one does not wait for the first, and each rests after its tries', async () => {
+  const prompts: string[] = [], texts: string[] = [], ac = new AbortController();
+  await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 }, signal: ac.signal,
+    stay: {}, mend: async () => 'Build the turret again.',
+    orders: async () => ['p1: NOW a1: first', 'p2: NOW a1: second'],
+    orderEnded: async (id, _claim, text) => { texts.push(`${id} ${text}`); },
+    runOne: async (goal) => { if (prompts.push(goal) === 2 * 2 * MAX_ORDER_TURNS + 4) ac.abort(new Error('over')); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', claim: { status: 'blocked', reason: 'no steel' }, messages: [] } as any; } });
+  const which = prompts.map((p) => p.match(/Your task now is this order[^\n]*?(first|second)/)?.[1]).filter(Boolean);
+  assert.match(prompts[0]!, /this order[^\n]*first/);
+  assert.match(prompts[1]!, /this order[^\n]*second/);
+  assert.equal(which.filter((x) => x === 'first').length, MAX_ORDER_TURNS);
+  assert.equal(which.filter((x) => x === 'second').length, MAX_ORDER_TURNS);
+  assert.equal(texts[0], 'p1 NOW a1: first');
 });
 
 test('a new attack puts its line into the next prompt', async () => {

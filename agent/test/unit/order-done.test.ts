@@ -107,13 +107,65 @@ test('the same successful call twice within 10 minutes with an order open carrie
   rm();
 });
 
-test('finish_task reports the order only when its reason names the plan id', async () => {
-  const { b, rm } = make(), call = wired(b);
-  const id = await order(b, 'NOW juno: clear the belt');
-  await call('finish_task', { status: 'done', reason: 'cleared the belt' });
+test('finish_task that only mentions an order leaves it open, with the line as a note', async () => {
+  const { b, events, rm } = make(), call = wired(b);
+  const id = await order(b, 'NOW juno: craft 13 assembling-machine-2, swap the engine machines');
+  const reason = `Rebuilt gun turrets. ${id} (13 assembling-machine-2) is not started: it needs about 26 steel and 13 machines, which I do not carry.`;
+  await call('finish_task', { status: 'done', reason });
   assert.equal((await b.orders('juno')).length, 1);
-  await call('finish_task', { status: 'done', reason: `cleared the belt (${id})` });
+  assert.equal(events.some((e) => e.kind === 'order_reported'), false);
+  assert.match(planText((await b.plans())[0]!), /note by juno: Rebuilt gun turrets.*not started/);
+  assert.match(await b.summary('juno'), /note by juno/);
+  rm();
+});
+
+test('the end of the order\'s own task: done reports it; blocked or a part not done keeps it open with a note', async () => {
+  const { b, rm } = make();
+  const id = await order(b, 'NOW juno: craft the machines and swap them');
+  for (const claim of [
+    { status: 'done', reason: 'Crafted 13 machines; the swap is not done yet.' },
+    { status: 'done', reason: 'Crafted them, the swap waits for power.' },
+    { status: 'blocked', reason: 'no steel' },
+  ] as const) {
+    await b.orderTaskEnded(id, 'juno', claim);
+    assert.equal((await b.orders('juno')).length, 1, claim.reason);
+  }
+  assert.equal((await b.plans())[0]!.notes!.length, 3);
+  await b.orderTaskEnded(id, 'juno', { status: 'done', reason: 'Crafted 13 machines and swapped them all.' });
   assert.equal((await b.orders('juno')).length, 0);
+  rm();
+});
+
+test('a reason that says some remain or were not swapped closes nothing', async () => {
+  const { b, rm } = make();
+  const id = await order(b, 'NOW juno: swap the machines');
+  for (const reason of ['Swapped 10, 3 remain.', 'Crafted them but did not swap them.', 'Swapped only 10 of 13.']) {
+    await b.orderTaskEnded(id, 'juno', { status: 'done', reason });
+    assert.equal((await b.orders('juno')).length, 1, reason);
+  }
+  await b.orderTaskEnded(id, 'juno', { status: 'done', reason: 'All 13 swapped, none remaining.' });
+  assert.equal((await b.orders('juno')).length, 0);
+  rm();
+});
+
+test('the done of a task made for an older text of the order closes nothing', async () => {
+  const { b, rm } = make();
+  const id = await order(b, 'NOW juno: a');
+  await b.editPlan('human:lead', id, 'NOW juno: b');
+  await b.orderTaskEnded(id, 'juno', { status: 'done', reason: 'did a' }, 'NOW juno: a');
+  const [open] = await b.orders('juno');
+  assert.equal(open?.notes, undefined);
+  assert.equal(open?.text, 'NOW juno: b');
+  await b.orderTaskEnded(id, 'juno', { status: 'done', reason: 'did b' }, 'NOW juno: b');
+  assert.equal((await b.orders('juno')).length, 0);
+  rm();
+});
+
+test('the board says orders to others are theirs, only where there is one', async () => {
+  const { b, rm } = make();
+  await order(b, 'NOW juno: clear the belt');
+  assert.doesNotMatch(await b.summary('juno'), /theirs/);
+  assert.match(await b.summary('kit'), /A NOW order to another is theirs: help only when they ask\./);
   rm();
 });
 

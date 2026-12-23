@@ -12,7 +12,7 @@ import { frameFor, type Frame, type ProductionView } from '../../rig/src/product
 import { entityNames, evaluate, rateFrames, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import { ghostsLine } from './ghosts-tool.ts';
 import type { AttackWatch } from './fight-tool.ts';
-import type { StopCause } from './loop.ts';
+import type { FinishClaim, StopCause } from './loop.ts';
 import type { Attrs, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import type { Upkeep } from './upkeep.ts';
@@ -30,6 +30,10 @@ export const MAX_TEAM_WAIT_MS = 10 * 60_000;
 export const WAIT_WORK_AFTER_MS = 30_000;
 /** Tasks one run spends helping a partner's part; after that it waits. */
 export const MAX_HELP_TURNS = 8;
+/** How often one order (id and text) is made a task while it stays open, before it rests. */
+export const MAX_ORDER_TURNS = 5;
+/** How long an order rests after MAX_ORDER_TURNS. */
+export const ORDER_REST_TICKS = 10 * 3600;
 /** A stage end that has not closed this long after every goal first read done is said once on the board and in a span, with what is open. */
 export const STAGE_BOUND_MS = 6 * 60_000;
 
@@ -90,6 +94,8 @@ export type DriverOptions = {
   attack?: AttackWatch;
   /** What a human put first for this agent on the board (Board.orders), as text. */
   orders?: () => Promise<string[]>;
+  /** The task made for an order (its plan id) ended with finish_task (Board.orderTaskEnded). */
+  orderEnded?: (id: string, claim: FinishClaim, text: string) => Promise<unknown>;
   /** SIGINT or SIGTERM of the process: the driver writes one last evaluate span and ends the run as stopped (interrupted). */
   signal?: AbortSignal;
   /** Makes the production look for these frames (the gesture: open the statistics window, pick the frame). Called before a run is called complete. */
@@ -347,12 +353,15 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** A model turn (turn.ts). After a result with which the run cannot go on it ends here, the same for every kind of turn. */
   const modelTurn = async (kind: TurnKind, text: string, opts: TurnOptions = {}): Promise<TurnResult> => {
     const r = await turns.modelTurn(kind, text, opts);
+    taskEnded = true;
     if (r.kind === 'budget' || r.kind === 'stopped') {
       await check();
       if (!killed) { killed = true; drop(); killedDone(end('stopped', `${r.reason}: ${r.detail}`, r.reason)); }
     }
     return r;
   };
+  let taskEnded = false; // a task ended since the last one made for an order
+  const orderTurns = new Map<string, { n: number; until?: number }>(); // per order text, this run (not kept over a restart)
   const finalGoal: Goal = { id: FINAL, title: 'Final check', kind: 'task' };
   const finalText = (knownList: string[]) => [
     `Charter ${charter.name} v${charter.version}: ${charter.text}`,
@@ -447,7 +456,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
    * slow cadence after MAX_FREE_NOEFFECT turns in a row that changed nothing, until a chat line, a board change or an upkeep warning; else a wait.
    */
   const playSlice = async (awaiting?: string): Promise<void> => {
-    if (await mendTurn() || await scienceTurn()) return;
+    if (await orderTurn() || await mendTurn() || await scienceTurn()) return;
     const waits = setAside();
     if (fp.lastAt === undefined) fp.begin(); // the first turn is due one cadence after the work ran out
     await sayBlocked();
@@ -704,6 +713,30 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (!killed) await check();
     return true;
   };
+  /**
+   * An open order is the next task: at once when it was never tried (stay mode), else after one other task. Of several the least tried comes
+   * first. After MAX_ORDER_TURNS it rests for ORDER_REST_TICKS.
+   */
+  const orderTurn = async (): Promise<boolean> => {
+    if (killed || !o.orders) return false;
+    const tick = await gameTick();
+    const tried = (x: string): number => orderTurns.get(x)?.n ?? 0;
+    for (const [x, s] of orderTurns) if (s.until !== undefined && tick >= s.until) orderTurns.delete(x);
+    const text = (await orderTexts()).filter((x) => orderTurns.get(x)?.until === undefined && (taskEnded || (!!o.stay && !tried(x))))
+      .sort((x, y) => tried(x) - tried(y))[0];
+    if (!text) return false;
+    const id = text.split(':')[0]!;
+    ordersSeen.add(text);
+    const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}. When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for: it stays open.`, ...await openDuties(false)].join('\n'),
+      { attributes: { 'swarm.order': id } });
+    taskEnded = false;
+    const n = tried(text) + 1;
+    orderTurns.set(text, { n, ...(n >= MAX_ORDER_TURNS ? { until: await gameTick() + ORDER_REST_TICKS } : {}) });
+    if (r.kind === 'claim') try { await o.orderEnded?.(id, r.claim, text.slice(id.length + 2)); } catch { /* the order stays open and comes again */ }
+    if (!killed) await check();
+    return true;
+  };
+
   /** A turn for the team, as Team.helpTurn or Team.waitTurn gave it. */
   const assist = async (kind: 'help' | 'wait_work', job: Extract<HelpTurn, { kind: 'model' }>, attributes: Attrs): Promise<void> => {
     const r = await modelTurn(kind, [...await firstJobs(), job.text, ...await openDuties(false)].join('\n'), { // the owner's order stands first
@@ -766,6 +799,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       let unit: Unit | undefined;
       let looking = false; // a turn for a goal that is unknown: a look must settle it
       try { await closeHeld(); } catch { /* the next turn tries again */ }
+      if (await orderTurn()) continue; // above mending, team work and the goals; attacks and the own weapon are guards within every turn
       if (await mendTurn()) continue;
       if (o.team) {
         let turn: Awaited<ReturnType<Team['assign']>>;

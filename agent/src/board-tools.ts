@@ -422,7 +422,8 @@ const MAY_REPEAT = /^(board_|look_|walk_|(close_gui|finish_task|insert_into|take
 const builtNothing = (placed: unknown): boolean => typeof placed === 'object' && placed !== null && !Object.keys(placed).length;
 
 /**
- * The same tools, with a NOW order in view: finish_task that names an open order's plan id reports it, and a world-changing call that
+ * The same tools, with a NOW order in view: finish_task that names an open order's plan id puts its reason on it as a note
+ * (only board_done, or the end of the order's own task, closes it), and a world-changing call that
  * succeeds a second time with the same arguments while an order is open carries the hint to report it. Remembered per run only.
  */
 function followsOrders(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {
@@ -439,7 +440,7 @@ function followsOrders(reg: ToolRegistry, board: Board, agent: string): ToolRegi
       if (!open.length) return r;
       if (finish) {
         const named = new Set(String(i.reason).match(/\bp\d+\b/g));
-        for (const p of open) if (named.has(p.id)) await board.report(p.id, agent, i.status === 'done' ? 'done' : 'failed', String(i.reason)).catch(() => undefined);
+        for (const p of open) if (named.has(p.id)) await board.note(p.id, agent, String(i.reason)).catch(() => undefined); // a mention is no report
         return r;
       }
       // a dry run, a call with more to do and a call that built nothing are no sign that the order is done

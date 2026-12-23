@@ -60,7 +60,7 @@ test('every goal done in stay mode, no team: one chat line, free-play turns by n
 test('a new NOW order wakes an agent standing by and gets one turn at once, long before the next free-play turn', async () => {
   let orders: string[] = [];
   const r = await run({ helpEveryMs: 3_600_000, maxSleeps: 12, orders: () => orders, hook: (n) => { if (n === 3) orders = ['NOW juno: move the iron belt']; } });
-  assert.equal(r.prompts.filter((p) => /Your FIRST job[^\n]*move the iron belt/.test(p)).length, 1);
+  assert.equal(r.prompts.filter((p) => /Your task now is this order[^\n]*move the iron belt/.test(p)).length, 1);
 });
 
 test('without --stay (evaluation) the run ends as before: complete, no free play, no chat line', async () => {
