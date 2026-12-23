@@ -1212,3 +1212,14 @@
 {"at":"2026-12-23T17:41:59.788Z","item":"space-pack-research-2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"team record on lab open, hover keeps packs, refusal says what to do"}
 {"at":"2026-12-23T17:42:14.682Z","item":"space-pack-research-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing efd99bec: lab record, refusal text, hover keeps packs"}
 {"at":"2026-12-23T17:44:28.716Z","item":"platform-filter","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review platform-filter at ad1dbb15"}
+{"at":"2026-12-23T17:56:17.401Z","item":"safe-route-5","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 6b91a745: approach and step back of far fights"}
+{"at":"2026-12-23T17:56:18.642Z","item":"play-add-agent","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"add/remove one agent in a running play session"}
+{"at":"2026-12-23T17:56:18.971Z","item":"space-pack-research-3","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing review findings: stale lab pack sightings"}
+{"at":"2026-12-23T17:56:25.042Z","item":"pad-request","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"finding out what the landing pad window offers, then the pad_request tool"}
+{"at":"2026-12-23T17:56:31.102Z","item":"team-zones","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"zones on the board: alarms and rebuild work go to the area's agent first"}
+{"at":"2026-12-23T17:57:32.652Z","item":"space-pack-research-3","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"committed on branch, waiting for a reviewer"}
+{"at":"2026-12-23T17:57:50.741Z","item":"space-pack-research-3","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 76e247c5"}
+{"at":"2026-12-23T18:00:46.986Z","item":"platform-upgrade","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"measuring upgrade, modules and removal in the remote view"}
+{"at":"2026-12-23T18:00:52.945Z","item":"nest-medium-3","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"clear_nest: step out of worm reach in time, unreachable spots, a wave during the assault"}
+{"at":"2026-12-23T18:01:29.881Z","item":"play-add-agent","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing add/remove agents by reload"}
+{"at":"2026-12-23T18:04:12.207Z","item":"safe-route-6","phase":"fix","agent":"builder","model":"claude-opus-5-6","note":"review fixes: turrets as refuge near a nest, 40 tiles measured to turrets, note on interrupted walk"}

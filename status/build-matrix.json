@@ -889,7 +889,7 @@
           "changed": "2026-12-23",
           "note": "review platform-filter at ad1dbb15",
           "loadable": true,
-          "loadableAt": "f79c18c8be082ba22cf092f6815e0230c8fc8289"
+          "loadableAt": "471719fc6d9059f88c5e343b53af3f7d8bd7e9ac"
         },
         {
           "id": "space-pack-research",
@@ -905,7 +905,7 @@
           "title": "A far fight goes round nests and ends with a short step back",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "far fight: short step back instead of the long way back, worms plus nests refused, notes kept"
+          "note": "reviewing 6b91a745: approach and step back of far fights"
         },
         {
           "id": "space-pack-research-2",
@@ -914,6 +914,55 @@
           "changed": "2026-12-23",
           "note": "reviewing efd99bec: lab record, refusal text, hover keeps packs",
           "loadable": false
+        },
+        {
+          "id": "play-add-agent",
+          "title": "Add or remove one agent in a running play session",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing add/remove agents by reload"
+        },
+        {
+          "id": "space-pack-research-3",
+          "title": "Stale lab sightings do not count as available packs",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing 76e247c5"
+        },
+        {
+          "id": "pad-request",
+          "title": "pad_request: standing logistic request on a cargo landing pad, platforms deliver by themselves",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "finding out what the landing pad window offers, then the pad_request tool"
+        },
+        {
+          "id": "team-zones",
+          "title": "Each agent defends its own area of a wide base (team zones)",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "zones on the board: alarms and rebuild work go to the area's agent first"
+        },
+        {
+          "id": "platform-upgrade",
+          "title": "platform_build upgrades machines, orders modules and removes things",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "measuring upgrade, modules and removal in the remote view"
+        },
+        {
+          "id": "nest-medium-3",
+          "title": "clear_nest: out of worm reach in time, unreachable spots, a wave during the assault",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "clear_nest: step out of worm reach in time, unreachable spots, a wave during the assault"
+        },
+        {
+          "id": "safe-route-6",
+          "title": "Far fights: turret refuge past a nest, interrupted walk keeps its note",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review fixes: turrets as refuge near a nest, 40 tiles measured to turrets, note on interrupted walk"
         }
       ]
     },
