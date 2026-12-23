@@ -14,7 +14,7 @@ import { noteWorms } from '../refuge.ts';
 /** A long walk goes in slices this long with a look after each: walkTo's own time limit does not bound a planned walk. */
 export const SLICE_MS = 6000;
 
-export const CLEAR_NEST = { name: 'clear_nest', version: 4 };
+export const CLEAR_NEST = { name: 'clear_nest', version: 5 };
 export const MAX_CLEAR_SECONDS = 420;
 export const TURRET = 'gun-turret', AMMO = 'firearm-magazine';
 export const MIN_TURRETS = 4, PER_TURRET = 10, SPARE_AMMO = 40;
