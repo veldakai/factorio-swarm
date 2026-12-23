@@ -1,0 +1,33 @@
+{
+  "name": "ramon-science",
+  "about": "Three stages that take the space platform Ramon (one collector north, three crushers, one pack machine, 281 tiles) from about 1 to 57 space packs a minute over Nauvis. x, y: tiles from the hub's middle, as platform_build takes them. Measured on a lab copy: stage 0 25.7, stage 1 44.4 (fills the hub in about 4 hours, go on), stage 2 57.0 packs a minute.",
+  "game": "2.1.28",
+  "cargo": {"asteroid-collector": 1, "space-platform-foundation": 10, "inserter": 7, "assembling-machine-2": 1},
+  "groups": [
+    {"name": "stage-0", "rows": [
+      {"name":"asteroid-collector","x":2.5,"y":-6.5,"remove":true},
+      {"name":"inserter","x":2.5,"y":-4.5,"remove":true},
+      {"name":"inserter","x":-6.5,"y":-4.5,"direction":"south","filters":["iron-ore"]},
+      {"name":"inserter","x":3.5,"y":4.5,"direction":"north","filters":["iron-ore","carbon"]}
+    ]},
+    {"name": "stage-1", "rows": [
+      {"name":"inserter","x":3.5,"y":4.5,"remove":true},
+      {"name":"space-platform-foundation","x":3,"y":5,"w":3,"h":2},
+      {"name":"space-platform-foundation","x":6,"y":5,"w":1,"h":1},
+      {"name":"asteroid-collector","x":4.5,"y":6.5,"direction":"south"},
+      {"name":"inserter","x":3.5,"y":4.5,"direction":"south","filters":["oxide-asteroid-chunk"]},
+      {"name":"inserter","x":6.5,"y":5.5,"direction":"west","filters":["metallic-asteroid-chunk","carbonic-asteroid-chunk"]},
+      {"name":"inserter","x":5.5,"y":-4.5,"direction":"south","filters":["carbon"]},
+      {"name":"inserter","x":-6.5,"y":-4.5,"direction":"south","filters":["iron-ore"]},
+      {"name":"inserter","x":-5.5,"y":-4.5,"direction":"south","filters":["iron-ore"]}
+    ]},
+    {"name": "stage-2", "rows": [
+      {"name":"inserter","x":-2.5,"y":4.5,"direction":"north","filters":["iron-ore"]},
+      {"name":"space-platform-foundation","x":1,"y":-8,"w":3,"h":1},
+      {"name":"assembling-machine-2","x":2.5,"y":-6.5,"recipe":"space-science-pack"},
+      {"name":"inserter","x":1.5,"y":-4.5,"direction":"south","filters":["ice","carbon","iron-plate"]},
+      {"name":"inserter","x":3.5,"y":-4.5,"direction":"north"},
+      {"name":"inserter","x":-3.5,"y":4.5,"direction":"south","filters":["iron-plate"]}
+    ]}
+  ]
+}
