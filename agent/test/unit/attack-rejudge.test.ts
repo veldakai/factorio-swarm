@@ -89,6 +89,6 @@ test('129..145,128..143 with an idle furnace, and -36,-152, are still written of
 
 test('a chest behind the agent is on the way only with a detour of at most 60 tiles', () => {
   const s = new Stocks({ agent: 'a', memory: new Memory(), tick: async () => 0 });
-  const pick = (x: number) => !!s.nearest([stockOf('iron-chest', { x, y: 0 }, [{ name: 'firearm-magazine', count: 100 }], 1)], ['firearm-magazine'], { x: 0, y: 0 }, { to: { x: 10, y: 0 }, attacks: [{ x: 10, y: 0 }] });
+  const pick = (x: number) => !!s.nearest([stockOf('iron-chest', { x, y: 0 }, [{ name: 'firearm-magazine', count: 100 }], 1)], ['firearm-magazine'], { x: 0, y: 0 }, { to: { x: 200, y: 0 }, attacks: [{ x: 200, y: 0 }] });
   assert.deepEqual([pick(-30), pick(-31)], [true, false]);
 });
