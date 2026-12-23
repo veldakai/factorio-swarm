@@ -1045,3 +1045,6 @@
 {"at":"2026-12-23T06:08:23.043Z","item":"attack-worth","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"rejudge written-off attacks per hit, keep nearby losses, chest detour cap, turret reach 45"}
 {"at":"2026-12-23T06:15:02.287Z","item":"attack-worth","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second-round review of a907382..fd6f997"}
 {"at":"2026-12-23T06:18:18.855Z","item":"attack-worth","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"worth of an attacked place: remember buildings reported by any agent"}
+{"at":"2026-12-23T06:20:15.877Z","item":"nest-medium","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review fd6f997..57b0f07 clear_nest"}
+{"at":"2026-12-23T06:20:16.003Z","item":"urgent-order","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"urgent orders vs attack calls, rebuild refusal, back to order after fight"}
+{"at":"2026-12-23T06:22:33.111Z","item":"nest-medium","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"retreat on every exit; full kit while medium worm lives"}

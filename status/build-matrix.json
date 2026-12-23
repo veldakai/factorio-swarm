@@ -543,7 +543,9 @@
           "title": "clear_nest takes a nest with medium worms",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "medium worms in clear_nest: piercing rounds, limits, live runs"
+          "note": "retreat on every exit; full kit while medium worm lives",
+          "loadable": true,
+          "loadableAt": "73b453e24da9f632943ca158c4ab0b6cbe4d43c4"
         },
         {
           "id": "craft-queue",
@@ -585,6 +587,13 @@
           "note": "worth of an attacked place: remember buildings reported by any agent",
           "loadable": true,
           "loadableAt": "fd6f9974682e993f3250f5f2736e3e9cd9ff1206"
+        },
+        {
+          "id": "urgent-order",
+          "title": "URGENT orders keep their agent; rebuild not refused without enemies",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "urgent orders vs attack calls, rebuild refusal, back to order after fight"
         }
       ]
     },
