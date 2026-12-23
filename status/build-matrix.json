@@ -593,7 +593,7 @@
           "title": "URGENT orders keep their agent; rebuild not refused without enemies",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing landing 847133b..38ddb02",
+          "note": "upkeep yields to urgent orders",
           "loadable": true,
           "loadableAt": "38ddb02f5b5c375b662e84754d688de0d0964f2e"
         },
@@ -656,7 +656,7 @@
           "title": "Research goes on with topics whose packs really flow",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: team stock in research speed rule, no screen during attack",
+          "note": "unknown pack stock counts as slow; labs seen empty are sightings of 0",
           "loadable": true,
           "loadableAt": "3c0696b289cd7922adf57138337c8ad6c1baf3c8"
         },
@@ -665,7 +665,7 @@
           "title": "Turrets are served from behind, own gun first",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 19e9485..3c0696b",
+          "note": "review findings: repeated call skips filled turrets, fresh readings decide the side, all unfilled named; tools.ts lines moved",
           "loadable": true,
           "loadableAt": "3c0696b289cd7922adf57138337c8ad6c1baf3c8"
         }

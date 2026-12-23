@@ -1096,3 +1096,7 @@
 {"at":"2026-12-23T08:55:27.674Z","item":"research-packs-flow","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 54cb26c..19e9485: topic speed rule"}
 {"at":"2026-12-23T08:57:54.428Z","item":"front-line-safety","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 19e9485..3c0696b"}
 {"at":"2026-12-23T08:57:56.236Z","item":"research-packs-flow","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review findings: team stock in research speed rule, no screen during attack"}
+{"at":"2026-12-23T09:04:03.663Z","item":"research-packs-flow","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing landing 3c0696b..132422f"}
+{"at":"2026-12-23T09:04:41.034Z","item":"urgent-order","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"upkeep yields to urgent orders"}
+{"at":"2026-12-23T09:06:16.766Z","item":"research-packs-flow","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"unknown pack stock counts as slow; labs seen empty are sightings of 0"}
+{"at":"2026-12-23T09:07:27.247Z","item":"front-line-safety","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review findings: repeated call skips filled turrets, fresh readings decide the side, all unfilled named; tools.ts lines moved"}
