@@ -10,7 +10,7 @@ import { createServer, loadServer, serverRunning, startServer, stopServer } from
 import { serverDir } from '../../src/paths.ts';
 import * as S from './ship-fixture.ts';
 
-const NAME = 'sl-ship', TRIPS = 5, SPEED = 200, HOURS = 1.5; // the game runs as fast as the machine lets it
+const NAME = 'sf-ship', TRIPS = 5, SPEED = 200, HOURS = 1.5; // the game runs as fast as the machine lets it
 const skip = process.env.FSWARM_SHIP === '1' ? false : 'a long lab run: set FSWARM_SHIP=1';
 let mine = false;
 const stop = async () => { if (mine) { mine = false; await stopServer(NAME); } };
@@ -27,7 +27,12 @@ test('the ship flies five round trips by its schedule, supplies itself and loses
     const ship = S.readShip(new URL('../../data/platforms/vulcanus-ship.json', import.meta.url));
     await lab.lua(S.research(S.TECHS));
     await lab.lua(S.FRESH);
-    for (const g of ship.groups) assert.deepEqual((await lab.lua<{ bad: unknown }>(S.place(g.rows))).bad, {}, g.name);
+    for (const g of ship.groups) {
+      const built = await S.build(lab, g.rows);
+      console.log(g.name + ': ' + built.seconds + ' s, not as written: ' + built.bad.length);
+      assert.deepEqual(built.bad, [], g.name);
+    }
+    assert.equal((await lab.lua<{ tiles: number }>("return {tiles = q.surface.count_tiles_filtered{name = 'space-platform-foundation'}}")).tiles, ship.tiles);
     await lab.lua(S.WATCH);
     await lab.lua(S.fill({ ...ship.hub, ...ship.spares }));
     await lab.lua(S.fly(SPEED));

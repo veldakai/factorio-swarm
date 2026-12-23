@@ -1,4 +1,4 @@
-// Lab fixture for a ship layout (rig/data/platforms): puts it on a platform by script, books what it does into the
+// Lab fixture for a ship layout (rig/data/platforms): has the hub build it from ghosts and its own stock, books what it does into the
 // game's storage, and flies it by schedule. Server console only: test code, never an agent's.
 import fs from 'node:fs';
 import { loadServer } from '../../src/server.ts';
@@ -26,9 +26,9 @@ export async function lab(server: string): Promise<Lab> {
 }
 
 /** What the running game has researched when the ship is built: bullet damage 5, shooting speed 3, no more. */
-export const TECHS = ['rocket-silo', 'space-science-pack', 'space-platform-thruster', 'planet-discovery-vulcanus', 'physical-projectile-damage-5', 'weapon-shooting-speed-3', 'advanced-material-processing-2', 'automation-2', 'long-inserters-1', 'fast-inserter', 'construction-robotics', 'repair-pack'];
+export const TECHS = ['rocket-silo', 'space-science-pack', 'space-platform-thruster', 'planet-discovery-vulcanus', 'physical-projectile-damage-5', 'weapon-shooting-speed-3', 'advanced-material-processing-2', 'automation-2', 'fast-inserter', 'construction-robotics', 'repair-pack', 'gun-turret', 'solar-energy'];
 export const research = (names: string[]) => `
-  local function up(n) local t = f.technologies[n] if not t then return end if t.researched then return end for p in pairs(t.prerequisites) do up(p) end t.researched = true end
+  local function up(n) local t = f.technologies[n] if not t then error('no technology ' .. n) end if t.researched then return end for p in pairs(t.prerequisites) do up(p) end t.researched = true end
   for _, n in ipairs{${names.map((n) => "'" + n + "'").join(', ')}} do up(n) end
   return {turret = f.get_turret_attack_modifier('gun-turret'), bullet = f.get_ammo_damage_modifier('bullet'), speed = f.get_gun_speed_modifier('bullet')}`;
 
@@ -36,28 +36,62 @@ export const research = (names: string[]) => `
 export const FRESH = "script.on_event(defines.events.on_space_platform_changed_state, nil) for _, x in pairs(f.platforms) do x.destroy(0) end f.unlock_space_platforms() local n = f.create_space_platform{name = 'Ship', planet = 'nauvis', starter_pack = 'space-platform-starter-pack'} n.apply_starter_pack() n.hub.get_inventory(1).clear() return {index = n.index, tiles = n.surface.count_tiles_filtered{name = 'space-platform-foundation'}}";
 
 const lit = (v: unknown) => '[==[' + JSON.stringify(v) + ']==]';
-/** Places rows as a player could (the game's own placement rules are asked first); gives back what did not go. */
-export const place = (rows: Row[]) => `
-  local dirs, bad, tiles, entry = {north = 0, east = 4, south = 8, west = 12}, {}, {}, true
+/** Lays rows as ghosts, recipes and filters in them (the game's own placement rules are asked first); gives back what did not go. */
+export const ghosts = (rows: Row[]) => `
+  local dirs, bad = {north = 0, east = 4, south = 8, west = 12}, {}
   for _, r in ipairs(helpers.json_to_table(${lit(rows)})) do
+    local what = r.name .. ' ' .. r.x .. ',' .. r.y
     if r.name == 'space-platform-foundation' then
-      for x = r.x, r.x + (r.w or 1) - 1 do for y = r.y, r.y + (r.h or 1) - 1 do tiles[#tiles + 1] = {name = r.name, position = {x, y}} end end
+      for x = r.x, r.x + (r.w or 1) - 1 do for y = r.y, r.y + (r.h or 1) - 1 do
+        if not q.surface.create_entity{name = 'tile-ghost', inner_name = r.name, position = {x + 0.5, y + 0.5}, force = f} then bad[#bad + 1] = 'no ghost of ' .. r.name .. ' ' .. x .. ',' .. y end
+      end end
     else
-      local at = {name = r.name, position = {r.x, r.y}, direction = dirs[r.direction or 'north'], force = f}
-      at.build_check_type = defines.build_check_type.manual
-      if not q.surface.can_place_entity(at) then bad[#bad + 1] = r.name .. ' ' .. r.x .. ',' .. r.y .. ' may not stand there' end
-      at.build_check_type = nil
-      if r.name == 'underground-belt' then at.type = entry and 'input' or 'output' entry = not entry end
-      local e = q.surface.create_entity(at)
-      if not e then bad[#bad + 1] = r.name .. ' ' .. r.x .. ',' .. r.y .. ' not created' else
-        if math.abs(e.position.x - r.x) + math.abs(e.position.y - r.y) > 0.01 then bad[#bad + 1] = r.name .. ' ' .. r.x .. ',' .. r.y .. ' stands at ' .. e.position.x .. ',' .. e.position.y end
+      local at = {name = r.name, position = {r.x, r.y}, direction = dirs[r.direction or 'north'], force = f, build_check_type = defines.build_check_type.manual}
+      if not q.surface.can_place_entity(at) then bad[#bad + 1] = what .. ' may not stand there' end
+      local e = q.surface.create_entity{name = 'entity-ghost', inner_name = r.name, position = at.position, direction = at.direction, force = f}
+      if not e then bad[#bad + 1] = 'no ghost of ' .. what else
         if r.recipe then e.set_recipe(r.recipe) end
         if r.filters then e.use_filters = true e.inserter_filter_mode = 'whitelist' for i, n in ipairs(r.filters) do e.set_filter(i, n) end end
       end
     end
   end
-  q.surface.set_tiles(tiles)
-  return {bad = bad, tiles = q.surface.count_tiles_filtered{name = 'space-platform-foundation'}, weight = q.weight}`;
+  return {bad = bad}`;
+/** Ghosts still open, by name and place; empty when the hub has built them all. */
+export const OPEN = `local open = {} for _, e in ipairs(q.surface.find_entities_filtered{name = {'tile-ghost', 'entity-ghost'}}) do open[#open + 1] = e.ghost_name .. ' ' .. e.position.x .. ',' .. e.position.y end return {open = open}`;
+/** What of the rows does not stand as written: missing, turned, another recipe or filter. */
+export const wrong = (rows: Row[]) => `
+  local dirs, bad = {north = 0, east = 4, south = 8, west = 12}, {}
+  for _, r in ipairs(helpers.json_to_table(${lit(rows)})) do
+    local what = r.name .. ' ' .. r.x .. ',' .. r.y
+    if r.name == 'space-platform-foundation' then
+      local n = q.surface.count_tiles_filtered{name = r.name, area = {{r.x, r.y}, {r.x + (r.w or 1), r.y + (r.h or 1)}}}
+      if n ~= (r.w or 1) * (r.h or 1) then bad[#bad + 1] = what .. ' has ' .. n .. ' tiles' end
+    else
+      local e = q.surface.find_entity(r.name, {r.x, r.y})
+      if not e or e.position.x ~= r.x or e.position.y ~= r.y then bad[#bad + 1] = what .. ' is missing' else
+        if r.direction and e.direction ~= dirs[r.direction] then bad[#bad + 1] = what .. ' faces ' .. e.direction end
+        local recipe = e.type == 'assembling-machine' and e.get_recipe() if r.recipe and (not recipe or recipe.name ~= r.recipe) then bad[#bad + 1] = what .. ' has another recipe' end
+        for i, n in ipairs(r.filters or {}) do local v = e.get_filter(i) v = v and v.name if v and type(v) ~= 'string' then v = v.name end if v ~= n or not e.use_filters then bad[#bad + 1] = what .. ' has filter ' .. tostring(v) end end
+      end
+    end
+  end
+  return {bad = bad}`;
+const list = (v: string[] | Record<string, never>): string[] => (Array.isArray(v) ? v : []); // an empty Lua table arrives as {}
+/** Builds rows as the game does for a player: ghosts first, then the parts into the hub, then waits until the hub has built every ghost. */
+export async function build(lab: Lab, rows: Row[], limitMs = 180_000): Promise<{ seconds: number; bad: string[] }> {
+  const began = Date.now(), stock: Record<string, number> = {};
+  for (const r of rows) stock[r.name] = (stock[r.name] ?? 0) + (r.w ?? 1) * (r.h ?? 1);
+  const refused = list((await lab.lua<{ bad: string[] }>(ghosts(rows))).bad);
+  if (refused.length) return { seconds: 0, bad: refused };
+  await lab.lua(fill(stock)); // after the ghosts: they have their filters before any part is there
+  for (;;) {
+    const open = list((await lab.lua<{ open: string[] }>(OPEN)).open);
+    if (!open.length) break;
+    if (Date.now() - began > limitMs) return { seconds: Math.round((Date.now() - began) / 1000), bad: open.map((o) => 'ghost still open: ' + o) };
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return { seconds: Math.round((Date.now() - began) / 1000), bad: list((await lab.lua<{ bad: string[] }>(wrong(rows))).bad) };
+}
 export const fill = (stock: Record<string, number>) => Object.entries(stock).map(([n, c]) => "q.hub.insert{name = '" + n + "', count = " + c + "} ").join('') + 'return q.hub.get_inventory(1).get_contents()';
 
 /** Books the flight into storage.ship: a snapshot at every change of state, what died, what was damaged, top speed. */
