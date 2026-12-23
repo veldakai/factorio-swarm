@@ -783,14 +783,23 @@
           "title": "A feeding chest keeps half its magazines for the turrets",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "cap beyond quarter at half of content; tests"
+          "note": "reviewing 62dbb3e..f5b3918"
         },
         {
           "id": "platform-build-args",
           "title": "platform_build accepts a list of objects from the model",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "objects lists pass tool validation; platform_build row errors"
+          "note": "reviewing f5b3918..06bfdff",
+          "loadable": true,
+          "loadableAt": "06bfdff0205430dc5dfc549e349e98e46a460ca3"
+        },
+        {
+          "id": "magazine-quarter-3",
+          "title": "A chest that feeds no turrets always serves an empty gun",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "past false when the chest feeds no turrets"
         }
       ]
     },
