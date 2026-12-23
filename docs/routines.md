@@ -886,12 +886,14 @@ that was not taken into the hand is tried up to three times.
 
 The remote view hides the character, so it is watched, only through what that view shows: a new attack alert within 60 tiles
 of the character (raised in the last 10 s), lost health or an urgent order ends the call and leaves the view. An alert counts
-once, for as long as the game keeps showing it (remembered until a restart). Enemies and worms near the character are not
+once, for as long as the game keeps showing it (remembered until a restart); raised again after
+more than 10 s unlooked at, it counts again. Enemies and worms near the character are not
 read. The alert and health looks run twice a second. Outside this tool the agent's own attack notice can still end a call.
 
 | Measured (2.1.28, 1280 x 720 window) | Fact |
 |---|---|
 | Open | map key, then the platform's row in the list of surfaces (top left, below the planets); the camera starts on the hub |
+| Panned camera | it stays where it was panned (a row click or reopening does not move it back; the pan stops 37 tiles out on a new platform), so the call drags it back to the hub |
 | Screen | as in game view: a tile is 32 * zoom * density / pxPerPt points; one wheel notch is a factor 2^(1/3) |
 | Ghost in the hand | E opens "Set ghost cursor": search, click the result, confirm (the confirm shows once quality is researched). The search box keeps its words |
 | Floor | dragging paints tile ghosts; the brush starts 2 x 2 or wider, keypad minus makes it smaller |

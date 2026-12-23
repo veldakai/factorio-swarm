@@ -144,16 +144,16 @@ for _, k in ipairs{'entity_under_attack', 'entity_destroyed'} do
     local ok, p = pcall(function() return a.position or a.target.position end)
     if ok and p then
       local x, y = p.x or p[1], p.y or p[2]
-      if (x - o.x) ^ 2 + (y - o.y) ^ 2 <= A.tiles ^ 2 then alerts[#alerts+1] = {key = k .. ' ' .. x .. ' ' .. y, fresh = game.tick - a.tick < A.ticks} end
+      if (x - o.x) ^ 2 + (y - o.y) ^ 2 <= A.tiles ^ 2 then alerts[#alerts+1] = {key = k .. ' ' .. x .. ' ' .. y, fresh = game.tick - a.tick < A.ticks, tick = a.tick} end
     end
   end
 end
-return helpers.table_to_json{health = c and c.health or nil, alerts = alerts}`;
+return helpers.table_to_json{health = c and c.health or nil, alerts = alerts, now = game.tick}`;
 /** key: which alert it is (kind and place); fresh: raised or renewed in the last ten seconds. */
-export type Danger = { health: number | null; alerts: { key: string; fresh: boolean }[] };
+export type Danger = { health: number | null; now: number; alerts: { key: string; fresh: boolean; tick: number }[] };
 /** How near the character an attack alert must be to count. */
 export const ALERT_TILES = 60;
 export async function readDanger(h: Hands, tiles = ALERT_TILES): Promise<Danger> {
   const r = await senses.query(h.bridge, DANGER, { player: h.name, tiles, ticks: 600 });
-  return { health: r.health ?? null, alerts: list(r.alerts) };
+  return { health: r.health ?? null, now: r.now ?? 0, alerts: list(r.alerts) };
 }

@@ -67,13 +67,24 @@ test('the zoom keeps the plan clear of the side panels and the hotbar', () => {
 const WALL = { key: 'entity_under_attack 5 0', fresh: true };
 
 /** A game that answers the reads by their Lua, with a remote view that opens on M, a cursor that selects the hub and a ghost cursor. */
-type FakeOptions = { health?: number; alerts?: { key: string; fresh: boolean }[]; cells?: string[]; throwAt?: string; stock?: Record<string, number>; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
+type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number; alerts?: { key: string; fresh: boolean; tick?: number }[]; cells?: string[]; throwAt?: string; stock?: Record<string, number>; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
 function fake(o: FakeOptions = {}) {
   const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false };
   const sent: string[] = [];
+  // The camera of the remote view, in tiles; a drag of d points moves it d / 16 tiles the other way.
+  const camera = { ...(o.camera ?? { x: 0, y: 0 }) };
+  let held: { x: number; y: number } | null = null, at = { x: 0, y: 0 };
+  const drag = (steps: { op: string; x?: number; y?: number; down?: boolean }[]) => {
+    for (const s of steps) {
+      if (s.op === 'mouse_move') at = { x: s.x!, y: s.y! };
+      if (s.op !== 'mouse_button') continue;
+      if (s.down) held = at;
+      else if (held && !o.deaf) { camera.x -= (at.x - held.x) / 16; camera.y -= (at.y - held.y) / 16; held = null; }
+    }
+  };
   const reply = (lua: string): unknown => {
     if (o.throwAt && lua.includes(o.throwAt)) throw new Error('lost');
-    if (lua.includes('physical_position')) return { health: o.health ?? 300, alerts: o.alerts ?? [] };
+    if (lua.includes('physical_position')) return { health: o.health ?? 300, now: o.now ?? 0, alerts: o.alerts ?? [] };
     if (lua.includes('A.label')) { sent.push('cells'); return { names: o.cells ?? [], tab: 0, first: true }; }
     if (lua.includes('cursor_ghost')) return { ...state, selected: undefined, zoom: 0.5, tick: 1 };
     if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'one', location: 'nauvis', state: 'waiting_at_station', hub: true }] };
@@ -90,14 +101,14 @@ function fake(o: FakeOptions = {}) {
     closeMap: async () => { state.mode = 1; state.surface = 'nauvis'; state.selected = false; return { ok: true }; },
     releaseAll: async () => { sent.push('release'); },
     tap: async (key: string) => { sent.push(key); if (key === 'clear-cursor') state.ghost = null; },
-    view: async () => ({ position: { x: 0, y: 0 }, zoom: 0.5, render_mode: 'chart_zoomed_in', density: 2 }),
-    toScreen: (p: { x: number; y: number }) => ({ x: 640 + p.x * 16, y: 360 + p.y * 16 }),
+    view: async () => ({ position: { ...camera }, zoom: 0.5, render_mode: 'chart_zoomed_in', density: 2 }),
+    toScreen: (p: { x: number; y: number }) => ({ x: 640 + (p.x - camera.x) * 16, y: 360 + (p.y - camera.y) * 16 }),
     moveMouse: async () => { sent.push('hover'); state.selected = !o.noSelect; },
     zoom: async () => ({ ok: true }),
-    seq: async () => { sent.push('seq'); },
+    seq: async (steps: Parameters<typeof drag>[0]) => { sent.push('seq'); drag(steps); },
     click: async () => { sent.push('click'); },
   };
-  return { h: h as unknown as BuildHands, state, sent };
+  return { h: h as unknown as BuildHands, state, sent, camera };
 }
 const COLLECTOR: Entry[] = [{ name: FOUNDATION, x: -4, y: -7, w: 3, h: 2 }, { name: 'asteroid-collector', x: -2.5, y: -6.5 }];
 const PAINTED: [number, number][] = floor(-4, -7, -2, -6);
@@ -225,6 +236,32 @@ test('the same alert does not end a second call; another one does, and so does t
   assert.equal(await call(), 'alarm');
 });
 
+test('an alert that ended and was raised again between two calls counts as new; one seen a moment ago does not', async () => {
+  const o: FakeOptions = { alerts: [{ ...WALL, tick: 100 }], now: 100, stock: {} };
+  const f = fake(o);
+  const call = async (now: number, tick: number) => { o.now = now; o.alerts = [{ ...WALL, tick }]; return (await platformBuild(f.h, {})).interrupted; };
+  assert.equal(await call(100, 100), 'alarm');
+  assert.equal(await call(700, 690), undefined); // looked at 600 ticks ago: still the same one
+  assert.equal(await call(1301, 1290), 'alarm');
+  assert.equal(await call(2000, 1290), undefined); // not raised again
+});
+
+test('a panned camera is dragged back to the hub and the look succeeds', async () => {
+  const f = fake({ camera: { x: 37, y: -30 }, stock: {} });
+  const r = await platformBuild(f.h, {});
+  assert.equal(r.ok, true, r.reason);
+  assert.ok(Math.hypot(f.camera.x, f.camera.y) <= 2);
+});
+
+test('a camera that cannot be dragged back is named as the cause', async () => {
+  const f = fake({ camera: { x: 37, y: 0 }, deaf: true });
+  const r = await platformBuild(f.h, {});
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /camera of the remote view is 37 tiles off the hub/);
+  assert.doesNotMatch(r.reason!, /smaller plan/);
+  assert.equal(f.state.mode, 1);
+});
+
 test('an old alert that is only still listed does not end the call', async () => {
   const f = fake({ alerts: [{ ...WALL, fresh: false }], stock: {} });
   assert.equal((await platformBuild(f.h, {})).interrupted, undefined);
@@ -238,11 +275,11 @@ test('the danger read: alerts up to 60 tiles of the body count, a distant one do
   assert.equal(listed(danger({ alerts: [hit(ALERT_TILES)] })).length, 1);
   assert.deepEqual(listed(danger({ alerts: [hit(ALERT_TILES + 1), hit(400)] })), []);
   assert.deepEqual(listed(danger({ view: { x: 400, y: 0 }, mode: 3, alerts: [hit(400)] })), []);
-  assert.deepEqual(listed(danger({ alerts: [hit(10, 100)] })), [{ key: 'entity_under_attack 10 0', fresh: false }]);
+  assert.deepEqual(listed(danger({ alerts: [hit(10, 100)] })), [{ key: 'entity_under_attack 10 0', fresh: false, tick: 100 }]);
 });
 
 test('the danger read says nothing of enemies: a worm in range is not the game showing anything', { skip: !hasLua }, () => {
-  assert.deepEqual(danger({ enemies: [{ name: 'small-worm-turret', type: 'turret', x: 20, y: 0 }] }), { health: 200, alerts: {} });
+  assert.deepEqual(danger({ enemies: [{ name: 'small-worm-turret', type: 'turret', x: 20, y: 0 }] }), { health: 200, alerts: {}, now: 10000 });
   assert.doesNotMatch(DANGER, /find_entities/);
 });
 

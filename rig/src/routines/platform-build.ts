@@ -18,7 +18,9 @@ export const FOUNDATION = 'space-platform-foundation';
 /** How long a look into the hub is remembered. */
 export const STOCK_SECONDS = 20;
 /** Attack alerts that have counted once, per bridge, for as long as the game shows them; lost on a restart. */
-const counted = new WeakMap<object, Set<string>>();
+const counted = new WeakMap<object, Map<string, { tick: number; at: number }>>();
+/** A counted alert that was not looked at for this long (ticks) and carries another tick by now may have ended in between. */
+const UNSEEN_TICKS = 600;
 const seen = new WeakMap<object, Map<string, { at: number; stock: Record<string, number> }>>();
 /** One rocket lifts one ton (grams). */
 const ROCKET_GRAMS = 1_000_000;
@@ -138,6 +140,11 @@ export function runs(tiles: [number, number][], max = 16): { y: number; x0: numb
 
 /** The screen away from the surface list, the side panel and the hotbar (points, 1280 x 720 window). */
 const CLEAR = { x0: 185, x1: 1100, y0: 40, y1: 640 };
+/** The camera counts as on the hub within this many tiles. */
+const CENTRED_TILES = 2;
+/** The longest drag as a share of the window, and the way out that makes a press a drag (points). */
+const DRAG = 0.35;
+const NUDGE = 80;
 /** The zoom at which the box round the hub fits the clear part of the screen; a tile is 32 * zoom * density / pxPerPt points. */
 export function fitZoom(maxX: number, maxY: number, window: { w: number; h: number }, ptsAtZoom1: number): number {
   const halfX = Math.min(window.w / 2 - CLEAR.x0, CLEAR.x1 - window.w / 2), halfY = Math.min(window.h / 2 - CLEAR.y0, CLEAR.y1 - window.h / 2);
@@ -177,11 +184,14 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const d = await look.readDanger(h);
     const hurt = health !== null && d.health !== null && d.health < health;
     health = d.health;
-    const known = counted.get(h.bridge) ?? new Set<string>(), shown = new Set(d.alerts.map((a) => a.key));
+    const known = counted.get(h.bridge) ?? new Map<string, { tick: number; at: number }>(), shown = new Set(d.alerts.map((a) => a.key));
     counted.set(h.bridge, known);
-    for (const k of known) if (!shown.has(k)) known.delete(k);
-    const fresh = d.alerts.filter((a) => a.fresh && !known.has(a.key));
-    for (const a of fresh) known.add(a.key);
+    for (const k of known.keys()) if (!shown.has(k)) known.delete(k);
+    const fresh = d.alerts.filter((a) => {
+      const k = known.get(a.key);
+      return a.fresh && (!k || (a.tick !== k.tick && d.now - k.at > UNSEEN_TICKS));
+    });
+    for (const a of d.alerts) if (known.has(a.key) || fresh.includes(a)) known.set(a.key, { tick: a.tick, at: d.now });
     if (!fresh.length && !hurt) return '';
     return `your character is in danger or your side is attacked near you (${fresh.length} new attack alerts within ${look.ALERT_TILES} tiles, health ${Math.round(d.health ?? 0)}${hurt ? ', falling' : ''}): the call ended. Next: see to it, then call again, it goes on where it was`;
   };
@@ -219,9 +229,38 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     await h.tap('clear-cursor');
     await until(screen, (s) => !s.ghost, 600);
   };
+  /** How many tiles the camera of the remote view is off a point, and how many points of the screen a tile is. */
+  const off = async (p: Pos): Promise<{ tiles: number; dx: number; dy: number }> => {
+    const v = await h.view(), k = (32 * v.zoom * v.density) / h.window.pxPerPt;
+    return { tiles: Math.hypot(p.x - v.position.x, p.y - v.position.y), dx: (p.x - v.position.x) * k, dy: (p.y - v.position.y) * k };
+  };
+  /** The camera keeps where it was panned, also after the view is closed (measured): drag it back to the hub as a player does. */
+  const centreOn = async (hub: Pos): Promise<boolean> => {
+    for (let i = 0; i < 8; i++) {
+      const d = await off(hub);
+      if (d.tiles <= CENTRED_TILES) return true;
+      await guard();
+      const clamp = (n: number, m: number) => Math.max(-m, Math.min(m, n));
+      const cx = h.window.w / 2, cy = h.window.h / 2, mx = clamp(-d.dx, h.window.w * DRAG), my = clamp(-d.dy, h.window.h * DRAG);
+      // Out and back in one press: a short drag alone would be taken as a click.
+      await h.seq([
+        { op: 'mouse_move', x: cx, y: cy }, { op: 'wait', ms: 50 }, { op: 'mouse_button', button: MOUSE.left, down: true }, { op: 'wait', ms: 50 },
+        { op: 'mouse_move', x: cx + NUDGE, y: cy }, { op: 'wait', ms: 50 }, { op: 'mouse_move', x: cx + mx, y: cy + my }, { op: 'wait', ms: 100 },
+        { op: 'mouse_button', button: MOUSE.left, down: false },
+      ]);
+      await wait(250);
+    }
+    return (await off(hub)).tiles <= CENTRED_TILES;
+  };
+  let hubAt: Pos | null = null;
   const pointOf = async (p: Pos): Promise<Pos> => {
     const at = h.toScreen(p, await h.view());
-    if (at.x < CLEAR.x0 - 10 || at.x > CLEAR.x1 + 10 || at.y < CLEAR.y0 - 10 || at.y > CLEAR.y1 + 10) refuse(`${p.x}, ${p.y} is not on screen in the remote view. Next: a smaller plan, within 40 tiles of the hub`);
+    if (at.x < CLEAR.x0 - 10 || at.x > CLEAR.x1 + 10 || at.y < CLEAR.y0 - 10 || at.y > CLEAR.y1 + 10) {
+      const away = hubAt ? (await off(hubAt)).tiles : 0;
+      refuse(away > CENTRED_TILES
+        ? `${p.x}, ${p.y} is not on screen: the camera of the remote view moved ${Math.round(away)} tiles off the hub during the call. Next: call again, it brings the camera back`
+        : `${p.x}, ${p.y} is not on screen in the remote view. Next: a smaller plan, within 40 tiles of the hub`);
+    }
     return at;
   };
   const platform = () => look.readSurface(h);
@@ -421,6 +460,15 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     await openPlatform(surfaceName);
     let s = await platform();
     if (s.surface !== surfaceName || !s.hub) refuse('the remote view does not show the platform. Next: call again');
+    hubAt = s.hub!;
+    await emptyHand();
+    await closeWindows();
+    if (!(await centreOn(hubAt))) {
+      // Once more on a view opened afresh.
+      await h.closeMap();
+      await openPlatform(surfaceName);
+      if (!(await centreOn(hubAt))) refuse(`the camera of the remote view is ${Math.round((await off(hubAt)).tiles)} tiles off the hub and dragging did not bring it back. Next: tell a person to centre it on the hub`);
+    }
     const entries = o.entities ?? [];
     const names = [...new Set([FOUNDATION, ...entries.map((e) => e.name), ...s.things.map((t) => t.name)])];
     const protos = await look.readProtos(h, names, surfaceName);
