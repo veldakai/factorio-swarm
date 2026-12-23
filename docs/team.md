@@ -174,10 +174,13 @@ The team clears it itself, between model steps, with no model call
 
 | What | How |
 |---|---|
-| Looks at | Belt ends (and ends into the side of a line) with items, on ground the force sees now: the items, the machines the inserters there feed, whether they wait |
-| Blocked | An item no machine on the line takes is within 3 tiles of the end, and a machine or boiler fed from there waits for input or fuel. Full belts of wanted items, lines into a chest or another belt, and ends that feed nothing are not reported |
-| Who and when | One agent at a time, about every 2.5 minutes, after fuel, arms, gear and repair; not in a fight |
-| Does | Walks there, lifts the stretch that holds the foreign items with `clear_belt`'s hands, keeps them in the bag, writes one board line: what, where, which inserter or drill drops it |
+| Looks at | Belt ends (and ends into the side of a line) with items, on ground the force sees now: the items, and the machines the inserters along the whole line (up to 400 tiles) feed, what they lack |
+| Blocked | An item no machine on the whole line takes is within 3 tiles of the end, and a machine or boiler on the line starves: it lacks something that does not lie at its pickup tile. Or a wanted item stands at the end of the wrong lane (copper on the gear lane) |
+| Not judged | A line not followed to its start or with a taker not known; lines into a chest or another belt; ends that feed nothing |
+| Wrong lane | Only at a dead end, on a straight run, when every starving machine is fed from this line alone and the item it lacks lies further back on that lane, or its recipe has two ingredients and the other lane is full of the one standing here. Otherwise left alone |
+| Who and when | One agent at a time, about every 2.5 minutes, after fuel, arms, gear and repair; not in a fight; jams within 100 tiles |
+| Does | Walks there, lifts the stretch that holds the foreign items with `clear_belt`'s hands, writes one board line: what, where, which inserter or drill drops it. What came off goes into a chest within 20 tiles that holds it, else an empty one, else stays in the bag (whole stacks only) |
+| Cannot clear | One board line per place. The duty's board lines wake no teammate |
 | Again within 20 minutes | No second clearing: a team task to stop the named source |
 
 Limits: the wanted items on a lifted tile come along too; undergrounds and splitters are not

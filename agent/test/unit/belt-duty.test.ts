@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { beltDuty, GAP_TICKS, type BeltHands } from '../../src/belt-duty.ts';
+import { beltDuty, stow, GAP_TICKS, SKIP_TICKS, type BeltHands, type StowHands } from '../../src/belt-duty.ts';
+import { Team } from '../../src/team.ts';
 import { Board } from '../../src/board.ts';
 import type { End } from '../../../rig/src/belt-junk.ts';
 
@@ -22,7 +23,7 @@ function rig() {
     clear: async (a, z) => { cleared.push([a, z]); return { ok: true } as never; },
   };
   const duty = beltDuty({ agent: 'bj1', hands, board, tick: async () => tick, trouble: () => false });
-  return { dir, board, duty, cleared, pass: (t: number) => { tick += t; } };
+  return { dir, board, hands, duty, cleared, pass: (t: number) => { tick += t; } };
 }
 
 test('clears the jam and says so on the board; a second clog becomes one team job, not another clearing', async () => {
@@ -39,6 +40,66 @@ test('clears the jam and says so on the board; a second clog becomes one team jo
   assert.equal(r.cleared.length, 1);
   assert.equal((await r.board.allTasks('bj1')).filter((t) => t.state === 'open').length, 1);
   fs.rmSync(r.dir, { recursive: true, force: true });
+});
+
+test('a jam more than 100 tiles off is left, without a claim', async () => {
+  const r = rig();
+  r.hands.self = async () => ({ position: { x: 101, y: -58 }, opened: 'none', cursor: null });
+  assert.equal(await r.duty(), undefined);
+  assert.equal((await r.board.claimFuel('bj2', ['belt-junk'], 1000)).length, 1);
+  r.pass(GAP_TICKS);
+  r.hands.self = async () => ({ position: { x: 100.5, y: -58 }, opened: 'none', cursor: null });
+  assert.equal(await r.duty(), undefined, 'bj2 holds the claim now');
+  assert.equal(r.cleared.length, 0);
+  fs.rmSync(r.dir, { recursive: true, force: true });
+});
+
+test('a jam that cannot be cleared goes on the board once, quietly', async () => {
+  const r = rig();
+  r.hands.clear = async () => ({ ok: false, reason: 'no room' }) as never;
+  await r.duty();
+  r.pass(SKIP_TICKS);
+  await r.duty();
+  const msgs = (await r.board.list('bj2')).messages;
+  assert.deepEqual(msgs.map((m) => [m.text, m.quiet]), [['Belt blocked at 0.5, -58: could not take iron-ore off: no room.', true]]);
+  fs.rmSync(r.dir, { recursive: true, force: true });
+});
+
+test('the board line is no news to a teammate', async () => {
+  const r = rig();
+  const team = new Team({ board: r.board, agent: 'bj2', charter: { goals: [], text: '' } } as never);
+  const before = await team.changeSig();
+  await r.duty();
+  assert.equal(await team.changeSig(), before);
+  await r.board.message('bj1', 'all', 'hello');
+  assert.notEqual(await team.changeSig(), before);
+  fs.rmSync(r.dir, { recursive: true, force: true });
+});
+
+test('what came off is stowed, away from the source', async () => {
+  const r = rig();
+  r.hands.clear = async () => ({ ok: true, gained: { 'iron-ore': 7 } }) as never;
+  const asked: unknown[] = [];
+  r.hands.stow = async (items, avoid) => { asked.push([items, avoid.length]); return 'put 7 iron-ore into the chest at 1, 2'; };
+  assert.match((await r.duty())!.line, /Then put 7 iron-ore into the chest at 1, 2\.$/);
+  assert.deepEqual(asked, [[{ 'iron-ore': 7 }, 1]]);
+  fs.rmSync(r.dir, { recursive: true, force: true });
+});
+
+test('stow: a chest holding the item, else an empty one, else the bag; never one at the source', async () => {
+  const chest = (x: number) => ({ name: 'wooden-chest', position: { x, y: 0 } });
+  const holds: Record<number, string[]> = { 1: ['coal'], 5: [], 9: ['iron-ore'], 20: ['iron-ore'] };
+  const put: [number, string][] = [];
+  const h = {
+    nearby: async () => [1, 5, 9, 20].map(chest),
+    looks: { at: async (c: { position: { x: number } }) => ({ ok: true, value: { contents: holds[c.position.x]!.map((name) => ({ name, count: 1 })) } }) },
+    walkTo: async () => ({ ok: true }),
+    stashInto: async (c: { position: { x: number } }, item: string, n: number) => { put.push([c.position.x, item]); return { ok: true, moved: n }; },
+  } as unknown as StowHands;
+  await stow(h, { 'iron-ore': 7 }, [{ x: 20, y: 0 }]);
+  await stow(h, { 'steel-plate': 1, 'stone': 2 }, []);
+  assert.deepEqual(put, [[9, 'iron-ore'], [5, 'steel-plate']]);
+  assert.equal(await stow({ ...h, nearby: async () => [chest(1)] } as never, { stone: 1 }, []), 'kept in the bag');
 });
 
 test('one holder: a teammate with the claim keeps the others off', async () => {

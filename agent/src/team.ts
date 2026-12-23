@@ -659,7 +659,7 @@ export class Team {
    * tried again is no news, or two agents on one blocked unit would keep giving each other their free-play turns back.
    */
   private newsOf(tasks: Task[], v: { requests: Request[]; messages: Msg[] }, withMessages = true): string {
-    return JSON.stringify([v.requests.filter((r) => r.from !== this.agent).map((r) => r.id), withMessages ? v.messages.filter((m) => m.from !== this.agent).map((m) => m.id) : [], tasks.filter((t) => t.state === 'done' && !t.goal.startsWith(RECHECK_PREFIX)).map((t) => t.id)]);
+    return JSON.stringify([v.requests.filter((r) => r.from !== this.agent).map((r) => r.id), withMessages ? v.messages.filter((m) => m.from !== this.agent && !m.quiet).map((m) => m.id) : [], tasks.filter((t) => t.state === 'done' && !t.goal.startsWith(RECHECK_PREFIX)).map((t) => t.id)]);
   }
   /** The board as a wait sees it: a unit that changed hands or state, or news of a teammate. */
   async waitSig(): Promise<string> {

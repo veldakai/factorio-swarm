@@ -5,29 +5,62 @@ import { CHARTED, query } from './senses.ts';
 
 type Pos = { x: number; y: number };
 /** takes: what of the items lying here the machine behind this inserter accepts; 'any' for chests and other belts. */
-export type Taker = Pos & { name: string; takes: string[] | 'any'; waiting: boolean };
+/** takes is what it accepts at all, lacks what it is short of now (not told: all of takes); here: what lies on the inserter's pickup tile;
+ *  only: every inserter that feeds this machine picks from this line. */
+export type Taker = Pos & { name: string; takes: string[] | 'any'; waiting: boolean; lacks?: string[]; here?: string[]; only?: boolean };
 /** A drill or inserter upstream that drops items on this line. */
 export type Source = Pos & { name: string; from?: string; items: string[] };
-/** A belt end: tail is the run of tiles with items, the end tile first. */
-export type End = { tail: (Pos & { items: string[] })[]; takers: Taker[]; sources: Source[] };
+/** A belt end: tail is the run of tiles with items, the end tile first; lanes (left, right) only while the two lanes stay the same ones.
+ *  takers: of the whole line. whole false: the line could not be followed to its start or not all its takers are known. dead: nothing lies ahead. */
+export type End = { tail: (Pos & { items: string[]; lanes?: [string[], string[]] })[]; takers: Taker[]; sources: Source[]; whole?: boolean; dead?: boolean };
 export type Jam = { at: Pos; from: Pos; foreign: string[]; waiting: Taker[]; sources: Source[] };
 
 /** A foreign item this many tiles from the end or nearer stands at the end of the lane. */
 export const FRONT = 3;
 
-/** Blocked: an item nobody downstream takes stands at the end, and a machine fed from there waits. An end that feeds nothing is a stub. */
+/** Short of something, and nothing it is short of lies where its inserter picks up. */
+const starved = (t: Taker) => {
+  const needs = t.lacks?.length ? t.lacks : (t.takes as string[]);
+  return t.waiting && !(t.here ?? []).some((i) => needs.includes(i));
+};
+
+/** An item some taker wants, standing at the end of a lane where every waiting machine is short of another one that can only come on
+ *  that lane: the item, and the last tile of the lane that holds it. Undefined whenever a healthy two-item belt could look the same. */
+function wrongLane(e: End, waiting: Taker[], lane: 0 | 1): { item: string; last: number } | undefined {
+  if (!e.dead || !waiting.length) return undefined;
+  const on = (l: 0 | 1) => e.tail.map((t) => t.lanes?.[l] ?? []);
+  const mine = on(lane), other = on(lane ? 0 : 1);
+  const front = mine.findIndex((i) => i.length);
+  if (front < 0 || front >= FRONT || mine[front]!.length !== 1) return undefined;
+  const a = mine[front]![0]!;
+  if (e.takers.some((t) => t.lacks?.includes(a))) return undefined; // somebody can still use it up
+  const otherFront = other.slice(0, FRONT).filter((i) => i.length);
+  const otherFullOfA = otherFront.length > 0 && otherFront.every((i) => i.length === 1 && i[0] === a);
+  const comesHere = (t: Taker, b: string) => !other.some((i) => i.includes(b)) &&
+    (mine.slice(front + 1).some((i) => i.includes(b)) || (otherFullOfA && (t.takes as string[]).length === 2 && (t.takes as string[]).includes(a) && (t.takes as string[]).includes(b)));
+  if (!waiting.every((t) => t.only && t.lacks?.length && !t.lacks.includes(a) && t.lacks.some((b) => comesHere(t, b)))) return undefined;
+  let last = front;
+  mine.forEach((i, k) => { if (i.includes(a)) last = k; });
+  return { item: a, last };
+}
+
+/** Blocked: an item nobody on the whole line takes stands at the end, or a wanted one on the wrong lane, and a machine fed from the line
+ *  starves. An end that feeds nothing is a stub; a line not known whole is not judged. */
 export function judge(ends: End[]): Jam[] {
   const out: Jam[] = [];
   for (const e of ends) {
-    if (!e.tail.length || !e.takers.length || e.takers.some((t) => t.takes === 'any')) continue;
+    if (e.whole === false || !e.tail.length || !e.takers.length || e.takers.some((t) => t.takes === 'any')) continue;
     const taken = new Set(e.takers.flatMap((t) => t.takes as string[]));
     const foreignOn = (t: End['tail'][number]) => t.items.filter((i) => !taken.has(i));
-    const waiting = e.takers.filter((t) => t.waiting);
-    if (!waiting.length || !e.tail.slice(0, FRONT).some((t) => foreignOn(t).length)) continue;
-    const foreign = [...new Set(e.tail.flatMap(foreignOn))].sort();
+    const waiting = e.takers.filter(starved);
+    if (!waiting.length) continue;
+    const none = e.tail.slice(0, FRONT).some((t) => foreignOn(t).length);
+    const lanes = ([0, 1] as const).map((l) => wrongLane(e, waiting, l)).filter((x) => x !== undefined);
+    if (!none && !lanes.length) continue;
+    const foreign = [...new Set([...(none ? e.tail.flatMap(foreignOn) : []), ...lanes.map((l) => l.item)])].sort();
     // only the stretch that holds foreign items is lifted
-    let last = 0;
-    e.tail.forEach((t, k) => { if (foreignOn(t).length) last = k; });
+    let last = Math.max(0, ...lanes.map((l) => l.last));
+    if (none) e.tail.forEach((t, k) => { if (foreignOn(t).length) last = Math.max(last, k); });
     const at = e.tail[0]!, from = e.tail[last]!;
     out.push({ at: { x: at.x, y: at.y }, from: { x: from.x, y: from.y }, foreign, waiting, sources: e.sources.filter((s) => s.items.some((i) => foreign.includes(i))) });
   }
@@ -56,15 +89,23 @@ local function step(e, side)
   if e.type == 'underground-belt' and e.underground_belt_neighbour and (e.belt_to_ground_type == 'input') == (side == 'outputs') and seen(e.underground_belt_neighbour) then l[#l + 1] = e.underground_belt_neighbour end
   return l
 end
+-- whole: false when a belt on the way is not seen or the line is longer than cap
 local function walk(from, side, cap)
-  local got, l, k = {}, {}, 1
+  local got, l, k, whole = {}, {}, 1, true
   for _, e in ipairs(from) do got[e.unit_number] = true l[#l + 1] = e end
-  while l[k] and k < cap do
-    for _, n in ipairs(step(l[k], side)) do if not got[n.unit_number] then got[n.unit_number] = true l[#l + 1] = n end end
+  while l[k] and #l <= cap do
+    local e = l[k]
+    for _, n in ipairs(e.belt_neighbours[side]) do if n.type ~= 'entity-ghost' and not seen(n) then whole = false end end
+    local u = e.type == 'underground-belt' and e.underground_belt_neighbour
+    if u and not seen(u) then whole = false end
+    for _, n in ipairs(step(e, side)) do if not got[n.unit_number] then got[n.unit_number] = true l[#l + 1] = n end end
     k = k + 1
   end
-  return l
+  return l, whole and #l <= cap
 end
+local function lanesOf(e) local l = {{}, {}}
+  for i = 1, e.get_max_transport_line_index() do for _, c in ipairs(e.get_transport_line(i).get_contents()) do l[(i - 1) % 2 + 1][c.name] = true end end
+  return {names(l[1]), names(l[2])} end
 local function isEnd(e)
   if e.type == 'underground-belt' and e.belt_to_ground_type == 'input' then return false end
   local out = e.belt_neighbours.outputs
@@ -87,6 +128,20 @@ local function takes(d, items)
   elseif d.type == 'lab' then known = true for _, n in ipairs(items) do if n:find('science%-pack$') then set[n] = true end end
   elseif d.type:find('turret') then known = true for _, n in ipairs(items) do if prototypes.item[n].type == 'ammo' then set[n] = true end end end
   if not known then return 'any' end
+  return names(set)
+end
+-- what it is short of now, as its window shows: ingredients below the recipe's amount, an empty fuel slot
+local function lacks(d, items)
+  local set = {}
+  local fuel = d.get_fuel_inventory and d.get_fuel_inventory()
+  if d.prototype.burner_prototype and fuel and fuel.get_item_count() < 5 then
+    for _, n in ipairs(items) do for _, c in pairs(prototypes.item[n].fuel_categories or {}) do if d.prototype.burner_prototype.fuel_categories[c] then set[n] = true end end end end
+  if d.type == 'assembling-machine' or d.type == 'furnace' or d.type == 'rocket-silo' then
+    local r = d.get_recipe()
+    if not r and d.type == 'furnace' then local prev = d.previous_recipe r = prev and prototypes.recipe[type(prev.name) == 'string' and prev.name or prev.name.name] end
+    local input = d.get_inventory(defines.inventory.crafter_input)
+    if r and input then for _, i in ipairs(r.ingredients) do if i.type == 'item' and input.get_item_count(i.name) < i.amount then set[i.name] = true end end end
+  end
   return names(set)
 end
 local function waits(i, d)
@@ -112,30 +167,50 @@ end
 local ends = {}
 for _, last in ipairs(s.find_entities_filtered{type = kinds, force = P.force}) do
   if #ends < A.max and seen(last) and isEnd(last) and next(contents(last, {})) then
-    local tail, run, all, e, got = {}, {}, {}, last, {}
+    local tail, run, all, e, got, straight = {}, {}, {}, last, {}, true
     while e and #tail < 30 and not got[e.unit_number] do
       got[e.unit_number] = true
       local here = contents(e, {})
       if not next(here) then break end
       for n in pairs(here) do all[n] = true end
-      tail[#tail + 1] = {x = e.position.x, y = e.position.y, items = names(here)}
+      if e.type == 'splitter' then straight = false end
+      tail[#tail + 1] = {x = e.position.x, y = e.position.y, items = names(here), lanes = straight and lanesOf(e) or nil}
       run[#run + 1] = e
       local back = step(e, 'inputs')
+      -- a side-load mixes the lanes: past one, which lane is which is not told
+      if #e.belt_neighbours.inputs > 1 then straight = false end
       local nxt = back[1]
       for _, n in ipairs(back) do if n.direction == e.direction then nxt = n end end
       e = nxt
     end
-    local items = names(all)
     -- takers: on the standing run, and, for an end into the side of a line, along that line
-    local after = #last.belt_neighbours.outputs > 0 and walk(step(last, 'outputs'), 'outputs', 200) or {}
-    local reach = {} for _, x in ipairs(run) do reach[#reach + 1] = x end for _, x in ipairs(after) do reach[#reach + 1] = x end
+    local up, whole = walk({last}, 'inputs', 400)
+    local after = {}
+    if #last.belt_neighbours.outputs > 0 then
+      local more
+      after, more = walk(step(last, 'outputs'), 'outputs', 400)
+      whole = whole and more
+    end
+    local reach = {} for _, x in ipairs(up) do reach[#reach + 1] = x end for _, x in ipairs(after) do reach[#reach + 1] = x end
+    for _, x in ipairs(reach) do contents(x, all) end
+    local items = names(all)
     local on, takers = tileSet(reach), {}
     for _, i in ipairs(s.find_entities_filtered{type = 'inserter', area = box(reach)}) do
-      local d = seen(i) and on[key(i.pickup_position)] and i.drop_target
-      if d and shown(d) then takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = takes(d, items), waiting = waits(i, d)} end
+      if i.type ~= 'entity-ghost' and on[key(i.pickup_position)] then
+        local d = seen(i) and i.drop_target
+        if not d or not shown(d) then whole = false else
+          local only = true
+          local b = d.bounding_box
+          for _, f in ipairs(s.find_entities_filtered{type = 'inserter', area = {{b.left_top.x - 3, b.left_top.y - 3}, {b.right_bottom.x + 3, b.right_bottom.y + 3}}}) do
+            if f.drop_target == d and not on[key(f.pickup_position)] then only = false end
+          end
+          local here = {}
+          for _, belt in ipairs(s.find_entities_filtered{type = kinds, position = i.pickup_position}) do contents(belt, here) end
+          takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = takes(d, items), lacks = lacks(d, items), here = names(here), only = only, waiting = waits(i, d)}
+        end
+      end
     end
     if #takers > 0 then
-      local up = walk({last}, 'inputs', 600)
       local upon, sources = tileSet(up), {}
       for _, i in ipairs(s.find_entities_filtered{type = 'inserter', area = box(up)}) do
         local m = seen(i) and upon[key(i.drop_position)] and i.pickup_target
@@ -144,7 +219,7 @@ for _, last in ipairs(s.find_entities_filtered{type = kinds, force = P.force}) d
       for _, d in ipairs(s.find_entities_filtered{type = 'mining-drill', area = box(up)}) do
         if seen(d) and d.mining_target and upon[key(d.drop_position)] then sources[#sources + 1] = {name = d.name, x = d.position.x, y = d.position.y, items = {d.mining_target.name}} end
       end
-      ends[#ends + 1] = {tail = tail, takers = takers, sources = sources}
+      ends[#ends + 1] = {tail = tail, takers = takers, sources = sources, whole = whole, dead = #last.belt_neighbours.outputs == 0}
     end
   end
 end
@@ -159,8 +234,9 @@ export async function beltEnds(b: Bridge, player: string): Promise<End[]> {
   const r = await query(b, JUNK, { player, max: MAX_ENDS });
   if (!r || !('ends' in r)) throw new Error('the belt end read gave nothing');
   return list<any>(r.ends).map((e) => ({
-    tail: list<any>(e.tail).map((t) => ({ ...t, items: list<string>(t.items) })),
-    takers: list<any>(e.takers).map((t) => ({ ...t, takes: t.takes === 'any' ? 'any' : list<string>(t.takes) })),
+    whole: e.whole === true, dead: e.dead === true,
+    tail: list<any>(e.tail).map((t) => ({ ...t, items: list<string>(t.items), ...(t.lanes ? { lanes: [list<string>(t.lanes[0]), list<string>(t.lanes[1])] as [string[], string[]] } : {}) })),
+    takers: list<any>(e.takers).map((t) => ({ ...t, takes: t.takes === 'any' ? 'any' : list<string>(t.takes), lacks: list<string>(t.lacks), here: list<string>(t.here) })),
     sources: list<any>(e.sources).map((s) => ({ ...s, items: list<string>(s.items) })),
   }));
 }

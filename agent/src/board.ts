@@ -31,7 +31,8 @@ const cleanBuilt = (b: unknown): Built[] => orderBuilt((Array.isArray(b) ? b : [
 /** A short request from one agent to the team ("need: 20 iron plates at chest X"), open until met. */
 export type Request = { id: string; from: string; text: string; state: 'open' | 'met'; by?: string; at: number };
 export type Claim = { id: string; rect: Rect; owner: string; purpose: string; expiresAt: number };
-export type Msg = { id: number; from: string; to: string; text: string; tick: number | null; at: number };
+/** quiet: read like any other, but no news that wakes a teammate. */
+export type Msg = { id: number; from: string; to: string; text: string; tick: number | null; at: number; quiet?: boolean };
 /** What one agent last judged about one unit of a shared goal, with the time (a fresh one is the proof the part holds now). */
 export type Verdict = { agent: string; unit: string; done: boolean; at: number };
 /** What one agent saw a burner machine hold after its round, with the game tick: a teammate reckons from it instead of its own older look. */
@@ -734,11 +735,11 @@ export class Board {
 
   // ----- messages -----
 
-  async message(from: string, to: string, text: string, tick: number | null = null): Promise<Msg> {
+  async message(from: string, to: string, text: string, tick: number | null = null, quiet = false): Promise<Msg> {
     if (to !== 'all') agentName(to);
     return this.withLock((s, emit) => {
       this.touch(s, from);
-      const m: Msg = { id: ++s.seq, from, to, text: String(text).slice(0, 500), tick, at: this.now() };
+      const m: Msg = { id: ++s.seq, from, to, text: String(text).slice(0, 500), tick, at: this.now(), ...(quiet ? { quiet } : {}) };
       s.messages.push(m);
       if (s.messages.length > MAX_MESSAGES) s.messages.splice(0, s.messages.length - MAX_MESSAGES);
       emit({ kind: 'message', agent: from, to, text: m.text, tick });
