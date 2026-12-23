@@ -667,14 +667,14 @@
           "changed": "2026-12-23",
           "note": "review of landing b176f8c..155868b",
           "loadable": true,
-          "loadableAt": "afac6e632d48eb9586c197d6556b34477894e08c"
+          "loadableAt": "2f5c685cf1db2812b8e93b16848c5cc526ec0772"
         },
         {
           "id": "turret-ammo-slots",
           "title": "Magazines never get stuck in the gun",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: reserve of 10 held, full bag, split stop, load before fight",
+          "note": "reviewing landing 155868b..2f5c685",
           "loadable": true,
           "loadableAt": "6ba107567dda1a636853fd8881aa3f8c4a79b7fc"
         },
