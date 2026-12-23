@@ -1,9 +1,10 @@
 // The rebuild_losses tool: builds the destroyed things of one place back in one build_plan, as the team knew them (losses.ts,
 // details.ts), with no list typed by the model. It crafts what the bag lacks, marks what stands as done and names what stays open.
 import { buildPlan, planSeconds, MAX_ENTRIES } from '../../rig/src/routines/build-plan.ts';
+import type { Combat } from '../../rig/src/combat.ts';
 import type { Board, LossBook } from './board.ts';
 import { planHands } from './hands-guard.ts';
-import { hold, isHeldBack, isListed, noteRefusals, planOf, release, revive, unknownLine, HOT_TILES, QUIET_MS, type Loss } from './losses.ts';
+import { hold, isHeldBack, isListed, noteRefusals, planOf, release, revive, unknownLine, type Loss } from './losses.ts';
 import type { Hands, Tool, ToolResult } from './tools.ts';
 
 /** The longest the call waits for its own hand crafting. */
@@ -25,6 +26,24 @@ async function freeDrills(h: Hands, losses: Loss[]): Promise<Set<Loss>> {
   return free;
 }
 
+/** An enemy this near a lost thing, or a hit there this recent, and the place is still under attack. */
+export const ENEMY_TILES = 30;
+export const HIT_MS = 8_000;
+
+/** Why nothing is built there yet: what is seen and where, and the longest to wait. undefined: build. */
+export function underAttack(c: Combat, losses: Loss[], now: number): string | undefined {
+  const there = (p: { x: number; y: number }) => losses.some((l) => dist(l, p) <= ENEMY_TILES);
+  const at = (p: { x: number; y: number }) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
+  const foes = c.enemies.filter((e) => there(e.nearest));
+  if (foes.length) return `the place is still under attack: ${foes.map((e) => `${e.count} ${e.name} at ${at(e.nearest)}`).join(', ')}. Fight them (fight tool), or call again in at most 30 s`;
+  const hits = [
+    ...c.alerts.filter((a) => a.type !== 'turret_fire' && there(a)).map((a) => ({ name: a.name, x: a.x, y: a.y, ago: (c.tick - a.tick) * 1000 / 60 })),
+    ...losses.map((l) => ({ name: l.name, x: l.x, y: l.y, ago: now - l.at })),
+  ].filter((h) => h.ago < HIT_MS).sort((a, b) => a.ago - b.ago);
+  const h = hits[0];
+  return h && `the place is still under attack: ${h.name} at ${at(h)} was hit ${Math.round(h.ago / 1000)} s ago. Wait at most ${Math.ceil((HIT_MS - h.ago) / 1000)} s, then call again`;
+}
+
 /** build: build_plan; tests pass their own. */
 export function rebuildTool(board: Board, agent: string, build: typeof buildPlan = buildPlan, beatMs = 10_000): Tool {
   return {
@@ -43,6 +62,8 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
     deadlineSeconds: () => planSeconds(Array.from({ length: MAX_ENTRIES }, () => ({}))) + CRAFT_WAIT_MS / 1000 + 30,
     async run(h, i, ctx): Promise<ToolResult> {
       const at = { x: Number(i.x), y: Number(i.y) }, radius = Number(i.radius);
+      const combat = await h.looks.combat().catch(() => undefined);
+      if (!combat) return { ok: false, reason: 'could not look for enemies: call again' };
       const picked = await board.losses(agent, (book): Loss[] | string => {
         // asked for here: what was given up counts again
         const here = book.list.filter((l) => isListed(l) && (l.left || !isHeldBack(l, book.now)) && dist(l, at) <= radius);
@@ -50,7 +71,8 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
         const held = here.filter((l) => l.by && l.by !== agent && !book.absent(l.by) && !(book.ordered?.(agent, l) && !book.ordered(l.by, l)));
         const mine = here.filter((l) => !held.includes(l));
         if (!mine.length) return held.length ? heldLine(held, book.now) : 'no open loss there';
-        if (mine.some((l) => book.now - l.at < QUIET_MS || book.hot.some((p) => book.now - p.at < QUIET_MS && dist(p, l) <= HOT_TILES))) return 'the place is still under attack: wait until it is quiet';
+        const hot = underAttack(combat, mine, book.now);
+        if (hot) return hot;
         for (const l of mine) { revive(l); hold(l, agent, book.now); l.running = true; }
         return mine;
       });

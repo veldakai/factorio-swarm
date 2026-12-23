@@ -25,7 +25,7 @@ async function setup() {
   };
 }
 
-const hands = { nearby: async () => [], self: async () => ({ crafting: [] }), craft: async () => ({ ok: true }), looks: { inventory: async () => ({ ok: true, value: [{ name: 'small-electric-pole', count: 9 }] }), changed: () => {} } } as never;
+const hands = { nearby: async () => [], self: async () => ({ crafting: [] }), craft: async () => ({ ok: true }), looks: { combat: async () => ({ tick: 0, enemies: [], alerts: [] }), inventory: async () => ({ ok: true, value: [{ name: 'small-electric-pole', count: 9 }] }), changed: () => {} } } as never;
 const nothing = { ok: false, reason: 'called off', placed: [], already: [], rotated: [], missing: {}, failed: [] };
 const allBuilt = { ok: true, placed: [{ index: 0 }, { index: 1 }], already: [], rotated: [], missing: {}, failed: [] };
 /** A build_plan that hangs until let go; counts the calls. */

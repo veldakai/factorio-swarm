@@ -266,3 +266,11 @@ test('"not blocked, but nothing placed" or "nothing built" leaves the order open
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the board is told which order a task is for, and that it ended', async () => {
+  const board = { orders: ['p1: NOW a1: URGENT refinery'] }, told: (string | undefined)[] = [];
+  const s = scripted((_p, n) => { if (n) d.stop(); return done(); });
+  const d = drive(board, s.model, new ToolRegistry().add(finishTask), { stay: { waitMs: 1 }, orderRunning: async (id) => { told.push(id); } });
+  await d.run.catch(() => {});
+  assert.deepEqual(told.slice(0, 2), ['p1', undefined]);
+});

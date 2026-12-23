@@ -81,7 +81,7 @@ test('the end of a replaced call leaves the new holder alone', async () => {
   let go = () => {}, began = () => {};
   const started = new Promise<void>((r) => { began = r; });
   const build = (async () => { began(); await new Promise<void>((r) => { go = r; }); return { ok: false, reason: 'no path', placed: [], already: [], rotated: [], missing: {}, failed: [{ index: 0, name: 'small-electric-pole', position: { x: 0.5, y: 1.5 }, reason: 'no path' }] }; }) as never;
-  const h = { nearby: async () => [], self: async () => ({ crafting: [] }), craft: async () => ({ ok: true }), looks: { inventory: async () => ({ ok: true, value: [{ name: 'small-electric-pole', count: 9 }] }), changed: () => {} } } as never;
+  const h = { nearby: async () => [], self: async () => ({ crafting: [] }), craft: async () => ({ ok: true }), looks: { combat: async () => ({ tick: 0, enemies: [], alerts: [] }), inventory: async () => ({ ok: true, value: [{ name: 'small-electric-pole', count: 9 }] }), changed: () => {} } } as never;
   const call = rebuildTool(s.board, 'mira', build).run(h, { x: 1.5, y: 1.5, radius: 3 });
   await started;
   await s.board.losses('kit', (b) => { for (const l of b.list) { l.by = 'kit'; l.byAt = l.since = b.now; } });

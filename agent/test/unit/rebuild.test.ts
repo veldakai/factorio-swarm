@@ -9,8 +9,8 @@ import type { LossRead, Lost } from '../../../rig/src/losses.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
 import { Details, factsOf, MAX_DETAILS, merge, WRITE_EVERY_MS } from '../../src/details.ts';
-import { lossTracker, planOf, QUIET_MS, rebuildText } from '../../src/losses.ts';
-import { rebuildTool } from '../../src/rebuild.ts';
+import { lossTracker, planOf, rebuildText } from '../../src/losses.ts';
+import { rebuildTool, ENEMY_TILES, HIT_MS } from '../../src/rebuild.ts';
 
 const thing = (name: string, x: number, y: number, direction: number, more: { recipe?: string; underground?: 'input' | 'output' } = {}) => ({ name, x, y, direction, ...more });
 const LINE = [
@@ -60,12 +60,28 @@ test('a place under attack is left until it is quiet', async () => {
   const s = setup();
   s.hot.push({ x: 3, y: 1 });
   await lossTracker({ board: s.board, agent: 'mira', memory: builder(), read: s.read, now: () => s.clock.t }).scan();
-  const tool = rebuildTool(s.board, 'kit');
-  const call = () => tool.run({} as never, { x: 3, y: 1, radius: 10 });
-  assert.match((await call() as { reason: string }).reason, /still under attack/);
-  s.clock.t += QUIET_MS - 1;
-  assert.match((await call() as { reason: string }).reason, /still under attack/);
-  assert.match((await tool.run({} as never, { x: 90, y: 90, radius: 3 }) as { reason: string }).reason, /no open loss/);
+  let built = 0;
+  const all = await s.board.losses('kit', (b) => b.list), lost = all.reduce((a, l) => (l.x > a!.x ? l : a), all[0]), east = lost!.x;
+  const c = { tick: 10_000, enemies: [] as unknown[], alerts: [] as unknown[] };
+  const h = { self: async () => ({ crafting: [] }), craft: async () => ({ ok: true }), nearby: async () => [],
+    looks: { combat: async () => c, inventory: async () => ({ ok: true, value: [{ name: lost!.name, count: 50 }] }), changed: () => {} } };
+  const tool = rebuildTool(s.board, 'kit', (async () => { built++; return { ok: false, reason: 'x', placed: [], already: [], rotated: [], missing: {}, failed: [] }; }) as never);
+  const call = async (x = 3) => (await tool.run(h as never, { x, y: 1, radius: 10 }) as { reason: string }).reason;
+  // a hit of a moment ago, with the longest to wait
+  assert.match(await call(), /still under attack: .* was hit 0 s ago\. Wait at most 8 s/);
+  s.clock.t += HIT_MS - 1;
+  assert.match(await call(), /still under attack/);
+  // an enemy seen within ENEMY_TILES: named with its place
+  s.clock.t += 1;
+  c.enemies = [{ name: 'small-biter', count: 3, nearest: { x: lost!.x + ENEMY_TILES, y: lost!.y } }];
+  assert.match(await call(), /3 small-biter at .*at most 30 s/);
+  // an alert that stays listed is no hit, and an enemy beyond the range does not count: it builds
+  c.enemies = [{ name: 'small-biter', count: 3, nearest: { x: east + ENEMY_TILES + 1, y: lost!.y } }];
+  c.alerts = [{ type: 'entity_under_attack', name: 'pipe', x: lost!.x, y: lost!.y, tick: c.tick - HIT_MS * 60 / 1000 }];
+  assert.equal(built, 0);
+  const said = await call();
+  assert.equal(built, 1, said);
+  assert.match(await call(90), /no open loss/);
   s.end();
 });
 
@@ -134,7 +150,7 @@ async function drillRun(reason: string, characters: [boolean, boolean], entry: o
   let reads = 0, built = 0;
   const h = {
     nearby: async () => (characters[reads++] ? [{ name: 'character' }] : []), self: async () => ({ crafting: [] }), craft: async () => ({ ok: true }),
-    looks: { inventory: async () => ({ ok: true, value: [{ name: 'electric-mining-drill', count: 1 }] }), changed: () => {} },
+    looks: { combat: async () => ({ tick: 0, enemies: [], alerts: [] }), inventory: async () => ({ ok: true, value: [{ name: 'electric-mining-drill', count: 1 }] }), changed: () => {} },
   };
   const build = (async () => { built++; return { ok: false, reason: 'x', placed: [], already: [], rotated: [], missing: {}, failed: [{ index: 0, name: 'electric-mining-drill', position: { x: 1.5, y: 1.5 }, reason }] }; }) as never;
   await rebuildTool(s.board, 'kit', build).run(h as never, { x: 1.5, y: 1.5, radius: 3 });

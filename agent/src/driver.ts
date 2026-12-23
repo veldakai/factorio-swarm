@@ -101,6 +101,8 @@ export type DriverOptions = {
   fighting?: () => boolean;
   /** The task made for an order (its plan id) ended with finish_task (Board.orderTaskEnded). */
   orderEnded?: (id: string, claim: FinishClaim, text: string) => Promise<unknown>;
+  /** A task for this order begins (its plan id), or has ended (undefined): Board.orderRunning. */
+  orderRunning?: (id?: string) => Promise<unknown>;
   /** SIGINT or SIGTERM of the process: the driver writes one last evaluate span and ends the run as stopped (interrupted). */
   signal?: AbortSignal;
   /** Makes the production look for these frames (the gesture: open the statistics window, pick the frame). Called before a run is called complete. */
@@ -748,8 +750,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const id = idOf(text);
     ordersSeen.add(text);
     for (const x of open) knownOrders.add(x); // what is open now was weighed here: it does not stop this task
+    const running = async (now?: string) => { try { await o.orderRunning?.(now); } catch { /* the board is busy: this order holds as one not begun */ } };
+    await running(id);
     const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}. When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for: it stays open.`, ...await openDuties(false)].join('\n'),
-      { attributes: { 'swarm.order': id }, order: text });
+      { attributes: { 'swarm.order': id }, order: text }).finally(() => running());
     if (r.kind === 'ordered' || r.kind === 'died' || r.kind === 'model_down') { if (!killed) await check(); return true; } // ended by the orders, a death or an outage: no try
     taskEnded = false;
     const n = tried(text) + 1;
