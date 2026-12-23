@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { goalIn, researchGoal } from './research-duty.ts';
 import path from 'node:path';
 import { takeLock } from '../../rig/src/lock.ts';
-import type { Loss } from './losses.ts';
+import { lapse, type Loss } from './losses.ts';
 import type { Stock } from './stocks.ts';
 import type { Chest } from './chests.ts';
 import { allPlans, turnPlans } from './board-view.ts';
@@ -184,7 +184,7 @@ const MAX_ASSAULT = 300;
 export type AssaultSpot = { x: number; y: number; until?: number };
 /** A "destroyed" alert stays in the player's list this long. */
 export const ALERT_MS = 30_000;
-export type LossBook = { now: number; list: Loss[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; assault: AssaultSpot[]; /** Buildings the team has on the board: fuelled machines and stock chests. */ anchors: { name: string; x: number; y: number }[]; absent: (agent: string) => boolean };
+export type LossBook = { now: number; list: Loss[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; assault: AssaultSpot[]; /** Buildings the team has on the board: fuelled machines and stock chests. */ anchors: { name: string; x: number; y: number }[]; absent: (agent: string) => boolean; /** An open order of a human to this agent names a place at or near p. */ ordered?: (agent: string, p: Pos) => boolean };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
 export type Plan = { id: string; by: string; text: string; rect?: Rect; at: number; /** What agents said of a NOW order. */ reports?: OrderReport[]; /** Lines on an order that is still open. */ notes?: { by: string; at: number; line: string }[]; /** When nobody has the order to do any more (ms, board clock). */ closedAt?: number };
 export type OrderReport = { by: string; at: number; state: 'done' | 'failed'; line: string };
@@ -203,6 +203,8 @@ export const VERDICT_TTL_MS = 10 * 60_000;
 export const PRESENCE_MS = 5 * 60_000;
 /** A unit whose holder has had no board activity for this long may be taken over by a teammate (the supervisor may be restarting it). */
 export const ABSENT_MS = 3 * 60_000;
+/** A loss this near a place an order names is at that place. */
+const ORDER_PLACE_TILES = 16;
 /** The one absence rule: an agent last seen on the board absentMs ago or more (never seen is not absent). Takeover and shared completion both use it. */
 export const isAbsent = (seen: number | undefined, now: number, absentMs = ABSENT_MS): boolean => seen !== undefined && now - seen >= absentMs;
 /** A teammate that has held one unit this long is working on something big: an idle agent helps it or works ahead. */
@@ -1142,7 +1144,9 @@ export class Board {
     return this.withLock((s) => {
       this.touch(s, agent);
       const now = this.now();
-      const book: LossBook = { now, list: s.losses ?? [], hot: s.hot ?? [], removals: s.removals ?? [], turrets: s.turrets ?? [], assault: (s.assault ?? []).filter((t) => now <= (t.until ?? Infinity)), anchors: [...(s.fuelFacts ?? []), ...(s.stocks ?? [])], absent: (n) => isAbsent(s.seen?.[n], now) };
+      const book: LossBook = { now, list: s.losses ?? [], hot: s.hot ?? [], removals: s.removals ?? [], turrets: s.turrets ?? [], assault: (s.assault ?? []).filter((t) => now <= (t.until ?? Infinity)), anchors: [...(s.fuelFacts ?? []), ...(s.stocks ?? [])], absent: (n) => isAbsent(s.seen?.[n], now),
+        ordered: (n, p) => (s.plans ?? []).some((o) => orderFor(n)(o) && placesOf(o).some((q) => distTo(q, p) <= ORDER_PLACE_TILES)) };
+      lapse(book.list, now, (n) => { const w = s.where?.[n]; return w && now - w.at <= POSITION_FRESH_MS ? w : undefined; });
       const out = f(book);
       s.losses = book.list; s.hot = book.hot; s.assault = book.assault;
       forgetBoilerLooks(s, book.list.filter((l) => !l.done && l.name === 'boiler'));

@@ -1,9 +1,9 @@
 // The rebuild_losses tool: builds the destroyed things of one place back in one build_plan, as the team knew them (losses.ts,
 // details.ts), with no list typed by the model. It crafts what the bag lacks, marks what stands as done and names what stays open.
 import { buildPlan, planSeconds, MAX_ENTRIES } from '../../rig/src/routines/build-plan.ts';
-import type { Board } from './board.ts';
+import type { Board, LossBook } from './board.ts';
 import { planHands } from './hands-guard.ts';
-import { isHeldBack, isListed, noteRefusals, planOf, revive, unknownLine, HOT_TILES, QUIET_MS, type Loss } from './losses.ts';
+import { hold, isHeldBack, isListed, noteRefusals, planOf, release, revive, unknownLine, HOT_TILES, QUIET_MS, type Loss } from './losses.ts';
 import type { Hands, Tool, ToolResult } from './tools.ts';
 
 /** The longest the call waits for its own hand crafting. */
@@ -26,7 +26,7 @@ async function freeDrills(h: Hands, losses: Loss[]): Promise<Set<Loss>> {
 }
 
 /** build: build_plan; tests pass their own. */
-export function rebuildTool(board: Board, agent: string, build: typeof buildPlan = buildPlan): Tool {
+export function rebuildTool(board: Board, agent: string, build: typeof buildPlan = buildPlan, beatMs = 10_000): Tool {
   return {
     name: 'rebuild_losses',
     description:
@@ -45,13 +45,32 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
       const at = { x: Number(i.x), y: Number(i.y) }, radius = Number(i.radius);
       const picked = await board.losses(agent, (book): Loss[] | string => {
         // asked for here: what was given up counts again
-        const here = book.list.filter((l) => isListed(l) && (l.left || !isHeldBack(l, book.now)) && dist(l, at) <= radius && (!l.by || l.by === agent || book.absent(l.by)));
-        if (!here.length) return 'no open loss there that a teammate is not rebuilding';
-        if (here.some((l) => book.now - l.at < QUIET_MS || book.hot.some((p) => book.now - p.at < QUIET_MS && dist(p, l) <= HOT_TILES))) return 'the place is still under attack: wait until it is quiet';
-        for (const l of here) { revive(l); l.by = agent; }
-        return here;
+        const here = book.list.filter((l) => isListed(l) && (l.left || !isHeldBack(l, book.now)) && dist(l, at) <= radius);
+        // a teammate's reservation stands, unless a human's order sends this agent there and not the holder
+        const held = here.filter((l) => l.by && l.by !== agent && !book.absent(l.by) && !(book.ordered?.(agent, l) && !book.ordered(l.by, l)));
+        const mine = here.filter((l) => !held.includes(l));
+        if (!mine.length) return held.length ? heldLine(held, book.now) : 'no open loss there';
+        if (mine.some((l) => book.now - l.at < QUIET_MS || book.hot.some((p) => book.now - p.at < QUIET_MS && dist(p, l) <= HOT_TILES))) return 'the place is still under attack: wait until it is quiet';
+        for (const l of mine) { revive(l); hold(l, agent, book.now); l.running = true; }
+        return mine;
       });
       if (typeof picked === 'string') return { ok: false, reason: picked };
+      // the reservation lives as long as this call: renewed while it runs, ended when it returns, throws or is called off
+      const own = (book: LossBook) => book.list.filter((l) => l.by === agent && picked.some((p) => p.name === l.name && dist(p, l) < 0.5));
+      const beat = setInterval(() => void board.losses(agent, (book) => { for (const l of own(book)) l.byAt = book.now; }).catch(() => {}), beatMs);
+      const end = () => { clearInterval(beat); return board.losses(agent, (book) => own(book).forEach(release)); };
+      const off = () => void end().catch(() => {});
+      ctx?.signal.addEventListener('abort', off, { once: true });
+      if (ctx?.signal.aborted) off();
+      try {
+        return await rebuild(picked, h, ctx);
+      } finally {
+        ctx?.signal.removeEventListener('abort', off);
+        await end().catch(() => {}); // a busy board: it lapses by itself
+      }
+    },
+  };
+  async function rebuild(picked: Loss[], h: Hands, ctx: Parameters<Tool['run']>[2]): Promise<ToolResult> {
       const plan = planOf(picked), entries = plan.entries.slice(0, MAX_ENTRIES);
       const unknown = plan.unknown.map(unknownLine);
       if (!entries.length) return { ok: false, reason: 'which way these faced is not known', unknown };
@@ -78,7 +97,7 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
       const refused = r.failed.flatMap((f) => (plan.of[f.index] ? [{ loss: plan.of[f.index]!, reason: f.reason }] : []));
       const after = await freeDrills(h, refused.filter((f) => f.reason.startsWith('no ore under it')).map((f) => f.loss));
       const closed = await board.losses(agent, (book) => {
-        for (const l of book.list) if (done.some((d) => d.name === l.name && dist(d, l) < 0.5)) { l.done = true; delete l.by; }
+        for (const l of book.list) if (done.some((d) => d.name === l.name && dist(d, l) < 0.5)) { l.done = true; release(l); }
         return noteRefusals(book, agent, refused.map((f) => ({ ...f, free: before.has(f.loss) && after.has(f.loss) })));
       });
       h.looks.changed('inventory'); h.looks.changed('around'); h.looks.changed('at');
@@ -90,6 +109,14 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
         ...(unknown.length ? { unknown: unknown.slice(0, 8) } : {}), ...(no_recipe.length ? { recipe_not_known: no_recipe } : {}), ...(failed.length ? { failed } : {}),
       };
       return done.length || (closed.length && !left) ? { ok: true, ...out } : { ok: false, reason: r.ok ? 'nothing was built' : r.reason, ...out };
-    },
-  };
+  }
+}
+
+/** Who holds what was asked for, for how long, and what to do. */
+function heldLine(held: Loss[], now: number): string {
+  const who = [...new Set(held.map((l) => l.by!))].map((n) => {
+    const of = held.filter((l) => l.by === n);
+    return `${n} has reserved ${of.length} for ${Math.round((now - Math.min(...of.map((l) => l.since ?? now))) / 1000)} s`;
+  }).join(', ');
+  return `every open loss there is reserved: ${who}. It ends when the holder leaves the place or does not work there for 60 s: do something else and call again in a minute, or ask the holder. A human's order for this place takes it over.`;
 }
