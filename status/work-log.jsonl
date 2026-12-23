@@ -822,3 +822,7 @@
 {"at":"2026-12-23T01:10:01.898Z","item":"order-done","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing order-done-fix"}
 {"at":"2026-12-23T01:10:02.088Z","item":"attack-next-nearest","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing attack-next-fix"}
 {"at":"2026-12-23T01:11:18.598Z","item":"build-mine","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing build_mine review findings: ore-amount ranking, new drill count, trees on patch, live test"}
+{"at":"2026-12-23T01:12:06.757Z","item":"oil-playbook","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed 861759d, awaiting review"}
+{"at":"2026-12-23T01:12:28.004Z","item":"oil-playbook","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 37c339f..b0f0ad4"}
+{"at":"2026-12-23T01:13:50.738Z","item":"order-done","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: busy only for unreported orders, no hint for feed_lab/put_in_slot"}
+{"at":"2026-12-23T01:13:50.837Z","item":"attack-next-nearest","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: pick nearest anew after lull, dead agent leaves arrived list, docs"}

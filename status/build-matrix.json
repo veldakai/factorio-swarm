@@ -326,7 +326,7 @@
           "title": "An unanswered attack call goes to the next nearest, not to everybody",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing attack-next-fix"
+          "note": "review fixes: pick nearest anew after lull, dead agent leaves arrived list, docs"
         },
         {
           "id": "walk-detour",
@@ -340,7 +340,7 @@
           "title": "An agent reports a NOW order done and it leaves the prompt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing order-done-fix"
+          "note": "review fixes: busy only for unreported orders, no hint for feed_lab/put_in_slot"
         },
         {
           "id": "upkeep-near",
@@ -1582,7 +1582,7 @@
           "title": "Playbook from crude oil to blue science",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "oil and blue science playbook, layouts checked live"
+          "note": "reviewing 37c339f..b0f0ad4"
         }
       ]
     },
