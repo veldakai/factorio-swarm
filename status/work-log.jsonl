@@ -1296,3 +1296,20 @@
 {"at":"2026-12-23T20:42:30.034Z","item":"turret-direction","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"45 degree turning"}
 {"at":"2026-12-23T20:42:36.125Z","item":"team-zones-5","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review done: ACCEPT WITH FIXES (quoting, live observation)"}
 {"at":"2026-12-23T20:45:01.601Z","item":"planet-travel-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"rebasing planet-travel; travel only on purpose, restart in orbit"}
+{"at":"2026-12-23T20:49:25.441Z","item":"losses-not-at-nests-3","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review of 4142f87b: the four fixes, the lay onto main, a replay of the session"}
+{"at":"2026-12-23T20:49:56.299Z","item":"turret-direction","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 397bb758"}
+{"at":"2026-12-23T20:50:44.101Z","item":"long-walks","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"walk-first up to 800 tiles for own entities"}
+{"at":"2026-12-23T20:54:09.778Z","item":"base-layout-tool","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"base_layout tool for rig/data/bases"}
+{"at":"2026-12-23T20:54:10.443Z","item":"vulcanus-base-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"lab force with the live research state, first hour by script, steam engines instead of turbines"}
+{"at":"2026-12-23T20:54:21.207Z","item":"losses-not-at-nests-5","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"needed turrets are never far or lone; flamethrower turrets are listed"}
+{"at":"2026-12-23T20:54:43.987Z","item":"long-walks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review c9f0a015"}
+{"at":"2026-12-23T20:55:46.706Z","item":"research-search","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"start_research: queue every queueable technology"}
+{"at":"2026-12-23T20:58:00.378Z","item":"belt-guard-underground","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"underground belts in the who-lives-on-this-belt read"}
+{"at":"2026-12-23T20:58:20.583Z","item":"belt-guard-underground","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review belt-guard-underground 622b047d"}
+{"at":"2026-12-23T21:01:22.240Z","item":"losses-not-at-nests","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review losses-not-at-nests-5"}
+{"at":"2026-12-23T21:02:15.324Z","item":"memory-size","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"measure memory.json, then compact it"}
+{"at":"2026-12-23T21:02:20.869Z","item":"agent-surfaces-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"merging main, losses-not-at-nests-5 and long-walks, then the review fixes"}
+{"at":"2026-12-23T21:04:52.749Z","item":"turret-direction-2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"rotate leaves standing turrets alone; fluid machines turned after recipe"}
+{"at":"2026-12-23T21:05:21.512Z","item":"turret-direction-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing a7c16d26"}
+{"at":"2026-12-23T21:05:41.276Z","item":"memory-size","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of b7191c1f..9633c45f"}
+{"at":"2026-12-23T21:08:14.138Z","item":"research-search","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 6c244df6"}

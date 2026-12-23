@@ -1167,7 +1167,9 @@
           "title": "Alarms only for places that need somebody",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 80d8a10a: alone rule, zones off, simulation"
+          "note": "reviewing 80d8a10a: alone rule, zones off, simulation",
+          "loadable": true,
+          "loadableAt": "22e0b0f2a5271f2c606d1d1c2a4cc4f651d6525a"
         },
         {
           "id": "artery-first",
@@ -1236,14 +1238,16 @@
           "title": "Rebuild duty never sends an agent to its death at a nest for a lost part",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "rebuild duty leaves losses at nests, twice-destroyed places and far single parts"
+          "note": "re-review losses-not-at-nests-5"
         },
         {
           "id": "team-zones-5",
           "title": "Turret rule for alarms lands; zones only when switched on; alarm areas in orders",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review done: ACCEPT WITH FIXES (quoting, live observation)"
+          "note": "review done: ACCEPT WITH FIXES (quoting, live observation)",
+          "loadable": true,
+          "loadableAt": "22e0b0f2a5271f2c606d1d1c2a4cc4f651d6525a"
         },
         {
           "id": "losses-not-at-nests-2",
@@ -1257,14 +1261,15 @@
           "title": "A needed line near a nest and its turrets stay rebuildable",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: several gaps, turrets of a needed line, announce, cost under the lock"
+          "note": "re-review of 4142f87b: the four fixes, the lay onto main, a replay of the session"
         },
         {
           "id": "turret-direction",
           "title": "Turrets turn to the direction asked for",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "45 degree turning"
+          "note": "reviewing 397bb758",
+          "loadable": false
         },
         {
           "id": "planet-travel-2",
@@ -1272,6 +1277,71 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "rebasing planet-travel; travel only on purpose, restart in orbit"
+        },
+        {
+          "id": "long-walks",
+          "title": "Walk-first over long distances to own places",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review c9f0a015"
+        },
+        {
+          "id": "base-layout-tool",
+          "title": "base_layout: a known base from a layout file in a few calls",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "base_layout tool for rig/data/bases"
+        },
+        {
+          "id": "vulcanus-base-2",
+          "title": "First base on Vulcanus that the live game can build (no turbines, triggers open)",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "lab force with the live research state, first hour by script, steam engines instead of turbines"
+        },
+        {
+          "id": "losses-not-at-nests-5",
+          "title": "Needed turrets, flamethrower turrets included, are not refused as far or lone",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "needed turrets are never far or lone; flamethrower turrets are listed"
+        },
+        {
+          "id": "research-search",
+          "title": "start_research queues every queueable technology",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review 6c244df6"
+        },
+        {
+          "id": "belt-guard-underground",
+          "title": "Belt users check knows underground belts and splitters",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review belt-guard-underground 622b047d"
+        },
+        {
+          "id": "memory-size",
+          "title": "Keep agent memory.json small and cheap to save",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review of b7191c1f..9633c45f",
+          "loadable": true,
+          "loadableAt": "22e0b0f2a5271f2c606d1d1c2a4cc4f651d6525a"
+        },
+        {
+          "id": "agent-surfaces-2",
+          "title": "Agents that travel or start away from Nauvis get the right duties",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "merging main, losses-not-at-nests-5 and long-walks, then the review fixes"
+        },
+        {
+          "id": "turret-direction-2",
+          "title": "Turret rotate leaves standing turrets alone; fluid machines turned after recipe",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing a7c16d26"
         }
       ]
     },
