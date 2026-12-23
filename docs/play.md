@@ -300,7 +300,9 @@ files are kept. Status: working. Seen live (two agents, no stream, no human, a l
 **What the agents keep.** A restarted agent (reload or crash) carries on in the same game. Each
 agent writes its memory of the world to `runtime/agents/NAME/memory.json` within a few seconds
 of a change and at a clean stop: looks with their game tick, placements, ore patches, and the
-last task with its note. On start it loads the file only when it is the same game (server address and
+last task with its note. Screen looks are packed (each seen entity stored once, under
+`looks`; the newest 10 also plain under `facts`). An older version loads such a file, but
+knows only those 10 looks and drops the rest at its next save. On start it loads the file only when it is the same game (server address and
 map seed equal; the board name too when there is one), the game tick has not gone backwards
 and has not run further than the wall time since the save allows (60 ticks a second plus 10 %
 and 600 ticks; game speed above 1 is not used in play); a new map, an older save or a
