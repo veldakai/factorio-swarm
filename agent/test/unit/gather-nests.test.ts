@@ -33,7 +33,9 @@ function world(o: { trees: P[]; nests?: (P & { worm: boolean })[]; poles?: boole
       changed: () => {},
     },
   };
-  return { hands: hands as unknown as Hands, st };
+  // the methods lie on the prototype, as those of the real Player do: a copy with { ...hands } has none of them
+  const { looks, ...methods } = hands;
+  return { hands: Object.assign(Object.create(methods), { looks }) as unknown as Hands, st };
 }
 const run = async (w: ReturnType<typeof world>, count: number, signal?: AbortSignal) =>
   (await gatherTool().run(w.hands, { resource: 'wood', count, max_seconds: 180 }, signal ? { signal } : undefined)) as any;
