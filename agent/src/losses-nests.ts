@@ -1,5 +1,5 @@
 // Which losses and ghosts are left alone: in reach of a nest, reached only past one, twice rebuilt and twice destroyed, or one part far
-// outside the turrets. Where a machine of ours works beside it, or the lost line joins two, the duty goes on while a loaded turret covers
+// outside the turrets that nothing of ours needs. Where a machine of ours works beside it, or the lost line joins two, the duty goes on while a loaded turret covers
 // the place. keepOff is the one check; the rebuild job, rebuild_losses, build_ghosts, the gap job and the list go by it. The nests are those
 // the agents' own looks have shown (look_threats on the map, a fight on the screen), put together for the team in nests.json beside the board.
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ export const WORM_MARGIN = 10;
 /** Two falls after a rebuild within this time, and the place is left until no attack came there for CALM_MS. */
 export const AGAIN_MS = 15 * 60_000;
 export const CALM_MS = 20 * 60_000;
-/** One part farther than this beyond the outermost turret is no duty. */
+/** One part farther than this beyond the outermost turret is no duty, unless something of ours needs it. */
 export const BEYOND_TILES = 30;
 /** A nest only seen on the screen, never on a map look, is forgotten after this long (game ticks: 30 minutes): no look would say it is gone. */
 export const SCREEN_TICKS = 108_000;
@@ -247,7 +247,7 @@ export function feeding<T extends Thing>(gone: T[], memory: Memory, book: LossBo
 /** Notes on the losses that may be left alone whether something of ours needs them. asked: what this agent has looked up. */
 export function noteFeeds(book: LossBook, nests: Nest[], memory: Memory, asked: Set<string>): void {
   const id = (l: Loss) => `${l.name}@${key(l)}#${l.tick}`;
-  const open = (book.list as Marked[]).filter((l) => isListed(l) && !l.feeds && !asked.has(id(l)) && ((l.falls?.length ?? 0) > 1 || nestNear(l, nests)));
+  const open = (book.list as Marked[]).filter((l) => isListed(l) && !l.feeds && !asked.has(id(l)) && ((l.falls?.length ?? 0) > 1 || nestNear(l, nests) || farBeyond(book, l)));
   if (!open.length) return;
   for (const l of open) asked.add(id(l));
   const feeds = feeding(book.list.filter((l) => !l.done), memory, book);
@@ -272,8 +272,8 @@ export function keepOff(book: LossBook, l: Marked, nests: Nest[], from?: Pos): L
   if (near && !held) return { why: 'nest', x: near.x, y: near.y, what: `a ${label(near)} at ${at(near)} is ${Math.round(dist(near, l))} tiles from it${bare}`, ...mark };
   const [older, newer] = (l.falls ?? []).slice(-2);
   if (!held && newer !== undefined && newer - older! <= AGAIN_MS && book.now - (l.hitAt ?? newer) < CALM_MS) return { why: 'again', x: l.x, y: l.y, what: `it was rebuilt twice and destroyed twice within ${AGAIN_MS / 60_000} minutes${bare}`, ...mark };
-  const last = farBeyond(book, l);
-  if (last) return { why: 'far', x: last.x, y: last.y, what: `it is one part ${Math.round(dist(last, l))} tiles beyond the outermost turret, at ${at(last)}`, ...mark };
+  const last = needed ? undefined : farBeyond(book, l);
+  if (last) return { why: 'far', x: last.x, y: last.y, what: `it is one part ${Math.round(dist(last, l))} tiles beyond the outermost turret, at ${at(last)}` };
   const passed = from && nestInWay(from, l, nests);
   return passed ? { why: 'way', x: passed.x, y: passed.y, what: `no way there from ${at(from!)} keeps clear of the nest at ${at(passed)}`, ...mark } : undefined;
 }

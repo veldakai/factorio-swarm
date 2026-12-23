@@ -6,7 +6,7 @@ import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
 import { Details, factsOf, wreck, WRECK, type Detail } from './details.ts';
-import { barred, fellAgain, judgePlaces, leftLines, newlyLeft, noteFeeds, TeamNests, wayBarred, type Marked, type Nest } from './losses-nests.ts';
+import { barred, feeding, fellAgain, judgePlaces, leftLines, newlyLeft, noteFeeds, TeamNests, wayBarred, type Marked, type Nest } from './losses-nests.ts';
 
 /** A loss farther than this from everything the noting agent knows of the base does not count. */
 export const FAR_TILES = 150;
@@ -260,9 +260,12 @@ export const seenAnchors = (memory: Memory): (Pos & { name?: string; worked?: nu
 
 /**
  * Turrets an assault put down are no losses (the spot is forgotten once judged, so a base turret built there later is one). A defence
- * piece is marked lone only when its place is on the judging agent's screen and it knows no building near; once one was near, never.
+ * piece is marked lone only when its place is on the judging agent's screen, it knows no building near and nothing of ours that needs it
+ * (feeding: a turret beside a pole line far from both its ends); once one was near or it was needed, never. asked: what this agent has
+ * looked up, each loss once.
  */
-function judgeDefence(book: LossBook, memory: Memory, read: LossRead): void {
+function judgeDefence(book: LossBook, memory: Memory, read: LossRead, asked: Set<string>): void {
+  const unsure: Loss[] = [];
   const anchors = [...seenAnchors(memory), ...book.anchors, ...book.list].filter((p) => p.name && ANCHOR.test(p.name)) as Pos[];
   for (const l of book.list) {
     if (l.done || !DEFENCE.has(l.kind)) continue;
@@ -273,7 +276,14 @@ function judgeDefence(book: LossBook, memory: Memory, read: LossRead): void {
     }
     const onScreen = read.places.find((p) => p.name === l.name && same(p, l));
     if (onScreen?.anchor || anchors.some((p) => dist(p, l) <= LONE_TILES)) { l.anchored = true; delete l.lone; }
-    else if (!l.anchored && anchors.length && onScreen) l.lone = true; // knowing no building at all says nothing
+    else if (!l.anchored && anchors.length && (onScreen || l.lone)) unsure.push(l); // knowing no building at all says nothing
+  }
+  const id = (l: Loss) => `lone ${l.name}@${l.x},${l.y}#${l.tick}`;
+  // all in one go: each call goes through the whole memory
+  const needed = feeding(unsure.filter((l) => !asked.has(id(l))), memory, book);
+  for (const l of unsure) {
+    asked.add(id(l));
+    if (needed.has(l)) { l.anchored = true; delete l.lone; } else l.lone = true;
   }
 }
 
@@ -352,7 +362,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     recall(l);
   }
   closeSeen(book.list.filter((l) => !l.done), memory);
-  judgeDefence(book, memory, read);
+  judgeDefence(book, memory, read, asked);
   book.list = trimLosses(book.list);
   book.hot = [...book.hot.filter((h) => now - h.at < QUIET_MS && !read.hot.some((p) => dist(p, h) < 4)), ...read.hot.map((p) => ({ x: p.x, y: p.y, at: now }))].slice(-100);
 }

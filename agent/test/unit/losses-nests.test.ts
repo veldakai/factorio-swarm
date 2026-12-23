@@ -27,11 +27,11 @@ const NORTH: Nest[] = [{ x: 30.5, y: -119.5, worm: false }, { x: 15.5, y: -132.5
 const LINE = [[10, -78], [2, -78], [-18, -78], [-20, -85], [-14, -78], [-5, -70], [-13, -51], [31, -68]].map(([x, y]) => ({ x: x!, y: y!, ammo: 20, tick: 50, at: 1_000_000 }));
 const looked = (nests: Nest[], memory = new Memory(), tick = 50) => { memory.remember('threats', 'me', { lines: [], radius: 320, nests }, { tick, wall: 0 }); return memory; };
 
-function setup(alerts: Lost[], nests: Nest[] = NORTH) {
+function setup(alerts: Lost[], nests: Nest[] = NORTH, anchor = true) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nests-')), clock = { t: 1_000_000, tick: 1000 };
   const board = new Board(dir, { now: () => clock.t }), stands = new Set<string>(), at = { x: 0, y: 0 };
   const read = async (asked: { name: string; x: number; y: number }[]): Promise<LossRead> => ({ tick: ++clock.tick, position: { ...at }, lost: alerts, hot: [],
-    places: asked.map(({ name, x, y }) => ({ name, x, y, stands: stands.has(`${x},${y}`), anchor: { name: 'stone-furnace', x, y }, ends: [] })) });
+    places: asked.map(({ name, x, y }) => ({ name, x, y, stands: stands.has(`${x},${y}`), ...(anchor ? { anchor: { name: 'stone-furnace', x, y } } : {}), ends: [] })) });
   const agent = (name: string, memory = looked(nests)) => ({ memory, tracker: lossTracker({ board, agent: name, memory, read, now: () => clock.t }) });
   const scan = async (a: { tracker: ReturnType<typeof lossTracker> }) => { clock.t += 5000; await a.tracker.scan(); };
   const listed = async () => ((await boardTools(board, 'kit').find((t) => t.name === 'board_list')!.run({} as never, { drop: [] })) as unknown as { to_rebuild: string[] }).to_rebuild;
@@ -558,6 +558,43 @@ test('third round, 3: needed turrets left at a nest are said once for the nest; 
   assert.equal(both.length, 1);
   assert.match(both[0]!, /1 gun-turret round 153, 4\. Something of ours works there.* Lost to the nest at 153, 50: 1 pipe round 153, 90\. Nobody rebuilds it/);
   assert.deepEqual(newlyLeft(b), []);
+});
+
+// ----- the fourth round: needed turrets are neither far nor lone -----
+
+test('fourth round, 1: the turret at -326, 310, 48 tiles beyond the last noted one and 9 from a working pumpjack, is a job; the one at -36, -152 stays refused', () => {
+  const last = { ...turret(-278, 310) }, anchors = [{ name: 'stone-furnace', x: 0, y: 100 }], oil = saw([{ name: 'pumpjack', x: -320.5, y: 302.5, status: 'working' }]);
+  const judged = (l: Marked, memory: Memory) => { const b = book([l], { turrets: [...LINE, last], anchors }); noteFeeds(b, [], memory, new Set()); judgePlaces(b, []); return claimGroup(b, 'mira', { x: -15, y: -1 })?.length; };
+  const there = loss('gun-turret', -326, 310);
+  assert.equal(judged(there, oil), 1);
+  assert.equal(there.leave, undefined);
+  assert.equal(judged(loss('gun-turret', -326, 310), new Memory()), undefined, 'nobody knows the pumpjack');
+  const lonely = loss('gun-turret', -36, -152);
+  assert.equal(judged(lonely, oil), undefined);
+  assert.equal(lonely.leave?.why, 'far');
+  // the team's own notes on what works do as well
+  const b = book([there], { turrets: [...LINE, last], anchors, works: [{ name: 'pumpjack', x: -320.5, y: 302.5 }] });
+  assert.equal(keepOff(b, { ...there, feeds: false }, []), undefined);
+});
+
+test('fourth round, 2: a turret beside a pole line between a steam engine and a lab, with no building near, is not written off; the second call builds it', async () => {
+  const nests: Nest[] = [{ x: 153, y: 50, worm: false }], s = setup([lost('gun-turret', 153, 4), lost('gun-turret', 153, 60)], nests, false);
+  Object.assign(s.at, { x: 150, y: 0 });
+  const open = async () => (await s.board.losses('mira', (b) => b.list as Marked[])).map((l) => [l.y, !!l.lone, !!l.anchored]);
+  // an agent that knows other buildings but not the line writes both off; one that knows the line takes that back, off its screen too
+  const kit = s.agent('kit', looked(nests, saw([{ name: 'stone-furnace', x: 0, y: 200 }])));
+  await s.scan(kit); await s.scan(kit); // the first read lists them, the second looks at their places
+  assert.deepEqual(await open(), [[4, true, false], [60, true, false]]);
+  await s.scan(s.agent('mira', looked(nests, saw([...ENDS, ...POLES]))));
+  assert.deepEqual(await open(), [[4, false, true], [60, true, false]]);
+  await s.scan(kit);
+  assert.deepEqual(await open(), [[4, false, true], [60, true, false]]);
+  s.clock.t += QUIET_MS;
+  const { built, call } = callable(s);
+  assert.match((await call(153, 4)).reason, /If it cannot wait, call again/);
+  assert.equal((await call(153, 4)).ok, true);
+  assert.deepEqual(built, [{ x: 153, y: 4 }]);
+  s.end();
 });
 
 /** A long game's memory: 260,000 things seen, most of them belts, pipes and poles, and working machines among them. */
