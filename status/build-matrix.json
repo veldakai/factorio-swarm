@@ -389,7 +389,7 @@
           "title": "build_plan refuses a belt that runs into a standing belt by accident",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "build_plan refuses belts feeding a standing belt"
+          "note": "review: live plastic/gap/side-feed, trace judgement"
         },
         {
           "id": "nest-aim",

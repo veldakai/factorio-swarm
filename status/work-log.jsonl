@@ -880,3 +880,5 @@
 {"at":"2026-12-23T02:21:30.575Z","item":"route-pipe","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"landed 2451a2e..d6c58d9, awaiting review"}
 {"at":"2026-12-23T02:24:24.579Z","item":"loss-details","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review of rebuild_losses: recipe memory, no rotating, layout size"}
 {"at":"2026-12-23T02:24:24.608Z","item":"route-pipe","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing route_pipe honest ok and part cap"}
+{"at":"2026-12-23T02:28:50.533Z","item":"plan-feeds","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"landed; not run live"}
+{"at":"2026-12-23T02:30:19.615Z","item":"plan-feeds","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review: live plastic/gap/side-feed, trace judgement"}
