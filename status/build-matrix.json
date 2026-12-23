@@ -550,7 +550,14 @@
           "title": "Craft says queue time; cancel_craft",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fix craft cancel: shifting queue, list left open, items not crafts"
+          "note": "second-round review of craft-queue-2"
+        },
+        {
+          "id": "loss-claims",
+          "title": "A reservation of losses ends when its holder leaves, is called off or goes idle",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "expiring loss claims, orders take over, production first"
         }
       ]
     },
