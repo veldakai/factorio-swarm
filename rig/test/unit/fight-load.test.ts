@@ -4,21 +4,21 @@ import assert from 'node:assert/strict';
 import type { Combat } from '../../src/combat.ts';
 import { fight, type FightHands } from '../../src/routines/fight.ts';
 
-function world(magazines: number, spare: number) {
-  const w = { magazines, spare, loads: [] as (string | undefined)[] };
+function world(magazines: number, spare: number, near?: number) {
+  const w = { order: [] as string[], magazines, spare, loads: [] as (string | undefined)[] };
   let t = 0;
   const hands: FightHands = {
     bridge: undefined as never, name: 'x',
-    key: async () => {}, tap: async () => {}, closeMap: async () => {}, closeGui: async () => {}, wheel: async () => {}, releaseAll: async () => {},
-    walkTo: async () => ({ ok: true }),
+    key: async (_k, down) => { w.order.push(down ? 'shoot' : 'release'); }, tap: async () => {}, closeMap: async () => {}, closeGui: async () => {}, wheel: async () => {}, releaseAll: async () => {},
+    walkTo: async () => { t += 500; return { ok: true }; },
     view: async () => ({ position: { x: 0, y: 0 }, zoom: 1, density: 1, render_mode: 'game' }),
     toScreen: (p) => ({ x: p.x, y: p.y }),
     moveMouse: async () => {},
-    loadGun: async (item) => { w.loads.push(item); const n = Math.min(10 - w.magazines, w.spare); w.magazines += n; w.spare -= n; },
+    loadGun: async (item) => { w.order.push('load'); w.loads.push(item); const n = Math.min(10 - w.magazines, w.spare); w.magazines += n; w.spare -= n; },
   };
   const read = async (): Promise<Combat> => ({
     tick: 0, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: w.magazines ? 'firearm-magazine' : null, magazines: w.magazines,
-    loadedSlot: w.magazines ? 1 : null, selectedSlot: 1, spare: w.spare, armour: null, alerts: [], turrets: [], enemies: [],
+    loadedSlot: w.magazines ? 1 : null, selectedSlot: 1, spare: w.spare, armour: null, alerts: [], turrets: [], enemies: near !== undefined && t < 1000 ? [{ name: 'small-biter', kind: 'unit', count: 1, nearest: { x: near, y: 0 }, distance: near }] : [],
   });
   const run = () => fight(hands, { target: { x: 0, y: 0 }, maxSeconds: 20, read, now: () => t, sleep: async (ms) => { t += ms; } });
   return { w, run };
@@ -47,4 +47,25 @@ test('nothing in the bag: nothing is loaded', async () => {
   const f = world(2, 0);
   await f.run();
   assert.deepEqual(f.w.loads, []);
+});
+
+test('a low gun with an enemy in range shoots first and loads at the next pause', async () => {
+  const f = world(2, 30, 10);
+  await f.run();
+  assert.equal(f.w.order[0], 'shoot');
+  assert.ok(f.w.order.indexOf('load') > f.w.order.indexOf('release'));
+  assert.equal(f.w.loads.length, 1);
+});
+
+test('an enemy at exactly the gun\'s range counts as near, one just beyond does not', async () => {
+  const at = world(2, 30, 18), beyond = world(2, 30, 18.1);
+  await at.run();
+  await beyond.run();
+  assert.deepEqual([at.w.order[0], beyond.w.order[0]], ['shoot', 'load']);
+});
+
+test('an empty gun loads first, also with an enemy near', async () => {
+  const f = world(0, 30, 5);
+  await f.run();
+  assert.equal(f.w.order[0], 'load');
 });

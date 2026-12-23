@@ -409,7 +409,9 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   window). The slot of the gun in hand keeps 10, whatever the count, so a call may hand out less;
   it keeps none when it holds another kind. A slot below 10 is filled first (`loadGun`: from
   another slot or the bag, single right clicks), also after a stopped call. With a full bag, what
-  the bag holds goes first and the slots follow as room appears. The slot that keeps some is split
+  the bag holds goes first and the slots follow as room appears; with none of them in the bag, a
+  slot's stack is taken into the hand, given one press each (at most 50), and the rest put back
+  (not verified live). The slot that keeps some is split
   by hand: taken up, single right clicks back, the rest into a free bag slot. `kept` says what the
   gun holds. `takeFrom` names what landed in the slots in `in_ammo_slots`.
 - **`releaseAll()`** releases every key and mouse button this Player may hold (it tracks what

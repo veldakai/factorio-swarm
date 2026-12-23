@@ -225,6 +225,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       finally { clearInterval(beat); }
     },
     stepAway: (to) => coded(() => flightStep(hands)(to)),
+    loadGun: (item) => coded(async () => { const h = powerHands(hands) as unknown as FightHands; await h.closeMap(); await h.closeGui(); return h.loadGun?.(item); }),
     farLook: () => coded(() => farLook(powerHands(hands) as unknown as FightHands, combat)),
     screen: () => readScreen(powerHands(hands).bridge, powerHands(hands).name), owner: () => powerHands(hands).bridge,
     rearm: (signal) => trip('magazines before a fight', async () => armed?.urgent(signal)),

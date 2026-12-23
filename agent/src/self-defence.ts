@@ -56,6 +56,8 @@ export type DefenceOptions = {
   fight: (target: Pos, seconds: number, signal: AbortSignal) => Promise<FightResult>;
   stepAway: (to: Pos) => Promise<unknown>;
   hands: StopHands;
+  /** Fills the gun in hand from the bag (Player.loadGun): for an attack found with an empty gun. */
+  loadGun?: (item?: string) => Promise<unknown>;
   /** One look with the screen zoomed out (fight.ts farLook), for damage from something off the screen. */
   farLook?: () => Promise<Combat>;
   now?: () => number;
@@ -179,9 +181,15 @@ export function selfDefence(o: DefenceOptions): Defence {
       // No attacker in sight any more (only unseen damage, or acid): the ways above, never a fight.
       if (!attacker(last!, hurt)) return defend();
     }
-    const c = last!, foe = attacker(c, hurt)!, count = c.enemies.filter(moves).reduce((n, e) => n + e.count, 0);
+    let c = last!;
+    const foe = attacker(c, hurt)!, count = c.enemies.filter(moves).reduce((n, e) => n + e.count, 0);
     busy = true;
     try {
+      // An empty gun with magazines in the bag is loaded first; a load that fails leaves the report below.
+      if (o.loadGun && c.health !== null && c.gun && c.spare > 0 && unarmed(c)) {
+        await stoppable(() => o.loadGun!(c.ammo ?? undefined), { hands: o.hands, limitMs: 10_000 });
+        c = (await o.read().catch(() => undefined)) ?? c;
+      }
       const why = unarmed(c);
       if (why) {
         notBefore = now() + UNARMED_MS;

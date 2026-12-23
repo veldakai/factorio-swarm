@@ -1260,10 +1260,12 @@ export class Player {
         loaded += put;
         if (!put) return { ok: false, reason: `the ${from.kind} did not go into your gun's slot` };
       } finally {
-        // back into its own slot: with a full bag there is nowhere else for it
-        if (source && (await this.self()).cursor) await this.putBack(source);
-        await this.clearCursor().catch(() => {});
-        await this.closeGui().catch(() => {});
+        // Also in a stopped call. Back into its own slot: with a full bag there is nowhere else for it.
+        await cleanup(async () => {
+          try { if (source && (await this.self()).cursor) await this.putBack(source); } catch { /* the hand is cleared all the same */ }
+          await this.clearCursor().catch(() => {});
+          await this.closeGui().catch(() => {});
+        }, FINISH_MS);
       }
     }
     return { ok: true, loaded };
@@ -1274,9 +1276,11 @@ export class Player {
    * count of item to each of targets needs them there (no count: one stack). The gun in hand is filled to GUN_RESERVE first and
    * those stay in it, whatever the count: the call then hands out less. Shift+click on the HUD slot moves a whole stack; the slot
    * that keeps the reserve is taken up, the reserve put back with right clicks and the rest dropped into a free bag slot.
+   * With a full bag and none of item in it, one slot's stack (less the reserve) stays in the hand instead (inHand): the caller
+   * gives it from there, and returnBorrowed puts the rest back.
    * kept says what the gun holds, when something was looked for in the slots. Verified by the bag.
    */
-  private async handOut(item: string, count: number | undefined, targets = 1): Promise<Result<{ kept?: string }>> {
+  private async handOut(item: string, count: number | undefined, targets = 1): Promise<Result<{ kept?: string; inHand?: boolean }>> {
     // Also after a call that was stopped with the gun's stack taken up. A failed load does not stop the hand-out.
     await this.loadGun(MAGAZINES.includes(item) ? item : undefined);
     const all = await this.ammoSlots();
@@ -1300,11 +1304,48 @@ export class Player {
       if (got >= need) break;
       if (keep >= slot[2]) continue;
       const moved = keep ? await this.unslotPart(slot, keep) : await this.unslotAll(slot);
-      if (!moved.ok) return moved;
+      if (!moved.ok) {
+        // A full bag: what is there of it goes first; with none of it, it is given straight from the hand.
+        if (!moved.reason.startsWith('your bag is full') || sum((await this.self()).inventory).get(item)) return moved;
+        return this.takeInHand(slot, keep);
+      }
       got = (await this.held(item)) - bag;
     }
     const left = gun ? (await this.ammoSlots()).find(([i, n]) => i === gun && n === item)?.[2] : 0;
     return { ok: true, ...(left ? { kept: `${left} ${item} stay in your own gun` } : {}) };
+  }
+
+  /** The ammunition slot whose stack is in the hand because the bag is full: what is left of it goes back there. */
+  private borrowed?: [number, string, number];
+
+  /** All but keep of one ammunition slot into the hand, and it stays there. */
+  private async takeInHand(slot: [number, string, number], keep: number): Promise<Result<{ inHand: boolean }>> {
+    const [index, item] = slot;
+    this.borrowed = slot;
+    // already in the hand: unslotPart put the reserve back and could not empty the hand
+    if ((await this.self()).cursor?.name !== item) {
+      const at = await this.ammoSlotAt(slot);
+      if (!at.ok) return at;
+      const taken = await this.takeFromAmmoSlot(item, index);
+      if (!taken.ok) return taken;
+      if (keep) await this.rightClicks(at.at, keep, async () => taken.count - ((await this.self()).cursor?.count ?? 0), keep);
+    }
+    return { ok: true, inHand: true };
+  }
+
+  private async returnBorrowed(): Promise<void> {
+    const slot = this.borrowed;
+    if (!slot) return;
+    this.borrowed = undefined;
+    await cleanup(async () => {
+      try {
+        const hand = (await this.self()).cursor;
+        if (hand?.name !== slot[1]) return;
+        const at = await this.ammoSlotAt([slot[0], slot[1], hand.count]);
+        if (at.ok) await this.putBack(at.at);
+      } catch { /* clearCursor below is the last try */ }
+      await this.clearCursor().catch(() => {});
+    }, FINISH_MS);
   }
 
   /** Shift+click on an ammunition slot: its stack moves to the main inventory, with no window open. */
@@ -1881,6 +1922,8 @@ export class Player {
       await this.stoppedTransfer();
       const moved = before === undefined ? 0 : Math.max(0, before - (await this.have(item)));
       return { ok: false, reason: `${err.message}; moved ${moved}${count === undefined ? '' : ` of ${count}`} ${item} before that`, interrupted: err.why, moved };
+    } finally {
+      await this.returnBorrowed();
     }
   }
 
@@ -1898,7 +1941,7 @@ export class Player {
     const notes = new Set<string>();
     const failed = new Set<number>();
     let first = '';
-    let handed: Result<{ kept?: string }> | undefined; // the magazines in the gun's slots, moved to the bag on the first visit
+    let handed: Result<{ kept?: string; inHand?: boolean }> | undefined; // the magazines in the gun's slots, moved to the bag on the first visit
     const had: (number | undefined)[] = []; // level only: what each held before, as the hover showed it
     const holds = (i: number) => (had[i] ?? 0) + got[i];
     const total = () => got.reduce((s, n) => s + n, 0);
@@ -1990,7 +2033,7 @@ export class Player {
           }
           let held = await this.held(kind);
           // A full bag stopped the hand-out: what was given since has made room.
-          if (handed && !handed.ok && kind === item && held < target - holds(i)) {
+          if (handed && kind === item && (handed.ok ? handed.inHand && !held : held < target - holds(i))) {
             handed = await this.handOut(item, spots.length === 1 ? target - holds(i) : each, spots.length - failed.size);
             held = await this.held(kind);
           }
@@ -2046,7 +2089,7 @@ export class Player {
             first ||= d.why;
             failed.add(i);
             notes.add(d.moved ? `the ${name} takes no more: the rest stays in your bag` : `a ${name} took nothing: ${d.why}`);
-          } else if (handed && !handed.ok && kind === item && d.moved && holds(i) < target) i--; // the rest, from the slots
+          } else if (handed && (!handed.ok || handed.inHand) && kind === item && d.moved && holds(i) < target) i--; // the rest, from the slots
         }
       }
     } catch (err) {
@@ -2165,11 +2208,21 @@ export class Player {
       // Crafted and quick-transferred ammunition lands in the weapon's ammo slots, not in the bag: it goes to the bag first.
       const handed = await this.handOut(item, left);
       if (!handed.ok && !(await this.held(item))) return moved ? { ok: true, moved, requested: count ?? null, why: handed.reason } : { ...handed, moved: 0 };
-      const put = await this.putCarried(r.entity, e, item, left, handed.ok && handed.kept ? { kept: handed.kept } : {});
+      const own = handed.ok && handed.kept ? { kept: handed.kept } : {};
+      const put = handed.ok && handed.inHand ? await this.putHeld(r.entity, item, left, own) : await this.putCarried(r.entity, e, item, left, own);
       if (!put.ok) return moved ? { ok: true, moved, requested: count ?? null, why: put.reason } : put;
       moved += put.moved;
       if (handed.ok || left === undefined || !put.moved || put.moved >= left || round === 3) return { ...put, moved, requested: count ?? null };
     }
+  }
+
+  /** insertItems' part for a stack that stays in the hand (the bag is full): one press each, whatever the target, so no window. */
+  private async putHeld(entity: Entity, item: string, count: number | undefined, own: { kept?: string }): Promise<Result<{ moved: number; requested: number | null; why?: string }>> {
+    const held = await this.held(item), n = Math.min(count ?? held, held, DROP_MAX);
+    const d = await this.dropItems(entity, item, n);
+    if (!d.moved) return { ok: false, reason: d.why, moved: 0 };
+    const why = d.moved < (count ?? held) ? 'your bag is full, so it was given from your hand: call again for the rest' : undefined;
+    return { ok: true, moved: d.moved, requested: count ?? null, ...own, ...(why ? { why } : {}) };
   }
 
   /** insertItems' part for what the bag holds. */

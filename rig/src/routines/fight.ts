@@ -337,12 +337,22 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     const outweighed = (x: Combat) => weigh(x, o.target).worth > capacity(x);
     const start = c.position;
     const foesOf = (x: Combat) => threatening(x.enemies).filter((e) => !isWorm(e)).filter((e) => o.leash === undefined || (e.kind !== 'turret' && e.kind !== 'unit-spawner' && dist(e.nearest, start) <= o.leash));
-    // Before anything else: a gun low on magazines is loaded from the bag.
-    if (h.loadGun && c.health !== null && c.gun && c.magazines < LOAD_BELOW && c.spare > 0) {
+    const lowGun = (x: Combat) => !!h.loadGun && x.health !== null && !!x.gun && x.magazines < LOAD_BELOW && x.spare > 0;
+    const inRange = (x: Combat) => foesOf(x).some((e) => e.distance <= gunReach(x.gun));
+    const load = async () => {
+      owed = false;
+      await hold(false);
+      aimed = undefined; // the mouse goes to the ammunition slot
       await h.closeGui();
       const r = await stoppable(() => h.loadGun!(c.ammo ?? undefined), { hands: { releaseAll: () => h.releaseAll() }, limitMs: LOAD_MS, signals: o.signal ? [o.signal] : [] });
       if (r.error && !(r.error instanceof Cancelled)) blocked = `your gun was not loaded: ${(r.error as Error).message}`;
       c = await look();
+    };
+    // A low gun is loaded from the bag: before anything else, or, with something in it and an enemy in range, at the next pause.
+    let owed = false;
+    if (lowGun(c)) {
+      if (c.magazines && inRange(c)) owed = true;
+      else await load();
     }
     const why = unarmed(c);
     if (why) reason = why;
@@ -367,6 +377,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         if (o.signal?.aborted) { const s = o.signal.reason as Error | undefined; reason = s instanceof Cancelled ? s.message : `stopped: ${s?.message ?? 'interrupted'}`; break; }
         c = await look();
         if (c.health === null) { reason = 'you died'; break; }
+        if (owed && lowGun(c) && (!c.magazines || !inRange(c))) { await load(); continue; }
         if (c.loadedSlot === null && !fell) { reason = `out of ammunition: ${MAGAZINE_HINT}`; break; }
         if (now() >= end) {
           const left = foesOf(c), one = left[0];

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Player } from '../../src/player.ts';
+import { Cancelled, inputStop, stoppable } from '../../src/cancel.ts';
 
 type Slot = [number, string, number];
 const M = 'firearm-magazine';
@@ -25,7 +26,7 @@ function fake(slots: Slot[], selected = 1, bag = 0, other: Record<string, number
     ammoSlots: async () => w.slots.filter((s) => s[2] > 0),
     held: async (k: string) => w.bag[k] ?? 0,
     stackSize: async () => 100,
-    self: async () => ({ cursor: w.hand }),
+    self: async () => ({ cursor: w.hand, inventory: Object.entries(w.bag).map(([name, count]) => ({ name, count })) }),
     ammoSlotAt: async ([i]: Slot) => ({ ok: true, at: { x: i, y: 0 } }),
     pickItem: async (k: string) => { w.hand = { name: k, count: w.bag[k] }; w.bag[k] = 0; return { ok: true, count: w.hand.count }; },
     takeFromAmmoSlot: async (k: string, i: number) => { const s = w.slots.find(([n]) => n === i)!; w.hand = { name: k, count: s[2], from: i }; s[2] = 0; return { ok: true, count: w.hand.count }; },
@@ -108,8 +109,6 @@ test('insert with a full bag: the bag goes first, then the slots as room appears
     inReach: async () => ({ ok: true, entity: {} }),
     putCarried: async (_e: unknown, _t: unknown, _i: string, count: number) => { const n = Math.min(count, f.w.bag[M]); f.w.bag[M] -= n; got.push(n); return { ok: true, moved: n, requested: count }; },
   });
-  // with nothing in the bag the full bag is the answer
-  assert.equal((await f.p.insertItems({ name: 'wooden-chest' }, M, 30)).reason, 'your bag is full');
   f.w.bag = { 'copper-plate': 1, [M]: 5 };
   f.w.size = 1;
   let tries = 0;
@@ -137,4 +136,47 @@ test('turrets with a full bag: what the bag holds goes in, then the slots follow
   });
   const r = await p.insertInto({ name: 'gun-turret', position: { x: 0, y: 0 } }, M, 10);
   assert.deepEqual([r.ok, r.moved, w.got], [true, 10, 10]);
+});
+
+/** A full bag without a magazine in it: nothing can be unslotted, the hand can take a slot up. */
+function fullBag(slots: Slot[]) {
+  const f = fake(slots, 1, 0, { 'iron-plate': 1 });
+  f.w.size = 1;
+  const given: number[] = [];
+  Object.assign(f.p, {
+    inReach: async () => ({ ok: true, entity: {} }),
+    held: async (k: string) => (f.w.bag[k] ?? 0) + (f.w.hand?.name === k ? f.w.hand.count : 0),
+    self: async () => ({ cursor: f.w.hand, inventory: Object.entries(f.w.bag).map(([name, count]) => ({ name, count })) }),
+    clearCursor: async () => ({ ok: !f.w.hand }),
+    putBack: async (at: { x: number }) => { const s = f.w.slots.find(([i]) => i === at.x)!; s[2] += f.w.hand!.count; f.w.hand = undefined; return true; },
+    takeFromAmmoSlot: async (k: string, i: number) => { const s = f.w.slots.find(([n]) => n === i)!; f.w.hand = { name: k, count: s[2] }; s[2] = 0; return { ok: true, count: f.w.hand.count }; },
+    dropItems: async (_e: unknown, _i: string, n: number) => { given.push(n); f.w.hand!.count -= n; if (!f.w.hand!.count) f.w.hand = undefined; return { moved: n, why: '' }; },
+  });
+  return { ...f, given };
+}
+
+test('a full bag, magazines only in the slots: given from the hand, the rest back into its slot', async () => {
+  const f = fullBag([[1, M, 10], [2, M, 40]]);
+  const r = await f.p.insertInto({ name: 'wooden-chest' }, M, 30);
+  assert.deepEqual([r.ok, r.moved, f.given, f.gun(), f.w.slots[1][2], f.w.hand], [true, 30, [30], 10, 10, undefined]);
+});
+
+test('a full bag, magazines only in the gun: given down to the reserve', async () => {
+  const f = fullBag([[1, M, 25]]);
+  const r = await f.p.insertInto({ name: 'wooden-chest' }, M, 30);
+  assert.deepEqual([r.ok, r.moved, f.gun(), f.w.hand], [true, 15, 10, undefined]);
+});
+
+test('a load stopped in the middle leaves nothing on the cursor', async () => {
+  const f = fake([[1, M, 3], [2, M, 50]]);
+  const stop = new AbortController();
+  const gate = () => { const c = inputStop(); if (c) throw c; };
+  const clear = f.p.clearCursor, back = f.p.putBack;
+  Object.assign(f.p, {
+    rightClicks: async () => { stop.abort(new Cancelled('chat')); gate(); },
+    putBack: async () => { gate(); return back(); },
+    clearCursor: async () => { gate(); return clear(); },
+  });
+  await stoppable(() => f.p.loadGun(), { hands: {}, limitMs: 1000, signals: [stop.signal] });
+  assert.deepEqual([f.w.hand, f.w.slots[1][2]], [undefined, 50]);
 });

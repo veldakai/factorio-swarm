@@ -220,3 +220,20 @@ test('a death in self-defence knows what its looks showed: the kinds, or acid', 
   later(); st.c = combat({ tick: 240, enemies: [biter(5)] }); await d.defend();
   assert.deepEqual(seenEnemies(memory, { x: 0, y: 0 }, 300)?.enemies, { 'small-biter': 3 });
 });
+
+test('attacked with an empty gun and magazines in the bag: the gun is loaded, then it shoots back', async () => {
+  const loads: (string | undefined)[] = [];
+  const { st, d } = body({ loadGun: async (item) => { loads.push(item); st.c = combat({ enemies: [biter(5)], magazines: 10, spare: 20 }); } });
+  st.c = combat({ enemies: [biter(5)], ammo: null, magazines: 0, loadedSlot: null, spare: 30 });
+  await d.defend();
+  assert.deepEqual([loads.length, st.fights], [1, 1]);
+});
+
+test('attacked with an empty gun and nothing in the bag: nothing is loaded and it says so', async () => {
+  let loads = 0;
+  const { st, d } = body({ loadGun: async () => { loads++; } });
+  st.c = combat({ enemies: [biter(5)], ammo: null, magazines: 0, loadedSlot: null });
+  await d.defend();
+  assert.deepEqual([loads, st.fights], [0, 0]);
+  assert.match(d.lines()!, /you cannot shoot/);
+});
