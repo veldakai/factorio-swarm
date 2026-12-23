@@ -17,7 +17,7 @@ import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { guardBelts, type MendHands } from '../../rig/src/routines/belt-guard.ts';
 import { inserterReport, isInserter, rawDirection, rawEntries } from './inserter-plan.ts';
-import { layBelt, placeInserter, INSERTERS, DIRS, dirOf, opposite, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
+import { layBelt, placeInserter, INSERTERS, DIRS, dirOf, facingName, opposite, type BeltHands, type InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildGhostsTool, offTheDrawing, rememberGhosts } from './ghosts-tool.ts';
 import { ghostKey } from './unbuildable.ts';
@@ -360,9 +360,9 @@ async function withOpening(h: Hands, r: ToolResult, item: string, at: { x: numbe
 
 /** The way a belt, underground or splitter runs, or an inserter carries (the game counts an inserter's direction as the side it picks up from). */
 function facing(type: string, n: number | undefined): { direction?: string; carries?: string } {
-  const d = n === undefined ? null : dirOf(n);
+  const d = n === undefined ? null : facingName(n);
   if (!d) return {};
-  if (type === 'inserter') return { carries: opposite(d) };
+  if (type === 'inserter') { const four = dirOf(n!); return four ? { carries: opposite(four) } : {}; }
   return ['transport-belt', 'underground-belt', 'splitter', 'fluid-turret'].includes(type) ? { direction: d } : {};
 }
 
@@ -766,7 +766,6 @@ export function dropTile(name: string, at: { x: number; y: number }, direction: 
   for (let k = 0; k < turns; k++) [dx, dy] = [-dy, dx]; // a quarter turn clockwise
   return { x: Math.floor(at.x + dx) + 0.5, y: Math.floor(at.y + dy) + 0.5 };
 }
-const DIR_NAMES = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 type Near = { name: string; type: string; position: { x: number; y: number }; box?: { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } }; direction: number };
 const tileOf = (p: { x: number; y: number }) => `${Math.floor(p.x)},${Math.floor(p.y)}`;
 const pos1 = (p: { x: number; y: number }) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
@@ -806,7 +805,7 @@ export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; 
   if (blockers.some(myself)) {
     // step aside: a standable ring tile 2 to 3 tiles away, free of buildings, not another drill's drop tile, nearest to where I stand
     tried = 0;
-    const drops = new Set(list.filter((e) => /mining-drill$/.test(e.name)).map((e) => dropTile(e.name, e.position, DIR_NAMES[e.direction / 2] ?? 'north')).filter(Boolean).map((p) => tileOf(p!)));
+    const drops = new Set(list.filter((e) => /mining-drill$/.test(e.name)).map((e) => dropTile(e.name, e.position, facingName(e.direction) ?? 'north')).filter(Boolean).map((p) => tileOf(p!)));
     const ring: { x: number; y: number }[] = [];
     for (const rad of big ? [5, 6] : [2, 3]) for (let k = 0; k < 8; k++) ring.push({ x: pos.x + rad * Math.cos((k * Math.PI) / 4), y: pos.y + rad * Math.sin((k * Math.PI) / 4) });
     const free = ring.filter((c) => Math.max(Math.abs(c.x - pos.x), Math.abs(c.y - pos.y)) > big + (big ? 0.5 : 0) && !drops.has(tileOf(c)) && !list.some((e) => e.type !== 'character' && e.type !== 'item-entity' && covers(e, c, 0.5)));
@@ -914,7 +913,7 @@ async function feedsPower(h: Hands, name: string, p: { x: number; y: number }): 
   const key = `${name}@${p.x},${p.y}`;
   if (Date.now() - (powerAsked.get(key) ?? -Infinity) < ASK_AGAIN_MS) return undefined;
   const at = /mining-drill$/.test(name) ? (await h.nearby(1, { center: p, resources: false, limit: 10 }).then((l) => (l as unknown as Near[]).find((e) => e.name === name))) : undefined;
-  const drop = at && dropTile(name, at.position, DIR_NAMES[at.direction / 2]);
+  const drop = at && dropTile(name, at.position, facingName(at.direction)!);
   const line = await lineAt(h, /mining-drill$/.test(name) ? drop : p);
   if (!line?.feeds.some((f) => f.name === 'boiler')) return undefined;
   powerAsked.set(key, Date.now());

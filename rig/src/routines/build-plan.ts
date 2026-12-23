@@ -3,13 +3,13 @@
 // the stack kept in the hand, sets recipes, and reads back what stands. An entry that already stands is skipped and one that faces
 // the wrong way is turned, so the same call again finishes a partial plan. Expected situations come back as a result, never a throw;
 // keys, buttons and the hand are released on every exit.
-import { clickBox, clickable, facingAccepted, DEAD_PREFIX, type ClickBox, type Player } from '../player.ts';
+import { clickBox, clickable, facingAccepted, flipOnly, DEAD_PREFIX, type ClickBox, type Player } from '../player.ts';
 import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, nearby, obstacles, query, type Box, type Pos } from '../senses.ts';
 import { Cancelled, endWanted, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { BELTS, beltAhead, feedsSaid, groundOf, mark } from './belt-route.ts';
 import { beltsStood, brokenSaid, mendBelts, type Mend, type Stood } from './belt-guard.ts';
-import { boxAt, canPlace, centre, dirOf, isDir, NOT_CHARTED, laneIn, opposite, SWAPS, upgradeHint, overlaps, protos, sideNotes, snap, tileOf, vec, type BeltAt, type Dir, type Proto } from '../build.ts';
+import { boxAt, canPlace, centre, dirOf, DIR_NUM, facingName, isDir, isFacing, NOT_CHARTED, laneIn, opposite, SWAPS, upgradeHint, overlaps, protos, sideNotes, snap, tileOf, vec, type BeltAt, type Dir, type Facing, type Proto } from '../build.ts';
 
 export const BUILD_PLAN = { name: 'build_plan', version: 3 } as const;
 export const MAX_ENTRIES = 60;
@@ -27,7 +27,9 @@ export const IDLE_MS = 10_000;
 const TRIES = 2;
 
 export type PlanEntry = {
-  name: string; x: number; y: number; direction?: Dir;
+  name: string; x: number; y: number;
+  /** One of the four; a ghost of a 45 degree thing (build_ghosts) may also carry one of the names between, which only placing and turning read. */
+  direction?: Dir;
   /** Assembling machines: set after building. */
   recipe?: string;
   /** Underground belts: the end that takes items in, or the end that puts them out. direction is the way items travel for both. */
@@ -58,7 +60,7 @@ export type PlanHands = Pick<Player, 'self' | 'view' | 'walkTo' | 'mine' | 'plac
   | 'window' | 'ptsPerTile' | 'guiRects'> & { looks: Pick<Looks, 'map' | 'setRecipe'> };
 /** An entry that cannot be built or was not: index in the list given, the world position it stands for, and why. */
 export type Problem = { index: number; name: string; position: Pos; reason: string };
-export type Standing = { index: number; name: string; position: Pos; direction: Dir | null };
+export type Standing = { index: number; name: string; position: Pos; direction: Facing | null };
 export type PlanSummary = Mend & {
   /** Built by this call. */ placed: Standing[];
   /** Stood already, right name and direction. */ already: Standing[];
@@ -119,10 +121,10 @@ export function poleGaps(poles: PolePoint[]): string[] {
 /** The body glides on after a walk has ended (measured: up to 0.42 tiles), so an entry at the very edge of reach may be out of it when its turn comes. */
 const DRIFT = 0.5;
 
-type Item = PlanEntry & { index: number; proto: Proto; position: Pos; box: Box; turns: boolean };
-type Hit = { name: string; type: string; position: Pos; natural: boolean; up?: boolean };
+type Item = PlanEntry & { index: number; proto: Proto; position: Pos; box: Box; turns: boolean; /** A machine that turns only once its fluid recipe is set. */ fluid?: boolean };
+type Hit = { name: string; type: string; position: Pos; natural: boolean; up?: boolean; /** The way it faces, for a thing of ours of the entry's name that turns in 45 degree steps. */ faces?: number };
 type There = { name: string; direction: number; end?: 'input' | 'output'; recipe?: string };
-type Site = { type: string; there?: There; hits: Hit[]; water: boolean; person?: string; recipe?: { known: boolean; enabled: boolean; can: boolean } };
+type Site = { type: string; there?: There; hits: Hit[]; water: boolean; person?: string; recipe?: { known: boolean; enabled: boolean; can: boolean; fluid?: boolean } };
 
 // What a player sees at each place of the plan: the entity of that name standing there (its facing, an underground belt's end, the
 // recipe icon), what else covers the spot, water, a person standing on it; and whether the recipe can be chosen in that machine.
@@ -142,7 +144,7 @@ for i, c in ipairs(A.list) do
         local r = e.type == 'assembling-machine' and e.get_recipe()
         o.there = {name = e.name, direction = e.direction, ['end'] = e.type == 'underground-belt' and e.belt_to_ground_type or nil, recipe = r and r.name or nil}
       elseif e.prototype.collision_mask and next(e.prototype.collision_mask.layers) then
-        o.hits[#o.hits+1] = {name = e.name, type = e.type, position = {x = p.x, y = p.y}, up = e.force == P.force and math.abs(p.x - c.position.x) < 0.1 and math.abs(p.y - c.position.y) < 0.1 and swaps(e.prototype, prototypes.entity[c.name]), natural = e.minable and (e.type == 'tree' or e.type == 'simple-entity') and e.force.name == 'neutral'}
+        o.hits[#o.hits+1] = {name = e.name, type = e.type, position = {x = p.x, y = p.y}, up = e.force == P.force and math.abs(p.x - c.position.x) < 0.1 and math.abs(p.y - c.position.y) < 0.1 and swaps(e.prototype, prototypes.entity[c.name]), faces = e.force == P.force and e.name == c.name and e.prototype.has_flag('building-direction-8-way') and e.direction or nil, natural = e.minable and (e.type == 'tree' or e.type == 'simple-entity') and e.force.name == 'neutral'}
       end
     end
   end
@@ -151,9 +153,10 @@ for i, c in ipairs(A.list) do
   end
   if c.recipe then
     local r, cats = P.force.recipes[c.recipe], prototypes.entity[c.name].crafting_categories or {}
-    local can = false
+    local can, fluid = false, false
+    if r then for _, list in ipairs{r.ingredients, r.products} do for _, x in ipairs(list) do if x.type == 'fluid' then fluid = true end end end end
     if r then for _, k in ipairs(r.prototype.categories) do if cats[k] then can = true end end end
-    o.recipe = {known = r ~= nil, enabled = r ~= nil and r.enabled, can = can}
+    o.recipe = {known = r ~= nil, enabled = r ~= nil and r.enabled, can = can, fluid = fluid}
   end
   out[i] = o
 end
@@ -199,10 +202,11 @@ function mismatch(i: Item, t: There): 'turn' | 'end' | 'recipe' | 'no-recipe' | 
     return facing === opposite(i.direction!) && t.end !== i.underground ? 'turn' : 'end'; // R turns an underground belt round and swaps its end
   }
   if (i.turns && i.direction) {
-    const d = dirOf(t.direction);
+    const d = facingName(t.direction);
     if (!d || !facingAccepted(i.name, d, i.direction)) return 'turn';
   }
   if (i.recipe && t.recipe !== i.recipe) return t.recipe ? 'recipe' : 'no-recipe';
+  if (i.fluid && facingName(t.direction) !== i.direction) return 'turn';
   return null;
 }
 
@@ -248,7 +252,7 @@ async function noteBuilt(h: PlanHands, o: PlanOptions, r: PlanResult): Promise<v
     for (const s of stood) {
       const e = o.entities[s.index]!;
       memory.remember('built', `${s.position.x},${s.position.y}`, { name: s.name, position: s.position,
-        ...(s.direction ? { direction: ['north', 'east', 'south', 'west'].indexOf(s.direction) * 4 } : {}), ...(e.recipe ? { recipe: e.recipe } : {}), ...(e.underground ? { underground: e.underground } : {}) }, clock);
+        ...(s.direction ? { direction: DIR_NUM[s.direction] } : {}), ...(e.recipe ? { recipe: e.recipe } : {}), ...(e.underground ? { underground: e.underground } : {}) }, clock);
     }
   } catch { /* they stand; the note is only a memory */ }
 }
@@ -385,7 +389,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
   let stood: Stood[] | null = null, mine: Pos[] = [], mend: Mend = {};
   let lastWhy = '', lastFor: Item | undefined; // the last thing that kept an entry from being built, and which entry
   const problem = (i: { index: number; name: string; position: Pos }, reason: string) => { if (!failed.some((f) => f.index === i.index)) failed.push({ index: i.index, name: i.name, position: i.position, reason }); };
-  const standing = (i: Item, t: There): Standing => ({ index: i.index, name: i.name, position: i.position, direction: dirOf(t.direction) });
+  const standing = (i: Item, t: There): Standing => ({ index: i.index, name: i.name, position: i.position, direction: facingName(t.direction) });
 
   const run = async (): Promise<string | 'interrupted' | 'time' | null> => {
     if (!o.entities.length) return 'the plan is empty';
@@ -405,7 +409,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
       const proto = known[e.name];
       if (!proto) return bad('no entity of that name exists');
       if (!proto.item) return bad('cannot be built by hand');
-      if (e.direction !== undefined && !isDir(e.direction)) return bad(`unknown direction "${e.direction}"`);
+      if (e.direction !== undefined && !isFacing(e.direction)) return bad(`unknown direction "${e.direction}"`);
       const belt = proto.maxUnderground !== undefined && /underground-belt$/.test(e.name);
       if (belt && e.underground !== 'input' && e.underground !== 'output') return bad('say underground: input or output');
       if (belt && !e.direction) return bad('an underground belt needs a direction (the way items travel)');
@@ -443,6 +447,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
     for (const i of looked) {
       const s = sites.get(i.index)!;
       if (NO_FRONT.has(s.type)) i.turns = false;
+      i.fluid = !!(s.recipe?.fluid && i.direction && !o.noTurn);
       if (s.recipe) {
         const why = s.type !== 'assembling-machine' ? 'has no recipe to set' : !s.recipe.known ? `unknown recipe ${i.recipe}` : !s.recipe.enabled ? `recipe ${i.recipe} is not researched` : !s.recipe.can ? `cannot make ${i.recipe}` : null;
         if (why) { problem(i, why); continue; }
@@ -476,7 +481,10 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
       if (green[k].ok) return;
       const s = sites.get(i.index)!;
       const solid = s.hits.filter((x) => !x.natural), natural = s.hits.filter((x) => x.natural);
-      const why = green[k].uncharted ? NOT_CHARTED : solid.length ? (solid[0].up ? upgradeHint(solid[0].name, i.name) : `${solid[0].name} at ${at(solid[0].position)} in the way`) : s.water ? 'water in the way'
+      // The same turret asked for a side way: its footprint turns with it, so it lies half a tile off the entry. R cannot turn it there.
+      const turret = i.direction && !o.noTurn ? solid.find((x) => x.faces !== undefined && (DIR_NUM[i.direction!] - x.faces) % 8 !== 0
+        && Math.abs(x.position.x - i.position.x) < 0.6 && Math.abs(x.position.y - i.position.y) < 0.6) : undefined;
+      const why = green[k].uncharted ? NOT_CHARTED : turret ? flipOnly(turret.name, turret.faces!, i.direction!) : solid.length ? (solid[0].up ? upgradeHint(solid[0].name, i.name) : `${solid[0].name} at ${at(solid[0].position)} in the way`) : s.water ? 'water in the way'
         : natural.length ? null : s.type === 'mining-drill' ? 'no ore under it that this drill mines' : green[k].blockedBy ? `${green[k].blockedBy} in the way` : 'the game does not allow it there';
       if (why) { problem(i, why); blocked.push(i); return; }
       under.set(i.index, natural);
@@ -620,6 +628,10 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
           if (!c.ok || (!finishing && (halt ??= stop()))) { bare = true; break; }
           const r = await h.looks.setRecipe({ name: i.name, position: i.position }, i.recipe);
           if (!r.ok) why.set(i.index, `stands, but its recipe was not set: ${r.reason}`);
+          else if (i.fluid) { // R turns it only now that the recipe is set
+            const turned = await h.rotateEntity({ name: i.name, position: i.position }, i.direction!);
+            if (!turned.ok) why.set(i.index, `stands with its recipe, but was not turned: ${turned.reason}`);
+          }
         }
       } catch (e) { broke = e ?? new Error('unknown error'); }
       // What counts is what stands there now.

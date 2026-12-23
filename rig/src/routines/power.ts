@@ -13,7 +13,7 @@ import * as senses from '../senses.ts';
 import { standCandidates } from '../shore.ts';
 import type { Memory } from '../memory.ts';
 import { Cancelled, rest, runningSignal, stopReason, type StopReason } from '../cancel.ts';
-import { dirOf, boxAt, canPlace, vec, connections, joinTo, overlaps, shoreSpots, protos, target, type Conn, type Dir, type Proto, type ShoreSpot } from '../build.ts';
+import { dirOf, facingName, boxAt, canPlace, vec, connections, joinTo, overlaps, shoreSpots, protos, target, type Conn, type Dir, type Proto, type ShoreSpot } from '../build.ts';
 
 export const POWER = { name: 'power', version: 6 } as const;
 
@@ -85,7 +85,7 @@ export function missingLine(need: Record<string, number>, have: (item: string) =
 export function facingProblem(name: string, want: Dir, built: number): string | null {
   if (name === 'small-electric-pole' || name === 'pipe') return null;
   const got = dirOf(built);
-  if (!got) return `faces ${built}, not ${want}`;
+  if (!got) return `faces ${facingName(built) ?? built}, not ${want}`;
   if (name === 'offshore-pump') return got === want ? null : `the pump took the facing ${got} from the shore, not ${want}`;
   return facingAccepted(name, got, want) ? null : `faces ${got}, not ${want}`;
 }

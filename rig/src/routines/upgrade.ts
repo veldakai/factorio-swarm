@@ -2,7 +2,7 @@
 // keeps direction, recipe, contents and connections and puts the old one into the bag. Which swaps exist is read from the prototypes.
 import type { Player } from '../player.ts';
 import { CHARTED, query, type Pos } from '../senses.ts';
-import { SWAPS, WORSE, dirOf } from '../build.ts';
+import { SWAPS, WORSE, facingName } from '../build.ts';
 import { Cancelled, stopReason } from '../cancel.ts';
 
 export const MAX_UPGRADES = 100;
@@ -68,7 +68,7 @@ const no = (f: { position: Pos }, reason: string): NotSwapped => ({ x: f.positio
 
 /** What the swap should have kept and did not. */
 function lost(before: Found, after: Found): string | null {
-  if (before.direction !== after.direction) return `now faces ${dirOf(after.direction)}, was ${dirOf(before.direction)}`;
+  if (before.direction !== after.direction) return `now faces ${facingName(after.direction)}, was ${facingName(before.direction)}`;
   if (before.recipe !== after.recipe) return `its recipe is now ${after.recipe ?? 'not set'}, was ${before.recipe ?? 'not set'}`;
   if (before.end !== after.end) return `it is now the ${after.end}, was the ${before.end}`;
   return null;

@@ -12,7 +12,31 @@ import type { Pos, Box } from './senses.ts';
 export type Dir = 'north' | 'east' | 'south' | 'west';
 export const DIRS: Dir[] = ['north', 'east', 'south', 'west']; // clockwise: R turns the build cursor this way
 /** The game's own numbers: 16 directions, the four straight ones are multiples of 4. */
-export const DIR_NUM: Record<Dir, number> = { north: 0, east: 4, south: 8, west: 12 };
+export const DIR_NUM: Record<Facing, number> = { north: 0, 'north-east': 2, east: 4, 'south-east': 6, south: 8, 'south-west': 10, west: 12, 'north-west': 14 };
+/** Every way a thing can face that has a name: the four straight ones and, for things that turn in steps of 45 degrees, those between. */
+export type Facing = Dir | 'north-east' | 'south-east' | 'south-west' | 'north-west';
+export const FACINGS = Object.keys(DIR_NUM) as Facing[];
+export const isFacing = (d: unknown): d is Facing => (FACINGS as unknown[]).includes(d);
+/** The name of the game's direction number; null for one of the odd sixteenths. */
+export const facingName = (n: number): Facing | null => (n % 2 === 0 ? FACINGS[(n % 16) / 2] ?? null : null);
+/** R presses on the thing in the hand, from one direction number to another, when a press adds `step` (4, or 2 for 45 degree things). */
+export const pressesFor = (from: number, to: number, step = 4): number => Math.ceil(((to - from + 16) % 16) / step);
+/** Presses R until the thing faces `want`, reading it after each press (press resolves to the direction now, null when it did not
+ *  change). At most 8 presses; gives up as soon as the thing is back where it was before, since more presses only repeat that. */
+export async function turnTo(want: number, from: number, press: () => Promise<number | null>): Promise<{ ok: boolean; at: number; presses: number; why?: 'stuck' | 'never' }> {
+  let at = from, presses = 0;
+  const seen = new Set([from]);
+  while (at !== want) {
+    if (presses >= 8) return { ok: false, at, presses, why: 'never' };
+    const next = await press();
+    presses++;
+    if (next === null) return { ok: false, at, presses, why: 'stuck' };
+    at = next;
+    if (at !== want && seen.has(at)) return { ok: false, at, presses, why: 'never' };
+    seen.add(at);
+  }
+  return { ok: true, at, presses };
+}
 
 export const isDir = (d: unknown): d is Dir => typeof d === 'string' && (DIRS as string[]).includes(d);
 /** The game's direction number as a straight direction, or null for a diagonal. */
@@ -154,8 +178,8 @@ export function connections(proto: Proto, at: Pos, dir: Dir): Conn[] {
 export const target = (c: Conn): Pos => ({ x: c.tile.x + vec(c.dir).x, y: c.tile.y + vec(c.dir).y });
 
 /** Collision box of a placed entity: the north box turned with the direction. */
-export function boxAt(proto: Proto, at: Pos, dir: Dir): Box {
-  const b = proto.box, r = DIRS.indexOf(dir);
+export function boxAt(proto: Proto, at: Pos, dir: Facing): Box {
+  const b = proto.box, r = Math.floor(DIR_NUM[dir] / 4); // a diagonal one is told by the straight way before it
   const rot = (p: Pos): Pos => [p, { x: -p.y, y: p.x }, { x: -p.x, y: -p.y }, { x: p.y, y: -p.x }][r];
   const a = rot(b.left_top), c = rot(b.right_bottom);
   return { left_top: { x: at.x + Math.min(a.x, c.x), y: at.y + Math.min(a.y, c.y) }, right_bottom: { x: at.x + Math.max(a.x, c.x), y: at.y + Math.max(a.y, c.y) } };
@@ -164,7 +188,8 @@ export const overlaps = (a: Box, b: Box, eps = 0.05): boolean =>
   a.left_top.x < b.right_bottom.x - eps && b.left_top.x < a.right_bottom.x - eps && a.left_top.y < b.right_bottom.y - eps && b.left_top.y < a.right_bottom.y - eps;
 
 /** An even side sits on a tile corner, an odd one on a tile centre: the position the game would snap a click to. */
-export function snap(proto: Proto, dir: Dir, p: Pos): Pos {
+export function snap(proto: Proto, dir: Facing, p: Pos): Pos {
+  if (DIR_NUM[dir] % 4) return centre(p); // between two straight ways a thing sits on a tile centre (measured, flamethrower turret)
   const side = proto.supportsDirection && (dir === 'east' || dir === 'west');
   const [w, h] = side ? [proto.tileHeight ?? 1, proto.tileWidth ?? 1] : [proto.tileWidth ?? 1, proto.tileHeight ?? 1];
   return { x: w % 2 === 1 ? Math.floor(p.x) + 0.5 : Math.round(p.x), y: h % 2 === 1 ? Math.floor(p.y) + 0.5 : Math.round(p.y) };
@@ -322,7 +347,7 @@ export const upgradeHint = (old: string, item: string): string => `${old} stands
 
 /** What the build cursor would show at each place: green (ok) or red, and the names of what the player would see in the way when red.
  *  A place on uncharted land is not asked about at all: uncharted. */
-export async function canPlace(b: Bridge, player: string, list: { name: string; position: Pos; direction: Dir }[]): Promise<{ ok: boolean; blockedBy?: string; uncharted?: boolean }[]> {
+export async function canPlace(b: Bridge, player: string, list: { name: string; position: Pos; direction: Facing }[]): Promise<{ ok: boolean; blockedBy?: string; uncharted?: boolean }[]> {
   if (!list.length) return [];
   const r: [boolean, string | false, true?][] = await query(b, CAN_PLACE, { player, list: list.map((c) => ({ name: c.name, position: c.position, direction: DIR_NUM[c.direction] })) });
   return r.map(([ok, why, uncharted]) => (ok ? { ok } : uncharted ? { ok, uncharted } : { ok, blockedBy: why || undefined }));

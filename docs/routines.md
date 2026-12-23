@@ -1195,6 +1195,19 @@ facing from the shore and cannot be turned after it is built (the result says th
 
 ## Where the hands stand for a click
 
+Some things turn in steps of 45 degrees (the flamethrower turret; the answers name the ways between
+"north-east" and so on, the parameters keep four names):
+
+| Fact (measured 2.1.25, flamethrower turret) | So |
+|---|---|
+| R on the item in the hand turns it 45 degrees | `place` presses twice for each quarter turn |
+| R on the built one only turns it round | for any other way `rotate`, `build_plan` and `build_ghosts` leave it standing and say the next step: look for enemies, `pick_up_entity` (its oil is lost), `place` with the direction |
+
+An assembling machine can be turned only once its fluid recipe is set: `build_plan` sets
+the recipe, then turns it (proven against a fake only).
+
+`place` of a flamethrower turret also says on which sides its pipe connections are.
+
 `place` and every click on an entity in reach (open, insert, take, rotate) first take the few steps that put the target
 where a click can use it (`Player.standForClick`, `standOff` and `standCandidates` in `rig/src/player.ts`). Working;
 live-tested at window 1280 x 720, zoom 1.5, GUI scale 1.25 (the view shows 7.5 tiles above and below the character and 13.3

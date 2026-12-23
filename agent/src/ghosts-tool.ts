@@ -1,5 +1,6 @@
 // build_ghosts: builds what a player has planned as ghosts (the see-through blue entities), exactly as drawn. Before construction robots
 // exist this is how one player lays something out and another builds it.
+import { facingName } from '../../rig/src/build.ts';
 import { MAX_ENTRIES, type PlanEntry } from '../../rig/src/routines/build-plan.ts';
 import { shownEntry } from './inserter-plan.ts';
 import type { Clock, Memory } from '../../rig/src/memory.ts';
@@ -14,7 +15,6 @@ import type { Tool, ToolResult } from './tools.ts';
 export const GHOST_RADIUS = 100;
 /** Ghosts this near one that no way leads to are not reached either. */
 const WAY_GROUP = 16;
-const NAMES = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 export type Ghost = { name: string; x: number; y: number; direction: number; underground?: 'input' | 'output' };
 
 /** Ghosts seen and not built yet stay on the agent's mind: a plan somebody drew is an open job until it stands. */
@@ -60,7 +60,7 @@ export async function offTheDrawing(h: SeesGhosts, furnaces: { x: number; y: num
   return `not built: a player drew the smelting array as ghosts at ${first.x}, ${first.y} (${drawn.length} furnaces still wait) and wants all smelting there, nowhere else. Carry your furnaces, inserters and belts there and call build_ghosts (its area: the module the board names); lead ore and coal there by belt. Take down what you began here`;
 }
 
-export const planOf = (g: Ghost): PlanEntry => ({ name: g.name, x: g.x, y: g.y, direction: NAMES[Math.round(g.direction / 2) % 8], ...(g.underground ? { underground: g.underground } : {}) }) as PlanEntry;
+export const planOf = (g: Ghost): PlanEntry => ({ name: g.name, x: g.x, y: g.y, direction: facingName(Math.round(g.direction / 2) * 2 % 16), ...(g.underground ? { underground: g.underground } : {}) }) as PlanEntry;
 
 /** The one chat line when the team gives drawn things up: what and where a player needs to put it right. */
 export function leftLine(given: Failure[]): string {

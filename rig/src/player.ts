@@ -18,7 +18,7 @@ import { readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf, queuedOf } from './craft-why.ts';
 import { queuedNote, queuedReport, wanted } from './craft-queue.ts';
-import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, REPLACEABLE, upgradeHint, type Dir } from './build.ts';
+import { DIR_NUM, DIRS, dirOf, facingName, pressesFor, turnTo, turnsFor, type Facing, canPlace, NOT_CHARTED, REPLACEABLE, upgradeHint, type Dir } from './build.ts';
 
 /** How often an input call may read whether the player is alive (ms). */
 const LIFE_EVERY_MS = 1000;
@@ -1461,7 +1461,7 @@ export class Player {
   }
 
   /** The direction the build cursor holds, as far as this Player knows (R turns it; picking a fresh stack resets it to north). */
-  private hand: { item: string; dir: Dir } | null = null;
+  private hand: { item: string; dir: number } | null = null;
 
   /**
    * Builds item at a world position: picks it from the inventory, closes the GUI, walks into
@@ -1471,10 +1471,18 @@ export class Player {
    * Without a direction the cursor keeps whatever it holds. A red spot comes back with what is in the way.
    * walk false: takes no step; a spot that cannot be clicked from here is 'out of reach'.
    */
-  async place(item: string, pos: Pos, opts: { keepCursor?: boolean; direction?: Dir; walk?: boolean } = {}): Promise<Result<{ entity: Entity; direction?: Dir }>> {
+  async place(item: string, pos: Pos, opts: { keepCursor?: boolean; direction?: Facing; walk?: boolean } = {}): Promise<Result<{ entity: Entity; direction?: Facing; pipes?: string }>> {
     if (item === 'gun-turret') this.seenTurrets?.clear();
-    const info: { name: string | false; type?: string | false; rot: boolean } = await senses.query(this.bridge,
-      'local p = prototypes.item[A.item] local r = p and p.place_result return helpers.table_to_json{name = r and r.name or false, type = r and r.type or false, rot = r and r.supports_direction and true or false}',
+    const info: { name: string | false; type?: string | false; rot: boolean; eight?: boolean; pipes?: PipeSide[] } = await senses.query(this.bridge,
+      `local p = prototypes.item[A.item] local r = p and p.place_result
+      local pipes
+      if r and r.type == 'fluid-turret' then
+        for _, f in ipairs(r.fluidbox_prototypes) do for _, c in ipairs(f.pipe_connections) do
+          if c.connection_type == 'normal' and c.positions and c.positions[1] then pipes = pipes or {} pipes[#pipes + 1] = {side = c.direction, x = c.positions[1].x, y = c.positions[1].y} end
+        end end
+      end
+      return helpers.table_to_json{name = r and r.name or false, type = r and r.type or false, rot = r and r.supports_direction and true or false,
+        eight = r and r.has_flag('building-direction-8-way') or false, pipes = pipes}`,
       { item });
     const entity = info.name || null;
     if (!entity) return { ok: false, reason: 'item cannot be placed' };
@@ -1489,25 +1497,26 @@ export class Player {
     const at = (await this.self()).position; // reach is checked again after the move
     if (!inClickReach({ x: pos.x - at.x, y: pos.y - at.y }, me.reach.build)) return { ok: false, reason: 'out of reach', distance: dist(at, pos) };
     // A stack picked fresh starts facing north (measured); one already in the hand keeps what this Player turned it to.
-    let known: Dir | null = !me.cursor || me.cursor.name !== item ? 'north' : this.hand?.item === item ? this.hand.dir : null;
+    let known: number | null = !me.cursor || me.cursor.name !== item ? 0 : this.hand?.item === item ? this.hand.dir : null;
     // A better machine clicked onto the old one would swap it: that is upgrade's job, with its checks.
     const old: { name: string; new: string } | false = await senses.query(this.bridge, REPLACEABLE, { player: this.name, item, position: pos });
     if (old && old.new) return { ok: false, reason: upgradeHint(old.name, item) };
     const belt = BELT_TYPES.includes(info.type || '');
     // A belt clicked onto a standing belt turns it: only a caller that names a direction may ask for that.
     if (belt && !want) {
-      const other = (await this.nearby(0.4, { center: pos, limit: 8 })).find((e) => BELT_TYPES.includes(e.type) && (!known || e.direction !== DIR_NUM[known]));
+      const other = (await this.nearby(0.4, { center: pos, limit: 8 })).find((e) => BELT_TYPES.includes(e.type) && (known === null || e.direction !== known));
       if (other) return { ok: false, reason: `${other.name} facing ${dirOf(other.direction) ?? other.direction} stands there: give a direction to turn it`, entity: other };
     }
     const pick = await this.pickItem(item);
     if (!pick.ok) return pick;
     const c = await this.closeGui();
     if (!c.ok) return c;
-    if (want && known) {
-      for (let i = turnsFor(known, want); i > 0; i--) await this.tap('rotate');
-      known = want;
+    if (want && known !== null) {
+      const step = info.eight ? 2 : 4, presses = pressesFor(known, DIR_NUM[want], step);
+      for (let i = presses; i > 0; i--) await this.tap('rotate');
+      known = (known + presses * step) % 16;
     }
-    this.hand = known ? { item, dir: known } : null;
+    this.hand = known !== null ? { item, dir: known } : null;
     const standing = await this.nearby(0.5, { center: pos, names: [entity], limit: 1 }); // one there already (maybe another player's)?
     const n0 = await this.held(item);
     const h = await this.hover(pos);
@@ -1530,8 +1539,8 @@ export class Player {
     }
     let placed = r.value[0];
     if (want) {
-      const got = dirOf(placed.direction);
-      if (got) this.hand = { item, dir: got }; // what the cursor really held
+      const got = facingName(placed.direction);
+      if (got) this.hand = { item, dir: placed.direction }; // what the cursor really held
       if (!(got && facingAccepted(entity, got, want))) {
         // Turning a placed entity needs an empty hand (R would turn the held item): a kept hand is not touched.
         if (opts.keepCursor) return { ok: false, reason: `placed facing ${got ?? placed.direction}, not ${want}; not turned because the hand is kept (use rotateEntity)`, entity: placed };
@@ -1540,7 +1549,9 @@ export class Player {
         placed = fix.entity;
       }
     }
-    return { ok: true, entity: placed, direction: dirOf(placed.direction) ?? undefined };
+    const direction = facingName(placed.direction) ?? undefined;
+    const pipes = info.pipes && direction && dirOf(placed.direction) ? pipeSides(info.pipes, placed.direction) : undefined;
+    return { ok: true, entity: placed, direction, ...(pipes ? { pipes } : {}) };
   }
 
   /**
@@ -1549,8 +1560,8 @@ export class Player {
    * Verified by the new entity standing there.
    */
   async replaceEntity(e: { name: string; position: Pos }, item: string): Promise<Result<{ entity: Entity }>> {
-    const info: { name: string | false; rot: boolean } = await senses.query(this.bridge,
-      'local p = prototypes.item[A.item] local r = p and p.place_result return helpers.table_to_json{name = r and r.name or false, rot = r and r.supports_direction and true or false}',
+    const info: { name: string | false; rot: boolean; eight?: boolean } = await senses.query(this.bridge,
+      'local p = prototypes.item[A.item] local r = p and p.place_result return helpers.table_to_json{name = r and r.name or false, rot = r and r.supports_direction and true or false, eight = r and r.has_flag("building-direction-8-way") or false}',
       { item });
     if (!info.name) return { ok: false, reason: 'item cannot be placed' };
     const me = await this.self();
@@ -1563,13 +1574,13 @@ export class Player {
     // A stack picked fresh faces north; one in the hand that this Player did not turn is put back and picked again.
     const hand = (await this.self()).cursor;
     if (hand?.name === item && this.hand?.item !== item) { const c = await this.clearCursor(); if (!c.ok) return c; }
-    const known: Dir = hand?.name === item && this.hand?.item === item ? this.hand.dir : 'north';
+    const known = hand?.name === item && this.hand?.item === item ? this.hand.dir : 0;
     const pick = await this.pickItem(item);
     if (!pick.ok) return pick;
     const g = await this.closeGui();
     if (!g.ok) return g;
-    const want = info.rot ? dirOf(old.direction) : null;
-    if (want) for (let i = turnsFor(known, want); i > 0; i--) await this.tap('rotate');
+    const want = info.rot ? old.direction : null;
+    if (want !== null) for (let i = pressesFor(known, want, info.eight ? 2 : 4); i > 0; i--) await this.tap('rotate');
     this.hand = { item, dir: want ?? known };
     const sel = await this.select(old);
     if (!sel.ok) return sel;
@@ -1581,41 +1592,54 @@ export class Player {
   }
 
   /**
-   * Turns a placed entity with R while hovering it until it faces `direction` (at most 3 presses, one quarter turn
-   * clockwise each). Verified by the entity's direction. The hand must be empty (R would turn the held item).
+   * Turns a placed entity with R while hovering it until it faces `direction` (turnTo: read after each press, at most 8).
+   * The hand must be empty (R would turn the held item). A thing that turns in steps of 45 degrees is longer than wide, and R
+   * on the built one only turns it round: for any other way it is left alone and the reason names the next step.
    */
-  async rotateEntity(e: { name: string; position: Pos }, direction: Dir): Promise<Result<{ entity: Entity }>> {
+  async rotateEntity(e: { name: string; position: Pos }, direction: Facing): Promise<Result<{ entity: Entity }>> {
     if (!(direction in DIR_NUM)) return { ok: false, reason: `unknown direction "${direction}"` };
     const found = await this.inReach(e);
     if (!found.ok) return found;
-    if (found.entity.direction === DIR_NUM[direction]) return { ok: true, entity: found.entity };
+    const want = DIR_NUM[direction];
+    if (found.entity.direction === want) return { ok: true, entity: found.entity };
+    const faced = (n: number) => facingName(n) ?? String(n);
     // How many directions it has (read before pressing anything): 1 = cannot turn, 2 = only the opposite side, 4 = all.
-    const n: number = await senses.query(this.bridge, `local p = prototypes.entity[A.name]
+    const [n, eight]: [number, boolean?] = await senses.query(this.bridge, `local p = prototypes.entity[A.name]
       local n = 0
       if p and p.supports_direction then n = 4; local ok, c = pcall(function() return p.direction_count end) if ok and type(c) == 'number' and c > 0 and c < 4 then n = c end end
-      return helpers.table_to_json{n}`, { name: e.name }).then((r: number[]) => r[0]);
+      return helpers.table_to_json{n, p and p.has_flag('building-direction-8-way') or false}`, { name: e.name });
     if (n <= 1) return { ok: false, reason: `${e.name} cannot be rotated` };
-    if (n === 2 && turnsFor(dirOf(found.entity.direction) ?? 'north', direction) % 2 === 1) return { ok: false, reason: `${e.name} only faces two ways; ${direction} is not one of them` };
+    const half = (want - found.entity.direction + 16) % 8 === 0; // the opposite side
+    if (n === 2 && !half) return { ok: false, reason: `${e.name} only faces two ways; ${direction} is not one of them` };
+    // R only turns a built 45 degree thing round (measured 2.1.25, flamethrower turret).
+    if (eight && !half) {
+      return { ok: false, reason: flipOnly(e.name, found.entity.direction, direction), entity: found.entity };
+    }
     const c = await this.clearCursor();
     if (!c.ok) return c;
     const g = await this.closeGui();
     if (!g.ok) return g;
     const sel = await this.select(found.entity);
     if (!sel.ok) return sel;
-    const turns = (d: number) => turnsFor(dirOf(d) ?? 'north', direction);
     let cur = found.entity;
+    let failed: { ok: false; reason: string } | undefined;
     let missed = false; // one press may get lost while the game is slow: it is pressed once more
-    for (let i = 0; i < 4 && cur.direction !== DIR_NUM[direction]; i++) {
-      const before = cur.direction;
-      const aimed = await this.aim(sel.at, sel.screen, { entity: found.entity });
-      if (!aimed.ok) return { ...aimed, entity: cur, turnsLeft: turns(cur.direction) };
-      await this.tap('rotate');
-      const r = await this.until(() => this.nearby(0.5, { center: e.position, names: [e.name], limit: 1 }), (x) => x.length > 0 && x[0].direction !== before, 900);
-      if (!r.held && !missed) { missed = true; continue; }
-      if (!r.held) return { ok: false, reason: `${e.name} did not turn (blocked by a neighbour?)`, entity: r.value[0] ?? cur, turnsLeft: turns(cur.direction) };
-      cur = r.value[0];
-    }
-    return cur.direction === DIR_NUM[direction] ? { ok: true, entity: cur } : { ok: false, reason: `${e.name} faces ${dirOf(cur.direction)}, not ${direction}`, entity: cur };
+    const turned = await turnTo(want, cur.direction, async () => {
+      for (;;) {
+        const before = cur.direction;
+        const aimed = await this.aim(sel.at, sel.screen, { entity: found.entity });
+        if (!aimed.ok) { failed = aimed; return null; }
+        await this.tap('rotate');
+        const r = await this.until(() => this.nearby(0.5, { center: e.position, names: [e.name], limit: 1 }), (x) => x.length > 0 && x[0].direction !== before, 900);
+        if (r.held) { cur = r.value[0]; return cur.direction; }
+        if (missed) { cur = r.value[0] ?? cur; return null; }
+        missed = true;
+      }
+    });
+    if (turned.ok) return { ok: true, entity: cur };
+    const why = failed?.reason ?? (turned.why === 'stuck' ? `${e.name} did not turn (blocked by a neighbour?)`
+      : `${e.name} faces ${faced(cur.direction)}, not ${direction}: ${turned.presses} presses of R never turned it there`);
+    return { ok: false, reason: why, entity: cur };
   }
 
   /** Picks a placed entity up by mining it (what a player does with a right click hold); its contents come along. Verified: it is gone. */
@@ -3177,13 +3201,27 @@ export function clickPlan(have: number, n: number, min: number): ClickPlan {
   return best!;
 }
 
+/** A fluid turret's pipe connection in its prototype, facing north: the side it opens to and where on the thing it lies. */
+type PipeSide = { side: number; x: number; y: number };
+/** "pipe connections on the north and south sides, at the back" for a turret facing one of the four straight ways. */
+export function pipeSides(pipes: PipeSide[], facing: number): string {
+  const sides = pipes.map((p) => facingName((p.side + facing) % 16)).join(' and ');
+  return `pipe connections on the ${sides} sides${pipes.every((p) => p.y > 0) ? `, at the back (${facingName((facing + 8) % 16)}) end` : ''}`;
+}
+
+/** Why a standing thing that turns in steps of 45 degrees is left as it is when asked for another way, and what to do instead. */
+export function flipOnly(name: string, from: number, want: Facing): string {
+  const flip = dirOf((from + 8) % 16);
+  return `${name} faces ${facingName(from) ?? from}, not ${want}: R only flips a built one by 180 degrees${flip ? ` (done when you ask for ${flip})` : ''}; for ${want}, first look that no enemy is near and accept that its oil is lost, then pick_up_entity and place it with direction ${want}`;
+}
+
 /**
  * A built entity faces `want` as far as a player can tell: an offshore pump takes its facing from the shore (R on the cursor does not
  * turn it, nor can it be turned once built), and a steam engine has two ways only (south is north, west is east).
  */
-export function facingAccepted(entity: string, got: Dir, want: Dir): boolean {
+export function facingAccepted(entity: string, got: Facing, want: Facing): boolean {
   if (got === want || entity === 'offshore-pump') return true;
-  return entity === 'steam-engine' && turnsFor(got, want) % 2 === 0; // measured: R on its cursor and on the built engine toggles north/east only
+  return entity === 'steam-engine' && (DIR_NUM[got] - DIR_NUM[want]) % 8 === 0; // measured: R on its cursor and on the built engine toggles north/east only
 }
 
 /** " (blocked by: 3 x stone-furnace, water)" for what lies within r tiles of at, or "" when nothing is known there. */

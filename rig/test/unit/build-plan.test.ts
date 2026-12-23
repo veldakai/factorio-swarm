@@ -11,7 +11,7 @@ const P = (x: number, y: number) => ({ x, y });
 type Ent = { name: string; type: string; x: number; y: number; dir: number; end?: 'input' | 'output'; recipe?: string };
 const TYPES: Record<string, [type: string, half: number, turns: boolean]> = {
   'stone-furnace': ['furnace', 0.7, true], 'transport-belt': ['transport-belt', 0.4, true], inserter: ['inserter', 0.15, true], 'small-electric-pole': ['electric-pole', 0.15, false],
-  'underground-belt': ['underground-belt', 0.4, true], 'assembling-machine-1': ['assembling-machine', 1.2, true], 'wooden-chest': ['container', 0.35, false], 'tree-01': ['tree', 0.2, false], 'big-rock': ['simple-entity', 0.8, false],
+  'underground-belt': ['underground-belt', 0.4, true], 'assembling-machine-1': ['assembling-machine', 1.2, true], 'wooden-chest': ['container', 0.35, false], 'tree-01': ['tree', 0.2, false], 'big-rock': ['simple-entity', 0.8, false], 'flamethrower-turret': ['fluid-turret', 1, true],
 };
 const reach = { build: 10, reach: 10, resource: 2.7 };
 
@@ -30,9 +30,9 @@ function world(o: { bag?: Record<string, number>; ents?: Ent[]; over?: (h: any, 
     if (code.includes('can_place_entity')) return A.list.map((c: any) => { const hit = st.ents.find((e) => cut(box(e), box({ name: c.name, ...c.position }))); return hit ? [false, hit.name] : c.position.x > 500 ? [false, false, true] : [true, false]; });
     if (code.includes('belt_to_ground_type')) return A.list.map((c: any) => {
       const t = find(c.name, c.position);
-      const hits = st.ents.filter((e) => e !== t && cut(box(e), c.box)).map((e) => ({ name: e.name, type: e.type, position: P(e.x, e.y), natural: e.type === 'tree' || e.type === 'simple-entity' }));
+      const hits = st.ents.filter((e) => e !== t && cut(box(e), c.box)).map((e) => ({ name: e.name, type: e.type, position: P(e.x, e.y), ...(e.name === 'flamethrower-turret' && c.name === e.name ? { faces: e.dir } : {}), natural: e.type === 'tree' || e.type === 'simple-entity' }));
       return { type: TYPES[c.name][0], water: false, hits: hits.length ? hits : {}, ...(t ? { there: { name: t.name, direction: t.dir, end: t.end, recipe: t.recipe } } : {}),
-        ...(c.recipe ? { recipe: { known: c.recipe !== 'nope', enabled: true, can: true } } : {}) };
+        ...(c.recipe ? { recipe: { known: c.recipe !== 'nope', enabled: true, can: true, fluid: c.recipe === 'concrete' } } : {}) };
     });
     if (code.includes('collision_mask.layers') || code.includes('cm.layers.player')) return {}; // obstacles: open ground
     throw new Error('unexpected lua ' + code.slice(0, 80));
@@ -180,6 +180,17 @@ test('a partial plan is finished: what stands is skipped, a wrong direction is t
   assert.ok(w.st.ents.every((e) => e.dir === 4));
 });
 
+test('a machine with a fluid recipe is turned after its recipe is set, and a standing one that faces wrong is turned', async () => {
+  const w = world({ bag: { 'assembling-machine-1': 1 } });
+  const plan: PlanEntry[] = [{ name: 'assembling-machine-1', x: 2.5, y: 2.5, direction: 'east', recipe: 'concrete' }];
+  const r = await buildPlan(w.h, { entities: plan });
+  assert.deepEqual([r.ok, r.placed[0]?.direction], [true, 'east'], JSON.stringify(r));
+  assert.deepEqual(w.st.log.filter((l) => l[0] === 'recipe' || l[0] === 'rotate').map((l) => l[0]), ['recipe', 'rotate']);
+  w.st.ents[0]!.dir = 0;
+  const again = await buildPlan(w.h, { entities: plan });
+  assert.deepEqual([again.ok, again.rotated.length, w.st.ents[0]!.dir], [true, 1, 4], JSON.stringify(again));
+});
+
 test('without a direction, what stands is right whichever way it faces', async () => {
   const w = world({ ents: [ent('inserter', 0.5, 0.5, 'west')] });
   const r = await buildPlan(w.h, { entities: [{ name: 'inserter', x: 0.5, y: 0.5 }] });
@@ -208,6 +219,13 @@ test('impossible entries are each named with the reason and nothing is touched; 
   const row = await buildPlan(w.h, { entities: belts(3) });
   assert.equal(Math.hypot(row.shift!.x, row.shift!.y), 1, JSON.stringify(row.shift));
   assert.equal(w.st.ents.length, 1);
+});
+
+test('a standing 45 degree turret asked for a side way is not called in the way: the next step is named', async () => {
+  const w = world({ bag: { 'flamethrower-turret': 1 }, ents: [ent('flamethrower-turret', 2.5, 2.5)] });
+  const r = await buildPlan(w.h, { entities: [{ name: 'flamethrower-turret', x: 3, y: 3, direction: 'east' }] });
+  assert.deepEqual([r.ok, r.failed.map((f) => f.reason), w.acts()], [false, ['flamethrower-turret faces north, not east: R only flips a built one by 180 degrees (done when you ask for south); '
+    + 'for east, first look that no enemy is near and accept that its oil is lost, then pick_up_entity and place it with direction east'], 0]);
 });
 
 test('a dry run reports and touches nothing, also when all of it fits', async () => {
