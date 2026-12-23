@@ -5,6 +5,7 @@
 import type { ResearchView, Tech } from '../../rig/src/research.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import type { ToolRegistry } from './tools.ts';
+import { HUMAN_PREFIX, type Plan } from './board.ts';
 
 const NOT_QUEUED = 'technology was not queued';
 /** The glance is taken at most this often. */
@@ -24,6 +25,37 @@ export const NAME_HOLD_MS = 20 * 60_000;
 /** An enemy this near ends a nearOnly tool. */
 export const CLOSE_TILES = 25;
 const READ_MS = 500;
+const QUEUE_SIZE = 7; // rig/src/research.ts QUEUE_MAX
+
+/** The technology a human's newest plan or order on the board names as the goal ("research goal rocket-silo"). */
+export function researchGoal(plans: Plan[]): string | undefined {
+  const said = plans.filter((p) => p.by.startsWith(HUMAN_PREFIX)).sort((a, b) => b.at - a.at)
+    .map((p) => /research goal\s*[:=]?\s*([a-z][a-z0-9-]*[a-z0-9])/i.exec(p.text)?.[1]);
+  return said.find((n) => n)?.toLowerCase();
+}
+
+/** The job while a goal is set: only what is on the way to it, in order. undefined: all of that is queued already. */
+function goalJob(view: ResearchView, packs: string[] | undefined, head: string): { text: string; startable: number } | undefined {
+  const g = view.goal!;
+  const have = new Set([...view.researched, ...view.queue]);
+  const onWay = new Set(g.chain.map((t) => t.name));
+  const open: typeof g.chain = [];
+  for (const t of g.chain) { // in order: a prerequisite comes before what needs it
+    if (have.has(t.name) || t.trigger || (packs && !Object.keys(t.packs).every((p) => packs.includes(p)))) continue;
+    if (!t.prerequisites.every((n) => have.has(n) || !onWay.has(n))) continue;
+    have.add(t.name); open.push(t);
+  }
+  const acts = g.chain.filter((t) => t.trigger).map((t) => `${t.name} (${t.trigger})`).join(', ');
+  const byDoing = acts ? [`On the way but not researched in labs, finished by doing what they need: ${acts}.`] : [];
+  const goal = `The research goal is ${g.name}: queue nothing that is not on the way to it.`;
+  if (!open.length) {
+    if (g.chain.every((t) => view.queue.includes(t.name))) return undefined;
+    return { startable: 0, text: [head, goal, 'Nothing further on the way can be queued now (packs not made yet, or an action first).', ...byDoing].join('\n') };
+  }
+  const list = open.slice(0, Math.max(1, QUEUE_SIZE - view.queue.length));
+  const first = view.queue.some((n) => !onWay.has(n)) ? ' with first: true (the queue holds other technologies)' : '';
+  return { startable: list.length, text: [head, goal, `Queue these in ONE start_research call, in this order${first}:`, ...list.map((t) => offer({ ...t, seconds: 0, progress: 0 })), ...byDoing].join('\n') };
+}
 
 type Current = ResearchView['current'];
 const pct = (c: NonNullable<Current>) => Math.round(c.progress * 100);
@@ -60,11 +92,12 @@ export async function packsSeen(look: (span: '10m' | '1h') => Promise<string[] |
   return long && [...new Set([...short!, ...long])];
 }
 
-/** The job's text. packs: the science packs that are being made (undefined: not known); empty result: nothing can be started. */
-export function researchJob(view: ResearchView, packs: string[] | undefined, goals: string[]): { text: string; startable: number } {
+/** The job's text. packs: the science packs that are being made (undefined: not known); startable 0: nothing can be started; undefined: the way to the goal is queued. */
+export function researchJob(view: ResearchView, packs: string[] | undefined, goals: string[]): { text: string; startable: number } | undefined {
   const open = view.available.filter((t) => !view.queue.includes(t.name) && (!packs || Object.keys(t.packs).every((p) => packs.includes(p)))).sort((a, b) => a.units - b.units);
   const why = view.current ? `only ${view.queue.length} technology is in the research queue (${view.queue.join(', ')})` : 'the labs stand idle: nothing is being researched';
   const head = `JOB (research), when your hands are free: ${why}.`;
+  if (view.goal?.known && !view.goal.researched) return goalJob(view, packs, head);
   const goal = goals.length ? [`The owner's goal of this session (data): ${JSON.stringify(goals.join(' / ').slice(0, 400))}.`] : [];
   const lab = packs ? `the science packs being made (${packs.map((p) => p.replace(/-science-pack$/, '')).join(', ')})` : 'the packs listed (which packs are being made is not known)';
   // Technologies finished by an action are never queued, so they are named whether or not something else can start.
@@ -80,7 +113,9 @@ export type DutyOptions = {
   /** The research shown at the top right of the screen; null: none. */
   glance(): Promise<Current>;
   /** Opens the technology screen; undefined: it could not be looked at now (a window in use, a fight). */
-  view(): Promise<ResearchView | undefined>;
+  view(goal?: string): Promise<ResearchView | undefined>;
+  /** The technology a human named as the research goal (researchGoal). */
+  goal?: () => Promise<string | undefined>;
   /** The science packs the production window shows as made or used; undefined: not known. */
   packs(): Promise<string[] | undefined>;
   /** The packs noted with the team's hold, for a process that has seen none yet. */
@@ -133,7 +168,7 @@ export function researchDuty(o: DutyOptions) {
         const c = await glance();
         if (c === undefined || (queueOf(c)?.length ?? 0) >= WANTED) return undefined;
         if (o.claim && !(await o.claim(AGAIN_MS))) return undefined;
-        const view = await o.view();
+        const view = await o.view(await o.goal?.());
         if (!view) return undefined;
         seen = view.queue;
         last = view.current;
@@ -151,9 +186,9 @@ export function researchDuty(o: DutyOptions) {
           return `${held.line}${act ? `\nNot researched in labs, finished by doing what they need: ${act}.` : ''}`;
         }
         const job = researchJob(view, packs, await o.goals());
-        notBefore = now() + (job.startable ? AGAIN_MS : STUCK_MS);
-        if (!job.startable && o.claim) await o.claim(STUCK_MS); // the whole team waits, not only this agent
-        return job.text;
+        notBefore = now() + (job?.startable ? AGAIN_MS : STUCK_MS);
+        if (!job?.startable && o.claim) await o.claim(STUCK_MS); // the whole team waits, not only this agent
+        return job?.text;
       } catch {
         return undefined; // the screen or the board cannot be read: a later step tries again
       } finally { busy = false; }

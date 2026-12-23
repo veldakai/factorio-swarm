@@ -524,7 +524,8 @@ closed with Escape and T tried again), works, verifies by the force's research q
 machine's recipe, and closes it again, also when it fails. Escape is only pressed while a window is
 seen open: with none open it would open the game menu. With nothing on screen to hover the
 primitives refuse (stand near an entity or a tree). Research queue: at most 7; the first cell
-is drawn apart from the other six.
+is drawn apart from the other six. A queue cell dragged onto another moves its entry there (the game
+refuses a move ahead of a prerequisite); hovering a cell shows its drag handle and red cross.
 
 | Window | Facts |
 | --- | --- |

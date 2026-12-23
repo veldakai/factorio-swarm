@@ -133,7 +133,6 @@ test('startResearch fails with a reason and changes nothing', async () => {
   const cases: [string, RegExp][] = [
     ['no-such-tech', /^unknown technology/],
     ['electronics', /^already researched/],
-    ['automation-2', /^prerequisites not researched: automation/],
   ];
   for (const [name, re] of cases) {
     const r = await startResearch(p, name);
@@ -232,7 +231,7 @@ test('startResearch with the screen already open, a chat box open, or the game m
 
 test('failures leave no window open: unknown, researched, not startable, full queue', async () => {
   await resetResearch(); await sleep(500);
-  for (const [name, re] of [['no-such-tech', /^unknown/], ['electronics', /^already researched/], ['automation-2', /^prerequisites/]] as [string, RegExp][]) {
+  for (const [name, re] of [['no-such-tech', /^unknown/], ['electronics', /^already researched/]] as [string, RegExp][]) {
     const r = await startResearch(p, name);
     assert.equal(r.ok, false);
     assert.match(!r.ok ? r.reason : '', re);
@@ -283,4 +282,56 @@ test('technologies the screen names differently are found by that name', async (
   assert.ok(r.ok, JSON.stringify(r));
   assert.deepEqual((await truthResearch()).queue, names);
   await screenIsClosed();
+});
+
+/** Everything on the way to the named technologies is researched, they themselves are not. */
+const allBut = (names: string[]) => truth(`
+  local f = P.force
+  local function done(t) for _, pr in pairs(t.prerequisites) do done(pr) end t.researched = true end
+  local names = {${names.map((n) => `'${n}'`).join(', ')}}
+  for _, n in ipairs(names) do for _, pr in pairs(f.technologies[n].prerequisites) do done(pr) end end
+  for _, n in ipairs(names) do f.technologies[n].researched = false end
+  return true`);
+
+const ROBOTS = ['electric-engine', 'robotics', 'logistic-robotics', 'construction-robotics'];
+
+test('a chain of four in one call; a far name alone brings the way to it', async () => {
+  await clean(); await resetResearch();
+  await allBut(ROBOTS); await sleep(800);
+  const r = await startResearchAll(p, ROBOTS);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual((await truthResearch()).queue, ROBOTS);
+  await screenIsClosed();
+  await truth('P.force.research_queue = {} return true'); await sleep(500);
+  const one = await startResearchAll(p, ['logistic-robotics']);
+  assert.ok(one.ok, JSON.stringify(one));
+  assert.deepEqual((await truthResearch()).queue, ['electric-engine', 'robotics', 'logistic-robotics']);
+  await screenIsClosed();
+});
+
+test('first: moved ahead of the others, progress kept; a full queue makes room; the goal tree is read', async () => {
+  await clean(); await resetResearch();
+  await allBut(['electric-engine', 'robotics']); await sleep(500);
+  await setQueue(['gun-turret', 'lamp']); await sleep(300);
+  await truth('P.force.research_progress = 0.5 return true'); await sleep(500);
+  const r = await startResearchAll(p, ['robotics'], { first: true });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual((await truthResearch()).queue, ['electric-engine', 'robotics', 'gun-turret', 'lamp']);
+  assert.equal(await truth("return {P.force.technologies['gun-turret'].saved_progress}").then((v) => v[0]), 0.5);
+  await screenIsClosed();
+
+  await resetResearch(); await sleep(500);
+  await setQueue(QUEUE); await sleep(500);
+  const full = await startResearchAll(p, ['radar'], { first: true });
+  assert.ok(full.ok, JSON.stringify(full));
+  assert.deepEqual(full.removed, [QUEUE[6]]);
+  assert.deepEqual((await truthResearch()).queue, ['radar', ...QUEUE.slice(0, 6)]);
+  await screenIsClosed();
+
+  const v = await lookResearchScreen(p, 'rocket-silo');
+  assert.ok(v.ok, JSON.stringify(v));
+  assert.equal(v.view.goal!.chain.at(-1)!.name, 'rocket-silo');
+  assert.ok(v.view.goal!.chain.length > 7);
+  await screenIsClosed();
+  await resetResearch();
 });

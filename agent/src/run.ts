@@ -46,7 +46,7 @@ import { armer, armTalk, Stocks, withArm } from './stocks.ts';
 import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
-import { researchDuty, closeAlarm, packsSeen, SAY_AGAIN_MS, withResearchHold, type Stuck } from './research-duty.ts';
+import { researchDuty, closeAlarm, packsSeen, researchGoal, SAY_AGAIN_MS, withResearchHold, type Stuck } from './research-duty.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
@@ -319,10 +319,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     // Research never stands still (research-duty.ts): one line of state for every task, and the job of filling the queue.
     const research = conn.tick ? researchDuty({
       glance: async () => (await researchGlance(powerHands(hands) as unknown as Player)).current, // the queue is not on screen: not used
-      view: async () => {
+      ...(d.board ? { goal: async () => researchGoal(await d.board!.plans()) } : {}),
+      view: async (goal?: string) => {
         const s = await hands.self();
         if (s.opened !== 'none' || s.cursor || s.cursor_ghost) return undefined;
-        const v = await coded(() => hands.looks.technologies({ refresh: true }));
+        const v = await coded(() => hands.looks.technologies({ refresh: true, ...(goal ? { goal } : {}) }));
         return v.ok ? v.value : undefined;
       },
       packs: async () => {

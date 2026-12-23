@@ -320,12 +320,12 @@ export class Looks {
    * The research screen: opens it (T), reads the queue, progress and the technologies that can be started with their
    * cost in packs, closes it. Remembered like any look; starting research or feeding a lab makes it stale.
    */
-  async technologies(opts: { refresh?: boolean } = {}): Promise<Seen<TechnologiesView>> {
-    const { now, hit } = await this.recalled<TechnologiesView>('technologies', 'me', opts.refresh);
+  async technologies(opts: { refresh?: boolean; goal?: string } = {}): Promise<Seen<TechnologiesView>> {
+    const { now, hit } = await this.recalled<TechnologiesView>('technologies', 'me', opts.refresh || !!opts.goal);
     if (hit) return hit;
     const g = await this.gameView();
     if (!g.ok) return g;
-    const r = await research.lookResearchScreen(this.p);
+    const r = await research.lookResearchScreen(this.p, opts.goal);
     if (!r.ok) return r;
     return this.fresh('technologies', 'me', r.view, { tick: await senses.tick(this.p.bridge), wall: now.wall });
   }
@@ -352,8 +352,8 @@ export class Looks {
   }
 
   /** Motor, kept here so tools reach it through the looks: starts or queues technologies through the research screen. */
-  startResearch(names: string[]) {
-    return research.startResearchAll(this.p, names);
+  startResearch(names: string[], opts: { first?: boolean } = {}) {
+    return research.startResearchAll(this.p, names, opts);
   }
 
   /** Motor: sets an assembling machine's recipe through its window and the recipe picker. */
