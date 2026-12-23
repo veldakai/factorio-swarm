@@ -253,6 +253,14 @@ first takes some from a chest that adds at most
 During a fight the position is written every few seconds. Board writes and reads never hold up
 self-defence. Biters at an agent's own body are still fought at once (self-defence).
 
+**Turret blocks** (3 or more gun turrets within 12 tiles). `insert_into`, `place`,
+`build_ghosts` and `repair_area` there first walk behind the block when the body is not
+there: a spot in reach, away from the enemies this agent saw, else its damage alarms, else
+the nearest nest it looked up, else away from the machines around. No way there: it works
+from where it can, as before. With 20 magazines or fewer in gun and bag, `insert_into` puts
+none into a block and says so; with more, only what is over 20. Coded refill routines are
+not covered. Unit tested only.
+
 **Fresh after act.** `insert_into`, `take_from` and `feed_lab` end with a hover of the machine they changed, `pick_from_slot` and `put_in_slot` read the window they left open (no hover, so the hand and window are untouched), and the result becomes the machine's fresh look at the current tick (act, then look, then record). Other machines' looks stay as they were, except those within 3 tiles of a chest or container that was acted on (what feeds or empties it may have changed status). A hover in the tick of the click can still show the old count: when the item that moved shows the same count as before, it reads again after the next tick (3 reads, 0.5 s at most) and, if still unchanged, records what it sees and says so in `now_in_it.note`. A look that fails leaves that one fact stale.
 
 Which looks a tool voids: `craft` and `start_research` none of the machines; `gather` none; `mine` and `pick_up_entity` those within 2 tiles of the target; `rotate` and `set_recipe` the target only; `place` those within 6 tiles, then it hovers the new entity once and records that as its fresh look; a filler collect round none (it re-reads what it took from). Cost measured live (Factorio 2.1.25, background profile): 0.04 to 0.11 s per machine over the transfer alone.

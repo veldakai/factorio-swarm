@@ -12,6 +12,7 @@ import { seenAnchors } from './losses.ts';
 import { ATTACK_TILES, LONE_TILES, TURRET_REACH_TILES, type AttackVerdict, type Board, type CallAll, type Standing, type StoredCall } from './board.ts';
 import { powerHands } from './hands-guard.ts';
 import { FOES_KIND } from './death.ts';
+import { noteAttackSide } from './safe-side.ts';
 import { hasDied, type Tool, type ToolResult } from './tools.ts';
 
 /** An alert older than this is not news. */
@@ -211,7 +212,9 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
 
 /** What the fight's screen shows of enemies and acid, remembered at once: a death is noticed before the fight returns. */
 export function noteFoes(memory: Memory | undefined, c: Combat, acid: { x: number; y: number }[]): void {
-  if (!memory || c.health === null || (!c.enemies.length && !acid.length)) return;
+  if (!memory || c.health === null) return;
+  noteAttackSide(memory, c);
+  if (!c.enemies.length && !acid.length) return;
   const entities = [...c.enemies.flatMap((e) => Array.from({ length: e.count }, () => ({ name: e.name, position: e.nearest }))), ...acid.map((position) => ({ name: 'acid puddle', position }))];
   memory.remember(FOES_KIND, 'fight', { entities }, { tick: c.tick, wall: Date.now() });
 }

@@ -17,6 +17,7 @@ import { STRONG_CAP_USD_PER_HOUR, STRONG_MODEL } from './defaults.ts';
 import { OPERATOR_PROMPT } from './prompt.ts';
 import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
 import { makeDeathWatch, type DeathHands } from './death.ts';
+import { noteAttackSide } from './safe-side.ts';
 import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './tools.ts';
 import { attackWatch, NEW_ALERT_TICKS, noteFoes, standingOf } from './fight-tool.ts';
 import { lossTracker } from './losses.ts';
@@ -205,7 +206,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // Each such read also notes what was destroyed: the alerts do not stay for ever.
   const losses = team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses, supply: (need) => trip('parts for a rebuild', async () => armed?.supply(need)),
     failed: (kind, error) => { tracer.startSpan('losses_failed', { attributes: { 'swarm.agent': a.agent, 'swarm.losses_kind': kind, 'swarm.losses_error': error } }).end(); } }) : undefined;
-  const combat = read && team ? async () => { void losses?.scan(); const c = await read(); note(c, false); return c; } : read;
+  const combat = read ? async () => { if (team) void losses?.scan(); const c = await read(); if (team) note(c, false); noteAttackSide(conn.memory, c); return c; } : read;
   // During a fight (the tool or self-defence) nothing else reads the screen: say where this agent is and that it fights.
   const duringFight = read && team ? () => {
     if (Date.now() - fightReadAt < NOTE_POSITION_MS) return;
