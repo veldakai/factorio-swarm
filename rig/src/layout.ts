@@ -250,19 +250,24 @@ export function destinationRows(t: Tree): { rect: Rect; shown: boolean }[] | nul
 
 // ---------- space platform hub ----------
 
+export const HUB_COLUMNS = 10;
 /**
- * The slots of the open window of a platform's hub, by slot number: its inventory and its orbital drop slots, each with whether a
- * player can see it (a hub with cargo bays scrolls). Null when it is not open or its tables have other sizes than the hub reports.
+ * The slots of the hub's inventory in the open window of a space platform's hub, by slot number, each with whether a player can see
+ * it. A hub with many cargo bays scrolls, and the window then holds only the rows in sight. Null when it is not open or its table
+ * has another number of rows than `size` slots take.
  */
-export function hubSlots(t: Tree, mainSize: number, dropSize: number): Record<'main' | 'drop', { rect: Rect; shown: boolean }[]> | null {
+export function hubSlots(t: Tree, size: number): Map<number, { rect: Rect; shown: boolean }> | null {
   const win = dialog(t, (c) => c === 'SpacePlatformHubGui');
-  if (!win) return null;
-  const table = (gui: string, size: number) => {
-    const of = descendants(t, win.i).find((w) => w.cls === 'agui::Table' && ancestry(t, w.i).includes(gui) && t.children[w.i].filter((k) => t.widgets[k].cls === 'InventoryGuiSlot').length === size);
-    return of ? t.children[of.i].map((k) => t.widgets[k]).filter((w) => w.cls === 'InventoryGuiSlot').map((w) => ({ rect: w.rect, shown: shown(w) })) : null;
-  };
-  const main = table('InventoryWithBarGui', mainSize), drop = table('InventoryGui', dropSize);
-  return main && drop ? { main, drop } : null;
+  const table = win && descendants(t, win.i).find((w) => w.cls === 'agui::Table' && ancestry(t, w.i).includes('InventoryWithBarGui'));
+  const cells = table ? t.children[table.i].map((k) => t.widgets[k]).filter((w) => w.cls === 'InventoryGuiSlot') : [];
+  // The last cell of the table is the button that limits the inventory.
+  if (!table || !cells.length || Math.round(table.rect.h / cells[0].rect.h) !== Math.ceil((size + 1) / HUB_COLUMNS)) return null;
+  const out = new Map<number, { rect: Rect; shown: boolean }>();
+  for (const w of cells) {
+    const column = Math.round((w.rect.x - table.rect.x) / w.rect.w), row = Math.round((w.rect.y - table.rect.y) / w.rect.h);
+    out.set(row * HUB_COLUMNS + column + 1, { rect: w.rect, shown: shown(w) });
+  }
+  return out;
 }
 
 // ---------- recipe picker ----------

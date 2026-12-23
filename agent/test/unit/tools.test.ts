@@ -16,7 +16,7 @@ test('the default registry lists the tool set in a fixed order, with strict-read
     'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research',
     'walk_to', 'mine', 'gather', 'pick_item', 'place', 'rotate', 'pick_up_entity', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'upgrade', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'setup_power', 'fix_power', 'craft', 'cancel_craft', 'chat', 'open_map', 'close_map', 'close_gui', 'limit_chest', 'set_filter',
     'open_entity', 'read_opened', 'insert_into', 'take_from', 'pick_from_slot', 'put_in_slot', 'refuel_round',
-    'look_technologies', 'start_research', 'set_recipe', 'feed_lab', 'look_production', 'gap_report', 'wait_until', 'finish_task', 'look_shore', 'look_threats', 'fight', 'clear_nest', 'look_by_hand', 'gear_up', 'repair_area', 'launch_rocket', 'platform_build']);
+    'look_technologies', 'start_research', 'set_recipe', 'feed_lab', 'look_production', 'gap_report', 'wait_until', 'finish_task', 'look_shore', 'look_threats', 'fight', 'clear_nest', 'look_by_hand', 'gear_up', 'repair_area', 'launch_rocket', 'platform_build', 'orbital_drop']);
   for (const s of specs) {
     assert.ok(s.description.length > 40, s.name);
     assert.equal((s.input_schema as any).additionalProperties, false, s.name);

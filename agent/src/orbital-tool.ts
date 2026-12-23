@@ -17,7 +17,7 @@ export const orbitalTool = (watch: Tool['watch'], drop: typeof orbitalDrop = orb
     'Send items from your space platform\'s hub down to the planet it orbits, from the ground (remote view): it moves whole stacks into the hub\'s orbital drop slots, a cargo pod brings them down in about 20 s. ' +
     'Use it to empty a full hub (a full hub takes no rocket) or to bring space-science-pack down. Says how much went down, the free hub slots and where it lands; empty the pod or landing pad there with take_from. dry_run true only looks: what the hub holds, free slots, drop slots, landing pad.',
   input_schema: {
-    type: 'object', additionalProperties: false, required: ['item'],
+    type: 'object', additionalProperties: false, required: ['platform', 'item', 'count', 'dry_run'],
     properties: {
       platform: { type: 'string', description: 'Empty when there is one.' },
       item: { type: 'string', description: 'e.g. metallic-asteroid-chunk; empty for a dry run.' },

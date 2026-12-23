@@ -22,6 +22,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `clear_nest` | 9 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or with 1 medium worm up to 5 spawners and 3 small worms, 9 together; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `launch_rocket` | 1 | working: a rocket from parts and starter pack to a platform in orbit, and cargo to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
+| `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
 | `platform_build` | 1 | working: foundation, entities, direction and recipe as ghosts on a platform in remote view (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
@@ -916,6 +917,33 @@ read. The alert and health looks run twice a second. Outside this tool the agent
 | A stop (attack, urgent order, chat) during a wait | the wait ends at once |
 | The process is killed mid-call | the client stays in the remote view; `close_map` leaves it, and an agent's start closes it (`Player.ready`) |
 | Removing or changing what is built, filters, logistic requests | not done |
+
+## orbital_drop
+
+`orbitalDrop` (`rig/src/routines/orbital-drop.ts`, tool `orbital_drop`) sends items from an own platform's hub down to the
+planet it orbits. It opens the hub's window in remote view, as `platform_build` opens the view
+(`rig/src/routines/platform-view.ts`, with the same watch on the character), and moves stacks into the drop slots.
+
+| Input | Meaning |
+|---|---|
+| `platform` | its name; empty when there is one |
+| `item`, `count` | what goes down; 0 is all of it, any other number is rounded up to whole stacks |
+| `dry_run` | only look: what the hub holds, free slots, drop slots, landing pad |
+
+Result: `sent`, what the hub still holds, its free slots, where the pods land and how to empty them.
+
+| Measured (2.1.28, 1280 x 720 window) | Fact |
+|---|---|
+| Move | Shift and click on a hub slot moves that stack to the drop slots, Left Ctrl and click every stack of its item that fits. A plain click picks nothing up, Left Command or a right click moves nothing |
+| Pod | leaves when all 10 drop slots are full, else about 2 s after the last item; it is down about 20 s later. 59 stacks took one call |
+| Landing | in the cargo landing pad; without one within about 15 tiles of the spawn point as `cargo-pod-container`, which `take_from` empties |
+| Big hub | with many cargo bays the inventory scrolls, one row a wheel notch; the window lists only the rows in sight |
+
+| Limit | Behaviour |
+|---|---|
+| The platform is travelling, the item is not in the hub | refused with the next step, nothing moved |
+| Moving takes over 35 s, or no pod takes the full drop slots | the call ends and says what is left |
+| A stop or an alarm in the middle | what is in the drop slots goes down all the same; the answer says how much |
 
 ## repair_area
 

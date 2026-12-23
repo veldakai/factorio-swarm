@@ -25,6 +25,16 @@ test('walking first: 250 tiles is walked, farther is refused once in full', asyn
   assert.equal((await tool.run(h, { x: 261, y: 1 }, ctx) as any).reason, 'too far, as just said');
 });
 
+test('walking first: a wide building whose middle cannot be walked to is used from its edge when that is in reach', async () => {
+  for (const [inReach, by, reason] of [[true, 27, undefined], [false, 27, 'could not walk there first: no path'], [true, 0, 'could not walk there first: no path']] as const) {
+    let x = 0, runs = 0;
+    const h = { self: async () => ({ position: { x, y: 0 } }), walkTo: async () => { x = by; return { ok: false, reason: 'no path' }; } } as any;
+    const tool = walkingFirst({ name: 't', description: '', input_schema: {} as any, run: async () => (++runs > 1 && inReach ? { ok: true } : { ok: false, reason: 'out of reach' }) } as Tool, 'out of reach');
+    const r = await tool.run(h, { x: 31, y: 0 }, { signal: new AbortController().signal }) as any;
+    assert.deepEqual([r.ok, r.reason, runs], [!reason, reason, by ? 2 : 1]);
+  }
+});
+
 test('walk_to that stops short says why and that the target is not reachable', async () => {
   const h = { looks: {}, walkTo: async (_: unknown, near = 0.5) => near < 2
     ? { ok: false, reason: 'no path: stone-wall near the target' }

@@ -432,6 +432,9 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
       recallNests(h.looks);
       const w = await h.walkTo(to, WALK_FIRST_TOLERANCE);
       const at = w.ok ? (w.position as { x: number; y: number }) : (await h.self()).position;
+      // The middle of a wide building (landing pad, silo) cannot be walked to, its edge may be within reach all the same.
+      const beside = !w.ok && /^no path/.test(String(w.reason)) && Math.hypot(at.x - from.x, at.y - from.y) >= 1 ? await tool.run(h, i, ctx) : null;
+      if (beside && (beside.ok || !whys.some((x) => String(beside.reason ?? '').includes(x)))) return { ...beside, walked: { from: pos(from), to: pos(at), tiles: round(Math.hypot(at.x - from.x, at.y - from.y)) }, now_at: pos(at) };
       if (!w.ok) return { ok: false, reason: `could not walk there first: ${w.reason}`, stopped_at: pos(at), tiles_from_target: round(Math.hypot(to.x - at.x, to.y - at.y)) };
       const r = await tool.run(h, i, ctx);
       return { ...r, walked: { from: pos(from), to: pos(at), tiles: round(Math.hypot(at.x - from.x, at.y - from.y)) }, now_at: pos(at) };

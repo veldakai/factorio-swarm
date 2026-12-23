@@ -2,7 +2,7 @@
 // game sends a cargo pod down to the planet the platform orbits. Only mouse and keyboard; every move is verified by reading the
 // open hub window. However a call ends, it leaves the remote view. Measured on 2.1.28 (docs/routines.md, orbital_drop).
 import * as senses from '../senses.ts';
-import { centre, hubSlots } from '../layout.ts';
+import { centre, hubSlots, HUB_COLUMNS } from '../layout.ts';
 import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import type { Player } from '../player.ts';
 import type { Pos } from '../senses.ts';
@@ -110,15 +110,17 @@ export async function orbitalDrop(h: DropHands, o: DropOptions): Promise<DropRes
 
   /** The point of a hub slot, scrolled into sight when the hub has more slots than its window shows. */
   const slotPoint = async (slot: number, b: Hub): Promise<{ at: Pos; moved: boolean }> => {
-    for (let i = 0; i < 30; i++) {
-      const t = await tree(), s = t && hubSlots(t, b.size, b.dropSize);
+    for (let i = 0; i < 10; i++) {
+      const t = await tree(), s = t && hubSlots(t, b.size);
       if (!s) return refuse('the slots of the hub window were not found on screen: clicked nothing. Next: call again; when it stays so, tell a person');
-      const w = s.main[slot - 1], seen = s.main.filter((x) => x.shown);
-      if (w.shown) return { at: centre(w.rect), moved: i > 0 };
+      const w = s.get(slot);
+      if (w?.shown) return { at: centre(w.rect), moved: i > 0 };
+      const seen = [...s].filter(([, x]) => x.shown).map(([n]) => n);
       if (!seen.length) break;
-      await h.moveMouse(centre(seen[0].rect));
-      await h.wheel(w.rect.y > seen[0].rect.y ? -1 : 1);
-      await wait(80);
+      const first = Math.min(...seen), last = Math.max(...seen), rows = Math.max(1, Math.ceil(Math.abs(slot - (slot < first ? first : last)) / HUB_COLUMNS));
+      await h.moveMouse(centre(s.get(first)!.rect));
+      await h.wheel(slot < first ? rows : -rows); // one notch is one row
+      await wait(120);
     }
     return refuse('the slot could not be scrolled into sight in the hub window. Next: call again; when it stays so, tell a person');
   };
@@ -183,6 +185,7 @@ export async function orbitalDrop(h: DropHands, o: DropOptions): Promise<DropRes
       gone += moved(after.value);
       sent[item] = gone;
       res.sent = sent;
+      show(after.value); // a stop from here on still tells the hub as it is
     }
     // The last pod waits a moment for more before it leaves.
     const last = gone ? await until(hub, (x) => !count(x.drop, item), POD_MS) : null;

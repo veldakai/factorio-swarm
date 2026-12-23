@@ -37,7 +37,7 @@ async function setup(stacks: [string, number, number][], o: { bays?: number; pad
     P.teleport(s.find_non_colliding_position('character', {0, 10}, 40, 1))
     local q = f.create_space_platform{name = 'Ramon', planet = 'nauvis', starter_pack = 'space-platform-starter-pack'} q.apply_starter_pack()
     if ${(o.bays ?? 0) > 0} then
-      local t = {} for x = -5, 40 do for y = -5, 4 do t[#t+1] = {name = 'space-platform-foundation', position = {x, y}} end end q.surface.set_tiles(t)
+      local t = {} for x = -5, 100 do for y = -5, 4 do t[#t+1] = {name = 'space-platform-foundation', position = {x, y}} end end q.surface.set_tiles(t)
       for i = 1, ${o.bays ?? 0} do q.surface.create_entity{name = 'cargo-bay', position = {2 + 4 * i, 0}, force = f} end
     end
     if ${!!o.pad} then
@@ -63,23 +63,23 @@ const landed = async () => { const r = await p.until(server, (s) => s.pods === 0
 after(async () => { await p.neutral(5000).catch(() => {}); await p.releaseAll().catch(() => {}); p.close(); rcon.close(); });
 
 test('a full hub: a dry run says so, one call empties it, and the pods are found and emptied on the ground', { timeout: 300_000 }, async () => {
-  await setup([[METAL, 1, 40], [CARBON, 1, 19]]);
+  await setup([[METAL, 1, 59]]);
   const before = await server();
-  assert.deepEqual([before.size, before.free, before.metal], [59, 0, 40]);
+  assert.deepEqual([before.size, before.free, before.metal], [59, 0, 59]);
   const dry = await drop({ dry_run: true });
   assert.equal(dry.ok, true, dry.reason);
-  assert.deepEqual(dry.hub, { [METAL]: 40, [CARBON]: 19 });
+  assert.deepEqual(dry.hub, { [METAL]: 59 });
   assert.match(dry.line, /0 of 59 slots free.*drop slots: empty.*near the spawn point of nauvis/);
-  assert.equal((await server()).metal, 40);
+  assert.equal((await server()).metal, 59);
   await plain();
   const r = await drop({ item: METAL });
   assert.equal(r.ok, true, r.reason);
-  assert.deepEqual(r.sent, { [METAL]: 40 });
-  assert.deepEqual(r.hub_slots, { free: 40, of: 59 });
+  assert.deepEqual(r.sent, { [METAL]: 59 });
+  assert.deepEqual(r.hub_slots, { free: 59, of: 59 });
   await plain();
   const s = await landed();
-  assert.deepEqual([s.metal, s.carbon, s.free], [0, 19, 40]);
-  assert.equal(s.down.reduce((n: number, d: any) => n + d.items, 0), 40);
+  assert.deepEqual([s.metal, s.free], [0, 59]);
+  assert.equal(s.down.reduce((n: number, d: any) => n + d.items, 0), 59);
   for (const d of s.down) assert.ok(Math.hypot(d.x - s.spawn.x, d.y - s.spawn.y) < 60, 'near the spawn point');
   // As the answer says: walk there, look, take.
   const around = await call('look_around', { radius: 40, refresh: true });
@@ -91,29 +91,33 @@ test('a full hub: a dry run says so, one call empties it, and the pods are found
 });
 
 test('a count goes down in whole stacks, into the landing pad, and is taken from there', { timeout: 200_000 }, async () => {
-  await setup([['iron-plate', 100, 5]], { pad: true });
+  await setup([['iron-plate', 100, 5], [CARBON, 1, 3]], { pad: true });
   const r = await drop({ item: 'iron-plate', count: '250' });
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(r.sent, { 'iron-plate': 300 });
   assert.match(r.note, /300 instead of 250: only whole stacks/);
   assert.match(r.line, /cargo landing pad on nauvis at/);
   const s = await landed();
-  assert.deepEqual([s.plates, s.down.length, s.down[0].name, s.down[0].items], [200, 1, 'cargo-landing-pad', 300]);
+  assert.deepEqual([s.plates, s.carbon, s.down.length, s.down[0].name, s.down[0].items], [200, 3, 1, 'cargo-landing-pad', 300]);
   const got = await call('take_from', { name: 'cargo-landing-pad', x: s.down[0].x, y: s.down[0].y, item: 'iron-plate', count: 0 });
   assert.equal(got.ok, true, got.reason);
   assert.deepEqual(got.taken, { 'iron-plate': 300 });
 });
 
 test('a hub with cargo bays scrolls: a stack below the window is found', { timeout: 200_000 }, async () => {
-  await setup([['iron-plate', 100, 120], ['space-science-pack', 200, 1]], { bays: 5 });
-  await drop({ dry_run: true });
+  await setup([['iron-plate', 100, 350], ['space-science-pack', 200, 1]], { bays: 20 });
   const s = await server();
-  assert.ok(s.size >= 150, `size ${s.size}`);
+  assert.ok(s.size > 351, `size ${s.size}`);
+  const real = p.wheel.bind(p);
+  let wheeled = 0;
+  (p as any).wheel = (n: number) => { wheeled++; return real(n); };
   const r = await drop({ item: 'space-science-pack' });
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(r.sent, { 'space-science-pack': 200 });
   assert.equal(r.note, undefined);
-  assert.equal((await landed()).plates, 12000);
+  assert.ok(wheeled > 0, 'the list was scrolled');
+  delete (p as any).wheel;
+  assert.equal((await landed()).plates, 35000);
 });
 
 test('an item the hub lacks is refused with what it holds, and a stop leaves the plain game view', { timeout: 120_000 }, async () => {
@@ -123,11 +127,12 @@ test('an item the hub lacks is refused with what it holds, and a stop leaves the
   assert.match(r.reason, /no coal in the hub of Ramon over nauvis: .*holds 40 metallic-asteroid-chunk/);
   await plain();
   const stop = new AbortController();
-  const watch = setInterval(() => { void readTree(p.bridge, p.window.pxPerPt).then((t) => { if (t && hubSlots(t, 59, 10)) setTimeout(() => stop.abort(), 800); }); }, 50);
+  const watch = setInterval(() => { void readTree(p.bridge, p.window.pxPerPt).then((t) => { if (t && hubSlots(t, 59)) setTimeout(() => stop.abort(), 800); }); }, 50);
   try {
     const x = await drop({ item: METAL }, [stop.signal]);
     assert.equal(x.ok, false);
     assert.equal(x.left_open, undefined);
+    assert.equal(x.hub[METAL] ?? 0, 40 - x.sent[METAL]);
   } finally { clearInterval(watch); }
   await plain();
 });
