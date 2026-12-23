@@ -33,6 +33,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     pickItem: async () => ({ ok: true, count: 5 }),
     place: async () => ({ ok: true, entity: { name: 'stone-furnace' } }),
     craft: async () => ({ ok: true, queued: 1 }),
+    cancelCraft: async () => ({ ok: true, cancelled: 1, left: 0, back: { 'iron-plate': 2 } }),
     chat: async () => ({ ok: true }),
     openMap: async () => ({ ok: true, render_mode: 'chart' }),
     closeMap: async () => ({ ok: true }),

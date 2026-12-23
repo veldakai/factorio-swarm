@@ -14,7 +14,7 @@ test('the default registry lists the tool set in a fixed order, with strict-read
   const specs = defaultTools().specs();
   assert.deepEqual(specs.map((s) => s.name), [
     'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research',
-    'walk_to', 'mine', 'gather', 'pick_item', 'place', 'rotate', 'pick_up_entity', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'upgrade', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'setup_power', 'fix_power', 'craft', 'chat', 'open_map', 'close_map', 'close_gui',
+    'walk_to', 'mine', 'gather', 'pick_item', 'place', 'rotate', 'pick_up_entity', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'upgrade', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'setup_power', 'fix_power', 'craft', 'cancel_craft', 'chat', 'open_map', 'close_map', 'close_gui',
     'open_entity', 'read_opened', 'insert_into', 'take_from', 'pick_from_slot', 'put_in_slot', 'refuel_round',
     'look_technologies', 'start_research', 'set_recipe', 'feed_lab', 'look_production', 'gap_report', 'wait_until', 'finish_task', 'look_shore', 'look_threats', 'fight', 'clear_nest', 'look_by_hand', 'gear_up', 'repair_area', 'launch_rocket']);
   for (const s of specs) {
@@ -769,4 +769,16 @@ test('gather: a chest the agent saw with enough of it is offered first; too litt
   const r = await gatherTool().run({ looks: { memory, changed: () => {} } } as unknown as Hands, { resource: 'stone', count: 25 });
   assert.equal(r.ok, false);
   assert.match(String((r as { reason?: string }).reason), /you saw 100 stone in the iron-chest at -47\.5, 51\.5 \(0 s ago\)\. take_from there/);
+});
+
+test('craft queue: look_crafting says when each entry is ready, place says a queued item is not lost, cancel_craft passes count 0 as all', async () => {
+  const q = async () => ({ ok: true, value: [{ recipe: 'rocket-silo', count: 1, ready_in: 100 }], tick: 1, ageTicks: 600, remembered: true });
+  const f = fakeHands({ place: async () => ({ ok: false, reason: 'not in inventory' }) }, { crafting: q });
+  assert.deepEqual((await run('look_crafting', f.hands)).queue, [{ recipe: 'rocket-silo', count: 1, ready_in_seconds: 90 }]); // 10 s old
+  const p = await run('place', f.hands, { item: 'rocket-silo', x: 3, y: 3, direction: '' });
+  assert.equal(p.reason, 'not in inventory yet: 1 rocket silo already in the crafting queue, ready in about 100 s: wait for it, its ingredients are there, not lost');
+  assert.equal((await run('place', f.hands, { item: 'steam-engine', x: 3, y: 3, direction: '' })).reason, 'not in inventory');
+  await run('cancel_craft', f.hands, { recipe: 'rocket-silo', count: 0 });
+  await run('cancel_craft', f.hands, { recipe: 'rocket-silo', count: 3 });
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'cancelCraft').map((c) => c.slice(1)), [['rocket-silo', 'all'], ['rocket-silo', 3]]);
 });

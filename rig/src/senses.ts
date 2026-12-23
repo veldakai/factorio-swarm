@@ -30,7 +30,7 @@ export type SelfState = {
   inventory: Item[];
   guns: Item[]; // the weapon slots at the bottom left of the HUD (first row)
   ammo: Item[]; // the ammunition slots beside them (second row): crafted ammunition lands here while a gun is carried
-  crafting: { recipe: string; count: number }[];
+  crafting: { recipe: string; count: number; ready_in?: number; prerequisite?: boolean }[]; // prerequisite: an intermediate of a later entry. ready_in: seconds of hand crafting until this entry is done
   research: { name: string; progress: number } | null;
 };
 
@@ -91,7 +91,14 @@ local sel = P.selected
 local inv = P.get_main_inventory()
 local q = {}
 if c then -- without a character (just joined, dead, remote view) reading the queue throws "No manual crafter"
-  for _, it in ipairs(P.crafting_queue or {}) do q[#q+1] = {recipe = it.recipe, count = it.count} end
+  -- seconds until each entry is done: the craft time the panel shows at this hand's speed, less the progress drawn on the first slot
+  local speed = 1 + P.force.manual_crafting_speed_modifier + P.character_crafting_speed_modifier
+  local t = 0
+  for i, it in ipairs(P.crafting_queue or {}) do
+    local each = prototypes.recipe[it.recipe].energy / speed
+    t = t + it.count * each - (i == 1 and P.crafting_queue_progress * each or 0)
+    q[#q+1] = {recipe = it.recipe, count = it.count, ready_in = t, prerequisite = it.prerequisite or nil}
+  end
 end
 local r = P.force.current_research
 local m = P.mining_state

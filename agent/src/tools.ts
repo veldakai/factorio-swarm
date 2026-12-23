@@ -22,6 +22,7 @@ import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildGhostsTool, offTheDrawing, rememberGhosts } from './ghosts-tool.ts';
 import { fightTool } from './fight-tool.ts';
 import { gearUp, gearHandsOf, CRAFT_WAIT_MS } from '../../rig/src/routines/gear-up.ts';
+import { queuedNote } from '../../rig/src/craft-queue.ts';
 import type { Player as GearPlayer } from '../../rig/src/player.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
@@ -57,7 +58,7 @@ import { noteWorms } from '../../rig/src/refuge.ts';
 /** The primitives tools use. The real Player satisfies it; tests pass a fake. */
 /** The raw input operations. Tools do not get them: a routine that needs one asks for a named capability (gatherHands, buildHands, powerHands, planHands in hands-guard.ts). */
 export type RawOps = 'call' | 'hover' | 'select' | 'tap' | 'seq' | 'until' | 'bridge';
-type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
+type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | 'place' | 'craft' | 'cancelCraft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
   | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'stashInto' | 'releaseAll'
   | 'rotateEntity' | 'replaceEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'name' | 'window' | 'clearCursor'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
@@ -481,12 +482,14 @@ export const lookPatchRichness: Tool = {
 
 export const lookCrafting: Tool = {
   name: 'look_crafting',
-  description: 'Look at the crafting queue shown on the HUD in game view (leaves the map first). Prefer it to see whether hand crafting has finished. Returns the queue and its age.',
+  description: 'Look at the crafting queue shown on the HUD in game view (leaves the map first). Prefer it to see whether hand crafting has finished. Returns the queue (each entry with the seconds until it is ready) and its age.',
   input_schema: schema({ refresh }, []),
   async run(h, i) {
-    return seen(await h.looks.crafting({ refresh: i.refresh as boolean | undefined }), (v) => {
+    const q = await h.looks.crafting({ refresh: i.refresh as boolean | undefined });
+    const age = q.ok ? q.ageTicks / 60 : 0; // a remembered queue has run on since
+    return seen(q, (v) => {
       const f = first(v, 20);
-      return { queue: f.list, queue_omitted: f.omitted };
+      return { queue: f.list.map(({ ready_in, prerequisite: _, ...e }) => (ready_in === undefined ? e : { ...e, ready_in_seconds: Math.max(0, Math.ceil(ready_in - age)) })), queue_omitted: f.omitted };
     });
   },
 };
@@ -797,7 +800,7 @@ export const place: Tool = changing({
     i = { ...i, direction: i.direction || undefined };
     const raw = rawDirection(String(i.item), i);
     if ('reason' in raw) return { ok: false, reason: raw.reason };
-    const act = () => placeMakingRoom(h, i.item as string, pos, raw.direction);
+    const act = async () => stillQueued(h, i.item as string, await placeMakingRoom(h, i.item as string, pos, raw.direction));
     if (isInserter(i.item)) return carried(await act(), i.carries as string);
     if (!BELTLIKE.test(String(i.item))) return withOpening(h, await act(), String(i.item), pos, (i.direction ?? 'north') as (typeof DIRS)[number]);
     const dir = i.direction as BeltChange['dir'] | undefined;
@@ -1508,7 +1511,8 @@ export const craft: Tool = changing({
   name: 'craft',
   description:
     'Hand-craft an item from your inventory (opens the character screen, searches the recipe and clicks it). Crafting continues in the background; ' +
-    'use look_crafting and look_inventory to see when it is finished. A failure says why: the technology a recipe needs, or what is short counting the intermediates the game crafts for you (an inserter needs a circuit, a gear and a plate: plates are counted), or why the queue did not take it (a wrong item the click queued is cancelled in the queue for you, or named when it could not be).',
+    'use look_crafting and look_inventory to see when it is finished. A failure says why: the technology a recipe needs, or what is short counting the intermediates the game crafts for you (an inserter needs a circuit, a gear and a plate: plates are counted), or why the queue did not take it (a wrong item the click queued is cancelled in the queue for you, or named when it could not be). ' +
+    'The queue runs in order: the result says in ready_in_seconds when this craft is done, and a note says what stands in front or that a long craft holds up everything queued after it. What is queued is not lost: cancel_craft takes it out.',
   input_schema: schema({ recipe: { type: 'string', description: 'Recipe name, for example "iron-gear-wheel".' }, count: bounded({ type: 'integer', description: 'How many. Default 1.' }, 1, 100) }, ['recipe']),
   run: async (h, i) => {
     const r = await h.craft(i.recipe as string, i.count as number | undefined);
@@ -1608,6 +1612,26 @@ export const readOpened: Tool = {
     return o ? { ok: true, opened: openedOut(o) } : { ok: false, reason: 'no entity window open' };
   },
 };
+
+export const cancelCraft: Tool = changing({
+  name: 'cancel_craft',
+  description:
+    'Take crafts out of the crafting queue by clicking the entry, when something queued earlier holds up what you need now or was queued by mistake. ' +
+    'A craft that needs the cancelled item as an ingredient goes with it. Gives the number cancelled, what is left of it, what is still queued and what came back to your bag (the ingredients).',
+  input_schema: schema({ recipe: { type: 'string', description: 'The queued recipe, for example "copper-cable".' }, count: { type: 'integer', description: 'How many to cancel; 0 for all of them.' } }),
+  run: async (h, i) => (await h.cancelCraft(i.recipe as string, (i.count as number) > 0 ? (i.count as number) : 'all')) as ToolResult,
+}, ['inventory', 'crafting']);
+
+/** A 'not in inventory' of place says when the item still stands in the crafting queue. */
+async function stillQueued(h: Hands, item: string, r: ToolResult): Promise<ToolResult> {
+  if (r.ok || r.reason !== 'not in inventory') return r;
+  try {
+    const q = await h.looks.crafting({ refresh: true });
+    const note = q.ok ? queuedNote(q.value ?? [], item) : undefined;
+    if (note) return { ...r, reason: `not in inventory yet: ${note}` };
+  } catch { /* the plain reason stands */ }
+  return r;
+}
 
 /**
  * "not in inventory" for an item: when the crafting queue on the HUD still holds it, say so (and how to wait), because the bag only
@@ -2215,7 +2239,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   const told = (t: Tool): Tool => (!opts.waiter?.acted || ONLY_LOOKS.test(t.name) ? t : { ...t, run: (h, i, ctx) => { opts.waiter!.acted!(); return t.run(h, i, ctx); } });
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds), finishTask,
     lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)),
