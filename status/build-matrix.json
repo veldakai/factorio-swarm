@@ -887,14 +887,18 @@
           "title": "platform_build sets inserter filters on the platform",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "filters on inserters in platform_build, lab server pf1"
+          "note": "review platform-filter at ad1dbb15",
+          "loadable": true,
+          "loadableAt": "f79c18c8be082ba22cf092f6815e0230c8fc8289"
         },
         {
           "id": "space-pack-research",
           "title": "start_research accepts a pack made on a platform or lying in labs",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 8528017c"
+          "note": "reviewing 8528017c",
+          "loadable": true,
+          "loadableAt": "f79c18c8be082ba22cf092f6815e0230c8fc8289"
         },
         {
           "id": "safe-route-5",
@@ -908,7 +912,8 @@
           "title": "Any opened lab counts for the team; the refusal says what to do",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing efd99bec: lab record, refusal text, hover keeps packs"
+          "note": "reviewing efd99bec: lab record, refusal text, hover keeps packs",
+          "loadable": false
         }
       ]
     },
