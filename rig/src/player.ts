@@ -2609,10 +2609,10 @@ function standsFree(p: Pos, obs: { boxes: number[][]; water: number[][] }): bool
 /**
  * Pinned start: searches in steps of 0.1 tile over spots free by the REAL collision boxes (no padding), starting
  * from 'from' (which may overlap a box slightly), for the nearest spot that 'wanted' accepts. Returns waypoints to
- * it (empty when from itself is wanted), or null when enclosed: no wanted spot within 4 tiles.
+ * it (empty when from itself is wanted), or null when enclosed: no wanted spot within R tiles.
  */
-function escapeSteps(from: Pos, obs: { boxes: number[][]; water: number[][] }, wanted: (p: Pos) => boolean): Pos[] | null {
-  const S = 0.1, R = 4;
+function escapeSteps(from: Pos, obs: { boxes: number[][]; water: number[][] }, wanted: (p: Pos) => boolean, R = 4): Pos[] | null {
+  const S = 0.1;
   const near = { boxes: obs.boxes.filter(([ax, ay, bx, by]) => ax - HALF < from.x + R && bx + HALF > from.x - R && ay - HALF < from.y + R && by + HALF > from.y - R),
     water: obs.water.filter(([x, y]) => x - HALF < from.x + R && x + 1 + HALF > from.x - R && y - HALF < from.y + R && y + 1 + HALF > from.y - R) };
   const n = Math.ceil((2 * R) / S) + 1, at = (i: number, j: number) => ({ x: from.x - R + i * S, y: from.y - R + j * S });
@@ -2694,7 +2694,7 @@ export function planPath(from: Pos, target: Pos, tolerance: number,
   const [si, sj] = cell(from);
   if (si < 0 || sj < 0 || si >= n || sj >= n) return null;
   blocked[sj * n + si] = 0; // we are standing here
-  const search = (tgt: Pos, tol: number, wantCell?: (p: Pos) => boolean) => {
+  const search = (tgt: Pos, tol: number, wantCell?: (p: Pos) => boolean, s = sj * n + si) => {
     const g = new Float64Array(n * n).fill(Infinity), prev = new Int32Array(n * n).fill(-1);
     const open: [number, number][] = []; // [f, index]; small binary heap
     const push = (f: number, k: number) => {
@@ -2715,8 +2715,7 @@ export function planPath(from: Pos, target: Pos, tolerance: number,
       return top;
     };
     const h = (i: number, j: number) => Math.max(0, dist(mid(i, j), tgt) - tol);
-    const s = sj * n + si;
-    g[s] = 0; push(h(si, sj), s);
+    g[s] = 0; push(h(s % n, Math.floor(s / n)), s);
     let goal = -1;
     while (open.length) {
       const [, k] = pop();
@@ -2734,13 +2733,18 @@ export function planPath(from: Pos, target: Pos, tolerance: number,
     return { goal, g, prev };
   };
   let found = search(target, tolerance), end: Pos | null = null, via: Pos[] = [];
+  const index = (p: Pos) => { const [i, j] = cell(p); return i >= 0 && j >= 0 && i < n && j < n ? j * n + i : -1; };
+  // A gap narrower than the grid can see (beside a pole between two engines) may run farther than the usual 4 tiles:
+  // the last try, with the real half width, follows it up to 10.
+  const escape = (p: Pos, wanted: (p: Pos) => boolean) => escapeSteps(p, obs, wanted) ?? (M < 0.25 ? escapeSteps(p, obs, wanted, 10) : null);
   if (found.goal < 0) {
     // The target may sit inside a padded margin yet be free by the real boxes: plan to the nearest real spot (within the
     // tolerance or 1.5 tiles) and say how far from the target the walk ends.
     const spot = nearestStandable(target, Math.max(tolerance, 1.5), obs);
     if (spot) {
-      // the way from the spot out to the nearest grid cell the margins leave free (fine steps by the real boxes), then A* to that cell
-      const lead = escapeSteps(spot, obs, (p) => { const [i, j] = cell(p); return i >= 0 && j >= 0 && i < n && j < n && !blocked[j * n + i]; });
+      // the way from the spot out to the nearest grid cell the start reaches (fine steps by the real boxes), then A* to that cell
+      const reached = found.g;
+      const lead = escape(spot, (p) => { const k = index(p); return k >= 0 && reached[k] !== Infinity; });
       if (lead && lead.length) {
         const e = lead[lead.length - 1], [ei, ej] = cell(e);
         const alt = search(e, 0.4, (p) => { const [i, j] = cell(p); return i === ei && j === ej; });
@@ -2759,11 +2763,15 @@ export function planPath(from: Pos, target: Pos, tolerance: number,
   if (found.goal < 0) {
     if (escaped) return null;
     // Pinned or in a pocket: the way out needs a gap the margins closed. Step to the nearest spot, free by the real boxes,
-    // outside the area this start reaches, then plan from there.
+    // outside the area this start reaches and with a way on to the target, then plan from there.
     const reached = found.g;
-    const esc = escapeSteps(from, obs, (p) => {
-      const [i, j] = cell(p);
-      return i >= 0 && j >= 0 && i < n && j < n && !blocked[j * n + i] && reached[j * n + i] === Infinity;
+    const esc = escape(from, (p) => {
+      const k = index(p);
+      if (k < 0 || blocked[k] || reached[k] !== Infinity) return false;
+      const on = search(target, Math.max(tolerance, 1.5), undefined, k);
+      if (on.goal >= 0) return true;
+      on.g.forEach((g, c) => { if (g !== Infinity) reached[c] = g; }); // a dead end too: not tried again
+      return false;
     });
     if (!esc || !esc.length) return null;
     const rest = planPath(esc[esc.length - 1], target, tolerance, obs, center, radius, margin, true, miss);
