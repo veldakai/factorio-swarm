@@ -82,6 +82,25 @@ test('a job nobody carries out: at most 12 openings of the screen', async (ctx) 
   assert.ok(g.looks >= 2 && g.looks <= HOUR / LOOK_MS, String(g.looks));
 });
 
+test('a new process reads the switch from the board: nothing is put first again within 10 minutes', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'team-'));
+  let t = 1_000_000, looks = 0;
+  try {
+    await new Board(dir, { now: () => t }).putResearchFirst('juno', ['a'], 'military-3');
+    const board = new Board(dir, { now: () => t });
+    const current = { name: 'military-3', progress: 0.1 };
+    const duty = researchDuty({
+      now: () => t, glance: async () => current, goals: async () => [], packs: async () => [RED], rates: async () => made, labs: async () => LABS,
+      view: async () => { looks++; return { current, queue: ['military-3', 'a'], researched: [], by_action: [], available: [tech('military-3', 2000, MIL), tech('a', 300, RED)] }; },
+      switches: { read: () => board.researchSwitch(), turn: (k, ms) => board.researchTurn(k, ms), put: (to, behind) => board.putResearchFirst('mira', to, behind) },
+    });
+    const jobs: string[] = [];
+    for (; t < 1_000_000 + 9 * 60_000; t += STEP) { const j = await duty.job(); if (j) jobs.push(j); }
+    assert.deepEqual(jobs, []);
+    assert.ok(looks <= 2, String(looks));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a pack flows from its share on; the labs\' supply stands in when it covers the topic', () => {
   const t = tech('x', 100, RED), least = SHARE * LABS * 60 / 30;
   assert.equal(fed(t, { [RED]: least }, LABS, {}, []), true);
