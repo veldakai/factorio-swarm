@@ -4,7 +4,7 @@
 import { costUsd, type Budget } from './budget.ts';
 import { textOf, toolUses, toModelError, type Block, type Message, type Model, type ModelErrorKind, type ModelResponse, type ToolUseBlock } from './model.ts';
 import { FINISH_TOOL, validateInput, type Hands, type Tool, type ToolRegistry, type ToolResult } from './tools.ts';
-import { Cancelled, STOP_WORDS, runningSignal, stopReason, stoppable, type StopClock, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
+import { Cancelled, STOP_WORDS, endingSoon, runningSignal, stopReason, stoppable, type StopClock, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
 import { requestHash, type Span, type Tracer } from './trace.ts';
 import type { Defence } from './self-defence.ts';
 
@@ -12,7 +12,7 @@ import type { Defence } from './self-defence.ts';
  * task_limit: the task used up its time; tool_timeout: one tool (or the upkeep before a step) did not finish; model_down: the model gave no usable
  * answer, which may pass; model_error: an error no wait cures (credentials, billing, a bad request).
  */
-export type StopCause = 'budget' | 'max_steps' | 'task_limit' | 'tool_timeout' | 'refusal' | 'model_down' | 'model_error' | 'interrupted';
+export type StopCause = 'budget' | 'max_steps' | 'task_limit' | 'tool_timeout' | 'refusal' | 'model_down' | 'model_error' | 'interrupted' | 'order';
 
 /** What the operator declared with finish_task. */
 export type FinishClaim = { status: 'done' | 'blocked'; reason: string };
@@ -46,6 +46,8 @@ export type RunTaskOptions = {
   resume?: Message[];
   /** Playbooks in the system prompt, as name@version#hash; recorded on the task span. */
   playbooks?: string[];
+  /** Asked before every step and while a tool runs (agent/src/order-watch.ts): a line means the task ends, with that line as its detail. */
+  ordered?: () => Promise<string | undefined>;
   /** Called before every step (after the budget check). A returned text goes to the model as a user message: heard chat, for example. Never throws into the run. */
   beforeStep?: (signal: AbortSignal) => Promise<string | undefined>;
   /** For tools marked nearOnly: made anew for each call, true when an enemy is close or the body was hit. Absent: such a tool is stopped like any other. */
@@ -167,11 +169,11 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
   const task = o.tracer.startSpan('task', { attributes: { 'swarm.agent': o.agent, 'swarm.goal': o.goal, 'swarm.max_steps': o.maxSteps, 'swarm.playbooks': o.playbooks ?? [] } });
   const finish = (out: Outcome): Outcome => {
     // A task that used all its steps is capped, which is not an error: its status stays unset.
-    const capped = out.kind === 'stopped' && out.reason === 'max_steps';
+    const capped = out.kind === 'stopped' && out.reason === 'max_steps', ordered = out.kind === 'stopped' && out.reason === 'order';
     task.setAttributes({ 'swarm.outcome': capped ? 'capped' : out.kind, 'swarm.steps': steps, 'swarm.cost_usd': cost });
     if (out.kind === 'stopped') {
       task.setAttributes({ 'swarm.stop_reason': out.reason, 'swarm.stop_detail': out.detail });
-      if (!capped) task.setStatus('ERROR', `${out.reason}: ${out.detail}`);
+      if (!capped && !ordered) task.setStatus('ERROR', `${out.reason}: ${out.detail}`);
     } else {
       if (out.claim) task.setAttributes({ 'swarm.claim_status': out.claim.status, 'swarm.claim_reason': out.claim.reason.slice(0, 500) });
       task.setStatus('OK');
@@ -185,6 +187,8 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
   for (;;) {
     const halted = stopReason((o.hands as StopHands).stopSignal) ?? stopReason(runningSignal()); // the process is stopping, or the call this task runs in
     if (halted) return stop('interrupted', STOP_WORDS[halted]);
+    const order = await o.ordered?.();
+    if (order) return stop('order', order);
     if (left() <= 0) return overTime();
     if (steps >= o.maxSteps) return stop('max_steps', `reached ${o.maxSteps} steps`);
     const b = o.budget.check();
@@ -362,6 +366,8 @@ export function toolLimitMs(o: Pick<RunTaskOptions, 'tools'>, call: Pick<ToolUse
 const FIGHTS = new Set(['fight', 'clear_nest']);
 /** An attack does not end these: the fight itself, one short line, and a claim that moves nothing. */
 const NOT_INTERRUPTED = new Set(['fight', 'clear_nest', 'chat', FINISH_TOOL]);
+/** Tools that place things: a change of orders does not cut them, it asks them to end at their next safe point (rig/src/cancel.ts endWanted). */
+const PLACES = new Set(['place', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'upgrade', 'setup_power', 'fix_power', 'rotate', 'pick_up_entity']);
 
 export type ToolCall = {
   result: ToolResult;
@@ -375,11 +381,20 @@ export type ToolCall = {
  * the tool's own watch (a chat line, a death). A stopped call's result says why (interrupted) and what was done; when this returns the
  * hands are free: no key held, no window open, nothing on the cursor, and the call can send nothing any more. Throws what the tool throws.
  */
-export async function callTool(tool: Tool, hands: Hands, input: Record<string, unknown>, o: { limitMs: number; signals?: AbortSignal[]; settleMs?: number; clock?: StopClock; defence?: Defence; meanwhile?: () => void; near?: RunTaskOptions['near'] }): Promise<ToolCall> {
-  const { defence, meanwhile, near, ...rest } = o, during = FIGHTS.has(tool.name) ? meanwhile : undefined, own = tool.watch?.(hands), guard = defence && !NOT_INTERRUPTED.has(tool.name) ? defence : undefined;
+export async function callTool(tool: Tool, hands: Hands, input: Record<string, unknown>, o: { limitMs: number; signals?: AbortSignal[]; settleMs?: number; clock?: StopClock; defence?: Defence; meanwhile?: () => void; near?: RunTaskOptions['near']; ordered?: RunTaskOptions['ordered'] }): Promise<ToolCall> {
+  const { defence, meanwhile, near, ordered, ...rest } = o, during = FIGHTS.has(tool.name) ? meanwhile : undefined, own = tool.watch?.(hands), guard = defence && !NOT_INTERRUPTED.has(tool.name) ? defence : undefined;
   const close = tool.nearOnly ? near?.() : undefined, alarm = close ?? (guard ? () => guard.alarm() : undefined);
-  const watch = own || alarm || during ? async (): Promise<StopReason | undefined> => { during?.(); return (await own?.()) ?? ((await alarm?.()) ? 'alarm' : undefined); } : undefined;
-  const c = await stoppable((signal) => tool.run(hands, input, { signal }), { ...rest, hands: hands as StopHands, ...(watch ? { watch } : {}) });
+  const order = NOT_INTERRUPTED.has(tool.name) ? undefined : ordered;
+  let endSoon = false;
+  const watch = own || alarm || during || order ? async (): Promise<StopReason | undefined> => {
+    during?.();
+    const why = (await own?.()) ?? ((await alarm?.()) ? 'alarm' as const : undefined);
+    if (why || !(await order?.())) return why;
+    if (!PLACES.has(tool.name)) return 'takeover';
+    endSoon = true;
+    return undefined;
+  } : undefined;
+  const c = await stoppable((signal) => endingSoon(() => endSoon, () => tool.run(hands, input, { signal })), { ...rest, hands: hands as StopHands, ...(watch ? { watch } : {}) });
   if (!c.why) {
     if ('error' in c) throw c.error;
     return { result: c.value!, heeded: true };
@@ -407,7 +422,7 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
     if (bad) result = { ok: false, reason: `bad arguments: ${bad}` };
     else {
       try {
-        const c = await callTool(tool, o.hands, call.input, { limitMs, clock, ...(o.defence ? { defence: o.defence } : {}), ...(o.duringFight ? { meanwhile: o.duringFight } : {}), ...(o.near ? { near: o.near } : {}) });
+        const c = await callTool(tool, o.hands, call.input, { limitMs, clock, ...(o.defence ? { defence: o.defence } : {}), ...(o.duringFight ? { meanwhile: o.duringFight } : {}), ...(o.near ? { near: o.near } : {}), ...(o.ordered ? { ordered: o.ordered } : {}) });
         if (c.why === 'alarm') await o.defence?.defend();
         if (c.why) span.setAttributes({ 'swarm.tool.interrupted': c.why });
         if (c.why === 'shutdown' || (c.why === 'timeout' && !c.heeded)) {

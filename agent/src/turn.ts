@@ -34,6 +34,8 @@ export type TaskHooks = {
   afterTool(tool: string): Promise<'stop' | void>;
   /** Called before each model step: the fuel upkeep rung. A line it returns is shown to the model. */
   beforeStep?(signal?: AbortSignal): Promise<string | undefined>;
+  /** A line means the orders changed and the task ends (agent/src/order-watch.ts). */
+  ordered?(): Promise<string | undefined>;
 };
 
 /** work, look, final and unblock are about a goal; the others fill a time without one. */
@@ -74,6 +76,7 @@ export type TurnOptions = {
   free?: { state: string; changed: boolean; streak: number };
   /** Whether a teammate took over the unit this turn works: the line that says so. */
   lost?: () => Promise<string | undefined>;
+  ordered?: () => Promise<string | undefined>;
 };
 
 export type TurnResult = { steps: number; messages: Message[] } & (
@@ -91,6 +94,8 @@ export type TurnResult = { steps: number; messages: Message[] } & (
   | { kind: 'lost'; why: string }
   /** Stay mode: the model did not answer or the hourly budget was spent, and the wait for it is over: no attempt, ask again. */
   | { kind: 'model_down' }
+  /** The owner's orders changed: no attempt, no claim; why is the line for the next task. */
+  | { kind: 'ordered'; why: string }
   /** The run cannot go on. In stay mode: no answer for MODEL_DOWN_MAX_MS, a model error at the first step of the process (credentials), no respawn, an interruption. Without stay also the spend cap, a refusal, any model error and a time limit. */
   | { kind: 'budget' | 'stopped'; reason: StopCause; detail: string }
   /** The run is over meanwhile. */
@@ -170,6 +175,7 @@ export class Turns {
     const askLost = async (): Promise<void> => { lostAt = Date.now(); try { lost ??= await o.lost?.(); } catch { /* no verdict either way: the next tool asks again */ } };
     this.inflight = 0;
     const out = await d.runOne(text, this.tracer, {
+      ...(o.ordered ? { ordered: o.ordered } : {}),
       beforeStep: async (signal) => {
         const held = this.reminder;
         this.reminder = undefined;
@@ -210,6 +216,7 @@ export class Turns {
     if (dead) return { kind: 'died', why: dead.why };
     if (out.kind === 'done') return out.claim ? { kind: 'claim', claim: out.claim } : { kind: 'done', text: out.text };
     const { reason, detail } = out;
+    if (reason === 'order') return { kind: 'ordered', why: detail };
     if (limit) return { kind: reason === 'tool_timeout' ? 'tool_timeout' : 'capped', reason, detail };
     if (d.stay) {
       if (reason === 'refusal') {

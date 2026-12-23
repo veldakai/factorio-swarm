@@ -6,7 +6,7 @@
 import { clickBox, clickable, facingAccepted, DEAD_PREFIX, type ClickBox, type Player } from '../player.ts';
 import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, nearby, obstacles, query, type Box, type Pos } from '../senses.ts';
-import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
+import { Cancelled, endWanted, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { BELTS, beltAhead, feedsSaid, groundOf, mark } from './belt-route.ts';
 import { beltsStood, brokenSaid, mendBelts, type Mend, type Stood } from './belt-guard.ts';
 import { boxAt, canPlace, centre, dirOf, isDir, NOT_CHARTED, laneIn, opposite, SWAPS, upgradeHint, overlaps, protos, sideNotes, snap, tileOf, vec, type BeltAt, type Dir, type Proto } from '../build.ts';
@@ -511,7 +511,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
     clear = {};
     mine = items.flatMap((i) => tilesUnder(i.box));
     stood = await beltsStood(h, mine);
-    const stop = () => (signal?.aborted ? 'interrupted' : now() > deadline ? 'time' : null);
+    const stop = () => (signal?.aborted || endWanted() ? 'interrupted' : now() > deadline ? 'time' : null);
     const gone = (r: { reason: string }) => r.reason.startsWith(DEAD_PREFIX) || r.reason === 'no character';
     for (let left = [...trees.values()]; left.length;) {
       const s = stop();
@@ -603,8 +603,10 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
           if (idle() >= IDLE_MS) { halt = halted(); break; }
         }
         const c = await h.clearCursor(); // the windows of the recipes need an empty hand
+        // Asked to end at a safe point (endWanted): the entry placed still gets its recipe.
+        const finishing = endWanted() && !signal?.aborted && (halt ?? 'interrupted') === 'interrupted';
         for (const i of tried) if (i.recipe && !why.has(i.index)) {
-          if (!c.ok || (halt ??= stop())) { bare = true; break; }
+          if (!c.ok || (!finishing && (halt ??= stop()))) { bare = true; break; }
           const r = await h.looks.setRecipe({ name: i.name, position: i.position }, i.recipe);
           if (!r.ok) why.set(i.index, `stands, but its recipe was not set: ${r.reason}`);
         }

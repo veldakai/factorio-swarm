@@ -17,6 +17,7 @@ import type { Attrs, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import type { Upkeep } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
+import { KnownOrders, orderWatch, urgentOrder } from './order-watch.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
 import { MAX_WAIT_MS, POLL_MS, Waiter, type Waited, type WaitOptions } from './wait.ts';
 import type { Focus, Job } from './filler.ts';
@@ -94,6 +95,10 @@ export type DriverOptions = {
   attack?: AttackWatch;
   /** What a human put first for this agent on the board (Board.orders), as text. */
   orders?: () => Promise<string[]>;
+  /** Every order posted for this agent, reported ones too (Board.posted): what the running task is checked against. Default: orders. */
+  posted?: () => Promise<string[]>;
+  /** Whether there is a fight or a fall-back: orders end no task meanwhile. */
+  fighting?: () => boolean;
   /** The task made for an order (its plan id) ended with finish_task (Board.orderTaskEnded). */
   orderEnded?: (id: string, claim: FinishClaim, text: string) => Promise<unknown>;
   /** SIGINT or SIGTERM of the process: the driver writes one last evaluate span and ends the run as stopped (interrupted). */
@@ -351,8 +356,12 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   if (o.signal?.aborted) onAbort(); else o.signal?.addEventListener('abort', onAbort, { once: true });
   const drop = () => { o.signal?.removeEventListener('abort', onAbort); o.filler?.setFocus(undefined); o.filler?.setJobs?.(undefined); };
   /** A model turn (turn.ts). After a result with which the run cannot go on it ends here, the same for every kind of turn. */
-  const modelTurn = async (kind: TurnKind, text: string, opts: TurnOptions = {}): Promise<TurnResult> => {
-    const r = await turns.modelTurn(kind, text, opts);
+  const modelTurn = async (kind: TurnKind, text: string, opts: TurnOptions & { /** The order this task is for ("ID: text"). */ order?: string } = {}): Promise<TurnResult> => {
+    const posted = o.posted ?? o.orders, note = orderNote, { order: own, ...rest } = opts;
+    orderNote = undefined;
+    const r = await turns.modelTurn(kind, note ? `${note}\n${text}` : text, { ...rest, ...(posted ? { ordered: orderWatch({ posted, known: knownOrders, ...(own ? { own } : {}), ...(o.fighting ? { fighting: o.fighting } : {}) }) } : {}) });
+    if (r.kind === 'ordered') orderNote = r.why;
+    else if (note && !r.steps) orderNote = note; // the model was not called: still to be said
     taskEnded = true;
     if (r.kind === 'budget' || r.kind === 'stopped') {
       await check();
@@ -361,6 +370,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return r;
   };
   let taskEnded = false; // a task ended since the last one made for an order
+  const knownOrders = new KnownOrders(); // this run
+  let orderNote: string | undefined; // why the last task was ended by the orders: the first line of the next one
   const orderTurns = new Map<string, { n: number; until?: number }>(); // per order text, this run (not kept over a restart)
   const finalGoal: Goal = { id: FINAL, title: 'Final check', kind: 'task' };
   const finalText = (knownList: string[]) => [
@@ -525,7 +536,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const ordersSeen = new Set<string>(); // orders that stood in a prompt of this run
   /** An order no prompt has carried yet: in stay mode it ends a stand and gets a turn at once. */
   const newOrder = async (): Promise<boolean> => !!o.stay && (await orderTexts()).some((x) => !ordersSeen.has(x));
-  const firstJobs = async (): Promise<string[]> => (await orderTexts()).map((x) => (ordersSeen.add(x), x)).map((x) => `Your FIRST job, before your goal, from the owner's side: ${JSON.stringify(x)}. Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
+  const firstJobs = async (): Promise<string[]> => (await orderTexts()).map((x) => (ordersSeen.add(x), knownOrders.add(x), x)).map((x) => `Your FIRST job, before your goal, from the owner's side: ${JSON.stringify(x)}. Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
   const openDuties = async (withFirst = true): Promise<string[]> => { const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
@@ -723,12 +734,14 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const tried = (x: string): number => orderTurns.get(x)?.n ?? 0;
     for (const [x, s] of orderTurns) if (s.until !== undefined && tick >= s.until) orderTurns.delete(x);
     const text = (await orderTexts()).filter((x) => orderTurns.get(x)?.until === undefined && (taskEnded || (!!o.stay && !tried(x))))
-      .sort((x, y) => tried(x) - tried(y))[0];
+      .sort((x, y) => tried(x) - tried(y) || Number(urgentOrder(y)) - Number(urgentOrder(x)))[0];
     if (!text) return false;
     const id = text.split(':')[0]!;
     ordersSeen.add(text);
+    knownOrders.add(text);
     const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}. When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for: it stays open.`, ...await openDuties(false)].join('\n'),
-      { attributes: { 'swarm.order': id } });
+      { attributes: { 'swarm.order': id }, order: text });
+    if (r.kind === 'ordered') { if (!killed) await check(); return true; } // ended by the orders: no try
     taskEnded = false;
     const n = tried(text) + 1;
     orderTurns.set(text, { n, ...(n >= MAX_ORDER_TURNS ? { until: await gameTick() + ORDER_REST_TICKS } : {}) });
@@ -957,7 +970,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         ...(from && !final ? { lost: () => o.team!.lostTo(from) } : {}) });
       inHand = undefined;
       if (killed) continue;
-      if (r.kind === 'lost' || r.kind === 'died' || r.kind === 'model_down') { // no attempt, no verdict for the goal
+      if (r.kind === 'lost' || r.kind === 'died' || r.kind === 'model_down' || r.kind === 'ordered') { // no attempt, no verdict for the goal
         if (looking) lookTurns.set(goal.id, Math.max(0, (lookTurns.get(goal.id) ?? 1) - 1));
         await check();
         if (r.kind === 'lost') { // the unit is another agent's now

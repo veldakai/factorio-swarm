@@ -1025,9 +1025,25 @@ export class Board {
     return this.withLock((s) => { if (s.goalTold === name) return false; s.goalTold = name; return true; });
   }
 
+  private peeked?: { key: string; plans: Plan[] };
+  /** The plans, read without the lock and without a write (the file is replaced whole), and parsed only when it changed: cheap enough to ask twice a second. */
+  private peek(): Plan[] {
+    const file = path.join(this.dir, 'board.json');
+    const st = fs.statSync(file, { throwIfNoEntry: false });
+    if (!st) return [];
+    const key = `${st.ino}:${st.mtimeMs}:${st.size}`;
+    if (this.peeked?.key !== key) this.peeked = { key, plans: (JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<State>).plans ?? [] };
+    return this.peeked.plans;
+  }
+
   /** What a human posted for this agent to do first: plans that begin with "NOW name:" (or "NOW:" for all). Only the command line posts as a human. */
   async orders(agent: string): Promise<Plan[]> {
-    return (await this.plans()).filter(orderFor(agent));
+    return this.peek().filter(orderFor(agent));
+  }
+
+  /** All NOW orders posted for this agent, also reported ones: one that is gone from here was withdrawn or changed. */
+  async posted(agent: string): Promise<Plan[]> {
+    return this.peek().filter((p) => { const to = orderOf(p); return to !== undefined && (!to || to === agent); });
   }
 
   /**
