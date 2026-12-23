@@ -568,7 +568,9 @@
           "title": "Build on a space platform from the ground",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of landing 51d9829..c919fbd"
+          "note": "review of landing 51d9829..c919fbd",
+          "loadable": true,
+          "loadableAt": "d4a8123da88beab2c8497c2b59363bdfc6e9c755"
         },
         {
           "id": "lead-tools",
@@ -752,7 +754,21 @@
           "title": "An interrupted filter change leaves the inserter as it was",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "undo of an interrupted filter change works live; limit_chest next (the first line named the agent rig-builder by mistake)"
+          "note": "reviewing undo of set_filter and limit_chest, live alarms"
+        },
+        {
+          "id": "magazine-quarter",
+          "title": "An empty gun is never refused by a well filled feeding chest",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "quarter limit ignored for an empty gun"
+        },
+        {
+          "id": "set-filter-3",
+          "title": "The filter undo also works with quality researched",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "baseline live with quality on, then the wait (the line before named the agent rig-builder by mistake)"
         }
       ]
     },
