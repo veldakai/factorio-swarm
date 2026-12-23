@@ -16,7 +16,7 @@ export const PLATFORM_SECONDS = 170;
 export const FOUNDATION = 'space-platform-foundation';
 /** How long a look into the hub is remembered. */
 export const STOCK_SECONDS = 20;
-const seen = new WeakMap<object, Map<string, { at: number; stock: Record<string, number> }>>();
+const seen = new WeakMap<object, Map<string, look.Hub & { at: number }>>();
 /** One rocket lifts one ton (grams). */
 const ROCKET_GRAMS = 1_000_000;
 const DIRECTIONS = { north: 0, east: 4, south: 8, west: 12 } as const;
@@ -140,12 +140,13 @@ export function fitZoom(maxX: number, maxY: number, window: { w: number; h: numb
 }
 
 export type BuildHands = ViewHands & Pick<Player, 'type' | 'zoom'>;
-export type BuildOptions = { platform?: string; entities?: Entry[]; dryRun?: boolean };
+/** fresh: look into the hub now, not at what was seen a moment ago. */
+export type BuildOptions = { platform?: string; entities?: Entry[]; dryRun?: boolean; fresh?: boolean };
 export type BuildResult = ViewResult & {
   line?: string;
   foundation?: { tiles: number; ghosts: number; from: [number, number]; to: [number, number] };
   stands?: string[]; ghosts?: string[]; not_placed?: string[]; stock?: Record<string, number>; stock_seen_seconds_ago?: number;
-  needs?: Record<string, number>; send?: Send[]; launches?: number; problems?: string[];
+  slots?: look.Slots; needs?: Record<string, number>; send?: Send[]; launches?: number; problems?: string[];
   placed?: number;
 };
 
@@ -160,17 +161,18 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
 
   /** The hub's stock: hover the hub and read what it shows, or what was seen there a moment ago. */
   const stockOf = async (surface: string, hub: Pos): Promise<Record<string, number>> => {
-    const memory = seen.get(h.bridge) ?? new Map<string, { at: number; stock: Record<string, number> }>();
+    const memory = seen.get(h.bridge) ?? new Map<string, look.Hub & { at: number }>();
     seen.set(h.bridge, memory);
     let known = memory.get(surface);
-    if (!known || Date.now() - known.at > STOCK_SECONDS * 1000) {
+    if (o.fresh || !known || Date.now() - known.at > STOCK_SECONDS * 1000) {
       await emptyHand();
       await h.moveMouse(await pointOf(hub));
       const got = await until(() => look.readStock(h), (v) => v !== null, 1500);
-      const stock = got.value ?? refuse('the hub could not be looked into (the cursor did not select it). Next: call again; when it stays so, tell a person');
-      memory.set(surface, known = { at: Date.now(), stock });
+      const hubSeen = got.value ?? refuse('the hub could not be looked into (the cursor did not select it). Next: call again; when it stays so, tell a person');
+      memory.set(surface, known = { at: Date.now(), ...hubSeen });
     }
     res.stock_seen_seconds_ago = Math.round((Date.now() - known.at) / 1000);
+    res.slots = known.slots;
     return known.stock;
   };
 
@@ -323,6 +325,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const open = left.length + bare, again = 'call platform_build again with the same entities and dry_run false';
     const noRecipe = unset.length ? `recipe not set yet: ${unset.slice(0, 8).join(', ')}` : '';
     if (noRecipe) res.line += `, ${unset.length} without their recipe`;
+    if (res.slots) res.line += `; ${look.hubLine(res.slots, stock)}`;
     res.next = res.send.length
       ? `still to be launched: ${res.send.map((x) => `${x.count} ${x.item} (${x.rockets} rocket${x.rockets > 1 ? 's' : ''})`).join(', ')}. launch_rocket, target ${res.platform}, that cargo, count 0 (takes what your bag has, one ton a rocket); after it arrives ${open || noRecipe ? again : 'the hub builds the ghosts'}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
       : open ? `${open} parts of the plan are not placed yet: ${again}${noRecipe ? `. Open too, ${noRecipe}` : ''}`

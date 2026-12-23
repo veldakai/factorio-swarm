@@ -6,6 +6,8 @@ import * as senses from '../senses.ts';
 import { centre, destinationRows, newPlatformButton, readTree, siloButtons, type Tree } from '../layout.ts';
 import { totals, type Opened } from '../machines.ts';
 import { Cancelled, type StopReason } from '../cancel.ts';
+import { platformBuild, type BuildHands } from './platform-build.ts';
+import { hubFull } from './platform-look.ts';
 import type { Player } from '../player.ts';
 import type { Entity, Pos } from '../senses.ts';
 
@@ -41,7 +43,7 @@ export type SiloState = {
 export type Platform = { index: number; name: string; location: string | null; state: string; hub: boolean };
 export type Platforms = { here: string | null; list: Platform[] };
 
-export type LaunchHands = Pick<Player, 'self' | 'nearby' | 'walkTo' | 'openEntity' | 'opened' | 'insertInto' | 'closeGui' | 'openMap' | 'closeMap' | 'click' | 'until' | 'bridge' | 'name' | 'window'>;
+export type LaunchHands = Pick<Player, 'self' | 'nearby' | 'walkTo' | 'openEntity' | 'opened' | 'insertInto' | 'closeGui' | 'openMap' | 'closeMap' | 'click' | 'until' | 'bridge' | 'name' | 'window'> & BuildHands;
 export type LaunchOptions = {
   at: Pos;
   /** 'new' for a new platform, else the name of a platform in orbit here. */
@@ -198,6 +200,14 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     const here = seen.list.filter((p) => p.hub && p.location !== null && p.location === seen.here);
     res.platforms = seen.list.map(({ index: _, ...p }) => p);
 
+    // A full hub takes no rocket: look into it in remote view, as platform_build does, before anything is loaded.
+    if (o.target !== NEW_PLATFORM && here.filter((p) => p.name === o.target).length === 1) {
+      const hub = await platformBuild(h, { platform: o.target, dryRun: true, fresh: true });
+      if (hub.interrupted && hub.interrupted !== 'alarm') throw new Cancelled(hub.interrupted);
+      if (hub.slots?.free === 0) refuse(hubFull(o.target, hub.slots, hub.stock!));
+      if (!hub.slots) res.note = `the hub's free slots could not be read (${hub.reason ?? 'no count'})`;
+    }
+
     let s = await look();
     let bag = bagOf((await h.self()).inventory);
     const named = o.cargo?.item ?? '';
@@ -238,7 +248,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
         if (!r.moved) { if (!inRocket && !put[item]) refuse(`could not load ${item}: ${r.reason}. Next: look at the rocket's cargo with dry_run; one rocket lifts one ton`); break; }
         left -= r.moved;
       }
-      if (!fresh && (put[item] ?? 0) < want) res.note = `only ${put[item] ?? 0} of ${want} ${item} went into the rocket (your bag held ${bag[item]}, one rocket lifts one ton)`;
+      if (!fresh && (put[item] ?? 0) < want) res.note = `${res.note ? `${res.note}; ` : ''}only ${put[item] ?? 0} of ${want} ${item} went into the rocket (your bag held ${bag[item]}, one rocket lifts one ton)`;
     }
 
     // The parts: what the bag holds goes in, a stack of each. The call does not wait for the silo.

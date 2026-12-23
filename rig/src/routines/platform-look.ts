@@ -61,11 +61,27 @@ local h = P.selected
 if not h or h.type ~= 'space-platform-hub' or h.force ~= P.force then return '{}' end
 local stock = {}
 for _, c in ipairs(h.get_inventory(defines.inventory.hub_main).get_contents()) do stock[c.name] = (stock[c.name] or 0) + c.count end
-return helpers.table_to_json{stock = stock}`;
-export async function readStock(h: Hands): Promise<Record<string, number> | null> {
+local inv = h.get_inventory(defines.inventory.hub_main)
+return helpers.table_to_json{stock = stock, free = inv.count_empty_stacks(), size = #inv}`;
+export type Slots = { free: number; size: number };
+export type Hub = { stock: Record<string, number>; slots?: Slots };
+export async function readStock(h: Hands): Promise<Hub | null> {
   const r = await senses.query(h.bridge, STOCK, { player: h.name });
-  return !r.stock ? null : Array.isArray(r.stock) ? {} : r.stock;
+  return !r.stock ? null : { stock: Array.isArray(r.stock) ? {} : r.stock, ...(typeof r.free === 'number' ? { slots: { free: r.free, size: r.size } } : {}) };
 }
+
+/** A hub with this many free slots or fewer is called out. */
+const FEW_SLOTS = 5;
+const FREE_SLOTS = 'free slots with orbital_drop (it sends items down to the planet)';
+const biggest = (stock: Record<string, number>): string => {
+  const all = Object.entries(stock).sort((a, b) => b[1] - a[1]);
+  return all.slice(0, 3).map(([n, k]) => `${k} ${n}`).join(', ') + (all.length > 3 ? ', ...' : '');
+};
+export const hubLine = ({ free, size }: Slots, stock: Record<string, number>): string =>
+  `hub: ${free} of ${size} slots free${free <= FEW_SLOTS ? `, biggest: ${biggest(stock)}; ${FREE_SLOTS}` : ''}`;
+/** The game refuses a launch to a platform whose hub has no free slot. */
+export const hubFull = (name: string, { size }: Slots, stock: Record<string, number>): string =>
+  `the hub of ${name} is full (${size} of ${size} slots: ${biggest(stock)}): the game lets no rocket go there. Next: ${FREE_SLOTS}, then call again`;
 
 const PROTOS = `local P = game.get_player(A.player)
 local s

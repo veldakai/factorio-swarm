@@ -68,7 +68,7 @@ test('the zoom keeps the plan clear of the side panels and the hotbar', () => {
 const WALL = { key: 'entity_under_attack 5 0', d: 5, fresh: true };
 
 /** A game that answers the reads by their Lua, with a remote view that opens on M, a cursor that selects the hub and a ghost cursor. */
-type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
+type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; free?: number; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
 function fake(o: FakeOptions = {}) {
   const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false };
   const sent: string[] = [];
@@ -91,7 +91,7 @@ function fake(o: FakeOptions = {}) {
     if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'one', location: 'nauvis', state: 'waiting_at_station', hub: true }] };
     if (lua.includes('items_to_place_this') && lua.includes('A.names')) return [...PROTOS.values()];
     if (lua.includes('q.surface.name')) return { name: 'platform-1' };
-    if (lua.includes('hub_main')) { sent.push('stock'); return state.selected ? { stock: o.stock ?? {} } : {}; }
+    if (lua.includes('hub_main')) { sent.push('stock'); return state.selected ? { stock: o.stock ?? {}, ...(o.free === undefined ? {} : { free: o.free, size: 59 }) } : {}; }
     if (lua.includes('tileGhosts')) return { surface: state.surface, hub: { x: 0, y: 0 }, tiles: floor(-5, -5, 4, 4), tileGhosts: o.tileGhosts ?? [], things: o.things ?? [] };
     return [];
   };
@@ -374,4 +374,12 @@ test('the playbook says how the cargo is made and that each launch needs a new r
   assert.match(text, /next one needs 50 new parts/);
   assert.match(text, /the rocket is ready to launch/);
   assert.equal(text.trimEnd().split('\n').length, 60);
+});
+
+test('the line says the free slots of the hub; at five or fewer also the biggest stacks and how to free them', async () => {
+  const stock = { crusher: 1, 'iron-plate': 9 };
+  const few = await platformBuild(fake({ stock, free: 5 }).h, {});
+  assert.match(few.line!, /; hub: 5 of 59 slots free, biggest: 9 iron-plate, 1 crusher; free slots with orbital_drop \(it sends items down to the planet\)$/);
+  const room = await platformBuild(fake({ stock, free: 6 }).h, {});
+  assert.match(room.line!, /; hub: 6 of 59 slots free$/);
 });

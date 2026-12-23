@@ -859,6 +859,10 @@ missing, what the bag holds goes in, nothing is launched, and the reason names a
 `Next:`. Short of parts, it also says to wait when inserters feed the silo. Cargo that is not what was asked, or less than
 `count`, is refused before anything goes in.
 
+For an existing platform it first opens the platform in remote view and hovers the hub. With no free slot the game takes no
+rocket, so it refuses, also in `dry_run`: nothing is loaded or clicked. If the hub cannot be read it goes on and says so in
+`note`. Proven against a fake only.
+
 | Limit | Behaviour |
 |---|---|
 | Rocket part ingredients as cargo | refused: the quick transfer puts them into the ingredient slots |
@@ -882,7 +886,7 @@ ground; the hub builds them from its stock. Plans for it: [rocket-and-platform](
 | `dry_run` | only look; also what happens with no entities |
 
 Result: the foundation, what stands, open ghosts, `not_placed` (parts of the plan that are neither built nor a ghost), the hub's
-stock, what is needed, `send` (still to be launched: item, count, rockets: one ton each, one item to a rocket) and `problems`
+stock and free slots (`line` ends in `hub: N of M slots free`; at 5 or fewer also the biggest stacks), what is needed, `send` (still to be launched: item, count, rockets: one ton each, one item to a rocket) and `problems`
 (what cannot go where asked: then nothing is placed). The same plan again does only what is left. A partial delivery is built
 as far as it reaches: a collector whose foundation is not built yet is left for the next call. The stock is read while the
 cursor is on the hub, and remembered for 20 s. A machine that lacks the recipe asked for is named as open in `next`. A ghost

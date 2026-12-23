@@ -45,12 +45,24 @@ test('the next step names what to bring, the pack, the platforms and the power',
 test('the destination list goes by letter, capitals alike', () => assert.deepEqual(listOrder(['zulu', 'i like trains', 'mike', 'Alpha']), ['Alpha', 'i like trains', 'mike', 'zulu']));
 
 /** Hands with a silo that never changes by itself; log holds every act. */
-function hands(o: { open?: () => Opened; bag?: Record<string, number>; platforms?: Platform[]; none?: boolean } = {}) {
+function hands(o: { open?: () => Opened; bag?: Record<string, number>; platforms?: Platform[]; none?: boolean; hub?: { stock: Record<string, number>; free: number; size: number } } = {}) {
+  // What the look into a platform's hub reads, by its Lua.
+  const reply = (code: string): unknown => {
+    if (code.includes('physical_position')) return { health: 300, alerts: [], now: 0 };
+    if (code.includes('cursor_ghost')) return { surface: 'platform-1', opened: 0, mode: 3, zoom: 1, tick: 1 };
+    if (code.includes('q.surface.name')) return { name: 'platform-1' };
+    if (code.includes('hub_main')) return o.hub ?? { stock: {}, free: 59, size: 59 };
+    if (code.includes('tileGhosts')) return { surface: 'platform-1', hub: { x: 0, y: 0 }, tiles: [[0, 0]], tileGhosts: [], things: [] };
+    if (code.includes('A.names')) return [];
+    return code.includes('force.platforms') ? { here: 'nauvis', list: o.platforms ?? [] } : RECIPE;
+  };
   const log: string[] = [];
   const h = {
     name: 'a', window: { w: 1280, h: 720, pxPerPt: 1 },
     bridge: { raw: async (q: { op: string; code?: string }) => (q.op === 'lua'
-      ? { ok: true, result: JSON.stringify(q.code!.includes('force.platforms') ? { here: 'nauvis', list: o.platforms ?? [] } : RECIPE) } : { ok: false, error: 'unknown op' }) },
+      ? { ok: true, result: JSON.stringify(reply(q.code!)) } : { ok: false, error: 'unknown op' }) },
+    releaseAll: async () => {}, moveMouse: async () => { log.push('hover'); },
+    view: async () => ({ position: { x: 0, y: 0 }, zoom: 1, density: 1 }), toScreen: () => ({ x: 640, y: 360 }),
     self: async () => ({ inventory: Object.entries(o.bag ?? {}).map(([name, count]) => ({ name, count })) }),
     nearby: async () => (o.none ? [] : [{ name: 'rocket-silo', position: { x: 0.5, y: 0.5 }, reachable: true }]),
     walkTo: async () => ({ ok: true }), openMap: async () => ({ ok: true }), closeMap: async () => { log.push('closeMap'); return { ok: true }; }, closeGui: async () => { log.push('closeGui'); return { ok: true }; },
@@ -197,4 +209,19 @@ test('short of parts: it also says to wait when inserters feed the silo', async 
 test('the starter charter lets agents load the rocket playbook', () => {
   const c = JSON.parse(readFileSync(new URL('../../../charters/starter-base-60.json', import.meta.url), 'utf8'));
   assert.ok(c.playbooks.includes('rocket-and-platform'));
+});
+
+test('a full hub is said before anything is loaded or clicked, also in dry_run; one free slot goes on', async () => {
+  const stock = { 'metallic-asteroid-chunk': 23, 'carbonic-asteroid-chunk': 20, 'oxide-asteroid-chunk': 12, 'iron-plate': 4 };
+  const open = () => silo({ stage: 'rocket_ready', cargo: { 'iron-plate': 5 } });
+  for (const dryRun of [true, false]) {
+    const { h, log } = hands({ platforms: [mike], open, bag: { 'iron-plate': 100 }, hub: { stock, free: 0, size: 59 } });
+    const r = await launchRocket(h, { at, target: 'mike', cargo: { item: 'iron-plate' }, dryRun });
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, 'the hub of mike is full (59 of 59 slots: 23 metallic-asteroid-chunk, 20 carbonic-asteroid-chunk, 12 oxide-asteroid-chunk, ...): the game lets no rocket go there. Next: free slots with orbital_drop (it sends items down to the planet), then call again');
+    assert.ok(log.includes('hover') && !log.some((l) => /insert|click/.test(l)), log.join());
+  }
+  const r = await launchRocket(hands({ platforms: [mike], open, hub: { stock, free: 1, size: 59 } }).h, { at, target: 'mike', dryRun: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.note, undefined);
 });
