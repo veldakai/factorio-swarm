@@ -1198,3 +1198,14 @@
 {"at":"2026-12-23T16:45:23.970Z","item":"safe-route","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"long walks go round nests the map shows"}
 {"at":"2026-12-23T16:45:46.496Z","item":"safe-route","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing e248a14e"}
 {"at":"2026-12-23T16:49:40.511Z","item":"safe-route-2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review findings: seen nests only, detour time limit, plain fallback, ends inside a circle"}
+{"at":"2026-12-23T16:54:06.171Z","item":"safe-route-3","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"far fight approach by the safe route"}
+{"at":"2026-12-23T16:54:28.719Z","item":"safe-route-3","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing b02b946d and 92033767"}
+{"at":"2026-12-23T16:54:28.813Z","item":"safe-route-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing b02b946d and 92033767"}
+{"at":"2026-12-23T17:08:34.288Z","item":"safe-route-4","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"three review faults of the far-fight walk"}
+{"at":"2026-12-23T17:25:21.048Z","item":"safe-route-4","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 65a887d2 far-fight safe way"}
+{"at":"2026-12-23T17:30:39.234Z","item":"platform-filter","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"filters on inserters in platform_build, lab server pf1"}
+{"at":"2026-12-23T17:35:03.795Z","item":"space-pack-research","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"count packs lying in our labs for start_research and the research job"}
+{"at":"2026-12-23T17:35:16.715Z","item":"safe-route-4","phase":"blocked","note":"review REJECT: far way back over 60 tiles has no fall back, give-up, reload or worm/acid way out"}
+{"at":"2026-12-23T17:35:42.065Z","item":"safe-route-4","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"the blocked line before this was wrong: review finished, verdict REJECT (way back over 60 tiles is not watched)"}
+{"at":"2026-12-23T17:36:30.345Z","item":"safe-route-5","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"far fight: short step back instead of the long way back, worms plus nests refused, notes kept"}
+{"at":"2026-12-23T17:37:41.491Z","item":"space-pack-research","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 8528017c"}

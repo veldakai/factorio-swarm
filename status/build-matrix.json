@@ -829,7 +829,8 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "reviewing ca42512d",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "ca42d1bbaef37a647414f8767f3bb3c52f7aa941"
         },
         {
           "id": "hub-full",
@@ -837,14 +838,17 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "reviewing d4ad16a7",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "ca42d1bbaef37a647414f8767f3bb3c52f7aa941"
         },
         {
           "id": "hub-full-2",
           "title": "Hub-full check safe on alarm and on a view that stays open",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "join orbital-drop and hub-full-2 on one branch"
+          "note": "join orbital-drop and hub-full-2 on one branch",
+          "loadable": true,
+          "loadableAt": "ca42d1bbaef37a647414f8767f3bb3c52f7aa941"
         },
         {
           "id": "safe-route",
@@ -858,7 +862,42 @@
           "title": "Detours round nests never break a walk that worked, and use only seen nests",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: seen nests only, detour time limit, plain fallback, ends inside a circle"
+          "note": "reviewing b02b946d and 92033767"
+        },
+        {
+          "id": "safe-route-3",
+          "title": "The way to a far fight goes round nests",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing b02b946d and 92033767"
+        },
+        {
+          "id": "safe-route-4",
+          "title": "Far fights never silently cross known nests or worms, there and back",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "the blocked line before this was wrong: review finished, verdict REJECT (way back over 60 tiles is not watched)"
+        },
+        {
+          "id": "platform-filter",
+          "title": "platform_build sets inserter filters on the platform",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "filters on inserters in platform_build, lab server pf1"
+        },
+        {
+          "id": "space-pack-research",
+          "title": "start_research accepts a pack made on a platform or lying in labs",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing 8528017c"
+        },
+        {
+          "id": "safe-route-5",
+          "title": "A far fight goes round nests and ends with a short step back",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "far fight: short step back instead of the long way back, worms plus nests refused, notes kept"
         }
       ]
     },
