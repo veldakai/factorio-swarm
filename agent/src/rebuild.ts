@@ -3,7 +3,7 @@
 import { buildPlan, planSeconds, MAX_ENTRIES } from '../../rig/src/routines/build-plan.ts';
 import type { Board } from './board.ts';
 import { planHands } from './hands-guard.ts';
-import { isListed, planOf, unknownLine, HOT_TILES, QUIET_MS, type Loss } from './losses.ts';
+import { isHeldBack, isListed, noteRefusals, planOf, unknownLine, HOT_TILES, QUIET_MS, type Loss } from './losses.ts';
 import type { Tool, ToolResult } from './tools.ts';
 
 /** The longest the call waits for its own hand crafting. */
@@ -31,7 +31,7 @@ export function rebuildTool(board: Board, agent: string): Tool {
     async run(h, i, ctx): Promise<ToolResult> {
       const at = { x: Number(i.x), y: Number(i.y) }, radius = Number(i.radius);
       const picked = await board.losses(agent, (book): Loss[] | string => {
-        const here = book.list.filter((l) => isListed(l) && dist(l, at) <= radius && (!l.by || l.by === agent || book.absent(l.by)));
+        const here = book.list.filter((l) => isListed(l) && !isHeldBack(l, book.now) && dist(l, at) <= radius && (!l.by || l.by === agent || book.absent(l.by)));
         if (!here.length) return 'no open loss there that a teammate is not rebuilding';
         if (here.some((l) => book.now - l.at < QUIET_MS || book.hot.some((p) => book.now - p.at < QUIET_MS && dist(p, l) <= HOT_TILES))) return 'the place is still under attack: wait until it is quiet';
         for (const l of here) l.by = agent;
@@ -59,18 +59,20 @@ export function rebuildTool(board: Board, agent: string): Tool {
       const r = await buildPlan(planHands(h), { entities: entries, partial: true, noTurn: true, ...(ctx ? { signal: ctx.signal } : {}) });
       const stands = new Set([...r.placed, ...r.already, ...r.rotated].map((s) => s.index));
       const done = plan.of.filter((_, k) => stands.has(k));
-      await board.losses(agent, (book) => {
+      const refused = r.failed.flatMap((f) => (plan.of[f.index] ? [{ loss: plan.of[f.index]!, reason: f.reason }] : []));
+      const closed = await board.losses(agent, (book) => {
         for (const l of book.list) if (done.some((d) => d.name === l.name && dist(d, l) < 0.5)) { l.done = true; delete l.by; }
+        return noteRefusals(book, agent, refused);
       });
       h.looks.changed('inventory'); h.looks.changed('around'); h.looks.changed('at');
       const no_recipe = done.filter((l) => l.kind === 'assembling-machine' && !l.recipe).map((l) => `${l.name} at ${l.x}, ${l.y}`);
       const failed = r.failed.slice(0, 8).map((f) => `${f.name} at ${f.position.x}, ${f.position.y}: ${f.reason}`);
-      const left = picked.length - done.length;
+      const left = picked.length - done.length - closed.length;
       const out = {
-        rebuilt: done.length, still_open: left, ...(Object.keys(r.missing).length ? { missing: r.missing } : {}), ...(not_crafted.length ? { not_crafted } : {}),
+        rebuilt: done.length, still_open: left, ...(closed.length ? { closed: closed.slice(0, 8) } : {}), ...(Object.keys(r.missing).length ? { missing: r.missing } : {}), ...(not_crafted.length ? { not_crafted } : {}),
         ...(unknown.length ? { unknown: unknown.slice(0, 8) } : {}), ...(no_recipe.length ? { recipe_not_known: no_recipe } : {}), ...(failed.length ? { failed } : {}),
       };
-      return done.length ? { ok: true, ...out } : { ok: false, reason: r.ok ? 'nothing was built' : r.reason, ...out };
+      return done.length || (closed.length && !left) ? { ok: true, ...out } : { ok: false, reason: r.ok ? 'nothing was built' : r.reason, ...out };
     },
   };
 }

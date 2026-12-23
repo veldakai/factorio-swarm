@@ -37,11 +37,93 @@ const CHEAP = new Set(['wall', 'gate', 'transport-belt', 'pipe', 'pipe-to-ground
 /** A group given up this often is dropped: the job's turns are capped for good. */
 export const GIVE_UPS = 2;
 
-export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; restUntil?: number; gaveUp?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean };
+export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; restUntil?: number; gaveUp?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board. */ left?: boolean };
+
+/** After two agents failed, a loss waits this long for one last try. */
+export const TRY_REST_MS = 30 * 60_000;
+
+/** Tiers of one kind of thing, the worst first: the same or a later one on the spot stands in for the lost one. */
+const TIERS = [
+  ...['transport-belt', 'underground-belt', 'splitter'].map((n) => [n, `fast-${n}`, `express-${n}`, `turbo-${n}`]),
+  ['burner-inserter', 'inserter', 'fast-inserter', 'bulk-inserter', 'stack-inserter'],
+  ['assembling-machine-1', 'assembling-machine-2', 'assembling-machine-3'],
+  ['stone-furnace', 'steel-furnace'],
+  ['burner-mining-drill', 'electric-mining-drill', 'big-mining-drill'],
+  ['wooden-chest', 'iron-chest', 'steel-chest'],
+  ['small-electric-pole', 'medium-electric-pole'],
+];
+const replaces = (there: string, lost: string): boolean =>
+  there === lost || TIERS.some((t) => t.includes(lost) && t.indexOf(there) >= t.indexOf(lost));
+/** Tiles a side; what is not listed counts as 1, so that a neighbour is never taken for something on the spot. */
+const SIDE: [RegExp, number][] = [[/^(burner-mining-drill|gun-turret|laser-turret|.*-furnace|accumulator)$/, 2], [/^(electric-mining-drill|flamethrower-turret|assembling-machine-\d|electric-furnace|lab|radar|solar-panel|chemical-plant)$/, 3]];
+const side = (name: string): number => SIDE.find(([re]) => re.test(name))?.[1] ?? 1;
+const covers = (name: string, p: Pos, l: Loss): boolean => {
+  const reach = (side(name) + side(l.name)) / 2 - 0.01;
+  return Math.abs(p.x - l.x) < reach && Math.abs(p.y - l.y) < reach;
+};
+/** What walks or drives, a ghost or an item lying there is no building. */
+const PASSING = /character|biter|spitter|worm|wriggler|strafer|stomper|demolisher|^car$|tank|spidertron|robot|ghost|item-on-ground|locomotive|wagon/;
+
+function close(l: Loss, why: string): void {
+  l.done = true;
+  l.closed = why;
+  delete l.by;
+}
+const taken = (l: Loss, name: string, p: Pos): void => close(l, `${replaces(name, l.name) ? 'replaced by' : 'built over by'} ${name} at ${p.x},${p.y}`);
+
+/** What this agent's looks and builds since the loss show standing on its spot. */
+function closeSeen(open: Loss[], memory: Memory): void {
+  type Seen = { name?: string; position?: Pos };
+  const zero = { tick: 0, wall: 0 };
+  for (const kind of ['around', 'at', 'built']) for (const k of memory.keys(kind)) {
+    const f = memory.recall<Seen & { entities?: Seen[] }>(kind, k, zero)!;
+    for (const e of (kind === 'around' ? f.value?.entities ?? [] : [f.value]) as Seen[]) {
+      if (!e?.name || !e.position || PASSING.test(e.name)) continue;
+      for (const l of open) {
+        // resources, trees and the like are not buildings; a belt or pole is known by its kind's name
+        if (l.done || f.tick <= l.tick || !BUILDING_NAME.test(e.name) || !covers(e.name, e.position, l)) continue;
+        if (e.name === l.name && same(e.position, l)) continue; // built again: the read of the screen says so
+        taken(l, e.name, e.position);
+      }
+    }
+  }
+}
+
+/**
+ * The answers of build_plan to a rebuild: what stands there or ground that does not take it closes the loss; any other reason is
+ * a failed try. After tries of two agents it rests, and after one more it is offered no more.
+ */
+export function noteRefusals(book: LossBook, agent: string, refused: { loss: Loss; reason: string }[]): string[] {
+  const out: string[] = [];
+  for (const { loss, reason } of refused) {
+    const l = book.list.find((x) => x.name === loss.name && same(x, loss));
+    if (!l || l.done) continue;
+    const [, name, x, y] = /^([a-z0-9-]+) at (-?[\d.]+), (-?[\d.]+) in the way$/.exec(reason) ?? [];
+    if (name === 'cliff' || reason === 'water in the way' || reason.startsWith('no ore under it')) close(l, `not possible: ${reason}`);
+    else if (name && !PASSING.test(name)) taken(l, name, { x: Number(x), y: Number(y) });
+    else {
+      delete l.by;
+      const tried = l.tried ?? [];
+      if (tried.length >= 2) l.left = true;
+      else if (!tried.includes(agent)) {
+        l.tried = [...tried, agent];
+        if (l.tried.length === 2) l.restUntil = book.now + TRY_REST_MS;
+      }
+      continue;
+    }
+    out.push(`${l.name} at ${l.x}, ${l.y}: ${l.closed}`);
+  }
+  return out;
+}
+
+/** Not offered: given up for good, or resting after the tries of two agents. */
+export const isHeldBack = (l: Loss, now: number): boolean => !!l.left || ((l.tried?.length ?? 0) >= 2 && (l.restUntil ?? 0) > now);
 
 const BELT = /transport-belt$/;
 const LINE_KINDS = new Set(['transport-belt', 'underground-belt', 'splitter', 'inserter', 'electric-pole', 'mining-drill', 'pipe', 'pipe-to-ground']);
 const BUILDINGS = new Set([...LINE_KINDS, 'furnace', 'assembling-machine', 'ammo-turret', 'electric-turret', 'wall', 'gate', 'container', 'logistic-container', 'boiler', 'generator', 'offshore-pump', 'pump', 'lab', 'radar', 'solar-panel', 'accumulator']);
+/** The same by name, for what a look shows. */
+const BUILDING_NAME = /belt|splitter|inserter|electric-pole|substation|mining-drill|pumpjack|pipe|furnace|assembling-machine|turret|wall|gate|chest|boiler|engine|pump|lab|radar|solar-panel|accumulator|refinery|chemical-plant|rocket-silo/;
 const DIRS: Record<number, string> = { 0: 'north', 4: 'east', 8: 'south', 12: 'west' };
 const STEP: Record<number, [number, number]> = { 0: [0, -1], 4: [1, 0], 8: [0, 1], 12: [-1, 0] };
 
@@ -129,7 +211,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     l.recipe ??= known.recipe;
     if (BELT.test(l.name) && !l.ends?.length) l.ends = lookedBeside(memory, l);
   };
-  book.list = book.list.filter((l) => now - l.at < KEEP_MS && l.tick <= read.tick); // a later tick is another game's
+  book.list = book.list.filter((l) => (l.left || now - l.at < KEEP_MS) && l.tick <= read.tick); // a later tick is another game's
   const base: (Pos & { name?: string })[] = basePlaces(memory);
   const solid = base.filter((p) => p.name && !CHEAP.has(p.name.replace(/^.*(transport-belt|wall|electric-pole)$/, '$1')));
   if (!base.length) base.push(read.position);
@@ -154,6 +236,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     if (d) { l.direction ??= d.direction; l.recipe ??= d.recipe; l.underground ??= d.underground; }
     recall(l);
   }
+  closeSeen(book.list.filter((l) => !l.done), memory);
   judgeDefence(book, memory, read);
   book.list = book.list.slice(-MAX_KEPT);
   book.hot = [...book.hot.filter((h) => now - h.at < QUIET_MS && !read.hot.some((p) => dist(p, h) < 4)), ...read.hot.map((p) => ({ x: p.x, y: p.y, at: now }))].slice(-100);
@@ -251,7 +334,7 @@ function rank(book: LossBook, l: Loss): number {
 export function claimGroup(book: LossBook, agent: string, from: Pos): Loss[] | undefined {
   const now = book.now;
   const free = (l: Loss) => !l.by || l.by === agent || book.absent(l.by);
-  const all = groups(book.list.filter(isListed));
+  const all = groups(book.list.filter((l) => isListed(l) && !isHeldBack(l, now)));
   for (const g of all) { // a new loss joined two holders' groups: one of them has it all, or neither could take it
     const n = new Map<string, number>();
     for (const l of g) if (l.by && !book.absent(l.by)) n.set(l.by, (n.get(l.by) ?? 0) + 1);
