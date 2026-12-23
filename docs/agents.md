@@ -189,6 +189,18 @@ science line and job name that pack as the step. The packs counted are those see
 every 30 s, so research starts soon after a new pack appears. A technology name the screen's search did
 not find is not typed again for 20 minutes by anybody.
 
+### A topic that waits for a scarce pack
+
+| When | What happens |
+|---|---|
+| The current research moves at under a quarter of what the labs could do for 60 s (20 s for a pack found scarce in the last 30 minutes) | The technology screen and the production window are looked at |
+| One of its packs is made at under a quarter of what the labs could use, or labs were seen waiting for it | One agent gets the job: put up to 6 topics with flowing packs first (`first: true`); it names the pack and the amount a minute |
+| Every open topic needs a scarce pack | No job; one line on the board, at most every 20 minutes, to make more of that pack |
+
+No other topic is put first for 10 minutes, or until the first one put ahead is researched.
+This is remembered by each agent's process, not kept over a restart. With a research goal,
+only topics on the way to it are put first.
+
 ## Game phases
 
 A phase bundles entry conditions, a checkable exit, the practices allowed in it, and the

@@ -335,6 +335,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       },
       ...(d.board && a.team ? { known: async () => (await d.board!.packHold(Infinity))?.packs } : {}),
       labs: async () => (conn.memory ? machineFacts(conn.memory, await conn.tick!()).filter((h) => h.type === 'lab').length : 0) || undefined,
+      rates: async () => {
+        const s = await hands.self();
+        if (s.opened !== 'none' || s.cursor || s.cursor_ghost) return undefined;
+        const v = await coded(() => hands.looks.production('10m', { refresh: true }));
+        return v.ok ? Object.fromEntries(v.value.rows.filter((r) => r.item.endsWith('-science-pack')).map((r) => [r.item, r.produced])) : undefined;
+      },
+      labsLack: async () => (conn.memory ? machineFacts(conn.memory, await conn.tick!()) : [])
+        .filter((h) => h.type === 'lab' && h.status === 'missing_science_packs' && !!h.contents?.length).map((h) => h.contents!.map((c) => c.name)),
       ...(d.board && a.team ? { stuck: async (s: Stuck | undefined) => {
         const due = await d.board!.holdPack(a.agent, s, SAY_AGAIN_MS);
         if (due) await d.board!.message(a.agent, 'all', s!.line);
