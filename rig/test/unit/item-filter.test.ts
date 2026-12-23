@@ -18,13 +18,15 @@ const FOUND: Record<string, ItemRow[]> = {
 const GROUPS = { 'group-a': 'a', 'group-c': 'c' };
 
 type Fake = { type?: 'inserter' | 'splitter' | 'container'; filter?: Partial<OpenedFilter>; /** quality is unlocked: a cell is only selected until confirmed. */ quality?: boolean; /** Items the selection window does not show though the recipes say they are unlocked. */ missing?: string[]; throwOnType?: boolean; deaf?: boolean;
-  /** Once this holds the call is stopped: input throws Cancelled except in a cleanup, as the real Player's does. */ stop?: (clicks: string[], typing: boolean) => boolean; /** ... and what the last click did is not read any more. */ unread?: boolean; /** Typing takes this long after the stop. */ slowMs?: number };
+  /** Once this holds the call is stopped: input throws Cancelled except in a cleanup, as the real Player's does. */ stop?: (clicks: string[], typing: boolean) => boolean; /** ... and what the last click did is not read any more. */ unread?: boolean; /** Typing takes this long after the stop. */ slowMs?: number;
+  /** A click on an item after the stop returns only when the time of the undo is over, and the window shows the item this much later. */ lateMs?: number; /** Waits poll as the real Player's do. */ polls?: boolean };
 function fake(o: Fake = {}) {
   const type = o.type ?? 'inserter', max = type === 'splitter' ? 1 : 5;
   const f: OpenedFilter = { on: false, ...(type === 'inserter' ? { mode: 'whitelist' as const } : {}), slots: Array(max).fill(''), ...o.filter };
   let open = false, pick: { slot: number; text?: string; box: boolean; chosen?: string } | null = null;
   const clicks: string[] = [];
-  let stopped = false;
+  let stopped = false, stale: OpenedFilter | undefined, shownAt = 0, reads = 0; // reads of the filter since the last click
+  const readsAtConfirm: number[] = [];
   const gate = (typing = false) => {
     stopped ||= !!o.stop?.(clicks, typing);
     if (stopped && !inCleanup()) throw new Cancelled('alarm');
@@ -67,19 +69,22 @@ function fake(o: Fake = {}) {
     tap: async () => { gate(); if (pick?.box) { pick.box = false; pick.text = undefined; } else if (pick) pick = null; else open = false; },
     closeGui: async () => { if (open) gate(); open = false; pick = null; return { ok: true }; },
     openEntity: async () => { gate(); open = true; return { ok: true, opened: { name: type === 'container' ? 'iron-chest' : type, type, position: { x: 1, y: 2 }, inventories: {}, ...(type === 'container' ? {} : { filter: structured(f) }) } }; },
-    opened: async () => (open ? { filter: structured(f) } : null),
-    until: async (read: () => Promise<unknown>, pred: (v: any) => boolean) => { const value = await read(); if (o.unread) gate(); return { held: pred(value), value }; },
+    opened: async () => { reads++; return open ? { filter: structured(stale && Date.now() < shownAt ? stale : f) } : null; },
+    until: async (read: () => Promise<unknown>, pred: (v: any) => boolean, ms = 2000, every = 50) => { let value = await read(); for (const end = Date.now() + ms; o.polls && !pred(value) && Date.now() <= end; value = await read()) await new Promise((r) => setTimeout(r, every)); if (o.unread) gate(); return { held: pred(value), value }; },
     type: async (t: string) => { gate(true); if (stopped && o.slowMs) await new Promise((r) => setTimeout(r, o.slowMs)); if (o.throwOnType) throw new Error('the character died'); pick!.text = t; },
     click: async (p: { x: number; y: number }, button = 1) => {
       gate();
       const at = (n: string) => Math.abs(p.x - spots[n][0] - 5) < 5 && Math.abs(p.y - spots[n][1] - 5) < 5, i = Math.round((p.x - 105) / 10);
       if (p.y > 100) { // the selection window
         if (at('search')) { pick!.box = true; return; }
-        if (at('confirm')) { clicks.push('confirm'); set(pick!.chosen!); return; }
+        if (at('confirm')) { clicks.push('confirm'); readsAtConfirm.push(reads); set(pick!.chosen!); return; }
         if (p.x < 100) return;
         const item = cells()[i].n;
         clicks.push(item);
+        reads = 0;
+        if (stopped && o.lateMs) stale = structured(f);
         if (o.quality) pick!.chosen = item; else set(item);
+        if (stale) { await new Promise((r) => setTimeout(r, 1450)); shownAt = Date.now() + o.lateMs!; }
         return;
       }
       if (o.deaf) return;
@@ -88,7 +93,7 @@ function fake(o: Fake = {}) {
       else if (i >= 0) { if (type === 'inserter' && !f.on) return; if (button === 3) { clicks.push('out ' + f.slots[i]); f.slots[i] = ''; } else if (type === 'splitter' || f.on) pick = { slot: i, box: false }; }
     },
   };
-  return { h: h as unknown as FilterHands, f, clicks, open: () => open };
+  return { h: h as unknown as FilterHands, f, clicks, readsAtConfirm, open: () => open };
 }
 const structured = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const e = { name: 'inserter', position: { x: 1, y: 2 } };
@@ -229,6 +234,23 @@ test('stopped while a failed change is put back: it is put back all the same', a
   const m = fake({ stop: (c) => c.includes('out coal') });
   assert.deepEqual(await setItemFilter(m.h, e, { items: ['coal', 'solid-fuel'] }), { ok: false, reason: STOPPED, filter: 'none' });
   assert.deepEqual([m.f.on, m.f.slots], [false, five()]);
+});
+
+test('quality unlocked: the check mark is clicked as soon as it is seen, not after a wait for the slot, so a stopped call has its item back in time', async () => {
+  const w = fake({ quality: true, polls: true, filter: { on: true, slots: five('coal') }, stop: (c) => c.includes('out coal') });
+  const r = await setItemFilter(w.h, e, { items: [] });
+  assert.deepEqual(r, { ok: false, reason: STOPPED, filter: 'takes only coal' });
+  assert.deepEqual([w.clicks, w.f.on, w.f.slots, w.open()], [['out coal', 'coal', 'confirm'], true, five('coal'), false]);
+  assert.deepEqual(w.readsAtConfirm, [1]);
+});
+
+test('out of time right after the last click: the item that shows a moment later is not called missing, one that does not show is', async () => {
+  for (const [lateMs, reason, filter] of [[60, STOPPED, 'takes only coal'], [5000, `${STOPPED}; not put back into the filter: coal`, 'on but empty: takes nothing']] as const) {
+    const w = fake({ filter: { on: true, slots: five('coal') }, unread: true, lateMs, stop: (c) => c.includes('out coal') });
+    const t = Date.now();
+    assert.deepEqual(await setItemFilter(w.h, e, { items: [] }), { ok: false, reason, filter });
+    assert.ok(Date.now() - t < 2000, 'within the time a stopped call has');
+  }
 });
 
 test('an item that never comes and that no known recipe makes: the reason says it is probably locked', async () => {

@@ -19,6 +19,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const PICKS = 6;
 /** A stopped call has SETTLE_MS to report: the undo gets this much of it (about one search in the selection window), the rest is for noticing the stop and closing the window. */
 const UNDO_MS = SETTLE_MS - 600, CLOSE_MS = 300;
+/** What the last click before the end of that time did is read for at most this long. */
+const LATE_MS = 150;
 /** The undo after any other error. */
 const ERROR_UNDO_MS = 10_000;
 /** Taking new items out of a filter that was off may last this long, then the box is unticked in any case. */
@@ -138,9 +140,10 @@ export async function setItemFilter(h: FilterHands, e: { name: string; position:
       }
       await h.click(centre(p.cells[Math.max(0, Math.min(at.cell, p.cells.length - 1))]));
       const changed = (f: OpenedFilter | undefined) => !!f && f.slots[i] !== before;
-      let r = await h.until(read, changed, 500);
-      const confirm = r.held ? null : (await picker(100))?.confirm; // with quality unlocked a click on a cell only selects it
-      if (confirm) { await h.click(centre(confirm)); r = await h.until(read, changed, 1000); }
+      // The slot shows the item, or with quality unlocked a click on a cell only selects it and the check mark must be clicked: whichever is seen first.
+      let confirm: Rect | null = null;
+      await h.until(async () => changed(await read()) || !!(confirm = (await picker(0))?.confirm ?? null), (seen) => seen, 500, stopped ? 20 : 50);
+      if (confirm) { await h.click(centre(confirm)); await h.until(read, changed, 1000, stopped ? 20 : 50); }
       const got = now!.slots[i];
       if (got === item) return undefined;
       // Another item came out: the place was guessed from the recipes known, so step toward the right one. Nothing came out: the same again.
@@ -192,7 +195,9 @@ export async function setItemFilter(h: FilterHands, e: { name: string; position:
         await out();
       } catch (err) {
         if (!(err instanceof Cancelled) || !inCleanup()) throw err; // stopped now, not out of time: the catch below runs this once more
-        await read().catch(() => undefined);
+        // The last click may not show yet: read on until the slots hold what they held, for a moment.
+        const whole = () => was.slots.every((s) => !s || f().slots.includes(s)) && f().slots.every((s) => !s || was.slots.includes(s));
+        for (const end = Date.now() + LATE_MS; ; await sleep(20)) { await read().catch(() => undefined); if (whole() || Date.now() >= end) break; }
       }
       const gone = was.slots.filter((s) => s && !f().slots.includes(s)), extra = f().slots.filter((s) => s && !was.slots.includes(s));
       return fail(`${why}${gone.length ? `; not put back into the filter: ${gone.join(', ')}` : ''}${extra.length ? `; still in it: ${extra.join(', ')}` : ''}`);
