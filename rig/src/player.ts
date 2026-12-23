@@ -879,7 +879,7 @@ export class Player {
         const r = await this.walkTo(final ? target : w, final ? tolerance : 1.2, left, 4, false);
         walked += dist(at, r.position as Pos);
         if (!r.ok) {
-          if (r.interrupted) return { ...r, distance: dist(r.position as Pos, target) };
+          if (r.interrupted) return { ...r, ...(told ? { reason: `${r.reason}; ${told}` } : {}), distance: dist(r.position as Pos, target) };
           at = r.position as Pos;
           last = { ...(r as unknown as WalkFail), distance: dist(at, target) };
           break;

@@ -1,6 +1,7 @@
 // Unit: a fight asked for far away walks there round the nests (safe-route.ts) before its own approach, on time of its own.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { Cancelled } from '../../src/cancel.ts';
 import type { Combat, Enemy } from '../../src/combat.ts';
 import { APPROACH_MS, APPROACH_TILES, fight, keepsOff, STEP_BACK_TILES, stepBack, type FightHands, type FightOptions } from '../../src/routines/fight.ts';
 import { noteWorms } from '../../src/refuge.ts';
@@ -53,9 +54,11 @@ function world(target: Pos, o: World = {}) {
       if (walk.journey && o.ended) w.at = { x: to.x - 10, y: to.y };
       points = [];
       walk.end = { ...w.at };
-      const note = walk.journey ? o.say : undefined;
-      if (o.ended === 'stuck' && walk.journey) return { ok: false, reason: `stuck; ${note}` };
-      return arrived ? { ok: true, position: w.at, note } : { ok: false, position: w.at, reason: `stopped; ${note}`, interrupted: 'takeover' };
+      const note = walk.journey ? o.say : undefined, saying = (reason: string) => (note ? `${reason}; ${note}` : reason);
+      if (o.ended === 'stuck' && walk.journey) return { ok: false, reason: saying('stuck') };
+      // Cut short: what the real Player answers (walk-round.test.ts, an interrupted long walk).
+      return arrived ? { ok: true, position: w.at, ...(note ? { note } : {}) }
+        : { ok: false, reason: saying(new Cancelled('takeover').message), interrupted: 'takeover', position: w.at, distance: dist(w.at, to) };
     },
     view: async () => ({ position: w.at, zoom: 1, density: 1, render_mode: 'game' }),
     toScreen: (p) => ({ x: p.x, y: p.y }),
@@ -177,6 +180,46 @@ test('turrets that cannot hold the crowd: far behind them is within the 40 tiles
   const r = await f.run(20);
   assert.ok(r.fell_back, r.reason);
   steppedBack(f, r.reason);
+});
+
+test('turrets nearer to a nest than the body, by the place it defends: the crowd is met behind them', async () => {
+  const target = { x: 200, y: 0 }, nest = { x: 240, y: 0 }, crowd = { x: 222, y: 0 };
+  const guns = [{ x: 205, y: -1, loaded: true }, { x: 205, y: 1, loaded: true }];
+  const f = world(target, { nest, enemies: (at) => (dist(at, crowd) <= 50 ? [foe(at, crowd, 40)] : []), gun: (at) => ({ turrets: guns.filter((t) => dist(t, at) <= 40) }) });
+  const r = await f.run(20);
+  assert.equal(r.fell_back?.toward, 'turrets', r.reason);
+  assert.equal(r.fell_back.reached, true);
+  assert.ok(f.w.path.every((p) => dist(p, nest) >= 35), 'not past the turrets');
+});
+
+test('the 40 tiles of a step back are measured to the turrets, not to the standing place behind them', async () => {
+  for (const [off, toward] of [[38, 'turrets'], [40, 'turrets'], [41, 'away']] as const) {
+    const turrets = [{ x: 55 - off, y: 0, loaded: true }];
+    const f = world({ x: 200, y: 0 }, { gun: () => ({ turrets }), enemies: (at) => (at.x >= 55 || f.w.walks.length > 1 ? [foe(at, { x: 83, y: 0 }, 30)] : []) });
+    const r = await f.run(20);
+    assert.deepEqual(f.w.walks[0]!.end, { x: 55, y: 0 });
+    assert.equal(r.fell_back?.toward, toward, `${off} tiles off`);
+    if (toward === 'turrets') assert.deepEqual([r.fell_back.at, r.fell_back.reached], [{ x: 55 - off - 8, y: 0 }, true]);
+  }
+});
+
+// Turrets 40 tiles from the place, within 45 of a nest, beside the last of the way: the body is 55 tiles off that nest.
+const GUARD = { x: 165, y: 20, loaded: true }, BY_NEST = { x: 165, y: 55 };
+test('hurt near the far place: back to turrets that guard it, also when they are nearer to a nest', async () => {
+  const f = world({ x: 200, y: 0 }, { nest: BY_NEST, health: (at) => (at.x >= 165 ? 110 : 250), gun: () => ({ turrets: [GUARD] }) });
+  const r = await f.run(20);
+  assert.deepEqual(r.turned_back, { x: GUARD.x, y: GUARD.y }, r.reason);
+});
+
+test('stepped back from the far place and still hunted: on to turrets that guard it, also when they are nearer to a nest', async () => {
+  let since: number | undefined;
+  const turret = { ...GUARD, x: 160, y: 15 }; // seen only once it has stepped back
+  const f = world({ x: 200, y: 0 }, { nest: BY_NEST, health: (at, t) => { if (at.x >= 165) since ??= t; return since === undefined ? 250 : 110; },
+    gun: () => ({ turrets: since !== undefined && f.w.t > since + 8000 ? [turret] : [] }),
+    enemies: (at, t) => (since !== undefined && t > since + 6000 ? [foe(at, { x: at.x - 12, y: at.y })] : []) });
+  const r = await f.run(40);
+  assert.equal(r.fell_back, undefined);
+  assert.deepEqual(r.turned_back, { x: turret.x, y: turret.y }, r.reason);
 });
 
 test('given up at the far place: the steps back of a hurt body keep off a nest beside it and within 40 tiles', async () => {

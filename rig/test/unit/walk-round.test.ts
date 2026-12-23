@@ -54,6 +54,18 @@ test('an interrupted long walk reports the distance to the target, not to the wa
   assert.equal(r.distance, 390.5);
 });
 
+test('an interrupted long walk says how near to a nest its way passed, and that nests could not be read', async () => {
+  // Walls leave only a gap 30 tiles from the nest: the way keeps 25.
+  const { p } = fake((x, y) => x === 60 && Math.abs(y) > 3, [{ x: 60.5, y: 30.5, worm: false }]);
+  p.walkTo = async (w: Pos) => ({ ok: false, reason: 'stopped: something more important came up', interrupted: 'takeover', position: { x: 10, y: 0.5 }, distance: Math.abs(w.x - 10) });
+  const near = await p.walkRound({ x: 120.5, y: 0.5 }, 0.5, 60000, Date.now(), failed);
+  assert.deepEqual(near, { ok: false, interrupted: 'takeover', position: { x: 10, y: 0.5 }, distance: 110.5,
+    reason: 'stopped: something more important came up; there was no other way: it passes within 45 tiles of a nest or worm, keeping 25' });
+  p.foes = async () => { throw new Error('gone'); };
+  const unread = await p.walkRound({ x: 120.5, y: 0.5 }, 0.5, 60000, Date.now(), failed);
+  assert.equal(unread.reason, 'stopped: something more important came up; nests could not be read (gone): the way may pass them');
+});
+
 test('the 110 s cap counts the walking done before the long way', async () => {
   const { p } = fake();
   let given = 0;

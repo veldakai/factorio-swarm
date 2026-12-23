@@ -418,6 +418,8 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     const outweighed = (x: Combat) => weighed(x).worth > capacity(x);
     /** May a step back end there? In a far fight: not far from where it began, and off the nests. */
     const okTo = (p: Pos) => !wasFar || (dist(anchor ??= c.position, p) <= STEP_BACK_TILES && keepsOff(c.position, p, nests()));
+    /** May it go behind this turret? The 40 tiles count to the turret, and turrets by the place it defends are good also near a nest. */
+    const okTurret = (t: Pos) => okTo(t) || dist(t, o.target) <= KEEP_TILES;
     const backOff = (tiles: number) => {
       anchor ??= c.position;
       const came = trail.findLast((p) => dist(p, c.position) >= tiles) ?? trail[0];
@@ -430,9 +432,9 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     };
     const refugeFrom = (enemy: Pos, m: Memo | undefined, attacked?: Pos): Refuge => {
       if (!wasFar) return pickRefuge(c, enemy, m, attacked);
-      const ok = <T extends Pos>(all: Map<string, T>) => new Map([...all].filter(([, p]) => okTo(p)));
-      const r = pickRefuge(c, enemy, m && { turrets: ok(m.turrets), friends: ok(m.friends) }, attacked);
-      return r.kind !== 'away' && okTo(r.to) ? r : { kind: 'away', to: backOff(15) ?? c.position, turrets: [] };
+      const only = <T extends Pos>(all: Map<string, T>, ok: (p: Pos) => boolean) => new Map([...all].filter(([, p]) => ok(p)));
+      const r = pickRefuge(c, enemy, m && { turrets: only(m.turrets, okTurret), friends: only(m.friends, okTo) }, attacked);
+      return r.kind !== 'away' ? r : { kind: 'away', to: backOff(15) ?? c.position, turrets: [] };
     };
     const foesOf = (x: Combat) => threatening(x.enemies).filter((e) => !isWorm(e)).filter((e) => o.leash === undefined || (e.kind !== 'turret' && e.kind !== 'unit-spawner' && dist(e.nearest, start) <= o.leash))
       .filter((e) => !wasFar || dist(e.nearest, o.target) <= KEEP_TILES || (moves(e) && e.distance <= HUNTED_TILES));
@@ -518,7 +520,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         }
         // Hurt on the way there: back to the nearest own turrets that are not ahead, else to where it started.
         if (!back && !fell && o.leash === undefined && dist(c.position, o.target) > ARRIVE_TILES && hurt < TURN_BACK_BELOW && now() < fallingUntil) {
-          const t = [...cover(known(), c.position, worms).turrets.values()].filter((x) => dist(x, o.target) >= dist(c.position, o.target) && okTo(x))
+          const t = [...cover(known(), c.position, worms).turrets.values()].filter((x) => dist(x, o.target) >= dist(c.position, o.target) && okTurret(x))
             .sort((a, b) => dist(a, c.position) - dist(b, c.position))[0];
           back = t ? { x: t.x, y: t.y } : wasFar ? backOff(STEP_BACK_TILES) ?? c.position : start;
           from = undefined; quiet = undefined;
@@ -616,7 +618,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         }
         if (back) {
           const why = `turned back on the way, hurt: the place at ${round(o.target.x)}, ${round(o.target.y)} was not reached`;
-          const turrets = [...without(cover(known(), c.position, worms), bad).turrets.values()].filter(okTo).sort((a, b) => dist(a, c.position) - dist(b, c.position));
+          const turrets = [...without(cover(known(), c.position, worms), bad).turrets.values()].filter(okTurret).sort((a, b) => dist(a, c.position) - dist(b, c.position));
           if (dist(c.position, back) <= BACK_TILES) {
             // Back and still hunted: on to the nearest own turrets, if it is not at some already.
             const on = hunter && turrets[0] && dist(turrets[0], c.position) > BACK_TILES ? turrets[0] : undefined;
