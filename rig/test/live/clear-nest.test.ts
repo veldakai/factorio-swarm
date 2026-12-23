@@ -95,7 +95,7 @@ test('clear_nest: a medium worm north of the approach is kept clear of and refus
   const end = await me();
   console.log('run medium', JSON.stringify({ reason: r.reason, nearestToWorm: nearest, nearestTurret, minHealth, fromStart: apart(end, start), view }));
   assert.equal(r.cleared, false);
-  assert.match(r.reason, /too big.*medium-worm/);
+  assert.match(r.reason, /medium-worm-turret there and you lack/);
   assert.ok(nearest > 30, `came within ${nearest} of the medium worm`);
   assert.ok(nearestTurret > 30, `built ${nearestTurret} from the medium worm`);
   assert.ok(end.hp > 0 && apart(end, start) <= 4, 'alive and home');

@@ -324,7 +324,8 @@ export function lacking(c: Combat, turrets: number, nests: Nest[] = [], again = 
   if (turrets < want.turrets) out.push(`${want.turrets - turrets} more gun-turret (you carry ${turrets}, need ${want.turrets})`);
   else if (isLarge(nests) && carried < GROUP_CARRY) out.push(`${GROUP_CARRY - carried} more gun-turret in the bag (you carry ${carried}, the first group takes ${GROUP_CARRY}: fetch those left out)`);
   const ammo = c.magazines + c.spare;
-  if (ammo < want.magazines) out.push(`${want.magazines - ammo} more firearm-magazine or piercing-rounds-magazine (you carry ${ammo}, need ${want.magazines}${crowd ? ' for this crowd' : isLarge(nests) ? ' for this many spawners and worms' : `: ${PER_TURRET} a turret and ${SPARE_AMMO} spare`})`);
+  if (ammo < want.magazines && want.piercing) out.push(`${want.magazines - ammo} more magazines (you carry ${ammo}, need ${want.magazines} in all, the piercing ones among them)`);
+  else if (ammo < want.magazines) out.push(`${want.magazines - ammo} more firearm-magazine or piercing-rounds-magazine (you carry ${ammo}, need ${want.magazines}${crowd ? ' for this crowd' : isLarge(nests) ? ' for this many spawners and worms' : `: ${PER_TURRET} a turret and ${SPARE_AMMO} spare`})`);
   if (want.piercing && piercing < want.piercing) out.push(`${want.piercing - piercing} more ${PIERCING} (you carry ${piercing}, need ${want.piercing}: a medium worm and its biters shrug off firearm-magazine)`);
   if (want.armour && !ARMOUR.includes(c.armour ?? '')) out.push(`${want.armour} worn (you wear ${c.armour ?? 'none'}: the turrets go down inside a medium worm's reach)`);
   return out;

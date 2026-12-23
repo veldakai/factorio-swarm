@@ -19,7 +19,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
-| `clear_nest` | 8 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together, or up to 4 spawners and 6 small worms, 10 together, with 20 turrets; refuses bigger ones, see [clear_nest](#clear_nest) |
+| `clear_nest` | 9 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or with 1 medium worm up to 5 spawners and 3 small worms, 9 together; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `launch_rocket` | 1 | working: a rocket from parts and starter pack to a platform in orbit, and cargo to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `platform_build` | 1 | working: foundation, entities, direction and recipe as ghosts on a platform in remote view (live tested, 2.1.28); see [platform_build](#platform_build) |
@@ -622,8 +622,8 @@ screen, health, gun; reads only).
 
 Destroys a small biter nest by turret creep (`rig/src/routines/clear-nest.ts`). Parameters:
 `x`, `y`, `max_seconds` (60 to 420), `dry_run`. It refuses without a loaded gun and the parts below,
-and on a medium or bigger worm or a nest over both sizes: 5 spawners, 5 worms and 8 together; or 4 spawners, 6 worms and
-10 together. A nest of the second size only (4 spawners and 6 worms, say) asks for 20 turrets, 1100 magazines and a
+and on a big worm or a nest over every size: 5 spawners, 5 small worms and 8 together; or 4 spawners, 6 small worms and
+10 together; or, with 1 medium worm, 5 spawners, 3 small worms and 9 together (see [A medium worm](#a-medium-worm)). A nest of the second size only (4 spawners and 6 worms, say) asks for 20 turrets, 1100 magazines and a
 submachine gun, also when going on. These count the whole base: what is within 40 tiles of `x`, `y` and all linked to it by gaps of up to 40. Worm sizes show
 only on screen, so they are checked on the way in, before anything is built. A first group of turrets goes down
 outside worm range, then one turret at a time inside range of the outermost worm or spawner.
@@ -717,7 +717,7 @@ health 250, window 1280 x 720:
 | --- | --- |
 | 2 spawners and 3 small worms | cleared 3 of 3, 109 to 117 s, 4 or 5 turrets back, health never under 215, walked home |
 | The same through the agent tool | cleared, 4 turrets back, health never under 173 |
-| A medium worm 30 tiles north of the nest | refused at the start, nothing built |
+| A medium worm 30 tiles north of the nest, not armed for it (version 8) | refused at the start, nothing built |
 | 3 spawners in a line, 35 tiles apart, aimed at the end one | refused at the start, no step taken |
 | 8 small biters set on the body as it walks home | all shot; health down to 152 |
 
@@ -757,6 +757,33 @@ Crowd, measured on 2.1.25: the same nest with 90 biters (6 medium) spread 40 til
 | --- | --- |
 | 90 biters | cleared 4 of 4, 293 to 333 s, 1 to 6 turrets lost, 112 to 179 magazines used, health never under 170 |
 | 45 biters, 55 tiles, no base group | cleared 2 of 2, 230 and 253 s, 4 and 2 turrets lost, health never under 238 |
+
+### A medium worm
+
+It reaches 30 tiles and a gun turret 18, so the body builds inside its reach (25.6 tiles off).
+
+| What | With a medium worm |
+| --- | --- |
+| To bring | 20 turrets, 900 magazines of which 400 piercing-rounds-magazine, a submachine gun, heavy armour or better worn. `dry_run` says it as `bring` and `lacking`; going on with a begun nest asks less, 100 piercing |
+| Order | the medium worm first, 6 turrets on it; piercing rounds go into the turrets while any are left |
+| Steps back | below 75% health, out of every worm's reach, until 95% |
+| Size seen only on arrival, not armed | `broke off: a medium-worm-turret there and you lack: ...`, nothing built |
+
+The map shows no worm sizes. A nest of 9 with 5 spawners whose worms were not yet seen is therefore gone to armed for a
+medium worm, and judged again on screen.
+
+Measured on 2.1.25: medium worm, 3 small worms, 4 spitter spawners, 1 biter spawner, 40 units (10 medium biters),
+evolution 0.39, 87 tiles away, heavy armour, physical damage 1 and 2, shooting speed 1 and 2, 20 turrets, 400 piercing
+and 500 firearm magazines.
+
+| Result (4 runs) | Time | Turrets lost of 20 | Lowest health of 250 | Magazines used of 900 |
+| --- | --- | --- | --- | --- |
+| cleared 4 of 4, no death | 226 to 248 s | 3 or 4 | 212 | 128 to 143 |
+
+Big worms, modular armour, no armour and other mixes are not measured.
+
+With a second medium worm and a fourth small one (11 together) the body died in the one run that fought it (242 s,
+10 turrets lost), before it stepped back as early as now. So 2 medium worms are refused.
 
 ## Arming from the team's stocks
 
