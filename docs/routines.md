@@ -18,7 +18,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
-| `clear_nest` | 3 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together; refuses bigger ones, see [clear_nest](#clear_nest) |
+| `clear_nest` | 4 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
@@ -588,6 +588,19 @@ outside worm range, then one turret at a time inside range of the outermost worm
 | Steps back | below 40% health | below 60% health, behind the rearmost turret |
 | Gives up | too hurt, out of parts, out of time | the same, or half the turrets brought are lost |
 
+Getting there:
+
+| Case | What it does |
+| --- | --- |
+| Over 70 tiles from the first group's place, no biter within 60 | the ordinary long walk (round water and walls) to 40 tiles short of it |
+| Nearer | legs of up to 10 tiles, looking after each |
+| Two legs bring it less than 2 tiles nearer | legs of up to 6 tiles turned 30 and 60 degrees to both sides, then one long walk |
+| Still no nearer | `broke off: did not get to the nest: stuck at x,y`, with what the walk said stands in the way; no turret is tried |
+
+The ground is judged only within 15 tiles of a turret group's place. The answer tells apart: did not get there, out
+of reach, ground takes no turret. Run live once on 2.1.25: from a pocket of boilers and inserters, a lake between,
+2 spawners 150 tiles away, cleared in 107 s. The stuck answer and the turned legs are unit tested only.
+
 Biters met on the way (counted on the zoomed-out screen):
 
 | Seen | What it does |
@@ -611,7 +624,7 @@ for spawners + worms + 2 turrets (at least 6) and 40 magazines a spawner + 20 a 
 left standing count and are fetched; one fetched since, so no longer on the map or in view, is not counted. The first
 group comes from the bag: a large nest is not started with fewer than 4 turrets carried. Unit tested only.
 
-If the ground takes no turret for the first group, it tries 60 degrees to either side, then comes back and says so
+If no first group can be stood, it tries 60 degrees to either side, then comes back and says why
 (unit tested only). A NOW order on the team board and an attack on the base do not end a call. Afterwards, cleared or
 not, it walks back to where it started, shooting what follows, and keeps shooting there until no biter is within 24
 tiles (at most 12 s). A chat line or low health makes it retreat; death stops it and the turrets stay out.

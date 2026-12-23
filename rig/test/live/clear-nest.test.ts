@@ -175,6 +175,8 @@ const pocket = () => truth(`local s, x, y = P.surface, math.floor(P.position.x),
 test('clear_nest: walled in by boilers and inserters, a lake between, the nest 150 tiles away', when('far'), async () => {
   const at = await setup(truth, 2, 0, 6, 120, { distance: 150, biters: 0 });
   await pocket();
+  await truth(`for _, e in ipairs(P.surface.find_entities_filtered{position = {${at.x}, ${at.y}}, radius = 250, force = 'enemy'}) do
+      if (e.position.x - ${at.x})^2 + (e.position.y - ${at.y})^2 > 400 then e.destroy() end end return true`);
   await truth(`local x, y = math.floor(P.position.x), math.floor(P.position.y)
     local tiles = {} for dx = 70, 82 do for dy = -20, 20 do tiles[#tiles+1] = {name = 'water', position = {x + dx, y + dy}} end end
     P.surface.set_tiles(tiles) return true`);
