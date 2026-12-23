@@ -653,6 +653,8 @@ export function gapReportTool(rateGoals: () => RateCheck[] = () => []): Tool {
 }
 export const gapReport = gapReportTool();
 
+/** A walk whose time ran out and that came at least this much nearer is worth the same call again. */
+const NEARER_TILES = 5;
 export const walkTo: Tool = {
   name: 'walk_to',
   description:
@@ -664,6 +666,7 @@ export const walkTo: Tool = {
     recallNests(h.looks);
     const near = await atNest(h, target);
     if (near && 'refuse' in near) return { ok: false, reason: near.refuse };
+    const from = await (async () => (await h.self()).position)().catch(() => undefined); // the walk itself answers for a body that cannot be read
     const end = Date.now() + WALK_SECONDS * 1000;
     let r = await h.walkTo(target, i.tolerance as number | undefined);
     // No way to the tile itself (dense buildings, a wall, water): the nearest the path finder reaches, trying wider circles.
@@ -677,6 +680,8 @@ export const walkTo: Tool = {
       if (n.ok) r = { ...n, note: `${target.x}, ${target.y} itself is not reachable from here (${why}): stopped at ${round(n.position.x)}, ${round(n.position.y)}, ${round(Math.hypot(n.position.x - target.x, n.position.y - target.y))} tiles from it` } as typeof n;
     }
     if (!r.ok && NO_WAY_ROUND.test(r.reason)) noteRefused(h.looks.memory, target);
+    const left = (p: { x: number; y: number }) => Math.hypot(target.x - p.x, target.y - p.y), stop = r.position as { x: number; y: number } | undefined;
+    if (!r.ok && from && stop && /^timeout/.test(r.reason) && left(from) - left(stop) >= NEARER_TILES) r = { ...r, reason: `${r.reason}; the same call goes on from here` };
     // Worms this player has seen (memory only, no new look).
     const bridge = (h.looks as { p?: { bridge?: object } } | undefined)?.p?.bridge;
     const worm = bridge && reaching(target, noteWorms(bridge, []));

@@ -15,7 +15,7 @@ const test = (name: string, run: () => void | Promise<void>) => { cases.push([na
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
 type World = {
-  nest?: Pos; step?: number; tickMs?: number; worms?: (Pos & { name: string })[]; say?: string; ended?: 'ok' | 'stuck';
+  nest?: Pos; step?: number; tickMs?: number; worms?: (Pos & { name: string })[]; say?: string; ended?: 'ok' | 'stuck'; /** The journey answers this at once. */ refused?: string;
   health?: (at: Pos, t: number) => number; enemies?: (at: Pos, t: number) => Enemy[]; gun?: (at: Pos) => Partial<Combat>; opts?: Partial<FightOptions>; load?: () => void;
 };
 /** A body that moves `step` tiles per read, along the route round `nest` on a journey (a walkTo with no detours and no round) and
@@ -45,6 +45,7 @@ function world(target: Pos, o: World = {}) {
     walkTo: async (to, tolerance = 1, ms = 0, detours, round) => {
       const walk = { journey: detours === undefined && round === undefined, from: { ...w.at }, to } as (typeof w.walks)[number];
       w.walks.push(walk);
+      if (walk.journey && o.refused) return { ok: false, reason: o.refused };
       const route = walk.journey ? planRoute(w.at, to, o.nest ? [o.nest] : []) : undefined;
       points = route?.kind === 'round' ? [...route.points] : [to];
       if (!walk.journey && tolerance <= 1) { go(9 * ms / 1000); w.t += ms; points = []; walk.end = { ...w.at }; return { ok: true }; }
@@ -349,6 +350,21 @@ test('worms with a way round, but none with the nests as well: refused, not walk
   assert.equal(only.w.walks.length, 0);
 });
 
+test('no way round a spawner keeps the 60 tiles of a spawner: the refusal names that distance', async () => {
+  const nests = Array.from({ length: 31 }, (_, i) => ({ x: 100, y: (i - 15) * 30, worm: false }));
+  const f = world({ x: 200, y: 0 }, { opts: { nests: async () => nests } });
+  assert.match((await f.run()).reason, /^not walking there: no way round the nest at 100, -?\d+ keeps 60 tiles off the nests$/);
+  assert.equal(f.w.walks.length, 0);
+});
+
+test('a journey refused for a nest only the team knows ends the fight at once with the whole reason', async () => {
+  const refused = 'no way round the nest at 100,0 was found, and the walk does not pass it: walk_to a place farther to the side first; if you must go there all the same, call walk_to for that place again';
+  const f = world({ x: 200, y: 0 }, { refused });
+  const r = await f.run();
+  assert.deepEqual([r.ok, r.reason], [false, `not walking there: ${refused}`]);
+  assert.equal(f.w.walks.length, 1);
+});
+
 test('nests that cannot be read: it walks, and the result says so', async () => {
   const f = world({ x: 160, y: 0 }, { step: 10, opts: { nests: async () => { throw new Error('gone'); } } });
   const r = await f.run();
@@ -374,7 +390,7 @@ test('far with a way round the worm on the line: walked, not refused', async () 
 });
 
 test('the result repeats what the far walk said about nests, also when it was cut short', async () => {
-  for (const say of ['the way passes a nest at 70,-3', 'found no way round, walked the plain way: the way passes a nest at -200,210', 'the way passes a nest at 70,0: no time to go round']) {
+  for (const say of ['the way passes a nest at 70,-3', 'found no way round, walked the plain way: the way passes a nest at -200,210', 'the way passes a nest at 70,0: no time to go round', 'the way passes a nest at 70,0 (52 tiles off)']) {
     const cut = world({ x: 160, y: 0 }, { say });
     const r = await cut.run();
     assert.equal(cut.w.walks[0]!.end!.x < 160, true);

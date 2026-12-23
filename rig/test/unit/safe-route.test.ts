@@ -115,6 +115,15 @@ for (const [name, nest] of [['ahead of the start', { x: 30, y: 0 }], ['before th
   });
 }
 
+test('a client without an agent goes between nests that leave no way 60 tiles off, and says how near', async () => {
+  const from = { x: 0, y: 0 }, to = { x: 200, y: 0 }, nests = Array.from({ length: 41 }, (_, i) => ({ x: 100, y: (i - 20) * 105, worm: false }));
+  const { p, legs } = fake(nests, undefined, from);
+  const r = await p.walkTo(to);
+  assert.equal(r.ok, true);
+  assert.match(r.note, /^the way passes a nest at 100,-?\d+ \(\d+ tiles off\): no way farther off was found$/);
+  assert.ok(nearest(from, legs.map((l) => l.to), nests) >= KEEP_TILES - 1);
+});
+
 test('a detour that does not fit into 15 s: the walk goes straight and names the nest', async () => {
   const from = { x: 0, y: 0 }, to = { x: 120, y: 0 }, nests = [{ x: 60, y: 0 }];
   const tight = fake(nests, undefined, from);

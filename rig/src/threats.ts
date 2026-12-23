@@ -74,7 +74,9 @@ export function seedNests(b: Bridge, nests: ThreatRead['nests']): void {
 
 /** What the agent's side knows beyond this client's own looks, for the walks of this client (player.ts): the team's nests and the places
  *  where one of the team died, its loaded turrets, and why a walk past a nest is made all the same (an order, or asked for again). */
-export type Known = { dangers(): Promise<Danger[]>; turrets(): Promise<Pos[]>; allows(to: Pos): Promise<string | undefined> };
+export type Known = { dangers(): Promise<Danger[]>; turrets(): Promise<Pos[]>; allows(to: Pos): Promise<string | undefined>;
+  /** clear_nest refuses every nest now: it is not advised. */
+  noClearing(): Promise<boolean> };
 const sources = new WeakMap<object, Known>();
 export const useKnown = (b: object, k: Known): void => { sources.set(b, k); };
 export const knownTo = (b: object): Known | undefined => sources.get(b);

@@ -36,11 +36,11 @@ function world(o: { nests?: Nest[]; own?: Nest[]; from?: P; order?: string } = {
   let at = o.from ?? FROM, reads = 0;
   // the map shows nothing by itself: all is under fog, so only what is told comes back (as the Lua of threats.ts does)
   let told: Nest[] = [];
-  const bridge = { raw: async () => { reads++; return { ok: true, result: JSON.stringify({ nests: told }) }; } };
+  const bridge = { raw: async (q: { code: string }) => { if (/return tostring\(game\.tick\)$/.test(q.code)) return { ok: true, result: '1000' }; reads++; return { ok: true, result: JSON.stringify({ nests: told }) }; } };
   const p = new Player(bridge as never, 'mira') as any;
   const legs: P[] = [];
   p.view = async () => ({ position: at, render_mode: 'game' });
-  p.self = async () => ({ position: at });
+  p.self = async () => ({ position: at, tick: 1000 });
   p.steer = async (to: P) => { legs.push(to); at = to; return { ok: true, position: to }; };
   p.looks = { p, memory };
   useWalkNests(bridge, memory);
@@ -137,6 +137,65 @@ test('no way round: the walk stays, names the nest and what to do; the same call
   noteRefused(w.memory, { x: 380, y: 0 });
   assert.equal(await allowed(w.memory, { x: 370, y: 0 }), 'you called again');
   assert.equal(await allowed(w.memory, { x: 369.9, y: 0 }), undefined);
+  w.end();
+});
+
+/** Nests in a line across the way from 0,0 to 200,0, this far apart. */
+const line = (apart: number): Nest[] => Array.from({ length: 41 }, (_, i) => ({ x: 100, y: (i - 20) * apart, worm: false }));
+test('no way keeps 60 tiles: asked again it goes between the nests 45 tiles off, else 25, straight only when they stand closer, and says how near', async () => {
+  const from = { x: 0, y: 0 }, to = { x: 200, y: 0 };
+  for (const [apart, keeps] of [[105, 45], [70, 25], [30, 0]] as const) {
+    const nests = line(apart), w = world({ nests, from });
+    await w.sees();
+    const first = await walkTo.run(w.p as Hands, { ...to }) as any;
+    assert.match(first.reason, /^no way round the nest at 100,-?\d+ was found/);
+    assert.equal(w.legs.length, 0);
+    const again = await walkTo.run(w.p as Hands, { ...to }) as any;
+    assert.equal(again.ok, true, again.reason);
+    const off = least(from, w.legs, nests);
+    assert.ok(off >= keeps - 0.5, `${apart} apart: ${off}`); // the planner's corners are cut to half a tile
+    if (keeps) {
+      const said = again.note.match(/^the way passes a nest at 100,-?\d+ \((\d+) tiles off\): no way farther off was found, walked all the same because you called again$/);
+      assert.ok(said, again.note);
+      assert.ok(Math.abs(Number(said[1]) - off) <= 1, `said ${said[1]}, passed at ${off}`);
+    } else {
+      assert.deepEqual(w.legs, [to]);
+      assert.match(again.note, /^the way passes a nest at 100,-?\d+: no way round, walked all the same because you called again$/);
+    }
+    w.end();
+  }
+});
+
+test('once clear_nest refuses every nest, no refusal of a walk advises it', async () => {
+  const to = { x: 200, y: 0 }, inside = { x: 70, y: 0 };
+  for (const [kind, advised] of [['small-biter', true], ['medium-spitter', false]] as const) {
+    const w = world({ nests: line(105), from: { x: 0, y: 0 } });
+    new TeamNests(w.dir).addKinds({ [kind]: 900 }, 900);
+    await w.sees();
+    for (const [target, says] of [[to, /^no way round the nest .*if you must go there all the same, call walk_to for that place again$/], [inside, /^not walked there, it lies in reach of a nest: .*If you must go there, call again$/]] as const) {
+      const r = await walkTo.run(w.p as Hands, { ...target }) as any;
+      assert.match(r.reason, says);
+      assert.equal(/clear/.test(r.reason), advised, `${kind}: ${r.reason}`);
+    }
+    w.end();
+  }
+});
+
+test('walk_to out of time says that the same call goes on from there, when it came at least 5 tiles nearer', async (t) => {
+  const from = { x: 0, y: 0 }, to = { x: 200, y: 0 };
+  for (const [x, reason, goesOn] of [[120, 'timeout', true], [5, 'timeout', true], [4.9, 'timeout', false], [120, 'stuck', false]] as const) {
+    const w = world({ from });
+    w.p.steer = async () => ({ ok: false, reason, position: { x, y: 0 }, distance: 200 - x });
+    const r = await walkTo.run(w.p as Hands, { ...to }) as any;
+    assert.equal(r.reason, goesOn ? `${reason}; the same call goes on from here` : reason);
+    w.end();
+  }
+  const w = world({ nests: [{ x: 100, y: 0, worm: false }], from });
+  await w.sees();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const steer = w.p.steer;
+  w.p.steer = async (p: P) => { if (w.legs.length === 4) t.mock.timers.tick(120_000); return steer(p); }; // the time runs out on the way round
+  assert.match((await walkTo.run(w.p as Hands, { ...to }) as any).reason, /^timeout; went round the nest at 100,0 to keep clear; the same call goes on from here$/);
   w.end();
 });
 

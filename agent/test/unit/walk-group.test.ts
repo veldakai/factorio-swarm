@@ -58,6 +58,22 @@ test('a board that does not answer or fails holds nothing up', async () => {
   }
 });
 
+test('biters that loaded turrets ahead already shoot do not stop a walk to help there', () => {
+  const at = { x: 26, y: 0 }, before = combat({ x: -4, y: 0 }), here = { x: 0, y: 0 };
+  const block = (loaded: boolean, off = 0) => Array.from({ length: 8 }, (_, i) => ({ x: at.x + off + (i % 4) * 2, y: Math.floor(i / 4) * 2, loaded }));
+  const five = [foe('medium-biter', 5, { x: 25, y: 3 }, here)];
+  assert.equal(groupAhead(before, combat(here, { enemies: five, turrets: block(true) })), undefined);
+  assert.equal(groupAhead(before, combat(here, { enemies: five }))?.name, 'medium-biter', 'without the turrets');
+  assert.equal(groupAhead(before, combat(here, { enemies: five, turrets: block(false) }))?.name, 'medium-biter', 'empty turrets');
+  const lone = (x: number) => combat(here, { enemies: [foe('medium-biter', 5, { x: 30, y: 0 }, here)], turrets: [{ x, y: 0, loaded: true }] });
+  assert.equal(groupAhead(before, lone(48)), undefined, '18 tiles from the turret');
+  assert.equal(groupAhead(before, lone(48.1))?.name, 'medium-biter');
+  // one kind in two places: those by the turrets are left out, the others still count
+  const two = (n: number): Enemy => ({ ...foe('medium-biter', 5 + n, { x: 25, y: 3 }, here), groups: [{ x: 25, y: 3, count: 5 }, { x: 20, y: -25, count: n }] });
+  assert.equal(groupAhead(before, combat(here, { enemies: [two(1)], turrets: block(true) })), undefined);
+  assert.deepEqual(groupAhead(before, combat(here, { enemies: [two(5)], turrets: block(true) }))?.nearest, { x: 20, y: -25 });
+});
+
 test('not a group ahead: few enemies, a body that stands or walks away, one under a loaded turret', () => {
   const c = combat(B, { enemies: group(B) }), before = combat(A);
   assert.equal(groupAhead(before, c)?.name, 'medium-spitter');

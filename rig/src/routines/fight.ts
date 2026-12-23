@@ -4,7 +4,7 @@ import type { Bridge } from '../bridge.ts';
 import { Cancelled, cleanup, rest, stoppable } from '../cancel.ts';
 import { MAX_HALF, readCombat, type Combat, type Enemy } from '../combat.ts';
 import { hovered, type Pos } from '../senses.ts';
-import { KEEP_TILES, planRoute, routeArea, SHORT_TILES, type Area } from '../safe-route.ts';
+import { KEEP_TILES, planRoute, routeArea, SHORT_TILES, withKeep, type Area } from '../safe-route.ts';
 import { readThreats } from '../threats.ts';
 import { roundAcid, inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
 import { MAX_NOTCHES, readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
@@ -59,7 +59,9 @@ export const APPROACH_MS = 110_000;
 /** Said to the walk, which takes the straight way when the way round does not fit: never for time. APPROACH_MS cuts it. */
 const JOURNEY_MS = 600_000;
 /** The notes of a journey that the result repeats. */
-const PASSED = /there was no other way: it passes within \d+ tiles of a nest or worm, keeping \d+|(?:found no way round, walked the plain way: )?the way passes a nest at -?\d+,-?\d+(?:: no time to go round)?|nests could not be read \(.*?\): the way may pass them/g;
+const PASSED = /there was no other way: it passes within \d+ tiles of a nest or worm, keeping \d+|(?:found no way round, walked the plain way: )?the way passes a nest at -?\d+,-?\d+(?: \(\d+ tiles off\))?(?:: no time to go round)?|nests could not be read \(.*?\): the way may pass them/g;
+/** A journey that stopped before a nest it cannot go round (player.ts travel). */
+const REFUSED = /^no way round .* was found, and the walk does not pass it/;
 /** The nests on the map are read again for the next far leg when the last read is older than this. */
 const NESTS_MS = 10_000;
 /** Stepping back in or after a far fight goes no farther than this from where it began. */
@@ -685,7 +687,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           const route = long ? planRoute(c.position, o.target, nests()) : undefined;
           const across = route && route.kind !== 'blocked' ? undefined : inWay(c.position, o.target, worms);
           if (across) { wormHit = across; reason = `not walking there: the way passes in reach of a ${across.name?.replace(/-turret$/, '') ?? 'worm'} at ${Math.round(across.x)}, ${Math.round(across.y)}`; said = true; break; }
-          if (route?.kind === 'blocked') { reason = `not walking there: no way round the nest at ${Math.round(route.nest.x)}, ${Math.round(route.nest.y)} keeps ${KEEP_TILES} tiles off the nests`; said = true; break; }
+          if (route?.kind === 'blocked') { reason = `not walking there: no way round the nest at ${Math.round(route.nest.x)}, ${Math.round(route.nest.y)} keeps ${Math.round(withKeep([route.nest])[0]!.keep)} tiles off the nests`; said = true; break; }
           stuck = from && dist(from, c.position) < 0.5 ? stuck + 1 : 0;
           from = c.position;
           // The screen is read all the way: a walk is left as soon as an enemy shows or health falls, also in the middle of a
@@ -702,9 +704,10 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           if (wasFar && !trail.length) trail.push(c.position);
           if (long) {
             const since = now();
-            await walk(o.target, CLOSE_TILES, since + APPROACH_MS - approached, ARRIVE_TILES - 1, JOURNEY_MS, 'journey', (x) => dist(x.position, o.target) <= APPROACH_TILES || halts(x));
+            const why = await walk(o.target, CLOSE_TILES, since + APPROACH_MS - approached, ARRIVE_TILES - 1, JOURNEY_MS, 'journey', (x) => dist(x.position, o.target) <= APPROACH_TILES || halts(x));
             approached += now() - since;
             end += now() - since;
+            if (why && REFUSED.test(why)) { reason = `not walking there: ${why}`; said = true; break; }
           } else await walk(o.target, CLOSE_TILES, end, ARRIVE_TILES - 1, stuck ? FAR_MS : HOP_MS, stuck > 0, wasFar ? halts : met);
           continue;
         }

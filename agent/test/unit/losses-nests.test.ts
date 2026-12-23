@@ -14,6 +14,7 @@ import { buildGhostsTool, ghostsLine } from '../../src/ghosts-tool.ts';
 import { ghostSweep } from '../../src/ghost-sweep.ts';
 import { lineMender } from '../../src/losses-line.ts';
 import { ghostKey } from '../../src/unbuildable.ts';
+import { DEATH_KIND } from '../../src/death.ts';
 import type { Tool } from '../../src/tools.ts';
 import { executeRun } from '../../src/run.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
@@ -707,6 +708,20 @@ test('third round, 4: the gap job with 700 ghosts holds the board lock for less 
   assert.ok(job, 'the ones far from the nest are jobs');
   assert.ok(held < 100, `${held} ms`);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a death, the kinds seen and a nest, put in one after the other: all three stay in the file', async () => {
+  const s = setup([]), died = new Memory(), look = new Memory();
+  died.remember(DEATH_KIND, 'me', { tick: 1000, at: { x: 500, y: 500 }, enemies: { 'medium-spitter': 3 }, cause: '', corpse: null }, { tick: 1000, wall: 0 });
+  await s.board.losses('kit', (b) => new TeamNests(s.dir).add(died, 1000, { agent: 'kit', book: b }));
+  new TeamNests(s.dir).addKinds({ 'medium-spitter': 1000 }, 1000);
+  look.remember('threats', 'me', { lines: [], radius: 320, nests: NORTH }, { tick: 1100, wall: 0 });
+  await s.board.losses('otto', (b) => new TeamNests(s.dir).add(look, 1100, { agent: 'otto', book: b }));
+  const kept = new TeamNests(s.dir);
+  assert.deepEqual(kept.deaths().map(({ x, y }) => ({ x, y })), [{ x: 500, y: 500 }]);
+  assert.deepEqual(kept.kinds(), { 'medium-spitter': 1000 });
+  assert.equal(kept.list().length, NORTH.length);
+  s.end();
 });
 
 test("a kind a teammate saw later than this agent's own last sight stays; one from after now is another game's", async () => {

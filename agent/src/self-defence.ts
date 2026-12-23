@@ -93,16 +93,30 @@ const WALKS_TILES = 2;
 const TURRETS_WAIT_MS = 300;
 /** A group met on a walk is turned back from within this time. */
 const AHEAD_MS = 3000;
-const tooStrong = (c: Combat): boolean => weigh(c, c.position).worth > capacity(c);
-const enemyTo = (c: Combat): Enemy | undefined => c.enemies.find(moves);
-/** A body that walks towards a group stronger than it can beat in the open, not under a loaded turret: the nearest of them. */
+const tooStrong = (c: Pick<Combat, 'enemies' | 'position' | 'gun' | 'armour' | 'health' | 'maxHealth' | 'friends'>): boolean => weigh(c, c.position).worth > capacity(c);
+const away = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+/** What moves and does not stand within reach of a loaded turret on the screen: that is the turret's to shoot. Of a kind, the lots elsewhere stay. */
+function uncovered(c: Combat): Enemy[] {
+  const guns = c.turrets.filter((t) => t.loaded);
+  return c.enemies.filter(moves).flatMap((e): Enemy[] => {
+    const lots = e.groups?.length ? e.groups : [{ ...e.nearest, count: e.count }];
+    const left = lots.filter((l) => !guns.some((t) => away(t, l) <= TURRET_TILES));
+    if (left.length === lots.length) return [e];
+    if (!left.length) return [];
+    const near = left.reduce((a, b) => (away(b, c.position) < away(a, c.position) ? b : a));
+    return [{ name: e.name, kind: e.kind, count: left.reduce((n, l) => n + l.count, 0), nearest: { x: near.x, y: near.y }, distance: away(near, c.position) }];
+  }).sort((a, b) => a.distance - b.distance);
+}
+/** Those out in the open, when they are too many to meet there: the nearest of them. */
+const openGroup = (c: Combat): Enemy | undefined => { const enemies = uncovered(c); return tooStrong({ ...c, enemies }) ? enemies[0] : undefined; };
+/** A body that walks towards a group stronger than it can beat in the open, neither it nor they under a loaded turret: the nearest of them. */
 export function groupAhead(before: Combat | undefined, c: Combat): Enemy | undefined {
-  const e = enemyTo(c);
-  if (!before || !e || c.health === null) return undefined;
+  const e = c.health === null ? undefined : openGroup(c);
+  if (!before || !e) return undefined;
   const dx = c.position.x - before.position.x, dy = c.position.y - before.position.y;
   if (Math.hypot(dx, dy) < WALKS_TILES || dx * (e.nearest.x - c.position.x) + dy * (e.nearest.y - c.position.y) <= 0) return undefined;
   if (c.turrets.some((t) => t.loaded && Math.hypot(t.x - c.position.x, t.y - c.position.y) <= TURRET_TILES)) return undefined;
-  return tooStrong(c) ? e : undefined;
+  return e;
 }
 
 export function selfDefence(o: DefenceOptions): Defence {
@@ -132,7 +146,7 @@ export function selfDefence(o: DefenceOptions): Defence {
     const met = c && groupAhead(last, c);
     if (met) aheadAt = now();
     // the walk that met it is being stopped: the body stands by the next look, and the group is as strong as before
-    ahead = met ?? (c && c.health !== null && now() - aheadAt <= AHEAD_MS && tooStrong(c) ? enemyTo(c) : undefined);
+    ahead = met ?? (c && c.health !== null && now() - aheadAt <= AHEAD_MS ? openGroup(c) : undefined);
     last = c ?? last;
     if (hurt) {
       if (now() - lossAt > LOOK_EVERY_MS) fruitless = 0; // it had stopped: this is something new

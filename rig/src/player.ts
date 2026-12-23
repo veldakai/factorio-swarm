@@ -8,7 +8,7 @@ import { MAGAZINES, betterAmmo } from './routines/arm.ts';
 import * as senses from './senses.ts';
 import { describeRing, findSafeWay, KEEP, readBlock, readNames, searchArea, type Way } from './wayfind.ts';
 import { knownTo, readThreats, seenSoFar } from './threats.ts';
-import { noteWorms } from './refuge.ts';
+import { noteWorms, offWay } from './refuge.ts';
 import { covered, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, withKeep, type Danger, type Route } from './safe-route.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { bounds, boxesNear, gapTo, hits, type SolidBox } from './boxes.ts';
@@ -687,7 +687,8 @@ export class Player {
    * as usual and says which nest it passes.
    * An agent's walk (threats.ts useKnown) also keeps off what its team knows, a walk under SHORT_TILES too, without a look at the
    * map; under own loaded turrets it goes straight. With no way round it does not pass the nest: it stops and says so, unless an order
-   * names the place or the agent asked again.
+   * names the place or the agent asked again. Then, and for a client without an agent, it keeps 45 tiles off, else 25, and says how
+   * near it passes; straight only when neither has a way.
    */
   private async travel(target: Pos, tolerance: number, timeoutMs: number): Promise<Result<{ position: Pos; offTarget?: number; note?: string }>> {
     const start = Date.now(), from = (await this.view()).position;
@@ -712,16 +713,28 @@ export class Player {
     if (first.kind === 'straight') return plain();
     if (known && covered(from, target, nests, await known.turrets().catch(() => []))) return plain();
     // A place where somebody died is passed when nothing else is left; a nest is not.
-    const route: Route = first.kind === 'blocked' && nests.some((n) => n.died) ? planRoute(from, target, nests.filter((n) => !n.died), 0) : first;
+    let route: Route = first.kind === 'blocked' && nests.some((n) => n.died) ? planRoute(from, target, nests.filter((n) => !n.died), 0) : first;
     const met = route.kind === 'straight' ? first.nest : route.nest, spot = `${Math.round(met.x)},${Math.round(met.y)}`;
     const nest = met.died ? `the place at ${spot} where ${met.died}` : `the nest at ${spot}`;
     const passes = `the way passes ${met.died ? nest : `a nest at ${spot}`}`;
     if (route.kind === 'straight') return saying(await plain(), `${passes}: no other way was found`);
     /** What an agent's walk that will not pass the nest answers. */
-    const refuse = (at: Pos) => ({ ok: false as const, position: at, distance: dist(at, target), reason: `no way round ${nest} was found, and the walk does not pass it: walk_to a place farther to the side first, or clear the nest (clear_nest, dry_run true); if you must go there all the same, call walk_to for that place again` });
+    const refuse = async (at: Pos) => {
+      const clear = met.died || (await known?.noClearing().catch(() => false)) ? '' : ', or clear the nest (clear_nest, dry_run true)';
+      return { ok: false as const, position: at, distance: dist(at, target), reason: `no way round ${nest} was found, and the walk does not pass it: walk_to a place farther to the side first${clear}; if you must go there all the same, call walk_to for that place again` };
+    };
+    let words = `went round ${nest} to keep clear`;
     if (route.kind === 'blocked') {
       const why = known && (await known.allows(target).catch(() => undefined));
-      return known && !why ? refuse(from) : saying(await plain(), why ? `${passes}: no way round, walked all the same because ${why}` : passes);
+      if (known && !why) return refuse(from);
+      const because = why ? `, walked all the same because ${why}` : '', only = nests.filter((n) => !n.died);
+      const closer = KEEP.flatMap((most) => [nests, only].map((list) => planRoute(from, target, withKeep(list).map((n) => ({ ...n, tiles: Math.min(n.keep, most) })), 0))).find((r) => r.kind !== 'blocked');
+      if (!closer) return saying(await plain(), why ? `${passes}: no way round${because}` : passes);
+      const way = [from, ...(closer.kind === 'round' ? closer.points : [target])];
+      const [near, off] = only.map((n) => [n, Math.min(...way.slice(1).map((p, i) => offWay(way[i]!, p, n)))] as const).reduce((a, b) => (b[1] < a[1] ? b : a));
+      words = `the way passes a nest at ${Math.round(near.x)},${Math.round(near.y)} (${Math.round(off)} tiles off): no way farther off was found${because}`;
+      if (closer.kind === 'straight') return saying(await plain(), words);
+      route = closer;
     }
     const length = route.points.reduce((s, p, i) => s + dist(i ? route.points[i - 1]! : from, p), 0);
     // The longer way gets the time it needs, up to 110 s (under the agents' 120 s tool deadline), like walkRound.
@@ -729,7 +742,6 @@ export class Player {
     // A detour that does not fit into the caller's time would fail a walk that works straight.
     // An agent's walk goes round as far as its time reaches.
     if (!known && length * 130 + DETOUR_MARGIN_MS > budget - (Date.now() - start)) return saying(await plain(), `${passes}: no time to go round`);
-    const words = `went round ${nest} to keep clear`;
     let at = from;
     for (const [i, w] of route.points.entries()) {
       const last = i === route.points.length - 1, left = budget - (Date.now() - start);

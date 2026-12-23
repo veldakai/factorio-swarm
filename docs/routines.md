@@ -681,14 +681,14 @@ agent's last `look_threats` and the team's list (`nests.json`, see [team.md](tea
 | Every part of the straight way that comes too near lies within 18 tiles of a loaded turret of ours | walks straight |
 | Start or target too near to a nest | goes round at the side only when the line goes more than 5 tiles nearer the nest than that end is |
 | `walk_to` to a place too near to a nest | the first call is refused with the nest and the next step; a second call within 10 minutes, or a place that an order names (within 16 tiles), is walked to with a warning. After a restart it is asked once more |
-| No way round, or a way point cannot be reached and the known map has no way either | stops, names the nest and what to do; `walk_to` for that place again (or the same call of a tool that walks first), or an order for the place, walks past it and says so |
+| No way round, or a way point cannot be reached and the known map has no way either | stops, names the nest and what to do (`clear_nest` only while it does not refuse every nest); a `fight` ends with that reason. `walk_to` for that place again (or the same call of a tool that walks first), or an order for the place, walks past it: 45 tiles off, else 25, straight only when neither has a way. It says how near it passes |
 | Only the place of a death is in the way and nothing leads round | walks past it and says so |
-| The way round is longer than the caller's time | goes as far as the time reaches and answers `timeout`; the same call goes on from there |
-| A client without an agent (scripts, live tests) | keeps off what its own map shows on walks over 60 tiles; with no way round, or no time for it, it walks as usual and says `the way passes a nest at x,y` |
+| The way round is longer than the caller's time | goes as far as the time reaches and answers `timeout`; `walk_to` that came at least 5 tiles nearer adds that the same call goes on from there |
+| A client without an agent (scripts, live tests) | keeps off what its own map shows on walks over 60 tiles; with no way round it keeps 45, else 25 tiles off; with no such way, or no time for it, it walks as usual. It says `the way passes a nest at x,y` |
 
 **A group ahead.** While the body walks, the screen is read every 0.6 s. When enemies stronger than
 the agent can beat alone in the open come into view ahead, and no loaded turret covers it, the walk ends at
-once, not only when they are within 12 tiles or bite. Self-defence takes over (`agent/src/self-defence.ts`): it falls
+once (enemies within 18 tiles of a loaded turret on the screen are that turret's and do not count), not only when they are within 12 tiles or bite. Self-defence takes over (`agent/src/self-defence.ts`): it falls
 back while shooting, as in the table of [fight](#fight), and also knows the loaded turrets on the team's
 board. Turrets that lie past the enemy are not run to, and a crowd of medium spitters is faster than a player.
 

@@ -3,10 +3,10 @@
 // when an order names the place or the agent calls again. What was refused is kept in this process: after a restart it is said once more.
 import { noteWorms } from '../../rig/src/refuge.ts';
 import type { Memory } from '../../rig/src/memory.ts';
-import type { Pos } from '../../rig/src/senses.ts';
+import { tick, type Pos } from '../../rig/src/senses.ts';
 import { useKnown } from '../../rig/src/threats.ts';
 import type { LossBook } from './board.ts';
-import { COVER_TILES, knownNests, label, nestNear, nestTeam, TeamNests, type Nest } from './losses-nests.ts';
+import { COVER_TILES, knownNests, label, nestNear, nestTeam, noClearing, TeamNests, type Nest } from './losses-nests.ts';
 
 /** The same place within this time and this near is asked for again. */
 export const AGAIN_WITHIN_MS = 10 * 60_000, SAME_TILES = 10;
@@ -35,10 +35,11 @@ export function useWalkNests(bridge: object, memory: Memory): void {
     dangers: async () => { const team = nestTeam(memory); return [...knownNests(memory), ...(team ? new TeamNests(team.board.dir, team.board.surface).deaths() : [])]; },
     turrets: () => turrets(memory),
     allows: (to) => allowed(memory, to),
+    noClearing: async () => noClearing(memory, await tick(bridge as Parameters<typeof tick>[0]).catch(() => Infinity)),
   });
 }
 
-type Asking = { looks?: unknown; self(): Promise<{ position: Pos }> };
+type Asking = { looks?: unknown; self(): Promise<{ position: Pos; tick: number }> };
 const parts = (h: Asking) => { const l = h.looks as { p?: { bridge?: object }; memory?: Memory } | undefined; return { memory: l?.memory, bridge: l?.p?.bridge }; };
 /** The nests this agent, its team and its client know. */
 export function nestsFor(h: Asking): Nest[] { const { memory, bridge } = parts(h); return knownNests(memory, bridge ? noteWorms(bridge, []) : []); }
@@ -48,10 +49,13 @@ export async function atNest(h: Asking, to: Pos): Promise<{ refuse: string } | {
   const { memory } = parts(h);
   if (!memory) return undefined;
   const nest = nestNear(to, nestsFor(h));
-  if (!nest || dist((await h.self()).position, nest) <= dist(to, nest)) return undefined;
+  if (!nest) return undefined;
+  const me = await h.self();
+  if (dist(me.position, nest) <= dist(to, nest)) return undefined;
   if ((await turrets(memory)).some((t) => dist(t, to) <= COVER_TILES)) return undefined;
   const what = `a ${label(nest)} at ${at(nest)} is ${Math.round(dist(nest, to))} tiles from ${at(to)}`, why = await allowed(memory, to);
   if (why) return { warning: `in reach of a nest: ${what}. Walked there because ${why}: go no farther in, and leave when biters come` };
   noteRefused(memory, to);
-  return { refuse: `not walked there, it lies in reach of a nest: ${what}. Stay farther off, or clear the nest first (clear_nest with x ${Math.round(nest.x)}, y ${Math.round(nest.y)}, dry_run true says what it takes). If you must go there, call again` };
+  const clear = noClearing(memory, me.tick) ? '' : `, or clear the nest first (clear_nest with x ${Math.round(nest.x)}, y ${Math.round(nest.y)}, dry_run true says what it takes)`;
+  return { refuse: `not walked there, it lies in reach of a nest: ${what}. Stay farther off${clear}. If you must go there, call again` };
 }
