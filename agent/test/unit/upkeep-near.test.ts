@@ -210,6 +210,17 @@ test('one machine without a pole beside working ones, one hour: no shortage, no 
   assert.equal(kit.st.looks, 0);
 });
 
+test('a machine no pole reaches, with nothing working beside it: no walk to the boilers, no line; on a dry network there is one', async () => {
+  for (const [connected, looks] of [[false, 0], [true, 1]] as const) {
+    const board = tmpBoard(), tick = { v: 3 * 3600 };
+    const kit = agent(board, 'kit', { x: -10, y: -20 }, tick);
+    see(kit.memory, { ...lab('no_power'), electric: { connected } } as Hovered, tick.v);
+    await kit.up.step();
+    assert.equal(kit.st.looks, looks);
+    assert.equal((await board.list('pax')).messages.filter((m) => m.text.startsWith('low-power')).length, looks);
+  }
+});
+
 test('a shortage ends after 5 minutes without a sighting; the next look waits 10 minutes inside one episode', async () => {
   const board = tmpBoard(), tick = { v: 3 * 3600 };
   const kit = agent(board, 'kit', { x: -10, y: -20 }, tick);

@@ -59,7 +59,7 @@ export const SHORTAGE_LOOK_TICKS = 10 * 3600;
 export const SKEW_TICKS = 3600;
 /** After a look that found every boiler fuelled, a worsening allows one more look at once, at most one per this long. */
 export const EXTRA_LOOK_TICKS = 3 * 3600;
-/** A no_power machine with a working electric one this near (seen no more than 30 s earlier) has lost its pole: no plant shortage. */
+/** A no_power machine that no pole reaches, or with a working electric one this near (seen no more than 30 s earlier), lacks a pole: no plant shortage. */
 export const BESIDE_TILES = 10;
 export const ALL_FED_LINE = 'all boilers have fuel but machines lack power: the plant is too small or a pole is missing';
 /** A belt-fed boiler nobody has looked at for this long is looked at by the nearest agent from any distance. */
@@ -464,7 +464,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   /** Takes in what this agent sees of low or no power; returns when the open episode began, if one is. */
   const shortageSince = async (tick: number, now: { tick: number; wall: number }): Promise<number | undefined> => {
     const facts = o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, now)).filter((f) => !!f?.value.position).map((f) => f!);
-    const lostPole = (d: (typeof facts)[number]) => d.value.status === 'no_power' && facts.some((w) => w.value.status === 'working' && !!o.burn.electric?.(w.value.name) && w.tick >= d.tick - 1800 && dist(w.value.position!, d.value.position!) <= BESIDE_TILES);
+    const lostPole = (d: (typeof facts)[number]) => d.value.status === 'no_power' && (d.value.electric?.connected === false || facts.some((w) => w.value.status === 'working' && !!o.burn.electric?.(w.value.name) && w.tick >= d.tick - 1800 && dist(w.value.position!, d.value.position!) <= BESIDE_TILES));
     let saw: (typeof facts)[number] | undefined;
     for (const f of facts) if (f.ageTicks <= DARK_LOOK_TICKS && /^(no|low)_power$/.test(f.value.status ?? '') && !lostPole(f) && (!saw || f.tick > saw.tick)) saw = f;
     const r = await shortage((box) => {
