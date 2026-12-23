@@ -184,27 +184,33 @@ replayed from recorded attacks, not tried in a game.
 | What is known | Who goes |
 |---|---|
 | 2 or more turrets there with ammunition (looked at in the last 10 minutes), at most 15 enemies, nothing but belts, pipes and poles destroyed | Nobody hurries; the nearest repairs there after the fight |
-| Up to 15 enemies | The nearest |
+| Up to 15 enemies | The nearest (one within 200 tiles before one farther off) |
 | 16 to 40 enemies, or a turret destroyed | The two nearest (the second within 150 tiles) |
 | Over 40 enemies, or 2 turrets or 6 buildings destroyed within 20 s | Everybody |
-| The answerer died, wrote "help" or "backup" on the board, or had not answered in time | Everybody, busy or far |
+| The answerer died, or wrote "help" or "backup" on the board | Everybody, busy or far |
+| Nobody had answered in time | The next nearest free agent, one at a time; the first stays called. One beyond 200 tiles only when none within 200 is free |
 
 - Enemies are the most one agent's screen showed there. Radar cover is not read.
 - Destroyed turrets and buildings count over all places under attack. With damage only, the
   turrets must have been looked at in the last 2 minutes. A second who dies is replaced.
 - **Busy** agents are picked last and not called for size: fighting elsewhere (`fight`,
   `clear_nest`), with a `NOW` order at a turret (20 tiles) that is loaded, looked at in the last 2
-  minutes and over 40 tiles from the base's known machines, or on another attack hit in the last
+  minutes and over 40 tiles from the base's known machines (none known: not counted), or on another attack hit in the last
   30 s. With two large attacks each agent goes to the nearer one.
 - **Answering** means: armed and fighting with enemies on screen within 40 tiles of the place, or
-  within 15 tiles of it with no enemy on screen. In time is 20 s after the first damage (turrets
-  firing alone do not count), plus the walk beyond 100 tiles at 8 tiles a second.
+  within 15 tiles of it with no enemy on screen. In time is 45 s after the first damage (turrets
+  firing alone do not count), plus the walk beyond 100 tiles at 8 tiles a second. The 45 s cover
+  a long tool call that delays the notice (35 s seen).
+- **Over**: seen quiet, or for 20 s no new damage, no loss, no damage alert still listed and no
+  enemy on a screen there. A called agent still more than 40 tiles away is told "the attack is
+  over" once; that ends a wait or a running tool, and a `fight` walking there stops.
+- A lone belt, pipe or pole lost at one place does not make it part of a breaking elsewhere.
 - The answer holds 10 s after the last such moment; a hit after that is a new wave: everything
   is picked anew, and alerts from before it are not counted. A damage alert still listed after
   the answer has lapsed, at a place not seen quiet, starts the time even if the game gives it no
   newer time.
 - A large attack's line says how many enemies and buildings are known and to bring ammunition
-  and turrets. A call for more than one stays on the board until the place is seen quiet or 3
+  and turrets. A call for more than one stays on the board until the attack is over or 3
   minutes pass, also after the alert is gone.
 
 During a fight the position is written every few seconds. Board writes and reads never hold up

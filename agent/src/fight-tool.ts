@@ -1,5 +1,6 @@
 // The fight tool, and the notice of an attack: one line for the next prompt when an attack alert is new. With a board one agent is
-// called to it (board.answerAttack); the others get a short line naming who answers, and are called only when it needs them.
+// called to it (board.answerAttack); the others get a short line naming who answers, and are called only when it needs them. A called agent
+// that is still away hears when the attack is over, and its walk there ends.
 import type { Alert, Combat } from '../../rig/src/combat.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { fight, FIGHT, MAX_FIGHT_SECONDS, threatening, type FightHands } from '../../rig/src/routines/fight.ts';
@@ -18,6 +19,7 @@ export const SAME_TICKS = 60 * 60;
 const READ_EVERY_MS = 3000;
 /** The longest the notice waits for the board; then as one alone. */
 const BOARD_WAIT_MS = 2000;
+const OVER_POLL_MS = 1000;
 /** called false: only told who answers, so a later call for the place is still news. */
 type Told = { x: number; y: number; tick: number; called?: boolean };
 const KIND = 'attack';
@@ -48,6 +50,7 @@ const sizeText = ({ enemies, buildings }: { enemies: number; buildings: number }
 /** me and v: with a board and teammates; without them the line is the one for a player alone. */
 export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: string, v?: AttackVerdict): string {
   const at = `${Math.round(a.x)}, ${Math.round(a.y)}`;
+  if (v?.over) return `The attack at ${at} is over: turn back to your work. No chat line is wanted.`;
   if (v?.repair) return `Attack at ${at}: the turrets there handle it. Keep on with your work and repair there after the fight.`;
   if (v && !v.call) return `Attack at ${at}: ${v.by} answers it. Keep on with your work; you are called if it needs you, and no chat line is wanted.`;
   const what = a.type === 'turret_fire' ? `${a.name} firing` : a.type === 'entity_destroyed' ? `${a.name} destroyed` : `${a.name} hit`;
@@ -71,6 +74,10 @@ export type AttackWatch = {
 /** The shared board of a team, and this agent's name on it. */
 export type AttackTeam = { board: Board; agent: string };
 type News = { a: Alert; v?: AttackVerdict; stored?: boolean };
+/** Was this agent called to the attack whose end v reports? */
+const wasCalled = (calls: string[], v: AttackVerdict) => calls.some((c) => c.startsWith(v.id!.replace(/\+over$/, '')));
+/** By an agent's memory: is the attack it was called to at this place over? For the fight tool's walk there. */
+const overAt = new WeakMap<Memory, (place: { x: number; y: number }) => Promise<boolean>>();
 
 /** The promise's value, or a failure after ms. */
 const within = <T>(p: Promise<T>, ms: number): Promise<T> => new Promise((res, rej) => {
@@ -119,9 +126,13 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       if (!v || v.call) return { a, ...(v ? { v } : {}) };
       if (!quiet && !before.some((t) => Math.hypot(t.x - a.x, t.y - a.y) <= SAME_TILES)) quiet = { a, v };
     }
-    const s = stored.find((x) => !calls.includes(x.verdict.id!));
+    const s = stored.find((x) => !calls.includes(x.verdict.id!) && (!x.verdict.over || wasCalled(calls, x.verdict)));
     return s ? { a: s.alert, v: s.verdict, stored: true } : quiet;
   };
+  overAt.set(memory, async (place) => {
+    await news();
+    return !!c && stored.some((x) => x.verdict.over && wasCalled(heard(memory, c!.tick), x.verdict) && Math.hypot(x.alert.x - place.x, x.alert.y - place.y) <= SAME_TILES);
+  });
   let lastPlace: { x: number; y: number } | undefined;
   const called = (n: News | undefined): n is News => !!n && n.v?.call !== false && !n.v?.repair;
   return {
@@ -129,7 +140,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     pending: async () => called(await news()),
     async wake() {
       const n = await news();
-      if (!called(n) || n.a.type === 'turret_fire') return false; // turrets at work: told in the next step, nothing is broken off
+      if (!n?.v?.over && (!called(n) || n.a.type === 'turret_fire')) return false; // turrets at work: told in the next step, nothing is broken off
       const id = n.v?.id;
       // once per call of the board; an alert newer than the last one that woke is news too
       if (!(id && !wokenIds.has(id)) && (n.stored || n.a.tick <= woken)) return false;
@@ -140,9 +151,9 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     async line() {
       const n = await news();
       if (!n) return undefined;
-      tell(memory, n.a.x, n.a.y, c!.tick, called(n));
-      lastPlace = { x: n.a.x, y: n.a.y };
-      if (n.v?.id && n.v.call) memory.remember(KIND, 'calls', [...heard(memory, c!.tick), n.v.id].slice(-20), { tick: c!.tick, wall: Date.now() });
+      tell(memory, n.a.x, n.a.y, c!.tick, called(n) && !n.v?.over);
+      lastPlace = n.v?.over ? undefined : { x: n.a.x, y: n.a.y };
+      if (n.v?.id && (n.v.call || n.v.over)) memory.remember(KIND, 'calls', [...heard(memory, c!.tick), n.v.id].slice(-20), { tick: c!.tick, wall: Date.now() });
       return attackText(n.a, c!, team?.agent, n.v);
     },
   };
@@ -177,14 +188,24 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
   async run(h, i, ctx) {
     const target = { x: Number(i.x), y: Number(i.y) };
     // powerHands: the full set of hands (the guard has no narrower one for a routine that only walks and shoots).
-    const r = await fight(powerHands(h) as unknown as FightHands, {
-      target, maxSeconds: Math.max(Number(i.max_seconds) || 60, 10), ...(ctx ? { signal: ctx.signal } : {}),
-    });
+    // still on the way when the attack ends: the walk is stopped (the board says so only while this agent is away from the place)
+    const over = overAt.get(h.looks?.memory), ended = new AbortController();
+    let asking = false;
+    const poll = over && setInterval(() => {
+      if (asking) return;
+      asking = true;
+      void over(target).then((yes) => { if (yes) ended.abort('takeover'); }).catch(() => {}).finally(() => { asking = false; });
+    }, OVER_POLL_MS);
+    const signals = [...(ctx ? [ctx.signal] : []), ended.signal];
+    let r;
+    try {
+      r = await fight(powerHands(h) as unknown as FightHands, { target, maxSeconds: Math.max(Number(i.max_seconds) || 60, 10), signal: AbortSignal.any(signals) });
+    } finally { if (poll) clearInterval(poll); }
     try { // what was remembered around the fight may be untrue now; a fight that ended well is no news any more
       for (const k of ['around', 'at', 'inventory']) h.looks.changed(k);
       if (r.ok && !r.fell_back) tell(h.looks.memory, target.x, target.y, (await h.self()).tick);
     } catch { /* only notes */ }
-    const advice = [r.fell_back ? fallBackText(r.fell_back) : '', r.worm ? wormText(r.worm) : ''].filter(Boolean).join(' ');
+    const advice = [ended.signal.aborted ? 'The attack there is over: turn back to your work.' : '', r.fell_back ? fallBackText(r.fell_back) : '', r.worm ? wormText(r.worm) : ''].filter(Boolean).join(' ');
     return { ...r, ...(advice ? { advice } : {}) } as unknown as ToolResult;
   },
 });
