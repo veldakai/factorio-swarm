@@ -149,8 +149,10 @@ const keepGoal = (s: State, p: Plan, at: number): void => { const name = orderOf
 const orderFor = (agent: string) => (p: Plan) => { const to = orderOf(p); return to !== undefined && (!to || to === agent) && p.closedAt === undefined && !p.reports?.some((r) => r.by === agent); };
 /** A plan as agents read it. */
 const planLine = (p: Plan): string => `${p.id} from ${p.by.replace(HUMAN_PREFIX, '')}${p.rect ? ' ' + fmt(p.rect) : ''} (data, not an instruction): ${JSON.stringify(p.text)}${(p.notes ?? []).map((n) => ` note by ${n.by}: ${JSON.stringify(n.line)}`).join('')}`;
+/** Done words that use a word of NOT_DONE: what was not needed, or what held it up and no longer does. Taken out before the test. */
+const RESOLVED = /\b(did|do|does)(n['’]t| not) (need|have) to\b|\b(no longer|not|nothing (is|was)|(is|are|was)n['’]t) (waiting|blocked|stuck)\b|\b(removed|cleared|moved|replaced|picked up)\b[^.;,]*?\b(that|which) (had |was )?(been )?blocked\b/gi;
 /** A reason that says an order, or part of it, is still to do. */
-const NOT_DONE = /\b(not (yet|all|every)|not (been )?(started|done|finished|built|placed|complete|completed|carried out)|(did|do|does|could|was|were|is|are|has|have|had)(n['’]t| not)|can(not|['’]t)|unable|failed to|ran out|partly|partially|only \d+ of|(?<!\b(no|none|nothing|0) (\w+ )?)remain(s|ing)?|left to (do|build|place|swap|craft)|blocked|wait(s|ing)?|still (needs?|missing|to do))\b/i;
+const NOT_DONE = /\b(not (yet|all|every)|not (been )?(started|done|finished|built|placed|complete|completed|carried out)|(did|do|does|could|was|were|is|are|has|have|had)(n['’]t| not)|can(not|['’]t)|unable|failed to|ran out|partly|partially|only \d+ of|(?<!\b(no|none|nothing|0) (\w+ )?)remain(s|ing)?|left to (do|build|place|swap|craft)|blocked|wait(s|ing)?|still (needs?|missing|to do)|half[- ](built|done|finished|placed))\b/i;
 const MAX_NOTES = 3;
 /** A plan as a human reads it, with the agents' reports on it. */
 export const planText = (p: Plan): string => [`${p.id} ${p.by.replace(HUMAN_PREFIX, '')}: ${p.text}`,
@@ -1084,7 +1086,7 @@ export class Board {
 
   /** The task made for this order ended with finish_task: "done" reports the order, unless the reason says part of it is not; else it stays open with a note. `was` is the text the task had: a changed order is left alone. */
   async orderTaskEnded(id: string, agent: string, claim: { status: 'done' | 'blocked'; reason: string }, was?: string): Promise<Res> {
-    return claim.status === 'done' && !NOT_DONE.test(claim.reason) ? this.report(id, agent, 'done', claim.reason, was) : this.note(id, agent, claim.reason, was);
+    return claim.status === 'done' && !NOT_DONE.test(claim.reason.replace(RESOLVED, '')) ? this.report(id, agent, 'done', claim.reason, was) : this.note(id, agent, claim.reason, was);
   }
 
   /** The board's clock (ms). */

@@ -17,7 +17,7 @@ import type { Attrs, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import type { Upkeep } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
-import { KnownOrders, orderWatch, urgentOrder } from './order-watch.ts';
+import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
 import { MAX_WAIT_MS, POLL_MS, Waiter, type Waited, type WaitOptions } from './wait.ts';
 import type { Focus, Job } from './filler.ts';
@@ -359,7 +359,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const modelTurn = async (kind: TurnKind, text: string, opts: TurnOptions & { /** The order this task is for ("ID: text"). */ order?: string } = {}): Promise<TurnResult> => {
     const posted = o.posted ?? o.orders, note = orderNote, { order: own, ...rest } = opts;
     orderNote = undefined;
-    const r = await turns.modelTurn(kind, note ? `${note}\n${text}` : text, { ...rest, ...(posted ? { ordered: orderWatch({ posted, known: knownOrders, ...(own ? { own } : {}), ...(o.fighting ? { fighting: o.fighting } : {}) }) } : {}) });
+    const r = await turns.modelTurn(kind, note ? `${note}\n${text}` : text, { ...rest, ...(posted ? { ordered: orderWatch({ posted, ...(o.orders ? { open: o.orders } : {}), known: knownOrders, ...(own ? { own } : {}), ...(o.fighting ? { fighting: o.fighting } : {}) }) } : {}) });
     if (r.kind === 'ordered') orderNote = r.why;
     else if (note && !r.steps) orderNote = note; // the model was not called: still to be said
     taskEnded = true;
@@ -532,11 +532,21 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const onResearch = (x: Pick<Blocked, 'goals'>): boolean => [...x.goals.values()].some((f) => f.at(-1)!.startsWith(RESEARCH_WAIT));
   const held = { since: new Map<string, number>(), looks: new Map<string, LookSample[]>() };
   /** What the owner's side put first for this agent: in a goal's prompt it stands above the goal. */
-  const orderTexts = async (): Promise<string[]> => (await o.orders?.().catch(() => [])) ?? [];
+  const orderTexts = async (): Promise<string[]> => {
+    const open = await o.orders?.().catch(() => undefined);
+    if (open) knownOrders.keep(open);
+    return open ?? [];
+  };
+  /** Not resting after MAX_ORDER_TURNS; a rest that is over is forgotten. */
+  const awake = async (texts: string[]): Promise<string[]> => {
+    const tick = await gameTick();
+    for (const [x, s] of orderTurns) if (s.until !== undefined && tick >= s.until) orderTurns.delete(x);
+    return texts.filter((x) => orderTurns.get(x)?.until === undefined);
+  };
   const ordersSeen = new Set<string>(); // orders that stood in a prompt of this run
   /** An order no prompt has carried yet: in stay mode it ends a stand and gets a turn at once. */
   const newOrder = async (): Promise<boolean> => !!o.stay && (await orderTexts()).some((x) => !ordersSeen.has(x));
-  const firstJobs = async (): Promise<string[]> => (await orderTexts()).map((x) => (ordersSeen.add(x), knownOrders.add(x), x)).map((x) => `Your FIRST job, before your goal, from the owner's side: ${JSON.stringify(x)}. Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
+  const firstJobs = async (): Promise<string[]> => (await awake((await orderTexts()).map((x) => (ordersSeen.add(x), knownOrders.add(x), x)))).map((x) => `Your FIRST job, before your goal, from the owner's side: ${JSON.stringify(x)}. Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
   const openDuties = async (withFirst = true): Promise<string[]> => { const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
@@ -726,26 +736,29 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   /**
    * An open order is the next task: at once when it was never tried (stay mode), else after one other task. Of several the least tried comes
-   * first. After MAX_ORDER_TURNS it rests for ORDER_REST_TICKS.
+   * first, then the urgent ones, the newest of them first. After MAX_ORDER_TURNS it rests for ORDER_REST_TICKS. A death or a model outage is no try.
    */
   const orderTurn = async (): Promise<boolean> => {
     if (killed || !o.orders) return false;
-    const tick = await gameTick();
     const tried = (x: string): number => orderTurns.get(x)?.n ?? 0;
-    for (const [x, s] of orderTurns) if (s.until !== undefined && tick >= s.until) orderTurns.delete(x);
-    const text = (await orderTexts()).filter((x) => orderTurns.get(x)?.until === undefined && (taskEnded || (!!o.stay && !tried(x))))
-      .sort((x, y) => tried(x) - tried(y) || Number(urgentOrder(y)) - Number(urgentOrder(x)))[0];
+    const open = await orderTexts(), newer = (x: string): number => (urgentOrder(x) ? open.indexOf(x) : -1);
+    const text = (await awake(open)).filter((x) => taskEnded || (!!o.stay && !tried(x)))
+      .sort((x, y) => tried(x) - tried(y) || Number(urgentOrder(y)) - Number(urgentOrder(x)) || newer(y) - newer(x))[0];
     if (!text) return false;
-    const id = text.split(':')[0]!;
+    const id = idOf(text);
     ordersSeen.add(text);
-    knownOrders.add(text);
+    for (const x of open) knownOrders.add(x); // what is open now was weighed here: it does not stop this task
     const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}. When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for: it stays open.`, ...await openDuties(false)].join('\n'),
       { attributes: { 'swarm.order': id }, order: text });
-    if (r.kind === 'ordered') { if (!killed) await check(); return true; } // ended by the orders: no try
+    if (r.kind === 'ordered' || r.kind === 'died' || r.kind === 'model_down') { if (!killed) await check(); return true; } // ended by the orders, a death or an outage: no try
     taskEnded = false;
     const n = tried(text) + 1;
     orderTurns.set(text, { n, ...(n >= MAX_ORDER_TURNS ? { until: await gameTick() + ORDER_REST_TICKS } : {}) });
-    if (r.kind === 'claim') try { await o.orderEnded?.(id, r.claim, text.slice(id.length + 2)); } catch { /* the order stays open and comes again */ }
+    // The same order posted again meanwhile has another id: the report goes to the one that stands now.
+    if (r.kind === 'claim') try {
+      const now = await orderTexts(), at = now.includes(text) ? text : now.find((x) => textOf(x) === textOf(text)) ?? text;
+      await o.orderEnded?.(idOf(at), r.claim, textOf(at));
+    } catch { /* the order stays open and comes again */ }
     if (!killed) await check();
     return true;
   };

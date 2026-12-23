@@ -179,7 +179,7 @@ export class Turns {
       beforeStep: async (signal) => {
         const held = this.reminder;
         this.reminder = undefined;
-        const line = (await this.upkeep({ boundary: step++ === 0, signal, goal, read: true }))?.line;
+        const line = (await this.upkeep({ boundary: step++ === 0, signal, goal, read: true, ...(o.ordered ? { ordered: o.ordered } : {}) }))?.line;
         return [held, line].filter(Boolean).join(' ') || undefined;
       },
       afterTool: async (tool) => {
@@ -265,12 +265,15 @@ export class Turns {
   }
 
   /** The fuel upkeep: before a model step, in a wait, as a filler of wait_until. The line is what the model is told; never throws. */
-  async upkeep(s: { boundary: boolean; signal?: AbortSignal; /** Offers a watch round for it. */ goal?: TurnGoal; /** The caller hands the line to the model. */ read?: boolean }): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> {
+  async upkeep(s: { boundary: boolean; signal?: AbortSignal; /** Offers a watch round for it. */ goal?: TurnGoal; /** The caller hands the line to the model. */ read?: boolean; /** A line from it ends the round like a chat line does. */ ordered?: () => Promise<string | undefined> }): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> {
     const { d } = this;
-    if (!d.upkeep || d.killed()) return undefined;
+    if (!d.upkeep || d.killed() || await s.ordered?.()) return undefined;
     // A chat line that comes in during the round ends it: the person is answered first, the rest is fuelled at the next round. One that waited before the round is not counted (nothing may starve the machines).
     const heard = new AbortController(), before = d.chat ? await d.chat().catch(() => true) : true;
-    const ear = before ? undefined : setInterval(() => { void d.chat!().then((c) => { if (c) heard.abort('chat'); }, () => {}); }, UPKEEP_CHAT_MS);
+    const chat = before ? undefined : d.chat;
+    // The round ends at its next safe point (between two chests or machines): input still passes, so hand and windows are left clean.
+    const listen = async (): Promise<void> => { if (await chat?.() || await s.ordered?.()) heard.abort('chat'); };
+    const ear = chat || s.ordered ? setInterval(() => { void listen().catch(() => {}); }, UPKEEP_CHAT_MS) : undefined;
     const signal = s.signal ? AbortSignal.any([s.signal, heard.signal]) : heard.signal;
     const span = d.tracer.startSpan('upkeep', { parent: d.parent }); // written only when there was something to say
     const written = (ran: boolean, ok: boolean, line: string, watch = false): void => {

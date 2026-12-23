@@ -159,3 +159,99 @@ test('an hour with orders that change every 5 minutes costs no model call beyond
   assert.equal(empty, 0, 'no task ended before its first model call');
   assert.ok(tasks <= HOUR / 4, `${tasks} tasks`);
 });
+
+test('after a restart an order already reported is no new order', async () => {
+  const watch = orderWatch({ posted: async () => ['p1: NOW a1: a'], open: async () => [], known: new KnownOrders() });
+  assert.equal(await watch(), undefined);
+});
+
+test('the same order posted again after it was closed is a new one', async () => {
+  let open = ['p1: NOW a1: a'];
+  const known = new KnownOrders(), ask = () => orderWatch({ posted: async () => open, known })();
+  assert.ok(await ask());
+  open = [];
+  assert.equal(await ask(), undefined);
+  open = ['p2: NOW a1: a'];
+  assert.ok(await ask());
+});
+
+test('the same order posted again in the middle of its task is reported under the new id', async () => {
+  const board = { orders: ['p1: NOW a1: a'] };
+  const s = scripted((_p, n) => { if (n) d.stop(); else board.orders = ['p2: NOW a1: a']; return done(); });
+  const d = drive(board, s.model, new ToolRegistry().add(finishTask), { stay: { waitMs: 1 } });
+  await d.run;
+  assert.deepEqual(d.reported, ['p2']);
+});
+
+test('of several urgent orders the newest goes first, and the older one does not stop it', async () => {
+  const board = { orders: ['p1: NOW a1: URGENT a'] };
+  const tools = new ToolRegistry().add(long('walk_to', {}, () => { board.orders = [...board.orders, 'p2: NOW a1: URGENT b']; }), finishTask);
+  const s = scripted((_p, n) => { if (n === 2) d.stop(); return n === 0 ? calls([['walk_to', {}]]) : done(); });
+  const d = drive(board, s.model, tools, { stay: { waitMs: 1 } });
+  await d.run;
+  assert.deepEqual(s.m.prompts.map(orderIn).slice(0, 3), ['URGENT a', 'URGENT b', 'URGENT a']);
+  const both = scripted(() => { e.stop(); return done(); });
+  const e = drive({ orders: ['p1: NOW a1: URGENT a', 'p2: NOW a1: URGENT b'] }, both.model, new ToolRegistry().add(finishTask), { stay: { waitMs: 1 } });
+  await e.run;
+  assert.equal(orderIn(both.m.prompts[0]!), 'URGENT b');
+});
+
+test('a new order ends the upkeep round at once, and the old task gets no model call', async () => {
+  const board = { orders: [] as string[] }, seen = { aborted: false };
+  const tools = new ToolRegistry().add(finishTask);
+  const s = scripted(() => { d.stop(); return done(); });
+  const step = async (u: { signal: AbortSignal }) => {
+    if (board.orders.length) return undefined;
+    board.orders = ['p1: NOW a1: fuel'];
+    for (let i = 0; i < 200 && !u.signal.aborted; i++) await new Promise((r) => setTimeout(r, 20));
+    seen.aborted = u.signal.aborted;
+    return undefined;
+  };
+  const d = drive(board, s.model, tools, {
+    stay: { waitMs: 1 }, upkeep: { step, rounds: () => 0, notes: () => 0, watches: () => 0 } as any,
+    runOne: (goal, t, hooks) => runTask({ agent: 'a1', goal, system: 'S', model: s.model, tools, hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 1000 }), tracer: t, maxSteps: 5, timeoutMs: 60_000, beforeStep: hooks.beforeStep!, ...(hooks.ordered ? { ordered: hooks.ordered } : {}) }),
+  });
+  await d.run;
+  assert.equal(seen.aborted, true);
+  assert.equal(orderIn(s.m.prompts[0]!), 'fuel');
+});
+
+test('done words about what was not needed or holds no longer report the order, unfinished ones do not', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-'));
+  const b = new Board(dir);
+  const open = async (reason: string) => {
+    const p = (await b.addPlan('human:lead', 'NOW a1: a') as { plan: { id: string } }).plan;
+    await b.orderTaskEnded(p.id, 'a1', { status: 'done', reason });
+    const left = (await b.orders('a1')).length;
+    await b.removePlan('human:lead', p.id);
+    return left;
+  };
+  for (const r of ['It stood already, I did not need to build anything.', 'The furnaces are no longer waiting for fuel.', 'The drill is not blocked any more.', 'I removed the belt that blocked the drill.', "I didn't have to craft; nothing is blocked."]) assert.equal(await open(r), 0, r);
+  for (const r of ['Not done.', 'I could not build it.', 'Waiting for iron.', 'The drill is blocked by a belt.', 'The line is half built.', 'I removed one belt but the drill is still blocked.']) assert.equal(await open(r), 1, r);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a resting order stands in no prompt as the first job', async () => {
+  const board = { orders: ['p1: NOW a1: a'] };
+  let turns = 0;
+  const s = scripted((_p, n) => { if (n >= 14) d.stop(); return done(); });
+  const d = drive(board, s.model, new ToolRegistry().add(finishTask), { stay: { waitMs: 1 }, orderEnded: async () => {}, sleep: async () => {} });
+  await d.run;
+  const after = s.m.prompts.slice(s.m.prompts.findIndex((p) => orderIn(p) && ++turns === 5) + 1);
+  assert.ok(after.length);
+  for (const p of after) assert.doesNotMatch(p, /Your FIRST job|Your task now is this order/);
+});
+
+test('a model outage is no try of the order', async () => {
+  let asked = 0, all = 0;
+  const d = drive({ orders: ['p1: NOW a1: a'] }, scripted(() => done()).model, new ToolRegistry().add(finishTask), {
+    stay: { waitMs: 1 }, sleep: async () => {},
+    runOne: async (goal) => {
+      if (orderIn(goal)) asked++;
+      if (asked >= 8 || ++all >= 30) d.stop();
+      return { kind: 'stopped', reason: 'model_down', detail: 'out', steps: 1, costUsd: 0, messages: [] } as any;
+    },
+  });
+  await d.run;
+  assert.ok(asked >= 8, `${asked} order tasks`);
+});

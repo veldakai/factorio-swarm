@@ -199,6 +199,7 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
       if (h.why && h.why !== 'timeout') continue; // the run is stopping: said at the top
       if (!h.settled) return stop('tool_timeout', 'a beforeStep hook did not settle after its abort signal');
       if (h.value) messages.push({ role: 'user', content: h.value });
+      if (await o.ordered?.()) continue; // the orders changed while it ran: no model call for the old ones, said at the top
     }
     const attacked = o.defence?.lines();
     if (attacked) messages.push({ role: 'user', content: attacked });
