@@ -34,6 +34,18 @@ const key = (x: number, y: number) => x + ',' + y;
 const boxes = [...plan.things, { name: 'hub', x: 0, y: 0, w: 8, h: 8 } as Placed];
 const on = (x: number, y: number) => boxes.find((b) => Math.abs(x - b.x) < b.w / 2 && Math.abs(y - b.y) < b.h / 2);
 const at = (name: string) => plan.things.filter((t) => t.name === name);
+const tilesOf = (r: Entry) => Array.from({ length: r.w! * r.h! }, (_, i): [number, number] => [r.x + (i % r.w!), r.y + Math.floor(i / r.w!)]);
+const beside = ([x, y]: [number, number]): [number, number][] => [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]];
+/** Empty tiles that cannot reach open space in 4 directions. The game refuses the tile that would close such a ring, so its ghost stays open for ever. */
+const holes = (have: Set<string>) => {
+  const xs = [...have].map((k) => Number(k.split(',')[0])), ys = [...have].map((k) => Number(k.split(',')[1]));
+  const [x0, x1, y0, y1] = [Math.min(...xs) - 1, Math.max(...xs) + 1, Math.min(...ys) - 1, Math.max(...ys) + 1];
+  const open = new Set([key(x0, y0)]), todo: [number, number][] = [[x0, y0]];
+  for (let t = todo.pop(); t; t = todo.pop()) for (const [x, y] of beside(t)) if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && !have.has(key(x, y)) && !open.has(key(x, y))) { open.add(key(x, y)); todo.push([x, y]); }
+  const shut: string[] = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!have.has(key(x, y)) && !open.has(key(x, y))) shut.push(key(x, y));
+  return shut;
+};
 
 test('the groups come in the order that must be kept, and platform_build finds nothing wrong with the rows', () => {
   assert.deepEqual(ship.groups.map((g) => g.name), ['foundation', 'filtered-inserters', 'machines-belts-pipes', 'other-inserters']);
@@ -42,17 +54,20 @@ test('the groups come in the order that must be kept, and platform_build finds n
   assert.deepEqual(throwers(plan, fresh), []);
 });
 
-test('foundation: connected in the order of the rows, nothing spare, nothing behind the thruster', () => {
+test('foundation: connected in the order of the rows, never a hole, nothing spare, nothing behind the thruster', () => {
   const have = new Set(pack.map(([x, y]) => key(x, y)));
   for (const r of group('foundation')) {
-    const mine: [number, number][] = [];
-    for (let y = r.y; y < r.y + r.h!; y++) for (let x = r.x; x < r.x + r.w!; x++) mine.push([x, y]);
-    assert.ok(mine.some(([x, y]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => have.has(key(x + a, y + b)))), JSON.stringify(r) + ' touches nothing');
+    const mine = tilesOf(r);
+    assert.ok(mine.some((t) => beside(t).some(([x, y]) => have.has(key(x, y)))), JSON.stringify(r) + ' touches nothing');
     for (const [x, y] of mine) { assert.ok(!have.has(key(x, y)), key(x, y) + ' twice'); have.add(key(x, y)); }
+    assert.deepEqual(holes(have), [], JSON.stringify(r) + ' closes a ring around open tiles');
   }
   assert.equal(have.size, ship.tiles);
   const bare = [...have].map((k) => k.split(',').map(Number)).filter(([x, y]) => !on(x + 0.5, y + 0.5) && !pack.some(([a, b]) => a === x && b === y));
-  assert.deepEqual(bare, []);
+  // The only tiles that carry nothing are the 32 without which the floor would have holes.
+  const carrying = new Set([...have].filter((k) => !bare.some(([x, y]) => key(x, y) === k)));
+  assert.equal(bare.length, 32);
+  assert.deepEqual(bare.map(([x, y]) => key(x, y)).sort(), holes(carrying).sort());
   const [thruster] = at('thruster');
   assert.deepEqual([...have].map((k) => k.split(',').map(Number)).filter(([x, y]) => y >= thruster.y + thruster.h / 2 && x >= thruster.x - 2 && x < thruster.x + 2), []);
 });
