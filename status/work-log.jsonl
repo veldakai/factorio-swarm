@@ -1128,3 +1128,5 @@
 {"at":"2026-12-23T09:58:29.167Z","item":"long-orders","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"orders up to 900 characters, first line in lists"}
 {"at":"2026-12-23T10:02:02.641Z","item":"turret-ammo-slots","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 23fe407..2fc440b"}
 {"at":"2026-12-23T10:02:25.252Z","item":"platform-build","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"body read in remote view, missing recipe named open, ghost retries, playbook"}
+{"at":"2026-12-23T10:05:24.645Z","item":"play-tool-faults-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 2fc440b..a09470c"}
+{"at":"2026-12-23T10:06:42.092Z","item":"turret-ammo-slots","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review of 56ad94d3: load before shooting under 3 mags, cursor cleared in unslotPart, run.ts wiring test"}

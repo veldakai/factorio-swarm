@@ -674,16 +674,16 @@
           "title": "Magazines never get stuck in the gun",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 23fe407..2fc440b",
+          "note": "review of 56ad94d3: load before shooting under 3 mags, cursor cleared in unslotPart, run.ts wiring test",
           "loadable": true,
-          "loadableAt": "99c2afbcc6de54b364e173c59316b0b34b9454b6"
+          "loadableAt": "a09470c7ff9e736845fdd8f7f951b0abe572b97c"
         },
         {
           "id": "play-tool-faults-1",
           "title": "Small tool faults seen in play",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: stamp failure tick, player/lead retries of resting ghosts, empty open_entity name"
+          "note": "review 2fc440b..a09470c"
         },
         {
           "id": "chest-limit",
