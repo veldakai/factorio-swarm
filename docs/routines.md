@@ -269,13 +269,17 @@ Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 | Never under a standing pipe-to-ground on the same axis | It would pair with the wrong end |
 | Belts are passed underground; water, cliffs and buildings are gone round or under | |
 
+The line's fluid is that of the very machine connection an end touches (what the recipe
+wants or gives there, what a drill mines), so a refinery's ports are told apart (not yet run
+in the game).
+
 Going on with a line, the world is looked at again, at the start of the call and before each part:
 
 | Found | What the call does |
 |---|---|
 | A pipe, tank or machine connection on the remaining way, or leading into it | Plans a new way from the last own piece; stops and names the tile when there is none |
 | A piece joined to the line that holds another fluid | Stops and names it: pick it up, then call again |
-| No remembered path (reload, another agent) | Follows the line from `from` by its pipe connections and goes on from the open end nearest `to` |
+| No remembered path (reload, another agent), or `from` is a pipe of the line's fluid | Follows the line from `from` by its pipe connections and goes on from the open end nearest `to` that has a way out (up to 6 are tried); `began_at` names it |
 | The line ends in a pipe-to-ground without its pair, with no way past it | Stops and names it |
 | The only way leads over uncharted land | Says `not charted` and the first such tile |
 

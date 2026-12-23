@@ -67,6 +67,40 @@ export async function pipeEnd(h: Pick<RouteHands, 'bridge' | 'name'>, at: Pos, /
 export const PIPES = `local P = game.get_player(A.player)
 ${CHARTED}local out = {}
 local function tile(p) return {x = math.floor(p.x), y = math.floor(p.y)} end
+-- The fluid of one box: what the recipe wants or gives there, what the drill mines or needs, else what is in it or its filter.
+local function boxFluid(e, i)
+  local crafts = e.type == 'assembling-machine' or e.type == 'furnace'
+  if crafts or e.type == 'mining-drill' then
+    local proto = e.get_fluid_box_prototype(i)
+    if proto and not proto.object_name then proto = proto[1] end
+    local side = proto and proto.production_type
+    local r = crafts and e.get_recipe()
+    if r and (side == 'input' or side == 'output') then
+      local n = 0
+      for j = 1, i do
+        local q = e.get_fluid_box_prototype(j)
+        if q and not q.object_name then q = q[1] end
+        if q and q.production_type == side then n = n + 1 end
+      end
+      local fluids = {}
+      for _, x in ipairs(side == 'input' and r.ingredients or r.products) do
+        if x.type == 'fluid' then
+          if x.fluidbox_index == n then return x.name end
+          fluids[#fluids + 1] = x.name
+        end
+      end
+      if fluids[n] then return fluids[n] end
+    end
+    local t = not crafts and e.mining_target
+    if t then
+      local m = t.prototype.mineable_properties
+      if side ~= 'output' and m.required_fluid then return m.required_fluid end
+      for _, x in ipairs(side == 'output' and m.products or {}) do if x.type == 'fluid' then return x.name end end
+    end
+  end
+  local f = e.get_fluid(i) or e.get_fluid_filter(i)
+  return f and f.name or nil
+end
 for _, e in ipairs(P.surface.find_entities_filtered{area = {{A.x, A.y}, {A.x + A.w, A.y + A.h}}}) do
   if e.type ~= 'character' and e.type ~= 'entity-ghost' and e.fluids_count > 0 and shown(e) then
     local b = e.bounding_box
@@ -75,16 +109,17 @@ for _, e in ipairs(P.surface.find_entities_filtered{area = {{A.x, A.y}, {A.x + A
     for i = 1, e.fluids_count do
       local f = e.get_fluid(i)
       if f and not p.fluid then p.fluid = f.name end
+      local wants = boxFluid(e, i)
       for _, c in ipairs(e.get_fluid_box_pipe_connections(i)) do
         local t = c.target
-        p.conns[#p.conns + 1] = {at = tile(c.target_position), under = c.connection_type == 'underground' or nil, to = t and shown(t) and tile(t.position) or nil}
+        p.conns[#p.conns + 1] = {at = tile(c.target_position), under = c.connection_type == 'underground' or nil, fluid = wants, to = t and shown(t) and tile(t.position) or nil}
       end
     end
     out[#out + 1] = p
   end
 end
 return helpers.table_to_json(out)`;
-export type Piece = { name: string; type: string; d: number; x0: number; y0: number; x1: number; y1: number; fluid?: string; conns: { at: Pos; under?: boolean; to?: Pos }[] };
+export type Piece = { name: string; type: string; d: number; x0: number; y0: number; x1: number; y1: number; fluid?: string; conns: { at: Pos; under?: boolean; to?: Pos; /** Of this very connection's fluid box. */ fluid?: string }[] };
 type Pieces = Map<string, Piece>;
 const k = (t: Pos) => `${t.x},${t.y}`;
 const covers = (p: Piece, t: Pos) => t.x >= p.x0 && t.x <= p.x1 && t.y >= p.y0 && t.y <= p.y1;
@@ -116,9 +151,15 @@ const stands = (w: Pieces, e: PlanEntry): Piece | undefined => {
   return p && p.name === e.name && (!e.direction || p.d === DIR_NUM[e.direction]) ? p : undefined;
 };
 
-/** The fluid a machine or tank beside an end gives there. */
+/** The connection of a piece that leads to a tile. */
+const connAt = (p: Piece, t: Pos) => p.conns.find((c) => !c.under && k(c.at) === k(t));
+
+/** The fluid of the connection of a machine or tank that an end touches. */
 const endFluid = (w: Pieces, ends: Pos[]): string | undefined => {
-  for (const t of ends) for (const p of w.values()) if (!isPipe(p) && p.fluid && p.conns.some((c) => !c.under && k(c.at) === k(t))) return p.fluid;
+  for (const t of ends) for (const p of w.values()) {
+    const fluid = isPipe(p) ? undefined : connAt(p, t)?.fluid;
+    if (fluid) return fluid;
+  }
   return undefined;
 };
 
@@ -127,9 +168,12 @@ function joinedForeign(w: Pieces, line: Map<string, Piece>, fluid: string | unde
   for (const [key, p] of line) for (const c of p.conns) {
     if (!c.to) continue;
     const q = pieceAt(w, c.to);
-    if (!q || line.has(k(home(q))) || !q.fluid || q.fluid === fluid) continue;
+    if (!q || line.has(k(home(q)))) continue;
+    // a machine or tank holds a fluid per connection: the one that touches this piece counts
+    const theirs = isPipe(q) ? q.fluid : connAt(q, home(p))?.fluid;
+    if (!theirs || theirs === fluid) continue;
     if (!isPipe(q) && ends.some((e) => k(e) === key)) continue;
-    return { piece: q, at: c.to };
+    return { piece: { ...q, fluid: theirs }, at: c.to };
   }
   return undefined;
 }
@@ -177,15 +221,27 @@ async function followLine(h: RouteHands, w: Pieces, start: Pos, fluid: string | 
   return line;
 }
 
-/** Where the line can go on: the open piece nearest the goal, and the first tile of what is added. */
-function openEnd(line: Map<string, Piece>, goal: Pos): { ok: true; tail: Pos; start: Pos } | { ok: false; reason: string } {
-  const open = [...line.values()].filter((p) => p.conns.some((c) => !c.to)).sort((a, b) => gap(home(a), goal) - gap(home(b), goal))[0];
-  if (!open) return { ok: false, reason: 'the standing line has no open end to go on from' };
-  const tail = home(open);
-  if (open.type === 'pipe') return { ok: true, tail, start: tail };
-  const mouth = open.conns.find((c) => !c.under && !c.to);
-  if (!mouth || !open.conns.some((c) => c.under && c.to)) return { ok: false, reason: `the line ends in a pipe-to-ground without its pair at ${tail.x},${tail.y}: pick it up, then call again` };
-  return { ok: true, tail, start: mouth.at };
+/** Open ends of the line tried for a way out. */
+const ENDS_TRIED = 6;
+
+/** Where the line can go on, nearest the goal first: the open piece, and the first tile of what is added. */
+function openEnds(w: Pieces, line: Map<string, Piece>, goal: Pos): { ends: { tail: Pos; start: Pos }[]; reason: string } {
+  const open = [...line.values()].filter((p) => p.conns.some((c) => !c.to)).sort((a, b) => gap(home(a), goal) - gap(home(b), goal));
+  const ends: { tail: Pos; start: Pos }[] = [];
+  let reason = '';
+  for (const p of open) {
+    const tail = home(p);
+    if (p.type === 'pipe') {
+      // a pipe with a fluid thing on every side has no way out
+      if (p.conns.some((c) => !c.to && !pieceAt(w, c.at))) ends.push({ tail, start: tail });
+    } else {
+      const mouth = p.conns.find((c) => !c.under && !c.to);
+      if (mouth && p.conns.some((c) => c.under && c.to)) ends.push({ tail, start: mouth.at });
+      else reason ||= `the line ends in a pipe-to-ground without its pair at ${tail.x},${tail.y}: pick it up, then call again`;
+    }
+    if (ends.length >= ENDS_TRIED) break;
+  }
+  return { ends, reason: reason || 'the standing line has no open end to go on from' };
 }
 
 // ---------- the way ----------
@@ -233,8 +289,9 @@ const tilesAlong = (l: PlanEntry[], from = 0): number => l.slice(from + 1).reduc
 export const longestWall = (l: PlanEntry[]): number => l.reduce((a, e, i) => { const run = i && gap(tileOf(e), tileOf(l[i - 1])) === 1 ? a.run + 1 : 1; return { run, max: Math.max(a.max, run) }; }, { run: 0, max: 0 }).max;
 
 export type PipeOptions = { from: Pos; to: Pos; dryRun?: boolean; maxSeconds?: number; signal?: AbortSignal; now?: () => number; /** Tests only. */ build?: typeof buildParts };
-type Kept = Route & { built?: number; fluid?: string };
+type Kept = Route & { built?: number; fluid?: string; began?: Pos };
 type PipeSummary = {
+  /** The piece of the standing line the way goes on from, when no remembered path gave it: not always the tile asked for. */ began_at?: Pos;
   tiles?: number; turns?: number; pairs?: number; needs?: Record<string, number>; missing?: Record<string, number>;
   /** Iron plates for everything needed, and for what the bag lacks. */ iron_plates?: { all: number; missing: number };
   from_end?: PipeEnd; to_end?: PipeEnd;
@@ -250,7 +307,9 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
   let ends: { from_end: PipeEnd; to_end: PipeEnd } | undefined;
   /** How many entries of the route stand, counted from the start. */
   let done = 0;
+  let began: Pos | undefined;
   const summary = (): PipeSummary => ({
+    ...(began ? { began_at: began } : {}),
     ...(route ? { tiles: route.length, turns: route.turns, pairs: route.undergrounds, needs: route.bill, surface_tiles: surface, longest_wall: longestWall(route.entities) } : {}),
     ...(Object.keys(missing).length ? { missing } : {}), ...(iron ? { iron_plates: iron } : {}), ...ends,
     placed: b.placed, already: b.already, cleared: b.cleared, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10,
@@ -285,7 +344,7 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
       for (const part of parts(l, PART)) await lookPipes(h, boxAround(part, 2), world);
       for (const key of [...line.keys()]) { const p = world.get(key); if (p) line.set(key, p); else line.delete(key); }
     };
-    const remember = async () => h.looks.memory.remember('route', key, { ...route!, built, fluid } satisfies Kept, { tick: (await h.self()).tick, wall: now() });
+    const remember = async () => h.looks.memory.remember('route', key, { ...route!, built, fluid, began } satisfies Kept, { tick: (await h.self()).tick, wall: now() });
 
     /** The standing line as it is now, its path, and a new way where the old one is not free. A reason when it cannot go on. */
     const survey = async (kept: PlanEntry[] | undefined): Promise<string | undefined> => {
@@ -320,20 +379,28 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
       const goal = pieceAt(world, B);
       if (goal && line.has(k(home(goal)))) { route = { ok: true, entities: [{ name: goal.name, x: B.x + 0.5, y: B.y + 0.5 }], length: 1, turns: 0, undergrounds: 0, bill: {}, cost: 0 }; return undefined; }
       const from = stood.length ? new Map([[k(tileOf(stood.at(-1)!)), line.get(k(tileOf(stood.at(-1)!)))!]]) : line;
-      const end = openEnd(from, B);
-      if (!end.ok) return end.reason;
-      const p = await plan(h, end.start, B, reach, end.tail);
-      if (!p.ok) {
-        const hit = kept ? trouble(world, kept, line, 0, kept.length) : undefined;
-        return hit ? `${named(hit)} is across the way and there is none round it: ${p.reason}` : p.reason;
+      const open = openEnds(world, from, B);
+      let end = open.ends[0], p: Awaited<ReturnType<typeof plan>> = { ok: false, reason: open.reason };
+      let first = '';
+      for (const next of open.ends) {
+        end = next;
+        p = await plan(h, end.start, B, reach, end.tail);
+        if (p.ok) break;
+        first ||= p.reason;
       }
+      if (!p.ok) {
+        const why = open.ends.length > 1 ? `${first} (tried ${open.ends.length} open ends of the line)` : first || p.reason;
+        const hit = kept ? trouble(world, kept, line, 0, kept.length) : undefined;
+        return hit ? `${named(hit)} is across the way and there is none round it: ${why}` : why;
+      }
+      if (!stood.length) began = end.tail;
       // without a kept start, the piece the new way goes on from is its first entry
       route = joinRoute(stood, p.route, end.tail);
       built = stood.length;
       return undefined;
     };
 
-    if (old) { route = old; fluid = old.fluid; built = old.built ?? 0; }
+    if (old) { route = old; fluid = old.fluid; built = old.built ?? 0; began = old.began; }
     const why = await survey(old?.entities);
     if (why) return fail(why);
     const count = () => { let n = 0; while (n < route!.entities.length && stands(world, route!.entities[n]) && (n < built || line.has(k(tileOf(route!.entities[n]))))) n++; return n; };
