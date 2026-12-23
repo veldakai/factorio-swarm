@@ -14,6 +14,7 @@ import { parseArgs, flag } from './proc.ts';
 const USAGE = `usage: swarm play order [--name play] AGENT TEXT [TEXT ...] [--add] | order [--name play] --draw TEXT [TEXT ...]
        swarm play orders [--name play] | unorder [--name play] ID
        swarm play candidate [--name play] [--without ITEM ...] [--allow BRANCH ...]
+An order TEXT holds up to 900 characters and may have line breaks; lists show its first line.
 An order TEXT that begins with URGENT keeps its agent from attacks more than 40 tiles away (6 minutes at most).`;
 
 export const candidatePath = (name: string): string => path.join(sessionDir(name), 'candidate.json');

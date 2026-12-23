@@ -1,6 +1,8 @@
 // Whether the running task is to end because of the owner's orders: its own order was withdrawn or changed, a new order came for a
 // task that is no order task, or an urgent one for an order task. Orders are "ID: text" strings and are compared by text, so a repost
 // is no change and one order never stops twice. Nothing is stopped while there is a fight.
+import { headline } from './board.ts';
+
 export const textOf = (order: string): string => order.slice(order.indexOf(':') + 2);
 export const idOf = (order: string): string => order.slice(0, order.indexOf(':'));
 /** An order whose own text starts with URGENT or POWER also stops the task of another order. */
@@ -39,12 +41,12 @@ export function orderWatch(o: OrderWatchOptions): () => Promise<string | undefin
     const own = o.own;
     if (own && !now.some((x) => textOf(x) === textOf(own))) {
       const edited = now.find((x) => idOf(x) === idOf(own));
-      return said = edited ? `Your order was changed to: ${JSON.stringify(edited)}. Stop what you did for the old one.` : 'Your order was withdrawn. Stop what you did for it.';
+      return said = edited ? `Your order was changed to: ${JSON.stringify(headline(edited))}. Stop what you did for the old one.` : 'Your order was withdrawn. Stop what you did for it.';
     }
     o.known.keep(open);
     const all = open.filter((x) => !o.known.has(x) && (!own || urgentOrder(x))), fresh = all.findLast(urgentOrder) ?? all[0];
     if (!fresh) return undefined;
     for (const x of all) if (x === fresh || urgentOrder(x)) o.known.add(x); // an older urgent one does not stop the newest one's task
-    return said = own ? `An urgent order came in from the owner's side: ${JSON.stringify(fresh)}. It goes first; your order ${idOf(own)} stays open.` : `A new order from the owner's side: ${JSON.stringify(fresh)}.`;
+    return said = own ? `An urgent order came in from the owner's side: ${JSON.stringify(headline(fresh))}. It goes first; your order ${idOf(own)} stays open.` : `A new order from the owner's side: ${JSON.stringify(headline(fresh))}.`;
   };
 }

@@ -41,7 +41,7 @@ export function allPlans(plans: Plan[], agent: string, to: To, line: (p: Plan) =
 export function turnPlans(plans: Plan[], agent: string, to: To, line: (p: Plan) => string): string[] {
   const s = sorted(plans, agent, to);
   const own = s.own.map(line);
-  const short = (p: Plan) => line({ ...p, rect: undefined, notes: undefined, text: p.text.length > OTHER_ORDER_CUT ? p.text.slice(0, OTHER_ORDER_CUT) + '...' : p.text });
+  const short = (p: Plan) => line({ ...p, rect: undefined, notes: undefined, text: p.text.length > OTHER_ORDER_CUT || p.text.includes('\n') ? p.text.split('\n')[0].slice(0, OTHER_ORDER_CUT) + '...' : p.text });
   const others = fit(s.others.map(short), OTHER_ORDERS_CHARS, 'more orders to others');
   return [...own, ...fit(s.general.map(line), PLAN_TEXT_CHARS - total(own) - total(others), 'older plans (board_list shows them)'), ...others];
 }

@@ -18,6 +18,7 @@ import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import { ORDER_STOP, type Upkeep } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
+import { headline } from './board.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
 import { MAX_WAIT_MS, POLL_MS, Waiter, type Waited, type WaitOptions } from './wait.ts';
 import type { Focus, Job } from './filler.ts';
@@ -560,7 +561,17 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const ordersSeen = new Set<string>(); // orders that stood in a prompt of this run
   /** An order no prompt has carried yet: in stay mode it ends a stand and gets a turn at once. */
   const newOrder = async (): Promise<boolean> => !!o.stay && (await orderTexts()).some((x) => !ordersSeen.has(x));
-  const firstJobs = async (): Promise<string[]> => (await awake((await orderTexts()).map((x) => (ordersSeen.add(x), knownOrders.add(x), x)))).map((x) => `Your FIRST job, before your goal, from the owner's side: ${JSON.stringify(x)}. Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
+  /** The order of work: the least tried first, then the urgent ones, the newest of them first. */
+  const byWork = (open: string[]) => (x: string, y: string): number => {
+    const tried = (z: string): number => orderTurns.get(z)?.n ?? 0, newer = (z: string): number => (urgentOrder(z) ? open.indexOf(z) : -1);
+    return tried(x) - tried(y) || Number(urgentOrder(y)) - Number(urgentOrder(x)) || newer(y) - newer(x);
+  };
+  /** Only the next order to do is given whole, so a task's text does not carry every long order. */
+  const firstJobs = async (): Promise<string[]> => {
+    const texts = await awake((await orderTexts()).map((x) => (ordersSeen.add(x), knownOrders.add(x), x))), next = [...texts].sort(byWork(texts))[0];
+    const shown = (x: string): string => (x === next || headline(x) === x ? JSON.stringify(x) : JSON.stringify(headline(x)) + ' (read the whole order with board_list before you do it)');
+    return texts.map((x) => `Your FIRST job, before your goal, from the owner's side: ${shown(x)}. Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
+  };
   const openDuties = async (withFirst = true): Promise<string[]> => { const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
@@ -755,9 +766,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const orderTurn = async (): Promise<boolean> => {
     if (killed || !o.orders) return false;
     const tried = (x: string): number => orderTurns.get(x)?.n ?? 0;
-    const open = await orderTexts(), newer = (x: string): number => (urgentOrder(x) ? open.indexOf(x) : -1);
+    const open = await orderTexts();
     const text = (await awake(open)).filter((x) => taskEnded || (!!o.stay && !tried(x)))
-      .sort((x, y) => tried(x) - tried(y) || Number(urgentOrder(y)) - Number(urgentOrder(x)) || newer(y) - newer(x))[0];
+      .sort(byWork(open))[0];
     if (!text) return false;
     const id = idOf(text);
     ordersSeen.add(text);

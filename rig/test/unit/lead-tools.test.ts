@@ -33,11 +33,12 @@ test('orders replace the agent\'s open ones in the order given; --add keeps them
   assert.match(lines[0], /^p\d+ kit \ds open: one$/);
 });
 
-test('a text over 200 characters names its length and changes nothing; 200 passes', async () => {
+test('an order over 900 characters names its length and changes nothing; 900 passes; a drawing keeps 200', async () => {
   const b = board();
-  await postOrders(b, 'kit', ['x'.repeat(200 - 'NOW kit: '.length)], false);
+  await postOrders(b, 'kit', ['x'.repeat(900)], false);
   const before = fs.readFileSync(path.join(b.dir, 'board.json'), 'utf8');
-  await assert.rejects(postOrders(b, 'kit', ['fine', 'y'.repeat(192)], false), /text 2 is 201 characters; the limit is 200.*nothing was changed/);
+  await assert.rejects(postOrders(b, 'kit', ['fine', 'y'.repeat(901)], false), /text 2 is 901 characters; the limit is 900; nothing was changed/);
+  await assert.rejects(postOrders(b, undefined, ['y'.repeat(201)], false), /text 1 is 201 characters; the limit is 200/);
   assert.equal(fs.readFileSync(path.join(b.dir, 'board.json'), 'utf8'), before);
 });
 

@@ -1,5 +1,5 @@
 // swarm play order | orders | unorder: the lead engineer's orders on the team board of a running session.
-import { HUMAN_PREFIX, type Board, type Plan } from '../../agent/src/board.ts';
+import { HUMAN_PREFIX, headline, type Board, type Plan } from '../../agent/src/board.ts';
 
 export const LEAD = HUMAN_PREFIX + 'lead';
 
@@ -15,7 +15,7 @@ export function orderLines(plans: Plan[], now: number): string[] {
     const reports = (p.reports ?? []).map((r) => `${r.by} ${r.state}: ${r.line}`);
     const note = p.notes?.at(-1);
     const status = reports.length ? 'reported' : note ? 'noted' : 'open';
-    return [`${p.id} ${agent} ${age(now - p.at)} ${status}: ${text}`, ...reports, ...(note ? [`note ${note.by}: ${note.line}`] : [])].join(' | ').replace(/\s+/g, ' ');
+    return [`${p.id} ${agent} ${age(now - p.at)} ${status}: ${headline(text)}`, ...reports, ...(note ? [`note ${note.by}: ${note.line}`] : [])].join(' | ').replace(/\s+/g, ' ');
   });
 }
 
@@ -23,5 +23,5 @@ export function orderLines(plans: Plan[], now: number): string[] {
 export async function postOrders(board: Board, agent: string | undefined, texts: string[], add: boolean): Promise<string[]> {
   const r = await board.postHuman(LEAD, agent, texts, add);
   if (!r.ok) throw new Error(r.reason);
-  return [...r.removed.map((id) => `replaced ${id}`), ...r.posted.map((p) => `${p.id} ${p.text}`)];
+  return [...r.removed.map((id) => `replaced ${id}`), ...r.posted.map((p) => `${p.id} ${headline(p.text)}`)];
 }
