@@ -43,6 +43,16 @@ test("a teammate's chest: the reason reaches the chat notice and the touch recor
   assert.deepEqual(r.board.events('touch').map((e) => [e.act, e.group, e.owner, e.reason]), [['set_limit_on', 'changing', 'pax', 'it takes all the plates']]);
 });
 
+test("a limit the chest cannot take is not told in chat", async () => {
+  const r = rig();
+  r.pax.record(CHEST.name, CHEST.position);
+  const res = await limitChestTool.run(r.h, { ...input('it takes all the plates'), slots: '17' }) as any;
+  assert.equal(res.ok, false);
+  assert.equal(r.opened(), 1);
+  assert.deepEqual(r.said, []);
+  assert.deepEqual(r.board.events('touch'), []);
+});
+
 test('read-only hands refuse and open nothing', async () => {
   const r = rig();
   const res = await limitChestTool.run(readOnlyHands(r.f.hands), input()) as any;

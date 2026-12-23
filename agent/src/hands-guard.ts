@@ -219,9 +219,12 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     const why = coded ? '' : reason; // the reason of a model call in flight is not the coded routine's
     // The teammate agent that placed a chest hears when the fuel upkeep takes from it, once per FUEL_TAKE_NOTE_MS (the routine puts the keep amount back).
     const fuelTake = coded && verb === 'take_from' && typeof item === 'string' && FUEL_ITEMS.includes(item) && owner !== undefined && (o.agentNames ?? []).includes(owner);
+    // The line goes out before the act; a chest limit can be refused by the gesture itself (too many slots), so it is told afterwards.
+    const tell = mode === 'norm' && group === 'changing' && !TAKES.has(verb), late = verb === 'set_limit_on';
     return {
-      ...(mode === 'norm' && group === 'changing' && !TAKES.has(verb) ? { before: () => sayAct(verb, e, why) } : {}),
+      ...(tell && !late ? { before: () => sayAct(verb, e, why) } : {}),
       after: async (r) => {
+        if (tell && late) await sayAct(verb, e, why);
         await touch(verb, group, e, owner, why, coded);
         const k = key(e.name, p);
         if (!fuelTake || now() - (fuelNoted.get(k) ?? -Infinity) < FUEL_TAKE_NOTE_MS) return;
