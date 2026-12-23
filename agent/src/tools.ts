@@ -25,7 +25,7 @@ import { fightTool } from './fight-tool.ts';
 import { fromSafeSide } from './safe-side.ts';
 import { MAGAZINES } from '../../rig/src/routines/arm.ts';
 import { gearUp, gearHandsOf, CRAFT_WAIT_MS } from '../../rig/src/routines/gear-up.ts';
-import { queuedNote } from '../../rig/src/craft-queue.ts';
+import { queuedNote, readyIn } from '../../rig/src/craft-queue.ts';
 import type { Player as GearPlayer } from '../../rig/src/player.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
@@ -1825,6 +1825,7 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       'until "research": the technology (what) is researched; ' +
       'until "seconds": only time passing, the last resort (what and where are empty, count 0). ' +
       'A wait on seconds or research ends at once, naming the job and its first step, while there is other work you can do: do that job. ' +
+      'Crafting goes on while you walk and work, so do not stand waiting for it; rebuild_losses crafts what it needs itself. ' +
       'It stays still while a window is open or your hand holds an item, so close windows first. Returns two lines: how the wait ended, and what was done meanwhile. ' +
       'When the machine you wait on cannot reach the condition for a reason visible now (no power, not connected to a pole, no fuel, no recipe, full output) the wait ends at once with "blocked" saying why and what to do; a wait that runs out says the machine\'s status at the end.',
     input_schema: schema({
@@ -1846,6 +1847,8 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       const forBag = i.until === 'items' && i.where === 'inventory';
       const queue = forBag ? (await h.self().catch(() => undefined))?.crafting : undefined;
       const forDelivery = !!queue && !queue.length;
+      const due = queue && readyIn(queue, i.what as string);
+      const crafting = due === undefined ? undefined : `${i.what} is in your crafting queue, done in about ${due} s; crafting goes on while you walk and work, so do other work meanwhile`;
       const byItself = !!queue?.length || i.until === 'research';
       const again = byItself && !!craftWait && craftWait.item === i.what && Date.now() - craftWait.at < 30_000;
       const forCraft = byItself && !(i.until === 'research' && w.watchesJobs) && !again && (i.max_seconds as number) > CRAFT_WAIT_S;
@@ -1863,7 +1866,7 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
         }
       }
       if (r.job) return { ok: true, held: false, open_work: r.job.job, waited_seconds: r.waited, result: r.lines[0], meanwhile: r.lines[1] };
-      return { ok: true, held: r.held, ...(blocked ? { blocked, ended_early: true } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}), waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1], ...(forDelivery && !r.held ? { hint: `nothing you started brings ${i.what}: get it yourself now (gather, take_from, craft) or do other work; a teammate's delivery finds you wherever you are` } : {}),
+      return { ok: true, held: r.held, ...(crafting && !r.held ? { crafting } : {}), ...(blocked ? { blocked, ended_early: true } : {}), ...(r.interrupted ? { interrupted: r.interrupted } : {}), waited_seconds: r.waited, idle_seconds: r.idle, result: r.lines[0], meanwhile: r.lines[1], ...(forDelivery && !r.held ? { hint: `nothing you started brings ${i.what}: get it yourself now (gather, take_from, craft) or do other work; a teammate's delivery finds you wherever you are` } : {}),
         ...(forCraft && !r.held ? { hint: i.until === 'research'
           ? `the lab works by itself while you play: use the time now (collect plates, craft the packs for the next technology, bring coal, help your teammate build, prepare the next stage: more drills and furnaces) and look at the research again when it is due. Wait again only when there is nothing else to do`
           : `your crafts go on by themselves while you walk, build, mine, fuel and empty furnaces: do the next useful thing now (fetch the plates or coal the next step needs, put what is ready to use, place the next machine) and come back for the ${i.what}. Wait again only when there is nothing else to do` } : {}) };

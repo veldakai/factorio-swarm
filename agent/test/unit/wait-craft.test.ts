@@ -18,6 +18,12 @@ test('a wait for an own craft is cut short once with what to do instead, and is 
   assert.deepEqual(r.waits, [10, 25]);
 });
 
+test('a wait for a queued item says how many seconds it takes and that other work can be done', async () => {
+  const r = rig([{ recipe: 'lab', count: 1, ready_in: 41.2 } as any]);
+  assert.equal((await r.ask()).crafting, 'lab is in your crafting queue, done in about 42 s; crafting goes on while you walk and work, so do other work meanwhile');
+  assert.equal((await rig([{ recipe: 'lab', count: 1, ready_in: 41.2 } as any], true).ask()).crafting, undefined);
+});
+
 test('a wait for research is cut short the same way: the lab works by itself', async () => {
   const r = rig([]);
   assert.match((await r.ask({ until: 'research', what: 'logistics', where: '', count: 0, max_seconds: 150 })).hint, /the lab works by itself/);
