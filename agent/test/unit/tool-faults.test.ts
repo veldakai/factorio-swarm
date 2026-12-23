@@ -45,7 +45,7 @@ test('one hour, three agents, one board: a drill without ore is tried twice and 
   let t = 1_000_000;
   const tries: Record<string, number> = {}, said: string[] = [];
   const plan = { name: 'build_plan', description: '', input_schema: {}, run: async (_h: unknown, i: { entities: { name: string; x: number; y: number }[] }) => {
-    const failed = i.entities.map((e) => { tries[e.name] = (tries[e.name] ?? 0) + 1; return { name: e.name, at: { x: e.x, y: e.y }, reason: e.name === 'pipe' ? 'no pipe left in the bag' : 'no ore under it that this drill mines' }; });
+    const failed = i.entities.map((e) => { tries[e.name] = (tries[e.name] ?? 0) + 1; return { name: e.name, at: `${e.x}, ${e.y}`, reason: e.name === 'pipe' ? 'no pipe left in the bag' : 'no ore under it that this drill mines' }; });
     return { ok: false, reason: `${failed.length} of ${failed.length} entries cannot be built`, failed };
   } } as unknown as Tool;
   const tool = buildGhostsTool(plan);

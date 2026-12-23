@@ -108,7 +108,9 @@ export function buildGhostsTool(plan: Tool): Tool {
       const now = inOrder(ghosts, (await h.self()).position).filter((g) => (have[g.name] ?? 0) > 0 && (have[g.name]!--, true)).slice(0, MAX_ENTRIES);
       if (!now.length) return { ok: false, reason: 'your bag holds none of what the ghosts need: craft or fetch it first', ghosts: ghosts.length, ...shortOf } as ToolResult;
       const r = await plan.run(h, { entities: now.map((g) => shownEntry(planOf(g))), anchor_x: 0, anchor_y: 0, dry_run: false, partial: true, join: true, ...(i.reason ? { reason: i.reason } : {}) }, ctx);
-      const given = await book?.failed((r as { failed?: Failure[] }).failed ?? [], tick).catch(() => []) ?? [];
+      // build_plan's answer gives each place as text, "x, y"
+      const failed = ((r as { failed?: { name: string; at: string; reason: string }[] }).failed ?? []).map((f): Failure => { const [x, y] = f.at.split(',').map(Number); return { name: f.name, at: { x: x!, y: y! }, reason: f.reason }; });
+      const given = await book?.failed(failed, tick).catch(() => []) ?? [];
       if (given.length) await h.chat(leftLine(given)).catch(() => {});
       const rest = await read().catch(() => ghosts), left = rest.length;
       await note(whole).catch(() => {});
