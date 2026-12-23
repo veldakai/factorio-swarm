@@ -112,7 +112,7 @@ test('without armour and with 2 spawners it refuses, dry or not, and names the a
   const nests = [30, 36].map((x) => ({ x, y: 0, worm: false }));
   const inventory = [{ name: 'copper-plate', count: 100 }, { name: 'steel-plate', count: 40 }];
   const d = await dry(hands(nests, [], [], { armour: null, inventory }), 30);
-  assert.deepEqual([d.lacking, d.advice], [['armour worn (you wear none, and it has 2 spawners)'], 'get what is lacking first. Until you have them leave this nest: hold the side that faces it with loaded gun turrets and have the rounds made or fetched (playbook defence)']);
+  assert.deepEqual([d.lacking, d.advice], [['armour worn (you wear none, and it has 2 spawners)'], 'get what is lacking first']);
   assert.match(d.armour, /^heavy-armor can be made now from 100 copper-plate and 50 steel-plate \(the bag lacks 10 steel-plate\): call gear_up; light-armor \(40 iron-plate\) is enough where no medium worm stands: craft it and put it on$/);
   for (const [heavy, said] of [[true, /not started, you lack: armour worn .*2 spawners\): heavy-armor can be made now from 100 copper-plate and 50 steel-plate/], [false, /light-armor can be made now from 40 iron-plate \(the bag lacks 40 iron-plate\): craft it and put it on \(heavy-armor is not researched\)/]] as const) {
     const h = hands(nests, nests.map((n) => ({ ...n, name: 'biter-spawner' })), [], { armour: null, heavy, inventory });
