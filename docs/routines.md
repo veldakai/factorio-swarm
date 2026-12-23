@@ -10,10 +10,10 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | Routine | Version | Status |
 |---|---|---|
 | `gather` | 6 | working; live tests pass on a peaceful map (see below), except two whose expectations are older than the up-front refusal and the early end without trees |
-| `build_plan` | 3 | working; live tests pass (see below); the warning about poles is unit tested only |
+| `build_plan` | 4 | working; live tests pass (see below); the warning about poles is unit tested only |
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
-| `route_belt` | 4 | working; unit and live tests pass (see below) |
-| `route_pipe` | 1 | working; unit and live tests pass (see below) |
+| `route_belt` | 5 | working; unit and live tests pass (see below) |
+| `route_pipe` | 2 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
 | `build_mine` | 1 | working; unit and one live test pass (see below) |
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
@@ -28,6 +28,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
 | `platform_build` | 4 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 1 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
+| `base_layout` | 2 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
@@ -244,7 +245,8 @@ Unit tested only; not yet run live.
 
 `x` and `y` are centres. An even side of an entity sits on a whole number and an odd side on .5 (the prototype's tile size,
 swapped when turned); a position off that grid is moved and listed in `moved` (at most 12). `direction` means what it means for `place`; it is ignored for
-machines without a front (assembling machines, furnaces). An underground belt needs `underground`: input or output. The call stops
+machines without a front (assembling machines that take no fluid, furnaces). A chemical plant is placed as asked; a machine that has a
+front only with a fluid recipe (foundry, `assembling-machine-2`) gets the recipe first and is turned then. An underground belt needs `underground`: input or output. The call stops
 after 5 failures in a row and when its time is up (30 s plus 2 s an entry and 4 s a recipe, at most 210 s). Inside another
 agent's claim each entry is judged on its own by the help rules.
 
@@ -258,7 +260,7 @@ into the plan is only named, in `fed_by`. Unit tested; not run live.
 `warnings` (also in a dry run) names poles that will not join: two poles of the plan, or the plan and the nearest standing pole
 in view, farther apart in a straight line than the wire reaches (7.5 tiles for the small pole, read from the prototype).
 
-Not handled: blueprints and ghosts, fuel, and a machine that needs its recipe before it can be turned.
+Not handled: blueprints and ghosts, fuel.
 
 Measured (Factorio 2.1.25, background client, three runs, the last on a client that had just joined):
 
@@ -302,6 +304,7 @@ short straight runs. The pure part, `routeBelt(from, to, ground, options)`, is u
 | It never uses a tile twice, and no underground sits between the ends of another of its pairs on that axis | It would overwrite itself or pair wrongly. After 12 new searches it gives up with a reason |
 | No belt in front of a standing belt's end, or where an inserter or drill takes or drops | The items would mix |
 | An underground pair passes under at most 4 tiles, is fed from behind, and never shares its axis with a standing pair | A side feed fills one lane; a pair in between would join the wrong end |
+| Nothing goes under lava, only round it (`route_pipe` too) | The game does not connect underground pieces across lava, and says nothing |
 
 The path is remembered by its ends (also in the resume file), so the same call again finishes a run that was stopped, or mends
 holes in it. When nothing of it stands any more, it plans anew.
@@ -1043,6 +1046,71 @@ rocket, so it refuses, also in `dry_run`: nothing is loaded or clicked. If the h
 
 A silo works with the plain tools too: `place` (its middle; a character on the 9 x 9 tiles steps off), `insert_into` (also exact
 counts), `take_from` (also cargo), `open_entity` and `read_opened` (`rocket`: parts, parts needed, stage; role `cargo`).
+
+## base_layout
+
+Status: working, unit and live tested (`agent/test/live/base-layout.test.ts` builds `power` and refuses its rival; the other groups below by hand-made calls).
+A process killed at 8 of 19 parts was followed by a new one that finished the group with x 0, y 0 (live, 2.1.28). The agent's
+memory is saved every 5 s: after a kill within that time of the first part the place is known only by `find` near it.
+`baseLayout(hands, {base, stage, group, at, find, dryRun})` (`rig/src/routines/base-layout.ts`, pure part `base-plan.ts`, tool
+`base_layout`) builds a ready base from `rig/data/bases/NAME.json`, one group a call. The first one is
+[the base on Vulcanus](vulcanus.md); the order and the hand work are in the playbook
+[vulcanus-base](../playbooks/vulcanus-base.md).
+
+| Call | Answer |
+|---|---|
+| no `group` | The cargo of each trip; stages and groups: what for, the rule for the place, parts, what the bag lacks, and as `choice` which of two groups that replace each other to build and why |
+| `find` true | Up to 3 places within 110 tiles of x, y, at least 12 apart, outside the claims of others, each with why; or why there is none. When no place fits all groups of the anchor a note says where to search on |
+| a group at x, y | What is in the way, what is mined first, what is missing, the ends of the lines to other groups |
+| the same, `dry_run` false | Mines rocks and trees, builds what the bag has with the machinery of `build_plan`, sets filters |
+| the same again | Goes on with what is open. x 0, y 0 is the place this anchor has already; it is remembered before the first part is placed, so also after a call that was cut off |
+
+| Rule | Why |
+|---|---|
+| Nothing is built when a part of a group that does not stand yet cannot fit | Half a group is of no use |
+| Only on the surface that the file names as `planet`; elsewhere only the list | A place on another planet would be used on the right one later |
+| The check asks first whether another agent's claim covers an open part; then nothing is built and the owner is named | The hands would refuse part by part, with the rest already built |
+| `next` after a walk that found no way: come from another side; after a claim: ask its owner | The same call alone would end the same way |
+| Of a group and the one it replaces (`instead_of`) one is built: the one whose parts are in the bag, else the newer one once it is researched. The other is refused when it cannot be built, or when parts of the first stand at the place | Both are for the same tiles |
+| A machine whose recipe is not unlocked stops the whole group, with what unlocks it (`unlock` in the file). A row marked `later` is placed without its recipe; the same call sets it once it is unlocked | On Vulcanus the base itself unlocks its recipes |
+| Before it places anything it opens the map and waits, up to 75 s, until the map shows within 0.5 s of the key | See "Late input" below |
+| Land that is not charted is never proposed | The player cannot know it |
+| No place in the area of a living demolisher | It destroys the whole group. Read only for charted chunks and only for areas the game draws on the map: red with stripes |
+| Parts of the anchor's groups that stand as planned do not block their place in a search. From three parts of two kinds on it counts as begun and comes first | A base that was begun goes on there, also for an agent that remembers nothing |
+| When only own things are in the way `next` names them to pick up; when the land is not charted it says where to walk; "another place" is for lava, cliffs, demolisher areas and the like | The place itself is good |
+| A call that ends with nothing standing leaves the remembered place as it was before | Nothing is there to go on with |
+| The search counts tiles, the check asks the game for each part | A place it proposes can still be refused by a hair |
+
+**Late input.** After a planet's land was made the client shows input late, though its game clock keeps up: measured from landing on a
+new Vulcanus (2.1.28, 400 x 400 tiles charted at once, one client, load 40 to 50) 0.25 s for the first 20 s, then 1.2 to 1.4 s, and 0.05 s
+after about 45 s. A placement that is given up after 1 s fails in that time, and a map drag planned from what the last one has not shown yet
+overshoots (a look at a site then ended with "could not centre the map there"). So the map drag (`looks.ts`) waits for its own effect, up to 4 s, and the map key gets 4 s too. Other tools still give up earlier.
+
+The `find` field of an anchor in the file says what the search looks for:
+
+| Field | Meaning |
+|---|---|
+| `on`, `yield` | A resource such as a geyser, and the least yield in percent; a poorer one comes last |
+| `ore`, `share` | The ore, and the least share of the tiles under the drills that has it |
+| `free`, `no_ore` | A rectangle round the anchor without cliffs, lava and own things, and without these ores |
+| `ways` | Shortest sum of the ways to `lava` or an ore, each from a tile of the group |
+| none | The nearest ground where the rows fit |
+
+Not handled: moving or turning a layout, fetching items, the lines themselves. In a corner between two slanting cliffs the walk can
+end with `enclosed`, though there is a way out; the same call from another side goes on.
+
+Measured (2.1.28, background client, stage A and B on one map, the rest on another, items in the bag):
+
+| Group | Parts | Time |
+|---|---|---|
+| `power` | 19 | 16 s; 49 s in one call straight after the landing, with the wait for late input; without the wait 37 s and one pipe wrongly given up |
+| `power-engines`, three of nine engines | 5 | 9 s |
+| `workshop`, `concrete-by-hand` | 18, 6 | 20 s, 11 s |
+| `foundry-shop`, in two calls | 6 | 15 s |
+| the older `power` with turbines | 21, 10 rocks and chimneys mined | 74 s |
+| `iron` | 56 | 109 s |
+| `calcite-mine` | 11 | 39 s |
+| a call when all stands; `find` | | 1 to 3 s |
 
 ## platform_build
 

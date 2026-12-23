@@ -11,7 +11,7 @@ import { beltsAt, centre, DIR_NUM, DIRS, dirOf, laneIn, NOT_CHARTED, opposite, p
 import type { Mend } from './belt-guard.ts';
 import { buildPlan, IDLE_MS, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
 
-export const ROUTE_BELT = { name: 'route_belt', version: 4 } as const;
+export const ROUTE_BELT = { name: 'route_belt', version: 5 } as const;
 export const BELT = 'transport-belt', UNDER = 'underground-belt';
 
 // ---------- the grid ----------
@@ -24,6 +24,8 @@ export const ORE = 32; // ore lies here and nothing else: drills go there, so a 
 export const BELTS = 16; // a belt, underground or splitter stands here (with TAKEN): a belt that faces it would feed it
 /** Not on the map: nothing is known, neither above nor below. */
 export const UNKNOWN = TAKEN | UNDER_NS | UNDER_EW;
+/** Lava: nothing stands on it, and no underground belt or pipe connects under it (underground_collision_mask in the game's data). Under water they do. */
+export const LAVA = UNKNOWN | NATURAL;
 /** A rectangle of tiles; everything outside it is UNKNOWN. */
 export type Ground = { x: number; y: number; w: number; h: number; cells: Uint8Array; /** Standing underground ends beside the last tile (read only for join). */ unders?: BeltAt[] };
 export const groundOf = (x: number, y: number, w: number, h: number): Ground => ({ x, y, w, h, cells: new Uint8Array(w * h) });
@@ -283,6 +285,7 @@ local beside = {}
 local function isOwn(e) for _, p in ipairs(A.own or {}) do if p.x == math.floor(e.position.x) and p.y == math.floor(e.position.y) then return true end end return false end
 local function isEnd(x, y) for _, p in ipairs(A.ends or {}) do if p.x == x and p.y == y then return true end end return false end
 for _, t in ipairs(s.find_tiles_filtered{area = area, collision_mask = 'player'}) do set(math.floor(t.position.x), math.floor(t.position.y), 1) end
+for _, t in ipairs(s.find_tiles_filtered{area = area, collision_mask = 'lava_tile'}) do set(math.floor(t.position.x), math.floor(t.position.y), 15) end
 local skip = {resource = true, ['item-entity'] = true, corpse = true, ['character-corpse'] = true, ['entity-ghost'] = true, ['tile-ghost'] = true, fish = true, character = true}
 local step = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
 for _, e in ipairs(s.find_entities_filtered{area = A.fluid and {{X - 1, Y - 1}, {X + W + 1, Y + H + 1}} or area}) do

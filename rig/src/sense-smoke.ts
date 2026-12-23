@@ -35,6 +35,7 @@ import { readGrid } from './routines/armour-grid.ts';
 import { lanesAt } from './routines/smelter.ts';
 import { readDamaged, readRoom } from './routines/repair-area.ts';
 import { readSpace } from './routines/arm.ts';
+import { readLand, readMakes } from './routines/base-layout.ts';
 import { readItems } from './item-filter.ts';
 import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
@@ -168,6 +169,8 @@ export const READS: SenseRead[] = [
     if (!r.list.some((i) => i.n === 'iron-plate') || r.unknown.join() !== 'no-such-item') throw new Error('the items by name did not come out');
     return r;
   }),
+  read('routines/base-layout.ts', 'readLand', (s) => readLand(hands<Parameters<typeof readLand>[0]>(s), s.box)),
+  read('routines/base-layout.ts', 'readMakes', (s) => readMakes(hands(s), ['iron-gear-wheel', 'no-such-item'])),
   read('routines/arm.ts', 'readSpace', (s) => readSpace(hands(s), 'firearm-magazine')),
   read('routines/platform-look.ts', 'readScreen', (s) => platformLook.readScreen(hands(s))),
   read('routines/platform-look.ts', 'readSurfaceName', (s) => platformLook.readSurfaceName(hands(s), 1)),

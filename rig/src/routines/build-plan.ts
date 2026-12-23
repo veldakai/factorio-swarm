@@ -12,7 +12,7 @@ import { BELTS, beltAhead, feedsSaid, groundOf, mark } from './belt-route.ts';
 import { beltsStood, brokenSaid, mendBelts, type Mend, type Stood } from './belt-guard.ts';
 import { boxAt, canPlace, centre, dirOf, DIR_NUM, facingName, isDir, isFacing, NOT_CHARTED, laneIn, opposite, SWAPS, upgradeHint, overlaps, protos, sideNotes, snap, tileOf, vec, type BeltAt, type Dir, type Facing, type Proto } from '../build.ts';
 
-export const BUILD_PLAN = { name: 'build_plan', version: 3 } as const;
+export const BUILD_PLAN = { name: 'build_plan', version: 4 } as const;
 export const MAX_ENTRIES = 60;
 /** Trees and rocks one call clears at most; with more in the way the entries under them are reported instead. */
 export const MAX_CLEAR = 10;
@@ -122,10 +122,10 @@ export function poleGaps(poles: PolePoint[]): string[] {
 /** The body glides on after a walk has ended (measured: up to 0.42 tiles), so an entry at the very edge of reach may be out of it when its turn comes. */
 const DRIFT = 0.5;
 
-type Item = PlanEntry & { index: number; proto: Proto; position: Pos; box: Box; turns: boolean; /** A machine that turns only once its fluid recipe is set. */ fluid?: boolean };
-type Hit = { name: string; type: string; position: Pos; natural: boolean; up?: boolean; /** The way it faces, for a thing of ours of the entry's name that turns in 45 degree steps. */ faces?: number };
-type There = { name: string; direction: number; end?: 'input' | 'output'; recipe?: string };
-type Site = { type: string; there?: There; hits: Hit[]; water: boolean; person?: string; recipe?: { known: boolean; enabled: boolean; can: boolean; fluid?: boolean } };
+export type Item = PlanEntry & { index: number; proto: Proto; position: Pos; box: Box; turns: boolean; /** It turns only once its fluid recipe is set. */ late?: boolean };
+export type Hit = { name: string; type: string; position: Pos; natural: boolean; up?: boolean; /** The way it faces, for a thing of ours of the entry's name that turns in 45 degree steps. */ faces?: number };
+export type There = { name: string; direction: number; end?: 'input' | 'output'; recipe?: string };
+export type Site = { type: string; /** A machine with fluid boxes has a front: always (chemical plant), or late, once it has a recipe with a fluid (assembling machine 2, foundry). */ front?: 'always' | 'late'; there?: There; hits: Hit[]; water: boolean; person?: string; recipe?: { known: boolean; enabled: boolean; can: boolean } };
 
 // What a player sees at each place of the plan: the entity of that name standing there (its facing, an underground belt's end, the
 // recipe icon), what else covers the spot, water, a person standing on it; and whether the recipe can be chosen in that machine.
@@ -154,10 +154,17 @@ for i, c in ipairs(A.list) do
   end
   if c.recipe then
     local r, cats = P.force.recipes[c.recipe], prototypes.entity[c.name].crafting_categories or {}
-    local can, fluid = false, false
-    if r then for _, list in ipairs{r.ingredients, r.products} do for _, x in ipairs(list) do if x.type == 'fluid' then fluid = true end end end end
+    local can = false
     if r then for _, k in ipairs(r.prototype.categories) do if cats[k] then can = true end end end
-    o.recipe = {known = r ~= nil, enabled = r ~= nil and r.enabled, can = can, fluid = fluid}
+    o.recipe = {known = r ~= nil, enabled = r ~= nil and r.enabled, can = can}
+  end
+  local m = prototypes.entity[c.name]
+  if c.fluids and m.type == 'assembling-machine' then
+    if not m.fluid_boxes_off_when_no_fluid_recipe then o.front = 'always'
+    elseif c.recipe and P.force.recipes[c.recipe] then
+      local q = P.force.recipes[c.recipe].prototype
+      for _, l in ipairs{q.ingredients, q.products} do for _, x in ipairs(l) do if x.type == 'fluid' then o.front = 'late' end end end
+    end
   end
   out[i] = o
 end
@@ -165,7 +172,7 @@ return helpers.table_to_json(out)`;
 
 export async function readSite(h: PlanHands, items: Item[]): Promise<Site[]> {
   if (!items.length) return [];
-  const r = await query(h.bridge, SITE, { player: h.name, list: items.map((i) => ({ name: i.name, position: i.position, box: i.box, recipe: i.recipe })) });
+  const r = await query(h.bridge, SITE, { player: h.name, list: items.map((i) => ({ name: i.name, position: i.position, box: i.box, recipe: i.recipe, ...(i.proto?.fluidboxes?.length ? { fluids: true } : {}) })) });
   return (r as (Site & { hits: unknown })[]).map((s) => ({ ...s, hits: Array.isArray(s.hits) ? s.hits as Hit[] : [] })); // an empty Lua table arrives as {}
 }
 
@@ -192,11 +199,19 @@ export function planOverlaps(boxes: Box[]): Map<number, number> {
 
 const isInserter = (name: string) => /inserter$/.test(name);
 
-/** Machines without a front: R does not turn them (measured on assembling-machine-1), so a direction asked for them is ignored. */
+/** Machines without a front: R does not turn them (measured on assembling-machine-1), so a direction asked for them is ignored. One with fluid boxes has a front (Site.front). */
 const NO_FRONT = new Set(['assembling-machine', 'furnace', 'lab', 'container', 'logistic-container', 'electric-pole', 'beacon', 'radar', 'lamp']);
 
+/** Settles whether an entry turns, from what its place shows. */
+export function settleFront(i: Item, s: Site): void {
+  if (!NO_FRONT.has(s.type)) return;
+  if (!s.front) i.turns = false;
+  i.late = s.front === 'late' && !!i.direction;
+}
+
 /** What is wrong with what stands at an entry, or null when it is what the plan asks for. */
-function mismatch(i: Item, t: There): 'turn' | 'end' | 'recipe' | 'no-recipe' | null {
+export function mismatch(i: Item, t: There): 'turn' | 'end' | 'recipe' | 'no-recipe' | null {
+  if (i.late && t.recipe !== i.recipe) return t.recipe ? 'recipe' : 'no-recipe'; // its front comes with the recipe
   if (i.underground) {
     const facing = dirOf(t.direction);
     if (facing === i.direction && t.end === i.underground) return null;
@@ -207,7 +222,6 @@ function mismatch(i: Item, t: There): 'turn' | 'end' | 'recipe' | 'no-recipe' | 
     if (!d || !facingAccepted(i.name, d, i.direction)) return 'turn';
   }
   if (i.recipe && t.recipe !== i.recipe) return t.recipe ? 'recipe' : 'no-recipe';
-  if (i.fluid && facingName(t.direction) !== i.direction) return 'turn';
   return null;
 }
 
@@ -447,13 +461,12 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
     const todo: Item[] = [];
     for (const i of looked) {
       const s = sites.get(i.index)!;
-      if (NO_FRONT.has(s.type)) i.turns = false;
-      i.fluid = !!(s.recipe?.fluid && i.direction && !o.noTurn);
+      settleFront(i, s);
       if (s.recipe) {
         const why = s.type !== 'assembling-machine' ? 'has no recipe to set' : !s.recipe.known ? `unknown recipe ${i.recipe}` : !s.recipe.enabled ? `recipe ${i.recipe} is not researched` : !s.recipe.can ? `cannot make ${i.recipe}` : null;
         if (why) { problem(i, why); continue; }
       }
-      if (o.noTurn && s.there) i.turns = false;
+      if (o.noTurn && s.there) i.turns = i.late = false;
       const wrong = s.there ? mismatch(i, s.there) : null;
       if (s.there && (!wrong || (o.noTurn && wrong === 'turn'))) already.push(standing(i, s.there));
       else if (wrong === 'end') problem(i, `an underground belt stands there as the ${s.there!.end} facing ${dirOf(s.there!.direction)}: pick it up first`);
@@ -481,6 +494,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
     build.forEach((i, k) => {
       if (green[k].ok) return;
       const s = sites.get(i.index)!;
+      if (s.person === 'you' && !s.hits.length && !s.water) return; // it steps aside before it builds there
       const solid = s.hits.filter((x) => !x.natural), natural = s.hits.filter((x) => x.natural);
       // The same turret asked for a side way: its footprint turns with it, so it lies half a tile off the entry. R cannot turn it there.
       const turret = i.direction && !o.noTurn ? solid.find((x) => x.faces !== undefined && (DIR_NUM[i.direction!] - x.faces) % 8 !== 0
@@ -628,11 +642,9 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
         for (const i of tried) if (i.recipe && !why.has(i.index)) {
           if (!c.ok || (!finishing && (halt ??= stop()))) { bare = true; break; }
           const r = await h.looks.setRecipe({ name: i.name, position: i.position }, i.recipe);
-          if (!r.ok) why.set(i.index, `stands, but its recipe was not set: ${r.reason}`);
-          else if (i.fluid) { // R turns it only now that the recipe is set
-            const turned = await h.rotateEntity({ name: i.name, position: i.position }, i.direction!);
-            if (!turned.ok) why.set(i.index, `stands with its recipe, but was not turned: ${turned.reason}`);
-          }
+          if (!r.ok) { why.set(i.index, `stands, but its recipe was not set: ${r.reason}`); continue; }
+          const t = i.late ? await h.rotateEntity({ name: i.name, position: i.position }, i.direction!) : r;
+          if (!t.ok) why.set(i.index, `stands, but was not turned ${i.direction}: ${t.reason}`);
         }
       } catch (e) { broke = e ?? new Error('unknown error'); }
       // What counts is what stands there now.
@@ -703,7 +715,7 @@ async function one(h: PlanHands, i: Item, there: There | undefined): Promise<{ o
     const r = await h.place(i.proto.item!, i.position, { direction: i.underground === 'input' ? i.direction! : opposite(i.direction!), keepCursor: false });
     return r.ok && i.underground === 'output' ? h.rotateEntity(e, i.direction!) : r;
   }
-  const r = await h.place(i.proto.item!, i.position, { keepCursor: true, ...(i.turns ? { direction: i.direction ?? 'north' } : {}) });
+  const r = await h.place(i.proto.item!, i.position, { keepCursor: true, ...(i.turns && !i.late ? { direction: i.direction ?? 'north' } : {}) });
   if (r.ok || !/not turned because the hand is kept/.test(r.reason)) return r;
   const c = await h.clearCursor(); // R would turn the item in the hand
   return c.ok ? h.rotateEntity(e, i.direction ?? 'north') : c;

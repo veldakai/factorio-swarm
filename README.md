@@ -72,6 +72,7 @@ Without agents:
 | [observability.md](docs/observability.md) | The Grafana dashboard, build matrix and work log |
 | [streaming.md](docs/streaming.md) | Streaming play sessions with OBS |
 | [review.md](docs/review.md) | Outside review of 22 December and what to do next |
+| [vulcanus.md](docs/vulcanus.md) | The first base on Vulcanus: what to send, where and in which order to build |
 | [maturity.md](docs/maturity.md) | How far each component has come, with the evidence |
 | [roadmap.md](docs/roadmap.md) | The next blocks of work and their state |
 | [workforce.md](docs/workforce.md) | The Claude Code sub-agents that develop this project |

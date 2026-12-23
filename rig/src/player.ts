@@ -375,6 +375,8 @@ export async function standOff(h: StandHands, target: Pos, reach: number, now: (
 /** ready(): a key press shows after 4 to 8 ticks, about 35 in the first seconds after a join (measured, local server). */
 export const INPUT_LAG_TICKS = 12, INPUT_PROBES = 3, INPUT_WAIT_MS = 20_000;
 const INPUT_SHOW_MS = 3000;
+/** The map key shows after 50 to 260 ms, and after 1.2 to 1.5 s for up to a minute after a planet's land was made (measured, 2.1.28). Given up earlier, the map opens behind the back of the caller. */
+const MAP_SHOW_MS = 4000;
 
 export class Player {
   readonly bridge: Bridge;
@@ -3195,7 +3197,7 @@ export class Player {
   async openMap(): Promise<Result<{ render_mode: string }>> {
     let v = await this.view();
     if (v.render_mode === 'game') await this.tap('toggle-map');
-    const r = await this.until(() => this.view(), (x) => x.render_mode !== 'game', 1500);
+    const r = await this.until(() => this.view(), (x) => x.render_mode !== 'game', MAP_SHOW_MS);
     return r.held ? { ok: true, render_mode: r.value.render_mode } : { ok: false, reason: 'map did not open' };
   }
 
@@ -3211,7 +3213,7 @@ export class Player {
       }
       await this.tap('toggle-map');
     }
-    const r = await this.until(() => this.view(), (x) => x.render_mode === 'game' || !!x.aboard, 1500);
+    const r = await this.until(() => this.view(), (x) => x.render_mode === 'game' || !!x.aboard, MAP_SHOW_MS);
     return r.held ? { ok: true } : { ok: false, reason: 'map did not close' };
   }
 

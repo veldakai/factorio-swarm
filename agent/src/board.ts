@@ -1893,6 +1893,11 @@ export class Board {
     });
   }
 
+  /** The live claims that keep this agent out: those check refuses. Only answers: no event, no activity. */
+  async closedTo(agent: string): Promise<Rect[]> {
+    return this.withLock((s) => s.claims.filter((c) => c.owner !== agent && !this.yields(s, agent, c, c.rect)).map((c) => c.rect));
+  }
+
   /** May this agent change the world inside these rectangles (a point is a degenerate rectangle)? Refused when any touches a
    *  live claim of anyone else, or is not a finite rectangle. A refusal is counted. */
   async check(agent: string, rects: Rect[], action: string, o: { help?: Help; /** only answer: no event, no activity */ probe?: boolean } = {}): Promise<Res<{ owner?: undefined }>> {

@@ -33,6 +33,8 @@ const MAX_ZOOM = 3; // the wheel goes no further in (2.1.25); a notch is a facto
 const MAX_NOTCHES = 24; // more than the whole range of the zoom: an area without size would ask for endlessly many
 const notches = (factor: number) => 3 * Math.log2(factor);
 const DRAG = 0.35; // the longest drag, as a share of the window
+const DRAG_SHOW_MS = 4000; // the longest wait until the map shows a drag
+const DRAG_REST_MS = 500; // a map that moved and then rests this long somewhere else is taken as it is
 const FAR_DRAGS = 4; // a target more drags away than this is worth a turn of the wheel there and back (about 0.7 s each)
 
 /** The world rectangle a view shows (window centred on the view position). */
@@ -535,11 +537,18 @@ export class Looks {
       } finally {
         await this.p.call({ op: 'mouse_button', button: MOUSE.left, down: false }).catch(() => {}); // never leave it held
       }
-      const before = v.position;
-      const r = await this.p.until(() => this.p.view(), (x) => x.position.x !== before.x || x.position.y !== before.y, 600, 50);
-      await sleep(150); // let the map settle
-      v = await this.p.view();
-      if (!r.held) {
+      // The view must show this drag, not the one before: for half a minute after a planet's land was made the game answers input
+      // about 1.5 s late (measured, 2.1.28), and a drag planned from a stale middle overshoots again and again.
+      const before = v.position, want = { x: before.x - mx / k, y: before.y - my / k };
+      const small = Math.hypot(dx, dy) < Math.max(this.p.window.h * 0.08, k);
+      let last = before, since = Date.now();
+      const r = await this.p.until(() => this.p.view(), (x) => {
+        if (x.position.x !== last.x || x.position.y !== last.y) { last = x.position; since = Date.now(); }
+        const moved = last.x !== before.x || last.y !== before.y;
+        return moved && (Math.hypot(last.x - want.x, last.y - want.y) <= Math.max(1, 8 / k) || Date.now() - since >= DRAG_REST_MS);
+      }, small ? 600 : DRAG_SHOW_MS, 50);
+      v = r.value;
+      if (!r.held && v.position.x === before.x && v.position.y === before.y) {
         if (Math.hypot(dx, dy) < Math.max(this.p.window.h * 0.08, k)) return { ok: true }; // too short a drag for the game, and near enough
         if (++stalls > 2) return short('map did not pan');
         await sleep(300 * stalls); // give the freshly opened map a moment, then drag again

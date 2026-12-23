@@ -1,0 +1,156 @@
+// Unit: rig/data/bases/vulcanus-first.json holds together on paper: known names and recipes, nothing on top of anything else,
+// every machine powered, every inserter between two things, no two fluids in one pipe, no rocket heavier than allowed.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+type Row = { name: string; x: number; y: number; direction?: 'north' | 'east' | 'south' | 'west'; recipe?: string; type?: 'input' | 'output' };
+type Group = { name: string; anchor: string; instead_of?: string; rows: Row[] };
+type Run = { what: string; from: string; to: string };
+type Base = {
+  anchors: Record<string, unknown>; stages: { id: string; groups: Group[]; runs?: Run[] }[];
+  cargo: { limits: { kg_per_rocket: number }; trips: { trip: number; rockets: { kg: number; items: Record<string, number> }[] }[] };
+};
+const base = JSON.parse(fs.readFileSync(new URL('../../data/bases/vulcanus-first.json', import.meta.url), 'utf8')) as Base;
+const groups = base.stages.flatMap((s) => s.groups), runs = base.stages.flatMap((s) => s.runs ?? []);
+const replaced = new Map(groups.filter((g) => g.instead_of).map((g) => [g.instead_of!, g]));
+
+/** Tiles wide and high, facing north, on 2.1.28 (read from the game's prototypes in the lab). */
+const SIZES: Record<string, [number, number]> = {
+  'assembling-machine-2': [3, 3], 'big-electric-pole': [2, 2], 'big-mining-drill': [5, 5], 'bulk-inserter': [1, 1], 'chemical-plant': [3, 3], 'electric-furnace': [3, 3],
+  'electric-mining-drill': [3, 3], 'fast-inserter': [1, 1], foundry: [5, 5], inserter: [1, 1], 'iron-chest': [1, 1], 'medium-electric-pole': [1, 1], pipe: [1, 1],
+  'pipe-to-ground': [1, 1], pumpjack: [3, 3], 'rocket-silo': [9, 9], 'solar-panel': [3, 3], 'steam-engine': [3, 5], 'steam-turbine': [3, 5], 'steel-chest': [1, 1],
+  'transport-belt': [1, 1], 'underground-belt': [1, 1],
+};
+const POLES: Record<string, { supply: number; wire: number }> = { 'medium-electric-pole': { supply: 3.5, wire: 9 }, 'big-electric-pole': { supply: 2, wire: 32 } };
+const UNPOWERED = new Set(['big-electric-pole', 'iron-chest', 'medium-electric-pole', 'pipe', 'pipe-to-ground', 'steel-chest', 'transport-belt', 'underground-belt']);
+/** Machine, fluid in, fluid out of every recipe that a row names (recipe prototypes of 2.1.28). */
+const RECIPES: Record<string, [machines: string[], into?: string, out?: string]> = {
+  'acid-neutralisation': [['chemical-plant'], 'sulfuric-acid', 'steam'], 'steam-condensation': [['chemical-plant'], 'steam', 'water'], carbon: [['chemical-plant'], 'sulfuric-acid'],
+  'tungsten-carbide': [['assembling-machine-2'], 'sulfuric-acid'], 'empty-lubricant-barrel': [['assembling-machine-2'], undefined, 'lubricant'], concrete: [['assembling-machine-2'], 'water'],
+  foundry: [['assembling-machine-2', 'foundry'], 'lubricant'], 'transport-belt': [['assembling-machine-2', 'foundry']], 'tungsten-plate': [['foundry'], 'molten-iron'],
+  'molten-iron-from-lava': [['foundry'], 'lava', 'molten-iron'], 'molten-copper-from-lava': [['foundry'], 'lava', 'molten-copper'], 'casting-iron': [['foundry'], 'molten-iron'],
+  'casting-steel': [['foundry'], 'molten-iron'], 'casting-iron-gear-wheel': [['foundry'], 'molten-iron'], 'casting-copper': [['foundry'], 'molten-copper'],
+  'metallurgic-science-pack': [['foundry'], 'molten-copper'],
+};
+/** kg of one, on 2.1.28. */
+const KG: Record<string, number> = {
+  'advanced-circuit': 1, 'assembling-machine-2': 20, 'bulk-inserter': 20, 'copper-plate': 1, 'electric-engine-unit': 2.5, 'electric-furnace': 20, 'electronic-circuit': 0.5,
+  'iron-gear-wheel': 1, 'iron-plate': 1, 'low-density-structure': 5, 'lubricant-barrel': 10, 'processing-unit': 10 / 3, 'productivity-module-2': 20, 'rocket-fuel': 10, 'solar-panel': 20,
+  'solid-fuel': 1, 'steel-plate': 2.5,
+};
+const STEP = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as const;
+const turned = (r: Row) => r.direction === 'east' || r.direction === 'west';
+const size = (r: Row): [number, number] => { const [w, h] = SIZES[r.name]; return turned(r) ? [h, w] : [w, h]; };
+const key = (x: number, y: number) => x + ',' + y;
+const say = (r: Row) => r.name + ' ' + key(r.x, r.y);
+function tiles(r: Row): string[] {
+  const [w, h] = size(r), out: string[] = [];
+  for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) out.push(key(r.x - (w - 1) / 2 + i, r.y - (h - 1) / 2 + j));
+  return out;
+}
+/** What stands at one anchor when everything is built: with the groups of the default choice, or with the ones that replace them. */
+const site = (anchor: string, other: boolean): Row[] => groups.filter((g) => g.anchor === anchor && (other ? !replaced.has(g.name) : !g.instead_of)).flatMap((g) => g.rows);
+const sites = Object.keys(base.anchors).flatMap((a) => [false, true].map((other) => ({ what: a + (other ? ' with the other choice' : ''), anchor: a, rows: site(a, other) }))).filter((s) => s.rows.length);
+/** Tiles where a run of belts ends or begins at this anchor. */
+const runEnds = (anchor: string) => new Set(runs.flatMap((r) => [r.from, r.to]).map((t) => /^(\S+) (-?[\d.]+),(-?[\d.]+)$/.exec(t)).filter((m) => m?.[1] === anchor).map((m) => key(Number(m![2]), Number(m![3]))));
+
+test('names, directions, recipes and half tiles are ones the game knows, and a group that replaces another names a real one', () => {
+  for (const g of groups) {
+    assert.ok(!g.instead_of || groups.some((o) => o.name === g.instead_of), g.name);
+    for (const r of g.rows) {
+      assert.ok(SIZES[r.name], 'unknown ' + say(r));
+      assert.ok(!r.direction || STEP[r.direction], say(r) + ' ' + r.direction);
+      const [w, h] = size(r);
+      assert.ok(Number.isInteger(r.x + (w - 1) / 2) && Number.isInteger(r.y + (h - 1) / 2), say(r) + ' is off the grid');
+      if (r.recipe) assert.ok(RECIPES[r.recipe]?.[0].includes(r.name), say(r) + ' cannot make ' + r.recipe);
+    }
+  }
+  assert.equal(new Set(groups.map((g) => g.name)).size, groups.length);
+});
+
+test('nothing stands on anything else at the same anchor', () => {
+  for (const s of sites) {
+    const on = new Map<string, Row>();
+    for (const r of s.rows) for (const t of tiles(r)) { assert.ok(!on.has(t), s.what + ': ' + say(r) + ' on ' + (on.has(t) ? say(on.get(t)!) : '')); on.set(t, r); }
+  }
+});
+
+test('every machine is inside the supply area of a pole, and the poles of an anchor are one network', () => {
+  for (const s of sites) {
+    const poles = s.rows.filter((r) => POLES[r.name]);
+    // The pump jack of geyser2 and the silo are joined to the nearest pole by hand.
+    if (!poles.length) { assert.ok(s.rows.every((r) => ['pumpjack', 'pipe', 'rocket-silo'].includes(r.name)), s.what); continue; }
+    for (const r of s.rows.filter((x) => !UNPOWERED.has(x.name))) {
+      const [w, h] = size(r);
+      assert.ok(poles.some((p) => { const d = POLES[p.name].supply; return Math.abs(p.x - r.x) < d + w / 2 && Math.abs(p.y - r.y) < d + h / 2; }), s.what + ': no pole reaches ' + say(r));
+    }
+    const left = new Set(poles.slice(1)), todo = [poles[0]];
+    for (let p = todo.pop(); p; p = todo.pop()) for (const q of [...left]) if (Math.hypot(p.x - q.x, p.y - q.y) <= Math.min(POLES[p.name].wire, POLES[q.name].wire)) { left.delete(q); todo.push(q); }
+    assert.deepEqual([...left].map(say), [], s.what + ': poles that hang alone');
+  }
+});
+
+test('every inserter takes from something and gives to something, and inserters come last in their group', () => {
+  for (const s of sites) {
+    const on = new Map(s.rows.flatMap((r) => tiles(r).map((t): [string, Row] => [t, r]))), ends = runEnds(s.anchor);
+    for (const r of s.rows.filter((x) => x.name.endsWith('inserter'))) {
+      const [dx, dy] = STEP[r.direction!]; // the side it takes from
+      for (const t of [key(r.x + dx, r.y + dy), key(r.x - dx, r.y - dy)]) {
+        const o = on.get(t);
+        assert.ok(ends.has(t) || (o && !POLES[o.name] && !/inserter|pipe|engine|turbine|panel/.test(o.name)), s.what + ': ' + say(r) + ' finds nothing at ' + t);
+      }
+    }
+  }
+  // An inserter that stands before its chest drops the first item on the ground, and the chest cannot be placed on it.
+  for (const g of groups) { const first = g.rows.findIndex((r) => r.name.endsWith('inserter')); if (first >= 0) assert.ok(g.rows.slice(first).every((r) => r.name.endsWith('inserter')), g.name); }
+});
+
+/** Tiles just outside a machine where its fluids go in and out, facing north (fluid boxes of 2.1.28). */
+const PORTS: Record<string, { into: [number, number][]; out: [number, number][] }> = {
+  'chemical-plant': { into: [[-1, -2], [1, -2]], out: [[-1, 2], [1, 2]] }, 'assembling-machine-2': { into: [[0, -2]], out: [[0, 2]] },
+  foundry: { into: [[-1, 3], [1, 3]], out: [[-1, -3], [1, -3]] },
+};
+const rotate = ([x, y]: [number, number], d: Row['direction']): [number, number] => (d === 'east' ? [-y, x] : d === 'south' ? [-x, -y] : d === 'west' ? [y, -x] : [x, y]);
+function ports(r: Row): { fluid: string; tiles: string[] }[] {
+  const at = (list: [number, number][]) => list.map((p) => rotate(p, r.direction)).map(([x, y]) => key(r.x + x, r.y + y));
+  if (r.name === 'pumpjack') return [{ fluid: 'sulfuric-acid', tiles: at([[1, -2]]) }];
+  if (/^steam-/.test(r.name)) return [{ fluid: 'steam', tiles: at([[0, -3], [0, 3]]) }];
+  const [, into, out] = RECIPES[r.recipe ?? ''] ?? [[]], p = PORTS[r.name];
+  return [...(into ? [{ fluid: into, tiles: at(p.into) }] : []), ...(out ? [{ fluid: out, tiles: at(p.out) }] : [])];
+}
+
+test('no pipe carries two fluids, and every machine that needs a fluid has a pipe at its port', () => {
+  for (const s of sites) {
+    const pipes = s.rows.filter((r) => r.name === 'pipe' || r.name === 'pipe-to-ground'), at = new Map(pipes.map((p) => [key(p.x, p.y), p])), ends = runEnds(s.anchor);
+    // A pipe-to-ground opens to the side it faces and runs under the ground to the other side (up to 10 tiles between).
+    const next = (p: Row): Row[] => {
+      const sides = p.name === 'pipe' ? Object.values(STEP) : [STEP[p.direction!]];
+      const out = sides.map(([dx, dy]) => at.get(key(p.x + dx, p.y + dy))).filter((q): q is Row => !!q && (q.name === 'pipe' || (q.x + STEP[q.direction!][0] === p.x && q.y + STEP[q.direction!][1] === p.y)));
+      if (p.name === 'pipe-to-ground') {
+        const [dx, dy] = STEP[p.direction!];
+        for (let i = 1; i <= 11; i++) { const q = at.get(key(p.x - dx * i, p.y - dy * i)); if (q?.name === 'pipe-to-ground' && STEP[q.direction!][0] === -dx && STEP[q.direction!][1] === -dy) { out.push(q); break; } }
+      }
+      return out;
+    };
+    const net = new Map<Row, number>(), carries: Set<string>[] = [];
+    for (const p of pipes) if (!net.has(p)) { const n = carries.push(new Set()) - 1, todo = [p]; net.set(p, n); for (let q = todo.pop(); q; q = todo.pop()) for (const o of next(q)) if (!net.has(o)) { net.set(o, n); todo.push(o); } }
+    const steamAt = new Set(s.rows.filter((r) => /^steam-/.test(r.name)).flatMap(tiles));
+    for (const r of s.rows) for (const port of ports(r)) {
+      const [w, h] = size(r);
+      const touching = port.tiles.filter((t) => { const p = at.get(t); if (!p) return false; if (p.name === 'pipe') return true; const [dx, dy] = STEP[p.direction!]; return Math.abs(p.x + dx - r.x) < w / 2 && Math.abs(p.y + dy - r.y) < h / 2; });
+      for (const t of touching) carries[net.get(at.get(t)!)!].add(port.fluid);
+      assert.ok(touching.length || port.tiles.some((t) => ends.has(t)) || (port.fluid === 'steam' && port.tiles.some((t) => steamAt.has(t))), s.what + ': ' + say(r) + ' has no pipe for ' + port.fluid);
+    }
+    for (const [i, c] of carries.entries()) assert.ok(c.size <= 1, s.what + ': ' + [...c].join(' and ') + ' in one pipe, at ' + [...net].filter(([, n]) => n === i).slice(0, 4).map(([p]) => say(p)).join('; '));
+  }
+});
+
+test('no rocket is heavier than allowed and the kilograms add up', () => {
+  for (const t of base.cargo.trips) for (const [i, r] of t.rockets.entries()) {
+    for (const item of Object.keys(r.items)) assert.ok(KG[item], 'no weight for ' + item);
+    const kg = Object.entries(r.items).reduce((sum, [item, n]) => sum + n * KG[item], 0);
+    assert.ok(kg <= base.cargo.limits.kg_per_rocket + 0.01, 'trip ' + t.trip + ' rocket ' + (i + 1) + ': ' + kg);
+    assert.ok(Math.abs(kg - r.kg) < 1, 'trip ' + t.trip + ' rocket ' + (i + 1) + ' says ' + r.kg + ', items weigh ' + kg);
+  }
+});

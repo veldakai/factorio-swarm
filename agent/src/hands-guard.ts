@@ -26,6 +26,7 @@ import type { BeltHands, InserterHands } from '../../rig/src/build.ts';
 import type { PowerHands } from '../../rig/src/routines/power.ts';
 import type { PlanHands } from '../../rig/src/routines/build-plan.ts';
 import type { RouteHands } from '../../rig/src/routines/belt-route.ts';
+import type { BaseHands } from '../../rig/src/routines/base-layout.ts';
 import type { SmelterHands } from '../../rig/src/routines/smelter.ts';
 import type { MineHands } from '../../rig/src/routines/mine.ts';
 import type { FeedHands } from '../../rig/src/routines/coal-feed.ts';
@@ -44,7 +45,10 @@ export type Spots = {
   count(): number;
 };
 /** Hands that went through guardHands. Only that function and readOnlyHands make one. */
-export type GuardedHands = Hands & { readonly [guarded]: true; readonly spots?: Spots; readonly act?: Act; readonly touches?: () => TouchStats };
+export type GuardedHands = Hands & { readonly [guarded]: true; readonly spots?: Spots; readonly act?: Act; readonly touches?: () => TouchStats;
+  /** Whose claim keeps this agent out of any of these rectangles, and the reason as a refusal words it; undefined when none does. Only asks: no event, no refusal counted. */
+  readonly claimOn?: (rects: Rect[]) => Promise<{ owner?: string; reason: string } | undefined>;
+  /** The areas that claims of others close to this agent. Only asks. */ readonly closed?: () => Promise<Rect[]> };
 /** The reason a tool call gives for changing another's build, carried to the hands for the duration of that call. */
 export type Act = { run<T>(reason: string, fn: () => Promise<T>): Promise<T> };
 export type TouchStats = { mode: OwnershipMode; additive: number; changing: number; refusals: number };
@@ -354,7 +358,8 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     const filter = gate('set_filter_on', 'changing')((e: Ent, wish: FilterWish) => setItemFilter(buildHands(raw as Hands) as unknown as FilterHands, e, wish));
     return wrapObj(raw, wrappers, (k) => (k === 'looks' ? looks : k === 'limitChest' ? limit : k === 'setItemFilter' ? filter : undefined));
   };
-  const extras = { spots, act, touches };
+  const claimOn = async (rects: Rect[]) => { const c = await o.board.check(o.agent, rects, 'build', { probe: true }); return c.ok ? undefined : { owner: c.owner as string | undefined, reason: c.reason }; };
+  const extras = { spots, act, touches, claimOn, closed: () => o.board.closedTo(o.agent) };
   return hide(build(false), extras, hide(build(true), extras)) as unknown as GuardedHands;
 }
 
@@ -449,6 +454,8 @@ export function powerHands(h: Hands): PowerHands { return bindAll(fullOf(h)) as 
 export function planHands(h: Hands): PlanHands { return bindAll(fullOf(h)) as PlanHands; }
 /** route_belt: as build_plan, plus the memory its paths are kept in. */
 export function routeHands(h: Hands): RouteHands { return bindAll(fullOf(h)) as unknown as RouteHands; }
+/** base_layout: as route_belt, plus the map key, by which it sees how fast the game answers. */
+export function baseHands(h: Hands): BaseHands { return bindAll(fullOf(h)) as unknown as BaseHands; }
 /** build_mine: as route_belt, plus the screen box its check reads in. */
 export function mineHands(h: Hands): MineHands { return bindAll(fullOf(h)) as unknown as MineHands; }
 /** build_smelter: as route_belt, plus the look at what stands around and the hover of the check. */

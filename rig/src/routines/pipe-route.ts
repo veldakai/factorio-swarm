@@ -11,7 +11,7 @@ import { CHARTED, query, type Pos } from '../senses.ts';
 import { billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, leftOut, parts, routeBelt, said, showBox, MARGINS, PIPE, PIPE_UNDER, UNKNOWN, type Built, type Ground, type Route, type RouteHands } from './belt-route.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
 
-export const ROUTE_PIPE = { name: 'route_pipe', version: 1 } as const;
+export const ROUTE_PIPE = { name: 'route_pipe', version: 2 } as const;
 export const PIPE_MAX_SECONDS = 240;
 /** Longest run asked for, as tiles straight across and down. */
 export const PIPE_MAX_RUN = 600;

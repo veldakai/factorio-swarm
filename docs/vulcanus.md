@@ -1,0 +1,285 @@
+# The first base on Vulcanus
+
+What to send, where to build and in which order, until a base there makes metallurgic science packs by itself and
+sends them home.
+
+**Status:** proven on lab servers by script (game 2.1.28, default map settings), placed from the rows in
+[vulcanus-first.json](../rig/data/bases/vulcanus-first.json). The tool
+[base_layout](routines.md#base_layout) finds the places and builds a group a call. Not yet built by an agent that decides itself.
+
+| Proven | With which research | With which items | Seeds |
+|---|---|---|---|
+| Landing to ten packs, then stage C running alone | our game's: no turbine, the six Vulcanus technologies still open | exactly trips 1 and 2 | 11 and 2024 |
+| Landing to the first foundry in its shop, groups by calls of `base_layout` through a client, hand work by input from a script | our game's | exactly trip 1 | 555123 |
+| Stages A to E | everything, with turbines | no limit | 4; the concrete works and the silo of E on one, the silo with parts put in by script |
+
+| Stage | What stands | Output, measured |
+|---|---|---|
+| A power | pumpjack on a geyser, one chemical plant, seven steam engines | 6.3 MW day and night from a geyser of 206 % |
+| B first foundry | three assemblers beside the pumpjack, concrete works | the first foundry after 13 to 14 minutes, four after 18 |
+| C first packs | four foundries, fed by hand | the first pack after 21 minutes, ten after 22 |
+| C metal from lava | six foundries with efficiency modules, eight drills on calcite | alone after 43 to 44 minutes, a minute: 135 iron plates, 225 copper plates, 112 steel, 191 gears, 180 belts |
+| D science | two more foundries, six big mining drills, coal, acid | 22 packs a minute on all four seeds, with turbines; 1,524 packs in 70 minutes. The same with engines and modules on one seed, fed by script |
+| E way home | concrete works, rocket silo | a rocket from 41 of each part, 220 s after they are in; it carried 1000 packs to a platform |
+
+The minutes are the script's: it walks straight lines with a fifth added, mines and crafts at the game's speed, and moves
+items in half a second, with the steel axe researched. An agent will need longer.
+Through a client, by input, the first foundry stood after about 12 minutes (one seed, three engines, time lost to restarts of
+the script taken out; it read where rocks and trees are from the server).
+
+## What unlocks what
+
+Nothing here is researched with packs. Each step opens the next by itself:
+
+| Do this | Minute | It unlocks | Which a stage waits for |
+|---|---|---|---|
+| mine one big or huge rock | 1 to 2 | carbon, tungsten carbide | workshop |
+| mine one calcite | 3 to 4 | steam from acid, water from steam | **all power but solar**: the chemical plant takes no recipe before |
+| make one tungsten carbide | 10 | the foundry and all lava and casting recipes | the assembler for the first foundry |
+| make one foundry | 14 | the big mining drill | |
+| make one big mining drill, in a foundry with molten iron | 21 | tungsten plates | needs 10 electric engine units and 10 advanced circuits from trip 1 |
+| make one tungsten plate | 21 | metallurgic science | first packs |
+
+## What the land looks like
+
+Distances from the landing point (0, 0), four seeds.
+
+| Thing | Where | Note |
+|---|---|---|
+| Calcite, geysers, coal | one patch each, in different directions, their middles 90 to 185 tiles out, not in a demolisher's area | |
+| Lava | none within 60 tiles, always a lake within about 60 tiles of the calcite | the base belongs there |
+| Big and huge rocks | 143 to 211 within 100 tiles | 100 of them gave 600 tungsten ore, about 800 stone, 880 to 1150 iron ore, 630 to 720 copper ore |
+| Ash trees | 53 to 117 within 60 tiles | 2 carbon each; trip 1 needs 105 trees |
+| Tungsten ore in the ground | the middle of the patch 235 to 240 tiles out, always in a demolisher's area | only a big mining drill mines it |
+| Demolisher areas | the nearest begins 115 tiles out | |
+| Cliffs | many | cannot be blown up before metallurgic science |
+
+## Choosing the places
+
+| Anchor | Rule |
+|---|---|
+| Geyser | the rows of A and B fit: one geyser each on seeds 11 and 2024 (206 % and 336 %). 100 % gives 10 acid a second, enough for three engines |
+| Block (stages C, D) | x -14 to 25, y -19 to 8 free of cliffs, lava and calcite, with the shortest way to lava and calcite together. Found on all four seeds, 11 to 38 tiles from the calcite and 18 to 33 from the lava |
+| Everything | no tile in the area of a living demolisher, poles and belts included |
+
+`base_layout` with `find` applies these rules to the charted map.
+
+Rocks and chimneys in the way are mined first. **Belts and pipes do not run under lava**: an underground piece placed
+across it stays unconnected, without a message.
+
+## Stage A and B: power and workshop
+
+x -10 to 9, y -22 to 8 from the middle of the geyser. P pumpjack, c chemical plant, E steam engine, A assembler, F foundry,
+p pipe, s solar panel, # chest, i inserter, j fast inserter, o medium pole, O big pole.
+
+```
+ -22            EEEEEE EEE
+ -21            EEEEEE EEE
+ -20            EEEEEE EEE
+ -19            EEEEEEoEEE
+ -18           oEEEEEE EEE
+ -17            EEEEEE EEE
+ -16            EEEEEE EEE
+ -15        AAA EEEEEE EEE
+ -14        AAA EEEEEEoEEE
+ -13        AAAoEEEEEE EEE
+ -12         p  EEEEEE EEE
+ -11         cccEEEEEE EEE
+ -10         cccEEEEEE EEE
+  -9         cccEEEEEE EEE
+  -8           pEEEEEE EEE
+  -7       #   pppppppppp
+  -6      oi   ccc o
+  -5  ccc AAA  ccci# sss
+  -4  ccciAAA  ccc   sss
+  -3  ccc AAA    p   sss
+  -2    pppppppppp   sss
+  -1     o    oPPPo  sss
+   0  AAA AAA  PPP   sss
+   1  AAApAAA  PPP OO
+   2  AAApAAA      OO
+   3     p
+   4  FFFFFo
+   5  FFFFF
+   6  FFFFFi#
+   7  FFFFF
+   8  FFFFF
+```
+
+| Source | kg for 1 MW | |
+|---|---|---|
+| Steam engine | 26 as gears and plates (111 as engines), 0 once rocks give iron | 0.9 MW each and 29 of the 500 degree steam a second: the heat above 165 degrees is lost, a calcite gives 30 MJ (measured) |
+| Steam turbine | 17 | 5.82 MW each (measured), a calcite gives 97 MJ. Not researched in our game |
+| Solar panel | 83 | 0.24 MW in full sun (game data), nothing at night; two start the plant |
+| Three efficiency modules in a foundry | 11 as circuits | not a source: they save 2 of its 2.5 MW (game data) |
+
+**The geyser is the limit, not the engines:** one engine for every 30 % of yield. Stage C took 13 to 16 MW without modules
+and 2.7 to 4.5 MW with three efficiency modules in each foundry (ten minutes on each of two seeds); that is why trip 2
+brings their parts. Seven engines at full load burn 12 calcite a minute. The block of C and D made 22 packs a minute on seven
+engines, which then ran at their limit (one seed, ore, coal and acid put in by script, 2.2 MW of load in place of the drills
+outside): add an eighth and a ninth, for a geyser of 270 %, or a second pumpjack. The turbines stand in the file as the
+group `power-turbines`, which replaces `power-engines`.
+
+| Step | By hand | Then |
+|---|---|---|
+| 1 | 105 ash trees (210 carbon), 70 to 75 rocks (425 tungsten ore, about 700 iron ore and 550 stone), 150 calcite | carbon, carbide and steam unlocked |
+| 2 | eight stone furnaces: five iron, two brick, one copper; solid fuel | iron for engines, pipes and poles |
+| 3 | stage A, three engines, the workshop, the concrete works (group `concrete-by-hand`). The group `carbon` is only for coal | |
+| 4 | ore, carbon and **one** lubricant barrel into their machines | 50 tungsten carbide |
+| 5 | bricks and iron ore into the concrete assembler; change it to refined concrete | 20 for each foundry |
+| 6 | 50 carbide, 50 steel, 30 circuits, 20 refined concrete into the assembler at -5, 1 | first foundry |
+| 7 | take that assembler up, then the second barrel: it held 80 lubricant and the shop got none | |
+| 8 | set the foundry at -8, 6; recipe foundry; **then** turn it south; two crafts | three more: a foundry adds 50 % to all it makes |
+| 9 | take all four and 60 carbide to the block | |
+
+Set a chest before the inserter that fills it: the inserter drops its first item on the ground, and the
+script could not place the chest on it (not tried by a player).
+
+A machine keeps only about three finished things before it stops, and takes only part of a big load by hand (86 of 200 ore).
+That is why the carbide and the foundry shop have a chest behind them. A foundry without a fluid recipe cannot be turned.
+
+Eight foundries: one craft in the assembler, five in the foundry shop. That is 600 ore from 100 to 104 rocks within 66 to 85
+tiles. Six big mining drills take 160 more.
+
+## Stage C and D: the block
+
+x -14 to 24 from the middle of the iron foundry.
+
+```
+ -17                    =
+ -16                    u
+ -15                   pg     gp      =    =
+ -14                   g       pFFFFF =    =
+ -13       #            u      pFFFFF =    =
+ -12     o j o          =       FFFFFj=    =
+ -11      AAA           =       FFFFF =    =
+ -10    #iAAAi#     #   =   #   FFFFF =    =
+  -9    j AAA j     j   =   j     j  o==   =
+  -8  FFFFF FFFFF FFFFF = FFFFF FFFFF  j o j
+  -7  FFFFF FFFFF FFFFF = FFFFF FFFFF AAA ccc
+  -6  FFFFFoFFFFFoFFFFF = FFFFFoFFFFFjAAAjccc
+  -5  FFFFF FFFFF FFFFF = FFFFF FFFFF AAA ccc
+  -4  FFFFF FFFFF FFFFFg= FFFFF FFFFF  pppp
+  -3   pg   gpg   gp ppp=  p ppppp  jo  p
+  -2              FFFFF = FFFFF     #
+  -1             oFFFFFo= FFFFFo
+   0            =jFFFFFi=iFFFFFj=
+   1         OO = FFFFF   FFFFF =
+   2         OO = FFFFF   FFFFF =
+   3            =  pg     gp    =
+   4            =  g            =
+   5            =================
+   6
+   7               g
+```
+
+| Place | What |
+|---|---|
+| 0, 0 and 8, 0 | molten iron and molten copper from lava |
+| -12, -6, 0 and 8 at y -6 | gears, iron plates, steel, copper plates; the assembler between makes belts |
+| 14, -12 and 14, -6 | tungsten plates, science packs |
+| 19, -6 and 23, -6 | tungsten carbide, carbon |
+| 4, -18 | calcite comes in (from the north) |
+| -1, 8 | lava comes in |
+| -4, 6 | stone goes out, to an inserter that drops it into the lava. If it stands still, so do both lava foundries |
+| 18, -16, 23, -16 and 20, -2 | tungsten ore, coal, acid |
+
+| Line | Tiles on the four seeds |
+|---|---|
+| calcite to the block, lava, stone | 11 to 38, 18 to 33, 21 to 37 |
+| calcite to the power plant | 112 to 175 |
+| coal, acid | 139 to 241, 51 to 226 |
+| tungsten ore | 366 to 596 |
+
+**First packs** (group `first-packs`, four foundries that stay where they are):
+
+| Step | By hand |
+|---|---|
+| 1 | big poles from the power plant (3 and 5 on the two seeds), the lava pipe, 5 calcite into each of the two lava foundries |
+| 2 | at -6, -6 the recipe big mining drill: 1 electric drill, 20 carbide, 10 electric engine units, 10 advanced circuits |
+| 3 | the same foundry on tungsten plates, 40 ore; at 8, -6 the recipe metallurgic science, 21 carbide and the plates |
+| 4 | take the stone out of both lava foundries: at about 45 they stop |
+
+Then the block: change those two to iron and copper plates, calcite drills and belt first, 20 calcite by hand until it runs,
+trip 2, stage C, then the block's own belts for all lines. 180 belts a minute make the longest line in four minutes.
+A pipe that touches another joins it: on one seed the acid line ran beside the copper pipes and stopped the science.
+
+## Demolishers
+
+| Question | Answer |
+|---|---|
+| Do they leave their area? | not by themselves: 70 minutes with all of them awake on one seed, 13 on another, nothing lost or damaged. Shot at from outside, one came out and destroyed all 40 turrets |
+| What if one tile is inside? | on one seed the edge of the mine lay in the neighbour's area: it destroyed the whole mine, also the drills outside. Later a pole and a belt were enough |
+| How long until it comes? | 15 s to 8 minutes after the first building; it sleeps while no player is near |
+| How does a player see the areas? | on the map, red with stripes |
+| Other damage | no biters (only demolishers on four seeds); the planet's data names no eruption or meteor, and nothing was damaged in the same 70 minutes |
+
+Small demolisher: 30,000 health, heals 2400 a second, half damage from bullets. Turrets side by side, bullet damage 5,
+shooting speed 3:
+
+| Turrets | Magazines each | Result |
+|---|---|---|
+| 25 | 20 firearm, 20 piercing | all lost, it healed at once |
+| 64 | 10 piercing | all lost, it had 9,981 left at the lowest |
+| 64 | 25 piercing | one killed, one survived with 1,075 |
+| 100 | 15 piercing | killed, 2 of 2; 18 and 25 turrets lost |
+| 100 | 8 piercing | killed, 2 of 2; 20 and 24 turrets lost |
+
+The fight takes 4 seconds. 100 turrets and 800 piercing magazines are 5,200 iron plates, 1,800 copper plates, 1,000 gears and
+400 steel: 23 minutes of the block. It leaves about 40 pieces of 5 to 16 tungsten ore each and nobody takes over its area. Every
+area that the ore patch or a line touches needs its own fight.
+
+**Without a drill in demolisher land** there is no loop, only a stock: all rocks outside the areas (about 770 to 830 within 300
+tiles) hold about 4,600 to 5,000 tungsten ore (their number times the average of the game's data), after the foundries about 500 packs. A pack takes 7.6 ore (from the recipes).
+
+## Cargo
+
+The lists stand in the layout file (`cargo`); `base_layout` without a group shows them to an agent. At most 1,000 kg a rocket; four rockets in all. The hub has 59 slots, 900 magazines take 9 of them; trip 1 needs 13 more,
+trip 2 8, trip 3 12.
+
+| Trip | Rocket | Cargo | kg |
+|---|---|---|---|
+| 1 | 1 | 250 steel-plate, 130 electronic-circuit, 4 assembling-machine-2, 2 solar-panel, 2 lubricant-barrel, 10 electric-engine-unit, 10 advanced-circuit, 20 solid-fuel, 40 iron-plate, 40 iron-gear-wheel, 12 copper-plate | 977 |
+| 2 | 1 | 40 electric-engine-unit, 160 advanced-circuit, 340 electronic-circuit, 2 assembling-machine-2, 2 lubricant-barrel, 1 bulk-inserter, 4 productivity-module-2 | 590 |
+| 3 | 1 | 210 processing-unit, 120 electric-engine-unit | 1000 |
+| 3 | 2 | 41 processing-unit, 80 electric-engine-unit, 41 low-density-structure, 41 rocket-fuel, 2 electric-furnace | 992 |
+
+| Trip | Reaches | What was left at the end, seed 11 |
+|---|---|---|
+| 1 | A, B and the first ten packs | 27 steel, 19 circuits, no solid fuel, gears, engine units or advanced circuits |
+| 2 | all of C, running alone; for D two foundries and the parts of the drills | 2 foundries, 40 electric engine units, 40 advanced circuits, 97 circuits, 6 efficiency modules |
+| 3 | E: silo, landing pad and the parts of the first rocket | not flown, calculated |
+
+Nothing ran out for good. Trip 1 leaves 17 to 27 steel: about four big poles (5 steel each) to spare.
+Everything else comes from the ground: iron and copper ore from the rocks give plates, pipes, engines and poles; stone and
+steam give the concrete, which would weigh 600 kg.
+
+**What the hands do** (script, seeds 11 and 2024, to the tenth pack): 69 to 72 rocks, 105 trees, 150 calcite, 97 to 111
+things built, 18 recipes set, 250 loads put in, 160 taken out, 1,800 to 2,300 tiles walked. Of 22 minutes 6 to 7 are mining,
+4 walking, 3 hand crafting, 4 moving items.
+
+## The way home
+
+| Part | Send | Or make there |
+|---|---|---|
+| 1000 steel, 100 pipes | | the block, 9 minutes |
+| 1000 concrete | | concrete works at the geyser, about 40 a minute (measured): 1000 stone, 100 iron ore from the rocks, water from steam |
+| 200 processing units, 200 electric engine units | 1,167 kg | needs plastic and lubricant, not built here |
+| Landing pad, not built here | 1,000 kg | 200 concrete, 25 steel, 10 processing units |
+| 41 processing units, 41 low density structures, 41 rocket fuel | 752 kg for each rocket | structures: in a foundry two crafts give three (measured), with 140 plastic (70 kg) instead of 205 kg |
+
+41 of each instead of 50 with four productivity-module-2 in the silo. One such rocket carries 1000 packs.
+The concrete works of stage E fit beside the power plant on two of four seeds; elsewhere they need another place with steam.
+The small ones of stage B stand among the engines and are fed by hand.
+
+## Not verified
+
+| Point | |
+|---|---|
+| An agent building this | it was done by script or by calls of `base_layout` typed by hand |
+| Trip 3 | the amounts follow from the recipes; no run with exactly these items |
+| Efficiency modules in our game | the lab had them researched; not read from the live game. Without them stage C needs 13 to 16 MW |
+| Stage D with our research | the machines in the block ran on engines and modules; the mine, its lines and the fight ran only with everything researched and turbines, and the drills were not made from trip 2 |
+| Other research | shooting speed 4 instead of 3 should make the fight easier, not tried |
+| The place where the cargo lands | the script starts with trip 1 in the bag at the landing point and fetches trip 2 there |
+| Medium and big demolishers | not fought |

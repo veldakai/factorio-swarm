@@ -31,8 +31,8 @@ function world(o: { bag?: Record<string, number>; ents?: Ent[]; over?: (h: any, 
     if (code.includes('belt_to_ground_type')) return A.list.map((c: any) => {
       const t = find(c.name, c.position);
       const hits = st.ents.filter((e) => e !== t && cut(box(e), c.box)).map((e) => ({ name: e.name, type: e.type, position: P(e.x, e.y), ...(e.name === 'flamethrower-turret' && c.name === e.name ? { faces: e.dir } : {}), natural: e.type === 'tree' || e.type === 'simple-entity' }));
-      return { type: TYPES[c.name][0], water: false, hits: hits.length ? hits : {}, ...(t ? { there: { name: t.name, direction: t.dir, end: t.end, recipe: t.recipe } } : {}),
-        ...(c.recipe ? { recipe: { known: c.recipe !== 'nope', enabled: true, can: true, fluid: c.recipe === 'concrete' } } : {}) };
+      return { type: TYPES[c.name][0], ...(c.recipe === 'concrete' ? { front: 'late' } : {}), water: false, hits: hits.length ? hits : {}, ...(t ? { there: { name: t.name, direction: t.dir, end: t.end, recipe: t.recipe } } : {}),
+        ...(c.recipe ? { recipe: { known: c.recipe !== 'nope', enabled: true, can: true } } : {}) };
     });
     if (code.includes('collision_mask.layers') || code.includes('cm.layers.player')) return {}; // obstacles: open ground
     throw new Error('unexpected lua ' + code.slice(0, 80));
