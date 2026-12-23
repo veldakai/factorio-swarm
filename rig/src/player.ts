@@ -718,7 +718,7 @@ export class Player {
     const passes = `the way passes ${met.died ? nest : `a nest at ${spot}`}`;
     if (route.kind === 'straight') return saying(await plain(), `${passes}: no other way was found`);
     /** What an agent's walk that will not pass the nest answers. */
-    const refuse = (at: Pos) => ({ ok: false as const, position: at, distance: dist(at, target), reason: `no way round ${nest} was found, and the walk does not pass it: walk_to a place farther to the side first, or clear the nest (clear_nest, dry_run true); if you must go there, the same call again walks past it` });
+    const refuse = (at: Pos) => ({ ok: false as const, position: at, distance: dist(at, target), reason: `no way round ${nest} was found, and the walk does not pass it: walk_to a place farther to the side first, or clear the nest (clear_nest, dry_run true); if you must go there all the same, call walk_to for that place again` });
     if (route.kind === 'blocked') {
       const why = known && (await known.allows(target).catch(() => undefined));
       return known && !why ? refuse(from) : saying(await plain(), why ? `${passes}: no way round, walked all the same because ${why}` : passes);

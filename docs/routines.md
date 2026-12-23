@@ -661,19 +661,36 @@ alerts, the own state and only the enemies on that screen (none on the zoomed-ou
 
 ## Long walks
 
-A walk over 60 tiles (`walk_to`, and the walks of routines) keeps 45 tiles off the nests and
-worms the player has seen: those its map shows and worms seen on screen (the sense of
-`rig/src/threats.ts`; planning in `rig/src/safe-route.ts`). When the straight line passes one, it
-goes round by way points, up to 2.5 times the straight length, and says
-`went round the nest at x,y to keep clear`. Water and buildings are walked round on the way.
-Fights begun within 60 tiles and `clear_nest` walk their own way. Unit tested; not verified in a game.
+Every walk of an agent (`walk_to`, the tools that walk first, the walks of routines) keeps clear of the
+nests and worms that it or its team knows, and of the places where one of the team was killed. It says
+`went round the nest at x,y to keep clear`. Known are: what the map shows, worms seen on screen, the
+agent's last `look_threats` and the team's list (`nests.json`, see [team.md](team.md)). Planning is in
+`rig/src/safe-route.ts`, what the team knows comes from `agent/src/walk-nests.ts`. A way round is at most
+2.5 times the straight length. Water and buildings are walked round on the way. Fights begun within
+60 tiles, steps out of harm and `clear_nest` walk their own way. Unit tested with the places of a session.
+
+| Kept from | Tiles |
+| --- | --- |
+| A spawner | 60, the same as for rebuilding and drawn ghosts |
+| A worm | its range and 10, at least 45 (its size shows only on screen) |
+| A place where one of the team was killed by biters | 30 (biters notice a body from there) for half an hour, shrinking to 15, none after an hour. Not under a loaded turret of ours nor within 15 tiles of a machine of ours |
 
 | Case | What the walk does |
 | --- | --- |
-| Start or target within 45 tiles of a nest | goes round at the side only when the line goes more than 5 tiles nearer the nest than that end is |
-| No way round | walks as usual, says `the way passes a nest at x,y` |
-| The way round does not fit into the caller's time (130 ms a tile and 2 s spare) | walks as usual, says `the way passes a nest at x,y: no time to go round` |
-| A way point cannot be reached and the known map has no way either | walks the plain way, says `found no way round, walked the plain way` and names the nest |
+| A walk up to 60 tiles | planned over what is already known, without a look at the map |
+| Every part of the straight way that comes too near lies within 18 tiles of a loaded turret of ours | walks straight |
+| Start or target too near to a nest | goes round at the side only when the line goes more than 5 tiles nearer the nest than that end is |
+| `walk_to` to a place too near to a nest | the first call is refused with the nest and the next step; a second call within 10 minutes, or a place that an order names (within 16 tiles), is walked to with a warning. After a restart it is asked once more |
+| No way round, or a way point cannot be reached and the known map has no way either | stops, names the nest and what to do; `walk_to` for that place again (or the same call of a tool that walks first), or an order for the place, walks past it and says so |
+| Only the place of a death is in the way and nothing leads round | walks past it and says so |
+| The way round is longer than the caller's time | goes as far as the time reaches and answers `timeout`; the same call goes on from there |
+| A client without an agent (scripts, live tests) | keeps off what its own map shows on walks over 60 tiles; with no way round, or no time for it, it walks as usual and says `the way passes a nest at x,y` |
+
+**A group ahead.** While the body walks, the screen is read every 0.6 s. When enemies stronger than
+the agent can beat alone in the open come into view ahead, and no loaded turret covers it, the walk ends at
+once, not only when they are within 12 tiles or bite. Self-defence takes over (`agent/src/self-defence.ts`): it falls
+back while shooting, as in the table of [fight](#fight), and also knows the loaded turrets on the team's
+board. Turrets that lie past the enemy are not run to, and a crowd of medium spitters is faster than a player.
 
 ## clear_nest
 

@@ -128,7 +128,7 @@ test('no way round: the walk stays, names the nest and what to do; the same call
   await w.sees();
   const r = await walkTo.run(w.p as Hands, { ...to }) as any;
   assert.equal(r.ok, false);
-  assert.match(r.reason, /^no way round the nest at \d+,-?\d+ was found, and the walk does not pass it: .*clear_nest.*the same call again walks past it$/);
+  assert.match(r.reason, /^no way round the nest at \d+,-?\d+ was found, and the walk does not pass it: .*clear_nest.*if you must go there all the same, call walk_to for that place again$/);
   assert.equal(w.legs.length, 0);
   const again = await walkTo.run(w.p as Hands, { ...to }) as any;
   assert.equal(again.ok, true, again.reason);
@@ -154,7 +154,10 @@ test('a way point that cannot be reached (the cliffs at -354, 59) does not end i
 });
 
 test('where one of the team was killed counts for an hour and fades, is kept in the file, and nothing of ours or without biters counts', async () => {
-  assert.deepEqual([0, DEATH_FULL_MS, (DEATH_FULL_MS + DEATH_MS) / 2, DEATH_MS - 1, DEATH_MS].map((t) => Math.round(deathTiles(t))), [DEATH_TILES, DEATH_TILES, DEATH_TILES / 2, 0, 0]);
+  assert.deepEqual([0, DEATH_FULL_MS, (DEATH_FULL_MS + DEATH_MS) / 2, DEATH_MS - 1, DEATH_MS].map((t) => Math.round(deathTiles(t))), [DEATH_TILES, DEATH_TILES, Math.round(DEATH_TILES * 0.75), DEATH_TILES / 2, 0]);
+  // 23:16:38, 59 minutes after the first death: the way kept from the nests now also leaves that place 15 tiles aside
+  const tiles = deathTiles(59 * 60_000), r = planRoute(FROM, TO, [...REAL, { ...DEATHS[0]!, tiles, died: 'mira was killed' }], 0);
+  assert.ok(r.kind === 'round' && tiles > 15 && least(FROM, r.points, [DEATHS[0]!]) >= tiles - 1 && least(FROM, r.points, spawners(REAL)) >= SPAWNER_TILES - 1);
   const book = (o: Partial<LossBook> = {}): LossBook => ({ now: 0, list: [], hot: [], removals: [], turrets: [], assault: [], anchors: [], absent: () => false, ...o });
   const died = (enemies: Record<string, number>, tick = 1000) => { const m = new Memory(); m.remember(DEATH_KIND, 'me', { tick, at: DEATHS[0]!, enemies, cause: '', corpse: null }, { tick, wall: 0 }); return m; };
   const note = (m: Memory, b: LossBook, tick = 1000) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deaths-')), n = new TeamNests(dir); assert.equal(n.news(m), true); n.add(m, tick, { agent: 'mira', book: b }); assert.equal(n.news(m), false); const out = new TeamNests(dir).deaths(); fs.rmSync(dir, { recursive: true, force: true }); return out; };

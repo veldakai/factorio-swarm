@@ -1,7 +1,8 @@
-// A group too strong for the agent alone that comes into view ahead on a walk: the walk turns back at once (self-defence.ts).
+// A group too strong for the agent alone that comes into view ahead on a walk: the walk ends at once and the fight falls back (self-defence.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { groupAhead, selfDefence } from '../../src/self-defence.ts';
+import { noteSeen } from '../../../rig/src/refuge.ts';
 import type { Combat, Enemy } from '../../../rig/src/combat.ts';
 import type { FightResult } from '../../../rig/src/routines/fight.ts';
 
@@ -12,37 +13,48 @@ const group = (from: P, k = 1): Enemy[] => [foe('medium-spitter', 8 * k, { x: fr
 const combat = (position: P, o: Partial<Combat> = {}): Combat => ({ tick: 1000, position, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'piercing-rounds-magazine', magazines: 50, loadedSlot: 1, selectedSlot: 1, spare: 100, armour: 'heavy-armor', enemies: [], turrets: [], alerts: [], ...o });
 const A = { x: -330, y: 54 }, B = { x: -334, y: 50 };
 
-function body(turrets: P[] | (() => Promise<P[]>)) {
-  const st = { c: combat(A), t: 0, steps: [] as P[], fights: 0 };
+function body(turrets: () => Promise<P[]>) {
+  const owner = {}, st = { c: combat(A), t: 0, fights: [] as P[], knew: [] as string[] };
   const d = selfDefence({
-    read: async () => st.c, hands: {}, now: () => st.t, fight: async () => { st.fights++; return { ok: true, reason: '' } as FightResult; },
-    stepAway: async (to) => { st.steps.push(to); return { ok: true }; }, turrets: typeof turrets === 'function' ? turrets : async () => turrets,
+    read: async () => st.c, hands: {}, now: () => st.t, owner: () => owner, turrets, stepAway: async () => ({ ok: true }),
+    fight: async (target) => { st.fights.push(target); st.knew = [...noteSeen(owner, combat(B)).turrets.keys()]; return { ok: true, reason: '' } as FightResult; },
   });
   return { st, d };
 }
 
-test('a group stronger than the agent ahead on the walk ends it before a bite, and the body goes behind turrets only the team knows', async () => {
-  const { st, d } = body([{ x: -290, y: 85 }, { x: -288, y: 85 }]);
+test('a group stronger than the agent ahead on the walk ends it before a bite, and the fight that falls back knows the turrets of the team', async () => {
+  const { st, d } = body(async () => [{ x: -306, y: 90 }]);
   assert.equal(await d.alarm(), false);
   st.t += 700; st.c = combat(B, { enemies: group(B) });
   assert.equal(await d.alarm(), true);
+  st.t += 700; // the walk has ended: the body stands
   await d.defend();
-  assert.equal(st.fights, 0);
-  assert.equal(st.steps.length, 1);
-  assert.ok(Math.hypot(st.steps[0]!.x + 289, st.steps[0]!.y - 85) < 10, JSON.stringify(st.steps));
-  assert.match(d.lines()!, /^A group of 11 enemies came into view at -344, 41, too many to meet alone in the open: your walk was stopped and you turned back towards your loaded turrets at -290, 85 \(done for you\)/);
-  st.t += 700; // it stands there now: no second turn
+  assert.deepEqual(st.fights, [{ x: B.x - 10, y: B.y - 9 }]);
+  assert.deepEqual(st.knew, ['-306,90']);
+  st.t += 700; // it stands there now, and they are 13 tiles off: no second alarm
   assert.equal(await d.alarm(), false);
 });
 
-test('no turret known, or the board does not answer: away from the group', async () => {
-  for (const turrets of [async () => [], () => new Promise<P[]>(() => {}), async () => { throw new Error('board busy'); }]) {
+test('a walk that met a group more than 3 s ago is no alarm any more', async () => {
+  const { st, d } = body(async () => []);
+  await d.alarm();
+  st.t += 700; st.c = combat(B, { enemies: group(B) });
+  assert.equal(await d.alarm(), true);
+  st.t += 3000;
+  assert.equal(await d.alarm(), true);
+  st.t += 700;
+  assert.equal(await d.alarm(), false);
+});
+
+test('a board that does not answer or fails holds nothing up', async () => {
+  for (const turrets of [() => new Promise<P[]>(() => {}), async () => { throw new Error('board busy'); }]) {
     const { st, d } = body(turrets);
     await d.alarm();
     st.t += 700; st.c = combat(B, { enemies: group(B) });
+    const t = Date.now();
     await d.defend();
-    assert.ok(st.steps[0]!.x > B.x && st.steps[0]!.y > B.y, JSON.stringify(st.steps));
-    assert.match(d.lines()!, /away from them \(no loaded turret of yours within reach\)/);
+    assert.equal(st.fights.length, 1);
+    assert.ok(Date.now() - t < 2000);
   }
 });
 

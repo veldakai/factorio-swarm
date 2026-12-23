@@ -52,9 +52,9 @@ const reach = (n: Nest) => nestReach(n);
 type Stored = { tick: number; nests: (Nest & { /** Seen on a screen only: when. */ screen?: number })[]; /** Seen to be gone, for good: an older look of a teammate does not bring it back. */ gone: string[]; /** Where one of the team was killed by biters. */ deaths?: Death[]; /** Kinds of moving enemies an agent has had on screen here, each with the game tick it was last added. */ kinds?: Record<string, number> };
 export type Death = Pos & { by: string; /** Wall clock, ms. */ at: number };
 /** Biters notice a body from 30 tiles (vision_distance in data/base): so far is kept from the place where one of the team was killed, for
- *  half an hour; then the distance shrinks, and after an hour the place counts no more. */
+ *  half an hour; then the distance shrinks to half of it, and after an hour the place counts no more. */
 export const DEATH_TILES = 30, DEATH_FULL_MS = 30 * 60_000, DEATH_MS = 60 * 60_000;
-export const deathTiles = (ageMs: number): number => (ageMs < 0 || ageMs >= DEATH_MS ? 0 : DEATH_TILES * Math.min(1, (DEATH_MS - ageMs) / (DEATH_MS - DEATH_FULL_MS)));
+export const deathTiles = (ageMs: number): number => (ageMs < 0 || ageMs >= DEATH_MS ? 0 : DEATH_TILES * Math.min(1, 1 - (ageMs - DEATH_FULL_MS) / (DEATH_MS - DEATH_FULL_MS) / 2));
 const MAX_GONE = 2000;
 
 const onMap = (memory: Memory): Nest[] => memory.recall<{ nests?: Nest[] }>('threats', 'me', { tick: 0, wall: 0 })?.value.nests ?? [];
