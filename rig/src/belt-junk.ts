@@ -19,10 +19,8 @@ export type Jam = { at: Pos; from: Pos; foreign: string[]; waiting: Taker[]; sou
 export const FRONT = 3;
 
 /** Short of something, and nothing it is short of lies where its inserter picks up. */
-const starved = (t: Taker) => {
-  const needs = t.lacks?.length ? t.lacks : (t.takes as string[]);
-  return t.waiting && !(t.here ?? []).some((i) => needs.includes(i));
-};
+const starved = (t: Taker) => t.waiting && !(t.here ?? []).some((i) => needs(t).includes(i));
+const needs = (t: Taker) => (t.lacks?.length ? t.lacks : (t.takes as string[]));
 
 /** An item some taker wants, standing at the end of a lane where every waiting machine is short of another one that can only come on
  *  that lane: the item, and the last tile of the lane that holds it. Undefined whenever a healthy two-item belt could look the same. */
@@ -43,23 +41,34 @@ function wrongLane(e: End, waiting: Taker[], lane: 0 | 1): { item: string; last:
   return { item: a, last };
 }
 
-/** Blocked: an item nobody on the whole line takes stands at the end, or a wanted one on the wrong lane, and a machine fed from the line
- *  starves. An end that feeds nothing is a stub; a line not known whole is not judged. */
+/** An item nobody takes, at the end of a lane, with something a waiting machine needs held behind it on that same lane: the items and
+ *  the last tile of the lane that holds one. Tiles whose lanes are not told hold nothing here. */
+function inTheWay(e: End, waiting: Taker[], taken: Set<string>, lane: 0 | 1): { items: string[]; last: number } | undefined {
+  const mine = e.tail.map((t) => t.lanes?.[lane] ?? []);
+  const foreign = mine.map((i) => i.filter((x) => !taken.has(x)));
+  const front = foreign.slice(0, FRONT).findIndex((i) => i.length);
+  const behind = mine.slice(front + 1).flat();
+  if (front < 0 || !waiting.some((t) => needs(t).some((b) => behind.includes(b)))) return undefined;
+  return { items: foreign.flat(), last: foreign.reduce((last, i, k) => (i.length ? k : last), front) };
+}
+
+/** Blocked: on one lane an item nobody on the whole line takes (or a wanted one on the wrong lane) stands at the end and keeps back
+ *  what a machine fed from the line starves for. An end that feeds nothing is a stub; a line not known whole is not judged. */
 export function judge(ends: End[]): Jam[] {
   const out: Jam[] = [];
   for (const e of ends) {
     if (e.whole === false || !e.tail.length || !e.takers.length || e.takers.some((t) => t.takes === 'any')) continue;
     const taken = new Set(e.takers.flatMap((t) => t.takes as string[]));
-    const foreignOn = (t: End['tail'][number]) => t.items.filter((i) => !taken.has(i));
     const waiting = e.takers.filter(starved);
     if (!waiting.length) continue;
-    const none = e.tail.slice(0, FRONT).some((t) => foreignOn(t).length);
-    const lanes = ([0, 1] as const).map((l) => wrongLane(e, waiting, l)).filter((x) => x !== undefined);
-    if (!none && !lanes.length) continue;
-    const foreign = [...new Set([...(none ? e.tail.flatMap(foreignOn) : []), ...lanes.map((l) => l.item)])].sort();
+    const jams = ([0, 1] as const).flatMap((l) => {
+      const way = inTheWay(e, waiting, taken, l), wrong = wrongLane(e, waiting, l);
+      return [...(way ? [way] : []), ...(wrong ? [{ items: [wrong.item], last: wrong.last }] : [])];
+    });
+    if (!jams.length) continue;
+    const foreign = [...new Set(jams.flatMap((j) => j.items))].sort();
     // only the stretch that holds foreign items is lifted
-    let last = Math.max(0, ...lanes.map((l) => l.last));
-    if (none) e.tail.forEach((t, k) => { if (foreignOn(t).length) last = Math.max(last, k); });
+    const last = Math.max(...jams.map((j) => j.last));
     const at = e.tail[0]!, from = e.tail[last]!;
     out.push({ at: { x: at.x, y: at.y }, from: { x: from.x, y: from.y }, foreign, waiting, sources: e.sources.filter((s) => s.items.some((i) => foreign.includes(i))) });
   }
@@ -164,8 +173,13 @@ local function products(m, into)
   return into
 end
 local ends = {}
-for _, last in ipairs(s.find_entities_filtered{type = kinds, force = P.force}) do
-  if #ends < A.max and seen(last) and isEnd(last) and next(contents(last, {})) then
+-- A.budget belts a read, a walked line counted by its length; the next read goes on at next
+local belts = s.find_entities_filtered{type = kinds, force = P.force}
+local at, work = A.from, 0
+while belts[at] and work < A.budget do
+  local last = belts[at]
+  at, work = at + 1, work + 1
+  if seen(last) and isEnd(last) and next(contents(last, {})) then
     local tail, run, all, e, got, straight = {}, {}, {}, last, {}, true
     while e and #tail < 30 and not got[e.unit_number] do
       got[e.unit_number] = true
@@ -191,6 +205,15 @@ for _, last in ipairs(s.find_entities_filtered{type = kinds, force = P.force}) d
       whole = whole and more
     end
     local reach = {} for _, x in ipairs(up) do reach[#reach + 1] = x end for _, x in ipairs(after) do reach[#reach + 1] = x end
+    -- the other branches behind a splitter: their machines want the items too, but this end does not starve them
+    local mine, splits = tileSet(reach), {}
+    for _, x in ipairs(up) do if x.type == 'splitter' then splits[#splits + 1] = x end end
+    if #splits > 0 then
+      local branches, more = walk(splits, 'outputs', 400)
+      whole = whole and more
+      for _, x in ipairs(branches) do reach[#reach + 1] = x end
+    end
+    work = work + #reach
     for _, x in ipairs(reach) do contents(x, all) end
     local items = names(all)
     local on, takers = tileSet(reach), {}
@@ -207,7 +230,7 @@ for _, last in ipairs(s.find_entities_filtered{type = kinds, force = P.force}) d
           for _, belt in ipairs(s.find_entities_filtered{type = kinds, position = i.pickup_position}) do contents(belt, here) end
           local t = takes(d, items)
           if not t then whole = false else
-            takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = t, lacks = lacks(d, items), here = names(here), only = only, waiting = waits(i, d)}
+            takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = t, lacks = lacks(d, items), here = names(here), only = only, waiting = mine[key(i.pickup_position)] == true and waits(i, d)}
           end
         end
       end
@@ -225,17 +248,24 @@ for _, last in ipairs(s.find_entities_filtered{type = kinds, force = P.force}) d
     end
   end
 end
-return helpers.table_to_json{ends = ends}`;
+return helpers.table_to_json{ends = ends, next = belts[at] and at or nil}`;
 
-/** The most belt ends one read judges. */
+/** The most belt ends one look judges. */
 const MAX_ENDS = 80;
+/** Belts gone through in one read, so that no read holds the picture longer than 30 ms. */
+const BUDGET = 400;
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []); // an empty Lua table comes as {}
 
-/** The belt ends with standing items that feed something, on ground this player can see now. */
+/** The belt ends with standing items that feed something, on ground this player can see now. Read a few belt lines at a time. */
 export async function beltEnds(b: Bridge, player: string): Promise<End[]> {
-  const r = await query(b, JUNK, { player, max: MAX_ENDS });
-  if (!r || !('ends' in r)) throw new Error('the belt end read gave nothing');
-  return list<any>(r.ends).map((e) => ({
+  const ends: any[] = [];
+  for (let from: number | undefined = 1; from && ends.length < MAX_ENDS;) {
+    const r: any = await query(b, JUNK, { player, from, budget: BUDGET });
+    if (!r || !('ends' in r)) throw new Error('the belt end read gave nothing');
+    ends.push(...list<any>(r.ends));
+    from = r.next;
+  }
+  return ends.slice(0, MAX_ENDS).map((e) => ({
     whole: e.whole === true, dead: e.dead === true,
     tail: list<any>(e.tail).map((t) => ({ ...t, items: list<string>(t.items), ...(t.lanes ? { lanes: [list<string>(t.lanes[0]), list<string>(t.lanes[1])] as [string[], string[]] } : {}) })),
     takers: list<any>(e.takers).map((t) => ({ ...t, takes: t.takes === 'any' ? 'any' : list<string>(t.takes), lacks: list<string>(t.lacks), here: list<string>(t.here) })),

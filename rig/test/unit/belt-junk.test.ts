@@ -7,7 +7,7 @@ const tail = (...items: string[][]) => items.map((i, k) => ({ x: 0.5 + k, y: -58
 const inserter = (from: string, ...items: string[]) => ({ name: 'inserter', x: 3, y: 4, from, items });
 
 test('a boiler at the end of a coal belt: ore and gears stand on the last tiles', () => {
-  const [j] = judge([{ tail: tail(['iron-ore'], ['iron-gear-wheel'], ['iron-ore', 'coal'], ['coal']), takers: [taker('boiler', ['coal'], true)], sources: [inserter('assembling-machine-1', 'iron-gear-wheel'), inserter('wooden-chest', 'copper-ore')] }]);
+  const [j] = judge([{ tail: lanes([['iron-ore'], []], [['iron-gear-wheel'], []], [['iron-ore'], ['coal']], [['coal'], []]), takers: [taker('boiler', ['coal'], true)], sources: [inserter('assembling-machine-1', 'iron-gear-wheel'), inserter('wooden-chest', 'copper-ore')] }]);
   assert.deepEqual(j!.foreign, ['iron-gear-wheel', 'iron-ore']);
   assert.deepEqual(j!.at, { x: 0.5, y: -58 });
   assert.deepEqual(j!.from, { x: 2.5, y: -58 }, 'the clean tile upstream stays');
@@ -15,13 +15,30 @@ test('a boiler at the end of a coal belt: ore and gears stand on the last tiles'
 });
 
 test('brick and steel at the end of the plate belt stop the green science inserter machine', () => {
-  const jams = judge([{ tail: tail(['stone-brick'], ['steel-plate']), takers: [taker('assembling-machine-1', [], true)], sources: [] }]);
+  const jams = judge([{ tail: lanes([['stone-brick'], []], [['steel-plate'], []], [['iron-plate'], []]), takers: [taker('assembling-machine-1', ['iron-plate'], true)], sources: [] }]);
   assert.deepEqual(jams[0]!.foreign, ['steel-plate', 'stone-brick']);
 });
 
-test('steel dropped on the iron plate belt, copper on the gear lane', () => {
-  assert.equal(judge([{ tail: tail(['steel-plate', 'iron-plate']), takers: [taker('assembling-machine-1', ['iron-plate'], true)], sources: [] }]).length, 1);
-  assert.deepEqual(judge([{ tail: tail(['iron-gear-wheel', 'copper-plate']), takers: [taker('assembling-machine-1', ['iron-gear-wheel'], true)], sources: [] }])[0]!.foreign, ['copper-plate']);
+test('steel dropped on the iron plate belt, copper on the gear lane: the needed item is held behind on the same lane', () => {
+  const made = (t: string[], b: string) => [{ tail: lanes([t, []], [[b], []]), takers: [taker('assembling-machine-1', [b], true)], sources: [] }];
+  assert.deepEqual(judge(made(['steel-plate'], 'iron-plate'))[0]!.foreign, ['steel-plate']);
+  assert.deepEqual(judge(made(['copper-plate'], 'iron-gear-wheel'))[0]!.foreign, ['copper-plate']);
+});
+
+test('healthy: copper on its own lane while iron on the other is short (not built, or joined by side-loading)', () => {
+  const iron = ['iron-plate'], copper = ['copper-plate'];
+  const machine = { ...taker('assembling-machine-1', iron, true), lacks: iron, here: [], only: true };
+  const own = lanes([[], copper], [[], copper], [[], copper]);
+  const short = lanes([[], copper], [[], copper], [iron, []]);
+  const side = [...lanes([[], copper], [[], copper]), { x: 2.5, y: -58, items: iron }];
+  assert.deepEqual(judge([end(own, machine), end(short, machine), end(side, machine)]), []);
+});
+
+test('healthy: a stub behind a splitter, its items wanted on the other branch', () => {
+  const t = [...lanes([['copper-plate'], ['copper-plate']]), { x: 1.5, y: -58, items: ['copper-plate', 'iron-plate'] }];
+  const far = { ...taker('assembling-machine-1', ['copper-plate'], false), lacks: ['copper-plate'] };
+  const near = { ...taker('assembling-machine-1', ['iron-plate'], true), lacks: ['iron-plate'], here: [], only: true };
+  assert.deepEqual(judge([end(t, far, near)]), []);
 });
 
 test('healthy: a full coal belt with all fed, a smelting row with ore and coal lanes', () => {
@@ -36,7 +53,7 @@ test('not reported: a stub, a chest downstream, nobody waiting', () => {
 });
 
 test('a boiler with coal at its pickup tile is not waiting; a furnace far upstream that takes the ore keeps it wanted', () => {
-  const t = tail(['iron-ore'], ['coal']);
+  const t = lanes([['iron-ore'], []], [['coal'], []]);
   const boiler = { ...taker('boiler', ['coal'], true), here: ['coal'] };
   assert.deepEqual(judge([{ tail: t, takers: [boiler], sources: [] }]), []);
   assert.deepEqual(judge([{ tail: t, takers: [{ ...boiler, here: [] }, taker('stone-furnace', ['coal', 'iron-ore'], false)], sources: [] }]), []);
@@ -82,7 +99,7 @@ test('healthy: smelting row, one furnace waits for the item of the other lane; a
 });
 
 test('the front: foreign on the third tile counts, on the fourth it does not', () => {
-  const end = (k: number): End => ({ tail: tail(...Array.from({ length: 5 }, (_, n) => [n === k ? 'iron-ore' : 'coal'])), takers: [taker('boiler', ['coal'], true)], sources: [] });
+  const end = (k: number): End => ({ tail: lanes(...Array.from({ length: 5 }, (_, n): [string[], string[]] => [[n === k ? 'iron-ore' : 'coal'], []])), takers: [taker('boiler', ['coal'], true)], sources: [] });
   assert.equal(judge([end(2)]).length, 1);
   assert.equal(judge([end(3)]).length, 0);
 });

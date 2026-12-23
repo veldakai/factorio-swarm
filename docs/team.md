@@ -177,8 +177,9 @@ apply only when it is on.
 
 | What | How |
 |---|---|
-| Looks at | Belt ends (and ends into the side of a line) with items, on ground the force sees now: the items, and the machines the inserters along the whole line (up to 400 tiles) feed, what they lack |
-| Blocked | An item no machine on the whole line takes is within 3 tiles of the end, and a machine or boiler on the line starves: it lacks something that does not lie at its pickup tile. Or a wanted item stands at the end of the wrong lane (copper on the gear lane) |
+| Looks at | Belt ends (and ends into the side of a line) with items, on ground the force sees now: the items, and the machines the inserters along the whole line (up to 400 tiles, every branch behind a splitter) feed, what they lack. Read in pieces, so the picture does not stall |
+| Blocked | On one lane, an item no machine on the whole line takes is within 3 tiles of the end, and behind it on that lane lies what a machine or boiler upstream or downstream of the end starves for. Or a wanted item stands at the end of the wrong lane (copper on the gear lane). Machines on another splitter branch count as takers, never as starved |
+| Not told | Which lane is which past a splitter or a side-load: nothing behind it counts. A needed item not seen held behind (not built, not arrived yet) is no jam |
 | Not judged | A line not followed to its start, with a taker not known or with a machine that has no recipe; lines into a chest or another belt; ends that feed nothing |
 | Wrong lane | Only at a dead end, on a straight run, when every starving machine is fed from this line alone and the item it lacks lies further back on that lane, and no machine that is not starving takes the standing item. Otherwise left alone |
 | Who and when | One agent at a time, about every 2.5 minutes, after fuel, arms, gear and repair; not in a fight; jams within 100 tiles |

@@ -8,7 +8,7 @@ import { Team } from '../../src/team.ts';
 import { Board } from '../../src/board.ts';
 import type { End } from '../../../rig/src/belt-junk.ts';
 
-const jam: End = { tail: [{ x: 0.5, y: -58, items: ['iron-ore'] }], takers: [{ name: 'boiler', x: 0, y: -56, takes: [], waiting: true }], sources: [{ name: 'inserter', x: 9, y: -58, from: 'wooden-chest', items: ['iron-ore'] }] };
+const jam: End = { tail: [{ x: 0.5, y: -58, items: ['iron-ore'], lanes: [['iron-ore'], []] }, { x: 1.5, y: -58, items: ['coal'], lanes: [['coal'], []] }], takers: [{ name: 'boiler', x: 0, y: -56, takes: ['coal'], waiting: true }], sources: [{ name: 'inserter', x: 9, y: -58, from: 'wooden-chest', items: ['iron-ore'] }] };
 
 function rig() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'belt-duty-'));
