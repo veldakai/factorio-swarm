@@ -4,12 +4,13 @@ import type { Bridge } from '../bridge.ts';
 import { Cancelled, cleanup, rest, stoppable } from '../cancel.ts';
 import { MAX_HALF, readCombat, type Combat, type Enemy } from '../combat.ts';
 import { hovered, type Pos } from '../senses.ts';
+import { SHORT_TILES } from '../safe-route.ts';
 import { roundAcid, inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
 import { MAX_NOTCHES, readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
 import { capacity, closeCount, giveUpBelow, isWorm, moves, noteSeen, noteWorms, pickRefuge, retreatBelow, spot, weigh, without, type FellBack, type Refuge } from '../refuge.ts';
 import { aimShot, type AimHands } from './aim.ts';
 
-export const FIGHT = { name: 'fight', version: 4 };
+export const FIGHT = { name: 'fight', version: 5 };
 export const MAX_FIGHT_SECONDS = 150;
 export const ARRIVE_TILES = 15;
 export const CLOSE_TILES = 13; // a pistol reaches 15
@@ -50,6 +51,12 @@ export const STALL_MS = 3000;
 const ROUND_MS = 6000;
 /** The long way to the place the fight was asked for. */
 const FAR_MS = 30_000;
+/** A place over SHORT_TILES off is first walked to as any long walk (round known nests, safe-route.ts), until this near. */
+export const APPROACH_TILES = 40;
+/** Time for that walk, on top of the fight's own: all of one call's far legs together. */
+export const APPROACH_MS = 110_000;
+/** Said to the walk, which takes the straight way when the way round does not fit: never for time. APPROACH_MS cuts it. */
+const JOURNEY_MS = 600_000;
 const SIDE_TILES = 7;
 const SIDES = [{ name: 'east', x: 1, y: 0 }, { name: 'south', x: 0, y: 1 }, { name: 'west', x: -1, y: 0 }, { name: 'north', x: 0, y: -1 }];
 /** A lone small enemy this near at the end of the time is reported as what could not be hit. */
@@ -301,11 +308,11 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   };
   /** One leg of the way back. A walk around something takes many seconds, so the screen is read and the gun handled meanwhile;
    *  death, the end of the time or a stop of the call end the walk. */
-  const walk = async (to: Pos, shootWithin: number, end: number, tolerance = 1, ms = HOP_MS, long = false, until?: (x: Combat) => boolean) => {
+  const walk = async (to: Pos, shootWithin: number, end: number, tolerance = 1, ms = HOP_MS, long: boolean | 'journey' = false, until?: (x: Combat) => boolean) => {
     let why: string | undefined;
     const stop = new AbortController();
     let done = false;
-    const walking = stoppable(() => h.walkTo(to, tolerance, ms, 4, long), { hands: { releaseAll: () => h.releaseAll() }, limitMs: MAX_FIGHT_SECONDS * 1000, signals: o.signal ? [stop.signal, o.signal] : [stop.signal] })
+    const walking = stoppable(() => long === 'journey' ? h.walkTo(to, tolerance, ms) : h.walkTo(to, tolerance, ms, 4, long), { hands: { releaseAll: () => h.releaseAll() }, limitMs: MAX_FIGHT_SECONDS * 1000, signals: o.signal ? [stop.signal, o.signal] : [stop.signal] })
       .then((r) => { done = true; return r; });
     try {
       for (;;) {
@@ -375,7 +382,10 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         aimed = undefined; // the zoom moved what is under the mouse
         await hold(true, foe?.nearest);
       });
-      const end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
+      let end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
+      let approached = 0; // time spent on the far walk: not the fight's
+      const far = (p: Pos) => o.leash === undefined && dist(p, o.target) > SHORT_TILES;
+      const stillAway = (p: Pos) => `the place at ${round(o.target.x)}, ${round(o.target.y)} is still ${Math.round(dist(p, o.target))} tiles away: call fight again to go on`;
       let quiet: number | undefined, stuck = 0, from: Pos | undefined;
       let seenAt: { at: Pos; distance: number } | undefined; // the nearest mover at the last look
       let closing: { distance: number; since: number } | undefined; // back there: how near a mover has come, and since when no nearer
@@ -395,7 +405,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           const left = foesOf(c), one = left[0];
           reason = one && left.length === 1 && one.count === 1 && one.name.startsWith('small-') && one.distance <= LONE_TILES
             ? `could not hit the lone ${one.name} at ${round(one.nearest.x)}, ${round(one.nearest.y)}${blocked ? `: ${blocked}` : ''}`
-            : 'the time is over';
+            : far(c.position) ? `the time is over; ${stillAway(c.position)}` : 'the time is over';
           break;
         }
         const foes = foesOf(c), near = foes[0], hurt = c.health / c.maxHealth, crowd = closeCount(c);
@@ -568,14 +578,23 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         const there = reaching(o.target, worms);
         if (there && !legs && dist(c.position, o.target) > ARRIVE_TILES) { wormHit = there; reason = 'not walking there: a worm reaches that place'; break; }
         if (!there && dist(c.position, o.target) > ARRIVE_TILES && stuck < 3) {
-          const across = inWay(c.position, o.target, worms);
+          const long = far(c.position);
+          if (long && approached >= APPROACH_MS) { reason = stillAway(c.position); break; }
+          // The far walk goes round the worms the map and the screen showed; the straight line is not what it takes.
+          const across = long ? undefined : inWay(c.position, o.target, worms);
           if (across) { wormHit = across; reason = `not walking there: the way passes in reach of a ${across.name?.replace(/-turret$/, '') ?? 'worm'} at ${Math.round(across.x)}, ${Math.round(across.y)}`; break; }
           stuck = from && dist(from, c.position) < 0.5 ? stuck + 1 : 0;
           from = c.position;
           // The screen is read all the way: a walk is left as soon as an enemy shows or health falls, also in the middle of a
           // way round something. A hop that does not move is followed by the long way over the map.
           const hp = c.health;
-          await walk(o.target, CLOSE_TILES, end, ARRIVE_TILES - 1, stuck ? FAR_MS : HOP_MS, stuck > 0, (x) => foesOf(x).length > 0 || (x.health ?? hp) < hp - 0.5);
+          const met = (x: Combat) => foesOf(x).length > 0 || (x.health ?? hp) < hp - 0.5;
+          if (long) {
+            const since = now();
+            await walk(o.target, CLOSE_TILES, since + APPROACH_MS - approached, ARRIVE_TILES - 1, JOURNEY_MS, 'journey', (x) => dist(x.position, o.target) <= APPROACH_TILES || met(x));
+            approached += now() - since;
+            end += now() - since;
+          } else await walk(o.target, CLOSE_TILES, end, ARRIVE_TILES - 1, stuck ? FAR_MS : HOP_MS, stuck > 0, met);
           continue;
         }
         quiet ??= now();

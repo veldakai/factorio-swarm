@@ -560,7 +560,10 @@ running out.
 ## fight
 
 Defends a place against biters (`rig/src/routines/fight.ts`, tool `fight {x, y, max_seconds}`).
-It walks to within 15 tiles, holds the game's shoot-enemy key (Space) while enemies are on
+It walks to within 15 tiles (from over 60 tiles off first the long-walk way round
+known nests and worms, the same as any journey, until 40 tiles off; not in self-defence;
+up to 110 s of that walk come on top of `max_seconds`, after that or when the time ends
+far off the result says how many tiles are left and to call `fight` again), holds the game's shoot-enemy key (Space) while enemies are on
 screen, and lets go when the screen is quiet. First it zooms out with the mouse wheel until the
 screen shows 28 tiles up and down (a crowd is seen before a spitter, 13 tiles, reaches); what is already on screen is shot at while it
 zooms. It zooms back when it ends (the wheel has fixed steps: 1.5 comes back as 1.49). A worm
