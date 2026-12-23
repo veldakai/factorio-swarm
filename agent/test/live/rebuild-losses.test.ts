@@ -13,7 +13,7 @@ import { Looks } from '../../../rig/src/looks.ts';
 import { readLosses } from '../../../rig/src/losses.ts';
 import { Board } from '../../src/board.ts';
 import { lossTracker, QUIET_MS } from '../../src/losses.ts';
-import { rebuildTool } from '../../src/rebuild.ts';
+import { HIT_MS, rebuildTool } from '../../src/rebuild.ts';
 
 const ctx = await connect();
 const { p, truth } = ctx;
@@ -77,6 +77,7 @@ test('destroyed and rebuilt: direction, underground ends and recipe as before, a
   await settle();
   const last = `transport-belt@${o.x + 3.5},${o.y + 8.5},`;
   const after = changed.map((w) => (w.startsWith(last) ? `${last}${DIR_NUM.east}` : w)).sort();
+  await settle(HIT_MS + 1000); // the game's own alerts are on its clock, which `ahead` does not move
   const r = await rebuildTool(board, p.name).run(hands, { x: o.x + 5, y: o.y + 5, radius: 12 });
   t.diagnostic(JSON.stringify(r));
   assert.ok(r.ok, JSON.stringify(r));

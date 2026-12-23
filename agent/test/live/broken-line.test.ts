@@ -12,7 +12,8 @@ import { readLosses } from '../../../rig/src/losses.ts';
 import { tick } from '../../../rig/src/senses.ts';
 import { Board } from '../../src/board.ts';
 import { lossTracker } from '../../src/losses.ts';
-import { CALL_QUIET_MS, lineMender, STANDS_MS } from '../../src/losses-line.ts';
+import { HIT_MS } from '../../src/rebuild.ts';
+import { CALL_QUIET_MS, CALL_RESTS_MS, lineMender, STANDS_MS } from '../../src/losses-line.ts';
 import { noBoardHands } from '../../src/hands-guard.ts';
 import { calls, say, ScriptedModel } from '../../src/model.ts';
 import { connectPlayer, executeRun } from '../../src/run.ts';
@@ -60,6 +61,13 @@ test('broken belts and pipes 70 tiles away: called, crafted, walked, mended; the
   ahead += CALL_QUIET_MS + 1000;
   await stand(); await tracker.fresh();
   assert.equal(mender.called(), true);
+  const early = await mender.step(); // the alerts are on the game's clock, which `ahead` does not move
+  t.diagnostic(early ?? 'nothing');
+  assert.match(early!, /still under attack: .* was hit \d+ s ago\. Nothing was built/);
+  await settle(HIT_MS + 1000);
+  ahead += CALL_RESTS_MS[0]!;
+  await stand(); await tracker.fresh();
+  assert.equal(mender.called(), true);
   const from = Date.now(), line = await mender.step();
   t.diagnostic(`${Math.round((Date.now() - from) / 1000)} s: ${line} ${JSON.stringify(done)}`);
   assert.match(line!, /have just mended it/);
@@ -75,6 +83,7 @@ test('broken belts and pipes 70 tiles away: called, crafted, walked, mended; the
   await fall(`{${f.x + 2.5}, ${f.y + 0.5}}`);
   await settle(1500);
   await stand(); await tracker.fresh();
+  await settle(HIT_MS + 1000);
   ahead += STANDS_MS;
   await stand(); await tracker.fresh();
   const at = (await p.self()).position, second = await mender.step();
@@ -85,6 +94,20 @@ test('broken belts and pipes 70 tiles away: called, crafted, walked, mended; the
   assert.deepEqual(said, [`Broken by biters and still not mended after 3 minutes: 1 transport belt at [gps=${Math.round(f.x + 2.5)},${Math.round(f.y + 0.5)}].`]);
   await stand(); await tracker.fresh(); await mender.step();
   assert.equal(said.length, 1);
+
+  // a chest on the way that it once looked into holds them: fetched there
+  const chest = { name: 'iron-chest', position: { x: o.x + 12.5, y: o.y + 6.5 } };
+  await truth(`P.surface.create_entity{name = 'iron-chest', position = {${chest.position.x}, ${chest.position.y}}, force = P.force}.insert{name = 'transport-belt', count = 30} return true`);
+  await settle(1500);
+  assert.ok((await looks.at(chest, { refresh: true })).ok);
+  ahead += CALL_RESTS_MS[1]!;
+  await stand(); await tracker.fresh();
+  const third = await mender.step();
+  t.diagnostic(third ?? 'nothing');
+  assert.match(third!, /have just mended it/);
+  await settle();
+  assert.deepEqual(await count(), [6, 3, 0, 6]);
+  assert.equal(await truth(`return P.surface.find_entity('iron-chest', {${chest.position.x}, ${chest.position.y}}).get_item_count('transport-belt')`), 29);
 });
 
 test('a run with a scripted model, waiting under its goal: the wait ends, the belts are mended, the model hears it and looks', async (t) => {
