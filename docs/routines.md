@@ -627,6 +627,9 @@ Getting there:
 | Two legs bring it less than 2 tiles nearer | legs of up to 6 tiles turned 30 and 60 degrees to both sides, then one long walk |
 | Still no nearer | `broke off: did not get to the nest: stuck at x,y`, with what the walk said stands in the way; no turret is tried. A long walk that gained nothing counts as one of the two lost legs, so a body that cannot move answers after about 20 s of walking |
 
+Only the two long walks above go the long way over the known map; legs, steps and retreats use
+the near planner alone.
+
 The ground is judged only within 15 tiles of a turret group's place. The answer tells apart: did not get there, out
 of reach, ground takes no turret. Run live once on 2.1.25: from a pocket of boilers and inserters, a lake between,
 2 spawners 150 tiles away, cleared in 107 s. The stuck answer and the turned legs are unit tested only.

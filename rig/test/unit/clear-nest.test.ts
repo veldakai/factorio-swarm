@@ -131,6 +131,18 @@ function world(real: Nest[], charted: Nest[] = real.map(({ name, ...n }) => n)) 
   return { h, me, log, placed, walks, run, screen, closest: () => closest };
 }
 
+test('no leg, step or retreat of clear_nest takes the long way round', async () => {
+  const calls: { detours?: number; round?: boolean }[] = [];
+  const w = world([worm(100, 0, 'medium-worm-turret'), spawner(110)]);
+  const walk = w.h.walkTo;
+  w.h.walkTo = async (to, tolerance, ms, detours, round) => { calls.push({ detours, round }); return walk(to, tolerance, ms, detours, round); };
+  await w.run();
+  const short = calls.filter((c) => c.round === false), long = calls.filter((c) => c.round !== false);
+  assert.ok(short.length > 0, JSON.stringify(calls));
+  // only the long walk (which passes neither) may go round: once on the way in
+  assert.ok(long.length <= 1 && long.every((c) => c.detours === undefined), JSON.stringify(calls));
+});
+
 test('a medium worm is seen on the way in: nothing is built, its range is not entered, and it walks home shooting', async () => {
   const w = world([worm(100, 0, 'medium-worm-turret'), spawner(110)]);
   const r = await w.run();

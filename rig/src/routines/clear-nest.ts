@@ -334,7 +334,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   const pickUp = async (t: Pos): Promise<boolean> => {
     stopped();
     const me = (await read()).position;
-    if (dist(me, t) > 8) { await hold(true); await h.walkTo(towards(t, me, 6), 1.5, 8000); await settle(); } // a body that still coasts loses the turret under the mouse
+    if (dist(me, t) > 8) { await hold(true); await h.walkTo(towards(t, me, 6), 1.5, 8000, 4, false); await settle(); } // a body that still coasts loses the turret under the mouse
     await hold(false);
     const r = await h.pickUpEntity({ name: TURRET, position: t });
     if (!r.ok) return false;
@@ -395,7 +395,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     for (let i = 0; i < 7; i++) {
       const me = await settle();
       if (!unsafe(me) && dist(me, spot) <= HAND_REACH - 0.05) return true;
-      if (dist(me, stand) > 4) { await h.walkTo(stand, 2, 8000); continue; }
+      if (dist(me, stand) > 4) { await h.walkTo(stand, 2, 8000, 4, false); continue; }
       for (const [d, key] of [[stand.x - me.x, stand.x > me.x ? 'move-right' : 'move-left'], [stand.y - me.y, stand.y > me.y ? 'move-down' : 'move-up']] as const) {
         if (Math.abs(d) > 0.2) await h.tap(key, Math.max(30, Math.round(Math.abs(d) / SPEED * 1000)));
       }
@@ -405,7 +405,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   /** Between two steps of handiwork: out of acid and worm range, and shoot what bites. Leaves the shoot key up. */
   const guard = async () => {
     const c = await look();
-    if (unsafe(c.position)) { await hold(true); await h.walkTo(towards(c.position, home, 4), 1, 3000); note('stepped back'); }
+    if (unsafe(c.position)) { await hold(true); await h.walkTo(towards(c.position, home, 4), 1, 3000, 4, false); note('stepped back'); }
     if (last!.enemies.some((e) => e.kind === 'unit' && e.distance <= 10)) await fend(10, 300);
     await hold(false);
   };
@@ -436,7 +436,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     }
     if (dist(me, to) > 2) {
       await hold(true);
-      const r = await h.walkTo(to, 1, HOME_MS);
+      const r = await h.walkTo(to, 1, HOME_MS, 4, false);
       if (!r.ok) throw new Error(`could not walk back: ${(r as { reason?: string }).reason ?? 'no way'}`);
     }
     await fend(mine.length ? 12 : HOME_CLEAR, HOME_CALM_MS, 0);
@@ -482,7 +482,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   /** Behind the group, shooting, until what came is dead. */
   const takeCharge = async (turrets: Pos[], from: Pos) => {
     await hold(true);
-    await h.walkTo(behindGroup(middle(turrets), from), 1, 8000);
+    await h.walkTo(behindGroup(middle(turrets), from), 1, 8000, 4, false);
     await calm(CROWD_NEAR);
   };
   /** Picks own turrets up, the farthest from `target` first, until the bag holds `want`; `keep` stay. */
@@ -518,7 +518,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       if (!n) break;
       const next = towards(at, dest, HOP);
       await hold(true);
-      await h.walkTo(towards(next, at, 3), 1, 6000);
+      await h.walkTo(towards(next, at, 3), 1, 6000, 4, false);
       const put = await group(towards(next, at, 3), ahead, n, large ? GROUP_LOAD : PER_TURRET);
       if (!put.length) break;
       front = put;
@@ -551,7 +551,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     const post = behindGroup(middle(cover), ahead, LURE_POST);
     if (c.health! / c.maxHealth < RETREAT_LARGE) { // too hurt to draw: wait behind the group
       await hold(true);
-      await h.walkTo(post, 1.5, HOME_MS);
+      await h.walkTo(post, 1.5, HOME_MS, 4, false);
       await calm(CROWD_NEAR);
       await sleep(REFILL_MS);
       return true;
@@ -559,7 +559,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     const more = Math.min(LURE_TURRETS - cover.length, await bag(TURRET));
     if (more > 0) {
       await hold(true);
-      await h.walkTo(post, 1.5, HOME_MS);
+      await h.walkTo(post, 1.5, HOME_MS, 4, false);
       cover = [...cover, ...await group(post, ahead, more, LURE_LOAD)];
     }
     lures++;
@@ -570,7 +570,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       if (!b || b.distance <= DRAW_AT || c.health! / c.maxHealth < RETREAT_LARGE) break;
       const next = towards(c.position, b.nearest, Math.min(DRAW_STEP, b.distance - DRAW_AT + 2));
       if (unsafe(next) || dist(next, post) > REFUGE_REACH) break; // never farther out than the way back allows
-      await h.walkTo(next, 0.5, 4000);
+      await h.walkTo(next, 0.5, 4000, 4, false);
       // Standing a moment: biters that close in by themselves have seen us, and that is enough of them.
       const before = nearestBiter(await look());
       await sleep(DRAW_WAIT_MS);
@@ -578,7 +578,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       if (before && after && before.distance - after.distance >= COMING) break;
     }
     note(`lure ${lures}: ${biters(last!)} seen, back to ${cover.length} turrets`);
-    const home = await h.walkTo(post, 1.5, HOME_MS);
+    const home = await h.walkTo(post, 1.5, HOME_MS, 4, false);
     note(`lure home ${JSON.stringify(home)} post ${Math.round(post.x)},${Math.round(post.y)}`);
     await calm(CROWD_NEAR);
     for (const t of cover.filter((t) => mine.includes(t))) { if ((await ammo()) <= LARGE_AMMO_MIN) break; await hold(false); await load(t, 5); }
@@ -593,7 +593,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     if (!cover.length) return;
     note('out of time: behind cover');
     await hold(true);
-    await h.walkTo(behindGroup(middle(cover), ahead, LURE_POST), 1.5, 8000);
+    await h.walkTo(behindGroup(middle(cover), ahead, LURE_POST), 1.5, 8000, 4, false);
     await calm(CROWD_NEAR, COVER_MS);
   };
   /** To the staging point in legs, looking after each: a worm's size shows only on screen, and a big one ends the job here.
@@ -682,7 +682,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       const sizing = worms().some((n) => !n.name && dist(n, me) < SIZE_SIGHT);
       const leg = sizing ? SHORT_LEG : b ? CROWD_LEG : LEG;
       if (idle < 2) {
-        const r = await h.walkTo(d <= leg ? at : towards(me, at, leg), 1, idle ? RETRY_MS : 8000);
+        const r = await h.walkTo(d <= leg ? at : towards(me, at, leg), 1, idle ? RETRY_MS : 8000, 4, false);
         if (!r.ok) why = r.reason;
         idle++;
       } else if (turned < TURNS.length) {
@@ -715,7 +715,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       const probe = towards(at, ahead, step);
       if (nests.some((n) => dist(n, probe) < BAIT_FROM) || nests.length === 0) break;
       await hold(true);
-      await h.walkTo(probe, 1, 6000);
+      await h.walkTo(probe, 1, 6000, 4, false);
       let drew = false;
       for (let t = 0; t < 6 && !drew; t++) {
         const c = await look();
@@ -724,17 +724,17 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       }
       note(`bait ${i} at ${step}: ${drew ? 'they come' : 'nothing'}, ${last!.enemies.filter((e) => e.kind === 'unit').length} units seen`);
       if (drew) {
-        await h.walkTo(post, 1, 6000);
+        await h.walkTo(post, 1, 6000, 4, false);
         if (!(await calm(BAIT_SEES))) break;
       } else step += BAIT_STEP;
     }
-    await h.walkTo(post, 1, 6000);
+    await h.walkTo(post, 1, 6000, 4, false);
     await calm(12);
   };
   /** The first group: loaded turrets out of worm reach, to take what charges and to fall back on. Says why when none stands:
    *  the body did not get there, every spot was out of reach, or the ground refused. */
   const stage = async (at: Pos, ahead: Nest, home: Pos): Promise<'stood' | 'away' | 'reach' | 'ground'> => {
-    const walked = await h.walkTo(at, 1, 15_000);
+    const walked = await h.walkTo(at, 1, 15_000, 4, false);
     await fend(12, 3000);
     const here = (await look()).position;
     if (dist(here, at) > STAGE_NEAR && !mine.some((t) => dist(t, at) <= 12)) {
@@ -786,7 +786,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     const me = (await look()).position;
     note('no room here: other ground');
     await hold(true);
-    await h.walkTo(dist(me, home) <= SHIFT ? home : towards(me, home, SHIFT), 1, 6000);
+    await h.walkTo(dist(me, home) <= SHIFT ? home : towards(me, home, SHIFT), 1, 6000, 4, false);
   };
 
   let zoomed = 0, home: Pos = o.target, began: Pos | undefined, large = false, brought = 0;
@@ -857,14 +857,14 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
           const safe = towards(nearest, mine[0] && dist(mine[0], nearest) > dist(me, nearest) ? mine[0] : start, 32);
           if (large && mine.length) { // behind the rearmost turret, where the others shoot what follows
             const rear = mine.reduce((a, b) => (dist(b, nearest) > dist(a, nearest) ? b : a)), post = towards(rear, start, POST);
-            if (dist(me, post) > 2) await h.walkTo(post, 1, 6000); else await sleep(WAIT_MS);
-          } else if (dist(me, nearest) < 28) await h.walkTo(safe, 2, 5000); else await sleep(WAIT_MS);
+            if (dist(me, post) > 2) await h.walkTo(post, 1, 6000, 4, false); else await sleep(WAIT_MS);
+          } else if (dist(me, nearest) < 28) await h.walkTo(safe, 2, 5000, 4, false); else await sleep(WAIT_MS);
           continue;
         }
         note('loop');
         if (inRange) { // out of the worm's reach first
           await hold(true);
-          await h.walkTo(towards(inRange, start, wormRange(inRange) + 3), 1, 4000);
+          await h.walkTo(towards(inRange, start, wormRange(inRange) + 3), 1, 4000, 4, false);
         }
         const covering = mine.filter((t) => dist(t, nearest) <= COVER);
         if (covering.length < (large ? WANT_LARGE : WANT) + extra) {
@@ -905,7 +905,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       // Home, shooting what follows.
       if (dist((await look()).position, start) > 3) {
         await hold(true);
-        const r = await h.walkTo(start, 3, HOME_MS);
+        const r = await h.walkTo(start, 3, HOME_MS, 4, false);
         if (!r.ok) reason += `; could not walk back: ${(r as { reason?: string }).reason ?? 'no way'}`;
       }
       await fend(HOME_CLEAR, HOME_CALM_MS, 0); // whatever the health: letting go of the gun saves nothing
