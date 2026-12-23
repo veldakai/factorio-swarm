@@ -221,6 +221,19 @@ test('machine tools call the hands with the entity, role and slot, and summarise
   assert.deepEqual(await run('open_entity', far, base), { ok: false, reason: 'out of reach' });
 });
 
+test("a lab's window, opened or read, is remembered with its packs; a chest's is not", async () => {
+  const packs = [{ slot: 1, name: 'space-science-pack', count: 58 }];
+  const lab = { name: 'lab', type: 'lab', position: { x: 3, y: 3 }, status: 'working', inventories: { input: { size: 7, items: packs } } };
+  for (const tool of ['open_entity', 'read_opened']) {
+    const { hands, memory } = fakeHands({ openEntity: async () => ({ ok: true, opened: lab }), opened: async () => lab, self: async () => ({ tick: 500 }) });
+    assert.equal((await run(tool, hands, tool === 'open_entity' ? { name: 'lab', x: 3, y: 3 } : {})).ok, true);
+    assert.deepEqual(memory.recall<any>('at', 'lab@3,3', { tick: 500, wall: 0 })?.value.contents, [{ name: 'space-science-pack', count: 58 }], tool);
+  }
+  const { hands, memory } = fakeHands({ self: async () => ({ tick: 500 }) });
+  await run('open_entity', hands, { name: 'wooden-chest', x: 3, y: 3 });
+  assert.deepEqual(memory.keys('at'), []);
+});
+
 test('a failed look passes its reason through', async () => {
   const { hands } = fakeHands({}, { at: async () => ({ ok: false, reason: 'nothing there' }) });
   assert.deepEqual(await run('look_at', hands, { x: 1, y: 1 }), { ok: false, reason: 'nothing there' });

@@ -223,6 +223,25 @@ test('a pack seen made earlier, or held by a looked-at lab, is available when th
   assert.ok(r.ok, JSON.stringify(r));
 });
 
+test('a pack only in a lab a teammate saw is accepted (space science made on a platform); a pack nowhere is refused', async () => {
+  const SPACE = 'space-science-pack';
+  const f = fakeScreen({ thruster: [], laser: [] }, [], { packs: { thruster: [SPACE], laser: ['military-science-pack'] } });
+  const looks = looksOver(f, () => [RED]);
+  looks.labPacks = async () => [SPACE];
+  const r = await looks.startResearch(['thruster', 'laser']);
+  assert.ok(!r.ok && r.reason === 'laser: not queued: laser needs military-science-pack, which nobody makes', JSON.stringify(r));
+  assert.deepEqual(f.queue, ['thruster']);
+});
+
+test("a team record of labs that cannot be read is said, not taken as no packs", async () => {
+  const f = fakeScreen({ lamp: [] }, [], { packs: { lamp: [RED] } });
+  const looks = looksOver(f, () => [RED]);
+  looks.labPacks = async () => { throw new Error('locked'); };
+  const r = await looks.startResearch(['lamp']);
+  assert.ok(!r.ok && /record of labs could not be read: locked/.test(r.reason), JSON.stringify(r));
+  assert.deepEqual(f.queue, []);
+});
+
 test('a simulated hour in which everything left needs missing packs makes at most 12 model calls', async () => {
   let t = 0, calls = 0;
   const duty = researchDuty({

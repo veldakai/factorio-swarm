@@ -1617,7 +1617,9 @@ export const openEntity: Tool = changing({
   input_schema: schema(target),
   async run(h, i) {
     const r = await h.openEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } });
-    return r.ok ? { ok: true, opened: openedOut(r.opened) } : r;
+    if (!r.ok) return r;
+    await rememberLab(h, r.opened);
+    return { ok: true, opened: openedOut(r.opened) };
   },
 }, ['inventory']); // opening empties the hand into the inventory; contents shown are only read
 
@@ -1627,7 +1629,9 @@ export const readOpened: Tool = {
   input_schema: NONE,
   async run(h) {
     const o = await h.opened();
-    return o ? { ok: true, opened: openedOut(o) } : { ok: false, reason: 'no entity window open' };
+    if (!o) return { ok: false, reason: 'no entity window open' };
+    await rememberLab(h, o);
+    return { ok: true, opened: openedOut(o) };
   },
 };
 
@@ -1769,7 +1773,7 @@ export const startResearch: Tool = changing({
     'Start researching technologies, or add them to the end of the research queue when one is already running: opens the research screen (T) once, and for each ' +
     'name in the order given searches it, clicks it and Start research, then closes the screen. Prerequisites that are not researched or queued are queued before the technology, so naming a far one (rocket-silo) queues the way to it. ' +
     'Queue several at once so that the labs never stand still. first: true moves the named ones and what they need ahead of the rest of the queue (research progress is kept). Research only advances while a powered lab holds the packs it needs (see feed_lab). ' +
-    'The queue holds 7: a technology whose way does not fit is left out whole and named, and nothing is ever removed to make room. Fails with "unknown technology", "already researched", "researched by an action, not by labs: ...", "prerequisites not researched: ..." (one finished by an action), "... needs X, which nobody makes" (a science pack not seen made or used in the last hour or in a lab, nor earlier in this game: nothing of that way is queued) or "technology was not queued"; the other names are still queued, and the answer says what the queue holds.',
+    'The queue holds 7: a technology whose way does not fit is left out whole and named, and nothing is ever removed to make room. Fails with "unknown technology", "already researched", "researched by an action, not by labs: ...", "prerequisites not researched: ..." (one finished by an action), "... needs X, which nobody makes" (a science pack not seen made or used in the last hour or in a lab, nor earlier in this game: nothing of that way is queued; if a lab holds it, open that lab with open_entity and call again) or "technology was not queued"; the other names are still queued, and the answer says what the queue holds.',
   input_schema: schema({ names: { type: 'array', items: { type: 'string' }, description: 'Technology names in the order to research them, for example ["automation", "lamp"].' }, first: { type: 'boolean', description: 'Put these before the other queued technologies. false to add at the end.' } }),
   nearOnly: true, // a call for an attack far away does not end it: it takes seconds and the labs wait for it
   deadlineSeconds: () => 90,
@@ -2040,6 +2044,12 @@ const sumByName = (slots: { name: string; count: number }[]): Item[] => {
   for (const s of slots) m.set(s.name, (m.get(s.name) ?? 0) + s.count);
   return [...m].map(([name, count]) => ({ name, count }));
 };
+
+/** The packs a lab's window shows are remembered (a hover does not show them): start_research and the research job count them. */
+async function rememberLab(h: Hands_, o: Opened): Promise<void> {
+  if (o.type !== 'lab') return;
+  try { await windowAfter(h, { name: o.name, x: o.position.x, y: o.position.y }); } catch { /* the window was still read: only the memory of it is missing */ }
+}
 
 /** What the open window of the target shows, in the hover's fields (fuel; contents = everything else together), recorded as the fresh look. */
 async function windowAfter(h: Hands_, i: Record<string, unknown>): Promise<ReturnType<typeof hoveredOut> | undefined> {

@@ -399,6 +399,9 @@ export class Looks {
     if (packs.length) this.memory.remember('packs', 'made', [...new Set([...this.packsKnown(now), ...packs])], now);
   }
 
+  /** The science packs teammates saw inside labs (set by the agent run; the looks of this agent are read below). */
+  labPacks?: () => Promise<string[]>;
+
   /** The science packs that can be had (research.packsAvailable): both production frames, what hovered or opened labs held, what was seen made earlier. */
   async availablePacks(): Promise<Result<{ packs: Set<string> }>> {
     const now = await this.clock();
@@ -406,10 +409,12 @@ export class Looks {
       const e = this.memory.recall<{ type?: string; contents?: Item[] }>('at', k, now)?.value;
       return e?.type === 'lab' ? (e.contents ?? []).map((c) => c.name).filter((n) => n.endsWith('-science-pack')) : [];
     });
+    let teamLabs: string[] = [];
+    try { teamLabs = (await this.labPacks?.()) ?? []; } catch (e) { return { ok: false, reason: `the team's record of labs could not be read: ${(e as Error).message}` }; }
     const r = await research.packsAvailable(async (frame) => {
       const v = await this.production(frame, { refresh: true });
       return v.ok ? { ok: true, rows: v.value.rows } : v;
-    }, [...this.packsKnown(now), ...inLabs]);
+    }, [...this.packsKnown(now), ...inLabs, ...teamLabs]);
     if (r.ok) this.rememberPacks([...r.packs], now);
     return r;
   }

@@ -112,6 +112,9 @@ test('a lab seen empty is a sighting of 0; a hover of a lab is none', async () =
   try {
     const team = new Board(dir);
     assert.deepEqual((await teamPacks({ agent: 'pax', memory, tick: 100, team })).packs, { [RED]: 50 });
+    memory.remember('at', 'chest@9,0', { name: 'steel-chest', type: 'container', position: { x: 9, y: 0 }, contents: [{ name: MIL, count: 5 }] }, { tick: 100, wall: 0 });
+    assert.deepEqual((await teamPacks({ agent: 'pax', memory, tick: 100, team, labsOnly: true })).packs, { [RED]: 50 });
+    memory.invalidate('at', 'chest@9,0');
     memory.remember('at', 'lab@0,0', lab, { tick: 200, wall: 0 });
     assert.deepEqual(await teamPacks({ agent: 'pax', memory, tick: 200, team }), { packs: {}, labsSeen: true });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

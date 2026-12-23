@@ -329,6 +329,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
     // Research never stands still (research-duty.ts): one line of state for every task, and the job of filling the queue.
     let labsSeen = false;
+    // A pack lying in a lab counts for start_research and the research job, whoever of the team looked inside.
+    const { memory, tick: gameTick } = conn;
+    if (hands.looks && memory && gameTick) (hands.looks as Pick<Looks, 'labPacks'>).labPacks = async () => Object.keys((await teamPacks({ agent: a.agent, memory, tick: await gameTick(), labsOnly: true, ...(d.board && a.team ? { team: d.board } : {}) })).packs);
     // No screen is opened while the agent is called to an attack or an urgent order (a line, a new first job) waits.
     const free = () => screenFree({ self: () => hands.self(), trouble: () => recentTrouble(), ...(read ? { combat: read } : {}),
       urgent: async () => !!(await ears?.urgent()) || !!(ordersTold && (await orders?.())?.some((t) => !ordersTold!.has(t))) });
@@ -534,7 +537,7 @@ export function productionLook(o: { self: () => Promise<Pick<SelfState, 'opened'
  * The science packs seen lying in labs and chests: the team's when there is a record and a board, else this agent's. What this
  * agent saw inside labs goes on the record. labsSeen false: nobody has seen inside one, so an absent pack is unknown.
  */
-export async function teamPacks(o: { agent: string; memory: Memory; tick: number; team?: Board }): Promise<{ packs: Record<string, number>; labsSeen: boolean }> {
+export async function teamPacks(o: { agent: string; memory: Memory; tick: number; team?: Board; labsOnly?: true }): Promise<{ packs: Record<string, number>; labsSeen: boolean }> {
   type Seen = NonNullable<Switch['labs']>;
   const own: Seen = {};
   for (const k of o.memory.keys('at')) {
@@ -548,7 +551,7 @@ export async function teamPacks(o: { agent: string; memory: Memory; tick: number
     return Object.fromEntries(Object.entries(all).filter(([, v]) => v.tick <= o.tick && o.tick - v.tick <= CHEST_TICKS));
   };
   const labs = o.team ? await o.team.researchRecord((r) => (r.labs = merge(r.labs))) : merge();
-  const chests = o.team ? await teamChests(o.team, o.agent, o.memory, o.tick) : ownChests(o.memory);
+  const chests = o.labsOnly ? [] : o.team ? await teamChests(o.team, o.agent, o.memory, o.tick) : ownChests(o.memory);
   const packs: Record<string, number> = {};
   const held = [...Object.values(labs), ...chests.filter((c) => c.tick <= o.tick && o.tick - c.tick <= CHEST_TICKS)];
   for (const { items } of held) for (const [item, n] of Object.entries(items)) if (item.endsWith('-science-pack')) packs[item] = (packs[item] ?? 0) + n;
