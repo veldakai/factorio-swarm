@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { Alert, Combat } from '../../../rig/src/combat.ts';
 import { Cancelled } from '../../../rig/src/cancel.ts';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Board, OVER_MS } from '../../src/board.ts';
+import { Board, OVER_MS, STILL_HIT_MS } from '../../src/board.ts';
 import { attackWatch, fightTool, NEW_ALERT_TICKS, overResult, OVER_TICKS } from '../../src/fight-tool.ts';
 import { callTool } from '../../src/loop.ts';
 import { sleep } from './helpers.ts';
@@ -46,8 +46,8 @@ async function called(f: (w: { body: { alive: boolean }; b: Board; clock: { t: n
 }
 const run = async (hands: never, o: { chat?: () => Promise<boolean>; limitMs?: number; signals?: AbortSignal[]; at?: { x: number; y: number }; seconds?: number } = {}) =>
   (await callTool(fightTool(o.chat), hands, { ...(o.at ?? PLACE), max_seconds: o.seconds ?? 30 }, { limitMs: o.limitMs ?? 40_000, ...(o.signals ? { signals: o.signals } : {}) })).result as unknown as Result;
-/** mira stands at the place and sees no enemy: the board takes the attack for over at once. */
-const quiet = (b: Board) => b.standing('mira', { x: 0, y: -80, alive: true, armed: true, foes: false });
+/** STILL_HIT_MS after the last damage mira stands at the place and sees no enemy: the board takes the attack for over at once. */
+const quiet = (b: Board, clock: { t: number }) => { clock.t += STILL_HIT_MS; return b.standing('mira', { x: 0, y: -80, alive: true, armed: true, foes: false }); };
 
 test('over on the way: ok, with what was seen, health, magazines and the turrets lost; the next line is no new call', () => called(async ({ clock, screen, watch, hands }) => {
   screen.alerts.push(alert({ x: 500 })); // another place
@@ -60,8 +60,8 @@ test('over on the way: ok, with what was seen, health, magazines and the turrets
 }));
 
 for (const [age, over] of [[OVER_TICKS - 1, false], [OVER_TICKS, true]] as const) {
-  test(`seen quiet, the last damage ${age} ticks ago: ${over ? 'over' : 'not over, the fight goes on to the place'}`, () => called(async ({ b, screen, hands }) => {
-    await quiet(b);
+  test(`seen quiet, the last damage ${age} ticks ago: ${over ? 'over' : 'not over, the fight goes on to the place'}`, () => called(async ({ b, clock, screen, hands }) => {
+    await quiet(b, clock);
     screen.tick = TICK + age;
     const r = await run(hands);
     assert.equal(r.ok, true);
@@ -69,8 +69,8 @@ for (const [age, over] of [[OVER_TICKS - 1, false], [OVER_TICKS, true]] as const
   }));
 }
 
-test('a damage alert still listed is an attack going on, however old its tick', () => called(async ({ b, screen, hands }) => {
-  await quiet(b);
+test('a damage alert still listed is an attack going on, however old its tick', () => called(async ({ b, clock, screen, hands }) => {
+  await quiet(b, clock);
   screen.tick = TICK + 3 * OVER_TICKS;
   screen.alerts = [alert({ type: 'entity_under_attack' })];
   assert.match((await run(hands)).reason, /^no enemy on screen any more(;|$)/);

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Board, ABSENT_MS, ANSWER_MS, ATTACK_TTL_MS, CALL_TILES, FALLEN_MS, HUMAN_PREFIX, OVER_MS, ZONE_CHECK_MS, ZONE_SETTLE_MS, type Pos, type Standing } from '../../src/board.ts';
+import { Board, ABSENT_MS, ANSWER_MS, ATTACK_TTL_MS, CALL_TILES, FALLEN_MS, HUMAN_PREFIX, OVER_MS, STILL_HIT_MS, ZONE_CHECK_MS, ZONE_SETTLE_MS, type Pos, type Standing } from '../../src/board.ts';
 import { claimGroup, ZONE_WAIT_MS, type Loss } from '../../src/losses.ts';
 import { attackText } from '../../src/fight-tool.ts';
 import { zoneLines } from '../../../rig/src/lead-cmd.ts';
@@ -73,8 +73,43 @@ test('the live case, computed zones: five alarms at once, each to its zone, one 
   const waits = (await s.b.attackLook('juno', [s.alert(WEST)], { ...AT.juno!, alive: true, armed: true, foes: false })).verdicts[0]!;
   assert.match(attackText(s.alert(WEST), { tick: s.clock.tick, enemies: [] }, 'juno', waits), /yours too, after the one you are at/);
   // the place juno is at falls quiet: the other one of its zone is next, also with no new alert
+  s.clock.t += STILL_HIT_MS;
   const next = await s.b.attackLook('juno', [], { ...FAR_WEST, alive: true, armed: true, foes: false });
   assert.deepEqual(next.calls.filter((x) => x.verdict.call).map((x) => key(x.alert)), [key(WEST)]);
+});
+
+test('a zone agent at a place that is still hit, with no enemy on its screen, does not answer for it: another is called in ANSWER_MS, in FALLEN_MS once a turret fell', async (c) => {
+  for (const [fallen, limit] of [[false, 50], [true, 25]] as const) {
+    const s = await setup(c), near = { ...WEST, x: WEST.x + 10 }, from = s.clock.t, tick = s.clock.tick;
+    let at: number | undefined;
+    for (; at === undefined && s.clock.t - from <= 90_000; s.clock.t += 1000, s.clock.tick += 60) {
+      const alerts = [s.alert(WEST), ...(fallen ? [{ ...s.alert({ x: WEST.x, y: WEST.y + 3 }, 'gun-turret', 'entity_destroyed'), tick }] : [])];
+      const called = await s.look(alerts, NAMES, { juno: near });
+      if (called.kit!.length || called.mira!.length) at = (s.clock.t - from) / 1000;
+    }
+    assert.ok(at !== undefined && at <= limit, `fallen ${fallen}: another called after ${at} s`);
+    assert.ok(at! >= (fallen ? FALLEN_MS : ANSWER_MS) / 1000 - 1, `not before its time: ${at} s`);
+  }
+  // no new damage: it is quiet, and nobody is called
+  const s = await setup(c), near = { ...WEST, x: WEST.x + 10 }, first = [s.alert(WEST)];
+  await s.look(first, NAMES, { juno: near });
+  for (let i = 0; i < 90; i++) {
+    s.clock.t += 1000; s.clock.tick += 60;
+    const called = await s.look([], NAMES, { juno: near });
+    assert.deepEqual([called.kit, called.mira], [[], []]);
+  }
+});
+
+test('the owner takes a zone back: the computed ones stand at once, and the old ones until there is somebody to compute for', async (c) => {
+  const s = await setup(c), before = s.zones();
+  await s.b.setZone('kit', parseZone('x -150..-40, y 100..200')!);
+  assert.deepEqual(Object.keys(s.zones()), ['juno', 'kit', 'mira']);
+  await s.b.setZone('kit', undefined);
+  assert.deepEqual(s.zones(), before);
+  // everybody silent: nobody to compute for
+  s.clock.t += ABSENT_MS;
+  await s.b.setZone('kit', undefined);
+  assert.deepEqual(s.zones(), before);
 });
 
 test('the live case with the zones the owner gave', async (c) => {

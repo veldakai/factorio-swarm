@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Alert, Combat } from '../../../rig/src/combat.ts';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Board, ATTACK_TILES, ANSWER_MS, ANSWERED_MS, ATTACK_TTL_MS, UPTO_ONE, UPTO_TWO, LOST_MS, BREAK_BUILDINGS, FAR_TILES, REACH_TILES, WALK_TILES_PER_S, POSITION_FRESH_MS, buildings, RUN_TILES, POLE_TILES, SEEN_MS, GOES_ON_MS, TIDY_TILES, FORWARD_TILES, CALL_TILES, OVER_MS, ONE_TILES, LONE_TILES, RECALL_MS } from '../../src/board.ts';
+import { Board, ATTACK_TILES, ANSWER_MS, ANSWERED_MS, ATTACK_TTL_MS, UPTO_ONE, UPTO_TWO, LOST_MS, BREAK_BUILDINGS, FAR_TILES, REACH_TILES, WALK_TILES_PER_S, POSITION_FRESH_MS, buildings, RUN_TILES, POLE_TILES, SEEN_MS, GOES_ON_MS, TIDY_TILES, FORWARD_TILES, CALL_TILES, OVER_MS, ONE_TILES, LONE_TILES, RECALL_MS, STILL_HIT_MS } from '../../src/board.ts';
 import { fightTool } from '../../src/fight-tool.ts';
 import { attackText, attackWatch } from '../../src/fight-tool.ts';
 import { executeRun } from '../../src/run.ts';
@@ -59,6 +59,7 @@ test('nobody there after 20 s of damage: the others are called; fighting there a
   for (const answer of [() => b.standing('juno', fights(1040)), () => b.standing('juno', { ...at(1015), foes: false })]) {
     await b.standing('juno', at(1100));
     await ask(1000);
+    clock.t += STILL_HIT_MS;
     await answer();
     clock.t += ANSWER_MS;
     assert.equal((await ask(1000)).call, false);
@@ -586,6 +587,7 @@ test('an alert that keeps its first tick: after the answer lapses the 20 s run a
 test('a listed alert at a place seen quiet calls nobody', () => withBoard(async (b, clock) => {
   await b.standing('juno', { ...at(10), armed: true });
   await b.answerAttack('mira', hit(1), HIT, at(200));
+  clock.t += STILL_HIT_MS;
   await b.standing('juno', { ...at(10), foes: false });
   clock.t += ANSWERED_MS;
   await b.attackCalls('mira', at(200), [hit(1)]);
@@ -756,12 +758,13 @@ const hitAt = (b: Board, name: string, x: number, y: number, tick: number, type:
 test('a strong place calls one agent within ONE_TILES without an order, else nobody; two turrets lost there call a second', () => withBoard(async (b) => {
   await stand4(b, 6);
   await b.standing('juno', at(ONE_TILES + 1));
-  assert.deepEqual(bare(await hitAt(b, 'gun-turret', 0, 0, 1)), { by: '', call: false, others: true, nobody: 'held' });
+  // an inserter hit: with only turrets hit nobody is called at all (alone.test.ts)
+  assert.deepEqual(bare(await hitAt(b, 'inserter', 0, 0, 1)), { by: '', call: false, others: true, nobody: 'held' });
   await b.addPlan('human:lead', 'NOW kit: build the silo');
   await b.standing('kit', at(20));
-  assert.equal((await hitAt(b, 'gun-turret', 0, 0, 2)).by, '', 'an agent with an order is left to it');
+  assert.equal((await hitAt(b, 'inserter', 0, 0, 2)).by, '', 'an agent with an order is left to it');
   await b.standing('juno', at(ONE_TILES));
-  assert.equal((await hitAt(b, 'gun-turret', 0, 0, 3)).by, 'juno');
+  assert.equal((await hitAt(b, 'inserter', 0, 0, 3)).by, 'juno');
   await b.standing('nia', at(130));
   assert.equal((await hitAt(b, 'gun-turret', 0, 0, 4, 'entity_destroyed')).call, false, 'one lost: still one agent');
   await hitAt(b, 'gun-turret', 2, 0, 5, 'entity_destroyed');
