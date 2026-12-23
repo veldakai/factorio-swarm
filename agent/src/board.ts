@@ -127,6 +127,8 @@ const attackId = (a: Attack) => `${a.x},${a.y}@${a.at}${a.help ? '+help' : ''}`;
 const orderOf = (p: Plan): string | undefined => { const m = p.by.startsWith(HUMAN_PREFIX) && p.text.match(/^NOW(?: +([\w-]+))? *:/); return m ? m[1] ?? '' : undefined; };
 /** An order this agent still has to do: for it or for all, and not reported by it. */
 const orderFor = (agent: string) => (p: Plan) => { const to = orderOf(p); return to !== undefined && (!to || to === agent) && p.closedAt === undefined && !p.reports?.some((r) => r.by === agent); };
+/** An order to this agent still on the board, open or reported done: it may still stand at what it was told to hold. */
+const toldTo = (agent: string) => (p: Plan) => { const to = orderOf(p); return to !== undefined && (!to || to === agent) && !p.reports?.some((r) => r.by === agent && r.state === 'failed'); };
 /** A plan as a human reads it, with the agents' reports on it. */
 export const planText = (p: Plan): string => [`${p.id} ${p.by.replace(HUMAN_PREFIX, '')}: ${p.text}`,
   ...(p.reports ?? []).map((r) => `reported by ${r.by} ${new Date(r.at).toTimeString().slice(0, 5)}: ${r.state === 'failed' ? 'cannot be done: ' : ''}${r.line}`)].join(' | ');
@@ -395,7 +397,7 @@ export class Board {
     const w = s.where![n]!, now = this.now();
     if (near(w, place) <= ATTACK_TILES) return false; // it is there already
     if (fightingElsewhere(w, place, now)) return true;
-    if ((s.plans ?? []).some(orderFor(n))) {
+    if ((s.plans ?? []).some(toldTo(n))) {
       const base: Pos[] = [...(s.fuelFacts ?? []), ...s.tasks.flatMap((t) => t.report?.built ?? []).filter((b) => !/turret/.test(b.name))];
       if ((s.turrets ?? []).some((t) => near(t, w) <= HOLD_TILES && t.ammo > 0 && now - t.at <= SEEN_MS && base.length > 0 && base.every((m) => near(m, t) > FORWARD_TILES))) return true;
     }

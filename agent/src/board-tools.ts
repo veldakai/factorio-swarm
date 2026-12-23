@@ -345,7 +345,7 @@ export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTi
 /** The same call twice within this long, with an order open, is taken as the order done over again. */
 export const ORDER_REPEAT_MS = 10 * 60_000;
 /** Calls that are fine to repeat, or are the report itself. */
-const MAY_REPEAT = /^(board_|walk_to$|close_gui$|finish_task$)/;
+const MAY_REPEAT = /^(board_|look_|walk_|(close_gui|finish_task|insert_into|take_from|refuel_round|fight|gather|mine|wait_until|chat|craft)$)/;
 
 /**
  * The same tools, with a NOW order in view: finish_task that names an open order's plan id reports it, and a world-changing call that
@@ -369,7 +369,8 @@ function followsOrders(reg: ToolRegistry, board: Board, agent: string): ToolRegi
         return r;
       }
       const ids = open.map((p) => p.id).join(', ');
-      const key = `${ids} ${tool.name} ${JSON.stringify(i)}`, last = did.get(key);
+      // a reworded reason does not make it another call
+      const key = `${ids} ${tool.name} ${JSON.stringify({ ...i, reason: undefined })}`, last = did.get(key);
       did.set(key, board.time());
       return last !== undefined && board.time() - last <= ORDER_REPEAT_MS ? { ...r, hint: `this order looks done, report it with board_done (${ids})` } : r;
     } });

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Board, planText, MAX_PLANS, REPORT_KEEP_MS, type BoardEvent } from '../../src/board.ts';
+import { Board, planText, MAX_PLANS, REPORT_KEEP_MS, UPTO_TWO, type BoardEvent } from '../../src/board.ts';
 import { boardTools, withBoard, ORDER_REPEAT_MS } from '../../src/board-tools.ts';
 import { ToolRegistry, finishTask, type Tool } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
@@ -93,4 +93,40 @@ test('finish_task reports the order only when its reason names the plan id', asy
   await call('finish_task', { status: 'done', reason: `cleared the belt (${id})` });
   assert.equal((await b.orders('juno')).length, 0);
   rm();
+});
+
+test('calls that rightly repeat never carry the hint', async () => {
+  const { b, rm } = make();
+  const names = ['insert_into', 'take_from', 'refuel_round', 'fight', 'gather', 'mine', 'wait_until', 'chat', 'craft', 'look_at', 'look_around', 'walk_to'];
+  const reg = new ToolRegistry();
+  reg.add(...names.map((name): Tool => ({ ...belt, name })));
+  const { tools } = withBoard(reg, b, 'juno');
+  await order(b, 'NOW juno: clear the belt');
+  for (const name of names) {
+    for (let n = 0; n < 2; n++) assert.equal((await tools.get(name)!.run(fakeHands().hands, {}) as { hint?: string }).hint, undefined, name);
+  }
+  rm();
+});
+
+test('a reworded reason is still the same call', async () => {
+  const { b, rm } = make(), call = wired(b);
+  const id = await order(b, 'NOW juno: clear the belt');
+  await call('clear_belt', { x: 1, reason: 'first try' });
+  assert.equal((await call('clear_belt', { x: 1, reason: 'once more' })).hint, `this order looks done, report it with board_done (${id})`);
+  rm();
+});
+
+test('a reported order to hold turrets still keeps the agent busy at them; a failed one does not', async () => {
+  for (const [state, called] of [['done', false], ['failed', true]] as const) {
+    const { b, rm } = make(), at = (x: number) => ({ x, y: 0, alive: true, armed: true });
+    const hit = { x: 0, y: 0, name: 'gun-turret', tick: 1 }, type = 'entity_under_attack' as const;
+    const id = await order(b, 'NOW kit: hold the forward turrets');
+    await b.turretLooks('kit', [{ x: 62, y: 0, ammo: 10, tick: 1 }]);
+    await b.standing('kit', at(60));
+    await b.answerAttack('mira', hit, type, at(100));
+    assert.ok((await b.report(id, 'kit', state, 'x')).ok);
+    await b.standing('mira', { ...at(20), enemies: UPTO_TWO + 1 });
+    assert.equal((await b.answerAttack('kit', hit, type, at(60))).call, called, state);
+    rm();
+  }
 });
