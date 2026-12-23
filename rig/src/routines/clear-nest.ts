@@ -10,7 +10,7 @@ import { aimShot, aimTarget } from './aim.ts';
 import { unarmed, SHOOT_KEY, type FightHands } from './fight.ts';
 import { noteWorms } from '../refuge.ts';
 
-export const CLEAR_NEST = { name: 'clear_nest', version: 3 };
+export const CLEAR_NEST = { name: 'clear_nest', version: 4 };
 export const MAX_CLEAR_SECONDS = 420;
 export const TURRET = 'gun-turret', AMMO = 'firearm-magazine';
 export const MIN_TURRETS = 4, PER_TURRET = 10, SPARE_AMMO = 40;
@@ -51,6 +51,13 @@ const WORM_RANGE: Record<string, number> = { 'medium-worm-turret': 30, 'big-worm
 export const wormRange = (n: Nest): number => WORM_RANGE[n.name ?? ''] ?? 25;
 /** Near a worm not yet seen on screen (size unknown) the approach goes in short legs. */
 const SIZE_SIGHT = 45, SHORT_LEG = 3, LEG = 10;
+/** Farther than this from the stage place with no enemy seen, the ordinary long walk (it goes round water and walls) goes to
+ *  PRE tiles short of it; the looked-at legs start there. */
+const FAR = 70, PRE = 40, LONG_MS = 60_000;
+/** A leg that brings the body less than GAIN tiles nearer counts as lost; after two, legs turned by these degrees, then one long walk. */
+const GAIN = 2, TURNS = [30, -30, 60, -60], TURNED_LEG = 6, TURNED_MS = 2500, RETRY_MS = 4000;
+/** From farther than this the first group's place is not judged: the body did not get there. */
+const STAGE_NEAR = 15;
 /** Time for the walk home. */
 const HOME_MS = 30_000;
 /** Nearer than this to a small worm nothing is built or loaded. */
@@ -579,7 +586,22 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   /** To the staging point in legs, looking after each: a worm's size shows only on screen, and a big one ends the job here.
    *  A crowd above the measured number is drawn off first; any crowd is met behind turrets. */
   const approach = async (from: Pos, short: number) => {
-    let noCover = false;
+    let noCover = false, farTried = false, best = Infinity, idle = 0, turned = 0, rounded = false, why: string | undefined;
+    const fresh = () => { best = Infinity; idle = turned = 0; rounded = false; };
+    const longWalk = async (to: Pos) => {
+      const ms = Math.min(LONG_MS, end - PACK_SECONDS * 1000 - now());
+      if (ms <= 0) return;
+      await hold(true);
+      const r = await h.walkTo(to, 2, ms);
+      if (!r.ok) why = r.reason;
+      note(`long walk ${r.ok ? 'ok' : r.reason}`);
+    };
+    /** Near enough to the stage place is for stage() to judge. */
+    const stuck = () => {
+      const p = last!.position;
+      if (dist(p, towards(outermost(from), from, short)) <= STAGE_NEAR) return;
+      reason = `broke off: did not get to the nest: stuck at ${Math.round(p.x)},${Math.round(p.y)}, no way towards the nest${why ? ` (${why})` : ''}`;
+    };
     for (let i = 0; i < 60 && nests.length; i++) {
       const c = await look();
       if (reason || tooBig(nests) || c.health! / c.maxHealth < GIVE_UP_BELOW) return;
@@ -589,22 +611,40 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       if (b && (b.distance <= COUNT_AT || d <= 2)) {
         if (!noCover && lures < MAX_LURES && n >= (lures ? LURE_UNTIL : CROWD_MEASURED + 1)) {
           noCover = !(await lure(from, ahead));
-          if (!noCover) continue;
+          if (!noCover) { fresh(); continue; }
         }
         if (!covered && hops < HOPS && ((n >= CROWD_MANY && b.distance <= CROWD_AT) || b.distance <= CROWD_NEAR)) {
           hops++;
           await meet(at, ahead);
+          fresh();
           continue;
         }
       }
       // A group drawn to is no longer needed once the crowd is thin: it goes along.
       if (lures && mine.length && mine.every((t) => dist(t, me) <= 15) && n < LURE_UNTIL) await takeUp(ahead, Infinity);
       if (d <= 2) return;
+      if (!farTried && d > FAR && !(b && b.distance <= COUNT_AT)) {
+        farTried = true;
+        await longWalk(towards(at, me, PRE));
+        continue;
+      }
+      if (d <= best - GAIN) { best = d; idle = turned = 0; rounded = false; }
       await hold(true);
       const sizing = worms().some((n) => !n.name && dist(n, me) < SIZE_SIGHT);
       const leg = sizing ? SHORT_LEG : b ? CROWD_LEG : LEG;
-      await h.walkTo(d <= leg ? at : towards(me, at, leg), 1, 8000);
+      if (idle < 2) {
+        const r = await h.walkTo(d <= leg ? at : towards(me, at, leg), 1, idle ? RETRY_MS : 8000);
+        if (!r.ok) why = r.reason;
+        idle++;
+      } else if (turned < TURNS.length) {
+        const r = await h.walkTo(towards(me, at, Math.min(leg, TURNED_LEG, d), TURNS[turned++]), 1, TURNED_MS, 1, false);
+        if (!r.ok) why = r.reason;
+      } else if (!rounded) {
+        rounded = true; // round whatever it is, over the known map
+        await longWalk(at);
+      } else return stuck();
     }
+    if (nests.length) stuck();
   };
   /** Waits at the post, shooting, until nothing is coming; false when too hurt to stay. */
   const calm = async (near: number, ms = STAGE_WAIT_MS) => {
@@ -642,29 +682,40 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     await h.walkTo(post, 1, 6000);
     await calm(12);
   };
-  /** The first group: loaded turrets out of worm reach, to take what charges and to fall back on. False when the ground takes none. */
-  const stage = async (at: Pos, ahead: Nest, home: Pos): Promise<boolean> => {
-    await h.walkTo(at, 1, 15_000);
+  /** The first group: loaded turrets out of worm reach, to take what charges and to fall back on. Says why when none stands:
+   *  the body did not get there, every spot was out of reach, or the ground refused. */
+  const stage = async (at: Pos, ahead: Nest, home: Pos): Promise<'stood' | 'away' | 'reach' | 'ground'> => {
+    const walked = await h.walkTo(at, 1, 15_000);
     await fend(12, 3000);
+    const here = (await look()).position;
+    if (dist(here, at) > STAGE_NEAR && !mine.some((t) => dist(t, at) <= 12)) {
+      if (!walked.ok) stageWhy ??= walked.reason;
+      return 'away';
+    }
+    let refused = 0, unreached = 0;
     const there = mine.filter((t) => dist(t, at) <= 12).length; // a group that came along with a crowd counts
     const k = Math.min((large ? LARGE_GROUP : 3) - there, await bag(TURRET) - (large ? 3 : 2)), a = Math.atan2(ahead.y - at.y, ahead.x - at.x);
     const before = mine.length;
     for (let i = 0; i < k; i++) {
       stopped();
       await guard();
-      if (tooBig(nests)) return true;
-      if (timeUp()) { reason = TIME_OVER; return true; }
-      if (last!.magazines + last!.spare <= GUN_RESERVE) { reason = 'broke off: out of spare magazines'; return true; }
+      if (tooBig(nests)) return 'stood';
+      if (timeUp()) { reason = TIME_OVER; return 'stood'; }
+      if (last!.magazines + last!.spare <= GUN_RESERVE) { reason = 'broke off: out of spare magazines'; return 'stood'; }
       const side = [0, 3, -3, 6, -6, 9][i], forward = i ? 2 : 3;
       const spot = { x: Math.round(at.x + Math.cos(a) * forward - Math.sin(a) * side), y: Math.round(at.y + Math.sin(a) * forward + Math.cos(a) * side) };
       await hold(false);
       const r = await h.place(TURRET, spot);
       note(`stage ${r.ok ? 'ok' : r.reason}`);
-      if (!r.ok) continue;
+      if (!r.ok) {
+        refused++;
+        if (/out of reach|cannot stand/.test(r.reason ?? '')) { unreached++; stageWhy = r.reason; }
+        continue;
+      }
       mine.push(r.entity?.position ?? spot);
       await load(mine[mine.length - 1], large ? GROUP_LOAD : PER_TURRET);
     }
-    if (k > 0 && mine.length === before && !there) return false;
+    if (k > 0 && mine.length === before && !there) return refused && unreached === refused ? 'reach' : 'ground';
     if (large) {
       note('group stands');
       if (lures) await calm(CROWD_NEAR); // what would come has been drawn off already
@@ -672,9 +723,10 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       for (const t of mine.slice(before)) { if ((await ammo()) <= LARGE_AMMO_MIN / 2) break; await hold(false); await load(t, 5); }
     } else await calm(Infinity);
     note('staged');
-    return true;
+    return 'stood';
   };
 
+  let stageWhy: string | undefined;
   const TIME_OVER = 'broke off: the time is over; call clear_nest again to go on with what is left';
   const timeUp = () => now() >= end - PACK_SECONDS * 1000;
   /** Where no turret goes down: shoot what is near and try other ground towards home; after a few such moves end the call. */
@@ -711,11 +763,21 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       await approach(start, large ? LARGE_STAGE_AT : STAGE_AT);
       if (!reason && nests.length && !tooBig(nests)) {
         const first = outermost(start);
-        let stood = false;
+        const failed: ('away' | 'reach' | 'ground')[] = [];
         for (const turn of SIDES) {
-          if (reason || (stood = await stage(towards(first, start, large ? LARGE_STAGE_AT : STAGE_AT, turn), first, start))) break;
+          if (reason) break;
+          const got = await stage(towards(first, start, large ? LARGE_STAGE_AT : STAGE_AT, turn), first, start);
+          if (got === 'stood') break;
+          failed.push(got);
         }
-        if (!stood) reason ||= 'broke off: the ground takes no turret on any of three sides of the nest (water, cliffs, trees or rocks in the way): it needs clear ground, or go at it from another place';
+        if (failed.length === SIDES.length) {
+          const p = last!.position, where = `${Math.round(p.x)},${Math.round(p.y)}`, said = stageWhy ? ` (${stageWhy})` : '';
+          const ground = failed.filter((f) => f === 'ground').length;
+          reason ||= ground === SIDES.length ? 'broke off: the ground takes no turret on any of three sides of the nest (water, cliffs, trees or rocks in the way): it needs clear ground, or go at it from another place'
+            : ground ? `broke off: the ground takes no turret on ${ground} of three sides of the nest, and the others could not be reached from ${where}${said}`
+            : failed.includes('reach') ? `broke off: every spot for the first turrets is out of reach from ${where}${said}`
+            : `broke off: did not get to a place for the first turrets: stopped at ${where}${said}`;
+        }
       }
       for (; !reason;) {
         c = await look();

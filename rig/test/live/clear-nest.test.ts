@@ -164,3 +164,25 @@ for (const [name, opts] of [['crowd', { distance: 80, spread: 40, biters: 90, me
     assert.equal(r.cleared, true, r.reason);
   });
 }
+
+/** A pocket like the one at a power plant: boilers north and south, inserters on the side of the nest, open behind. */
+const pocket = () => truth(`local s, x, y = P.surface, math.floor(P.position.x), math.floor(P.position.y)
+  for _, e in ipairs(s.find_entities_filtered{area = {{x - 8, y - 6}, {x + 8, y + 6}}}) do if e.type ~= 'character' then e.destroy() end end
+  for dx = -6, 3, 3 do for _, dy in ipairs{-3, 3} do s.create_entity{name = 'boiler', position = {x + dx + 1.5, y + dy}, direction = defines.direction.north, force = P.force} end end
+  for dy = -3, 3 do s.create_entity{name = 'inserter', position = {x + 4.5, y + dy + 0.5}, force = P.force} s.create_entity{name = 'transport-belt', position = {x + 3.5, y + dy + 0.5}, force = P.force} end
+  return true`);
+
+test('clear_nest: walled in by boilers and inserters, a lake between, the nest 150 tiles away', when('far'), async () => {
+  const at = await setup(truth, 2, 0, 6, 120, { distance: 150, biters: 0 });
+  await pocket();
+  await truth(`local x, y = math.floor(P.position.x), math.floor(P.position.y)
+    local tiles = {} for dx = 70, 82 do for dy = -20, 20 do tiles[#tiles+1] = {name = 'water', position = {x + dx, y + dy}} end end
+    P.surface.set_tiles(tiles) return true`);
+  const t0 = Date.now(), from = await me(), notes: string[] = [];
+  const r = await clearNest(p, { target: at, charted: await charted(at), maxSeconds: 240, note: (l) => notes.push(`${((Date.now() - t0) / 1000).toFixed(1)} ${l}`) });
+  const [nestsLeft, health] = await left();
+  console.log(notes.slice(0, 6).join('\n'));
+  console.log('far', JSON.stringify({ ...r, seconds: Math.round((Date.now() - t0) / 1000), truthLeft: nestsLeft, truthHealth: health, walked: Math.round(apart(from, await me())) }));
+  await truth(`for _, e in ipairs(P.surface.find_entities_filtered{position = P.position, radius = 220, name = {'boiler', 'inserter', 'transport-belt'}}) do e.destroy() end return true`);
+  assert.equal(r.cleared, true, r.reason);
+});

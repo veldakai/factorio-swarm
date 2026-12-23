@@ -554,3 +554,69 @@ test('drawing biters never goes farther from the post than the turrets are cover
   assert.ok(drawn > 0 && Math.max(...xs) - post > 30, JSON.stringify(xs));
   assert.ok(Math.max(...xs) - post <= REFUGE_REACH, JSON.stringify(xs));
 });
+
+/** A world where walking is up to the test: `reach` says where a walk ends. */
+function walls(reach: (from: { x: number; y: number }, to: { x: number; y: number }, long: boolean) => { x: number; y: number; reason?: string }, target = 300) {
+  const w = world([spawner(target)]);
+  const legs: { x: number; y: number; ms?: number }[] = [];
+  w.h.walkTo = async (to, _t, ms) => {
+    legs.push({ ...to, ms });
+    const at = reach({ ...w.me }, to, (ms ?? 0) > 15_000);
+    w.me.x = at.x; w.me.y = at.y;
+    return at.reason ? { ok: false, reason: at.reason } : { ok: true };
+  };
+  let t = 0;
+  return { ...w, legs, run: () => w.run({ target: { x: target, y: 0 }, now: () => (t += 100), maxSeconds: 400 }) };
+}
+
+test('far from the nest one long walk goes to a place short of it, then legs', async () => {
+  const w = walls((_f, to) => to);
+  const r = await w.run();
+  assert.equal(w.legs[0]!.x, 300 - 31 - 40);
+  assert.ok(w.legs[0]!.ms! > 15_000);
+  assert.ok(w.legs[1]!.x - w.legs[0]!.x <= 10);
+  assert.ok(w.placed.length > 0, r.reason);
+});
+
+test('a normal nest takes no long walk', async () => {
+  const w = walls((_f, to) => to, 100);
+  await w.run();
+  assert.deepEqual(w.legs.slice(0, 3).map((l) => [l.x, l.ms]), [[10, 8000], [20, 8000], [30, 8000]]);
+});
+
+test('walled in at home: it breaks off with where it is stuck and what stands there, and no turret is tried', async () => {
+  const w = walls((from) => ({ ...from, reason: 'walled in, no path: the ring round you is boiler at -1,0' }));
+  const r = await w.run();
+  assert.match(r.reason, /did not get to the nest: stuck at 0,0, no way towards the nest \(walled in.*boiler/);
+  assert.doesNotMatch(r.reason, /ground takes/);
+  assert.deepEqual(w.placed, []);
+  // two legs, four turned ones, one long walk (after the first long walk)
+  assert.equal(w.legs.length, 1 + 2 + 4 + 1);
+  assert.ok(w.legs.slice(1, -1).reduce((n, l) => n + l.ms!, 0) <= 22_000);
+});
+
+test('a lake between: the long walk goes round it', async () => {
+  // Straight legs stop at the shore (x = 40); only the long walk gets across.
+  const w = walls((from, to, long) => (!long && from.x <= 40 && to.x > 40 ? { x: 40, y: from.y, reason: 'no path' } : to), 90);
+  const r = await w.run();
+  assert.doesNotMatch(r.reason, /did not get/);
+  assert.ok(w.placed.length > 0, r.reason);
+});
+
+test('a leg that ends on a building is turned past it', async () => {
+  const w = walls((from, to) => (Math.abs(to.y) < 1 && to.x > 25 && to.x < 35 ? { ...from, reason: 'no path near the target (stone-furnace)' } : to), 100);
+  const r = await w.run();
+  assert.ok(w.legs.some((l) => Math.abs(l.y) > 1 && l.ms === 2500));
+  assert.doesNotMatch(r.reason, /did not get/);
+  assert.ok(w.placed.length > 0, r.reason);
+});
+
+test('a place that cannot be reached is not judged as ground, and out of reach is told apart', async () => {
+  const away = walls((from, to, long) => (from.x > 60 ? { ...from, reason: 'no path' } : { x: Math.min(to.x, 61), y: to.y }), 100);
+  // 8 tiles short of the stage place is near enough to judge, so the reason comes from the placing.
+  away.h.place = async () => ({ ok: false, reason: 'cannot stand anywhere to click 70, 0: water' });
+  assert.match((await away.run()).reason, /out of reach from 61,.*cannot stand/);
+  const far = walls((from, to) => (to.x === 69 || from.x >= 66 ? { x: 40, y: 0, reason: 'stuck' } : to), 100);
+  const r = await far.run();
+  assert.doesNotMatch(r.reason, /ground takes/);
+});
