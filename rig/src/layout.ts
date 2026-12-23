@@ -249,6 +249,23 @@ export function destinationRows(t: Tree): { rect: Rect; shown: boolean }[] | nul
   return descendants(t, win.i).filter((w) => w.cls === 'agui::TextButton' && ancestry(t, w.i).includes('agui::ListBox')).map((w) => ({ rect: w.rect, shown: shown(w) }));
 }
 
+/**
+ * The passenger's controls beside the remote view aboard a space platform: 'Drop to a planet' with the cross that takes the order back,
+ * and 'Travel to a platform' with its cross. Null when they are not on screen (on the ground).
+ */
+export function passengerButtons(t: Tree): { drop: Rect; cancelDrop: Rect; travel: Rect; cancelTravel: Rect } | null {
+  const part = t.widgets.find((w) => w.cls === 'RemoteViewGui');
+  const of = (cls: string) => (part ? descendants(t, part.i).filter((w) => w.cls === cls && shown(w)).sort((a, c) => a.rect.y - c.rect.y).map((w) => w.rect) : []);
+  const b = of('agui::TextButton'), x = of('IconButton');
+  return b.length === 2 && x.length === 2 ? { drop: b[0], cancelDrop: x[0], travel: b[1], cancelTravel: x[1] } : null;
+}
+/** The rows of the 'Select planet to drop to' list, top to bottom, with whether each can be clicked now; null when it is not open. */
+export function planetRows(t: Tree): { rect: Rect; shown: boolean }[] | null {
+  const win = dialog(t, (c) => c === 'DropToPlanetSelectionGui');
+  if (!win) return null;
+  return descendants(t, win.i).filter((w) => w.cls === 'agui::TextButton' && ancestry(t, w.i).includes('agui::ListBox')).map((w) => ({ rect: w.rect, shown: shown(w) }));
+}
+
 // ---------- space platform hub ----------
 
 export const HUB_COLUMNS = 10;

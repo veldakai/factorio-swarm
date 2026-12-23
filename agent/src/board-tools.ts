@@ -1,7 +1,7 @@
 // The board as the operator sees it: six tools, the guard that refuses world-changing calls inside areas claimed by others,
 // and the hook that puts the active claims and open tasks (and quoted messages) into the prompt.
 import { armReach } from '../../rig/src/build.ts';
-import { ToolRegistry, loose, withReason, type Effect, type Hands, type Tool, type ToolResult, type Schema } from './tools.ts';
+import { ToolRegistry, loose, withReason, type Effect, type Hands, type Tool, type ToolResult, type Schema, type ToolContext } from './tools.ts';
 import { listView } from './board-view.ts';
 import { Board, rectOf, type BoardEvent, type Claim, type Msg, type Rect, type TurretFact } from './board.ts';
 import type { Tracer } from './trace.ts';
@@ -14,6 +14,7 @@ import { rebuildTool } from './rebuild.ts';
 import { watchPlace } from './hands-guard.ts';
 import { ago, seenLying, SEEN_MS } from './seen-lying.ts';
 import { chestsWith, ownChests, teamChests } from './chests.ts';
+import { journeyOf } from './passenger-tool.ts';
 
 /**
  * What each tool does to the world, for tools that do not declare it themselves (Tool.effect in tools.ts wins). Deny by default:
@@ -394,7 +395,7 @@ export const BOARD_PROMPT = boardPrompt('norm');
 
 /** Everything one agent needs to use the board: the guarded registry with the board tools, and a hook for the prompt. */
 export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership): { tools: ToolRegistry; beforeStep: () => Promise<string | undefined> } {
-  const tools = guardTools(notesTurrets(sharesChests(refusingIdleWait(followsOrders(tellsMachines(reg, board, agent), board, agent), board, agent, gameTick), board, agent, gameTick), board, agent), board, agent);
+  const tools = guardTools(notesTurrets(sharesChests(refusingIdleWait(followsOrders(tellsMachines(travelsOnOrder(reg, board, agent), board, agent), board, agent), board, agent, gameTick), board, agent, gameTick), board, agent), board, agent);
   const rebuild = guardTools(new ToolRegistry().add(withReason(rebuildTool(board, agent))), board, agent).get('rebuild_losses')!; // it builds, so it is guarded too
   tools.add(rebuild, ...boardTools(board, agent, gameTick, own));
   let lastSummary = '', lastMessage = 0, lastMade = Date.now() - NEWS_MS;
@@ -415,6 +416,16 @@ export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTi
       return parts.length ? parts.join('\n') : undefined;
     },
   };
+}
+
+/** The same tools; the two that take the agent itself away learn from the board whether an order asks for it and whether the silo is free. */
+function travelsOnOrder(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {
+  const out = new ToolRegistry(), journey = journeyOf(board, agent);
+  for (const spec of reg.specs()) {
+    const tool = reg.get(spec.name)!;
+    out.add(/^(board_platform|drop_to_planet)$/.test(tool.name) ? { ...tool, run: (h, i, ctx) => tool.run(h, i, { ...ctx, journey } as ToolContext) } : tool);
+  }
+  return out;
 }
 
 type Filled = { x: number; y: number; moved: number };

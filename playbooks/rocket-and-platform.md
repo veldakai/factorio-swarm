@@ -1,6 +1,6 @@
 ---
 name: rocket-and-platform
-version: 13
+version: 14
 description: Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket and platform_build, the ship to Vulcanus as a ready layout, and what comes after.
 applies: starter-base-60, builder
 ---
@@ -63,4 +63,4 @@ A platform of its own, never one that makes packs (the tool refuses that and nam
 1. One starter pack, `launch_rocket` target "new". Then `dry_run` true: `make` is all to make on the ground (about 330 foundation, 300 firearm-magazine, spares), `loads` the 13 rockets in their order. Start the foundation early, it is 6600 steel-plate.
 2. `dry_run` false, again while `next` says so (3 calls of up to 45 s): all of it as ghosts, inserters with their filters. Do this before the first load.
 3. Send `loads` in order: each `cargo` goes into `launch_rocket` as it is. The hub builds by itself; after a load do what `next` says (the collectors want one more call once the floor stands).
-4. `line` says "finished" and `next` names no load: `platform_go`, playbook ship-flight.
+4. `line` says "finished" and `next` names no load: `platform_go`, playbook ship-flight. To travel yourself: the same playbook, section Travel yourself.

@@ -39,6 +39,7 @@ import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
 import { readPad } from './routines/pad-request.ts';
 import * as go from './routines/platform-go.ts';
+import { readPlanets, readSilos, readTrip, readWorn } from './routines/passenger.ts';
 import * as platformLook from './routines/platform-look.ts';
 
 export const CALL_MS = 10_000;
@@ -184,6 +185,14 @@ export const READS: SenseRead[] = [
   }),
   read('routines/platform-go.ts', 'readParts', (s) => go.readParts(hands(s)), () => 'only with the remote view on an own platform'),
   read('routines/platform-go.ts', 'readHover', (s) => go.readHover(hands(s)), () => 'only with the cursor on a thruster, tank or turret'),
+  read('routines/passenger.ts', 'readTrip', (s) => readTrip(hands(s))),
+  read('routines/passenger.ts', 'readWorn', (s) => readWorn(hands(s))),
+  read('routines/passenger.ts', 'readSilos', (s) => readSilos(hands(s))),
+  read('routines/passenger.ts', 'readPlanets', async (s) => {
+    const r = await readPlanets(hands(s), 'nauvis');
+    if (!r.names.includes('nauvis') || !r.spawn) throw new Error(`the planets read ${JSON.stringify(r)}`);
+    return r;
+  }),
   read('routines/launch-rocket.ts', 'readPlatforms', (s) => readPlatforms(hands(s))),
   read('routines/launch-rocket.ts', 'readPart', async (s) => {
     const r = await readPart(hands(s), 'rocket-part');

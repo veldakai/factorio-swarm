@@ -23,6 +23,8 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `launch_rocket` | 2 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
+| `board_platform` | 1 | working: the agent rides a rocket up to a platform in orbit, its bag goes into a chest (live tested, 2.1.28); see [board_platform](#board_platform) |
+| `drop_to_planet` | 1 | working: from a platform down to the planet it stands over, Nauvis and Vulcanus (live tested, 2.1.28); see [drop_to_planet](#drop_to_planet) |
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
 | `platform_build` | 4 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 1 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
@@ -916,7 +918,7 @@ rocket, so it refuses, also in `dry_run`: nothing is loaded or clicked. If the h
 | Two platforms of one name, or a list longer than shown | refused, nothing clicked |
 | A stop (chat, death) after the launch click | says the click was made: look at the platforms before launching again |
 | A stop (chat, death) before Create | nothing launched. The dialog keeps the keyboard in its name box, so `closeMap` presses Escape first |
-| Naming the platform, travelling, building on it | not done; the game's own name is kept |
+| Naming the platform, building on it | not done; the game's own name is kept. Travelling: [board_platform](#board_platform) |
 
 A silo works with the plain tools too: `place` (its middle; a character on the 9 x 9 tiles steps off), `insert_into` (also exact
 counts), `take_from` (also cargo), `open_entity` and `read_opened` (`rocket`: parts, parts needed, stage; role `cargo`).
@@ -1068,6 +1070,79 @@ Result: `sent`, what the hub still holds, its free slots, where the pods land an
 | Moving takes over 35 s, or no pod takes the full drop slots | the call ends and says what is left |
 | The drop slots are full already and stay so for 12 s | refused with nothing clicked; says to call again in about 2 minutes |
 | A stop or an alarm in the middle | what is in the drop slots goes down all the same; the answer says how much |
+
+## board_platform
+
+`boardPlatform` (`rig/src/routines/passenger.ts`, tool `board_platform`) takes the character itself from the ground up to a
+platform in orbit over the planet it stands on.
+
+| Input | Meaning |
+|---|---|
+| `platform` | its name |
+| `chest_x`, `chest_y` | the chest for everything carried, near the silo |
+| `dry_run` | only false travels; anything else makes all checks and moves nothing |
+
+An agent travels only on an open `NOW` order of its own (or one to all) that tells it to travel and names the platform, or a planet
+other than the one it stands on. One to build or load the ship is not enough. "Tells to travel": a clause of the order begins with
+`travel`, `fly to`, `fly with`, `go aboard`, `get aboard`, `go up`, `ride up`, `drop to`, `board <name>` or a tool's name (polite
+words such as `please` or `urgent` may come first). The text is not understood further. A look, and a call for a journey already
+under way, need no order.
+
+| What a passenger may carry (measured) | Fact |
+|---|---|
+| Worn armour (also with equipment in it), guns in the gun slots | stay on |
+| Ammunition in the weapon slots, anything in the bag (a spare armour or gun too), anything in the trash slots | the game does not open the list of platforms |
+
+Steps: the list of platforms and the own silos (map open; the silo nearest to the chest is used), the silo's window, then the bag and
+the weapon slots into the chest, the silo's window again, `Travel to space platform`, the platform's row, the flight. Everything
+is checked before anything is put away. The answer says what is worn, and `left_in_chest` where the things lie.
+
+| Measured (2.1.28) | Fact |
+|---|---|
+| Unlocked by | any planet discovery |
+| Flight | 36 s from the click until aboard (8 s on the pad, 20 s up, 8 s to the hub) |
+| Hub | a full hub takes a passenger all the same |
+| Aboard | the remote view on the platform is the only view: `close_map` does nothing |
+
+| Case | Behaviour |
+|---|---|
+| Not unlocked, no such platform here, no silo, no rocket ready, cargo in the rocket, something in the crafting queue or trash slots, no chest there | refused with the next step |
+| No order names the journey | refused with nothing done: ask a person in chat for the order |
+| Another agent of the team is boarding at the silo | refused before anything is put away. A lock beside the team's board keeps the silo from the first check until the call ends; one of a dead process does not count. A human, or `launch_rocket`, can still take the rocket meanwhile |
+| The chest is full | what fits lies in it; the answer names what is still carried and asks for another chest |
+| Ended before the rocket took the agent, with ammunition in the chest already | the answer says to take it back with `take_from` |
+| A stop (chat, death) while the rocket flies | the flight goes on: the answer says how long, and the same call waits for the arrival |
+| Aboard already | ok, says where the platform is |
+
+## drop_to_planet
+
+`dropToPlanet` (same file, tool `drop_to_planet`) takes the character from a platform down to the planet the platform stands over.
+
+| Input | Meaning |
+|---|---|
+| `planet` | its name |
+| `dry_run` | only false drops; anything else only looks, also whether an own silo stands down there. Without one there is no way back |
+
+It needs an open order to travel that names the planet or the platform, as [board_platform](#board_platform) does.
+
+It presses `Drop to a planet` beside the remote view and the planet's row, and returns when the character stands on the ground:
+planet, surface and position.
+
+| Measured (2.1.28) | Fact |
+|---|---|
+| Time | 19 s from the click to standing on the ground |
+| Place | near the spawn point |
+| List | every planet discovered, in the game's order. A planet the platform is not over may be chosen too: the drop then waits until it is |
+
+| Case | Behaviour |
+|---|---|
+| On the ground, or still in the rocket on the way up | refused, says where you are and how long it takes |
+| The platform flies | refused, says how far it is and the seconds at its speed now |
+| The platform stands over another planet | refused; the waiting drop of the game is not used |
+| No pod leaves within 15 s | the order is taken back with the cross beside the button |
+
+An agent can start aboard: there the view of the platform counts as the plain view (`Player.ready`). The way back from another planet
+needs a silo there.
 
 ## pad_request
 
