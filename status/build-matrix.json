@@ -333,7 +333,7 @@
           "title": "Walking finds the way round lakes and buildings",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "round 3: review 6e1fd42"
+          "note": "recall nests after restart; name long detours in walk_to"
         },
         {
           "id": "order-done",
