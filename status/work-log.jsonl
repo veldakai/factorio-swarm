@@ -1169,3 +1169,6 @@
 {"at":"2026-12-23T12:12:07.091Z","item":"subscription-model-2","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"login check before a reload stops agents, late usage events, fresh plan usage, billing explicit in evaluations"}
 {"at":"2026-12-23T12:32:45.755Z","item":"subscription-model-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 4fdd8be..c31f73c"}
 {"at":"2026-12-23T12:32:56.534Z","item":"stats-desync","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"reproducing the desync of production statistics on a fresh map"}
+{"at":"2026-12-23T13:04:52.549Z","item":"set-filter","phase":"build","agent":"swarm-engineer","model":"claude-opus-5-6","note":"set_filter tool, filters in looks, two small fixes"}
+{"at":"2026-12-23T13:04:53.370Z","item":"stats-desync","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing the production statistics desync fix"}
+{"at":"2026-12-23T13:17:29.735Z","item":"stats-desync-2","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"bind statistics read to the surface whose rows were seen"}

@@ -739,6 +739,13 @@
           "note": "reviewing 4fdd8be..c31f73c",
           "loadable": true,
           "loadableAt": "c31f73c9e3bb8b03b126e62014338f3c3185cfb4"
+        },
+        {
+          "id": "set-filter",
+          "title": "Agents can set filters on inserters and splitters",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "set_filter tool, filters in looks, two small fixes"
         }
       ]
     },
@@ -856,7 +863,16 @@
           "title": "Reading production statistics never desyncs a client",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reproducing the desync of production statistics on a fresh map"
+          "note": "reviewing the production statistics desync fix",
+          "loadable": true,
+          "loadableAt": "9a8b104b5232e9cb986a79427ced2840e4356e85"
+        },
+        {
+          "id": "stats-desync-2",
+          "title": "Production look bound to the surface it saw",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "bind statistics read to the surface whose rows were seen"
         }
       ]
     },
