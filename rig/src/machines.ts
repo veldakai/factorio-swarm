@@ -17,6 +17,8 @@ export type Opened = {
   progress: number | null; // crafting progress 0..1 of the current craft
   /** Rocket silos only: the two bars under 'Rocket progress' and what the silo is doing with its rocket (defines.rocket_silo_status name). */
   rocket?: { parts: number; parts_needed: number; stage: string };
+  /** Chests with the red X set only: how many slots stay open (the first ones). */
+  limit?: number;
   /** By role: contents (chests), fuel, input, output, modules, burnt, trash, dump, cargo (the rocket's, in a silo). Only roles the entity has. */
   inventories: Record<string, Slots>;
 };
@@ -61,6 +63,11 @@ if e.type == 'furnace' or e.type == 'assembling-machine' or e.type == 'rocket-si
   end
   progress = e.crafting_progress
 end
+local limit
+if e.type == 'container' or e.type == 'logistic-container' then
+  local c = e.get_inventory(defines.inventory.chest)
+  if c and c.supports_bar() and c.get_bar() <= #c then limit = c.get_bar() - 1 end
+end
 local rocket
 if e.type == 'rocket-silo' then
   local stage
@@ -70,7 +77,7 @@ end
 local st
 for k, v in pairs(defines.entity_status) do if v == e.status then st = k end end
 return helpers.table_to_json{name = e.name, type = e.type, position = e.position, status = st or 'normal',
-  recipe = recipe or '\\0', progress = progress or '\\0', rocket = rocket, inventories = inv}`;
+  recipe = recipe or '\\0', progress = progress or '\\0', rocket = rocket, limit = limit, inventories = inv}`;
 
 /** What the open entity GUI shows, or null when no entity GUI is open. */
 export async function readOpened(b: Bridge, player: string): Promise<Opened | null> {

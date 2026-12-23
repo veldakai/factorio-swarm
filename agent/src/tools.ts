@@ -56,6 +56,7 @@ import { beltLine, beltStakes, lineText, stakesText, type BeltChange, type BeltL
 import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
 import { nearTarget } from './near.ts';
+import { limitChestTool } from './limit-tool.ts';
 import { reaching, wormText } from '../../rig/src/danger.ts';
 import { noteWorms } from '../../rig/src/refuge.ts';
 
@@ -351,7 +352,7 @@ function facing(type: string, n: number | undefined): { direction?: string; carr
 }
 
 function hoveredOut(v: Hovered): Record<string, unknown> {
-  const out: Record<string, unknown> = { name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, ...(v.marked ? { marked_for_deconstruction: true } : {}), health: v.health, amount: v.amount, ...(v.type === 'mining-drill' && v.drop_target ? { drops_on: { name: v.drop_target.name, ...pos(v.drop_target.position) } } : {}) };
+  const out: Record<string, unknown> = { name: v.name, type: v.type, position: pos(v.position), ...facing(v.type, v.direction), status: v.status, ...(v.marked ? { marked_for_deconstruction: true } : {}), ...(v.limit === undefined ? {} : { limit_open_slots: v.limit }), health: v.health, amount: v.amount, ...(v.type === 'mining-drill' && v.drop_target ? { drops_on: { name: v.drop_target.name, ...pos(v.drop_target.position) } } : {}) };
   for (const k of ['contents', 'fuel', 'ammo'] as const) {
     const l = v[k];
     if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }
@@ -1592,7 +1593,7 @@ function openedOut(o: Opened): Record<string, unknown> {
     const f = first(s.items, 30);
     inventories[role] = { size: s.size, items: f.list, ...(f.omitted ? { omitted: f.omitted } : {}) };
   }
-  return { name: o.name, type: o.type, position: pos(o.position), status: o.status, recipe: o.recipe, progress: o.progress, ...(o.rocket ? { rocket: o.rocket } : {}), inventories };
+  return { name: o.name, type: o.type, position: pos(o.position), status: o.status, recipe: o.recipe, progress: o.progress, ...(o.limit === undefined ? {} : { limit_open_slots: o.limit }), ...(o.rocket ? { rocket: o.rocket } : {}), inventories };
 }
 
 export const openEntity: Tool = changing({
@@ -2245,7 +2246,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(fromSafeSide(buildGhostsTool(buildPlanTool(opts.interrupted)))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui,
-    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(fromSafeSide(insertInto), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
+    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(fromSafeSide(insertInto), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted), withReason(keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS))),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds), finishTask,
     lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)),
   ].map(nearTarget).map(told));

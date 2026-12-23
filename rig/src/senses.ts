@@ -375,6 +375,8 @@ export type Hovered = {
   fluid_connections?: { flow: string; fluid?: string; pipe_tile: Pos; joined?: string }[];
   /** Inserters: what stands where the arrows point (the tile it takes from and the one it puts into); no name means empty ground. */
   ends?: { pickup: InserterEnd; drop: InserterEnd };
+  /** Chests with the red X set only: how many slots stay open. */
+  limit?: number;
 };
 
 export type InserterEnd = { position: Pos; name?: string; type?: string; ghost?: true };
@@ -384,7 +386,7 @@ local e = P.selected
 if not e then return '{}' end
 local t = e.type
 local function items(inv) if inv and #inv > 0 and not inv.is_empty() then return inv.get_contents() end end
-local contents, ammo, drop, mining
+local contents, ammo, drop, mining, limit
 if t == 'mining-drill' then
   -- drop_target only fills in once the drill has put out its first piece; the arrow points at the entity on the drop position either way
   local d, m, dp = e.drop_target, e.mining_target, e.drop_position
@@ -397,7 +399,9 @@ if t == 'mining-drill' then
   if m then mining = {name = m.name, position = m.position} end
 end
 if t == 'container' or t == 'logistic-container' or t == 'linked-container' then
-  contents = items(e.get_inventory(defines.inventory.chest))
+  local c = e.get_inventory(defines.inventory.chest)
+  contents = items(c)
+  if t ~= 'linked-container' and c and c.supports_bar() and c.get_bar() <= #c then limit = c.get_bar() - 1 end
 elseif t == 'assembling-machine' or t == 'furnace' or t == 'rocket-silo' then
   local m, order = {}, {}
   for _, inv in ipairs{e.get_inventory(defines.inventory.crafter_input) or false, e.get_inventory(defines.inventory.crafter_output) or false,
@@ -494,7 +498,7 @@ return J{fluid = fluid, fluid_connections = ports, name = e.name, type = t, posi
   underground = t == 'underground-belt' and e.belt_to_ground_type or nil,
   health = e.health and {now = e.health, max = e.max_health} or nil,
   amount = t == 'resource' and e.amount or nil,
-  ends = ends, contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
+  ends = ends, limit = limit, contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
 
 /** The entity under this player's cursor with what the hover panel shows, or null. */
 export async function hovered(b: Bridge, player: string): Promise<Hovered | null> {
