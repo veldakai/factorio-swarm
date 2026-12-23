@@ -255,3 +255,14 @@ test('a model outage is no try of the order', async () => {
   await d.run;
   assert.ok(asked >= 8, `${asked} order tasks`);
 });
+
+test('"not blocked, but nothing placed" or "nothing built" leaves the order open', async () => {
+  for (const reason of ['not blocked, but no iron so nothing placed', 'no iron, nothing built', 'nothing was placed']) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-'));
+    const b = new Board(dir);
+    const p = (await b.addPlan('human:lead', 'NOW a1: build a furnace') as { plan: { id: string } }).plan;
+    await b.orderTaskEnded(p.id, 'a1', { status: 'done', reason });
+    assert.equal((await b.orders('a1')).length, 1, reason);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

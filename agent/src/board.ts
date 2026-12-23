@@ -152,7 +152,7 @@ const planLine = (p: Plan): string => `${p.id} from ${p.by.replace(HUMAN_PREFIX,
 /** Done words that use a word of NOT_DONE: what was not needed, or what held it up and no longer does. Taken out before the test. */
 const RESOLVED = /\b(did|do|does)(n['’]t| not) (need|have) to\b|\b(no longer|not|nothing (is|was)|(is|are|was)n['’]t) (waiting|blocked|stuck)\b|\b(removed|cleared|moved|replaced|picked up)\b[^.;,]*?\b(that|which) (had |was )?(been )?blocked\b/gi;
 /** A reason that says an order, or part of it, is still to do. */
-const NOT_DONE = /\b(not (yet|all|every)|not (been )?(started|done|finished|built|placed|complete|completed|carried out)|(did|do|does|could|was|were|is|are|has|have|had)(n['’]t| not)|can(not|['’]t)|unable|failed to|ran out|partly|partially|only \d+ of|(?<!\b(no|none|nothing|0) (\w+ )?)remain(s|ing)?|left to (do|build|place|swap|craft)|blocked|wait(s|ing)?|still (needs?|missing|to do)|half[- ](built|done|finished|placed))\b/i;
+const NOT_DONE = /\b(not (yet|all|every)|not (been )?(started|done|finished|built|placed|complete|completed|carried out)|(did|do|does|could|was|were|is|are|has|have|had)(n['’]t| not)|can(not|['’]t)|unable|failed to|ran out|partly|partially|only \d+ of|(?<!\b(no|none|nothing|0) (\w+ )?)remain(s|ing)?|left to (do|build|place|swap|craft)|blocked|wait(s|ing)?|still (needs?|missing|to do)|half[- ](built|done|finished|placed)|nothing ((was|has been|got|is) )?(placed|built))\b/i;
 const MAX_NOTES = 3;
 /** A plan as a human reads it, with the agents' reports on it. */
 export const planText = (p: Plan): string => [`${p.id} ${p.by.replace(HUMAN_PREFIX, '')}: ${p.text}`,
