@@ -221,7 +221,7 @@ live board and simulated; not tried in a game. Code: `alone` and `strain` in `ag
 | Nobody is called | Only turrets or walls are hit, at most one turret, nothing has fallen, and at least 4 loaded turrets stand within 15 tiles of the one hit |
 | Loaded | At least 5 magazines by the last look or filling, which is at most 20 minutes old, less 10 for each attack there since. The board keeps notes of 600 turrets |
 | An agent is called at once when | A turret or another building falls. The turret hit was last seen with fewer than 5 magazines. A second turret is hit. More than 15 enemies were seen there (40 with 8 loaded turrets). An agent there sees worms or nests and nothing that moves. The damage goes on for 60 s, pauses under 2 minutes counted |
-| Who | The agent of the zone; without zones the nearest |
+| Who | The nearest; with zones on, the agent of the zone |
 | After it | Refilling and repairing is offered to one agent for when its work allows. It interrupts nothing |
 | Not known | An alert does not tell how healthy a turret is, nor what shoots at it. Those two are read from the signs above |
 | Fewer than 4 loaded turrets, or something else hit | The rules of [agent-runtime.md](agent-runtime.md) (**Attack notice**) |
@@ -258,14 +258,46 @@ hit on):
 | 4 | This rule only | 305 | 30 | 24084 | 51 s | 939 s | 4143 s |
 | 4 | Both | 308 | 32 | 24619 | 54 s | 1111 s | 4245 s |
 
+Zones have to be asked for with `--zones`; the rows with zones are from before the switch. With zones
+off, seeds 1 to 14, 4 agents, 238 places in need of somebody:
+
+| Orders | Code | Calls | to places that held | Tiles walked | Longest wait | Total wait | Work lost |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| None | Without this rule | 1628 | 261 | 127267 | 52 s | 4380 s | 21935 s |
+| None | With it | 1451 | 138 | 110314 | 51 s | 4255 s | 19105 s |
+| Each agent an alarm area (`--areas 4`) | Areas not known to the code, without this rule | 1580 | 264 | 120406 | 65 s | 4195 s | 20985 s |
+| The same | [Areas](#orders-that-name-where-alarms-count) and this rule | 853 | 126 | 58514 | 55 s | 4040 s | 11462 s |
+| Two of the four an alarm area (`--areas 2`) | Areas not known to the code, without this rule | 1699 | 276 | 133111 | 56 s | 4196 s | 23174 s |
+| The same | Areas and this rule | 1233 | 136 | 89369 | 59 s | 4336 s | 16662 s |
+
 So the rule saves calls, and zones make places wait longer. With `--steady` (each agent works in
 one part of the base) the order is the same.
 
+## Orders that name where alarms count
+
+`./swarm play order --name S kit "guard the west" --alarms -150,100,-40,200` keeps kit from alarms
+elsewhere. Several areas are separated by `;` (then quote the list). It works with zones on or off.
+Unit tested and simulated, not tried in a game. Code: `barred` in `agent/src/board.ts`.
+
+| What | Rule |
+| --- | --- |
+| Inside | The attack, or anything hit in it, lies in one of the areas: the usual rules |
+| Outside | The agent is not called, also not for a large attack or a call for help; others go by the usual rules, however far. With nothing fallen and nobody else free, nobody goes |
+| Except | Something has fallen there and no other agent is free (alive, armed, not fighting or called elsewhere, not under an `URGENT` order, or called there and in time). Then it is called and stays called. When all have such areas, one goes, and the next if it does not get there in time |
+| Itself hit | An alarm for a character within 40 tiles of the agent calls it anywhere |
+| How long | While the order is open for its agent: not after it is reported, replaced or removed. It is kept on the board, also over a reload. With several such orders open the areas of all count |
+| Shown | To the agent as one line in the text of its turn; to you by `swarm play orders` |
+
 ## Zones on a wide base
 
-On a base wider than 250 tiles with two or more agents, each agent looks after its own area, so
-that several attacks at once do not send everybody to and fro. Unit tested and simulated, not
-tried in a game. A smaller base or one agent: no zones, everything as above. Code:
+Off by default: `./swarm play zone --name S on` switches zones on, `off` switches them off, and the
+switch survives a reload. While they are off nothing is computed, and zones still on the board,
+also those the owner set, count for nothing: every agent answers everywhere. In the simulation
+above they make places wait longer.
+
+Switched on, on a base wider than 250 tiles with two or more agents, each agent looks after its
+own area, so that several attacks at once do not send everybody to and fro. Unit tested and
+simulated, not tried in a game. A smaller base or one agent: no zones, everything as above. Code:
 `agent/src/zones.ts` (geometry), `agent/src/board.ts` (who is called).
 
 | What | How |
@@ -280,7 +312,7 @@ tried in a game. A smaller base or one agent: no zones, everything as above. Cod
 | Who was called stays | Until the attack is over (no damage and no enemy for 10 s, or seen quiet with no new damage for 5 s) or its own zone is attacked: also when it sees no enemy for a while and the damage goes on, or when the zone's agent can answer again. If it walks off meanwhile, or comes free after an attack at home, it hears the call again |
 | Work | Refilling after an attack and loading turrets: each agent in its own zone. Lost buildings: the zone's agent first, anybody after 10 minutes. Fuel rounds go to the nearest agent, as before |
 | The agent sees | One line on the board text of its turn: `Your zone: x < -161. ...`. It forbids nothing: an agent may still help |
-| The owner sets them | `./swarm play zone --name S kit "x -150..-40, y > 100"`; `kit off` takes it back, also for an agent that has left the session; without an agent it shows them, as `swarm play status` does. A set zone wins until removed, on a small base too; agents without one share the rest |
+| The owner sets them | `./swarm play zone --name S kit "x -150..-40, y > 100"`; `kit off` takes it back, also for an agent that has left the session; without an agent it shows them, as `swarm play status` does. A set zone wins until removed, on a small base too; agents without one share the rest. While zones are off, setting one is refused |
 
 With zones these rules of [agent-runtime.md](agent-runtime.md) (**Attack notice**) give way, so that
 agents stay near their work: the second agent for a thin place, the next nearest when nobody

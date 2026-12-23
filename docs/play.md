@@ -266,11 +266,12 @@ after logging in again: `./swarm play stop`, then `./swarm play start` with the 
 
 | Command | What |
 |---|---|
-| `./swarm play order --name S AGENT TEXT [TEXT ...]` | `NOW AGENT: TEXT` orders, worked in the order given; replaces the agent's open ones (`--add` keeps them). A text that begins with `URGENT` keeps the agent from far attacks ([team.md](team.md)). One order per job: up to 900 characters, line breaks allowed; lists show the first line. A longer text (the error names its length), or more than 14 open orders, changes nothing |
+| `./swarm play order --name S AGENT TEXT [TEXT ...]` | `NOW AGENT: TEXT` orders, worked in the order given; replaces the agent's open ones (`--add` keeps them). `--alarms X1,Y1,X2,Y2` (several with `;`): while the order lasts, alarms call the agent only there ([team.md](team.md#orders-that-name-where-alarms-count)). A text that begins with `URGENT` keeps the agent from far attacks ([team.md](team.md)). One order per job: up to 900 characters, line breaks allowed; lists show the first line. A longer text (the error names its length), or more than 14 open orders, changes nothing |
 | `./swarm play order --name S --draw TEXT [TEXT ...]` | A drawing or plan without an agent |
 | `./swarm play orders --name S` | Open orders per agent: id, age, status, reports |
 | `./swarm play unorder --name S ID` | Removes one |
-| `./swarm play zone --name S [AGENT "x -150..-40, y > 100" \| AGENT off]` | The area an agent looks after ([team.md](team.md#zones-on-a-wide-base)); without an agent, shows them |
+| `./swarm play zone --name S on\|off` | Switches zones on or off: each agent looks after its own area of a wide base ([team.md](team.md#zones-on-a-wide-base)). Off by default |
+| `./swarm play zone --name S [AGENT "x -150..-40, y > 100" \| AGENT off]` | Sets or takes back the area of one agent, only while zones are on; without an agent, shows the switch and the zones |
 | `./swarm work loadable ITEM yes\|no` | The reviewer's mark. It covers what main holds at that time, not later fixes |
 | `./swarm play candidate --name S [--without ITEM ...] [--allow BRANCH ...]` | Builds main minus the uncleared items, runs `tsc` and the unit tests, prints what is new, what was left out and the hash. A failed run leaves no hash to load |
 | `./swarm play reload --name S --to HASH` | Moves the session's worktree to that candidate and reloads. Only the hash the last `candidate` passed. A failed reload puts the worktree back before agents restart |

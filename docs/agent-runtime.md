@@ -198,14 +198,17 @@ ammunition in its gun, by what agents write there, a tie going by name. Those no
 line naming who answers. Numbers are in `agent/src/board.ts`; none is measured. Unit tested and
 replayed from recorded attacks, not tried in a game.
 
-On a base wider than 250 tiles each agent has a zone, and this table picks only among the agents its
-zone rules allow: see **Zones on a wide base** in [team.md](team.md).
+Two things narrow the choice in this table. An order can name the areas in which alarms call its
+agent ([team.md](team.md#orders-that-name-where-alarms-count)). And when the owner has switched
+zones on, each agent of a wide base answers its own area first
+([team.md](team.md#zones-on-a-wide-base)); they are off by default.
 
 | What is known | Who goes |
 |---|---|
 | A lone turret: known to the team, no turret within 25 tiles and nothing else of ours within 45 | Nobody; one line to the team writes it off, not repeated for the place within 10 minutes |
 | Nothing that works within 25 tiles of the place or of any hit, nor within 45 of a turret there (only turrets, walls, belts, small poles, empty chests, furnaces not seen working for 30 minutes), and no human order | Nobody; one line per place; lost defences with nothing working within 25 tiles of them are not listed or rebuilt. A later hit on or beside something that works calls the nearest at once |
 | An outpost: something works there, under 8 such things and no power, lab or silo | The nearest and at most one helper, unless a character is hit, the answerer died or someone asked for help |
+| Only turrets or walls hit, at most one turret, nothing fallen, and 4 or more turrets with at least 5 magazines within 15 tiles of the one hit | Nobody, until something falls or the turrets are strained; then an agent at once ([team.md](team.md#turrets-that-need-nobody)) |
 | Held block: 8 or more turrets within 15 tiles of the attack and of each machine hit, each seen with 10 or more magazines in the last 20 minutes; no turret or machine destroyed, nobody asked for help or died, damage not coming for 60 s (counted across pauses under 2 minutes). A destroyed turret stops counting until it is seen or filled again, and one noted empty and never loaded ends no hold and does not count as the base breaking; turrets are noted at their centre, one note each; turrets are noted on the board after every tool call that filled or saw them | Only an agent within 60 tiles, else nobody and nothing is interrupted. No defender is posted. Afterwards one agent is offered to refill it, as ordinary work. When the hold ends, a core place gets its defender |
 | Strong place: 4 or more loaded turrets (looked at in the last 10 minutes), under 2 turrets and no machine destroyed | One agent without a `NOW` order. With nothing destroyed only one within 120 tiles, else nobody |
 | 2 or 3 loaded turrets, at most 15 enemies, no machine in the place, nothing but belts, pipes and poles destroyed | Nobody hurries; the nearest repairs there after the fight |
@@ -245,7 +248,8 @@ first takes some from a chest that adds at most
   firing alone do not count), plus the walk beyond 100 tiles at 8 tiles a second. The 45 s cover
   a long tool call that delays the notice (35 s seen).
 - **Over**: seen quiet, or for 10 s no new damage, no loss, no damage alert still listed and no
-  enemy on a screen there. A called agent that was never within 40 tiles of the place (a death
+  enemy on a screen there. Who first sees the alarm after that reads "is over; keep on with your
+  work" and is not called. A called agent that was never within 40 tiles of the place (a death
   starts this anew) is told "the attack is over" once; that ends a wait or a running tool. The line names where the agent was when called.
   A `fight` still on its way there ends with ok and "attack over: nothing left to fight here", its health, magazines and the turrets lost there. It goes on while an enemy is on the screen, health falls, damage there is under 10 s old or still listed, or a newer call to another attack may be what it is for.
 - A lone belt, pipe or pole lost at one place does not make it part of a breaking elsewhere.

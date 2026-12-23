@@ -1,8 +1,10 @@
 // One hour of attacks on the places of a live map, played by scripted agents against a real Board and attackWatch: how often agents are called
 // off their work, how far they walk, and how long places that need somebody wait. No game and no model. Run it with
-//   node agent/test/sim/alarms.ts [--seeds 1,2,3] [--agents 3,4] [--minutes 60] [--at "kit:-76,170;mira:77,60"] [--steady] [--orders] [--tree DIR,DIR]
+//   node agent/test/sim/alarms.ts [--seeds 1,2,3] [--agents 3,4] [--minutes 60] [--at "kit:-76,170;mira:77,60"] [--steady] [--orders] [--areas N] [--zones] [--tree DIR,DIR]
 // --tree: other checkouts of this repository (git archive, git worktree) whose board.ts and fight-tool.ts are played against the same attacks.
 // --steady: each agent's work places lie within 100 tiles of its first one, not all over the base. --orders: each has an open order.
+// --areas N: the places are shared out, and the first N agents work in their share and hold an order whose alarm areas (swarm play order --alarms)
+// are the box round it; a tree that does not know such areas gets the same order without them. --zones: zones switched on, where the tree has the switch.
 // The attacks are drawn with the counts in places.json; the same seed gives every tree the same attacks, work places and start positions.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,6 +13,8 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import type { Alert, Combat } from '../../../rig/src/combat.ts';
 import { rngOf, type Rng } from '../unit/sim.ts';
+import type { Rect } from '../../src/board.ts';
+import { divide } from '../../src/zones.ts';
 
 type Pos = { x: number; y: number };
 type Kind = 'held' | 'one' | 'need';
@@ -19,6 +23,8 @@ const MAP = JSON.parse(fs.readFileSync(new URL('./places.json', import.meta.url)
 const NAMES = ['juno', 'kit', 'mira', 'nova', 'otto', 'pax'];
 const WALK = 8, SEES = 30, STOP = 12; // tiles a second; an enemy this near is on the screen; how near the fight goes
 const LISTED_S = { entity_under_attack: 9, entity_destroyed: 28 }; // how long the game keeps an alert (snapshots of the live board)
+/** An agent's alarm area reaches this far round the places of its share. */
+const ROUND_TILES = 40;
 const GIVES_UP_S = 180, FALLS_EVERY_S = 15, ROUND_S = 600, SITE_S = 360;
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -42,7 +48,7 @@ function draw(r: Rng, seconds: number): Raid[] {
 
 export type Result = { calls: number; /** To places where nothing fell, one thing fell, somebody was needed. */ to: Record<Kind, number>; tiles: number; needing: number; longest: number; total: number; /** The same from the first loss on. */ sinceLoss: number; unanswered: number; fallen: number; lostWork: number };
 
-async function play(tree: string, seed: string, agents: number, seconds: number, at: Record<string, Pos>, o: { orders: boolean; steady: boolean }): Promise<Result> {
+async function play(tree: string, seed: string, agents: number, seconds: number, at: Record<string, Pos>, o: { orders: boolean; steady: boolean; areas: number; zones: boolean }): Promise<Result> {
   const load = (f: string) => import(pathToFileURL(path.join(tree, f)).href);
   const { Board } = await load('agent/src/board.ts') as typeof import('../../src/board.ts');
   const { attackWatch, standingOf } = await load('agent/src/fight-tool.ts') as typeof import('../../src/fight-tool.ts');
@@ -50,7 +56,18 @@ async function play(tree: string, seed: string, agents: number, seconds: number,
   // everything random is drawn before the play, so that every tree meets the same
   const r = rngOf('alarms ' + seed), raids = draw(r, seconds), names = NAMES.slice(0, agents);
   const spots = MAP.works.map((w) => { const [x, y] = w.split('@')[1]!.split(',').map(Number); return { x: x!, y: y! }; });
+  const inside = (q: Rect, p: Pos) => p.x >= q.x1 && p.x <= q.x2 && p.y >= q.y1 && p.y <= q.y2, area: Record<string, Rect> = {};
+  if (o.areas) {
+    const mid = (k: 'x' | 'y') => MAP.places.reduce((s, p) => s + p[k], 0) / MAP.places.length;
+    for (const z of divide(MAP.places.map((p) => ({ x: p.x, y: p.y, weight: 1 })), names.map((agent) => ({ agent, ...(at[agent] ?? { x: mid('x'), y: mid('y') }) }))).slice(0, agents)) {
+      if (names.indexOf(z.agent) >= o.areas) continue;
+      const mine = MAP.places.filter((p) => inside(z.rect, p)), xs = mine.map((p) => p.x), ys = mine.map((p) => p.y);
+      area[z.agent] = { x1: Math.min(...xs) - ROUND_TILES, y1: Math.min(...ys) - ROUND_TILES, x2: Math.max(...xs) + ROUND_TILES, y2: Math.max(...ys) + ROUND_TILES };
+    }
+  }
   const sites = names.map((n) => {
+    const own = spots.filter((s) => area[n] && inside(area[n]!, s)); // an agent with an area works in it
+    if (own.length) return Array.from({ length: Math.ceil(seconds / SITE_S) + 1 }, () => pick(r, own));
     const first = at[n] ?? pick(r, spots), near = spots.filter((s) => dist(s, first) <= 100), from = o.steady && near.length ? near : spots;
     return [first, ...Array.from({ length: Math.ceil(seconds / SITE_S) }, () => pick(r, from))];
   });
@@ -64,7 +81,8 @@ async function play(tree: string, seed: string, agents: number, seconds: number,
     const b = new Board(dir, { now: () => clock.t });
     const look = (i: number, n: number) => b.turretLooks(names[i % agents]!, MAP.places[i]!.turrets.map(([x, y]) => ({ x, y, ammo: looks[i]!.ammo[n]!, tick: clock.tick })));
     for (const i of MAP.places.keys()) await look(i, 0);
-    if (o.orders) for (const n of names) await b.postHuman('human:lead', n, ['keep the factory running']);
+    if (o.zones) await b.switchZones?.(true);
+    for (const n of names) if (o.orders || area[n]) await b.postHuman('human:lead', n, ['keep the factory running'], false, area[n] ? [area[n]!] : []);
     for (let i = 0; i < 24; i++) { clock.t += 5000; clock.tick += 300; for (const n of names) await b.standing(n, { ...pos[n]!, alive: true, armed: true, foes: false }); }
 
     const res: Result = { calls: 0, to: { held: 0, one: 0, need: 0 }, tiles: 0, needing: 0, longest: 0, total: 0, sinceLoss: 0, unanswered: 0, fallen: 0, lostWork: 0 };
@@ -118,13 +136,13 @@ async function play(tree: string, seed: string, agents: number, seconds: number,
 }
 
 if (import.meta.main) {
-  const { values: v } = parseArgs({ options: { seeds: { type: 'string', default: '1,2,3' }, agents: { type: 'string', default: '3,4' }, minutes: { type: 'string', default: '60' }, at: { type: 'string', default: '' }, orders: { type: 'boolean', default: false }, steady: { type: 'boolean', default: false }, tree: { type: 'string' } } });
+  const { values: v } = parseArgs({ options: { seeds: { type: 'string', default: '1,2,3' }, agents: { type: 'string', default: '3,4' }, minutes: { type: 'string', default: '60' }, at: { type: 'string', default: '' }, orders: { type: 'boolean', default: false }, steady: { type: 'boolean', default: false }, areas: { type: 'string', default: '0' }, zones: { type: 'boolean', default: false }, tree: { type: 'string' } } });
   const here = path.resolve(import.meta.dirname, '../../..'), trees = [here, ...(v.tree?.split(',') ?? []).map((t) => path.resolve(t))], minutes = Number(v.minutes);
   const at = Object.fromEntries(v.at.split(';').filter(Boolean).map((s) => { const m = /^([\w-]+):(-?\d+),(-?\d+)$/.exec(s.trim()); if (!m) throw new Error(`--at takes "name:x,y;name:x,y", not ${s}`); return [m[1]!, { x: Number(m[2]), y: Number(m[3]) }]; }));
   if (!(minutes > 0)) throw new Error('--minutes takes a number');
   console.log('| Agents | Seed | Code | Calls | to held / one fell / in need | Tiles walked to alarms | Places in need | Longest wait s | Total wait s | after the first loss | Never cleared | Turrets fallen | Work lost s |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const n of v.agents.split(',').map(Number)) for (const seed of v.seeds.split(',')) for (const tree of trees) {
-    const r = await play(tree, seed, n, minutes * 60, at, { orders: v.orders, steady: v.steady });
+    const r = await play(tree, seed, n, minutes * 60, at, { orders: v.orders, steady: v.steady, areas: Number(v.areas), zones: v.zones });
     console.log(`| ${n} | ${seed} | ${tree === here ? 'this tree' : path.basename(tree)} | ${[r.calls, `${r.to.held} / ${r.to.one} / ${r.to.need}`, Math.round(r.tiles), r.needing, r.longest, r.total, r.sinceLoss, r.unanswered, r.fallen, r.lostWork].join(' | ')} |`);
   }
 }
