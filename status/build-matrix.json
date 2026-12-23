@@ -882,7 +882,7 @@
         {
           "id": "test-gate",
           "title": "Full test runs of parallel builders queue up instead of slowing each other down",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "bound the test queue: wait limit, slot expiry, empty run fails, signals end the child group"
         }
