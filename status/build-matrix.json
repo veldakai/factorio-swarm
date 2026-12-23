@@ -501,14 +501,14 @@
           "title": "Belt-fed boiler looks: rare, shared, on signs",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 51ff00e"
+          "note": "power look at a pole replaces waiting 30 min for a silent run-out"
         },
         {
           "id": "insert-exact",
           "title": "insert_into with a count into a fuel slot works at once",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reproduce and fix slow exact-count insert"
+          "note": "empty-cell overflow and fuel deadline start in insert"
         },
         {
           "id": "order-switch",
