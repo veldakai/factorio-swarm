@@ -44,6 +44,8 @@ import { upkeepHandsOf } from './upkeep.ts';
 import type { GuardedHands } from './hands-guard.ts';
 import { powerLine, withPower } from './power-feedback.ts';
 import { lookThreats, recallNests } from './threats-tool.ts';
+import type { OwnPlaces } from './own-places.ts';
+import { planRoute } from '../../rig/src/safe-route.ts';
 import { lookByHand } from './by-hand-tool.ts';
 import { nestTool } from './nest-tool.ts';
 import { rocketTool } from './rocket-tool.ts';
@@ -77,6 +79,8 @@ export type LooksHands = Pick<Looks, 'inventory' | 'weapons' | 'around' | 'at' |
   | 'powerPole' | 'powerIcon' | 'power' | 'combat'>;
 /** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
 export type Hands = Motor & { looks: LooksHands };
+/** Hands that also know what is ours and where (own-places.ts): run.ts sets it on the agent's hands. */
+export type PlacedHands = Hands & { places?: OwnPlaces };
 /** What the player itself has: Hands and the raw operations. Only guardHands and the named capabilities see this. */
 export type FullHands = Hands & Pick<Player, RawOps>;
 
@@ -397,6 +401,12 @@ const REACH_WHYS = ['off screen', 'out of reach'];
 
 /** Farthest walk a tool makes on its own before its job, in tiles. */
 export const WALK_FIRST_MAX_TILES = 250;
+/** The same for a thing of ours that is known there: about the way one walk covers within WALK_SECONDS. */
+export const OWN_WALK_MAX_TILES = 800;
+/** The answer says the seconds of a walk longer than this, so that the agent learns what a trip costs. */
+const TIMED_WALK_TILES = 100;
+/** A walk takes about this per tile with its margin, as player.ts reckons a way round: one longer than a walk's cap would pass the nest. */
+const MS_PER_TILE = 130;
 /** A refusal for distance is told once: the same again, from the same spot to about the same place within this time, is brief. */
 const FAR_AGAIN_MS = 20_000;
 const farTold = new WeakMap<object, { from: { x: number; y: number }; to: { x: number; y: number }; at: number }>();
@@ -410,7 +420,8 @@ export const WALK_SECONDS = 110;
 /**
  * A tool that needs its target on screen or in reach: when it fails for that reason (`why`), walk to within reach of the target with
  * the walk primitive (same path finding and timeout), then do the job once more. The result says how far it walked. A walk that fails
- * fails the tool with the walk's reason and where it got to; a target more than maxTiles away is not walked to.
+ * fails the tool with the walk's reason and where it got to; a target more than maxTiles away is not walked to, unless it is a
+ * thing of ours within OWN_WALK_MAX_TILES with no known nest that the way cannot go round.
  */
 export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK_FIRST_MAX_TILES): Tool {
   const whys = Array.isArray(why) ? why : [why];
@@ -425,26 +436,60 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
       const from = (await h.self()).position;
       const far = Math.hypot(to.x - from.x, to.y - from.y);
       if (far <= WALK_FIRST_TOLERANCE) return first;
+      let refuse: string | undefined;
+      const places = (h as PlacedHands).places;
       if (far > maxTiles) {
+        const ours = far <= OWN_WALK_MAX_TILES && !!(await places?.own(i.name as string | undefined, to).catch(() => false));
+        if (!ours) refuse = `(at most ${maxTiles}${places ? `, or ${OWN_WALK_MAX_TILES} to a thing of ours: ${far > OWN_WALK_MAX_TILES ? 'this is farther' : 'none is known there'}` : ''})`;
+        else refuse = passesNest(h, from, to);
+      }
+      const takes = tool.name === 'take_from' || tool.name === 'pick_from_slot';
+      const nearer = takes && far > TIMED_WALK_TILES ? await places?.nearer(to, from).catch(() => undefined) : undefined;
+      const hint = nearer ? { nearer_chest: nearer } : {};
+      if (refuse) {
         const t = farTold.get(h);
         if (t && Date.now() - t.at < FAR_AGAIN_MS && Math.hypot(from.x - t.from.x, from.y - t.from.y) < 1 && Math.hypot(to.x - t.to.x, to.y - t.to.y) <= 10) return { ok: false, reason: 'too far, as just said' };
         farTold.set(h, { from, to, at: Date.now() });
-        return { ok: false, reason: `too far to walk first: ${Math.round(far)} tiles (at most ${maxTiles}); walk_to a nearer place, then try again`, distance: round(far) };
+        return { ok: false, reason: `too far to walk first: ${Math.round(far)} tiles ${refuse}; walk_to a nearer place, then try again`, distance: round(far), ...hint };
       }
       recallNests(h.looks);
-      const w = await h.walkTo(to, WALK_FIRST_TOLERANCE);
+      const started = Date.now();
+      // A short walk keeps the walk's own cap; a long one gets all of it.
+      const w = far > maxTiles ? await h.walkTo(to, WALK_FIRST_TOLERANCE, WALK_SECONDS * 1000) : await h.walkTo(to, WALK_FIRST_TOLERANCE);
+      const seconds = Math.round((Date.now() - started) / 1000);
       const at = w.ok ? (w.position as { x: number; y: number }) : (await h.self()).position;
       // The middle of a wide building (landing pad, silo) cannot be walked to, its edge may be within reach all the same.
       const beside = !w.ok && /^no path/.test(String(w.reason)) && Math.hypot(at.x - from.x, at.y - from.y) >= 1 ? await tool.run(h, i, ctx) : null;
-      if (beside && (beside.ok || !whys.some((x) => String(beside.reason ?? '').includes(x)))) return { ...beside, walked: { from: pos(from), to: pos(at), tiles: round(Math.hypot(at.x - from.x, at.y - from.y)) }, now_at: pos(at) };
-      if (!w.ok) return { ok: false, reason: `could not walk there first: ${w.reason}`, stopped_at: pos(at), tiles_from_target: round(Math.hypot(to.x - at.x, to.y - at.y)) };
+      const tiles = Math.hypot(at.x - from.x, at.y - from.y);
+      const took = tiles > TIMED_WALK_TILES ? { seconds } : {};
+      const walked = { from: pos(from), to: pos(at), tiles: round(tiles), ...took };
+      // What the walk said about nests on its way.
+      const note = w.ok && far > maxTiles && typeof w.note === 'string' ? { walk_note: w.note } : {};
+      if (beside && (beside.ok || !whys.some((x) => String(beside.reason ?? '').includes(x)))) return { ...beside, walked, now_at: pos(at), ...hint };
+      if (!w.ok) {
+        const left = Math.hypot(to.x - at.x, to.y - at.y);
+        // Cut on a long way (an alarm, a chat line, the time cap): the same call takes it up from here.
+        const goes = far > TIMED_WALK_TILES && left <= far - 10 ? `; came ${Math.round(tiles)} tiles${tiles > TIMED_WALK_TILES ? ` in ${seconds} s` : ''}, the same call goes on from here` : '';
+        return { ok: false, reason: `could not walk there first: ${w.reason}${goes}`, stopped_at: pos(at), tiles_from_target: round(left), ...hint };
+      }
       const r = await tool.run(h, i, ctx);
-      return { ...r, walked: { from: pos(from), to: pos(at), tiles: round(Math.hypot(at.x - from.x, at.y - from.y)) }, now_at: pos(at) };
+      return { ...r, walked, now_at: pos(at), ...note, ...hint };
     },
   };
 }
 
-const REACH_NOTE = ' The character may have moved: when it walked, the result has "walked" and "now_at" (its new position).';
+/** The refusal for a long walk whose way passes a known nest or worm that it cannot go round within one walk. */
+function passesNest(h: Hands, from: { x: number; y: number }, to: { x: number; y: number }): string | undefined {
+  const looks = h.looks as { p?: { bridge?: object }; memory?: Memory } | undefined;
+  const bridge = looks?.p?.bridge;
+  const seen = looks?.memory?.recall<{ nests?: { x: number; y: number }[] }>('threats', 'me', { tick: 0, wall: 0 })?.value.nests ?? [];
+  const route = planRoute(from, to, [...seen, ...(bridge ? noteWorms(bridge, []) : [])]);
+  if (route.kind === 'straight') return undefined;
+  const length = route.kind === 'round' ? route.points.reduce((s, p, i) => { const a = i ? route.points[i - 1]! : from; return s + Math.hypot(p.x - a.x, p.y - a.y); }, 0) : Infinity;
+  return length * MS_PER_TILE < WALK_SECONDS * 1000 - 2000 ? undefined : `and the way passes a nest at ${Math.round(route.nest.x)},${Math.round(route.nest.y)} that one walk cannot go round`;
+}
+
+const REACH_NOTE = ' A thing of ours known there is walked to from up to 800 tiles.' + ' The character may have moved: when it walked, the result has "walked" and "now_at" (its new position).';
 
 export const lookAt: Tool = {
   name: 'look_at',

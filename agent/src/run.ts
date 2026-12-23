@@ -19,6 +19,7 @@ import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR }
 import { makeDeathWatch, type DeathHands } from './death.ts';
 import { noteAttackSide } from './safe-side.ts';
 import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './tools.ts';
+import type { PlacedHands } from './tools.ts';
 import { attackWatch, NEW_ALERT_TICKS, noteFoes, standingOf } from './fight-tool.ts';
 import { lossTracker } from './losses.ts';
 import { lineMender, type LineMender } from './losses-line.ts';
@@ -65,6 +66,7 @@ import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { farLook, fight, type FightHands } from '../../rig/src/routines/fight.ts';
 import { readScreen } from '../../rig/src/routines/clear-nest.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
+import { ownPlaces } from './own-places.ts';
 import { placedByMe, Team } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus, type Job } from './filler.ts';
 import { emitFlow } from './flow.ts';
@@ -266,6 +268,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   } };
   const notice = chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) });
   const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: notice, agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
+  if (conn.memory) (hands as PlacedHands).places = ownPlaces({ agent: a.agent, memory: conn.memory, ...(conn.tick ? { tick: conn.tick } : {}), ...(d.board && a.team ? { board: d.board } : {}), ...(own ? { own } : {}) });
   if (combat && conn.memory && conn.tick) {
     stocks = new Stocks({ agent: a.agent, memory: conn.memory, tick: conn.tick, opened: () => hands.opened(), ...(d.board && a.team ? { board: d.board } : {}) });
     armed = armer({ stocks, hands: armHandsOf(powerHands(hands) as unknown as Player), combat, tick: conn.tick, agent: a.agent, memory: conn.memory, ...(d.board && a.team ? { board: d.board } : {}),
