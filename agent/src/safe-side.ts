@@ -20,6 +20,8 @@ const CLICK_X = 11, CLICK_Y = 5;
 export const GROUP = 3;
 // Attack readings within this of the newest one are weighed together: a fight on two sides.
 const TOGETHER_MS = 60_000;
+// Attacks from two opposite sides within this: the body stays on a side that is not the latest group's, and goes round.
+export const BOTH_SIDES_MS = 5 * 60_000;
 const VISITS = 'turret_visits';
 // The distance within which insert_into walks to no further turret (TURRET_CLEAR_TILES in rig/src/player.ts).
 const CLEAR_TILES = 40;
@@ -49,8 +51,9 @@ export function noteAttackSide(memory: Memory | undefined, c: Pick<Combat, 'tick
   };
   const group = moving.reduce((n, e) => n + e.count, 0) >= GROUP;
   for (const e of moving) {
-    if (group) attacks = add(attacks, e.nearest, e.count);
-    else strays = add(strays, e.nearest, e.count);
+    const p = e.mean ?? e.nearest; // where the lot of them is: one nearer stray does not turn it
+    if (group) attacks = add(attacks, p, e.count);
+    else strays = add(strays, p, e.count);
   }
   for (const a of alarms) attacks = add(attacks, a, 1);
   memory.remember(KIND, 'me', { attacks, strays }, now);
@@ -85,6 +88,29 @@ async function safeDirection(h: Hands, block: Pos): Promise<Pos | undefined> {
   return base.length && dist(mean(base.map((e) => e.position)), block) > 1 ? unit(block, mean(base.map((e) => e.position))) : undefined;
 }
 
+/** Toward the latest group, while another attack from the opposite side is fresh too; else undefined. */
+function betweenTwo(h: Hands, block: Pos): Pos | undefined {
+  const now = Date.now();
+  const known = (h.looks.memory.recall<Side>(KIND, 'me', { tick: 0, wall: now })?.value.attacks ?? []).filter((p) => now - p.at <= BOTH_SIDES_MS && tells(block, p));
+  const newest = Math.max(...known.map((p) => p.at));
+  const latest = towards(block, known.filter((p) => p.at === newest));
+  const against = latest && known.some((p) => { const u = unit(block, p); return u.x * latest.x + u.y * latest.y < -0.5; });
+  return against ? latest : undefined;
+}
+
+/** Walks to the far side of a block round one end of it, never between its turrets. */
+async function walkRound(h: Hands, turrets: Pos[], away: Pos, to: Pos): Promise<boolean> {
+  const depth = (p: Pos) => p.x * away.x + p.y * away.y, across = (p: Pos) => p.y * away.x - p.x * away.y;
+  const at = (a: number, d: number): Pos => ({ x: away.x * d - away.y * a, y: away.y * d + away.x * a });
+  const me = (await h.self()).position;
+  const lo = Math.min(...turrets.map(across)) - 4, hi = Math.max(...turrets.map(across)) + 4;
+  if (depth(me) < Math.min(...turrets.map(depth)) && depth(to) > Math.max(...turrets.map(depth))) {
+    const end = Math.abs(across(me) - lo) <= Math.abs(across(me) - hi) ? lo : hi;
+    for (const d of [depth(me), depth(to)]) if (!(await h.walkTo(at(end, d), 1)).ok) return false;
+  }
+  return (await h.walkTo(to, 1)).ok;
+}
+
 export type Block = { anchor: Pos; turrets: Pos[] };
 /** The block the work at p is in: the turret nearest p (or p itself, a turret being placed) with those around it. */
 export async function blockAt(h: Hands, p: Pos, opts: { placing?: boolean; ghosts?: boolean } = {}): Promise<Block | undefined> {
@@ -109,9 +135,12 @@ export async function standBehind(h: Hands, block: Block): Promise<boolean> {
   const depth = (p: Pos) => (p.x - anchor.x) * away.x + (p.y - anchor.y) * away.y;
   const rear = Math.max(0, ...turrets.map(depth));
   const me = (await h.self()).position;
+  const centre = mean(turrets), latest = betweenTwo(h, centre);
+  if (latest && (me.x - centre.x) * latest.x + (me.y - centre.y) * latest.y <= 1) return false;
   if (dist(me, anchor) > WALK_MAX || (dist(me, anchor) <= REACH_STAND && depth(me) >= Math.max(2, Math.min(rear, 4)))) return false;
   const d = Math.min(7, Math.max(4, rear + 3));
-  return (await h.walkTo({ x: anchor.x + away.x * d, y: anchor.y + away.y * d }, 1)).ok;
+  const to = { x: anchor.x + away.x * d, y: anchor.y + away.y * d };
+  return latest ? walkRound(h, turrets, away, to) : (await h.walkTo(to, 1)).ok;
 }
 
 /**
@@ -207,11 +236,12 @@ async function loadFromBehind(tool: Tool, h: Hands, input: Record<string, unknow
       const r = await tool.run(h, { ...input, x: first!.x, y: first!.y, count, also: rest.map((l) => `${l.x},${l.y}`) }, ctx);
       results.push(r);
       const each = (r as { turrets?: unknown[] }).turrets;
+      const holds = (k: number) => (each?.[k] as { holds?: number } | undefined)?.holds;
       turrets.push(...(each ?? (r.ok && !rest.length ? [{ x: first!.x, y: first!.y, moved: r.moved }] : [])));
       // the answer lists the turrets in the order asked, by their centres
       const moved = (k: number) => Number(each ? (each[k] as { moved?: number } | undefined)?.moved : rest.length ? 0 : r.moved);
-      filled.push(...[first!, ...rest].filter((_, k) => moved(k) > 0));
-      tried.push(...[first!, ...rest].map((l, k) => ({ x: l.x, y: l.y, moved: moved(k) || 0, want: Math.min(Number(input.count) || l.count, 50) })));
+      filled.push(...[first!, ...rest].filter((l, k) => moved(k) > 0 || (holds(k) ?? 0) >= l.count));
+      tried.push(...[first!, ...rest].map((l, k) => ({ x: l.x, y: l.y, moved: holds(k) ?? (moved(k) || 0), want: Math.min(Number(input.count) || l.count, 50) })));
       if ((r as { interrupted?: unknown }).interrupted || ctx?.signal.aborted) return false;
     }
     return true;
@@ -231,7 +261,8 @@ async function loadFromBehind(tool: Tool, h: Hands, input: Record<string, unknow
         if (place.serves.length) {
           const go = dist(place.at, me) > 0;
           if (go && results.length && (near = await enemyNear(h))) break;
-          if (go && (dist(me, place.at) > WALK_MAX || !(await h.walkTo(place.at, 1)).ok)) away = undefined;
+          const round = !!block && !!betweenTwo(h, mean(block.turrets));
+          if (go && (dist(me, place.at) > WALK_MAX || !(round ? await walkRound(h, block!.turrets, away, place.at) : (await h.walkTo(place.at, 1)).ok))) away = undefined;
           else {
             walked ||= go;
             part = left.filter((l) => place.serves.includes(l));
@@ -266,7 +297,9 @@ function together(results: ToolResult[], turrets: unknown[], loads: Load[]): Too
   const done = results.filter((r) => r.ok);
   const notes = [...new Set(results.flatMap((r) => [r.note, r.ok ? undefined : r.reason]).filter(Boolean))].join('; ');
   const base = stopped ?? (done.length ? Object.assign({}, ...done) : results[0]!);
-  return { ...base, moved: sum('moved'), requested: loads.reduce((n, l) => n + l.count, 0), turrets, ...(notes ? { note: notes } : {}) } as ToolResult;
+  // a turret answer asks for what was missing; else what each part was given to do
+  const requested = results.every((r) => typeof (r as { requested?: unknown }).requested === 'number') ? sum('requested') : loads.reduce((n, l) => n + l.count, 0);
+  return { ...base, moved: sum('moved'), requested, turrets, ...(notes ? { note: notes } : {}) } as ToolResult;
 }
 
 /** The tool with the two rules above; a read that fails leaves the tool as it was. */
@@ -276,9 +309,23 @@ export function fromSafeSide(tool: Tool): Tool {
     async run(h, input, ctx) {
       let i = input, note: string | undefined, walked = false, loads: Load[] | undefined, found: Block | undefined;
       let asked: Pos[] = [];
+      const full: (Pos & { moved: number; holds: number })[] = [];
       try {
         const name = tool.name;
         const skip = (name === 'insert_into' && i.name !== 'gun-turret') || (name === 'place' && i.item !== 'gun-turret') || (name === 'build_ghosts' && i.dry_run === true);
+        // a turret seen a moment ago to hold the count already costs no walk and no share of the magazines
+        const spots = name === 'insert_into' && !skip && typeof i.count === 'number' && MAGAZINES.includes(String(i.item)) ? turretsOf(i) : undefined;
+        if (spots) {
+          const want = Math.min(Number(i.count), 50);
+          const p = (h.looks as unknown as Partial<Looks>).p;
+          for (const t of spots) {
+            const holds = p?.turretHeld?.(t, String(i.item));
+            if (holds !== undefined && holds >= want) full.push({ x: t.x, y: t.y, moved: 0, holds });
+          }
+          const open = spots.filter((t) => !full.some((f) => same(f, t)));
+          if (!open.length) return await tool.run(h, i, ctx);
+          if (full.length) i = { ...i, x: open[0]!.x, y: open[0]!.y, also: open.slice(1).map((t) => `${t.x},${t.y}`) };
+        }
         const block = skip ? undefined : await blockAt(h, { x: Number(i.x), y: Number(i.y) }, { placing: name === 'place', ghosts: name === 'build_ghosts' });
         if (block) {
           const turrets = name === 'insert_into' ? turretsOf(i) : undefined;
@@ -309,6 +356,8 @@ export function fromSafeSide(tool: Tool): Tool {
       }
       let r = loads ? await loadFromBehind(tool, h, i, loads, asked, found, ctx) : await tool.run(h, i, ctx);
       if (walked) r = await stoodBehind(h, r);
+      const answered = (r as { turrets?: unknown[] }).turrets;
+      if (full.length && answered) r = { ...r, turrets: [...answered, ...full] } as ToolResult;
       return note ? { ...r, note: [r.note, note].filter(Boolean).join('; ') } as ToolResult : r;
     },
   };

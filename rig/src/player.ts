@@ -146,6 +146,7 @@ const DROP_MAX = 50; // presses of the drop-item key per insert, so the most one
 const TURRET_FIRST = 10; // magazines each turret gets before any gets more (what a gun turret is given in play)
 const BURST_GAP_MS = 35;
 const TURRET_SPREAD = 30; // turrets farther than this from the first one of a call are not walked to
+const TURRET_SEEN_MS = 30_000; // a turret seen to hold enough is not opened again for this long
 const TURRET_CLEAR_TILES = 40; // more than the first go in only with no enemy on screen this close
 const BURST = 10; // presses of the drop-item key sent in a row into a turret before the count is read again
 /** How long insert_into counts out fuel before it puts in an easy number instead. */
@@ -1809,7 +1810,7 @@ export class Player {
    * the hand and Ctrl+left-clicks the entity (fuel goes to fuel, ingredients to input, anything into a chest), stack by stack.
    * Verified by the player's item total (inventory + hand).
    */
-  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Turrets only: further ones of the same kind, loaded in the same call. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }>> {
+  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Turrets only: further ones of the same kind, loaded in the same call. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean; /** Gun turrets and magazines only: count is what each holds afterwards, not what is added. */ level?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }>> {
     let before: number | undefined;
     try {
       before = await this.have(item);
@@ -1819,7 +1820,7 @@ export class Player {
         const lies = r.ok ? await this.turretAmmo(r.entity) : undefined;
         if (lies && lies.name !== item) return { ...await this.loadTurrets(e.name, [e.position], item, DROP_MAX, false), requested: null };
       }
-      if (/turret$/.test(e.name) && count !== undefined) return await this.loadTurrets(e.name, [e.position, ...(opts.also ?? [])], item, count, !!opts.exact);
+      if (/turret$/.test(e.name) && count !== undefined) return await this.loadTurrets(e.name, [e.position, ...(opts.also ?? [])], item, count, !!opts.exact, !!opts.level && e.name === 'gun-turret' && MAGAZINES.includes(item));
       if (opts.also?.length) return { ok: false, reason: 'also is for gun turrets, with a count: call once for each other machine', moved: 0 };
       const put: Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }> = await this.insertItems(e, item, count);
       if (e.name !== 'gun-turret' || !put.moved) return put;
@@ -1842,17 +1843,19 @@ export class Player {
    * A gun turret is hovered first: with a worse kind in it, that comes out and the better one goes in on the same visit (kindFor), and
    * a call stopped between the two still fills the turret in hand. A turret holding a better kind than asked is left alone.
    */
-  private async loadTurrets(name: string, spots: Pos[], item: string, count: number, exact: boolean): Promise<Result<{ moved: number; requested: number; kept?: string; why?: string; came_back?: Record<string, number>; turrets?: { x: number; y: number; moved: number }[] }>> {
+  private async loadTurrets(name: string, spots: Pos[], item: string, count: number, exact: boolean, level = false): Promise<Result<{ moved: number; requested: number; kept?: string; why?: string; came_back?: Record<string, number>; turrets?: { x: number; y: number; moved: number }[] }>> {
     const each = Math.min(count, DROP_MAX);
     const got = spots.map(() => 0);
     const notes = new Set<string>();
     const failed = new Set<number>();
     let first = '';
     let handed: Result<{ kept?: string }> | undefined; // the magazines in the gun's slots, moved to the bag on the first visit
+    const had: (number | undefined)[] = []; // level only: what each held before, as the hover showed it
+    const holds = (i: number) => (had[i] ?? 0) + got[i];
     const total = () => got.reduce((s, n) => s + n, 0);
     const centres: Pos[] = [...spots]; // each turret's own centre, once found: a spot asked may be anywhere on it
     const offCentre = () => centres.some((c, i) => dist(c, spots[i]) > 0);
-    const perTurret = () => centres.map((p, i) => ({ x: p.x, y: p.y, moved: got[i] }));
+    const perTurret = () => centres.map((p, i) => ({ x: p.x, y: p.y, moved: got[i], ...(had[i] === undefined ? {} : { holds: holds(i) }) }));
     const at = (p: Pos) => `the ${name} at ${p.x}, ${p.y}`;
     const before = await this.have(item);
     const cameBack = () => (Object.keys(back).length ? { came_back: back } : {});
@@ -1881,7 +1884,11 @@ export class Player {
         }
         for (let i = 0; i < spots.length; i++) {
           const position = spots[i];
-          if (failed.has(i) || got[i] >= target) continue;
+          if (level && had[i] === undefined && !got[i]) {
+            const n = this.turretHeld(position, item);
+            if (n !== undefined && n >= each) had[i] = n; // seen full a moment ago: not opened, not walked to
+          }
+          if (failed.has(i) || holds(i) >= target) continue;
           current = i;
           if (dist(spots[0], position) > TURRET_SPREAD) {
             failed.add(i);
@@ -1908,7 +1915,10 @@ export class Player {
             continue;
           }
           centres[i] = r.entity.position;
-          handed ??= await this.handOut(item, each, spots.length - failed.size);
+          // looked at first: a full turret takes nothing out of the own gun's slot
+          const lay = level && had[i] === undefined ? await this.turretAmmo(r.entity) : undefined;
+          const missing = lay?.name === item ? Math.max(0, each - lay.count) : each;
+          if (missing) handed ??= await this.handOut(item, spots.length === 1 ? missing : each, spots.length - failed.size);
           let old: { name: string; count: number } | undefined;
           if (kinds[i] === undefined) {
             const d = name === 'gun-turret' && MAGAZINES.includes(item) ? await this.kindFor(r.entity, item, looked.has(i), back) : { kind: item };
@@ -1922,11 +1932,17 @@ export class Player {
             old = d.old;
           }
           const kind = kinds[i];
+          if (level && had[i] === undefined) {
+            const lies = old ? null : lay;
+            if (lies !== undefined) had[i] = lies && (lies.name === kind || (betterAmmo(lies.name, kind) && lies.count >= each)) ? lies.count : 0;
+            if (had[i] !== undefined) this.noteTurret([position, centres[i]], lies?.name ?? kind, had[i]!);
+            if (holds(i) >= target) continue;
+          }
           let held = await this.held(kind);
           if (held === 0 && total() > 0) { notes.add(`no more ${kind} to give`); if (kind === item) break rounds; continue; } // the own gun is not opened half way
-          const n = Math.min(target - got[i], held);
+          const n = Math.min(target - holds(i), held);
           if (n < 1) {
-            first ||= handed.ok ? 'not in inventory' : handed.reason;
+            first ||= !handed || handed.ok ? 'not in inventory' : handed.reason;
             notes.add(`no more ${item} to give`);
             break rounds;
           }
@@ -1943,6 +1959,8 @@ export class Player {
           }
           const d = await this.dropItems(r.entity, kind, n, BURST);
           got[i] += d.moved;
+          if (d.gone) this.seenTurrets?.clear();
+          else if (had[i] !== undefined && d.moved) this.noteTurret([position, centres[i]], kind, holds(i));
           // Refused without a hover: look, it may hold a few of a better kind (changed back) or many (left alone).
           if (!d.moved && !d.gone && !old && !got[i] && name === 'gun-turret' && MAGAZINES.includes(item) && !looked.has(i)) {
             looked.add(i);
@@ -1990,15 +2008,29 @@ export class Player {
       await this.clearCursor().catch(() => {});
     }
     const moved = total();
-    if (!moved) return { ok: false, reason: first || 'nothing moved', moved: 0 };
+    const full = level && spots.every((_, i) => had[i] !== undefined && holds(i) >= each);
+    if (!moved && !full) return { ok: false, reason: first || 'nothing moved', moved: 0 };
+    if (full && !moved) notes.add(`nothing given: ${spots.length > 1 ? 'every turret holds' : 'it holds'} ${each} or more already`);
     if (count > DROP_MAX) notes.add(`one call puts at most ${DROP_MAX} into a ${name}: call again for the rest`);
-    if (spots.length > 1 && got.some((n) => n < each)) notes.add(`${got.filter((n) => n >= each).length} of ${spots.length} got all ${each}`);
+    if (spots.length > 1 && got.some((_, i) => holds(i) < each)) notes.add(`${got.filter((_, i) => holds(i) >= each).length} of ${spots.length} got all ${each}`);
     for (const [n, c] of Object.entries(back)) notes.add(`${c} ${n} came out to you (your bag, or your gun's slot)`);
     return {
       ...cameBack(),
-      ok: true, moved, requested: count * spots.length, ...(handed?.ok && handed.kept ? { kept: handed.kept } : {}),
-      ...(notes.size ? { why: [...notes].join('; ') } : {}), ...(spots.length > 1 || offCentre() ? { turrets: perTurret() } : {}),
+      ok: true, moved, requested: level ? moved + spots.reduce((s, _, i) => s + Math.max(0, each - holds(i)), 0) : count * spots.length, ...(handed?.ok && handed.kept ? { kept: handed.kept } : {}),
+      ...(notes.size ? { why: [...notes].join('; ') } : {}), ...(level || spots.length > 1 || offCentre() ? { turrets: perTurret() } : {}),
     };
+  }
+
+  private seenTurrets?: Map<string, { name: string; count: number; at: number }>;
+
+  private noteTurret(at: Pos[], name: string, count: number): void {
+    for (const p of at) (this.seenTurrets ??= new Map()).set(`${p.x},${p.y}`, { name, count, at: Date.now() });
+  }
+
+  /** How many of item (or better) the gun turret there was seen to hold in the last TURRET_SEEN_MS; undefined when not seen. */
+  turretHeld(p: Pos, item: string): number | undefined {
+    const s = this.seenTurrets?.get(`${p.x},${p.y}`);
+    return s && Date.now() - s.at < TURRET_SEEN_MS && (s.name === item || betterAmmo(s.name, item)) ? s.count : undefined;
   }
 
   /** What a hover shows in a gun turret: null empty, undefined when it could not be seen. */
@@ -2264,6 +2296,7 @@ export class Player {
     try {
       before = await bagged();
       const slots = await inSlots();
+      if (e.name === 'gun-turret') this.seenTurrets?.clear();
       const r = e.name === 'gun-turret' ? await this.takeFromTurret(e, item, opts.count)
         : opts.count ? await this.takeCount(e, item, opts.count, !!opts.outputOnly) : await this.takeAll(e, item, opts);
       if (!r.ok) return r;

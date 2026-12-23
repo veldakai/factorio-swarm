@@ -683,7 +683,7 @@ test('insert_into passes any ammunition item to a turret as the normal insert (n
     const { hands, calls } = fakeHands();
     const r = await run('insert_into', hands, { name: 'gun-turret', x: 3, y: 3, item, count: 10 });
     assert.equal(r.ok, true, item);
-    assert.deepEqual(calls.find((c) => c[0] === 'insertInto')!.slice(1), [{ name: 'gun-turret', position: { x: 3, y: 3 } }, item, 10]);
+    assert.deepEqual(calls.find((c) => c[0] === 'insertInto')!.slice(1), [{ name: 'gun-turret', position: { x: 3, y: 3 } }, item, 10, { level: true }]);
   }
 });
 

@@ -22,6 +22,7 @@ import type { PowerHands } from '../../rig/src/routines/power.ts';
 import { buildGhostsTool, offTheDrawing, rememberGhosts } from './ghosts-tool.ts';
 import { fightTool } from './fight-tool.ts';
 import { fromSafeSide } from './safe-side.ts';
+import { MAGAZINES } from '../../rig/src/routines/arm.ts';
 import { gearUp, gearHandsOf, CRAFT_WAIT_MS } from '../../rig/src/routines/gear-up.ts';
 import { queuedNote } from '../../rig/src/craft-queue.ts';
 import type { Player as GearPlayer } from '../../rig/src/player.ts';
@@ -1677,14 +1678,15 @@ export const insertInto: Tool = changing({
   description:
     'Put items from your inventory into a chest or machine with the fast clicks, whole stacks at a time (walks within reach first when it is farther, up to 250 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). With count, never more than count goes in (into a fuel slot, a chest, a furnace and an assembling machine with its recipe set, so one bag can serve several machines; a lab or gun turret takes at most 50 per call). Into a fuel slot, a furnace or an assembling machine a count of 20 or more may go in up to 20 percent short, which is much faster: moved and requested say how many. ' +
     'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved. ' +
-    'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. A better kind (piercing-rounds-magazine) changes out the old one. Several turrets: name the first by x and y and the others in also, one call: every turret gets 10 first, then the rest up to count only when no enemy is within 40 tiles. ' +
+    'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. A better kind (piercing-rounds-magazine) changes out the old one. For a gun turret count is what it holds afterwards: only what is missing goes in, a full one gets nothing. Several turrets: name the first by x and y and the others in also, one call: every turret gets 10 first, then the rest up to count only when no enemy is within 40 tiles. ' +
     'Magazines you craft or take may sit in your weapon\'s ammo slots (look_inventory shows them as ammo_slot): insert_into moves them to the bag when it needs them and keeps 10 in your gun (a count that cannot be met otherwise goes down to 2); "kept" says what stayed.' + REACH_NOTE,
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Never more than this many (a lab or turret takes at most 50 per call); omit for one stack.' }, 1, 10000), also: { type: 'array', items: { type: 'string' }, description: 'Further gun turrets to load in the same call, each written x,y, with a count. An empty list for every other use.' } }, ['name', 'x', 'y', 'item', 'also']),
   async run(h, i) {
     const also = alsoSpots(i);
     if (also.some((s) => !s)) return { ok: false, reason: 'also: write each turret as x,y, for example "12,-3"' };
     const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
-    const r = await (also.length ? h.insertInto(e, i.item as string, i.count as number | undefined, { also: also.map((s) => s!) }) : h.insertInto(e, i.item as string, i.count as number | undefined));
+    const opts = { ...(also.length ? { also: also.map((s) => s!) } : {}), ...(e.name === 'gun-turret' && i.count !== undefined && MAGAZINES.includes(i.item as string) ? { level: true } : {}) };
+    const r = await (Object.keys(opts).length ? h.insertInto(e, i.item as string, i.count as number | undefined, opts) : h.insertInto(e, i.item as string, i.count as number | undefined));
     return movedNote(await withBagReason(h, i.item as string, r), i.item as string);
   },
 }, ['inventory', 'at']);

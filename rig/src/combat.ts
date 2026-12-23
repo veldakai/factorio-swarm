@@ -10,7 +10,7 @@ export const MAX_HALF = { x: 64, y: 40 };
 
 export type AlertType = 'entity_under_attack' | 'entity_destroyed' | 'turret_fire';
 export type Alert = { type: AlertType; name: string; x: number; y: number; tick: number };
-export type Enemy = { name: string; kind: string; count: number; nearest: Pos; distance: number; /** how many of them are within CROWD_TILES */ near?: number; /** health of all of them together (the bars over them) */ hp?: number };
+export type Enemy = { name: string; kind: string; count: number; nearest: Pos; /** the mean of their positions: where the lot of them is */ mean?: Pos; distance: number; /** how many of them are within CROWD_TILES */ near?: number; /** health of all of them together (the bars over them) */ hp?: number };
 /** An own turret on screen. loaded: it has ammunition (the screen shows an icon on an empty one). */
 export type Turret = Pos & { loaded?: boolean };
 export type Friend = Pos & { name: string };
@@ -63,6 +63,8 @@ for _, e in ipairs(surf.find_entities_filtered{area = area, force = 'enemy', typ
     local g = by[e.name]
     if not g then g = {name = e.name, kind = e.type, count = 0, near = 0, distance = d, nearest = p}; by[e.name] = g; out.enemies[#out.enemies+1] = g end
     g.count = g.count + 1
+    g.mean = g.mean or {x = 0, y = 0}
+    g.mean = {x = g.mean.x + (p.x - g.mean.x) / g.count, y = g.mean.y + (p.y - g.mean.y) / g.count}
     g.hp = (g.hp or 0) + (e.health or 0)
     if d <= A.close then g.near = g.near + 1 end
     if d < g.distance then g.distance, g.nearest = d, p end

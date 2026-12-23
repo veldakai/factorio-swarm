@@ -307,3 +307,42 @@ test('every turret not filled is named: a failed one, a refused call, and one th
   const s = await short.run() as { note: string };
   assert.equal(/not filled: ([^a-z]*);/.exec(s.note)![1]!.split('; ').length, 10, s.note);
 });
+
+/** Whether the straight way from a to b passes between the turrets of the row along y = 0. */
+const through = (a: P, b: P) => a.y * b.y < 0 && ((x) => x > -1 && x < 5)(a.x + (b.x - a.x) * (a.y / (a.y - b.y)));
+
+test('8 enemies in the west and one stray of the kind in the east: it stands east, away from the eight', async () => {
+  const w = world({ at: { x: -3, y: -4 }, foes: [] });
+  noteAttackSide((w.hands.looks as { memory: Memory }).memory, { tick: 100, alerts: [], enemies: [{ name: 'small-biter', kind: 'unit', count: 9, nearest: { x: 20, y: 0 }, mean: { x: -35, y: 0 }, distance: 18 }] });
+  await w.insert();
+  assert.ok(w.walks.at(-1)!.x > 4, JSON.stringify(w.walks));
+});
+
+test('attacks from north and south 90 s apart: it stays on the side it stands on, and goes round when that is the latest', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const see = (w: ReturnType<typeof world>, y: number) => noteAttackSide((w.hands.looks as { memory: Memory }).memory, { tick: 100, alerts: [], enemies: [{ name: 'small-biter', kind: 'unit', count: 5, nearest: { x: 2, y }, distance: 30 }] });
+  const stays = world({ at: { x: 2, y: -5 }, foes: [] });
+  see(stays, -30);
+  t.mock.timers.tick(90_000);
+  see(stays, 30);
+  await stays.insert();
+  assert.equal(stays.walks.length, 0, 'north of the row, the latest attack is south');
+  const moves = world({ at: { x: 2, y: 5 }, foes: [] });
+  see(moves, -30);
+  t.mock.timers.tick(90_000);
+  see(moves, 30);
+  await moves.insert();
+  assert.ok(moves.walks.at(-1)!.y < 0, JSON.stringify(moves.walks));
+  [{ x: 2, y: 5 }, ...moves.walks].reduce((a, b) => { assert.ok(!through(a, b), JSON.stringify(moves.walks)); return b; });
+});
+
+test('turrets seen full a moment ago cost no walk; only the others are loaded', async () => {
+  const full = new Set(['0,0', '2,0']);
+  const w = world();
+  (w.hands.looks as unknown as { p: Record<string, unknown> }).p.turretHeld = (p: P) => (full.has(`${p.x},${p.y}`) ? 10 : undefined);
+  await w.insert();
+  assert.equal(w.walks.length, 0);
+  full.delete('2,0');
+  await w.insert();
+  assert.deepEqual([w.ran.at(-1)!.x, w.ran.at(-1)!.also], [2, []]);
+});
