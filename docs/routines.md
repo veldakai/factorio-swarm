@@ -528,7 +528,9 @@ No turret is put down when only the gun's 10 magazines are left. In a crowd, aft
 it shoots what is near and moves 12 tiles towards home, at most twice, then ends (unit tested only). The time limit
 holds on the way in too.
 
-A call that runs out of time picks up what it can, walks home and says so; calling it again goes on with what is left.
+A call that runs out of time with a biter within 24 tiles first falls back behind loaded turrets (standing
+ones, or up to 8 set from the bag) and shoots until it is quiet, at most 12 s (unit tested only). It then picks up
+what it can, walks home and says so; calling it again goes on with what is left.
 The tool remembers a nest it began and did not clear (lost when the agent restarts). There a large nest then asks
 for spawners + worms + 2 turrets (at least 6) and 40 magazines a spawner + 20 a worm (at least 80), and turrets
 left standing count and are fetched; one fetched since, so no longer on the map or in view, is not counted. The first

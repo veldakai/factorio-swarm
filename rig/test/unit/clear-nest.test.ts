@@ -436,7 +436,7 @@ async function lured(back: number, loaded?: boolean) {
   const notes: string[] = [];
   let t = 0;
   await w.run({
-    ...(loaded === undefined ? { own } : {}), note: (l) => notes.push(l), now: () => (t += 300), maxSeconds: 200,
+    ...(loaded === true ? {} : { own }), note: (l) => notes.push(l), now: () => (t += 300), maxSeconds: 200,
     read: async () => combat({
       position: { ...w.me }, magazines: 500, turrets: loaded === undefined ? [] : own.map((o) => ({ ...o, loaded })),
       enemies: (w.me.x >= 30 ? [{ name: 'small-biter', kind: 'unit', count: 90, nearest: { x: 75, y: 0 }, distance: 45 }] : []) as never,
@@ -478,4 +478,79 @@ test('a crowd in sight raises what is lacking to the crowd parts', () => {
   assert.deepEqual(bring(three, false, true), { turrets: CROWD_TURRETS, magazines: CROWD_AMMO });
   assert.deepEqual(lacking(combat({ magazines: CROWD_AMMO }), CROWD_TURRETS, three, false, CROWD_TURRETS, true), []);
   assert.match(lacking(combat({ magazines: CROWD_AMMO - 1 }), CROWD_TURRETS - 1, three, false, CROWD_TURRETS - 1, true).join(), /1 more gun-turret.*1 more firearm-magazine.*for this crowd/);
+});
+
+test('out of time with biters near: behind standing loaded turrets, or newly set ones, before the walk home', async () => {
+  for (const standing of [false, true]) {
+    const w = world([spawner(100)]);
+    const own = standing ? [30, 31, 32].map((x) => ({ x, y: 0, loaded: true })) : [];
+    let t = 0, late = 0, looks = 0;
+    const r = await w.run({
+      now: () => (t += 100) + late,
+      read: async () => {
+        if (w.me.x > 40) late = 30_000;
+        const enemies = late && looks++ < 40 ? [{ name: 'small-biter', kind: 'unit', count: 3, nearest: { x: w.me.x + 15, y: 0 }, distance: 15 }] : [];
+        return combat({ position: { ...w.me }, magazines: 120, enemies: enemies as never, turrets: own });
+      },
+    });
+    assert.match(r.reason, /time is over/);
+    assert.equal(w.placed.length > 0, !standing);
+    const rear = Math.min(...(standing ? own : w.placed).map((p) => p.x));
+    const behind = w.walks.findIndex((s) => s.x > 3 && s.x < rear && s.shooting);
+    assert.ok(behind >= 0 && behind < w.walks.findIndex((s, i) => i > 0 && s.x === 0), JSON.stringify([rear, w.walks]));
+    assert.deepEqual([w.me.x, w.log.filter((l) => l.startsWith('Space')).at(-1)], [0, 'Space up']);
+  }
+});
+
+/** A crowd of `count` seen from 10 tiles out; from there on only `left()` magazines are carried. */
+async function short(count: number, left: (placed: number) => number) {
+  const w = world([spawner(100), spawner(108, 6), spawner(108, -6)]);
+  w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 14 - w.placed.length }] });
+  const notes: string[] = [];
+  let t = 0, seen = false;
+  const r = await w.run({
+    note: (l) => notes.push(l), now: () => (t += 300), maxSeconds: 200,
+    read: async () => {
+      seen ||= w.me.x >= 10;
+      const enemies = seen ? [{ name: 'small-biter', kind: 'unit', count, nearest: { x: w.me.x + 35, y: 0 }, distance: 35 }] : [];
+      return combat({ position: { ...w.me }, magazines: seen ? left(w.placed.length) : 500, enemies: enemies as never });
+    },
+  });
+  return { r, notes, placed: w.placed };
+}
+
+test('a group stops growing when the spare magazines run out', async () => {
+  const { placed } = await short(20, (placed) => (placed ? 10 : 120));
+  assert.equal(placed.length, 1);
+});
+
+test('a crowd met with only the gun magazines left: no group, and it says why', async () => {
+  const { r, notes, placed } = await short(20, () => 10);
+  assert.match(r.reason, /out of spare magazines/);
+  assert.ok(!notes.some((l) => l.startsWith('crowd')), notes.join('\n'));
+  assert.equal(placed.length, 0);
+});
+
+test('a crowd to draw off with only the gun magazines left: no turret is set for it', async () => {
+  const { placed, notes } = await short(90, () => 10);
+  assert.equal(placed.length, 0);
+  assert.ok(!notes.some((l) => l.startsWith('lure')), notes.join('\n'));
+});
+
+test('drawing biters never goes farther from the post than the turrets are cover', async () => {
+  const base = [-6, -6, -6].map((x, i) => ({ x, y: 2 * i - 2, loaded: true }));
+  let drawn = 0, t = 0;
+  const notes: string[] = [];
+  const far = world([spawner(100), spawner(108, 6), spawner(108, -6)]);
+  far.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 14 - far.placed.length }] });
+  await far.run({
+    note: (l) => { notes.push(l); if (l.startsWith('lure 1')) drawn ||= far.walks.length; }, now: () => (t += 300), maxSeconds: 200,
+    read: async () => combat({
+      position: { ...far.me }, magazines: 500, turrets: base,
+      enemies: [{ name: 'small-biter', kind: 'unit', count: 90, nearest: { x: far.me.x + 55, y: 0 }, distance: 55 }] as never,
+    }),
+  });
+  const xs = far.walks.slice(0, drawn).map((s) => s.x), post = Math.min(...xs);
+  assert.ok(drawn > 0 && Math.max(...xs) - post > 30, JSON.stringify(xs));
+  assert.ok(Math.max(...xs) - post <= REFUGE_REACH, JSON.stringify(xs));
 });

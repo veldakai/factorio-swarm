@@ -93,6 +93,8 @@ const NO_ROOM = 4, MAX_SHIFTS = 2, SHIFT = 12;
 const DRAW_AT = 30;
 /** Just behind the middle of the group while the drawn biters run in: all its turrets then shoot what reaches the body. */
 const LURE_POST = 3;
+/** Out of time with biters near: the longest they are shot from behind cover before the walk home. */
+const COVER_MS = 12_000;
 /** The draw goes forward by these steps and stops as soon as the nearest has come this much closer while the body stood. */
 const DRAW_STEP = 3, LURE_TURRETS = 14, LURE_LOAD = 10, DRAW_WAIT_MS = 300, COMING = 1.5;
 
@@ -422,11 +424,11 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   /** Behind a group, seen from the nest. */
   const behindGroup = (group: Pos, from: Pos, by = POST) => towards(group, { x: 2 * group.x - from.x, y: 2 * group.y - from.y }, by);
   /** Loaded turrets put down now, towards `ahead`: a few magazines each first so that all shoot soon, then the rest. */
-  const group = async (at: Pos, ahead: Pos, k: number, full: number): Promise<Pos[]> => {
+  const group = async (at: Pos, ahead: Pos, k: number, full: number, late = false): Promise<Pos[]> => {
     const a = Math.atan2(ahead.y - at.y, ahead.x - at.x), put: Pos[] = [];
     let refused = 0;
     noRoom = false;
-    for (let i = 0; i < 12 && put.length < k && !timeUp(); i++) {
+    for (let i = 0; i < 12 && put.length < k && (late || !timeUp()); i++) {
       stopped();
       const c = await look();
       if (c.health! / c.maxHealth < GIVE_UP_BELOW || c.magazines + c.spare <= GUN_RESERVE) break; // no turret that cannot be loaded
@@ -558,6 +560,18 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     for (const t of cover.filter((t) => mine.includes(t))) { if ((await ammo()) <= LARGE_AMMO_MIN) break; await hold(false); await load(t, 5); }
     return true;
   };
+  /** Out of time with biters near: behind standing loaded turrets, or a group set here, until it is quiet or for a short while. */
+  const coverUp = async (start: Pos) => {
+    const c = await look(), b = nearestBiter(c), ahead = outermost(start) ?? o.target;
+    if (!b || b.distance > HOME_CLEAR || c.health! / c.maxHealth < GIVE_UP_BELOW) return;
+    let cover = groupOnTheWay(c.position, start, ahead);
+    if (!cover) cover = await group(c.position, b.nearest, Math.min(CROWD_GROUP, await bag(TURRET)), large ? GROUP_LOAD : PER_TURRET, true);
+    if (!cover.length) return;
+    note('out of time: behind cover');
+    await hold(true);
+    await h.walkTo(behindGroup(middle(cover), ahead, LURE_POST), 1.5, 8000);
+    await calm(CROWD_NEAR, COVER_MS);
+  };
   /** To the staging point in legs, looking after each: a worm's size shows only on screen, and a big one ends the job here.
    *  A crowd above the measured number is drawn off first; any crowd is met behind turrets. */
   const approach = async (from: Pos, short: number) => {
@@ -589,9 +603,9 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     }
   };
   /** Waits at the post, shooting, until nothing is coming; false when too hurt to stay. */
-  const calm = async (near: number) => {
+  const calm = async (near: number, ms = STAGE_WAIT_MS) => {
     await hold(true);
-    const until = now() + STAGE_WAIT_MS;
+    const until = now() + ms;
     for (let quiet = 0; quiet < 8 && now() < until; ) {
       const c = await look();
       if (c.health! / c.maxHealth < RETREAT_BELOW) return false;
@@ -759,6 +773,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
         }
         await sleep(WAIT_MS);
       }
+      if (reason === TIME_OVER) await coverUp(start);
       // Pack up: everything that can be fetched without walking into a worm.
       await hold(false);
       if (!reason.startsWith('too hurt') && last!.health! / last!.maxHealth >= GIVE_UP_BELOW) {
