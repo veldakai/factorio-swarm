@@ -312,7 +312,7 @@
           "title": "An agent hears who lives on a belt before it cuts or turns it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "warn before a belt that feeds machines is cut, turned or joined with other items"
+          "note": "reviewing belt-users-warning d1fae3f..51cf156"
         }
       ]
     },

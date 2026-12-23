@@ -765,3 +765,5 @@
 {"at":"2026-12-23T00:02:32.180Z","item":"nest-crowd","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of bc9114c"}
 {"at":"2026-12-23T00:04:54.938Z","item":"route-pipe","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"checking route_pipe before loading into the running game"}
 {"at":"2026-12-23T00:06:22.097Z","item":"nest-crowd","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix: max_seconds retreat fights from cover first; tests for empty-turret filter and magazine guards"}
+{"at":"2026-12-23T00:08:11.226Z","item":"belt-users-warning","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed, awaiting review"}
+{"at":"2026-12-23T00:08:25.419Z","item":"belt-users-warning","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing belt-users-warning d1fae3f..51cf156"}
