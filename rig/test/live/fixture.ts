@@ -30,6 +30,8 @@ export async function connect(): Promise<{ p: Player; rcon: Rcon; truth: (lua: s
     const out = await rcon.lua(`local P = game.get_player('${env.player}') rcon.print(helpers.table_to_json({(function() ${lua} end)()}))`);
     try { return JSON.parse(out)[0]; } catch { throw new Error('rcon: ' + out); }
   };
+  // a new game answers its first Lua command with the warning about achievements and does not run it
+  await truth('return true').catch(() => {});
   return { p, rcon, truth };
 }
 

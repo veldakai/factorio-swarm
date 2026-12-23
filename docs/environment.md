@@ -467,6 +467,12 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
     tiles). A target inside a margin but free by the real boxes, or the nearest such spot
     within the tolerance or 1.5 tiles, is walked to, and the result carries `offTarget`, the
     distance from the asked target. `no path ... near the target` stays for a target walled in.
+    Slanted things are taken as they lie (`rig/src/boxes.ts`): the game gives their box upright
+    with a turn round its middle. These are most cliffs, cars and tanks, flamethrower and railgun
+    turrets set diagonally and living demolishers; rails block nobody, demolisher corpses are
+    upright. Both map reads agree with the game's own collision check for every orientation of
+    `cliff`, `cliff-vulcanus` and `crater-cliff` (`rig/test/live/cliff-shape.test.ts`). A
+    character the map shows inside something starts from the nearest free spot within 0.7 tiles.
     When the near planner finds nothing, or the walk stays stuck, `walkTo` searches the known
     map in 1 tile cells for the long way round (`rig/src/wayfind.ts`: water and building
     footprints of charted land (not entities under half a tile both ways, such as inserters and small poles), uncharted land counted as probably open, up to 640 x 640

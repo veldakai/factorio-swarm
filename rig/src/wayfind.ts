@@ -44,13 +44,28 @@ for cy = 0, n / 32 - 1 do for cx = 0, n / 32 - 1 do
 end end
 local skip = {character = true, unit = true, car = true, ['spider-vehicle'] = true, ['spider-leg'] = true, gate = true, ['combat-robot'] = true}
 for _, e in ipairs(S.find_entities_filtered{area = {{x0, y0}, {x0 + n, y0 + n}}, collision_mask = 'player'}) do
-  local b = e.bounding_box
-  -- Inserters and small poles: a character passes beside them, and they must not seal a gap one tile wide.
-  local thin = b.right_bottom.x - b.left_top.x < 0.5 and b.right_bottom.y - b.left_top.y < 0.5
-  if not skip[e.type] and not thin and shown(e) then
-    for j = math.max(0, math.ceil(b.left_top.y - 0.7) - y0), math.min(n - 1, math.floor(b.right_bottom.y - 0.3) - y0) do
-      for i = math.max(0, math.ceil(b.left_top.x - 0.7) - x0), math.min(n - 1, math.floor(b.right_bottom.x - 0.3) - x0) do
-        if cell[j * n + i + 1] ~= '?' then cell[j * n + i + 1] = '1' end
+  if not skip[e.type] and shown(e) then
+    for _, b in ipairs({e.bounding_box, e.secondary_bounding_box}) do
+      local turn, w, h = b.orientation, b.right_bottom.x - b.left_top.x, b.right_bottom.y - b.left_top.y
+      if turn then
+        -- Slanted (most cliffs): the box is given upright with its turn. A tile counts when a character in its middle touches it.
+        local c, s = math.cos(turn * 2 * math.pi), math.sin(turn * 2 * math.pi)
+        local ac, as = math.abs(c), math.abs(s)
+        local mx, my = b.left_top.x + w / 2 - x0 - 0.5, b.left_top.y + h / 2 - y0 - 0.5
+        local rx, ry, grow = (w * ac + h * as) / 2 + 0.2, (w * as + h * ac) / 2 + 0.2, 0.2 * (ac + as)
+        for j = math.max(0, math.ceil(my - ry)), math.min(n - 1, math.floor(my + ry)) do
+          for i = math.max(0, math.ceil(mx - rx)), math.min(n - 1, math.floor(mx + rx)) do
+            local dx, dy = i - mx, j - my
+            if math.abs(dx * c + dy * s) < w / 2 + grow and math.abs(dy * c - dx * s) < h / 2 + grow and cell[j * n + i + 1] ~= '?' then cell[j * n + i + 1] = '1' end
+          end
+        end
+      -- Not inserters and small poles: a character passes beside them, and they must not seal a gap one tile wide.
+      elseif w >= 0.5 or h >= 0.5 then
+        for j = math.max(0, math.ceil(b.left_top.y - 0.7) - y0), math.min(n - 1, math.floor(b.right_bottom.y - 0.3) - y0) do
+          for i = math.max(0, math.ceil(b.left_top.x - 0.7) - x0), math.min(n - 1, math.floor(b.right_bottom.x - 0.3) - x0) do
+            if cell[j * n + i + 1] ~= '?' then cell[j * n + i + 1] = '1' end
+          end
+        end
       end
     end
   end
@@ -172,8 +187,8 @@ export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: n
   let si = Math.floor(from.x) - x0, sj = Math.floor(from.y) - y0;
   await around(si, sj);
   if (cells[sj * w + si] === SOLID) {
-    const off = [-1, 0, 1].flatMap((dj) => [-1, 0, 1].map((di) => ({ i: si + di, j: sj + dj })))
-      .filter((c) => cells[c.j * w + c.i] !== SOLID)
+    const off = [-2, -1, 0, 1, 2].flatMap((dj) => [-2, -1, 0, 1, 2].map((di) => ({ i: si + di, j: sj + dj })))
+      .filter((c) => c.i >= 0 && c.j >= 0 && c.i < w && c.j < h && cells[c.j * w + c.i] !== SOLID)
       .sort((a, b) => Math.hypot(x0 + a.i + 0.5 - from.x, y0 + a.j + 0.5 - from.y) - Math.hypot(x0 + b.i + 0.5 - from.x, y0 + b.j + 0.5 - from.y));
     if (off[0]) ({ i: si, j: sj } = off[0]);
   }

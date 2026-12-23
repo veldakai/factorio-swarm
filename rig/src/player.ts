@@ -11,6 +11,7 @@ import { readThreats } from './threats.ts';
 import { noteWorms } from './refuge.ts';
 import { planRoute, routeArea, SHORT_TILES } from './safe-route.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
+import { bounds, boxesNear, gapTo, hits, type SolidBox } from './boxes.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import { SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
 import * as machines from './machines.ts';
@@ -3244,7 +3245,8 @@ export function facingAccepted(entity: string, got: Facing, want: Facing): boole
 export function describeBlock(obs: { boxes: number[][]; water: number[][]; names?: string[] } | null, at: Pos, r: number, where: string): string {
   if (!obs) return '';
   const count = new Map<string, number>();
-  obs.boxes.forEach(([ax, ay, bx, by], i) => {
+  obs.boxes.forEach((b, i) => {
+    const [ax, ay, bx, by] = bounds(b);
     if (ax - r <= at.x && at.x <= bx + r && ay - r <= at.y && at.y <= by + r) count.set(obs.names?.[i] ?? 'obstacle', (count.get(obs.names?.[i] ?? 'obstacle') ?? 0) + 1);
   });
   const water = obs.water.filter(([x, y]) => Math.abs(x + 0.5 - at.x) <= r && Math.abs(y + 0.5 - at.y) <= r).length;
@@ -3254,23 +3256,25 @@ export function describeBlock(obs: { boxes: number[][]; water: number[][]; names
 }
 
 const HALF = 0.2; // the character's real half width
+const BLOCKED_START = 0.7; // tiles: how far from a start the map calls blocked the first free spot may be; more would step through a wall
 const ESCAPE_CAP_MS = 20000; // all short step-out hops of one walkTo together
 
 /** True when a character centred at p overlaps no real obstacle box or water tile. */
 function standsFree(p: Pos, obs: { boxes: number[][]; water: number[][] }): boolean {
-  for (const [ax, ay, bx, by] of obs.boxes) if (p.x > ax - HALF && p.x < bx + HALF && p.y > ay - HALF && p.y < by + HALF) return false;
+  for (const b of obs.boxes) if (hits(b, p, HALF)) return false;
   for (const [tx, ty] of obs.water) if (p.x > tx - HALF && p.x < tx + 1 + HALF && p.y > ty - HALF && p.y < ty + 1 + HALF) return false;
   return true;
 }
 
 /**
  * Pinned start: searches in steps of 0.1 tile over spots free by the REAL collision boxes (no padding), starting
- * from 'from' (which may overlap a box slightly), for the nearest spot that 'wanted' accepts. Returns waypoints to
+ * from 'from', for the nearest spot that 'wanted' accepts. Returns waypoints to
  * it (empty when from itself is wanted), or null when enclosed: no wanted spot within R tiles.
+ * A start the map calls blocked (the character does stand there) leaves through the free spot nearest to it.
  */
 function escapeSteps(from: Pos, obs: { boxes: number[][]; water: number[][] }, wanted: (p: Pos) => boolean, R = 4): Pos[] | null {
   const S = 0.1;
-  const near = { boxes: obs.boxes.filter(([ax, ay, bx, by]) => ax - HALF < from.x + R && bx + HALF > from.x - R && ay - HALF < from.y + R && by + HALF > from.y - R),
+  const near = { boxes: boxesNear(obs.boxes, from, R + HALF),
     water: obs.water.filter(([x, y]) => x - HALF < from.x + R && x + 1 + HALF > from.x - R && y - HALF < from.y + R && y + 1 + HALF > from.y - R) };
   const n = Math.ceil((2 * R) / S) + 1, at = (i: number, j: number) => ({ x: from.x - R + i * S, y: from.y - R + j * S });
   const si = Math.round(R / S), sj = si;
@@ -3278,6 +3282,11 @@ function escapeSteps(from: Pos, obs: { boxes: number[][]; water: number[][] }, w
   // square this model blocks. A start like that may cross water squares (not real boxes) within LENIENT tiles of it.
   const LENIENT = 1.2, startInWater = standsFree(from, { boxes: near.boxes, water: [] }) && !standsFree(from, near); // only water pins it, not a real box
   const stepFree = (p: Pos) => standsFree(p, near) || (startInWater && Math.hypot(p.x - from.x, p.y - from.y) <= LENIENT && standsFree(p, { boxes: near.boxes, water: [] }));
+  let out = 0; // how far the nearest free spot is from a blocked start: blocked spots up to there may be crossed
+  if (!stepFree(from)) {
+    const first = nearestStandable(from, BLOCKED_START, near);
+    if (first) out = dist(first, from) + S;
+  }
   const prev = new Int32Array(n * n).fill(-2);
   prev[sj * n + si] = -1;
   const queue = [sj * n + si];
@@ -3292,7 +3301,8 @@ function escapeSteps(from: Pos, obs: { boxes: number[][]; water: number[][] }, w
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const a = i + di, b = j + dj;
       if ((!di && !dj) || a < 0 || b < 0 || a >= n || b >= n || prev[b * n + a] !== -2) continue;
-      if (Math.hypot(a - si, b - sj) * S > R || !stepFree(at(a, b))) continue;
+      const far = Math.hypot(a - si, b - sj) * S;
+      if (far > R || (far > out && !stepFree(at(a, b)))) continue;
       prev[b * n + a] = k;
       queue.push(b * n + a);
     }
@@ -3315,10 +3325,9 @@ export function noWay(obs: { boxes: number[][]; water: number[][]; names?: strin
 export function enclosedBy(p: Pos, obs: { boxes: number[][]; water: number[][]; names?: string[] } | null): string[] | null {
   if (!obs) return null;
   if (escapeSteps(p, obs, (q) => Math.hypot(q.x - p.x, q.y - p.y) >= 3)) return null;
-  const gap = ([ax, ay, bx, by]: number[]) => Math.hypot(Math.max(ax - p.x, 0, p.x - bx), Math.max(ay - p.y, 0, p.y - by));
   const waterGap = ([x, y]: number[]) => Math.hypot(Math.max(x - p.x, 0, p.x - x - 1), Math.max(y - p.y, 0, p.y - y - 1));
   const seen: [string, number][] = [];
-  obs.boxes.forEach((b, i) => seen.push([obs.names?.[i] ?? 'obstacle', gap(b)]));
+  obs.boxes.forEach((b, i) => seen.push([obs.names?.[i] ?? 'obstacle', gapTo(b, p)]));
   obs.water.forEach((w) => seen.push(['water', waterGap(w)]));
   const within = (r: number) => [...new Set(seen.filter(([, d]) => d <= r).sort((a, b) => a[1] - b[1]).map(([n]) => n))];
   const close = within(1);
@@ -3336,16 +3345,17 @@ export function planPath(from: Pos, target: Pos, tolerance: number,
   const C = 0.5, M = margin; // cell size, clearance around obstacles
   const x0 = center.x - radius, y0 = center.y - radius, n = Math.ceil((2 * radius) / C);
   const blocked = new Uint8Array(n * n);
-  const mark = (ax: number, ay: number, bx: number, by: number) => {
+  const mark = (box: SolidBox) => {
+    const [ax, ay, bx, by] = bounds(box);
     const i0 = Math.max(0, Math.floor((ax - M - x0) / C)), i1 = Math.min(n - 1, Math.floor((bx + M - x0) / C));
     const j0 = Math.max(0, Math.floor((ay - M - y0) / C)), j1 = Math.min(n - 1, Math.floor((by + M - y0) / C));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const cx = x0 + (i + 0.5) * C, cy = y0 + (j + 0.5) * C;
-      if (cx > ax - M && cx < bx + M && cy > ay - M && cy < by + M) blocked[j * n + i] = 1;
+      if (hits(box, { x: cx, y: cy }, M)) blocked[j * n + i] = 1;
     }
   };
-  for (const [ax, ay, bx, by] of obs.boxes) mark(ax, ay, bx, by);
-  for (const [tx, ty] of obs.water) mark(tx, ty, tx + 1, ty + 1);
+  for (const b of obs.boxes) mark(b);
+  for (const [tx, ty] of obs.water) mark([tx, ty, tx + 1, ty + 1]);
   const cell = (p: Pos) => [Math.floor((p.x - x0) / C), Math.floor((p.y - y0) / C)];
   const mid = (i: number, j: number) => ({ x: x0 + (i + 0.5) * C, y: y0 + (j + 0.5) * C });
   const [si, sj] = cell(from);
@@ -3480,7 +3490,7 @@ export type Waypoint = Pos & { offTarget?: number };
 
 /** The spot nearest to target, free by the real collision boxes (steps of 0.1 tile), within r tiles; null when none. */
 function nearestStandable(target: Pos, r: number, obs: { boxes: number[][]; water: number[][] }): Pos | null {
-  const near = { boxes: obs.boxes.filter(([ax, ay, bx, by]) => ax - HALF < target.x + r && bx + HALF > target.x - r && ay - HALF < target.y + r && by + HALF > target.y - r),
+  const near = { boxes: boxesNear(obs.boxes, target, r + HALF),
     water: obs.water.filter(([x, y]) => x - HALF < target.x + r && x + 1 + HALF > target.x - r && y - HALF < target.y + r && y + 1 + HALF > target.y - r) };
   let best: Pos | null = null, bd = Infinity;
   const k = Math.ceil(r / 0.1);

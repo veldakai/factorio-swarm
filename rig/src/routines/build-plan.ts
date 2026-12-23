@@ -5,6 +5,7 @@
 // keys, buttons and the hand are released on every exit.
 import { clickBox, clickable, facingAccepted, flipOnly, DEAD_PREFIX, type ClickBox, type Player } from '../player.ts';
 import { viewRect, type Looks } from '../looks.ts';
+import { hits } from '../boxes.ts';
 import { CHARTED, nearby, obstacles, query, type Box, type Pos } from '../senses.ts';
 import { Cancelled, endWanted, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { BELTS, beltAhead, feedsSaid, groundOf, mark } from './belt-route.ts';
@@ -540,7 +541,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
     const no = [...[...items, ...belts].map((i) => [i.box.left_top.x, i.box.left_top.y, i.box.right_bottom.x, i.box.right_bottom.y]), ...obs.boxes, ...obs.water.map(([x, y]) => [x, y, x + 1, y + 1])];
     const badSpots = new Set<string>();
     const MARGIN = 0.35; // half the character's body and a little
-    const standable = (p: Pos) => !badSpots.has(at(p)) && !no.some(([ax, ay, bx, by]) => p.x > ax - MARGIN && p.x < bx + MARGIN && p.y > ay - MARGIN && p.y < by + MARGIN);
+    const standable = (p: Pos) => !badSpots.has(at(p)) && !no.some((b) => hits(b, p, MARGIN));
     let row = 0; // failures one after another
     const lost = new Map<number, number>(); // times no place was found from which an entry could be clicked
     let progressAt = now(), mark = (await h.self()).position;

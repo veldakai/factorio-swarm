@@ -605,9 +605,11 @@ local boxes, water, names = {}, {}, {}
 for _, e in ipairs(surf.find_entities_filtered{area = area}) do
   local cm = e.prototype.collision_mask
   if e.type ~= 'character' and cm and cm.layers.player and shown(e) then
-    local b = e.bounding_box
-    boxes[#boxes+1] = {b.left_top.x, b.left_top.y, b.right_bottom.x, b.right_bottom.y}
-    names[#boxes] = e.name
+    -- a slanted thing's box is given upright, with its turn (orientation) apart
+    for _, b in ipairs({e.bounding_box, e.secondary_bounding_box}) do
+      boxes[#boxes+1] = {b.left_top.x, b.left_top.y, b.right_bottom.x, b.right_bottom.y, b.orientation}
+      names[#boxes] = e.name
+    end
   end
 end
 for _, t in ipairs(surf.find_tiles_filtered{area = area, collision_mask = 'player'}) do
@@ -616,7 +618,7 @@ end
 return J{boxes = #boxes > 0 and boxes or nil, water = #water > 0 and water or nil, names = #names > 0 and names or nil}`;
 
 /** Things a character cannot walk through within a square around centre: entity collision boxes
- *  [x0, y0, x1, y1] (other characters excluded) and blocking tiles [x, y] (top-left corner; water). */
+ *  [x0, y0, x1, y1, turn when slanted] (boxes.ts; other characters excluded) and blocking tiles [x, y] (top-left corner; water). */
 export async function obstacles(b: Bridge, player: string, center: Pos, radius: number):
   Promise<{ boxes: number[][]; water: number[][]; names: string[] }> {
   const r = await query(b, OBSTACLES, { player, center, radius });
