@@ -485,7 +485,7 @@
         {
           "id": "research-chain",
           "title": "Queue research chains, move to front, goal-led research job",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "queue what fits; unknown packs are no refusal"
         },
@@ -499,7 +499,7 @@
         {
           "id": "boiler-looks",
           "title": "Belt-fed boiler looks: rare, shared, on signs",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "clear fed on healthy look, power read throw must not block fuelling, one message per outage"
         },
@@ -513,28 +513,28 @@
         {
           "id": "order-switch",
           "title": "Orders: withdrawn, changed or new orders reach the running task at once",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "nothing placed does not close an order"
         },
         {
           "id": "path-out",
           "title": "walk_to finds the way out where the hands walked in",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "live test closes connections; plan() tries 0.21 on offTarget"
         },
         {
           "id": "attack-triage",
           "title": "Attack call triage: who goes, no errands",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "free agents before ordered ones; tidy offered when all have orders"
         },
         {
           "id": "turret-ammo",
           "title": "Turrets and the own gun move to piercing rounds",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "second-round review of turret-ammo-2"
         },
@@ -548,7 +548,7 @@
         {
           "id": "craft-queue",
           "title": "Craft says queue time; cancel_craft",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "second-round review of craft-queue-2"
         },
@@ -557,7 +557,7 @@
           "title": "A reservation of losses ends when its holder leaves, is called off or goes idle",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "expiring loss claims, orders take over, production first"
+          "note": "review fixes: hold renewal, release own only, turret aging"
         },
         {
           "id": "platform-build",

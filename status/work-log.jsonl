@@ -1027,3 +1027,12 @@
 {"at":"2026-12-23T05:45:12.298Z","item":"turret-ammo","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second-round review of turret-ammo-2"}
 {"at":"2026-12-23T05:46:17.041Z","item":"platform-build","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"measuring remote view on pb1"}
 {"at":"2026-12-23T05:47:54.121Z","item":"lead-tools","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"play order, candidate, loadable"}
+{"at":"2026-12-23T05:48:57.065Z","item":"loss-claims","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing landing 1b94ba8..8f2d64e"}
+{"at":"2026-12-23T05:50:37.096Z","item":"loss-claims","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: hold renewal, release own only, turret aging"}
+{"at":"2026-12-23T05:50:56.167Z","item":"order-switch","phase":"accepted"}
+{"at":"2026-12-23T05:50:56.352Z","item":"boiler-looks","phase":"accepted"}
+{"at":"2026-12-23T05:50:56.539Z","item":"attack-triage","phase":"accepted"}
+{"at":"2026-12-23T05:50:56.740Z","item":"path-out","phase":"accepted"}
+{"at":"2026-12-23T05:50:56.944Z","item":"research-chain","phase":"accepted"}
+{"at":"2026-12-23T05:50:57.133Z","item":"craft-queue","phase":"accepted"}
+{"at":"2026-12-23T05:50:57.327Z","item":"turret-ammo","phase":"accepted"}
