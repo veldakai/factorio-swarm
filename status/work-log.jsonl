@@ -1061,3 +1061,6 @@
 {"at":"2026-12-23T06:47:26.990Z","item":"urgent-order","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"revert rejected core defence landing; smallest rule for simultaneous attacks and repeated stops"}
 {"at":"2026-12-23T06:47:51.698Z","item":"fight-crowd","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fight weighs the crowd before walking in"}
 {"at":"2026-12-23T06:59:00.984Z","item":"boiler-signs","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix 3f847fb2"}
+{"at":"2026-12-23T07:02:07.768Z","item":"urgent-order","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing landing 847133b..38ddb02"}
+{"at":"2026-12-23T07:06:25.511Z","item":"nest-medium","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 941137ec: worm step-out, chat wait, full kit"}
+{"at":"2026-12-23T07:07:13.679Z","item":"held-blocks","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"held turret blocks: distance limit for defenders"}

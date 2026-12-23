@@ -543,9 +543,9 @@
           "title": "clear_nest takes a nest with medium worms",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "retreat on every exit; full kit while medium worm lives",
+          "note": "review of 941137ec: worm step-out, chat wait, full kit",
           "loadable": true,
-          "loadableAt": "73b453e24da9f632943ca158c4ab0b6cbe4d43c4"
+          "loadableAt": "38ddb02f5b5c375b662e84754d688de0d0964f2e"
         },
         {
           "id": "craft-queue",
@@ -593,9 +593,9 @@
           "title": "URGENT orders keep their agent; rebuild not refused without enemies",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "revert rejected core defence landing; smallest rule for simultaneous attacks and repeated stops",
+          "note": "reviewing landing 847133b..38ddb02",
           "loadable": true,
-          "loadableAt": "0720fb8c138f5f43f5d6ae1c5581e1e0099e2194"
+          "loadableAt": "38ddb02f5b5c375b662e84754d688de0d0964f2e"
         },
         {
           "id": "boiler-signs",
@@ -604,7 +604,7 @@
           "changed": "2026-12-23",
           "note": "re-review of fix 3f847fb2",
           "loadable": true,
-          "loadableAt": "4cc5da7d1cd10c087db018c427f962dad74d5a0f"
+          "loadableAt": "38ddb02f5b5c375b662e84754d688de0d0964f2e"
         },
         {
           "id": "attack-flood",
@@ -630,6 +630,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "fight weighs the crowd before walking in"
+        },
+        {
+          "id": "held-blocks",
+          "title": "A loaded turret block does not call builders from afar",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "held turret blocks: distance limit for defenders"
         }
       ]
     },
