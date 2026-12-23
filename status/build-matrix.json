@@ -333,7 +333,7 @@
           "title": "Walking finds the way round lakes and buildings",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review fixes of af2d3bb landed, awaiting review"
+          "note": "fix review findings: gaps, search CPU, budget, clear-nest, fog nests"
         },
         {
           "id": "order-done",
@@ -375,7 +375,7 @@
           "title": "A fight walks up to the enemy and shoots, it never stands still",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing zoom-out fight"
+          "note": "first shot before zoom, zoom count on failed read, self defence look when unseen"
         },
         {
           "id": "loss-details",
@@ -417,14 +417,14 @@
           "title": "Old claims do not block repairs and orders",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 0cb18b4"
+          "note": "movedOn needs a fresh far owner; stale positions count as near"
         },
         {
           "id": "nest-approach",
           "title": "clear_nest finds its way and says why it could not get there",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "nest approach: leg checks, long walk, true reasons"
+          "note": "walk long approach in slices with looks, stuck break-off, avoid other nests"
         },
         {
           "id": "nest-size",
@@ -445,7 +445,7 @@
           "title": "A look at a far place on the map arrives",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "far map centring in looks.ts"
+          "note": "committed; landing runs checks"
         },
         {
           "id": "plan-carries",
@@ -453,6 +453,20 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "carries in build_plan and place"
+        },
+        {
+          "id": "order-mention",
+          "title": "An order counts as done only when the agent says so for that order",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "order closes only by board_done or its own task"
+        },
+        {
+          "id": "loss-taken",
+          "title": "A loss whose spot is taken is closed, not offered for ever",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "committed, landing now"
         }
       ]
     },
@@ -801,6 +815,13 @@
           "state": "doing",
           "changed": "2026-12-22",
           "note": "supply check, dry furnaces, idle estimates"
+        },
+        {
+          "id": "test-gate",
+          "title": "Full test runs of parallel builders queue up instead of slowing each other down",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "building a slot gate for npm test"
         }
       ]
     },

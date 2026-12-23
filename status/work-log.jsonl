@@ -911,3 +911,15 @@
 {"at":"2026-12-23T03:00:44.481Z","item":"loss-details","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"details eviction keeps recipes over the cap"}
 {"at":"2026-12-23T03:02:43.870Z","item":"map-far","phase":"build","agent":"rig-developer","model":"claude-sonnet-5-6","note":"far map centring in looks.ts"}
 {"at":"2026-12-23T03:02:44.105Z","item":"plan-carries","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"carries in build_plan and place"}
+{"at":"2026-12-23T03:03:14.898Z","item":"nest-approach","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"landed, awaiting review"}
+{"at":"2026-12-23T03:03:39.414Z","item":"nest-approach","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of the long walk before a far nest"}
+{"at":"2026-12-23T03:05:51.917Z","item":"order-mention","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"order closes only by board_done or its own task"}
+{"at":"2026-12-23T03:05:52.070Z","item":"loss-taken","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"close losses whose spot is taken or not buildable"}
+{"at":"2026-12-23T03:06:54.392Z","item":"fight-still","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"first shot before zoom, zoom count on failed read, self defence look when unseen"}
+{"at":"2026-12-23T03:07:16.090Z","item":"claims-yield","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"movedOn needs a fresh far owner; stale positions count as near"}
+{"at":"2026-12-23T03:12:57.938Z","item":"walk-detour","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of walking detours 1acd4fb 3154b2c af2d3bb b189bf8"}
+{"at":"2026-12-23T03:16:47.537Z","item":"nest-approach","phase":"fix","agent":"typescript-builder","model":"claude-sonnet-5-6","note":"walk long approach in slices with looks, stuck break-off, avoid other nests"}
+{"at":"2026-12-23T03:18:48.725Z","item":"test-gate","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"building a slot gate for npm test"}
+{"at":"2026-12-23T03:20:47.636Z","item":"map-far","phase":"build","agent":"rig-developer","model":"claude-sonnet-5-6","note":"committed; landing runs checks"}
+{"at":"2026-12-23T03:24:12.798Z","item":"loss-taken","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"committed, landing now"}
+{"at":"2026-12-23T03:25:57.540Z","item":"walk-detour","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fix review findings: gaps, search CPU, budget, clear-nest, fog nests"}
