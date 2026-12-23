@@ -514,11 +514,11 @@ test('plan lines: capped per poster (the oldest of the same poster goes first, n
   assert.equal((await b.removePlan('human:ana', id)).ok, true);
   assert.equal((await b.plans()).some((p) => p.id === id), false);
   assert.equal((await b.removePlan('a1', 'p999')).ok, false);
-  // the board as a whole holds 12: past that the new one is refused, nothing of another poster is dropped
+  // the board as a whole holds 20: past that the new one is refused, nothing of another poster is dropped
   for (const who of ['b1', 'b2', 'b3', 'b4']) for (let i = 0; i < 4; i++) await b.addPlan(who, who + ' ' + i);
-  assert.equal((await b.plans()).length, 12);
+  assert.equal((await b.plans()).length, 20);
   assert.equal((await b.addPlan('b5', 'one more')).ok, false);
-  assert.equal((await b.plans()).length, 12);
+  assert.equal((await b.plans()).length, 20);
   rm(dir);
 });
 

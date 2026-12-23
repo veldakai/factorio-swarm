@@ -1,6 +1,7 @@
 // The board as the operator sees it: six tools, the guard that refuses world-changing calls inside areas claimed by others,
 // and the hook that puts the active claims and open tasks (and quoted messages) into the prompt.
 import { ToolRegistry, loose, withReason, type Effect, type Hands, type Tool, type ToolResult, type Schema } from './tools.ts';
+import { listView } from './board-view.ts';
 import { Board, rectOf, type BoardEvent, type Claim, type Msg, type Rect } from './board.ts';
 import type { Tracer } from './trace.ts';
 import { tagPlaces } from '../../rig/src/chat-text.ts';
@@ -260,7 +261,7 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
     {
       name: 'board_list',
       description: 'Read the shared board: area claims (yours and other agents\'), open tasks and the tasks you hold, and new messages to you. ' +
-        'Also lists what attacks destroyed and the team will rebuild (to_rebuild). drop takes entries off that list, for example when an owner says not to rebuild there; [] only reads.',
+        'Plans come first; long lists are cut, newest kept, with a line saying how many were left out. Also lists what attacks destroyed and the team will rebuild (to_rebuild). drop takes entries off that list, for example when an owner says not to rebuild there; [] only reads.',
       input_schema: obj({ drop: loose({ type: 'array', description: `Places to take off the rebuild list, at most ${MAX_DROPS}, [] for none.`, items: { type: 'object', additionalProperties: false, required: ['x', 'y', 'radius', 'reason'], properties: { x: num('World x.'), y: num('World y.'), radius: num(`Tiles round it, 1 to ${MAX_DROP_RADIUS}.`), reason: str('Why it is not rebuilt.') } } }) }),
       async run(_h, i) {
         let dropped = 0;
@@ -270,7 +271,8 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
         for (const d of drop as Drop[]) dropped += await board.dropLosses(agent, d);
         const to_rebuild = lossLines(await board.losses(agent, (b) => b.list.filter(isListed)));
         const v = await board.list(agent);
-        return { ok: true, ...(dropped ? { dropped } : {}), to_rebuild, claims: v.claims.map(claimText), tasks: v.tasks, requests: v.requests, messages: v.messages.map(quoted) };
+        const view = listView({ plans: await board.planLines(agent), own: v.tasks.filter((t) => t.agent === agent), open: v.tasks.filter((t) => t.agent !== agent), claims: v.claims.map(claimText), requests: v.requests, rebuild: to_rebuild, messages: v.messages.map(quoted) });
+        return { ok: true, ...(dropped ? { dropped } : {}), ...view, other_tasks: v.otherTasks };
       },
     },
     {
@@ -349,7 +351,7 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
       async run(_h, i) {
         const rect = [i.x1, i.y1, i.x2, i.y2].every((n) => Number(n) === 0) ? undefined : rectOf({ x: Number(i.x1), y: Number(i.y1) }, { x: Number(i.x2), y: Number(i.y2) });
         const r = await board.addPlan(agent, String(i.text), rect);
-        return r.ok ? { ok: true, plan: r.plan.id } : r;
+        return r.ok ? { ok: true, plan: r.plan.id, ...(r.dropped ? { dropped: r.dropped } : {}) } : r;
       },
     },
     {

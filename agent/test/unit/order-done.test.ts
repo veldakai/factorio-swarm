@@ -55,7 +55,7 @@ test('only an order of this agent can be reported; a reported one takes no place
   assert.equal((await b.report(plain, 'juno', 'done', 'x')).ok, false);
   const id = await order(b, 'NOW juno: a');
   await b.report(id, 'juno', 'done', 'x');
-  for (let i = 0; i < MAX_PLANS - 2; i++) assert.ok((await b.addPlan(`human:h${i}`, 'p')).ok);
+  for (let i = 0; i < MAX_PLANS - 1; i++) assert.ok((await b.addPlan(`human:h${i}`, 'p')).ok);
   assert.equal((await b.addPlan('human:z', 'over')).ok, false);
   assert.ok((await b.plans()).some((p) => p.id === id));
   await b.editPlan('human:lead', id, 'NOW juno: b');

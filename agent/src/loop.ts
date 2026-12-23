@@ -64,7 +64,7 @@ export type RunTaskOptions = {
   only?: string[];
 };
 
-// Last resort: tools bound their own output, so a result this long means a tool needs a narrower query.
+// Last resort: tools bound their own output; a longer result has its lists cut (shortened).
 const MAX_RESULT_CHARS = 12_000;
 const RELEASE_TIMEOUT_MS = 3000;
 const HOOK_TIMEOUT_MS = 90_000;
@@ -77,6 +77,29 @@ const CLOCK_TICK_MS = 1000;
 /** A gap this many times the timer's period means the process was stopped (SIGSTOP while the game is paused, a sleeping machine), not merely busy. */
 const PAUSE_TICKS = 10;
 export type ActiveClock = { now(): number; stop(): void };
+/**
+ * A result (as JSON) with its largest lists cut from the end until it fits, and left_out: how many entries went. The largest list of more
+ * than one entry goes first, so a list inside a single large entry is cut, not the entry. undefined when no cutting makes it fit.
+ */
+export function shortened(text: string, max: number): string | undefined {
+  const result = JSON.parse(text) as Record<string, unknown>;
+  let left = 0;
+  for (;;) {
+    const now = JSON.stringify(left ? { ...result, left_out: left } : result);
+    if (now.length <= max) return now;
+    let best: unknown[] | undefined, size = 0;
+    const visit = (v: unknown) => {
+      if (!v || typeof v !== 'object') return;
+      if (Array.isArray(v) && v.length > 1 && JSON.stringify(v).length > size) { best = v; size = JSON.stringify(v).length; }
+      Object.values(v).forEach(visit);
+    };
+    visit(result);
+    if (!best) return undefined;
+    // the excess, and room for the left_out field
+    for (let excess = now.length - max + 20; excess > 0 && best.length; left++) excess -= JSON.stringify(best.pop()).length + 1;
+  }
+}
+
 /** Milliseconds this process has been running: a timer reads the wall clock every tickMs, and a gap far larger than that is a pause and is left out. */
 export function activeClock(tickMs = CLOCK_TICK_MS, wall: () => number = Date.now): ActiveClock {
   let last = wall(), paused = 0;
@@ -406,8 +429,9 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
   let text = JSON.stringify(result);
   let failed = !result.ok;
   if (text.length > MAX_RESULT_CHARS) {
-    text = JSON.stringify({ ok: false, reason: `result too large (${text.length} characters); narrow the query: smaller radius, lower limit or a name filter` });
-    failed = true;
+    const cut = shortened(text, MAX_RESULT_CHARS);
+    failed ||= cut === undefined;
+    text = cut ?? JSON.stringify({ ok: false, reason: `result too large (${text.length} characters); narrow the query: smaller radius, lower limit or a name filter` });
   }
   return { type: 'tool_result', tool_use_id: call.id, content: text, ...(failed ? { is_error: true } : {}) };
 }
