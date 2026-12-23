@@ -336,8 +336,12 @@ test('the hourly look: two agents at opposite ends of a long row, one walk; afte
   const run = async (from: number, to: number) => {
     for (tick.v = from; tick.v <= to; tick.v += 600) for (const a of [west, east]) await a.up.step();
   };
+  const claim = board.claimArea.bind(board);
+  let claims = 0;
+  board.claimArea = ((...a: Parameters<Board['claimArea']>) => { claims++; return claim(...a); }) as Board['claimArea'];
   await run(start, start + HOURLY_MARK_TICKS - 600);
   assert.deepEqual([west.st.looks, east.st.looks], [1, 0]);
+  assert.equal(claims, 1, 'skipped looks claim nothing');
   tick.v = start + HOURLY_MARK_TICKS - 1;
   await east.up.step();
   assert.equal(east.st.looks, 0, 'one tick short');

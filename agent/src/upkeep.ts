@@ -263,7 +263,7 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
   /** The marks as of t: one further ahead comes from a game left for an older save. */
   const marksAt = (t: number): Promise<SignMarks> => marked((m) => {
     const past = (x?: number, ahead = 0) => (x !== undefined && x <= t + ahead + SKEW_TICKS ? x : undefined);
-    return { cleared: past(m.cleared), walked: past(m.walked), again: past(m.again, SIGN_WAIT_TICKS) };
+    return { cleared: past(m.cleared), walked: past(m.walked), again: past(m.again, SIGN_WAIT_TICKS), hourly: past(m.hourly, HOURLY_MARK_TICKS) };
   });
   const key = (b: Machine) => `${b.position.x},${b.position.y}`;
   const read = async () => {
@@ -737,13 +737,15 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const walked = !!why && far > BELT_PASS_TILES && why !== 'does the belt feed it';
       if (walked && leaveIt(k, b.m.position, me, team, tick)) why = undefined;
       if (!why || (held && why !== 'a sign that the coal stopped')) continue;
+      // The hourly look is not urgent: one walk for the team, whatever end of the row an agent stands at.
+      const hourly = proven && why.startsWith('nobody looked');
+      if (hourly && book.hourly !== undefined && Math.abs(tick - book.hourly) < HOURLY_MARK_TICKS) continue; // taken: no claim for it
       if (o.hands.calm && !(await o.hands.calm().catch(() => true))) return undefined; // not into a fight; an unreadable one is the power look's to report
       // One claim for all of them (the same boiler for every agent): a visit sees its neighbours, so one walker is enough.
       const lead = [...belted].sort((x, y) => keyOf(x.m).localeCompare(keyOf(y.m))).find((x) => dist(x.m.position, b.m.position) <= BELT_VISIT_TILES)!;
       if (tick - (failedAt.get(keyOf(lead.m)) ?? -Infinity) < FAILED_LOOK_TICKS) continue;
       if (o.boilerTeam && !(await o.boilerTeam.claim(lead.m, { runsDryInSeconds: secsOf(lead), chest: true }))) continue;
-      // The hourly look is not urgent: one walk for the team, whatever end of the row an agent stands at.
-      if (proven && why.startsWith('nobody looked') && (await o.boilerTeam?.takeHourly?.(tick).catch(() => true)) === false) {
+      if (hourly && (await o.boilerTeam?.takeHourly?.(tick).catch(() => true)) === false) {
         await o.boilerTeam?.release?.(lead.m).catch(() => {});
         continue;
       }
