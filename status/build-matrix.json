@@ -305,7 +305,7 @@
           "title": "An agent lays a long pipeline and joins oil machines with it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "route_pipe review findings: per-connection fluid; wedged start tries the network's open ends"
+          "note": "findings fixed and landed (7ca069e); awaiting review"
         },
         {
           "id": "belt-users-warning",
@@ -326,7 +326,7 @@
           "title": "An unanswered attack call goes to the next nearest, not to everybody",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing a69dcb5"
+          "note": "no all-clear notice for agents already there; clear hitAt after a lull"
         },
         {
           "id": "walk-detour",
