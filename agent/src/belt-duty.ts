@@ -1,6 +1,7 @@
 // The belt duty: a belt that stands still because of items nobody there takes (rig/src/belt-junk.ts) is found between model
 // steps, with no model call. It only says so: one quiet board line per place. With CLEARS on, the team clears it itself:
 // what was taken off goes on the board, and the same place clogging again within 20 minutes becomes a team job.
+// With CLEARS off, a reported jam is a job for the model of the nearest free agent (beltJob).
 import { judge, beltEnds, sourceText, type End, type Jam } from '../../rig/src/belt-junk.ts';
 import { clearBelt, type ClearHands, type ClearResult } from '../../rig/src/routines/clear-belt.ts';
 import type { Player } from '../../rig/src/player.ts';
@@ -82,6 +83,108 @@ export type BeltDutyOptions = {
 };
 
 const where = (j: Jam) => `${j.at.x}, ${j.at.y}`;
+/** One jam job at a time in the team; the claim lapses by itself when the holder is gone. */
+export const JOB_KEY = 'belt-job';
+export const JOB_MS = 10 * 60_000;
+/** How often one agent looks for a jam to take. */
+export const LOOK_MS = 60_000;
+/** An agent may take a jam this long after its report for each tile it is away: the nearest free one comes first. */
+export const MS_PER_TILE = 200;
+export const TRIES = 2;
+
+type TellBoard = Pick<Board, 'claimFuel' | 'message' | 'events'>;
+const blocked = (j: Jam) => `Belt blocked at ${where(j)}:`;
+/** Says a jam not said lately, by any agent or before a restart (the board's events keep every line). */
+async function tell(board: TellBoard, agent: string, jams: Jam[], tick: number, now: number): Promise<void> {
+  const sent = board.events('message');
+  const jam = jams.find((j) => !sent.some((m) => String(m.text).startsWith(blocked(j)) && now - m.at < SAY_MS));
+  if (!jam || !(await board.claimFuel(agent, [CLAIM_KEY], CLAIM_MS)).length) return;
+  const waits = [...new Set(jam.waiting.map((t) => t.name))].join(' and ');
+  await board.message(agent, 'all', `${blocked(jam)} ${jam.foreign.join(', ')} stands there, ${waits} waits; likely from ${sourceText(jam.sources)}.`, tick, true);
+}
+
+/** What the board says of the jobs at a place: how many are spent, when the last one failed, and whether it came back. */
+function history(board: Pick<Board, 'events'>, at: string, now: number) {
+  let tries = 0, failedAt: number | undefined, goneAt: number | undefined;
+  for (const m of board.events('message')) {
+    const text = String(m.text);
+    if (!text.startsWith(`Belt jam at ${at}: `)) continue;
+    if (text.endsWith(' gone.')) { goneAt = m.at; failedAt = undefined; continue; }
+    if (text.includes(' clears it')) {
+      // gone for 20 minutes: what was tried before is another matter
+      if (goneAt !== undefined && m.at - goneAt >= AGAIN_MS) tries = 0;
+      goneAt = undefined;
+      tries++;
+    }
+    failedAt = m.at;
+  }
+  if (goneAt !== undefined && now - goneAt >= AGAIN_MS) tries = 0;
+  return { tries, resting: failedAt !== undefined && now - failedAt < AGAIN_MS, back: goneAt !== undefined && tries > 0 };
+}
+
+export function jobText(j: Jam, back: boolean): string {
+  const names = j.foreign.join(', '), waits = [...new Set(j.waiting.map((t) => `${t.name} at ${t.x}, ${t.y}`))].join(' and ');
+  const clear = `call clear_belt with from_x ${j.from.x}, from_y ${j.from.y}, to_x ${j.at.x}, to_y ${j.at.y} (the stretch with the wrong items).`;
+  return [
+    `Clear a belt jam before your goal. You alone have this job: ${names} stands on the belt from ${j.from.x}, ${j.from.y} to ${where(j)}, and ${waits} waits.${back ? ' It jammed here before.' : ''}`,
+    j.sources.length
+      ? `Fix the source first: ${sourceText(j.sources)} can still put ${names} on this belt. Stop that (turn, move or take up what drops it), or the jam comes back. Then ${clear}`
+      : `The source was not seen. First ${clear} Then look upstream for what puts ${names} on it.`,
+    'Put what came off into a chest that already holds the same item (not one that feeds the belt), else keep it in your bag.',
+    'Then call finish_task with status done, or failed with the reason.',
+  ].join('\n');
+}
+
+export type BeltJobOptions = {
+  agent: string;
+  hands: Pick<BeltHands, 'ends' | 'self' | 'combat'>;
+  tick: () => Promise<number>;
+  board: TellBoard & Pick<Board, 'orders'>;
+  trouble?: () => boolean;
+  now?: () => number;
+};
+export type JamJob = { text: string; done(): Promise<void> };
+
+/** The jam job, when one is due and this agent is the one to take it. No model call and no walking here. */
+export function beltJob(o: BeltJobOptions): () => Promise<JamJob | undefined> {
+  const trouble = o.trouble ?? recentTrouble, now = o.now ?? Date.now;
+  let looked = -Infinity;
+  const look = async () => judge(await o.hands.ends());
+  return async () => {
+    if (trouble() || now() - looked < LOOK_MS) return undefined;
+    // an owner's order and an attack stand before any jam
+    if ((await o.board.orders(o.agent)).length || underAttack(await o.hands.combat())) return undefined;
+    looked = now();
+    const me = (await o.hands.self()).position;
+    const far = (j: Jam) => Math.hypot(j.at.x - me.x, j.at.y - me.y);
+    const jams = (await look()).sort((a, b) => far(a) - far(b));
+    if (!jams.length) return undefined;
+    const tick = await o.tick();
+    await tell(o.board, o.agent, jams, tick, now());
+    const said = o.board.events('message');
+    for (const j of jams) {
+      const report = said.filter((m) => String(m.text).startsWith(blocked(j))).at(-1);
+      const h = history(o.board, where(j), now());
+      if (!report || now() - report.at < far(j) * MS_PER_TILE || h.tries >= TRIES || h.resting) continue;
+      if (!(await o.board.claimFuel(o.agent, [JOB_KEY], JOB_MS)).length) return undefined;
+      const say = (rest: string) => o.board.message(o.agent, 'all', `Belt jam at ${where(j)}: ${rest}`, tick, true);
+      await say(`${o.agent} clears it (try ${h.tries + 1} of ${TRIES}).`);
+      return {
+        text: jobText(j, h.back),
+        done: async () => {
+          try {
+            const still = (await look()).some((x) => where(x) === where(j));
+            await say(!still ? 'gone.' : h.tries + 1 < TRIES ? `still blocked after try ${h.tries + 1}.` : `still blocked after ${TRIES} tries; it is left.`);
+          } finally {
+            await o.board.claimFuel(o.agent, [JOB_KEY], 0);
+          }
+        },
+      };
+    }
+    return undefined;
+  };
+}
+
 const head = (j: Jam) => `Belt unblocked at ${where(j)}`;
 
 export function beltDuty(o: BeltDutyOptions): (signal?: AbortSignal) => Promise<UpkeepReport | undefined> {
@@ -105,17 +208,6 @@ export function beltDuty(o: BeltDutyOptions): (signal?: AbortSignal) => Promise<
     if (!said) await o.board?.message(o.agent, 'all', line, tick, true);
     return report(line, false, false);
   };
-  const reported = new Map<string, number>(); // place -> ms
-  /** Says a jam not said lately, by any agent or before a restart (the board's events keep every line). */
-  const tell = async (jams: Jam[], tick: number) => {
-    const sent = o.board?.events('message') ?? [];
-    const jam = jams.find((j) => now() - (reported.get(where(j)) ?? -Infinity) >= SAY_MS
-      && !sent.some((m) => String(m.text).startsWith(`Belt blocked at ${where(j)}:`) && now() - m.at < SAY_MS));
-    if (!jam || !o.board || !(await o.board.claimFuel(o.agent, [CLAIM_KEY], CLAIM_MS)).length) return;
-    reported.set(where(jam), now());
-    const waits = [...new Set(jam.waiting.map((t) => t.name))].join(' and ');
-    await o.board.message(o.agent, 'all', `Belt blocked at ${where(jam)}: ${jam.foreign.join(', ')} stands there, ${waits} waits; likely from ${sourceText(jam.sources)}.`, tick, true);
-  };
   return async (signal) => {
     if (signal?.aborted || trouble()) return undefined;
     try {
@@ -123,7 +215,8 @@ export function beltDuty(o: BeltDutyOptions): (signal?: AbortSignal) => Promise<
       if (tick - last < GAP_TICKS) return undefined;
       if (!(o.clears ?? CLEARS)) {
         last = tick;
-        await tell(judge(await o.hands.ends()), tick);
+        const jams = judge(await o.hands.ends());
+        if (o.board) await tell(o.board, o.agent, jams, tick, now());
         return undefined;
       }
       const me = await o.hands.self();

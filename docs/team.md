@@ -171,11 +171,19 @@ not share their looks for this, so two agents can name different steps.
 ## Belts blocked by the wrong item
 
 A belt whose last tiles hold what nobody there takes stands still, and what it feeds starves.
-The team looks for it between model steps, with no model call, and only reports it: one
+The team looks for it between model steps, with no model call. It reports it (one
 quiet board line per place in 30 minutes (what stands where, who waits, the likely
-source). It walks nowhere and takes nothing off (`agent/src/belt-duty.ts`,
-`rig/src/belt-junk.ts`). Clearing is switched off (`CLEARS`); the last three rows below
-apply only when it is on.
+source) and gives one agent's model the job of clearing it (`agent/src/belt-duty.ts`,
+`rig/src/belt-junk.ts`). Coded clearing is switched off (`CLEARS`); the last three rows
+of the first table apply only when it is on. The job is unit tested, not seen live.
+
+| Job (`--stay`, team) | How |
+|---|---|
+| Says | Which items, from which tile to which, which machines wait, the likely source. A known source is to be stopped first, else `clear_belt` comes first. What comes off goes into a chest that holds the same item, else stays in the bag |
+| Who | The nearest free agent: each may take it 0.2 s per tile of distance after the report. Looked for at most once a minute, between turns |
+| Never above | An attack, a rebuild after one, or an owner's `NOW` order |
+| At most | One jam job in the team at a time |
+| Again | Looked at again after the turn. Still blocked: offered once more after 20 minutes, then it stays a board line. Gone and back within 20 minutes counts the earlier try |
 
 | What | How |
 |---|---|
