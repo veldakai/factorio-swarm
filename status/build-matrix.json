@@ -571,7 +571,7 @@
           "title": "Lead tools: orders to a running session, and the state to load into it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "play order, candidate, loadable"
+          "note": "review findings: reload tree restore, candidate hash, direct commits, unmatched landings, accepted loadable line"
         }
       ]
     },
