@@ -7,6 +7,7 @@ import type { Memory, MemorySnapshot } from '../../rig/src/memory.ts';
 import { latchMatches, type LatchState } from './driver.ts';
 import type { Goal } from './goals.ts';
 import { moveAside } from './rulebook.ts';
+import { LookPacker, type PackedLooks } from './look-pack.ts';
 
 export const RESUME_FILE = 'memory.json';
 export const RESUME_VERSION = 1;
@@ -15,11 +16,15 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 
 /** The last task: its goal text, and its hand-over note once it finished. */
 export type Doing = { goal: string; note?: string; finished: boolean };
-export type Saved = { version: number; identity: string; tick: number; savedAt: number; facts: MemorySnapshot; doing?: Doing; /** What the driver had latched: goal verdicts, attempts and look turns of one charter name and version. */ latch?: LatchState };
+export type Saved = { version: number; identity: string; tick: number; savedAt: number; facts: MemorySnapshot; doing?: Doing; /** What the driver had latched: goal verdicts, attempts and look turns of one charter name and version. */ latch?: LatchState; /** Every look around, packed (look-pack.ts); facts.around holds only the newest. */ looks?: PackedLooks };
 export type Loaded = { saved: Saved; awayTicks: number; facts: number };
 
 /** Looks that are big and cheap to redo are not kept. */
 const bulky = (_kind: string, key: string) => key === 'history';
+
+/** One per Memory: it keeps what it has encoded from one save (or the load) to the next. */
+const packers = new WeakMap<Memory, LookPacker>();
+const packerOf = (memory: Memory): LookPacker => packers.get(memory) ?? packers.set(memory, new LookPacker()).get(memory)!;
 
 /**
  * The file's content when it belongs to this game: same identity (the server name and the map seed) and a game tick that has not gone
@@ -39,6 +44,7 @@ export function readResume(file: string, identity: string, nowTick: number, memo
     const allowed = Math.max(0, nowWall - s.savedAt) / 1000 * 60 * 1.1 + 600;
     if (nowTick - s.tick > allowed) { warn(`resume: ${path.basename(file)} is from tick ${s.tick}, the game is at ${nowTick}, more than the time since the save allows, starting clean`); return undefined; }
     if (s.latch !== undefined && !(s.latch && typeof s.latch === 'object' && typeof s.latch.charter === 'string' && Number.isFinite(s.latch.version) && s.latch.goals && typeof s.latch.goals === 'object')) delete s.latch; // a damaged latch is dropped, the facts stay
+    if (s.looks) s.facts.around = packerOf(memory).unpack(s.looks, s.facts.around);
     const facts = memory.restore(s.facts);
     return { saved: s, awayTicks: nowTick - s.tick, facts };
   } catch (e) {
@@ -147,9 +153,12 @@ export class ResumeKeeper {
       try { this.lastTick = await Promise.race([this.o.tick(), new Promise<number>((_, no) => setTimeout(() => no(new Error('tick timeout')), 2000).unref())]); } catch { /* keep the last tick read */ }
       if (this.lastTick === undefined) return; // no tick has been read yet: nothing is saved (a file without a tick would pass for any game)
       const saved: Saved = { version: RESUME_VERSION, identity: this.o.identity, tick: this.lastTick, savedAt: Date.now(), facts: this.o.memory.snapshot(bulky), ...(this.doing ? { doing: this.doing } : {}), ...(this.latch ? { latch: this.latch } : {}) };
+      const looks = saved.facts.around && packerOf(this.o.memory).pack(saved.facts.around);
+      if (looks) saved.facts.around = looks.plain;
+      const json = JSON.stringify(saved);
       const tmp = `${this.o.file}.tmp`;
       fs.mkdirSync(path.dirname(this.o.file), { recursive: true });
-      fs.writeFileSync(tmp, JSON.stringify(saved));
+      fs.writeFileSync(tmp, looks ? `${json.slice(0, -1)},"looks":${looks.json}}` : json);
       fs.renameSync(tmp, this.o.file);
       this.savedVersion = version;
       this.doingDirty = false;
