@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import type { Combat, Enemy } from '../../../rig/src/combat.ts';
 import { fight, retreatPoint, unarmed, type FightHands } from '../../../rig/src/routines/fight.ts';
 import { Memory } from '../../../rig/src/memory.ts';
-import { attackWatch } from '../../src/fight-tool.ts';
+import { attackWatch, noteFoes } from '../../src/fight-tool.ts';
+import { causeOf, seenEnemies } from '../../src/death.ts';
 import { defaultTools, validateInput } from '../../src/tools.ts';
 
 const biter = (distance: number, count = 1): Enemy => ({ name: 'small-biter', kind: 'unit', count, distance, nearest: { x: distance, y: 0 } });
@@ -117,4 +118,22 @@ test('an attack is told once; a wait is woken once; old alerts are no news', asy
 test('the registry has the fight tool', () => {
   const t = defaultTools().get('fight')!;
   assert.equal(validateInput(t.input_schema, { x: 1, y: 2, max_seconds: 60 }), null);
+});
+
+test('hurt on the way to a far place: it turns back, at under half health and not at it, and reaches no further', async () => {
+  const far = { target: { x: 200, y: 0 } };
+  const s = setup([state(), state(), state({ health: 120 }), state({ health: 120 })]);
+  const r = await fight(s.hands, { ...s.opts, ...far });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /turned back on the way, hurt: the place at 200, 0 was not reached/);
+  assert.ok(r.turned_back);
+  const at = setup([state(), state(), state({ health: 125 })]);
+  assert.equal((await fight(at.hands, { ...at.opts, ...far, maxSeconds: 10 })).turned_back, undefined);
+});
+
+test('what the fight saw names the death: spitters and acid', () => {
+  const memory = new Memory();
+  noteFoes(memory, state({ enemies: [{ name: 'small-spitter', kind: 'unit', count: 3, distance: 9, nearest: { x: 9, y: 0 } }] }), [{ x: 1, y: 1 }]);
+  const seen = seenEnemies(memory, { x: 0, y: 0 }, state().tick + 60)!;
+  assert.equal(causeOf(seen.enemies, seen.ageS), 'probably killed by small-spitter x3, acid puddle x1 (seen 1 s before)');
 });

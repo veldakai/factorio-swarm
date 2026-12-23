@@ -9,6 +9,7 @@ import { wormText } from '../../rig/src/danger.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { ATTACK_TILES, type AttackVerdict, type Board, type CallAll, type Standing, type StoredCall } from './board.ts';
 import { powerHands } from './hands-guard.ts';
+import { FOES_KIND } from './death.ts';
 import { hasDied, type Tool, type ToolResult } from './tools.ts';
 
 /** An alert older than this is not news. */
@@ -159,6 +160,13 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
   };
 }
 
+/** What the fight's screen shows of enemies and acid, remembered at once: a death is noticed before the fight returns. */
+export function noteFoes(memory: Memory | undefined, c: Combat, acid: { x: number; y: number }[]): void {
+  if (!memory || c.health === null || (!c.enemies.length && !acid.length)) return;
+  const entities = [...c.enemies.flatMap((e) => Array.from({ length: e.count }, () => ({ name: e.name, position: e.nearest }))), ...acid.map((position) => ({ name: 'acid puddle', position }))];
+  memory.remember(FOES_KIND, 'fight', { entities }, { tick: c.tick, wall: Date.now() });
+}
+
 /** The tool; interrupted tells when a chat line is waiting. */
 export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'fight',
@@ -199,13 +207,14 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     const signals = [...(ctx ? [ctx.signal] : []), ended.signal];
     let r;
     try {
-      r = await fight(powerHands(h) as unknown as FightHands, { target, maxSeconds: Math.max(Number(i.max_seconds) || 60, 10), signal: AbortSignal.any(signals) });
+      r = await fight(powerHands(h) as unknown as FightHands, { target, maxSeconds: Math.max(Number(i.max_seconds) || 60, 10), signal: AbortSignal.any(signals),
+        onLook: (c, acid) => noteFoes(h.looks.memory, c, acid) });
     } finally { if (poll) clearInterval(poll); }
     try { // what was remembered around the fight may be untrue now; a fight that ended well is no news any more
       for (const k of ['around', 'at', 'inventory']) h.looks.changed(k);
       if (r.ok && !r.fell_back) tell(h.looks.memory, target.x, target.y, (await h.self()).tick);
     } catch { /* only notes */ }
-    const advice = [ended.signal.aborted ? 'The attack there is over: turn back to your work.' : '', r.fell_back ? fallBackText(r.fell_back) : '', r.worm ? wormText(r.worm) : ''].filter(Boolean).join(' ');
+    const advice = [ended.signal.aborted ? 'The attack there is over: turn back to your work.' : '', r.turned_back ? 'You turned back hurt. Do not go there alone again: take gun turrets, or a teammate.' : '', r.fell_back ? fallBackText(r.fell_back) : '', r.worm ? wormText(r.worm) : ''].filter(Boolean).join(' ');
     return { ...r, ...(advice ? { advice } : {}) } as unknown as ToolResult;
   },
 });

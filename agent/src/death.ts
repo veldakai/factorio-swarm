@@ -7,6 +7,8 @@ import type { Life, Pos } from '../../rig/src/senses.ts';
 
 /** Memory kind and key of the last death. */
 export const DEATH_KIND = 'death';
+/** Memory kind of what a fight saw last (fight-tool.ts noteFoes). */
+export const FOES_KIND = 'foes';
 /** The longest wait for the respawn (the game's countdown is about 10 s). */
 export const RESPAWN_MAX_MS = 120_000;
 /** In stay mode, a death whose respawn does not come is waited for in slices of this length (the life read goes on, no model call). */
@@ -30,7 +32,7 @@ export type DeathWatch = {
 };
 
 const BITERS = /biter|spitter|worm/;
-const ENEMY = /biter|spitter|worm|spawner/;
+const ENEMY = /biter|spitter|worm|spawner|acid/;
 /** How far from the death place a look still counts as a look at that place (tiles). */
 const NEAR_TILES = 25;
 /**
@@ -39,8 +41,8 @@ const NEAR_TILES = 25;
  */
 export function seenEnemies(memory: Memory, place: Pos, nowTick: number): { enemies: Record<string, number>; ageS: number } | undefined {
   let best: { enemies: Record<string, number>; tick: number } | undefined;
-  for (const k of memory.keys('around')) {
-    const r = memory.recall<{ entities?: { name: string; position: Pos }[] }>('around', k, { tick: nowTick, wall: 0 });
+  for (const [kind, k] of ['around', FOES_KIND].flatMap((kind) => memory.keys(kind).map((k) => [kind, k] as const))) {
+    const r = memory.recall<{ entities?: { name: string; position: Pos }[] }>(kind, k, { tick: nowTick, wall: 0 });
     if (!r || r.tick > nowTick || nowTick - r.tick > 5 * 3600 || (best && r.tick <= best.tick)) continue; // a look older than 5 game minutes says nothing about now
     const near = (r.value.entities ?? []).filter((e) => ENEMY.test(e.name) && Math.hypot(e.position.x - place.x, e.position.y - place.y) <= NEAR_TILES);
     if (!near.length) continue;

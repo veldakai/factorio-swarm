@@ -42,6 +42,10 @@ export const HURT_BELOW = 0.45, HEALED = 0.8;
 export const FALL_BACK_EVERY_MS = 15_000;
 /** Health lost this recently counts as falling. */
 const FALLING_MS = 3000;
+/** On the way to the place, this share of health, and falling, turns the body back. */
+export const TURN_BACK_BELOW = 0.5;
+/** This near the turret or start it turned back to, it is there. */
+const BACK_TILES = 4;
 /** Legs at most to get out of a worm's reach or off acid, per fight. */
 const WAY_OUT_LEGS = 12;
 const fellAt = new WeakMap<object, number>();
@@ -69,6 +73,8 @@ export type FightOptions = {
   /** Only enemies within this many tiles of where the fight began count: self-defence does not chase. */
   leash?: number;
   read?: () => Promise<Combat>; now?: () => number; sleep?: (ms: number) => Promise<void>;
+  /** Every read of the screen, with the acid seen: for what is told of a death. */
+  onLook?: (c: Combat, acid: Pos[]) => void;
   /** Worms and acid on screen; the default is the turret creep's read. */
   screen?: () => Promise<Screen>;
 };
@@ -81,6 +87,8 @@ export type FightResult = {
   destroyed: { name: string; x: number; y: number }[];
   /** Too many came for one gun: where the body went. */
   fell_back?: FellBack;
+  /** Hurt on the way: it went back to this turret or to where it started, and did not reach the place. */
+  turned_back?: Pos;
   /** The body was in this worm's reach, or the place to go to is. */
   worm?: Worm;
   /** It stood on acid and left it. */
@@ -211,6 +219,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         acid = s.acid;
       } catch (e) { unread = (e as Error).message; acid = []; }
     }
+    o.onLook?.(last, acid);
     return last;
   };
   /** One leg of the way back. A walk around something takes many seconds, so the screen is read and the gun handled meanwhile;
@@ -246,6 +255,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   let ended = 0;
   let blocked: string | undefined, sides = 0;
   let stall: { at: Pos; hp: number; since: number } | undefined;
+  let back: Pos | undefined, backStuck = 0;
   let escape: Pos | undefined, escapeFrom: Pos | undefined, legs = 0, still = 0;
   try {
     await h.closeMap(); // with the map open neither the health nor the enemies can be read
@@ -296,6 +306,30 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
             await walk(escape, BITING_TILES, end);
             continue;
           }
+        }
+        // Hurt on the way there: back to the nearest own turrets that are not ahead, else to where it started.
+        if (!back && !fell && o.leash === undefined && dist(c.position, o.target) > ARRIVE_TILES && hurt < TURN_BACK_BELOW && now() < fallingUntil) {
+          const t = [...cover(known(), c.position, worms).turrets.values()].filter((x) => dist(x, o.target) >= dist(c.position, o.target))
+            .sort((a, b) => dist(a, c.position) - dist(b, c.position))[0];
+          back = t ? { x: t.x, y: t.y } : start;
+          from = undefined; quiet = undefined;
+        }
+        if (back) {
+          const why = `turned back on the way, hurt: the place at ${round(o.target.x)}, ${round(o.target.y)} was not reached`;
+          if (dist(c.position, back) <= BACK_TILES) {
+            if (mover) { quiet = undefined; await hold(true, mover.nearest); await sleep(250); continue; }
+            await hold(false);
+            quiet ??= now();
+            if (now() - quiet >= QUIET_MS) { reason = why; break; }
+            await sleep(250);
+            continue;
+          }
+          backStuck = from && dist(from, c.position) < 0.5 ? backStuck + 1 : 0;
+          if (backStuck >= 3) { reason = `${why}; the way back is blocked`; break; }
+          from = c.position;
+          await hold(!!mover && mover.distance <= BITING_TILES, mover?.nearest);
+          await walk(back, BITING_TILES, end, BACK_TILES - 1);
+          continue;
         }
         const low = hurt < HURT_BELOW && now() < fallingUntil;
         if (!fell && mover && (strength(c) > crowdLimit(c.gun) || (low && now() - (fellAt.get(owner) ?? -Infinity) >= FALL_BACK_EVERY_MS))) {
@@ -380,9 +414,10 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           if (across) { wormHit = across; reason = `not walking there: the way passes in reach of a ${across.name?.replace(/-turret$/, '') ?? 'worm'} at ${Math.round(across.x)}, ${Math.round(across.y)}`; break; }
           stuck = from && dist(from, c.position) < 0.5 ? stuck + 1 : 0;
           from = c.position;
-          // A hop that does not move is followed by the long way over the map, left as soon as an enemy shows.
-          if (stuck) await walk(o.target, CLOSE_TILES, end, ARRIVE_TILES - 1, FAR_MS, true, (x) => foesOf(x).length > 0);
-          else await h.walkTo(o.target, ARRIVE_TILES - 1, HOP_MS, 4, false);
+          // The screen is read all the way: a walk is left as soon as an enemy shows or health falls, also in the middle of a
+          // way round something. A hop that does not move is followed by the long way over the map.
+          const hp = c.health;
+          await walk(o.target, CLOSE_TILES, end, ARRIVE_TILES - 1, stuck ? FAR_MS : HOP_MS, stuck > 0, (x) => foesOf(x).length > 0 || (x.health ?? hp) < hp - 0.5);
           continue;
         }
         quiet ??= now();
@@ -416,7 +451,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     enemies_left: c ? threatening(c.enemies).reduce((n, e) => n + e.count, 0) : 0,
     health: c?.health == null ? null : Math.round(c.health), max_health: c?.maxHealth ?? 250,
     magazines_left: c ? c.magazines + c.spare : 0,
-    ...(fell ? { fell_back: fell } : {}),
+    ...(fell ? { fell_back: fell } : {}), ...(back ? { turned_back: back } : {}),
     ...(blocked ? { blocked } : {}), ...(wormHit ? { worm: wormHit } : {}), ...(acidHit ? { acid: true } : {}), ...(unread ? { unread } : {}),
     destroyed: (c?.alerts ?? []).filter((a) => a.type === 'entity_destroyed' && a.tick >= startTick - 3600)
       .map((a) => ({ name: a.name, x: round(a.x), y: round(a.y) })),
