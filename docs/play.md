@@ -256,10 +256,27 @@ session could not resolve `api.anthropic.com` after a reload, while `swarm play 
 worked. The cause is not proven. Whether an old supervisor can start clients in a new login is not tried either. The remedy
 after logging in again: `./swarm play stop`, then `./swarm play start` with the same name (the saved map continues).
 
+## Orders and loading into a running session (lead engineer)
+
+| Command | What |
+|---|---|
+| `./swarm play order --name S AGENT TEXT [TEXT ...]` | `NOW AGENT: TEXT` orders, worked in the order given; replaces the agent's open ones (`--add` keeps them). A text over 200 characters (prefix included), or more than 14 open orders, is an error and changes nothing |
+| `./swarm play order --name S --draw TEXT [TEXT ...]` | A drawing or plan without an agent |
+| `./swarm play orders --name S` | Open orders per agent: id, age, status, reports |
+| `./swarm play unorder --name S ID` | Removes one |
+| `./swarm work loadable ITEM yes\|no` | The reviewer's mark. It covers what main holds at that time, not later fixes |
+| `./swarm play candidate --name S [--without ITEM ...]` | Builds main minus the uncleared items, runs `tsc` and the unit tests, prints what is new, what was left out and the hash |
+| `./swarm play reload --name S --to HASH` | Moves the session's worktree to that candidate and reloads. Only the hash the last `candidate` passed |
+
+A commit belongs to the item named like its branch (or the item the branch name extends
+with `-...`), as recorded by `swarm land`. Commits of no item are loaded and listed as such.
+A revert conflict stops the candidate and names the file. Status: unit tests on a scratch
+repository; not yet run against a live session.
+
 ## Reload (new code, same game)
 
 ```sh
-./swarm play reload [--name play] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR]
+./swarm play reload [--name play] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR] [--to HASH]
 ```
 
 New limits given here hold from the reload on; without them the session keeps its own.

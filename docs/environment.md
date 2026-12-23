@@ -230,6 +230,8 @@ Review the cost now and then: `swarm obs load` sends `swarm.env.client_cpu_pct`,
 | `swarm sense smoke [--client NAME] [name ...]` | Run the reads of `rig/src` on a running client (default `a1`): ok or the Lua error, time, size; reads only, exit 1 on a failure |
 | `swarm flow TRACE [--json]` | From a recorded run (run id, run directory or agent trace file): idle share by cause, model latency, longest stalls, actions per minute and the kinds of operator decision ([agents.md](agents.md#flow)); reads files only |
 | `swarm obs up` / `load` / `check` | The Grafana dashboard and its stores (see [observability.md](observability.md)) |
+| `swarm play order \| orders \| unorder \| candidate` | Orders to a running session, and the state to load into it ([play.md](play.md#orders-and-loading-into-a-running-session-lead-engineer)) |
+| `swarm work loadable ITEM yes\|no` | Reviewer's mark: the item may be loaded into a running session |
 | `swarm land [--dry-run]` | In a worktree: rebase on main, `tsc` and `npm test`, fast-forward main, commit the status files ([workforce.md](workforce.md)) |
 | `swarm guard [status\|set]` | Report or set the pre-commit guard of the main checkout |
 | `swarm work tree list` | Worktrees with unlanded commits, uncommitted files and idle time |

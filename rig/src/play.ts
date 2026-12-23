@@ -38,7 +38,7 @@ export type PlayOpts = {
 
 export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N | --pick-map [N]] [--bind local|lan|IPV4]\n'
   + '       [--no-auto-pause] [--planner] [--charter NAME] [--playbook NAME]... [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR]\n'
-  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play]  (new agent and supervisor code, same server, clients and map)\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
+  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play] [--to HASH]  (new agent and supervisor code, same server, clients and map; HASH from candidate)\n       swarm play order [--name play] AGENT TEXT... [--add] | order --draw TEXT... | orders | unorder ID\n       swarm play candidate [--name play] [--without ITEM ...]\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
 
 export function parseBind(s: string | undefined): Bind {
   if (s === undefined || s === 'local') return { mode: 'local', address: '127.0.0.1' };
@@ -427,6 +427,7 @@ export type Session = {
   /** True once the supervisor watches and the agents run: only then can a reload hand it over. */ ready?: boolean;
   /** When the supervisor started each agent again after an exit (the hourly cap counts these); kept across a reload. */ restartHistory?: Record<string, number[]>;
   reload?: ReloadState; reloads?: number;
+  /** The checkout the supervisor runs from. Absent: started by code without it. */ root?: string;
   /** The map report of the start (lines for the owner; read only by swarm play status). */ map?: { line: string; verdict: string; kept?: string };
 };
 

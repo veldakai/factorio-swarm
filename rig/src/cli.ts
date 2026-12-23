@@ -7,8 +7,8 @@ import { flag, parseArgs, isRunning, withTimeout } from './proc.ts';
 import { Bridge } from './bridge.ts';
 import { createServer, loadServer, rconCommand, serverRunning, serverStatus, startServer, stopServer } from './server.ts';
 import { bridgeRequest, cleanStaleClients, clientStatus, describeClean, loadClient, sockPath, parseBridge, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
-import { addItem, isState, listItems, readMatrix, setItemState, withStatusLock, writeMatrix } from './matrix.ts';
-import { guardSet, guardStatus, idleWarnings, land, listTrees } from './land.ts';
+import { addItem, isState, listItems, readMatrix, setItemState, setLoadable, withStatusLock, writeMatrix } from './matrix.ts';
+import { guardSet, guardStatus, idleWarnings, land, listTrees, run as runCmd } from './land.ts';
 import { measure, normRunId, priceFor, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
 import { appendLine, isPhase, isRole, matrixState, readLog, summary, workLogPath, type Summary } from './work.ts';
 
@@ -51,7 +51,8 @@ const HELP = `swarm - operator CLI for factorio-swarm
                                          run the reads of rig/src on a running client (default a1); reads only, exit 1 on a failure
   swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]...
                                          one model-driven task in the agent's running client (needs credentials)
-  swarm play start --owner YOUR_INGAME_NAME [--agents 2] [--seed N | --pick-map [N]] [--bind local|lan] [--no-auto-pause] [--dry-run] [--stream] | status | stop | reload
+  swarm play start --owner YOUR_INGAME_NAME [--agents 2] [--seed N | --pick-map [N]] [--bind local|lan] [--no-auto-pause] [--dry-run] [--stream] | status | stop | reload [--to HASH]
+  swarm play order|orders|unorder|candidate [--name play] ...   orders to a running session; the state to load into it (docs/play.md)
   swarm play map --seed N [--seeds N,N,N]  the map report of seeds (distances from spawn; throwaway server pm)
                                          a play session: a server on the default map, AI agents and you (docs/play.md)
   swarm stream serve | status | check | apply | overview | grid | board | focus NAME | add NAME | remove NAME | setup | audio | resolution 1080p|1440p | plugin
@@ -68,6 +69,7 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm work phase <item-id> <brief|build|review|fix|verify|accepted|committed|blocked>
                  [--agent NAME] [--model ID] [--note "text"] [--commit HASH] [--run AGENT-ID]
                                          log the phase and keep the build matrix in step
+  swarm work loadable <item-id> yes|no   reviewer's mark: what main holds of the item may be loaded into a running session
   swarm work spend <item-id> --role <lead|builder|reviewer|council> --tokens N [--ms N] [--agent NAME] [--model ID]
   swarm work link <item-id> --run AGENT-ID [--at ISO-TIME] [--note "text"]
                                          say a sub-agent run worked on an item from that time (for runs that did not record their own phase)
@@ -279,6 +281,15 @@ function work(sub: string | undefined, rest: string[]): void {
     writeMatrix(m); // the matrix first: when it fails, no phase line is logged
     appendLine({ at: new Date().toISOString(), item, phase, agent: opt('agent'), model: opt('model'), note: opt('note'), commit: opt('commit'), run: opt('run') });
     console.log(`${item}: ${phase}`);
+  } else if (sub === 'loadable') {
+    const [item, yn] = a.pos;
+    if (!item || (yn !== 'yes' && yn !== 'no')) throw new Error('usage: swarm work loadable <item-id> yes|no');
+    const head = runCmd('git', ['rev-parse', 'HEAD'], MAIN_ROOT);
+    if (!head.ok) throw new Error(`git rev-parse failed: ${head.out}`);
+    const m = readMatrix();
+    setLoadable(m, item, yn === 'yes', head.out);
+    writeMatrix(m);
+    console.log(`${item}: ${yn === 'yes' ? `cleared for loading at ${head.out.slice(0, 7)}` : 'not cleared for loading'}`);
   } else if (sub === 'spend') {
     const [item] = a.pos;
     const role = opt('role');

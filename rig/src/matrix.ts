@@ -7,7 +7,7 @@ import { lockDir, takeLock } from './lock.ts';
 
 export const STATES = ['todo', 'doing', 'done', 'blocked'] as const;
 export type State = (typeof STATES)[number];
-export type Item = { id: string; title: string; state: State; note?: string; changed?: string };
+export type Item = { id: string; title: string; state: State; note?: string; changed?: string; /** Cleared for loading into a running session (swarm work loadable), and the main commit at that time. */ loadable?: boolean; loadableAt?: string };
 export type Matrix = {
   project: string;
   updated: string;
@@ -119,6 +119,16 @@ export function addItem(m: Matrix, id: string, opts: { track: string; stage: str
   cell.items.push(item);
   m.updated = date;
   return item;
+}
+
+/** The reviewer's mark: cleared covers what main holds at that time (at), not what lands later. Mutates `m`. */
+export function setLoadable(m: Matrix, id: string, yes: boolean, at: string): Item {
+  const found = allItems(m).find((l) => l.item.id === id);
+  if (!found) throw new Error(`unknown item ${id} (see: swarm matrix list)`);
+  found.item.loadable = yes;
+  if (yes) found.item.loadableAt = at; else delete found.item.loadableAt;
+  m.updated = today();
+  return found.item;
 }
 
 export function progress(m: Matrix): { done: number; total: number } {

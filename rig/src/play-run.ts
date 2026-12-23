@@ -5,7 +5,9 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, RUNTIME, serverDir, readJson, writeJson } from './paths.ts';
+import { moveSession } from './candidate.ts';
+import { run } from './land.ts';
+import { MAIN_ROOT, ROOT, RUNTIME, serverDir, readJson, writeJson } from './paths.ts';
 import { flag, isRunning, parseArgs, sleep, withTimeout } from './proc.ts';
 import { lockDir, takeLock } from './lock.ts';
 import { Rcon } from './rcon.ts';
@@ -36,12 +38,13 @@ const realStopDeps = (graceMs = 30_000): StopDeps => ({
 export async function playCommand(sub: string | undefined, rest: string[]): Promise<void> {
   if (sub === 'start') return startSession(parsePlayStart(rest));
   if (sub === 'map') { const m = await import('./play-map.ts'); return m.mapCommand(m.parseMapArgs(rest)); }
+  if (sub === 'order' || sub === 'orders' || sub === 'unorder' || sub === 'candidate') return (await import('./lead-cmd.ts')).leadCommand(sub, rest);
   const a = parseArgs(rest, ['check']);
   const name = flag(a, 'name') ?? 'play';
   if (a.pos.length) throw new Error(USAGE);
   if (sub === 'status') return statusCommand(name);
   if (sub === 'stop') return stopCommand(name);
-  if (sub === 'reload') return reloadCommand(name, parseCaps(rest));
+  if (sub === 'reload') return flag(a, 'to') === undefined ? reloadCommand(name, parseCaps(rest)) : reloadTo(name, flag(a, 'to')!, parseCaps(rest));
   if (sub === 'adopt') return adoptCommand(name, rest.includes('--check')); // internal: started by the old supervisor
   throw new Error(USAGE);
 }
@@ -128,6 +131,7 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   // A new session counts from its ledger alone. One adopted from code without a ledger is seeded once, now, while no agent of it runs.
   if (!adopting) s.spendSeed = { usd: 0, at: Date.parse(s.startedAt) };
   else seedSpend(s);
+  s.root = ROOT;
   let ceded = false; // after the new supervisor took over the file, the old one writes nothing
   const persist = (): void => { if (!ceded) writeSession(s); };
   let reloadHook: () => void = () => say('reload ignored: the session is still starting');
@@ -502,16 +506,36 @@ async function saveGame(name: string): Promise<string> {
   throw new Error(`the save file was not written within ${SAVE_WAIT_MS / 1000} s`);
 }
 
+/** swarm play reload --to HASH: moves the session worktree to the candidate, then reloads from it. A reload that leaves the old supervisor in charge puts the worktree back. */
+async function reloadTo(name: string, to: string, caps: Caps): Promise<void> {
+  const s = readSession(name);
+  const refused = reloadRefusal(s, name);
+  if (refused) throw new Error(refused);
+  const { candidatePath, treeOf } = await import('./lead-cmd.ts');
+  const tree = treeOf(s!);
+  const before = moveSession(tree, MAIN_ROOT, readJson<{ hash: string }>(candidatePath(name))?.hash, to);
+  console.log(`session worktree ${tree}: ${before.slice(0, 7)} -> ${to}`);
+  try {
+    await reloadCommand(name, caps, tree);
+  } catch (e) {
+    if (readSession(name)?.supervisor === s!.supervisor) {
+      const back = run('git', ['checkout', '-q', '--detach', before], tree);
+      console.log(back.ok ? `session worktree put back to ${before.slice(0, 7)}` : `could not put the session worktree back to ${before}: ${back.out}`);
+    }
+    throw e;
+  }
+}
+
 /** swarm play reload: asks the running supervisor to hand the session to a new process with the code on disk, and prints each step. */
-async function reloadCommand(name: string, caps: Caps = {}): Promise<void> {
+async function reloadCommand(name: string, caps: Caps = {}, root: string = ROOT): Promise<void> {
   const t0 = Date.now();
   const out = (l: string): void => console.log(`[+${((Date.now() - t0) / 1000).toFixed(1)}s] ${l}`);
   const s = readSession(name);
   const refused = reloadRefusal(s, name);
   if (refused) throw new Error(refused);
   out(`session ${name}: supervisor pid ${s!.supervisor}; checking that the code on disk loads and the server and clients are there`);
-  const here = path.join(ROOT, 'rig/src/cli.ts');
-  const chk = spawnSync(process.execPath, [here, 'play', 'adopt', '--name', name, '--check'], { cwd: ROOT, encoding: 'utf8', timeout: 40_000 });
+  const here = path.join(root, 'rig/src/cli.ts');
+  const chk = spawnSync(process.execPath, [here, 'play', 'adopt', '--name', name, '--check'], { cwd: root, encoding: 'utf8', timeout: 40_000 });
   if (chk.status !== 0) throw new Error(`not reloading, nothing was touched: ${((chk.stderr || chk.stdout || 'the check did not finish') + '').trim().split('\n').slice(-3).join(' | ')}`);
   fs.mkdirSync(sessionDir(name), { recursive: true });
   writeJson(path.join(sessionDir(name), 'reload-request.json'), { cli: here, at: new Date().toISOString(), ...(Object.keys(caps).length ? { caps } : {}) });

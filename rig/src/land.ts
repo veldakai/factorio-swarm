@@ -42,6 +42,8 @@ export function ignoredFiles(dir: string): { testFiles: string[]; other: string[
   return { testFiles: all.filter((f) => TESTISH.test(f)), other: all.filter((f) => !TESTISH.test(f)) };
 }
 
+/** git notes ref of the landing record: every landed commit is noted with its branch (swarm play candidate reads it). */
+export const LAND_NOTES = 'swarm-land';
 export type Check = { cmd: string; args: string[] };
 /** The checks every landing passes: types, then unit tests. node_modules is the main checkout's. */
 export function defaultChecks(main: string): Check[] {
@@ -141,6 +143,11 @@ export async function land(o: LandOpts): Promise<LandResult> {
     const before = git(main, ['rev-parse', 'HEAD']).out;
     const ff = git(main, ['merge', '--ff-only', b]);
     if (!ff.ok) return refuse(`fast-forward of ${m} failed: ${ff.out}`);
+
+    for (const c of lines(git(main, ['rev-list', `${before}..HEAD`]).out)) {
+      const n = git(main, ['notes', `--ref=${LAND_NOTES}`, 'add', '-f', '-m', b, c]);
+      if (!n.ok) notes.push(`warning: could not record the landing of ${c.slice(0, 7)}: ${n.out}`);
+    }
 
     // The live status files are committed on main together with what lands.
     const statusLock = await takeLock(lockDir('status', 'live'), { what: 'status files', timeoutMs: 30_000 });

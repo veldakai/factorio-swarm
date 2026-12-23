@@ -1015,6 +1015,34 @@ export class Board {
     });
   }
 
+  /**
+   * The command line's orders for an agent (NOW AGENT: text, in the order of work), or drawings (no agent). Without add they replace the
+   * agent's open orders. One locked write; anything that would be cut off, dropped or refused changes nothing.
+   */
+  async postHuman(by: string, agent: string | undefined, texts: string[], add = false): Promise<Res<{ posted: Plan[]; removed: string[] }>> {
+    const lines = texts.map((t) => { const line = t.replace(/\s+/g, ' ').trim(); return line && agent ? `NOW ${agent}: ${line}` : line; });
+    if (!lines.length || lines.some((l) => !l)) return { ok: false, reason: 'every order needs a line of text; nothing was changed' };
+    const long = lines.flatMap((l, i) => (l.length > PLAN_CHARS ? [`text ${i + 1} is ${l.length} characters`] : []));
+    if (long.length) return { ok: false, reason: `${long.join(', ')}; the limit is ${PLAN_CHARS}${agent ? `, counting "NOW ${agent}: "` : ''}; nothing was changed` };
+    if (!agent && lines.some((l) => /^NOW\b/.test(l))) return { ok: false, reason: 'a drawing does not start with NOW; nothing was changed' };
+    return this.withLock((s, emit) => {
+      const open = (s.plans ?? []).filter((x) => x.closedAt === undefined);
+      const removed = agent && !add ? open.filter((x) => orderOf(x) === agent) : [];
+      const kept = open.filter((x) => !removed.includes(x));
+      const isOrder = agent !== undefined;
+      const mine = kept.filter((x) => x.by === by && (orderOf(x) !== undefined) === isOrder).length + lines.length;
+      if (mine > MAX_HUMAN_PLANS) return { ok: false, reason: `that makes ${mine} open ${isOrder ? 'orders' : 'drawings'} by ${by.replace(HUMAN_PREFIX, '')}, and the board keeps ${MAX_HUMAN_PLANS}: remove some (swarm play unorder ID); nothing was changed` };
+      const general = kept.filter((x) => orderOf(x) === undefined).length + lines.length;
+      if (!isOrder && general > MAX_PLANS) return { ok: false, reason: `the board holds ${MAX_PLANS} drawings and plans at most; nothing was changed` };
+      const posted = lines.map((text): Plan => ({ id: 'p' + ++s.seq, by, text, at: this.now() }));
+      for (const p of posted) keepGoal(s, p, this.now());
+      s.plans = [...(s.plans ?? []).filter((x) => !removed.includes(x)), ...posted];
+      for (const x of removed) emit({ kind: 'plan_removed', agent: by, plan: x.id });
+      for (const p of posted) emit({ kind: 'plan_posted', agent: by, plan: p.id, text: p.text });
+      return { ok: true, posted, removed: removed.map((x) => x.id) };
+    });
+  }
+
   /** Changes a plan's text (and area when given). Its poster may; so may a human (the owner), through the command line. */
   async editPlan(by: string, id: string, text: string, rect?: Rect): Promise<Res<{ plan: Plan }>> {
     if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'a plan needs a line of text' };
@@ -1066,6 +1094,9 @@ export class Board {
     if (this.peeked?.key !== key) this.peeked = { key, plans: (JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<State>).plans ?? [] };
     return this.peeked.plans;
   }
+
+  /** The plans as last written, without the lock and without a write (swarm play orders). */
+  read(): Plan[] { return this.peek(); }
 
   /** What a human posted for this agent to do first: plans that begin with "NOW name:" (or "NOW:" for all). Only the command line posts as a human. */
   async orders(agent: string): Promise<Plan[]> {
