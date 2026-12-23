@@ -568,7 +568,7 @@
           "title": "Build on a space platform from the ground",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "body read in remote view, missing recipe named open, ghost retries, playbook"
+          "note": "review findings: remote-view fair play, work stop rules, playbook"
         },
         {
           "id": "lead-tools",
