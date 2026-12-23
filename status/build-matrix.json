@@ -674,9 +674,9 @@
           "title": "Magazines never get stuck in the gun",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fight: load order, success when all enemies dead, reload from bag",
+          "note": "fight answer names nests and worms still standing",
           "loadable": true,
-          "loadableAt": "a09470c7ff9e736845fdd8f7f951b0abe572b97c"
+          "loadableAt": "599cc39d4727643e684c9d01728368e5690805cd"
         },
         {
           "id": "play-tool-faults-1",

@@ -1148,3 +1148,5 @@
 {"at":"2026-12-23T10:28:45.809Z","item":"play-tool-faults-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review c00e9fb..f9cd0cc"}
 {"at":"2026-12-23T10:28:45.970Z","item":"play-tool-faults-4","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review c00e9fb..f9cd0cc"}
 {"at":"2026-12-23T10:30:26.828Z","item":"play-tool-faults-4","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"unbuildable place parsing: sentence-end places and ore/coal/science counts"}
+{"at":"2026-12-23T10:31:25.341Z","item":"turret-ammo-slots","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of f9cd0cc..599cc39: load order, all-dead inference, low health"}
+{"at":"2026-12-23T10:33:09.537Z","item":"turret-ammo-slots","phase":"fix","agent":"ts-builder","model":"claude-sonnet-5-6","note":"fight answer names nests and worms still standing"}
