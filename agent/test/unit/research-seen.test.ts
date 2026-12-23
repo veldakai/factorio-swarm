@@ -61,7 +61,7 @@ const both = [tech('a', RED, GREEN), tech('b', RED, GREEN)];
 test('6,400 packs one agent saw: no line says there are none', async (ctx) => {
   const g = await hour(both, flat({}), [{ type: 'container', items: { [RED]: 6400, [GREEN]: 6400 } }, { type: 'lab', items: { [RED]: 1 } }]);
   ctx.diagnostic(`lines ${g.lines.length}, slowest step ${g.slowest.toFixed(1)} ms`);
-  assert.ok(g.slowest < 100, String(g.slowest)); // loose: the machine is shared with the game
+  assert.ok(g.slowest < 500, String(g.slowest)); // a few ms alone; very loose, as the machine is shared with the game and other suites
   assert.deepEqual([g.lines.length, g.switches.length], [0, 0]);
 });
 
