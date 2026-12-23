@@ -298,3 +298,45 @@ test('lasting low power with engines that stay without steam, one hour: at most 
   }));
   assert.ok(r.looks <= 7, String(r.looks));
 });
+
+test('one inserter alone without power while the last click on a pole found it good: nobody walks, also when the window gave nothing', async () => {
+  const board = tmpBoard(), tick = { v: 3 * 3600 };
+  const kit = agent(board, 'kit', { x: -230, y: 258 }, tick);
+  for (let t = 3 * 3600; t <= 18 * 3600; t += 600) {
+    tick.v = t;
+    await board.powerDue(1, t); // a dead island and an unreadable window both leave the network not short
+    see(kit.memory, { name: 'inserter', type: 'inserter', position: { x: 0, y: 0 }, status: 'no_power' } as Hovered, t);
+    await kit.up.step();
+  }
+  assert.equal(kit.st.looks, 0);
+  assert.equal((await board.list('pax')).messages.filter((m) => m.text.startsWith('low-power')).length, 0);
+});
+
+test('a real outage is noticed at once: several machines dark beside a good pole, or one inserter beside a short one; empty boilers are fuelled', async () => {
+  for (const [short, dark] of [[false, 3], [true, 1]] as const) {
+    const board = tmpBoard(), tick = { v: 3 * 3600 }, world = { coal: 0 };
+    const kit = agent(board, 'kit', { x: -10, y: -20 }, tick, 5, world);
+    await board.powerDue(1, tick.v);
+    if (short) await board.shortage((box) => { box.power!['1']!.out = true; });
+    for (let i = 0; i < dark; i++) see(kit.memory, { name: 'inserter', type: 'inserter', position: { x: 3 * i, y: 0 }, status: 'no_power' } as Hovered, tick.v);
+    await kit.up.step();
+    assert.equal(kit.st.looks, 1, 'looked in the first step');
+    tick.v += 600;
+    await kit.up.step();
+    assert.equal(kit.st.fills, 1, 'fuelled in the next');
+  }
+});
+
+test('a boiler on solid fuel is not dry: one item counts as three coal, and between two items it still works', async () => {
+  for (const [fuel, status, fills] of [[[{ name: 'solid-fuel', count: 1 }], 'working', 0], [[], 'working', 0], [[], 'no_fuel', 1]] as const) {
+    const board = tmpBoard(), tick = { v: 600 };
+    const kit = agent(board, 'kit', { x: -10, y: -40 }, tick);
+    for (const p of boilers) {
+      see(kit.memory, { name: 'burner-inserter', type: 'inserter', position: { x: p.x, y: p.y + 1.5 }, filter: { mode: 'whitelist', items: ['solid-fuel'] } } as Hovered, tick.v);
+      see(kit.memory, { name: 'transport-belt', type: 'transport-belt', position: { x: p.x, y: p.y + 2.5 } } as Hovered, tick.v);
+      see(kit.memory, { ...boiler(p, 0), status, ...(fuel.length ? { fuel: [...fuel] } : {}) }, tick.v);
+    }
+    await kit.up.step();
+    assert.equal(kit.st.fills, fills, `${status} ${fuel.length}`);
+  }
+});

@@ -82,7 +82,7 @@ test('the coal runs out without a sign: a click on a pole notices it within 90 s
   assert.equal(s.sum('rows'), before + 1, 'one agent looked at the row, once');
   const said = (await s.board.list('pax')).messages.filter((m) => m.text.startsWith('power is short'));
   assert.equal(said.length, 1);
-  assert.match(said[0]!.text, /dry at .*no coal on the belt/);
+  assert.match(said[0]!.text, /dry at .*no fuel on the belt/);
 });
 
 const eleven: Pos[] = Array.from({ length: 11 }, (_, i) => ({ x: -15 + 3 * i, y: -58 }));
@@ -286,10 +286,10 @@ test('one look that saw the row with coal clears the sign for all; a new sign wi
   await s.run(1800 + 360);
   assert.equal(walked(), 1);
   await s.run(2400);
-  assert.equal(walked(), 1, 'cleared: the belt still lies torn');
+  assert.equal(walked(), 2, 'the second look, then cleared: the belt still lies torn');
   await s.cut(boilers[1]!.x);
   await s.run(1800 + 800);
-  assert.equal(walked(), 1, 'one walk per 10 minutes');
+  assert.equal(walked(), 2, 'one walk per 10 minutes');
 });
 
 test('a belt look that saw no boiler is not made again at once', async () => {
@@ -346,7 +346,7 @@ test('coal lying on a cut belt does not settle the sign: a second look 4 minutes
 });
 
 test('with no coal path remembered, a belt far off sends one agent while the power is unknown, unless its row carries something else', async () => {
-  for (const [ore, walks] of [[false, 1], [true, 0]] as const) {
+  for (const [ore, walks] of [[false, 2], [true, 0]] as const) {
     const s = setup();
     await s.run(1800);
     s.world.pole = false;
@@ -368,7 +368,19 @@ test('the sign marks are a field on the board, not messages', async () => {
   assert.equal(walked(), 1);
   assert.deepEqual((await s.board.list('pax')).messages.filter((m) => m.text.startsWith('boiler-signs')), []);
   const marks = await boardBoilerTeam(s.board, 'new', async () => s.tick.v).signs!(s.tick.v);
-  assert.ok(marks.walked! > 0 && marks.cleared! > 0);
+  assert.ok(marks.walked! > 0 && marks.again! > 0);
+  await s.run(2400);
+  assert.ok((await boardBoilerTeam(s.board, 'new', async () => s.tick.v).signs!(s.tick.v)).cleared! > 0);
+});
+
+test('a belt lost while no coal path is remembered: coal lying on the belt does not settle it, the second look finds the boilers empty', async () => {
+  const { s, walked } = await proven();
+  await s.cut();
+  await s.run(1800 + 270);
+  assert.equal(walked(), 1);
+  s.world.coal = 0; // the lingering coal is gone
+  s.world.pole = false; // and no click on a pole tells: only the second look
+  assert.ok(await s.run(1800 + 600, () => s.sum('fills') > 0), 'found empty and filled');
 });
 
 test('no belt look is started in a fight', async () => {

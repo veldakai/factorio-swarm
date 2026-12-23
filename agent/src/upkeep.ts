@@ -208,7 +208,7 @@ export function upkeepHandsOf(hIn: GuardedHands): UpkeepHands {
     powerLook: (pole) => h.looks.power(pole),
     beltCoal: async (belt) => {
       const seen = await h.looks.at({ name: belt.name, position: belt.position }, { refresh: true });
-      return seen.ok ? !!seen.value.contents?.some((i) => i.name === 'coal') : undefined;
+      return seen.ok ? !!seen.value.contents?.some((i) => FUEL.test(i.name)) : undefined;
     },
   };
 }
@@ -281,13 +281,13 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
     sign: async (boilers, t, belongs) => {
       const within = (p: Pos, r: number) => boilers.some((b) => dist(b, p) <= r);
       const near = (p: Pos) => within(p, SIGN_TILES);
-      /** A lost part as a sign, if it is one: far when only 'anywhere' speaks for it, torn when it is of the coal path. */
+      /** A lost part as a sign, if it is one: far when only 'anywhere' speaks for it, torn when it is or may be of the coal path. */
       const asSign = (l: { name: string; x: number; y: number; tick: number }) => {
         const b = belongs?.({ name: l.name, position: { x: l.x, y: l.y } });
         if (b === false) return [];
         if (b === true) return [{ tick: l.tick, far: false, torn: true }];
         const close = within(l, SIGN_UNKNOWN_TILES);
-        return close || b === 'anywhere' ? [{ tick: l.tick, far: !close, torn: false }] : [];
+        return close || b === 'anywhere' ? [{ tick: l.tick, far: !close, torn: true }] : [];
       };
       const lost = (await board.losses?.(agent, (book) => book.list.filter((l) => !l.done && /^(transport-belt|underground-belt|splitter|mining-drill|inserter)$/.test(l.kind)).flatMap(asSign))) ?? [];
       const jams = (await board.list(agent)).messages.flatMap((m) => {
@@ -387,6 +387,7 @@ export type Upkeep = {
   supply(o?: { signal?: AbortSignal; skip?: Pos[] }): Promise<UpkeepReport>;
 };
 
+const FUEL = /^(coal|wood|solid-fuel|rocket-fuel|nuclear-fuel)$/; // as rig/src/fed.ts
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const at = (p: Pos) => `${r1(p.x)}, ${r1(p.y)}`;
@@ -418,12 +419,33 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
 
   // The boiler: first in line, on its own clock (the gap and the build in hand do not hold it back), at a rate measured from two looks or reckoned from the plant.
   type BoilerFact = { m: Machine; items: number; status: string; lookTick: number; ageSeconds: number };
+  const otherFuel = new Set<string>(); // boilers seen holding, or fed by an inserter filtered to, a fuel that is not coal
+  const burnsOther = (position: Pos) => {
+    const k = keyOf({ name: BOILER, position });
+    if (otherFuel.has(k)) return true;
+    return o.memory.keys('at').some((key) => {
+      const v = o.memory.recall<Hovered>('at', key, { tick: 0, wall: 0 })?.value;
+      if (!v?.position || !/inserter$/.test(v.name) || v.filter?.mode === 'blacklist') return false;
+      const side = outOf(position, v.position);
+      return !side.inside && side.gap <= 1 && !!v.filter?.items?.some((i) => FUEL.test(i) && i !== 'coal');
+    });
+  };
+  /**
+   * The fuel a look shows in a boiler, counted in coal: any fuel counts. The slot of a boiler on another fuel is empty between two items
+   * while it burns the last one: unless it shows no fuel, it holds enough (3, as for a fed boiler).
+   */
+  const fuelIn = (h: Hovered): number => {
+    const fuel = h.fuel ?? [];
+    if (fuel.some((i) => i.name !== 'coal')) otherFuel.add(keyOf({ name: BOILER, position: h.position! }));
+    const held = fuel.reduce((s, i) => s + i.count * (o.burn.joules(i.name) / o.burn.joules('coal')), 0);
+    return h.status && h.status !== 'no_fuel' && h.status !== 'no_input_fluid' && burnsOther(h.position!) ? Math.max(3, held) : held;
+  };
   const boilerFacts = (now: { tick: number; wall: number }): BoilerFact[] => {
     const out: BoilerFact[] = [];
     for (const key of o.memory.keys('at')) {
       const f = o.memory.recall<Hovered>('at', key, now);
       if (!f || f.value.name !== BOILER || !f.value.position) continue;
-      const fact = { m: { name: BOILER, position: f.value.position }, items: (f.value.fuel ?? []).reduce((s, i) => s + i.count, 0), status: f.value.status ?? '', lookTick: f.tick, ageSeconds: f.ageTicks / 60 };
+      const fact = { m: { name: BOILER, position: f.value.position }, items: fuelIn(f.value), status: f.value.status ?? '', lookTick: f.tick, ageSeconds: f.ageTicks / 60 };
       const same = out.findIndex((x) => dist(x.m.position, fact.m.position) < 0.5);
       if (same < 0) out.push(fact); else if (fact.lookTick > out[same].lookTick) out[same] = fact;
     }
@@ -600,8 +622,13 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const shortageSince = async (tick: number, now: { tick: number; wall: number }): Promise<number | undefined> => {
     const facts = o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, now)).filter((f) => !!f?.value.position).map((f) => f!);
     const lostPole = (d: (typeof facts)[number]) => d.value.status === 'no_power' && (d.value.electric?.connected === false || facts.some((w) => w.value.status === 'working' && !!o.burn.electric?.(w.value.name) && w.tick >= d.tick - 1800 && dist(w.value.position!, d.value.position!) <= BESIDE_TILES));
+    // One inserter alone without power, while the team's clicks on poles show every network good: its own pole is at fault, not the plant.
+    const nets = (await shortage((box) => Object.values(box.power ?? {}).map((p) => ({ ...(p as { out?: boolean; looked?: number }) })))) ?? [];
+    const healthy = !nets.some((p) => p.out) && nets.some((p) => p.looked !== undefined && Math.abs(tick - p.looked) <= DARK_LOOK_TICKS);
+    const dark = facts.filter((f) => f.ageTicks <= DARK_LOOK_TICKS && /^(no|low)_power$/.test(f.value.status ?? '') && !lostPole(f));
+    const lone = dark.length === 1 && healthy && dark[0]!.value.status === 'no_power' && /inserter$/.test(dark[0]!.value.name) ? dark[0] : undefined;
     let saw: (typeof facts)[number] | undefined;
-    for (const f of facts) if (f.ageTicks <= DARK_LOOK_TICKS && /^(no|low)_power$/.test(f.value.status ?? '') && !lostPole(f) && (!saw || f.tick > saw.tick)) saw = f;
+    for (const f of dark) if (f !== lone && (!saw || f.tick > saw.tick)) saw = f;
     const r = await shortage((box) => {
       let cur = box.shortage as Episode | undefined;
       if (cur && (cur.seen - tick > SKEW_TICKS || tick - cur.seen >= SHORTAGE_END_TICKS)) cur = undefined; // over, or from a game left for an older save
@@ -613,6 +640,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         if (f.ageTicks > DARK_LOOK_TICKS) continue;
         const { name, status = '', position } = f.value, plant = name === BOILER || name === 'steam-engine';
         if (!plant && !o.burn.electric?.(name)) continue;
+        if (lone && keyOf({ name, position: position! }) === keyOf({ name: lone.value.name, position: lone.value.position! })) continue;
         const level = plant ? (status === (name === BOILER ? 'no_fuel' : 'no_input_fluid') ? 2 : 0) : status === 'no_power' && !lostPole(f) ? 2 : status === 'low_power' ? 1 : 0;
         noteLevel(cur, `${name}@${keyOf({ name, position: position! })}`, level, f.tick, plant);
       }
@@ -1128,7 +1156,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         belt = await o.hands.beltCoal?.({ name: 'transport-belt', position: { x: i.position.x + out.x, y: i.position.y + out.y } });
         break;
       }
-      const line = `power is short. Boilers: ${dry.length ? `dry at ${dry.map((b) => at(b.m.position)).join('; ')}` : facts.length ? 'all seen have coal' : 'none seen'}${facts.length < places.length ? ` (${places.length - facts.length} not seen)` : ''}${belt === undefined ? '' : belt ? '; coal is on the belt' : '; no coal on the belt'}`;
+      const line = `power is short. Boilers: ${dry.length ? `dry at ${dry.map((b) => at(b.m.position)).join('; ')}` : facts.length ? 'all seen have coal' : 'none seen'}${facts.length < places.length ? ` (${places.length - facts.length} not seen)` : ''}${belt === undefined ? '' : belt ? '; fuel is on the belt' : '; no fuel on the belt'}`;
       // Dry is an answer; all fed is one only when every boiler was seen. Else the round failed and the alarm opens again.
       const found = dry.length ? 'dry' : facts.length >= places.length ? 'fed' : 'failed';
       if (await team.powerDone(alarm.net, found, at1, places, alarm.satisfaction) && (await firstOfOutage())) await o.boilerTeam!.say?.(line, at1);
