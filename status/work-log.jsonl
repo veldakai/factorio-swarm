@@ -1006,3 +1006,4 @@
 {"at":"2026-12-23T05:14:14.826Z","item":"order-switch","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review done, verdict sent"}
 {"at":"2026-12-23T05:14:44.401Z","item":"order-switch","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"7 review findings on order switching"}
 {"at":"2026-12-23T05:17:06.137Z","item":"boiler-looks","phase":"fix","agent":"ts-builder","model":"claude-sonnet-5-6","note":"power look into hands, per-network alarm, at-limit, 60s look"}
+{"at":"2026-12-23T05:21:58.994Z","item":"attack-triage","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second-round review of b96f821"}

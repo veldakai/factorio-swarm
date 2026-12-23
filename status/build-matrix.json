@@ -529,7 +529,7 @@
           "title": "Attack call triage: who goes, no errands",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review: stale turret looks, tidy errands, magazine fetch, assertions"
+          "note": "second-round review of b96f821"
         },
         {
           "id": "turret-ammo",
