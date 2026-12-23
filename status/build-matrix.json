@@ -1357,6 +1357,27 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "lab servers: comparing tank, creep, capsules, armour and turret blocks against nests at evolution 0.6 and 0.8"
+        },
+        {
+          "id": "gear-armour",
+          "title": "Agents always wear the best armour worth its price, with a useful grid",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "armour duty, grid by mouse, corpse re-wear"
+        },
+        {
+          "id": "alarm-areas-2",
+          "title": "Alarm areas hold: nobody from outside while the one who covers the place can come",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "areas hold for the second place too: diagnosing the board events of 22:16"
+        },
+        {
+          "id": "turret-direction-3",
+          "title": "Turret direction fixes: build-plan side direction on 45 degree turrets",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "rebase turret-direction-2 on main, fix build-plan side direction"
         }
       ]
     },
@@ -2610,6 +2631,13 @@
           "state": "done",
           "changed": "2026-12-23",
           "note": "plastic rate fix landed"
+        },
+        {
+          "id": "drive-tool",
+          "title": "Agents drive a car to far places and back with cargo",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "car motor, drive_to tool, trunk, live runs on an own lab server"
         }
       ]
     },
