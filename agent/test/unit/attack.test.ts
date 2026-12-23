@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Alert, Combat } from '../../../rig/src/combat.ts';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Board, ATTACK_TILES, ANSWER_MS, ANSWERED_MS, ATTACK_TTL_MS, UPTO_ONE, UPTO_TWO, LOST_MS, BREAK_BUILDINGS, FAR_TILES, REACH_TILES, WALK_TILES_PER_S, POSITION_FRESH_MS, buildings, RUN_TILES, POLE_TILES, SEEN_MS, GOES_ON_MS, TIDY_TILES, FORWARD_TILES, CALL_TILES, OVER_MS, ONE_TILES, LONE_TILES } from '../../src/board.ts';
+import { Board, ATTACK_TILES, ANSWER_MS, ANSWERED_MS, ATTACK_TTL_MS, UPTO_ONE, UPTO_TWO, LOST_MS, BREAK_BUILDINGS, FAR_TILES, REACH_TILES, WALK_TILES_PER_S, POSITION_FRESH_MS, buildings, RUN_TILES, POLE_TILES, SEEN_MS, GOES_ON_MS, TIDY_TILES, FORWARD_TILES, CALL_TILES, OVER_MS, ONE_TILES, LONE_TILES, RECALL_MS } from '../../src/board.ts';
 import { fightTool } from '../../src/fight-tool.ts';
 import { attackText, attackWatch } from '../../src/fight-tool.ts';
 import { executeRun } from '../../src/run.ts';
@@ -257,6 +257,36 @@ test('sent back from a crowd: at most 3 ATTACK lines each in ten minutes of aler
     }
   }
   assert.ok(Object.values(got).every((n) => n >= 1 && n <= 3), JSON.stringify(got));
+});
+
+test('sent back, but machines keep being destroyed: the nearest is called again, at most once in 3 minutes', async () => {
+  for (const names of [['juno'], ['juno', 'kit', 'mira']]) {
+    await withBoard(async (b, clock) => {
+      let tick = 10_000, lost = 0;
+      const calls: { name: string; at: number }[] = [];
+      const all = names.map((name, i) => {
+        const position = { x: 10 + 40 * i, y: 0 };
+        const read = async () => combat({ tick, position, alerts: [{ type: 'entity_destroyed', name: 'assembling-machine-1', x: lost % 20, y: 0, tick }] });
+        return { name, position, watch: attackWatch(read, new Memory(), () => clock.t, { board: b, agent: name }) };
+      });
+      for (let s = 0; s < 600; s += 5) {
+        clock.t += 5000; tick += 300; lost++;
+        for (const a of all) await b.standing(a.name, { ...a.position, alive: true, armed: true });
+        for (const a of all) {
+          if (!(await a.watch.line())?.startsWith('ATTACK')) continue;
+          calls.push({ name: a.name, at: clock.t });
+          await b.standing(a.name, { ...a.position, alive: true, armed: true, fighting: true, foes: true });
+          await b.sentBack(a.name, { x: 0, y: 0 });
+        }
+      }
+      // the first minute calls who it always did; after that only the nearest, spaced
+      const first = calls.filter((c) => c.at < calls[0]!.at + 60_000), again = calls.slice(first.length);
+      assert.ok(again.length >= 2 && again.length <= 3, JSON.stringify(calls));
+      assert.ok(again.every((c) => c.name === 'juno'), JSON.stringify(calls));
+      const gaps = again.map((c, i) => c.at - (i ? again[i - 1]!.at : first.at(-1)!.at));
+      assert.ok(gaps.every((g) => g >= RECALL_MS), JSON.stringify(gaps));
+    });
+  }
 });
 
 test('the fight tool tells the board when it is sent back from a crowd', () => withBoard(async (b) => {

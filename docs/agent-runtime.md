@@ -248,7 +248,9 @@ first takes some from a chest that adds at most
 - An agent whose fight ended sent back (turrets too few, or the crowd too large) is not called
   there again until a loaded turret not known then, or another armed agent who was not sent back
   there, is on the way, or the attack is over (seen quiet, or no damage or enemy seen for 2
-  minutes). Others are still called, and it is still called to other attacks. Unit tested only.
+  minutes). Others are still called, and it is still called to other attacks. When every armed
+  agent was sent back and machines there keep being destroyed, the nearest is called again, at
+  most once in 3 minutes. Unit tested only.
 
 During a fight the position is written every few seconds. Board writes and reads never hold up
 self-defence. Biters at an agent's own body are still fought at once (self-defence).

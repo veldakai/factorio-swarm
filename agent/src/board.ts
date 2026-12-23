@@ -56,6 +56,8 @@ export const MAX_FUEL_FACTS = 200;
 /** An attack alerts stand for is one place for this far around it, and one agent answers it (the answer is kept ATTACK_TTL_MS). */
 export const ATTACK_TILES = 40;
 export const ATTACK_TTL_MS = 3 * 60_000;
+/** With every armed agent sent back and machines still destroyed, the nearest is called again this often at most. */
+export const RECALL_MS = 3 * 60_000;
 /** An agent this near an attacked place with no enemy on its screen has seen that the place is quiet. */
 export const QUIET_TILES = 15;
 /** The answering agent has this long from the first damage to be fighting there (or to see that it is quiet) before the next nearest is called. */
@@ -162,8 +164,9 @@ export type Size = { enemies: number; buildings: number };
 /**
  * An agent sent back from a place (turrets too few or the crowd too large). off: it is not called there, until a loaded turret not in
  * turrets or an agent not in with is on the way (then off is false), or the attack is over (last damage or enemy seen OVER_MS ago).
+ * With every armed agent off and machines there still destroyed, the nearest is let in again, at most once in RECALL_MS.
  */
-type SentBack = Pos & { agent: string; off: boolean; turrets: string[]; with: string[]; last: number };
+type SentBack = Pos & { agent: string; off: boolean; turrets: string[]; with: string[]; last: number; /** when it was sent back, and called again for machines */ at?: number; recalled?: number };
 /** repair: the turrets there handle it; the answerer goes after the fight. nobody: by is '', none goes. tidy: this agent refills and repairs after. */
 export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; repair?: boolean; /** The attack this agent was to walk to has ended. */ over?: boolean; nobody?: 'held' | 'lone' | 'bare'; tidy?: boolean; /** It was sent back from there: not called again yet. */ sentBack?: boolean };
 /** A call that stands on the board: for agents whose alert is old or who were only told who answers. */
@@ -541,7 +544,7 @@ export class Board {
         const was = this.backOf(s, a, agent);
         const turrets = [...new Set([...(was?.turrets ?? []), ...this.loadedSpots(s, a)])];
         const others = [...new Set([...(was?.with ?? []), ...this.onIt(s, a).filter((n) => n !== agent)])];
-        const entry = { x: a.x, y: a.y, agent, off: true, turrets, with: others, last: this.now() };
+        const entry = { x: a.x, y: a.y, agent, off: true, turrets, with: others, last: this.now(), at: this.now() };
         if (was) Object.assign(was, entry);
         else (s.sentBack ??= []).push(entry);
       }
@@ -583,6 +586,17 @@ export class Board {
         a.again = (a.again ?? 0) + 1;
       }
     }
+  }
+
+  /** Every armed agent was sent back and machines there are still destroyed: the nearest is called again. */
+  private recall(s: State, a: Attack) {
+    const armed = this.alive(s, a), now = this.now();
+    if (!armed.length || !armed.every(([n]) => this.turnedAway(s, a, n))) return;
+    const back = armed.map(([n]) => this.backOf(s, a, n)!);
+    const since = Math.max(...back.map((e) => Math.max(e.at ?? 0, e.recalled ?? 0)));
+    if (now - since < RECALL_MS || !(a.lost ?? []).some((l) => l.at > since && isMachine(l.b.split('@')[0]!))) return;
+    Object.assign(back[0]!, { off: false, recalled: now });
+    a.again = (a.again ?? 0) + 1;
   }
 
   /** Writes alerts down on their attacks, without judging. The attack of each alert; undefined: a new one, and nobody can answer. */
@@ -994,6 +1008,7 @@ export class Board {
   private judge(s: State, a: Attack, emit: (e: Omit<BoardEvent, 'at'>) => void) {
     const was = a.all, wasAll = a.large && !a.outpost, now = this.now();
     this.readmit(s, a);
+    this.recall(s, a);
     if (a.by && this.turnedAway(s, a, a.by)) { a.by = ''; a.unpicked = true; delete a.answeredAt; }
     if (a.helper && this.turnedAway(s, a, a.helper)) delete a.helper;
     if (a.late) a.late = a.late.filter((n) => !this.turnedAway(s, a, n));
