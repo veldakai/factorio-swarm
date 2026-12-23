@@ -105,6 +105,18 @@ test('a defender that asks for help or dies is replaced at once by the next near
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a posted agent told of a place nobody is assigned to hears that nobody goes, not an empty name', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-'));
+  try {
+    const b = new Board(dir, { now: () => 1_000_000 });
+    await b.turretLooks('kit', Array.from({ length: 8 }, (_, i) => ({ x: 500 + i, y: 0, ammo: 20, tick: 1 })));
+    await b.standing('juno', { x: 100, y: 0, alive: true });
+    assert.equal((await b.answerAttack('juno', { x: 0, y: 0, name: 'boiler', tick: 1 }, 'entity_under_attack', { x: 100, y: 0, alive: true })).by, 'juno');
+    const v = await b.answerAttack('juno', { x: 500, y: 3, name: 'lab', tick: 1 }, 'entity_under_attack', { x: 100, y: 0, alive: true });
+    assert.deepEqual([v.by, v.nobody], ['', 'held']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 for (const urgent of [true, false]) for (const dead of [RESPAWN_NEVER, 2]) {
   test(`core places keep a defender: ${urgent ? 'all under URGENT orders' : 'no orders'}${dead < 0 ? '' : ', one agent dead'}`, async (t) => {
     const r = await simulate(urgent, dead);
