@@ -51,11 +51,15 @@ export const BELT_LOOK_TILES = 60;
 export const BELT_UNPROVEN_TILES = 120;
 /** A machine seen with low or no power within this long sends the nearest agent to the belt-fed boilers, whose looks are then this old. */
 export const DARK_LOOK_TICKS = 2 * 3600;
+/** A belt-fed boiler nobody has looked at for this long is looked at by the nearest agent from any distance. */
+export const BELT_ANY_TICKS = 20 * 3600;
 /** A job is left to a living teammate that is this much nearer to it; beyond FAR_JOB_TILES to any nearer one. */
 export const NEARER_TILES = 100;
 export const FAR_JOB_TILES = 250;
 /** A job left to a teammate that nobody took for this long is done after all. */
 export const YIELD_TICKS = 2 * 3600;
+/** The time a job was first left to a teammate is kept across gaps between steps up to this long. */
+export const YIELD_KEEP_TICKS = 10 * 3600;
 /** A watch round looks only at machines this near. */
 export const WATCH_TILES = 150;
 /** Two hand fills of a belt-fed boiler within this time: the belt is reported. */
@@ -163,6 +167,8 @@ export type BoilerTeam = {
   /** The team's last look at each belt-fed boiler. */
   looks?(): Promise<{ position: Pos; coal: number; tick: number }[]>;
   looked?(b: Machine, coal: number, tick: number): Promise<void>;
+  /** The latest tick at which anybody saw low or no power. What this agent saw itself is told to the others, once per episode. */
+  dark?(tick: number, saw?: { name: string; position: Pos; status: string; tick: number }): Promise<number | undefined>;
   /** One line to the others, said once per 10 minutes per boiler (the plant burns more than hand-fuelling can supply). */
   advise?(b: Machine, text: string): Promise<void>;
 };
@@ -171,12 +177,13 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
   const held = new Map<string, string>(); // boiler -> claim id
   const fresh = new Map<string, number>(); // boiler -> tick up to which a teammate's fuelling lasts
   const shortSaid = new Set<string>(), advised = new Map<string, number>();
-  let since = 0;
+  let since = 0, darkAt = -Infinity, now = Infinity;
   const key = (b: Machine) => `${b.position.x},${b.position.y}`;
   const read = async () => {
     const l = await board.list(agent, since);
     for (const m of l.messages) {
       since = Math.max(since, m.id);
+      if (m.text.startsWith('low-power: ') && m.tick !== null && m.tick <= now) darkAt = Math.max(darkAt, m.tick); // a later tick is from a game left for an older save
       const f = /^boiler-fuelled (-?[\d.]+),(-?[\d.]+) coal=\d+ lasts=([\d.]+) min/.exec(m.text);
       if (f && m.tick !== null) fresh.set(`${f[1]},${f[2]}`, m.tick + Number(f[3]) * 3600);
     }
@@ -185,6 +192,17 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
     places: async () => (await board.teamPlaces?.(agent)) ?? [],
     looks: async () => (await board.boilerLooks?.(await tick())) ?? [],
     looked: async (b, coal, t) => { await board.boilerLook?.(b.position, coal, t); },
+    dark: async (t, saw) => {
+      now = t;
+      if (darkAt > t) darkAt = -Infinity;
+      await read();
+      if (saw && saw.tick > darkAt) {
+        const news = saw.tick - darkAt >= DARK_LOOK_TICKS;
+        darkAt = saw.tick;
+        if (news) await board.message(agent, 'all', `low-power: the ${saw.name} at ${saw.position.x}, ${saw.position.y} shows ${saw.status.replace('_', ' ')}`, saw.tick);
+      }
+      return darkAt === -Infinity ? undefined : darkAt;
+    },
     claim: async (b, p) => {
       await read();
       if (!p.chest && (fresh.get(key(b)) ?? 0) > (await tick()) + BOILER_SOON_SECONDS * 60) return false;
@@ -410,7 +428,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const mine = dist(me, p), best = Math.min(Infinity, ...team.map((t) => dist(t, p)));
     if (!(best <= mine - NEARER_TILES || (mine > FAR_JOB_TILES && best < mine))) { yielded.delete(key); return false; }
     const y = yielded.get(key);
-    const since = y && tick - y.last < YIELD_TICKS ? y.since : tick;
+    const since = y && tick - y.last <= YIELD_KEEP_TICKS ? y.since : tick;
     yielded.set(key, { since, last: tick });
     return tick - since < YIELD_TICKS;
   };
@@ -427,18 +445,34 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const n = Math.max(1, boilerFacts(now).filter((b) => b.status === 'working' && b.items > 0).length);
     return measured ?? boilerRate(o.memory, now, o.burn, 1.8e6 * n) / n;
   };
-  /** The look (nothing is put in) at a boiler a belt feeds: seldom, only from near, one agent; low power sends the nearest from anywhere. */
-  const beltLook = async (belted: BoilerFact[], theirs: Map<string, { tick: number }>, secsOf: (b: BoilerFact) => number, tick: number, now: { tick: number; wall: number }, s: { signal?: AbortSignal; boundary?: boolean }): Promise<UpkeepReport | undefined> => {
+  /** The latest sighting of low or no power on any machine, this agent's or a teammate's. */
+  const darkSeen = async (tick: number, now: { tick: number; wall: number }): Promise<number | undefined> => {
+    let saw: { name: string; position: Pos; status: string; tick: number } | undefined;
+    for (const k of o.memory.keys('at')) {
+      const f = o.memory.recall<Hovered>('at', k, now);
+      if (f?.value.position && f.ageTicks <= DARK_LOOK_TICKS && /^(no|low)_power$/.test(f.value.status ?? '') && (!saw || f.tick > saw.tick)) saw = { name: f.value.name, position: f.value.position, status: f.value.status!, tick: f.tick };
+    }
+    return (await o.boilerTeam?.dark?.(tick, saw).catch(() => saw?.tick)) ?? saw?.tick;
+  };
+  /**
+   * The look (nothing is put in) at a boiler a belt feeds: seldom and only from near. Low power, or nobody looking for BELT_ANY_TICKS,
+   * sends the nearest agent from anywhere; a nearer teammate that does not go is waited for only as long as for a fill.
+   */
+  const beltLook = async (belted: BoilerFact[], darkAt: number | undefined, theirs: Map<string, { tick: number }>, secsOf: (b: BoilerFact) => number, tick: number, now: { tick: number; wall: number }, s: { signal?: AbortSignal; boundary?: boolean }): Promise<UpkeepReport | undefined> => {
     if (!belted.length || (await o.hands.guiOpen()) || (await o.hands.cursor())) return undefined;
-    const dark = o.memory.keys('at').some((k) => { const f = o.memory.recall<Hovered>('at', k, now); return !!f && f.ageTicks <= DARK_LOOK_TICKS && /^(no|low)_power$/.test(f.value.status ?? ''); });
-    const me = await o.hands.position(), team = dark ? await teamPlaces() : [];
+    const me = await o.hands.position(), team = await teamPlaces();
+    const darkFor = darkAt === undefined ? Infinity : tick - darkAt;
     for (const b of [...belted].sort((x, y) => dist(me, x.m.position) - dist(me, y.m.position))) {
-      const k = keyOf(b.m), far = dist(me, b.m.position), age = tick - Math.max(b.lookTick, theirs.get(k)?.tick ?? -Infinity);
+      const k = keyOf(b.m), far = dist(me, b.m.position), last = Math.max(b.lookTick, theirs.get(k)?.tick ?? -Infinity), age = tick - last;
       if (tick - (beltLookAt.get(k) ?? -Infinity) <= QUICK_GAP_TICKS) continue;
       const proven = beltProof.has(k);
-      const why = dark && age > DARK_LOOK_TICKS && !team.some((t) => dist(t, b.m.position) < far) ? 'machines have low or no power'
+      // A sighting newer than the last look sends somebody; while it is fresh, a look older than it lasts does too.
+      const dark = (darkFor <= BELT_LOOK_TICKS && last < darkAt!) || (darkFor <= DARK_LOOK_TICKS && age > DARK_LOOK_TICKS);
+      let why = dark ? 'machines have low or no power'
+        : age > BELT_ANY_TICKS ? 'nobody looked for 20 min'
         : proven && age > BELT_LOOK_TICKS && far <= BELT_LOOK_TILES && s.boundary !== false ? 'nobody looked for 10 min'
         : !proven && secsOf(b) <= 0 && far <= BELT_UNPROVEN_TILES ? 'does the belt feed it' : undefined;
+      if ((dark || age > BELT_ANY_TICKS) && leaveIt(k, b.m.position, me, team, tick)) why = undefined;
       if (!why) continue;
       if (o.boilerTeam && !(await o.boilerTeam.claim(b.m, { runsDryInSeconds: secsOf(b), chest: true }))) continue;
       beltLookAt.set(k, tick);
@@ -454,6 +488,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     return undefined;
   };
   const boilerStep = async (tick: number, now: { tick: number; wall: number }, s: { signal?: AbortSignal; boundary?: boolean }): Promise<UpkeepReport | undefined> => {
+    const darkAt = await darkSeen(tick, now); // before anything else: who knows no boiler still tells the others
     const list = boilerFacts(now);
     if (!list.length) return undefined;
     measure(list, now);
@@ -541,7 +576,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const hand = watered.filter((b) => { const f = feeds.get(b); return !belted.has(b) && (!f || f.broken || f.coal <= 0 || (secsOf(b) < BOILER_DRY_SECONDS && !proven(b))) && worth(b) && !skipped({ name: BOILER, position: b.m.position, ageSeconds: b.ageSeconds } as FuelEstimate, tick); }).sort((a, b) => secsOf(a) - secsOf(b));
     const serve = hand.length ? [] : watered.filter((b) => { const f = feeds.get(b); return !!f && !f.broken && f.coal < FEED_CHEST_LOW; });
     if (!hand.length) {
-      const look = await beltLook([...belted], theirs, secsOf, tick, now, s);
+      const look = await beltLook([...belted], darkAt, theirs, secsOf, tick, now, s);
       if (look) return look;
       if (!serve.length) return undefined;
     }
