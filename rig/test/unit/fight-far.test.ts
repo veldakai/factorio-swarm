@@ -10,7 +10,7 @@ import type { Pos } from '../../src/senses.ts';
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** A body that moves `step` tiles per read. A journey (no detours, no round) follows the route round `nest` until it is let go. */
-function world(target: Pos, o: { nest?: Pos; step?: number; tickMs?: number; worms?: (Pos & { name: string })[]; say?: string; health?: (at: Pos) => number } = {}) {
+function world(target: Pos, o: { nest?: Pos; step?: number; tickMs?: number; worms?: (Pos & { name: string })[]; say?: string; health?: (at: Pos) => number; enemies?: (at: Pos) => Combat['enemies'] } = {}) {
   const step = o.step ?? 5;
   const w = { at: { x: 0, y: 0 }, t: 0, walks: [] as { journey: boolean; from: Pos; end?: Pos }[], path: [] as Pos[] };
   let points: Pos[] = [], release: (() => void) | undefined, arrive: (() => void) | undefined;
@@ -50,7 +50,7 @@ function world(target: Pos, o: { nest?: Pos; step?: number; tickMs?: number; wor
     }
     return {
       tick: 0, position: w.at, health: o.health?.(w.at) ?? 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 100,
-      loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, alerts: [], turrets: [], enemies: [],
+      loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, alerts: [], turrets: [], enemies: o.enemies?.(w.at) ?? [],
     };
   };
   const run = (maxSeconds = 10, leash?: number) => fight(hands, { target, maxSeconds, leash, read, now: () => w.t, sleep: async (ms) => { w.t += ms; } });
@@ -130,4 +130,18 @@ test('the result repeats what the far walk said about nests, also when it was cu
     assert.equal(cut.w.walks[0]!.end!.x < 160, true);
     assert.equal(r.reason, `no enemy on screen any more; ${say}`);
   }
+});
+
+test('a nest seen beside the way of a far fight is neither walked to nor cuts the walk; it is told as standing', async () => {
+  const at = { x: 100, y: 50 }, target = { x: 200, y: 0 };
+  const seenFrom = (p: Pos) => dist(p, at) < 80;
+  const f = world(target, { enemies: (p) => (seenFrom(p) ? [
+    { name: 'biter-spawner', kind: 'unit-spawner', count: 1, nearest: at, distance: dist(p, at) },
+    { name: 'small-biter', kind: 'unit', count: 2, nearest: at, distance: dist(p, at) },
+  ].filter((e) => dist(p, at) > 25) : []) });
+  const r = await f.run();
+  assert.deepEqual(f.w.walks.map((w) => w.journey), [true, false]);
+  assert.deepEqual(f.w.at, target);
+  assert.ok(f.w.path.every((p) => dist(p, at) >= 45));
+  assert.equal(r.ok, true, r.reason);
 });

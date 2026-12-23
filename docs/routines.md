@@ -562,7 +562,9 @@ running out.
 Defends a place against biters (`rig/src/routines/fight.ts`, tool `fight {x, y, max_seconds}`).
 It walks to within 15 tiles (from over 60 tiles off first the long-walk way round
 known nests and worms, the same as any journey, until 40 tiles off; not in self-defence; the
-result repeats the walk's note when it passed a nest;
+result repeats the walk's note when it passed a nest. Such a far fight attacks only what is
+within 45 tiles of the place, and moving enemies within 25 tiles of the body; a nest seen on
+the way is left alone and named in the result as still standing;
 up to 110 s of that walk come on top of `max_seconds`, after that or when the time ends
 far off the result says how many tiles are left and to call `fight` again), holds the game's shoot-enemy key (Space) while enemies are on
 screen, and lets go when the screen is quiet. First it zooms out with the mouse wheel until the

@@ -4,7 +4,7 @@ import type { Bridge } from '../bridge.ts';
 import { Cancelled, cleanup, rest, stoppable } from '../cancel.ts';
 import { MAX_HALF, readCombat, type Combat, type Enemy } from '../combat.ts';
 import { hovered, type Pos } from '../senses.ts';
-import { planRoute, SHORT_TILES } from '../safe-route.ts';
+import { KEEP_TILES, planRoute, SHORT_TILES } from '../safe-route.ts';
 import { roundAcid, inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
 import { MAX_NOTCHES, readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
 import { capacity, closeCount, giveUpBelow, isWorm, moves, noteSeen, noteWorms, pickRefuge, retreatBelow, spot, weigh, without, type FellBack, type Refuge } from '../refuge.ts';
@@ -355,7 +355,10 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     startTick = c.tick;
     const outweighed = (x: Combat) => weigh(x, o.target).worth > capacity(x);
     const start = c.position;
-    const foesOf = (x: Combat) => threatening(x.enemies).filter((e) => !isWorm(e)).filter((e) => o.leash === undefined || (e.kind !== 'turret' && e.kind !== 'unit-spawner' && dist(e.nearest, start) <= o.leash));
+    // A fight that began far off leaves alone what stands about on the way: only what is by the place, or comes at the body.
+    const wasFar = o.leash === undefined && dist(start, o.target) > SHORT_TILES;
+    const foesOf = (x: Combat) => threatening(x.enemies).filter((e) => !isWorm(e)).filter((e) => o.leash === undefined || (e.kind !== 'turret' && e.kind !== 'unit-spawner' && dist(e.nearest, start) <= o.leash))
+      .filter((e) => !wasFar || dist(e.nearest, o.target) <= KEEP_TILES || (moves(e) && e.distance <= HUNTED_TILES));
     const lowGun = (x: Combat) => !!h.loadGun && x.health !== null && !!x.gun && x.magazines < LOAD_BELOW && x.spare > 0;
     const inRange = (x: Combat) => foesOf(x).some((e) => e.distance <= gunReach(x.gun));
     const load = async () => {
