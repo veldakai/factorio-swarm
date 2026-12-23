@@ -333,7 +333,7 @@
           "title": "Walking finds the way round lakes and buildings",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "flight steps without map search, forget destroyed nests, one threat read per walk"
+          "note": "round 3: review 6e1fd42"
         },
         {
           "id": "order-done",
@@ -424,7 +424,7 @@
           "title": "clear_nest finds its way and says why it could not get there",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "third round review of clear_nest v7"
+          "note": "walk home no longer shortens the fight; lure not counted in the way out"
         },
         {
           "id": "nest-size",
@@ -450,7 +450,7 @@
         {
           "id": "plan-carries",
           "title": "Inserters in plans are given by the way they carry",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "review of 5b12cd4"
         },
@@ -459,7 +459,7 @@
           "title": "An order counts as done only when the agent says so for that order",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fixing five review findings on orders"
+          "note": "review of order handling 0d56488 4cf6109"
         },
         {
           "id": "loss-taken",

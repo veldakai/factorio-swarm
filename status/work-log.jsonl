@@ -969,3 +969,9 @@
 {"at":"2026-12-23T04:15:59.291Z","item":"fight-approach","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"turning back keeps crowd fall-back, shooting and give-up; only near or closing foes delay the end"}
 {"at":"2026-12-23T04:15:59.498Z","item":"insert-exact","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"reproduce and fix slow exact-count insert"}
 {"at":"2026-12-23T04:16:46.778Z","item":"order-switch","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"stop a running task when its order changes"}
+{"at":"2026-12-23T04:18:04.553Z","item":"order-mention","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"landed 3ea56b3..d0642ba, five findings fixed; awaiting review"}
+{"at":"2026-12-23T04:18:12.805Z","item":"order-mention","phase":"accepted"}
+{"at":"2026-12-23T04:18:13.018Z","item":"plan-carries","phase":"accepted"}
+{"at":"2026-12-23T04:18:50.432Z","item":"walk-detour","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"round 3: review 6e1fd42"}
+{"at":"2026-12-23T04:18:50.598Z","item":"order-mention","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of order handling 0d56488 4cf6109"}
+{"at":"2026-12-23T04:19:18.214Z","item":"nest-approach","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"walk home no longer shortens the fight; lure not counted in the way out"}
