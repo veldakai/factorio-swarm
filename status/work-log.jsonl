@@ -1268,3 +1268,17 @@
 {"at":"2026-12-23T19:17:32.252Z","item":"platform-layout","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"platform_build takes a layout by name and builds it group by group"}
 {"at":"2026-12-23T19:17:46.910Z","item":"ship-lab","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing the Vulcanus ship layout 07e6e2ce"}
 {"at":"2026-12-23T19:20:54.547Z","item":"team-zones-4","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"alarm rule from the logs, quiet fixes, simulation script"}
+{"at":"2026-12-23T19:28:52.913Z","item":"artery-first","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"finding out why the copper belt and the oil pipe lay broken for six minutes"}
+{"at":"2026-12-23T19:33:36.346Z","item":"nest-medium-5","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 35ba29c4..1874babf"}
+{"at":"2026-12-23T19:33:44.407Z","item":"platform-go-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 5c46660a six fixes"}
+{"at":"2026-12-23T19:34:15.932Z","item":"nest-look-again","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"count the nest again near it, old sight said in dry_run, wave on the approach, armour rule"}
+{"at":"2026-12-23T19:38:22.032Z","item":"ship-lab-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"fill the 32 holes in the ship's floor, lab builds the floor from ghosts"}
+{"at":"2026-12-23T19:47:50.092Z","item":"platform-go-3","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review fixes: ghosts away from Nauvis, thruster ghost, measured limits, live test"}
+{"at":"2026-12-23T19:54:32.496Z","item":"ship-lab-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of ship floor order and loads"}
+{"at":"2026-12-23T19:55:30.123Z","item":"artery-first","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 57939c3e and b8a76769: calls to broken arteries"}
+{"at":"2026-12-23T20:01:46.380Z","item":"artery-first-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"last fixes of the call to a broken line"}
+{"at":"2026-12-23T20:02:06.546Z","item":"platform-layout","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of the layout mode, own lab server pr8"}
+{"at":"2026-12-23T20:03:27.601Z","item":"planet-travel","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"board_platform and drop_to_planet: passenger to orbit and down"}
+{"at":"2026-12-23T20:03:27.906Z","item":"agent-surfaces","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"places carry their surface; duties and calls only on the own one"}
+{"at":"2026-12-23T20:03:38.721Z","item":"vulcanus-base-lab","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"lab server: build and measure the first Vulcanus base in stages"}
+{"at":"2026-12-23T20:04:23.742Z","item":"team-zones-4","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 80d8a10a: alone rule, zones off, simulation"}
