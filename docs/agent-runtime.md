@@ -103,9 +103,9 @@ the technologies startable with the science packs being made. Technologies finis
 named with what they need. The job comes between model steps, or as a turn of its own in stay mode; again
 after 90 s if still open. The job and `start_research` go by one rule for which science packs can be had: made or
 used in the last 10 minutes or the last hour (production window), held by a lab whose window the agent or a
-teammate has seen (`open_entity`, `read_opened`, a transfer; a hover does not show it), or seen so earlier in
-this game. Packs made on a space platform are not read from its production window: they count once seen in a
-lab. `start_research` queues a technology with all it needs or nothing of it: a missing pack,
+teammate has seen (`open_entity`, `read_opened`, a transfer; a hover does not show it, nor erase what the window
+showed), or seen so earlier in this game. Packs made on a space platform are not read from its production window:
+they count once seen in a lab. `start_research` queues a technology with all it needs or nothing of it: a missing pack,
 or a way that does not fit the queue of 7, is named in the answer, and no entry is ever removed to make room.
 When nothing can be started, the whole team waits 5 minutes.
 

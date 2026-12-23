@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Player, neutralState } from '../../rig/src/player.ts';
 import { onlinePlayers, query, chatTick, tick, type Hovered, type SelfState } from '../../rig/src/senses.ts';
-import { Looks } from '../../rig/src/looks.ts';
+import { Looks, sawInside } from '../../rig/src/looks.ts';
 import type { Frame } from '../../rig/src/production.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
@@ -540,11 +540,11 @@ export function productionLook(o: { self: () => Promise<Pick<SelfState, 'opened'
 export async function teamPacks(o: { agent: string; memory: Memory; tick: number; team?: Board; labsOnly?: true }): Promise<{ packs: Record<string, number>; labsSeen: boolean }> {
   type Seen = NonNullable<Switch['labs']>;
   const own: Seen = {};
-  for (const k of o.memory.keys('at')) {
-    const f = o.memory.recall<Hovered>('at', k, { tick: o.tick, wall: 0 });
+  // 'lab': what a window showed before a later hover of that lab (looks.at); a window seen since comes after it and wins.
+  for (const kind of ['lab', 'at']) for (const k of o.memory.keys(kind)) {
+    const f = o.memory.recall<Hovered>(kind, k, { tick: o.tick, wall: 0 });
     const h = f?.value;
-    // A hover does not show what a lab holds, and has its health; an opened window has none, and lists nothing for an empty lab.
-    if (f && !f.invalid && h?.type === 'lab' && (h.contents || !h.health)) own[`${h.position.x},${h.position.y}`] = { tick: f.tick, items: Object.fromEntries((h.contents ?? []).map((c) => [c.name, c.count])) };
+    if (f && (kind === 'lab' || !f.invalid) && h && sawInside(h)) own[`${h.position.x},${h.position.y}`] = { tick: f.tick, items: Object.fromEntries((h.contents ?? []).map((c) => [c.name, c.count])) };
   }
   const merge = (all: Seen = {}): Seen => {
     for (const [k, v] of Object.entries(own)) if (!all[k] || v.tick > all[k]!.tick) all[k] = v;

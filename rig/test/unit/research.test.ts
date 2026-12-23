@@ -5,6 +5,13 @@ import { RESEARCH_LAYOUTS, resultPoint, searchText, queueCross, QUEUE_MAX, queue
 import type { Player } from '../../src/player.ts';
 import { Looks } from '../../src/looks.ts';
 import { researchDuty } from '../../../agent/src/research-duty.ts';
+import { Board } from '../../../agent/src/board.ts';
+import { teamPacks } from '../../../agent/src/run.ts';
+import { defaultTools } from '../../../agent/src/tools.ts';
+import { fakeHands } from '../../../agent/test/unit/helpers.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { PICKER_LAYOUTS, cellPoint, cellOrder, pickerShift, shiftOrder, searchPoint, gridExtra } from '../../src/recipes.ts';
 
 test('search text is the name as the screen writes it', () => {
@@ -173,10 +180,10 @@ test('a pack nobody makes anywhere on the way: the whole chain is refused, other
   const made = async () => ({ ok: true as const, packs: new Set(['red']) });
   const f = fakeScreen(SILO, ['inserter'], { packs });
   const r = await startResearchAll(f.p, ['delta'], { first: true, made });
-  assert.ok(!r.ok && r.reason === 'not queued: carol needs military, which nobody makes', JSON.stringify(r));
+  assert.ok(!r.ok && r.reason === 'not queued: carol needs military, which nobody makes; if a lab holds it, open that lab with open_entity and call again', JSON.stringify(r));
   assert.deepEqual(f.queue, ['inserter']);
   const s = await startResearchAll(f.p, ['laser'], { first: true, made });
-  assert.ok(!s.ok && s.reason === 'not queued: laser needs military, which nobody makes', JSON.stringify(s));
+  assert.ok(!s.ok && s.reason === 'not queued: laser needs military, which nobody makes; if a lab holds it, open that lab with open_entity and call again', JSON.stringify(s));
   assert.deepEqual(f.queue, ['inserter']);
   const t = await startResearchAll(f.p, ['delta', 'bravo'], { first: true, made });
   assert.ok(!t.ok);
@@ -229,8 +236,45 @@ test('a pack only in a lab a teammate saw is accepted (space science made on a p
   const looks = looksOver(f, () => [RED]);
   looks.labPacks = async () => [SPACE];
   const r = await looks.startResearch(['thruster', 'laser']);
-  assert.ok(!r.ok && r.reason === 'laser: not queued: laser needs military-science-pack, which nobody makes', JSON.stringify(r));
+  assert.ok(!r.ok && r.reason === 'laser: not queued: laser needs military-science-pack, which nobody makes; if a lab holds it, open that lab with open_entity and call again', JSON.stringify(r));
   assert.deepEqual(f.queue, ['thruster']);
+});
+
+const SPACE_PACK = 'space-science-pack';
+const LAB = { name: 'lab', type: 'lab', position: { x: 3, y: 3 }, status: 'working' };
+const WINDOW = { ...LAB, inventories: { input: { size: 7, items: [{ slot: 1, name: SPACE_PACK, count: 58 }] } } };
+const openLab = (hands: unknown) => defaultTools().get('open_entity')!.run(hands as never, { name: 'lab', x: 3, y: 3 });
+
+test('a lab one agent opened lets a teammate start the research', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'labs-'));
+  try {
+    const board = new Board(dir);
+    const a = fakeHands({ openEntity: async () => ({ ok: true, opened: WINDOW }), opened: async () => WINDOW, self: async () => ({ tick: 900 }) });
+    (a.hands.looks as Pick<Looks, 'labPacks'>).labPacks = async () => Object.keys((await teamPacks({ agent: 'a', memory: a.memory, tick: 900, team: board, labsOnly: true })).packs);
+    await openLab(a.hands);
+    const f = fakeScreen({ thruster: [] }, [], { packs: { thruster: [SPACE_PACK] } });
+    const b = looksOver(f, () => [RED]);
+    b.labPacks = async () => Object.keys((await teamPacks({ agent: 'b', memory: b.memory, tick: 1000, team: board, labsOnly: true })).packs);
+    const r = await b.startResearch(['thruster']);
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual(f.queue, ['thruster']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('open a lab, hover it: its packs still count, with the age of the window', async () => {
+  const f = fakeScreen({ thruster: [] }, [], { packs: { thruster: [SPACE_PACK] } });
+  const looks = looksOver(f, () => [RED]);
+  const { hands } = fakeHands({ openEntity: async () => ({ ok: true, opened: WINDOW }), opened: async () => WINDOW, self: async () => ({ tick: 500 }) });
+  Object.assign(hands, { looks });
+  looks.labPacks = async () => Object.keys((await teamPacks({ agent: 'a', memory: looks.memory, tick: 1000, labsOnly: true })).packs);
+  await openLab(hands);
+  const hovering = new Looks({ ...f.p, hover: async () => ({ ok: true }), bridge: { raw: async (c: { code?: string }) => ({ ok: true, result: c.code!.includes('health') ? JSON.stringify({ ...LAB, health: { now: 150, max: 150 } }) : '1000' }) } } as unknown as Player, looks.memory);
+  Object.assign(hovering, { clock: async () => ({ tick: 1000, wall: 0 }) });
+  const h = await hovering.at({ name: 'lab', position: LAB.position }, { refresh: true });
+  assert.ok(h.ok && !h.value.contents, JSON.stringify(h));
+  assert.equal(looks.memory.recall('lab', 'lab@3,3', { tick: 1000, wall: 0 })?.tick, 500);
+  const r = await looks.startResearch(['thruster']);
+  assert.ok(r.ok, JSON.stringify(r));
 });
 
 test("a team record of labs that cannot be read is said, not taken as no packs", async () => {

@@ -42,6 +42,9 @@ export function viewRect(p: Player, v: View): Box {
   return { left_top: { x: v.position.x - hw, y: v.position.y - hh }, right_bottom: { x: v.position.x + hw, y: v.position.y + hh } };
 }
 
+/** A lab as its window showed it: a hover has its health and no contents, an opened window of an empty lab lists nothing and has none. */
+export const sawInside = (h: { type?: string; contents?: Item[]; health?: unknown }): boolean => h.type === 'lab' && (!!h.contents || !h.health);
+
 export class Looks {
   readonly p: Player;
   readonly memory: Memory;
@@ -191,6 +194,9 @@ export class Looks {
     if (!r.held || !v) return { ok: false, reason: 'nothing there' };
     const key = `${v.name}@${posKey(v.position)}`;
     this.atAlias.set(alias, key);
+    // A hover does not show what a lab holds: what its window showed is kept, with the age it had.
+    const old = this.memory.recall<Hovered>('at', key, now);
+    if (old && sawInside(old.value)) this.memory.remember('lab', key, old.value, { tick: old.tick, wall: old.wall });
     return this.fresh('at', key, v, now);
   }
 
@@ -405,10 +411,10 @@ export class Looks {
   /** The science packs that can be had (research.packsAvailable): both production frames, what hovered or opened labs held, what was seen made earlier. */
   async availablePacks(): Promise<Result<{ packs: Set<string> }>> {
     const now = await this.clock();
-    const inLabs = this.memory.keys('at').flatMap((k) => {
-      const e = this.memory.recall<{ type?: string; contents?: Item[] }>('at', k, now)?.value;
+    const inLabs = ['lab', 'at'].flatMap((kind) => this.memory.keys(kind).flatMap((k) => {
+      const e = this.memory.recall<{ type?: string; contents?: Item[] }>(kind, k, now)?.value;
       return e?.type === 'lab' ? (e.contents ?? []).map((c) => c.name).filter((n) => n.endsWith('-science-pack')) : [];
-    });
+    }));
     let teamLabs: string[] = [];
     try { teamLabs = (await this.labPacks?.()) ?? []; } catch (e) { return { ok: false, reason: `the team's record of labs could not be read: ${(e as Error).message}` }; }
     const r = await research.packsAvailable(async (frame) => {

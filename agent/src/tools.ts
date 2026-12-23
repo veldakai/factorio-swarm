@@ -2063,6 +2063,9 @@ async function windowAfter(h: Hands_, i: Record<string, unknown>): Promise<Retur
   const v: Hovered = { ...(old?.drop_target ? { drop_target: old.drop_target } : {}), ...(old?.mining_target ? { mining_target: old.mining_target } : {}),
     name: o.name, type: o.type, position: o.position, status: o.status, ...(o.recipe ? { recipe: o.recipe } : {}), ...(contents.length ? { contents } : {}), ...(fuel.length ? { fuel } : {}) };
   h.looks.memory.remember('at', key, v, { tick: (await h.self()).tick, wall: Date.now() });
+  // A lab goes on the team's record at once (the hook run.ts sets): a teammate may ask before this agent looks at the packs again.
+  // A record that cannot be written is not this call's failure: start_research writes it again and says so there.
+  if (o.type === 'lab') await (h.looks as Pick<Looks, 'labPacks'>).labPacks?.().catch(() => {});
   return hoveredOut(v);
 }
 
