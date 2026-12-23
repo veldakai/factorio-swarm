@@ -1,7 +1,8 @@
-// The lead engineer's commands on a running play session: swarm play order, orders, unorder and candidate.
+// The lead engineer's commands on a running play session: swarm play order, orders, unorder, zone and candidate.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Board } from '../../agent/src/board.ts';
+import { parseZone, zoneText } from '../../agent/src/zones.ts';
 import { buildCandidate, candidateLines, recordCandidate, sessionTree } from './candidate.ts';
 import { run } from './land.ts';
 import { lockDir, takeLock } from './lock.ts';
@@ -13,11 +14,15 @@ import { parseArgs, flag } from './proc.ts';
 
 const USAGE = `usage: swarm play order [--name play] AGENT TEXT [TEXT ...] [--add] | order [--name play] --draw TEXT [TEXT ...]
        swarm play orders [--name play] | unorder [--name play] ID
+       swarm play zone [--name play] [AGENT "x -150..-40, y > 100" | AGENT off]  (no agent: show the zones)
        swarm play candidate [--name play] [--without ITEM ...] [--allow BRANCH ...]
 An order TEXT holds up to 900 characters and may have line breaks; lists show its first line.
 An order TEXT that begins with URGENT keeps its agent from attacks more than 40 tiles away (6 minutes at most).`;
 
 export const candidatePath = (name: string): string => path.join(sessionDir(name), 'candidate.json');
+
+/** One line per agent with a zone (swarm play zone, swarm play status). */
+export const zoneLines = (board: Board): string[] => board.zones().map((z) => `${z.agent}: ${zoneText(z.rect)} (${z.set ? 'set' : 'computed'})`);
 
 /** The worktree the session runs from. */
 export function treeOf(s: Session): string {
@@ -25,7 +30,7 @@ export function treeOf(s: Session): string {
   return sessionTree(s.root, ps.ok ? ps.out : undefined);
 }
 
-export async function leadCommand(sub: 'order' | 'orders' | 'unorder' | 'candidate', rest: string[]): Promise<void> {
+export async function leadCommand(sub: 'order' | 'orders' | 'unorder' | 'zone' | 'candidate', rest: string[]): Promise<void> {
   // --without and --allow take every name after them, so they are taken out before the flags are read
   const without: string[] = [], allow: string[] = [], argv: string[] = [];
   let taking: string[] | undefined;
@@ -63,6 +68,16 @@ export async function leadCommand(sub: 'order' | 'orders' | 'unorder' | 'candida
     if (a.pos.length) throw new Error(USAGE);
     const lines = orderLines(board.read(), Date.now());
     console.log(lines.length ? lines.join('\n') : 'no open orders');
+  } else if (sub === 'zone') {
+    const [agent, ...words] = a.pos, text = words.join(' ');
+    if (agent !== undefined) {
+      const rect = text === 'off' ? undefined : parseZone(text);
+      if (!rect && text !== 'off') throw new Error(`not a zone: "${text}"; nothing was changed\n${USAGE}`);
+      if (!s.agents.some((x) => x.name === agent)) throw new Error(`no agent ${agent} in session ${name} (${s.agents.map((x) => x.name).join(', ')}); nothing was changed`);
+      await board.setZone(agent, rect);
+    }
+    const lines = zoneLines(board);
+    console.log(lines.length ? lines.join('\n') : 'no zones: every agent answers everywhere');
   } else if (sub === 'unorder') {
     if (a.pos.length !== 1) throw new Error(USAGE);
     const r = await board.removePlan(LEAD, a.pos[0]);

@@ -445,6 +445,8 @@ export const lineRank = (l: Loss): number => (l.kind === 'mining-drill' ? 1 : l.
 /** A turret open this long ranks with everything else that is no covered turret. */
 export const AGED_MS = 3 * 60_000;
 const agedTurret = (book: LossBook, l: Loss): boolean => l.kind === 'ammo-turret' && book.now - l.at >= AGED_MS;
+/** With zones: this long after its first loss a group in another agent's zone is anybody's. */
+export const ZONE_WAIT_MS = 10 * 60_000;
 /** More than half of the turrets within 12 tiles of this one, itself among at least two, are lost. */
 function broken(book: LossBook, l: Loss): boolean {
   const down = book.list.filter((o) => !o.done && o.kind === 'ammo-turret' && dist(o, l) <= 12);
@@ -473,7 +475,9 @@ export function claimGroup(book: LossBook, agent: string, from: Pos): Loss[] | u
     const winner = [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]![0];
     for (const l of g) if (l.by && !l.running && !l.call) hold(l, winner, now); // one being built or called for stays with who does it
   }
-  const ready = all.filter((g) => g.every((l) => free(l) && (l.restUntil ?? 0) <= now)
+  // another agent's zone: left to it for ZONE_WAIT_MS, unless this agent has the group or an order for the place
+  const foreign = (g: Loss[]) => !!book.foreign && g.every((l) => book.foreign!(agent, l)) && !g.some((l) => l.by === agent || book.ordered?.(agent, l)) && now - Math.min(...g.map((l) => l.at)) < ZONE_WAIT_MS;
+  const ready = all.filter((g) => !foreign(g) && g.every((l) => free(l) && (l.restUntil ?? 0) <= now)
     && !g.some((l) => now - l.at < QUIET_MS || book.hot.some((h) => now - h.at < QUIET_MS && dist(h, l) <= HOT_TILES)));
   const near = (g: Loss[]) => Math.min(...g.map((l) => dist(l, from)));
   const best = (g: Loss[]) => Math.min(...g.map((l) => rank(book, l)));

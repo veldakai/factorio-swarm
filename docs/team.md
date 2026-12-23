@@ -211,6 +211,28 @@ As many as the place needs: none for a lone turret, one for a strong turret grou
 thin place with machines, everybody for a large attack or a call for help. The table is in
 [agent-runtime.md](agent-runtime.md) (**Attack notice**). Unit tested, not tried in a game.
 
+## Zones on a wide base
+
+On a base wider than 250 tiles with two or more agents, each agent looks after its own area, so
+that several attacks at once do not send everybody to and fro. Unit tested and simulated, not
+tried in a game. A smaller base or one agent: no zones, everything as above. Code:
+`agent/src/zones.ts` (geometry), `agent/src/board.ts` (who is called).
+
+| What | How |
+| --- | --- |
+| Dividing | The places with gun turrets the team has looked at are cut into one area per agent, of about equal weight, through wide gaps. A place attacked more often weighs more. A single turret far out does not count. Each area goes to the agent that is usually nearest |
+| Stable | Kept on the board, also over a reload. Computed again when the agents have been others for 1 minute (a newcomer, or one dead or silent for 3 minutes) and once an hour |
+| Alarm | The zone's agent answers. One attack at a time: the next in its zone is told when the first is over |
+| Others are called | Only when the zone's agent is dead, without ammunition, sent back, fighting elsewhere or held by an `URGENT` order, when it died there or asked for help, or when the attack is large; and only within 200 tiles, with their own zone quiet for 30 s and no `NOW` order open in it (or one that names no place). If nobody fits, nobody goes until the zone's agent can |
+| Work | Refilling after an attack and loading turrets: each agent in its own zone. Lost buildings: the zone's agent first, anybody after 10 minutes. Fuel rounds go to the nearest agent, as before |
+| The agent sees | One line on the board text of its turn: `Your zone: x < -161. ...`. It forbids nothing: an agent may still help |
+| The owner sets them | `./swarm play zone --name S kit "x -150..-40, y > 100"`; `kit off` takes it back; without an agent it shows them, as `swarm play status` does. A set zone wins until removed, on a small base too; agents without one share the rest |
+
+With zones these rules of [agent-runtime.md](agent-runtime.md) (**Attack notice**) give way, so that
+agents stay near their work: the second agent for a thin place, the next nearest when nobody
+answered in time, everybody for a large attack or a call for help, and a defender of its own for
+every core place. Each of them picks only among the agents the table above allows.
+
 ## Rebuilding after an attack
 
 Working: a small line destroyed by RCON came back as it stood (live, peaceful). Not yet seen after a real biter attack.

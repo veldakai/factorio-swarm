@@ -53,7 +53,7 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--billing subscription|api] [--max-share PERCENT]
                                          one model-driven task in the agent's running client (needs credentials)
   swarm play start --owner YOUR_INGAME_NAME [--agents 2] [--seed N | --pick-map [N]] [--bind local|lan] [--no-auto-pause] [--billing subscription|api] [--max-share PERCENT] [--dry-run] [--stream] | status | stop | reload [--to HASH] [--agents name,name] [--remove NAME]
-  swarm play order|orders|unorder|candidate [--name play] ...   orders to a running session; the state to load into it (docs/play.md)
+  swarm play order|orders|unorder|zone|candidate [--name play] ...   orders and zones to a running session; the state to load into it (docs/play.md)
   swarm play map --seed N [--seeds N,N,N]  the map report of seeds (distances from spawn; throwaway server pm)
                                          a play session: a server on the default map, AI agents and you (docs/play.md)
   swarm stream serve | status | check | apply | overview | grid | board | focus NAME | add NAME | remove NAME | setup | audio | resolution 1080p|1440p | plugin

@@ -198,6 +198,9 @@ ammunition in its gun, by what agents write there, a tie going by name. Those no
 line naming who answers. Numbers are in `agent/src/board.ts`; none is measured. Unit tested and
 replayed from recorded attacks, not tried in a game.
 
+On a base wider than 250 tiles each agent has a zone, and this table picks only among the agents its
+zone rules allow: see **Zones on a wide base** in [team.md](team.md).
+
 | What is known | Who goes |
 |---|---|
 | A lone turret: known to the team, no turret within 25 tiles and nothing else of ours within 45 | Nobody; one line to the team writes it off, not repeated for the place within 10 minutes |
