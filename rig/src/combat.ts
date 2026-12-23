@@ -1,5 +1,6 @@
 // Combat senses, read only: the alerts this player sees (the icons at the bottom of the screen), the enemies on screen right now
-// and the own state (health, gun, ammunition, armour).
+// and the own state (health, gun, ammunition, armour). In the remote view or the map: the alerts, the own state, and only what
+// is on the screen there.
 import type { Bridge } from './bridge.ts';
 import { CROWD_TILES, isWorm, noteSeen, noteWorms } from './refuge.ts';
 import { query, type Pos } from './senses.ts';
@@ -32,11 +33,16 @@ export type Combat = {
   alerts: Alert[]; // newest first
 };
 
-const COMBAT = `local P = game.get_player(A.player)
+export const COMBAT = `local P = game.get_player(A.player)
 local c = P.character
 -- The body, not the view: in a remote view the player's own surface and position are those of what is looked at.
 local surf, o = P.physical_surface, P.physical_position
-local out = {tick = game.tick, position = o, half = {}, enemies = {}, turrets = {}, alerts = {}, friends = {}}
+-- While the player looks elsewhere (remote view, map) the screen shows the viewed place: round the body nothing is seen, only
+-- what is on that screen. Zoomed out to the chart the zoom says nothing about the screen, so nothing is taken from it.
+local away = P.render_mode ~= defines.render_mode.game
+local mid = away and P.position or o
+local shows = not away or (P.render_mode == defines.render_mode.chart_zoomed_in and P.surface == surf)
+local out = {tick = game.tick, position = o, enemies = {}, turrets = {}, alerts = {}, friends = {}}
 local types = {entity_under_attack = defines.alert_type.entity_under_attack, entity_destroyed = defines.alert_type.entity_destroyed, turret_fire = defines.alert_type.turret_fire}
 local mine = P.get_alerts{}[surf.index] or {}
 local all = {}
@@ -52,9 +58,9 @@ for i = 1, math.min(#all, A.maxAlerts) do out.alerts[i] = all[i] end
 local ppt = 32 * P.zoom * P.display_density_scale
 local hw = math.min(P.display_resolution.width / ppt / 2, A.half.x)
 local hh = math.min(P.display_resolution.height / ppt / 2, A.half.y)
-out.half = {x = hw, y = hh}
-local area = {{o.x - hw, o.y - hh}, {o.x + hw, o.y + hh}}
-local function seen(p) return p.x >= o.x - hw and p.x <= o.x + hw and p.y >= o.y - hh and p.y <= o.y + hh
+if not away then out.half = {x = hw, y = hh} end -- how far round the body was looked
+local area = {{mid.x - hw, mid.y - hh}, {mid.x + hw, mid.y + hh}}
+local function seen(p) return shows and p.x >= mid.x - hw and p.x <= mid.x + hw and p.y >= mid.y - hh and p.y <= mid.y + hh
   and P.force.is_chunk_visible(surf, {math.floor(p.x / 32), math.floor(p.y / 32)}) end
 local by = {}
 for _, e in ipairs(surf.find_entities_filtered{area = area, force = 'enemy', type = {'unit', 'turret', 'unit-spawner', 'spider-unit', 'segmented-unit'}}) do

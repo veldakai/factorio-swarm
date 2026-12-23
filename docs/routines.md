@@ -629,7 +629,8 @@ bag has magazines. Once all that moved is gone from within the gun's reach, a fa
 give-up answers ok, with the low health named. Self-defence loads an empty gun the same way. It does not pick up
 armour, throw
 grenades or capsules, or kite. Enemies are read by `rig/src/combat.ts` (alerts, enemies on
-screen, health, gun; reads only).
+screen, health, gun; reads only). While the player looks elsewhere (remote view, map) it gives the
+alerts, the own state and only the enemies on that screen (none on the zoomed-out chart).
 
 ## clear_nest
 
