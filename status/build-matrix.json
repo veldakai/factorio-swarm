@@ -333,7 +333,7 @@
           "title": "Walking finds the way round lakes and buildings",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "second round review of 9c6249a..c049e36"
+          "note": "flight steps without map search, forget destroyed nests, one threat read per walk"
         },
         {
           "id": "order-done",
