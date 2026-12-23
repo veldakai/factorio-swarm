@@ -169,8 +169,11 @@ not share their looks for this, so two agents can name different steps.
 ## Belts blocked by the wrong item
 
 A belt whose last tiles hold what nobody there takes stands still, and what it feeds starves.
-The team clears it itself, between model steps, with no model call
-(`agent/src/belt-duty.ts`, `rig/src/belt-junk.ts`).
+The team looks for it between model steps, with no model call, and only reports it: one
+quiet board line per place in 30 minutes (what stands where, who waits, the likely
+source). It walks nowhere and takes nothing off (`agent/src/belt-duty.ts`,
+`rig/src/belt-junk.ts`). Clearing is switched off (`CLEARS`); the last three rows below
+apply only when it is on.
 
 | What | How |
 |---|---|
@@ -179,7 +182,7 @@ The team clears it itself, between model steps, with no model call
 | Not judged | A line not followed to its start or with a taker not known; lines into a chest or another belt; ends that feed nothing |
 | Wrong lane | Only at a dead end, on a straight run, when every starving machine is fed from this line alone and the item it lacks lies further back on that lane, or its recipe has two ingredients and the other lane is full of the one standing here. Otherwise left alone |
 | Who and when | One agent at a time, about every 2.5 minutes, after fuel, arms, gear and repair; not in a fight; jams within 100 tiles |
-| Does | Walks there, lifts the stretch that holds the foreign items with `clear_belt`'s hands, writes one board line: what, where, which inserter or drill drops it. What came off goes into a chest within 20 tiles that holds it, else an empty one, else stays in the bag (whole stacks only) |
+| Does (clearing on) | Walks there, lifts the stretch that holds the foreign items with `clear_belt`'s hands, writes one board line: what, where, which inserter or drill drops it. What came off goes into a chest within 20 tiles that holds it, else an empty one, else stays in the bag (whole stacks only) |
 | Cannot clear | One board line per place. The duty's board lines wake no teammate |
 | Again within 20 minutes | No second clearing: a team task to stop the named source |
 

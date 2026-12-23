@@ -1,7 +1,6 @@
-// The belt duty: a belt that stands still because of items nobody there takes (rig/src/belt-junk.ts) is found and cleared by
-// the team itself, between model steps, with no model call. One holder at a time, about every 2.5 minutes, after fuel and
-// repair and never in a fight. What was taken off and where it comes from goes on the board; the same place clogging again
-// within 20 minutes becomes a team job to stop the source.
+// The belt duty: a belt that stands still because of items nobody there takes (rig/src/belt-junk.ts) is found between model
+// steps, with no model call. It only says so: one quiet board line per place. With CLEARS on, the team clears it itself:
+// what was taken off goes on the board, and the same place clogging again within 20 minutes becomes a team job.
 import { judge, beltEnds, sourceText, type End, type Jam } from '../../rig/src/belt-junk.ts';
 import { clearBelt, type ClearHands, type ClearResult } from '../../rig/src/routines/clear-belt.ts';
 import type { Player } from '../../rig/src/player.ts';
@@ -12,6 +11,10 @@ import type { Board } from './board.ts';
 import { recentTrouble } from './self-defence.ts';
 import type { UpkeepReport } from './upkeep.ts';
 
+/** Off: the duty only reports; it takes nothing off a belt and walks nowhere. */
+export const CLEARS = false;
+/** A place is reported at most this often. */
+export const SAY_MS = 30 * 60_000;
 export const GAP_TICKS = 150 * 60;
 export const AGAIN_MS = 20 * 60_000;
 /** A jam the duty could not clear is left for this long. */
@@ -67,7 +70,9 @@ export type BeltDutyOptions = {
   agent: string;
   hands: BeltHands;
   tick: () => Promise<number>;
-  board?: Pick<Board, 'claimFuel' | 'message' | 'list' | 'post' | 'allTasks'>;
+  board?: Pick<Board, 'claimFuel' | 'message' | 'list' | 'post' | 'allTasks' | 'events'>;
+  /** Default CLEARS. */
+  clears?: boolean;
   trouble?: () => boolean;
   now?: () => number;
 };
@@ -96,11 +101,27 @@ export function beltDuty(o: BeltDutyOptions): (signal?: AbortSignal) => Promise<
     if (!said) await o.board?.message(o.agent, 'all', line, tick, true);
     return report(line, false, false);
   };
+  const reported = new Map<string, number>(); // place -> ms
+  /** Says a jam not said lately, by any agent or before a restart (the board's events keep every line). */
+  const tell = async (jams: Jam[], tick: number) => {
+    const sent = o.board?.events('message') ?? [];
+    const jam = jams.find((j) => now() - (reported.get(where(j)) ?? -Infinity) >= SAY_MS
+      && !sent.some((m) => String(m.text).startsWith(`Belt blocked at ${where(j)}:`) && now() - m.at < SAY_MS));
+    if (!jam || !o.board || !(await o.board.claimFuel(o.agent, [CLAIM_KEY], CLAIM_MS)).length) return;
+    reported.set(where(jam), now());
+    const waits = [...new Set(jam.waiting.map((t) => t.name))].join(' and ');
+    await o.board.message(o.agent, 'all', `Belt blocked at ${where(jam)}: ${jam.foreign.join(', ')} stands there, ${waits} waits; likely from ${sourceText(jam.sources)}.`, tick, true);
+  };
   return async (signal) => {
     if (signal?.aborted || trouble()) return undefined;
     try {
       const tick = await o.tick();
       if (tick - last < GAP_TICKS) return undefined;
+      if (!(o.clears ?? CLEARS)) {
+        last = tick;
+        await tell(judge(await o.hands.ends()), tick);
+        return undefined;
+      }
       const me = await o.hands.self();
       if (me.opened !== 'none' || me.cursor || underAttack(await o.hands.combat())) return undefined;
       const far = (j: Jam) => Math.hypot(j.at.x - me.position.x, j.at.y - me.position.y);

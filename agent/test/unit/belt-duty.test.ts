@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { beltDuty, stow, GAP_TICKS, SKIP_TICKS, type BeltHands, type StowHands } from '../../src/belt-duty.ts';
+import { beltDuty, stow, CLEARS, SAY_MS, GAP_TICKS, SKIP_TICKS, type BeltHands, type StowHands } from '../../src/belt-duty.ts';
 import { Team } from '../../src/team.ts';
 import { Board } from '../../src/board.ts';
 import type { End } from '../../../rig/src/belt-junk.ts';
@@ -22,7 +22,7 @@ function rig() {
     walkTo: async () => ({ ok: true }),
     clear: async (a, z) => { cleared.push([a, z]); return { ok: true } as never; },
   };
-  const duty = beltDuty({ agent: 'bj1', hands, board, tick: async () => tick, trouble: () => false });
+  const duty = beltDuty({ agent: 'bj1', hands, board, tick: async () => tick, trouble: () => false, clears: true });
   return { dir, board, hands, duty, cleared, pass: (t: number) => { tick += t; } };
 }
 
@@ -39,6 +39,31 @@ test('clears the jam and says so on the board; a second clog becomes one team jo
   assert.match(second!.line, /Stop the source of iron-ore .*ends at 0.5, -58: .*inserter at 9, -58/);
   assert.equal(r.cleared.length, 1);
   assert.equal((await r.board.allTasks('bj1')).filter((t) => t.state === 'open').length, 1);
+  fs.rmSync(r.dir, { recursive: true, force: true });
+});
+
+test('clearing is off: one quiet line per place in 30 minutes, also after a restart; nothing is walked to or lifted', async () => {
+  assert.equal(CLEARS, false);
+  const r = rig();
+  let walked = 0, at = Date.now();
+  r.hands.walkTo = async () => { walked++; return { ok: true }; };
+  let tick = 0;
+  const duty = () => beltDuty({ agent: 'bj1', hands: r.hands, board: r.board, tick: async () => (tick += GAP_TICKS), trouble: () => false, now: () => at });
+  const a = duty();
+  assert.equal(await a(), undefined);
+  await a();
+  await duty()(); // restarted
+  const msgs = () => r.board.events('message');
+  assert.deepEqual(msgs().map((m) => m.text), ['Belt blocked at 0.5, -58: iron-ore stands there, boiler waits; likely from the inserter at 9, -58 (from wooden-chest).']);
+  assert.equal((await r.board.list('bj2')).messages[0]!.quiet, true);
+  at = msgs()[0]!.at + SAY_MS - 1;
+  await duty()();
+  assert.equal(msgs().length, 1);
+  at += 1;
+  await duty()();
+  assert.equal(msgs().length, 2);
+  assert.equal(walked, 0);
+  assert.equal(r.cleared.length, 0);
   fs.rmSync(r.dir, { recursive: true, force: true });
 });
 
