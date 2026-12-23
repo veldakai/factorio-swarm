@@ -307,9 +307,10 @@ ore patch, with one output belt.
 | Part | How |
 |---|---|
 | Trunk belts | run toward the output side, drills (3x3) on both sides without gaps, so both lanes fill; trunks 8 tiles apart |
-| Amounts | up to 24 ore tiles are hovered on the map; every other tile counts as the nearest of them |
+| Amounts | up to 6 ore tiles spread over the patch are hovered on the map (no new one after 12 s); every other tile counts as the nearest of them |
 | Drills | only with the ore under their 5x5 area and no other resource there; rows with the most ore first; a row that would run dry within 30 minutes is left out, and the result says so |
-| Number | `drills` is the number of new drills; drills already standing on the patch are not counted. Only the same call again (same arguments) counts its own drills and completes a half-built mine. This is remembered by the agent's process: after a restart its standing drills count as others' |
+| Unfinished first | a standing mine of the same ore and output side with a drill without a belt, or a free drill place beside a trunk belt, is completed whatever start point or number is given (read from what stands; unit tested only). The result's `mine` is `completed`, `same` or `new` |
+| Number | `drills` is the number of drills of a new mine; drills already standing on the patch are not counted. The same call again (same arguments) counts its own drills and only checks a finished mine. That is remembered by the agent's process: after a restart it plans a new one |
 | Trees and rocks | those on or within 1.5 tiles of a part are mined first |
 | Time | when it ends, the result is ok with `next`; the same call goes on |
 | Poles | small poles in a row beyond the drills, one joining pole at the far end of each trunk |

@@ -141,6 +141,44 @@ test('sample tiles are few, on free ore only', () => {
   const patch = new Set<string>();
   for (let x = 0; x < 60; x++) for (let y = 0; y < 60; y++) patch.add(`${x},${y}`);
   const got = sampleTiles(patch, new Set(['2,2']));
-  assert.ok(got.length > 3 && got.length <= 24);
+  assert.ok(got.length > 3 && got.length <= 6);
   assert.ok(!got.some((p) => p.x === 2.5 && p.y === 2.5));
+});
+
+const stood = (p: MinePlan, list = entriesOf(p)): Stand[] => list.map((e) => ({
+  name: e.name, x: e.x, y: e.y, direction: e.direction ?? null,
+  type: e.name === 'electric-mining-drill' ? 'mining-drill' : e.name === 'small-electric-pole' ? 'electric-pole' : e.name,
+}));
+
+test('an unfinished mine is completed whatever start point or number is given', () => {
+  for (const [name, patch, drills] of [['one trunk', round, 14], ['two trunks', rect(0, -18, 5, 18), 16]] as const) {
+    const w = survey([[IRON, patch]]), o = { drills, at: { x: 0, y: 0 } };
+    const first = plan(w, o);
+    // Built as the routine builds: all belts, then drills from the output end back. Also: belts only, and drills whose belt is gone.
+    const cases = {
+      half: [...first.belts, ...first.drills.slice(0, first.drills.length - 3)],
+      belts: first.belts,
+      beltless: first.drills,
+    };
+    for (const [what, list] of Object.entries(cases)) {
+      const r = planMine(survey([[IRON, patch]], [], stood(first, list)), { ...wish, drills: 30, at: { x: 2, y: 3 }, finish: true });
+      assert.ok(r.ok, `${name}, ${what}: ${r.ok ? '' : r.reason}`);
+      sound(r.plan);
+      const have = new Set(r.plan.drills.map((d) => `${d.x},${d.y}`));
+      for (const d of first.drills) assert.ok(have.has(`${d.x},${d.y}`), `${name}, ${what}: drill ${d.x},${d.y} missing`);
+      assert.equal(r.plan.trunks, first.trunks, `${name}, ${what}`);
+    }
+  }
+});
+
+test('nothing unfinished: an empty patch, a full mine, an odd number of drills, another output side, a belt that crosses', () => {
+  const w = survey([[IRON, round]]);
+  const none = (entities: Stand[], o: object = {}) => {
+    const r = planMine(survey([[IRON, round]], [], entities), { ...wish, ...o, finish: true });
+    assert.ok(!r.ok && r.reason === 'nothing unfinished', JSON.stringify(r.ok ? r.plan.drills : r.reason));
+  };
+  none([]);
+  for (const drills of [14, 7]) none(stood(plan(w, { drills })));
+  none(stood(plan(w), plan(w).drills.slice(0, 6).concat(plan(w).belts)), { side: 'north' });
+  none(Array.from({ length: 40 }, (_, i) => ({ name: 'transport-belt', type: 'transport-belt', x: i - 19.5, y: 0.5, direction: 'east' as const })));
 });

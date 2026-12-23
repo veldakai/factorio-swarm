@@ -41,11 +41,14 @@ export type Stand = { name: string; type: string; x: number; y: number; directio
 export type MineSurvey = { ground: Ground; ore: Map<string, string[]>; entities: Stand[]; amounts?: Sample[] };
 export type Sample = { x: number; y: number; amount: number };
 /** mine: "x,y" of the drills an earlier call of the same arguments planned; only these, standing, count toward the number asked for. */
-export type MineWish = { ore: string; at: Pos; side: Dir; drills: number; to?: Pos; mine?: Set<string> };
+export type MineWish = { ore: string; at: Pos; side: Dir; drills: number; to?: Pos; mine?: Set<string>;
+  /** Plan only the completion of an unfinished mine that stands, of this ore and output side; its number of drills replaces drills. */ finish?: boolean };
 /** A row whose drills would have no ore left sooner than this is not built. */
 export const DRY_MINUTES = 30;
 /** Ore tiles between two hovered samples, and how many are hovered at most. */
-const SAMPLE_STEP = 6, MAX_SAMPLES = 24;
+const SAMPLE_STEP = 6, MAX_SAMPLES = 6;
+/** No further hover is started after this long: one takes about 3 s, and the whole look stays under 20 s. */
+const HOVER_MS = 12_000;
 /** Trees this near a part are cleared too: the builder has to stand beside it. */
 const CLEAR_MARGIN = 1.5;
 export type MinePlan = {
@@ -155,6 +158,8 @@ export function planMine(w: MineSurvey, o: MineWish): { ok: true; plan: MinePlan
 
   // ----- drills -----
   let mixed = 0;
+  /** Standing drills that are part of this mine. */
+  const mine = new Set(o.mine);
   const mixedSeen = new Set<string>();
   /** The drill at local (u, v), v the side of the trunk at row r; null when it cannot or must not stand. tiles: the ore tiles the drill mines. */
   const drillAt = (u: number, r: number, s: -1 | 1) => {
@@ -171,10 +176,74 @@ export function planMine(w: MineSurvey, o: MineWish): { ok: true; plan: MinePlan
     if (other) { const k = key(e.x, e.y); if (!mixedSeen.has(k)) { mixedSeen.add(k); mixed++; } return null; }
     const there = isThere(e);
     // A standing drill no earlier call of this kind planned is somebody's: left alone and not counted.
-    if (there && !o.mine?.has(key(e.x, e.y))) return null;
+    if (there && !mine.has(key(e.x, e.y))) return null;
     return fits(e) ? { u, s, e, tiles: ore, there } : null;
   };
   type Drill = NonNullable<ReturnType<typeof drillAt>>;
+
+  /**
+   * The trunks that stand: straight belts toward the output side that nothing feeds, and rows that own drills drop on with no belt
+   * there yet. None unless one of them is unfinished (a drill without a belt, or a free drill place beside it).
+   */
+  const unfinished = (): { r: number; drills: Drill[] }[] => {
+    const east = facing('east');
+    const parts = new Map<string, Stand>(); // belt parts by local tile
+    for (const e of w.entities) if (e.type === 'transport-belt' || e.type === 'underground-belt' || e.type === 'splitter') for (const k of tiles({ ...e, direction: e.direction ?? undefined })) {
+      const [x, y] = xy(k), p = back({ x: x + 0.5, y: y + 0.5 });
+      parts.set(key(p.x, p.y), e);
+    }
+    const along = (u: number, v: number) => { const e = parts.get(key(u, v)); return e?.direction === east ? e : undefined; };
+    const fed = (u: number, v: number) => !!along(u - 1, v) && along(u - 1, v)!.underground !== 'input'
+      || (['north', 'south'] as const).some((d) => parts.get(key(u, v - vec(d).y))?.direction === facing(d));
+    type Trunk = { r: number; tail?: number; head: number; splitter?: number; us: number[]; beltless: number[] };
+    const trunks: Trunk[] = [];
+    for (const [k, e] of parts) {
+      const [u, v] = xy(k);
+      if (e.direction !== east || e.type === 'splitter' || e.underground === 'output' || fed(u, v)) continue;
+      const t: Trunk = { r: v, tail: u, head: u, us: [], beltless: [] };
+      for (let x = u; ;) {
+        const here = along(x, v)!;
+        let next = x + 1;
+        if (here.underground === 'input') while (next <= x + UNDERPASS + 1 && along(next, v)?.underground !== 'output') next++;
+        const there = along(next, v);
+        if (!there) break;
+        if (there.type === 'splitter') t.splitter ??= next;
+        t.head = x = next;
+      }
+      trunks.push(t);
+    }
+    const drills = w.entities.filter((e) => e.name === DRILL && e.direction && tiles({ ...e, direction: undefined }).some((k) => patch.has(k)));
+    for (const e of drills) {
+      const way = vec(e.direction!), p = back(e), d = back({ x: e.x + 2 * way.x, y: e.y + 2 * way.y });
+      if (d.x !== p.x || Math.abs(d.y - p.y) !== 2) continue; // it drops along the output side or against it: not of such a mine
+      const drop = tileKey(spin(d.x, d.y)), belt = along(d.x, d.y);
+      if (!belt && occupied.has(drop)) continue;
+      let t = trunks.find((t) => t.r === d.y && (belt ? t.tail !== undefined && d.x >= t.tail && d.x <= t.head : true));
+      if (!t) { if (belt) continue; trunks.push(t = { r: d.y, head: d.x, us: [], beltless: [] }); }
+      t.us.push(p.x);
+      if (!belt) t.beltless.push(p.x);
+      mine.add(key(e.x, e.y));
+    }
+    const last = Math.max(...trunks.flatMap((t) => t.us));
+    // Without a drill the splitters tell where the drill columns end: the first one stands four past them.
+    const split = Math.min(...trunks.map((t) => t.splitter ?? Infinity));
+    let open = false;
+    const out = trunks.flatMap((t) => {
+      // A belt without any drill counts only when it is long enough to be a trunk and starts on the patch.
+      if (!t.us.length && t.head - t.tail! < 5) return [];
+      const from = Math.min(t.tail ?? Infinity, ...t.beltless), to = last > -Infinity ? last : (split < Infinity ? split - 4 : t.head - 2);
+      const first = t.us.length ? from + ((((t.us[0] - from) % 3) + 3) % 3) : from;
+      const list: Drill[] = [];
+      for (let u = first; u <= to; u += 3) for (const s of [-1, 1] as const) { const d = drillAt(u, t.r, s); if (d) list.push(d); }
+      if (!list.length || (!t.us.length && !list.some((d) => d.u === first))) return [];
+      const free = list.filter((d) => !d.there);
+      // One free place at the far end, opposite a drill: an odd number of drills, not an unfinished mine.
+      const odd = free.length === 1 && list.some((d) => d.there && d.u === free[0].u) && list.every((d) => d.u >= free[0].u);
+      if (t.beltless.length || (free.length && !odd)) open = true;
+      return [{ r: t.r, drills: list }];
+    });
+    return open ? out.sort((a, b) => a.r - b.r) : [];
+  };
 
   /** One choice of trunk rows and drill columns, filled with the richest rows first. */
   const lay = (phaseU: number, phaseV: number) => {
@@ -207,7 +276,12 @@ export function planMine(w: MineSurvey, o: MineWish): { ok: true; plan: MinePlan
     return { chosen: chosen.sort((a, b) => a.r - b.r), count: all.length, ore: oreUnder(all), there: all.filter((d) => d.there).length, dry };
   };
   let pick: ReturnType<typeof lay> | undefined;
-  for (let pu = 0; pu < 3; pu++) for (let pv = 0; pv < PITCH; pv++) {
+  if (o.finish) {
+    const rows = unfinished();
+    if (!rows.length) return { ok: false, reason: 'nothing unfinished' };
+    const all = rows.flatMap((c) => c.drills);
+    pick = { chosen: rows, count: all.length, ore: oreUnder(all), there: all.filter((d) => d.there).length, dry: 0 };
+  } else for (let pu = 0; pu < 3; pu++) for (let pv = 0; pv < PITCH; pv++) {
     const l = lay(pu, pv);
     const better = !pick || l.there > pick.there || (l.there === pick.there && (l.count > pick.count || (l.count === pick.count && (l.chosen.length < pick.chosen.length || (l.chosen.length === pick.chosen.length && l.ore > pick.ore)))));
     if (better) pick = l;
@@ -313,12 +387,12 @@ export function planMine(w: MineSurvey, o: MineWish): { ok: true; plan: MinePlan
   }
   if (unpowered) notes.push(`${unpowered} drill columns have no free tile for a pole`);
   if (pick!.dry) notes.push(`${pick!.dry} rows left out: their drills would run dry within ${DRY_MINUTES} minutes`);
-  const others = w.entities.filter((e) => e.name === DRILL && !o.mine?.has(key(e.x, e.y)) && tiles({ ...e, direction: undefined }).some((k) => patch.has(k))).length;
+  const others = w.entities.filter((e) => e.name === DRILL && !mine.has(key(e.x, e.y)) && tiles({ ...e, direction: undefined }).some((k) => patch.has(k))).length;
   if (others) notes.push(`${others} drills that stand on the patch already are not counted`);
   if (mixed) notes.push(`${mixed} drill places skipped: they would mine another ore too`);
 
   const drills = trunks.flatMap((t) => [...t.drills].sort((a, b) => b.u - a.u || a.s - b.s).map((d) => d.e));
-  if (drills.length < o.drills) notes.push(`only ${drills.length} of ${o.drills} drills fit on this patch`);
+  if (!o.finish && drills.length < o.drills) notes.push(`only ${drills.length} of ${o.drills} drills fit on this patch`);
 
   // ----- on to the exit -----
   if (o.to) {
@@ -398,7 +472,10 @@ export type MineCheck = {
   /** Drills that are not working, with where and why. */ wrong: string[];
   /** Items on the output tile, per lane, at that moment. */ output?: Lanes;
 };
+/** completed: an unfinished mine that stood; same: the mine of an earlier identical call; new: a new one. */
+export type MineCase = 'completed' | 'same' | 'new';
 type MineSummary = {
+  mine?: MineCase;
   output?: { position: Pos; direction: Dir }; drills?: number; trunks?: number; orePerMinute?: number; oreTotal?: number; hours?: number;
   /** Drills standing already: of this mine, and others on the patch. */ drillsThere?: number; cleared: Record<string, number>; needs: Record<string, number>; missing: Record<string, number>;
   placed: Record<string, number>; already: number; failed: Problem[]; built: PlanEntry[]; notes: string[]; check?: MineCheck; seconds: number;
@@ -438,9 +515,19 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
     const old = h.looks.memory.recall<string[]>('mine', memo, { tick: 0, wall: 0 })?.value;
     const stoodDrills = new Set(entities.filter((e) => e.name === DRILL).map((e) => key(e.x, e.y)));
     const mineSet = old?.some((k) => stoodDrills.has(k)) ? new Set(old) : undefined;
-    const planned = planMine({ ground: gr, ore, entities, amounts: amounts.seen }, { ...o, mine: mineSet });
+    const survey: MineSurvey = { ground: gr, ore, entities, amounts: amounts.seen };
+    // An unfinished mine comes first, whatever this call asks for; the same call again knows its own drills best.
+    let planned = mineSet ? planMine(survey, { ...o, mine: mineSet }) : undefined;
+    let which: MineCase = 'same';
+    if (!planned?.ok || entriesOf(planned.plan).length === planned.plan.standing) {
+      const rest = planMine(survey, { ...o, finish: true });
+      if (rest.ok) { planned = rest; which = 'completed'; }
+    }
+    if (!planned) { planned = planMine(survey, o); which = 'new'; }
     if (!planned.ok) return fail(planned.reason);
     const plan = planned.plan, all = entriesOf(plan);
+    sum.mine = which;
+    if (which === 'completed') plan.notes.unshift('an unfinished mine of this ore and output side stands: it is completed, no new one is started');
     if (patch && !amounts.seen.length) plan.notes.push('the amount of no ore tile could be read: rows are ranked by ore tiles and none is left out as dry');
     else if (amounts.failed) plan.notes.push(`${amounts.failed} of ${amounts.failed + amounts.seen.length} sample tiles showed no amount`);
     Object.assign(sum, { output: plan.output, drills: plan.drills.length, trunks: plan.trunks, orePerMinute: plan.perMinute, oreTotal: plan.oreTotal, hours: plan.hours, notes: plan.notes });
@@ -483,8 +570,9 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
     // A tree is selected from about two tiles above its foot and one beside it, so those tiles show the tree, not the ore.
     for (const t of nature) for (let x = Math.floor(t.x1) - 1; x < t.x2 + 1; x++) for (let y = Math.floor(t.y1) - 2; y < t.y2; y++) covered.add(key(x, y));
     const out: { seen: Sample[]; failed: number } = { seen: [], failed: 0 };
+    const from = now();
     for (const tile of sampleTiles(patch, covered)) {
-      if (signal?.aborted || now() > deadline) break;
+      if (signal?.aborted || now() > deadline || now() - from >= HOVER_MS) break;
       const r = await h.looks.richness({ resource: o.ore, centroid: tile });
       if (r.ok) out.seen.push({ x: Math.floor(r.value.position.x), y: Math.floor(r.value.position.y), amount: r.value.amount });
       else out.failed++;
