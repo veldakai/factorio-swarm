@@ -16,6 +16,30 @@ const clean = () => truth(`for _, e in ipairs(P.surface.find_entities_filtered{p
   return true`);
 after(async () => { await p.releaseAll().catch(() => {}); await clean().catch(() => {}); p.close(); rcon.close(); });
 
+test('fight: a biter already on screen is shot at before the zoom', { timeout: 100_000 }, async () => {
+  const home = await arena(truth);
+  await clean();
+  await truth(`P.character.health = P.character.max_health
+    P.get_inventory(defines.inventory.character_guns).clear(); P.get_inventory(defines.inventory.character_ammo).clear()
+    P.get_inventory(defines.inventory.character_guns)[1].set_stack{name = 'submachine-gun', count = 1}
+    P.get_inventory(defines.inventory.character_ammo)[1].set_stack{name = 'firearm-magazine', count = 20}
+    local e = P.surface.create_entity{name = 'small-biter', position = {P.position.x, P.position.y - 6}, force = 'enemy'}
+    e.commandable.set_command{type = defines.command.stop, distraction = defines.distraction.none}
+    return true`);
+  await new Promise((r) => setTimeout(r, 300));
+  const events: [string, number][] = [];
+  const key = p.key.bind(p), wheel = p.wheel.bind(p);
+  p.key = async (c: string, down: boolean) => { events.push([down ? 'down' : 'up', Date.now()]); await key(c, down); };
+  p.wheel = async (n: number) => { events.push(['wheel', Date.now()]); return wheel(n); };
+  const from = Date.now();
+  try {
+    const r = await fight(p, { target: home, maxSeconds: 20 });
+    console.log('first shot', events.find((e) => e[0] === 'down')![1] - from, 'ms, first wheel', (events.find((e) => e[0] === 'wheel')?.[1] ?? from) - from, 'ms', r.reason);
+    assert.equal(events[0]![0], 'down');
+    assert.equal(r.ok, true, r.reason);
+  } finally { p.key = key; p.wheel = wheel; }
+});
+
 test('fight: spitters 11.5 north and 13 south are killed, the zoom goes back and a build_plan works', { timeout: 150_000 }, async () => {
   const home = await arena(truth);
   await clean();

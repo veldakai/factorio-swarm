@@ -20,6 +20,12 @@ export const LEASH_TILES = 20;
 const UNARMED_MS = 30_000;
 /** A nest that hurts is not fought with a pistol: this far away from it (a worm: out of its reach). */
 const NEST_STEP = 20;
+/** Health lost this recently with nothing on the screen: what hurts may be just off it (a spitter reaches 13 tiles). */
+const UNSEEN_MS = 2000;
+export const LOOK_EVERY_MS = 10_000;
+/** With nothing to see even zoomed out, the body steps this far from the spot, once while the damage goes on. */
+export const UNSEEN_STEP = 8;
+const SIDES = [{ x: -1, y: 0 }, { x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }];
 export const LOW_MAGAZINES = 5;
 /** In peace the model hears that ammunition is low this often. */
 const LOW_SAID_MS = 600_000;
@@ -45,6 +51,8 @@ export type DefenceOptions = {
   fight: (target: Pos, seconds: number, signal: AbortSignal) => Promise<FightResult>;
   stepAway: (to: Pos) => Promise<unknown>;
   hands: StopHands;
+  /** One look with the screen zoomed out (fight.ts farLook), for damage from something off the screen. */
+  farLook?: () => Promise<Combat>;
   now?: () => number;
   /** Worms and acid on screen, looked at when health falls with nothing to shoot at. */
   screen?: () => Promise<Screen>;
@@ -73,12 +81,19 @@ export function selfDefence(o: DefenceOptions): Defence {
   /** Where to step when acid or a worm hurts and nothing is there to shoot. */
   let out: { to: Pos; worm?: Worm } | undefined;
   const own = {};
+  let lostAt = -Infinity, lossAt = -Infinity, lookedAt = -Infinity, stepped = false, steps = 0;
+  /** Hurt a moment ago, nothing on the screen, and no far look for a while. */
+  const unseen = () => !!o.farLook && !out && last?.health != null && !last.enemies.length && now() - lostAt <= UNSEEN_MS && now() - lookedAt >= LOOK_EVERY_MS;
   const look = async () => {
     if (now() - readAt < ASK_EVERY_MS) return;
     readAt = now();
     const c = await o.read().catch(() => undefined);
     hurt = c?.health != null && last?.health != null && c.health < last.health - 1;
     last = c ?? last;
+    if (hurt) {
+      if (now() - lossAt > LOOK_EVERY_MS) stepped = false; // it had stopped: this is something new
+      lostAt = lossAt = now();
+    }
     out = undefined;
     if (o.screen && c && hurt && !attacker(c, hurt)) {
       const s = await o.screen().catch(() => undefined);
@@ -96,7 +111,7 @@ export function selfDefence(o: DefenceOptions): Defence {
   const alarm = async (): Promise<boolean> => {
     if (busy || now() < notBefore) return false;
     await look();
-    return !!last && (!!attacker(last, hurt) || !!out);
+    return !!last && (!!attacker(last, hurt) || !!out || unseen());
   };
   const defend = async (): Promise<void> => {
     if (!(await alarm())) return;
@@ -107,8 +122,28 @@ export function selfDefence(o: DefenceOptions): Defence {
         await stoppable(() => o.stepAway(to), { hands: o.hands, limitMs: 10_000 });
         said.push(`You were being hurt where you stood and stepped out of it (done for you). ${worm ? wormText(worm) : 'Acid lies there.'}`);
         o.onFight?.({ ok: true, reason: 'left a worm or acid', enemy: worm?.name ?? 'acid' });
-      } finally { busy = false; readAt = -Infinity; last = undefined; hurt = false; out = undefined; }
+      } finally { busy = false; readAt = -Infinity; last = undefined; hurt = false; out = undefined; lostAt = -Infinity; }
       return;
+    }
+    if (!attacker(last!, hurt) && unseen()) {
+      busy = true;
+      lookedAt = now();
+      try {
+        const spot = last!.position, far = await stoppable(() => o.farLook!(), { hands: o.hands, limitMs: 10_000 });
+        const failed = far.value ? undefined : (far.error as Error | undefined)?.message ?? 'it did not settle';
+        if (far.value && attacker(far.value, true)) { last = far.value; hurt = true; }
+        else {
+          const step = !stepped, side = SIDES[steps % SIDES.length]!;
+          if (step) {
+            stepped = true; steps++;
+            await stoppable(() => o.stepAway({ x: spot.x + side.x * UNSEEN_STEP, y: spot.y + side.y * UNSEEN_STEP }), { hands: o.hands, limitMs: 10_000 });
+          }
+          said.push(`Something you could not see hurt you at ${at(spot)}: ${failed ? `the look with the screen zoomed out failed (${failed})` : 'nothing to shoot even with the screen zoomed out'}${step ? `, so you stepped ${UNSEEN_STEP} tiles away (done for you)` : ''}.`);
+          o.onFight?.({ ok: !failed, reason: failed ?? (step ? 'unseen damage: stepped away' : 'unseen damage: nothing seen'), enemy: 'unseen' });
+          readAt = -Infinity; last = undefined; hurt = false; lostAt = -Infinity;
+          return;
+        }
+      } finally { busy = false; }
     }
     if (o.rearm && !hurt) {
       busy = true;
@@ -153,6 +188,7 @@ export function selfDefence(o: DefenceOptions): Defence {
     } finally {
       trouble(); // also a fight that was given up
       busy = false; readAt = -Infinity;
+      lostAt = -Infinity;
       last = undefined; hurt = false; // the next look starts afresh: health lost in the fight is no new bite
     }
   };

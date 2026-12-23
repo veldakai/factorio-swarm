@@ -134,3 +134,30 @@ test('a fight that can wait fetches ammunition first; a bite does not', async ()
   await d.defend();
   assert.equal(fetched, 1);
 });
+
+/** Hurt by something not on the screen: health falls at every look while `burning`. */
+function unseenBody(far: Combat['enemies'] = []) {
+  let health = 250, burning = true, looks = 0;
+  const b = body({ read: async () => combat({ health: burning ? health -= 5 : health }), farLook: async () => { looks++; return combat({ health, enemies: far }); } });
+  return { ...b, looks: () => looks, stop: () => { burning = false; } };
+}
+
+test('hurt with nothing on the screen: one far look, and what it shows is fought', async () => {
+  const b = unseenBody([biter(13)]);
+  await b.d.defend(); b.later(); await b.d.defend();
+  assert.equal(b.looks(), 1);
+  assert.equal(b.st.fights, 1);
+  assert.equal(b.st.steps.length, 0);
+});
+
+test('nothing even zoomed out (own fire, acid, anything unseen): one step of 8, a look each 10 s at most, no loop', async () => {
+  const b = unseenBody();
+  for (let i = 0; i < 60; i++) { await b.d.defend(); b.later(); } // the first read has nothing to compare with
+  assert.equal(b.st.fights, 0);
+  assert.equal(b.looks(), 6);
+  assert.deepEqual(b.st.steps, [{ x: -8, y: 0 }], 'once while the damage goes on');
+  assert.match(b.d.lines()!, /^Something you could not see hurt you at 0, 0: nothing to shoot even with the screen zoomed out, so you stepped 8 tiles away/);
+  b.stop();
+  b.later(2000);
+  for (let i = 0; i < 30; i++) { b.later(); assert.equal(await b.d.alarm(), false); }
+});

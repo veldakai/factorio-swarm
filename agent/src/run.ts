@@ -54,7 +54,7 @@ import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf } from './up
 import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
 import { attacker, LEASH_TILES, recentTrouble, selfDefence } from './self-defence.ts';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
-import { fight, type FightHands } from '../../rig/src/routines/fight.ts';
+import { farLook, fight, type FightHands } from '../../rig/src/routines/fight.ts';
 import { readScreen } from '../../rig/src/routines/clear-nest.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
 import { placedByMe, Team } from './team.ts';
@@ -220,6 +220,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       finally { clearInterval(beat); }
     },
     stepAway: (to) => coded(() => hands.walkTo(to, 2, 8000)),
+    farLook: () => coded(() => farLook(powerHands(hands) as unknown as FightHands, combat)),
     screen: () => readScreen(powerHands(hands).bridge, powerHands(hands).name), owner: () => powerHands(hands).bridge,
     rearm: (signal) => trip('magazines before a fight', async () => armed?.urgent(signal)),
     onFight: (at) => { tracer.startSpan('self_defence', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(at).map(([k, v]) => [`swarm.fight_${k}`, v])) } }).end(); },

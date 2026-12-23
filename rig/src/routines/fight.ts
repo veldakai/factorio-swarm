@@ -112,6 +112,53 @@ export function unarmed(c: Combat): string | undefined {
   return `your ${c.gun} has no ammunition${c.spare ? ` (${c.spare} magazines are in your bag, not in the ammunition slot: one crafted now lands in the slot)` : ''}: ${MAGAZINE_HINT}`;
 }
 
+/** How many wheel notches the screen is zoomed out by us. */
+type Zoom = { notches: number };
+
+/** Zooms out, a notch at a time, until enemies FIGHT_SEE tiles up and down are on the screen. A sent notch counts until a read
+ *  shows that it changed nothing: after a failed read it is undone too. */
+async function zoomOut(h: FightHands, c: Combat, read: () => Promise<Combat>, sleep: (ms: number) => Promise<void>, z: Zoom, aiming = false, seen?: (c: Combat) => Promise<void>): Promise<Combat> {
+  if (!c.half || c.half.y >= FIGHT_SEE) return c;
+  if (!aiming) { // over the world: over the minimap the wheel zooms that. An aiming mouse is over the world already.
+    const v = await h.view();
+    await h.moveMouse(h.toScreen(v.position, v));
+  }
+  for (let n = 0; n < MAX_NOTCHES && c.half && c.half.y < FIGHT_SEE; n++) {
+    const was: number = c.half.y;
+    await h.wheel(-1);
+    z.notches++;
+    for (let i = 0; i < ZOOM_WAITS && c.half && c.half.y <= was; i++) { await sleep(ZOOM_WAIT_MS); c = await read(); await seen?.(c); }
+    if (c.half && c.half.y <= was) { z.notches--; break; } // the zoom does not move
+  }
+  return c;
+}
+
+/** Puts the player's zoom back; returns why it could not. */
+async function zoomBack(h: FightHands, z: Zoom, sleep: (ms: number) => Promise<void>): Promise<string | undefined> {
+  if (!z.notches) return undefined;
+  let why: string | undefined;
+  await cleanup(async () => {
+    await h.closeMap().catch(() => {}); // an open window would take the wheel
+    await h.closeGui().catch(() => {});
+    try { await h.wheel(z.notches); await sleep(ZOOM_WAIT_MS); } catch (e) { why = `the screen is still zoomed out: ${(e as Error).message}`; }
+  });
+  return why;
+}
+
+/** One look with the screen zoomed out as in a fight, and the zoom put back: what hurts from off the screen. Throws when it
+ *  cannot look or cannot put the zoom back. */
+export async function farLook(h: FightHands, read: () => Promise<Combat> = () => readCombat(h.bridge, h.name), sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<Combat> {
+  const z: Zoom = { notches: 0 };
+  let c: Combat, stillOut: string | undefined;
+  try {
+    await h.closeMap();
+    await h.closeGui();
+    c = await zoomOut(h, await read(), read, sleep, z);
+  } finally { stillOut = await zoomBack(h, z, sleep); }
+  if (stillOut) throw new Error(stillOut);
+  return c;
+}
+
 export async function fight(h: FightHands, o: FightOptions): Promise<FightResult> {
   const read = o.read ?? (() => readCombat(h.bridge, h.name));
   const now = o.now ?? Date.now;
@@ -195,21 +242,8 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     }
     return why;
   };
-  let zoomed = 0, ended = 0;
-  /** Zooms out, a notch at a time, until enemies FIGHT_SEE tiles up and down are on the screen. */
-  const zoomOut = async (c: Combat) => {
-    if (!c.half || c.half.y >= FIGHT_SEE) return c;
-    const v = await h.view();
-    await h.moveMouse(h.toScreen(v.position, v)); // over the world: over the minimap the wheel zooms that
-    for (let n = 0; n < MAX_NOTCHES && c.half && c.half.y < FIGHT_SEE; n++) {
-      const was: number = c.half.y;
-      await h.wheel(-1);
-      for (let i = 0; i < ZOOM_WAITS && c.half && c.half.y <= was; i++) { await sleep(ZOOM_WAIT_MS); c = await look(); }
-      if (!c.half || c.half.y <= was) break; // the zoom does not move: nothing to undo for this notch
-      zoomed++;
-    }
-    return c;
-  };
+  const zoomed: Zoom = { notches: 0 };
+  let ended = 0;
   let blocked: string | undefined, sides = 0;
   let stall: { at: Pos; hp: number; since: number } | undefined;
   let escape: Pos | undefined, escapeFrom: Pos | undefined, legs = 0, still = 0;
@@ -223,8 +257,15 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     if (why) reason = why;
     else {
       await h.closeGui();
-      c = await zoomOut(c);
       for (let i = 0; i < 2 && c.selectedSlot !== c.loadedSlot && !(c.gun && c.magazines); i++) { await h.tap('Tab'); await sleep(200); c = await look(); }
+      // What is there now is shot at once: the zoom takes a second, and they bite meanwhile. The aim follows each step of it.
+      const first = foesOf(c)[0];
+      if (first) await hold(true, first.nearest);
+      c = await zoomOut(h, c, look, sleep, zoomed, held, async (x) => {
+        if (!held) return;
+        aimed = undefined; // the zoom moved what is under the mouse
+        await hold(true, foesOf(x)[0]?.nearest);
+      });
       const end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
       let quiet: number | undefined, stuck = 0, from: Pos | undefined;
       for (;;) {
@@ -362,11 +403,8 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     try { await look(); } catch { /* keep the last read */ } // while still zoomed out
     ended = now();
     // The zoom goes back, also after a stop or a death: other work is done at the player's own zoom.
-    if (zoomed) await cleanup(async () => {
-      await h.closeMap().catch(() => {}); // an open window would take the wheel
-      await h.closeGui().catch(() => {});
-      try { await h.wheel(zoomed); await sleep(ZOOM_WAIT_MS); } catch (e) { reason += `; the screen is still zoomed out: ${(e as Error).message}`; }
-    });
+    const stillOut = await zoomBack(h, zoomed, sleep);
+    if (stillOut) reason += `; ${stillOut}`;
   }
   if (ok && ended - lostAt <= STILL_LOSING_MS) {
     ok = false;

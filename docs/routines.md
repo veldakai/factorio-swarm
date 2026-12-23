@@ -544,7 +544,8 @@ running out.
 Defends a place against biters (`rig/src/routines/fight.ts`, tool `fight {x, y, max_seconds}`).
 It walks to within 15 tiles, holds the game's shoot-enemy key (Space) while enemies are on
 screen, and lets go when the screen is quiet. First it zooms out with the mouse wheel until the
-screen shows 16 tiles up and down (a spitter reaches 13), and zooms back when it ends (the wheel has fixed steps: 1.5 comes back as 1.49). A worm
+screen shows 16 tiles up and down (a spitter reaches 13); what is already on screen is shot at while it
+zooms. It zooms back when it ends (the wheel has fixed steps: 1.5 comes back as 1.49). A worm
 that reaches further can still hit from off the screen. The key fires at the enemy nearest to the
 mouse, stays silent when that one is out of gun range, and only picks enemies about 10
 tiles round the mouse (measured on 2.1.25). So the mouse is beside the body for an enemy
@@ -565,6 +566,11 @@ within 9 tiles and goes 8 tiles toward a further one (`rig/src/routines/aim.ts`)
 | No enemy on screen for 3 s | ends, ok true |
 | Health lost in the last 2 s of a fight that would be ok | ok false, "your health is still dropping" |
 | Time over, out of ammunition, chat, death | ends, ok false with the reason; a lone small enemy within 20 tiles is named as not hit |
+
+**Hurt from off the screen** (self-defence, `agent/src/self-defence.ts`; the screen there is at the
+usual zoom, about 10 tiles up and down). Health fell in the last 2 s and no enemy is on the
+screen: one look zoomed out as in a fight, zoom put back, and what it shows is fought. With nothing
+there either, one step of 8 tiles while the damage goes on; a look at most every 10 s.
 
 **Crowds.** Within 20 tiles, more than about 15 small biters for a submachine gun, or 8 for a
 pistol, are too many for one player (`rig/src/refuge.ts`; bigger enemies count for more).
