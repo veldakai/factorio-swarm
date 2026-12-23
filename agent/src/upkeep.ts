@@ -9,6 +9,7 @@ import { Memory } from '../../rig/src/memory.ts';
 import { withThreatsReminder } from './threats-tool.ts';
 import type { Board, FuelFact, Removal, ShortageBox } from './board.ts';
 import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
+import { Cancelled } from '../../rig/src/cancel.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import { brokenFeeds, dropSeen, fedState, fedToCheck, markFed, noteDry, suppliedByInserter, unfed, coalSupply, FED_DRY_TICKS } from '../../rig/src/fed.ts';
@@ -17,6 +18,8 @@ import type { PowerWindow } from '../../rig/src/senses.ts';
 import { underAttack } from '../../rig/src/routines/repair-area.ts';
 import { estimateFuel, rememberedBurners, coalPatches, takeCoalFromChests, boilerRate, boilerTarget, lastsSeconds, BOILER, BOILER_LASTS_SECONDS, BOILER_STACK, FURNACE_OUTPUTS, HALF_STACK, type Burn, type FuelEstimate, type Machine, type RefuelOptions, type RefuelResult } from '../../rig/src/routines/refuel.ts';
 
+/** The reason a step is stopped with when an urgent order waits (turn.ts): what it left undone stays due. */
+export const ORDER_STOP = new Cancelled('takeover');
 /** A round starts when a machine is estimated to have under this many seconds of fuel. */
 export const FLOOR_SECONDS = 120;
 /** A round visits the machines under this many seconds, so the walk is spent on a fuller fill. */
@@ -837,7 +840,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     if (o.boilerTeam && !(await o.boilerTeam.claim(b.m, { runsDryInSeconds: dry }))) return undefined; // a teammate goes, or fuelled it and it lasts
     boilerTries++;
     let reported = false;
-    const report = async (r: Parameters<BoilerTeam['report']>[1]) => { reported = true; await o.boilerTeam?.report(b.m, r).catch(() => {}); };
+    const report = async (r: Parameters<BoilerTeam['report']>[1]) => { if (s.signal?.reason === ORDER_STOP) return; reported = true; await o.boilerTeam?.report(b.m, r).catch(() => {}); };
     try {
       const deadline = now_() + (o.maxSeconds ?? MAX_SECONDS) * 1000;
       const left = () => deadline - now_();
@@ -1152,7 +1155,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     }
   };
 
-  const step = async (s: { boundary?: boolean; idle?: boolean; signal?: AbortSignal; watch?: WatchSpec } = {}): Promise<UpkeepReport | undefined> => {
+  const rungs = async (s: { boundary?: boolean; idle?: boolean; signal?: AbortSignal; watch?: WatchSpec } = {}): Promise<UpkeepReport | undefined> => {
     if (rounds >= maxRounds && !told) {
       told = true;
       return { ran: false, ok: false, line: `Fuel upkeep has stopped: its limit of ${maxRounds} rounds for this run is reached. Refuelling is your job from now on (refuel_round).` };
@@ -1288,6 +1291,20 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       return { ran: true, ok: r.ok, ...(watch.length ? { watch: true } : {}), line, detail: { low: low.length, added, took, unreachable: r.unreachable.length, watched: watch.length } };
     } finally {
       if (claimed) await endRound(); // no coal, or the round failed: a teammate may go
+    }
+  };
+
+  /** One step. One that an urgent order stopped has used none of the gaps and caps: the next step does the work. */
+  const step: typeof rungs = async (s = {}) => {
+    const was = { rounds, nextAt, quick, quickDue, lastWatch, watchRuns, boilerTries, boilerNextAt }, looked = new Map(beltLookAt);
+    try {
+      return await rungs(s);
+    } finally {
+      if (s.signal?.reason === ORDER_STOP) {
+        ({ rounds, nextAt, quick, quickDue, lastWatch, watchRuns, boilerTries, boilerNextAt } = was);
+        beltLookAt.clear();
+        for (const [k, t] of looked) beltLookAt.set(k, t);
+      }
     }
   };
 

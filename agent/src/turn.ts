@@ -8,7 +8,7 @@ import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Check, Goal } from './goals.ts';
 import type { Focus } from './filler.ts';
-import type { Upkeep, WatchSpec } from './upkeep.ts';
+import { ORDER_STOP, type Upkeep, type WatchSpec } from './upkeep.ts';
 import type { Waiter } from './wait.ts';
 import { DEATH_SLICE_MS, type DeathFact, type DeathWatch } from './death.ts';
 import { MODEL_BACK_LINE, MODEL_DOWN_LINE, MODEL_SPENT_LINE, WAITING_RESPAWN_LINE } from './chat-words.ts';
@@ -41,7 +41,7 @@ export type TaskHooks = {
 /** work, look, final and unblock are about a goal; the others fill a time without one. */
 export type TurnKind = 'work' | 'look' | 'final' | 'unblock' | 'help' | 'wait_work' | 'wake' | 'stand_by' | 'stuck_chat';
 /** The span a turn is wrapped in; a goal turn has only the task span the runner opens. */
-/** How often a fuel round looks whether somebody wrote in chat. */
+/** How often a fuel round looks whether somebody wrote in chat or an urgent order came. */
 const UPKEEP_CHAT_MS = 1000;
 /** An upkeep step slower than this is written to the trace, report or none. */
 const TRIP_MS = 2000;
@@ -114,6 +114,8 @@ export type TurnDeps = {
   signal?: AbortSignal;
   waiter: Waiter;
   upkeep?: Upkeep;
+  /** An urgent order waits for this agent: no upkeep starts, and one under way stops. */
+  urgent?(): Promise<boolean>;
   filler?: { setFocus(f: (() => Promise<Focus | undefined>) | undefined): void };
   death?: DeathWatch;
   /** One line to the players. */
@@ -267,13 +269,17 @@ export class Turns {
   /** The fuel upkeep: before a model step, in a wait, as a filler of wait_until. The line is what the model is told; never throws. */
   async upkeep(s: { boundary: boolean; signal?: AbortSignal; /** Offers a watch round for it. */ goal?: TurnGoal; /** The caller hands the line to the model. */ read?: boolean; /** A line from it ends the round like a chat line does. */ ordered?: () => Promise<string | undefined> }): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> {
     const { d } = this;
-    if (!d.upkeep || d.killed() || await s.ordered?.()) return undefined;
+    const urgent = async (): Promise<boolean> => !!(await d.urgent?.().catch(() => false));
+    if (!d.upkeep || d.killed() || await urgent() || await s.ordered?.()) return undefined;
     // A chat line that comes in during the round ends it: the person is answered first, the rest is fuelled at the next round. One that waited before the round is not counted (nothing may starve the machines).
     const heard = new AbortController(), before = d.chat ? await d.chat().catch(() => true) : true;
     const chat = before ? undefined : d.chat;
     // The round ends at its next safe point (between two chests or machines): input still passes, so hand and windows are left clean.
-    const listen = async (): Promise<void> => { if (await chat?.() || await s.ordered?.()) heard.abort('chat'); };
-    const ear = chat || s.ordered ? setInterval(() => { void listen().catch(() => {}); }, UPKEEP_CHAT_MS) : undefined;
+    const listen = async (): Promise<void> => {
+      if (await urgent()) heard.abort(ORDER_STOP);
+      else if (await chat?.() || await s.ordered?.()) heard.abort('chat');
+    };
+    const ear = chat || s.ordered || d.urgent ? setInterval(() => { void listen().catch(() => {}); }, UPKEEP_CHAT_MS) : undefined;
     const signal = s.signal ? AbortSignal.any([s.signal, heard.signal]) : heard.signal;
     const span = d.tracer.startSpan('upkeep', { parent: d.parent }); // written only when there was something to say
     const written = (ran: boolean, ok: boolean, line: string, watch = false): void => {
@@ -297,6 +303,7 @@ export class Turns {
       const now = r.watch && await s.goal?.holds();
       return { line: now ? `${r.line} The check for this goal now reads done: finish_task.` : r.line, ran: r.ran, ok: r.ok };
     } catch (e) {
+      if (heard.signal.reason === ORDER_STOP) return undefined; // stopped for an urgent order: not a failure
       const line = `Fuel upkeep failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
       written(true, false, line);
       return { line, ran: true, ok: false };

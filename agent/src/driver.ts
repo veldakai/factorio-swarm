@@ -15,7 +15,7 @@ import type { AttackWatch } from './fight-tool.ts';
 import type { FinishClaim, StopCause } from './loop.ts';
 import type { Attrs, Tracer } from './trace.ts';
 import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
-import type { Upkeep } from './upkeep.ts';
+import { ORDER_STOP, type Upkeep } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
@@ -263,7 +263,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     world: async () => { await check(true); return JSON.stringify([[...b.standings().values()].map((v) => v.status), b.failing().map((g) => g.id), turns.low]); },
     ...(o.sleep ? { sleep: o.sleep } : {}), ...(o.stay?.waitMs !== undefined ? { pollMs: Math.min(o.stay.waitMs, MAX_WAIT_MS) } : {}),
   });
+  /** An URGENT or POWER order is open and not resting: coded upkeep waits for it. */
+  const urgentWaits = async (): Promise<boolean> => (await awake(await orderTexts())).some(urgentOrder);
   const turns = new Turns({
+    urgent: urgentWaits,
     agent: o.agent, runOne: o.runOne, tracer: o.tracer, parent: span, stay: !!o.stay, killed: () => killed, waiter, say,
     ...(o.signal ? { signal: o.signal } : {}), ...(o.upkeep ? { upkeep: o.upkeep } : {}), ...(o.filler ? { filler: o.filler } : {}), ...(o.death ? { death: o.death } : {}), ...(chatWaiting ? { chat: chatWaiting } : {}),
   });
@@ -418,7 +421,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const finalSequence = async (): Promise<void> => {
     await check(true, true); // the facts may have aged since the last evaluation; a final check, so reckoned fuel keeps its margin
     let ran = false;
-    let chatWatch: ReturnType<typeof setInterval> | undefined;
+    let chatWatch: ReturnType<typeof setInterval> | undefined, orderWatcher: typeof chatWatch;
     const seq = o.tracer.startSpan('final_sequence', { parent: span, attributes: { 'swarm.finals_open': b.failing().length } });
     try {
       // The upkeep's supply is the one code path: coal from a remembered chest first, then the round. Without upkeep the plain round runs.
@@ -428,14 +431,19 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       const watch = chatAborted ? o.stay?.chatUrgent : o.stay?.chatWaiting;
       const chatAtStart = await watch?.().catch(() => false);
       chatWatch = watch && !chatAtStart ? setInterval(() => { void watch().then((w) => { if (w) chatStop.abort(); }).catch(() => {}); }, 2000) : undefined;
-      const sig = o.signal ? AbortSignal.any([o.signal, chatStop.signal]) : chatStop.signal;
+      // An urgent order stops the supply the same way, or keeps it from starting; the next final check runs it.
+      const orderStop = new AbortController(), urgentLook = async () => { if (await urgentWaits()) orderStop.abort(ORDER_STOP); };
+      await urgentLook();
+      orderWatcher = setInterval(() => { void urgentLook().catch(() => {}); }, 2000);
+      const sig = AbortSignal.any([...(o.signal ? [o.signal] : []), chatStop.signal, orderStop.signal]);
       const supply = o.upkeep ? () => o.upkeep!.supply({ signal: sig, ...(refusedSources.length ? { skip: [...refusedSources] } : {}) }) : o.refuelRound;
-      if (supply && b.failing().length && !killed) {
+      if (supply && b.failing().length && !killed && !orderStop.signal.aborted) {
         ran = true;
         try {
           const res = await supply();
           for (const p of (res as { refused?: { x: number; y: number }[] } | undefined)?.refused ?? []) if (!refusedSources.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.5)) refusedSources.push({ x: p.x, y: p.y });
           seq.setAttributes({ 'swarm.refuel': JSON.stringify(res).slice(0, 1500) });
+          if (orderStop.signal.aborted) seq.setAttributes({ 'swarm.order_abort': 'supply stopped by an urgent order' });
         } catch (e) { seq.setAttributes({ 'swarm.refuel': `failed: ${(e as Error).message}`.slice(0, 300) }); }
         if (chatStop.signal.aborted && !o.signal?.aborted) {
           // The supply stops only between chests and between machines, where the hand is empty; the cleanup makes sure of it. The checks below still run, and the next final check runs the sequence again.
@@ -448,6 +456,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       if (o.lookProduction && frames.length && !killed) { ran = true; try { await o.lookProduction(frames); } catch (e) { seq.setAttributes({ 'swarm.production_look': `failed: ${(e as Error).message}`.slice(0, 300) }); } }
     } finally {
       if (chatWatch) clearInterval(chatWatch);
+      if (orderWatcher) clearInterval(orderWatcher);
       if (ran && !killed) await check(false, true); // the evaluate span, whatever happened above (a kill has written its own)
       seq.setAttributes({ 'swarm.finals_open_after': b.failing().length });
       seq.end();
