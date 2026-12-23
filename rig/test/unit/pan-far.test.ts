@@ -36,6 +36,17 @@ for (const tiles of [20, 150, 300]) {
   });
 }
 
+test('an area without size asks for a finite number of wheel notches', async () => {
+  const f = fake(0.25);
+  const asked: number[] = [];
+  const zoom = f.looks.p.zoom;
+  f.looks.p.zoom = (n: number) => { asked.push(n); return zoom(n); };
+  const at = { x: 5, y: 5 };
+  assert.deepEqual(await f.looks.zoomToFit({ left_top: at, right_bottom: at }), { ok: true });
+  assert.deepEqual(asked, [24]);
+  assert.equal(f.s.zoom, 3);
+});
+
 test('a lost first drag on a far target is dragged again', async () => {
   const f = fake(2, 1);
   assert.deepEqual(await f.looks.panTo({ x: 150, y: 0 }), { ok: true });

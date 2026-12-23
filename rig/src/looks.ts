@@ -29,6 +29,7 @@ const posKey = (p: Pos) => `${r2(p.x)},${r2(p.y)}`;
 const MIN_HOVER_ZOOM = 0.5; // below this a hovered map tile can be one off; measured at 0.25 (off by one) and 0.63 (exact)
 const MAP_FIT = 0.8; // the area should fill at most this much of the window when the map is zoomed to it
 const MAX_ZOOM = 3; // the wheel goes no further in (2.1.25); a notch is a factor of the cube root of 2
+const MAX_NOTCHES = 24; // more than the whole range of the zoom: an area without size would ask for endlessly many
 const notches = (factor: number) => 3 * Math.log2(factor);
 const DRAG = 0.35; // the longest drag, as a share of the window
 const FAR_DRAGS = 4; // a target more drags away than this is worth a turn of the wheel there and back (about 0.7 s each)
@@ -391,7 +392,7 @@ export class Looks {
     const w = area.right_bottom.x - area.left_top.x, h = area.right_bottom.y - area.left_top.y;
     const room = (v: View) => { const k = this.p.ptsPerTile(v); return Math.min(this.p.window.w * MAP_FIT / (w * k), this.p.window.h * MAP_FIT / (h * k)); };
     const v = await this.p.view();
-    const n = Math.floor(notches(room(v)) + 1e-6);
+    const n = Math.max(-MAX_NOTCHES, Math.min(MAX_NOTCHES, Math.floor(notches(room(v)) + 1e-6)));
     if (n < 0 || (n > 0 && v.zoom < MAX_ZOOM * 0.99)) await this.scroll(n);
     for (let i = 0; i < 12 && room(await this.p.view()) < 1; i++) {
       const z = await this.scroll(-1);
