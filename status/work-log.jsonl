@@ -1151,3 +1151,6 @@
 {"at":"2026-12-23T10:31:25.341Z","item":"turret-ammo-slots","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of f9cd0cc..599cc39: load order, all-dead inference, low health"}
 {"at":"2026-12-23T10:33:09.537Z","item":"turret-ammo-slots","phase":"fix","agent":"ts-builder","model":"claude-sonnet-5-6","note":"fight answer names nests and worms still standing"}
 {"at":"2026-12-23T10:33:57.319Z","item":"platform-build","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 599cc39..5c26a14 combat eyes and platform playbook; not loadable"}
+{"at":"2026-12-23T10:35:58.408Z","item":"play-tool-faults-4","phase":"review","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix landed as 73949cde under branch play-tool-faults-4b; awaiting review"}
+{"at":"2026-12-23T10:36:01.863Z","item":"play-tool-faults-4","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"correction: the builder's review line just before was wrong; fix landed as 73949cde, not yet reviewed"}
+{"at":"2026-12-23T10:36:25.686Z","item":"platform-build","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fix review findings: camera back to hub, re-raised alert, silo playbook"}

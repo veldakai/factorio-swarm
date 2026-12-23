@@ -568,7 +568,7 @@
           "title": "Build on a space platform from the ground",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review 599cc39..5c26a14 combat eyes and platform playbook; not loadable"
+          "note": "fix review findings: camera back to hub, re-raised alert, silo playbook"
         },
         {
           "id": "lead-tools",
@@ -718,7 +718,7 @@
           "title": "Refused ghosts are not reported as left",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "unbuildable place parsing: sentence-end places and ore/coal/science counts",
+          "note": "correction: the builder's review line just before was wrong; fix landed as 73949cde, not yet reviewed",
           "loadable": true,
           "loadableAt": "f9cd0cca9928703af63cd245237a4d32cd43268b"
         }
