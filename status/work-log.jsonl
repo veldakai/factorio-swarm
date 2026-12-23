@@ -829,3 +829,6 @@
 {"at":"2026-12-23T01:16:44.161Z","item":"rotate-carries","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"rotate on inserters takes carry direction"}
 {"at":"2026-12-23T01:17:25.036Z","item":"upkeep-near","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"fix landed; ready for review"}
 {"at":"2026-12-23T01:17:43.381Z","item":"upkeep-near","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of b7f2825"}
+{"at":"2026-12-23T01:20:25.438Z","item":"belt-junk","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed: report only, safer judge; clearing still off"}
+{"at":"2026-12-23T01:20:43.781Z","item":"belt-junk","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing a051500 and 3069ada: judge-only duty"}
+{"at":"2026-12-23T01:23:46.553Z","item":"upkeep-near","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"one look per power-shortage episode"}

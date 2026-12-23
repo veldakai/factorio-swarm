@@ -347,7 +347,7 @@
           "title": "Coded duties do not drag an agent across the map, and every trip leaves a trace",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "re-review of b7f2825"
+          "note": "one look per power-shortage episode"
         },
         {
           "id": "research-names",
@@ -818,7 +818,7 @@
           "title": "The team finds and clears foreign items that block a belt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "report only: no self-clearing; then safe judge"
+          "note": "reviewing a051500 and 3069ada: judge-only duty"
         }
       ]
     },
