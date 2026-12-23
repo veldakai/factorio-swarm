@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Board, MAX_HUMAN_PLANS } from '../../../agent/src/board.ts';
-import { zoneCommand } from '../../src/lead-cmd.ts';
+import { parseAreas, zoneCommand } from '../../src/lead-cmd.ts';
 import { LEAD, orderLines, postOrders } from '../../src/orders.ts';
 import { buildCandidate, candidateLines, itemOf, loadableLine, moveSession, recordCandidate, treeRestorer } from '../../src/candidate.ts';
 import { handover, type HandoverDeps } from '../../src/play.ts';
@@ -53,13 +53,38 @@ test('more orders than the board keeps is an error, not a silent drop', async ()
 
 test('zone AGENT off also takes back the set zone of an agent that has left the session', async () => {
   const b = board(), s = { name: 'first', agents: ['kit', 'mira'] };
+  await b.switchZones(true);
   await b.setZone('juno', { x1: 0, y1: 0, x2: 50, y2: 50 });
   await assert.rejects(zoneCommand(b, s, ['juno', 'x', '<', '-150']), /no agent juno in session first \(kit, mira\); nothing was changed/);
   assert.equal(b.zones().length, 1);
-  assert.deepEqual(await zoneCommand(b, s, ['juno', 'off']), ['no zones: every agent answers everywhere']);
+  assert.deepEqual(await zoneCommand(b, s, ['juno', 'off']), ['zones: on (none now: every agent answers everywhere)']);
   assert.deepEqual(b.zones(), []);
   await assert.rejects(zoneCommand(b, s, ['juno', 'off']), /no agent juno in session first \(kit, mira\) and no set zone of that name; nothing was changed/);
-  assert.deepEqual(await zoneCommand(b, s, ['kit', 'x < -150']), ['kit: x < -150 (set)']);
+  assert.deepEqual(await zoneCommand(b, s, ['kit', 'x < -150']), ['zones: on', 'kit: x < -150 (set)']);
+});
+
+test('zone on|off switches; without an agent the switch is shown; while off no zone is set or taken back', async () => {
+  const b = board(), s = { name: 'first', agents: ['kit', 'mira'] }, off = ['zones: off (every agent answers everywhere)'];
+  assert.deepEqual(await zoneCommand(b, s, []), off, 'off is the default');
+  await assert.rejects(zoneCommand(b, s, ['kit', 'x < -150']), /zones are off, .*nothing was changed\. Switch them on first: swarm play zone on/);
+  await assert.rejects(zoneCommand(b, s, ['kit', 'off']), /zones are off/);
+  assert.equal(b.zonesOn(), false);
+  assert.deepEqual(await zoneCommand(b, s, ['on']), ['zones: on (none now: every agent answers everywhere)']);
+  await zoneCommand(b, s, ['kit', 'x < -150']);
+  assert.equal(new Board(b.dir).zonesOn(), true, 'survives a restart');
+  assert.deepEqual(await zoneCommand(b, s, ['off']), off);
+  assert.deepEqual(await zoneCommand(b, s, ['on']), ['zones: on', 'kit: x < -150 (set)'], 'what the owner set is kept');
+});
+
+test('order --alarms: several areas, shown by orders, gone with the order; bad ones change nothing', async () => {
+  const b = board(), areas = parseAreas('-40,100,-150,200; 0,0,50.5,60');
+  assert.deepEqual(areas, [{ x1: -150, y1: 100, x2: -40, y2: 200 }, { x1: 0, y1: 0, x2: 50.5, y2: 60 }]);
+  for (const bad of ['', '1,2,3', '1,2,3,4,5', '1,2,3,x', '1,2,3,', '1,2,3,4;']) assert.throws(() => parseAreas(bad), /--alarms takes X1,Y1,X2,Y2/, bad);
+  assert.match((await postOrders(b, 'kit', ['guard the west'], false, areas)).at(-1)!, /guard the west \| alarms only in x -150\.\.-40, y 100\.\.200 or x 0\.\.50\.5, y 0\.\.60$/);
+  assert.match(orderLines(b.read(), Date.now())[0]!, /open: guard the west \| alarms only in x -150/);
+  await assert.rejects(postOrders(b, undefined, ['a drawing'], false, areas), /alarm areas go with an order to an agent/);
+  await postOrders(b, 'kit', ['something else'], false);
+  assert.doesNotMatch(orderLines(b.read(), Date.now()).join(), /alarms/);
 });
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 20_000 }).trim();

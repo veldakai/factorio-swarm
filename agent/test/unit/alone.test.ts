@@ -109,6 +109,7 @@ test('with zones: the agent of the zone is the one called when a turret falls, a
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alone-')), clock = { t: 1_000_000 };
   try {
     const b = new Board(dir, { now: () => clock.t }), tick = () => Math.round(clock.t * 0.06);
+    await b.switchZones(true);
     const AT = { juno: { x: 0, y: 30 }, kit: { x: 190, y: 30 }, mira: { x: 400, y: 30 } };
     const say = async () => { for (const [n, p] of Object.entries(AT)) await b.standing(n, { ...p, alive: true, armed: true, foes: false }); };
     await b.turretLooks('kit', [0, 200, 400].flatMap((x) => [0, 2, 4, 6].map((d) => ({ x: x + d, y: 0, ammo: 20, tick: 1 }))));

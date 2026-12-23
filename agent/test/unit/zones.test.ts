@@ -16,11 +16,12 @@ const AT: Record<string, Pos> = { juno: { x: -287, y: 120 }, kit: { x: -76, y: 1
 const NAMES = ['juno', 'kit', 'mira'];
 
 /** A board with a clock, three turrets at each place, and the agents at their places. */
-async function setup(c: TestContext, places: Pos[] = PLACES, names = NAMES) {
+async function setup(c: TestContext, places: Pos[] = PLACES, names = NAMES, on = true) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zones-'));
   c.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const clock = { t: 1_000_000, tick: 0 }, o = { now: () => clock.t };
   const b = new Board(dir, o);
+  if (on) await b.switchZones(true);
   const say = (n: string, s: Partial<Standing> = {}) => b.standing(n, { ...AT[n]!, alive: true, armed: true, foes: false, ...s });
   /** Time goes by and every agent (but those in without) says where it is. */
   const pass = async (ms: number, without: string[] = [], dead: string[] = []) => {
@@ -479,6 +480,52 @@ test('rebuild and turret work goes to the zone first', async (c) => {
   assert.equal(await s.b.turretJob('juno', true), 'juno');
   assert.equal(await s.b.turretJob('kit', true), 'kit', 'each loads its own');
   assert.equal(await s.b.turretHolder('mira'), undefined);
+});
+
+// ----- the switch -----
+const FOUR = [...NAMES, 'nova'];
+/** Two minutes of the four agents' looks with the zones off: nothing of zones shows. */
+async function without(s: Setup, all: number) {
+  for (let t = 0; t < 120_000; t += 5000) { await s.look([]); s.clock.t += 5000; s.clock.tick += 300; }
+  assert.deepEqual([s.b.zonesOn(), s.b.zones(), zoneLines(s.b)], [false, [], []]);
+  for (const n of FOUR) {
+    assert.doesNotMatch(await s.b.summary(n), /zone/i);
+    assert.equal((await s.b.turretLooks(n, [])).length, all, `${n} hears of every turret`);
+  }
+  assert.equal(await s.b.turretJob('juno', true), 'juno');
+  assert.equal(await s.b.turretJob('kit', true), 'juno', 'one turret job for all');
+  await s.b.turretJob('juno', false);
+  assert.deepEqual(await s.look([s.alert(WEST)], FOUR), { juno: [key(WEST)], kit: [], mira: [], nova: [] }, 'the nearest');
+}
+
+test('the switch is off by default: four agents on a wide base for 2 minutes, and no zones', async (c) => {
+  const s = await setup(c, PLACES, FOUR, false);
+  await without(s, 15);
+  assert.equal(s.b.events('zones').length, 0, 'nothing is computed');
+});
+
+test('zones already on the board, computed or set, count for nothing while the switch is off', async (c) => {
+  const s = await setup(c, PLACES, FOUR), file = path.join(s.dir, 'board.json');
+  await s.b.setZone('mira', parseZone('x < -150'));
+  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(st.zones.auto.length && st.zones.set.length);
+  delete st.zones.on; // as a board written before there was a switch
+  fs.writeFileSync(file, JSON.stringify(st));
+  const again = new Board(s.dir, s.o);
+  assert.deepEqual([again.zonesOn(), again.zones()], [false, []]);
+  await without(s, 15);
+});
+
+test('zones on, then off, then on again', async (c) => {
+  const s = await setup(c, PLACES, FOUR, false);
+  await s.b.switchZones(true);
+  assert.deepEqual(Object.keys(s.zones()), FOUR, 'at once');
+  assert.match(await s.b.summary('juno'), /Your zone: /);
+  assert.ok((await s.b.turretLooks('juno', [])).length < 15);
+  await s.b.switchZones(false);
+  await without(s, 15);
+  await s.b.switchZones(true);
+  assert.deepEqual(new Board(s.dir, s.o).zones().map((z) => z.agent), FOUR);
 });
 
 test('zone text and geometry', () => {
