@@ -139,9 +139,15 @@ local s, o = P.physical_surface, P.physical_position
 for _, e in ipairs(s.find_entities_filtered{position = o, radius = A.tiles, force = 'enemy', type = {'unit', 'turret', 'spider-unit', 'segmented-unit'}}) do
   if P.force.is_chunk_visible(s, {math.floor(e.position.x / 32), math.floor(e.position.y / 32)}) then n = n + 1 end
 end
-return helpers.table_to_json{health = c and c.health or nil, enemies = n}`;
-export type Danger = { health: number | null; enemies: number };
-export async function readDanger(h: Hands, tiles = 20): Promise<Danger> {
-  const r = await senses.query(h.bridge, DANGER, { player: h.name, tiles });
-  return { health: r.health ?? null, enemies: r.enemies ?? 0 };
+local alerts = 0
+local mine = P.get_alerts{}[s.index] or {}
+for _, t in ipairs{defines.alert_type.entity_under_attack, defines.alert_type.entity_destroyed} do
+  for _, a in pairs(mine[t] or {}) do if game.tick - a.tick < A.ticks then alerts = alerts + 1 end end
+end
+return helpers.table_to_json{health = c and c.health or nil, enemies = n, alerts = alerts}`;
+export type Danger = { health: number | null; enemies: number; alerts: number };
+/** alerts: attack alerts of the body's surface raised in the last ten seconds. */
+export async function readDanger(h: Hands, tiles = 40): Promise<Danger> {
+  const r = await senses.query(h.bridge, DANGER, { player: h.name, tiles, ticks: 600 });
+  return { health: r.health ?? null, enemies: r.enemies ?? 0, alerts: r.alerts ?? 0 };
 }

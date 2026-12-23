@@ -876,7 +876,12 @@ Result: the foundation, what stands, open ghosts, `not_placed` (parts of the pla
 stock, what is needed, `send` (still to be launched: item, count, rockets: one ton each, one item to a rocket) and `problems`
 (what cannot go where asked: then nothing is placed). The same plan again does only what is left. A partial delivery is built
 as far as it reaches: a collector whose foundation is not built yet is left for the next call. The stock is read while the
-cursor is on the hub, and remembered for 20 s.
+cursor is on the hub, and remembered for 20 s. A machine that lacks the recipe asked for is named as open in `next`. A ghost
+that was not taken into the hand is tried up to three times.
+
+The remote view hides the character, so it is watched: an enemy within 40 tiles of it, an attack alert of its surface raised in
+the last 10 s, lost health or a change of orders ends the call at once and leaves the view. The enemy, alert and health looks
+run twice a second.
 
 | Measured (2.1.28, 1280 x 720 window) | Fact |
 |---|---|

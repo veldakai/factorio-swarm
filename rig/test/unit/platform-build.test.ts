@@ -1,6 +1,7 @@
 // platform_build: the plan's geometry and counting, and that the call leaves the remote view however it ends.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { fitZoom, floorBuilt, misfits, needs, normalize, platformBuild, runs, shipping, snap, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
 import { stoppable } from '../../src/cancel.ts';
 import type { Proto, Surface } from '../../src/routines/platform-look.ts';
@@ -63,13 +64,14 @@ test('the zoom keeps the plan clear of the side panels and the hotbar', () => {
 });
 
 /** A game that answers the reads by their Lua, with a remote view that opens on M, a cursor that selects the hub and a ghost cursor. */
-type FakeOptions = { enemies?: number; throwAt?: string; stock?: Record<string, number>; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
+type FakeOptions = { enemies?: number; alerts?: number; cells?: string[]; throwAt?: string; stock?: Record<string, number>; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
 function fake(o: FakeOptions = {}) {
   const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false };
   const sent: string[] = [];
   const reply = (lua: string): unknown => {
     if (o.throwAt && lua.includes(o.throwAt)) throw new Error('lost');
-    if (lua.includes('physical_position')) return { health: 300, enemies: o.enemies ?? 0 };
+    if (lua.includes('physical_position')) return { health: 300, enemies: o.enemies ?? 0, alerts: o.alerts ?? 0 };
+    if (lua.includes('A.label')) { sent.push('cells'); return { names: o.cells ?? [], tab: 0, first: true }; }
     if (lua.includes('cursor_ghost')) return { ...state, selected: undefined, zoom: 0.5, tick: 1 };
     if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'one', location: 'nauvis', state: 'waiting_at_station', hub: true }] };
     if (lua.includes('items_to_place_this') && lua.includes('A.names')) return [...PROTOS.values()];
@@ -182,4 +184,61 @@ test('a screen read that fails on the way out does not keep the view open', asyn
   const r = await platformBuild(f.h, {});
   assert.equal(r.ok, false);
   assert.equal(f.state.mode, 1);
+});
+
+/** Something happens to the body while the call waits for the foundation: how long until the view is left. */
+async function during(o: FakeOptions, happen: () => void, why: 'alarm' | 'takeover' = 'alarm') {
+  const f = fake(o);
+  let at = 0;
+  setTimeout(() => { at = Date.now(); happen(); }, 600);
+  const r = await platformBuild(f.h, { entities: COLLECTOR });
+  assert.ok(Date.now() - at < 1500, `took ${Date.now() - at} ms`);
+  assert.equal(r.interrupted, why);
+  assert.deepEqual([f.state.mode, f.state.ghost], [1, null]);
+  return r;
+}
+
+test('an enemy that comes near the body while a step waits ends the call and the remote view', async () => {
+  const o: FakeOptions = { tileGhosts: PAINTED };
+  assert.match((await during(o, () => { o.enemies = 1; })).reason!, /in danger/);
+});
+
+test('an attack alert while a step waits ends the call and the remote view', async () => {
+  const o: FakeOptions = { tileGhosts: PAINTED };
+  assert.match((await during(o, () => { o.alerts = 1; })).reason!, /1 attack alerts/);
+});
+
+test('an urgent order (the call is taken over) leaves the remote view at once', async () => {
+  const f = fake({ tileGhosts: PAINTED });
+  let at = 0;
+  const r = await stoppable(() => platformBuild(f.h, { entities: COLLECTOR }), { hands: {}, limitMs: 20_000, watch: async () => { if (!at) { at = Date.now() + 600; } return Date.now() > at ? 'takeover' : undefined; } });
+  assert.ok(Date.now() - at < 1500, `took ${Date.now() - at} ms`);
+  assert.equal(r.value!.interrupted, 'takeover');
+  assert.deepEqual([f.state.mode, f.state.ghost], [1, null]);
+});
+
+test('a machine without its recipe is named as open', async () => {
+  const things = [{ name: 'crusher', ghost: false, x: 1, y: -3.5, dir: 0, w: 2, h: 3 }];
+  const f = fake({ things, stock: {} });
+  const r = await platformBuild(f.h, { dryRun: true, entities: [{ name: 'crusher', x: 1, y: -3.5, recipe: 'metallic-asteroid-crushing' }] });
+  assert.match(r.line!, /1 without their recipe/);
+  assert.match(r.next!, /recipe not set yet: crusher 1,-3\.5 \(metallic-asteroid-crushing\).*dry_run false/);
+  assert.doesNotMatch(r.next!, /nothing is open/);
+});
+
+test('a ghost that is not taken into the hand is tried three times, each with a fresh look', async () => {
+  const f = fake({ cells: [FOUNDATION] });
+  const r = await platformBuild(f.h, { entities: COLLECTOR });
+  assert.match(r.reason!, /could not take a space-platform-foundation ghost/);
+  assert.equal(f.sent.filter((s) => s === 'cells').length, 3);
+  assert.equal(f.sent.filter((s) => s === 'open-character-gui').length, 3);
+  assert.deepEqual([f.state.mode, f.state.ghost], [1, null]);
+});
+
+test('the playbook says how the cargo is made and that each launch needs a new rocket', () => {
+  const text = readFileSync(new URL('../../../playbooks/rocket-and-platform.md', import.meta.url), 'utf8');
+  assert.match(text, /foundation is 20 steel-plate and 20 copper-cable, made by you with `craft` or in an assembling machine/);
+  assert.match(text, /next one needs 50 new parts/);
+  assert.match(text, /the rocket is ready to launch/);
+  assert.equal(text.trimEnd().split('\n').length, 60);
 });

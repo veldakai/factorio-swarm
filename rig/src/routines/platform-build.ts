@@ -5,7 +5,7 @@
 import * as look from './platform-look.ts';
 import { picker, recipeButton, centre, readTree, type Tree } from '../layout.ts';
 import { readPlatforms } from './launch-rocket.ts';
-import { Cancelled, cleanup, rest, runningSignal, stopReason, type StopReason } from '../cancel.ts';
+import { Cancelled, cleanup, rest, runningSignal, stopReason, stoppable, type StopHands, type StopReason } from '../cancel.ts';
 import { MOUSE, KEYS } from '../keys.ts';
 import { shownName } from '../shown-names.ts';
 import type { Player } from '../player.ts';
@@ -170,12 +170,18 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
   const screen = () => look.readScreen(h);
   const tree = (): Promise<Tree | null> => readTree(h.bridge, h.window.pxPerPt);
   let health: number | null = null;
-  /** Before every step: a fight at the character ends the call. */
-  const guard = async (): Promise<void> => {
+  /** Why the character on the ground needs its player back now, or ''. */
+  const danger = async (): Promise<string> => {
     const d = await look.readDanger(h);
-    if (d.enemies > 0 || (health !== null && d.health !== null && d.health < health))
-      refuse(`your character is in danger (${d.enemies} enemies near it, health ${Math.round(d.health ?? 0)}): the call ended. Next: fight, then call again, it goes on where it was`);
+    const hurt = health !== null && d.health !== null && d.health < health;
     health = d.health;
+    if (!d.enemies && !d.alerts && !hurt) return '';
+    return `your character is in danger or your side is attacked (${d.enemies} enemies within 40 tiles of you, ${d.alerts} attack alerts, health ${Math.round(d.health ?? 0)}): the call ended. Next: see to it, then call again, it goes on where it was`;
+  };
+  /** Before every step; the watch below asks the same while a step runs. */
+  const guard = async (): Promise<void> => {
+    const why = await danger();
+    if (why) { res.interrupted = 'alarm'; refuse(why); }
   };
   const until = async <T>(read: () => Promise<T>, ok: (v: T) => boolean, ms: number): Promise<{ held: boolean; value: T }> => {
     const end = Date.now() + ms;
@@ -274,22 +280,27 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
 
   /** The ghost of an item in the hand. */
   const holdGhost = async (item: string): Promise<void> => {
-    if ((await screen()).ghost === item) return;
-    await emptyHand();
-    const c = await look.readCells(h, item, 'item');
-    const guess = c.names.indexOf(item);
-    if (guess < 0) refuse(`the ghost picker does not list ${item}. Next: tell a person`);
-    const order = [guess, ...c.names.map((_, i) => i).filter((i) => i !== guess)].slice(0, 6);
-    for (const i of order) {
-      await guard();
-      await closeWindows();
-      await h.tap('open-character-gui');
-      if (!await choose(shownName(item), i, c.tab, c.first, ghostPicker)) break;
-      const got = await until(screen, (s) => !!s.ghost, 800);
-      await closeWindows();
-      if (got.value.ghost === item) return;
+    // A picker that was not ready or a click that did not take: up to three tries, each with a fresh look.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if ((await screen()).ghost === item) return;
       await emptyHand();
+      await closeWindows();
+      const c = await look.readCells(h, item, 'item');
+      const guess = c.names.indexOf(item);
+      if (guess < 0) refuse(`the ghost picker does not list ${item}. Next: tell a person`);
+      const order = [guess, ...c.names.map((_, i) => i).filter((i) => i !== guess)].slice(0, 6);
+      for (const i of order) {
+        await guard();
+        await closeWindows();
+        await h.tap('open-character-gui');
+        if (!await choose(shownName(item), i, c.tab, c.first, ghostPicker)) break;
+        const got = await until(screen, (s) => !!s.ghost, 800);
+        await closeWindows();
+        if (got.value.ghost === item) return;
+        await emptyHand();
+      }
     }
+    await closeWindows();
     refuse(`could not take a ${item} ghost into the hand. Next: call again; when it stays so, tell a person`);
   };
 
@@ -379,10 +390,17 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     res.send = shipping(res.needs, stock, grams);
     res.launches = res.send.reduce((n, x) => n + x.rockets, 0);
     res.line = `${s.tiles.length} foundation, ${built.length} things stand, ${ghosts.length + s.tileGhosts.length} ghosts open`;
+    const unset = plan.things.flatMap((p) => {
+      const t = p.recipe ? s.things.find((x) => sameSpot(x, p)) : undefined;
+      return t && t.recipe !== p.recipe ? [`${p.name} ${p.x},${p.y} (${p.recipe})`] : [];
+    });
     const open = left.length + bare, again = 'call platform_build again with the same entities and dry_run false';
+    const noRecipe = unset.length ? `recipe not set yet: ${unset.slice(0, 8).join(', ')}` : '';
+    if (noRecipe) res.line += `, ${unset.length} without their recipe`;
     res.next = res.send.length
-      ? `still to be launched: ${res.send.map((x) => `${x.count} ${x.item} (${x.rockets} rocket${x.rockets > 1 ? 's' : ''})`).join(', ')}. launch_rocket, target ${res.platform}, that cargo, count 0 (takes what your bag has, one ton a rocket); after it arrives ${open ? again : 'the hub builds the ghosts'}`
-      : open ? `${open} parts of the plan are not placed yet: ${again}`
+      ? `still to be launched: ${res.send.map((x) => `${x.count} ${x.item} (${x.rockets} rocket${x.rockets > 1 ? 's' : ''})`).join(', ')}. launch_rocket, target ${res.platform}, that cargo, count 0 (takes what your bag has, one ton a rocket); after it arrives ${open || noRecipe ? again : 'the hub builds the ghosts'}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
+      : open ? `${open} parts of the plan are not placed yet: ${again}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
+      : noRecipe ? `${noRecipe}: ${again}`
       : ghosts.length + s.tileGhosts.length ? 'the hub is building the ghosts from its stock: look again in a minute' : 'nothing is open';
   };
 
@@ -454,7 +472,15 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
   };
 
   try {
-    await run();
+    // The remote view hides the body: asked twice a second, and danger stops the step that runs.
+    let fight = '';
+    const r = await stoppable(run, {
+      hands: h as StopHands, limitMs: PLATFORM_SECONDS * 1000,
+      watch: async () => { const why = await danger(); if (!why) return undefined; fight = why; return 'alarm'; },
+    });
+    if (r.why === 'alarm' && fight) { res.interrupted = 'alarm'; refuse(fight); }
+    if (r.error !== undefined) throw r.error;
+    if (r.why) throw new Cancelled(r.why);
   } catch (e) {
     res.ok = false;
     res.reason = (e as Error).message;
