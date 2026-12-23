@@ -333,14 +333,14 @@
           "title": "Walking finds the way round lakes and buildings",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "coarse map search fallback for walking out of pockets"
+          "note": "reviewing detour before load"
         },
         {
           "id": "order-done",
           "title": "An agent reports a NOW order done and it leaves the prompt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of order-done up to baeb6e9"
+          "note": "closing review findings: repeat hint exemptions, key without reason, holder busy"
         }
       ]
     },

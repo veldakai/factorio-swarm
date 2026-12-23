@@ -799,3 +799,6 @@
 {"at":"2026-12-23T00:39:58.970Z","item":"attack-next-nearest","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"previous review line was early: land refused on a board.ts conflict, rebasing"}
 {"at":"2026-12-23T00:40:11.284Z","item":"order-done","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of order-done up to baeb6e9"}
 {"at":"2026-12-23T00:41:50.450Z","item":"route-pipe","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"route_pipe review findings: per-connection fluid; wedged start tries the network's open ends"}
+{"at":"2026-12-23T00:42:56.435Z","item":"walk-detour","phase":"review","agent":"claude","model":"claude-sonnet-5-6","note":"landed; awaiting work-reviewer"}
+{"at":"2026-12-23T00:43:20.531Z","item":"walk-detour","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing detour before load"}
+{"at":"2026-12-23T00:44:18.227Z","item":"order-done","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"closing review findings: repeat hint exemptions, key without reason, holder busy"}
