@@ -1,5 +1,6 @@
 // A call that names a thing a little beside it ("wooden-chest at -18, 96" for one at -18.5, 96.5) finds that thing.
 // The point is looked at first as given; only when nothing of that name stands there, the one of that name close by is taken.
+// A chest named as another kind of chest ("wooden-chest" for the iron one that stands exactly there) is that chest.
 import type { Entity } from '../../rig/src/senses.ts';
 import type { Tool } from './tools.ts';
 
@@ -10,6 +11,8 @@ export const NEAR_TILES = 1.5;
 const TOOLS = new Set(['look_at', 'open_entity', 'take_from', 'insert_into', 'put_in_slot', 'pick_from_slot']);
 /** These change the thing itself, and what stands beside may be another of a row: never redirected, the failure names what is near. */
 const NAME_ONLY = new Set(['rotate', 'pick_up_entity']);
+/** Chests of all kinds are used alike. */
+const CHEST = /-chest$/;
 /** As close as this to its box, the point names the thing itself. */
 const EXACT_TILES = 0.1;
 
@@ -56,6 +59,11 @@ export function nearTarget(tool: Tool): Tool {
       const around = (radius: number, names?: string[]) => h.nearby(radius, { center: asked, names, limit: 8 }).catch(() => null);
       const here = await around(EXACT_TILES, [name]);
       if (here && here.length === 0) {
+        const chest = CHEST.test(name) ? (await around(EXACT_TILES))?.find((e) => CHEST.test(e.name)) : undefined;
+        if (chest) {
+          const r = await tool.run(h, { ...i, name: chest.name, ...chest.position }, ctx);
+          return { ...r, near: `${chest.name} stands there, not ${name}` };
+        }
         const picked = pickNear(name, asked, (await around(NEAR_TILES, [name])) ?? []);
         if (picked && 'reason' in picked) return { ok: false, reason: picked.reason };
         if (picked) {

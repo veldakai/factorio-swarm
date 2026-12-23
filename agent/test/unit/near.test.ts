@@ -45,6 +45,16 @@ test('exactly there: the call is left as it is', async () => {
   assert.deepEqual([r.ok, r.near, f.calls], [true, undefined, [{ x: 0.5, y: 0.5 }]]);
 });
 
+test('another kind of chest exactly there is taken, and named; beside the point or for another machine it is not', async () => {
+  for (const name of ALL) {
+    const f = fake(name, [chest(50.5, 90.5, 'iron-chest')]);
+    const r = await f.run(50.5, 90.5);
+    assert.deepEqual([r.ok, r.near], [true, 'iron-chest stands there, not wooden-chest'], name);
+  }
+  assert.equal((await fake('take_from', [chest(51.5, 90.5, 'iron-chest')]).run(50.5, 90.5)).ok, false);
+  assert.equal((await fake('take_from', [chest(50.5, 90.5, 'iron-chest')]).run(50.5, 90.5, 'stone-furnace')).ok, false);
+});
+
 test('two as near: nothing is chosen, both are listed', async () => {
   for (const name of ALL) {
     const f = fake(name, [chest(-0.5, 0.5), chest(1.5, 0.5)]);
@@ -62,10 +72,10 @@ test('the limit is 1.5 tiles to the box, itself included', async () => {
 
 test('another machine exactly there is named in the failure', async () => {
   for (const reason of ['not found', 'nothing there']) {
-    const r = await fake('look_at', [chest(0.5, 0.5, 'iron-chest')], reason).run(0.5, 0.5);
-    assert.equal(r.reason, `${reason}: iron-chest here, not wooden-chest (at 0.5, 0.5)`);
+    const r = await fake('look_at', [chest(0.5, 0.5, 'iron-chest')], reason).run(0.5, 0.5, 'stone-furnace');
+    assert.equal(r.reason, `${reason}: iron-chest here, not stone-furnace (at 0.5, 0.5)`);
   }
-  const r = await fake('take_from', [chest(0.5, 0.5, 'iron-chest')], 'out of reach').run(0.5, 0.5);
+  const r = await fake('take_from', [chest(0.5, 0.5, 'iron-chest')], 'out of reach').run(0.5, 0.5, 'stone-furnace');
   assert.equal(r.reason, 'out of reach');
 });
 
