@@ -1,0 +1,192 @@
+// The long way round: when the walk's own planner (a small square of fine cells) finds nothing, a coarse
+// search over the known map in 1 tile cells: water and building footprints of charted land, as the map view
+// shows them. Read-only. Uncharted land counts as probably open (walking there charts it). The read goes in
+// blocks of 2 x 2 chunks, only those the search reaches, so no single Lua call is long.
+import type { Bridge } from './bridge.ts';
+import { CHARTED, query, type Pos } from './senses.ts';
+
+export const BLOCK = 64; // tiles per side of one read
+const LEG = 32; // tiles between way points at most
+const MARGIN = 160; // tiles searched beyond the box from here to the goal
+const MAX_SIDE = 640; // tiles
+const REACH = 448; // a farther target is approached in stages of about this much
+const FREE = 0, SOLID = 1, UNKNOWN = 2;
+
+/** A block's tiles, row by row from its north west corner: '0' open, '1' blocked, '?' not charted. */
+export type ReadBlock = (bx: number, by: number) => Promise<string>;
+export type Way =
+  | { ok: true; points: Pos[] } // way points from the start (not included) to the end of the way
+  | { ok: false; closed: boolean; ring: Pos[] }; // closed: the start is walled in; ring: the blocked tiles round it
+
+const BLOCKS = `local P = game.get_player(A.player)
+local S = P.surface
+` + CHARTED + `
+local x0, y0, n = A.x, A.y, A.size
+local cell = {}
+for cy = 0, n / 32 - 1 do for cx = 0, n / 32 - 1 do
+  local lx, ly = x0 + cx * 32, y0 + cy * 32
+  if not charted(lx, ly) then
+    for j = 0, 31 do for i = 0, 31 do cell[(cy * 32 + j) * n + cx * 32 + i + 1] = '?' end end
+  else
+    for _, t in ipairs(S.find_tiles_filtered{area = {{lx, ly}, {lx + 32, ly + 32}}, collision_mask = 'player'}) do
+      local i, j = t.position.x - x0, t.position.y - y0
+      if i >= 0 and j >= 0 and i < n and j < n then cell[j * n + i + 1] = '1' end
+    end
+  end
+end end
+local skip = {character = true, unit = true, car = true, ['spider-vehicle'] = true, ['spider-leg'] = true, gate = true, ['combat-robot'] = true}
+for _, e in ipairs(S.find_entities_filtered{area = {{x0, y0}, {x0 + n, y0 + n}}, collision_mask = 'player'}) do
+  if not skip[e.type] and shown(e) then
+    local b = e.bounding_box
+    for j = math.max(0, math.ceil(b.left_top.y - 0.7) - y0), math.min(n - 1, math.floor(b.right_bottom.y - 0.3) - y0) do
+      for i = math.max(0, math.ceil(b.left_top.x - 0.7) - x0), math.min(n - 1, math.floor(b.right_bottom.x - 0.3) - x0) do
+        if cell[j * n + i + 1] ~= '?' then cell[j * n + i + 1] = '1' end
+      end
+    end
+  end
+end
+for k = 1, n * n do cell[k] = cell[k] or '0' end
+return helpers.table_to_json{cells = table.concat(cell)}`;
+
+export const readBlock = (b: Bridge, player: string): ReadBlock => async (bx, by) =>
+  (await query(b, BLOCKS, { player, x: bx * BLOCK, y: by * BLOCK, size: BLOCK })).cells as string;
+
+/** What stands on each of the given tiles, by name ('water' for water), as the map shows it. */
+const NAMES = `local P = game.get_player(A.player)
+local S = P.surface
+` + CHARTED + `
+local out = {}
+for k, t in ipairs(A.tiles) do
+  local name = 'obstacle'
+  if charted(t.x, t.y) then
+    local tile = S.get_tile(t.x, t.y)
+    if tile.collides_with('player') then name = tile.name:find('water') and 'water' or tile.name end
+    for _, e in ipairs(S.find_entities_filtered{area = {{t.x + 0.3, t.y + 0.3}, {t.x + 0.7, t.y + 0.7}}, collision_mask = 'player'}) do
+      if e.type ~= 'character' and shown(e) then name = e.name break end
+    end
+  end
+  out[k] = name
+end
+return helpers.table_to_json{names = out}`;
+
+export async function readNames(b: Bridge, player: string, tiles: Pos[]): Promise<string[]> {
+  return (await query(b, NAMES, { player, tiles })).names as string[];
+}
+
+/** "pipe from -20,-58 to 6,-57; water on the west": what closes the ring, the nearest to `from` first. */
+export function describeRing(from: Pos, tiles: Pos[], names: string[]): string {
+  const groups = new Map<string, Pos[]>();
+  tiles.forEach((t, i) => {
+    const n = names[i]?.startsWith('tree-') || names[i]?.startsWith('dead-') ? 'trees' : names[i] ?? 'obstacle';
+    groups.set(n, [...(groups.get(n) ?? []), t]);
+  });
+  const near = (ts: Pos[]) => Math.min(...ts.map((t) => Math.hypot(t.x + 0.5 - from.x, t.y + 0.5 - from.y)));
+  return [...groups].sort((a, b) => near(a[1]) - near(b[1])).slice(0, 4).map(([name, ts]) => {
+    const xs = ts.map((t) => t.x), ys = ts.map((t) => t.y);
+    if (name === 'water') {
+      const dx = xs.reduce((s, x) => s + x + 0.5, 0) / ts.length - from.x, dy = ys.reduce((s, y) => s + y + 0.5, 0) / ts.length - from.y;
+      return `water on the ${Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 'west' : 'east') : (dy < 0 ? 'north' : 'south')}`;
+    }
+    const a = `${Math.min(...xs)},${Math.min(...ys)}`, z = `${Math.max(...xs)},${Math.max(...ys)}`;
+    return a === z ? `${name} at ${a}` : `${name} from ${a} to ${z}`;
+  }).join('; ');
+}
+
+/** A* from `from` to within `radius` tiles of `target` over the blocks `read` gives. */
+export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: number): Promise<Way> {
+  const d0 = Math.hypot(target.x - from.x, target.y - from.y);
+  const goalR = d0 > REACH ? 8 : Math.max(radius, 1.5);
+  const aim = d0 > REACH ? { x: from.x + ((target.x - from.x) * REACH) / d0, y: from.y + ((target.y - from.y) * REACH) / d0 } : target;
+  const axis = (a: number, b: number) => {
+    const mid = (a + b) / 2, half = Math.min(MAX_SIDE, Math.abs(a - b) + 2 * MARGIN) / 2;
+    return [Math.floor((mid - half) / BLOCK) * BLOCK, Math.ceil((mid + half) / BLOCK) * BLOCK];
+  };
+  const [x0, x1] = axis(from.x, aim.x), [y0, y1] = axis(from.y, aim.y);
+  const w = x1 - x0, h = y1 - y0;
+  const cells = new Uint8Array(w * h), loaded = new Uint8Array((w / BLOCK) * (h / BLOCK));
+  const load = async (i: number, j: number) => {
+    const bi = Math.floor(i / BLOCK), bj = Math.floor(j / BLOCK), id = bj * (w / BLOCK) + bi;
+    if (loaded[id]) return;
+    const s = await read(x0 / BLOCK + bi, y0 / BLOCK + bj);
+    for (let y = 0; y < BLOCK; y++) for (let x = 0; x < BLOCK; x++) {
+      const c = s[y * BLOCK + x];
+      cells[(bj * BLOCK + y) * w + bi * BLOCK + x] = c === '1' ? SOLID : c === '?' ? UNKNOWN : FREE;
+    }
+    loaded[id] = 1;
+  };
+  const si = Math.floor(from.x) - x0, sj = Math.floor(from.y) - y0, start = sj * w + si;
+  // A cell may be judged once its own block and its neighbours' blocks are read.
+  const around = async (i: number, j: number) => {
+    for (const [a, b] of [[i - 2, j - 2], [i + 2, j - 2], [i - 2, j + 2], [i + 2, j + 2]]) if (a >= 0 && b >= 0 && a < w && b < h) await load(a, b);
+  };
+  const beside = (k: number) => cells[k - 1] === SOLID || cells[k + 1] === SOLID || cells[k - w] === SOLID || cells[k + w] === SOLID;
+  const g = new Float32Array(w * h).fill(Infinity), prev = new Int32Array(w * h).fill(-1), done = new Uint8Array(w * h);
+  const heap: [number, number][] = [];
+  const push = (f: number, k: number) => {
+    heap.push([f, k]);
+    for (let i = heap.length - 1; i > 0;) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; }
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop()!;
+    if (heap.length) {
+      heap[0] = last;
+      for (let i = 0; ;) {
+        const l = 2 * i + 1, r = l + 1; let s = i;
+        if (l < heap.length && heap[l][0] < heap[s][0]) s = l;
+        if (r < heap.length && heap[r][0] < heap[s][0]) s = r;
+        if (s === i) break; [heap[s], heap[i]] = [heap[i], heap[s]]; i = s;
+      }
+    }
+    return top;
+  };
+  const gap = (i: number, j: number) => Math.hypot(x0 + i + 0.5 - aim.x, y0 + j + 0.5 - aim.y);
+  g[start] = 0; push(gap(si, sj), start);
+  let goal = -1, open = false; // open: the search left the known, walled area (map edge of the search, uncharted land)
+  const ring = new Set<number>();
+  while (heap.length) {
+    const k = pop()[1];
+    if (done[k]) continue;
+    done[k] = 1;
+    const i = k % w, j = (k - i) / w;
+    if (gap(i, j) <= goalR) { goal = k; break; }
+    await around(i, j);
+    if (i < 2 || j < 2 || i >= w - 2 || j >= h - 2 || cells[k] === UNKNOWN) open = true;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const a = i + di, b = j + dj, n = b * w + a;
+      if ((!di && !dj) || a < 1 || b < 1 || a >= w - 1 || b >= h - 1) continue;
+      if (cells[n] === SOLID) { if (!di || !dj) ring.add(n); continue; }
+      if (di && dj && (cells[j * w + a] === SOLID || cells[b * w + i] === SOLID)) continue; // no corner cutting
+      const c = g[k] + (di && dj ? Math.SQRT2 : 1) * (cells[n] === UNKNOWN ? 1.5 : beside(n) ? 2 : 1);
+      if (c < g[n]) { g[n] = c; prev[n] = k; push(c + gap(a, b), n); }
+    }
+  }
+  const at = (k: number): Pos => ({ x: x0 + (k % w) + 0.5, y: y0 + Math.floor(k / w) + 0.5 });
+  if (goal < 0) {
+    const d = (k: number) => Math.hypot(at(k).x - from.x, at(k).y - from.y);
+    const tiles = open ? [] : [...ring].sort((a, b) => d(a) - d(b)).slice(0, 400).map((k) => ({ x: at(k).x - 0.5, y: at(k).y - 0.5 }));
+    return { ok: false, closed: !open, ring: tiles };
+  }
+  const path: number[] = [];
+  for (let k = goal; k >= 0; k = prev[k]) path.unshift(k);
+  // Straighten: from each way point go to the farthest cell (at most LEG away) in a clear line with room beside it.
+  const clear = (a: Pos, b: Pos) => {
+    const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2);
+    for (let t = 1; t < steps; t++) {
+      const k = Math.floor(a.y + ((b.y - a.y) * t) / steps - y0) * w + Math.floor(a.x + ((b.x - a.x) * t) / steps - x0);
+      if (cells[k] === SOLID || beside(k)) return false;
+    }
+    return true;
+  };
+  const points: Pos[] = [];
+  for (let n = 0; n < path.length - 1;) {
+    let next = n + 1;
+    const a = at(path[n]);
+    for (let m = Math.min(path.length - 1, n + 2 * LEG); m > n + 1; m--) {
+      const b = at(path[m]);
+      if (Math.hypot(b.x - a.x, b.y - a.y) <= LEG && clear(a, b)) { next = m; break; }
+    }
+    points.push(at(path[next]));
+    n = next;
+  }
+  return { ok: true, points };
+}

@@ -5,6 +5,7 @@
 import { Bridge, READ_ONLY, type Step } from './bridge.ts';
 import { Cancelled, cleanup, givenUp, inCleanup, inputStop, type StopReason } from './cancel.ts';
 import * as senses from './senses.ts';
+import { describeRing, findWay, readBlock, readNames, type Way } from './wayfind.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import { SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
@@ -608,10 +609,11 @@ export class Player {
    * Walks to pos with W/A/S/D held, re-steering from the sensed position every ~50 ms.
    * Walks straight first. Stuck = less than 0.3 tiles progress in 1.5 s; then it plans a path
    * around what it can see (grid A*, see planPath) and follows its waypoints, re-planning up to
-   * `detours` times before reporting stuck. Keys are always released on return. A stopped call ends it at once: ok false with
+   * `detours` times before reporting stuck. With `round`, no path or stuck first tries the long way over the
+   * known map (see walkRound). Keys are always released on return. A stopped call ends it at once: ok false with
    * interrupted (the reason) and where it came to stand.
    */
-  async walkTo(target: Pos, tolerance = 0.5, timeoutMs = 60000, detours = 4): Promise<Result<{ position: Pos; offTarget?: number }>> {
+  async walkTo(target: Pos, tolerance = 0.5, timeoutMs = 60000, detours = 4, round = true): Promise<Result<{ position: Pos; offTarget?: number }>> {
     const held = new Set<string>();
     const set = async (want: Set<string>) => {
       const steps: Step[] = [];
@@ -635,14 +637,24 @@ export class Player {
         if (v.render_mode !== 'game') return { ok: false, reason: 'not in game view', position: pos };
         if (d < best - 0.3) { best = d; bestAt = Date.now(); }
         if (Date.now() - bestAt > 1500) {
-          if (tries >= detours) return { ok: false, reason: `stuck${describeBlock(this.lastObstacles, pos, 3, ' near you')}`, position: pos, distance: d };
+          if (tries >= detours) {
+            const stuck = { ok: false as const, reason: `stuck${describeBlock(this.lastObstacles, pos, 3, ' near you')}`, position: pos, distance: d };
+            if (!round) return stuck;
+            await set(new Set());
+            return await this.walkRound(target, tolerance, timeoutMs - (Date.now() - start), stuck);
+          }
           tries++;
           const path = await this.plan(pos, target, tolerance);
           if (!path) {
             const wall = enclosedBy(pos, this.lastObstacles);
             if (wall) return { ok: false, reason: `enclosed at ${pos.x.toFixed(1)},${pos.y.toFixed(1)} by ${wall.length ? wall.join(', ') : 'obstacles further than 3 tiles away'}`, position: pos, distance: d };
           }
-          if (!path) return { ok: false, reason: noWay(this.lastObstacles, target, this.lastMiss.nearest), position: pos, distance: d };
+          if (!path) {
+            const none = { ok: false as const, reason: noWay(this.lastObstacles, target, this.lastMiss.nearest), position: pos, distance: d };
+            if (!round) return none;
+            await set(new Set());
+            return await this.walkRound(target, tolerance, timeoutMs - (Date.now() - start), none);
+          }
           await set(new Set());
           let from = pos;
           for (const w of path) {
@@ -654,7 +666,7 @@ export class Player {
               return { ok: false, reason: `could not step out of the pinned start: stopped at ${pos.x.toFixed(1)},${pos.y.toFixed(1)} after ${(escapeMs / 1000).toFixed(0)} s, wanted ${w.x.toFixed(1)},${w.y.toFixed(1)}`, position: pos, distance: d };
             }
             const t0 = Date.now();
-            const r = await this.walkTo(w, last ? Math.max(0.15, Math.min(tolerance, 0.3)) : short ? 0.15 : 0.6, short ? Math.min(15000, ESCAPE_CAP_MS - escapeMs) : 15000, 0);
+            const r = await this.walkTo(w, last ? Math.max(0.15, Math.min(tolerance, 0.3)) : short ? 0.15 : 0.6, short ? Math.min(15000, ESCAPE_CAP_MS - escapeMs) : 15000, 0, false);
             if (short) escapeMs += Date.now() - t0;
             if (!r.ok) {
               if (short && escapeMs >= ESCAPE_CAP_MS) {
@@ -688,6 +700,63 @@ export class Player {
     } finally {
       await set(new Set());
     }
+  }
+
+  /**
+   * The long way, for when the near planner finds nothing: way points over the known map (wayfind.ts), walked
+   * leg by leg, searched again from where a leg failed. `failed` is the answer when the map knows no way either;
+   * a walled-in start is told what closes the ring. A call with the default time limit or more gets the time the
+   * way needs, up to 3 minutes.
+   */
+  private async walkRound(target: Pos, tolerance: number, timeLeft: number, failed: WalkFail): Promise<Result<{ position: Pos; offTarget?: number }>> {
+    const start = Date.now(), blocks = new Map<string, Promise<string>>(), read = readBlock(this.bridge, this.name);
+    let budget = timeLeft, last = failed, at = failed.position;
+    for (let search = 0; search < 3; search++) {
+      let way: Way;
+      try {
+        // Read afresh after a failed leg: something may stand there now.
+        blocks.clear();
+        way = await findWay((x, y) => {
+          const key = `${x},${y}`;
+          if (!blocks.has(key)) blocks.set(key, read(x, y));
+          return blocks.get(key)!;
+        }, at, target, tolerance);
+        if (!way.ok) {
+          if (!way.closed || !way.ring.length) return last;
+          const ring = describeRing(at, way.ring, await readNames(this.bridge, this.name, way.ring));
+          return { ...last, reason: `no path: walled in here, the ring round you is ${ring}` };
+        }
+      } catch (e) {
+        if (e instanceof Cancelled) throw e;
+        return { ...last, reason: `${last.reason}; the map could not be searched: ${(e as Error).message}` };
+      }
+      if (!way.points.length) return last;
+      const length = way.points.reduce((s, p, i) => s + dist(i ? way.points[i - 1] : at, p), 0);
+      if (search === 0 && timeLeft > 50000) budget = Math.max(timeLeft, Math.min(180000, length * 250));
+      const from = at;
+      for (const [i, w] of way.points.entries()) {
+        const left = budget - (Date.now() - start);
+        if (left <= 0) return { ...last, reason: 'timeout', position: at, distance: dist(at, target) };
+        const final = i === way.points.length - 1 && dist(w, target) <= Math.max(tolerance, 1.5);
+        const r = await this.walkTo(final ? target : w, final ? tolerance : 1.2, left, 4, false);
+        if (!r.ok) {
+          if (r.interrupted) return r;
+          at = r.position as Pos;
+          last = { ...(r as unknown as WalkFail), distance: dist(at, target) };
+          break;
+        }
+        at = r.position;
+        if (final) return r;
+        if (i === way.points.length - 1) {
+          // The end of a stage towards a far target (or beside a target the map shows as blocked): search on from here.
+          if (dist(at, target) <= Math.max(tolerance, 1.5)) return { ok: true, position: at };
+          last = { ok: false, reason: failed.reason, position: at, distance: dist(at, target) };
+          if (dist(at, from) > 100) search--;
+        }
+      }
+      if (dist(at, from) < 1) break; // nothing moved: the same search would give the same way
+    }
+    return last;
   }
 
   /** Plans a walkable path to target from the obstacles in view (see planPath). */
@@ -2571,6 +2640,8 @@ export function planPath(from: Pos, target: Pos, tolerance: number,
   }
   return out;
 }
+
+type WalkFail = { ok: false; reason: string; position: Pos; distance: number };
 
 /** A path waypoint; the last one carries offTarget (tiles) when the walk ends beside a target inside an obstacle margin. */
 export type Waypoint = Pos & { offTarget?: number };

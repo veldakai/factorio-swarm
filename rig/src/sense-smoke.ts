@@ -2,6 +2,7 @@
 // counts as done. Unit fakes cannot see it. Reads only: the bridge handed to a read refuses every op but the Lua query.
 import type { Bridge, Reply, Step } from './bridge.ts';
 import * as senses from './senses.ts';
+import { BLOCK, readBlock, readNames } from './wayfind.ts';
 import * as build from './build.ts';
 import { pipeEnd, PIPES } from './routines/pipe-route.ts';
 import { beltLine, beltStakes } from './belt-line.ts';
@@ -98,6 +99,8 @@ export const READS: SenseRead[] = [
   read('shore.ts', 'readShore', (s) => readShore(hands(s), s.box, s.pos)),
   read('shore.ts', 'readShoreAvoiding', (s) => readShoreAvoiding(hands(s), s.box, s.pos, [])),
   read('shore.ts', 'nearestUncharted', (s) => nearestUncharted(hands(s), s.pos, 320)),
+  read('wayfind.ts', 'readBlock', (s) => readBlock(s.b, s.player)(Math.floor(s.pos.x / BLOCK), Math.floor(s.pos.y / BLOCK))),
+  read('wayfind.ts', 'readNames', (s) => readNames(s.b, s.player, [s.pos])),
   read('player.ts', 'Player.view', (s) => Player.prototype.view.call(hands(s))),
   read('player.ts', 'AIM', (s) => lua(s, AIM)),
   read('player.ts', 'SLOTS', (s) => lua(s, SLOTS)),
