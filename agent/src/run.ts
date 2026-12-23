@@ -51,7 +51,7 @@ import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, type Switch } from './research-duty.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
-import { unbuildable, useUnbuildable } from './unbuildable.ts';
+import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
 import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
@@ -368,7 +368,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const focus: { f?: () => Promise<Focus | undefined>; jobs?: () => Promise<Job[]> } = {};
     const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: () => focus.jobs?.() ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting(), answered: () => ears.answered() } : {}) });
-    if (d.board && a.team && conn.memory) useUnbuildable(conn.memory, unbuildable(d.board.dir), () => d.board!.orders(a.agent)); // drawn ghosts the team gave up
+    const doing = currentOrder(async () => (await d.board?.orders(a.agent)) ?? []);
+    if (d.board && a.team && conn.memory) useUnbuildable(conn.memory, unbuildable(d.board.dir), doing.orders); // drawn ghosts the team gave up
     const wired = d.board ? withBoard(withResearchHold(toolset(), d.board), d.board, a.agent, conn.tick, own) : undefined;
     const one = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
       const first = resumeNote; resumeNote = undefined; // the first prompt after a resume says so, once
@@ -465,7 +466,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: conn.lifeHands, memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}), ...(orders ? { orders, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => board!.orderRunning(a.agent, id) } : {}), ...(losses ? { mend: () => losses.job() } : {}), ...(science ? { science: science.job } : {}), ...(research ? { research: () => research.job() } : {}), ...(jam ? { jam } : {}), ...(sweep ? { gaps: sweep.job } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); } } : {}), ...(losses ? { mend: () => losses.job() } : {}), ...(science ? { science: science.job } : {}), ...(research ? { research: () => research.job() } : {}), ...(jam ? { jam } : {}), ...(sweep ? { gaps: sweep.job } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent(), served: () => ears.ownerServed } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });

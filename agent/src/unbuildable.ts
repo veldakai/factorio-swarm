@@ -90,16 +90,36 @@ export function unbuildable(dir: string, now: () => number = Date.now): Unbuilda
   };
 }
 
-/** The places a text names as "x, y" (also inside a gps tag). */
-export const namedIn = (text: string): Pos[] => [...text.matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+/** A place a text names: a point, or with x2 and y2 an area. */
+export type Place = Pos & { x2?: number; y2?: number };
+const N = String.raw`(-?\d+(?:\.\d+)?)`, TO = String.raw`(?:\s*(?:\.\.|to)\s*` + N + ')?';
+/** "x=1 y=2", "x 1..5, y 2..6". */
+const LABELLED = new RegExp(String.raw`\bx\s*[=:]?\s*` + N + TO + String.raw`\s*[,;]?\s*(?:and\s+)?y\s*[=:]?\s*` + N + TO, 'gi');
+/** "x, y"; not when a thing to be counted follows, as in "5, 10 belts". */
+const PAIR = new RegExp(N + String.raw`\s*,\s*` + N + String.raw`(?![\d.])(?!\s+(?:(?:transport|underground|electric|burner|stone|steel|iron|copper|more)[\s-]+)*(?:belts|inserters|splitters|poles|pipes|furnaces|drills|chests|assemblers|machines|turrets|walls|labs|boilers|engines|pumps|rails|plates|gears|circuits|ore|coal|science|packs)\b)`, 'g');
+export const namedIn = (text: string): Place[] => [
+  ...[...text.matchAll(LABELLED)].map((m): Place => (m[2] || m[4] ? { x: Number(m[1]), y: Number(m[3]), x2: Number(m[2] ?? m[1]), y2: Number(m[4] ?? m[3]) } : { x: Number(m[1]), y: Number(m[3]) })),
+  ...[...text.matchAll(PAIR)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) })),
+];
+/** How far a spot is from a named place, in tiles; 0 inside a named area. */
+export const tilesTo = (p: Place, at: Pos): number => {
+  const off = (v: number, a: number, b = a) => Math.max(Math.min(a, b) - v, 0, v - Math.max(a, b));
+  return Math.hypot(off(at.x, p.x, p.x2), off(at.y, p.y, p.y2));
+};
+
+/** Of the open orders only the one the agent's running task is for: told by the driver through Board.orderRunning. */
+export function currentOrder<T extends { id: string; text: string }>(open: () => Promise<T[]>) {
+  let id: string | undefined;
+  return { running: (now?: string): void => { id = now; }, orders: async (): Promise<T[]> => (await open()).filter((o) => o.id === id) };
+}
 
 /** The team's book for the agent that owns this memory; without a team there is none and nothing is left out. */
 const books = new WeakMap<Memory, Unbuildable>();
 const orderTexts = new WeakMap<Memory, () => Promise<{ text: string }[]>>();
-/** orders: the orders of the lead or a player this agent has to do now. */
+/** orders: the order of the lead or a player the agent's current task is for. */
 export const useUnbuildable = (memory: Memory, book: Unbuildable, orders?: () => Promise<{ text: string }[]>): void => {
   books.set(memory, book);
   if (orders) orderTexts.set(memory, orders);
 };
-export const orderPlaces = async (memory: Memory): Promise<Pos[]> => (await orderTexts.get(memory)?.().catch(() => []) ?? []).flatMap((o) => namedIn(o.text));
+export const orderPlaces = async (memory: Memory): Promise<Place[]> => (await orderTexts.get(memory)?.().catch(() => []) ?? []).flatMap((o) => namedIn(o.text));
 export const bookOf = (memory: Memory): Unbuildable | undefined => books.get(memory);

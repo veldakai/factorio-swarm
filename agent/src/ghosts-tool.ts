@@ -4,7 +4,7 @@ import { MAX_ENTRIES, type PlanEntry } from '../../rig/src/routines/build-plan.t
 import { shownEntry } from './inserter-plan.ts';
 import type { Clock, Memory } from '../../rig/src/memory.ts';
 import { richLine } from '../../rig/src/chat-text.ts';
-import { bookOf, ghostKey, orderPlaces, NAMED_TILES, type Failure } from './unbuildable.ts';
+import { bookOf, ghostKey, orderPlaces, tilesTo, LASTING, NAMED_TILES, type Failure } from './unbuildable.ts';
 import type { Tool, ToolResult } from './tools.ts';
 
 /** How far from the named place ghosts are looked for, in tiles. A long belt is followed over several calls. */
@@ -88,7 +88,7 @@ export function buildGhostsTool(plan: Tool): Tool {
       let whole: Ghost[] = [];
       const memory = h.looks.memory, book = bookOf(memory), tick = (await h.self()).tick;
       const places = book ? await orderPlaces(memory) : [];
-      const named = (g: Ghost) => places.some((p) => Math.hypot(p.x - g.x, p.y - g.y) <= NAMED_TILES);
+      const named = (g: Ghost) => places.some((p) => tilesTo(p, g) <= NAMED_TILES);
       // a resting ghost that is due for its one try more is not left out
       const leftWhy = (g: Ghost) => { const k = ghostKey(g.name, g), why = book?.left(k, tick); return why && !book!.due(k, tick, named(g)) ? why : undefined; };
       let leftOut: Ghost[] = [];
@@ -126,7 +126,9 @@ export function buildGhostsTool(plan: Tool): Tool {
       const failed = ((r as { failed?: { name: string; at: string; reason: string }[] }).failed ?? []).map((f): Failure => { const [x, y] = f.at.split(',').map(Number); return { name: f.name, at: { x: x!, y: y! }, reason: f.reason }; });
       const given = await book?.failed(failed, (await h.self().catch(() => ({ tick }))).tick).catch(() => []) ?? []; // the tick of the failure, not of the start
       if (given.length) await h.chat(leftLine(given)).catch(() => {});
-      const rest = await read().catch(() => ghosts), left = rest.length;
+      // what was just refused for good, or rests, is nothing to call again for
+      const refused = new Set(failed.filter((f) => LASTING.test(f.reason)).map((f) => ghostKey(f.name, f.at)));
+      const left = (await read().catch(() => ghosts)).filter((g) => !refused.has(ghostKey(g.name, g)) && !book?.left(ghostKey(g.name, g), tick)).length;
       await note(whole).catch(() => {});
       return { ...r, ...shortOf, ...leftSaid(), ghosts_left: left, ...(left ? { next: Object.keys(short).length ? 'get what short_of names, then call build_ghosts again' : 'call build_ghosts again at once' } : {}) } as ToolResult;
     },

@@ -10,7 +10,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { buildGhostsTool, ghostsLine } from '../../src/ghosts-tool.ts';
 import { ghostSweep, TAKEN_MS, GIVEN_UP_MS, SWEEP_MS } from '../../src/ghost-sweep.ts';
 import { Board } from '../../src/board.ts';
-import { unbuildable, useUnbuildable, AGAIN_MS, LASTING_MS, OTHER_GAME_TICKS } from '../../src/unbuildable.ts';
+import { unbuildable, useUnbuildable, currentOrder, namedIn, tilesTo, AGAIN_MS, LASTING_MS, OTHER_GAME_TICKS } from '../../src/unbuildable.ts';
 import { nearTarget } from '../../src/near.ts';
 import { defaultTools, type Tool } from '../../src/tools.ts';
 
@@ -185,6 +185,35 @@ test('a resting ghost that was drawn again gets one try more', async () => {
   w.ghosts = [ghostOf(DRILL)];
   await fiveMinutes();
   assert.equal(w.tries, 1);
+});
+
+test('a ghost just refused is not left to build: of two calls, the second says 0', async () => {
+  const { w, board, agents } = restingWorld();
+  await board.addPlan('human:ann', `NOW: build at ${DRILL.x}, ${DRILL.y}`);
+  assert.equal((await agents[0]!()).ghosts_left, 0);
+  assert.equal((await agents[0]!()).ghosts_left, 0);
+  assert.equal(w.tries, 2);
+});
+
+test('places: x= y=, ranges, and a count of things is no place', () => {
+  assert.deepEqual(namedIn('build at x=-236 y=98'), [{ x: -236, y: 98 }]);
+  assert.deepEqual(namedIn('the drills, x -240..-230, y 95..100'), [{ x: -240, y: 95, x2: -230, y2: 100 }]);
+  assert.equal(tilesTo(namedIn('x -240..-230, y 95..100')[0]!, DRILL), 0);
+  assert.deepEqual(namedIn('craft 5, 10 belts and 2, 4 transport belts'), []);
+  assert.deepEqual(namedIn('at 5, 10 build the belts'), [{ x: 5, y: 10 }]);
+});
+
+test('only the order of the current task counts', async () => {
+  const { board } = restingWorld();
+  await board.addPlan('human:ann', 'NOW: build at 1, 2');
+  await board.addPlan('human:ann', 'NOW: build at 3, 4');
+  const doing = currentOrder(() => board.orders('ada'));
+  assert.deepEqual(await doing.orders(), []);
+  const second = (await board.orders('ada'))[1]!;
+  doing.running(second.id);
+  assert.deepEqual((await doing.orders()).map((o) => o.text), [second.text]);
+  doing.running();
+  assert.deepEqual(await doing.orders(), []);
 });
 
 test('open_entity with an empty name is answered like an unknown name', async () => {
