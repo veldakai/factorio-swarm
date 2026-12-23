@@ -140,11 +140,11 @@ const PACK_NEXT = `make one ${STARTER_PACK} (20 steel-plate, 20 processing-unit,
 const OR_WAIT = ', or wait, the belt brings them, when inserters feed the silo';
 
 /** One rocket's lift in grams, when the silo's own could not be read. */
-const LIFT = 1_000_000;
+export const LIFT = 1_000_000;
 const KG = 1000;
 /** Item weights are fractions (300 processing-unit are a ton less a hair): half a gram is no difference. */
 const HAIR = 0.5;
-const howMany = (grams: number, weight: number): number => (weight > 0 ? Math.max(0, Math.floor((grams + HAIR) / weight)) : Infinity);
+export const howMany = (grams: number, weight: number): number => (weight > 0 ? Math.max(0, Math.floor((grams + HAIR) / weight)) : Infinity);
 
 /** The kinds asked for, each once: the same item twice is added up, and once without a count means all that fits. */
 export function kindsOf(cargo: Cargo | Cargo[] | undefined): Required<Cargo>[] {
@@ -170,7 +170,8 @@ export function planLoad(s: SiloState, bag: Counts, cargo: Required<Cargo>[], ki
   }
   const items = Object.fromEntries(cargo.map(({ item }) => [item, goal[item]]));
   const load: Load = { items, kg: Math.round(grams / KG * 10) / 10, lifts_kg: lift / KG, slots: cargo.reduce((n, { item }) => n + Math.ceil(goal[item] / (kinds[item]?.stack ?? 1)), 0) };
-  const full = grams > lift - HAIR ? cargo.filter(({ item, count }) => !count && !goal[item] && bag[item]).map(({ item }) => item) : [];
+  // A kind without a count that gets no room is named, however full the rocket is: it must not be left behind unsaid.
+  const full = cargo.filter(({ item, count }) => !count && !goal[item] && (bag[item] ?? 0) > (s.missing[item] ?? 0)).map(({ item }) => item);
   if (grams <= lift + HAIR && !full.length) return load;
   let left = lift;
   const fits = cargo.map(({ item, count }) => { const n = Math.min(goal[item], howMany(left, weight(item))); left -= n * weight(item); return `${n} of ${goal[item] || count || bag[item]} ${item}`; });
@@ -279,9 +280,9 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
         const k = Math.min(n, bag, stack - (cargo?.items.find((x) => x.slot === slot)?.count ?? 0));
         if (k <= 0) break;
         const r = await h.putInSlot(silo!, 'cargo', slot, { item, n: k, min: k });
-        await h.clearCursor(); // what is left in the hand goes back to the bag
         if (r.ok) { n -= r.count; put[item] = (put[item] ?? 0) + r.count; }
         else why = r.reason;
+        await h.clearCursor(); // what is left in the hand goes back to the bag
         await look();
       }
     } finally {
@@ -339,7 +340,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     const check = (): string | null => {
       if (!cargo.length) return noRoom(s.cargo);
       const unknown = cargo.filter(({ item }) => kinds[item].unknown).map(({ item }) => item);
-      if (unknown.length) return `the game has no item called ${unknown.join(', ')}: nothing was loaded. Next: call again with the item's own name, for example iron-plate`;
+      if (unknown.length) return `the game has no item called ${unknown.join(', ')}: nothing was loaded. Next: call again with the item's own name, for example iron-plate; several kinds go as a list, [{"item": "speed-module", "count": 4}, {"item": "pipe", "count": 100}]`;
       const { heavy, ...load } = planLoad(s, bag, cargo, kinds);
       res.load = load;
       res.line = `${describe(s)}; the cargo asked for: ${words(load.items)}, ${load.kg} of ${load.lifts_kg} kg, ${load.slots} cargo slot${load.slots === 1 ? '' : 's'}`;

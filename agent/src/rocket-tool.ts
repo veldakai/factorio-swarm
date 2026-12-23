@@ -15,7 +15,8 @@ export function cargoList(cargo: unknown, count?: unknown): { cargo: Cargo[] } |
   const out: Cargo[] = [];
   for (const [k, v] of (Array.isArray(given) ? given : [given]).entries()) {
     const row = unjson(v) as { item?: unknown; count?: unknown } | null;
-    const n = Number(row?.count ?? 0);
+    // A row without a count is refused, not read as 0 (all that fits): a count under another name would load everything.
+    const n = String(row?.count ?? '').trim() ? Number(row!.count) : NaN;
     if (typeof row?.item !== 'string' || !row.item.trim() || !Number.isInteger(n) || n < 0) return { error: `cargo row ${k + 1} is wrong, nothing was loaded: cargo is a list like ${FORM}, count 0 for as many as fit` };
     out.push({ item: row.item.trim(), count: n });
   }

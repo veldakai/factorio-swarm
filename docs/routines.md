@@ -931,7 +931,7 @@ ground; the hub builds them from its stock. Plans for it: [rocket-and-platform](
 | `dry_run` | only look; also what happens with no entities |
 
 Result: the foundation, what stands, open ghosts, `not_placed` (parts of the plan that are neither built nor a ghost), the hub's
-stock and free slots (`line` ends in `hub: N of M slots free`; at 5 or fewer also the biggest stacks), what is needed, `send` (still to be launched: item, count, rockets: one ton each, one item to a rocket) and `problems`
+stock and free slots (`line` ends in `hub: N of M slots free`; at 5 or fewer also the biggest stacks), what is needed, `send` (still to be launched: item, count, and the rockets that item alone would take), `launches` (rockets for all of it with mixed loads; `next` gives each one's `cargo` for launch_rocket) and `problems`
 (what cannot go where asked: then nothing is placed). The same plan again does only what is left. A partial delivery is built
 as far as it reaches: a collector whose foundation is not built yet is left for the next call. The stock is read while the
 cursor is on the hub, and remembered for 20 s. A machine that lacks the recipe asked for is named as open in `next`. A ghost

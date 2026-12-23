@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fitZoom, floorBuilt, misfits, moduleSteps, overStanding, riskyTurns, toRemove, needs, normalize, platformBuild, runs, shipping, snap, filtersShown, spills, throwers, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
+import { fitZoom, floorBuilt, misfits, moduleSteps, overStanding, riskyTurns, toRemove, needs, normalize, platformBuild, runs, shipping, loads, snap, filtersShown, spills, throwers, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
 import { ATTACK_GAP } from '../../src/routines/platform-view.ts';
 import { stoppable } from '../../src/cancel.ts';
 import { DANGER, ALERT_TILES, type Proto, type Surface } from '../../src/routines/platform-look.ts';
@@ -55,6 +55,18 @@ test('one ton to a rocket, rounded up per item', () => {
   const grams = { [FOUNDATION]: 20000, crusher: 100000 };
   assert.deepEqual(shipping({ [FOUNDATION]: 101, crusher: 3 }, { [FOUNDATION]: 1, crusher: 3 }, grams), [{ item: FOUNDATION, count: 100, per_rocket: 50, rockets: 2 }]);
   assert.equal(shipping({ [FOUNDATION]: 51 }, {}, grams)[0].rockets, 2);
+});
+
+test('mixed loads: as few rockets as the weights need, each within a ton', () => {
+  const grams = { [FOUNDATION]: 20000, crusher: 100000, pipe: 5000 };
+  const send = shipping({ [FOUNDATION]: 60, crusher: 3, pipe: 40 }, {}, grams);
+  // 1.7 t in all: two rockets, not one per item.
+  assert.deepEqual(loads(send, grams), [
+    [{ item: 'crusher', count: 3 }, { item: FOUNDATION, count: 35 }],
+    [{ item: FOUNDATION, count: 25 }, { item: 'pipe', count: 40 }],
+  ]);
+  assert.equal(loads(shipping({ [FOUNDATION]: 50 }, {}, grams), grams).length, 1);
+  assert.equal(loads(shipping({ [FOUNDATION]: 51 }, {}, grams), grams).length, 2);
 });
 
 test('floor runs: rows by nearness to the hub, split at gaps and at the longest drag', () => {
@@ -148,7 +160,8 @@ test('a partial delivery: what is missing is still to be launched, without a cou
   const f = fake({ stock: { [FOUNDATION]: 2 } });
   const r = await platformBuild(f.h, { dryRun: true, entities: COLLECTOR });
   assert.equal(r.ok, true);
-  assert.match(r.next!, /still to be launched: 4 space-platform-foundation \(1 rocket\).*count 0/);
+  assert.match(r.next!, /still to be launched, in 1 rocket: launch_rocket, target one, cargo \[\{"item": "asteroid-collector", "count": 1\}, \{"item": "space-platform-foundation", "count": 4\}\]/);
+  assert.doesNotMatch(r.next!, /count 0/);
 });
 
 test('a collector whose foundation is not built yet waits for the next call: no click, no failure', async () => {

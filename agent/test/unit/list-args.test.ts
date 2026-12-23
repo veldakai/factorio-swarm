@@ -94,7 +94,11 @@ test('launch_rocket takes one item name with a count, or a list, as objects or a
   assert.deepEqual(cargoList('', 0), { cargo: [] });
   assert.deepEqual(cargoList([], 0), { cargo: [] });
   for (const given of [list, JSON.stringify(list), list.map((r) => JSON.stringify(r))]) assert.deepEqual(cargoList(given, 0), { cargo: list });
-  for (const bad of [{ count: 4 }, { item: '', count: 1 }, { item: 'pipe', count: -1 }, { item: 'pipe', count: 1.5 }, 5, null, '[{"item"'])
+  for (const bad of [{ item: 'pipe' }, { item: 'pipe', count: null }, { item: 'pipe', count: '' }, { item: 'pipe', amount: 100 }, { count: 4 }, { item: '', count: 1 }, { item: 'pipe', count: -1 }, { item: 'pipe', count: 1.5 }, 5, null, '[{"item"'])
     assert.match((cargoList([list[0], bad], 0) as { error: string }).error, /^cargo row 2 is wrong, nothing was loaded: .*\{"item": "pipe", "count": 100\}/);
   assert.ok('error' in cargoList('[{"item"', 0));
+  // A count beside the list does not stand in for the row's own; an explicit 0 is taken.
+  assert.ok('error' in cargoList([{ item: 'pipe' }], 100));
+  assert.ok('error' in cargoList({ item: 'pipe', amount: 100 }, 0));
+  assert.deepEqual(cargoList([{ item: 'pipe', count: 0 }], 0), { cargo: [{ item: 'pipe', count: 0 }] });
 });

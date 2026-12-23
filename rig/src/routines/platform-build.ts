@@ -11,6 +11,7 @@ import { cleanup, inCleanup } from '../cancel.ts';
 import { filterText, readItems, setItemFilter, type FilterHands } from '../item-filter.ts';
 import { FILTER_ICONS } from '../senses.ts';
 import type { Player } from '../player.ts';
+import { howMany, LIFT } from './launch-rocket.ts';
 import type { Orders, Proto, Surface, Thing } from './platform-look.ts';
 import type { Pos } from '../senses.ts';
 
@@ -22,8 +23,6 @@ export const STOCK_SECONDS = 20;
 /** Taking a ghost back may last this long: inside the time a stopped call has to end (SETTLE_MS). */
 const TAKE_BACK_MS = 1500;
 const seen = new WeakMap<object, Map<string, look.Hub & { at: number }>>();
-/** One rocket lifts one ton (grams). */
-const ROCKET_GRAMS = 1_000_000;
 const DIRECTIONS = { north: 0, east: 4, south: 8, west: 12 } as const;
 /** The filter slots of an inserter. */
 export const MAX_FILTERS = 5;
@@ -217,9 +216,35 @@ export function shipping(need: Record<string, number>, stock: Record<string, num
   return Object.entries(need).flatMap(([item, n]) => {
     const count = n - (stock[item] ?? 0);
     if (count <= 0) return [];
-    const per = Math.max(1, Math.floor(ROCKET_GRAMS / (grams[item] || ROCKET_GRAMS)));
+    const per = Math.max(1, howMany(LIFT, grams[item] || LIFT));
     return [{ item, count, per_rocket: per, rockets: Math.ceil(count / per) }];
   });
+}
+
+/** What is to be sent as mixed loads, each the cargo of one rocket: the heaviest pieces first, each into the first rocket with room. */
+export function loads(send: Send[], grams: Record<string, number>): { item: string; count: number }[][] {
+  const out: { left: number; cargo: { item: string; count: number }[] }[] = [];
+  const weight = (item: string) => grams[item] || LIFT;
+  for (const { item, count } of [...send].sort((a, b) => weight(b.item) - weight(a.item))) {
+    let open = count;
+    for (let i = 0; open > 0; i++) {
+      const r = out[i] ??= { left: LIFT, cargo: [] };
+      // A piece heavier than the lift still gets a rocket of its own.
+      const n = Math.min(open, r.cargo.length ? howMany(r.left, weight(item)) : Math.max(1, howMany(r.left, weight(item))));
+      if (!n) continue;
+      r.cargo.push({ item, count: n });
+      r.left -= n * weight(item);
+      open -= n;
+    }
+  }
+  return out.map((r) => r.cargo);
+}
+
+/** The loads as launch_rocket takes them, equal ones once. */
+function loadText(all: { item: string; count: number }[][]): string {
+  const same = new Map<string, number>();
+  for (const l of all) { const t = `[${l.map((c) => `{"item": "${c.item}", "count": ${c.count}}`).join(', ')}]`; same.set(t, (same.get(t) ?? 0) + 1); }
+  return [...same].map(([t, n]) => `cargo ${t}${n > 1 ? ` (${n} rockets)` : ''}`).join('; ');
 }
 
 /** The missing foundation as horizontal runs, the runs that touch the floor there is first. */
@@ -587,7 +612,8 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     res.stock = stock;
     res.needs = needs(plan, s, protos);
     res.send = shipping(res.needs, stock, grams);
-    res.launches = res.send.reduce((n, x) => n + x.rockets, 0);
+    const rockets = loads(res.send, grams);
+    res.launches = rockets.length;
     res.line = `${s.tiles.length} foundation, ${built.length} things stand, ${ghosts.length + s.tileGhosts.length} ghosts open`;
     const unset = plan.things.flatMap((p) => {
       const t = p.recipe ? s.things.find((x) => sameSpot(x, p)) : undefined;
@@ -606,7 +632,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     if (waits) res.line += `, ${waits} with an upgrade or modules ordered`;
     if (res.slots) res.line += `; ${look.hubLine(res.slots, stock)}`;
     res.next = res.send.length
-      ? `still to be launched: ${res.send.map((x) => `${x.count} ${x.item} (${x.rockets} rocket${x.rockets > 1 ? 's' : ''})`).join(', ')}. launch_rocket, target ${res.platform}, that cargo, count 0 (takes what your bag has, one ton a rocket); after it arrives ${open || noRecipe ? again : `the hub ${waits ? 'does what is ordered' : 'builds the ghosts'}`}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
+      ? `still to be launched, in ${rockets.length} rocket${rockets.length > 1 ? 's' : ''}: launch_rocket, target ${res.platform}, ${loadText(rockets)}. Your bag has to hold the counts; after it arrives ${open || noRecipe ? again : `the hub ${waits ? 'does what is ordered' : 'builds the ghosts'}`}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
       : open ? `${open} parts of the plan are not ${lesser.length + away ? 'done' : 'placed'} yet: ${again}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
       : noRecipe ? `${noRecipe}: ${again}`
       : ghosts.length + s.tileGhosts.length ? 'the hub is building the ghosts from its stock: look again in a minute'

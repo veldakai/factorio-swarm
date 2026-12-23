@@ -361,6 +361,31 @@ test('refused before anything moves, also in dry_run: too heavy, other cargo, to
   }
 });
 
+test('a kind without a count that no longer fits is refused although the rocket is not quite full', async () => {
+  for (const dryRun of [true, false]) {
+    const { h, acts } = loading({ bag: { pipe: 198, 'speed-module': 5 } });
+    const r = await launchRocket(h, { at, target: 'mike', cargo: [{ item: 'pipe', count: 198 }, { item: 'speed-module', count: 0 }], dryRun });
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, /no room for speed-module: nothing was loaded/);
+    assert.deepEqual(acts(), []);
+  }
+});
+
+test('several kinds written as one text: the refusal shows the list form', async () => {
+  const { h, acts } = loading({ bag: { pipe: 100 } });
+  const r = await launchRocket(h, { at, target: 'mike', cargo: { item: 'unobtainium:100, gizmo:4' } });
+  assert.match(r.reason!, /no item called unobtainium.*as a list, \[\{"item": "speed-module", "count": 4\}/);
+  assert.deepEqual(acts(), []);
+});
+
+test('a stop while the hand is emptied after a slot click: what went in is still counted', async () => {
+  const { h } = loading({ bag: { pipe: 120, 'speed-module': 6 } });
+  h.clearCursor = async () => { throw new Cancelled('chat'); };
+  const r = await launchRocket(h, { at, target: 'mike', cargo: LIST });
+  assert.equal(r.interrupted, 'chat');
+  assert.deepEqual(r.put_in, { 'speed-module': 4 });
+});
+
 test('dry_run says the weight and the cargo slots of the list', async () => {
   const { h, acts } = loading({ bag: { pipe: 120, 'speed-module': 6 } });
   const r = await launchRocket(h, { at, target: 'mike', cargo: LIST, dryRun: true });
