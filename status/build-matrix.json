@@ -736,7 +736,9 @@
           "title": "Subscription: login check on reload, fresh plan usage",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "login check before a reload stops agents, late usage events, fresh plan usage, billing explicit in evaluations"
+          "note": "reviewing 4fdd8be..c31f73c",
+          "loadable": true,
+          "loadableAt": "c31f73c9e3bb8b03b126e62014338f3c3185cfb4"
         }
       ]
     },
@@ -848,6 +850,13 @@
           "state": "done",
           "changed": "2026-12-23",
           "note": "reviewing turret-loading fixes before load"
+        },
+        {
+          "id": "stats-desync",
+          "title": "Reading production statistics never desyncs a client",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reproducing the desync of production statistics on a fresh map"
         }
       ]
     },
