@@ -18,7 +18,7 @@ const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}
 const HOMES: Record<string, Pos> = { ada: { x: -10, y: 142 }, mira: { x: 0, y: 160 }, pax: { x: 40, y: 170 } };
 
 function setup(homes = HOMES, at = boilers) {
-  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'belt-board-'))), tick = { v: 0 }, world = { coal: 5, sat: 1, pole: true, icon: false, broken: 0 };
+  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'belt-board-'))), tick = { v: 0 }, world = { coal: 5, sat: 1, pole: true, icon: false, broken: 0, throwCalm: false, throwPole: false };
   const team = Object.entries(homes).map(([name, home]) => {
     const memory = new Memory();
     for (const p of at) {
@@ -30,7 +30,7 @@ function setup(homes = HOMES, at = boilers) {
     const hands: UpkeepHands = {
       guiOpen: async () => false, cursor: async () => null, position: async () => home, carried: async () => 200,
       walkTo: async () => ({ ok: true }), takeFrom: async () => ({ ok: false, reason: 'no' }), changed: () => {},
-      calm: async () => true, pole: async () => (world.pole ? { name: 'small-electric-pole', position: home, network: 1 } : undefined), powerIcon: async () => (world.icon && !world.coal ? { network: 1, dead: true } : undefined), beltCoal: async () => world.coal > 0,
+      calm: async () => { if (world.throwCalm) throw new Error('no combat read'); return true; }, pole: async () => world.throwPole ? Promise.reject(new Error('no pole read')) : (world.pole ? { name: 'small-electric-pole', position: home, network: 1 } : undefined), powerIcon: async () => (world.icon && !world.coal ? { network: 1, dead: true } : undefined), beltCoal: async () => world.coal > 0,
       powerLook: async () => { st.glances++; return world.coal ? { satisfaction: world.sat, output: 5e6, max: 9e6, demand: 5e6 } : { satisfaction: 0, output: 0, max: 0, demand: 5e6 }; },
       round: async (r) => {
         st.walks++;
@@ -206,3 +206,34 @@ test('boundary: two fed looks prove the belt at exactly 10 minutes apart, one ti
   await b.boilerLook(p, 0, 40_900); // older: dropped
   assert.equal(await since(), 41_000);
 });
+
+test('dead with every boiler fed, then recovery, then the coal runs out: somebody goes again', async () => {
+  const s = setup();
+  s.world.sat = 0.05;
+  await s.run(1800);
+  assert.equal(await shortSaid(s), 1);
+  s.world.sat = 1;
+  await s.run(3000);
+  s.world.coal = 0;
+  const before = s.sum('rows');
+  assert.ok(await s.run(3000 + 240, () => s.sum('rows') > before), 'somebody went');
+});
+
+test('one outage, found fed and later dry: at most one message per agent', async () => {
+  const s = setup({ ada: HOMES.ada! });
+  s.world.sat = 0.5;
+  await s.run(1800);
+  s.world.coal = 0;
+  await s.run(5400);
+  assert.equal(await shortSaid(s), 1);
+});
+
+for (const broken of ['throwCalm', 'throwPole'] as const) {
+  test(`a power read that throws (${broken}) does not stop hand fuelling`, async () => {
+    const s = setup();
+    await s.run(1800);
+    Object.assign(s.world, { [broken]: true, coal: 0 });
+    await s.cut();
+    assert.ok(await s.run(1800 + 240, () => s.sum('fills') > 0), 'filled by hand');
+  });
+}

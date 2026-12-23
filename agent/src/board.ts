@@ -269,9 +269,10 @@ export const POWER_WORSE = 0.1;
 /** A boiler round that failed opens the alarm again, this often in a row. */
 export const POWER_TRIES = 3;
 /** fed: the satisfaction at which all boilers were last found with coal. */
-type PowerNet = { looked?: number; sent?: number; fed?: number; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
+type PowerNet = { looked?: number; sent?: number; fed?: number; /** Short since the last healthy look. */ out?: boolean; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
 
-export type ShortageBox = { shortage?: { since: number; seen: number; looked?: number; told?: boolean } };
+/** outageTold: who has said its one line about the outage that is on. */
+export type ShortageBox = { shortage?: { since: number; seen: number; looked?: number; told?: boolean }; outageTold?: string[]; power?: Record<string, { out?: boolean }> };
 
 /** A boiler taken down or destroyed: the next one in its place inherits no proof. */
 function forgetBoilerLooks(s: State, at: Pos[]): void {
@@ -1299,6 +1300,12 @@ export class Board {
     await this.withLock((s) => {
       const p = ((s.power ??= {})[net] ??= {});
       const known = p.fed !== undefined && (satisfaction === undefined || satisfaction >= p.fed - POWER_WORSE); // at its limit, and said
+      if (short) p.out = true;
+      else {
+        if (p.out) delete (s as ShortageBox).outageTold;
+        delete p.out;
+        delete p.fed; // the next shortage is a new one
+      }
       if (!short || known) delete p.alarm;
       else if (p.alarm) Object.assign(p.alarm, { satisfaction }, boilers.length ? { boilers } : {});
       else if (p.sent === undefined || Math.abs(tick - p.sent) >= POWER_ALARM_TICKS) p.alarm = { since: tick, boilers, satisfaction, bids: {} };

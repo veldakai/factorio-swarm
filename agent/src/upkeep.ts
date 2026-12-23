@@ -544,6 +544,13 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   };
   const ownShortage: ShortageBox = {}; // with no board: this agent's own record
   const shortage = async <T>(f: (box: ShortageBox) => T): Promise<T> => (o.boilerTeam?.shortage ? o.boilerTeam.shortage(f).catch(() => f(ownShortage)) : f(ownShortage));
+  /** True once per outage for this agent: it says one line about it, not two. */
+  const firstOfOutage = (): Promise<boolean> => shortage((box) => {
+    const who = o.boilerTeam?.name ?? '';
+    if (box.outageTold?.includes(who)) return false;
+    (box.outageTold ??= []).push(who);
+    return true;
+  });
   /** Takes in what this agent sees of low or no power; returns when the open episode began, if one is. */
   const shortageSince = async (tick: number, now: { tick: number; wall: number }): Promise<number | undefined> => {
     const facts = o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, now)).filter((f) => !!f?.value.position).map((f) => f!);
@@ -554,6 +561,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       let cur = box.shortage as Episode | undefined;
       if (cur && (cur.seen - tick > SKEW_TICKS || tick - cur.seen >= SHORTAGE_END_TICKS)) cur = undefined; // over, or from a game left for an older save
       const began = !cur && !!saw;
+      if (began && !Object.values(box.power ?? {}).some((p) => p.out)) delete box.outageTold;
       if (saw) cur = cur ? { ...cur, seen: Math.max(cur.seen, saw.tick) } : { since: saw.tick, seen: saw.tick };
       box.shortage = cur;
       if (cur) for (const f of facts) {
@@ -602,7 +610,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         c.full = fed;
         for (const x of seen) noteLevel(c, `${BOILER}@${keyOf(x!.m)}`, x!.items > 0 ? 0 : 2, x!.lookTick, true);
       });
-      if (fed && (await shortage((box) => { const c = box.shortage; if (!c || c.told) return false; c.told = true; return true; }))) await o.boilerTeam?.say?.(ALL_FED_LINE, tick).catch(() => {});
+      if (fed && (await shortage((box) => { const c = box.shortage; if (!c || c.told) return false; c.told = true; return true; })) && (await firstOfOutage())) await o.boilerTeam?.say?.(ALL_FED_LINE, tick).catch(() => {});
       return { ran: true, ok: r.ok, quiet: !fed, line: `looked at the boilers (machines have low or no power): ${fed ? ALL_FED_LINE : `${seen.filter((x) => x && x.items <= 0).length} without fuel, ${seen.filter((x) => !x).length} not seen`}`, detail: { boiler: true, shortage: true } };
     } catch (e) {
       o.hands.changed('at');
@@ -1054,7 +1062,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const line = `power is short. Boilers: ${dry.length ? `dry at ${dry.map((b) => at(b.m.position)).join('; ')}` : facts.length ? 'all seen have coal' : 'none seen'}${facts.length < places.length ? ` (${places.length - facts.length} not seen)` : ''}${belt === undefined ? '' : belt ? '; coal is on the belt' : '; no coal on the belt'}`;
       // Dry is an answer; all fed is one only when every boiler was seen. Else the round failed and the alarm opens again.
       const found = dry.length ? 'dry' : facts.length >= places.length ? 'fed' : 'failed';
-      if (await team.powerDone(alarm.net, found, at1, places, alarm.satisfaction)) await o.boilerTeam!.say?.(line, at1);
+      if (await team.powerDone(alarm.net, found, at1, places, alarm.satisfaction) && (await firstOfOutage())) await o.boilerTeam!.say?.(line, at1);
       return { ran: true, ok: r.ok, line, detail: { boiler: true, power: true } };
     } catch (e) {
       o.hands.changed('at');
@@ -1062,6 +1070,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       return { ran: true, ok: false, line: `power is short; looking at the boilers failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, detail: { boiler: true, power: true } };
     }
   };
+  let powerWarned = false;
   /** The look at the power and what follows from it: between model steps only, never in a fight, and no failure gets out. */
   const powerStep = async (tick: number, now: { tick: number; wall: number }, s: { boundary?: boolean; signal?: AbortSignal }): Promise<UpkeepReport | undefined> => {
     if (s.boundary === false) return undefined;
@@ -1070,7 +1079,10 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       await powerGlance(tick, now);
       return await powerCheck(tick, now, s);
     } catch (e) {
-      return { ran: false, ok: false, line: `the look at the power failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, detail: { power: true } };
+      // No report: it would end the step, and hand fuelling must go on.
+      if (!powerWarned) console.warn(`the look at the power failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
+      powerWarned = true;
+      return undefined;
     }
   };
 
