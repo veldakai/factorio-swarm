@@ -326,7 +326,7 @@
           "title": "An unanswered attack call goes to the next nearest, not to everybody",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "previous review line was early: land refused on a board.ts conflict, rebasing"
+          "note": "reviewing a69dcb5"
         },
         {
           "id": "walk-detour",
@@ -341,6 +341,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "closing review findings: repeat hint exemptions, key without reason, holder busy"
+        },
+        {
+          "id": "upkeep-near",
+          "title": "Coded duties do not drag an agent across the map, and every trip leaves a trace",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "distance limits for coded duties and a span for every trip"
         }
       ]
     },
