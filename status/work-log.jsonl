@@ -814,3 +814,7 @@
 {"at":"2026-12-23T00:55:51.237Z","item":"upkeep-near","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing c955bf0: nearest-agent duties, dead plant scenarios"}
 {"at":"2026-12-23T00:57:12.817Z","item":"belt-junk","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"report only: no self-clearing; then safe judge"}
 {"at":"2026-12-23T00:57:18.029Z","item":"walk-detour","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"enemy-aware detours, single lake search, walk distance and cap"}
+{"at":"2026-12-23T01:01:01.265Z","item":"upkeep-near","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"upkeep limits: a dry power plant always gets somebody within minutes"}
+{"at":"2026-12-23T01:01:02.889Z","item":"build-mine","phase":"review","agent":"rig-builder","model":"claude-sonnet-5-6","note":"landed, awaiting review"}
+{"at":"2026-12-23T01:01:36.179Z","item":"build-mine","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"checking build_mine before load"}
+{"at":"2026-12-23T01:03:10.869Z","item":"research-names","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"shown-name search, no-pack-left notice, failed-name hold"}

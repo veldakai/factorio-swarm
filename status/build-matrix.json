@@ -347,7 +347,14 @@
           "title": "Coded duties do not drag an agent across the map, and every trip leaves a trace",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing c955bf0: nearest-agent duties, dead plant scenarios"
+          "note": "upkeep limits: a dry power plant always gets somebody within minutes"
+        },
+        {
+          "id": "research-names",
+          "title": "Research finds every technology by its shown name and says which pack holds it back",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "shown-name search, no-pack-left notice, failed-name hold"
         }
       ]
     },
@@ -1105,7 +1112,7 @@
           "title": "One call builds a mine: drills along belts on a patch, track play, stage s2",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "planner and build_mine tool"
+          "note": "checking build_mine before load"
         }
       ]
     },
