@@ -9,7 +9,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 
 | Routine | Version | Status |
 |---|---|---|
-| `gather` | 4 | working; live tests pass on a peaceful map (see below), except two whose expectations are older than the up-front refusal and the early end without trees |
+| `gather` | 6 | working; live tests pass on a peaceful map (see below), except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 3 | working; live tests pass (see below); the warning about poles is unit tested only |
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
 | `route_belt` | 4 | working; unit and live tests pass (see below) |
@@ -62,6 +62,9 @@ A chat line from another player ends the call within about a second, also in the
 | `no <resource> charted near here` | nothing on screen and no patch of it on the map within 100 to 400 tiles |
 | `mining keeps failing: <why>` | 12 tiles in a row could not be mined (not selectable, out of reach) |
 | `gave up looking for more`, `no more trees found` | 150 relocations without finding more |
+| `not started` or `stopped`: the nearest is N tiles away | a charted patch or group of trees more than 100 tiles from where the call began: nothing is walked; the answer names place, distance and walking time (`far`), and a chest the agent saw with coal, solid fuel or poles. `walk_to` there, then call again |
+| `no <resource> to gather safely near here` | what was near lies in reach of a known nest or worm, or only past one (the rule of the ghosts and losses); the text says to `walk_to` a source farther from the nests or take from a chest. The same holds for the filler's gather job and for `refuel_round`'s hand mining. A patch's middle and a turned walk leg are checked too |
+| `no trees in view: ...` | no tree on screen, on the map or around: the text says to `walk_to` 100 tiles or more away and call again, or to take wood or poles from a chest |
 | `no trees in view: ...` again | A call for wood within 120 s of game time and 30 tiles of the last `no trees in view` fails at once with the same text, without searching. The memory lives in the process |
 | `no character` | the player is dead or in remote view (also when a sense reports it) |
 | `error: <message>` | any other error from a sense or primitive; keys and buttons are still released |
@@ -81,11 +84,15 @@ How it works:
    start, every 20 s and at the end.
 4. Nothing on screen: ores open the map around the player (400, then 200, then 100 tiles
    wide) and walk to the nearest charted patch in legs of at most 60 tiles; a leg with no path turns
-   aside. Trees are not on the map: the routine sweeps square rings around where it started, about one
-   screen height apart, and looks again after each leg of about one screen width.
+   aside. With no tree in view the map is opened for green dots (trees); with none there the routine
+   sweeps square rings around where it started, up to 100 tiles out, about one screen height apart,
+   and looks again after each leg of about one screen width. With known nests (this agent's looks
+   and the team's list) nothing near one is taken, and each walk goes whole, round them, as in
+   `walk_to`.
 5. Every exit releases all keys and buttons.
 
-Not handled: enemies (the routine does not fight or flee), water-locked patches.
+Not handled: enemies not seen as nests (the routine does not fight or flee; a threat that stops it ends the call as
+interrupted), water-locked patches.
 
 Measured (Factorio 2.1.25, 1280x720, GUI scale 1.25, zoom 1.5, several clients running at once,
 live test `rig/test/live/gather.test.ts`, run on a server created with the peaceful map files, `swarm server create NAME --map-gen-settings eval/maps/eval-gen.json --map-settings eval/maps/eval-settings.json`):

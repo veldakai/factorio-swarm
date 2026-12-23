@@ -6,7 +6,7 @@ import type { Player } from '../../rig/src/player.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
 import type { Hovered, InserterEnd, Item } from '../../rig/src/senses.ts';
 import type { Opened } from '../../rig/src/machines.ts';
-import { gather as gatherRoutine, GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
+import { GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
 import { power as powerRoutine, POWER, rememberedPlant } from '../../rig/src/routines/power.ts';
 import { refuelRound, burnOf, BURNERS as FUEL_BURNERS, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, coalChests, coalPairs, coalPatches, refillChests, refillNote, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
 import type { ResearchView } from '../../rig/src/research.ts';
@@ -14,6 +14,7 @@ import type { Memory, Clock } from '../../rig/src/memory.ts';
 import { forgetEntity } from './known.ts';
 import { markFed, unfed } from '../../rig/src/fed.ts';
 import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
+import { gatherClear } from './gather-nests.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { guardBelts, type MendHands } from '../../rig/src/routines/belt-guard.ts';
 import { inserterReport, isInserter, rawDirection, rawEntries } from './inserter-plan.ts';
@@ -56,7 +57,7 @@ import { padTool } from './pad-tool.ts';
 import { goTool } from './go-tool.ts';
 import { repairTool } from './repair.ts';
 import { upgrade, MAX_UPGRADES, type UpgradeHands } from '../../rig/src/routines/upgrade.ts';
-import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
+import { actWith, buildHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
 import { seenLying, SEEN_MS } from './seen-lying.ts';
 import { beltLine, beltStakes, lineText, stakesText, type BeltChange, type BeltLine } from '../../rig/src/belt-line.ts';
 import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts';
@@ -728,6 +729,7 @@ export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changi
     'and when nothing is in view opens the map to find a charted patch (ores) or walks on to look for trees. Hand mining is slow (about 30 ore a minute, much faster for wood). The time limit follows the amount (walking, plus 2 s an ore, plus a margin), at most 180 s: one call fits about 80 ore, coal or stone, and 500 wood, a far patch less. ' +
     'Prefer it to repeated mine calls whenever you need more than a couple of items. Returns how many were gathered (as the inventory shows), the seconds used and the tiles mined. ' +
     'When time runs out with part of the amount it still succeeds: gathered, missing and next say how to go on (call again for the rest). Fails with a reason such as "no iron-ore charted near here", "mining keeps failing" or nothing mined at all; it can stop a little after the limit. ' +
+    'It takes nothing near a known nest or worm, and walks to nothing over 100 tiles off: it answers where that is instead. ' +
     'A count that hand mining cannot reach in max_seconds (2 s an ore, wood 4 a second) is refused with the largest that fits; after "no trees in view" asking for wood again nearby fails at once.',
   input_schema: schema({
     resource: { type: 'string', enum: [...GATHER_RESOURCES], description: 'What to gather: iron-ore, copper-ore, coal, stone, or wood from trees.' },
@@ -741,7 +743,12 @@ export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changi
     // A chest the agent saw with enough of it: said once in a while, asked again it digs.
     const lying = Date.now() - gatherHinted > SEEN_MS / 5 ? seenLying((h as Partial<Hands>).looks?.memory as Memory | undefined, String(i.resource), Date.now(), i.count as number) : '';
     if (lying) { gatherHinted = Date.now(); return { ok: false, reason: `not started: you saw ${lying}. take_from there instead of digging by hand; if it is gone, call gather again` }; }
-    return gatherRoutine(gatherHands(h), { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180, ...ctx });
+    const looks = (h as Partial<Hands>).looks as { p?: { bridge?: object }; memory?: Memory } | undefined;
+    const r = await gatherClear(h, { resource: i.resource as (typeof GATHER_RESOURCES)[number], count: i.count as number, maxSeconds: (i.max_seconds as number | undefined) ?? 180, ...ctx });
+    if (r.ok || !r.far) return r;
+    const [items, use] = i.resource === 'wood' ? ['small-electric-pole', 'for poles'] : i.resource === 'coal' ? ['coal solid-fuel', 'for fuel'] : [String(i.resource), 'instead'];
+    const lies = seenLying(looks?.memory, items, Date.now(), 1);
+    return lies ? { ...r, reason: `${r.reason}. Or ${use}: you saw ${lies}; take_from there` } : r;
   },
 }, ['inventory', 'around', 'richness', 'map']); // not "at": gathering changes no machine
 export const gather: Tool = gatherTool(); // mining can exhaust ore tiles and trees, and the routine walks
@@ -2265,7 +2272,7 @@ export const refuelRoundWith = (interrupted?: () => Promise<boolean>): Tool => (
     if (bad) return { ok: false, reason: `machines: cannot read "${bad.s}", write name@x,y` };
     // A short bag is not the end: the round fetches coal from a chest this agent may take from (the guarded take_from), else hand-mines it (gather).
     const hands = upkeepHandsOf(h as unknown as GuardedHands);
-    const gatherCoal = (count: number, maxSeconds: number) => gatherRoutine(gatherHands(h), { resource: 'coal', count, maxSeconds, ...ctx });
+    const gatherCoal = (count: number, maxSeconds: number) => gatherClear(h, { resource: 'coal', count, maxSeconds, ...ctx });
     const r = await refuelRound(h as unknown as RefuelHands, {
       target: i.target as number, reserve: i.reserve as number, burn: burnOf(loadGameData()), ...(named?.length ? { machines: named.map((n) => n.m!) } : {}), ...ctx,
       maxSeconds: REFUEL_MAX_SECONDS, fetch: { hands, gather: async (count, maxSeconds) => { const g = await gatherCoal(count, maxSeconds); return { ok: g.ok, gathered: g.gathered, ...(g.ok ? {} : { reason: g.reason }) }; } },

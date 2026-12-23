@@ -97,6 +97,20 @@ export class TeamNests {
   }
 }
 
+/** Every nest and worm this agent or its team knows of: the team's list, the agent's own looks and the worms it has had on screen. */
+export function knownNests(memory: Memory | undefined, worms: (Pos & { name?: string })[] = []): Nest[] {
+  const team = memory && nestTeam(memory);
+  return [...(team ? new TeamNests(team.board.dir, team.board.surface).list() : []), ...(memory ? [...onMap(memory), ...onScreen(memory).nests] : []), ...worms.map((w) => ({ ...w, worm: true }))];
+}
+
+/** Why a place is not gone to, from where the body stands: in reach of a nest, or reached only past one. */
+export function whyOff(to: Pos, from: Pos, nests: Nest[]): string | undefined {
+  const near = nestNear(to, nests);
+  if (near) return `a ${label(near)} at ${at(near)} is ${Math.round(dist(near, to))} tiles from it`;
+  const passed = nestInWay(from, to, nests);
+  return passed && `no way there keeps clear of the nest at ${at(passed)}`;
+}
+
 // ----- the check -----
 
 const nestNear = (p: Pos, nests: Nest[]): Nest | undefined => nests.filter((n) => dist(n, p) <= reach(n)).sort((a, b) => dist(a, p) - dist(b, p))[0];

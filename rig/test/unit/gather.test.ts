@@ -161,7 +161,7 @@ test('the cap follows the amount: a large count gets a longer cap than a small o
 
 test('time spent walking to the patch lengthens the cap', async () => {
   // Ore shows only after the first walk, which takes 100 s. Cap for 5 ore: 5*2+15 = 25 s plus the 100 s walked.
-  const patch = { resource: 'iron-ore', tiles: 50, centroid: { x: 200, y: 0 }, box: { left_top: { x: 190, y: -5 }, right_bottom: { x: 210, y: 5 } } };
+  const patch = { resource: 'iron-ore', tiles: 50, centroid: { x: 90, y: 0 }, box: { left_top: { x: 80, y: -5 }, right_bottom: { x: 100, y: 5 } } };
   const w = world({ stepMs: 4000, perTile: 1, tiles: Array.from({ length: 30 }, (_, i) => ({ x: 3 + i * 0.1, y: 0 })), mapPatches: [patch] });
   const nearby = w.hands.nearby, walk = w.hands.walkTo;
   w.hands.nearby = (async (...a: any[]) => (w.st.walks.length ? (nearby as any)(...a) : [])) as any;
@@ -416,4 +416,31 @@ test('the time per item follows the mining time in the data: a slower resource l
   assert.ok(!r.ok && /at most 15 fit/.test(r.reason), JSON.stringify(r));
   const fine = await gather(world({ perTile: 1000 }).hands, { resource: 'iron-ore', count: 15, maxSeconds: 60, data: slow });
   assert.ok(fine.ok, JSON.stringify(fine));
+});
+
+const beside = (nest: P) => (to: P) => (Math.hypot(to.x - nest.x, to.y - nest.y) <= 60 ? 'a spawner is near' : undefined);
+
+test('the middle of a patch beside a nest is not walked to: no walk goes within 60 tiles of the spawner', async () => {
+  const patch = { resource: 'iron-ore', box: { left_top: { x: 0, y: -1 }, right_bottom: { x: 60, y: 1 } }, centroid: { x: 30, y: 0 } };
+  const w = world({ tiles: [{ x: 2, y: 0 }, { x: 3, y: 0 }], perTile: 1, patches: [patch] });
+  w.st.pos = { x: -10, y: 0 };
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 10, maxSeconds: 60, now: () => w.st.ms, avoid: beside({ x: 70, y: 0 }) });
+  assert.equal(r.gathered, 2);
+  assert.ok(w.st.walks.length > 0);
+  for (const p of w.st.walks) assert.ok(Math.hypot(p.x - 70, p.y) > 60, JSON.stringify(w.st.walks));
+});
+
+test('nests on every side: the refusal names the next step', async () => {
+  const w = world({ tiles: [{ x: 3, y: 0 }] });
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 5, maxSeconds: 60, now: () => w.st.ms, avoid: () => 'a spawner is near' });
+  assert.equal(r.ok, false);
+  assert.match((r as { reason: string }).reason, /no iron-ore to gather safely near here: .*walk_to iron-ore farther from the nests and call gather again, or take_from a chest/);
+});
+
+test('no trees in view: the refusal names the next step', async () => {
+  forgetNoTrees();
+  const w = world({ tiles: [], item: 'wood', name: 'tree-01', type: 'tree' });
+  const r = await gather(w.hands, { resource: 'wood', count: 4, maxSeconds: 60, now: () => w.st.ms });
+  assert.match((r as { reason: string }).reason, /^no trees in view.*walk_to a place 100 tiles or more away and call gather again, or take_from a chest/);
+  forgetNoTrees();
 });

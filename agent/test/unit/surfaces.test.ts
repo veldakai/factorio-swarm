@@ -23,7 +23,7 @@ import { unbuildable } from '../../src/unbuildable.ts';
 import { awayText, orderFrom, Whereabouts } from '../../src/whereabouts.ts';
 import { callFor } from '../../src/losses-line.ts';
 import { lossTracker } from '../../src/losses.ts';
-import { TeamNests } from '../../src/losses-nests.ts';
+import { knownNests, TeamNests, useNests } from '../../src/losses-nests.ts';
 import { ownPlaces } from '../../src/own-places.ts';
 import { Team } from '../../src/team.ts';
 
@@ -335,6 +335,11 @@ test('nests, and what is ours for a long walk, are those of the agent\'s own sur
   new TeamNests(t.dir).add(memory, 1);
   assert.equal(new TeamNests(t.dir, 'nauvis').list().length, 1);
   assert.equal(new TeamNests(t.dir, 'gleba').list().length, 0);
+  const away = new Memory(); // what gathering keeps away from: the team's nests of the planet the agent is on
+  for (const [surface, n] of [['nauvis', 1], ['vulcanus', 0]] as const) {
+    useNests(away, { dir: t.dir, surface, losses: juno.losses.bind(juno) }, 'juno');
+    assert.equal(knownNests(away).length, n, surface);
+  }
   memory.remember('at', 'a', { name: 'iron-chest', position: { x: 400, y: 0 } }, { tick: 1, wall: 0 });
   await juno.chests('juno', () => [{ name: 'steel-chest', x: 500, y: 0, tick: 1, items: { coal: 50 } } as any, { name: 'steel-chest', x: 20, y: 0, tick: 1, items: { coal: 50 } } as any]);
   await juno.turretLooks('juno', [{ x: 600, y: 0, ammo: 5, tick: 1 }]);

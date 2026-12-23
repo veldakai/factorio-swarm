@@ -9,7 +9,10 @@ import type { Box, Entity, Pos } from '../senses.ts';
 import { loadGameData, type GameData } from '../gamedata.ts';
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 
-export const GATHER = { name: 'gather', version: 5 } as const;
+export const GATHER = { name: 'gather', version: 6 } as const;
+/** A source farther than this from where the call began is not walked to: its place and the time of the way are said instead. */
+export const FAR_TILES = 100;
+const WALK_SECONDS_PER_TILE = 0.13;
 export const GATHER_RESOURCES = ['iron-ore', 'copper-ore', 'coal', 'stone', 'wood'] as const;
 export type GatherResource = (typeof GATHER_RESOURCES)[number];
 
@@ -27,11 +30,15 @@ export type GatherOptions = {
   data?: MiningData;
   /** Aborted (rig/src/cancel.ts): the call ends within a moment as ok with what was gathered so far and interrupted: the reason. Default: the signal of the call it runs in. */
   signal?: AbortSignal;
+  /** Why a source at `to` is left out for a body at `from` (a known nest or worm); undefined: it may be taken. */
+  avoid?: (to: Pos, from: Pos) => string | undefined;
 };
+/** The nearest source was too far to walk to unasked. */
+export type FarSource = { position: Pos; distance: number; seconds: number };
 type Summary = { resource: string; gathered: number; seconds: number; tiles: number; routine: string; version: number };
 /** A call that ran out of time with part of the amount: `missing` is what is still to gather, `next` says how to go on. */
 type Partial = { missing: number; next: string; interrupted?: StopReason };
-export type GatherResult = ({ ok: true } & Summary & Partial) | ({ ok: true } & Summary) | ({ ok: false; reason: string } & Summary);
+export type GatherResult = ({ ok: true } & Summary & Partial) | ({ ok: true } & Summary) | ({ ok: false; reason: string; far?: FarSource } & Summary);
 
 const VERIFY_EVERY_MS = 20000; // inventory look at this interval, besides the start and the end
 const MAP_SIDES = [400, 200, 100]; // map areas tried when nothing is on screen (tiles, the whole side)
@@ -39,7 +46,7 @@ const MAX_FAILS_IN_A_ROW = 12; // tiles skipped one after another without any ga
 const MAX_RELOCATIONS = 150;
 const MAX_TREE_GROUPS = 4; // groups of trees taken from the map in one call
 /** The reason when wood was asked for and no tree was ever on screen. Trees are not on the map, so no direction is known. */
-export const NO_TREES = 'no trees in view: none on screen or around where you stood';
+export const NO_TREES = 'no trees in view: none on screen or around where you stood. walk_to a place 100 tiles or more away and call gather again, or take_from a chest that holds wood or poles';
 /** Slack on top of the mining time the amount needs (looking, stepping, a missed tile). Walking to the patch is added as it happens. */
 export const MARGIN_SECONDS = 15;
 /** The upper limit of one call, and the default when the caller gives none. */
@@ -84,7 +91,14 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   const used = new Set<string>();
   const skip = new Set<string>(); // tiles that could not be selected, reached or mined
   const summary = () => ({ resource: o.resource, gathered: known, seconds: Math.round((now() - t0) / 100) / 10, tiles: used.size, routine: GATHER.name, version: GATHER.version });
-  const fail = (reason: string): GatherResult => ({ ok: false, reason, ...summary() });
+  const fail = (reason: string): GatherResult => ({ ok: false, reason, ...summary(), ...(far ? { far } : {}) });
+  let far: FarSource | undefined;
+  let left_out: string | undefined; // why the last source near a nest was left out
+  const safe = (p: Pos, from: Pos) => {
+    const why = o.avoid?.(p, from);
+    if (why) left_out = `${o.resource} at ${Math.round(p.x)}, ${Math.round(p.y)} is left out: ${why}`;
+    return !why;
+  };
   if (!(GATHER_RESOURCES as readonly string[]).includes(o.resource)) return fail(`unknown resource "${o.resource}"`);
   if (!Number.isInteger(o.count) || o.count < 1) return fail('count must be a whole number of at least 1');
   if (!(o.maxSeconds > 0)) return fail('maxSeconds must be positive');
@@ -116,7 +130,14 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   const onScreen = async (): Promise<Entity[]> => {
     const me = (await h.self()).position;
     const list = await h.nearby(Math.max(half.w, half.h), wood ? { types: ['tree'], limit: 80 } : { names: [o.resource], resources: true, limit: 80 });
-    return list.filter((e) => e.minable && !skip.has(key(e.position)) && Math.abs(e.position.x - me.x) <= half.w - 0.5 && Math.abs(e.position.y - me.y) <= half.h - 0.5);
+    return list.filter((e) => e.minable && !skip.has(key(e.position)) && Math.abs(e.position.x - me.x) <= half.w - 0.5 && Math.abs(e.position.y - me.y) <= half.h - 0.5 && safe(e.position, me));
+  };
+  /** A source too far from where the call began: nothing is walked, the reason says where it is. */
+  const tooFar = async (p: Pos): Promise<string | null> => {
+    if (dist(start, p) <= FAR_TILES) return null;
+    const me = (await h.self()).position, d = Math.round(dist(me, p));
+    far = { position: { x: Math.round(p.x), y: Math.round(p.y) }, distance: d, seconds: Math.round(d * WALK_SECONDS_PER_TILE) };
+    return `${known ? 'stopped' : 'not started'}: the nearest ${o.resource}${left_out ? ' clear of the nests' : ''} is ${d} tiles away at ${far.position.x}, ${far.position.y}, about ${far.seconds} s of walking. If it is worth that, walk_to there, then call gather again`;
   };
 
   /** Whether the main inventory could take one more of the item (the inventory screen shows free slots). */
@@ -163,8 +184,9 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
           end
         end end
         return #o > 0 and helpers.table_to_json(o) or '[]'` });
-      const groups = (JSON.parse(r.result) as { n: number; x: number; y: number }[]).filter((g) => !mapped.some((p) => dist(p, g) < 24) && dist(me, g) > 3);
-      const best = groups.map((g) => ({ g, cost: dist(me, g) + (g.n * 4 < o.count - known ? 40 : 0) })).sort((a, b) => a.cost - b.cost)[0]?.g; // a group too small for the count costs a detour
+      const groups = (JSON.parse(r.result) as { n: number; x: number; y: number }[]).filter((g) => !mapped.some((p) => dist(p, g) < 24) && dist(me, g) > 3 && safe(g, me));
+      // A group too small for the count costs a detour; one too far comes after all that are not.
+      const best = groups.map((g) => ({ g, cost: dist(me, g) + (g.n * 4 < o.count - known ? 40 : 0) + (dist(start, g) > FAR_TILES ? 1e6 : 0) })).sort((a, b) => a.cost - b.cost)[0]?.g;
       if (!best) { mapDone = true; return null; }
       const p = { x: best.x, y: best.y };
       mapped.push(p);
@@ -176,12 +198,14 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     const here = (await h.self()).position;
     if (wood && goal && (dist(here, goal) <= 3 || blocked >= 3)) goal = null;
     if (wood && !goal) goal = await treesOnMap();
+    if (wood && !goal && mapDone && left_out && used.size === 0) return NO_TREES; // the map's trees are all left out: no search on foot
     if (wood && used.size === 0 && searched >= 4 && !mapped.some((p) => p === goal)) return NO_TREES; // a whole ring of corners seen, not one tree
     if (++leg > MAX_RELOCATIONS) return used.size > 0 && wood ? 'no more trees found' : 'gave up looking for more';
     const me = (await h.self()).position;
     const a = await look();
     if (!a.ok) return a.reason;
-    let patches = wood ? [] : a.value.resources.filter((p) => p.resource === o.resource);
+    const open = <T extends { resource: string; box: Box }>(list: T[]) => list.filter((p) => p.resource === o.resource && safe(clampTo(me, p.box), me));
+    let patches = wood ? [] : open(a.value.resources);
     // Ore in view but every tile of it already given up on: nothing here can be mined.
     if (patches.some((p) => p.box.left_top.x >= a.value.rect.left_top.x && p.box.right_bottom.x <= a.value.rect.right_bottom.x
       && p.box.left_top.y >= a.value.rect.left_top.y && p.box.right_bottom.y <= a.value.rect.right_bottom.y)) return blockedReason();
@@ -191,7 +215,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
         const area = { left_top: { x: me.x - side / 2, y: me.y - side / 2 }, right_bottom: { x: me.x + side / 2, y: me.y + side / 2 } };
         const m = await h.looks.map(area, { refresh: true });
         if (!m.ok) continue; // too big for the map window: try a smaller area
-        patches = m.value.patches.filter((p) => p.resource === o.resource);
+        patches = open(m.value.patches);
         break;
       }
       if (!patches.length) return used.size > 0 ? 'patch exhausted' : `no ${o.resource} charted near here`;
@@ -204,20 +228,34 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
         const ring = Math.floor(searched / 4) + 1, s = ring * Math.max(10, half.h * 2 + 4);
         const [cx, cy] = [[1, -1], [1, 1], [-1, 1], [-1, -1]][searched++ % 4];
         goal = { x: start.x + cx * s, y: start.y + cy * s };
+        if (dist(start, goal) > FAR_TILES) return used.size > 0 ? `no more trees within ${FAR_TILES} tiles` : NO_TREES;
+        if (!safe(goal, me)) { goal = null; return null; }
       }
+      const why = mapped.some((p) => p === goal) ? await tooFar(goal) : null;
+      if (why) return why;
       target = goal;
     } else {
-      const near = goal ? null : patches.map((p) => ({ p, d: dist(me, clampTo(me, p.box)) })).sort((x, y) => x.d - y.d)[0].p;
-      if (near) target = goal = dist(me, clampTo(me, near.box)) > 1 ? clampTo(me, near.box) : near.centroid;
-      else target = goal!;
+      // Where a patch is walked to: its near edge, or its middle once there. The middle may lie beside a nest though the edge does not.
+      const near = goal ? null : patches.map((p) => { const c = clampTo(me, p.box), d = dist(me, c); return { d, to: d > 1 ? c : p.centroid }; })
+        .filter((p) => safe(p.to, me)).sort((x, y) => x.d - y.d)[0];
+      if (!goal && !near) return used.size > 0 ? 'patch exhausted' : `no ${o.resource} charted near here`;
+      target = goal = near ? near.to : goal!;
+      const why = await tooFar(target);
+      if (why) return why;
     }
-    // Walk in legs of at most 60 tiles so the clock and the surroundings are re-read on the way. After a walk that
-    // found no way (water, cliffs), the next leg turns away from the straight line, alternating sides, a little more each time.
+    // Walk in legs of at most 60 tiles so the clock and the surroundings are re-read on the way; with nests to keep off, the
+    // whole way at once, so that the walk plans round them. After a walk that found no way (water, cliffs), the next leg turns away from the straight line,
+    // alternating sides, a little more each time.
     const d = dist(me, target);
     const turn = blocked === 0 ? 0 : (blocked % 2 ? 1 : -1) * Math.ceil(blocked / 2) * 0.7;
     const heading = Math.atan2(target.y - me.y, target.x - me.x) + turn;
-    const len = Math.min(d, wood && !mapped.some((p) => p === goal) ? Math.max(8, half.w * 0.8) : 60); // a blind tree search looks again after about one screen
+    const len = Math.min(d, wood && !mapped.some((p) => p === goal) ? Math.max(8, half.w * 0.8) : o.avoid && !blocked ? d : 60); // a blind tree search looks again after about one screen
     target = { x: me.x + len * Math.cos(heading), y: me.y + len * Math.sin(heading) };
+    // A turned or shortened leg ends elsewhere than the source: that place is checked as well, and the next leg turns another way.
+    if (!safe(target, me)) {
+      if (++blocked < 6) return null;
+      return used.size > 0 ? 'patch exhausted' : `no ${o.resource} charted near here`;
+    }
     const walkStart = now();
     const w = await h.walkTo(target, 2, Math.max(1000, Math.min(left(), 40000)));
     walkedMs += now() - walkStart;
@@ -288,6 +326,8 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     reason = `could not release the keys: ${e instanceof Error ? e.message : String(e)}`;
   }
   if (wood && reason !== null && used.size === 0 && /^(timeout|gave up looking for more|nothing left to mine in view)$/.test(reason)) reason = NO_TREES;
+  // Sources near nests were all there was: that is the reason, not an empty screen or map.
+  if (left_out && !far && used.size === 0 && reason !== null && /^(no |patch exhausted|gave up|nothing left|timeout)/.test(reason) && reason !== 'no character') reason = `no ${o.resource} to gather safely near here: ${left_out}. walk_to ${o.resource} farther from the nests and call gather again, or take_from a chest that holds it`;
   if (wood && reason === NO_TREES) {
     try { const me = await h.self(); if (typeof me.tick === 'number') lastNoTrees = { tick: me.tick, position: me.position }; } catch { /* no memory of it */ }
   }

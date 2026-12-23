@@ -16,8 +16,8 @@ import type { UpkeepHands } from './upkeep.ts';
 import { blockerOf, type Blocker } from './power-feedback.ts';
 import { UPKEEP_TARGET } from './upkeep.ts';
 import type { Tracer } from './trace.ts';
-import { codedHands, gatherHands, offLimits, type GuardedHands } from './hands-guard.ts';
-import { gather as gatherRoutine } from '../../rig/src/routines/gather.ts';
+import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
+import { gatherClear } from './gather-nests.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { STOP_WORDS, rest, stopReason, type StopReason } from '../../rig/src/cancel.ts';
@@ -504,7 +504,7 @@ export function fillerHandsOf(hIn: GuardedHands): FillerHands {
       return v.researched?.includes(name) ? 'done' : v.current?.name === name ? 'current' : v.researched ? 'other' : 'unknown';
     },
     gather: async (resource, n, maxSeconds) => {
-      const r = await gatherRoutine(gatherHands(h), { resource: resource as 'coal', count: n, maxSeconds });
+      const r = await gatherClear(h, { resource: resource as 'coal', count: n, maxSeconds });
       return { gathered: r.gathered, ...(r.ok ? {} : { reason: r.reason }) };
     },
     craft: async (recipe, n) => { const r = await h.craft(recipe, n); return r.ok ? { ok: true, queued: r.queued } : { ok: false, reason: r.reason, ...('craftable' in r ? { craftable: Number(r.craftable) } : {}) }; },
