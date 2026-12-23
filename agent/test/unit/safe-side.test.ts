@@ -8,6 +8,9 @@ import type { Hands, Tool } from '../../src/tools.ts';
 type P = { x: number; y: number };
 const BLOCK = [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 4, y: 0 }];
 
+/** The magazines each turret was asked for, over all calls. */
+const given = (ran: Record<string, unknown>[]) => ran.flatMap((i) => Array<number>(1 + ((i.also as string[] | undefined)?.length ?? 0)).fill(i.count as number));
+
 /** A body at `at`, a row of turrets along y = 0, attacks seen from the north unless `foes` says otherwise. */
 function world(o: { at?: P; turrets?: P[]; foes?: P[]; alarms?: P[]; nests?: P[]; base?: P[]; bag?: number; gun?: number; walk?: (to: P) => boolean } = {}) {
   const memory = new Memory();
@@ -58,6 +61,7 @@ test('two turrets are no block; no way behind leaves the tool as before', async 
   const r = await shut.insert() as Record<string, unknown>;
   assert.equal(r.ok, true);
   assert.equal(shut.ran.length, 1);
+  assert.equal(shut.walks.length, 1);
 });
 
 test('placing the third turret, ghosts and repair at a block are done from behind too; a dry run is not', async () => {
@@ -83,7 +87,7 @@ test(`with ${OWN_MAGAZINES} magazines or fewer in gun and bag none goes into a b
 test('only what is over 20 goes in, shared over the turrets of the call', async () => {
   const w = world({ bag: 25, gun: 5 });
   const r = await w.insert({ also: ['2,0', '4,0'] }) as unknown as { note: string };
-  assert.deepEqual([w.ran[0]!.count, w.ran[0]!.also], [3, ['2,0', '4,0']]);
+  assert.deepEqual(given(w.ran), [4, 3, 3]);
   assert.match(r.note, /at most 10 given/);
   const one = world({ bag: 21 });
   await one.insert();
@@ -91,4 +95,87 @@ test('only what is over 20 goes in, shared over the turrets of the call', async 
   const rich = world({ bag: 40 });
   await rich.insert();
   assert.equal(rich.ran[0]!.count, 10);
+});
+
+/** A block of the running game: three columns of gun turrets, y 96 to 120. */
+const LIVE: P[] = [-251, -248, -244].flatMap((x) => [96, 104, 112, 120].map((y) => ({ x, y }))).slice(0, 11);
+const WEST = [{ x: -285, y: 108 }], EAST = [{ x: -210, y: 108 }];
+/** A call for every turret of the block, from the east, attacks from the west. Each tool call notes where the body stood. */
+function live(o: { bag?: number; walk?: (to: P) => boolean; count?: number } = {}) {
+  const w = world({ turrets: LIVE, foes: WEST, at: { x: -232, y: 108 }, bag: o.bag, walk: o.walk });
+  const stood: { me: P; spots: P[] }[] = [];
+  const tool = fromSafeSide({ name: 'insert_into', async run(h: Hands, i: Record<string, unknown>) {
+    w.ran.push(i);
+    const spots = [{ x: i.x as number, y: i.y as number }, ...(i.also as string[]).map((s) => ({ x: Number(s.split(',')[0]), y: Number(s.split(',')[1]) }))];
+    stood.push({ me: (await h.self()).position, spots });
+    return { ok: true, moved: spots.length * (i.count as number), turrets: spots.map((p) => ({ ...p, moved: i.count })) };
+  } } as unknown as Tool);
+  const run = () => tool.run(w.hands, { name: 'gun-turret', ...LIVE[0]!, item: 'firearm-magazine', count: o.count ?? 10, also: LIVE.slice(1).map((p) => `${p.x},${p.y}`) }, undefined as never) as Promise<Record<string, unknown>>;
+  return { ...w, stood, run };
+}
+
+test('one call for 11 turrets: each is filled from its own depth or behind, in reach', async () => {
+  const w = live({ bag: 200 });
+  const r = await w.run();
+  const all = w.stood.flatMap((s) => s.spots.map((t) => ({ t, me: s.me })));
+  assert.equal(all.length, 11);
+  assert.equal(new Set(all.map((a) => `${a.t.x},${a.t.y}`)).size, 11);
+  for (const { t, me } of all) {
+    assert.ok(me.x >= t.x, `enemy side: ${JSON.stringify({ t, me })}`);
+    assert.ok(Math.hypot(me.x - t.x, me.y - t.y) <= 8.5 && Math.abs(me.y - t.y) <= 5, `reach: ${JSON.stringify({ t, me })}`);
+  }
+  assert.ok(w.walks.length <= 4, JSON.stringify(w.walks));  assert.deepEqual([r.moved, r.requested, (r.turrets as unknown[]).length], [110, 110, 11]);
+});
+
+test('all spare magazines go out, evenly: 40 and 300 for 11 turrets', async () => {
+  for (const [bag, count, spare, low] of [[40, 10, 20, 1], [300, 50, 280, 25]] as const) {
+    const w = live({ bag, count });
+    const r = await w.run();
+    const got = given(w.ran);
+    assert.equal(got.length, Math.min(11, spare), `${bag}`);
+    assert.equal(got.reduce((a, b) => a + b, 0), spare);
+    assert.ok(got.every((c) => c === low || c === low + 1), JSON.stringify(got));
+    assert.equal(r.moved, spare);
+  }
+});
+
+test('no way behind: one walk in the call, then all in one call as before', async () => {
+  const w = live({ bag: 200, walk: () => false });
+  await w.run();
+  assert.equal(w.walks.length, 1);
+  assert.equal(w.ran.length, 1);
+  assert.equal(given(w.ran).length, 11);
+});
+
+test('newer attacks count more, old ones expire, a repeated one is refreshed', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const see = (w: ReturnType<typeof world>, foes: P[]) => noteAttackSide(w.hands.looks.memory, { tick: 100, alerts: [], enemies: foes.map((p) => ({ name: 'small-biter', kind: 'unit', count: 1, nearest: p, distance: 30 })) });
+  const stands = async (w: ReturnType<typeof world>) => { await w.tool('repair_area').run(w.hands, { x: -248, y: 108 }, undefined as never); return w.walks.at(-1); };
+  const setup = () => world({ turrets: LIVE.slice(4, 8), foes: [], at: { x: -248, y: 80 } });
+  const rows = Array.from({ length: 10 }, (_, k) => ({ x: -210, y: 80 + 4 * k }));
+
+  for (const minutes of [10, 16]) {
+    const w = setup();
+    see(w, rows);
+    t.mock.timers.tick(minutes * 60_000);
+    for (let k = 0; k < 50; k++) see(w, WEST);
+    assert.ok((await stands(w))!.x > -248, `east after ${minutes} min`);
+  }
+  const both = setup();
+  see(both, EAST);
+  t.mock.timers.tick(60_000);
+  see(both, WEST);
+  assert.equal(await stands(both), undefined, 'both sides within minutes: no side, no walk');
+
+  const again = setup();
+  see(again, EAST);
+  t.mock.timers.tick(10 * 60_000);
+  see(again, EAST);
+  t.mock.timers.tick(10 * 60_000);
+  assert.ok((await stands(again))!.x < -248, 'seen again 10 min ago: still known 20 min after the first');
+
+  const old = setup();
+  see(old, EAST);
+  t.mock.timers.tick(15 * 60_000 + 1);
+  assert.equal(await stands(old), undefined, 'forgotten after 15 min');
 });

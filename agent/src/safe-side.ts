@@ -10,25 +10,29 @@ import type { Hands, Tool, ToolResult } from './tools.ts';
 export const BLOCK_TURRETS = 3, BLOCK_TILES = 12;
 /** Magazines the body keeps in gun and bag when it works at a block. */
 export const OWN_MAGAZINES = 20;
+/** A seen enemy or alarm is forgotten this long after it was last seen (wall time, so also after a restart). */
+export const SIDE_MS = 15 * 60_000;
+// A reading counts half as much per SIDE_HALF_MS of age. A click from a stand place is safe within CLICK_X / CLICK_Y tiles (the screen) and REACH_STAND.
+const SIDE_HALF_MS = 2 * 60_000, CLICK_X = 11, CLICK_Y = 5;
 const KIND = 'attack_side', KEPT = 30, SIGHT_TILES = 100, NEAR = 4, REACH_STAND = 8.5, WALK_MAX = 250;
 const BASE = ['assembling-machine', 'furnace', 'mining-drill', 'lab', 'boiler', 'generator'];
 
-type Side = { foes: Pos[]; alarms: Pos[] };
+type Seen = Pos & { at: number };
+type Side = { foes: Seen[]; alarms: Seen[] };
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const unit = (from: Pos, to: Pos): Pos => { const d = dist(from, to) || 1; return { x: (to.x - from.x) / d, y: (to.y - from.y) / d }; };
 const mean = (p: Pos[]): Pos => ({ x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length });
 
-/** Keeps where this agent's own read showed enemies that move and damage alarms (to 4 tiles, the last KEPT of each). */
+/** Keeps where this agent's own read showed enemies that move and damage alarms (to 4 tiles, the last KEPT of each, each with when it was last seen). */
 export function noteAttackSide(memory: Memory | undefined, c: Pick<Combat, 'tick' | 'enemies' | 'alerts'>): void {
   if (!memory) return;
   const now = { tick: c.tick, wall: Date.now() };
   const old = memory.recall<Side>(KIND, 'me', now)?.value ?? { foes: [], alarms: [] };
   let changed = false;
-  const add = (list: Pos[], p: Pos): Pos[] => {
-    const at = { x: Math.round(p.x / 4) * 4, y: Math.round(p.y / 4) * 4 };
-    if (list.some((q) => q.x === at.x && q.y === at.y)) return list;
+  const add = (list: Seen[], p: Pos): Seen[] => {
+    const at = { x: Math.round(p.x / 4) * 4, y: Math.round(p.y / 4) * 4, at: now.wall };
     changed = true;
-    return [...list, at].slice(-KEPT);
+    return [...list.filter((q) => (q.x !== at.x || q.y !== at.y) && now.wall - q.at <= SIDE_MS), at].slice(-KEPT);
   };
   let { foes, alarms } = old;
   for (const e of c.enemies ?? []) if (e.kind !== 'turret' && e.kind !== 'unit-spawner') foes = add(foes, e.nearest);
@@ -36,12 +40,16 @@ export function noteAttackSide(memory: Memory | undefined, c: Pick<Combat, 'tick
   if (changed) memory.remember(KIND, 'me', { foes, alarms }, now);
 }
 
-/** The summed direction from the block to the points; undefined when there are none or they surround it. */
-function towards(block: Pos, points: Pos[]): Pos | undefined {
-  const seen = points.filter((p) => dist(p, block) > NEAR && dist(p, block) <= SIGHT_TILES).map((p) => unit(block, p));
-  if (!seen.length) return undefined;
-  const sum = { x: seen.reduce((n, u) => n + u.x, 0), y: seen.reduce((n, u) => n + u.y, 0) };
-  return Math.hypot(sum.x, sum.y) < 0.3 * seen.length ? undefined : unit({ x: 0, y: 0 }, sum);
+/** The direction from the block to the points, newer ones counting more; undefined when there are none or they surround it. */
+function towards(block: Pos, points: Seen[], wall: number): Pos | undefined {
+  let x = 0, y = 0, all = 0;
+  for (const p of points) {
+    const age = wall - p.at;
+    if (!(age <= SIDE_MS) || dist(p, block) <= NEAR || dist(p, block) > SIGHT_TILES) continue;
+    const w = 0.5 ** (age / SIDE_HALF_MS), u = unit(block, p);
+    x += w * u.x; y += w * u.y; all += w;
+  }
+  return !all || Math.hypot(x, y) < 0.3 * all ? undefined : unit({ x: 0, y: 0 }, { x, y });
 }
 
 /** The direction from the block to the side to stand on. */
@@ -50,7 +58,7 @@ async function safeDirection(h: Hands, block: Pos): Promise<Pos | undefined> {
   const side = h.looks.memory.recall<Side>(KIND, 'me', now)?.value;
   const nests = h.looks.memory.recall<{ nests?: Pos[] }>('threats', 'me', now)?.value.nests ?? [];
   const nest = [...nests].sort((a, b) => dist(a, block) - dist(b, block))[0];
-  const from = towards(block, side?.foes ?? []) ?? towards(block, side?.alarms ?? []) ?? (nest && unit(block, nest));
+  const from = towards(block, side?.foes ?? [], now.wall) ?? towards(block, side?.alarms ?? [], now.wall) ?? (nest && unit(block, nest));
   if (from) return { x: -from.x, y: -from.y };
   const base = await h.nearby(40, { center: block, types: BASE, resources: false, limit: 200 });
   return base.length && dist(mean(base.map((e) => e.position)), block) > 1 ? unit(block, mean(base.map((e) => e.position))) : undefined;
@@ -81,11 +89,41 @@ export async function standBehind(h: Hands, block: Block): Promise<boolean> {
   const rear = Math.max(0, ...turrets.map(depth));
   const me = (await h.self()).position;
   if (dist(me, anchor) > WALK_MAX || (dist(me, anchor) <= REACH_STAND && depth(me) >= Math.max(2, Math.min(rear, 4)))) return false;
-  for (const d of [Math.min(7, Math.max(4, rear + 3)), 3]) {
-    const w = await h.walkTo({ x: anchor.x + away.x * d, y: anchor.y + away.y * d }, 1);
-    if (w.ok) return true;
+  const d = Math.min(7, Math.max(4, rear + 3));
+  return (await h.walkTo({ x: anchor.x + away.x * d, y: anchor.y + away.y * d }, 1)).ok;
+}
+
+/**
+ * The next place to load from: the one that serves the most of these turrets, each in reach and none further from the enemy's side
+ * than the place. Where the body stands counts when it serves as many. Of equals the one furthest back, then the nearest.
+ */
+function loadPlace(left: Pos[], all: Pos[], away: Pos, me: Pos): { at: Pos; serves: Pos[] } {
+  const side = { x: -away.y, y: away.x };
+  const depth = (p: Pos) => p.x * away.x + p.y * away.y, across = (p: Pos) => p.x * side.x + p.y * side.y;
+  // back: how far behind the turret the place must lie. A walk may end a tile short of the place aimed at.
+  const serves = (s: Pos, back: number) => left.filter((t) => dist(s, t) <= REACH_STAND && Math.abs(s.x - t.x) <= CLICK_X && Math.abs(s.y - t.y) <= CLICK_Y && depth(s) >= depth(t) + back);
+  let best = { at: me, serves: serves(me, 0) };
+  const spots: Pos[] = [];
+  for (const d of left.flatMap((t) => [depth(t) + 2, depth(t) + 4])) {
+    for (const a of left.flatMap((t) => [-4, -2, 0, 2, 4].map((o) => across(t) + o))) {
+      const s = { x: away.x * d + side.x * a, y: away.y * d + side.y * a };
+      if (!all.some((t) => Math.abs(t.x - s.x) < 1.5 && Math.abs(t.y - s.y) < 1.5)) spots.push(s);
+    }
   }
-  return false;
+  spots.sort((a, b) => depth(b) - depth(a) || dist(a, me) - dist(b, me));
+  for (const s of spots) {
+    const c = serves(s, 1);
+    if (c.length > best.serves.length) best = { at: s, serves: c };
+  }
+  return best;
+}
+
+type Load = Pos & { count: number };
+/** The turrets of an insert_into call; undefined when "also" holds one that is badly written (the tool says so). */
+function turretsOf(i: Record<string, unknown>): Pos[] | undefined {
+  const also = (Array.isArray(i.also) ? i.also : []).map((s) => /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*(?:,\s*\d+\s*)?$/.exec(String(s)));
+  if (also.some((m) => !m)) return undefined;
+  return [{ x: Number(i.x), y: Number(i.y) }, ...also.map((m) => ({ x: Number(m![1]), y: Number(m![2]) }))];
 }
 
 /** Magazines in the bag and in the gun. */
@@ -96,15 +134,80 @@ async function magazines(h: Hands): Promise<{ bag: number; gun: number } | undef
   return { bag: count(inv.value), gun: count((await h.looks.weapons())?.ammo ?? []) };
 }
 
-/** insert_into cut to what the body can spare; a refusal when that is nothing. */
-function spareOnly(input: Record<string, unknown>, have: { bag: number; gun: number }): { refused: ToolResult } | { input: Record<string, unknown>; note?: string } {
-  const total = have.bag + have.gun, spare = total - OWN_MAGAZINES;
+/** What each turret of the call gets, cut to what the body can spare and shared evenly; a refusal when that is nothing. */
+function spareOnly(input: Record<string, unknown>, turrets: Pos[], have: { bag: number; gun: number }): { refused: ToolResult } | { loads?: Load[]; note?: string } {
+  const total = have.bag + have.gun, spare = total - OWN_MAGAZINES, n = turrets.length;
   if (spare <= 0) return { refused: { ok: false, reason: `not given: you have ${total} magazines in gun and bag and keep ${OWN_MAGAZINES} for your own gun; craft or fetch more first` } };
-  const also = Array.isArray(input.also) ? input.also : [], n = 1 + also.length;
-  const asked = typeof input.count === 'number' ? Math.min(input.count, 50) * n : 200;
-  if (spare >= asked) return { input };
-  const each = Math.min(50, Math.max(1, Math.floor(spare / n)));
-  return { input: { ...input, count: each, also: also.slice(0, spare - 1) }, note: `at most ${spare} given: you keep ${OWN_MAGAZINES} magazines for your own gun` };
+  const count = typeof input.count === 'number' ? Math.min(input.count, 50) : undefined;
+  if (spare >= (count === undefined ? 200 : count * n)) return count === undefined ? {} : { loads: turrets.map((t) => ({ ...t, count })) };
+  const give = Math.min(spare, 50 * n), each = Math.floor(give / n), more = give % n;
+  const loads = turrets.map((t, k) => ({ ...t, count: each + (k < more ? 1 : 0) })).filter((l) => l.count > 0);
+  return { loads, note: `at most ${spare} given: you keep ${OWN_MAGAZINES} magazines for your own gun` };
+}
+
+const stoodBehind = async (h: Hands, r: ToolResult): Promise<ToolResult> => ({ ...r, stood: 'behind the turrets, away from where attacks come', now_at: (await h.self()).position }) as ToolResult;
+
+/**
+ * Loads the turrets from as few places as reach them all from their own depth or behind. The place behind is tried once: when
+ * that walk fails, the rest is loaded as the tool always did it.
+ */
+async function loadFromBehind(tool: Tool, h: Hands, input: Record<string, unknown>, loads: Load[], block: Block | undefined, ctx: Parameters<Tool['run']>[2]): Promise<ToolResult> {
+  let away: Pos | undefined, walked = false;
+  let left = loads;
+  const results: ToolResult[] = [];
+  const turrets: unknown[] = [];
+  const call = async (part: Load[]) => {
+    // one count for each call: turrets that get one more than others go in a call of their own
+    for (const count of new Set(part.map((l) => l.count))) {
+      const [first, ...rest] = part.filter((l) => l.count === count);
+      const r = await tool.run(h, { ...input, x: first!.x, y: first!.y, count, also: rest.map((l) => `${l.x},${l.y}`) }, ctx);
+      results.push(r);
+      const each = (r as { turrets?: unknown[] }).turrets;
+      turrets.push(...(each ?? (r.ok && !rest.length ? [{ x: first!.x, y: first!.y, moved: r.moved }] : [])));
+      if ((r as { interrupted?: unknown }).interrupted || ctx?.signal.aborted) return false;
+    }
+    return true;
+  };
+  try {
+    if (block) away = await safeDirection(h, mean(block.turrets));
+  } catch (e) {
+    if (ctx?.signal.aborted) throw e;
+  }
+  while (left.length) {
+    let part = left;
+    if (away) {
+      try {
+        const me = (await h.self()).position;
+        const place = loadPlace(left, loads, away, me);
+        if (place.serves.length) {
+          const go = dist(place.at, me) > 0;
+          if (go && (dist(me, place.at) > WALK_MAX || !(await h.walkTo(place.at, 1)).ok)) away = undefined;
+          else {
+            walked ||= go;
+            part = left.filter((l) => place.serves.includes(l));
+          }
+        }
+      } catch (e) {
+        if (ctx?.signal.aborted) throw e;
+        away = undefined;
+      }
+    }
+    left = left.filter((l) => !part.includes(l));
+    if (!(await call(part))) break;
+  }
+  let r = results.length === 1 ? results[0]! : together(results, turrets, loads);
+  if (walked) r = await stoodBehind(h, r);
+  return r;
+}
+
+/** The answers of the calls for the parts as one. */
+function together(results: ToolResult[], turrets: unknown[], loads: Load[]): ToolResult {
+  const sum = (key: string) => results.reduce((n, r) => n + (Number((r as Record<string, unknown>)[key]) || 0), 0);
+  const stopped = results.find((r) => (r as { interrupted?: unknown }).interrupted);
+  const done = results.filter((r) => r.ok);
+  const notes = [...new Set(results.flatMap((r) => [r.note, r.ok ? undefined : r.reason]).filter(Boolean))].join('; ');
+  const base = stopped ?? (done.length ? Object.assign({}, ...done) : results[0]!);
+  return { ...base, moved: sum('moved'), requested: loads.reduce((n, l) => n + l.count, 0), turrets, ...(notes ? { note: notes } : {}) } as ToolResult;
 }
 
 /** The tool with the two rules above; a read that fails leaves the tool as it was. */
@@ -112,26 +215,34 @@ export function fromSafeSide(tool: Tool): Tool {
   return {
     ...tool,
     async run(h, input, ctx) {
-      let i = input, note: string | undefined, walked = false;
+      let i = input, note: string | undefined, walked = false, loads: Load[] | undefined, found: Block | undefined;
       try {
         const name = tool.name;
         const skip = (name === 'insert_into' && i.name !== 'gun-turret') || (name === 'place' && i.item !== 'gun-turret') || (name === 'build_ghosts' && i.dry_run === true);
         const block = skip ? undefined : await blockAt(h, { x: Number(i.x), y: Number(i.y) }, { placing: name === 'place', ghosts: name === 'build_ghosts' });
         if (block) {
-          if (name === 'insert_into' && MAGAZINES.includes(String(i.item))) {
+          const turrets = name === 'insert_into' ? turretsOf(i) : undefined;
+          if (turrets && MAGAZINES.includes(String(i.item))) {
             const have = await magazines(h);
-            const cut = have && spareOnly(i, have);
+            const cut = have && spareOnly(i, turrets, have);
             if (cut && 'refused' in cut) return cut.refused;
-            if (cut) ({ input: i, note } = cut);
+            ({ loads, note } = cut ?? {});
           }
-          walked = await standBehind(h, block);
+          // several turrets (or a share cut to one) are served place by place below
+          if (turrets && turrets.length > 1 && typeof i.count === 'number') loads ??= turrets.map((t) => ({ ...t, count: i.count as number }));
+          if (loads && loads.length === 1) {
+            i = { ...i, count: loads[0]!.count, also: [] };
+            loads = undefined;
+          }
+          if (loads) found = block;
+          else walked = await standBehind(h, block);
         }
       } catch (e) {
         if (ctx?.signal.aborted) throw e;
       }
-      const r = await tool.run(h, i, ctx);
-      if (!note && !walked) return r;
-      return { ...r, ...(note ? { note: [r.note, note].filter(Boolean).join('; ') } : {}), ...(walked ? { stood: 'behind the turrets, away from where attacks come', now_at: (await h.self()).position } : {}) } as ToolResult;
+      let r = loads ? await loadFromBehind(tool, h, i, loads, found, ctx) : await tool.run(h, i, ctx);
+      if (walked) r = await stoodBehind(h, r);
+      return note ? { ...r, note: [r.note, note].filter(Boolean).join('; ') } as ToolResult : r;
     },
   };
 }
