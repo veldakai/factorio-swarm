@@ -305,7 +305,14 @@
           "title": "An agent lays a long pipeline and joins oil machines with it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "route_pipe routine and tool, fluid connections in looks, live on rp1"
+          "note": "landed c03120c..e9aa8a8; live on rp1 passed"
+        },
+        {
+          "id": "belt-users-warning",
+          "title": "An agent hears who lives on a belt before it cuts or turns it",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "warn before a belt that feeds machines is cut, turned or joined with other items"
         }
       ]
     },

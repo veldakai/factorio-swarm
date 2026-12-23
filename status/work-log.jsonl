@@ -759,3 +759,5 @@
 {"at":"2026-12-22T23:43:13.013Z","item":"research-never-idle","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of e4fa744..eff1286 before loading main"}
 {"at":"2026-12-22T23:47:02.607Z","item":"nest-crowd","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed; 90 biters cleared 4 of 4, awaiting review"}
 {"at":"2026-12-22T23:47:24.452Z","item":"nest-crowd","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fixing crowd review findings of clear_nest: stuck, too-far cover, unloaded turrets, time limit"}
+{"at":"2026-12-22T23:58:30.229Z","item":"route-pipe","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed c03120c..e9aa8a8; live on rp1 passed"}
+{"at":"2026-12-23T00:00:34.883Z","item":"belt-users-warning","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"warn before a belt that feeds machines is cut, turned or joined with other items"}
