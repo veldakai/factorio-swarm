@@ -345,7 +345,7 @@
         {
           "id": "upkeep-near",
           "title": "Coded duties do not drag an agent across the map, and every trip leaves a trace",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "re-review of 30d75e2"
         },
@@ -383,6 +383,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "remember entity details, rebuild_losses, grouped loss list"
+        },
+        {
+          "id": "plan-feeds",
+          "title": "build_plan refuses a belt that runs into a standing belt by accident",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "build_plan refuses belts feeding a standing belt"
         }
       ]
     },

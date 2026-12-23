@@ -868,3 +868,5 @@
 {"at":"2026-12-23T02:01:28.228Z","item":"upkeep-near","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 30d75e2"}
 {"at":"2026-12-23T02:04:49.945Z","item":"team-answers","phase":"review","note":"review findings fixed and landed (7b0c0ad)"}
 {"at":"2026-12-23T02:06:01.403Z","item":"team-answers","phase":"accepted"}
+{"at":"2026-12-23T02:09:57.454Z","item":"upkeep-near","phase":"accepted"}
+{"at":"2026-12-23T02:10:12.978Z","item":"plan-feeds","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"build_plan refuses belts feeding a standing belt"}
