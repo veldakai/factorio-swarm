@@ -585,15 +585,14 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "worth of an attacked place: remember buildings reported by any agent",
-          "loadable": true,
-          "loadableAt": "fd6f9974682e993f3250f5f2736e3e9cd9ff1206"
+          "loadable": false
         },
         {
           "id": "urgent-order",
           "title": "URGENT orders keep their agent; rebuild not refused without enemies",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "urgent orders vs attack calls, rebuild refusal, back to order after fight"
+          "note": "review of landing e66b887..70fb1c3"
         },
         {
           "id": "boiler-signs",
@@ -608,6 +607,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "board CPU and message flood under attack"
+        },
+        {
+          "id": "loss-cap",
+          "title": "Loss list keeps the power plant; ghosts never reported as no loss",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "trim order for full loss list; rebuild_losses sees ghosts"
         }
       ]
     },

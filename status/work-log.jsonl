@@ -1051,3 +1051,5 @@
 {"at":"2026-12-23T06:29:39.757Z","item":"platform-build","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 6d535e3..a907382 and 96cf43d..36d2e42"}
 {"at":"2026-12-23T06:32:55.058Z","item":"boiler-signs","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"sign rules for belt-fed boilers, landing"}
 {"at":"2026-12-23T06:33:16.024Z","item":"attack-flood","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"board CPU and message flood under attack"}
+{"at":"2026-12-23T06:34:35.447Z","item":"urgent-order","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of landing e66b887..70fb1c3"}
+{"at":"2026-12-23T06:34:47.085Z","item":"loss-cap","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"trim order for full loss list; rebuild_losses sees ghosts"}
