@@ -424,7 +424,7 @@
           "title": "clear_nest finds its way and says why it could not get there",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "walk long approach in slices with looks, stuck break-off, avoid other nests"
+          "note": "review round 2: 83b22ec..6a02fcb"
         },
         {
           "id": "nest-size",
@@ -459,7 +459,7 @@
           "title": "An order counts as done only when the agent says so for that order",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "order closes only by board_done or its own task"
+          "note": "review of 8c4c088"
         },
         {
           "id": "loss-taken",
