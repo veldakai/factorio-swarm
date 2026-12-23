@@ -860,3 +860,6 @@
 {"at":"2026-12-23T01:47:38.141Z","item":"belt-junk","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 41a0df6: no false reports, split read"}
 {"at":"2026-12-23T01:52:15.613Z","item":"team-answers","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing review findings of ed43c3c: answer flooding, feed chests, wait_until filler progress, board write rate, item match"}
 {"at":"2026-12-23T01:53:26.686Z","item":"build-mine","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fix: finish an unfinished mine first; shorter look"}
+{"at":"2026-12-23T01:53:37.654Z","item":"walk-detour","phase":"review","agent":"rig-builder","model":"claude-sonnet-5-6","note":"review fixes of af2d3bb landed, awaiting review"}
+{"at":"2026-12-23T01:54:23.571Z","item":"loss-details","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"remember entity details, rebuild_losses, grouped loss list"}
+{"at":"2026-12-23T01:54:52.810Z","item":"belt-junk","phase":"accepted"}

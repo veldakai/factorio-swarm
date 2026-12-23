@@ -333,7 +333,7 @@
           "title": "Walking finds the way round lakes and buildings",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fixing review findings: walk memory refusals, fogged nests"
+          "note": "review fixes of af2d3bb landed, awaiting review"
         },
         {
           "id": "order-done",
@@ -376,6 +376,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "reproducing the standing fight"
+        },
+        {
+          "id": "loss-details",
+          "title": "What was destroyed is rebuilt as it stood, with direction, recipe and contents",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "remember entity details, rebuild_losses, grouped loss list"
         }
       ]
     },
@@ -830,7 +837,7 @@
         {
           "id": "belt-junk",
           "title": "The team finds and clears foreign items that block a belt",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "re-review 41a0df6: no false reports, split read"
         }
