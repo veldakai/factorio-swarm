@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Alert, Combat } from '../../../rig/src/combat.ts';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Board, ATTACK_TILES, ANSWER_MS, ANSWERED_MS, ATTACK_TTL_MS, UPTO_ONE, UPTO_TWO, LOST_MS, BREAK_BUILDINGS, FAR_TILES, REACH_TILES, WALK_TILES_PER_S, POSITION_FRESH_MS, buildings, RUN_TILES, POLE_TILES, SEEN_MS, FORWARD_TILES, CALL_TILES, OVER_MS, ONE_TILES, LONE_TILES } from '../../src/board.ts';
+import { Board, ATTACK_TILES, ANSWER_MS, ANSWERED_MS, ATTACK_TTL_MS, UPTO_ONE, UPTO_TWO, LOST_MS, BREAK_BUILDINGS, FAR_TILES, REACH_TILES, WALK_TILES_PER_S, POSITION_FRESH_MS, buildings, RUN_TILES, POLE_TILES, SEEN_MS, GOES_ON_MS, TIDY_TILES, FORWARD_TILES, CALL_TILES, OVER_MS, ONE_TILES, LONE_TILES } from '../../src/board.ts';
 import { fightTool } from '../../src/fight-tool.ts';
 import { attackText, attackWatch } from '../../src/fight-tool.ts';
 import { executeRun } from '../../src/run.ts';
@@ -295,14 +295,14 @@ test('a fallen turret calls two; two fallen, or many buildings within 20 s, ever
   await three(b);
   const lose = (i: number) => calls(b, 1000 + 3 * i, 'inserter', i + 1, 'entity_destroyed');
   await three(b, { juno: 1020, kit: 1060, mira: 1100 });
-  for (let i = 0; i < BREAK_BUILDINGS - 1; i++) assert.notEqual((await lose(i)).mira, 'large');
+  for (let i = 0; i < BREAK_BUILDINGS - 1; i++) assert.equal((await lose(i)).mira, 'second'); // thin place: two at once, and kit is still on the attack above
   clock.t += LOST_MS + 1;
   await three(b, { juno: 1020, kit: 1060, mira: 1100 });
   assert.notEqual((await lose(BREAK_BUILDINGS - 1)).mira, 'large', 'the earlier ones fell too long ago');
   clock.t += LOST_MS + 1;
   await three(b, { juno: 2020, kit: 2060, mira: 2100 });
   const burst = (i: number) => calls(b, 2000 + 3 * i, 'inserter', 100 + i, 'entity_destroyed');
-  for (let i = 0; i < BREAK_BUILDINGS - 1; i++) assert.notEqual((await burst(i)).mira, 'large');
+  for (let i = 0; i < BREAK_BUILDINGS - 1; i++) assert.equal((await burst(i)).mira, 'second');
   assert.equal((await burst(BREAK_BUILDINGS - 1)).mira, 'large');
 }));
 
@@ -704,4 +704,64 @@ test('after an attack one agent, the nearest, is told to refill and repair', () 
   clock.t += OVER_MS;
   const told = async (n: string, x: number) => (await b.attackCalls(n, at(x))).some((c) => c.verdict.tidy);
   assert.deepEqual([await told('kit', 90), await told('juno', 50), await told('mira', 500)], [false, true, false]);
+}));
+
+test('turrets last seen 150 s ago do not hold back the call: a machine hit, or wall damage that goes on, calls the nearest at once', () => withBoard(async (b, clock) => {
+  await stand4(b, 6);
+  clock.t += 150_000;
+  await b.standing('juno', at(ONE_TILES + 100));
+  assert.equal((await hitAt(b, 'stone-wall', 0, 0, 1)).nobody, 'held');
+  for (const ms of [5000, 5000, 5000, GOES_ON_MS - 15_001]) { clock.t += ms; assert.equal((await hitAt(b, 'stone-wall', 0, 0, 2)).nobody, 'held'); }
+  clock.t += 1;
+  await b.standing('juno', at(ONE_TILES + 100));
+  assert.equal((await hitAt(b, 'stone-wall', 0, 0, 3)).by, 'juno');
+  clock.t += ATTACK_TTL_MS;
+  await stand4(b, 6);
+  clock.t += SEEN_MS + 1;
+  await b.standing('juno', at(ONE_TILES + 100));
+  const v = await b.answerAttack('juno', { x: 0, y: 0, name: 'assembling-machine-1', tick: 4 }, HIT, at(ONE_TILES + 100));
+  assert.deepEqual([v.by, v.call, v.repair], ['juno', true, undefined]);
+}));
+
+test('refilling after an attack is offered to one near or without a task, never to a busy one far off, and interrupts nobody', () => withBoard(async (b, clock) => {
+  await stand4(b, 2);
+  await b.post('smelt');
+  await b.claimTask((await b.allTasks('juno'))[0]!.id, 'juno');
+  await b.standing('juno', at(TIDY_TILES + 1));
+  await b.answerAttack('juno', { x: 0, y: 0, name: 'wall', tick: 1 }, HIT, at(TIDY_TILES + 1));
+  clock.t += OVER_MS;
+  const offered = async (x: number) => (await b.attackCalls('juno', at(x))).some((c) => c.verdict.tidy);
+  assert.equal(await offered(TIDY_TILES + 1), false);
+  await b.standing('juno', at(TIDY_TILES));
+  const w = attackWatch(async () => combat({ position: { x: TIDY_TILES, y: 0 }, alerts: [] }), new Memory(), () => clock.t, { board: b, agent: 'juno' });
+  assert.equal(await w.wake(), false);
+  assert.equal(await w.pending(), false);
+  assert.match((await w.line())!, /is over\. When your work allows, refill/);
+}));
+
+test('a game hour with three agents and 30 waves the turrets hold: at most 2 interruptions; a breakthrough calls within 5 s', () => withBoard(async (b, clock) => {
+  const names = ['juno', 'kit', 'mira'], x = [150, 250, 350];
+  for (const n of names) { await b.post(`work of ${n}`); await b.claimTask((await b.allTasks(n)).find((t) => t.state === 'open')!.id, n); }
+  let alerts: Alert[] = [], tick = 0, woken = 0;
+  const watches = names.map((n, i) => attackWatch(async () => combat({ tick, position: { x: x[i]!, y: 0 }, alerts }), new Memory(), () => clock.t, { board: b, agent: n }));
+  const run = async (seconds: number) => {
+    let first: number | undefined;
+    for (let s = 0; s < seconds; s += 5) {
+      clock.t += 5000; tick += 300;
+      for (const w of watches) if (await w.wake()) { woken++; first ??= s + 5; await w.line(); } else await w.line();
+    }
+    return first;
+  };
+  for (let wave = 0; wave < 30; wave++) {
+    if (wave % 4 === 0) await b.turretLooks('kit', Array.from({ length: 6 }, (_, i) => ({ x: 2 * i, y: 0, ammo: 10, tick: tick + 1 })));
+    alerts = [{ type: HIT, name: 'stone-wall', x: 0, y: 0, tick: tick + 300 }];
+    await run(10);
+    alerts = [];
+    await run(110);
+  }
+  assert.ok(woken <= 2, `${woken} interruptions`);
+  clock.t += SEEN_MS;
+  woken = 0;
+  alerts = [{ type: HIT, name: 'assembling-machine-1', x: 0, y: 0, tick: tick + 300 }];
+  assert.equal(await run(5), 5);
 }));

@@ -338,7 +338,7 @@ export function armer(o: ArmOptions) {
 export function armTalk(o: { urgent: (signal?: AbortSignal, attack?: Pos) => Promise<string | undefined>; place: () => Pos | undefined; line: () => Promise<string | undefined> }) {
   let owed = false;
   return async (called: string | undefined, news: (string | undefined)[], signal?: AbortSignal): Promise<string | undefined> => {
-    if (called) owed = !/answers it\. Keep on/.test(called);
+    if (called) owed = /go and fight \(fight tool\)/i.test(called); // only the line that asks for a fight
     let got: string | undefined;
     if (owed && !news.some(Boolean)) { owed = false; got = await o.urgent(signal, o.place()); }
     return [got, await o.line()].filter(Boolean).join('\n') || undefined;

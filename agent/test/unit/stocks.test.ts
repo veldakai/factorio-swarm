@@ -229,14 +229,18 @@ test('a search that a chat line cut short does not double the wait', async () =>
 test('an order or a line of the owner comes before the fetch; the attack is fetched for at the next step', async () => {
   const calls: unknown[] = [], at = { x: 7, y: 8 };
   const talk = armTalk({ urgent: async (_s, p) => { calls.push(p); return 'fetched'; }, place: () => at, line: async () => 'stocks' });
-  assert.equal(await talk('attack', ['New first job', undefined]), 'stocks');
+  const CALL = 'ATTACK at 1, 2: go and fight (fight tool).';
+  assert.equal(await talk('Attack at 1, 2: the turrets there hold it; nobody is called. Keep on with your work.', []), 'stocks');
+  assert.equal(await talk('The attack at 1, 2 is over. When your work allows, refill the turrets there.', []), 'stocks');
+  assert.equal(calls.length, 0);
+  assert.equal(await talk(CALL, ['New first job', undefined]), 'stocks');
   assert.equal(await talk(undefined, [undefined, 'owner: come here']), 'stocks');
   assert.equal(calls.length, 0);
   assert.equal(await talk(undefined, [undefined, undefined]), 'fetched\nstocks');
   assert.deepEqual(calls, [at]);
   assert.equal(await talk(undefined, []), 'stocks'); // once for each attack
-  assert.equal(await talk('attack', []), 'fetched\nstocks');
-  await talk('attack', ['New first job']);
+  assert.equal(await talk(CALL, []), 'fetched\nstocks');
+  await talk(CALL, ['New first job']);
   await talk('b answers it. Keep on.', []);
   await talk(undefined, []);
   assert.equal(calls.length, 2);

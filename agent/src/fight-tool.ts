@@ -51,7 +51,7 @@ const sizeText = ({ enemies, buildings }: { enemies: number; buildings: number }
 /** me and v: with a board and teammates; without them the line is the one for a player alone. */
 export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: string, v?: AttackVerdict): string {
   const at = `${Math.round(a.x)}, ${Math.round(a.y)}`;
-  if (v?.tidy) return `The attack at ${at} is over and you are the nearest: refill the turrets there and repair once, then go on with your work. No chat line is wanted.`;
+  if (v?.tidy) return `The attack at ${at} is over. When your work allows, refill the turrets there and repair once; it does not come before your work. No chat line is wanted.`;
   if (v?.over) return `The attack at ${at} is over: turn back to your work. No chat line is wanted.`;
   if (v?.nobody === 'lone') return `Attack at ${at}: a lone turret, written off; nobody goes. Keep on with your work.`;
   if (v?.nobody) return `Attack at ${at}: the turrets there hold it; nobody is called. Keep on with your work.`;
@@ -144,6 +144,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     pending: async () => called(await news()),
     async wake() {
       const n = await news();
+      if (n?.v?.tidy) return false; // an offer: told at the next step, never an interruption
       if (!n?.v?.over && (!called(n) || n.a.type === 'turret_fire')) return false; // turrets at work: told in the next step, nothing is broken off
       const id = n.v?.id;
       // once per call of the board; an alert newer than the last one that woke is news too

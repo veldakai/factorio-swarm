@@ -203,8 +203,14 @@ replayed from recorded attacks, not tried in a game.
 | The answerer died, or wrote "help" or "backup" on the board | Everybody, busy or far |
 | Nobody had answered in time | The next nearest free agent, one at a time; the first stays called. One beyond 200 tiles only when none within 200 is free. A strong place with nothing destroyed: only one within 120 tiles without an order |
 
-After an attack on a place with turrets that damaged something, one agent (the nearest without
-a `NOW` order) is told to refill and repair there. No map look shows biters: whether an attack
+The turrets are not known to hold when something other than a turret or wall is hit, or
+damage still comes 20 s after the first, and no loaded turret there was seen in the last 2
+minutes. Then the nearest agent is called at once, whatever the table says above.
+
+After an attack on a place with turrets that damaged something, refilling and repairing is
+offered to one agent without a `NOW` order: one within 60 tiles or with no claimed task. It is
+read at its next step and never breaks anything off. Destroyed turrets are also rebuilt by
+the rebuild job (see [team.md](team.md)). No map look shows biters: whether an attack
 still goes on is judged from the alerts and from agents' screens.
 
 - Enemies are the most one agent's screen showed there. Radar cover is not read.
