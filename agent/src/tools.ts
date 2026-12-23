@@ -327,8 +327,9 @@ export function pipeOpening(at: { x: number; y: number }, d: (typeof DIRS)[numbe
   };
   const name = (e: PipeSeen) => `${e.position.x},${e.position.y}`;
   const p = pair(d), text = `opens to the ${d}, underground to the ${opposite(d)}, ${p ? `pairs with the one at ${name(p)}` : `no pair within ${PIPE_REACH} tiles`}`;
+  const alone = `${text}. Unless its other end is still to be built, the opening at ${at.x},${at.y} probably has to face ${opposite(d)}`;
   const back = opposite(d), bp = pair(back), bj = joins(back);
-  return !p && !joins(d) && bp && bj ? `${text}. Turned round it would pair with the one at ${name(bp)} and join the ${bj.name} at ${name(bj)}: rotate it to ${back}` : text;
+  return !p && !joins(d) && bp && bj ? `${text}. Turned round it would pair with the one at ${name(bp)} and join the ${bj.name} at ${name(bj)}: rotate it to ${back}` : p ? text : alone;
 }
 
 /** pipeOpening from what stands round it now; asked is used where the end itself is not read. Nothing when the look fails. */
@@ -350,7 +351,7 @@ function facing(type: string, n: number | undefined): { direction?: string; carr
   const d = n === undefined ? null : dirOf(n);
   if (!d) return {};
   if (type === 'inserter') return { carries: opposite(d) };
-  return ['transport-belt', 'underground-belt', 'splitter'].includes(type) ? { direction: d } : {};
+  return ['transport-belt', 'underground-belt', 'splitter', 'fluid-turret'].includes(type) ? { direction: d } : {};
 }
 
 function hoveredOut(v: Hovered): Record<string, unknown> {
@@ -437,7 +438,7 @@ const REACH_NOTE = ' The character may have moved: when it walked, the result ha
 export const lookAt: Tool = {
   name: 'look_at',
   description:
-    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, what lies on a belt there, what a drill drops on, the fluid in a pipe or tank, and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid, and pipe_tile, where a pipe joins it. ' +
+    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, what lies on a belt there, what a drill drops on, the fluid in a pipe, tank or flamethrower turret (the turret also its direction), and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid, and pipe_tile, where a pipe joins it. ' +
     'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
     'If the thing is off screen it walks within reach of it first (up to 250 tiles) and says how far it walked; no need to walk_to before. A position up to 1.5 tiles off still finds the named thing.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
     'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do.',

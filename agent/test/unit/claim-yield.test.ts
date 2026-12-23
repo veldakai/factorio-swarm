@@ -109,10 +109,11 @@ test('pipe-to-ground wording in four directions, with and without a pair, and tu
   const me = { x: 0.5, y: 0.5 };
   for (const [d, n, under, dx, dy, back] of [['north', 0, 'south', 0, 1, 8], ['east', 4, 'west', -1, 0, 12], ['south', 8, 'north', 0, -1, 0], ['west', 12, 'east', 1, 0, 4]] as const) {
     const lead = `opens to the ${d}, underground to the ${under}, `;
-    assert.equal(pipeOpening(me, d, []), lead + 'no pair within 10 tiles');
+    const alone = `${lead}no pair within 10 tiles. Unless its other end is still to be built, the opening at 0.5,0.5 probably has to face ${under}`;
+    assert.equal(pipeOpening(me, d, []), alone);
     const partner = end(0.5 + dx * 10, 0.5 + dy * 10, back);
     assert.equal(pipeOpening(me, d, [partner]), lead + `pairs with the one at ${partner.position.x},${partner.position.y}`);
-    assert.equal(pipeOpening(me, d, [end(0.5 + dx * 11, 0.5 + dy * 11, back)]), lead + 'no pair within 10 tiles');
+    assert.equal(pipeOpening(me, d, [end(0.5 + dx * 11, 0.5 + dy * 11, back)]), alone);
     // placed the wrong way: turned round it would pair with an end on the d side and join the pipe behind
     const far = end(0.5 - dx * 3, 0.5 - dy * 3, n), pipe = { name: 'pipe', position: { x: 0.5 + dx, y: 0.5 + dy } };
     assert.equal(pipeOpening(me, d, [far, pipe]), `${lead}no pair within 10 tiles. Turned round it would pair with the one at ${far.position.x},${far.position.y} and join the pipe at ${pipe.position.x},${pipe.position.y}: rotate it to ${under}`);

@@ -354,7 +354,7 @@ export type Hovered = {
   status?: string; // defines.entity_status name (the coloured line under the name)
   marked?: true; // marked for deconstruction: the red cross on it
   underground?: 'input' | 'output'; // underground belts: which end
-  direction?: number; // belts, undergrounds, splitters and inserters only: the arrows a player sees (an inserter's is the side it picks up from)
+  direction?: number; // belts, undergrounds, splitters, inserters and fluid turrets only: the arrows or the way it points, a player sees (an inserter's is the side it picks up from)
   health?: { now: number; max: number };
   amount?: number; // ore tiles
   contents?: Item[]; // chests: their items; crafting machines: "Contents" = ingredients and products together, a silo's cargo with them
@@ -370,7 +370,7 @@ export type Hovered = {
    * Nothing of the network is read: a player sees the machine's status icon and whether it is connected, not the network's production.
    */
   electric?: { connected: boolean; charge?: number };
-  fluid?: { name: string; amount: number }; // pipes, pipe-to-ground, tanks: what is in them
+  fluid?: { name: string; amount: number }; // pipes, pipe-to-ground, tanks, fluid turrets: what is in them
   /** Machines with fluid boxes: the arrows alt mode draws. pipe_tile is the middle of the tile a pipe must stand on to join. */
   fluid_connections?: { flow: string; fluid?: string; pipe_tile: Pos; joined?: string }[];
   /** Inserters: what stands where the arrows point (the tile it takes from and the one it puts into); no name means empty ground. */
@@ -508,7 +508,8 @@ elseif e.fluids_count > 0 then
   local nth = {input = 0, output = 0}
   for i = 1, e.fluids_count do
     local conns, held, counted = e.get_fluid_box_pipe_connections(i), e.get_fluid(i), false
-    for _, c in ipairs(conns) do
+    -- nil for a storage without a fluid box: a fluid turret's internal buffer
+    for _, c in ipairs(conns or {}) do
       local way = c.flow_direction
       if c.connection_type == 'normal' and c.target_position then
         if nth[way] and not counted then nth[way] = nth[way] + 1 counted = true end
@@ -519,7 +520,11 @@ elseif e.fluids_count > 0 then
     end
   end
 end
-local faces = t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' or t == 'inserter'
+-- the turret's panel shows its fluid; it lies in the pipe box and in the buffer, so the sum of both
+if t == 'fluid-turret' then
+  for n, a in pairs(e.get_fluid_contents()) do fluid = {name = n, amount = math.floor(a)} break end
+end
+local faces = t == 'fluid-turret' or t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' or t == 'inserter'
 return J{fluid = fluid, fluid_connections = ports, name = e.name, type = t, position = e.position, recipe = recipe, electric = el, direction = faces and e.direction or nil,
   status = e.status and rev(defines.entity_status, e.status) or nil,
   marked = e.to_be_deconstructed() or nil,

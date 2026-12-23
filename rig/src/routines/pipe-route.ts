@@ -42,7 +42,7 @@ for _, p in ipairs(A.own or {}) do own[p.x .. ',' .. p.y] = true end
 for _, e in ipairs(s.find_entities_filtered{area = {{x - 0.9, y - 0.9}, {x + 1.9, y + 1.9}}}) do
   if e ~= me and shown(e) and e.type ~= 'character' and not own[math.floor(e.position.x) .. ',' .. math.floor(e.position.y)] and e.fluids_count > 0 then
     for i = 1, e.fluids_count do
-      for _, c in ipairs(e.get_fluid_box_pipe_connections(i)) do
+      for _, c in ipairs(e.get_fluid_box_pipe_connections(i) or {}) do
         if c.target == me then
           local f = e.get_fluid(i)
           out[#out + 1] = {name = e.name, position = e.position, fluidbox = i, flow = c.flow_direction, fluid = f and f.name or nil}
@@ -110,7 +110,7 @@ for _, e in ipairs(P.surface.find_entities_filtered{area = {{A.x, A.y}, {A.x + A
       local f = e.get_fluid(i)
       if f and not p.fluid then p.fluid = f.name end
       local wants = boxFluid(e, i)
-      for _, c in ipairs(e.get_fluid_box_pipe_connections(i)) do
+      for _, c in ipairs(e.get_fluid_box_pipe_connections(i) or {}) do
         local t = c.target
         p.conns[#p.conns + 1] = {at = tile(c.target_position), under = c.connection_type == 'underground' or nil, fluid = wants, to = t and shown(t) and tile(t.position) or nil}
       end
