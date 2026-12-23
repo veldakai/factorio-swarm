@@ -1224,7 +1224,8 @@ stopped it sends no input again. The code is `rig/src/cancel.ts`; the loop start
 | Windows and the map are closed, the hand goes back to the bag (the only input still allowed) | 2 s |
 
 For a new routine: take `signal` as an option (a tool gets it as `ctx.signal`), check it between two units of work, use
-`rest(ms, signal)` for pauses, and return a partial result. A routine that does none of this is still safe: its next input
+`rest(ms, signal)` for pauses, and return a partial result. One that would leave a machine half set puts it back inside
+`cleanup()` and reports within the 2 s (`rig/src/item-filter.ts`). A routine that does none of this is still safe: its next input
 throws, and the model is told that part of the work may be done.
 
 Not handled: coal taken from a chest and not yet put back stays in the bag when the stop falls between the two; the result

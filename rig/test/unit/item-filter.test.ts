@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { filterText, guessCell, openedFilterText, setItemFilter, type FilterHands, type ItemRow } from '../../src/item-filter.ts';
+import { Cancelled, inCleanup, inputStop } from '../../src/cancel.ts';
 import type { OpenedFilter } from '../../src/machines.ts';
 
 const row = (n: string, go: string, o: string, shown = true): ItemRow => ({ n, g: 'group-' + go, go, so: 'a', o, shown });
@@ -11,15 +12,25 @@ const FOUND: Record<string, ItemRow[]> = {
   'iron plate': [row('iron-plate', 'c', 'b')],
   inserter: [row('inserter', 'a', 'b'), row('burner-inserter', 'a', 'a'), row('fast-inserter', 'a', 'c')],
   'solid fuel': [row('solid-fuel', 'c', 'd', false)],
+  stone: [row('stone', 'c', 'e')], wood: [row('wood', 'c', 'f')], 'iron ore': [row('iron-ore', 'c', 'g')], 'copper plate': [row('copper-plate', 'c', 'h')],
+  'bulk inserter': [row('bulk-inserter', 'a', 'd', false), row('stack-inserter', 'a', 'e')],
 };
 const GROUPS = { 'group-a': 'a', 'group-c': 'c' };
 
-type Fake = { type?: 'inserter' | 'splitter' | 'container'; filter?: Partial<OpenedFilter>; /** quality is unlocked: a cell is only selected until confirmed. */ quality?: boolean; /** Items the selection window does not show though the recipes say they are unlocked. */ missing?: string[]; throwOnType?: boolean; deaf?: boolean };
+type Fake = { type?: 'inserter' | 'splitter' | 'container'; filter?: Partial<OpenedFilter>; /** quality is unlocked: a cell is only selected until confirmed. */ quality?: boolean; /** Items the selection window does not show though the recipes say they are unlocked. */ missing?: string[]; throwOnType?: boolean; deaf?: boolean;
+  /** Once this holds the call is stopped: input throws Cancelled except in a cleanup, as the real Player's does. */ stop?: (clicks: string[], typing: boolean) => boolean; /** ... and what the last click did is not read any more. */ unread?: boolean; /** Typing takes this long after the stop. */ slowMs?: number };
 function fake(o: Fake = {}) {
   const type = o.type ?? 'inserter', max = type === 'splitter' ? 1 : 5;
   const f: OpenedFilter = { on: false, ...(type === 'inserter' ? { mode: 'whitelist' as const } : {}), slots: Array(max).fill(''), ...o.filter };
   let open = false, pick: { slot: number; text?: string; box: boolean; chosen?: string } | null = null;
   const clicks: string[] = [];
+  let stopped = false;
+  const gate = (typing = false) => {
+    stopped ||= !!o.stop?.(clicks, typing);
+    if (stopped && !inCleanup()) throw new Cancelled('alarm');
+    const c = inputStop();
+    if (c) throw c; // the time of the cleanup is over
+  };
   const cells = () => { const l = (FOUND[pick!.text ?? ''] ?? []).filter((r) => r.shown && !o.missing?.includes(r.n)).sort((a, b) => (a.o < b.o ? -1 : 1)); return pick!.text === undefined ? [row('x', 'a', 'a')] : l; };
   const set = (item: string) => { f.slots[pick!.slot] = item; if (type === 'splitter' && !f.on) { f.on = true; f.output = 'left'; } pick = null; };
   // Every control is a 10 by 10 box at its own x; the row says which window: y 0 the machine, y 100 the selection window.
@@ -53,12 +64,14 @@ function fake(o: Fake = {}) {
       const A = JSON.parse(/\[==\[(.*?)\]==\]/s.exec(q.code!)![1]);
       return { ok: true, result: JSON.stringify({ list: FOUND[A.text], groups: GROUPS, unknown: A.names.filter((n: string) => n === 'nonsense') }) };
     } },
-    closeGui: async () => { open = false; pick = null; return { ok: true }; },
-    openEntity: async () => { open = true; return { ok: true, opened: { name: type === 'container' ? 'iron-chest' : type, type, position: { x: 1, y: 2 }, inventories: {}, ...(type === 'container' ? {} : { filter: structured(f) }) } }; },
+    tap: async () => { gate(); if (pick?.box) { pick.box = false; pick.text = undefined; } else if (pick) pick = null; else open = false; },
+    closeGui: async () => { if (open) gate(); open = false; pick = null; return { ok: true }; },
+    openEntity: async () => { gate(); open = true; return { ok: true, opened: { name: type === 'container' ? 'iron-chest' : type, type, position: { x: 1, y: 2 }, inventories: {}, ...(type === 'container' ? {} : { filter: structured(f) }) } }; },
     opened: async () => (open ? { filter: structured(f) } : null),
-    until: async (read: () => Promise<unknown>, pred: (v: any) => boolean) => { const value = await read(); return { held: pred(value), value }; },
-    type: async (t: string) => { if (o.throwOnType) throw new Error('the character died'); pick!.text = t; },
+    until: async (read: () => Promise<unknown>, pred: (v: any) => boolean) => { const value = await read(); if (o.unread) gate(); return { held: pred(value), value }; },
+    type: async (t: string) => { gate(true); if (stopped && o.slowMs) await new Promise((r) => setTimeout(r, o.slowMs)); if (o.throwOnType) throw new Error('the character died'); pick!.text = t; },
     click: async (p: { x: number; y: number }, button = 1) => {
+      gate();
       const at = (n: string) => Math.abs(p.x - spots[n][0] - 5) < 5 && Math.abs(p.y - spots[n][1] - 5) < 5, i = Math.round((p.x - 105) / 10);
       if (p.y > 100) { // the selection window
         if (at('search')) { pick!.box = true; return; }
@@ -72,7 +85,7 @@ function fake(o: Fake = {}) {
       if (o.deaf) return;
       if (at('tick')) { clicks.push('tick'); f.on = !f.on; if (type === 'splitter') { f.output = f.on ? 'left' : undefined; f.slots[0] = f.on ? f.slots[0] : ''; } }
       else if (at('left') || at('right')) { const l = at('left'); clicks.push(l ? 'left' : 'right'); if (type === 'splitter') { f.on = true; f.output = l ? 'left' : 'right'; } else if (f.on) f.mode = l ? 'whitelist' : 'blacklist'; }
-      else if (i >= 0) { if (button === 3) { clicks.push('out ' + f.slots[i]); f.slots[i] = ''; } else if (type === 'splitter' || f.on) pick = { slot: i, box: false }; }
+      else if (i >= 0) { if (type === 'inserter' && !f.on) return; if (button === 3) { clicks.push('out ' + f.slots[i]); f.slots[i] = ''; } else if (type === 'splitter' || f.on) pick = { slot: i, box: false }; }
     },
   };
   return { h: h as unknown as FilterHands, f, clicks, open: () => open };
@@ -163,11 +176,65 @@ test('refusals click nothing and close the window', async () => {
 
 test('an error in the selection window, and a click that does nothing, give a reason and leave no window', async () => {
   const w = fake({ throwOnType: true });
-  assert.deepEqual(await setItemFilter(w.h, e, { items: ['coal'] }), { ok: false, reason: 'the character died', filter: 'on but empty: takes nothing' });
-  assert.equal(w.open(), false);
+  assert.deepEqual(await setItemFilter(w.h, e, { items: ['coal'] }), { ok: false, reason: 'the character died', filter: 'none' });
+  assert.deepEqual([w.f.on, w.open()], [false, false]);
   const d = fake({ deaf: true });
   assert.deepEqual(await setItemFilter(d.h, e, { items: ['coal'] }), { ok: false, reason: 'the filter box could not be ticked', filter: 'none' });
   assert.equal(d.open(), false);
+});
+
+const STOPPED = 'stopped: something needs you at once';
+test('stopped after the tick, while typing and after the first of two items: the filter is off and empty again, the window closed', async () => {
+  for (const stop of [(c: string[]) => c.includes('tick'), (_: string[], typing: boolean) => typing, (c: string[]) => c.includes('coal')]) {
+    const w = fake({ stop, quality: true });
+    assert.deepEqual(await setItemFilter(w.h, e, { items: ['coal', 'iron-plate'] }), { ok: false, reason: STOPPED, filter: 'none' });
+    assert.deepEqual([w.f.on, w.f.slots, w.open()], [false, five(), false], w.clicks.join());
+  }
+});
+
+test('stopped with an old filter on: items, mode and the side of a splitter stand as before', async () => {
+  for (const stop of [(c: string[]) => c.includes('iron-plate'), (c: string[]) => c.includes('out coal'), (c: string[]) => c.includes('right')]) {
+    const w = fake({ stop, unread: true, filter: { on: true, slots: five('coal', 'stone') } });
+    const r = await setItemFilter(w.h, e, { items: ['iron-plate', 'stone'], mode: 'blacklist' });
+    assert.deepEqual(r, { ok: false, reason: STOPPED, filter: 'takes only coal, stone' });
+    assert.deepEqual([w.f.slots, w.f.mode, w.open()], [five('coal', 'stone'), 'whitelist', false], w.clicks.join());
+  }
+  const s = fake({ type: 'splitter', filter: { on: true, output: 'right', slots: ['coal'] }, unread: true, stop: (c) => c.includes('left') });
+  assert.deepEqual(await setItemFilter(s.h, e, { items: ['iron-plate'], side: 'left' }), { ok: false, reason: STOPPED, filter: 'coal goes to the right output, all else to the left' });
+  const off = fake({ type: 'splitter', filter: { on: true, output: 'right', slots: ['coal'] }, unread: true, stop: (c) => c.includes('tick') });
+  assert.deepEqual(await setItemFilter(off.h, e, { items: [] }), { ok: false, reason: STOPPED, filter: 'coal goes to the right output, all else to the left' });
+  const none = fake({ type: 'splitter', stop: (c) => c.includes('coal') });
+  assert.deepEqual(await setItemFilter(none.h, e, { items: ['coal'], side: 'right' }), { ok: false, reason: STOPPED, filter: 'none' });
+});
+
+const OLD = ['stone', 'wood', 'iron-ore', 'copper-plate', 'iron-plate'];
+test('five old items and a locked one: the item that was put over an old one goes, the old one comes back', async () => {
+  const w = fake({ filter: { on: true, slots: [...OLD] } });
+  const r = await setItemFilter(w.h, e, { items: ['coal', 'solid-fuel'] });
+  assert.deepEqual(r, { ok: false, reason: 'solid-fuel is not in the selection window: not unlocked yet', filter: `takes only ${OLD.join(', ')}` });
+  assert.deepEqual(w.f.slots, OLD);
+});
+
+test('no time to put all back: the reason names what is missing and what is still in, and the inserter keeps a filter that takes something', async () => {
+  const w = fake({ filter: { on: true, slots: [...OLD] }, stop: (c) => c.includes('out iron-ore'), slowMs: 800 });
+  const r = await setItemFilter(w.h, e, { items: ['coal'] });
+  assert.deepEqual(r, { ok: false, reason: `${STOPPED}; not put back into the filter: stone, iron-ore; still in it: coal`, filter: 'takes only coal, wood, copper-plate, iron-plate' });
+  assert.equal(w.f.on, true);
+});
+
+test('stopped while a failed change is put back: it is put back all the same', async () => {
+  const w = fake({ filter: { on: true, slots: [...OLD] }, stop: (c) => c.includes('coal') && c.at(-1) === 'stone' });
+  await setItemFilter(w.h, e, { items: ['coal', 'solid-fuel'] });
+  assert.deepEqual([w.f.slots, w.open()], [OLD, false]);
+  const m = fake({ stop: (c) => c.includes('out coal') });
+  assert.deepEqual(await setItemFilter(m.h, e, { items: ['coal', 'solid-fuel'] }), { ok: false, reason: STOPPED, filter: 'none' });
+  assert.deepEqual([m.f.on, m.f.slots], [false, five()]);
+});
+
+test('an item that never comes and that no known recipe makes: the reason says it is probably locked', async () => {
+  const w = fake();
+  const r = await setItemFilter(w.h, e, { items: ['bulk-inserter'] });
+  assert.deepEqual(r, { ok: false, reason: 'bulk-inserter was not found in the selection window: probably not unlocked yet', filter: 'none' });
 });
 
 test('where an item is looked for: its tab among the groups unlocked, its place among the unlocked of the group', () => {

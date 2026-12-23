@@ -8,6 +8,10 @@ import * as senses from '../../src/senses.ts';
 import type { Pos } from '../../src/senses.ts';
 
 const { p, truth } = await connect();
+for (let i = 0; i < 3; i++) { try { await truth('return true'); break; } catch { await new Promise((r) => setTimeout(r, 500)); } } // the first RCON command on a fresh server can fail once
+/** A fresh map has unlocked neither long-handed inserters nor solid fuel, and the selection window shows only what is unlocked. */
+const TECHS = ['automation', 'oil-processing', 'advanced-oil-processing'];
+const had: Record<string, boolean> = await truth(`local r = {} for _, n in ipairs{'${TECHS.join("', '")}'} do local t = P.force.technologies[n] r[n] = t.researched t.researched = true end return r`);
 let places: Record<string, Pos> = {};
 /** Takes the machines of this test away again, at the end and before a new start. */
 const clear = () => truth(`for _, e in ipairs(P.surface.find_entities_filtered{position = P.position, radius = 14, force = P.force, type = {'inserter', 'splitter'}}) do e.destroy() end return 1`);
@@ -40,7 +44,7 @@ const icons = async (name: string) => {
   assert.equal(h?.name, name);
   return h!.filter && filterText(h!.type, h!.filter, true);
 };
-after(async () => { await clear().catch(() => {}); await quality(true).catch(() => {}); setTimeout(() => process.exit(), 200).unref(); });
+after(async () => { await clear().catch(() => {}); await quality(true).catch(() => {}); await truth(`for n, on in pairs(helpers.json_to_table('${JSON.stringify(had)}')) do P.force.technologies[n].researched = on end return 1`).catch(() => {}); setTimeout(() => process.exit(), 200).unref(); });
 
 for (const unlocked of [false, true]) test(`an inserter and a splitter, quality ${unlocked ? 'unlocked (its window has a confirm button)' : 'not unlocked'}`, { timeout: 180_000 }, async () => {
   await quality(unlocked);
