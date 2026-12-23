@@ -5,7 +5,7 @@ import { ANCHOR_TILES, type LossRead, type Lost, type Shown } from '../../rig/sr
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
-import { Details, factsOf, type Detail } from './details.ts';
+import { Details, factsOf, wreck, WRECK, type Detail } from './details.ts';
 
 /** A loss farther than this from everything the noting agent knows of the base does not count. */
 export const FAR_TILES = 150;
@@ -72,9 +72,6 @@ const covers = (name: string, p: Pos, l: Loss): boolean => {
 };
 /** What walks or drives, a ghost or an item lying there is no building. */
 const PASSING = /character|biter|spitter|worm|wriggler|strafer|stomper|demolisher|^car$|^tank$|spidertron|robot|ghost|item-on-ground|locomotive|wagon/;
-/** What is left of a thing: never a building. */
-const WRECK = /remnants$|corpse$/;
-const wreck = (e: { name?: string; type?: string }): boolean => e.type === 'corpse' || e.type === 'character-corpse' || WRECK.test(e.name ?? '');
 
 function close(l: Loss, why: string): void {
   l.done = true;
@@ -278,7 +275,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
  */
 export function beltDirections(lost: Loss[]): Map<Loss, number> {
   const belts = lost.filter((l) => BELT.test(l.name));
-  const ends: Shown[] = lost.flatMap((l) => l.ends ?? []).filter((e) => e.direction !== undefined && !belts.some((b) => same(b, e)));
+  const ends: Shown[] = lost.flatMap((l) => l.ends ?? []).filter((e) => e.direction !== undefined && !e.name.startsWith('pipe') && !belts.some((b) => same(b, e)));
   const out = new Map<Loss, number>(belts.flatMap((b) => (b.direction !== undefined ? [[b, b.direction]] : [])));
   const at = (p: Pos) => belts.find((b) => same(b, p));
   const ahead = (p: Pos, d: number): Pos => ({ x: p.x + STEP[d]![0], y: p.y + STEP[d]![1] });
@@ -398,7 +395,7 @@ export type Entry = { name: string; x: number; y: number; direction?: 'north' | 
 /** The build_plan entries of these losses, the loss each stands for, and the ones whose facing nobody knows (they stay open). */
 export function planOf(group: Loss[]): { entries: Entry[]; of: Loss[]; unknown: Loss[] } {
   const dirs = beltDirections(group);
-  const directed = (l: Loss) => BELT.test(l.name) || ['underground-belt', 'splitter', 'inserter', 'mining-drill'].includes(l.kind);
+  const directed = (l: Loss) => BELT.test(l.name) || ['underground-belt', 'pipe-to-ground', 'splitter', 'inserter', 'mining-drill'].includes(l.kind);
   const entries: Entry[] = [], of: Loss[] = [], unknown: Loss[] = [];
   for (const l of group) {
     const d = dirs.get(l) ?? l.direction;
@@ -411,8 +408,8 @@ export function planOf(group: Loss[]): { entries: Entry[]; of: Loss[]; unknown: 
 
 /** A part whose facing nobody knows, named with what stands beside it. */
 export const unknownLine = (l: Loss): string => {
-  const ends = (l.ends ?? []).map((e) => `${e.name} at ${e.x}, ${e.y}${e.direction === undefined ? '' : ` running ${DIRS[e.direction]}`}`);
-  return `${l.name} at ${l.x}, ${l.y} (${ends.length ? `standing beside it: ${ends.join(', ')}` : 'no belt seen standing beside it'})`;
+  const ends = (l.ends ?? []).map((e) => `${e.name} at ${e.x}, ${e.y}${e.direction === undefined ? '' : ` ${e.name === 'pipe-to-ground' ? 'opening' : 'running'} ${DIRS[e.direction]}`}`);
+  return `${l.name} at ${l.x}, ${l.y} (${ends.length ? `standing beside it: ${ends.join(', ')}` : `no ${l.name.startsWith('pipe') ? 'pipe' : 'belt'} seen standing beside it`})`;
 };
 
 /** The job as the model reads it: short, the parts themselves are rebuild_losses' business. */

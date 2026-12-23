@@ -811,6 +811,7 @@ export const rotate: Tool = changing({
     const users = BELTLIKE.test(String(i.name)) ? await tellUsers(h, ownTiles(String(i.name), pos, d).map((q) => ({ ...q, dir: d }))) : {};
     if (users.reason) return { ok: false, reason: users.reason };
     const r = BELTLIKE.test(String(i.name)) ? told(await guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.name), pos, d), act), users) : await act();
+    if (r.ok) await noteTurned(h, i.name as string, pos);
     if (!r.ok || !inserter) return withOpening(h, r, String(i.name), pos, d);
     return withEnds(h, { ok: true, carries: d }, i.name as string, pos);
   },
@@ -1857,6 +1858,21 @@ function rememberPlaced(memory: Looks['memory'] | Memory, name: string, position
   memory.remember('placed', `${name}@${position.x},${position.y}`, { name, position }, clock);
 }
 
+/** The way a thing was put or turned, noted as build_plan notes its own: a thing destroyed later is rebuilt from it. */
+function rememberFacing(memory: Looks['memory'] | Memory, e: { name?: string; position?: { x: number; y: number }; direction?: unknown; underground?: unknown }, clock: { tick: number; wall: number }): void {
+  if (!e.name || !e.position || typeof e.direction !== 'number') return;
+  memory.remember('built', `${e.position.x},${e.position.y}`, { name: e.name, position: e.position, direction: e.direction, ...(e.underground ? { underground: e.underground } : {}) }, clock);
+}
+
+/** After a turn the thing is read again; an underground belt turns its partner too, so those in reach of it are noted as well. */
+async function noteTurned(h: Parameters<Tool['run']>[0], name: string, pos: { x: number; y: number }): Promise<void> {
+  try {
+    const there = await h.nearby(name.endsWith('underground-belt') ? 11 : 0.5, { center: pos, names: [name], limit: 50 }) as unknown as Near[];
+    const clock = { tick: (await h.self()).tick, wall: Date.now() };
+    for (const e of there) rememberFacing(h.looks.memory, e, clock);
+  } catch { /* it is turned; the note is only a memory */ }
+}
+
 /** place: also remembers what it put down (kind "placed"), so the agent knows its own buildings before it has hovered them. */
 export function rememberingPlace(tool: Tool): Tool {
   return {
@@ -1865,7 +1881,11 @@ export function rememberingPlace(tool: Tool): Tool {
       const r = await tool.run(h, i, ctx);
       const e = r.ok ? (r.entity as { name?: string; position?: { x: number; y: number } } | undefined) : undefined;
       if (e?.name && e.position) {
-        try { rememberPlaced(h.looks.memory, e.name, e.position, { tick: (await h.self()).tick, wall: Date.now() }); } catch { /* the placement is done; the note is only a memory */ }
+        try {
+          const clock = { tick: (await h.self()).tick, wall: Date.now() };
+          rememberPlaced(h.looks.memory, e.name, e.position, clock);
+          rememberFacing(h.looks.memory, e, clock);
+        } catch { /* the placement is done; the note is only a memory */ }
       }
       return r;
     },

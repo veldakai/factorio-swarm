@@ -13,7 +13,7 @@ export const ANCHOR_TILES = 40;
 /** A thing as the screen (or its alert and ghost) shows it. direction: the game's 0, 4, 8, 12. */
 export type Shown = Pos & { name: string; direction?: number; recipe?: string; underground?: 'input' | 'output' };
 export type Lost = Shown & { kind: string; tick: number };
-/** A place asked about that is on screen: whether that thing stands there, and the belts beside it. */
+/** A place asked about that is on screen: whether that thing stands there, and the belts (of a pipe: the pipes) beside it. */
 export type Place = Pos & { name: string; stands: boolean; /** Another building stands there now. */ taken?: boolean; /** An own building on screen within ANCHOR_TILES, not defence and not a pole. */ anchor?: Shown; ends: Shown[] };
 export type LossRead = { tick: number; position: Pos; lost: Lost[]; /** Under attack or enemies on screen. */ hot: Pos[]; places: Place[] };
 
@@ -58,7 +58,7 @@ for _, e in ipairs(surf.find_entities_filtered{area = {{o.x - hw, o.y - hh}, {o.
   local p = e.position
   if #out.hot < 80 and seen(p.x, p.y) then out.hot[#out.hot+1] = {x = p.x, y = p.y} end
 end
-local loose = {['entity-ghost'] = true, ['tile-ghost'] = true, character = true, car = true, ['spider-vehicle'] = true, ['combat-robot'] = true, ['construction-robot'] = true, ['logistic-robot'] = true, ['item-entity'] = true}
+local loose = {['entity-ghost'] = true, ['tile-ghost'] = true, character = true, car = true, ['spider-vehicle'] = true, ['combat-robot'] = true, ['construction-robot'] = true, ['logistic-robot'] = true, ['item-entity'] = true, corpse = true, ['character-corpse'] = true, unit = true, ['spider-unit'] = true, ['segmented-unit'] = true, segment = true}
 local anchors = {}
 for _, e in ipairs(surf.find_entities_filtered{area = {{o.x - hw, o.y - hh}, {o.x + hw, o.y + hh}}, force = P.force, type = {'mining-drill', 'furnace', 'assembling-machine', 'boiler', 'generator', 'offshore-pump', 'pump', 'lab', 'container', 'logistic-container', 'radar', 'solar-panel', 'accumulator', 'rocket-silo', 'transport-belt', 'underground-belt', 'splitter', 'inserter'}}) do
   local p = e.position
@@ -72,9 +72,12 @@ for _, w in ipairs(A.places) do
         if not loose[e.type] then r.taken = true end
       end
     end
+    local beside = string.sub(w.name, 1, 4) == 'pipe' and {'pipe', 'pipe-to-ground'} or {'transport-belt', 'underground-belt', 'splitter'}
     for _, d in ipairs({{0, -1}, {1, 0}, {0, 1}, {-1, 0}}) do
-      for _, e in ipairs(surf.find_entities_filtered{position = {w.x + d[1], w.y + d[2]}, type = {'transport-belt', 'underground-belt', 'splitter'}, force = P.force}) do
-        r.ends[#r.ends+1] = facts(e, {name = e.name, x = e.position.x, y = e.position.y})
+      for _, e in ipairs(surf.find_entities_filtered{position = {w.x + d[1], w.y + d[2]}, type = beside, force = P.force}) do
+        local f = facts(e, {name = e.name, x = e.position.x, y = e.position.y})
+        if e.type == 'pipe' then f.direction = nil end
+        r.ends[#r.ends+1] = f
       end
     end
     for _, a in ipairs(anchors) do

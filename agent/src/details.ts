@@ -44,7 +44,11 @@ export function unpack(p: Packed): Map<string, Detail> {
   }));
 }
 
-const BUILT = /belt|splitter|inserter|assembling-machine|furnace|drill|boiler|engine|pump|refinery|chemical-plant|chest|lab$/;
+/** What is left of a destroyed thing: never a building, and it says nothing of the thing that stood there. */
+export const WRECK = /remnants$|corpse$/;
+export const wreck = (e: { name?: string; type?: string }): boolean => e.type === 'corpse' || e.type === 'character-corpse' || WRECK.test(e.name ?? '');
+
+const BUILT = /belt|pipe-to-ground|splitter|inserter|assembling-machine|furnace|drill|boiler|engine|pump|refinery|chemical-plant|chest|lab$/;
 /** Which goes first when the store is full: what says nothing a rebuild needs, then plain belts, then the rest; a recipe goes last. */
 function worth(d: Detail): number {
   if (d.recipe) return 3;
@@ -52,7 +56,7 @@ function worth(d: Detail): number {
   return /transport-belt$/.test(d.name) ? 1 : 2;
 }
 const key = (p: Pos) => `${p.x},${p.y}`;
-type Seen = { name?: string; position?: Pos; direction?: number; recipe?: string; underground?: 'input' | 'output' };
+type Seen = { name?: string; type?: string; position?: Pos; direction?: number; recipe?: string; underground?: 'input' | 'output' };
 
 /** Every entity fact in this agent's memory, oldest first. */
 export function factsOf(memory: Memory): (Detail & Pos)[] {
@@ -61,7 +65,7 @@ export function factsOf(memory: Memory): (Detail & Pos)[] {
   for (const kind of ['around', 'at', 'built', 'recipe']) for (const k of memory.keys(kind)) {
     const f = memory.recall<Seen & { entities?: Seen[] }>(kind, k, zero)!;
     for (const e of kind === 'around' ? f.value?.entities ?? [] : [f.value]) {
-      if (!e?.name || !e.position || !BUILT.test(e.name)) continue;
+      if (!e?.name || !e.position || !BUILT.test(e.name) || wreck(e)) continue;
       out.push({ name: e.name, x: e.position.x, y: e.position.y, tick: f.tick,
         ...(typeof e.direction === 'number' ? { direction: e.direction } : {}), ...(e.recipe ? { recipe: e.recipe } : {}), ...(e.underground ? { underground: e.underground } : {}) });
     }
