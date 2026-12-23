@@ -72,19 +72,20 @@ test('queue cell centres from the measured table', () => {
 });
 
 /** The research screen of the measured table with a force behind it: clicks and drags change the queue as the game does. */
-function fakeScreen(pre: Record<string, string[]>, start: string[] = [], opts: { packs?: Record<string, string[]>; onStart?: (queue: string[]) => void } = {}) {
+function fakeScreen(pre: Record<string, string[]>, start: string[] = [], opts: { packs?: Record<string, string[]>; onStart?: (queue: string[]) => void; /** Technologies with endless levels: the screen lists them without the number. */ endless?: string[] } = {}) {
   const queue = [...start];
   const l = RESEARCH_LAYOUTS['1280x720@1.25']!;
   let open = false, typed = '', selected = '', held = -1, mouse = { x: 0, y: 0 };
   const at = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) < 3;
   const way = (n: string, out: string[] = []): string[] => { for (const q of pre[n]!) way(q, out); if (!out.includes(n)) out.push(n); return out; };
-  const hits = () => Object.keys(pre).filter((n) => n.replace(/-/g, ' ').includes(typed));
+  const shown = (n: string) => (opts.endless?.includes(n) ? n.replace(/-\d+$/, '') : n).replace(/-/g, ' ');
+  const hits = () => Object.keys(pre).filter((n) => shown(n).includes(typed));
   const answer = (code: string) => {
     const a = JSON.parse(/json_to_table\(\[==\[(.*?)\]==\]\)/.exec(code)![1]!);
     const state = { current: queue[0] ? { name: queue[0], progress: 0 } : undefined, queue: [...queue] };
     if (!code.includes('candidates')) return state;
     if (!pre[a.name]) return { known: false, ...state };
-    return { known: true, researched: false, enabled: true, trigger: '\0', candidates: hits().length || 1, chain: way(a.name).map((name) => ({ name, enabled: true, packs: opts.packs?.[name] })), ...state };
+    return { known: true, researched: false, enabled: true, trigger: '\0', candidates: hits().length || 1, typed: opts.endless?.includes(a.name) ? a.text.replace(/ \d+$/, '') : a.text, chain: way(a.name).map((name) => ({ name, enabled: true, packs: opts.packs?.[name] })), ...state };
   };
   const p = {
     name: 'x', window: { w: 1280, h: 720, pxPerPt: 2 },
@@ -164,16 +165,34 @@ test('a restart with no remembered packs and an empty production window refuses 
   assert.deepEqual(f.queue, ['lamp']);
 });
 
-test('a full queue: of a chain that does not fit, the first steps are queued and nothing is pushed out, also with first', async () => {
+test('a technology with endless levels is searched without its number, which the screen does not list', async () => {
+  const f = fakeScreen({ 'mining-productivity-3': [] }, [], { endless: ['mining-productivity-3'] });
+  const r = await startResearchAll(f.p, ['mining-productivity-3']);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(f.queue, ['mining-productivity-3']);
+});
+
+test('first on a full queue: the last entries that are not on the way go out and are named', async () => {
+  const six = ['laser', 'inserter', 'lamp', 'radar', 'wall', 'gate'];
+  const f = fakeScreen(SILO, [...six, 'turret']);
+  const r = await startResearchAll(f.p, ['bravo'], { first: true });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(r.removed, ['turret', 'gate']);
+  assert.deepEqual(f.queue, ['alpha', 'bravo', 'laser', 'inserter', 'lamp', 'radar', 'wall']);
+  // the last entry is on the way: it stays, the one before it goes
+  const g = fakeScreen(SILO, [...six, 'alpha']);
+  const s = await startResearchAll(g.p, ['bravo'], { first: true });
+  assert.ok(s.ok, JSON.stringify(s));
+  assert.deepEqual(s.removed, ['gate']);
+  assert.deepEqual(g.queue, ['alpha', 'bravo', 'laser', 'inserter', 'lamp', 'radar', 'wall']);
+});
+
+test('a full queue: of a chain that does not fit, the first steps are queued and without first nothing is pushed out', async () => {
   const six = ['laser', 'inserter', 'lamp', 'radar', 'wall', 'gate'];
   const f = fakeScreen(SILO, six);
   const r = await startResearchAll(f.p, ['carol']);
   assert.ok(!r.ok && r.reason === 'research queue is full (7), did not fit: bravo, carol', JSON.stringify(r));
   assert.deepEqual(f.queue, [...six, 'alpha']);
-  const g = fakeScreen(SILO, [...six, 'turret']);
-  const s = await startResearchAll(g.p, ['bravo'], { first: true });
-  assert.ok(!s.ok && s.reason === 'research queue is full (7), did not fit: alpha, bravo', JSON.stringify(s));
-  assert.deepEqual(g.queue, [...six, 'turret']);
 });
 
 test('a pack nobody makes anywhere on the way: the whole chain is refused, other names are still queued', async () => {

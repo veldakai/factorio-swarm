@@ -145,12 +145,15 @@ for _, o in ipairs(chain(t)) do
   for _, i in ipairs(o.research_unit_ingredients) do packs[#packs+1] = i.name end
   way[#way+1] = {name = o.name, trigger = trigger(o), enabled = o.enabled, packs = packs}
 end
+-- A technology with endless levels is listed once, with its levels on the icon: the screen's search does not find it by a number.
+local typed = A.text
+if t.prototype.max_level > t.prototype.level then typed = (typed:gsub(' %d+$', '')) end
 local cands = 0
 for n, o in pairs(f.technologies) do
-  if o.enabled and not o.researched and not trigger(o) and words(n):find(A.text, 1, true) then cands = cands + 1 end
+  if o.enabled and not o.researched and not trigger(o) and words(n):find(typed, 1, true) then cands = cands + 1 end
 end
 return J{known = true, researched = t.researched, enabled = t.enabled, chain = way, trigger = trigger(t) or '\\0',
-  queue = q, current = cur, candidates = cands}`;
+  queue = q, current = cur, candidates = cands, typed = typed}`;
 
 const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const nul = <T>(v: T | undefined): T | null => (v === undefined ? null : v);
@@ -172,7 +175,7 @@ export async function researchGlance(p: Pick<Player, 'bridge' | 'name'>): Promis
   return { current: nul(r.current), queue: arr<string>(r.queue) };
 }
 
-type TechState = { known: boolean; researched?: boolean; enabled?: boolean; /** Unresearched technologies on the way, in order, this one last. */ chain?: { name: string; trigger?: string; enabled: boolean; packs?: string[] }[]; trigger?: string; queue: string[]; current: ResearchView['current']; candidates?: number };
+type TechState = { known: boolean; researched?: boolean; enabled?: boolean; /** Unresearched technologies on the way, in order, this one last. */ chain?: { name: string; trigger?: string; enabled: boolean; packs?: string[] }[]; trigger?: string; queue: string[]; current: ResearchView['current']; candidates?: number; /** What to type to find it: the name without its level number when its levels are endless. */ typed?: string };
 export async function techState(p: Player, name: string, text = searchText(name)): Promise<TechState> {
   const r = await query(p.bridge, TECH, { player: p.name, name, text, shown: TECH_SHOWN_NAMES });
   return { ...r, queue: arr<string>(r.queue), chain: arr<NonNullable<TechState['chain']>[number]>(r.chain), current: nul(r.current), trigger: r.trigger === '\0' ? undefined : r.trigger };
@@ -286,7 +289,7 @@ export async function lookResearchScreen(p: Player, goal?: string): Promise<Resu
     if (scr) {
       searchAt = centre(scr.search);
       await p.click(searchAt); await sleep(250);
-      await p.type(searchText(goal!)); await sleep(450);
+      await p.type((await techState(p, goal!)).typed ?? searchText(goal!)); await sleep(450);
       const found = (await onScreen(p))?.results[0];
       if (found) { await p.click(centre(found)); await sleep(300); }
     }
@@ -375,7 +378,8 @@ async function queueOne(p: Player, name: string, text: string, ctx: Visit): Prom
   const scr0 = widgets ? await onScreen(p) : null;
   const search = scr0 ? centre(scr0.search) : l!.search;
   await p.click(search); ctx.searchAt = search; await sleep(250);
-  await p.type(text); await sleep(450);
+  const typed = s.typed ?? text;
+  await p.type(typed); await sleep(450);
   const tries = Math.min(Math.max(s.candidates ?? 1, 1), 6); // unresearched technologies whose name contains this one: the first may be another
   for (let k = 0; k < tries; k++) {
     const scr = widgets ? await onScreen(p) : null;
@@ -391,7 +395,7 @@ async function queueOne(p: Player, name: string, text: string, ctx: Visit): Prom
     if (r.held) return { ok: true, current: r.value.current, queue: r.value.queue, attempts: k + 1, layout: method };
     // Another technology may have been queued by mistake: take it out again with its cross. Only a new entry that the
     // search text lists can be what was clicked; anything else in the queue is somebody else's.
-    for (const wrong of r.value.queue.filter((n) => !before.includes(n) && searchText(n).includes(text))) {
+    for (const wrong of r.value.queue.filter((n) => !before.includes(n) && searchText(n).includes(typed))) {
       const out = await crossOut(p, ctx, wrong);
       if (!out.gone) return { ok: false, reason: `could not take ${wrong} out of the queue again`, queue: out.queue };
     }
@@ -434,14 +438,15 @@ export type Queued = {
   /** Names this call added to the queue (also prerequisites it brought along), and those that stood in it already. */
   queued: string[]; already: string[];
   attempts?: number; layout?: 'widget' | 'table'; fallback?: string;
+  /** With first on a full queue: the last entries, taken out to make room. */ removed?: string[];
 };
 
 /**
  * Starts technologies, or adds them to the queue, in one visit to the screen: T, then for each one search
  * its name, click the result, click Start research. A technology's unresearched prerequisites that are not
  * queued yet are queued before it. What a name needs (its chain) is decided before the first click: of a chain
- * that does not fit, the first prerequisites that do are queued and the rest is named; no queue entry is ever
- * taken out to make room. Everything is read with the screen open and verified by the force's
+ * that does not fit, the first prerequisites that do are queued and the rest is named. Only with first are
+ * queue entries that are not on the way taken out, from the end, to make room (`removed`). Everything is read with the screen open and verified by the force's
  * research queue containing it. A name fails with a reason when it is unknown, researched, researched by an
  * action (craft, build) instead of labs, or needs such a one, or when its chain does not fit whole; the
  * others are still queued. With first, the accepted technologies and what they need are then dragged to the
@@ -459,8 +464,8 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
   if (!l && !ctx.widgets) return { ok: false, reason: `no research screen layout for ${key}` };
   if (ctx.fallback) noteFallback('research', ctx.fallback);
   // A technology whose science pack nobody makes would stand the labs still: looked up before anything is queued.
-  const needs = new Set<string>();
-  for (const name of new Set(names)) for (const c of (await techState(p, name, opts.search ?? searchText(name))).chain!) for (const x of arr<string>(c.packs)) needs.add(x);
+  const needs = new Set<string>(), onTheWay = new Set<string>();
+  for (const name of new Set(names)) for (const c of (await techState(p, name, opts.search ?? searchText(name))).chain!) { onTheWay.add(c.name); for (const x of arr<string>(c.packs)) needs.add(x); }
   let made: Set<string> | undefined;
   if (needs.size) {
     const seen = await (opts.made ? opts.made(p) : packsAvailable(windowLook(p)));
@@ -482,7 +487,8 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
     // What each name needs, itself last; a name that cannot be queued is left out with its reason.
     const wanted: string[] = [];
     const { queue: standing } = await researchGlance(p);
-    let room = QUEUE_MAX - standing.length;
+    // With first, the entries that are not on the way make room, from the end of the queue.
+    let room = QUEUE_MAX - (opts.first ? standing.filter((n) => onTheWay.has(n)) : standing).length;
     for (const name of new Set(names)) {
       const s = await techState(p, name, opts.search ?? searchText(name));
       const why = (r: string) => failed.push(names.length > 1 ? `${name}: ${r}` : r);
@@ -505,6 +511,15 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
     for (const name of wanted) {
       if ((await researchGlance(p)).queue.includes(name)) continue;
       await clearSearch();
+      if (opts.first) {
+        const { queue } = await researchGlance(p);
+        // The last one that is not on the way: nothing behind it needs it (the game would take that out too). Its progress is kept.
+        const last = queue.length >= QUEUE_MAX ? queue.findLast((n) => !onTheWay.has(n)) : undefined;
+        if (last) {
+          const gone = await crossOut(p, ctx, last);
+          if (gone.gone) (out.removed ??= []).push(last);
+        }
+      }
       const r = await queueOne(p, name, (names.length === 1 && name === names[0] ? opts.search : undefined) ?? searchText(name), ctx);
       if (!r.ok) { failed.push(wanted.length > 1 ? `${name}: ${r.reason}` : r.reason); continue; }
       (r.already ? out.already : out.queued).push(name);
