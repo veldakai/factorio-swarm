@@ -289,6 +289,50 @@ export const lookAround: Tool = {
   },
 };
 
+const PIPE_REACH = 10;
+const PIPE_STEP = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as const;
+/** What a pipe end can join on its open side. */
+const FLUID = ['pipe', 'pipe-to-ground', 'boiler', 'steam-engine', 'offshore-pump', 'pump', 'pumpjack', 'oil-refinery', 'chemical-plant', 'storage-tank', 'assembling-machine-2', 'assembling-machine-3'];
+type PipeSeen = { name: string; position: { x: number; y: number }; direction?: number; box?: { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } } };
+
+/** Where a pipe-to-ground facing d opens, what it pairs with, and, when it does neither that nor joins, whether turned round it would do both. */
+export function pipeOpening(at: { x: number; y: number }, d: (typeof DIRS)[number], seen: PipeSeen[]): string {
+  const tile = (way: (typeof DIRS)[number], k: number) => ({ x: at.x + PIPE_STEP[way][0] * k, y: at.y + PIPE_STEP[way][1] * k });
+  const on = (e: PipeSeen, p: { x: number; y: number }) => Math.hypot(e.position.x - p.x, e.position.y - p.y) < 0.5;
+  const faces = (e: PipeSeen) => (e.direction === undefined ? null : dirOf(e.direction));
+  // the partner of an end facing f lies behind it and faces the other way
+  const pair = (f: (typeof DIRS)[number]) => {
+    for (let k = 1; k <= PIPE_REACH; k++) {
+      const e = seen.find((q) => q.name === 'pipe-to-ground' && on(q, tile(opposite(f), k)) && faces(q) === opposite(f));
+      if (e) return e;
+    }
+    return undefined;
+  };
+  const joins = (f: (typeof DIRS)[number]) => {
+    const p = tile(f, 1);
+    return seen.find((e) => (e.name === 'pipe-to-ground' ? on(e, p) && faces(e) === opposite(f)
+      : e.name === 'pipe' || !e.box ? on(e, p) : p.x > e.box.left_top.x && p.x < e.box.right_bottom.x && p.y > e.box.left_top.y && p.y < e.box.right_bottom.y));
+  };
+  const name = (e: PipeSeen) => `${e.position.x},${e.position.y}`;
+  const p = pair(d), text = `opens to the ${d}, underground to the ${opposite(d)}, ${p ? `pairs with the one at ${name(p)}` : `no pair within ${PIPE_REACH} tiles`}`;
+  const back = opposite(d), bp = pair(back), bj = joins(back);
+  return !p && !joins(d) && bp && bj ? `${text}. Turned round it would pair with the one at ${name(bp)} and join the ${bj.name} at ${name(bj)}: rotate it to ${back}` : text;
+}
+
+/** pipeOpening from what stands round it now; asked is used where the end itself is not read. Nothing when the look fails. */
+async function openingAt(h: Hands, at: { x: number; y: number }, asked?: (typeof DIRS)[number]): Promise<string | undefined> {
+  try {
+    const seen = await h.nearby(PIPE_REACH + 3, { center: at, names: FLUID, limit: 200 }) as unknown as PipeSeen[];
+    const own = seen.find((e) => e.name === 'pipe-to-ground' && Math.hypot(e.position.x - at.x, e.position.y - at.y) < 0.5);
+    const d = own?.direction === undefined ? asked : dirOf(own.direction);
+    return d ? pipeOpening(own?.position ?? at, d, seen) : undefined;
+  } catch { return undefined; }
+}
+async function withOpening(h: Hands, r: ToolResult, item: string, at: { x: number; y: number }, asked?: (typeof DIRS)[number]): Promise<ToolResult> {
+  const opening = item === 'pipe-to-ground' && r.ok ? await openingAt(h, at, asked) : undefined;
+  return opening ? { ...r, opening } : r;
+}
+
 /** The way a belt, underground or splitter runs, or an inserter carries (the game counts an inserter's direction as the side it picks up from). */
 function facing(type: string, n: number | undefined): { direction?: string; carries?: string } {
   const d = n === undefined ? null : dirOf(n);
@@ -718,7 +762,7 @@ export const place: Tool = changing({
   description:
     'Build an item from your inventory at a world position: walks into reach, picks the item, closes windows and clicks the spot. ' +
     'Things that face a way take "direction": a belt carries items that way, a mining drill drops on that side, an inserter picks up from that side ' +
-    '(and drops on the opposite one), a boiler puts its steam out that side. Leave it out for things that do not turn. The result says which way it ended up facing. ' +
+    '(and drops on the opposite one), a boiler puts its steam out that side, a pipe-to-ground opens on that side and runs underground the other way (the result says so and what it pairs with). Leave it out for things that do not turn. The result says which way it ended up facing. ' +
     'Returns the new entity once it is visible there; a mining drill also says where it drops ("drops_at": the tile a chest or furnace goes on). If your own character stands on the spot it steps aside and builds. ' +
     'Fails with "item cannot be placed", "not in inventory" or "not placed: blocked by NAME at X, Y" (another player\'s character, a building, a tree); items lying on the ground do not block. ' +
     'A machine that needs electricity (assembling machine, inserter, drill, lab) is hovered afterwards: with no power the first field "power" says why and what to do (the nearest pole and a spot for a new one).',
@@ -728,7 +772,7 @@ export const place: Tool = changing({
     if (off) return { ok: false, reason: off };
     const pos = { x: i.x as number, y: i.y as number };
     const act = () => placeMakingRoom(h, i.item as string, pos, i.direction as (typeof DIRS)[number] | undefined);
-    if (!BELTLIKE.test(String(i.item))) return act();
+    if (!BELTLIKE.test(String(i.item))) return withOpening(h, await act(), String(i.item), pos, (i.direction ?? 'north') as (typeof DIRS)[number]);
     const dir = i.direction as BeltChange['dir'] | undefined;
     const users = dir ? await tellUsers(h, ownTiles(String(i.item), pos, dir).map((q) => ({ ...q, dir }))) : {};
     if (users.reason) return { ok: false, reason: users.reason };
@@ -740,7 +784,7 @@ export const rotate: Tool = changing({
   name: 'rotate',
   description:
     'Turn a building so that it faces a direction (hovers it and presses R until it does). Walks within reach first when farther (up to 250 tiles). ' +
-    'Use it to fix a belt, inserter or drill that was placed facing the wrong way. For an inserter the direction is the way the item is carried, as in place_inserter. Fails with "cannot be rotated", "out of reach" or "did not turn (blocked by a neighbour?)". Before a belt that machines live on is turned, or faced into a line with other items, it says so; the same call again acts.',
+    'Use it to fix a belt, inserter or drill that was placed facing the wrong way. For an inserter the direction is the way the item is carried, as in place_inserter; for a pipe-to-ground it is the side it opens to. Fails with "cannot be rotated", "out of reach" or "did not turn (blocked by a neighbour?)". Before a belt that machines live on is turned, or faced into a line with other items, it says so; the same call again acts.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y, direction }),
   run: async (h, i) => {
     const d = i.direction as (typeof DIRS)[number];
@@ -756,7 +800,7 @@ export const rotate: Tool = changing({
     const users = BELTLIKE.test(String(i.name)) ? await tellUsers(h, ownTiles(String(i.name), pos, d).map((q) => ({ ...q, dir: d }))) : {};
     if (users.reason) return { ok: false, reason: users.reason };
     const r = BELTLIKE.test(String(i.name)) ? told(await guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.name), pos, d), act), users) : await act();
-    if (!r.ok || !inserter) return r;
+    if (!r.ok || !inserter) return withOpening(h, r, String(i.name), pos, d);
     return withEnds(h, { ok: true, carries: d }, i.name as string, pos);
   },
 }, ['around', 'at']); // nothing enters or leaves the inventory by turning
@@ -988,6 +1032,11 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
         for (const e of r.placed) rememberPlaced(h.looks.memory, e.name, e.position, clock);
       } catch { /* they stand; the note is only a memory */ }
     }
+    const openings: string[] = [];
+    if (i.dry_run !== true) for (const e of [...r.placed, ...r.rotated].filter((e) => e.name === 'pipe-to-ground').slice(0, MAX_LISTED)) {
+      const said = await openingAt(h, e.position);
+      if (said) openings.push(`${e.position.x},${e.position.y} ${said}`);
+    }
     const names = (l: Standing[]) => countBy(l, (e) => e.name).counts;
     const loose = i.dry_run === true || !(r.placed.length || r.already.length) ? undefined
       : await emptyEnds(h, (planEntries(i) as PlanEntry[]).filter((e) => /inserter$/.test(e.name)).map((e) => ({ name: e.name, x: Math.floor(e.x + (i.anchor_x as number)) + 0.5, y: Math.floor(e.y + (i.anchor_y as number)) + 0.5 })), ctx?.signal);
@@ -995,7 +1044,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     const some = (o: Record<string, number>) => Object.keys(o).length > 0;
     return {
       ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}), placed: names(r.placed), already_there: r.already.length,
-      ...(loose ? { inserter_ends: loose } : {}),
+      ...(loose ? { inserter_ends: loose } : {}), ...(openings.length ? { openings } : {}),
       ...(r.rotated.length ? { turned: names(r.rotated) } : {}), ...(some(r.clear) ? { [r.started ? 'cleared' : 'would_clear']: r.clear } : {}),
       ...(list.length ? { failed: list.map((f) => ({ name: f.name, at: pos1(f.position), reason: f.reason })) } : {}), ...(omitted ? { failed_not_listed: omitted } : {}),
       ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}), ...(r.warnings ? { warnings: r.warnings } : {}), ...(r.side_feeds ? { side_feeds: r.side_feeds } : {}), ...(r.fed_by ? { fed_by: r.fed_by } : {}), ...(r.moved ? { moved: r.moved.map((m) => ({ name: m.name, asked: pos1(m.asked), at: pos1(m.at) })) } : {}),

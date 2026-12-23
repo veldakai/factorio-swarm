@@ -129,6 +129,7 @@ export function guardTools(reg: ToolRegistry, board: Board, agent: string): Tool
         if (eff === 'read' || eff === 'global') return tool.run(h, i);
         const f = await footprint(eff, tool, h, i);
         if ('reason' in f) return { ok: false, reason: f.reason, refused: true };
+        await board.worked(agent, f.rects); // the owner at work inside its own claim keeps it
         if (JUDGED_BELOW.has(tool.name) && (h as { spots?: unknown }).spots) return tool.run(h, i); // the hands under check the claims, with the help rules
         const c0 = f.rects[0];
         const key = c0 ? `${tool.name}@${Math.round((c0.x1 + c0.x2))},${Math.round((c0.y1 + c0.y2))}` : '';
@@ -282,7 +283,7 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
       name: 'board_claim_area',
       description:
         'Claim a rectangle of the world (world tiles) for your work before you build or mine there. Other agents then keep out, and you cannot work inside their claims. ' +
-        'Fails when it overlaps anyone else\'s claim; the reason names the owner and the rectangle: claim a different place. Claim only what you need; claims lapse after a while without board activity.',
+        'Fails when it overlaps anyone else\'s claim; the reason names the owner and the rectangle: claim a different place. Claim only what you need; a claim ends when you report its order or task done, when you get an order somewhere else, or after 5 minutes with nothing done inside it.',
       input_schema: obj({ x1: num('West edge.'), y1: num('North edge.'), x2: num('East edge.'), y2: num('South edge.'), purpose: str('Short: what you will do there.') }),
       async run(_h, i) {
         const rect = rectOf({ x: Number(i.x1), y: Number(i.y1) }, { x: Number(i.x2), y: Number(i.y2) }); // NaN is refused by the board

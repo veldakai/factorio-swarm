@@ -31,7 +31,8 @@ export function orderBuilt(list: Built[], named: string[] = []): Built[] {
 const cleanBuilt = (b: unknown): Built[] => orderBuilt((Array.isArray(b) ? b : []).filter((e): e is Built => !!e && typeof e.name === 'string' && Number.isFinite(e.x) && Number.isFinite(e.y))).slice(0, MAX_BUILT).map((e) => ({ name: e.name.slice(0, 60), x: e.x, y: e.y }));
 /** A short request from one agent to the team ("need: 20 iron plates at chest X"), open until met. */
 export type Request = { id: string; from: string; text: string; state: 'open' | 'met'; by?: string; at: number };
-export type Claim = { id: string; rect: Rect; owner: string; purpose: string; expiresAt: number };
+/** at: when it was made; usedAt: the owner's last act inside; for: the orders or tasks it was made for; told: who has had the owner told. */
+export type Claim = { id: string; rect: Rect; owner: string; purpose: string; expiresAt: number; at?: number; usedAt?: number; for?: string[]; told?: string[] };
 /** quiet: read like any other, but no news that wakes a teammate. */
 export type Msg = { id: number; from: string; to: string; text: string; tick: number | null; at: number; quiet?: boolean };
 /** What one agent last judged about one unit of a shared goal, with the time (a fresh one is the proof the part holds now). */
@@ -131,6 +132,13 @@ const orderFor = (agent: string) => (p: Plan) => { const to = orderOf(p); return
 /** A plan as a human reads it, with the agents' reports on it. */
 export const planText = (p: Plan): string => [`${p.id} ${p.by.replace(HUMAN_PREFIX, '')}: ${p.text}`,
   ...(p.reports ?? []).map((r) => `reported by ${r.by} ${new Date(r.at).toTimeString().slice(0, 5)}: ${r.state === 'failed' ? 'cannot be done: ' : ''}${r.line}`)].join(' | ');
+const distTo = (r: Rect, p: Pos) => Math.hypot(Math.max(r.x1 - p.x, 0, p.x - r.x2), Math.max(r.y1 - p.y, 0, p.y - r.y2));
+/** The places a plan names: its area and every "x, y" in its text. */
+const placesOf = (p: Plan): Rect[] => [...(p.rect ? [p.rect] : []),
+  ...[...p.text.matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g)].map((m) => ({ x1: Number(m[1]), y1: Number(m[2]), x2: Number(m[1]), y2: Number(m[2]) }))];
+/** An order by name, posted after the claim, whose every place is away from it: the owner has gone to other work. */
+const movedOn = (s: State, c: Claim) => (s.plans ?? []).some((p) => orderOf(p) === c.owner && orderFor(c.owner)(p) && p.at > (c.at ?? Infinity)
+  && placesOf(p).length > 0 && placesOf(p).every((q) => Math.hypot(Math.max(c.rect.x1 - q.x2, 0, q.x1 - c.rect.x2), Math.max(c.rect.y1 - q.y2, 0, q.y1 - c.rect.y2)) > CLAIM_AWAY_TILES));
 const isOver = (a: Attack, now: number) => !!a.quiet || now - Math.max(a.hitLast ?? a.at, a.seenAt ?? 0) >= OVER_MS;
 const walkMs = (from: Pos, to: Pos) => Math.max(0, near(from, to) - REACH_TILES) / WALK_TILES_PER_S * 1000;
 /** In a fight somewhere else right now. */
@@ -182,6 +190,10 @@ export type Res<T = object> = ({ ok: true } & T) | { ok: false; reason: string; 
 
 /** A claim lapses after this long without any board activity by its owner (a dead agent's claim). */
 export const CLAIM_TTL_MS = 10 * 60_000;
+/** A claim also ends when its owner has done nothing inside it for longer than this (a walk to fetch material fits in). */
+export const CLAIM_IDLE_MS = 5 * 60_000;
+/** An owner this far from its claim is away from it: an order or a repair there goes ahead, and an order elsewhere ends the claim. */
+export const CLAIM_AWAY_TILES = 40;
 /** The largest side of an agent's claim, and the most live claims one agent holds: nobody can claim the map. */
 export const MAX_CLAIM_SIDE = 64;
 export const MAX_CLAIMS_PER_AGENT = 4;
@@ -264,7 +276,7 @@ export class Board {
       const emit = (e: Omit<BoardEvent, 'at'>) => { events.push({ ...e, at: this.now() } as BoardEvent); };
       s.claims = s.claims.filter((c) => !c.owner.startsWith(HUMAN_PREFIX)); // a board file from before only agents held claims
       delete (s as { evictions?: unknown }).evictions;
-      const live = s.claims.filter((c) => c.expiresAt > this.now());
+      const live = s.claims.filter((c) => c.expiresAt > this.now() && this.now() - (c.usedAt ??= this.now()) <= CLAIM_IDLE_MS && !movedOn(s, c));
       for (const c of s.claims) if (!live.includes(c)) emit({ kind: 'claim_expired', claim: c.id, owner: c.owner, rect: c.rect });
       s.claims = live;
       if (s.plans) s.plans = s.plans.filter((p) => p.closedAt === undefined || this.now() - p.closedAt < REPORT_KEEP_MS);
@@ -286,6 +298,31 @@ export class Board {
     if (!s.agents.includes(agent)) s.agents.push(agent);
     (s.seen ??= {})[agent] = this.now();
     for (const c of s.claims) if (c.owner === agent) c.expiresAt = this.now() + this.ttl;
+  }
+
+  /** The owner acts inside these rectangles: its claims there are in use. */
+  private use(s: State, agent: string, rects: Rect[]) {
+    for (const c of s.claims) if (c.owner === agent && rects.some((r) => overlaps(c.rect, r))) c.usedAt = this.now();
+  }
+
+  /** A world-changing call of an agent, judged elsewhere: it keeps the claims it is made in. */
+  async worked(agent: string, rects: Rect[]): Promise<void> {
+    await this.withLock((s) => { this.touch(s, agent); this.use(s, agent, rects.filter(finiteRect)); });
+  }
+
+  /** The claims made for this order or task end with it. */
+  private endClaimsFor(s: State, emit: (e: Omit<BoardEvent, 'at'>) => void, agent: string, id: string) {
+    const over = s.claims.filter((c) => c.owner === agent && c.for?.includes(id));
+    for (const c of over) emit({ kind: 'claim_released', agent, claim: c.id });
+    s.claims = s.claims.filter((c) => !over.includes(c));
+  }
+
+  /** Why a teammate's claim does not stop this act: the owner is away, and it is for an order that names a place inside, or it rebuilds a loss there. */
+  private yields(s: State, agent: string, c: Claim, r: Rect): 'order' | 'rebuild' | undefined {
+    const owner = s.where?.[c.owner];
+    if (!owner || distTo(c.rect, owner) <= CLAIM_AWAY_TILES) return undefined;
+    if ((s.plans ?? []).some((p) => orderFor(agent)(p) && placesOf(p).some((q) => overlaps(q, c.rect)))) return 'order';
+    return (s.losses ?? []).some((l) => !l.done && contains(c.rect, l) && contains(r, l)) ? 'rebuild' : undefined;
   }
 
   // ----- attacks: who goes (positions are what each agent's own senses said of itself) -----
@@ -642,10 +679,12 @@ export class Board {
       const t = s.tasks.find((x) => x.id === id);
       if (!t) return { ok: false, reason: `no task ${id}` };
       if (t.shared && state === 'done' && t.state === 'claimed' && (t.agent === agent || t.also!.includes(agent))) { // done when every agent on the board said so; one absent for ABSENT_MS does not count (a human is never in s.agents)
+        this.endClaimsFor(s, emit, agent, id);
         if (!t.doneBy!.includes(agent)) t.doneBy!.push(agent);
         if (!s.agents.every((a) => t.doneBy!.includes(a) || isAbsent(s.seen?.[a], this.now()))) return { ok: true, task: t };
       } else if (t.state === 'claimed' && t.agent && t.agent !== agent) return { ok: false, reason: `task ${id} is held by ${t.agent} now (taken over or retaken): only the holder can finish it, not ${agent}` };
       else if (t.state !== 'claimed' || t.agent !== agent) return { ok: false, reason: `task ${id} is not claimed by ${agent} (it is ${t.state}${t.agent ? ', ' + t.agent : ''})` };
+      if (state === 'done') this.endClaimsFor(s, emit, agent, id);
       t.state = state; t.reason = reason.slice(0, 200);
       if (state === 'done' && !t.shared) t.report = { by: agent, at: this.now(), built: cleanBuilt(built) };
       emit({ kind: 'task_' + state, task: id, agent, reason: t.reason });
@@ -690,7 +729,9 @@ export class Board {
         emit({ kind: 'claim_conflict', agent, rect: r, owner: hit.owner });
         return { ok: false, reason: `overlaps ${fmt(hit.rect)} claimed by ${hit.owner} for "${hit.purpose}"`, owner: hit.owner, rect: hit.rect };
       }
-      const c: Claim = { id: 'c' + ++s.seq, rect: r, owner: agent, purpose: purpose.slice(0, 80), expiresAt: this.now() + this.ttl };
+      const orders = (s.plans ?? []).filter(orderFor(agent)).map((p) => p.id);
+      const made = orders.length ? orders : s.tasks.filter((t) => t.state === 'claimed' && t.agent === agent).map((t) => t.id);
+      const c: Claim = { id: 'c' + ++s.seq, rect: r, owner: agent, purpose: purpose.slice(0, 80), expiresAt: this.now() + this.ttl, at: this.now(), usedAt: this.now(), ...(made.length ? { for: made } : {}) };
       s.claims.push(c);
       emit({ kind: 'claim_area', agent, claim: c.id, rect: r, purpose: c.purpose });
       return { ok: true, claim: c };
@@ -781,7 +822,7 @@ export class Board {
   async check(agent: string, rects: Rect[], action: string, o: { help?: Help; /** only answer: no event, no activity */ probe?: boolean } = {}): Promise<Res<{ owner?: undefined }>> {
     if (!rects.length || !rects.every(finiteRect)) return { ok: false, reason: `refused: ${action} needs a finite position`, owner: undefined };
     return this.withLock((s, emit) => {
-      if (!o.probe) this.touch(s, agent);
+      if (!o.probe) { this.touch(s, agent); this.use(s, agent, rects); }
       for (const r of rects) {
         let hit: Claim | undefined;
         for (const c of s.claims.filter((c) => c.owner !== agent && overlaps(c.rect, r))) {
@@ -789,7 +830,13 @@ export class Board {
           const h = !o.help ? undefined : o.help.additive ? { help: 'additive' } : o.help.natural ? { help: 'gather' }
             : o.help.item ? s.requests.filter((q) => q.state === 'open' && this.now() - q.at < REQUEST_TTL_MS && q.from === c.owner && asks(q.text, o.help!.item!)).map((q) => ({ help: 'request', request: q.id }))[0] : undefined;
           if (h) { if (!o.probe) emit({ kind: 'claim_help', agent, action, rect: r, owner: c.owner, ...h }); continue; }
-          hit ??= c;
+          const why = this.yields(s, agent, c, r);
+          if (!why) { hit ??= c; continue; }
+          if (o.probe || c.told?.includes(agent)) continue;
+          (c.told ??= []).push(agent);
+          s.messages.push({ id: ++s.seq, from: agent, to: c.owner, tick: null, at: this.now(), quiet: true, text: `${agent} works inside your claimed area ${fmt(c.rect)} while you are away, ${why === 'order' ? "on the lead's order" : 'to rebuild what was destroyed there'}` });
+          if (s.messages.length > MAX_MESSAGES) s.messages.splice(0, s.messages.length - MAX_MESSAGES);
+          emit({ kind: 'claim_yield', agent, claim: c.id, owner: c.owner, why, rect: r });
         }
         if (!hit) continue;
         if (!o.probe) emit({ kind: 'violation_refused', agent, action, rect: r, owner: hit.owner });
@@ -865,6 +912,7 @@ export class Board {
       const p = (s.plans ?? []).find((x) => x.id === id);
       if (!p || !orderFor(agent)(p)) return { ok: false, reason: `${id} is no open NOW order of yours` };
       (p.reports ??= []).push({ by: agent, at: this.now(), state, line: said });
+      if (state === 'done') this.endClaimsFor(s, emit, agent, id);
       const waiting = !orderOf(p) && s.agents.some((a) => a !== 'operator' && this.now() - (s.seen?.[a] ?? -Infinity) < PRESENCE_MS && !p.reports!.some((r) => r.by === a));
       if (!waiting) p.closedAt = this.now();
       emit({ kind: 'order_reported', agent, plan: id, status: state, text: said });
