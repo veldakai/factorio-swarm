@@ -9,7 +9,7 @@ import { placeInserter, INSERTERS, armReach, type InserterHands } from '../../..
 import { Memory } from '../../../rig/src/memory.ts';
 import { buildGhostsTool, ghostsLine } from '../../src/ghosts-tool.ts';
 import { ghostSweep, TAKEN_MS, GIVEN_UP_MS, SWEEP_MS } from '../../src/ghost-sweep.ts';
-import { unbuildable, useUnbuildable, LASTING_MS } from '../../src/unbuildable.ts';
+import { unbuildable, useUnbuildable, LASTING_MS, OTHER_GAME_TICKS } from '../../src/unbuildable.ts';
 import { nearTarget } from '../../src/near.ts';
 import { defaultTools, type Tool } from '../../src/tools.ts';
 
@@ -110,4 +110,44 @@ test('a name the game does not have is answered with what stands there', async (
   const r = await tool.run(h as never, { name: 'chest', x: 1.5, y: 2.5 }, undefined as never) as { ok: boolean; reason: string };
   assert.equal(r.ok, false);
   assert.match(r.reason, /no entity called "chest": near 1\.5, 2\.5 stands iron-chest at 1\.5, 2\.5/);
+});
+
+test('three agents on one board: calls that overlap with older ticks do not erase the rest of a ghost', async () => {
+  const dir = tmp(), [ada, bo, cy] = [0, 1, 2].map(() => unbuildable(dir, () => 1_000_000));
+  const fail = [{ name: DRILL.name, at: DRILL, reason: 'no ore under it' }], key = `${DRILL.name}@${DRILL.x},${DRILL.y}`;
+  await ada!.failed(fail, 5000);
+  assert.equal((await bo!.failed(fail, 4000)).length, 1, 'the older tick counts as the second failure');
+  assert.deepEqual(await cy!.failed(fail, 3000), [], 'left already');
+  assert.ok(cy!.left(key, 3000));
+  assert.ok(ada!.left(key, 5000 - OTHER_GAME_TICKS));
+  assert.equal(ada!.left(key, 4999 - OTHER_GAME_TICKS), undefined, 'far later stamp: another game');
+});
+
+test('a resting ghost is tried at once when asked for or drawn again, not by an agent on its own', async () => {
+  const dir = tmp(), memory = new Memory();
+  useUnbuildable(memory, unbuildable(dir));
+  let ghosts = [ghostOf(DRILL)], tries = 0;
+  const tool = buildGhostsTool({ name: 'build_plan', description: '', input_schema: {}, run: async () => {
+    tries++;
+    return { ok: false, failed: [{ name: DRILL.name, at: `${DRILL.x}, ${DRILL.y}`, reason: 'no ore under it' }] };
+  } } as unknown as Tool);
+  const h = { nearby: async () => ghosts, self: async () => ({ position: { x: 0, y: 0 }, tick: 100 }), chat: async () => ({ ok: true }),
+    looks: { memory, inventory: async () => ({ value: [{ name: DRILL.name, count: 1 }] }) } };
+  const call = (asked: boolean) => tool.run(h as never, { x: DRILL.x, y: DRILL.y, dry_run: false, area: '', asked }, undefined as never);
+  for (let i = 0; i < 3; i++) await call(false);
+  assert.equal(tries, 2);
+  await call(true);
+  assert.equal(tries, 3, 'an order or a player asks');
+  ghosts = [];
+  await call(false);
+  ghosts = [ghostOf(DRILL)];
+  await call(false);
+  assert.equal(tries, 4, 'gone and drawn again');
+});
+
+test('open_entity with an empty name is answered like an unknown name', async () => {
+  const h = { nearby: async () => [{ name: 'iron-chest', type: 'container', position: { x: 1.5, y: 2.5 } }] };
+  const tool = nearTarget({ name: 'open_entity', run: async () => { throw new Error('not reached'); } } as unknown as Tool);
+  const r = await tool.run(h as never, { name: '', x: 1.5, y: 2.5 }, undefined as never) as { reason: string };
+  assert.match(r.reason, /no entity called "": near 1\.5, 2\.5 stands iron-chest/);
 });

@@ -63,7 +63,8 @@ export function nearTarget(tool: Tool): Tool {
     async run(h, i, ctx) {
       const name = i.name as string | undefined;
       const asked = { x: i.x as number, y: i.y as number };
-      if (!name || !Number.isFinite(asked.x) || !Number.isFinite(asked.y)) return tool.run(h, i, ctx);
+      if (name === undefined || !Number.isFinite(asked.x) || !Number.isFinite(asked.y)) return tool.run(h, i, ctx);
+      if (!name.trim()) return unknownName(h, name, asked);
       const around = (radius: number, names?: string[]) => h.nearby(radius, { center: asked, names, limit: 8 }).catch(() => null);
       let unknown = false;
       const here = await h.nearby(EXACT_TILES, { center: asked, names: [name], limit: 8 }).catch((e: unknown) => { unknown = /Unknown entity name/.test(String((e as Error)?.message ?? e)); return null; });

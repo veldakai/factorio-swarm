@@ -71,11 +71,13 @@ export function buildGhostsTool(plan: Tool): Tool {
       'Build what a player planned as ghosts (see-through entities; look_around lists them under ghosts), exactly as drawn: belts, inserters, poles, machines. Use it when somebody asks to finish or build the ghosts at a place. ' +
       `Give a place on or near them: it takes the ghosts within ${GHOST_RADIUS} tiles, nearest to you first, up to ${MAX_ENTRIES} a call, walks along and builds as many as your bag holds. Call it again until ghosts_left is 0. ` +
       'For a big plan of several equal parts give the area of one part ("x1, y1, x2, y2"): needs, short_of and ghosts_left then count that part only, and one part stands and works before the next is begun. ' +
+      'A ghost the team left unbuilt is skipped for an hour, unless asked is true. ' +
       'dry_run true only counts: ghosts by name, needs and what your bag is short of, so craft or fetch that first (a transport belt: craft 2 from 1 gear and 1 plate). Returns placed, short_of, ghosts_left, failed.',
     input_schema: {
-      type: 'object', additionalProperties: false, required: ['x', 'y', 'dry_run', 'area'],
+      type: 'object', additionalProperties: false, required: ['x', 'y', 'dry_run', 'area', 'asked'],
       properties: { x: { type: 'number', description: 'World x of a place on or near the ghosts.' }, y: { type: 'number', description: 'World y of it.' }, dry_run: { type: 'boolean', description: 'true: only count and say what is missing.' },
-        area: { type: 'string', description: 'One part of a big plan as "x1, y1, x2, y2" (west, north, east, south edge), for example "-79, 91, -21, 108"; "" for all of it.' } },
+        area: { type: 'string', description: 'One part of a big plan as "x1, y1, x2, y2" (west, north, east, south edge), for example "-79, 91, -21, 108"; "" for all of it.' },
+        asked: { type: 'boolean', description: 'true: an order names this place, or a player asks for it or drew it again; what the team left unbuilt is tried again. false when you take it up by yourself.' } },
     } as Tool['input_schema'],
     effect: { cells: (i) => [{ x1: Number(i.x) - 1, y1: Number(i.y) - 1, x2: Number(i.x) + 1, y2: Number(i.y) + 1 }] }, // the guarded hands judge every piece again
     deadlineSeconds: () => 260,
@@ -86,13 +88,16 @@ export function buildGhostsTool(plan: Tool): Tool {
       const inArea = (p: { x: number; y: number }) => !area || (p.x >= Math.min(area.x1, area.x2) && p.x <= Math.max(area.x1, area.x2) && p.y >= Math.min(area.y1, area.y2) && p.y <= Math.max(area.y1, area.y2));
       let whole: Ghost[] = [];
       const memory = h.looks.memory, book = bookOf(memory), tick = (await h.self()).tick;
-      const leftWhy = (g: Ghost) => book?.left(ghostKey(g.name, g), tick);
+      const leftWhy = (g: Ghost) => (i.asked === true ? undefined : book?.left(ghostKey(g.name, g), tick));
       let leftOut: Ghost[] = [];
       const read = async (): Promise<Ghost[]> => { whole = await all(); const here = whole.filter(inArea); leftOut = here.filter(leftWhy); return here.filter((g) => !leftWhy(g)); };
       const leftSaid = () => (leftOut.length ? { left_unbuilt: leftOut.slice(0, 5).map((g) => `${g.name} at ${g.x}, ${g.y}: ${leftWhy(g)}`) } : {});
       const all = async (): Promise<Ghost[]> => (await h.nearby(GHOST_RADIUS, { center: area ? { x: (area.x1 + area.x2) / 2, y: (area.y1 + area.y2) / 2 } : { x: i.x as number, y: i.y as number }, types: ['entity-ghost'], resources: false, limit: 3000 }))
         .filter((e) => e.ghost).map((e) => ({ name: e.ghost!, x: e.position.x, y: e.position.y, direction: e.direction, ...(e.underground ? { underground: e.underground } : {}) }));
       const ghosts = await read();
+      const c = area ? { x: (area.x1 + area.x2) / 2, y: (area.y1 + area.y2) / 2 } : { x: i.x as number, y: i.y as number };
+      // well inside what was read, so a ghost missing there is gone
+      await book?.gone((p) => Math.hypot(p.x - c.x, p.y - c.y) <= GHOST_RADIUS - 5, new Set(whole.map((g) => ghostKey(g.name, g)))).catch(() => {});
       const note = async (list: Ghost[]) => rememberGhosts(h.looks.memory, list.length, list[0] ?? { x: 0, y: 0 }, { tick: (await h.self()).tick, wall: Date.now() }, list.map((g) => ghostKey(g.name, g)));
       await note(whole);
       if (!ghosts.length && leftOut.length) return { ok: false, reason: 'only drawn things the team leaves unbuilt for now are there: do not try them or write about them, go on with your goal', ...leftSaid() } as ToolResult;
@@ -110,7 +115,7 @@ export function buildGhostsTool(plan: Tool): Tool {
       const r = await plan.run(h, { entities: now.map((g) => shownEntry(planOf(g))), anchor_x: 0, anchor_y: 0, dry_run: false, partial: true, join: true, ...(i.reason ? { reason: i.reason } : {}) }, ctx);
       // build_plan's answer gives each place as text, "x, y"
       const failed = ((r as { failed?: { name: string; at: string; reason: string }[] }).failed ?? []).map((f): Failure => { const [x, y] = f.at.split(',').map(Number); return { name: f.name, at: { x: x!, y: y! }, reason: f.reason }; });
-      const given = await book?.failed(failed, tick).catch(() => []) ?? [];
+      const given = await book?.failed(failed, (await h.self().catch(() => ({ tick }))).tick).catch(() => []) ?? []; // the tick of the failure, not of the start
       if (given.length) await h.chat(leftLine(given)).catch(() => {});
       const rest = await read().catch(() => ghosts), left = rest.length;
       await note(whole).catch(() => {});
