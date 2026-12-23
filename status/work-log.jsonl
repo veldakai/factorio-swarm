@@ -926,3 +926,4 @@
 {"at":"2026-12-23T03:26:45.069Z","item":"board-fits","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"board_list always fits, long tool results cut, more human plans"}
 {"at":"2026-12-23T03:28:36.954Z","item":"map-far","phase":"review","agent":"rig-developer","model":"claude-sonnet-5-6","note":"landed d0e48c8; awaiting review"}
 {"at":"2026-12-23T03:28:58.912Z","item":"map-far","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing d0e48c8: far map targets by zoom out/drag/zoom back"}
+{"at":"2026-12-23T03:30:59.060Z","item":"board-fits","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"landed, awaiting review"}
