@@ -286,6 +286,19 @@ test('a limit that some models have to themselves counts for the calls of those 
   for (const id of [{ usage_scope: 'x9' }, {}]) assert.ok(judgeLimit(noteLimit(undefined, info(0, 0, { usageScopes: { claimed: { ...id, utilization: 0.5, resets_at: at } } }), NOW, 'big'), 50, NOW, 'big').stop);
 });
 
+test('a scope that is null, or no object, is skipped and the rest of the report still counts', () => {
+  const at = sec + HOUR, scope = { utilization: 0.6, resets_at: at };
+  const odd = (usageScopes: unknown) => noteLimit(undefined, info(0.1, 0.52, { usageScopes: usageScopes as never }), NOW, 'big');
+  const s = odd({ claimed: { x0: null, x1: scope }, others: { x2: null, x3: 7, x4: 'full', x5: scope } });
+  assert.deepEqual(Object.keys(s.scopes!).sort(), ['x1', 'x5']);
+  assert.equal(s.scopeOf!.big, 'x1');
+  for (const none of [{ claimed: null, others: null }, { claimed: { x1: null } }, { claimed: 3, others: [null] }, null]) {
+    const r = odd(none);
+    assert.equal(r.windows.seven_day!.utilization, 0.52);
+    assert.equal(r.scopes, undefined);
+  }
+});
+
 test('the week since the start of the session: whole percentages of two reports, and a reset in between is said', () => {
   const s0 = noteLimit(undefined, info(0.1, 0.52), NOW), from = markWeek(s0);
   assert.match(weekLine(from, noteLimit(s0, info(0.2, 0.55), NOW + 60_000), NOW + 60_000), /^week: 52 % at \d\d:\d\d, now 55 %: 3 % since then \(report of \d\d:\d\d; your own use is in it\)$/);

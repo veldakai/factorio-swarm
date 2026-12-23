@@ -34,10 +34,13 @@ const clock = (ms: number, now: number): string => { const d = new Date(ms); ret
 const UNKNOWN_RESET_MS = 5 * 60_000;
 
 const scopeFrom = (r: RawScope): Scope => ({ ...(typeof r.utilization === 'number' ? { utilization: r.utilization } : {}), ...(typeof r.resets_at === 'number' ? { resetsAt: r.resets_at } : {}), ...(r.at_limit === true ? { atLimit: true } : {}) });
+/** The report comes from outside: a scope that is null (or no object) is skipped, the rest of the report still counts. */
+const isObject = (r: unknown): r is RawScope => typeof r === 'object' && r !== null && !Array.isArray(r);
+const scopesIn = (o: unknown): [string, RawScope][] => (isObject(o) ? Object.entries(o as Record<string, unknown>).filter((e): e is [string, RawScope] => isObject(e[1])) : []);
 function claimedOf(c: NonNullable<RateLimitInfo['usageScopes']>['claimed'], model: string | undefined): [string, RawScope] | undefined {
-  if (!c || typeof c !== 'object') return undefined;
+  if (!isObject(c)) return undefined;
   if (['usage_scope', 'utilization', 'resets_at', 'at_limit'].some((k) => k in c)) { const one = c as RawScope, id = one.usage_scope ?? model; return id ? [id, one] : undefined; }
-  return Object.entries(c as Record<string, RawScope>)[0];
+  return scopesIn(c)[0];
 }
 
 /** The state after one event, which came with an answer of this model. */
@@ -45,7 +48,7 @@ export function noteLimit(old: PlanState | undefined, i: RateLimitInfo, now: num
   const windows = { ...(old?.windows ?? {}), ...(i.unifiedWindows ?? {}) };
   if (i.rateLimitType && !i.unifiedWindows?.[i.rateLimitType]) windows[i.rateLimitType] = { ...windows[i.rateLimitType], status: i.status, resetsAt: i.resetsAt };
   const claimed = claimedOf(i.usageScopes?.claimed, model);
-  const scopes = { ...(old?.scopes ?? {}), ...Object.fromEntries([...Object.entries(i.usageScopes?.others ?? {}), ...(claimed ? [claimed] : [])].map(([k, r]) => [k, scopeFrom(r)])) };
+  const scopes = { ...(old?.scopes ?? {}), ...Object.fromEntries([...scopesIn(i.usageScopes?.others), ...(claimed ? [claimed] : [])].map(([k, r]) => [k, scopeFrom(r)])) };
   const scopeOf = { ...(old?.scopeOf ?? {}) };
   if (model && i.usageScopes) { if (claimed) scopeOf[model] = claimed[0]; else delete scopeOf[model]; }
   /** Refused by the limit of this model alone: the others play on. */
