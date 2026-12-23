@@ -656,9 +656,8 @@ is no way with 45; the answer says so). On every walk:
 | A failed read of the nests or a failed search | said in the answer; it walks straight only when no known nest is on the line |
 | Time | the walk home, by the length of the way out, is kept back from `max_seconds` |
 
-Only the two long walks above go the long way over the known map; legs, steps and retreats use
-the near planner alone, as does self-defence's step away. A cleared nest is dropped from the
-remembered nests.
+Short legs and steps use the near planner alone, never the long way over the known map; so does
+self-defence's step away. A cleared nest is dropped from the remembered nests.
 
 The ground is judged only within 15 tiles of a turret group's place. The answer tells apart: did not get there, out
 of reach, ground takes no turret. Run live once on 2.1.25: from a pocket of boilers and inserters, a lake between,
