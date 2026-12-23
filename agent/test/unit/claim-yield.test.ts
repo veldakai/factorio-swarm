@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Board, CLAIM_IDLE_MS } from '../../src/board.ts';
+import { Board, CLAIM_IDLE_MS, POSITION_FRESH_MS } from '../../src/board.ts';
 import { pipeOpening } from '../../src/tools.ts';
 
 const R = (x1: number, y1: number, x2: number, y2: number) => ({ x1, y1, x2, y2 });
@@ -69,6 +69,7 @@ test('a named order elsewhere ends the claim; one nearby or for all does not', (
   wait(1000);
   await b.addPlan('human:lead', 'NOW: everyone meet at 500, 500');
   await b.addPlan('human:lead', 'NOW kit: add a pipe at 40, 8');
+  await at(b, 'kit', 220, 8);
   assert.deepEqual(await owners(b), ['kit']);
   await b.addPlan('human:lead', 'NOW kit: defend 300, 0');
   assert.deepEqual(await owners(b), []);
@@ -117,3 +118,29 @@ test('pipe-to-ground wording in four directions, with and without a pair, and tu
     assert.equal(pipeOpening(me, d, [far, pipe]), `${lead}no pair within 10 tiles. Turned round it would pair with the one at ${far.position.x},${far.position.y} and join the pipe at ${pipe.position.x},${pipe.position.y}: rotate it to ${under}`);
   }
 });
+
+test('a far order leaves the claim of an owner who is inside it, until a fresh position is more than 40 tiles away', () => world(async (b, wait) => {
+  await b.claimArea('kit', R(0, 150, 24, 167), 'refineries');
+  wait(1000);
+  await at(b, 'kit', 10, 158);
+  await b.addPlan('human:lead', 'NOW kit: fix the pipe at y 158.5, then defend 300, 0'); // "y 158.5" is not read as a place
+  assert.deepEqual(await owners(b), ['kit']);
+  await at(b, 'kit', 64, 158);
+  assert.deepEqual(await owners(b), ['kit']);
+  await at(b, 'kit', 65, 158);
+  assert.deepEqual(await owners(b), []);
+}));
+
+test('a position older than POSITION_FRESH_MS counts as near: the claim is neither ended nor given way', () => world(async (b, wait) => {
+  await b.claimArea('kit', R(0, 0, 24, 17), 'refineries');
+  wait(1000);
+  await at(b, 'kit', 220, 8);
+  wait(POSITION_FRESH_MS + 1);
+  await b.addPlan('human:lead', 'NOW juno: fix the pipe at 10, 8');
+  await b.addPlan('human:lead', 'NOW kit: defend 300, 0');
+  assert.equal((await b.check('juno', spot(10, 8), 'place')).ok, false);
+  assert.deepEqual(await owners(b), ['kit']);
+  await at(b, 'kit', 220, 8);
+  wait(POSITION_FRESH_MS); // exactly at the limit is still fresh
+  assert.deepEqual(await owners(b), []);
+}));

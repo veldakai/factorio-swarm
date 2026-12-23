@@ -139,8 +139,10 @@ const distTo = (r: Rect, p: Pos) => Math.hypot(Math.max(r.x1 - p.x, 0, p.x - r.x
 /** The places a plan names: its area and every "x, y" in its text. */
 const placesOf = (p: Plan): Rect[] => [...(p.rect ? [p.rect] : []),
   ...[...p.text.matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g)].map((m) => ({ x1: Number(m[1]), y1: Number(m[2]), x2: Number(m[1]), y2: Number(m[2]) }))];
-/** An order by name, posted after the claim, whose every place is away from it: the owner has gone to other work. */
-const movedOn = (s: State, c: Claim) => (s.plans ?? []).some((p) => orderOf(p) === c.owner && orderFor(c.owner)(p) && p.at > (c.at ?? Infinity)
+/** The owner was seen more than CLAIM_AWAY_TILES from the area. A position older than POSITION_FRESH_MS, or none, counts as near. */
+const ownerAway = (s: State, c: Claim, now: number) => { const w = s.where?.[c.owner]; return !!w && now - w.at <= POSITION_FRESH_MS && distTo(c.rect, w) > CLAIM_AWAY_TILES; };
+/** The owner is away, and an order by name posted after the claim has every place away from it: it has gone to other work. */
+const movedOn = (s: State, c: Claim, now: number) => ownerAway(s, c, now) && (s.plans ?? []).some((p) => orderOf(p) === c.owner && orderFor(c.owner)(p) && p.at > (c.at ?? Infinity)
   && placesOf(p).length > 0 && placesOf(p).every((q) => Math.hypot(Math.max(c.rect.x1 - q.x2, 0, q.x1 - c.rect.x2), Math.max(c.rect.y1 - q.y2, 0, q.y1 - c.rect.y2)) > CLAIM_AWAY_TILES));
 const isOver = (a: Attack, now: number) => !!a.quiet || now - Math.max(a.hitLast ?? a.at, a.seenAt ?? 0) >= OVER_MS;
 const walkMs = (from: Pos, to: Pos) => Math.max(0, near(from, to) - REACH_TILES) / WALK_TILES_PER_S * 1000;
@@ -282,7 +284,7 @@ export class Board {
       const emit = (e: Omit<BoardEvent, 'at'>) => { events.push({ ...e, at: this.now() } as BoardEvent); };
       s.claims = s.claims.filter((c) => !c.owner.startsWith(HUMAN_PREFIX)); // a board file from before only agents held claims
       delete (s as { evictions?: unknown }).evictions;
-      const live = s.claims.filter((c) => c.expiresAt > this.now() && this.now() - (c.usedAt ??= this.now()) <= CLAIM_IDLE_MS && !movedOn(s, c));
+      const live = s.claims.filter((c) => c.expiresAt > this.now() && this.now() - (c.usedAt ??= this.now()) <= CLAIM_IDLE_MS && !movedOn(s, c, this.now()));
       for (const c of s.claims) if (!live.includes(c)) emit({ kind: 'claim_expired', claim: c.id, owner: c.owner, rect: c.rect });
       s.claims = live;
       if (s.plans) s.plans = s.plans.filter((p) => p.closedAt === undefined || this.now() - p.closedAt < REPORT_KEEP_MS);
@@ -325,8 +327,7 @@ export class Board {
 
   /** Why a teammate's claim does not stop this act: the owner is away, and it is for an order that names a place inside, or it rebuilds a loss there. */
   private yields(s: State, agent: string, c: Claim, r: Rect): 'order' | 'rebuild' | undefined {
-    const owner = s.where?.[c.owner];
-    if (!owner || distTo(c.rect, owner) <= CLAIM_AWAY_TILES) return undefined;
+    if (!ownerAway(s, c, this.now())) return undefined;
     if ((s.plans ?? []).some((p) => orderFor(agent)(p) && placesOf(p).some((q) => overlaps(q, c.rect)))) return 'order';
     return (s.losses ?? []).some((l) => !l.done && contains(c.rect, l) && contains(r, l)) ? 'rebuild' : undefined;
   }
