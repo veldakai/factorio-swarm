@@ -809,3 +809,8 @@
 {"at":"2026-12-23T00:52:10.229Z","item":"attack-next-nearest","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"no all-clear notice for agents already there; clear hitAt after a lull"}
 {"at":"2026-12-23T00:52:53.814Z","item":"belt-junk","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes landed (5d5d39e); awaiting review"}
 {"at":"2026-12-23T00:53:15.603Z","item":"belt-junk","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 5d5d39e: false alarms of the belt junk duty"}
+{"at":"2026-12-23T00:55:31.618Z","item":"upkeep-near","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed c955bf0, waiting for the reviewer"}
+{"at":"2026-12-23T00:55:33.834Z","item":"oil-playbook","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"oil and blue science playbook, layouts checked live"}
+{"at":"2026-12-23T00:55:51.237Z","item":"upkeep-near","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing c955bf0: nearest-agent duties, dead plant scenarios"}
+{"at":"2026-12-23T00:57:12.817Z","item":"belt-junk","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"report only: no self-clearing; then safe judge"}
+{"at":"2026-12-23T00:57:18.029Z","item":"walk-detour","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"enemy-aware detours, single lake search, walk distance and cap"}

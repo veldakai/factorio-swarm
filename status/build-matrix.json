@@ -333,7 +333,7 @@
           "title": "Walking finds the way round lakes and buildings",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing detour before load"
+          "note": "enemy-aware detours, single lake search, walk distance and cap"
         },
         {
           "id": "order-done",
@@ -347,7 +347,7 @@
           "title": "Coded duties do not drag an agent across the map, and every trip leaves a trace",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "distance limits for coded duties and a span for every trip"
+          "note": "reviewing c955bf0: nearest-agent duties, dead plant scenarios"
         }
       ]
     },
@@ -804,7 +804,7 @@
           "title": "The team finds and clears foreign items that block a belt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 5d5d39e: false alarms of the belt junk duty"
+          "note": "report only: no self-clearing; then safe judge"
         }
       ]
     },
@@ -1569,6 +1569,13 @@
           "id": "later-phases",
           "title": "Later phases and planets",
           "state": "todo"
+        },
+        {
+          "id": "oil-playbook",
+          "title": "Playbook from crude oil to blue science",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "oil and blue science playbook, layouts checked live"
         }
       ]
     },
