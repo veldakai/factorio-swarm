@@ -244,7 +244,7 @@ export function armer(o: ArmOptions) {
     if (o.board && !(await o.board.claimFuel(o.agent, [`arm:${s.key}`], CLAIM_MS).catch(() => [true])).length) return undefined;
     const given = gaveOf(s, item, await o.tick());
     // an empty gun past the team's quarter takes only what it is owed of what the window shows
-    const past = given > 0 && emptyGun(item, p.have);
+    const past = s.feeds !== false && given > 0 && emptyGun(item, p.have);
     const wish = past ? (n: number) => Math.min(howMany(n), Math.max(spare(n, true, given), owed(item, n, given, p.have))) : howMany;
     const { value: r, cut } = await cuttable((signal) => takeStock(hands, { name: s.name, position: { x: s.x, y: s.y } }, item, wish,
       { ...(signal ? { signal } : {}), ...(s.feeds === undefined ? {} : { emptied: s.feeds }), gave: past ? 0 : given, deadline: stocks.now() + p.ms, now: stocks.now }), p.ms, p.signal);

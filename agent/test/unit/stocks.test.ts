@@ -434,6 +434,13 @@ test('three empty guns at one feeding chest: half of it stays for ten minutes, a
   }
 });
 
+test('a chest that feeds no turrets serves an empty gun, whatever was taken while it did', async () => {
+  const w = world({ count: 100, magazines: 0 }), a = w.agent('a');
+  await a.stocks.sync([{ ...stockOf('iron-chest', at, [{ name: MAG, count: 100 }], w.st.tick, false), gave: { [MAG]: { n: 200, tick: w.st.tick } } }]);
+  assert.match((await a.arm.duty())!.line, /took 60 /);
+  assert.equal(w.chest(), 40);
+});
+
 test('past the quarter the half of a feeding chest bounds an empty gun, and less than brings it to 20 is nothing', () => {
   const s = world().agent('a').stocks, from = { x: 0, y: 0 };
   const given = (n: number) => ({ ...stockAt(5, n), feeds: true, gave: { [MAG]: { n: 200, tick: 0 } } });
