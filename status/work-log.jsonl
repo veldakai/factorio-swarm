@@ -1039,3 +1039,5 @@
 {"at":"2026-12-23T05:51:50.196Z","item":"lead-tools","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of lead tools landing 8f2d64e..8070624"}
 {"at":"2026-12-23T05:54:40.723Z","item":"lead-tools","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"review findings: reload tree restore, candidate hash, direct commits, unmatched landings, accepted loadable line"}
 {"at":"2026-12-23T05:55:26.856Z","item":"loss-claims","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second round review of 8070624..308e07c"}
+{"at":"2026-12-23T06:00:09.377Z","item":"attack-worth","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"worth of a place, far calls, arming on the way"}
+{"at":"2026-12-23T06:00:55.669Z","item":"lead-tools","phase":"accepted"}

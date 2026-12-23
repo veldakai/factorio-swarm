@@ -557,7 +557,9 @@
           "title": "A reservation of losses ends when its holder leaves, is called off or goes idle",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "second round review of 8070624..308e07c"
+          "note": "second round review of 8070624..308e07c",
+          "loadable": true,
+          "loadableAt": "2558329c48018417ba128365474d4f9d12d8cff9"
         },
         {
           "id": "platform-build",
@@ -569,9 +571,18 @@
         {
           "id": "lead-tools",
           "title": "Lead tools: orders to a running session, and the state to load into it",
+          "state": "done",
+          "changed": "2026-12-23",
+          "note": "review findings: reload tree restore, candidate hash, direct commits, unmatched landings, accepted loadable line",
+          "loadable": true,
+          "loadableAt": "2558329c48018417ba128365474d4f9d12d8cff9"
+        },
+        {
+          "id": "attack-worth",
+          "title": "Attacks: worth of a place decides who goes, far calls spare short tools",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: reload tree restore, candidate hash, direct commits, unmatched landings, accepted loadable line"
+          "note": "worth of a place, far calls, arming on the way"
         }
       ]
     },
