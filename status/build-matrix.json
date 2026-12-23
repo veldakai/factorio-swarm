@@ -1517,7 +1517,9 @@
           "title": "gather: calcite, rocks and ash trees on Vulcanus",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "gather learns calcite, rock and ash-tree; wood on a planet without wood trees says so"
+          "note": "reviewing 3f511903: fair play, waits, Nauvis regressions",
+          "loadable": true,
+          "loadableAt": "fa7f92e1abacbeacb339474eda5b36de1792c8c4"
         },
         {
           "id": "vulcanus-base-4",

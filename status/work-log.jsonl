@@ -1351,3 +1351,4 @@
 {"at":"2026-12-23T23:01:46.954Z","item":"walk-clear-of-nests-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"rebase and the six points of the review"}
 {"at":"2026-12-23T23:06:09.027Z","item":"gather-vulcanus","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"gather learns calcite, rock and ash-tree; wood on a planet without wood trees says so"}
 {"at":"2026-12-23T23:07:26.130Z","item":"vulcanus-base-4","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"resume after a stop, find at a half-built place, next step of refusals, playbook"}
+{"at":"2026-12-23T23:39:49.135Z","item":"gather-vulcanus","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 3f511903: fair play, waits, Nauvis regressions"}
