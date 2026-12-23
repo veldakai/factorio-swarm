@@ -1,8 +1,10 @@
 // launch_rocket against fake hands: what is missing, what comes next, every refusal launches nothing, a failing sense ends it cleanly.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describe, lacking, launchRocket, listOrder, nextStep, siloState, STARTER_PACK, type LaunchHands, type PartRecipe, type Platform } from '../../src/routines/launch-rocket.ts';
+import { describe, lacking, launchRocket, listOrder, nextStep, comeBack, siloState, STARTER_PACK, type LaunchHands, type PartRecipe, type Platform } from '../../src/routines/launch-rocket.ts';
 import { destinationRows, newPlatformButton, parseTree, siloButtons } from '../../src/layout.ts';
+import { Cancelled } from '../../src/cancel.ts';
+import { readFileSync } from 'node:fs';
 import { Player } from '../../src/player.ts';
 import type { Opened } from '../../src/machines.ts';
 
@@ -32,7 +34,7 @@ test('lacking is what the bag does not cover, nothing at the exact number', () =
 
 test('the next step names what to bring, the pack, the platforms and the power', () => {
   const s = siloState(silo({ parts: 40 }), RECIPE);
-  assert.match(nextStep(s, { 'processing-unit': 10, 'low-density-structure': 10, 'rocket-fuel': 4 }, 'new', []), /^bring 6 rocket-fuel; make one space-platform-starter-pack/);
+  assert.match(nextStep(s, { 'processing-unit': 10, 'low-density-structure': 10, 'rocket-fuel': 4 }, 'new', []), /^bring 6 rocket-fuel, or wait, the belt brings them, when inserters feed the silo; make one space-platform-starter-pack/);
   const ready = siloState(silo({ stage: 'rocket_ready' }), RECIPE);
   assert.equal(nextStep(ready, { [STARTER_PACK]: 1 }, 'new', []), 'call launch_rocket with dry_run false');
   assert.match(nextStep(ready, {}, 'bravo', [mike]), /in orbit here: mike/);
@@ -145,4 +147,54 @@ test('the map closes with the new platform dialog open: Escape first, then the m
     assert.equal((await p.closeMap()).ok, true);
     assert.deepEqual(keys, dialog ? ['toggle-menu', 'toggle-map'] : ['toggle-map']);
   }
+});
+
+test('a stop just after the launch click says so and sends the agent to the platforms first', async () => {
+  const { h } = hands({ open: () => silo({ stage: 'rocket_ready', cargo: { [STARTER_PACK]: 1 } }) });
+  const tree = (cls: string, n: number) => [['agui::TopContainer', 0, 0, 1280, 720, 0, 0, -1], [cls, 100, 100, 200, 300, 1, 0, 0], ['agui::Frame', 100, 100, 200, 300, 2, 0, 1],
+    ...Array.from({ length: n }, (_, i) => ['agui::TextButton', 110, 110 + i * 20, 100, 18, 3, i, 2])];
+  const lua = h.bridge.raw.bind(h.bridge);
+  let clicks = 0;
+  h.bridge.raw = (async (q: { op: string }) => (q.op === 'lua' ? lua(q as never) : { ok: true, widgets: clicks ? tree('NewSpacePlatformGui', 1) : tree('RocketSiloGui', 3) })) as never;
+  h.click = (async () => { if (++clicks === 2) throw new Cancelled('chat' as never); }) as never;
+  const r = await launchRocket(h, { at, target: 'new' });
+  assert.equal(clicks, 2);
+  assert.match(r.reason!, /launch clicked, then stopped. Next: look at the platforms .* before launching again/);
+});
+
+test('cargo that was not asked for, or less than asked, is refused before anything goes in, also in dry_run', async () => {
+  const cases: [Record<string, number>, Record<string, number>, number, RegExp][] = [
+    [{ 'copper-plate': 5 }, { 'iron-plate': 100 }, 100, /silo holds 5 copper-plate, not what was asked/],
+    [{ 'iron-plate': 50 }, {}, 10, /silo holds 50 iron-plate, not what was asked/],
+    [{}, { 'iron-plate': 5 }, 100, /silo holds no cargo and your bag 5 iron-plate: missing 95 iron-plate/],
+    [{}, {}, 0, /missing 1 iron-plate/],
+  ];
+  for (const [cargo, bag, count, re] of cases) for (const dryRun of [true, false]) {
+    const { h, log } = hands({ platforms: [mike], bag: { ...bag, 'processing-unit': 50 }, open: () => silo({ cargo }) });
+    const r = await launchRocket(h, { at, target: 'mike', cargo: { item: 'iron-plate', count }, dryRun });
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, re);
+    assert.ok(!log.some((l) => /insert|click/.test(l)), log.join());
+  }
+});
+
+test('parts loaded and the rocket not ready: it returns at once with the time to come back', async () => {
+  const { h, log } = hands({ bag: { 'processing-unit': 50, 'low-density-structure': 50, 'rocket-fuel': 50, [STARTER_PACK]: 1 } });
+  const r = await launchRocket(h, { at, target: 'new' });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.launched, false);
+  assert.match(r.line!, /^assembling, come back in about \d+ s/);
+  assert.equal(log.filter((l) => l.startsWith('insert')).length, 4);
+  assert.ok(!log.includes('click'));
+  assert.equal(comeBack(siloState(silo({ input: { 'processing-unit': 50, 'low-density-structure': 50, 'rocket-fuel': 20 } }), RECIPE), RECIPE), 60);
+});
+
+test('short of parts: it also says to wait when inserters feed the silo', async () => {
+  const r = await launchRocket(hands({ bag: { [STARTER_PACK]: 1 } }).h, { at, target: 'new' });
+  assert.match(r.reason!, /bring 50 processing-unit.*or wait, the belt brings them, when inserters feed the silo/);
+});
+
+test('the starter charter lets agents load the rocket playbook', () => {
+  const c = JSON.parse(readFileSync(new URL('../../../charters/starter-base-60.json', import.meta.url), 'utf8'));
+  assert.ok(c.playbooks.includes('rocket-and-platform'));
 });

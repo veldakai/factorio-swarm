@@ -1,6 +1,6 @@
 // launch_rocket: from a standing rocket silo to a launched rocket. It walks to the silo, reads its window, puts in the parts and
-// the cargo the bag holds, waits for the rocket, and launches it to a new space platform (starter pack as cargo) or to one that is
-// in orbit here. Every click goes to a control found on screen (layout.ts) and is verified by reading the window or the list of
+// the cargo the bag holds, and launches it to a new space platform (starter pack as cargo) or to one that is in orbit here. While
+// the rocket is assembling it returns with the time to come back. Every click goes to a control found on screen (layout.ts) and is verified by reading the window or the list of
 // platforms. Expected problems come back as ok false, each naming the next step. Measured on 2.1.28 (docs/routines.md).
 import * as senses from '../senses.ts';
 import { centre, destinationRows, newPlatformButton, readTree, siloButtons, type Tree } from '../layout.ts';
@@ -14,13 +14,11 @@ export const SILO = 'rocket-silo';
 export const STARTER_PACK = 'space-platform-starter-pack';
 /** The target that makes a new platform; any other target is a platform's name. */
 export const NEW_PLATFORM = 'new';
-/** The default and the longest wait for the rocket parts. 50 parts take 150 s in a silo without modules, then about 15 s to raise the rocket. */
-export const WAIT_SECONDS = 240;
-export const MAX_WAIT_SECONDS = 420;
-/** What a call may take on top of that wait: the walk, putting things in and the flight (28 s from Create to a platform). */
-export const LAUNCH_EXTRA_SECONDS = 170;
-/** Seconds a rocket part takes without modules. */
+/** What a call may take: the walk, putting things in and the flight (28 s from Create to a platform). It never waits for the parts. */
+export const LAUNCH_SECONDS = 170;
+/** Seconds a rocket part takes without modules, and to raise the finished rocket. */
 const PART_SECONDS = 3;
+const RAISE_SECONDS = 15;
 const FLIGHT_MS = 75_000;
 /** The silo works ahead of what is put in: a fresh stack goes in when it holds less than this many parts' worth. */
 const REFILL_PARTS = 10;
@@ -50,7 +48,7 @@ export type LaunchOptions = {
   target: string;
   /** What to load; for a new platform the starter pack is taken by itself. count 0 or omitted: all that fits. */
   cargo?: { item: string; count?: number };
-  dryRun?: boolean; maxSeconds?: number;
+  dryRun?: boolean;
 };
 export type LaunchResult = {
   ok: boolean; reason?: string; interrupted?: StopReason;
@@ -119,11 +117,30 @@ export function describe(s: SiloState): string {
 
 const PACK_NEXT = `make one ${STARTER_PACK} (20 steel-plate, 20 processing-unit, 60 space-platform-foundation: craft does it by hand, 60 s) and carry it here`;
 
+const OR_WAIT = ', or wait, the belt brings them, when inserters feed the silo';
+
+/** What is asked of a platform by name and is not so: other cargo, too many, or fewer in the silo and bag than asked. */
+export function cargoFault(s: SiloState, bag: Counts, cargo: { item: string; count?: number }): string | null {
+  const { item, count = 0 } = cargo, inRocket = s.cargo[item] ?? 0, have = inRocket + (bag[item] ?? 0);
+  const holds = Object.keys(s.cargo).length ? words(s.cargo) : 'no cargo';
+  if (Object.keys(s.cargo).some((n) => n !== item) || (count && inRocket > count))
+    return `the silo holds ${holds}, not what was asked (${count || 'any number of'} ${item}). Next: take that out with take_from, or call with empty cargo to send what is in it`;
+  if (have < Math.max(count, 1)) return `the silo holds ${holds} and your bag ${bag[item] ?? 0} ${item}: missing ${Math.max(count, 1) - have} ${item}. Next: get them, then call again`;
+  return null;
+}
+
+/** Seconds until the silo wants something again: a refill from the bag, else the finished rocket. */
+export function comeBack(s: SiloState, recipe: PartRecipe): number {
+  if (RAISING.has(s.stage)) return RAISE_SECONDS;
+  const refills = recipe.filter((i) => (s.missing[i.name] ?? 0) > 0).map((i) => (s.in_silo[i.name] ?? 0) / i.amount * PART_SECONDS);
+  return Math.max(5, Math.ceil(refills.length ? Math.min(...refills) : (s.parts_needed - s.parts) * PART_SECONDS + RAISE_SECONDS));
+}
+
 /** What to do next, from what the silo, the bag and the list of platforms show. */
 export function nextStep(s: SiloState, bag: Counts, target: string, here: Platform[]): string {
   if (s.status === 'no_power') return 'the silo has no power: call fix_power on it';
   const short = lacking(s.missing, bag), steps: string[] = [];
-  if (Object.keys(short).length) steps.push(`bring ${words(short)}`);
+  if (Object.keys(short).length) steps.push(`bring ${words(short)}${OR_WAIT}`);
   if (target === NEW_PLATFORM) {
     if (!s.cargo[STARTER_PACK]) {
       if (Object.keys(s.cargo).length) steps.push(`take ${words(s.cargo)} out of the rocket (take_from): a starter pack fills it alone`);
@@ -143,11 +160,11 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
   const res: LaunchResult = { ok: false, launched: false };
   const put: Counts = {};
   const refuse = (why: string): never => { throw new Refused(why); };
-  const end = Date.now() + Math.min(Math.max(o.maxSeconds ?? WAIT_SECONDS, 10), MAX_WAIT_SECONDS) * 1000;
   const tree = (): Promise<Tree | null> => readTree(h.bridge, h.window.pxPerPt);
   const leave = async () => { await h.closeMap().catch(() => {}); await h.closeGui().catch(() => {}); };
-  const pause = (ms: number) => { const t = Date.now() + ms; return h.until(async () => Date.now() >= t, (x) => x, ms + 200, 100); };
 
+  /** Set just before the click that launches: from then on the rocket may be on its way. */
+  let clicked = false;
   let silo: Entity | undefined, recipe: PartRecipe | undefined;
   /** Opens the silo's window (or finds it open) and reads it. */
   const look = async (): Promise<SiloState> => {
@@ -183,6 +200,10 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
 
     let s = await look();
     let bag = bagOf((await h.self()).inventory);
+    const named = o.cargo?.item ?? '';
+    const fault = o.target !== NEW_PLATFORM && named && !LEAVING.has(s.stage) && !recipe!.some((i) => i.name === named) && here.filter((p) => p.name === o.target).length === 1
+      ? cargoFault(s, bag, o.cargo!) : null;
+    if (fault && o.dryRun) refuse(fault);
     if (o.dryRun) { res.next = nextStep(s, bag, o.target, here); res.ok = true; return; }
 
     const fresh = o.target === NEW_PLATFORM;
@@ -199,6 +220,9 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
       await h.until(async () => { s = await look(); return s; }, (x) => !LEAVING.has(x.stage), 45_000, 1000);
       if (LEAVING.has(s.stage)) refuse('the last rocket is still leaving. Next: call again in half a minute');
     }
+
+    const wrong = !fresh && item ? cargoFault(s, bag, o.cargo!) : null;
+    if (wrong) refuse(wrong);
 
     // The cargo goes in first: the silo takes it before the rocket is built.
     const problems: string[] = [];
@@ -217,11 +241,9 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
       if (!fresh && (put[item] ?? 0) < want) res.note = `only ${put[item] ?? 0} of ${want} ${item} went into the rocket (your bag held ${bag[item]}, one rocket lifts one ton)`;
     }
 
-    // The parts: what the bag holds goes in, a stack at a time, while the silo works.
-    let duds = 0;
-    for (;;) {
-      s = await look();
-      if (s.ready) break;
+    // The parts: what the bag holds goes in, a stack of each. The call does not wait for the silo.
+    s = await look();
+    if (!s.ready) {
       if (!RAISING.has(s.stage)) {
         if (s.status === 'no_power') problems.push('the silo has no power: call fix_power on it');
         bag = bagOf((await h.self()).inventory);
@@ -233,14 +255,18 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
           if (n <= 0 || holds >= REFILL_PARTS * i.amount) continue;
           const r = await insert(i.name, n);
           if (r.moved) moved = true;
-          else if (++duds >= 5) problems.push(`could not put ${i.name} into the silo: ${r.reason}`);
+          else problems.push(`could not put ${i.name} into the silo: ${r.reason}`);
         }
-        if (Object.keys(short).length) problems.push(`the rocket needs more than you carry: bring ${words(short)}`);
+        if (Object.keys(short).length) problems.push(`the rocket needs more than you carry: bring ${words(short)}${OR_WAIT}`);
         if (moved) s = await look(); // the result shows the silo as it was left
       }
       if (problems.length) refuse(`not launched, ${describe(s)}. Next: ${problems.join('; ')}; then call again`);
-      if (Date.now() >= end) refuse(`not launched, the time is over: ${describe(s)}. Next: call again${s.parts_needed > s.parts && !RAISING.has(s.stage) ? `, the parts take about ${(s.parts_needed - s.parts) * PART_SECONDS} s more` : ''}`);
-      await pause(2000);
+      if (!s.ready) {
+        res.ok = true;
+        res.line = `assembling, come back in about ${comeBack(s, recipe!)} s: ${describe(s)}`;
+        res.next = 'do something else meanwhile, then call launch_rocket again with the same inputs: it goes on, and launches when the rocket is ready';
+        return;
+      }
     }
     if (problems.length) refuse(`the rocket is ready, not launched. Next: ${problems.join('; ')}; then call again`);
     if (!Object.keys(s.cargo).length) refuse('the rocket is ready but shows no cargo. Next: call with dry_run, then again with cargo');
@@ -257,6 +283,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     await h.click(centre(button));
     const dialog = await h.until(async () => { const t = await tree(); return t && newPlatformButton(t); }, (x) => !!x, 3000, 100);
     if (!dialog.held) refuse('the game did not open the New space platform dialog: nothing launched. Next: call with dry_run and look at the rocket');
+    clicked = true;
     await h.click(centre(dialog.value!));
     const mine = async () => (await readPlatforms(h)).list.find((p) => !before.has(p.index));
     const made = await h.until(mine, (p) => !!p, 5000, 200);
@@ -280,6 +307,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     if (rows.length !== names.length) refuse(`the list of destinations shows ${rows.length} rows, not the ${names.length} platforms in orbit here: clicked none. Next: call again; when it stays so, tell a person`);
     const row = rows[names.indexOf(o.target)];
     if (!row.shown) refuse(`${o.target} is below the visible part of the list of destinations: clicked nothing. Next: tell a person`);
+    clicked = true;
     await h.click(centre(row.rect));
     let s: SiloState | undefined;
     const went = await h.until(async () => { s = await look(); return s; }, (x) => LEAVING.has(x.stage), 6000, 300);
@@ -301,6 +329,8 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     res.reason = (e as Error).message;
     if (e instanceof Cancelled) { stopped = true; res.interrupted = e.why; }
     else if (!(e instanceof Refused)) res.reason = `broke off: ${res.reason}. Next: call with dry_run and look at the silo`;
+    // Cut off after the launch click: whether the rocket left was not seen.
+    if (clicked && !(e instanceof Refused)) res.reason = `launch clicked, then ${stopped ? 'stopped' : `broke off: ${(e as Error).message}`}. Next: look at the platforms (dry_run) before launching again`;
   }
   if (!stopped) await leave(); // a stopped call may send no input: its caller puts the view back
   if (Object.keys(put).length) res.put_in = put;

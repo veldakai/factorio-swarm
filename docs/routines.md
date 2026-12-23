@@ -790,7 +790,6 @@ Turret feeding by the model is only asked to take from stocks first.
 | `x`, `y` | the silo |
 | `target` | `new` for a new platform, else the name of a platform in orbit here |
 | `cargo`, `count` | what to load for a platform by name (0: all that fits); a new platform takes one starter pack by itself |
-| `max_seconds` | longest wait for the parts, up to 420 |
 | `dry_run` | only the state and the next step |
 
 What the silo does (measured on 2.1.28, no modules):
@@ -803,15 +802,17 @@ What the silo does (measured on 2.1.28, no modules):
 | Window | Deliver cargo (opens the list of platforms in orbit here, sorted by name; a click launches), Build new space platform (needs the starter pack; opens the remote view and a dialog with name and Create; Create launches), Travel to space platform |
 | Flight | 20 s until the silo is free, 28 s from Create to a platform with a hub; cargo is there within half a minute after the rocket has left |
 
-Steps: list of platforms (map open), walk, open the silo, cargo in, parts from the bag in as the silo uses them, wait, click,
-verify. Launched means the new platform is in the list with its hub, or the silo showed the rocket leave. When parts, pack or power are
+Steps: list of platforms (map open), walk, open the silo, cargo in, a stack of each part from the bag in, then, if the
+rocket is ready, click and verify; else return "assembling, come back in about N s" (the next call goes on). Launched means the new platform is in the list with its hub, or the silo showed the rocket leave. When parts, pack or power are
 missing, what the bag holds goes in, nothing is launched, and the reason names all that is missing. Every refusal has a
-`Next:`. The live run with 50 of each part and a pack in the bag took 199 s.
+`Next:`. Short of parts, it also says to wait when inserters feed the silo. Cargo that is not what was asked, or less than
+`count`, is refused before anything goes in.
 
 | Limit | Behaviour |
 |---|---|
 | Rocket part ingredients as cargo | refused: the quick transfer puts them into the ingredient slots |
 | Two platforms of one name, or a list longer than shown | refused, nothing clicked |
+| A stop (chat, death) after the launch click | says the click was made: look at the platforms before launching again |
 | A stop (chat, death) before Create | nothing launched. The dialog keeps the keyboard in its name box, so `closeMap` presses Escape first |
 | Naming the platform, travelling, building on it | not done; the game's own name is kept |
 

@@ -1,6 +1,6 @@
 ---
 name: rocket-and-platform
-version: 1
+version: 2
 description: Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket, and what comes after.
 applies: starter-base-60, builder
 ---
@@ -32,7 +32,8 @@ Numbers are from this game (2.1.28, no modules).
 3. Bring parts by inserter or by hand. The silo holds one stack of each (100, 50, 20): rocket fuel has to be topped up.
    50 parts take 150 s, raising the rocket about 15 s more.
 4. `launch_rocket` with `dry_run` true, target "new": it says parts made, what is missing, the cargo and the next step.
-5. With the parts and one starter pack in your bag, `launch_rocket` with `dry_run` false. It puts them in, waits, launches,
+5. With the parts and one starter pack in your bag, `launch_rocket` with `dry_run` false. It puts them in and, while the
+   rocket is assembling, returns with when to come back: call it again then. The call that finds the rocket ready launches
    and returns when the platform is in orbit, about 28 s after the launch.
 6. The silo builds the next rocket at once from what it is given.
 

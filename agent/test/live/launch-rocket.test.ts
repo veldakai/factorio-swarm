@@ -11,6 +11,8 @@ import { callTool } from '../../src/loop.ts';
 import { defaultTools } from '../../src/tools.ts';
 
 const { p, rcon, truth } = await connect();
+// The first RCON command on a fresh server may fail (achievements warning).
+await truth('return 1').catch(() => truth('return 1'));
 const hands = noBoardHands(Object.assign(p, { looks: new Looks(p) }) as any);
 const tools = defaultTools({});
 const call = async (name: string, input: Record<string, unknown>, signals?: AbortSignal[]) => {
@@ -19,7 +21,17 @@ const call = async (name: string, input: Record<string, unknown>, signals?: Abor
   return r;
 };
 const AT = { x: 0.5, y: 0.5 };
-const launch = (o: Record<string, unknown> = {}, signals?: AbortSignal[]) => call('launch_rocket', { ...AT, target: 'new', cargo: '', count: 0, max_seconds: 300, dry_run: false, ...o }, signals);
+const launch = (o: Record<string, unknown> = {}, signals?: AbortSignal[]) => call('launch_rocket', { ...AT, target: 'new', cargo: '', count: 0, dry_run: false, ...o }, signals);
+/** Calls again, as the agent is told to, until the rocket is launched or a call fails. */
+async function until(o: Record<string, unknown> = {}, signals?: AbortSignal[]): Promise<any> {
+  const put: Record<string, number> = {};
+  for (let i = 0; ; i++) {
+    const r = await launch(o, signals);
+    for (const [n, k] of Object.entries(r.put_in ?? {})) put[n] = (put[n] ?? 0) + (k as number);
+    if (!r.ok || r.launched || i >= 30) return { ...r, put_in: put };
+    await new Promise((done) => setTimeout(done, 1000 * Math.min(Number(/about (\d+) s/.exec(r.line)?.[1] ?? 5), 30)));
+  }
+}
 const PACK = 'space-platform-starter-pack';
 
 /** Even ground round the middle, no platforms, the technology, power, and this bag; the character stands south of the silo's place. */
@@ -84,7 +96,7 @@ test('missing parts and no pack: it puts in what there is, launches nothing and 
   const dry = await launch({ dry_run: true });
   assert.equal(dry.ok, true);
   assert.deepEqual(dry.silo.missing, { 'processing-unit': 50, 'low-density-structure': 50, 'rocket-fuel': 50 });
-  assert.match(dry.next, /bring 40 processing-unit, 40 rocket-fuel; make one space-platform-starter-pack/);
+  assert.match(dry.next, /bring 40 processing-unit, 40 rocket-fuel, or wait, the belt brings them, when inserters feed the silo; make one space-platform-starter-pack/);
   assert.equal((await server()).parts, 0);
   await plain();
   const r = await launch();
@@ -100,7 +112,7 @@ test('missing parts and no pack: it puts in what there is, launches nothing and 
 test('parts and a starter pack in the bag become a rocket and a platform in orbit', { timeout: 500_000 }, async () => {
   await setup({ 'processing-unit': 50, 'low-density-structure': 50, 'rocket-fuel': 50, [PACK]: 1 });
   const t0 = Date.now(), before = (await server()).launched;
-  const r = await launch();
+  const r = await until();
   console.log('seconds', (Date.now() - t0) / 1000);
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.platform.hub, true);
@@ -116,7 +128,7 @@ test('cargo goes to the platform named, among several', { timeout: 200_000 }, as
   const none = await launch({ target: 'bravo', cargo: 'iron-plate' });
   assert.match(none.reason, /no platform called bravo is in orbit here. Next: name a platform in orbit here: .*mike/);
   await almost();
-  const r = await launch({ target: 'mike', cargo: 'iron-plate', count: 20 });
+  const r = await until({ target: 'mike', cargo: 'iron-plate', count: 20 });
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(r.put_in, { 'iron-plate': 20 });
   assert.match(r.line, /^launched: the rocket has left for mike/);
@@ -134,7 +146,7 @@ test('a stop with the new platform dialog open launches nothing and leaves the p
   // Create is held back so that the stop always falls into the open dialog
   (p as any).click = async (at: any, ...rest: any[]) => { const t = await readTree(p.bridge, p.window.pxPerPt); if (t && newPlatformButton(t)) await new Promise((r) => setTimeout(r, 600)); return real(at, ...(rest as [])); };
   try {
-    const r = await launch({}, [stop.signal]);
+    const r = await until({}, [stop.signal]);
     assert.equal(r.ok, false);
     assert.equal(r.launched, false);
     assert.equal(r.left_open, undefined);
