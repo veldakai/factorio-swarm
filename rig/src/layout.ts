@@ -271,6 +271,54 @@ export function hubSlots(t: Tree, size: number): Map<number, { rect: Rect; shown
   return out;
 }
 
+/** Whether a tip button of the game lies over the middle of a widget: it floats over windows and takes the click. */
+function underTip(t: Tree): (r: Rect) => boolean {
+  const tips = t.widgets.filter((w) => w.cls === 'TipsAndTricksNotificationButton').map((w) => w.rect);
+  return (r) => { const c = centre(r); return tips.some((b) => c.x >= b.x && c.x <= b.x + b.w && c.y >= b.y && c.y <= b.y + b.h); };
+}
+
+/** A widget and whether a click reaches it now: scrolled into sight and not under a tip. */
+export type Spot = { rect: Rect; free: boolean };
+/** A wait condition of a stop: its number of seconds (time) or its item, comparison and number (item count). */
+export type ConditionRow = { time?: Spot; item?: Spot; compare?: Spot; number?: Spot };
+/** The flight plan in the open hub window: the words beside its switch, its stops in order, the button that adds one, and the part that scrolls. */
+export type SchedulePane = { automatic: Spot; paused: Spot; stops: { remove: Spot; add: Spot; conditions: ConditionRow[] }[]; add: Spot; pane: Rect };
+export function schedulePane(t: Tree): SchedulePane | null {
+  const win = dialog(t, (c) => c === 'SpacePlatformHubGui');
+  const all = win ? descendants(t, win.i) : [], gui = all.find((w) => w.cls === 'ScheduleGui'), sw = all.find((w) => w.cls === 'LabeledSwitch');
+  if (!gui || !sw) return null;
+  const under = underTip(t), spot = (w: Widget): Spot => ({ rect: w.rect, free: shown(w) && !under(w.rect) });
+  const words = descendants(t, sw.i).filter((w) => w.cls === 'agui::Label'), inside = descendants(t, gui.i);
+  const pane = inside.find((w) => w.cls === 'agui::VerticalScrollPane');
+  const add = inside.find((w) => w.cls === 'agui::TextButton' && !ancestry(t, w.i).includes('ScheduleStationGui'));
+  const stops: SchedulePane['stops'] = [];
+  for (const s of inside.filter((w) => w.cls === 'ScheduleStationGui')) {
+    const own = descendants(t, s.i), head = own.filter((w) => w.cls === 'IconButton' && !ancestry(t, w.i).includes('ConditionDragPane'));
+    const more = own.find((w) => w.cls === 'agui::TextButton' && w.parent === s.i);
+    if (head.length !== 3 || !more) return null; // go there, change the stop, remove
+    const conditions = own.filter((w) => w.cls === 'ScheduleConditionGui').map((c) => {
+      const parts = descendants(t, c.i), part = (cls: string, within: string) => { const w = parts.find((x) => x.cls === cls && ancestry(t, x.i).includes(within)); return w && spot(w); };
+      const time = part('agui::TextButton', 'ScheduleConditionGui::TimeConditionEdit'), item = part('ChooseButton', 'CircuitConditionGui');
+      const compare = part('agui::DropDown', 'CircuitConditionGui'), number = part('ChooseSignalOrNumberButton', 'CircuitConditionGui');
+      return { ...(time ? { time } : {}), ...(item ? { item } : {}), ...(compare ? { compare } : {}), ...(number ? { number } : {}) };
+    });
+    stops.push({ remove: spot(head[2]), add: spot(more), conditions });
+  }
+  return words.length === 2 && pane && add ? { automatic: spot(words[0]), paused: spot(words[1]), stops, add: spot(add), pane: pane.rect } : null;
+}
+/** The rows of the list that opens under 'Add station' or 'Add wait condition', or of the comparison of an item count; null when it is not open. */
+export function scheduleList(t: Tree, kind: 'stations' | 'conditions' | 'compare'): Rect[] | null {
+  const cls = { stations: 'StationsList', conditions: 'WaitConditionsList', compare: 'agui::ListBox' }[kind], win = windows(t).find((w) => w.cls === cls);
+  return win ? descendants(t, win.i).filter((w) => w.cls === 'agui::TextButton' && shown(w)).map((w) => w.rect) : null;
+}
+/** The number box of a wait condition and the button that takes the number: a small window for the seconds, the lower part of the signal window for an item count. */
+export function scheduleNumber(t: Tree): { field: Rect; ok: Rect } | null {
+  const small = windows(t).find((w) => w.cls === 'NumberInputWindow'), big = windows(t).find((w) => w.cls === 'SignalOrNumberSelectGui'), win = small ?? big;
+  const all = win ? descendants(t, win.i).filter((w) => small || ancestry(t, w.i).includes('FrameWithSubheader')) : [];
+  const field = all.find((w) => w.cls === 'agui::TextField'), ok = all.find((w) => w.cls === (small ? 'IconButton' : 'agui::TextButton'));
+  return field && ok ? { field: field.rect, ok: ok.rect } : null;
+}
+
 // ---------- cargo landing pad ----------
 
 /** The logistic part of a cargo landing pad's open window: per section its request slots in order (free: a click reaches it, nothing hides it), and the button that adds a section. */
@@ -279,10 +327,7 @@ export function padWindow(t: Tree): PadWindow | null {
   const win = dialog(t, (c) => c === 'CargoLandingPadGui');
   const part = win && descendants(t, win.i).find((w) => w.cls === 'ItemLogisticGui');
   if (!part) return null;
-  // The game's tip buttons lie over windows and take the click.
-  const tips = t.widgets.filter((w) => w.cls === 'TipsAndTricksNotificationButton').map((w) => w.rect);
-  const under = (r: Rect) => { const c = centre(r); return tips.some((b) => c.x >= b.x && c.x <= b.x + b.w && c.y >= b.y && c.y <= b.y + b.h); };
-  const all = descendants(t, part.i);
+  const under = underTip(t), all = descendants(t, part.i);
   return {
     sections: all.filter((w) => w.cls === 'LogisticGuiSection').map((s) => descendants(t, s.i).filter((w) => w.cls === 'ChooseLogisticRequestAndTrashButton').map((w) => ({ rect: w.rect, free: shown(w) && !under(w.rect) }))),
     add: all.filter((w) => w.cls === 'agui::TextButton' && !ancestry(t, w.i).includes('LogisticGuiSection') && shown(w)).pop()?.rect ?? null,
@@ -340,13 +385,16 @@ export function recipeButton(t: Tree): Rect | null {
 
 export type FilterPicker = { search: Rect; field: Rect | null; tabs: Rect[]; cells: Rect[]; confirm: Rect | null };
 /** The selection window of a filter slot, when open: like the recipe picker, with a tab per item group. After a search only tabs with a match can be clicked. */
-export function filterPicker(t: Tree): FilterPicker | null {
-  const win = dialog(t, (c) => c === 'FilterSelectGui');
+export const filterPicker = (t: Tree): FilterPicker | null => itemPicker(t, 'FilterSelectGui');
+/** The same for the item of a wait condition. */
+export const signalPicker = (t: Tree): FilterPicker | null => itemPicker(t, 'IDWithQualityIDSelectListGui');
+function itemPicker(t: Tree, cls: string): FilterPicker | null {
+  const win = dialog(t, (c) => c === cls);
   if (!win) return null;
   const all = descendants(t, win.i);
   const search = all.find((w) => w.cls === 'SearchBar');
   if (!search) return null;
-  const quality = all.find((w) => w.cls === 'QualityConditionGui');
+  const quality = all.find((w) => w.cls === 'QualityConditionGui' || w.cls === 'QualityGui');
   let bar = quality ? quality.parent : -1;
   while (bar >= 0 && t.widgets[bar].cls !== 'agui::Frame') bar = t.widgets[bar].parent;
   const confirm = bar >= 0 ? descendants(t, bar).filter((w) => w.cls === 'IconButton' && !ancestry(t, w.i).includes('QualitySelector')).pop() : undefined;

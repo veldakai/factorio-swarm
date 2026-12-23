@@ -1,0 +1,162 @@
+// Live: platform_go as an agent calls it: a look, refusals of a platform that is not ready, a plan of two stops flown out and back, a pause and a
+// new plan on the way, an item to wait for, a stop in the middle. RCON only sets up and checks.
+import '../../../rig/src/live-guard.ts';
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { connect } from '../../../rig/test/live/fixture.ts';
+import { Looks } from '../../../rig/src/looks.ts';
+import { noBoardHands } from '../../src/hands-guard.ts';
+import { callTool } from '../../src/loop.ts';
+import { defaultTools } from '../../src/tools.ts';
+
+const { p, rcon, truth } = await connect();
+// The first RCON command on a fresh server may fail (achievements warning).
+await truth('return 1').catch(() => truth('return 1'));
+const hands = noBoardHands(Object.assign(p, { looks: new Looks(p) }) as any);
+const tool = defaultTools({}).get('platform_go')!;
+const MAG = 'firearm-magazine';
+const NAUVIS = { planet: 'nauvis', wait_seconds: 30 }, VULCANUS = { planet: 'vulcanus', wait_seconds: 30 };
+const call = async (input: Record<string, unknown>, signals?: AbortSignal[]) => {
+  const t0 = Date.now(), r = (await callTool(tool, hands, { platform: '', stops: [], start: false, dry_run: false, ...input }, { limitMs: 130_000, ...(signals ? { signals } : {}) })).result as any;
+  console.log(`${((Date.now() - t0) / 1000).toFixed(1)} s`, JSON.stringify(r));
+  return r;
+};
+const plain = async () => { const s = await p.self(); assert.deepEqual([s.render_mode, s.opened, s.cursor], ['game', 'none', null]); };
+const Q = 'local q for _, x in pairs(P.force.platforms) do q = x end local s = q.surface ';
+/** What the server holds: the plan, the switch, the place, the speed in km/s. */
+const server = () => truth(Q + `local z, l = q.get_schedule(), {}
+  for i, r in ipairs(z.get_records() or {}) do local c = {} for k, w in ipairs(r.wait_conditions) do c[k] = w.type .. ' ' .. (w.ticks or w.condition and w.condition.first_signal.name .. w.condition.comparator .. w.condition.constant or '') end l[i] = r.station .. ': ' .. table.concat(c, ', ') end
+  return {plan = l, current = z.current, paused = q.paused, at = q.space_location and q.space_location.name or 'space', speed = q.speed * 60, way = q.distance}`);
+const until = async (ok: (s: any) => boolean, ms: number) => {
+  const t0 = Date.now(), r = await p.until(server, ok, ms, 500);
+  assert.ok(r.held, JSON.stringify(r.value));
+  console.log(`after ${((Date.now() - t0) / 1000).toFixed(0)} s: ${JSON.stringify(r.value)}`);
+  return r.value;
+};
+/** Fluids in the tanks and the thruster, magazines in the turrets and the hub. */
+const supply = (o: { fuel?: number; oxidizer?: number; turrets?: [number, number]; hub?: number }) => truth(Q + `local o = helpers.json_to_table('${JSON.stringify({ fuel: 25000, oxidizer: 25000, turrets: [20, 20], hub: 500, ...o })}')
+  local v = s.find_entities_filtered{name = 'thruster'}[1]
+  local tank = s.find_entities_filtered{name = 'storage-tank'}
+  table.sort(tank, function(a, b) return a.position.x < b.position.x end)
+  if v then v.clear_fluid_inside() end
+  for _, t in ipairs(tank) do t.clear_fluid_inside() end
+  for i, f in ipairs{{'thruster-fuel', o.fuel}, {'thruster-oxidizer', o.oxidizer}} do
+    if f[2] > 0 then tank[i].insert_fluid{name = f[1], amount = f[2]} end
+  end
+  for i, t in ipairs(s.find_entities_filtered{name = 'gun-turret'}) do t.get_inventory(1).clear() if o.turrets[i] > 0 then t.insert{name = '${MAG}', count = o.turrets[i]} end end
+  local h = q.hub.get_inventory(1) h.remove{name = '${MAG}', count = 100000} if o.hub > 0 then h.insert{name = '${MAG}', count = o.hub} end
+  return 1`);
+
+before(async () => {
+  await p.neutral(5000);
+  console.log(JSON.stringify(await truth(`local f, n = P.force, game.surfaces.nauvis
+    local function r(k) local t = f.technologies[k] for x in pairs(t.prerequisites) do if not f.technologies[x].researched then r(x) end end t.researched = true end
+    f.reset() f.lock_space_location('vulcanus')
+    r('rocket-silo') r('space-science-pack') r('space-platform-thruster') r('planet-discovery-vulcanus')
+    n.peaceful_mode = true
+    for _, e in ipairs(n.find_entities_filtered{force = 'enemy'}) do e.destroy() end
+    game.map_settings.asteroids.spawning_rate = 0
+    for _, q in pairs(f.platforms) do q.destroy(0) end
+    local q = f.create_space_platform{name = 'Pelican', planet = 'nauvis', starter_pack = 'space-platform-starter-pack'} q.apply_starter_pack()
+    local s, tiles, o = q.surface, {}, {}
+    for x = -8, 7 do for y = 5, 10 do tiles[#tiles+1] = {name = 'space-platform-foundation', position = {x, y}} end end
+    for x = -5, 4 do for y = -7, -6 do tiles[#tiles+1] = {name = 'space-platform-foundation', position = {x, y}} end end
+    s.set_tiles(tiles)
+    for _, w in ipairs{{'thruster', 0, 8.5}, {'storage-tank', -3.5, 5.5}, {'storage-tank', 3.5, 7.5}, {'gun-turret', -3, -6}, {'gun-turret', 3, -6}} do
+      o[#o+1] = s.create_entity{name = w[1], position = {w[2], w[3]}, force = f} ~= nil
+    end
+    return o`)));
+  await supply({});
+  await new Promise((r) => setTimeout(r, 2000));
+});
+after(async () => { await p.neutral(5000).catch(() => {}); await p.releaseAll().catch(() => {}); p.close(); rcon.close(); });
+
+test('a look says place, plan, fuel, magazines and changes nothing', { timeout: 200_000 }, async () => {
+  const r = await call({ dry_run: true, stops: [NAUVIS, VULCANUS], start: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual([r.at, r.plan, r.started, r.hub_magazines, r.thrusters.length, r.turrets.map((t: any) => t.magazines), r.not_ready, r.damaged], ['nauvis', 'no stops', false, 500, 1, [20, 20], undefined, []]);
+  assert.ok(r.fuel > 20_000 && r.oxidizer > 20_000, 'both fluids are seen');
+  assert.deepEqual((await server()).plan, {});
+  await plain();
+});
+
+test('not ready: no fuel, no oxidizer, a turret short of magazines, a hub short of them; the plan is set, it stays paused', { timeout: 200_000 }, async () => {
+  await supply({ fuel: 0, turrets: [20, 9], hub: 399 });
+  const r = await call({ stops: [NAUVIS, VULCANUS], start: true });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /no thruster-fuel; the gun-turret at .* has 9 magazines, 10 are needed; the hub has 399 magazines, 400 are needed/);
+  const s = await server();
+  assert.deepEqual([s.plan, s.paused, s.at], [['nauvis: time 1800', 'vulcanus: time 1800'], true, 'nauvis']);
+  await plain();
+  await supply({ oxidizer: 0, turrets: [10, 10], hub: 50 });
+  assert.match((await call({ stops: [NAUVIS, VULCANUS], start: true, min_magazines: 50 })).reason, /^not started: the thruster at 0, 8.5 has no thruster-oxidizer\. /);
+});
+
+test('no thruster and no turret keep it from departing', { timeout: 200_000 }, async () => {
+  await truth(Q + `for _, e in ipairs(s.find_entities_filtered{name = {'thruster', 'gun-turret'}}) do e.teleport({e.position.x, e.position.y}) e.destroy() end return 1`);
+  const r = await call({ stops: [NAUVIS, VULCANUS], start: true });
+  assert.match(r.reason, /no thruster; no gun-turret/);
+  await truth(Q + `s.create_entity{name = 'thruster', position = {0, 8.5}, force = P.force} for _, x in ipairs{-3, 3} do s.create_entity{name = 'gun-turret', position = {x, -6}, force = P.force} end return 1`);
+});
+
+test('wrong input changes nothing', { timeout: 200_000 }, async () => {
+  const was = await server();
+  assert.match((await call({ stops: [{ planet: 'pluto' }], start: true })).reason, /pluto is not a place you can fly to; known: nauvis, vulcanus/);
+  assert.match((await call({ stops: [{ planet: 'nauvis', item: 'moon-cheese', count: 5 }] })).reason, /no such item: moon-cheese/);
+  assert.deepEqual((await server()).plan, was.plan);
+  await plain();
+});
+
+test('ready: it leaves, a pause and another start on the way, it arrives and comes back', { timeout: 500_000 }, async () => {
+  await supply({});
+  const r = await call({ stops: [NAUVIS, VULCANUS], start: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual([r.started, r.at, (await server()).paused], [true, 'nauvis', false]);
+  await until((s) => s.at === 'space' && s.speed > 50, 60_000);
+  const look = await call({});
+  assert.match(look.line, /on the way to vulcanus, \d+ km to go, \d+ km\/s/);
+  const stop = await call({ stops: [NAUVIS, VULCANUS], start: false });
+  assert.equal(stop.ok, true, stop.reason);
+  assert.match(stop.line, /already, paused.*paused between nauvis and vulcanus/);
+  await until((s) => s.paused && s.speed < 15, 30_000);
+  assert.equal((await call({ stops: [NAUVIS, VULCANUS], start: true })).ok, true);
+  await until((s) => s.at === 'vulcanus', 200_000);
+  assert.match((await call({})).line, /waiting at vulcanus/);
+  await until((s) => s.at === 'nauvis', 250_000);
+  console.log('after one round trip', JSON.stringify(await call({ dry_run: true })));
+});
+
+test('another plan on the way, with an item to wait for and the requests of the hub', { timeout: 400_000 }, async () => {
+  await supply({});
+  await call({ stops: [VULCANUS, NAUVIS], start: true });
+  await until((s) => s.at === 'space' && s.way > 0.05, 90_000);
+  const plan = [{ planet: 'nauvis', wait_seconds: 45, item: MAG, count: 600 }, { planet: 'vulcanus', until: 'requests_satisfied' }];
+  const r = await call({ stops: plan, start: true });
+  assert.equal(r.ok, true, r.reason);
+  const s = await server();
+  assert.deepEqual([s.plan, s.paused, s.current], [[`nauvis: time 2700, item_count ${MAG}≥600`, 'vulcanus: all_requests_satisfied '], false, 1]);
+  await until((x) => x.at === 'nauvis', 90_000);
+  await plain();
+});
+
+test('more stops than the window shows: scrolled, then replaced by one', { timeout: 300_000 }, async () => {
+  const plan = [NAUVIS, VULCANUS, { planet: 'nauvis', wait_seconds: 7 }, { planet: 'vulcanus', wait_seconds: 8 }, { planet: 'nauvis', wait_seconds: 9 }, { planet: 'vulcanus', wait_seconds: 10 }];
+  assert.equal((await call({ stops: plan })).ok, true);
+  assert.deepEqual((await server()).plan, ['nauvis: time 1800', 'vulcanus: time 1800', 'nauvis: time 420', 'vulcanus: time 480', 'nauvis: time 540', 'vulcanus: time 600']);
+  const one = await call({ stops: [{ planet: 'nauvis' }] });
+  assert.equal(one.ok, true, one.reason);
+  assert.deepEqual([(await server()).plan, (await server()).paused], [['nauvis: '], true]);
+});
+
+test('a call stopped in the middle leaves no window open and a paused platform', { timeout: 200_000 }, async () => {
+  const stop = new AbortController();
+  const running = call({ stops: [NAUVIS, VULCANUS, { planet: 'nauvis', wait_seconds: 5 }], start: true }, [stop.signal]);
+  await p.until(server, (s) => s.plan[1]?.startsWith('vulcanus'), 60_000, 100);
+  stop.abort();
+  const r = await running;
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /unfinished plan/);
+  await new Promise((d) => setTimeout(d, 1500));
+  assert.equal((await server()).paused, true);
+  await plain();
+});

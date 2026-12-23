@@ -1,0 +1,74 @@
+// The platform_go tool: a space platform's flight plan, the check before a departure, start and pause, from the ground
+// (rig/src/routines/platform-go.ts).
+import { platformGo, DEFAULT_WAIT, GO_SECONDS, HUB_MAGAZINES, PLATFORM_GO, type GoHands, type Stop } from '../../rig/src/routines/platform-go.ts';
+import { loose, type Tool, type ToolResult } from './tools.ts';
+import { powerHands } from './hands-guard.ts';
+
+const FORM = '{"planet": "vulcanus", "wait_seconds": 60}';
+const unjson = (v: unknown): unknown => {
+  if (typeof v !== 'string') return v;
+  try { return JSON.parse(v); } catch { return v; }
+};
+const given = (v: unknown): boolean => v !== undefined && v !== null && String(v).trim() !== '';
+/** The stops as objects (a small model may send each, or the list, as JSON text), or the one line that says what is wrong. */
+export function stopRows(v: unknown): { stops: Stop[] } | { error: string } {
+  const list = given(v) ? unjson(v) : [];
+  const error = (n: number) => ({ error: `stop ${n} is wrong, nothing was changed: each stop is an object like ${FORM}; item and count together wait until the hub holds so many; until is requests_satisfied or empty` });
+  if (!Array.isArray(list)) return { error: `"stops" must be a list of stops like ${FORM}; nothing was changed` };
+  const stops: Stop[] = [];
+  for (const [k, raw] of list.entries()) {
+    const e = unjson(raw) as Record<string, unknown>;
+    if (typeof e !== 'object' || e === null || Array.isArray(e) || typeof e.planet !== 'string') return error(k + 1);
+    const num = (n: unknown): number | undefined => (given(n) && Number(n) !== 0 ? Number(n) : undefined); // 0 is not given
+    const wait_seconds = num(e.wait_seconds), item = given(e.item) ? String(e.item).trim() : undefined, count = item ? num(e.count) : undefined;
+    if ([wait_seconds, count].some((n) => Number.isNaN(n)) || (given(e.until) && e.until !== 'requests_satisfied')) return error(k + 1);
+    stops.push({ planet: e.planet, ...(wait_seconds !== undefined ? { wait_seconds } : {}), ...(item ? { item, count } : {}), ...(given(e.until) ? { requests: true } : {}) });
+  }
+  return { stops };
+}
+
+export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo): Tool => ({
+  name: 'platform_go',
+  description:
+    'Fly your space platform from the ground: set its flight plan and let it depart or pause it. Says where it is, speed, plan, fuel, magazines, damage and what is missing; it does not depart unready. ' +
+    'dry_run true or no stops: only look. New stops replace the old plan; repeated for ever in their order. Steps: playbook ship-flight.',
+  input_schema: {
+    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'dry_run'],
+    properties: {
+      platform: { type: 'string', description: 'Empty when there is one.' },
+      stops: loose({
+        type: 'array', description: 'In order; the first is flown to first.',
+        items: {
+          type: 'object', additionalProperties: false, required: ['planet'],
+          properties: {
+            planet: { type: 'string', description: 'e.g. nauvis, vulcanus.' },
+            wait_seconds: { type: 'integer', description: `Stay so long; ${DEFAULT_WAIT} when the stop names nothing to wait for.` },
+            item: { type: 'string', description: 'Also wait until the hub holds count of it.' },
+            count: { type: 'integer', description: 'For item.' },
+            until: { type: 'string', enum: ['', 'requests_satisfied'], description: 'Also wait until the hub has all it requests.' },
+          },
+        },
+      }),
+      start: loose({ type: 'boolean', description: 'true: fly by the plan. false: paused.' }),
+      min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart; ${HUB_MAGAZINES} when not given.` }),
+      dry_run: loose({ type: 'boolean', description: 'true: only look.' }),
+    },
+  },
+  routine: { name: PLATFORM_GO.name, version: PLATFORM_GO.version },
+  effect: 'global', // it changes no layout on the ground
+  watch,
+  deadlineSeconds: () => GO_SECONDS,
+  async run(h, i) {
+    const read = stopRows(i.stops);
+    if ('error' in read) return { ok: false, reason: read.error };
+    const min = given(i.min_magazines) ? Number(i.min_magazines) : undefined;
+    if (min !== undefined && !(Number.isInteger(min) && min >= 0)) return { ok: false, reason: '"min_magazines" must be a whole number; nothing was changed' };
+    try {
+      return await go(powerHands(h) as unknown as GoHands, {
+        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }),
+      }) as unknown as ToolResult;
+    } finally {
+      for (const k of ['at', 'map']) h.looks.changed(k);
+    }
+  },
+});

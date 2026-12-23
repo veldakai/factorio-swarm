@@ -1,0 +1,418 @@
+// platform_go: from the ground, in remote view, look at an own space platform as a pilot does (where it is, its plan, fuel, magazines, damage),
+// set its flight plan in the hub window, and let it depart or pause it. A platform that is not ready does not depart. Only mouse and keyboard;
+// every step is read back from the open window. However a call ends, it leaves the remote view. Measured on 2.1.28 (docs/routines.md, platform_go).
+import { query, type Pos } from '../senses.ts';
+import { centre, scheduleList, scheduleNumber, schedulePane, signalPicker, type SchedulePane, type Spot, type Tree } from '../layout.ts';
+import { guessCell, inOrder, readItems } from '../item-filter.ts';
+import { MOUSE } from '../keys.ts';
+import { shownName } from '../shown-names.ts';
+import { readHub, totals } from './orbital-drop.ts';
+import { fitZoom } from './platform-build.ts';
+import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
+import type { Player } from '../player.ts';
+
+export const PLATFORM_GO = { name: 'platform_go', version: 1 } as const;
+export const GO_SECONDS = 110;
+/** A turret with fewer magazines than this keeps the platform from departing. */
+export const TURRET_MAGAZINES = 10;
+/** Magazines the hub must hold for a departure, unless the call says otherwise: what the first trip to Vulcanus is planned with. */
+export const HUB_MAGAZINES = 400;
+/** What a stop waits when several are given and one names no condition: without any the platform would not stop there. */
+export const DEFAULT_WAIT = 30;
+export const MAX_STOPS = 8;
+const MAX_WAIT = 86_400, MAX_COUNT = 1_000_000;
+const MAGAZINES = ['firearm-magazine', 'piercing-rounds-magazine', 'uranium-rounds-magazine'];
+const FUEL = 'thruster-fuel', OXIDIZER = 'thruster-oxidizer', THRUSTER = 'thruster', TURRET = 'gun-turret';
+/** The rows of the list of wait conditions a platform offers (12, in the order of their words), and of the comparisons (6). */
+const CONDITION_ROWS = { requests: 0, item: 6, time: 11, all: 12 } as const, AT_LEAST = 3, COMPARISONS = 6;
+/** Selections tried for one item before giving up. */
+const PICKS = 6;
+/** A tip of the game fades after about ten seconds. */
+const TIP_MS = 12_000;
+
+/** A stop: all it names must hold before the platform leaves again. requests: every request of the hub is satisfied; item, count: the hub holds at least so many. */
+export type Stop = { planet: string; wait_seconds?: number; item?: string; count?: number; requests?: boolean };
+/** A stop as the window shows it. other: conditions this routine does not set. */
+export type Shown = Stop & { other?: string[] };
+export type Schedule = { current: number; automatic: boolean; stops: Shown[]; interrupts: number };
+export type Flight = { state: string; paused: boolean; at: string | null; from?: string; to?: string; km?: number; length?: number; speed: number; tons: number };
+export type Part = { name: string; x: number; y: number };
+export type Parts = { parts: Part[]; damaged: { name: string; x: number; y: number; health: number }[]; tiles: number };
+export type Hover = { name: string; x: number; y: number; fluids: Record<string, number>; ammo: Record<string, number> };
+/** What the look found, as far as it decides on a departure. */
+export type Ready = { thrusters: { x: number; y: number; fuel: number; oxidizer: number }[]; turrets: { x: number; y: number; magazines: number }[]; hub_magazines: number };
+
+type Eyes = Pick<Player, 'bridge' | 'name'>;
+export type GoHands = ViewHands & Pick<Player, 'type' | 'zoom' | 'wheel'>;
+export type GoOptions = { platform?: string; stops?: Stop[]; start?: boolean; dryRun?: boolean; minMagazines?: number };
+export type GoResult = ViewResult & {
+  line?: string; state?: string; at?: string; speed_km_s?: number; km_to_go?: number; plan?: string; stops?: Shown[]; started?: boolean;
+  fuel?: number; oxidizer?: number; thrusters?: Ready['thrusters']; turrets?: Ready['turrets']; hub_magazines?: number;
+  damaged?: string[]; /** What keeps the platform from departing. */ not_ready?: string[]; note?: string;
+};
+
+const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const counts = (v: unknown): Record<string, number> => (Array.isArray(v) || !v ? {} : v as Record<string, number>);
+
+/** The panel beside the remote view of a platform: state, place, way done, speed and mass. Answered only while the view shows an own platform. */
+const FLIGHT = `local P = game.get_player(A.player)
+local q = P.surface.platform
+if not q or q.force ~= P.force then return '{}' end
+local state = '' for k, v in pairs(defines.space_platform_state) do if v == q.state then state = k end end
+local c, l = q.space_connection, q.space_location
+return helpers.table_to_json{state = state, paused = q.paused, at = l and l.name or nil, from = c and c.from.name or nil, to = c and c.to.name or nil,
+  km = c and q.distance * c.length or nil, length = c and c.length or nil, speed = q.speed * 60, tons = q.weight / 1000000}`;
+export async function readFlight(h: Eyes): Promise<Flight | null> {
+  const r = await query(h.bridge, FLIGHT, { player: h.name });
+  return r.state ? { ...r, at: r.at ?? null } : null;
+}
+
+/** The plan in the open hub window. */
+const PLAN = `local P = game.get_player(A.player)
+local h = P.opened_gui_type == defines.gui_type.entity and P.opened or nil
+if not h or not h.valid or h.type ~= 'space-platform-hub' or h.force ~= P.force then return '{}' end
+local q = h.surface.platform
+local z, stops = q.get_schedule(), {}
+for i, r in ipairs(z.get_records() or {}) do
+  local s = {planet = r.station or '', conditions = {}}
+  for k, c in ipairs(r.wait_conditions or {}) do
+    local d = c.condition
+    s.conditions[k] = {type = c.type, mode = c.compare_type, ticks = c.ticks, item = d and d.first_signal and d.first_signal.name or nil, sign = d and d.comparator or nil, count = d and d.constant or nil}
+  end
+  stops[i] = s
+end
+return helpers.table_to_json{current = z.current, automatic = not q.paused, stops = stops, interrupts = z.interrupt_count}`;
+type Condition = { type: string; mode?: string; ticks?: number; item?: string; sign?: string; count?: number };
+/** A stop's conditions as this routine sets them; any other goes into other. */
+export function asStop(planet: string, conditions: Condition[]): Shown {
+  const s: Shown = { planet }, other: string[] = [];
+  for (const [i, c] of conditions.entries()) {
+    const and = i === 0 || c.mode !== 'or';
+    if (and && c.type === 'time' && s.wait_seconds === undefined) s.wait_seconds = (c.ticks ?? 0) / 60;
+    else if (and && c.type === 'all_requests_satisfied') s.requests = true;
+    else if (and && c.type === 'item_count' && c.sign === '≥' && c.item && c.count !== undefined && !s.item) { s.item = c.item; s.count = c.count; }
+    else other.push(`${and ? '' : 'or '}${c.type.replaceAll('_', ' ')}${c.item ? ` ${c.item} ${c.sign} ${c.count}` : c.ticks ? ` ${c.ticks / 60} s` : ''}`);
+  }
+  return other.length ? { ...s, other } : s;
+}
+export async function readPlan(h: Eyes): Promise<Schedule | null> {
+  const r = await query(h.bridge, PLAN, { player: h.name });
+  if (r.automatic === undefined) return null;
+  return { current: r.current, automatic: r.automatic, interrupts: r.interrupts ?? 0, stops: list<{ planet: string; conditions: unknown }>(r.stops).map((s) => asStop(s.planet, list(s.conditions))) };
+}
+
+/** The places the list under 'Add station' names, in its order. */
+const PLACES = `local P = game.get_player(A.player)
+local l = {}
+for n, p in pairs(prototypes.space_location) do if not p.hidden and P.force.is_space_location_unlocked(n) then l[#l+1] = {n = n, o = p.order} end end
+table.sort(l, function(a, b) if a.o ~= b.o then return a.o < b.o end return a.n < b.n end)
+local o = {} for i, x in ipairs(l) do o[i] = x.n end
+return #o > 0 and helpers.table_to_json(o) or '[]'`;
+export const readPlaces = async (h: Eyes): Promise<string[]> => list(await query(h.bridge, PLACES, { player: h.name }));
+
+/** What of the platform on screen matters for a flight: where its thrusters, tanks and turrets stand, and what shows a health bar or cracks. */
+const PARTS = `local P = game.get_player(A.player)
+local q = P.surface.platform
+if not q or q.force ~= P.force then return '{}' end
+local parts, damaged = {}, {}
+for _, e in ipairs(P.surface.find_entities_filtered{force = P.force}) do
+  if e.type == 'thruster' or e.type == 'storage-tank' or e.type == 'ammo-turret' then parts[#parts+1] = {name = e.name, x = e.position.x, y = e.position.y} end
+  if e.health and e.type ~= 'character' and e.health < e.max_health then damaged[#damaged+1] = {name = e.name, x = e.position.x, y = e.position.y, health = e.health / e.max_health} end
+end
+return helpers.table_to_json{parts = parts, damaged = damaged, tiles = #q.damaged_tiles}`;
+export async function readParts(h: Eyes): Promise<Parts> {
+  const r = await query(h.bridge, PARTS, { player: h.name });
+  return { parts: list(r.parts), damaged: list(r.damaged), tiles: r.tiles ?? 0 };
+}
+
+/** The panel of the thruster, tank or turret under the cursor: its fluids and its ammunition. */
+const HOVER = `local P = game.get_player(A.player)
+local e = P.selected
+if not e or e.force ~= P.force or not (e.type == 'thruster' or e.type == 'storage-tank' or e.type == 'ammo-turret') then return '{}' end
+local fluids, ammo = {}, {}
+if e.type == 'ammo-turret' then
+  for _, c in ipairs(e.get_inventory(defines.inventory.turret_ammo).get_contents()) do ammo[c.name] = (ammo[c.name] or 0) + c.count end
+else
+  for i = 1, e.fluids_count do local f = e.get_fluid(i) if f then fluids[f.name] = (fluids[f.name] or 0) + f.amount end end
+end
+return helpers.table_to_json{name = e.name, x = e.position.x, y = e.position.y, fluids = fluids, ammo = ammo}`;
+export async function readHover(h: Eyes): Promise<Hover | null> {
+  const r = await query(h.bridge, HOVER, { player: h.name });
+  return r.name ? { ...r, fluids: counts(r.fluids), ammo: counts(r.ammo) } : null;
+}
+
+const sum = (c: Record<string, number>, names: string[]): number => names.reduce((n, k) => n + (c[k] ?? 0), 0);
+const at = (p: Pos): string => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
+
+/** What keeps the platform from departing, each with what is missing. */
+export function notReady(r: Ready, minMagazines = HUB_MAGAZINES): string[] {
+  const out: string[] = [];
+  if (!r.thrusters.length) out.push('no thruster');
+  for (const t of r.thrusters) {
+    const lacks = [...(t.fuel < 1 ? [FUEL] : []), ...(t.oxidizer < 1 ? [OXIDIZER] : [])];
+    if (lacks.length) out.push(`the thruster at ${at(t)} has no ${lacks.join(' and no ')}`);
+  }
+  if (!r.turrets.length) out.push('no gun-turret: asteroids would break the platform');
+  for (const t of r.turrets) if (t.magazines < TURRET_MAGAZINES) out.push(`the gun-turret at ${at(t)} has ${t.magazines} magazines, ${TURRET_MAGAZINES} are needed`);
+  if (r.hub_magazines < minMagazines) out.push(`the hub has ${r.hub_magazines} magazines, ${minMagazines} are needed`);
+  return out;
+}
+
+/** The stops of a call as they will be set, or what is wrong with them. places: the known planets. */
+export function checkStops(given: Stop[], places: string[]): { stops: Stop[] } | { fault: string } {
+  if (given.length > MAX_STOPS) return { fault: `at most ${MAX_STOPS} stops` };
+  const stops: Stop[] = [];
+  for (const [i, s] of given.entries()) {
+    const planet = s.planet.trim().toLowerCase().replaceAll(' ', '-'), n = `stop ${i + 1}`;
+    if (!places.includes(planet)) return { fault: `${n}: ${planet || 'no planet named'} is not a place you can fly to; known: ${places.join(', ')}` };
+    if (planet === stops.at(-1)?.planet) return { fault: `${n} is ${planet} again: join the two` };
+    if (s.wait_seconds !== undefined && !(Number.isInteger(s.wait_seconds) && s.wait_seconds >= 1 && s.wait_seconds <= MAX_WAIT)) return { fault: `${n}: wait_seconds is a whole number from 1 to ${MAX_WAIT}` };
+    if (s.item ? !(Number.isInteger(s.count) && s.count! >= 1 && s.count! <= MAX_COUNT) : s.count !== undefined) return { fault: `${n}: item and count go together, count is 1 to ${MAX_COUNT}` };
+    const none = s.wait_seconds === undefined && !s.item && !s.requests;
+    stops.push({ planet, ...(s.wait_seconds !== undefined ? { wait_seconds: s.wait_seconds } : none && given.length > 1 ? { wait_seconds: DEFAULT_WAIT } : {}),
+      ...(s.item ? { item: s.item, count: s.count } : {}), ...(s.requests ? { requests: true } : {}) });
+  }
+  return { stops };
+}
+const sameStop = (a: Shown, b: Shown): boolean => a.planet === b.planet && a.wait_seconds === b.wait_seconds && a.item === b.item && a.count === b.count && !!a.requests === !!b.requests && !a.other && !b.other;
+export const samePlan = (a: Shown[], b: Shown[]): boolean => a.length === b.length && a.every((s, i) => sameStop(s, b[i]));
+
+/** The plan in plain words. */
+export function planText(stops: Shown[]): string {
+  if (!stops.length) return 'no stops';
+  const one = (s: Shown): string => {
+    const waits = [...(s.wait_seconds !== undefined ? [`waits ${s.wait_seconds} s`] : []), ...(s.item ? [`until the hub holds ${s.count} ${s.item}`] : []), ...(s.requests ? ['until all requests of the hub are satisfied'] : []), ...(s.other ?? [])];
+    return `${s.planet} (${waits.join(', and ') || (stops.length > 1 ? 'does not wait' : 'stays there')})`;
+  };
+  return `${stops.map((s, i) => `${i + 1}. ${one(s)}`).join(', ')}${stops.length > 1 ? ', then again from 1' : ''}`;
+}
+/** Where it is and what it does. target: the stop it heads for or stands at. */
+export function flightText(f: Flight, target?: string): string {
+  const speed = `${Math.round(f.speed)} km/s`;
+  if (f.at) return f.paused ? `paused over ${f.at}` : f.state === 'waiting_at_station' ? `waiting at ${f.at}` : `over ${f.at} (${f.state.replaceAll('_', ' ')})`;
+  const left = toGo(f, target), way = target && left !== undefined ? `to ${target}, ${left} km to go` : `between ${f.from} and ${f.to}`;
+  return f.paused ? `paused between ${f.from} and ${f.to}, drifting at ${speed}${target ? `; next ${target}` : ''}` : `on the way ${way}, ${speed}${f.state === 'on_the_path' ? '' : ` (${f.state.replaceAll('_', ' ')})`}`;
+}
+/** Kilometres left on this leg, when it ends at the target. */
+export const toGo = (f: Flight, target?: string): number | undefined =>
+  (f.at || f.km === undefined || f.length === undefined ? undefined : target === f.to ? Math.round(f.length - f.km) : target === f.from ? Math.round(f.km) : undefined);
+
+export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
+  const res: GoResult = { ok: false };
+  const remote = platformView(h, res);
+  const { refuse, tree, guard, until, pointOf } = remote;
+  const min = o.minMagazines ?? HUB_MAGAZINES;
+  const again = 'Next: call again; when it stays so, tell a person';
+  /** Whether the old plan is touched and the new one not complete. */
+  let half = false;
+
+  const flight = async (): Promise<Flight> => (await readFlight(h)) ?? refuse(`the remote view does not show the platform. ${again}`);
+  const plan = async (): Promise<Schedule> => (await readPlan(h)) ?? refuse(`the hub window closed during the call. ${again}`);
+  const tell = (f: Flight, s: Schedule) => {
+    const target = s.stops[s.current - 1]?.planet, left = toGo(f, target);
+    Object.assign(res, { state: f.state.replaceAll('_', ' '), at: f.at ?? undefined, speed_km_s: Math.round(f.speed), km_to_go: left, plan: planText(s.stops), stops: s.stops, started: s.automatic });
+    res.line = `${res.platform}: ${flightText(f, target)}. Plan: ${res.plan}${s.interrupts ? `; ${s.interrupts} interrupts can change it` : ''}`;
+  };
+
+  /** The zoom that shows all of these, as platform_build does it. */
+  const fit = async (hub: Pos, things: Pos[]) => {
+    const reach = (a: 'x' | 'y') => Math.max(4, ...things.map((p) => Math.abs(p[a] - hub[a]) + 1)), v = await h.view();
+    const zoom = fitZoom(reach('x'), reach('y'), h.window, (32 * v.density) / h.window.pxPerPt);
+    const notches = Math.floor(Math.log(zoom / v.zoom) / Math.log(2 ** (1 / 3)) + 1e-6);
+    if (notches < 0) { await h.zoom(notches); await wait(200); }
+  };
+  /** Points at every thruster, tank and turret and reads its panel. */
+  const lookAround = async (hub: Pos): Promise<Ready> => {
+    const { parts, damaged, tiles } = await readParts(h);
+    await fit(hub, parts);
+    const ready: Ready = { thrusters: [], turrets: [], hub_magazines: 0 };
+    let fuel = 0, oxidizer = 0;
+    for (const p of parts) {
+      await h.moveMouse(await pointOf(p));
+      const got = await until(() => readHover(h), (x) => !!x && x.name === p.name && Math.hypot(x.x - p.x, x.y - p.y) < 0.1, 1500);
+      const x = got.held ? got.value! : refuse(`the ${p.name} at ${at(p)} could not be looked at (the cursor did not select it). ${again}`);
+      const f = Math.floor(x.fluids[FUEL] ?? 0), ox = Math.floor(x.fluids[OXIDIZER] ?? 0);
+      fuel += f; oxidizer += ox;
+      if (p.name === THRUSTER) ready.thrusters.push({ x: p.x, y: p.y, fuel: f, oxidizer: ox });
+      if (p.name === TURRET) ready.turrets.push({ x: p.x, y: p.y, magazines: sum(x.ammo, MAGAZINES) });
+    }
+    Object.assign(res, { fuel, oxidizer, thrusters: ready.thrusters, turrets: ready.turrets });
+    res.damaged = [...damaged.map((d) => `${d.name} ${at(d)}: ${Math.max(1, Math.floor(d.health * 100))} % health`), ...(tiles ? [`${tiles} foundation tiles`] : [])];
+    return ready;
+  };
+
+  const pane = async (): Promise<SchedulePane> => {
+    const got = await until(async () => { const t = await tree(); return t && schedulePane(t); }, (p) => !!p, 1500);
+    return got.value ?? refuse(`the flight plan was not found in the hub window: clicked nothing. ${again}`);
+  };
+  /** Clicks a widget of the plan, scrolled into sight first. */
+  const press = async (find: (p: SchedulePane) => Spot | undefined): Promise<void> => {
+    const end = Date.now() + TIP_MS;
+    for (let turns = 0; ;) {
+      await guard();
+      const p = await pane(), s = find(p);
+      if (!s) return refuse(`the flight plan in the hub window looks different than expected. ${again}`);
+      if (s.free) return h.click(centre(s.rect));
+      const c = centre(s.rect), inside = c.y > p.pane.y && c.y < p.pane.y + p.pane.h;
+      if (Date.now() > end || turns > 40) refuse(`a button of the flight plan stays hidden in the hub window. ${again}`);
+      if (inside && s.rect.y >= p.pane.y && s.rect.y + s.rect.h <= p.pane.y + p.pane.h) { await wait(400); continue; } // under a tip, which fades
+      await h.moveMouse(centre(p.pane));
+      await h.wheel(c.y > centre(p.pane).y ? -1 : 1);
+      turns++;
+      await wait(120);
+    }
+  };
+  /** Waits until the open window shows it. */
+  const shows = async (ok: (s: Schedule) => boolean, what: string, ms = 1500): Promise<Schedule> => {
+    const r = await until(plan, ok, ms);
+    return r.held ? r.value : refuse(`${what}. ${again}`);
+  };
+  const open = async <T>(find: (t: Tree) => T | null, what: string): Promise<T> =>
+    (await until(async () => { const t = await tree(); return t && find(t); }, (x) => x !== null, 1500)).value ?? refuse(`${what} did not open. ${again}`);
+  const row = async (kind: 'stations' | 'conditions' | 'compare', index: number, of: number): Promise<void> => {
+    const rows = await open((t) => scheduleList(t, kind), 'the list in the flight plan');
+    if (rows.length !== of) refuse(`the list in the flight plan has ${rows.length} rows, not the ${of} expected: chose nothing. Next: tell a person`);
+    await h.click(centre(rows[index]));
+  };
+  const setSwitch = async (automatic: boolean): Promise<Schedule> => {
+    const now = await plan();
+    if (now.automatic === automatic) return now;
+    await press((p) => (automatic ? p.automatic : p.paused));
+    return shows((s) => s.automatic === automatic, `the switch between automatic and paused thrust did not move`);
+  };
+  const number = async (n: number): Promise<void> => {
+    const box = await open(scheduleNumber, 'the number box');
+    await h.click(centre(box.field), MOUSE.right); // empties it
+    await wait(100);
+    await h.click(centre(box.field));
+    await wait(100);
+    await h.type(String(n));
+    await wait(120);
+    await h.click(centre(box.ok));
+  };
+  const cond = (i: number, k: number) => (p: SchedulePane) => p.stops[i]?.conditions[k];
+  const addCondition = async (i: number, k: number, index: number): Promise<void> => {
+    await press((p) => p.stops[i]?.add);
+    await row('conditions', index, CONDITION_ROWS.all);
+    if (!(await until(pane, (p) => p.stops[i]?.conditions.length === k + 1, 1500)).held) refuse(`the wait condition was not added. ${again}`);
+  };
+  /** Chooses the item of a wait condition in the selection window. */
+  const chooseItem = async (i: number, k: number, item: string): Promise<void> => {
+    const text = shownName(item), { list: found, groups } = await readItems(h, text, []);
+    const order = inOrder(found), place = (n: string) => order.findIndex((r) => r.n === n);
+    const cell = guessCell(found, groups, item) ?? refuse(`the selection window has no ${item}`);
+    for (let n = 0; n < PICKS; n++) {
+      await press((p) => cond(i, k)(p)?.item);
+      const first = await open(signalPicker, 'the selection window');
+      if (!first.field) await h.click(centre(first.search));
+      await open((t) => (signalPicker(t)?.field ? true : null), 'the search box');
+      await wait(250); // the box takes the keyboard a frame after it shows
+      await h.type(text);
+      await wait(300);
+      let s = await open((t) => { const x = signalPicker(t); return x && x.cells.length <= found.length ? x : null; }, 'the search in the selection window');
+      if (!s.cells.length) refuse(`${item} is not in the selection window: not unlocked yet`);
+      if (s.tabs.length > 1) {
+        await h.click(centre(s.tabs[Math.max(0, Math.min(cell.tab, s.tabs.length - 1))]));
+        await wait(200);
+        s = await open((t) => { const x = signalPicker(t); return x?.cells.length ? x : null; }, 'the tab of the selection window');
+      }
+      await h.click(centre(s.cells[Math.max(0, Math.min(cell.cell, s.cells.length - 1))]));
+      await wait(150);
+      const t = await tree(), confirm = t && signalPicker(t)?.confirm;
+      if (confirm) await h.click(centre(confirm));
+      const got = (await until(() => conditionItem(i, k), (x) => !!x, 1000)).value;
+      if (got === item) return;
+      if (!got) continue;
+      const g = order[place(got)], mine = order[place(item)];
+      if (g && g.g !== mine.g) cell.tab += g.go < mine.go ? 1 : -1; else cell.cell += place(got) < place(item) ? 1 : -1;
+    }
+    refuse(`${item} could not be chosen in the selection window`);
+  };
+  const conditionItem = async (i: number, k: number): Promise<string | undefined> => (await query(h.bridge, PLAN, { player: h.name })).stops?.[i]?.conditions?.[k]?.item;
+
+  /** Replaces the plan. The platform is paused meanwhile, so that it follows no half plan. */
+  const setPlan = async (stops: Stop[], places: string[]): Promise<void> => {
+    let now = await setSwitch(false);
+    half = true;
+    while (now.stops.length) {
+      const n = now.stops.length;
+      await press((p) => (p.stops.length === n ? p.stops[0].remove : undefined));
+      now = await shows((s) => s.stops.length < n, 'a stop could not be removed');
+      await until(pane, (p) => p.stops.length === now.stops.length, 1000);
+    }
+    for (const [i, s] of stops.entries()) {
+      await press((p) => (p.stops.length === i ? p.add : undefined));
+      await row('stations', places.indexOf(s.planet), places.length);
+      await shows((x) => x.stops[i]?.planet === s.planet, `${s.planet} was not added as a stop`);
+      await until(pane, (p) => p.stops.length === i + 1, 1000);
+      let k = 0;
+      if (s.wait_seconds !== undefined) {
+        await addCondition(i, k, CONDITION_ROWS.time);
+        await press((p) => cond(i, k)(p)?.time);
+        await number(s.wait_seconds);
+        await shows((x) => x.stops[i]?.wait_seconds === s.wait_seconds, `the ${s.wait_seconds} s were not taken`);
+        k++;
+      }
+      if (s.item) {
+        await addCondition(i, k, CONDITION_ROWS.item);
+        await chooseItem(i, k, s.item);
+        await press((p) => cond(i, k)(p)?.compare);
+        await row('compare', AT_LEAST, COMPARISONS);
+        await wait(200);
+        await press((p) => cond(i, k)(p)?.number);
+        await number(s.count!);
+        await shows((x) => x.stops[i]?.item === s.item && x.stops[i]?.count === s.count, `the count of ${s.item} was not taken`);
+        k++;
+      }
+      if (s.requests) { await addCondition(i, k, CONDITION_ROWS.requests); await shows((x) => !!x.stops[i]?.requests, 'the condition for requests was not taken'); }
+    }
+    half = false;
+  };
+
+  const run = async (): Promise<void> => {
+    await guard();
+    const asked = o.stops ?? [];
+    let stops: Stop[] = [], places: string[] = [];
+    if (asked.length) {
+      places = await readPlaces(h);
+      const c = checkStops(asked, places);
+      if ('fault' in c) return refuse(`${c.fault}; nothing was changed`);
+      stops = c.stops;
+      const unknown = (await readItems(h, '-', stops.flatMap((s) => (s.item ? [s.item] : [])))).unknown;
+      if (unknown.length) refuse(`no such item: ${unknown.join(', ')}; nothing was changed`);
+    }
+    const { hub } = await remote.enter(o.platform);
+    const ready = await lookAround(hub);
+    await h.click(await pointOf(hub));
+    if (!(await until(() => readHub(h), (x) => x !== null, 2000)).held) refuse(`the hub window did not open. ${again}`);
+    ready.hub_magazines = res.hub_magazines = sum(totals((await readHub(h))?.stacks ?? []), MAGAZINES);
+    const lacks = notReady(ready, min);
+    if (lacks.length) res.not_ready = lacks;
+    let s = await plan();
+    tell(await flight(), s);
+    if (o.dryRun || !stops.length) {
+      res.next = lacks.length ? `before a departure: ${lacks.join('; ')}` : s.automatic ? 'nothing: it flies its plan by itself' : 'ready: call platform_go with stops and start true';
+      res.ok = true;
+      return;
+    }
+    const known = samePlan(stops, s.stops);
+    if (!known) await setPlan(stops, places);
+    // Under way it is not held back: paused it would drift on among the asteroids.
+    const standing = (await flight()).at !== null, go = o.start === true && (!lacks.length || !standing);
+    s = await setSwitch(go);
+    if (!samePlan(stops, s.stops)) refuse(`the plan reads: ${planText(s.stops)}. ${again}`);
+    if (go) await until(flight, (f) => !f.paused && f.state !== 'paused', 1000);
+    const f = await flight();
+    tell(f, s);
+    res.line = `${known ? 'the plan was set already' : 'plan set'}${go ? ', automatic' : ', paused'}. ${res.line}`;
+    if (o.start && !go) refuse(`not started: ${lacks.join('; ')}. The plan is set and the platform stays paused. Next: bring what is missing, then call again with the same stops`);
+    if (go && ['no_path', 'no_schedule'].includes(f.state)) refuse(`the platform does not leave: the game says ${f.state.replaceAll('_', ' ')}`);
+    if (go && lacks.length) res.note = `it flies on although: ${lacks.join('; ')}`;
+    res.next = go ? 'call platform_go with dry_run true to see where it is' : 'call again with the same stops and start true to let it fly';
+    res.ok = true;
+  };
+
+  await remote.run(run, GO_SECONDS);
+  if (half) res.reason = `${res.reason} (the platform is paused with an unfinished plan: call again with all stops)`;
+  return res;
+}
