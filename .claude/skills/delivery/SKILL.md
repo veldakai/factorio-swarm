@@ -24,7 +24,7 @@ Your brief names one build-matrix item id (ITEM below). The owner watches the da
 - Never touch a live play session, its server or its clients. Write nothing under runtime/ unless the brief names it.
 - node --test always with file names.
 - Touch only the paths your brief gives you: two branches that edit the same lines end in a rebase conflict for whoever lands second.
-- No scratch files in the repository: use a temp directory and remove it.
+- No scratch files in the repository. The session's scratchpad directory is shared by the lead and every other agent: make your own subdirectory in it (mktemp -d inside it) and remove only that one. Never delete the scratchpad itself or anything you did not create.
 - Unrelated test or type failures in someone else's files: say so in the report, do not fix them.
 
 ## Commit and land your own work
