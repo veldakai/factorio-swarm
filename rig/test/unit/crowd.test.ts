@@ -155,10 +155,11 @@ test('behind turrets it fills those under 5 magazines, the nearest first, withou
   const w = behind((ms) => (ms < 12_000 ? { count: 1, distance: -5 } : undefined), turrets);
   const filled: { y: number; count: number | undefined; from: Pos }[] = [];
   let over: Pos | undefined;
-  await w.run({ hovered: async () => ({ name: 'gun-turret', ammo: [{ count: over!.y === -2 ? 8 : 4 }] }) }, {
+  const r = await w.run({ hovered: async () => ({ name: 'gun-turret', ammo: [{ count: over!.y === -2 ? 8 : 4 }] }) }, {
     hover: async (p: Pos) => { over = p; },
-    insertInto: async (e, _item, count) => { filled.push({ y: e.position.y, count, from: { ...w.at } }); turrets.find((t) => t.y === e.position.y)!.loaded = true; },
+    insertInto: async (e, _item, count) => { filled.push({ y: e.position.y, count, from: { ...w.at } }); turrets.find((t) => t.y === e.position.y)!.loaded = true; return { ok: true, moved: count }; },
   });
+  assert.equal(r.magazines_given, filled.reduce((n, f) => n + f.count!, 0));
   const first = filled.slice(0, 2);
   assert.deepEqual(first.map((f) => [f.y, f.count]).sort((a, b) => a[0]! - b[0]!), [[0, 6], [2, 10]]);
   assert.ok(!filled.some((f) => f.y === -2), 'a full one is left');

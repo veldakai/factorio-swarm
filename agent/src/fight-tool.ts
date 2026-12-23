@@ -4,12 +4,12 @@
 import type { Alert, Combat } from '../../rig/src/combat.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { REFUGE_TILES } from '../../rig/src/refuge.ts';
-import { APPROACH_MS, fight, FIGHT, MAX_FIGHT_SECONDS, threatening, type FightHands } from '../../rig/src/routines/fight.ts';
+import { APPROACH_MS, fight, FIGHT, MAX_FIGHT_SECONDS, STILL_LOSING_MS, threatening, type FightHands, type FightResult } from '../../rig/src/routines/fight.ts';
 import { fallBackText, weigh, crowdLimit } from '../../rig/src/refuge.ts';
 import { wormText } from '../../rig/src/danger.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { seenAnchors } from './losses.ts';
-import { ATTACK_TILES, LONE_TILES, TURRET_REACH_TILES, type AttackVerdict, type Board, type CallAll, type Standing, type StoredCall } from './board.ts';
+import { ATTACK_TILES, LONE_TILES, OVER_MS, TURRET_REACH_TILES, type AttackVerdict, type Board, type CallAll, type Standing, type StoredCall } from './board.ts';
 import { powerHands } from './hands-guard.ts';
 import { FOES_KIND } from './death.ts';
 import { noteAttackSide } from './safe-side.ts';
@@ -26,6 +26,8 @@ export const FAR_CALL_TILES = 60;
 /** The longest the notice waits for the board; then as one alone. */
 const BOARD_WAIT_MS = 2000;
 const OVER_POLL_MS = 1000;
+/** Damage at a place this recent: the attack there is not over, also when an agent saw no enemy (a turret fell 0.3 s before such an end). */
+export const OVER_TICKS = OVER_MS * 0.06;
 /** called false: only told who answers, so a later call for the place is still news. */
 type Told = { x: number; y: number; tick: number; called?: boolean };
 const KIND = 'attack';
@@ -112,6 +114,8 @@ export type AttackTeam = { board: Board; agent: string };
 type News = { a: Alert; v?: AttackVerdict; stored?: boolean };
 /** Was this agent called to the attack whose end v reports? */
 const wasCalled = (calls: string[], v: AttackVerdict) => calls.some((c) => c.startsWith(v.id!.replace(/\+(over|tidy)$/, '')));
+/** An attack's id without what is added to it later (+help, +over). */
+const attackOf = (id?: string) => id?.split('+')[0];
 /** By an agent's memory: is the attack it was called to at this place over? For the fight tool's walk there. */
 const overAt = new WeakMap<Memory, (place: { x: number; y: number }) => Promise<boolean>>();
 /** By an agent's memory: tells the board that the fight sent it back from this place. */
@@ -172,10 +176,17 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
   };
   overAt.set(memory, async (place) => {
     await news();
-    return !!c && stored.some((x) => x.verdict.over && wasCalled(heard(memory, c!.tick), x.verdict) && Math.hypot(x.alert.x - place.x, x.alert.y - place.y) <= SAME_TILES);
+    if (!c) return false;
+    const now = c, off = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.hypot(p.x - q.x, p.y - q.y);
+    // the place may be the turrets named for another attack, called later than the one that ended near them
+    if (lastCall && off(lastCall, place) <= REFUGE_TILES + GROUP && !stored.some((x) => x.verdict.over && attackOf(x.verdict.id) === lastCall!.id)) return false;
+    // a damage alert still listed is damage going on, whatever its tick (as on the board)
+    const hot = (p: { x: number; y: number }) => now.alerts.some((a) => off(a, p) <= SAME_TILES && (a.type === 'entity_under_attack' || now.tick - a.tick < OVER_TICKS));
+    return !hot(place) && stored.some((x) => x.verdict.over && wasCalled(heard(memory, now.tick), x.verdict) && off(x.alert, place) <= SAME_TILES && !hot(x.alert));
   });
   if (team) sentBackFrom.set(memory, (place) => within(team.board.sentBack(team.agent, place), BOARD_WAIT_MS));
   let lastPlace: { x: number; y: number } | undefined, far = false;
+  let lastCall: { x: number; y: number; id: string } | undefined; // the newest call told, also after its end
   const called = (n: News | undefined): n is News => !!n && n.v?.call !== false && !n.v?.repair;
   return {
     place: () => lastPlace,
@@ -198,6 +209,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       if (!n) return undefined;
       tell(memory, n.a.x, n.a.y, c!.tick, called(n) && !n.v?.over);
       lastPlace = n.v?.over ? undefined : { x: n.a.x, y: n.a.y };
+      if (n.v?.id && n.v.call && !n.v.over) lastCall = { x: n.a.x, y: n.a.y, id: attackOf(n.v.id)! };
       if (n.v?.id && (n.v.call || n.v.over)) memory.remember(KIND, 'calls', [...heard(memory, c!.tick), n.v.id].slice(-20), { tick: c!.tick, wall: Date.now() });
       // where it was when called, to go back to
       const at = `${Math.round(n.a.x)},${Math.round(n.a.y)}`, from = memory.recall<Record<string, string>>(KIND, 'from', { tick: c!.tick, wall: 0 })?.value ?? {};
@@ -219,6 +231,18 @@ export function noteFoes(memory: Memory | undefined, c: Combat, acid: { x: numbe
   memory.remember(FOES_KIND, 'fight', { entities }, { tick: c.tick, wall: Date.now() });
 }
 
+/** What stops the walk to an attack that has ended; any other stop has its own reason (rig/src/cancel.ts). */
+const OVER = 'the attack there is over';
+/** The result of a fight stopped by OVER: a success with what was seen and spent, unless its last look shows enemies. */
+export function overResult(r: FightResult, target: { x: number; y: number }): FightResult {
+  if (r.enemies_left) return { ...r, reason: `stopped on the way, but ${r.enemies_left} ${r.enemies_left === 1 ? 'enemy is' : 'enemies are'} on your screen: call fight again` };
+  const seen = Object.entries(r.enemies_seen).map(([name, n]) => `${n} ${name}`).join(', ');
+  const lost = [...new Set(r.destroyed.filter((d) => /turret$/.test(d.name) && Math.hypot(d.x - target.x, d.y - target.y) <= SAME_TILES).map((d) => `${d.name} at ${Math.round(d.x)}, ${Math.round(d.y)}`))];
+  return { ...r, ok: true, reason: `attack over: nothing left to fight here${r.reason.slice(`stopped: ${OVER}`.length)}. Enemies seen: ${seen || 'none'}. ` +
+    `${r.magazines_given ? `Magazines put into turrets: ${r.magazines_given}. ` : ''}Health ${r.health} of ${r.max_health}, ${r.magazines_left} magazines left.` +
+    (lost.length ? `\nTurrets lost there: ${lost.slice(0, 5).join('; ')}${lost.length > 5 ? ` and ${lost.length - 5} more` : ''}.` : '') };
+}
+
 /** The tool; interrupted tells when a chat line is waiting. */
 export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'fight',
@@ -226,7 +250,7 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     'Defend a place against biters: walks towards x, y (from over 60 tiles off round the nests the map shows, refused when there is no way round) and shoots the nearest enemy (holding the shoot key, as a player does) while enemies are on screen, ' +
     'closing in when they are out of range and stepping back when hurt (towards your turrets); gives up under a quarter of your health, earlier against many. ' +
     'When what it sees is more than you can meet in the open (about 15 small biters or 2 medium with a submachine gun) it goes behind loaded gun turrets you have seen and shoots from there, or stays out of reach and says what is missing, in fell_back and advice. Use it at once when an ATTACK line or a player reports one. ' +
-    `Needs a gun with firearm-magazine in its ammunition slot (4 iron plates each, craft by hand; take 5 or more); a gun holding fewer than 10 is loaded from your bag first. Ends when no enemy is on screen for 3 s, after max_seconds (at most ${MAX_FIGHT_SECONDS}; the walk from over 60 tiles off comes on top, up to ${APPROACH_MS / 1000} s; a result that says the place is still tiles away: call fight again; it does not walk you back: after a far fight use walk_to, which goes round the nests), or out of ammunition; a chat line stops it too. ` +
+    `Needs a gun with firearm-magazine in its ammunition slot (4 iron plates each, craft by hand; take 5 or more); a gun holding fewer than 10 is loaded from your bag first. Ends when no enemy is on screen for 3 s, after max_seconds (at most ${MAX_FIGHT_SECONDS}; the walk from over 60 tiles off comes on top, up to ${APPROACH_MS / 1000} s; a result that says the place is still tiles away: call fight again; it does not walk you back: after a far fight use walk_to, which goes round the nests), or out of ammunition; a chat line stops it too. Ends ok as soon as the attack is over while you are on the way. ` +
     'Returns ok, enemies_seen, enemies_left, health, magazines_left and what was destroyed.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'max_seconds'], // required: the registry has no optional parameters left
@@ -250,31 +274,41 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     // powerHands: the full set of hands (the guard has no narrower one for a routine that only walks and shoots).
     // still on the way when the attack ends: the walk is stopped (the board says so only while this agent is away from the place)
     const over = overAt.get(h.looks?.memory), ended = new AbortController();
-    let asking = false;
+    let asking = false, foes = false, health: number | null = null, hurtAt = -Infinity;
     const poll = over && setInterval(() => {
       if (asking) return;
       asking = true;
-      void over(target).then((yes) => { if (yes) ended.abort('takeover'); }).catch(() => {}).finally(() => { asking = false; });
+      // not with an enemy on the screen, nor while something hurts the body
+      void over(target).then((yes) => { if (yes && !foes && Date.now() - hurtAt > STILL_LOSING_MS) ended.abort(new Error(OVER)); }).catch(() => {}).finally(() => { asking = false; });
     }, OVER_POLL_MS);
-    const signals = [...(ctx ? [ctx.signal] : []), ended.signal];
-    let r;
+    const signal = AbortSignal.any([...(ctx ? [ctx.signal] : []), ended.signal]);
+    let r: FightResult;
     // turrets seen before this process started count too
     let known: SeenTurret[] = [];
     try { if (h.looks?.memory) known = knownTurrets(h.looks.memory, (await h.self()).tick); } catch { /* only notes */ }
     try {
-      r = await fight(powerHands(h) as unknown as FightHands, { target, maxSeconds: Math.max(Number(i.max_seconds) || 60, 10), signal: AbortSignal.any(signals),
-        known, onLook: (c, acid) => { noteFoes(h.looks.memory, c, acid); noteTurrets(h.looks?.memory, c); } });
+      r = await fight(powerHands(h) as unknown as FightHands, { target, maxSeconds: Math.max(Number(i.max_seconds) || 60, 10), signal,
+        known, onLook: (c, acid) => {
+          foes = threatening(c.enemies).length > 0;
+          if (health !== null && c.health !== null && c.health < health - 0.5) hurtAt = Date.now();
+          health = c.health;
+          noteFoes(h.looks.memory, c, acid); noteTurrets(h.looks?.memory, c);
+        } });
     } finally { if (poll) clearInterval(poll); }
+    // the first stop counts: a chat line or a death before it keeps its own reason
+    const stopped = ended.signal.aborted && signal.reason === ended.signal.reason && r.health !== null && r.reason.startsWith(`stopped: ${OVER}`);
+    if (stopped) r = overResult(r, target);
+    const done = stopped && r.ok;
     // Turrets too few or the crowd too large (not merely hurt): the board does not call it there again until that changes.
     const f = r.fell_back;
-    if (!r.ok && f && !f.why && (f.short || f.need) && r.health !== null && !signals.some((s) => s.aborted)) {
+    if (!r.ok && f && !f.why && (f.short || f.need) && r.health !== null && !signal.aborted) {
       await sentBackFrom.get(h.looks?.memory)?.(target).catch(() => {}); // no board this moment: it may be called again
     }
     try { // what was remembered around the fight may be untrue now; a fight that ended well is no news any more
       for (const k of ['around', 'at', 'inventory']) h.looks.changed(k);
-      if (r.ok && !r.fell_back) tell(h.looks.memory, target.x, target.y, (await h.self()).tick);
+      if (done || (r.ok && !r.fell_back)) tell(h.looks.memory, target.x, target.y, (await h.self()).tick);
     } catch { /* only notes */ }
-    const advice = [ended.signal.aborted ? 'The attack there is over: turn back to your work.' : '', r.turned_back ? 'You turned back hurt. Do not go there alone again: take gun turrets, or a teammate.' : '', r.fell_back ? fallBackText(r.fell_back) : '', r.worm ? wormText(r.worm) : ''].filter(Boolean).join(' ');
+    const advice = [ended.signal.aborted && signal.reason === ended.signal.reason && !r.enemies_left ? 'The attack there is over: turn back to your work.' : '', r.turned_back && !done ? 'You turned back hurt. Do not go there alone again: take gun turrets, or a teammate.' : '', r.fell_back && !done ? fallBackText(r.fell_back) : '', r.worm ? wormText(r.worm) : ''].filter(Boolean).join(' ');
     return { ...r, ...(advice ? { advice } : {}) } as unknown as ToolResult;
   },
 });

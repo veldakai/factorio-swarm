@@ -595,6 +595,7 @@ within 9 tiles and goes 8 tiles toward a further one (`rig/src/routines/aim.ts`)
 | Several enemies within 20 tiles | both health limits rise 5 points for each one beyond 3, up to 75 % to give up |
 | No enemy on screen for 3 s | ends, ok true |
 | Health lost in the last 2 s of a fight that would be ok | ok false, "your health is still dropping" |
+| The board says the attack is over, still on the way | ends, ok true, "attack over" ([when](agent-runtime.md)) |
 | Time over, out of ammunition, chat, death | ends, ok false with the reason; a lone small enemy within 20 tiles is named as not hit |
 
 **Hurt from off the screen** (self-defence, `agent/src/self-defence.ts`; the screen there is at the

@@ -243,7 +243,8 @@ first takes some from a chest that adds at most
   a long tool call that delays the notice (35 s seen).
 - **Over**: seen quiet, or for 10 s no new damage, no loss, no damage alert still listed and no
   enemy on a screen there. A called agent that was never within 40 tiles of the place (a death
-  starts this anew) is told "the attack is over" once; that ends a wait or a running tool, and a `fight` walking there stops. The line names where the agent was when called.
+  starts this anew) is told "the attack is over" once; that ends a wait or a running tool. The line names where the agent was when called.
+  A `fight` still on its way there ends with ok and "attack over: nothing left to fight here", its health, magazines and the turrets lost there. It goes on while an enemy is on the screen, health falls, damage there is under 10 s old or still listed, or a newer call to another attack may be what it is for.
 - A lone belt, pipe or pole lost at one place does not make it part of a breaking elsewhere.
 - The answer holds 10 s after the last such moment; a hit after that, or after the attack was
   over, is a new wave: everything is picked anew, and alerts from before it are not counted. A damage alert still listed after

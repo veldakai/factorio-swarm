@@ -137,6 +137,8 @@ export type FightResult = {
   /** Most of each kind on screen at once. */
   enemies_seen: Record<string, number>;
   enemies_left: number; health: number | null; max_health: number; magazines_left: number;
+  /** Put into turrets from behind them. */
+  magazines_given?: number;
   /** From the alerts since a minute before the start. */
   destroyed: { name: string; x: number; y: number }[];
   /** Too many came for one gun: where the body went. */
@@ -274,6 +276,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     held = down;
   };
   const lookedAt = new Map<string, number>(); // turrets whose magazines were looked at
+  let given = 0;
   /** Looks at the nearest turret in reach that is due, and fills it when low. It never walks, so never in front of them. */
   const fill = async (c: Combat): Promise<boolean> => {
     if (!h.hover || !h.insertInto || c.magazines + c.spare <= 1) return false;
@@ -294,6 +297,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
       const r = await stoppable(() => h.insertInto!({ name: 'gun-turret', position: { x: t.x, y: t.y } }, c.ammo ?? 'firearm-magazine', FILL_TO - count),
         { hands: { releaseAll: () => h.releaseAll() }, limitMs: 10_000, signals: o.signal ? [o.signal] : [] });
       if (r.error && !(r.error instanceof Cancelled)) throw r.error;
+      given += Number((r.value as { moved?: number } | undefined)?.moved) || 0;
     }
     return true;
   };
@@ -744,7 +748,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     enemies_left: c ? threatening(c.enemies).reduce((n, e) => n + e.count, 0) : 0,
     health: c?.health == null ? null : Math.round(c.health), max_health: c?.maxHealth ?? 250,
     magazines_left: c ? c.magazines + c.spare : 0,
-    ...(fell ? { fell_back: fell } : {}), ...(back ? { turned_back: back } : {}),
+    ...(given ? { magazines_given: given } : {}), ...(fell ? { fell_back: fell } : {}), ...(back ? { turned_back: back } : {}),
     ...(blocked ? { blocked } : {}), ...(wormHit ? { worm: wormHit } : {}), ...(acidHit ? { acid: true } : {}), ...(unread ? { unread } : {}),
     destroyed: (c?.alerts ?? []).filter((a) => a.type === 'entity_destroyed' && a.tick >= startTick - 3600)
       .map((a) => ({ name: a.name, x: round(a.x), y: round(a.y) })),
