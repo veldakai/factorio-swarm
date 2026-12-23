@@ -223,10 +223,10 @@ export function noteFoes(memory: Memory | undefined, c: Combat, acid: { x: numbe
 export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'fight',
   description:
-    'Defend a place against biters: walks towards x, y (from over 60 tiles off round the nests the map shows) and shoots the nearest enemy (holding the shoot key, as a player does) while enemies are on screen, ' +
+    'Defend a place against biters: walks towards x, y (from over 60 tiles off round the nests the map shows, refused when there is no way round) and shoots the nearest enemy (holding the shoot key, as a player does) while enemies are on screen, ' +
     'closing in when they are out of range and stepping back when hurt (towards your turrets); gives up under a quarter of your health, earlier against many. ' +
     'When what it sees is more than you can meet in the open (about 15 small biters or 2 medium with a submachine gun) it goes behind loaded gun turrets you have seen and shoots from there, or stays out of reach and says what is missing, in fell_back and advice. Use it at once when an ATTACK line or a player reports one. ' +
-    `Needs a gun with firearm-magazine in its ammunition slot (4 iron plates each, craft by hand; take 5 or more); a gun holding fewer than 10 is loaded from your bag first. Ends when no enemy is on screen for 3 s, after max_seconds (at most ${MAX_FIGHT_SECONDS}; the walk from over 60 tiles off comes on top, up to ${APPROACH_MS / 1000} s; a result that says the place is still tiles away: call fight again), or out of ammunition; a chat line stops it too. ` +
+    `Needs a gun with firearm-magazine in its ammunition slot (4 iron plates each, craft by hand; take 5 or more); a gun holding fewer than 10 is loaded from your bag first. Ends when no enemy is on screen for 3 s, after max_seconds (at most ${MAX_FIGHT_SECONDS}; the walk from over 60 tiles off comes on top, up to ${APPROACH_MS / 1000} s; a result that says the place is still tiles away: call fight again; it does not walk you back: after a far fight use walk_to, which goes round the nests), or out of ammunition; a chat line stops it too. ` +
     'Returns ok, enemies_seen, enemies_left, health, magazines_left and what was destroyed.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'max_seconds'], // required: the registry has no optional parameters left

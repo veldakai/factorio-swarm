@@ -4,10 +4,11 @@ import type { Bridge } from '../bridge.ts';
 import { Cancelled, cleanup, rest, stoppable } from '../cancel.ts';
 import { MAX_HALF, readCombat, type Combat, type Enemy } from '../combat.ts';
 import { hovered, type Pos } from '../senses.ts';
-import { KEEP_TILES, planRoute, SHORT_TILES } from '../safe-route.ts';
+import { KEEP_TILES, planRoute, routeArea, SHORT_TILES, type Area } from '../safe-route.ts';
+import { readThreats } from '../threats.ts';
 import { roundAcid, inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
 import { MAX_NOTCHES, readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
-import { capacity, closeCount, giveUpBelow, isWorm, moves, noteSeen, noteWorms, pickRefuge, retreatBelow, spot, weigh, without, type FellBack, type Refuge } from '../refuge.ts';
+import { capacity, closeCount, giveUpBelow, isWorm, moves, noteSeen, noteWorms, offWay, pickRefuge, retreatBelow, spot, weigh, without, type FellBack, type Memo, type Refuge } from '../refuge.ts';
 import { aimShot, type AimHands } from './aim.ts';
 
 export const FIGHT = { name: 'fight', version: 5 };
@@ -58,7 +59,15 @@ export const APPROACH_MS = 110_000;
 /** Said to the walk, which takes the straight way when the way round does not fit: never for time. APPROACH_MS cuts it. */
 const JOURNEY_MS = 600_000;
 /** The notes of a journey that the result repeats. */
-const PASSED = /(?:found no way round, walked the plain way: )?the way passes a nest at -?\d+,-?\d+(?:: no time to go round)?|nests could not be read \(.*?\): the way may pass them/g;
+const PASSED = /there was no other way: it passes within \d+ tiles of a nest or worm, keeping \d+|(?:found no way round, walked the plain way: )?the way passes a nest at -?\d+,-?\d+(?:: no time to go round)?|nests could not be read \(.*?\): the way may pass them/g;
+/** The nests on the map are read again for the next far leg when the last read is older than this. */
+const NESTS_MS = 10_000;
+/** Stepping back in or after a far fight goes no farther than this from where it began. */
+export const STEP_BACK_TILES = 40;
+/** What stands this near a known nest off the way, and not near the body, is at home there: a far walk going round does not weigh it. */
+const HOME_TILES = 20;
+/** The way walked to a far place is kept as points this far apart. */
+const TRAIL_TILES = 4;
 const SIDE_TILES = 7;
 const SIDES = [{ name: 'east', x: 1, y: 0 }, { name: 'south', x: 0, y: 1 }, { name: 'west', x: -1, y: 0 }, { name: 'north', x: 0, y: -1 }];
 /** A lone small enemy this near at the end of the time is reported as what could not be hit. */
@@ -120,6 +129,8 @@ export type FightOptions = {
   hovered?: () => Promise<{ name: string; ammo?: { count: number }[] } | null | undefined>;
   /** Worms and acid on screen; the default is the turret creep's read. */
   screen?: () => Promise<Screen>;
+  /** Nests and worms the map shows in this area, for a far fight; the default is the read of any long walk. */
+  nests?: (area: Area) => Promise<Pos[]>;
 };
 export type FightResult = {
   ok: boolean; reason: string;
@@ -153,6 +164,30 @@ export function retreatPoint(at: Pos, enemy: Pos, turrets: Pos[], step = 6): Pos
   const to = safe ?? { x: 2 * at.x - enemy.x, y: 2 * at.y - enemy.y };
   const d = dist(at, to) || 1;
   return { x: round(at.x + (to.x - at.x) / d * step), y: round(at.y + (to.y - at.y) / d * step) };
+}
+
+/** Does the straight way keep out of the KEEP_TILES of every nest? Out of one that already holds the start: it goes no nearer. */
+export const keepsOff = (from: Pos, to: Pos, nests: Pos[]): boolean => nests.every((n) => offWay(from, to, n) >= Math.min(KEEP_TILES, dist(from, n)) - 0.5);
+
+/** Where a far fight steps back to, at most `most` tiles off: away from every enemy, off the nests, out of reach of worms, and
+ *  rather to where it came from. undefined: there is no such place. */
+export function stepBack(at: Pos, most: number, o: { came?: Pos; enemies: Pos[]; nests: Pos[]; worms: Worm[]; allowed?: (p: Pos) => boolean }): Pos | undefined {
+  const near = [...o.enemies].sort((a, b) => dist(a, at) - dist(b, at))[0];
+  const good = (p: Pos) => keepsOff(at, p, o.nests) && (o.allowed?.(p) ?? true) && !inWay(at, p, o.worms.filter((w) => !reaching(at, [w])))
+    && o.enemies.every((e) => offWay(at, p, e) >= KEEP_TILES || (dist(p, e) > dist(at, e) && offWay(at, p, e) >= dist(at, e) - 1));
+  if (o.came && dist(at, o.came) > 1 && dist(at, o.came) <= most && good(o.came)) return { x: round(o.came.x), y: round(o.came.y) };
+  const lead = o.came && dist(at, o.came) > 1 ? o.came : near ? { x: 2 * at.x - near.x, y: 2 * at.y - near.y } : undefined;
+  if (!lead) return undefined;
+  const first = Math.atan2(lead.y - at.y, lead.x - at.x), foe = near && Math.atan2(at.y - near.y, at.x - near.x);
+  for (const tiles of [1, 0.75, 0.5, 0.25].map((k) => most * k)) {
+    const best = Array.from({ length: 24 }, (_, i) => first + (i * Math.PI) / 12).map((a) => {
+      const to = { x: round(at.x + Math.cos(a) * tiles), y: round(at.y + Math.sin(a) * tiles) };
+      const nearer = Math.max(0, ...o.nests.filter((n) => dist(n, at) <= KEEP_TILES + STEP_BACK_TILES).map((n) => dist(n, at) - dist(n, to)));
+      return { to, score: Math.cos(a - first) + (foe === undefined ? 0 : Math.cos(a - foe)) - nearer / tiles };
+    }).filter((p) => good(p.to)).sort((a, b) => b.score - a.score)[0];
+    if (best) return best.to;
+  }
+  return undefined;
 }
 
 /** Why the character cannot shoot; undefined when it can. */
@@ -344,6 +379,9 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   const zoomed: Zoom = handedOn.get(h.bridge ?? h) ?? { notches: 0 };
   handedOn.delete(h.bridge ?? h);
   let ended = 0;
+  const trail: Pos[] = [];
+  let anchor: Pos | undefined; // of a far fight: the way it walked there, and where it began to step back
+  let farFight = false, said = false; // said: the end already tells how to go on, or nothing is known of where the body is
   let blocked: string | undefined, sides = 0;
   let stall: { at: Pos; hp: number; since: number } | undefined;
   let back: Pos | undefined, backStuck = 0;
@@ -353,10 +391,49 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     for (const t of o.known ?? []) noteSeen(owner, { tick: t.tick, turrets: [{ x: t.x, y: t.y, loaded: true }] });
     let c = await look();
     startTick = c.tick;
-    const outweighed = (x: Combat) => weigh(x, o.target).worth > capacity(x);
     const start = c.position;
     // A fight that began far off leaves alone what stands about on the way: only what is by the place, or comes at the body.
     const wasFar = o.leash === undefined && dist(start, o.target) > SHORT_TILES;
+    farFight = wasFar;
+    let onMap: Pos[] = [], readAt = -Infinity;
+    const spawners = new Map<string, Pos>(); // seen on the screen
+    const nests = (): Pos[] => {
+      for (const e of last!.enemies) if (e.kind === 'unit-spawner') spawners.set(spot(e.nearest), e.nearest);
+      return [...onMap, ...spawners.values(), ...worms];
+    };
+    const readNests = async () => {
+      if (now() - readAt < NESTS_MS) return;
+      const a = routeArea(c.position, o.target);
+      try {
+        onMap = await (o.nests ? o.nests(a) : readThreats(h.bridge, h.name, { left_top: { x: a.x0, y: a.y0 }, right_bottom: { x: a.x1, y: a.y1 } }).then((r) => r.nests));
+      } catch (e) { passed.add(`nests could not be read (${(e as Error).message}): the way may pass them`); } // those read before still count
+      readAt = now();
+    };
+    /** In a far fight: less what is at home at a nest off the way. The walk goes round that nest. */
+    const weighed = (x: Combat) => {
+      if (!wasFar) return weigh(x, o.target);
+      const homes = nests();
+      return weigh({ position: x.position, enemies: x.enemies.filter((e) => e.distance <= HUNTED_TILES || dist(e.nearest, o.target) <= KEEP_TILES || !homes.some((n) => dist(n, e.nearest) <= HOME_TILES)) }, o.target);
+    };
+    const outweighed = (x: Combat) => weighed(x).worth > capacity(x);
+    /** May a step back end there? In a far fight: not far from where it began, and off the nests. */
+    const okTo = (p: Pos) => !wasFar || (dist(anchor ??= c.position, p) <= STEP_BACK_TILES && keepsOff(c.position, p, nests()));
+    const backOff = (tiles: number) => {
+      anchor ??= c.position;
+      const came = trail.findLast((p) => dist(p, c.position) >= tiles) ?? trail[0];
+      return stepBack(c.position, tiles, { came, nests: nests(), worms, allowed: okTo, enemies: c.enemies.filter(moves).flatMap((e) => [e.nearest, ...(e.groups ?? []).map((g) => ({ x: g.x, y: g.y }))]) });
+    };
+    /** One step of a hurt body; undefined: there is nowhere better than here. */
+    const retreat = (enemy: Pos, step = 6): Pos | undefined => {
+      const plain = retreatPoint(c.position, enemy, c.turrets, step);
+      return !wasFar || (c.turrets.length && okTo(plain)) ? plain : backOff(step);
+    };
+    const refugeFrom = (enemy: Pos, m: Memo | undefined, attacked?: Pos): Refuge => {
+      if (!wasFar) return pickRefuge(c, enemy, m, attacked);
+      const ok = <T extends Pos>(all: Map<string, T>) => new Map([...all].filter(([, p]) => okTo(p)));
+      const r = pickRefuge(c, enemy, m && { turrets: ok(m.turrets), friends: ok(m.friends) }, attacked);
+      return r.kind !== 'away' && okTo(r.to) ? r : { kind: 'away', to: backOff(15) ?? c.position, turrets: [] };
+    };
     const foesOf = (x: Combat) => threatening(x.enemies).filter((e) => !isWorm(e)).filter((e) => o.leash === undefined || (e.kind !== 'turret' && e.kind !== 'unit-spawner' && dist(e.nearest, start) <= o.leash))
       .filter((e) => !wasFar || dist(e.nearest, o.target) <= KEEP_TILES || (moves(e) && e.distance <= HUNTED_TILES));
     const lowGun = (x: Combat) => !!h.loadGun && x.health !== null && !!x.gun && x.magazines < LOAD_BELOW && x.spare > 0;
@@ -391,6 +468,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         aimed = undefined; // the zoom moved what is under the mouse
         await hold(true, foe?.nearest);
       });
+      if (wasFar) await readNests();
       let end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
       let approached = 0; // time spent on the far walk: not the fight's
       const far = (p: Pos) => o.leash === undefined && dist(p, o.target) > SHORT_TILES;
@@ -414,7 +492,8 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           const left = foesOf(c), one = left[0];
           reason = one && left.length === 1 && one.count === 1 && one.name.startsWith('small-') && one.distance <= LONE_TILES
             ? `could not hit the lone ${one.name} at ${round(one.nearest.x)}, ${round(one.nearest.y)}${blocked ? `: ${blocked}` : ''}`
-            : far(c.position) ? `the time is over; ${stillAway(c.position)}` : 'the time is over';
+            : far(c.position) && !back && !fell ? `the time is over; ${stillAway(c.position)}` : 'the time is over';
+          said = reason.endsWith('call fight again to go on');
           break;
         }
         const foes = foesOf(c), near = foes[0], hurt = c.health / c.maxHealth, crowd = closeCount(c);
@@ -426,7 +505,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         const worm = reaching(c.position, worms), puddle = acidAt(c.position, acid);
         if (worm) wormHit = worm;
         if (puddle) acidHit = true;
-        if (!escape && (worm || puddle) && legs < WAY_OUT_LEGS) { escape = wayOut(c, worm ?? puddle!, worm, cover(known(), c.position, worms)); escapeFrom = undefined; still = 0; }
+        if (!escape && (worm || puddle) && legs < WAY_OUT_LEGS) { escape = wayOut(c, worm ?? puddle!, worm, cover(known(), c.position, worms)); escapeFrom = undefined; still = 0; anchor ??= c.position; }
         if (escape) {
           still = escapeFrom && dist(escapeFrom, c.position) < 0.5 ? still + 1 : 0;
           if ((!worm && !puddle && dist(c.position, escape) <= 1.5) || still >= 3 || legs++ >= WAY_OUT_LEGS) escape = undefined;
@@ -439,17 +518,17 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         }
         // Hurt on the way there: back to the nearest own turrets that are not ahead, else to where it started.
         if (!back && !fell && o.leash === undefined && dist(c.position, o.target) > ARRIVE_TILES && hurt < TURN_BACK_BELOW && now() < fallingUntil) {
-          const t = [...cover(known(), c.position, worms).turrets.values()].filter((x) => dist(x, o.target) >= dist(c.position, o.target))
+          const t = [...cover(known(), c.position, worms).turrets.values()].filter((x) => dist(x, o.target) >= dist(c.position, o.target) && okTo(x))
             .sort((a, b) => dist(a, c.position) - dist(b, c.position))[0];
-          back = t ? { x: t.x, y: t.y } : start;
+          back = t ? { x: t.x, y: t.y } : wasFar ? backOff(STEP_BACK_TILES) ?? c.position : start;
           from = undefined; quiet = undefined;
         }
         const low = hurt < HURT_BELOW && now() < fallingUntil;
         const crowded = outweighed(c);
         if (!fell && mover && (crowded || (low && now() - (fellAt.get(owner) ?? -Infinity) >= FALL_BACK_EVERY_MS))) {
           fellAt.set(owner, now());
-          refuge = pickRefuge(c, mover.nearest, low && !crowded ? cover(known(), c.position, worms) : known(), o.target);
-          const w = weigh(c, o.target);
+          refuge = refugeFrom(mover.nearest, low && !crowded ? cover(known(), c.position, worms) : known(), o.target);
+          const w = weighed(c);
           fell = { ...(crowded ? { need: Math.min(16, Math.max(4, Math.ceil(w.worth / TURRET_WORTH))) } : { why: 'hurt' as const }), enemies: crowded ? w.count : c.enemies.filter(moves).reduce((n, e) => n + e.count, 0), limit: Math.round(capacity(c)), gun: c.gun, toward: refuge.kind, at: refuge.to, turrets: refuge.turrets.length, reached: false };
           quiet = undefined; stuck = 0; from = undefined;
         }
@@ -461,11 +540,12 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           // What it was going to (or stands behind) is no good: emptied, destroyed, gone, or the way to it is blocked.
           // More than these turrets and this player hold: far behind them, where the turrets are what gets attacked.
           if (r.kind === 'turrets' && !fell.why && !fell.short && mover) {
-            const holds = r.turrets.length * TURRET_WORTH + capacity(c), worth = weigh(c, o.target).worth;
+            const holds = r.turrets.length * TURRET_WORTH + capacity(c), worth = weighed(c).worth;
             if (worth > holds) {
               const mid = { x: r.turrets.reduce((n, t) => n + t.x, 0) / r.turrets.length, y: r.turrets.reduce((n, t) => n + t.y, 0) / r.turrets.length };
               const d = dist(mid, mover.nearest) || 1;
-              r = refuge = { ...r, to: { x: round(mid.x + (mid.x - mover.nearest.x) / d * DEEP_BEHIND), y: round(mid.y + (mid.y - mover.nearest.y) / d * DEEP_BEHIND) } };
+              const deep = (tiles: number) => ({ x: round(mid.x + (mid.x - mover.nearest.x) / d * tiles), y: round(mid.y + (mid.y - mover.nearest.y) / d * tiles) });
+              r = refuge = { ...r, to: [DEEP_BEHIND, STEP_BACK_TILES, STEP_BACK_TILES / 2].map(deep).find(okTo) ?? r.to };
               fell.short = Math.ceil((worth - holds) / TURRET_WORTH);
               Object.assign(fell, { at: r.to, reached: false });
               stuck = 0; from = undefined;
@@ -476,7 +556,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
             : r.kind === 'teammate' && at(r) && !c.friends?.some((f) => dist(f, c.position) <= 10));
           if (gone) for (const t of r.kind === 'turrets' ? r.turrets : [r.to]) bad.add(spot(t));
           if (gone || (r.kind === 'away' && mover)) { // while running, a turret that comes into sight is taken
-            const next = pickRefuge(c, mover?.nearest ?? o.target, without(fell.why ? cover(m, c.position, worms) : m, bad), o.target);
+            const next = refugeFrom(mover?.nearest ?? o.target, without(fell.why ? cover(m, c.position, worms) : m, bad), o.target);
             if (gone || next.kind !== 'away') {
               r = refuge = next;
               Object.assign(fell, { toward: r.kind, at: r.to, turrets: r.turrets.length, reached: false });
@@ -517,7 +597,8 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
             // The crowd is gone and a few came after: they are faster than the player, so they are shot here.
             if (!fell.why && !outweighed(c) && mover.distance <= gunReach(c.gun)) { await hold(true, mover.nearest); await sleep(250); continue; }
             await hold(mover.distance <= CHASED_TILES, mover.nearest);
-            const out = pickRefuge(c, mover.nearest, undefined).to;
+            const out = refugeFrom(mover.nearest, undefined).to;
+            if (wasFar && dist(out, c.position) < 1) { await hold(true, mover.nearest); await sleep(250); continue; } // nowhere farther: it stands and shoots
             await walk(roundAcid(c.position, out, acid) ?? out, CHASED_TILES, end);
           } else {
             from = c.position;
@@ -528,14 +609,14 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         }
         if (hurt < giveUpBelow(crowd)) {
           const follows = c.enemies.find((e) => e.kind !== 'turret' && e.kind !== 'unit-spawner' && e.distance <= FOLLOW_TILES);
-          if (follows) { await hold(true, follows.nearest); await h.walkTo(retreatPoint(c.position, follows.nearest, c.turrets, 10), 1, HOP_MS, 4, false); continue; }
+          if (follows) { await hold(true, follows.nearest); const to = retreat(follows.nearest, 10); if (to) await h.walkTo(to, 1, HOP_MS, 4, false); else await sleep(250); continue; }
           if (allDead(c)) { ok = true; reason = won(c); break; }
           reason = 'too hurt: gave up and stepped back; health comes back by itself, or come again with turrets or help';
           break;
         }
         if (back) {
           const why = `turned back on the way, hurt: the place at ${round(o.target.x)}, ${round(o.target.y)} was not reached`;
-          const turrets = [...without(cover(known(), c.position, worms), bad).turrets.values()].sort((a, b) => dist(a, c.position) - dist(b, c.position));
+          const turrets = [...without(cover(known(), c.position, worms), bad).turrets.values()].filter(okTo).sort((a, b) => dist(a, c.position) - dist(b, c.position));
           if (dist(c.position, back) <= BACK_TILES) {
             // Back and still hunted: on to the nearest own turrets, if it is not at some already.
             const on = hunter && turrets[0] && dist(turrets[0], c.position) > BACK_TILES ? turrets[0] : undefined;
@@ -558,14 +639,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           }
           from = c.position;
           await hold(!!mover && mover.distance <= CHASED_TILES, mover?.nearest);
-          // A long way back keeps off the nests like the way there, on the same allowance.
-          if (dist(c.position, back) > SHORT_TILES) {
-            if (approached >= APPROACH_MS) { reason = `${why}; still ${Math.round(dist(c.position, back))} tiles from ${round(back.x)}, ${round(back.y)}, where it was going back to: walk_to there`; break; }
-            const since = now();
-            await walk(back, CHASED_TILES, since + APPROACH_MS - approached, BACK_TILES - 1, JOURNEY_MS, 'journey');
-            approached += now() - since;
-            end += now() - since;
-          } else await walk(back, CHASED_TILES, end, BACK_TILES - 1);
+          await walk(back, CHASED_TILES, end, BACK_TILES - 1);
           continue;
         }
         if (near) {
@@ -577,16 +651,20 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           const hp = foes.reduce((n, e) => n + (e.hp ?? 0), 0);
           if (!stall || dist(stall.at, c.position) >= 0.5 || hp < stall.hp) stall = { at: c.position, hp, since: now() };
           else stall.hp = hp;
-          if (hurt < retreatBelow(crowd)) await h.walkTo(retreatPoint(c.position, near.nearest, c.turrets), 1, HOP_MS, 4, false);
-          else if (now() - stall.since >= STALL_MS && !into) {
+          if (hurt < retreatBelow(crowd)) {
+            const to = retreat(near.nearest);
+            if (to) await h.walkTo(to, 1, HOP_MS, 4, false); else await sleep(250);
+          } else if (now() - stall.since >= STALL_MS && !into) {
             // Nothing happens from here: go to another side of it, by a way round if there is one.
             const side = SIDES[sides++ % SIDES.length];
             const to = { x: round(near.nearest.x + side.x * SIDE_TILES), y: round(near.nearest.y + side.y * SIDE_TILES) };
             const why = reaching(to, worms) ? 'a worm reaches it' : await walk(to, CLOSE_TILES, end, 1, ROUND_MS, false, outweighed);
             blocked = `no hit on the ${near.name} from ${round(stall.at.x)}, ${round(stall.at.y)}; tried its ${side.name} side${why ? ` (${why})` : ''}`;
             stall = undefined;
-          } else if (near.distance > CLOSE_TILES && !into) await walk(near.nearest, CLOSE_TILES, end, CLOSE_TILES - 1, ROUND_MS, false, (x) => (foesOf(x)[0]?.distance ?? 0) <= CLOSE_TILES || outweighed(x));
-          else await sleep(250);
+          } else if (near.distance > CLOSE_TILES && !into) {
+            anchor = undefined;
+            await walk(near.nearest, CLOSE_TILES, end, CLOSE_TILES - 1, ROUND_MS, false, (x) => (foesOf(x)[0]?.distance ?? 0) <= CLOSE_TILES || outweighed(x));
+          } else await sleep(250);
           continue;
         }
         stall = undefined;
@@ -595,22 +673,33 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         if (there && !legs && dist(c.position, o.target) > ARRIVE_TILES) { wormHit = there; reason = 'not walking there: a worm reaches that place'; break; }
         if (!there && dist(c.position, o.target) > ARRIVE_TILES && stuck < 3) {
           const long = far(c.position);
-          if (long && approached >= APPROACH_MS) { reason = stillAway(c.position); break; }
-          // The far walk goes round the worms the map and the screen showed. With no way round, the straight line is what it takes.
-          const across = long && planRoute(c.position, o.target, worms).kind !== 'blocked' ? undefined : inWay(c.position, o.target, worms);
-          if (across) { wormHit = across; reason = `not walking there: the way passes in reach of a ${across.name?.replace(/-turret$/, '') ?? 'worm'} at ${Math.round(across.x)}, ${Math.round(across.y)}`; break; }
+          if (long && approached >= APPROACH_MS) { reason = stillAway(c.position); said = true; break; }
+          if (long) await readNests();
+          // The far walk goes round the nests and worms the map and the screen showed; with no way round all of them it is not made.
+          const route = long ? planRoute(c.position, o.target, nests()) : undefined;
+          const across = route && route.kind !== 'blocked' ? undefined : inWay(c.position, o.target, worms);
+          if (across) { wormHit = across; reason = `not walking there: the way passes in reach of a ${across.name?.replace(/-turret$/, '') ?? 'worm'} at ${Math.round(across.x)}, ${Math.round(across.y)}`; said = true; break; }
+          if (route?.kind === 'blocked') { reason = `not walking there: no way round the nest at ${Math.round(route.nest.x)}, ${Math.round(route.nest.y)} keeps ${KEEP_TILES} tiles off the nests`; said = true; break; }
           stuck = from && dist(from, c.position) < 0.5 ? stuck + 1 : 0;
           from = c.position;
           // The screen is read all the way: a walk is left as soon as an enemy shows or health falls, also in the middle of a
           // way round something. A hop that does not move is followed by the long way over the map.
           const hp = c.health;
           const met = (x: Combat) => foesOf(x).length > 0 || (x.health ?? hp) < hp - 0.5;
+          // On the way to a far place also by all else the loop above acts on between two hops of a near one.
+          const halts = (x: Combat) => {
+            if (dist(trail.at(-1) ?? start, x.position) >= TRAIL_TILES) trail.push(x.position);
+            return met(x) || outweighed(x) || x.loadedSlot === null || (owed && lowGun(x) && !inRange(x))
+              || (legs < WAY_OUT_LEGS && (!!reaching(x.position, worms) || !!acidAt(x.position, acid)));
+          };
+          anchor = undefined;
+          if (wasFar && !trail.length) trail.push(c.position);
           if (long) {
             const since = now();
-            await walk(o.target, CLOSE_TILES, since + APPROACH_MS - approached, ARRIVE_TILES - 1, JOURNEY_MS, 'journey', (x) => dist(x.position, o.target) <= APPROACH_TILES || met(x));
+            await walk(o.target, CLOSE_TILES, since + APPROACH_MS - approached, ARRIVE_TILES - 1, JOURNEY_MS, 'journey', (x) => dist(x.position, o.target) <= APPROACH_TILES || halts(x));
             approached += now() - since;
             end += now() - since;
-          } else await walk(o.target, CLOSE_TILES, end, ARRIVE_TILES - 1, stuck ? FAR_MS : HOP_MS, stuck > 0, met);
+          } else await walk(o.target, CLOSE_TILES, end, ARRIVE_TILES - 1, stuck ? FAR_MS : HOP_MS, stuck > 0, wasFar ? halts : met);
           continue;
         }
         quiet ??= now();
@@ -624,6 +713,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     }
   } catch (e) {
     reason = (e as Error).message;
+    said = true;
   } finally {
     if (held) {
       try { await h.key(SHOOT_KEY, false); } catch { await h.releaseAll().catch(() => {}); }
@@ -640,6 +730,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   }
   if (passed.size) reason += `; ${[...passed].join('; ')}`;
   const c = last;
+  if (farFight && !said && c && c.health !== null && (trail.length || anchor)) reason += `; you stand at ${Math.round(c.position.x)}, ${Math.round(c.position.y)}, a walk_to from here goes round known nests by itself`;
   const standing = (c?.enemies ?? []).filter((e) => !moves(e));
   if (standing.length) {
     const what = standing.map((e) => `${e.count > 1 ? `${e.count} ${e.name}, nearest` : e.name} at ${Math.round(e.nearest.x)}, ${Math.round(e.nearest.y)}`).join('; ');

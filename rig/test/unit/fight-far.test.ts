@@ -1,35 +1,61 @@
 // Unit: a fight asked for far away walks there round the nests (safe-route.ts) before its own approach, on time of its own.
-import test from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Combat } from '../../src/combat.ts';
-import { APPROACH_MS, APPROACH_TILES, fight, type FightHands } from '../../src/routines/fight.ts';
+import type { Combat, Enemy } from '../../src/combat.ts';
+import { APPROACH_MS, APPROACH_TILES, fight, keepsOff, STEP_BACK_TILES, stepBack, type FightHands, type FightOptions } from '../../src/routines/fight.ts';
 import { noteWorms } from '../../src/refuge.ts';
 import { KEEP_TILES, planRoute } from '../../src/safe-route.ts';
 import type { Pos } from '../../src/senses.ts';
 
+// Each look during a walk takes half a real second, so the tests run side by side.
+const cases: [string, () => void | Promise<void>][] = [];
+const test = (name: string, run: () => void | Promise<void>) => { cases.push([name, run]); };
+
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** A body that moves `step` tiles per read. A journey (no detours, no round) follows the route round `nest` until it is let go. */
-function world(target: Pos, o: { nest?: Pos; step?: number; tickMs?: number; worms?: (Pos & { name: string })[]; say?: string; health?: (at: Pos) => number; enemies?: (at: Pos) => Combat['enemies'] } = {}) {
+type World = {
+  nest?: Pos; step?: number; tickMs?: number; worms?: (Pos & { name: string })[]; say?: string; ended?: 'ok' | 'stuck';
+  health?: (at: Pos, t: number) => number; enemies?: (at: Pos, t: number) => Enemy[]; gun?: (at: Pos) => Partial<Combat>; opts?: Partial<FightOptions>; load?: () => void;
+};
+/** A body that moves `step` tiles per read, along the route round `nest` on a journey (a walkTo with no detours and no round) and
+ *  straight in the hops to the place and back, until it is there, let go, or the time given is over. Other steps are made at once. */
+function world(target: Pos, o: World = {}) {
   const step = o.step ?? 5;
-  const w = { at: { x: 0, y: 0 }, t: 0, walks: [] as { journey: boolean; from: Pos; end?: Pos }[], path: [] as Pos[] };
-  let points: Pos[] = [], release: (() => void) | undefined, arrive: (() => void) | undefined;
+  const w = { at: { x: 0, y: 0 }, t: 0, walks: [] as { journey: boolean; from: Pos; to: Pos; end?: Pos }[], path: [] as Pos[], shooting: false, shotAt: [] as Pos[] };
+  let points: Pos[] = [], until = Infinity, release: (() => void) | undefined, arrive: (() => void) | undefined;
   const bridge = {} as never;
   if (o.worms) noteWorms(bridge, o.worms);
+  const go = (tiles: number) => {
+    for (let left = tiles; left > 0 && points.length;) {
+      const d = dist(w.at, points[0]!);
+      if (d <= left) { w.at = points.shift()!; left -= d; } else {
+        w.at = { x: w.at.x + ((points[0]!.x - w.at.x) * left) / d, y: w.at.y + ((points[0]!.y - w.at.y) * left) / d };
+        left = 0;
+      }
+      w.path.push(w.at);
+    }
+  };
   const hands: FightHands = {
     bridge, name: 'x',
-    key: async () => {}, tap: async () => {}, closeMap: async () => {}, closeGui: async () => {}, wheel: async () => {},
+    key: async (_c, down) => { w.shooting = down; if (down) w.shotAt.push(w.at); },
+    tap: async () => {}, closeMap: async () => {}, closeGui: async () => {}, wheel: async () => {},
     releaseAll: async () => { release?.(); release = undefined; },
-    walkTo: async (to, tolerance, _ms, detours, round) => {
-      const walk = { journey: detours === undefined && round === undefined, from: { ...w.at } } as (typeof w.walks)[number];
+    ...(o.load ? { loadGun: async () => o.load!() } : {}),
+    walkTo: async (to, tolerance = 1, ms = 0, detours, round) => {
+      const walk = { journey: detours === undefined && round === undefined, from: { ...w.at }, to } as (typeof w.walks)[number];
       w.walks.push(walk);
-      if (!walk.journey) { w.at = { ...to }; return { ok: true }; }
-      const route = planRoute(w.at, to, o.nest ? [o.nest] : []);
-      points = route.kind === 'round' ? [...route.points] : [to];
-      const arrived = await new Promise<boolean>((r) => { release = () => r(false); arrive = () => r(true); });
+      const route = walk.journey ? planRoute(w.at, to, o.nest ? [o.nest] : []) : undefined;
+      points = route?.kind === 'round' ? [...route.points] : [to];
+      if (!walk.journey && tolerance <= 1) { go(9 * ms / 1000); w.t += ms; points = []; walk.end = { ...w.at }; return { ok: true }; }
+      until = w.t + ms;
+      if (walk.journey && o.ended) points = [];
+      const arrived = walk.journey && o.ended ? o.ended === 'ok' : await new Promise<boolean>((r) => { release = () => r(false); arrive = () => r(true); });
+      if (walk.journey && o.ended) w.at = { x: to.x - 10, y: to.y };
       points = [];
       walk.end = { ...w.at };
-      return arrived ? { ok: true, position: w.at, note: o.say } : { ok: false, position: w.at, reason: `stopped; ${o.say}`, interrupted: 'takeover' };
+      const note = walk.journey ? o.say : undefined;
+      if (o.ended === 'stuck' && walk.journey) return { ok: false, reason: `stuck; ${note}` };
+      return arrived ? { ok: true, position: w.at, note } : { ok: false, position: w.at, reason: `stopped; ${note}`, interrupted: 'takeover' };
     },
     view: async () => ({ position: w.at, zoom: 1, density: 1, render_mode: 'game' }),
     toScreen: (p) => ({ x: p.x, y: p.y }),
@@ -38,23 +64,30 @@ function world(target: Pos, o: { nest?: Pos; step?: number; tickMs?: number; wor
   const read = async (): Promise<Combat> => {
     if (points.length) {
       w.t += o.tickMs ?? 500;
-      for (let left = step; left > 0 && points.length;) {
-        const d = dist(w.at, points[0]!);
-        if (d <= left) { w.at = points.shift()!; left -= d; } else {
-          w.at = { x: w.at.x + ((points[0]!.x - w.at.x) * left) / d, y: w.at.y + ((points[0]!.y - w.at.y) * left) / d };
-          left = 0;
-        }
-        w.path.push(w.at);
-      }
-      if (!points.length) arrive?.();
+      go(step);
+      if (!points.length || w.t >= until) arrive?.();
     }
     return {
-      tick: 0, position: w.at, health: o.health?.(w.at) ?? 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 100,
-      loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, alerts: [], turrets: [], enemies: o.enemies?.(w.at) ?? [],
+      tick: 0, position: w.at, health: o.health?.(w.at, w.t) ?? 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 100,
+      loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, alerts: [], turrets: [], enemies: o.enemies?.(w.at, w.t) ?? [], ...o.gun?.(w.at),
     };
   };
-  const run = (maxSeconds = 10, leash?: number) => fight(hands, { target, maxSeconds, leash, read, now: () => w.t, sleep: async (ms) => { w.t += ms; } });
+  const nests = async () => (o.nest ? [o.nest] : []);
+  const screen = async () => ({ box: { x1: w.at.x, y1: w.at.y, x2: w.at.x, y2: w.at.y }, nests: [], turrets: [], acid: [] });
+  const run = (maxSeconds = 10, leash?: number) => fight(hands, { target, maxSeconds, leash, read, nests, screen, now: () => w.t, sleep: async (ms) => { w.t += ms; }, ...o.opts });
   return { w, run };
+}
+const foe = (at: Pos, nearest: Pos, count = 1, name = 'small-biter', kind = 'unit'): Enemy => ({ name, kind, count, nearest, distance: dist(at, nearest) });
+const STANDS = /; you stand at (-?\d+), (-?\d+), a walk_to from here goes round known nests by itself/;
+/** After the far walk was left at `from`: never farther than the step back goes, nor into the 45 tiles of the nest or nearer to it. */
+function steppedBack(f: ReturnType<typeof world>, reason: string, nest?: Pos) {
+  const left = f.w.walks[0]!.end!, after = f.w.path.slice(f.w.path.findIndex((p) => dist(p, left) < 0.01));
+  assert.ok(after.length > 1 && after.every((p) => dist(p, left) <= STEP_BACK_TILES + 0.5), `went ${Math.max(...after.map((p) => dist(p, left)))} tiles`);
+  if (nest) assert.ok(after.every((p) => dist(p, nest) >= Math.min(KEEP_TILES, dist(left, nest)) - 1), 'towards the nest');
+  assert.equal(f.w.walks.filter((w) => w.journey).length, 1, 'no second far walk');
+  const said = reason.match(STANDS);
+  assert.ok(said, reason);
+  assert.deepEqual([Number(said[1]), Number(said[2])], [Math.round(f.w.at.x), Math.round(f.w.at.y)]);
 }
 
 test('far: round the nest to about 40 tiles before the place, then the present approach', async () => {
@@ -68,23 +101,24 @@ test('far: round the nest to about 40 tiles before the place, then the present a
   assert.ok(off <= APPROACH_TILES && off > APPROACH_TILES - 6, `left the far walk ${off} tiles off`);
   assert.ok(f.w.path.every((p) => dist(p, nest) >= KEEP_TILES - 5), 'never near the nest');
   assert.equal(second!.journey, false);
-  assert.deepEqual(f.w.at, target);
+  assert.ok(dist(f.w.at, target) <= 15);
+  assert.match(r.reason, STANDS);
 });
 
 test('60 tiles off or nearer, and in self-defence: only the present approach', async () => {
   for (const [x, leash] of [[60, undefined], [100, 20]] as const) {
     const f = world({ x, y: 0 });
     await f.run(10, leash);
-    assert.deepEqual(f.w.walks.map((w) => w.journey), [false]);
+    assert.ok(f.w.walks.length > 0 && f.w.walks.every((w) => !w.journey));
   }
 });
 
 test('the far walk is not the fight time: max_seconds shorter than the walk still arrives', async () => {
   const f = world({ x: 160, y: 0 }, { tickMs: 2000 });
-  const r = await f.run(10);
+  const r = await f.run(20);
   assert.ok(f.w.t > 40_000);
-  assert.equal(r.reason, 'no enemy on screen any more');
-  assert.deepEqual(f.w.at, { x: 160, y: 0 });
+  assert.match(r.reason, /^no enemy on screen any more/);
+  assert.ok(dist(f.w.at, { x: 160, y: 0 }) <= 15);
 });
 
 test('a walk longer than its allowance ends saying how far the place still is', async () => {
@@ -95,15 +129,178 @@ test('a walk longer than its allowance ends saying how far the place still is', 
   assert.equal(f.w.walks.length, 1);
 });
 
-test('hurt on the way: over 60 tiles the way back is a journey round the nest too', async () => {
+test('hurt on the far walk: it is left, one step back of 40 tiles at most, not towards the nest, and the end says where', async () => {
   const nest = { x: 90, y: 0 };
   let hurt = false;
   const f = world({ x: 220, y: 0 }, { nest, health: (at) => ((hurt ||= at.x > 140) ? 110 : 250) });
   const r = await f.run(60);
-  assert.ok(r.turned_back, r.reason);
-  assert.deepEqual(f.w.walks.map((w) => w.journey).slice(0, 2), [true, true]);
-  assert.ok(f.w.path.every((p) => dist(p, nest) >= KEEP_TILES - 5), `near the nest: ${Math.min(...f.w.path.map((p) => dist(p, nest)))}`);
-  assert.ok(dist(f.w.at, { x: 0, y: 0 }) <= 4, 'back at the start');
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^turned back on the way, hurt/);
+  assert.ok(f.w.walks[0]!.end!.x < 160, 'left at once');
+  assert.ok(dist(f.w.at, f.w.walks[0]!.end!) > 20, 'it did step back');
+  steppedBack(f, r.reason, nest);
+});
+
+test('attacked during the step back: it shoots, falls back from the crowd, still within the 40 tiles', async () => {
+  const nest = { x: 90, y: 0 };
+  let since: number | undefined, met: Pos | undefined;
+  const f = world({ x: 220, y: 0 }, { nest, health: (at, t) => { if (at.x > 140) since ??= t; return since === undefined ? 250 : 110; },
+    enemies: (at, t) => (since !== undefined && t > since + 1000 ? [foe(at, (met = { x: at.x + 6, y: at.y }), 20)] : []) });
+  const r = await f.run(20);
+  assert.ok(met && r.fell_back, r.reason);
+  assert.ok(f.w.shotAt.length > 0, 'it shot');
+  assert.equal(f.w.shooting, false);
+  steppedBack(f, r.reason, nest);
+});
+
+test('a crowd on the far walk: the walk is left and it steps away from the crowd', async () => {
+  const crowd = { x: 90, y: 0 };
+  const f = world({ x: 200, y: 0 }, { enemies: (at) => (dist(at, crowd) <= 30 ? [foe(at, crowd, 30)] : []) });
+  const r = await f.run(20);
+  assert.ok(f.w.walks[0]!.end!.x <= 60, `left at ${f.w.walks[0]!.end!.x}`);
+  assert.equal(r.fell_back?.toward, 'away');
+  assert.ok(f.w.path.every((p) => dist(p, crowd) >= 30));
+  steppedBack(f, r.reason);
+});
+
+test('a crowd that follows: after 40 tiles it stands and shoots', async () => {
+  const f = world({ x: 200, y: 0 }, { enemies: (at) => (at.x > 50 || f.w.walks.length > 1 ? [foe(at, { x: at.x + 7, y: at.y }, 30)] : []) });
+  const r = await f.run(30);
+  assert.match(r.reason, /^the time is over; you stand/);
+  assert.ok(dist(f.w.at, f.w.walks[0]!.end!) > 25);
+  assert.ok(f.w.shotAt.length > 0);
+  steppedBack(f, r.reason);
+});
+
+test('turrets that cannot hold the crowd: far behind them is within the 40 tiles too', async () => {
+  const f = world({ x: 200, y: 0 }, { enemies: (at) => (at.x > 50 || f.w.walks.length > 1 ? [foe(at, { x: at.x + 28, y: at.y }, 90)] : []), opts: { known: [{ x: 40, y: 0, tick: 0 }] } });
+  const r = await f.run(20);
+  assert.ok(r.fell_back, r.reason);
+  steppedBack(f, r.reason);
+});
+
+test('given up at the far place: the steps back of a hurt body keep off a nest beside it and within 40 tiles', async () => {
+  const target = { x: 120, y: 0 }, nest = { x: 120, y: -50 };
+  let there: Pos | undefined;
+  const f = world(target, { nest, enemies: (at) => (dist(at, target) <= 15 || there ? [foe(at, { x: at.x, y: at.y + 6 })] : []), health: (at) => { if (dist(at, target) <= 15) there ??= at; return there ? 60 : 250; } });
+  const r = await f.run(20);
+  const after = f.w.path.slice(f.w.path.indexOf(there!));
+  assert.ok(after.length > 1 && dist(f.w.at, there!) > 5, r.reason);
+  assert.ok(after.every((p) => dist(p, there!) <= STEP_BACK_TILES + 0.5 && dist(p, nest) >= KEEP_TILES - 1));
+  assert.ok(f.w.at.x < there!.x, 'to the side it came from');
+  assert.match(r.reason, STANDS);
+});
+
+test('in reach of a worm that shows on the far walk: the walk is left and the reach too', async () => {
+  const worm = { x: 80, y: 20 };
+  const f = world({ x: 200, y: 0 }, { enemies: (at) => (dist(at, worm) < 30 ? [foe(at, worm, 1, 'medium-worm-turret', 'turret')] : []) });
+  const r = await f.run(20);
+  assert.equal(r.worm?.x, worm.x, r.reason);
+  assert.ok(dist(f.w.walks[0]!.end!, worm) >= 20, 'left as it entered the reach');
+  assert.equal(f.w.walks[1]!.journey, false);
+  assert.ok(dist(f.w.walks[1]!.to, worm) > dist(f.w.walks[1]!.from, worm));
+});
+
+test('attacked while it leaves the reach of a worm: it falls back from the crowd too', async () => {
+  const worm = { x: 80, y: 20 };
+  const f = world({ x: 200, y: 0 }, { enemies: (at) => [
+    ...(dist(at, worm) < 30 ? [foe(at, worm, 1, 'medium-worm-turret', 'turret')] : []),
+    ...(f.w.walks.length > 1 ? [foe(at, { x: at.x + 6, y: at.y }, 30)] : []),
+  ] });
+  const r = await f.run(20);
+  assert.ok(r.worm && r.fell_back, r.reason);
+  assert.ok(f.w.shotAt.length > 0);
+  assert.ok(dist(f.w.at, worm) > dist(f.w.walks[0]!.end!, worm), 'out of the reach');
+  steppedBack(f, r.reason);
+});
+
+test('attacked on the last 40 tiles: the hop is left and the biter shot from there', async () => {
+  let biter: Pos | undefined;
+  const f = world({ x: 160, y: 0 }, { enemies: (at) => (at.x >= 125 && f.w.t < 20_000 ? [foe(at, (biter ??= { x: at.x + 10, y: 0 }))] : []) });
+  const r = await f.run(20);
+  const hop = f.w.walks.find((w) => !w.journey)!;
+  assert.ok(biter && hop.end!.x < 135, `left at ${hop.end!.x}`);
+  assert.deepEqual(f.w.shotAt[0], hop.end);
+  assert.equal(r.ok, true, r.reason);
+});
+
+test('acid on the far walk: the walk is left and the acid too', async () => {
+  let puddle: Pos | undefined;
+  const f = world({ x: 200, y: 0 }, {
+    enemies: (at) => (at.x >= 50 && at.x < 70 ? [foe(at, { x: at.x + 30, y: 25 }, 1, 'small-spitter')] : []),
+    opts: { screen: async () => ({ box: { x1: 0, y1: 0, x2: 1, y2: 1 }, nests: [], turrets: [], acid: [(puddle ??= f.w.at)] }) },
+  });
+  const r = await f.run(20);
+  assert.equal(r.acid, true);
+  assert.deepEqual(f.w.walks[0]!.end, puddle);
+  assert.equal(f.w.walks[1]!.journey, false);
+});
+
+test('an empty gun on the far walk: it ends there, or loads from the bag and goes on', async () => {
+  const none = world({ x: 200, y: 0 }, { gun: (at) => (at.x >= 50 ? { loadedSlot: null, magazines: 0 } : {}) });
+  const r = await none.run();
+  assert.match(r.reason, /^out of ammunition/);
+  assert.equal(none.w.at.x, 50);
+  let loaded = 0;
+  const bag = world({ x: 200, y: 0 }, { step: 10, gun: (at) => (at.x >= 50 && !loaded ? { loadedSlot: null, magazines: 0, spare: 20 } : {}), load: () => { loaded++; } });
+  assert.equal((await bag.run()).ok, true);
+  assert.equal(loaded, 1);
+  assert.equal(bag.w.walks[0]!.end!.x, 50);
+});
+
+test('a stop during the far walk ends it there', async () => {
+  const stop = new AbortController();
+  const f = world({ x: 200, y: 0 }, { enemies: (at) => { if (at.x >= 50) stop.abort(); return []; }, opts: { signal: stop.signal } });
+  const r = await f.run();
+  assert.equal(r.ok, false);
+  assert.equal(f.w.walks.length, 1);
+  assert.ok(f.w.at.x <= 55);
+});
+
+test('a crowd at home at a nest that the walk goes round does not end it', async () => {
+  const nest = { x: 100, y: 0 };
+  const f = world({ x: 220, y: 0 }, { nest, step: 8, enemies: (at) => (dist(at, nest) < 62 ? [foe(at, { x: nest.x + (at.x - nest.x) / 6, y: nest.y + (at.y - nest.y) / 6 }, 40)] : []) });
+  const r = await f.run();
+  assert.equal(r.fell_back, undefined);
+  assert.equal(r.ok, true, r.reason);
+});
+
+test('stepBack: to where it came from, else to the side of a nest, a worm or an enemy there, else nowhere', () => {
+  const at = { x: 0, y: 0 }, came = { x: -40, y: 0 }, none = { enemies: [], nests: [], worms: [] };
+  assert.deepEqual(stepBack(at, 40, { ...none, came }), came);
+  assert.deepEqual(stepBack(at, 40, { ...none, came: { x: -80, y: 0 } }), came);
+  const nest = { x: -70, y: 0 }, worm = { x: -20, y: 0, name: 'small-worm-turret' }, enemy = { x: -20, y: 0 };
+  const off = stepBack(at, 40, { ...none, came, nests: [nest] })!;
+  assert.ok(dist(off, nest) >= KEEP_TILES - 0.5 && dist(off, at) <= 40.1);
+  const inside = stepBack(at, 40, { ...none, came, nests: [{ x: -30, y: 0 }] })!;
+  assert.ok(dist(inside, { x: -30, y: 0 }) >= 30, 'out of a circle it stands in');
+  assert.ok(dist(stepBack(at, 40, { ...none, came, worms: [worm], enemies: [] }) ?? at, worm) >= 20);
+  assert.ok(dist(stepBack(at, 40, { ...none, came, enemies: [enemy] })!, enemy) > 20);
+  assert.equal(stepBack(at, 40, { ...none, came, enemies: [enemy, { x: 20, y: 0 }, { x: 0, y: 20 }, { x: 0, y: -20 }] }), undefined);
+  assert.equal(keepsOff(at, { x: -25, y: 0 }, [nest]), true);
+  assert.equal(keepsOff(at, { x: -26, y: 0 }, [nest]), false);
+});
+
+test('worms with a way round, but none with the nests as well: refused, not walked straight through', async () => {
+  const worms = [{ x: 100, y: 0, name: 'small-worm-turret' }];
+  const nests = Array.from({ length: 31 }, (_, i) => ({ x: 100, y: (i - 15) * 30 })).filter((n) => n.y !== 0);
+  const target = { x: 200, y: 0 };
+  assert.equal(planRoute({ x: 0, y: 0 }, target, worms).kind, 'round');
+  const f = world(target, { worms, opts: { nests: async () => nests } });
+  const r = await f.run();
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^not walking there: the way passes in reach of a small-worm at 100, 0$/);
+  assert.equal(f.w.walks.length, 0);
+  const only = world(target, { opts: { nests: async () => nests } });
+  assert.match((await only.run()).reason, /^not walking there: no way round the nest at 100, -?\d+ keeps 45 tiles off the nests$/);
+  assert.equal(only.w.walks.length, 0);
+});
+
+test('nests that cannot be read: it walks, and the result says so', async () => {
+  const f = world({ x: 160, y: 0 }, { step: 10, opts: { nests: async () => { throw new Error('gone'); } } });
+  const r = await f.run();
+  assert.equal(r.ok, true);
+  assert.match(r.reason, /; nests could not be read \(gone\): the way may pass them/);
 });
 
 test('far with no way round the worms: refused as for a short walk', async () => {
@@ -128,8 +325,10 @@ test('the result repeats what the far walk said about nests, also when it was cu
     const cut = world({ x: 160, y: 0 }, { say });
     const r = await cut.run();
     assert.equal(cut.w.walks[0]!.end!.x < 160, true);
-    assert.equal(r.reason, `no enemy on screen any more; ${say}`);
+    assert.equal(r.reason.replace(STANDS, ''), `no enemy on screen any more; ${say}`);
   }
+  const say = 'there was no other way: it passes within 45 tiles of a nest or worm, keeping 25';
+  for (const ended of ['ok', 'stuck'] as const) assert.equal((await world({ x: 160, y: 0 }, { say, ended }).run()).reason.replace(STANDS, ''), `no enemy on screen any more; ${say}`);
 });
 
 test('a nest seen beside the way of a far fight is neither walked to nor cuts the walk', async () => {
@@ -140,8 +339,12 @@ test('a nest seen beside the way of a far fight is neither walked to nor cuts th
     { name: 'small-biter', kind: 'unit', count: 2, nearest: at, distance: dist(p, at) },
   ].filter((e) => dist(p, at) > 25) : []) });
   const r = await f.run();
-  assert.deepEqual(f.w.walks.map((w) => w.journey), [true, false]);
-  assert.deepEqual(f.w.at, target);
+  assert.deepEqual(f.w.walks.map((w) => w.journey), f.w.walks.map((_, i) => i === 0));
+  assert.ok(dist(f.w.at, target) <= 15);
   assert.ok(f.w.path.every((p) => dist(p, at) >= 45));
   assert.equal(r.ok, true, r.reason);
+});
+
+describe('far fight', { concurrency: 8 }, () => {
+  for (const [name, run] of cases) it(name, run);
 });

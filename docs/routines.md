@@ -564,7 +564,9 @@ It walks to within 15 tiles (from over 60 tiles off first the long-walk way roun
 known nests and worms, the same as any journey, until 40 tiles off; not in self-defence; the
 result repeats the walk's note when it passed a nest. Such a far fight attacks only what is
 within 45 tiles of the place, and moving enemies within 25 tiles of the body; a nest seen on
-the way is left alone and named in the result as still standing;
+the way is left alone and named in the result as still standing, and what stands within 20 tiles
+of it is not weighed as a crowd. The screen is read all the way: an enemy, lost health, a crowd, a
+worm's reach, acid or an empty gun ends the far walk at once and the table below takes over;
 up to 110 s of that walk come on top of `max_seconds`, after that or when the time ends
 far off the result says how many tiles are left and to call `fight` again), holds the game's shoot-enemy key (Space) while enemies are on
 screen, and lets go when the screen is quiet. First it zooms out with the mouse wheel until the
@@ -581,7 +583,10 @@ within 9 tiles and goes 8 tiles toward a further one (`rig/src/routines/aim.ts`)
 | Not moved and no enemy hurt for 3 s | tries the east, south, west, north side of the enemy in turn; the result's `blocked` says what was in the way |
 | The walk to the place does not move | goes the long way over the map, dropped as soon as an enemy shows |
 | In a worm's reach, or on acid | leaves it first: behind own turrets within 40 tiles if known, else straight away from it; also in self-defence |
-| On the way (over 15 tiles off), health under 50 % and falling | turns back to the nearest remembered loaded turret that is not ahead, else to where it started; ok false, `turned_back`. Crowd fall-back, shooting (8 tiles) and give-up stay on; over 60 tiles the way back is a journey round known nests too, on what is left of the 110 s; back and still hunted (within 25 tiles or coming nearer), it goes on to the nearest known turrets; only such an enemy delays the end, and one out of the gun's reach that has come no nearer for 5 s does not |
+| On the way (over 15 tiles off), health under 50 % and falling | turns back to the nearest remembered loaded turret that is not ahead, else to where it started; ok false, `turned_back`. Crowd fall-back, shooting (8 tiles) and give-up stay on; a far fight goes back only the short way below; back and still hunted (within 25 tiles or coming nearer), it goes on to the nearest known turrets; only such an enemy delays the end, and one out of the gun's reach that has come no nearer for 5 s does not |
+| Stepping back in a fight begun over 60 tiles off | at most 40 tiles from where it began, away from the enemies on screen, not into the 45 tiles of a known nest (nor nearer to one it is in), rather to the side it came from; also behind turrets. Nowhere to go: stands and shoots |
+| End of such a fight | the result says where it stands and that a `walk_to` from there goes round known nests by itself; there is no far walk back |
+| No way round the known nests and worms to a far place | does not walk there, ok false |
 | Health under 45 % and falling | falls back (as from a crowd, turrets within 40 tiles); stays until 80 % or quiet; not within 15 s of another fall back |
 | The place to go to is in a worm's reach | does not walk there, ok false |
 | More is seen than the player takes on in the open | goes behind turrets or stays out of reach (below), also on the way and in self-defence |
@@ -650,7 +655,7 @@ worms the player has seen: those its map shows and worms seen on screen (the sen
 `rig/src/threats.ts`; planning in `rig/src/safe-route.ts`). When the straight line passes one, it
 goes round by way points, up to 2.5 times the straight length, and says
 `went round the nest at x,y to keep clear`. Water and buildings are walked round on the way.
-Fights and `clear_nest` walk their own way. Unit tested; not verified in a game.
+Fights begun within 60 tiles and `clear_nest` walk their own way. Unit tested; not verified in a game.
 
 | Case | What the walk does |
 | --- | --- |
