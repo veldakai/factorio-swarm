@@ -9,6 +9,7 @@ import { lookUpgrade } from './routines/upgrade.ts';
 import { REPLACEABLE } from './build.ts';
 import { beltLine, beltStakes } from './belt-line.ts';
 import { beltEnds } from './belt-junk.ts';
+import { ghostGaps } from './ghost-gaps.ts';
 import { readByHand } from './by-hand.ts';
 import { readCombat } from './combat.ts';
 import { readLosses } from './losses.ts';
@@ -94,6 +95,7 @@ export const READS: SenseRead[] = [
   read('belt-line.ts', 'beltLine', (s) => beltLine(s.b, s.player, spot(s)), noBelt),
   read('belt-line.ts', 'beltStakes', (s) => beltStakes(s.b, s.player, [{ ...spot(s), dir: null }, { ...spot(s), dir: 'north' }]), noBelt),
   read('belt-junk.ts', 'beltEnds', (s) => beltEnds(s.b, s.player)),
+  read('ghost-gaps.ts', 'ghostGaps', (s) => ghostGaps(s.b, s.player, s.box)),
   read('by-hand.ts', 'readByHand', (s) => readByHand(s.b, s.player, s.box)),
   read('combat.ts', 'readCombat', (s) => readCombat(s.b, s.player)),
   read('losses.ts', 'readLosses', (s) => readLosses(s.b, s.player, [{ name: 'gun-turret', ...s.pos }])),

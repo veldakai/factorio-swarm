@@ -234,6 +234,18 @@ Working: a small line destroyed by RCON came back as it stood (live, peaceful). 
 | Belt directions | From the team's memory; else from the belts that stand (seen now or remembered) where one answer fits. Otherwise the job says the direction is unknown and which belts stand beside it. |
 | Limits | 3 turns for a group, a 10 min rest, 3 more, then offered no more. Walls, poles, pipes and belts with nothing else of the base within 24 tiles get 1 turn, then a board message to `lead`. A silent holder (3 min) loses its group. Two groups joined by a new loss go to one holder. Entries last 1 h. |
 
+### Small gaps first
+
+Unit tested against a fake, not tried in a game (`agent/src/ghost-sweep.ts`, stay mode, team play).
+
+| What | How |
+| --- | --- |
+| Look | The map, panned over what the team knows of the base: ghosts of poles, belts, undergrounds, splitters and pipes. At most every 5 minutes for the team, and again when a fight is over. |
+| Order | Pole ghosts beside machines with no power or not connected, then breaks of 1 to 5 belts with a fed belt before and an empty one after, then other small groups. Big groups are left (a drawing). |
+| Job | One agent for each place, the nearest that has the parts or can hand craft them, ahead of rebuilding; one job a place in 30 minutes. |
+| Under an order | A gap within 40 tiles needing at most 5 parts is one line: close it on the way. |
+| Never | During a fight, or with an enemy within 30 tiles of the place. |
+
 It runs in stay mode with a board (`agent/src/losses.ts`, `rig/src/losses.ts`). The game keeps
 a "destroyed" alert for 30 s, so a timer in the agent process reads them every 10 s, whatever
 the agent is doing (and along with the combat reads, at most every 5 s). The timer presses

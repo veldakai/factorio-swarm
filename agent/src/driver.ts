@@ -85,6 +85,8 @@ export type DriverOptions = {
   filler?: { setFocus(f: (() => Promise<Focus | undefined>) | undefined): void; setJobs?(f: (() => Promise<Job[]>) | undefined): void };
   /** The job of building again what an attack destroyed (agent/src/losses.ts), when it is this agent's turn. Stay mode only. */
   mend?: () => Promise<string | undefined>;
+  /** The job of closing a gap in poles, belts or pipes (agent/src/ghost-sweep.ts), when it is this agent's. Stay mode only. */
+  gaps?: () => Promise<{ text: string; done(): Promise<void> } | undefined>;
   /** The job of clearing a reported belt jam (agent/src/belt-duty.ts), when it is this agent's. Stay mode only. */
   jam?: () => Promise<{ text: string; done(): Promise<void> } | undefined>;
   /** The team's job for the step that holds science back (agent/src/science.ts), when it is this agent's. Stay mode only. */
@@ -778,6 +780,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
 
   /** What biters destroyed is built again before anything else (losses.ts). */
   const mendTurn = async (): Promise<boolean> => {
+    // a small gap that stops a lot comes before building turrets, furnaces and drills back
+    const gap = o.stay && !killed ? await o.gaps?.().catch(() => undefined) : undefined;
+    if (gap) { await assist('help', { kind: 'model', job: 'generic', text: gap.text, done: () => gap.done() }, { 'swarm.team_ghost_gap': true }); return true; }
     const text = o.stay && !killed ? await o.mend?.().catch(() => undefined) : undefined;
     if (text) { await assist('help', { kind: 'model', job: 'generic', text }, { 'swarm.team_rebuild': true }); return true; }
     const jam = o.stay && !killed ? await o.jam?.().catch(() => undefined) : undefined;

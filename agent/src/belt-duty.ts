@@ -97,7 +97,7 @@ export const NEAR_TILES = 30;
 export const OFFER_MS = 5 * 60_000;
 const OFFER_KEY = 'belt-offer';
 /** An order about a fight: its agent is not told of jams. */
-const FIGHT = /\b(attack|fight|kill|defen[cd]|nests?|clear_nest|biters?|enem(y|ies)|spawners?)/i;
+export const FIGHT = /\b(attack|fight|kill|defen[cd]|nests?|clear_nest|biters?|enem(y|ies)|spawners?)/i;
 
 type TellBoard = Pick<Board, 'claimFuel' | 'message' | 'events'>;
 const blocked = (j: Jam) => `Belt blocked at ${where(j)}:`;
