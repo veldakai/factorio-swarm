@@ -1350,7 +1350,9 @@
           "title": "Agents that travel or start away from Nauvis get the right duties",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "re-review of c1210484: fixes 2-7, orders across planets, home parity"
+          "note": "re-review of c1210484: fixes 2-7, orders across planets, home parity",
+          "loadable": true,
+          "loadableAt": "3653b65f5dcc80c1cb4fb3d662b2ed430b389de7"
         },
         {
           "id": "turret-direction-2",
@@ -1396,7 +1398,7 @@
           "changed": "2026-12-23",
           "note": "last check of 69bec3f5: live turret and machine builds",
           "loadable": true,
-          "loadableAt": "6793c5f82d2b97854e66d5d974411ac62d2c5731"
+          "loadableAt": "3653b65f5dcc80c1cb4fb3d662b2ed430b389de7"
         },
         {
           "id": "cliff-boxes",
@@ -1417,7 +1419,9 @@
           "title": "Surfaces: planet of order places, away close, new map",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fixing review findings"
+          "note": "fixing review findings",
+          "loadable": true,
+          "loadableAt": "3653b65f5dcc80c1cb4fb3d662b2ed430b389de7"
         },
         {
           "id": "base-layout-tool-2",
@@ -1431,7 +1435,9 @@
           "title": "A bad value in a bridge request returns an error and never ends the client",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 29c04abf: request types in the native bridge"
+          "note": "review of 29c04abf: request types in the native bridge",
+          "loadable": true,
+          "loadableAt": "3653b65f5dcc80c1cb4fb3d662b2ed430b389de7"
         },
         {
           "id": "gather-near-home",
