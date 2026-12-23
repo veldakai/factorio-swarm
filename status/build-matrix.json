@@ -629,14 +629,18 @@
           "title": "fight weighs a crowd before walking in",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review d5b66ad..1d385aa"
+          "note": "follow-up: recall spam, idle far enemy, refill turrets while behind them",
+          "loadable": true,
+          "loadableAt": "ab1162f1af7f136967442645e8c9c88c8b68f13c"
         },
         {
           "id": "held-blocks",
           "title": "A loaded turret block does not call builders from afar",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fixing three review gaps: held clock across pauses, lost turret notes, note turrets after fill or look"
+          "note": "empty new turret ending a block hold; one note per turret at its centre",
+          "loadable": true,
+          "loadableAt": "ab1162f1af7f136967442645e8c9c88c8b68f13c"
         },
         {
           "id": "ghost-sweep",

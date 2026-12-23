@@ -1068,3 +1068,6 @@
 {"at":"2026-12-23T07:15:39.166Z","item":"held-blocks","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fixing three review gaps: held clock across pauses, lost turret notes, note turrets after fill or look"}
 {"at":"2026-12-23T07:18:37.088Z","item":"ghost-sweep","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"ghost sweep: find and close small pole/belt gaps"}
 {"at":"2026-12-23T07:19:49.359Z","item":"fight-crowd","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review d5b66ad..1d385aa"}
+{"at":"2026-12-23T07:22:24.358Z","item":"held-blocks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix 1fec0aee"}
+{"at":"2026-12-23T07:22:54.191Z","item":"fight-crowd","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"follow-up: recall spam, idle far enemy, refill turrets while behind them"}
+{"at":"2026-12-23T07:24:21.320Z","item":"held-blocks","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"empty new turret ending a block hold; one note per turret at its centre"}
