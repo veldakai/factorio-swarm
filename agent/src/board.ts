@@ -145,6 +145,8 @@ export const WORKS_PER_PLACE = 5;
 export const WORKS_MAX = 120;
 /** An agent farther than this is not the second: only a large attack (or an answer that failed) calls it. */
 export const FAR_TILES = 150;
+/** An agent this far from every area its orders name for alarms is travelling (see remote). */
+export const TRAVEL_TILES = 100;
 /** An agent with a NOW order and a loaded forward turret this near, looked at within SEEN_MS, holds those turrets. */
 export const HOLD_TILES = 20;
 export const SEEN_MS = 2 * 60_000;
@@ -198,7 +200,7 @@ type SentBack = Pos & { agent: string; off: boolean; turrets: string[]; with: st
  * repair: the turrets there handle it; the answerer goes after the fight. nobody: none goes; 'area': this agent's order keeps it from alarms there
  * (by is '' for all these); 'over': the attack has ended, whoever answered it. tidy: this agent refills and repairs after.
  */
-export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; repair?: boolean; /** The attack this agent was to walk to has ended. */ over?: boolean; nobody?: 'held' | 'lone' | 'bare' | 'zone' | 'area' | 'over'; /** nobody 'zone': whose zone it is. */ zone?: string; tidy?: boolean; /** It was sent back from there: not called again yet. */ sentBack?: boolean };
+export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; repair?: boolean; /** The attack this agent was to walk to has ended. */ over?: boolean; nobody?: 'held' | 'lone' | 'bare' | 'zone' | 'area' | 'over'; /** nobody 'zone': whose zone it is. */ zone?: string; tidy?: boolean; /** It was sent back from there: not called again yet. */ sentBack?: boolean; /** Called although the place is outside the areas its order names: nobody whose place it is can come ('theirs'), or it is nobody's. */ outside?: 'theirs' | 'nobody' };
 /** A call that stands on the board: for agents whose alert is old or who were only told who answers. */
 /** An alert's place, with what this agent remembers standing round it (worked: game tick it was last seen working). */
 export type AttackPlace = Pos & { name?: string; tick?: number; stands?: (Pos & { name?: string; worked?: number })[] };
@@ -664,10 +666,10 @@ export class Board {
     return owner !== undefined && !!s.where?.[owner]?.alive && this.urgent(s, a, owner);
   }
 
-  /** Can answer now: alive, armed, not fighting elsewhere, not held by an urgent order (urgentToo: or held), not sent back, and it neither died there nor asked for help. */
-  private fit(s: State, a: Attack, n: string, urgentToo = false): boolean {
+  /** Can answer now: alive, armed, not fighting elsewhere (coming: or on its way there), not held by an urgent order (urgentToo: or held), not sent back, and it neither died there nor asked for help. */
+  private fit(s: State, a: Attack, n: string, urgentToo = false, coming = false): boolean {
     const w = s.where?.[n], now = this.now();
-    return !!w && w.alive && w.armed !== false && now - w.at <= POSITION_FRESH_MS && !a.gone?.includes(n) && !this.turnedAway(s, a, n) && !fightingElsewhere(w, a, now) && (urgentToo || !this.urgent(s, a, n));
+    return !!w && w.alive && w.armed !== false && now - w.at <= POSITION_FRESH_MS && !a.gone?.includes(n) && !this.turnedAway(s, a, n) && (coming || !fightingElsewhere(w, a, now)) && (urgentToo || !this.urgent(s, a, n));
   }
 
   /** The nearest that can answer and is not needed elsewhere, when none such but the zone's agent is within CALL_TILES. All held by URGENT orders: the nearest of them. */
@@ -680,24 +682,47 @@ export class Board {
 
   /** An order of this agent names areas for alarms (swarm play order --alarms), and neither the attack nor anything hit in it is in one. */
   private outside(s: State, a: Attack, n: string): boolean {
-    const areas = (s.plans ?? []).flatMap((p) => (p.alarms && orderFor(n)(p) && this.planHere(p) ? p.alarms : []));
+    const areas = this.areasOf(s, n);
     return areas.length > 0 && !this.spots(a).some((q) => areas.some((r) => contains(r, q)));
   }
 
+  private areasOf(s: State, n: string): Rect[] {
+    return (s.plans ?? []).flatMap((p) => (p.alarms && orderFor(n)(p) && this.planHere(p) ? p.alarms : []));
+  }
+
+  /** Outside its areas, and over FAR_TILES from the place or over TRAVEL_TILES from all its areas (it is travelling): called only when nobody else is left. */
+  private remote(s: State, a: Attack, n: string): boolean {
+    const w = s.where![n]!;
+    return this.outside(s, a, n) && (near(w, a) > FAR_TILES || this.areasOf(s, n).every((r) => distTo(r, w) > TRAVEL_TILES));
+  }
+
   /**
-   * Not to be called there, by the areas its order names. It is called all the same when something has fallen there and nobody else is free,
-   * and then stays called; and it answers for itself where a character is hit beside it.
+   * Not to be called there, by the areas its order names. It is called all the same when something has fallen there and nobody whose areas
+   * let it can come (one from outside at a time, a remote one late, one under an URGENT order last), and then stays called; and it answers for
+   * itself where a character is hit beside it.
    */
   private barred(s: State, a: Attack, n: string): boolean {
     if (a.spare?.includes(n) || !this.outside(s, a, n) || (a.danger && !!s.where?.[n] && near(s.where[n]!, a) <= ATTACK_TILES)) return false;
     if (!a.lost?.length && !(a.fellAt !== undefined && this.now() - a.fellAt < HELD_PAUSE_MS)) return true;
-    return Object.keys(s.where ?? {}).some((m) => m !== n && this.canGo(s, a, m));
+    const others = Object.keys(s.where ?? {}).filter((m) => m !== n && this.able(s, a, m));
+    return others.some((m) => this.onIt(s, a).includes(m) || (!this.outside(s, a, m) && !this.busy(s, a, m, a)))
+      || (others.length > 0 && this.urgent(s, a, n)) || (this.remote(s, a, n) && others.some((m) => !this.remote(s, a, m)));
   }
 
-  /** Free for this place, or called to it and still in time; no order keeps it out. */
-  private canGo(s: State, a: Attack, m: string): boolean {
-    const on = this.onIt(s, a).includes(m), late = a.hitAt !== undefined && this.now() - a.hitAt >= ANSWER_MS + (a.walk ?? 0);
-    return (on ? !late : !this.outside(s, a, m) && !this.busy(s, a, m, a)) && this.fit(s, a, m) && (this.postOf(s, m) ?? a) === a && this.zoneLets(s, a, m);
+  /** Can come to this place, busy or not; one called to it fights there, or is still in time. */
+  private able(s: State, a: Attack, m: string): boolean {
+    const on = this.onIt(s, a).includes(m);
+    return (!on || this.inTime(a)) && this.fit(s, a, m, false, on && this.coming(s, a, m)) && (this.postOf(s, m) ?? a) === a && this.zoneLets(s, a, m);
+  }
+
+  private inTime(a: Attack): boolean {
+    return a.hitAt === undefined || this.now() - a.hitAt < ANSWER_MS + (a.walk ?? 0);
+  }
+
+  /** On its way to this place, for one called to it. The fight tool reports a fight from its first step: a "fight" far from the place is the walk there, unless another attack is beside it or its time is up. */
+  private coming(s: State, a: Attack, n: string): boolean {
+    const w = s.where![n]!, now = this.now();
+    return this.inTime(a) && !(s.attacks ?? []).some((b) => b !== a && b.hit && !isOver(b, now) && near(b, w) <= ATTACK_TILES);
   }
 
   /** Writes down who was called there although its order keeps it out: it stays called. */
@@ -1156,12 +1181,12 @@ export class Board {
 
   /**
    * Every attacked core place gets one defender of its own, also under URGENT orders. One that died, is not armed, holds another such
-   * place, asked for help or is fighting elsewhere is replaced by the next nearest that holds none; with nobody left it stays.
+   * place, asked for help or is fighting elsewhere (not: on its way there, see coming) is replaced by the next nearest that holds none; with nobody left it stays.
    */
   private defend(s: State, emit: (e: Omit<BoardEvent, 'at'>) => void) {
     const now = this.now(), taken = new Set<string>();
     for (const a of this.cores(s)) {
-      const failed = (n: string) => !!a.gone?.includes(n) || fightingElsewhere(s.where![n]!, a, now), zoned = this.zoneOf(s, a) !== undefined;
+      const failed = (n: string) => !!a.gone?.includes(n) || (fightingElsewhere(s.where![n]!, a, now) && !(a.by === n && this.coming(s, a, n))), zoned = this.zoneOf(s, a) !== undefined;
       const free = this.alive(s, a).filter(([n]) => !taken.has(n) && !this.turnedAway(s, a, n))
         .sort(([n, v], [m, w]) => Number(failed(n)) - Number(failed(m)) || (zoned ? Number(this.urgent(s, a, n)) - Number(this.urgent(s, a, m)) : 0) || Number(this.busy(s, a, n, a)) - Number(this.busy(s, a, m, a)) || this.ordered(s, a, n, v) - this.ordered(s, a, m, w) || near(v, a) - near(w, a) || (n < m ? -1 : 1));
       if (taken.has(a.by)) a.later = true; // it is told when it is free for this one
@@ -1210,7 +1235,8 @@ export class Board {
     const zone = this.zoneOf(s, a);
     if (!a.by && !all && !a.off && !a.holding && !a.alone && zone && !this.alive(s, a).length) return { by: '', call: false, others, id: attackId(a), nobody: 'zone', zone };
     if (!a.by && !all) return { by: '', call: false, others, id: attackId(a), nobody: a.off ?? 'held' };
-    return { by: a.by, call: !spared && (a.by === agent || !!all), others, id: attackId(a) + (repair ? '+repair' : ''), ...(all ? { all } : {}), ...(repair ? { repair } : {}), ...size(a) };
+    const call = !spared && (a.by === agent || !!all), out = call && !!a.spare?.includes(agent) && this.outside(s, a, agent);
+    return { by: a.by, call, others, id: attackId(a) + (repair ? '+repair' : ''), ...(all ? { all } : {}), ...(repair ? { repair } : {}), ...(out ? { outside: this.present(s).some((n) => !this.outside(s, a, n)) ? 'theirs' : 'nobody' } : {}), ...size(a) };
   }
 
   /** Who can be called there, the nearest first; with zones only those that may be (mayGo). */

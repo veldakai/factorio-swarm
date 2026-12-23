@@ -98,7 +98,8 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
   const todo = !v || !v.others ? 'Go and fight (fight tool), or say who does.'
     : v.all && (v.all === 'large' || v.all === 'second' || v.by !== me) ? `${WHY[v.all]?.(v.by) ?? 'You are called to it'}: go and fight (fight tool).` // a board file may hold a call of older code
     : 'You are the nearest and answer it for the team: go and fight (fight tool). If you need the others, send board_message with the word help.';
-  return `ATTACK at ${at}: ${what} ${Math.max(0, Math.round((c.tick - a.tick) / 60))} s ago${seen ? `, ${seen} seen` : ''}. ${todo}${v?.large ? sizeText(v.large) : ''}`;
+  const out = v?.outside ? ` The place is outside the area your order gives you for alarms. You are called because something has fallen there and ${v.outside === 'nobody' ? 'it is in nobody\'s area' : 'nobody whose area it is can come now'}.` : '';
+  return `ATTACK at ${at}: ${what} ${Math.max(0, Math.round((c.tick - a.tick) / 60))} s ago${seen ? `, ${seen} seen` : ''}. ${todo}${out}${v?.large ? sizeText(v.large) : ''}`;
 }
 
 export type AttackWatch = {

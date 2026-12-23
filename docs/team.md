@@ -312,10 +312,27 @@ Unit tested and simulated, not tried in a game. Code: `barred` in `agent/src/boa
 | --- | --- |
 | Inside | The attack, or anything hit in it, lies in one of the areas: the usual rules |
 | Outside | The agent is not called, also not for a large attack or a call for help; others go by the usual rules, however far. With nothing fallen and nobody else free, nobody goes |
-| Except | Something has fallen there and no other agent is free (alive, armed, not fighting or called elsewhere, not under an `URGENT` order, or called there and in time). Then it is called and stays called. When all have such areas, one goes, and the next if it does not get there in time |
+| Except | Something has fallen there and nobody who may answer there can come: dead, without ammunition, busy with another attack, under an `URGENT` order, sent back, died there, asked for help, or called and not there in time (45 s plus the walk). The walk there with the `fight` tool counts as coming. Then one agent from outside is called and stays called, and the next only if it does not get there in time |
+| Which one from outside | One over 150 tiles from the place, or over 100 from all its own areas (it is travelling), only when no nearer one is left; one under an `URGENT` order only when nobody else is |
+| What it is told | That the place is outside its area, and why it is called: nobody whose area it is can come, or it is in nobody's area |
 | Itself hit | An alarm for a character within 40 tiles of the agent calls it anywhere |
 | How long | While the order is open for its agent: not after it is reported, replaced or removed. It is kept on the board, also over a reload. With several such orders open the areas of all count |
 | Shown | To the agent as one line in the text of its turn; to you by `swarm play orders` |
+
+The simulated hour with an area for all of four agents, one of them going to and fro between the
+base and an outpost 500 tiles off (`--travel`; `--uncovered` leaves its share of the base in
+nobody's area). Seeds 1 to 14, 238 places in need. "Before" is the code that took an agent on its
+way with the `fight` tool for one that fights elsewhere:
+
+| Areas cover | Code | Calls | out of area | to the traveller | Its work lost | Work lost, all | Longest wait | Total wait | Never cleared |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| The whole base | Before | 1193 | 269 | 92 | 1982 s | 17720 s | 57 s | 4572 s | 0 |
+| The whole base | Now | 970 | 32 | 7 | 139 s | 13282 s | 74 s | 4760 s | 0 |
+| All but one share | Before | 1023 | 528 | 118 | 2133 s | 15398 s | 161 s | 4726 s | 0 |
+| All but one share | Now | 766 | 259 | 25 | 378 s | 10626 s | 164 s | 4758 s | 0 |
+
+The 84 places in need that lie in nobody's area were all cleared, with a total wait of 2212 s
+before and 2224 s now. The scripted agents do not die, so the table says nothing about deaths.
 
 ## Zones on a wide base
 

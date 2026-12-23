@@ -147,3 +147,111 @@ test('a belt fell where no turrets stand, and the answerer looks 15 s later: the
     assert.equal(text, 'The attack at 100, 0 is over; keep on with your work. No chat line is wanted.', n);
   }
 });
+
+/** The session of 2026-12-23: four agents with areas, at the places where they were. */
+const FOUR: Record<string, Rect[]> = {
+  otto: [{ x1: -340, y1: 60, x2: -180, y2: 175 }, { x1: -330, y1: 180, x2: -262, y2: 310 }, { x1: -135, y1: -10, x2: -50, y2: 75 }],
+  mira: [{ x1: -770, y1: -310, x2: -680, y2: -230 }], juno: [{ x1: -135, y1: 110, x2: -75, y2: 185 }], kit: [{ x1: -130, y1: -80, x2: 130, y2: 220 }],
+};
+const WERE: Record<string, Pos> = { otto: { x: -226, y: 145 }, mira: { x: -361, y: 58 }, juno: { x: -108, y: 158 }, kit: { x: -21, y: 74 } };
+const WEST = { x: -247, y: 85 }, STANDS = Array.from({ length: 10 }, (_, i) => ({ name: 'electric-mining-drill', x: -250 + 3 * i, y: 100 }));
+
+/** Everybody notes where it is (fighting: the fight tool runs, also on the walk) and looks; who is called, with the text. */
+async function team(c: TestContext, areas: Record<string, Rect[]> = FOUR, urgent: string[] = []) {
+  const s = setup(c), pos: Record<string, Pos> = structuredClone(WERE), is: Record<string, Partial<Standing>> = {};
+  for (const [n, r] of Object.entries(areas)) await s.order(n, r, urgent.includes(n) ? 'URGENT: load the ship' : 'your round');
+  const round = async (at: Pos, type: AlertKind, tick: number, name = 'gun-turret', stands = STANDS) => {
+    const out: Record<string, string> = {}, me = (n: string): Standing => ({ ...pos[n]!, alive: true, armed: true, foes: false, ...is[n] });
+    for (const n of Object.keys(pos)) await s.w.b.standing(n, me(n));
+    for (const n of Object.keys(pos)) {
+      const alert = { ...at, name, type, tick, stands }, r = await s.w.b.attackLook(n, [alert], me(n), [at]);
+      const v = [...r.verdicts, ...r.calls.map((x) => x.verdict)].find((x) => x.call);
+      if (v) out[n] = attackText(alert, { tick, enemies: [] }, n, v);
+    }
+    return out;
+  };
+  return { ...s, pos, is, round };
+}
+const tickOf = (s: { clock: { t: number } }) => Math.round(s.clock.t * 0.06);
+
+for (const large of [false, true]) test(`the real case: a turret fell in the area of otto, who is on his way with the fight tool; nobody from outside is called${large ? ', nor for a large attack' : ''}`, async (c) => {
+  const s = await team(c), t0 = tickOf(s);
+  assert.deepEqual(Object.keys(await s.round(WEST, FALLEN, t0)), ['otto']);
+  s.is.otto = { fighting: true }; // 63 tiles off: the fight tool walks there
+  for (let i = 1; i <= 8; i++) {
+    s.pass(3000);
+    s.pos.otto = { x: -226 - 1.5 * i, y: 145 - 5 * i };
+    if (large && i === 3) s.is.otto = { fighting: true, foes: true, enemies: 60 };
+    assert.deepEqual(Object.keys(await s.round(WEST, HIT, tickOf(s))).filter((n) => n !== 'otto'), [], `after ${3 * i} s`);
+  }
+});
+
+test('the second case: a core place in the area of kit, on its way with the fight tool; the ones under URGENT orders and otto are left alone', async (c) => {
+  const s = await team(c, { ...FOUR, mira: [{ x1: -340, y1: 60, x2: -280, y2: 120 }] }, ['mira', 'juno']), north = { x: 2, y: -78 };
+  const power = Array.from({ length: 10 }, (_, i) => ({ name: 'solar-panel', x: 3 * i, y: -70 }));
+  Object.assign(s.pos, { kit: { x: 34, y: 100 }, mira: { x: -17, y: 140 }, juno: { x: -200, y: 150 }, otto: { x: -247, y: 90 } });
+  assert.deepEqual(Object.keys(await s.round(north, FALLEN, tickOf(s), 'gun-turret', power)), ['kit']);
+  s.is.kit = { fighting: true };
+  for (let i = 1; i <= 7; i++) {
+    s.pass(3000);
+    s.pos.kit = { x: 34 - 3 * i, y: 100 - 20 * i };
+    assert.deepEqual(Object.keys(await s.round(north, i === 3 ? FALLEN : HIT, tickOf(s), i === 3 ? 'solar-panel' : 'gun-turret', power)).filter((n) => n !== 'kit'), [], `after ${3 * i} s`);
+  }
+  // kit dies there: otto is the one left without an URGENT order, however far
+  s.is.kit = { alive: false };
+  s.pass(3000);
+  const after = await s.round(north, HIT, tickOf(s), 'gun-turret', power);
+  assert.deepEqual(Object.keys(after).filter((n) => n !== 'kit'), ['otto']);
+});
+
+for (const how of ['died', 'help'] as const) test(`the one whose area it is ${how === 'died' ? 'died there' : 'asked for help'}: the nearest from outside goes, not one that travels or is far; the text says why`, async (c) => {
+  const s = await team(c);
+  s.pos.juno = { x: -130, y: 130 }; // 125 tiles off; mira is nearer, and travelling
+  await s.round(WEST, FALLEN, tickOf(s));
+  s.pass(3000);
+  s.pos.otto = { ...WEST };
+  if (how === 'died') s.is.otto = { alive: false }; else await s.w.b.message('otto', 'all', 'help at -247, 85', null);
+  const out = await s.round(WEST, HIT, tickOf(s));
+  assert.deepEqual(Object.keys(out).filter((n) => n !== 'otto'), ['juno']);
+  assert.match(out.juno!, / The place is outside the area your order gives you for alarms\. You are called because something has fallen there and nobody whose area it is can come now\./);
+  s.pass(3000);
+  s.is.juno = { fighting: true };
+  assert.deepEqual(Object.keys(await s.round(WEST, HIT, tickOf(s))).filter((n) => n !== 'otto' && n !== 'juno'), [], 'one from outside is enough while it is on its way');
+});
+
+test('the limits: 150 tiles from the place and 100 from its own area still count as near; beyond them only when nobody else is left', async (c) => {
+  // kit and mira have areas elsewhere; IN is in nobody's area
+  const at = async (kit: Pos, area: Rect, mira: Pos | undefined) => {
+    const s = setup(c);
+    await s.order('kit', [area]); await s.order('mira', [{ x1: 0, y1: 100, x2: 10, y2: 110 }]);
+    const standing = { kit, mira: mira ?? { alive: false } };
+    return { s, out: await s.look(IN, FALLEN, standing) };
+  };
+  const calls = async (...a: Parameters<typeof at>) => Object.entries((await at(...a)).out).filter(([, v]) => v.call).map(([n]) => n);
+  const near100: Rect = { x1: 120, y1: 0, x2: 130, y2: 10 };
+  assert.deepEqual(await calls({ x: 20, y: 0 }, near100, { x: 0, y: 149 }), ['kit'], '100 tiles from its area');
+  assert.deepEqual(await calls({ x: 19, y: 0 }, near100, { x: 0, y: 149 }), ['mira'], '101 tiles: it travels');
+  assert.deepEqual(await calls({ x: 19, y: 0 }, near100, { x: 0, y: 150 }), ['mira'], '150 tiles from the place');
+  assert.deepEqual(await calls({ x: 19, y: 0 }, near100, { x: 0, y: 151 }), ['kit'], 'both are remote: the nearest');
+  const { out } = await at({ x: 19, y: 0 }, near100, undefined);
+  assert.ok(out.kit!.call, 'nobody else is left');
+  assert.match(out.kit!.text, /You are called because something has fallen there and it is in nobody's area\.$/);
+});
+
+test('one that is called there and does not come keeps the others away only for its time; one that fights at another attack not at all', async (c) => {
+  const s = await team(c);
+  s.pos.juno = { x: -130, y: 130 };
+  await s.round(WEST, FALLEN, tickOf(s));
+  s.is.otto = { fighting: true };
+  let next: number | undefined;
+  for (let ms = 3000; ms <= 90_000 && next === undefined; ms += 3000) { s.pass(3000); if ((await s.round(WEST, HIT, tickOf(s))).juno) next = ms; }
+  assert.ok(next !== undefined && next >= ANSWER_MS && next <= ANSWER_MS + 6000, `juno after ${next} ms`);
+  const t = await team(c);
+  t.pos.juno = { x: -130, y: 130 };
+  await t.round(WEST, FALLEN, tickOf(t));
+  t.pass(3000);
+  Object.assign(t.pos, { otto: { x: -300, y: 160 } });
+  t.is.otto = { fighting: true };
+  await t.round({ x: -300, y: 170 }, HIT, tickOf(t));
+  assert.ok((await t.round(WEST, HIT, tickOf(t))).juno);
+});
