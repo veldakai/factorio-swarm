@@ -46,6 +46,10 @@ const FALLING_MS = 3000;
 export const TURN_BACK_BELOW = 0.5;
 /** This near the turret or start it turned back to, it is there. */
 const BACK_TILES = 4;
+/** Back there, only an enemy this near, or one coming nearer, keeps the fight from ending. */
+export const HUNTED_TILES = 25;
+/** An enemy this much nearer than at the last look, the body standing, is coming. */
+const COMING_TILES = 0.7;
 /** Legs at most to get out of a worm's reach or off acid, per fight. */
 const WAY_OUT_LEGS = 12;
 const fellAt = new WeakMap<object, number>();
@@ -293,6 +297,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
       });
       const end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
       let quiet: number | undefined, stuck = 0, from: Pos | undefined;
+      let seenAt: { at: Pos; distance: number } | undefined; // the nearest mover at the last look
       for (;;) {
         if (o.signal?.aborted) { const s = o.signal.reason as Error | undefined; reason = s instanceof Cancelled ? s.message : `stopped: ${s?.message ?? 'interrupted'}`; break; }
         c = await look();
@@ -307,6 +312,9 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         }
         const foes = foesOf(c), near = foes[0], hurt = c.health / c.maxHealth, crowd = closeCount(c);
         const mover = c.enemies.find(moves);
+        const coming = !!mover && !!seenAt && dist(seenAt.at, c.position) < 0.5 && mover.distance < seenAt.distance - COMING_TILES;
+        seenAt = mover ? { at: c.position, distance: mover.distance } : undefined;
+        const hunter = mover && (mover.distance <= HUNTED_TILES || coming) ? mover : undefined;
         // First out of a worm's reach and off acid.
         const worm = reaching(c.position, worms), puddle = acidAt(c.position, acid);
         if (worm) wormHit = worm;
@@ -328,23 +336,6 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
             .sort((a, b) => dist(a, c.position) - dist(b, c.position))[0];
           back = t ? { x: t.x, y: t.y } : start;
           from = undefined; quiet = undefined;
-        }
-        if (back) {
-          const why = `turned back on the way, hurt: the place at ${round(o.target.x)}, ${round(o.target.y)} was not reached`;
-          if (dist(c.position, back) <= BACK_TILES) {
-            if (mover) { quiet = undefined; await hold(true, mover.nearest); await sleep(250); continue; }
-            await hold(false);
-            quiet ??= now();
-            if (now() - quiet >= QUIET_MS) { reason = why; break; }
-            await sleep(250);
-            continue;
-          }
-          backStuck = from && dist(from, c.position) < 0.5 ? backStuck + 1 : 0;
-          if (backStuck >= 3) { reason = `${why}; the way back is blocked`; break; }
-          from = c.position;
-          await hold(!!mover && mover.distance <= BITING_TILES, mover?.nearest);
-          await walk(back, BITING_TILES, end, BACK_TILES - 1);
-          continue;
         }
         const low = hurt < HURT_BELOW && now() < fallingUntil;
         if (!fell && mover && (strength(c) > crowdLimit(c.gun) || (low && now() - (fellAt.get(owner) ?? -Infinity) >= FALL_BACK_EVERY_MS))) {
@@ -372,7 +363,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
             }
           }
           fell.reached ||= r.kind !== 'away' && at(r);
-          if (!mover) {
+          if (!(back ? hunter : mover)) {
             await hold(false);
             quiet ??= now();
             if (now() - quiet >= QUIET_MS) { ok = fell.reached; reason = 'fell back from a crowd; no enemy on screen any more'; break; }
@@ -398,6 +389,32 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           if (follows) { await hold(true, follows.nearest); await h.walkTo(retreatPoint(c.position, follows.nearest, c.turrets, 10), 1, HOP_MS, 4, false); continue; }
           reason = 'too hurt: gave up and stepped back; health comes back by itself, or come again with turrets or help';
           break;
+        }
+        if (back) {
+          const why = `turned back on the way, hurt: the place at ${round(o.target.x)}, ${round(o.target.y)} was not reached`;
+          const turrets = [...without(cover(known(), c.position, worms), bad).turrets.values()].sort((a, b) => dist(a, c.position) - dist(b, c.position));
+          if (dist(c.position, back) <= BACK_TILES) {
+            // Back and still hunted: on to the nearest own turrets, if it is not at some already.
+            const on = hunter && turrets[0] && dist(turrets[0], c.position) > BACK_TILES ? turrets[0] : undefined;
+            if (on) { back = { x: on.x, y: on.y }; from = undefined; backStuck = 0; continue; }
+            if (hunter) { quiet = undefined; await hold(true, hunter.nearest); await sleep(250); continue; }
+            await hold(false);
+            quiet ??= now();
+            if (now() - quiet >= QUIET_MS) { reason = why; break; }
+            await sleep(250);
+            continue;
+          }
+          quiet = undefined;
+          backStuck = from && dist(from, c.position) < 0.5 ? backStuck + 1 : 0;
+          if (backStuck >= 3) {
+            if (!hunter) { reason = `${why}; the way back is blocked`; break; }
+            bad.add(spot(back)); back = c.position; backStuck = 0; // stand here and shoot
+            continue;
+          }
+          from = c.position;
+          await hold(!!mover && mover.distance <= CHASED_TILES, mover?.nearest);
+          await walk(back, CHASED_TILES, end, BACK_TILES - 1);
+          continue;
         }
         if (near) {
           quiet = undefined; stuck = 0; from = undefined;

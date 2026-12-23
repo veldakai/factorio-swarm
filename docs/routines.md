@@ -569,7 +569,7 @@ within 9 tiles and goes 8 tiles toward a further one (`rig/src/routines/aim.ts`)
 | Not moved and no enemy hurt for 3 s | tries the east, south, west, north side of the enemy in turn; the result's `blocked` says what was in the way |
 | The walk to the place does not move | goes the long way over the map, dropped as soon as an enemy shows |
 | In a worm's reach, or on acid | leaves it first: behind own turrets within 40 tiles if known, else straight away from it; also in self-defence |
-| On the way (over 15 tiles off), health under 50 % and falling | turns back to the nearest remembered loaded turret that is not ahead, else to where it started; ok false, `turned_back` |
+| On the way (over 15 tiles off), health under 50 % and falling | turns back to the nearest remembered loaded turret that is not ahead, else to where it started; ok false, `turned_back`. Crowd fall-back, shooting (8 tiles) and give-up stay on; back and still hunted (within 25 tiles or coming nearer), it goes on to the nearest known turrets; only such an enemy delays the end |
 | Health under 45 % and falling | falls back (as from a crowd, turrets within 40 tiles); stays until 80 % or quiet; not within 15 s of another fall back |
 | The place to go to is in a worm's reach | does not walk there, ok false |
 | More come than the gun can handle | falls back (below), also in self-defence |
