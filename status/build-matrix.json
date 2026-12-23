@@ -568,7 +568,7 @@
           "title": "Build on a space platform from the ground",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fix review findings: camera back to hub, re-raised alert, silo playbook"
+          "note": "review fixes: attack stops a call once; window opened by camera drag is closed"
         },
         {
           "id": "lead-tools",

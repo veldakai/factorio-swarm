@@ -1158,3 +1158,5 @@
 {"at":"2026-12-23T10:42:30.520Z","item":"long-orders","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 4650a14..451b1aa"}
 {"at":"2026-12-23T10:42:30.641Z","item":"chest-limit","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 4650a14..451b1aa"}
 {"at":"2026-12-23T10:42:30.768Z","item":"turret-ammo-slots","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review e0a76e2a"}
+{"at":"2026-12-23T10:45:39.736Z","item":"platform-build","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing landing e0a76e2..b33e9f3"}
+{"at":"2026-12-23T10:47:26.145Z","item":"platform-build","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: attack stops a call once; window opened by camera drag is closed"}
