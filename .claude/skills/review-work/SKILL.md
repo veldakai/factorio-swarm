@@ -26,6 +26,7 @@ You are given the brief the worker received and its report. Your job is to find 
 - Scope: only files the brief allowed were touched; no unrequested features.
 - New or changed Lua read: ask for its ./swarm sense smoke output (no "partial" on the changed branch) and for the place where its failure shows.
 - A change in walking, placing, aiming or keys: every tool stands on these hands. Run live one fight against a biter and one build, both beside belts and machines. Not checked means load: no. (A walking change once left the agents standing still in fights.)
+- Load: code that runs in every step, on every alert or on a timer is measured at the size of a real game (a board of several MB, 100 enemies, 700 ghosts, 3 agents): time of one call, board writes, window openings and model calls in a simulated hour. Not measured means load: no. (A write per alert once stalled all agents for a minute and cost two deaths.)
 - Docs: the doc that describes the changed behaviour is updated and still true.
 - Simplicity: could this be smaller or plainer and do the same.
 - Tests: a shared resource (one budget, one lock, one memory) is tested shared; a held-key test injects a failure; boundaries are tested at the boundary.

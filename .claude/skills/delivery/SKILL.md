@@ -33,7 +33,7 @@ Your brief names one build-matrix item id (ITEM below). The owner watches the da
 - One short subject line saying what the change does. End the message with the Co-Authored-By attribution line your own session specifies. Never push anywhere yourself.
 - Land when your done-checks pass, and again after review fixes: ./swarm land. It rebases your branch on main, runs the type check and unit tests, and moves main forward. If it refuses, fix what it names (uncommitted files, ignored files under test or fixture paths: git add -f them, a rebase conflict, red tests) and run it again. On a rebase conflict in a file outside your brief, stop and report.
 - Refused because another landing holds the lock: wait and run it again, up to three times. This waiting does not count into the time limit of your brief.
-- While working run single test files; swarm land runs the whole suite once at the end.
+- While working run single test files with --test-concurrency=2; swarm land runs the whole suite once at the end (it takes over 4 minutes, plan for it). A live session shares this machine and slows down under load: start a game server or client only when the brief says so, and stop it on every exit.
 - Others working on the same files: git rebase main and re-run your checks before landing.
 - Land early rather than late: work that sits on a branch for hours conflicts more and is invisible to everyone else.
 - Never use FSWARM_LEAD_OVERRIDE and never pass --no-verify.
