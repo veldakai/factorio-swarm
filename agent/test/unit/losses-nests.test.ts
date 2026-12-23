@@ -673,17 +673,23 @@ const longGame = () => {
   for (const p of [...POLES, ...row('pipe', 0, 300, 1001), ...row('transport-belt', 0, 300, 1003)]) m.remember('at', `line ${p.name} ${p.x}`, { name: p.name, position: { x: p.x + 0.5, y: p.y < 500 ? 1000 : p.y } }, { tick: 5, wall: 0 });
   return looked([{ x: 150, y: 1050, worm: false }], m);
 };
-/** The best of five runs: this machine has other work. */
-const quickest = (f: () => void) => Math.min(...[0, 1, 2, 3, 4].map(() => { const t = performance.now(); f(); return performance.now() - t; }));
+/** How many times longer than one plain pass over as many facts, both the best of five runs in turn: a busy machine slows both. */
+const passes = (f: () => void) => {
+  const plain = () => { const m = new Map<string, { x: number; y: number }>(); for (let i = 0; i < 260_000; i++) m.set(`${i % 520},${i}`, { x: i % 520, y: i }); return m.size; };
+  const ms = (g: () => unknown) => { const t = performance.now(); g(); return performance.now() - t; };
+  let own = Infinity, one = Infinity;
+  for (let i = 0; i < 5; i++) { one = Math.min(one, ms(plain)); own = Math.min(own, ms(f)); }
+  return { own, one, times: own / one };
+};
 
-test('third round, 4: the notes on 60 losses in a memory of 260,000 facts take less than 300 ms', (t) => {
+test('third round, 4: the notes on 60 losses in a memory of 260,000 facts take less than two plain passes over them', (t) => {
   const memory = longGame(), nests: Nest[] = [{ x: 150, y: 1050, worm: false }];
   const list = Array.from({ length: 60 }, (_, i) => loss(['pipe', 'transport-belt', 'small-electric-pole', 'gun-turret'][i % 4]!, 120 + i, 1000 + (i % 4)));
   const flames = list.map((l, i) => (i % 8 === 3 ? loss('flamethrower-turret', l.x, l.y) : l));
   for (const [what, of] of [['guns', list], ['guns and flamethrower turrets', flames]] as const) {
-    const ms = quickest(() => noteFeeds(book(of.map((l) => ({ ...l }))), nests, memory, new Set()));
-    t.diagnostic(`${what}: ${Math.round(ms)} ms`);
-    assert.ok(ms < 300, `${what}: ${ms} ms`);
+    const { own, one, times } = passes(() => noteFeeds(book(of.map((l) => ({ ...l }))), nests, memory, new Set()));
+    t.diagnostic(`${what}: ${Math.round(own)} ms, ${times.toFixed(1)} plain passes of ${Math.round(one)} ms`);
+    assert.ok(times < 2, `${what}: ${own} ms, ${times} plain passes`);
   }
 });
 
