@@ -382,7 +382,7 @@
           "title": "What was destroyed is rebuilt as it stood, with direction, recipe and contents",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of rebuild_losses: recipe memory, no rotating, layout size"
+          "note": "review 699be58 and 9ca9daa"
         },
         {
           "id": "plan-feeds",
@@ -425,6 +425,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "nest approach: leg checks, long walk, true reasons"
+        },
+        {
+          "id": "nest-size",
+          "title": "clear_nest takes nests of 8 spawners and 7 small worms",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "measuring 4sp/6w and 7sp/3w on lab server ns1"
         }
       ]
     },

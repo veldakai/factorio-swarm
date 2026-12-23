@@ -901,3 +901,6 @@
 {"at":"2026-12-23T02:51:35.555Z","item":"plan-feeds","phase":"accepted"}
 {"at":"2026-12-23T02:51:36.078Z","item":"route-pipe","phase":"accepted"}
 {"at":"2026-12-23T02:52:13.316Z","item":"claims-yield","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landing"}
+{"at":"2026-12-23T02:53:47.574Z","item":"loss-details","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"fixes landed in 9ca9daa"}
+{"at":"2026-12-23T02:55:03.158Z","item":"loss-details","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 699be58 and 9ca9daa"}
+{"at":"2026-12-23T02:55:23.094Z","item":"nest-size","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"measuring 4sp/6w and 7sp/3w on lab server ns1"}
