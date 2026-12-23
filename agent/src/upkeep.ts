@@ -85,6 +85,8 @@ export const BESIDE_TILES = 10;
 export const ALL_FED_LINE = 'all boilers have fuel but machines lack power: the plant is too small or a pole is missing';
 /** A belt-fed boiler nobody has looked at for this long is looked at by the nearest agent from any distance: proven, and not yet proven. */
 export const BELT_ANY_TICKS = 60 * 3600;
+/** The hourly look is one walk for the whole team in this long. */
+export const HOURLY_MARK_TICKS = 2 * 3600;
 export const BELT_UNPROVEN_ANY_TICKS = 20 * 3600;
 /** A job is left to a living teammate that is this much nearer to it; beyond FAR_JOB_TILES to any nearer one. */
 export const NEARER_TILES = 100;
@@ -237,6 +239,8 @@ export type BoilerTeam = {
   /** 'walked' ends an 'again'. */
   signsMark?(what: keyof SignMarks, tick: number): Promise<void>;
   looked?(b: Machine, coal: number, tick: number): Promise<void>;
+  /** Takes the team's mark for an hourly look; false: somebody took it under HOURLY_MARK_TICKS ago. */
+  takeHourly?(tick: number): Promise<boolean>;
   /** The team's power shortage record, changed atomically. */
   shortage?<T>(f: (box: ShortageBox) => T): Promise<T>;
   /** The team's look at the power (the rules are in board.ts). */
@@ -277,6 +281,11 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
     ordered: async () => ((await board.orders?.(agent))?.length ?? 0) > 0,
     ...(board.powerDue ? { power: { powerDue: board.powerDue.bind(board), powerSeen: board.powerSeen!.bind(board), powerAlarm: board.powerAlarm!.bind(board), powerTake: board.powerTake!.bind(board), powerDone: board.powerDone!.bind(board) } } : {}),
     signs: marksAt,
+    takeHourly: (t) => marked((m) => {
+      if (m.hourly !== undefined && Math.abs(t - m.hourly) < HOURLY_MARK_TICKS) return false;
+      m.hourly = t;
+      return true;
+    }),
     signsMark: async (what, t) => { await marked((m) => { m[what] = t; if (what === 'walked') delete m.again; }); },
     sign: async (boilers, t, belongs) => {
       const within = (p: Pos, r: number) => boilers.some((b) => dist(b, p) <= r);
@@ -623,8 +632,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const facts = o.memory.keys('at').map((k) => o.memory.recall<Hovered>('at', k, now)).filter((f) => !!f?.value.position).map((f) => f!);
     const lostPole = (d: (typeof facts)[number]) => d.value.status === 'no_power' && (d.value.electric?.connected === false || facts.some((w) => w.value.status === 'working' && !!o.burn.electric?.(w.value.name) && w.tick >= d.tick - 1800 && dist(w.value.position!, d.value.position!) <= BESIDE_TILES));
     // One inserter alone without power, while the team's clicks on poles show every network good: its own pole is at fault, not the plant.
-    const nets = (await shortage((box) => Object.values(box.power ?? {}).map((p) => ({ ...(p as { out?: boolean; looked?: number }) })))) ?? [];
-    const healthy = !nets.some((p) => p.out) && nets.some((p) => p.looked !== undefined && Math.abs(tick - p.looked) <= DARK_LOOK_TICKS);
+    const nets = (await shortage((box) => Object.values(box.power ?? {}).map((p) => ({ ...(p as { out?: boolean; read?: number }) })))) ?? [];
+    const healthy = !nets.some((p) => p.out) && nets.some((p) => p.read !== undefined && Math.abs(tick - p.read) <= DARK_LOOK_TICKS);
     const dark = facts.filter((f) => f.ageTicks <= DARK_LOOK_TICKS && /^(no|low)_power$/.test(f.value.status ?? '') && !lostPole(f));
     const lone = dark.length === 1 && healthy && dark[0]!.value.status === 'no_power' && /inserter$/.test(dark[0]!.value.name) ? dark[0] : undefined;
     let saw: (typeof facts)[number] | undefined;
@@ -706,9 +715,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const signs = [dry !== undefined && dry > (book.cleared ?? -Infinity) ? dry : undefined, told && !told.far ? told.tick : undefined].filter((x): x is number => x !== undefined);
     const far = !signs.length && !!told?.far, sign = signs.length ? Math.min(...signs) : told?.tick;
     // What the team's clicks on poles showed (board.ts): failing, or good since the sign.
-    const nets = (await shortage((box) => Object.values(box.power ?? {}).map((p) => ({ ...(p as { out?: boolean; looked?: number }) })))) ?? [];
+    const nets = (await shortage((box) => Object.values(box.power ?? {}).map((p) => ({ ...(p as { out?: boolean; read?: number }) })))) ?? [];
     const failing = nets.some((p) => p.out);
-    const good = !failing && sign !== undefined && nets.some((p) => p.looked !== undefined && p.looked >= sign - DARK_LOOK_TICKS && p.looked <= tick + SKEW_TICKS);
+    const good = !failing && sign !== undefined && nets.some((p) => p.read !== undefined && p.read >= sign - DARK_LOOK_TICKS && p.read <= tick + SKEW_TICKS);
     // A far belt is walked to only while the click on a pole cannot show the power good.
     const due = sign !== undefined && (!good || (!far && tick - sign >= SIGN_WAIT_TICKS))
       && (book.again !== undefined ? tick >= book.again : book.walked === undefined || tick - book.walked >= SIGN_TICKS);
@@ -733,6 +742,11 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const lead = [...belted].sort((x, y) => keyOf(x.m).localeCompare(keyOf(y.m))).find((x) => dist(x.m.position, b.m.position) <= BELT_VISIT_TILES)!;
       if (tick - (failedAt.get(keyOf(lead.m)) ?? -Infinity) < FAILED_LOOK_TICKS) continue;
       if (o.boilerTeam && !(await o.boilerTeam.claim(lead.m, { runsDryInSeconds: secsOf(lead), chest: true }))) continue;
+      // The hourly look is not urgent: one walk for the team, whatever end of the row an agent stands at.
+      if (proven && why.startsWith('nobody looked') && (await o.boilerTeam?.takeHourly?.(tick).catch(() => true)) === false) {
+        await o.boilerTeam?.release?.(lead.m).catch(() => {});
+        continue;
+      }
       const group = all.filter((x) => dist(x.m.position, b.m.position) <= BELT_VISIT_TILES).sort((x, y) => dist(me, x.m.position) - dist(me, y.m.position));
       for (const x of group) beltLookAt.set(keyOf(x.m), tick);
       let saw = 0;

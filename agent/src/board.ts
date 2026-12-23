@@ -370,10 +370,10 @@ export const POWER_WORSE = 0.1;
 /** A boiler round that failed opens the alarm again, this often in a row. */
 export const POWER_TRIES = 3;
 /** fed: the satisfaction at which all boilers were last found with coal. */
-type PowerNet = { looked?: number; sent?: number; fed?: number; /** Short since the last healthy look. */ out?: boolean; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
+type PowerNet = { looked?: number; /** The last window that was read. */ read?: number; sent?: number; fed?: number; /** Short since the last healthy look. */ out?: boolean; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
 
 /** outageTold: who has said its one line about the outage that is on. */
-export type ShortageBox = { shortage?: { since: number; seen: number; looked?: number; told?: boolean }; outageTold?: string[]; power?: Record<string, { out?: boolean }>; /** Signs that the coal stopped (upkeep.ts), in game ticks: settled up to, walked for, look again at. */ signMarks?: { cleared?: number; walked?: number; again?: number } };
+export type ShortageBox = { shortage?: { since: number; seen: number; looked?: number; told?: boolean }; outageTold?: string[]; power?: Record<string, { out?: boolean }>; /** Signs that the coal stopped (upkeep.ts), in game ticks: settled up to, walked for, look again at. */ signMarks?: { cleared?: number; walked?: number; again?: number; /** A walk for the hourly look was taken. */ hourly?: number } };
 
 /** A boiler taken down or destroyed: the next one in its place inherits no proof. */
 function forgetBoilerLooks(s: State, at: Pos[]): void {
@@ -1825,6 +1825,7 @@ export class Board {
   async powerSeen(net: number, short: boolean, boilers: Pos[], tick: number, satisfaction?: number): Promise<void> {
     await this.withLock((s) => {
       const p = ((s.power ??= {})[net] ??= {});
+      p.read = tick;
       const known = p.fed !== undefined && (satisfaction === undefined || satisfaction >= p.fed - POWER_WORSE); // at its limit, and said
       if (short) p.out = true;
       else {

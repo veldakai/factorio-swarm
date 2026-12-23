@@ -8,23 +8,23 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { makeUpkeep, boardBoilerTeam, ALL_FED_LINE, SHORTAGE_END_TICKS, SHORTAGE_LOOK_TICKS, EXTRA_LOOK_TICKS, YIELD_TICKS, type UpkeepHands } from '../../src/upkeep.ts';
+import { makeUpkeep, boardBoilerTeam, ALL_FED_LINE, SHORTAGE_END_TICKS, SHORTAGE_LOOK_TICKS, EXTRA_LOOK_TICKS, YIELD_TICKS, HOURLY_MARK_TICKS, type UpkeepHands } from '../../src/upkeep.ts';
 import { Board } from '../../src/board.ts';
 
 const burn = burnOf(loadGameData());
 const boilers: Pos[] = Array.from({ length: 7 }, (_, i) => ({ x: -10.5 + 3 * i, y: -56 }));
 const boiler = (p: Pos, coal = 5): Hovered => ({ name: 'boiler', type: 'boiler', position: p, status: 'working', ...(coal ? { fuel: [{ name: 'coal', count: coal }] } : {}) } as Hovered);
 const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}@${h.position.x},${h.position.y}`, h, { tick, wall: 0 });
-const inserters = (m: Memory) => boilers.forEach((p) => {
+const inserters = (m: Memory, row = boilers) => row.forEach((p) => {
   see(m, { name: 'inserter', type: 'inserter', position: { x: p.x, y: p.y + 1.5 } } as Hovered, 0);
   see(m, { name: 'transport-belt', type: 'transport-belt', position: { x: p.x, y: p.y + 2.5 } } as Hovered, 0);
 });
 const tmpBoard = () => new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'near-board-')));
 
-function agent(board: Board, name: string, home: Pos, tick: { v: number }, coal = 5, world = { coal }, partial = () => false) {
+function agent(board: Board, name: string, home: Pos, tick: { v: number }, coal = 5, world = { coal }, partial = () => false, row = boilers) {
   const memory = new Memory();
-  inserters(memory);
-  for (const p of boilers) see(memory, boiler(p, coal), 0);
+  inserters(memory, row);
+  for (const p of row) see(memory, boiler(p, coal), 0);
   const st = { looks: 0, fills: 0, tiles: 0 };
   const walk = (p: Pos) => { st.tiles += 2 * Math.round(Math.hypot(p.x - home.x, p.y - home.y)); };
   const hands: UpkeepHands = {
@@ -37,7 +37,7 @@ function agent(board: Board, name: string, home: Pos, tick: { v: number }, coal 
     },
   };
   const up = makeUpkeep({ memory, tick: async () => tick.v, hands, burn, now: () => 0, boilerTeam: boardBoilerTeam(board, name, async () => tick.v) });
-  return { up, st, memory, home };
+  return { up, st, memory, home, hands };
 }
 const stand = (board: Board, name: string, p: Pos) => board.standing(name, { x: p.x, y: p.y, alive: true });
 
@@ -299,17 +299,51 @@ test('lasting low power with engines that stay without steam, one hour: at most 
   assert.ok(r.looks <= 7, String(r.looks));
 });
 
-test('one inserter alone without power while the last click on a pole found it good: nobody walks, also when the window gave nothing', async () => {
+test('one inserter alone without power while the last click on a pole found it good: nobody walks', async () => {
   const board = tmpBoard(), tick = { v: 3 * 3600 };
   const kit = agent(board, 'kit', { x: -230, y: 258 }, tick);
   for (let t = 3 * 3600; t <= 18 * 3600; t += 600) {
     tick.v = t;
-    await board.powerDue(1, t); // a dead island and an unreadable window both leave the network not short
+    await board.powerSeen(1, false, [], t); // the window was read: a dead island leaves the network not short
     see(kit.memory, { name: 'inserter', type: 'inserter', position: { x: 0, y: 0 }, status: 'no_power' } as Hovered, t);
     await kit.up.step();
   }
   assert.equal(kit.st.looks, 0);
   assert.equal((await board.list('pax')).messages.filter((m) => m.text.startsWith('low-power')).length, 0);
+});
+
+test('a window that gave nothing is no sign of health: one dark inserter and dry boilers are looked at and fuelled', async () => {
+  const board = tmpBoard(), tick = { v: 3 * 3600 }, world = { coal: 0 };
+  const kit = agent(board, 'kit', { x: -10, y: -20 }, tick, 5, world);
+  let asked = 0;
+  Object.assign(kit.hands, { pole: async () => ({ name: 'small-electric-pole', position: { x: -10, y: -22 }, network: 1 }), powerLook: async () => { asked++; return undefined; } });
+  see(kit.memory, { name: 'inserter', type: 'inserter', position: { x: 0, y: 0 }, status: 'no_power' } as Hovered, tick.v);
+  await kit.up.step();
+  assert.equal(asked, 1, 'the pole was clicked');
+  assert.equal(kit.st.looks, 1, 'looked in the first step');
+  tick.v += 600;
+  await kit.up.step();
+  assert.equal(kit.st.fills, 1, 'fuelled in the next');
+});
+
+test('the hourly look: two agents at opposite ends of a long row, one walk; after 2 minutes the other may go', async () => {
+  const board = tmpBoard(), tick = { v: 0 };
+  const row: Pos[] = Array.from({ length: 10 }, (_, i) => ({ x: 6 * i + 0.5, y: -56 }));
+  const west = agent(board, 'ada', { x: -120, y: -56 }, tick, 5, undefined, undefined, row);
+  const east = agent(board, 'kit', { x: 174, y: -56 }, tick, 5, undefined, undefined, row);
+  for (const t of [0, 660 * 60]) for (const p of row) await board.boilerLook(p, 5, t); // proven: fed 11 minutes apart
+  const start = (660 + 3601) * 60;
+  const run = async (from: number, to: number) => {
+    for (tick.v = from; tick.v <= to; tick.v += 600) for (const a of [west, east]) await a.up.step();
+  };
+  await run(start, start + HOURLY_MARK_TICKS - 600);
+  assert.deepEqual([west.st.looks, east.st.looks], [1, 0]);
+  tick.v = start + HOURLY_MARK_TICKS - 1;
+  await east.up.step();
+  assert.equal(east.st.looks, 0, 'one tick short');
+  tick.v = start + HOURLY_MARK_TICKS;
+  await east.up.step();
+  assert.equal(east.st.looks, 1, 'the far end is still unseen');
 });
 
 test('a real outage is noticed at once: several machines dark beside a good pole, or one inserter beside a short one; empty boilers are fuelled', async () => {
