@@ -1110,3 +1110,6 @@
 {"at":"2026-12-23T09:20:46.968Z","item":"front-line-safety","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"turrets: level not add; group direction by mean; opposite-side attacks"}
 {"at":"2026-12-23T09:21:09.266Z","item":"turret-ammo-slots","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"insert_into hands out magazines from the gun's ammo slots"}
 {"at":"2026-12-23T09:27:16.332Z","item":"turret-ammo-slots","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing afac6e6..6685a03"}
+{"at":"2026-12-23T09:29:37.181Z","item":"turret-ammo-slots","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"review findings: reserve of 10 held, full bag, split stop, load before fight"}
+{"at":"2026-12-23T09:29:50.711Z","item":"urgent-order","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 6685a03..6ba1075"}
+{"at":"2026-12-23T09:31:35.860Z","item":"urgent-order","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"urgent order must not hold upkeep back during outage or spent budget"}

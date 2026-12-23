@@ -593,7 +593,7 @@
           "title": "URGENT orders keep their agent; rebuild not refused without enemies",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "upkeep vs urgent orders: interrupted rounds not unreachable, stuck urgent orders do not hold upkeep",
+          "note": "urgent order must not hold upkeep back during outage or spent budget",
           "loadable": true,
           "loadableAt": "afac6e632d48eb9586c197d6556b34477894e08c"
         },
@@ -674,7 +674,9 @@
           "title": "Magazines never get stuck in the gun",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing afac6e6..6685a03"
+          "note": "review findings: reserve of 10 held, full bag, split stop, load before fight",
+          "loadable": true,
+          "loadableAt": "6ba107567dda1a636853fd8881aa3f8c4a79b7fc"
         }
       ]
     },
