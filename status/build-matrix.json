@@ -747,28 +747,50 @@
           "title": "Agents can set filters on inserters and splitters",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing inserter and splitter filter tool, plan-limit, arming"
+          "note": "reviewing inserter and splitter filter tool, plan-limit, arming",
+          "loadable": true,
+          "loadableAt": "62dbb3e6cac257421c3ae00043607df9de89f415"
         },
         {
           "id": "set-filter-2",
           "title": "An interrupted filter change leaves the inserter as it was",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing undo of set_filter and limit_chest, live alarms"
+          "note": "reviewing undo of set_filter and limit_chest, live alarms",
+          "loadable": true,
+          "loadableAt": "62dbb3e6cac257421c3ae00043607df9de89f415"
         },
         {
           "id": "magazine-quarter",
           "title": "An empty gun is never refused by a well filled feeding chest",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "quarter limit ignored for an empty gun"
+          "note": "review of magazine-quarter: diff and simulated shared chest",
+          "loadable": true,
+          "loadableAt": "62dbb3e6cac257421c3ae00043607df9de89f415"
         },
         {
           "id": "set-filter-3",
           "title": "The filter undo also works with quality researched",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "baseline live with quality on, then the wait (the line before named the agent rig-builder by mistake)"
+          "note": "review of set-filter-3: own alarm sweep live",
+          "loadable": true,
+          "loadableAt": "62dbb3e6cac257421c3ae00043607df9de89f415"
+        },
+        {
+          "id": "magazine-quarter-2",
+          "title": "A feeding chest keeps half its magazines for the turrets",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "cap beyond quarter at half of content; tests"
+        },
+        {
+          "id": "platform-build-args",
+          "title": "platform_build accepts a list of objects from the model",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "objects lists pass tool validation; platform_build row errors"
         }
       ]
     },
