@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Board, MAX_HUMAN_PLANS } from '../../../agent/src/board.ts';
+import { zoneCommand } from '../../src/lead-cmd.ts';
 import { LEAD, orderLines, postOrders } from '../../src/orders.ts';
 import { buildCandidate, candidateLines, itemOf, loadableLine, moveSession, recordCandidate, treeRestorer } from '../../src/candidate.ts';
 import { handover, type HandoverDeps } from '../../src/play.ts';
@@ -48,6 +49,17 @@ test('more orders than the board keeps is an error, not a silent drop', async ()
   await postOrders(b, 'kit', many, false);
   await assert.rejects(postOrders(b, 'mira', ['one more'], false), /nothing was changed/);
   assert.equal((await b.plans()).length, MAX_HUMAN_PLANS);
+});
+
+test('zone AGENT off also takes back the set zone of an agent that has left the session', async () => {
+  const b = board(), s = { name: 'first', agents: ['kit', 'mira'] };
+  await b.setZone('juno', { x1: 0, y1: 0, x2: 50, y2: 50 });
+  await assert.rejects(zoneCommand(b, s, ['juno', 'x', '<', '-150']), /no agent juno in session first \(kit, mira\); nothing was changed/);
+  assert.equal(b.zones().length, 1);
+  assert.deepEqual(await zoneCommand(b, s, ['juno', 'off']), ['no zones: every agent answers everywhere']);
+  assert.deepEqual(b.zones(), []);
+  await assert.rejects(zoneCommand(b, s, ['juno', 'off']), /no agent juno in session first \(kit, mira\) and no set zone of that name; nothing was changed/);
+  assert.deepEqual(await zoneCommand(b, s, ['kit', 'x < -150']), ['kit: x < -150 (set)']);
 });
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 20_000 }).trim();

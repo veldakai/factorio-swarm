@@ -24,6 +24,21 @@ export const candidatePath = (name: string): string => path.join(sessionDir(name
 /** One line per agent with a zone (swarm play zone, swarm play status). */
 export const zoneLines = (board: Board): string[] => board.zones().map((z) => `${z.agent}: ${zoneText(z.rect)} (${z.set ? 'set' : 'computed'})`);
 
+/** swarm play zone: sets or takes back an agent's area and returns the lines to show. `off` also for an agent that has left the session. */
+export async function zoneCommand(board: Board, session: { name: string; agents: string[] }, [agent, ...words]: string[]): Promise<string[]> {
+  const text = words.join(' ');
+  if (agent !== undefined) {
+    const off = text === 'off', rect = off ? undefined : parseZone(text);
+    if (!rect && !off) throw new Error(`not a zone: "${text}"; nothing was changed\n${USAGE}`);
+    if (!session.agents.includes(agent) && !(off && board.zones().some((z) => z.set && z.agent === agent))) {
+      throw new Error(`no agent ${agent} in session ${session.name} (${session.agents.join(', ')})${off ? ' and no set zone of that name' : ''}; nothing was changed`);
+    }
+    await board.setZone(agent, rect);
+  }
+  const lines = zoneLines(board);
+  return lines.length ? lines : ['no zones: every agent answers everywhere'];
+}
+
 /** The worktree the session runs from. */
 export function treeOf(s: Session): string {
   const ps = run('ps', ['-ww', '-o', 'command=', '-p', String(s.supervisor)], MAIN_ROOT);
@@ -69,15 +84,7 @@ export async function leadCommand(sub: 'order' | 'orders' | 'unorder' | 'zone' |
     const lines = orderLines(board.read(), Date.now());
     console.log(lines.length ? lines.join('\n') : 'no open orders');
   } else if (sub === 'zone') {
-    const [agent, ...words] = a.pos, text = words.join(' ');
-    if (agent !== undefined) {
-      const rect = text === 'off' ? undefined : parseZone(text);
-      if (!rect && text !== 'off') throw new Error(`not a zone: "${text}"; nothing was changed\n${USAGE}`);
-      if (!s.agents.some((x) => x.name === agent)) throw new Error(`no agent ${agent} in session ${name} (${s.agents.map((x) => x.name).join(', ')}); nothing was changed`);
-      await board.setZone(agent, rect);
-    }
-    const lines = zoneLines(board);
-    console.log(lines.length ? lines.join('\n') : 'no zones: every agent answers everywhere');
+    (await zoneCommand(board, { name, agents: s.agents.map((x) => x.name) }, a.pos)).forEach((l) => console.log(l));
   } else if (sub === 'unorder') {
     if (a.pos.length !== 1) throw new Error(USAGE);
     const r = await board.removePlan(LEAD, a.pos[0]);

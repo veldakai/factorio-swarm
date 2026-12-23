@@ -54,14 +54,24 @@ function cut(places: Place[], n: number, rect: Rect): { rect: Rect; home: Pos }[
   return [...cut(row.slice(0, i), left, { ...rect, [`${k}2`]: at }), ...cut(row.slice(i), n - left, { ...rect, [`${k}1`]: at })];
 }
 
-/** One area for each agent (fewer when there are fewer places), each to the agent that is usually nearest to its middle (agents: name and usual place). */
+/** One area for each agent (fewer when there are fewer places), so that all agents together are nearest to the middles of theirs (agents: name and usual place). */
 export function divide(places: Place[], agents: (Pos & { agent: string })[]): Zone[] {
   if (!places.length || !agents.length) return [];
   const parts = cut(places, agents.length, { x1: -OPEN, y1: -OPEN, x2: OPEN, y2: OPEN });
-  const pairs = parts.flatMap((part) => agents.map((a) => ({ part, a, d: dist(part.home, a) }))).sort((p, q) => p.d - q.d || (p.a.agent < q.a.agent ? -1 : 1));
-  const out: Zone[] = [];
-  for (const { part, a } of pairs) if (!out.some((z) => z.agent === a.agent || z.rect === part.rect)) out.push({ agent: a.agent, rect: part.rect });
-  return out;
+  const row = [...agents].sort((a, b) => (a.agent < b.agent ? -1 : 1)); // a tie does not depend on the order given
+  // best way to give the parts so far to a set of agents (a bit each): the smallest total distance
+  let best = new Map<number, { d: number; who: number[] }>([[0, { d: 0, who: [] }]]);
+  for (const part of parts) {
+    const next: typeof best = new Map();
+    for (const [set, b] of best) for (const [i, a] of row.entries()) {
+      if (set & (1 << i)) continue;
+      const d = b.d + dist(part.home, a), had = next.get(set | (1 << i));
+      if (!had || d < had.d) next.set(set | (1 << i), { d, who: [...b.who, i] });
+    }
+    best = next;
+  }
+  const { who } = [...best.values()].reduce((p, q) => (q.d < p.d ? q : p));
+  return parts.map((part, i) => ({ agent: row[who[i]!]!.agent, rect: part.rect }));
 }
 
 /** "x -150..-40, y > 100"; "everywhere" without a limit. */
