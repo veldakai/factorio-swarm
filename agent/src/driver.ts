@@ -514,7 +514,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const ordersSeen = new Set<string>(); // orders that stood in a prompt of this run
   /** An order no prompt has carried yet: in stay mode it ends a stand and gets a turn at once. */
   const newOrder = async (): Promise<boolean> => !!o.stay && (await orderTexts()).some((x) => !ordersSeen.has(x));
-  const firstJobs = async (): Promise<string[]> => (await orderTexts()).map((x) => (ordersSeen.add(x), x)).map((x) => `Your FIRST job, before your goal, from the owner's side: ${JSON.stringify(x)}. Do it now, whatever else is open, and look that it works; when it stands already, say so once in chat.`);
+  const firstJobs = async (): Promise<string[]> => (await orderTexts()).map((x) => (ordersSeen.add(x), x)).map((x) => `Your FIRST job, before your goal, from the owner's side: ${JSON.stringify(x)}. Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
   const openDuties = async (withFirst = true): Promise<string[]> => { const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {

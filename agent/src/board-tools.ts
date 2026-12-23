@@ -233,9 +233,14 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
     },
     {
       name: 'board_done',
-      description: 'Mark a task you hold done or failed, with a one-line reason saying what you saw.',
-      input_schema: obj({ id: str('Task id.'), status: { type: 'string', description: 'done or failed.', enum: ['done', 'failed'] }, reason: str('One line.') }),
-      async run(_h, i) { const r = await board.complete(String(i.id), agent, i.status as 'done' | 'failed', String(i.reason)); return r.ok ? { ok: true, task: r.task } : r; },
+      description: 'Mark a task you hold done or failed, with a one-line reason saying what you saw. Also reports a NOW order (plan id): done, or failed with why it cannot be done.',
+      input_schema: obj({ id: str('Task or order (plan) id.'), status: { type: 'string', description: 'done or failed.', enum: ['done', 'failed'] }, reason: str('One line.') }),
+      async run(_h, i) {
+        const id = String(i.id), state = i.status as 'done' | 'failed';
+        if (/^p\d+$/.test(id)) { const r = await board.report(id, agent, state, String(i.reason)); return r.ok ? { ok: true, reported: id } : r; }
+        const r = await board.complete(id, agent, state, String(i.reason));
+        return r.ok ? { ok: true, task: r.task } : r;
+      },
     },
     {
       name: 'board_request',
@@ -315,7 +320,7 @@ export const BOARD_PROMPT = boardPrompt('norm');
 
 /** Everything one agent needs to use the board: the guarded registry with the board tools, and a hook for the prompt. */
 export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership): { tools: ToolRegistry; beforeStep: () => Promise<string | undefined> } {
-  const tools = guardTools(tellsMachines(reg, board, agent), board, agent);
+  const tools = guardTools(followsOrders(tellsMachines(reg, board, agent), board, agent), board, agent);
   tools.add(...boardTools(board, agent, gameTick, own));
   let lastSummary = '', lastMessage = 0, lastMade = Date.now() - NEWS_MS;
   return {
@@ -335,6 +340,41 @@ export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTi
       return parts.length ? parts.join('\n') : undefined;
     },
   };
+}
+
+/** The same call twice within this long, with an order open, is taken as the order done over again. */
+export const ORDER_REPEAT_MS = 10 * 60_000;
+/** Calls that are fine to repeat, or are the report itself. */
+const MAY_REPEAT = /^(board_|walk_to$|close_gui$|finish_task$)/;
+
+/**
+ * The same tools, with a NOW order in view: finish_task that names an open order's plan id reports it, and a world-changing call that
+ * succeeds a second time with the same arguments while an order is open carries the hint to report it. Remembered per run only.
+ */
+function followsOrders(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {
+  const out = new ToolRegistry();
+  const did = new Map<string, number>();
+  for (const spec of reg.specs()) {
+    const tool = reg.get(spec.name)!;
+    const finish = tool.name === 'finish_task';
+    if (!finish && (effectOf(tool) === 'read' || MAY_REPEAT.test(tool.name))) { out.add(tool); continue; }
+    out.add({ ...tool, async run(h, i, ...rest) {
+      const r = await (tool.run as (...a: unknown[]) => Promise<ToolResult>)(h, i, ...rest);
+      if (!r.ok) return r;
+      const open = await board.orders(agent).catch(() => []);
+      if (!open.length) return r;
+      if (finish) {
+        const named = new Set(String(i.reason).match(/\bp\d+\b/g));
+        for (const p of open) if (named.has(p.id)) await board.report(p.id, agent, i.status === 'done' ? 'done' : 'failed', String(i.reason)).catch(() => undefined);
+        return r;
+      }
+      const ids = open.map((p) => p.id).join(', ');
+      const key = `${ids} ${tool.name} ${JSON.stringify(i)}`, last = did.get(key);
+      did.set(key, board.time());
+      return last !== undefined && board.time() - last <= ORDER_REPEAT_MS ? { ...r, hint: `this order looks done, report it with board_done (${ids})` } : r;
+    } });
+  }
+  return out;
 }
 
 /** Machines of which the base needs one or few at this stage: two agents that each make one have wasted a minute. */

@@ -222,14 +222,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // agent is called and the others only told (fight-tool.ts).
   const attack = combat && conn.memory ? attackWatch(combat, conn.memory, Date.now, team) : undefined;
   // What the owner's side put first for this agent on the board: in every task's prompt, and one line in the middle of a task when it is new.
-  const board = d.board, orders = board ? async () => (await board.orders(a.agent)).map((p) => p.text) : undefined;
+  const board = d.board, orders = board ? async () => (await board.orders(a.agent)).map((p) => `${p.id}: ${p.text}`) : undefined;
   let ordersTold: Set<string> | undefined;
   const newOrders = async (): Promise<string | undefined> => {
     const now = await orders?.().catch(() => undefined);
     if (!now) return undefined;
     const fresh = ordersTold ? now.filter((t) => !ordersTold!.has(t)) : []; // the first look: they stand in the goal text already
     ordersTold = new Set(now);
-    return fresh.length ? `New first job from the owner's side, before your goal: ${fresh.map((t) => JSON.stringify(t)).join('; ')}. Finish the piece in your hands, then do it.` : undefined;
+    return fresh.length ? `New first job from the owner's side, before your goal: ${fresh.map((t) => JSON.stringify(t)).join('; ')}. Finish the piece in your hands, then do it, and report it with board_done (its plan id).` : undefined;
   };
   // The attack notice asks the board, so the alarm does not wait for it: a slow answer is taken at a later poll.
   let waking: Promise<void> | undefined, wokenAt = -Infinity;
