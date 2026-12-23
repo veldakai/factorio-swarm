@@ -37,6 +37,7 @@ Your brief names one build-matrix item id (ITEM below). The owner watches the da
 - Never use FSWARM_LEAD_OVERRIDE and never pass --no-verify.
 - Your report names what landed (the range swarm land printed) and anything still only on your branch.
 - Retry once on an index.lock error.
+- A new item: ./swarm matrix add ITEM --track play --stage s1 --title "text" (track and stage as in the brief).
 - Run swarm matrix and swarm work commands one after the other, not in parallel.
 - A phase recorded by mistake: record the right phase straight after with a note saying which line was wrong; never edit the log.
 
