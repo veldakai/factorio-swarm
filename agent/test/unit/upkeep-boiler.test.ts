@@ -648,14 +648,16 @@ const beltFed = (coal: number, over: { carried?: number } = {}) => {
   return a;
 };
 
-test('a boiler that a belt feeds: looked at when its coal must have burnt, then every 10 minutes, never fuelled', async () => {
+test('a boiler that a belt feeds: looked at until fed looks 10 minutes apart prove it, then only after an hour, never fuelled', async () => {
   const a = beltFed(5); // 5 coal at 0.025 coal/s: 200 s
   const at = async (s: number) => { a.st.tick.v = s * 60; const r = await a.up.step(); assert.ok(!r || r.quiet, `after ${s} s: ${r?.line}`); };
   await at(190); assert.equal(a.st.looked.length, 0);
   await at(210); assert.equal(a.st.looked.length, 1, 'one look: still 5, so the belt brings it');
-  await at(420); assert.equal(a.st.looked.length, 1);
-  await at(810); assert.equal(a.st.looked.length, 1, 'exactly 10 minutes: not yet');
-  await at(811); assert.equal(a.st.looked.length, 2);
+  await at(420); assert.equal(a.st.looked.length, 2, 'fed looks 3.5 minutes apart prove nothing yet');
+  await at(630); assert.equal(a.st.looked.length, 3, 'proven: fed from 0 to 630 s');
+  await at(1500); assert.equal(a.st.looked.length, 3, 'proven and 41 tiles off: no walk');
+  await at(4230); assert.equal(a.st.looked.length, 3, 'exactly an hour: not yet');
+  await at(4231); assert.equal(a.st.looked.length, 4);
   assert.deepEqual(a.st.rounds, []);
 });
 

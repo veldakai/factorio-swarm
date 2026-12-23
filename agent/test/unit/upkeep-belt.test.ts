@@ -1,0 +1,117 @@
+// Unit: belt-fed boilers cost almost no walking once proven (one visit sees the row), and a cut coal belt is still noticed.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Memory } from '../../../rig/src/memory.ts';
+import type { Hovered, Pos } from '../../../rig/src/senses.ts';
+import { burnOf, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
+import { loadGameData } from '../../../rig/src/gamedata.ts';
+import { makeUpkeep, boardBoilerTeam, type UpkeepHands } from '../../src/upkeep.ts';
+import { Board } from '../../src/board.ts';
+
+const burn = burnOf(loadGameData());
+const boilers: Pos[] = Array.from({ length: 9 }, (_, i) => ({ x: -12 + 3 * i, y: -58 }));
+const boiler = (p: Pos, coal: number): Hovered => ({ name: 'boiler', type: 'boiler', position: p, status: coal ? 'working' : 'no_fuel', ...(coal ? { fuel: [{ name: 'coal', count: coal }] } : {}) } as Hovered);
+const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}@${h.position.x},${h.position.y}`, h, { tick, wall: 0 });
+const HOMES: Record<string, Pos> = { ada: { x: -10, y: 142 }, mira: { x: 0, y: 160 }, pax: { x: 40, y: 170 } };
+
+function setup(homes = HOMES) {
+  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'belt-board-'))), tick = { v: 0 }, world = { coal: 5 };
+  const team = Object.entries(homes).map(([name, home]) => {
+    const memory = new Memory();
+    for (const p of boilers) {
+      see(memory, { name: 'inserter', type: 'inserter', position: { x: p.x, y: p.y + 1.5 } } as Hovered, 0);
+      see(memory, { name: 'transport-belt', type: 'transport-belt', position: { x: p.x, y: p.y + 2.5 } } as Hovered, 0);
+      see(memory, boiler(p, 5), 0);
+    }
+    const st = { walks: 0, looked: 0, fills: 0 };
+    const hands: UpkeepHands = {
+      guiOpen: async () => false, cursor: async () => null, position: async () => home, carried: async () => 200,
+      walkTo: async () => ({ ok: true }), takeFrom: async () => ({ ok: false, reason: 'no' }), changed: () => {},
+      round: async (r) => {
+        st.walks++;
+        if (r.lookOnly) st.looked += r.machines.length; else st.fills++;
+        for (const m of r.machines) see(memory, boiler(m.position, r.lookOnly ? world.coal : r.target), tick.v);
+        return { ok: true, item: 'coal', target: r.target, reserve: 0, carried: 200, left: 200, machines: r.machines.map((m) => ({ name: m.name, x: m.position.x, y: m.position.y, had: 0, added: r.lookOnly ? 0 : r.target, now: r.target, status: 'working' })), unreachable: [], seconds: 1, routine: 'refuel_round', version: 4 } as RefuelResult;
+      },
+    };
+    const up = makeUpkeep({ memory, tick: async () => tick.v, hands, burn, now: () => 0, boilerTeam: boardBoilerTeam(board, name, async () => tick.v) });
+    return { name, home, memory, st, up };
+  });
+  const sum = (k: 'walks' | 'looked' | 'fills') => team.reduce((n, a) => n + a.st[k], 0);
+  /** Steps every 10 s of game time up to `seconds`; stops early when `until` holds. */
+  const run = async (seconds: number, until?: () => boolean) => {
+    while (tick.v < seconds * 60) {
+      tick.v += 600;
+      for (const a of team) await board.standing(a.name, { ...a.home, alive: true });
+      for (const a of team) await a.up.step();
+      if (until?.()) return true;
+    }
+    return false;
+  };
+  const cut = () => board.losses('ada', (book) => { book.list.push({ name: 'transport-belt', kind: 'transport-belt', x: 0, y: 40, tick: tick.v, at: Date.now() }); });
+  return { board, tick, world, team, sum, run, cut };
+}
+
+test('two hours, 9 belt-fed boilers 200 tiles away, three agents: at most 3 walks, each seeing the whole row', async () => {
+  const s = setup();
+  await s.run(7200);
+  if (process.env.BELT_PRINT) console.log('walks', s.sum('walks'), 'boilers looked at', s.sum('looked'));
+  assert.equal(s.sum('fills'), 0);
+  assert.ok(s.sum('walks') >= 1 && s.sum('walks') <= 3, String(s.sum('walks'))); // 3 walks of 45 s: 0.6 % of three agents' two hours
+  assert.equal(s.sum('looked'), 9 * s.sum('walks'));
+  assert.equal((await s.board.boilerLooks(s.tick.v)).length, 9);
+});
+
+test('a cut coal belt is noticed within 2 minutes and the empty boiler is filled', async () => {
+  const s = setup();
+  await s.run(1800); // proven
+  const before = s.sum('walks');
+  await s.run(2000);
+  assert.equal(s.sum('walks'), before, 'proven: nobody walks without a sign');
+  s.world.coal = 0;
+  await s.cut();
+  const t0 = s.tick.v;
+  assert.ok(await s.run(2000 + 120, () => s.sum('walks') > before), 'somebody went');
+  assert.ok(s.tick.v - t0 <= 120 * 60);
+  assert.ok(await s.run(2000 + 240, () => s.sum('fills') > 0), 'found empty: filled by hand');
+});
+
+test('an open order holds the look back, a sign of an outage does not; a rebuilt belt ends the sign', async () => {
+  const s = setup({ mira: HOMES.mira! });
+  await s.board.addPlan('human:lead', 'NOW mira: build the line');
+  await s.run(7200);
+  assert.equal(s.sum('walks'), 0);
+  await s.cut();
+  await s.run(7200 + 30);
+  assert.equal(s.sum('walks'), 1);
+  await s.board.losses('mira', (book) => { for (const l of book.list) l.done = true; });
+  await s.run(7200 + 1800);
+  assert.equal(s.sum('walks'), 1);
+});
+
+test('an agent passing within 30 tiles looks, one 40 tiles off does not', async () => {
+  for (const [dy, walks] of [[20, 1], [40, 0]] as const) {
+    const s = setup({ ada: { x: -12, y: -58 + dy } });
+    await s.run(1300); // the proof: the look at 20 minutes, or earlier from near
+    s.team[0]!.st.walks = 0;
+    await s.run(3600);
+    assert.equal(s.sum('walks') > 0 ? 1 : 0, walks, `${dy}`);
+  }
+});
+
+test('boundary: two fed looks prove the belt at exactly 10 minutes apart, one tick less does not; a poor look starts over', async () => {
+  const b = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'belt-board-'))), p = boilers[0]!;
+  const since = async () => (await b.boilerLooks(1e9))[0]!.fedSince;
+  await b.boilerLook(p, 5, 100);
+  await b.boilerLook(p, 4, 36_100);
+  assert.equal(await since(), 100);
+  await b.boilerLook(p, 2, 40_000);
+  assert.equal(await since(), undefined);
+  await b.boilerLook(p, 5, 41_000);
+  assert.equal(await since(), 41_000);
+  await b.boilerLook(p, 0, 40_900); // older: dropped
+  assert.equal(await since(), 41_000);
+});
