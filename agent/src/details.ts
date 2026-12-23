@@ -1,5 +1,5 @@
 // What the team knows of the things it built or looked at: the way each faced, its recipe, which end of an underground belt.
-// Read only from agents' Memory (their own builds and looks), kept beside the board in layout.json, newest first when full.
+// Read only from agents' Memory (their own builds and looks), kept beside the board in layout.json, when full, recipes and newer facts stay longest.
 // A thing destroyed later is rebuilt from here (losses.ts, rebuild.ts).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,6 +45,12 @@ export function unpack(p: Packed): Map<string, Detail> {
 }
 
 const BUILT = /belt|splitter|inserter|assembling-machine|furnace|drill|boiler|engine|pump|refinery|chemical-plant|chest|lab$/;
+/** Which goes first when the store is full: what says nothing a rebuild needs, then plain belts, then the rest; a recipe goes last. */
+function worth(d: Detail): number {
+  if (d.recipe) return 3;
+  if (!d.underground && (d.direction === undefined || /assembling-machine|furnace|chest|lab$/.test(d.name))) return 0;
+  return /transport-belt$/.test(d.name) ? 1 : 2;
+}
 const key = (p: Pos) => `${p.x},${p.y}`;
 type Seen = { name?: string; position?: Pos; direction?: number; recipe?: string; underground?: 'input' | 'output' };
 
@@ -109,7 +115,7 @@ export class Details {
       this.pending = [];
       if (!changed) return;
       this.written.at = this.now();
-      const kept = [...store].sort((a, b) => a[1].tick - b[1].tick).slice(-this.max);
+      const kept = [...store].sort((a, b) => worth(a[1]) - worth(b[1]) || a[1].tick - b[1].tick).slice(-this.max);
       const file = path.join(this.dir, 'layout.json'), tmp = `${file}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(pack(kept)));
       fs.renameSync(tmp, file);
