@@ -17,7 +17,7 @@ for (let i = 0; i < 3; i++) { try { await truth('return true'); break; } catch {
 const hands = noBoardHands(Object.assign(p, { looks: new Looks(p) }) as any);
 const tools = defaultTools();
 const clear = () => truth(`for _, e in ipairs(P.surface.find_entities_filtered{position = P.position, radius = 14, force = P.force, type = {'inserter', 'splitter', 'container', 'electric-energy-interface', 'electric-pole'}}) do e.destroy() end return 1`);
-after(async () => { await p.releaseAll().catch(() => {}); await clear().catch(() => {}); p.close(); rcon.close(); setTimeout(() => process.exit(), 200).unref(); });
+after(async () => { await p.releaseAll().catch(() => {}); await quality(false).catch(() => {}); await clear().catch(() => {}); p.close(); rcon.close(); setTimeout(() => process.exit(), 200).unref(); });
 
 type Truth = { on: boolean; mode: string; items: string; out: string; item: string; open: number; moved: number; full: boolean; window: boolean };
 let O = { x: 0, y: 0 };
@@ -45,6 +45,8 @@ const same = ({ on, mode, items, item, out, open, window }: Truth) => ({ on, mod
 const at = (name: string) => ({ name, reason: '', ...({ 'burner-inserter': { x: O.x + 3.5, y: O.y + 0.5 }, splitter: { x: O.x - 3, y: O.y + 0.5 }, 'iron-chest': { x: O.x + 4.5, y: O.y + 0.5 } }[name]!) });
 /** The items the inserter has moved since; it must go on, within a few swings. */
 const moves = async () => { const n = (await real()).moved; assert.ok((await p.until(() => real(), (t) => t.moved > n, 6000, 200)).held, 'the inserter moves nothing: ' + JSON.stringify(await real())); };
+/** With quality researched the selection window waits for its green check mark after a click on an item. */
+const quality = async (on: boolean) => { const got = await truth(`local f = P.force f.technologies['quality-module'].researched = ${on} if ${on} then f.unlock_quality('uncommon') else f.lock_quality('uncommon') end return f.is_quality_unlocked('uncommon')`); assert.equal(got, on); await sleep(300); };
 /** One call with the attack alarm raised ms after its start. */
 async function alarmed(name: string, input: Record<string, unknown>, ms: number, exact = EXACT) {
   const before = same(await real()), t0 = Date.now();
@@ -56,7 +58,7 @@ async function alarmed(name: string, input: Record<string, unknown>, ms: number,
   await sleep(300);
   const t = same(await real());
   console.log(`# ${name} ${JSON.stringify(input.items ?? input.slots)} alarm at ${ms}: ${took} ms, heeded ${c.heeded}, ${JSON.stringify(c.result)} | ${JSON.stringify(t)}`);
-  return { before, after: t, c };
+  return { before, after: t, c, took };
 }
 const EXACT = process.env.FSWARM_EXACT === '1';
 const times = (l: string) => (process.env.FSWARM_ALARMS ?? l).split(',').map(Number);
@@ -85,5 +87,36 @@ for (const [what, setup, name, input] of [
     assert.equal(r.after.window, false);
     if (name === 'set_filter') await moves();
   }
+  assert.deepEqual(wrong, []);
+});
+
+// Taking a filter away, stopped at every 20 ms between the first clicks and the end: always at the exact moment.
+for (const on of [false, true]) for (const [what, setup, name, old] of [
+  ['a whitelist of one item', `i.use_filters = true i.inserter_filter_mode = 'whitelist' i.set_filter(1, 'coal')`, 'burner-inserter', ['coal']],
+  ['a whitelist of two items', `i.use_filters = true i.inserter_filter_mode = 'whitelist' i.set_filter(1, 'coal') i.set_filter(2, 'iron-plate')`, 'burner-inserter', ['coal', 'iron-plate']],
+  ['a blacklist of one item', `i.use_filters = true i.inserter_filter_mode = 'blacklist' i.set_filter(1, 'coal')`, 'burner-inserter', ['coal']],
+  ['a splitter', `sp.splitter_filter = 'coal' sp.splitter_output_priority = 'right'`, 'splitter', ['coal']],
+] as const) test(`clearing ${what}, quality ${on ? 'on' : 'off'}: stopped by an alarm the old filter is back or the reason names what is not`, { timeout: 240_000 }, async () => {
+  await quality(on);
+  const wrong: string[] = [], ends = { cleared: 0, back: 0, partly: 0 };
+  let longest = 0;
+  for (const ms of times('200,220,240,260,280,300,320,340,360,380,400,420,440,460')) {
+    await build();
+    await truth(`${REFS()} ${setup} return 1`); await sleep(300);
+    const r = await alarmed('set_filter', { ...at(name), items: [], mode: '', side: '' }, ms, true);
+    longest = Math.max(longest, r.took - ms);
+    const { ok, reason = '' } = r.c.result as { ok: boolean; reason?: string };
+    const said = /not put back into the filter: ([a-z, -]+)/.exec(reason)?.[1].split(', ') ?? [];
+    const has = name === 'splitter' ? [r.after.item] : r.after.items.split(','), gone = old.filter((n) => !has.includes(n));
+    const whole = JSON.stringify(r.after) === JSON.stringify(r.before);
+    if (ok) { ends.cleared++; if (r.after.on || r.after.item) wrong.push(`${ms}: said cleared, ${JSON.stringify(r.after)}`); }
+    else if (whole && !said.length && !/could not be read/.test(reason)) ends.back++;
+    else if (old.length > 1 && r.after.on && r.after.mode === r.before.mode && gone.length && [...said].sort().join() === gone.join()) ends.partly++;
+    else wrong.push(`${ms}: ${reason} | ${JSON.stringify(r.after)}`);
+    assert.equal(r.after.window, false);
+    if (!wrong.length) await moves();
+  }
+  console.log(`# clearing ${what}, quality ${on ? 'on' : 'off'}: ${JSON.stringify(ends)}, wrong ${wrong.length}, at most ${longest} ms from the alarm to the answer`);
+  await quality(false);
   assert.deepEqual(wrong, []);
 });
