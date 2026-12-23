@@ -305,7 +305,7 @@
           "title": "An agent lays a long pipeline and joins oil machines with it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing c529490"
+          "note": "route_pipe review findings: per-connection fluid; wedged start tries the network's open ends"
         },
         {
           "id": "belt-users-warning",
@@ -326,7 +326,7 @@
           "title": "An unanswered attack call goes to the next nearest, not to everybody",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "next nearest instead of everybody, far agents spared, over message"
+          "note": "previous review line was early: land refused on a board.ts conflict, rebasing"
         },
         {
           "id": "walk-detour",
@@ -340,7 +340,7 @@
           "title": "An agent reports a NOW order done and it leaves the prompt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "NOW order can be reported, leaves the prompt, repeat hint"
+          "note": "review of order-done up to baeb6e9"
         }
       ]
     },
