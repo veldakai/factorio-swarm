@@ -352,6 +352,14 @@ for (const why of ['chat', 'timeout', 'died'] as StopReason[]) for (const during
   });
 }
 
+test('layRoute: a stop by time names the first tile that is not built', async () => {
+  const w = building();
+  const r = await layRoute(w.h, { ...RUN, now: () => w.places() * 20_000 });
+  assert.ok(!r.ok && w.stands.size > 0 && w.stands.size < 8, JSON.stringify(r));
+  const first = [0, 1, 2, 3, 4, 5, 6, 7].find((x) => !w.stands.has(`${x},0`));
+  assert.match(r.reason, new RegExp(`time ran out: first not built: ${first},0 \\(`), `${[...w.stands]} | ${r.reason}`);
+});
+
 test('layRoute: a stop before anything is built (the first input is refused) is a stop, not an error', async () => {
   const ctl = new AbortController();
   ctl.abort(new Cancelled('timeout'));

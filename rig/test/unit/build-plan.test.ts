@@ -92,6 +92,19 @@ test('with no part placed and no step made for 10 s the call ends', async () => 
   assert.ok(!r.ok && /no part placed and no step made for 10 s/.test(r.reason) && t <= IDLE_MS, JSON.stringify([t, r]));
 });
 
+test('a walk of 12 s that got there, then one failed placement: it is tried again and every part is built', async () => {
+  let t = 0, fails = 1;
+  const w = world({ bag: { 'transport-belt': 3 }, over: (h: any, st: any) => {
+    const walk = h.walkTo, place = h.place;
+    return {
+      walkTo: async (p: any) => { t += 12_000; return walk(p); },
+      place: async (...a: any[]) => (fails-- > 0 ? { ok: false, reason: 'not placed (blocked or out of reach)' } : place(...a)),
+    };
+  } });
+  const r = await buildPlan(w.h, { entities: [40, 41, 42].map((x) => ({ name: 'transport-belt', x: x + 0.5, y: 0.5 })), now: () => t, tries: 2, maxSeconds: 60 });
+  assert.deepEqual([r.ok, r.placed.length, r.failed], [true, 3, []], JSON.stringify(r));
+});
+
 test('build_plan: a belt into the side of an underground of the plan is built as asked and said', async () => {
   const w = world({ over: (h: any) => { const raw = h.bridge.raw; return { bridge: { raw: async (r: any) => (r.code.includes("type = {'transport-belt', 'underground-belt'}, position") ? { ok: true, result: '{}' } : raw(r)) } }; } });
   const r = await buildPlan(w.h, { entities: [{ name: 'transport-belt', x: 0.5, y: 0.5, direction: 'east' }, { name: 'underground-belt', x: 1.5, y: 0.5, direction: 'north', underground: 'input' }], dryRun: true });

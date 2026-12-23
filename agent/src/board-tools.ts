@@ -440,7 +440,7 @@ function followsOrders(reg: ToolRegistry, board: Board, agent: string): ToolRegi
         return r;
       }
       // a dry run, a call with more to do and a call that built nothing are no sign that the order is done
-      if (i.dry_run === true || r.next || builtNothing(r.placed)) return r;
+      if (i.dry_run === true || r.next || (builtNothing(r.placed) && !r.already_there)) return r;
       const ids = open.map((p) => p.id).join(', ');
       // a reworded reason does not make it another call
       const key = `${ids} ${tool.name} ${JSON.stringify({ ...i, reason: undefined })}`, last = did.get(key);

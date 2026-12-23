@@ -550,7 +550,12 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
     if (b.stop?.interrupted) return stopped(b.stop.interrupted);
     const total = route.entities.length, stand = Math.min(total, b.already + b.turned + Object.values(b.placed).reduce((n, x) => n + x, 0));
     const next = 'call route_belt again with the same ends, it continues';
-    const why = [b.stop?.reason, leftOut(b.failed)].filter(Boolean).join(': ');
+    let first = '';
+    if (b.stop?.why === 'time') {
+      const up = await standing(h, route.entities).catch(() => undefined), e = up && route.entities.find((_, i) => !up[i]);
+      first = !up ? 'the first tile not built could not be read' : e ? `first not built: ${tileOf(e).x},${tileOf(e).y}` : '';
+    }
+    const why = [b.stop?.reason, first, leftOut(b.failed)].filter(Boolean).join(': ');
     return { ok: false, reason: `${stand} of ${total} parts stand, ${total - stand} missing: ${why} (${next})`, next, ...summary() };
   } catch (e) {
     await h.releaseAll().catch(() => {});

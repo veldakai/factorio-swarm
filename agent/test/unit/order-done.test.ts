@@ -86,6 +86,10 @@ test('no "looks done" hint after a dry run, a result with more to do or one that
   assert.equal(await twice({ x: 2 }), undefined);
   out = { placed: { pipe: 3 } };
   assert.match((await twice({ x: 3 }))!, /looks done/);
+  out = { placed: {}, already_there: 0 };
+  assert.equal(await twice({ x: 4 }), undefined);
+  out = { placed: {}, already_there: 3 };
+  assert.match((await twice({ x: 5 }))!, /looks done/, 'a repeated call of a completed build');
   rm();
 });
 

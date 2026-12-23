@@ -535,6 +535,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
         if (far > 0.3) {
           const w = await h.walkTo(goal, spot ? 0.3 : reach - 2, far > 30 ? 20000 : Math.min(8000, Math.max(2000, IDLE_MS - idle())));
           here = await still(h);
+          if (dist(here, mark) >= 1) { mark = here; progressAt = now(); } // a long walk that got there is no idling
           if (!w.ok) { if (gone(w)) return w.reason; why = w.reason; }
         }
         group = inHand();
