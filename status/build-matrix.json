@@ -438,7 +438,7 @@
           "title": "An agent upgrades machines, belts, furnaces and inserters where they stand",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "refuse downgrades and burner swaps, keep underground pairs whole, stop on full bag"
+          "note": "fix landed 9591b70..60b9dec, ready for review"
         },
         {
           "id": "map-far",

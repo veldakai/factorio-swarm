@@ -936,3 +936,4 @@
 {"at":"2026-12-23T03:39:27.632Z","item":"order-mention","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 8c4c088"}
 {"at":"2026-12-23T03:42:08.762Z","item":"nest-approach","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"walks of clear_nest: detours, looks every 2 s, safe way home"}
 {"at":"2026-12-23T03:42:22.601Z","item":"order-mention","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing five review findings on orders"}
+{"at":"2026-12-23T03:42:58.832Z","item":"upgrade-in-place","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"fix landed 9591b70..60b9dec, ready for review"}
