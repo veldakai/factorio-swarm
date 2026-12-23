@@ -7,6 +7,7 @@ import path from 'node:path';
 import { walkingFirst, type Tool } from '../../src/tools.ts';
 import { ownPlaces, type OwnPlaces } from '../../src/own-places.ts';
 import { Board } from '../../src/board.ts';
+import type { Chest } from '../../src/chests.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 
 const ctx = { signal: new AbortController().signal };
@@ -106,7 +107,7 @@ test('ours: what is remembered or written on the board, never a nest or an ore',
     { name: 'iron-chest', x: 700, y: 0, items: { 'iron-plate': 200, 'copper-plate': 20 }, tick: 100 },
     { name: 'wooden-chest', x: 40, y: 0, items: { 'iron-plate': 30 }, tick: 100 },
     { name: 'steel-chest', x: 90, y: 0, items: { 'copper-plate': 60 }, tick: 100 },
-  ]);
+  ] as Chest[]);
   assert.match((await p.nearer({ x: 700, y: 0 }, { x: 0, y: 0 }, 'copper-plate'))!, /^60 copper-plate seen in the steel-chest at 90,0/);
   assert.equal(await p.nearer({ x: 700, y: 0 }, { x: 0, y: 0 }, 'steel-plate'), undefined);
 });
