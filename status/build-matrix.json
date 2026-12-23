@@ -826,9 +826,9 @@
         {
           "id": "test-gate",
           "title": "Full test runs of parallel builders queue up instead of slowing each other down",
-          "state": "doing",
+          "state": "blocked",
           "changed": "2026-12-23",
-          "note": "building a slot gate for npm test"
+          "note": "committed on branch test-gate, not landed: land lock busy with other landings past the time limit"
         }
       ]
     },
@@ -1238,7 +1238,7 @@
           "title": "One call builds a mine: drills along belts on a patch, track play, stage s2",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "half-built mine completion: two trunks, poles, far-end drills, after-attack rebuild"
+          "note": "review of 939cfe3: complete two-trunk, unpowered and destroyed mines"
         }
       ]
     },
