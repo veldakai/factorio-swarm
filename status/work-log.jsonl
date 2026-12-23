@@ -1133,3 +1133,5 @@
 {"at":"2026-12-23T10:07:47.636Z","item":"play-tool-faults-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"remove the asked input of build_ghosts; code decides the extra try"}
 {"at":"2026-12-23T10:08:03.925Z","item":"chest-limit","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing limit_chest a09470c..e777489"}
 {"at":"2026-12-23T10:09:46.995Z","item":"chest-limit","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review findings: guard the limit change, verify hover in look_at, shorten tool text"}
+{"at":"2026-12-23T10:10:48.080Z","item":"long-orders","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of e777489..3460f7e"}
+{"at":"2026-12-23T10:13:11.059Z","item":"long-orders","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"board_list cap in work order; many-line order task sentence"}

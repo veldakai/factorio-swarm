@@ -697,7 +697,15 @@
           "title": "An order of the lead stays in one piece",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "orders up to 900 characters, first line in lists"
+          "note": "board_list cap in work order; many-line order task sentence",
+          "loadable": true,
+          "loadableAt": "3460f7e2d3ab73568cd4a0ec91becb5c37860384"
+        },
+        {
+          "id": "play-tool-faults-2",
+          "title": "Ghost rest: redrawn and ordered ghosts (not cleared, fixed by play-tool-faults-3)",
+          "state": "todo",
+          "changed": "2026-12-23"
         }
       ]
     },
