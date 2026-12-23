@@ -1,8 +1,11 @@
 # The Vulcanus ship
 
 A space platform that flies Nauvis to Vulcanus and back with nobody on board, makes its own fuel and most of its
-magazines, and repairs itself. **Status:** proven on a lab server (game 2.1.28, bullet damage 5, shooting speed 3, built and
-scheduled by script): five round trips from empty tanks, no damage, nothing lost. Not yet built by an agent.
+magazines, and repairs itself.
+
+**Status:** proven on a lab server (game 2.1.28, bullet damage 5, shooting speed 3). The hub built all of it from ghosts,
+also when `platform_build` placed them through a real client (stock put into the hub by script). It flew five round trips
+from empty tanks with nothing lost. Not yet built by an agent.
 
 The rows are in [vulcanus-ship.json](../rig/data/platforms/vulcanus-ship.json), as `platform_build` takes them.
 
@@ -132,12 +135,12 @@ Long-handed inserters come with `automation`, chemical plants with `oil-processi
 
 | Where | What | Why |
 |---|---|---|
-| Hub | 900 magazines | with belt and turrets that is about 1070; a round trip took at most 744, at least 329 were left |
+| Hub | 900 magazines | with belt and turrets that is about 1070; a round trip took at most 753, at least 185 were left in the hub |
 | Belt and turrets | full: about 110 on the belt, 10 in each turret | an earlier layout that left with an empty belt was lost on its first trip |
-| Tanks | 20,000 fuel and 20,000 oxidizer, full is 25,000 | a round trip at full speed uses 20,500 of each. With less it flies slower and still arrived (5,000 oxidizer at the start: top speed 98 km/s, 206 s) |
+| Tanks | 22,000 fuel and 22,000 oxidizer, full is 25,000 | a round trip at full speed uses up to 21,600 of each. With less it flies slower; the earlier, lighter floor still arrived (5,000 oxidizer at the start: top speed 98 km/s, 206 s) |
 | Hub | the spares | the hub repairs and rebuilds by itself, but only with what it holds |
 
-The first departure came 58 and 67 minutes after the build in two runs, with 300 magazines sent up. Hold it back until the hub shows 900.
+The first departure came 66 minutes after the build, with 300 magazines sent up (61 minutes in a run of the earlier floor). Hold it back until the hub shows 900.
 
 ## Schedule
 
@@ -156,30 +159,32 @@ The first departure came 58 and 67 minutes after the build in two runs, with 300
 
 ## Measured
 
-Five round trips, only what the ship makes, 10 s over Vulcanus. A second run of five with the spares aboard, on another map, gave the same: no damage, at least 248 left in the hub. Magazines used include those from belt and turrets.
+Five round trips of the ship as it is above (429 tiles, built by the hub from ghosts, spares aboard, 126 t with an empty hub),
+10 s over Vulcanus, supplied only by what it makes after the 300 magazines sent up. Magazines used include those from belt and turrets.
 
 | Trip | Way | Seconds | Top km/s | Fuel, oxidizer each | Magazines used | Asteroids shot | Left in the hub |
 |---|---|---|---|---|---|---|---|
-| 1 | out | 116 | 140 | 8075 | 334 | 262 | 597 |
-| 1 | back | 146 | 114 | 5905 | 378 | 299 | 204 |
-| 2 | out | 105 | 158 | 11982 | 294 | 235 | 633 |
-| 2 | back | 114 | 143 | 8529 | 384 | 304 | 247 |
-| 3 | out | 105 | 158 | 11966 | 326 | 255 | 633 |
-| 3 | back | 112 | 147 | 8875 | 388 | 298 | 215 |
-| 4 | out | 105 | 158 | 11978 | 342 | 265 | 617 |
-| 4 | back | 116 | 140 | 8160 | 360 | 291 | 210 |
-| 5 | out | 105 | 158 | 12037 | 363 | 284 | 624 |
-| 5 | back | 114 | 143 | 8496 | 368 | 293 | 157 |
+| 1 | out | 107 | 155 | 12262 | 350 | 278 | 638 |
+| 1 | back | 117 | 139 | 8556 | 387 | 309 | 185 |
+| 2 | out | 107 | 155 | 12223 | 328 | 259 | 639 |
+| 2 | back | 115 | 143 | 8962 | 311 | 242 | 265 |
+| 3 | out | 107 | 155 | 12291 | 276 | 222 | 657 |
+| 3 | back | 114 | 144 | 9112 | 368 | 286 | 290 |
+| 4 | out | 107 | 155 | 12298 | 307 | 235 | 645 |
+| 4 | back | 113 | 145 | 9302 | 342 | 271 | 289 |
+| 5 | out | 107 | 155 | 12260 | 350 | 276 | 609 |
+| 5 | back | 116 | 140 | 8730 | 359 | 284 | 191 |
 
 | Also measured | Result |
 |---|---|
 | Damage and losses in these trips | none |
-| Wait over Nauvis between trips | 48 to 57 minutes in two runs: the magazines take that long, the tanks are full by then |
-| Ten minutes over Vulcanus, twice (tanks and magazines topped up by script) | no damage; 134 to 142 magazines used, 100 made |
+| Damage in five trips of the earlier floor (397 tiles) | 154 on the fifth way out, nothing lost: a hit now and then is normal |
+| Wait over Nauvis between trips | 46 to 62 minutes: the magazines take that long |
+| Earlier floor: ten minutes over Vulcanus, twice (tanks and magazines topped up by script) | no damage; 134 to 142 magazines used, 100 made |
 | Chunks over Nauvis, two collectors | about 3.0 metallic, 1.5 carbonic, 1.1 oxide a minute |
-| 25 flights in a row at full speed, spares in the hub (tanks and magazines topped up by script) | two hits, repaired with 4 repair packs, nothing lost |
+| Earlier floor: 25 flights in a row at full speed, spares in the hub (tanks and magazines topped up by script) | two hits, repaired with 4 repair packs, nothing lost |
 | The same without spares, turrets as here | a turret lost on flight 22, the ship wrecked on flight 24. **The spares are not optional** |
-| A turret, a collector, a belt and an inserter destroyed on purpose | all stood again, at full health, at the next look about two minutes of game time later |
+| Earlier floor: a turret, a collector, a belt and an inserter destroyed on purpose | all stood again, at full health, at the next look about two minutes of game time later |
 
 What did not work: four front turrets instead of six (lost on the first way back); ordinary inserters at the turrets or
 one at the hub (turrets ran dry at 150 km/s); an underground belt across empty space (it does not connect).
@@ -189,4 +194,4 @@ one at the hub (turrets ran dry at 150 km/s); an underground belt across empty s
 | Check | Command |
 |---|---|
 | Overlaps, foundation, inserters, belts, pipes, parts | `node --test rig/test/unit/ship-layout.test.ts` |
-| Five trips on a server of its own, 9 to 20 minutes | `FSWARM_LIVE=1 FSWARM_SHIP=1 node --test rig/test/live/ship-vulcanus.test.ts` |
+| Build from ghosts and five trips on a server of its own, 9 to 20 minutes | `FSWARM_LIVE=1 FSWARM_SHIP=1 node --test rig/test/live/ship-vulcanus.test.ts` |
