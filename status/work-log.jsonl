@@ -992,3 +992,4 @@
 {"at":"2026-12-23T04:49:11.641Z","item":"research-chain","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second round: research chain fixes"}
 {"at":"2026-12-23T04:49:14.079Z","item":"test-gate","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"bound the test queue: wait limit, slot expiry, empty run fails, signals end the child group"}
 {"at":"2026-12-23T04:49:19.082Z","item":"fight-still","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fix: unseen-damage rearm throw, idle far foe holds fight open, fight-zoom test assert"}
+{"at":"2026-12-23T04:51:07.367Z","item":"research-chain","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"pack availability no longer 10-min only; refused chains change nothing"}
