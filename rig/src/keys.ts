@@ -24,6 +24,7 @@ export const KEYS = {
   'blueprint-library': 'B',
   'shoot-enemy': 'Space', // the nearest enemy; C is shoot-selected (measured on 2.1.28)
   'focus-search': 'F', // with Left Ctrl
+  'brush-smaller': 'Keypad -', // the area a floor tile is laid on (measured on 2.1.28)
 } as const;
 
 export type Control = keyof typeof KEYS;

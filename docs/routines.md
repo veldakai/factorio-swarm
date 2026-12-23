@@ -22,6 +22,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `clear_nest` | 8 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together, or up to 4 spawners and 6 small worms, 10 together, with 20 turrets; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `launch_rocket` | 1 | working: a rocket from parts and starter pack to a platform in orbit, and cargo to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
+| `platform_build` | 1 | working: foundation, entities, direction and recipe as ghosts on a platform in remote view (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
@@ -818,6 +819,40 @@ missing, what the bag holds goes in, nothing is launched, and the reason names a
 
 A silo works with the plain tools too: `place` (its middle; a character on the 9 x 9 tiles steps off), `insert_into` (also exact
 counts), `take_from` (also cargo), `open_entity` and `read_opened` (`rocket`: parts, parts needed, stage; role `cargo`).
+
+## platform_build
+
+`platformBuild` (`rig/src/routines/platform-build.ts`, tool `platform_build`) places ghosts on an own space platform from the
+ground; the hub builds them from its stock. Plans for it: [rocket-and-platform](../playbooks/rocket-and-platform.md).
+
+| Input | Meaning |
+|---|---|
+| `platform` | its name; may be left out when there is one |
+| `entities` | `{name, x, y, direction?, recipe?, w?, h?}`; x, y in tiles from the hub's middle (y south). An entity: its middle. Foundation: the north-west tile of a w by h rectangle |
+| `dry_run` | only look; also what happens with no entities |
+
+Result: the foundation, what stands, open ghosts, the hub's stock, what is needed, `send` (item, count, rockets: one ton each,
+one item to a rocket) and `problems` (what cannot go where asked: then nothing is placed). The same plan again does only what
+is left.
+
+| Measured (2.1.28, 1280 x 720 window) | Fact |
+|---|---|
+| Open | map key, then the platform's row in the list of surfaces (top left, below the planets); the camera starts on the hub |
+| Screen | as in game view: a tile is 32 * zoom * density / pxPerPt points; one wheel notch is a factor 2^(1/3) |
+| Ghost in the hand | E opens "Set ghost cursor": search, click the result, confirm (the confirm shows once quality is researched). The search box keeps its words |
+| Floor | dragging paints tile ghosts; the brush starts 2 x 2 or wider, keypad minus makes it smaller |
+| Refused spot | a click leaves nothing (the cursor shows red) |
+| Direction | R turns the ghost in the hand, and with an empty hand the thing under the cursor. An inserter's direction is the side it takes from |
+| Recipe | click the ghost or the machine with an empty hand: the recipe picker opens |
+| Collector | 3 x 3, two rows on foundation and the row it faces over empty space, nothing beyond it |
+| Not allowed | what needs gravity (chests) |
+
+| Limit | Behaviour |
+|---|---|
+| Plan beyond about 40 tiles from the hub | refused: the camera is not panned |
+| Enemy within 20 tiles of the character, or its health drops | the call ends before the next step |
+| Any end, also a stop or an error | windows closed, ghost hand emptied, remote view left |
+| Removing or changing what is built, filters, logistic requests | not done |
 
 ## repair_area
 

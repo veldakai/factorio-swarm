@@ -33,6 +33,7 @@ import { lanesAt } from './routines/smelter.ts';
 import { readDamaged, readRoom } from './routines/repair-area.ts';
 import { readSpace } from './routines/arm.ts';
 import { readPart, readPlatforms } from './routines/launch-rocket.ts';
+import * as platformLook from './routines/platform-look.ts';
 
 export const CALL_MS = 10_000;
 const READ_MS = 30_000;
@@ -146,6 +147,12 @@ export const READS: SenseRead[] = [
   read('routines/repair-area.ts', 'readDamaged', (s) => readDamaged(hands(s), s.box)),
   read('routines/repair-area.ts', 'readRoom', (s) => readRoom(hands(s))),
   read('routines/arm.ts', 'readSpace', (s) => readSpace(hands(s), 'firearm-magazine')),
+  read('routines/platform-look.ts', 'readScreen', (s) => platformLook.readScreen(hands(s))),
+  read('routines/platform-look.ts', 'readSurfaceName', (s) => platformLook.readSurfaceName(hands(s), 1)),
+  read('routines/platform-look.ts', 'readSurface', (s) => platformLook.readSurface(hands(s))),
+  read('routines/platform-look.ts', 'readProtos', (s) => platformLook.readProtos(hands(s), ['space-platform-foundation', 'crusher'], 'none')),
+  read('routines/platform-look.ts', 'readCells', (s) => platformLook.readCells(hands(s), 'crusher', 'item')),
+  read('routines/platform-look.ts', 'readDanger', (s) => platformLook.readDanger(hands(s))),
   read('routines/launch-rocket.ts', 'readPlatforms', (s) => readPlatforms(hands(s))),
   read('routines/launch-rocket.ts', 'readPart', async (s) => {
     const r = await readPart(hands(s), 'rocket-part');

@@ -1,0 +1,138 @@
+// What platform_build reads: the own side's platforms, the platform shown in remote view (foundation, entities, ghosts, hub
+// inventory), prototype facts a tooltip shows, the order of the picker's search results, and whether the character is in a fight.
+// All read-only. The platform is read from P.surface only while the remote view is on it (docs/routines.md, platform_build).
+import * as senses from '../senses.ts';
+import { shownName, SHOWN_NAMES, WORDS_LUA } from '../shown-names.ts';
+import type { Player } from '../player.ts';
+import type { Pos } from '../senses.ts';
+
+type Hands = Pick<Player, 'bridge' | 'name'>;
+
+/** An entity or a ghost on the platform. dir: the game's direction (0 north, 4 east, 8 south, 12 west). */
+export type Thing = { name: string; ghost: boolean; x: number; y: number; dir: number; w: number; h: number; recipe?: string };
+export type Surface = { surface: string; hub: Pos | null; stock: Record<string, number>; tiles: [number, number][]; tileGhosts: [number, number][]; things: Thing[] };
+export type Screen = { surface: string; mode: number; zoom: number; opened: number; ghost: string | null; selected: string | null; tick: number };
+export type Proto = { name: string; w: number; h: number; item: string; tile: boolean; weight: number; refused: string | null; rotates: boolean; collector: boolean };
+
+const SURFACE_OF = `local P = game.get_player(A.player)
+for _, q in pairs(P.force.platforms) do if q.index == A.index and q.surface then return helpers.table_to_json{name = q.surface.name} end end
+return '{}'`;
+export async function readSurfaceName(h: Hands, index: number): Promise<string | null> {
+  return (await senses.query(h.bridge, SURFACE_OF, { player: h.name, index })).name ?? null;
+}
+
+const SCREEN = `local P = game.get_player(A.player)
+local g = P.cursor_ghost
+return helpers.table_to_json{surface = P.surface.name, mode = P.render_mode, zoom = P.zoom, opened = P.opened_gui_type, ghost = g and g.name.name or nil, selected = P.selected and P.selected.name or nil, tick = game.tick}`;
+export async function readScreen(h: Hands): Promise<Screen> {
+  const r = await senses.query(h.bridge, SCREEN, { player: h.name });
+  return { ...r, ghost: r.ghost ?? null, selected: r.selected ?? null };
+}
+
+const SURFACE = `local P = game.get_player(A.player)
+local s = P.surface
+if not s.platform or s.platform.force ~= P.force then return helpers.table_to_json{surface = s.name} end
+local o = {surface = s.name, stock = {}, tiles = {}, tileGhosts = {}, things = {}}
+local hub = s.platform.hub
+if hub then
+  o.hub = hub.position
+  for _, c in ipairs(hub.get_inventory(defines.inventory.hub_main).get_contents()) do o.stock[c.name] = (o.stock[c.name] or 0) + c.count end
+end
+for _, t in ipairs(s.find_tiles_filtered{name = 'space-platform-foundation'}) do o.tiles[#o.tiles+1] = {t.position.x, t.position.y} end
+for _, e in ipairs(s.find_entities_filtered{force = P.force}) do
+  if e.name == 'tile-ghost' then o.tileGhosts[#o.tileGhosts+1] = {math.floor(e.position.x), math.floor(e.position.y)}
+  elseif e.name == 'entity-ghost' or (e.prototype.items_to_place_this and e.type ~= 'character') or e.type == 'space-platform-hub' then
+    local ghost = e.name == 'entity-ghost'
+    local p = ghost and e.ghost_prototype or e.prototype
+    local turned = e.direction == 4 or e.direction == 12
+    local recipe
+    if (ghost and e.ghost_type or e.type) == 'assembling-machine' then local r = e.get_recipe() recipe = r and r.name or nil end
+    o.things[#o.things+1] = {name = ghost and e.ghost_name or e.name, ghost = ghost, x = e.position.x, y = e.position.y, dir = e.direction,
+      w = turned and p.tile_height or p.tile_width, h = turned and p.tile_width or p.tile_height, recipe = recipe}
+  end
+end
+return helpers.table_to_json(o)`;
+const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+export async function readSurface(h: Hands): Promise<Surface> {
+  const r = await senses.query(h.bridge, SURFACE, { player: h.name });
+  return { surface: r.surface, hub: r.hub ?? null, stock: Array.isArray(r.stock) ? {} : r.stock ?? {}, tiles: list(r.tiles), tileGhosts: list(r.tileGhosts), things: list(r.things) };
+}
+
+const PROTOS = `local P = game.get_player(A.player)
+local s
+for _, q in pairs(P.force.platforms) do if q.surface and q.surface.name == A.surface then s = q.surface end end
+local o = {}
+for _, n in ipairs(A.names) do
+  local tile = prototypes.tile[n]
+  local proto = not tile and prototypes.entity[n] or nil
+  local p = tile or proto
+  local it = p and p.items_to_place_this and p.items_to_place_this[1]
+  if it then
+    local refused
+    for _, c in ipairs((proto and proto.surface_conditions) or {}) do
+      local v = s and s.get_property(c.property)
+      if v and (v < c.min or v > c.max) then refused = c.property .. ' ' .. v .. ' on a platform, it needs ' .. (c.min == c.max and c.min or c.min .. ' or more') end
+    end
+    o[#o+1] = {name = n, w = tile and 1 or proto.tile_width, h = tile and 1 or proto.tile_height, item = it.name, tile = tile ~= nil, weight = prototypes.item[it.name].weight,
+      refused = refused, rotates = proto ~= nil and proto.supports_direction, collector = proto ~= nil and proto.type == 'asteroid-collector'}
+  end
+end
+return #o > 0 and helpers.table_to_json(o) or '[]'`;
+/** Facts of the named entities and tiles; a name the game cannot place is missing from the answer. */
+export async function readProtos(h: Hands, names: string[], surface: string): Promise<Map<string, Proto>> {
+  const r = list<Proto & { refused?: string }>(await senses.query(h.bridge, PROTOS, { player: h.name, names, surface }));
+  return new Map(r.map((p) => [p.name, { ...p, refused: p.refused ?? null }]));
+}
+
+/** The results a search of the ghost picker (kind item) or a machine's recipe picker (kind recipe) shows, in their order, with the tab. */
+export const CELLS = WORDS_LUA + `local P = game.get_player(A.player)
+local match, groups = {}, {}
+local function add(n, p, label)
+  groups[p.group.name] = p.group.order
+  if string.find(words(label), A.label, 1, true) then match[#match+1] = {n = n, g = p.group.name, go = p.group.order, sn = p.subgroup.name, so = p.subgroup.order, o = p.order} end
+end
+if A.kind == 'item' then
+  for n, p in pairs(prototypes.item) do if not p.hidden and (p.place_result or p.place_as_tile_result) then add(n, p, n) end end
+else
+  local m = prototypes.entity[A.machine]
+  for n, r in pairs(P.force.recipes) do
+    local p = prototypes.recipe[n]
+    if r.enabled and not r.hidden and m and m.crafting_categories then
+      for _, c in ipairs(p.categories) do if m.crafting_categories[c] then add(n, p, n) break end end
+    end
+  end
+end
+table.sort(match, function(x, y)
+  if x.go ~= y.go then return x.go < y.go end
+  if x.g ~= y.g then return x.g < y.g end
+  if x.so ~= y.so then return x.so < y.so end
+  if x.sn ~= y.sn then return x.sn < y.sn end
+  if x.o ~= y.o then return x.o < y.o end
+  return x.n < y.n
+end)
+local tab, names = nil, {}
+for _, m in ipairs(match) do if m.n == A.want then tab = m.g end end
+if not tab then return '{"names":[]}' end
+for _, m in ipairs(match) do if m.g == tab then names[#names+1] = m.n end end
+local rank = 0
+for g, go in pairs(groups) do if go < groups[tab] or (go == groups[tab] and g < tab) then rank = rank + 1 end end
+return helpers.table_to_json{names = names, tab = rank, first = match[1].g == tab}`;
+export type Cells = { names: string[]; tab: number; first: boolean };
+export async function readCells(h: Hands, want: string, kind: 'item' | 'recipe', machine = ''): Promise<Cells> {
+  const r = await senses.query(h.bridge, CELLS, { player: h.name, want, kind, machine, label: shownName(want), shown: SHOWN_NAMES });
+  return { names: list(r.names), tab: r.tab ?? 0, first: r.first !== false };
+}
+
+/** The character on the ground while the view is elsewhere: its health and the enemies close to it that the force sees now. */
+export const DANGER = `local P = game.get_player(A.player)
+local c, n = P.character, 0
+local s, o = P.physical_surface, P.physical_position
+for _, e in ipairs(s.find_entities_filtered{position = o, radius = A.tiles, force = 'enemy', type = {'unit', 'turret', 'spider-unit', 'segmented-unit'}}) do
+  if P.force.is_chunk_visible(s, {math.floor(e.position.x / 32), math.floor(e.position.y / 32)}) then n = n + 1 end
+end
+return helpers.table_to_json{health = c and c.health or nil, enemies = n}`;
+export type Danger = { health: number | null; enemies: number };
+export async function readDanger(h: Hands, tiles = 20): Promise<Danger> {
+  const r = await senses.query(h.bridge, DANGER, { player: h.name, tiles });
+  return { health: r.health ?? null, enemies: r.enemies ?? 0 };
+}
