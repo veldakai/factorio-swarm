@@ -193,7 +193,7 @@ replayed from recorded attacks, not tried in a game.
 
 | What is known | Who goes |
 |---|---|
-| A lone turret: known to the team, no turret within 25 tiles and nothing else of ours within 45 | Nobody; one line to the team, once, writes it off |
+| A lone turret: known to the team, no turret within 25 tiles and nothing else of ours within 45 | Nobody; one line to the team writes it off, not repeated for the place within 10 minutes |
 | Nothing that works within 25 tiles of the place or of any hit, nor within 45 of a turret there (only turrets, walls, belts, small poles, empty chests, furnaces not seen working for 30 minutes), and no human order | Nobody; one line per place; lost defences with nothing working within 25 tiles of them are not listed or rebuilt. A later hit on or beside something that works calls the nearest at once |
 | An outpost: something works there, under 8 such things and no power, lab or silo | The nearest and at most one helper, unless a character is hit, the answerer died or someone asked for help |
 | Strong place: 4 or more loaded turrets (looked at in the last 10 minutes), under 2 turrets and no machine destroyed | One agent without a `NOW` order. With nothing destroyed only one within 120 tiles, else nobody |

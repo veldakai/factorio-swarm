@@ -108,8 +108,10 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     stored = [];
     try {
       await within((async () => {
-        for (const a of now.alerts) if (now.tick - a.tick <= NEW_ALERT_TICKS) out.set(a, await t.board.answerAttack(t.agent, { ...a, stands: seenAnchors(memory).filter((p) => Math.hypot(p.x - a.x, p.y - a.y) <= LONE_TILES + TURRET_REACH_TILES) }, a.type, me));
-        stored = await t.board.attackCalls(t.agent, me, now.alerts.filter((a) => a.type === 'entity_under_attack'));
+        const fresh = now.alerts.filter((a) => now.tick - a.tick <= NEW_ALERT_TICKS), anchors = seenAnchors(memory);
+        const look = await t.board.attackLook(t.agent, fresh.map((a) => ({ ...a, stands: anchors.filter((p) => Math.hypot(p.x - a.x, p.y - a.y) <= LONE_TILES + TURRET_REACH_TILES) })), me, now.alerts.filter((a) => a.type === 'entity_under_attack'));
+        fresh.forEach((a, i) => out.set(a, look.verdicts[i]!));
+        stored = look.calls;
       })(), BOARD_WAIT_MS);
     } catch { /* no board this moment: as one alone */ }
     return out;

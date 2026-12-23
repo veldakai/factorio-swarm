@@ -124,7 +124,7 @@ test('alone on the board the line is the one of a player alone', () => withBoard
 }));
 
 test('a board that fails leaves the agent called, as one alone', async () => {
-  const board = { answering: async () => {}, answerAttack: async () => { throw new Error('lock'); } } as unknown as Board;
+  const board = { answering: async () => {}, attackLook: async () => { throw new Error('lock'); } } as unknown as Board;
   const w = attackWatch(async () => combat({ alerts: [alert(10_000)] }), new Memory(), () => 0, { board, agent: 'mira' });
   assert.match((await w.line())!, /or say who does/);
 });
@@ -215,7 +215,7 @@ test('during the fight tool the loop says on the board where the agent is and th
 
 test('a board that never answers does not hold up self-defence', () => withBoard(async (b) => {
   const never = () => new Promise<never>(() => {});
-  const stuck = Object.assign(Object.create(b) as Board, { standing: never, answerAttack: never, attackCalls: never });
+  const stuck = Object.assign(Object.create(b) as Board, { standing: never, attackLook: never });
   const enemy = { name: 'small-biter', kind: 'unit', count: 2, nearest: { x: 2, y: 0 }, distance: 2 };
   const model = new ScriptedModel([async () => { await sleep(500); return use('nothing'); }, say('done')]);
   const t0 = Date.now();
@@ -419,7 +419,7 @@ test('two large attacks at once: each agent is called to the nearer one', () => 
 
 test('a slow board: line() beside wake() waits for the same read and calls no quiet agent', async () => {
   let reads = 0;
-  const board = { answerAttack: async () => { await sleep(100); return { by: 'juno', call: false, others: true }; }, attackCalls: async () => [] } as unknown as Board;
+  const board = { attackLook: async () => { await sleep(100); return { verdicts: [{ by: 'juno', call: false, others: true }], calls: [] }; } } as unknown as Board;
   const w = attackWatch(async () => { reads++; return combat({ alerts: [alert(10_000)] }); }, new Memory(), () => 0, { board, agent: 'mira' });
   const [woke, line] = await Promise.all([w.wake(), w.line()]);
   assert.deepEqual([woke, reads], [false, 1]);
@@ -441,7 +441,7 @@ test('after an all-call or a won fight, a building destroyed later at the place 
 test('a newer all-call is told over an earlier mark at the place', () => withBoard(async (b, clock) => {
   const call = (id: string) => ({ alert: { x: 76, y: -12, type: HIT, name: 'wall', tick: 1 }, verdict: { by: 'juno', call: true, others: true, all: 'large' as const, id } });
   let id = 'first';
-  const board = { answerAttack: b.answerAttack.bind(b), attackCalls: async () => [call(id)] } as unknown as Board;
+  const board = { attackLook: async () => ({ verdicts: [], calls: [call(id)] }) } as unknown as Board;
   const w = attackWatch(async () => combat({}), new Memory(), () => (clock.t += 5000), { board, agent: 'mira' });
   assert.match((await w.line())!, /The attack is large/);
   assert.equal(await w.line(), undefined);
