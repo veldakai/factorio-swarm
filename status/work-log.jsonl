@@ -998,3 +998,8 @@
 {"at":"2026-12-23T05:04:42.765Z","item":"test-gate","phase":"accepted"}
 {"at":"2026-12-23T05:06:24.511Z","item":"launch-rocket","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fix review findings: stop after click, silo cargo, assembly wait, inserter wording, charter playbook, test RCON retry"}
 {"at":"2026-12-23T05:06:35.551Z","item":"fight-still","phase":"accepted"}
+{"at":"2026-12-23T05:10:08.895Z","item":"research-chain","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"third review of chain queueing ec7d483..2efdc24"}
+{"at":"2026-12-23T05:10:09.359Z","item":"turret-ammo","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"exchange turret ammo for better kind"}
+{"at":"2026-12-23T05:11:14.764Z","item":"path-out","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review walk_to way out past a pole"}
+{"at":"2026-12-23T05:11:15.099Z","item":"order-switch","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 584e524 order switching"}
+{"at":"2026-12-23T05:11:15.196Z","item":"boiler-looks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second round: simulate pole look and boiler claim"}

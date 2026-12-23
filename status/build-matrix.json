@@ -487,7 +487,7 @@
           "title": "Queue research chains, move to front, goal-led research job",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "pack availability no longer 10-min only; refused chains change nothing"
+          "note": "third review of chain queueing ec7d483..2efdc24"
         },
         {
           "id": "launch-rocket",
@@ -501,7 +501,7 @@
           "title": "Belt-fed boiler looks: rare, shared, on signs",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "power look at a pole replaces waiting 30 min for a silent run-out"
+          "note": "second round: simulate pole look and boiler claim"
         },
         {
           "id": "insert-exact",
@@ -515,14 +515,14 @@
           "title": "Orders: withdrawn, changed or new orders reach the running task at once",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "stop a running task when its order changes"
+          "note": "reviewing 584e524 order switching"
         },
         {
           "id": "path-out",
           "title": "walk_to finds the way out where the hands walked in",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reproducing walk-in/walk-out path failure"
+          "note": "review walk_to way out past a pole"
         },
         {
           "id": "attack-triage",
@@ -530,6 +530,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "review: stale turret looks, tidy errands, magazine fetch, assertions"
+        },
+        {
+          "id": "turret-ammo",
+          "title": "Turrets and the own gun move to piercing rounds",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "exchange turret ammo for better kind"
         }
       ]
     },
