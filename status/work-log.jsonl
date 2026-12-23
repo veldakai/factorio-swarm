@@ -1223,3 +1223,27 @@
 {"at":"2026-12-23T18:00:52.945Z","item":"nest-medium-3","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"clear_nest: step out of worm reach in time, unreachable spots, a wave during the assault"}
 {"at":"2026-12-23T18:01:29.881Z","item":"play-add-agent","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing add/remove agents by reload"}
 {"at":"2026-12-23T18:04:12.207Z","item":"safe-route-6","phase":"fix","agent":"builder","model":"claude-opus-5-6","note":"review fixes: turrets as refuge near a nest, 40 tiles measured to turrets, note on interrupted walk"}
+{"at":"2026-12-23T18:05:24.595Z","item":"play-add-agent-2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes to reload --agents"}
+{"at":"2026-12-23T18:05:58.965Z","item":"play-add-agent-2","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 8a1119ba with an own live play session"}
+{"at":"2026-12-23T18:09:05.353Z","item":"boiler-signs-2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"three upkeep findings built and committed (recorded late); waiting for review"}
+{"at":"2026-12-23T18:09:26.970Z","item":"boiler-signs-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing c8b285f0"}
+{"at":"2026-12-23T18:13:56.656Z","item":"team-zones","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 6ab44352: gaps, orders, joins, cost, merge"}
+{"at":"2026-12-23T18:14:34.482Z","item":"play-add-agent-3","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review findings: keep a failed client that would not stop; doc claim"}
+{"at":"2026-12-23T18:18:31.450Z","item":"ship-lab","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"building the Vulcanus ship on a lab server and flying it five round trips"}
+{"at":"2026-12-23T18:19:04.322Z","item":"nest-medium-3","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of 99c64b31: end of the assault, meetWave, live nest runs"}
+{"at":"2026-12-23T18:19:11.952Z","item":"safe-route-6","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of c0cc7797: refuge turrets near a nest, fake world comparison with main"}
+{"at":"2026-12-23T18:19:35.184Z","item":"small-frictions","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"four small frictions from play review"}
+{"at":"2026-12-23T18:22:11.684Z","item":"rocket-modules","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fix built and live tested on branch rocket-modules, not landed (recorded late)"}
+{"at":"2026-12-23T18:22:42.151Z","item":"rocket-modules","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 3ebfcbfb"}
+{"at":"2026-12-23T18:22:53.807Z","item":"mixed-cargo","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"launch_rocket: a list of cargo kinds in one rocket"}
+{"at":"2026-12-23T18:22:55.988Z","item":"platform-upgrade","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 254f9d38"}
+{"at":"2026-12-23T18:23:01.367Z","item":"small-frictions","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing four small frictions"}
+{"at":"2026-12-23T18:25:46.189Z","item":"pad-request","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing pad_request tool"}
+{"at":"2026-12-23T18:26:33.437Z","item":"small-frictions-2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"three review fixes: walk retry, craft seconds, pod grace"}
+{"at":"2026-12-23T18:29:46.504Z","item":"platform-upgrade-2","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: three platform_build refusals"}
+{"at":"2026-12-23T18:30:03.211Z","item":"team-zones-2","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"fixing review findings: overdue places, large attacks, assignment, zone off"}
+{"at":"2026-12-23T18:31:06.280Z","item":"safe-route-7","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"live observation of the far fight, doc row"}
+{"at":"2026-12-23T18:32:07.495Z","item":"pad-request-2","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"combining evening-2 with pad-request and its review fixes"}
+{"at":"2026-12-23T18:34:51.423Z","item":"boiler-signs-3","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: failed pole read, one hourly boiler walk"}
+{"at":"2026-12-23T18:35:28.771Z","item":"boiler-signs-3","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 294c17ac"}
+{"at":"2026-12-23T18:36:00.686Z","item":"platform-go","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"finding out what the hub window offers for the schedule, then the platform_go tool"}

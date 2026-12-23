@@ -934,35 +934,133 @@
           "title": "pad_request: standing logistic request on a cargo landing pad, platforms deliver by themselves",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "finding out what the landing pad window offers, then the pad_request tool"
+          "note": "reviewing pad_request tool"
         },
         {
           "id": "team-zones",
           "title": "Each agent defends its own area of a wide base (team zones)",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "zones on the board: alarms and rebuild work go to the area's agent first"
+          "note": "reviewing 6ab44352: gaps, orders, joins, cost, merge"
         },
         {
           "id": "platform-upgrade",
           "title": "platform_build upgrades machines, orders modules and removes things",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "measuring upgrade, modules and removal in the remote view"
+          "note": "reviewing 254f9d38"
         },
         {
           "id": "nest-medium-3",
           "title": "clear_nest: out of worm reach in time, unreachable spots, a wave during the assault",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "clear_nest: step out of worm reach in time, unreachable spots, a wave during the assault"
+          "note": "review of 99c64b31: end of the assault, meetWave, live nest runs"
         },
         {
           "id": "safe-route-6",
           "title": "Far fights: turret refuge past a nest, interrupted walk keeps its note",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review fixes: turrets as refuge near a nest, 40 tiles measured to turrets, note on interrupted walk"
+          "note": "review of c0cc7797: refuge turrets near a nest, fake world comparison with main"
+        },
+        {
+          "id": "play-add-agent-2",
+          "title": "play reload --agents: review fixes",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing 8a1119ba with an own live play session"
+        },
+        {
+          "id": "boiler-signs-2",
+          "title": "No walks across the base to boilers that are fine",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing c8b285f0"
+        },
+        {
+          "id": "play-add-agent-3",
+          "title": "play reload: keep a client that would not stop",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review findings: keep a failed client that would not stop; doc claim"
+        },
+        {
+          "id": "ship-lab",
+          "title": "Lab-proven platform layout that flies Nauvis to Vulcanus and back by itself",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "building the Vulcanus ship on a lab server and flying it five round trips"
+        },
+        {
+          "id": "small-frictions",
+          "title": "Four small play frictions: crafting waits, rebuild timeout cause, take_from contents, orbital drop slots",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing four small frictions"
+        },
+        {
+          "id": "rocket-modules",
+          "title": "launch_rocket loads modules as cargo",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review of 3ebfcbfb"
+        },
+        {
+          "id": "mixed-cargo",
+          "title": "launch_rocket takes several kinds of items in one rocket",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "launch_rocket: a list of cargo kinds in one rocket"
+        },
+        {
+          "id": "small-frictions-2",
+          "title": "Review fixes of small play frictions",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "three review fixes: walk retry, craft seconds, pod grace"
+        },
+        {
+          "id": "platform-upgrade-2",
+          "title": "platform_build review fixes",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review fixes: three platform_build refusals"
+        },
+        {
+          "id": "team-zones-2",
+          "title": "Zones: overdue places call others, best assignment, zone off for a removed agent",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "fixing review findings: overdue places, large attacks, assignment, zone off"
+        },
+        {
+          "id": "safe-route-7",
+          "title": "Observe the far fight live and fix the step-back doc row",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "live observation of the far fight, doc row"
+        },
+        {
+          "id": "pad-request-2",
+          "title": "Landing pad requests: review fixes and combined branch",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "combining evening-2 with pad-request and its review fixes"
+        },
+        {
+          "id": "boiler-signs-3",
+          "title": "Boiler looks: a failed pole read is no health, one hourly walk per team",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review of 294c17ac"
+        },
+        {
+          "id": "platform-go",
+          "title": "platform_go: an agent gives a space platform its flight plan, checks it and lets it depart",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "finding out what the hub window offers for the schedule, then the platform_go tool"
         }
       ]
     },
