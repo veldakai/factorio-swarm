@@ -6,7 +6,7 @@ import { readThreats } from '../../rig/src/threats.ts';
 import { gearHandsOf, shortOf, ARMOR } from '../../rig/src/routines/gear-up.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { Player } from '../../rig/src/player.ts';
-import { clearNest, bring, inSight, noteSight, sightAge, mediumSeen, LIMIT_KIT, OLD_SIGHT_MS, ROUND, lacking, linkedBase, mergeNests, readScreen, tooBig, tooStrong, biters, CLEAR_NEST, PIERCING, MEDIUM_SPAWNERS, MEDIUM_SMALL, MEDIUM_WORMS, MEDIUM_NEST, MEDIUM_TURRETS, MEDIUM_AMMO, MEDIUM_PIERCING, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, HOME_MAX_MS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
+import { clearNest, bring, inSight, noteSight, sightAge, mediumSeen, instead, LIMIT_KIT, OLD_SIGHT_MS, ROUND, lacking, linkedBase, mergeNests, readScreen, tooBig, tooStrong, biters, CLEAR_NEST, PIERCING, MEDIUM_SPAWNERS, MEDIUM_SMALL, MEDIUM_WORMS, MEDIUM_NEST, MEDIUM_TURRETS, MEDIUM_AMMO, MEDIUM_PIERCING, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, HOME_MAX_MS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
 import { LINK_TILES } from '../../rig/src/threats.ts';
 import { dropNests, recallNests } from './threats-tool.ts';
 import { keepKinds } from './losses-nests.ts';
@@ -155,8 +155,8 @@ export const nestTool = (interrupted?: () => Promise<boolean>, note?: (line: str
           ok: true, dry_run: true, spawners, worms, ...(old ? { sight: old } : {}), distance: Math.round(Math.hypot(c.position.x - target.x, c.position.y - target.y)),
           biters_seen: seen, way: crowd ? 'thinned first: they are drawn back to turrets before the assault' : `direct (counted again from the edge of sight; above ${CROWD_MEASURED} they are thinned first)`,
           bring: mediums ? { ...want, piercing: Math.max(want.piercing ?? 0, MEDIUM_PIERCING) } : want, lacking: lack, ...(tip ?? armour ? { armour: tip ?? armour } : {}),
-          advice: big ? `do not: ${big}` : old ? `${lack.length ? 'get what is lacking first' : 'go: it is counted again on the way'}. The parts are for the biggest nest this takes, as the sight of it is old; to know what it needs now, go to 50 tiles from it and call dry_run again`
-            : lack.length ? 'get what is lacking first' : 'go: it is counted again on the way, and worm sizes are checked on arrival',
+          advice: big ? `do not: ${big}` : old ? `${lack.length ? `get what is lacking first${instead(lack)}` : 'go: it is counted again on the way'}. The parts are for the biggest nest this takes, as the sight of it is old; to know what it needs now, go to 50 tiles from it and call dry_run again`
+            : lack.length ? `get what is lacking first${instead(lack)}` : 'go: it is counted again on the way, and worm sizes are checked on arrival',
         };
       } catch (e) { return { ok: false, reason: (e as Error).message }; }
     }

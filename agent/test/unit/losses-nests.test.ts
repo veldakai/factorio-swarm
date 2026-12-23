@@ -9,7 +9,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { Board, type LossBook } from '../../src/board.ts';
 import { boardTools } from '../../src/board-tools.ts';
 import { claimGroup, isHeldBack, lossTracker, noteLosses, planOf, QUIET_MS, unknownLine, type Loss } from '../../src/losses.ts';
-import { AGAIN_MS, BEYOND_TILES, CALM_MS, clearRun, COVER_TILES, feeding, goClear, judgePlaces, keepKinds, keepOff, NEEDED_TILES, nestTeam, newlyLeft, noteFeeds, SCREEN_TICKS, SPAWNER_TILES, TeamNests, useNests, type Marked, type Nest } from '../../src/losses-nests.ts';
+import { AGAIN_MS, BEYOND_TILES, CALM_MS, clearRun, COVER_TILES, feeding, goClear, judgePlaces, keepKinds, keepOff, NEEDED_TILES, nestTeam, newlyLeft, noClearing, sortOut, noteFeeds, SCREEN_TICKS, SPAWNER_TILES, TeamNests, useNests, type Marked, type Nest } from '../../src/losses-nests.ts';
 import { buildGhostsTool, ghostsLine } from '../../src/ghosts-tool.ts';
 import { ghostSweep } from '../../src/ghost-sweep.ts';
 import { lineMender } from '../../src/losses-line.ts';
@@ -709,16 +709,39 @@ test('third round, 4: the gap job with 700 ghosts holds the board lock for less 
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("a kind a teammate saw later than this agent's own last sight stays; one from after now is another game's", async () => {
+  const s = setup([]), memory = new Memory(), mine = {};
+  useNests(memory, s.board, 'kit');
+  new TeamNests(s.dir).addKinds({ 'medium-spitter': 1000 }, 1000);
+  noteKinds(mine, { tick: 500, surface: 'nauvis', enemies: [{ name: 'small-biter', kind: 'unit', count: 1, nearest: { x: 9, y: 9 }, distance: 9 }] });
+  await keepKinds(memory, mine, async () => 1200);
+  assert.deepEqual(new TeamNests(s.dir).kinds(), { 'medium-spitter': 1000, 'small-biter': 500 });
+  assert.deepEqual(seenKinds(mine, 'nauvis').sort(), ['medium-spitter', 'small-biter']);
+  assert.equal(noClearing(memory, 1000), true, 'exactly at the tick it was seen');
+  assert.equal(noClearing(memory, 999), false);
+  s.end();
+});
+
+test('once clear_nest refuses every nest the next step does not name it', () => {
+  const place = (noClear: boolean) => {
+    const b = book([loss('gun-turret', 20, -100)]);
+    return sortOut(b, 'kit', b.list as Marked[], NORTH, undefined, noClear).left!;
+  };
+  assert.match(place(false), /Next step: clear_nest with/);
+  assert.match(place(true), /Next step: move gun turrets forward/);
+  assert.doesNotMatch(place(true), /clear_nest/);
+});
+
 test('the kinds of enemies seen are kept with the nests of the surface and known again after a restart; a file without them reads as before', async () => {
   const s = setup([]), file = path.join(s.dir, 'nests.json');
   fs.writeFileSync(file, JSON.stringify({ tick: 10, nests: NORTH, gone: [] })); // as the version before wrote it
   const memory = new Memory(), first = {};
   useNests(memory, s.board, 'kit');
   noteKinds(first, { tick: 100, surface: 'nauvis', enemies: [{ name: 'medium-spitter', kind: 'unit', count: 1, nearest: { x: 9, y: 9 }, distance: 9 }] });
-  await keepKinds(memory, first);
+  await keepKinds(memory, first, async () => 100);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { tick: 10, nests: NORTH, gone: [], kinds: { 'medium-spitter': 100 } });
   const restarted = {};
-  await keepKinds(memory, restarted);
+  await keepKinds(memory, restarted, async () => 150);
   assert.deepEqual(seenKinds(restarted, 'nauvis'), ['medium-spitter']);
   new TeamNests(s.dir).add(looked([NORTH[0]!]), 200);
   assert.deepEqual(new TeamNests(s.dir).kinds(), { 'medium-spitter': 100 }, 'a look keeps them');

@@ -222,14 +222,18 @@ for _, e in ipairs(surf.find_entities_filtered{area = area, type = 'fire'}) do
 end
 return helpers.table_to_json(out)`;
 
-/** Once one of these was seen, a trip starts only with MEDIUM_PIERCING piercing rounds. */
+/** The kinds among these that make clear_nest refuse every nest. */
+export const tooStrongKinds = (names: string[]): string[] => names.filter((name) => TOO_STRONG.test(name)).sort();
+/** Said after a refusal for missing rounds: what to do now. */
+export const instead = (lack: string[]): string => (lack.some((l) => /magazine/.test(l)) ? `. Until you have them leave this nest: hold the side that faces it with loaded gun turrets and have the rounds made or fetched (playbook defence)` : '');
+/** Once one of these was seen, a trip starts only with MEDIUM_PIERCING piercing rounds: a rule of this routine, not a measured figure. */
 const MEDIUMS = /^(medium|big|behemoth)-(biter|spitter)$/;
 export const mediumSeen = (owner: object, surface?: string): boolean => seenKinds(owner, surface).some((name) => MEDIUMS.test(name));
 
 /** Why no nest is gone at any more, once such an enemy was seen: the kinds do not get weaker again. */
 export function tooStrong(owner: object, surface?: string): string | undefined {
-  const seen = seenKinds(owner, surface).filter((name) => TOO_STRONG.test(name)).sort();
-  return seen.length ? `too strong: ${seen.join(' and ')} seen on this map, and turret creep dies to them at any nest. Instead hold the base: blocks of 12 to 16 gun-turret with ${PIERCING} on the sides the waves come from, flamethrower turrets among them, and damage research; for the nest itself, a tank is what clears it (a small one, with 20 gun turrets beside it), on foot nearly nothing does` : undefined;
+  const seen = tooStrongKinds(seenKinds(owner, surface));
+  return seen.length ? `too strong: ${seen.join(' and ')} seen on this map, and turret creep dies to them at any nest. Instead hold the base: blocks of 12 to 16 gun-turret with ${PIERCING} on the sides the waves come from, flamethrower turrets among them, and damage research; for the nest itself, a tank is what clears it (a small one, with 20 gun turrets beside it, in every lab run; on foot only some runs did)` : undefined;
 }
 
 /** When each nest was last in sight (wall clock), per client; lost on a restart. */
@@ -1327,7 +1331,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     if (big) return more ? `broke off: ${more}${big}` : big;
     if (hasMedium(nests)) medium = large = true; else if (!open) return undefined;
     const lack = armed ? lackingNow(armed) : [];
-    return lack.length ? `broke off: ${more}${hasMedium(nests) ? 'a medium-worm-turret there and ' : ''}you lack: ${lack.join('; ')}` : undefined;
+    return lack.length ? `broke off: ${more}${hasMedium(nests) ? 'a medium-worm-turret there and ' : ''}you lack: ${lack.join('; ')}${instead(lack)}` : undefined;
   };
   const lackingNow = (a: NonNullable<typeof armed>) => lacking(a.c, a.brought, nests, !!o.again, a.carried, false, a.piercing, false, a.mediums).map((l) => (/^armour worn|-armor worn/.test(l) && o.armourTip ? `${l}: ${o.armourTip}` : l.includes(PIERCING) && o.piercingFrom ? `${l}: ${o.piercingFrom}` : l));
   const TIME_OVER = 'broke off: the time is over; call clear_nest again to go on with what is left';
@@ -1403,7 +1407,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     medium = forMedium(nests);
     if (foe) reason = `not started: ${foe}`;
     else if (big) reason = big;
-    else if (lack.length) reason = `not started, you lack: ${lack.join('; ')}`;
+    else if (lack.length) reason = `not started, you lack: ${lack.join('; ')}${instead(lack)}`;
     else {
       await lookPower(c);
       for (let i = 0; i < 2 && c.selectedSlot !== c.loadedSlot && !(c.gun && c.magazines); i++) { await h.tap('Tab'); await sleep(200); c = await look(); }

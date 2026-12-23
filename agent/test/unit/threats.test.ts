@@ -133,6 +133,8 @@ test('once clear_nest refuses every nest, look_threats does not advise clearing 
   const f = fake(), bridge = (f.hands.looks as unknown as { p: { bridge: object } }).p.bridge;
   const small = threatLines(assess(read, origin), 320);
   assert.equal(noCircle(small, bridge), small);
+  noteKinds(bridge, { tick: 1, surface: 'nauvis', enemies: [{ name: 'medium-biter', kind: 'unit', count: 1, nearest: origin, distance: 9 }] });
+  assert.match(noCircle(small, bridge).join('\n'), /near enough to clear: turret creep with 4 or more turrets, 400 piercing-rounds-magazine \(medium biters or spitters were seen on this map\)/);
   noteKinds(bridge, { tick: 1, surface: 'nauvis', enemies: [{ name: 'medium-spitter', kind: 'unit', count: 1, nearest: origin, distance: 9 }] });
   const lines = noCircle(small, bridge).join('\n');
   assert.doesNotMatch(lines, /near enough to clear/);

@@ -51,7 +51,7 @@ lines of 7 were overrun.
 Only while the biters are small: once a big biter, a medium spitter or a big spitter has been seen it refuses every nest, and at
 the first sight of one it turns back. Do not go in another way then: hold the base with the blocks above, piercing rounds,
 flamethrower turrets and damage research. For the nest itself a tank is what clears it (small ones, with 20 gun turrets:
-[nests](../docs/nests.md)); on foot nearly nothing does.
+[nests](../docs/nests.md)); on foot only some lab runs did, and large nests are not solved.
 
 | Nest, counted whole | Bring (all with a submachine gun but the first) |
 | --- | --- |
@@ -60,7 +60,8 @@ flamethrower turrets and damage research. For the nest itself a tank is what cle
 | up to 4 spawners and 6 small worms, 10 together | 20 turrets, 1100 magazines |
 | up to 5 spawners, 4 small and 2 medium worms, 11 together | 20 turrets, 900 magazines (400 of them piercing), heavy armour |
 
-Once medium biters or spitters were seen, no trip starts without 400 piercing-rounds-magazine in the bag or gun.
+Once medium biters or spitters were seen, no trip starts without 400 piercing-rounds-magazine in the bag or gun (a rule, not a measured
+figure). Without them, leave the nest and hold that side with loaded turrets.
 Carry piercing rounds on the way there too: turrets with plain magazines hardly hurt a big biter.
 Bigger ones and any big worm: not at all. Whole means the nests within 40 tiles of the place and all linked by gaps of up to 40:
 aiming at a big base's edge does not make it small. A nest that keeps attacking the base is worth clearing: the attacks stop with it.

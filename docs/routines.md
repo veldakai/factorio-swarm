@@ -703,7 +703,7 @@ biter, or a medium, big or behemoth spitter among them:
 
 | When | What it does |
 | --- | --- |
-| Medium biters or spitters seen | every trip needs 400 `piercing-rounds-magazine` in bag or gun at the start; the refusal names the number and a chest the agent saw them in |
+| Medium biters or spitters seen | every trip needs 400 `piercing-rounds-magazine` in bag or gun at the start; the refusal names the number, a chest the agent saw them in and what to do meanwhile. The 400 is a rule, not a measurement |
 | Kept over a restart | the kinds seen, in the team's `nests.json` of that surface |
 | `dry_run` | `advice`: `do not: too strong: medium-spitter seen on this map, ...` and what helps instead |
 | At the start | `not started: too strong: ...`, no step is taken |

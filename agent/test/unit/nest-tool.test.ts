@@ -67,7 +67,7 @@ test('dry run: aiming at the edge of a base counts all of it, and a medium worm 
   assert.deepEqual([r.spawners, r.worms], [6, 0]);
   assert.match(r.advice, /do not: too big: 6 spawners/);
   const m = await dry(hands([{ x: 30, y: 0, worm: true }], [{ x: 30, y: 0, worm: true, name: 'medium-worm-turret' }]), 30);
-  assert.deepEqual([m.worms, m.bring.piercing, m.advice, m.lacking.some((l: string) => /piercing-rounds-magazine/.test(l))], [1, 400, 'get what is lacking first', true]);
+  assert.deepEqual([m.worms, m.bring.piercing, m.advice, m.lacking.some((l: string) => /piercing-rounds-magazine/.test(l))], [1, 400, 'get what is lacking first. Until you have them leave this nest: hold the side that faces it with loaded gun turrets and have the rounds made or fetched (playbook defence)', true]);
 });
 
 test('after a call that began and broke off, the next one there asks for less', async () => {
@@ -112,7 +112,7 @@ test('without armour and with 2 spawners it refuses, dry or not, and names the a
   const nests = [30, 36].map((x) => ({ x, y: 0, worm: false }));
   const inventory = [{ name: 'copper-plate', count: 100 }, { name: 'steel-plate', count: 40 }];
   const d = await dry(hands(nests, [], [], { armour: null, inventory }), 30);
-  assert.deepEqual([d.lacking, d.advice], [['armour worn (you wear none, and it has 2 spawners)'], 'get what is lacking first']);
+  assert.deepEqual([d.lacking, d.advice], [['armour worn (you wear none, and it has 2 spawners)'], 'get what is lacking first. Until you have them leave this nest: hold the side that faces it with loaded gun turrets and have the rounds made or fetched (playbook defence)']);
   assert.match(d.armour, /^heavy-armor can be made now from 100 copper-plate and 50 steel-plate \(the bag lacks 10 steel-plate\): call gear_up; light-armor \(40 iron-plate\) is enough where no medium worm stands: craft it and put it on$/);
   for (const [heavy, said] of [[true, /not started, you lack: armour worn .*2 spawners\): heavy-armor can be made now from 100 copper-plate and 50 steel-plate/], [false, /light-armor can be made now from 40 iron-plate \(the bag lacks 40 iron-plate\): craft it and put it on \(heavy-armor is not researched\)/]] as const) {
     const h = hands(nests, nests.map((n) => ({ ...n, name: 'biter-spawner' })), [], { armour: null, heavy, inventory });
@@ -152,7 +152,7 @@ test('dry run: a big biter, a medium or a big spitter on screen is named and the
   assert.match((await nestTool().run(h, { x: 30, y: 0, max_seconds: 240, dry_run: false }) as any).reason, /^not started: too strong: medium-spitter/);
   enemies.push({ name: 'medium-biter', kind: 'unit', count: 2, nearest: { x: 30, y: 0 }, distance: 30 });
   const other = await dry(hands([{ x: 30, y: 0, worm: false }], [], [], { enemies }), 30); // another client has seen no spitter
-  assert.deepEqual([other.advice, other.bring.piercing], ['get what is lacking first', 400]);
+  assert.deepEqual([other.advice, other.bring.piercing], ['get what is lacking first. Until you have them leave this nest: hold the side that faces it with loaded gun turrets and have the rounds made or fetched (playbook defence)', 400]);
 });
 
 test('dry run: medium biters seen ask for 400 piercing rounds and name a chest the agent saw them in; at 400 it goes', async () => {

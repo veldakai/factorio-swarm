@@ -1467,6 +1467,7 @@ test('once medium biters were seen a nest is not started without 400 piercing ro
   noteKinds(w.h.bridge, combat({ enemies: foes('medium-biter', 50, w.me) }));
   const r = await w.run({ piercingFrom: 'you saw 800 in the iron-chest at 5, 6' });
   assert.match(r.reason, /^not started, you lack: .*400 more piercing-rounds-magazine \(you carry 0, need 400: medium biters or spitters were seen on this map\): you saw 800 in the iron-chest at 5, 6/);
+  assert.match(r.reason, /Until you have them leave this nest: hold the side that faces it with loaded gun turrets/);
   assert.deepEqual([w.placed.length, w.walks.length], [0, 0]);
 });
 

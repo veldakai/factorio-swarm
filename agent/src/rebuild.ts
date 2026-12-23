@@ -5,7 +5,7 @@ import type { Combat } from '../../rig/src/combat.ts';
 import type { Board, LossBook } from './board.ts';
 import { chestsWith, teamChests } from './chests.ts';
 import { planHands } from './hands-guard.ts';
-import { goClear, sortGhosts, sortOut, TeamNests, type Marked } from './losses-nests.ts';
+import { goClear, noClearing, sortGhosts, sortOut, TeamNests, type Marked } from './losses-nests.ts';
 import { hold, isHeldBack, isListed, noteRefusals, planOf, release, revive, unknownLine, type Loss } from './losses.ts';
 import type { Hands, Tool, ToolResult } from './tools.ts';
 
@@ -95,7 +95,7 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
         const asked = here.filter((l) => !held.includes(l));
         if (!asked.length) return held.length ? heldLine(held, book.now) : NONE;
         // what lies at a nest and the like is not built, said with the reason and the next step (losses-nests.ts)
-        const { go: mine, left } = sortOut(book, agent, asked, nests, combat.position);
+        const { go: mine, left } = sortOut(book, agent, asked, nests, combat.position, noClearing(h.looks.memory, combat.tick));
         if (!mine.length) return left!;
         left_alone = left;
         const hot = underAttack(combat, mine, book.now);

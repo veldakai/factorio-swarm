@@ -8,9 +8,9 @@ import path from 'node:path';
 import type { Memory } from '../../rig/src/memory.ts';
 import { HOME, surfaceFile } from '../../rig/src/place.ts';
 import { kindTicks, seedKinds } from '../../rig/src/refuge.ts';
-import { wormRange } from '../../rig/src/routines/clear-nest.ts';
+import { tooStrongKinds, wormRange } from '../../rig/src/routines/clear-nest.ts';
 import { planRoute } from '../../rig/src/safe-route.ts';
-import type { Pos } from '../../rig/src/senses.ts';
+import { tick as gameTick, type Pos } from '../../rig/src/senses.ts';
 import { MAX_NESTS } from '../../rig/src/threats.ts';
 import type { Board, LossBook } from './board.ts';
 import { FOES_KIND } from './death.ts';
@@ -72,8 +72,8 @@ export class TeamNests {
   list(): Nest[] { return this.read().nests; }
   /** The kinds seen; one from a later tick than now is another game's. */
   kinds(now = Infinity): Record<string, number> { return Object.fromEntries(Object.entries(this.read().kinds ?? {}).filter(([, t]) => t <= now)); }
-  addKinds(seen: Record<string, number>): void {
-    const s = this.read(), now = Math.max(0, ...Object.values(seen));
+  addKinds(seen: Record<string, number>, now: number): void {
+    const s = this.read();
     const kinds = { ...this.kinds(now) };
     for (const [name, tick] of Object.entries(seen)) kinds[name] ??= tick;
     if (JSON.stringify(kinds) !== JSON.stringify(s.kinds ?? {})) this.write({ ...s, kinds });
@@ -113,14 +113,20 @@ export class TeamNests {
  * The kinds of enemies seen go both ways between the client's memory, lost at a restart, and the team's file: what is kept there is
  * known again, what is new on screen is written under the board's lock.
  */
-export async function keepKinds(memory: Memory, bridge: object): Promise<void> {
+export async function keepKinds(memory: Memory, bridge: object, tickNow = () => gameTick(bridge as Parameters<typeof gameTick>[0])): Promise<void> {
   const team = nestTeam(memory);
   if (!team) return;
   const nests = new TeamNests(team.board.dir, team.board.surface), surface = team.board.surface ?? HOME;
-  const mine = kindTicks(bridge, surface), now = Object.keys(mine).length ? Math.max(...Object.values(mine)) : Infinity;
+  const now = await tickNow(), mine = kindTicks(bridge, surface);
   const kept = nests.kinds(now);
   seedKinds(bridge, surface, kept);
-  if (Object.keys(mine).some((name) => !(name in kept))) await team.board.losses(team.agent, () => nests.addKinds(mine));
+  if (Object.keys(mine).some((name) => !(name in kept))) await team.board.losses(team.agent, () => nests.addKinds(mine, now));
+}
+
+/** The team has seen a kind that makes clear_nest refuse every nest: it is not advised then. */
+export function noClearing(memory: Memory, tick: number): boolean {
+  const team = nestTeam(memory);
+  return !!team && tooStrongKinds(Object.keys(new TeamNests(team.board.dir, team.board.surface).kinds(tick))).length > 0;
 }
 
 /** Every nest and worm this agent or its team knows of: the team's list, the agent's own looks and the worms it has had on screen. */
@@ -400,17 +406,19 @@ export function newlyLeft(book: LossBook): string[] {
   return [...fresh.values()].map((of) => [true, false].flatMap((needed) => { const some = of.filter((l) => nestNeeds(l) === needed); return some.length ? [text(some[0]!.leave!, some)] : []; }).join(' '));
 }
 
-const NEXT: Record<Leave['why'], (l: Leave) => string> = {
-  nest: (l) => l.needed ? 'something of ours works there, so put a loaded gun turret beside the last ones that stand, then rebuild from there' : `clear_nest with x ${Math.round(l.x)}, y ${Math.round(l.y)}, dry_run true says what the nest takes; or move gun turrets forward from the last loaded ones, a few tiles at a time`,
-  way: (l) => `clear_nest with x ${Math.round(l.x)}, y ${Math.round(l.y)}, dry_run true says what the nest takes; or leave it to an agent on the other side`,
-  again: () => 'find where the attacks come from (look_threats, then clear_nest with dry_run true), or build a group of loaded turrets nearer the base instead of this one',
+const asks = (l: Leave) => `clear_nest with x ${Math.round(l.x)}, y ${Math.round(l.y)}, dry_run true says what the nest takes; or `;
+/** `noClear`: clear_nest refuses every nest now, so it is not named. */
+const NEXT: Record<Leave['why'], (l: Leave, noClear?: boolean) => string> = {
+  nest: (l, noClear) => l.needed ? 'something of ours works there, so put a loaded gun turret beside the last ones that stand, then rebuild from there' : `${noClear ? '' : asks(l)}move gun turrets forward from the last loaded ones, a few tiles at a time`,
+  way: (l, noClear) => noClear ? 'leave it and go on with other work' : `${asks(l)}leave it to an agent on the other side`,
+  again: (_, noClear) => `${noClear ? '' : 'find where the attacks come from (look_threats, then clear_nest with dry_run true), or '}build a group of loaded turrets nearer the base instead of this one`,
   far: () => 'go on with your own work; if the place is needed, ask the lead on the board for an order',
 };
 /**
  * A rebuild_losses call: what may be built now, and the reason for the rest. The whole reason with the next step is given once to an agent,
  * after that one short line. The second call builds only where an order names the place or a machine of ours works there.
  */
-export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: Nest[], from?: Pos): { go: Loss[]; left?: string } {
+export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: Nest[], from?: Pos, noClear = false): { go: Loss[]; left?: string } {
   judgePlaces(book, nests);
   const open = asked.filter((l) => !barred(book, agent, l));
   if (from && open.length) wayBarred(book, open, from, nests);
@@ -421,7 +429,7 @@ export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: N
   for (const o of no) o.leave!.refused = [...new Set([...(o.leave!.refused ?? []), agent])];
   const head = `${l.name} at ${l.x}, ${l.y}${no.length > 1 ? ` and ${no.length - 1} more` : ''} left alone: ${leave.what}`;
   return { go: asked.filter((o) => !no.includes(o)), left: !first ? `${head}. As you were told: do not call again for it, go on with other work.`
-    : `${head}. Next step: ${NEXT[leave.why](leave)}. ${ordered ? 'An order names this place: call again and it is built all the same.' : needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}` };
+    : `${head}. Next step: ${NEXT[leave.why](leave, noClear)}. ${ordered ? 'An order names this place: call again and it is built all the same.' : needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}` };
 }
 
 // ----- ghosts -----
@@ -479,7 +487,7 @@ export function offLine<G extends Thing>(memory: Memory, tick: number, off: Off<
   if (!o) return `${head}. As you were told: do not call again for it, go on with other work.`;
   const f = offFact(memory, tick), fresh = off.filter((x) => !(dry && x.leave.needed) && !wasTold(memory, tick, x)).map((x): Told => ({ ...x.leave, g: { x: x.g.x, y: x.g.y } }));
   memory.remember(OFF, 'me', { ...f, told: [...f.told, ...fresh].slice(-300) }, { tick, wall: Date.now() });
-  return `${head}. Next step: ${NEXT[leave.why](leave)}. ${leave.needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}`;
+  return `${head}. Next step: ${NEXT[leave.why](leave, noClearing(memory, tick))}. ${leave.needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}`;
 }
 
 // ----- the way -----

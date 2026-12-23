@@ -6,7 +6,7 @@ import { rememberedBurners } from '../../rig/src/routines/refuel.ts';
 import { tick } from '../../rig/src/senses.ts';
 import { placeNow } from '../../rig/src/place.ts';
 import { seenKinds } from '../../rig/src/refuge.ts';
-import { tooStrong } from '../../rig/src/routines/clear-nest.ts';
+import { mediumSeen, tooStrong, tooStrongKinds, MEDIUM_PIERCING, PIERCING } from '../../rig/src/routines/clear-nest.ts';
 import { keepKinds } from './losses-nests.ts';
 import { assess, direction, forgetNests, readThreats, seedNests, COMPASS, type NestBase, type Threats } from '../../rig/src/threats.ts';
 import type { Tool } from './tools.ts';
@@ -70,8 +70,11 @@ export function threatLines(t: Threats, radius: number): string[] {
 /** The advice to clear a nest, turned round once clear_nest refuses every nest: else the two send each other in a circle. */
 export function noCircle(lines: string[], owner: object): string[] {
   const surface = placeNow(owner).surface;
-  if (!tooStrong(owner, surface)) return lines;
-  return lines.map((l) => (l.startsWith('The small nest at ') ? `${l.slice(0, l.indexOf(' is near enough'))} is near, but do not clear it: ${seenKinds(owner, surface).filter((n) => /^(medium|big|behemoth)-/.test(n)).sort().join(' and ')} seen on this map and clear_nest refuses; a tank is what clears it. Hold that side with gun turrets (playbook defence).` : l));
+  if (!tooStrong(owner, surface)) {
+    if (!mediumSeen(owner, surface)) return lines;
+    return lines.map((l) => (l.startsWith('The small nest at ') ? l.replace('spare magazines', `${MEDIUM_PIERCING} ${PIERCING} (medium biters or spitters were seen on this map)`) : l));
+  }
+  return lines.map((l) => (l.startsWith('The small nest at ') ? `${l.slice(0, l.indexOf(' is near enough'))} is near, but do not clear it: ${tooStrongKinds(seenKinds(owner, surface)).join(' and ')} seen on this map and clear_nest refuses; a tank is what clears it. Hold that side with gun turrets (playbook defence).` : l));
 }
 
 type Remembered = { lines: string[]; radius: number; nests?: Parameters<typeof seedNests>[1] };
