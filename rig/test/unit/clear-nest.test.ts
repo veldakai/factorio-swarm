@@ -558,10 +558,10 @@ test('drawing biters never goes farther from the post than the turrets are cover
 /** A world where walking is up to the test: `reach` says where a walk ends. */
 function walls(reach: (from: { x: number; y: number }, to: { x: number; y: number }, long: boolean) => { x: number; y: number; reason?: string }, target = 300) {
   const w = world([spawner(target)]);
-  const legs: { x: number; y: number; ms?: number }[] = [];
-  w.h.walkTo = async (to, _t, ms) => {
-    legs.push({ ...to, ms });
-    const at = reach({ ...w.me }, to, (ms ?? 0) > 15_000);
+  const legs: { x: number; y: number; ms?: number; long: boolean }[] = [];
+  w.h.walkTo = async (to, tolerance, ms) => {
+    legs.push({ ...to, ms, long: tolerance === 2 });
+    const at = reach({ ...w.me }, to, tolerance === 2);
     w.me.x = at.x; w.me.y = at.y;
     return at.reason ? { ok: false, reason: at.reason } : { ok: true };
   };
@@ -573,7 +573,7 @@ test('far from the nest one long walk goes to a place short of it, then legs', a
   const w = walls((_f, to) => to);
   const r = await w.run();
   assert.equal(w.legs[0]!.x, 300 - 31 - 40);
-  assert.ok(w.legs[0]!.ms! > 15_000);
+  assert.deepEqual([w.legs[0]!.long, w.legs[0]!.ms], [true, 6000]);
   assert.ok(w.legs[1]!.x - w.legs[0]!.x <= 10);
   assert.ok(w.placed.length > 0, r.reason);
 });
@@ -590,9 +590,8 @@ test('walled in at home: it breaks off with where it is stuck and what stands th
   assert.match(r.reason, /did not get to the nest: stuck at 0,0, no way towards the nest \(walled in.*boiler/);
   assert.doesNotMatch(r.reason, /ground takes/);
   assert.deepEqual(w.placed, []);
-  // two legs, four turned ones, one long walk (after the first long walk)
-  assert.equal(w.legs.length, 1 + 2 + 4 + 1);
-  assert.ok(w.legs.slice(1, -1).reduce((n, l) => n + l.ms!, 0) <= 22_000);
+  // the long walk, one more leg, four turned ones: no second long walk for a body that did not move
+  assert.deepEqual(w.legs.map((l) => l.ms), [6000, 4000, 2500, 2500, 2500, 2500]);
 });
 
 test('a lake between: the long walk goes round it', async () => {
@@ -619,4 +618,82 @@ test('a place that cannot be reached is not judged as ground, and out of reach i
   const far = walls((from, to) => (to.x === 69 || from.x >= 66 ? { x: 40, y: 0, reason: 'stuck' } : to), 100);
   const r = await far.run();
   assert.doesNotMatch(r.reason, /ground takes/);
+});
+
+/** A walk of 53 tiles for each 6 s slice towards a nest 400 tiles out. */
+function longRoad(o: Partial<Parameters<typeof clearNest>[1]> = {}, sense: (x: number) => Partial<Combat> = () => ({})) {
+  const w = world([spawner(400)]);
+  const walks: { x: number; y: number; ms?: number }[] = [];
+  let t = 0;
+  w.h.walkTo = async (to, _t, ms) => {
+    walks.push({ ...to, ms });
+    const d = Math.hypot(to.x - w.me.x, to.y - w.me.y) || 1, k = Math.min(1, ((ms ?? 0) / 1000) * 8.9 / d);
+    w.me.x += (to.x - w.me.x) * k; w.me.y += (to.y - w.me.y) * k;
+    t += ms ?? 0;
+    return k < 1 ? { ok: false, reason: 'timeout' } : { ok: true };
+  };
+  const notes: string[] = [];
+  const run = (more: Partial<Parameters<typeof clearNest>[1]> = {}) => w.run({ target: { x: 400, y: 0 }, maxSeconds: 300, now: () => (t += 100), note: (l) => notes.push(l), read: async () => combat({ position: { ...w.me }, magazines: 500, ...sense(w.me.x) }), ...o, ...more });
+  return { ...w, walks, notes, run };
+}
+
+test('the long walk goes in slices of 6 s and arrives', async () => {
+  const w = longRoad();
+  await w.run();
+  assert.deepEqual(w.walks.slice(0, 6).map((s) => s.ms), [6000, 6000, 6000, 6000, 6000, 6000]);
+});
+
+test('biters that appear in the middle of the long walk are met within one slice', async () => {
+  const at: number[] = [];
+  const w = longRoad({ note: (l) => { if (l.startsWith('crowd')) at.push(w.me.x); } }, (x) => (x >= 100 ? { enemies: [{ name: 'small-biter', kind: 'unit', count: 20, nearest: { x: x + 30, y: 0 }, distance: 30 }] as never } : {}));
+  await w.run();
+  assert.ok(at[0]! >= 100 && at[0]! < 100 + 54, String(at));
+});
+
+test('a chat line in the middle of the long walk ends the call', async () => {
+  let x = () => 0;
+  const w = longRoad({ chat: async () => x() >= 100 });
+  x = () => w.me.x;
+  const r = await w.run();
+  assert.equal(r.interrupted, 'chat');
+  assert.ok(Math.max(...w.walks.map((s) => s.x)) > 100 && w.walks.filter((s) => s.ms === 6000).length === 2, JSON.stringify(w.walks));
+});
+
+test('a death in the middle of the long walk reports the remains within one slice', async () => {
+  const w = longRoad({}, (x) => (x >= 100 ? { health: null } : {}));
+  const r = await w.run();
+  assert.match(r.reason, /you died/);
+  assert.ok(r.remains!.x > 40 && r.remains!.x < 100, JSON.stringify(r.remains));
+  assert.equal(w.walks.length, 2);
+});
+
+test('the way keeps off another known nest, and there is no walk when no way does', async () => {
+  const other = spawner(150, 10);
+  const round = longRoad({ around: async () => [other], way: async () => ({ ok: true, points: [{ x: 90, y: -60 }, { x: 210, y: -60 }, { x: 329, y: 0 }] }) });
+  await round.run();
+  assert.ok(round.walks.some((s) => s.y < -30), JSON.stringify(round.walks));
+  assert.ok(round.walks.every((s) => Math.hypot(s.x - 150, s.y - 10) >= 45), JSON.stringify(round.walks));
+  for (const way of [{ ok: false as const, closed: false, ring: [], foes: true }, { ok: true as const, points: [], keeps: 25 }]) {
+    const none = longRoad({ around: async () => [other], way: async () => way });
+    const r = await none.run();
+    assert.match(r.reason, /no way to the nest keeps 45 tiles from the other nests \(one at 150,10\)/);
+    assert.deepEqual(none.walks, []);
+  }
+});
+
+test('a walled-in body 300 tiles out is told it is stuck after about 20 s of walking', async () => {
+  const w = walls((from) => ({ ...from, reason: 'walled in' }), 300);
+  const r = await w.run();
+  assert.match(r.reason, /stuck at 0,0/);
+  assert.equal(w.legs.reduce((n, l) => n + l.ms!, 0), 20_000);
+});
+
+test('a slice that does not come back is cut off', async () => {
+  const w = longRoad();
+  let t = 0, released = 0, calls = 0;
+  w.h.walkTo = async () => { if (calls++ === 0) await new Promise((r) => setTimeout(r, 1500)); return { ok: true }; };
+  w.h.releaseAll = async () => { released++; };
+  // 35 s are kept for packing up: 0.1 s is left for this slice.
+  await w.run({ maxSeconds: 36, now: () => (t += 1) });
+  assert.ok(released > 0);
 });

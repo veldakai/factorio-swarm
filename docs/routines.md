@@ -611,10 +611,11 @@ Getting there:
 
 | Case | What it does |
 | --- | --- |
-| Over 70 tiles from the first group's place, no biter within 60 | the ordinary long walk (round water and walls) to 40 tiles short of it |
+| Over 70 tiles from the first group's place, no biter within 60 | the ordinary long walk (round water and walls) to 40 tiles short of it, in slices of 6 s with a look after each; it ends on a biter within 60, health below 0.7, a chat line, death, the time limit, a nest too big, arrival, or a slice that gains less than 2 tiles |
+| The straight way passes within 45 tiles of another nest the map shows | goes by way points that keep 45 tiles off; when no way does, `broke off: no way to the nest keeps 45 tiles from the other nests` |
 | Nearer | legs of up to 10 tiles, looking after each |
 | Two legs bring it less than 2 tiles nearer | legs of up to 6 tiles turned 30 and 60 degrees to both sides, then one long walk |
-| Still no nearer | `broke off: did not get to the nest: stuck at x,y`, with what the walk said stands in the way; no turret is tried |
+| Still no nearer | `broke off: did not get to the nest: stuck at x,y`, with what the walk said stands in the way; no turret is tried. A long walk that gained nothing counts as one of the two lost legs, so a body that cannot move answers after about 20 s of walking |
 
 The ground is judged only within 15 tiles of a turret group's place. The answer tells apart: did not get there, out
 of reach, ground takes no turret. Run live once on 2.1.25: from a pocket of boilers and inserters, a lake between,

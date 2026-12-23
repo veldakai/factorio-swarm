@@ -1,14 +1,18 @@
 // Clear a small biter nest by turret creep: put gun turrets just inside their range of the nearest worm or spawner, load them,
 // wait, move them forward, and pick everything up afterwards. Only the hands of the Player and read-only looks at the screen.
 import type { Bridge } from '../bridge.ts';
-import { cleanup } from '../cancel.ts';
+import { cleanup, stoppable } from '../cancel.ts';
 import { readCombat, MAX_HALF, type Combat } from '../combat.ts';
 import { noteSeen, spot as turretKey } from '../refuge.ts';
 import { query, type Entity, type Pos } from '../senses.ts';
-import { LINK_TILES } from '../threats.ts';
+import { LINK_TILES, readThreats } from '../threats.ts';
+import { findSafeWay, KEEP, readBlock, searchArea, type Way } from '../wayfind.ts';
 import { aimShot, aimTarget } from './aim.ts';
 import { unarmed, SHOOT_KEY, type FightHands } from './fight.ts';
 import { noteWorms } from '../refuge.ts';
+
+/** A long walk goes in slices this long with a look after each: walkTo's own time limit does not bound a planned walk. */
+export const SLICE_MS = 6000;
 
 export const CLEAR_NEST = { name: 'clear_nest', version: 4 };
 export const MAX_CLEAR_SECONDS = 420;
@@ -54,6 +58,8 @@ const SIZE_SIGHT = 45, SHORT_LEG = 3, LEG = 10;
 /** Farther than this from the stage place with no enemy seen, the ordinary long walk (it goes round water and walls) goes to
  *  PRE tiles short of it; the looked-at legs start there. */
 const FAR = 70, PRE = 40, LONG_MS = 60_000;
+/** A long walk ends with the health below this. */
+const WALK_HEALTH = 0.7;
 /** A leg that brings the body less than GAIN tiles nearer counts as lost; after two, legs turned by these degrees, then one long walk. */
 const GAIN = 2, TURNS = [30, -30, 60, -60], TURNED_LEG = 6, TURNED_MS = 2500, RETRY_MS = 4000;
 /** From farther than this the first group's place is not judged: the body did not get there. */
@@ -169,6 +175,8 @@ export type ClearOptions = {
   /** For tests: one line per step. */
   note?: (line: string) => void;
   read?: () => Promise<Combat>; screen?: () => Promise<Screen>; now?: () => number; sleep?: (ms: number) => Promise<void>;
+  /** Nests the map knows round a way, and a way over the known map that keeps off the given ones. */
+  around?: (from: Pos, to: Pos) => Promise<Nest[]>; way?: (from: Pos, to: Pos, foes: Pos[]) => Promise<Way & { keeps?: number }>;
 };
 export type ClearResult = {
   ok: boolean; cleared: boolean; reason: string;
@@ -199,6 +207,11 @@ export function tooBig(nests: Nest[]): string | undefined {
 }
 
 const sameNest = (a: Pos, b: Pos) => dist(a, b) < 2;
+
+const fromLine = (p: Pos, a: Pos, b: Pos) => {
+  const x = b.x - a.x, y = b.y - a.y, k = Math.max(0, Math.min(1, ((p.x - a.x) * x + (p.y - a.y) * y) / (x * x + y * y || 1)));
+  return Math.hypot(a.x + x * k - p.x, a.y + y * k - p.y);
+};
 
 /** The known nests with what is on screen put in: what is seen (and so has a name) replaces what was charted there. */
 export const mergeNests = (known: Nest[], seen: Nest[]): Nest[] => [...seen, ...known.filter((n) => !seen.some((m) => sameNest(m, n)))];
@@ -585,16 +598,44 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   };
   /** To the staging point in legs, looking after each: a worm's size shows only on screen, and a big one ends the job here.
    *  A crowd above the measured number is drawn off first; any crowd is met behind turrets. */
+  const around = o.around ?? (async (from: Pos, to: Pos): Promise<Nest[]> => {
+    const a = searchArea(from, to);
+    return (await readThreats(h.bridge, h.name, { left_top: { x: a.x0, y: a.y0 }, right_bottom: { x: a.x1, y: a.y1 } })).nests;
+  });
+  const wayRound = o.way ?? ((from: Pos, to: Pos, foes: Pos[]) => findSafeWay(readBlock(h.bridge, h.name), from, to, 2, foes));
+  /** Way points that keep off the other known nests; none when the straight way passes none. Sets reason when there is no such way. */
+  const roundOthers = async (me: Pos, to: Pos): Promise<Pos[]> => {
+    const all = mergeNests(await around(me, to).catch(() => []), known), base = linkedBase(all, o.target, nests);
+    const others = all.filter((n) => !base.some((m) => sameNest(m, n)));
+    const close = others.filter((n) => dist(n, me) >= KEEP[0] && dist(n, to) >= KEEP[0] && fromLine(n, me, to) < KEEP[0]);
+    if (!close.length) return [];
+    const way = await wayRound(me, to, others).catch(() => undefined);
+    if (way?.ok && !way.keeps) return way.points.slice(0, -1);
+    if (way?.ok || way?.foes) reason = `broke off: no way to the nest keeps ${KEEP[0]} tiles from the other nests (one at ${Math.round(close[0]!.x)},${Math.round(close[0]!.y)}): clear that one first or come from another side`;
+    return [];
+  };
+  /** One slice of a long walk, cut off after ms also inside a planned way. */
+  const slice = async (to: Pos, ms: number) => {
+    const s = await stoppable(() => h.walkTo(to, 2, ms), { hands: { releaseAll: () => h.releaseAll() }, limitMs: ms, ...(o.signal ? { signals: [o.signal] } : {}) });
+    if (s.why) held = false; // the cut released every key
+    else if (s.error) throw s.error;
+    return s.why ? undefined : s.value;
+  };
   const approach = async (from: Pos, short: number) => {
     let noCover = false, farTried = false, best = Infinity, idle = 0, turned = 0, rounded = false, why: string | undefined;
     const fresh = () => { best = Infinity; idle = turned = 0; rounded = false; };
+    /** Slices with a look after each, until something is there to act on or a slice gains nothing: the loop below goes on then. */
     const longWalk = async (to: Pos) => {
-      const ms = Math.min(LONG_MS, end - PACK_SECONDS * 1000 - now());
-      if (ms <= 0) return;
-      await hold(true);
-      const r = await h.walkTo(to, 2, ms);
-      if (!r.ok) why = r.reason;
-      note(`long walk ${r.ok ? 'ok' : r.reason}`);
+      const until = Math.min(now() + LONG_MS, end - PACK_SECONDS * 1000);
+      for (let left = dist(last!.position, to); now() < until;) {
+        await hold(true);
+        const r = await slice(to, Math.min(SLICE_MS, until - now()));
+        if (r && !r.ok) why = r.reason;
+        note(`long walk ${r ? (r.ok ? 'ok' : r.reason) : 'slice'}`);
+        const c = await look(), b = nearestBiter(c), rest = dist(c.position, to);
+        if (r?.ok || (b && b.distance <= COUNT_AT) || c.health! / c.maxHealth < WALK_HEALTH || reason || timeUp() || tooBig(nests) || left - rest < GAIN) return;
+        left = rest;
+      }
     };
     /** Near enough to the stage place is for stage() to judge. */
     const stuck = () => {
@@ -602,13 +643,17 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       if (dist(p, towards(outermost(from), from, short)) <= STAGE_NEAR) return;
       reason = `broke off: did not get to the nest: stuck at ${Math.round(p.x)},${Math.round(p.y)}, no way towards the nest${why ? ` (${why})` : ''}`;
     };
+    const here = (await look()).position;
+    const via = nests.length ? await roundOthers(here, towards(outermost(from), from, short)) : [];
     for (let i = 0; i < 60 && nests.length; i++) {
       const c = await look();
       if (reason || tooBig(nests) || c.health! / c.maxHealth < GIVE_UP_BELOW) return;
       if (timeUp()) { reason = TIME_OVER; return; }
-      const me = c.position, ahead = outermost(from), at = towards(ahead, from, short), d = dist(me, at);
+      const me = c.position, ahead = outermost(from);
+      while (via.length && dist(me, via[0]!) <= 8) { via.shift(); fresh(); }
+      const at = via[0] ?? towards(ahead, from, short), d = dist(me, at);
       const b = nearestBiter(c), n = biters(c), covered = c.turrets.some((t) => t.loaded && dist(t, me) <= COVERED);
-      if (b && (b.distance <= COUNT_AT || d <= 2)) {
+      if (b && (b.distance <= COUNT_AT || (d <= 2 && !via.length))) {
         if (!noCover && lures < MAX_LURES && n >= (lures ? LURE_UNTIL : CROWD_MEASURED + 1)) {
           noCover = !(await lure(from, ahead));
           if (!noCover) { fresh(); continue; }
@@ -622,10 +667,14 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
       }
       // A group drawn to is no longer needed once the crowd is thin: it goes along.
       if (lures && mine.length && mine.every((t) => dist(t, me) <= 15) && n < LURE_UNTIL) await takeUp(ahead, Infinity);
-      if (d <= 2) return;
-      if (!farTried && d > FAR && !(b && b.distance <= COUNT_AT)) {
+      if (d <= 2 && !via.length) return;
+      if (!farTried && !via.length && d > FAR && !(b && b.distance <= COUNT_AT)) {
         farTried = true;
-        await longWalk(towards(at, me, PRE));
+        const to = towards(at, me, PRE), before = dist(me, to);
+        best = Math.min(best, d);
+        await longWalk(to);
+        // A long walk that brought nothing is one of the lost legs, and with a body that did not move there is no second one.
+        if (before - dist(last!.position, to) < GAIN) { idle++; rounded = dist(me, last!.position) < GAIN; }
         continue;
       }
       if (d <= best - GAIN) { best = d; idle = turned = 0; rounded = false; }
