@@ -333,7 +333,7 @@
           "title": "Walking finds the way round lakes and buildings",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "enemy-aware detours, single lake search, walk distance and cap"
+          "note": "reviewing af2d3bb"
         },
         {
           "id": "order-done",
@@ -354,7 +354,7 @@
           "title": "Research finds every technology by its shown name and says which pack holds it back",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of b5022a8"
+          "note": "fixing b5022a8 review: research pack set when unused for an hour, or only green recently; recheck in 60s while held"
         },
         {
           "id": "rotate-carries",

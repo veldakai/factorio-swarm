@@ -843,3 +843,6 @@
 {"at":"2026-12-23T01:28:18.646Z","item":"belt-junk","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"lane-aware judge, splitter branches, split the belt read"}
 {"at":"2026-12-23T01:29:23.932Z","item":"research-names","phase":"review","note":"landed b5022a8; awaiting review"}
 {"at":"2026-12-23T01:29:43.161Z","item":"research-names","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of b5022a8"}
+{"at":"2026-12-23T01:32:19.127Z","item":"walk-detour","phase":"review","agent":"implementer","model":"claude-sonnet-5-6","note":"findings fixed and landed af2d3bb; awaiting review"}
+{"at":"2026-12-23T01:32:37.099Z","item":"walk-detour","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing af2d3bb"}
+{"at":"2026-12-23T01:35:27.640Z","item":"research-names","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"fixing b5022a8 review: research pack set when unused for an hour, or only green recently; recheck in 60s while held"}
