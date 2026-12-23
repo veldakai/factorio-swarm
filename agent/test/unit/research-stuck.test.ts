@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { NAME_HOLD_MS, SAY_AGAIN_MS, STUCK_MS, researchDuty, stuckOn, withResearchHold } from '../../src/research-duty.ts';
+import { NAME_HOLD_MS, SAY_AGAIN_MS, STUCK_MS, packsSeen, researchDuty, stuckOn, withResearchHold } from '../../src/research-duty.ts';
 import { science } from '../../src/science.ts';
 import { Board } from '../../src/board.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
@@ -58,4 +58,33 @@ test('a name the search did not find is not tried again for 20 minutes by anybod
   t += NAME_HOLD_MS;
   await b.run(h, { names: ['x'] });
   assert.deepEqual(calls.at(-1), ['x']);
+});
+
+test('no pack used for an hour: the last known packs stay, also for a new process', async () => {
+  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'idle-')));
+  let seen: string[] = have;
+  const duty = () => researchDuty({ glance: async () => null, view: async () => view, goals: async () => [], labs: async () => 29,
+    packs: () => packsSeen(async () => seen), known: async () => (await board.packHold(Infinity))?.packs, stuck: (s) => board.holdPack('a1', s, SAY_AGAIN_MS) });
+  await duty().job();
+  seen = [];
+  assert.equal(await duty().job(), undefined); // a restart: said already, and no job
+  assert.deepEqual((await board.packHold(Infinity))?.packs, have);
+});
+
+test('only green used in the last 10 minutes: red of the last hour still counts', async () => {
+  const v = { ...view, available: [tech('e', 'automation', 'logistic')] };
+  const duty = researchDuty({ glance: async () => null, view: async () => v, goals: async () => [], packs: () => packsSeen(async (span) => (span === '10m' ? [have[1]!] : have)) });
+  assert.match((await duty.job())!, /^JOB \(research\)[\s\S]*- e /);
+});
+
+test('while held, a new pack is noticed within a minute, without a job or another screen look before', async () => {
+  let t = 1_000_000, looks = 0, seen = have;
+  const duty = researchDuty({ now: () => t, glance: async () => null, view: async () => { looks++; return view; }, packs: async () => seen, goals: async () => [] });
+  await duty.job();
+  t += 30_000;
+  assert.equal(await duty.job(), undefined);
+  assert.equal(looks, 1);
+  seen = [...have, 'chemical-science-pack'];
+  t += 30_000;
+  assert.match((await duty.job())!, /^JOB \(research\)/);
 });

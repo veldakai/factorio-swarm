@@ -46,7 +46,7 @@ import { armer, armTalk, Stocks, withArm } from './stocks.ts';
 import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
-import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck } from './research-duty.ts';
+import { researchDuty, closeAlarm, packsSeen, SAY_AGAIN_MS, withResearchHold, type Stuck } from './research-duty.ts';
 import { beltDuty, beltHandsOf } from './belt-duty.ts';
 import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
@@ -324,14 +324,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         return v.ok ? v.value : undefined;
       },
       packs: async () => {
-        // Idle labs and full belts leave the short window empty after a while: then the hour.
-        for (const span of ['10m', '1h'] as const) {
+        const s = await hands.self();
+        if (s.opened !== 'none' || s.cursor || s.cursor_ghost) return undefined;
+        return packsSeen(async (span) => {
           const v = await coded(() => hands.looks.production(span, { refresh: true }));
-          const made = v.ok ? v.value.rows.filter((x) => x.item.endsWith('-science-pack') && (x.produced > 0 || x.consumed > 0)).map((x) => x.item) : [];
-          if (made.length) return made;
-        }
-        return undefined;
+          return v.ok ? v.value.rows.filter((x) => x.item.endsWith('-science-pack') && (x.produced > 0 || x.consumed > 0)).map((x) => x.item) : undefined;
+        });
       },
+      ...(d.board && a.team ? { known: async () => (await d.board!.packHold(Infinity))?.packs } : {}),
       labs: async () => (conn.memory ? machineFacts(conn.memory, await conn.tick!()).filter((h) => h.type === 'lab').length : 0) || undefined,
       ...(d.board && a.team ? { stuck: async (s: Stuck | undefined) => {
         const due = await d.board!.holdPack(a.agent, s, SAY_AGAIN_MS);

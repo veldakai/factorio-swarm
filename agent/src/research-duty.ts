@@ -13,6 +13,8 @@ export const GLANCE_MS = 10_000;
 export const AGAIN_MS = 90_000;
 /** While nothing can be started, the job comes at most this often. */
 export const STUCK_MS = 5 * 60_000;
+/** While a pack holds research back: how often the production window is looked at for a new one (waits last at most 30 s, so within a minute). */
+export const RECHECK_MS = 30_000;
 /** The queue is about to end below this many entries. */
 export const WANTED = 2;
 /** "No research left" is said at most this often, by the whole team. */
@@ -37,7 +39,7 @@ const COLOUR: Record<string, string> = { 'automation-science-pack': 'red', 'logi
 const colour = (p: string) => COLOUR[p] ?? p.replace(/-science-pack$/, '');
 
 /** A further pack is what holds research back: the pack that opens the most, and the line that says so. */
-export type Stuck = { pack: string; line: string };
+export type Stuck = { pack: string; line: string; /** The packs the labs get, kept on the board for a new process. */ packs?: string[] };
 /** Nothing on the screen can be started with the packs: which single further pack opens what. undefined: something can be started, or no one pack would open anything. */
 export function stuckOn(view: ResearchView, packs: string[], labs?: number): Stuck | undefined {
   const opens = new Map<string, number>();
@@ -50,6 +52,12 @@ export function stuckOn(view: ResearchView, packs: string[], labs?: number): Stu
   if (!next.length) return undefined;
   const list = next.slice(0, 2).map(([p, n], i) => `${colour(p)} (${i ? n : `opens ${n} technologies`})`).join(', ');
   return { pack: next[0]![0], line: `no research left with ${packs.map(colour).join(' and ')}: ${labs ? `${labs} labs` : 'labs'} idle; next pack: ${list}` };
+}
+
+/** The packs the labs get: all seen in the last 10 minutes or in the last hour (look: the packs one frame of the production window shows; undefined: it could not be read, and then neither is this). */
+export async function packsSeen(look: (span: '10m' | '1h') => Promise<string[] | undefined>): Promise<string[] | undefined> {
+  const short = await look('10m'), long = short && await look('1h');
+  return long && [...new Set([...short!, ...long])];
 }
 
 /** The job's text. packs: the science packs that are being made (undefined: not known); empty result: nothing can be started. */
@@ -75,6 +83,8 @@ export type DutyOptions = {
   view(): Promise<ResearchView | undefined>;
   /** The science packs the production window shows as made or used; undefined: not known. */
   packs(): Promise<string[] | undefined>;
+  /** The packs noted with the team's hold, for a process that has seen none yet. */
+  known?: () => Promise<string[] | undefined>;
   /** Takes the job for this agent, or sets anew how long it holds (false: a teammate has it). Absent: this agent alone. */
   claim?: (forMs: number) => Promise<boolean>;
   goals(): Promise<string[]>;
@@ -100,6 +110,13 @@ export function researchDuty(o: DutyOptions) {
     const i = seen?.indexOf(c.name) ?? -1;
     return i < 0 ? undefined : seen!.slice(i);
   };
+  let known: string[] | undefined; // the last packs seen: still true when the window shows none (idle labs use nothing)
+  let holding: { packs: string[]; full: number } | undefined; // while held: the packs then, and when the screen is looked at again anyway
+  const packsNow = async (): Promise<string[] | undefined> => {
+    const p = await o.packs();
+    if (p?.length) return (known = p);
+    return (known ??= await o.known?.());
+  };
   return {
     /** The state line, or undefined when it cannot be read. */
     line: async (): Promise<string | undefined> => { const c = await glance(); return c === undefined ? undefined : researchState(c, queueOf(c)); },
@@ -108,6 +125,11 @@ export function researchDuty(o: DutyOptions) {
       if (busy || now() < notBefore || o.trouble?.()) return undefined;
       busy = true;
       try {
+        if (holding && now() < holding.full) {
+          const had = holding.packs;
+          if (!(await packsNow())?.some((p) => !had.includes(p))) { notBefore = now() + RECHECK_MS; return undefined; }
+        }
+        holding = undefined;
         const c = await glance();
         if (c === undefined || (queueOf(c)?.length ?? 0) >= WANTED) return undefined;
         if (o.claim && !(await o.claim(AGAIN_MS))) return undefined;
@@ -116,11 +138,12 @@ export function researchDuty(o: DutyOptions) {
         seen = view.queue;
         last = view.current;
         if (view.queue.length >= WANTED) { await o.stuck?.(undefined); return undefined; }
-        const packs = await o.packs();
+        const packs = await packsNow();
         const held = !view.current && !view.queue.length && packs ? stuckOn(view, packs, await o.labs?.()) : undefined;
-        const due = await o.stuck?.(held);
+        const due = await o.stuck?.(held && { ...held, packs: packs! });
         if (held) {
-          notBefore = now() + STUCK_MS;
+          holding = { packs: packs!, full: now() + STUCK_MS };
+          notBefore = now() + RECHECK_MS;
           if (o.claim) await o.claim(STUCK_MS);
           if (!(due ?? now() - saidAt >= SAY_AGAIN_MS)) return undefined;
           saidAt = now();
