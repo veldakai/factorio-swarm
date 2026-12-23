@@ -1,6 +1,6 @@
 ---
 name: rocket-and-platform
-version: 2
+version: 3
 description: Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket, and what comes after.
 applies: starter-base-60, builder
 ---
@@ -42,9 +42,56 @@ Numbers are from this game (2.1.28, no modules).
 - It has a hub, 100 tiles of foundation and 10 foundation in its store, no power and no defence.
 - Send cargo with `launch_rocket`, target the platform's name. One rocket lifts one ton: 50 foundation, 10 asteroid-collector,
   10 crusher, 50 solar-panel, 50 gun-turret, 100 firearm-magazine, 50 inserter or 5 thruster.
-- First things up there: solar panels, an asteroid collector (building it unlocks the space science pack), then crushers and
-  an assembling machine for space science (1 carbon, 1 ice, 2 iron plates).
+- First things up there: see Space science below (building the first asteroid collector unlocks the space science pack).
 - Thrusters need 500 units of red, green, blue and space science.
+
+## Space science on the platform
+
+`platform_build` places it from the ground; the hub builds it from what rockets bring. This plan made its first 5 space
+science packs about 2 minutes after it stood (tested in orbit of Nauvis). No poles, no belts: every machine hands over
+through inserters to and from the hub, except the furnace, which feeds the assembler directly (from the hub it would turn
+iron plates into steel).
+
+Give `entities` as below (x, y from the hub; `w`, `h` for foundation):
+
+| name | x, y | direction, recipe or size |
+| --- | --- | --- |
+| space-platform-foundation | -10, -5 | w 5, h 9 |
+| space-platform-foundation | 5, -5 | w 11, h 9 |
+| space-platform-foundation | -4, -7 | w 8, h 2 |
+| space-platform-foundation | -4, 5 | w 7, h 3 |
+| asteroid-collector | -2.5, -6.5 and 2.5, -6.5 | north |
+| inserter | -2.5, -4.5 and 2.5, -4.5 | north |
+| crusher | -6, -2.5 | metallic-asteroid-crushing |
+| inserter | -4.5, -3.5 / -4.5, -1.5 | east / west |
+| crusher | 6, -2.5 | carbonic-asteroid-crushing |
+| inserter | 4.5, -3.5 / 4.5, -1.5 | west / east |
+| crusher | 6, 1.5 | oxide-asteroid-crushing |
+| inserter | 4.5, 0.5 / 4.5, 2.5 | west / east |
+| electric-furnace | -2.5, 6.5 | |
+| inserter | -2.5, 4.5 / -0.5, 6.5 | north / west |
+| assembling-machine-2 | 1.5, 6.5 | space-science-pack |
+| inserter | 0.5, 4.5 / 1.5, 4.5 | north / south |
+| solar-panel | x 8.5, 11.5, 14.5 at y -3.5, -0.5, 2.5 | 9 panels |
+| solar-panel | -8.5, -3.5 / -8.5, -0.5 / -8.5, 2.5 / -5.5, 1.5 | 4 panels |
+
+What rockets bring to a bare platform (it has 10 foundation), one item to a rocket, 10 launches:
+
+| Cargo | Count | Rockets |
+| --- | --- | --- |
+| space-platform-foundation | 171 | 4 |
+| asteroid-collector | 2 | 1 |
+| crusher | 3 | 1 |
+| inserter | 12 | 1 |
+| solar-panel | 13 | 1 |
+| electric-furnace | 1 | 1 |
+| assembling-machine-2 | 1 | 1 |
+
+Send foundation first, then solar panels and collectors, then the rest: ghosts wait until their item arrives. Call
+`platform_build` with `dry_run` true for what is still missing.
+
+Not solved: nothing limits the hub's stock, so ore, carbon and ice pile up in it, and packs are only stored there
+(bringing them down to the labs needs another step). Look at the hub's stock now and then.
 
 ## The end of the road
 
