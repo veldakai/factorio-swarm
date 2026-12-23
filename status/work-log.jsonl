@@ -1288,3 +1288,11 @@
 {"at":"2026-12-23T20:17:04.980Z","item":"losses-not-at-nests-2","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"nest check at 60 tiles, build_ghosts, the way, needed machines"}
 {"at":"2026-12-23T20:17:10.342Z","item":"losses-not-at-nests-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"nest check at 60 tiles, build_ghosts, the way, needed machines (the line before named a wrong agent type)"}
 {"at":"2026-12-23T20:26:43.003Z","item":"planet-travel","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 53286a15: board_platform, drop_to_planet"}
+{"at":"2026-12-23T20:30:48.255Z","item":"nest-look-again","phase":"review","agent":"review","model":"claude-opus-5-6","note":"review of f344f45d: live nest runs and code"}
+{"at":"2026-12-23T20:34:19.872Z","item":"losses-not-at-nests-2","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing fb2e180d"}
+{"at":"2026-12-23T20:35:23.834Z","item":"team-zones-5","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of zones switch, alarm areas"}
+{"at":"2026-12-23T20:39:51.953Z","item":"losses-not-at-nests-3","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings: several gaps, turrets of a needed line, announce, cost under the lock"}
+{"at":"2026-12-23T20:42:22.858Z","item":"agent-surfaces","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 26ce17d0: surfaces, old state files, merges"}
+{"at":"2026-12-23T20:42:30.034Z","item":"turret-direction","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"45 degree turning"}
+{"at":"2026-12-23T20:42:36.125Z","item":"team-zones-5","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review done: ACCEPT WITH FIXES (quoting, live observation)"}
+{"at":"2026-12-23T20:45:01.601Z","item":"planet-travel-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"rebasing planet-travel; travel only on purpose, restart in orbit"}

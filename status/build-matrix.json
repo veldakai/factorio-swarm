@@ -1158,7 +1158,9 @@
           "title": "platform_build builds a named ship layout in few calls and names the next loads",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of the layout mode, own lab server pr8"
+          "note": "review of the layout mode, own lab server pr8",
+          "loadable": true,
+          "loadableAt": "54e3c340cbc55f2f459d41c423441d69a1e0e26f"
         },
         {
           "id": "team-zones-4",
@@ -1179,7 +1181,7 @@
           "title": "clear_nest never walks into a nest bigger than it thinks",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "count the nest again near it, old sight said in dry_run, wave on the approach, armour rule"
+          "note": "review of f344f45d: live nest runs and code"
         },
         {
           "id": "ship-lab-2",
@@ -1188,14 +1190,16 @@
           "changed": "2026-12-23",
           "note": "re-review of ship floor order and loads",
           "loadable": true,
-          "loadableAt": "e4a1405d0b026e3d5e34daf4519b8aa66e014101"
+          "loadableAt": "54e3c340cbc55f2f459d41c423441d69a1e0e26f"
         },
         {
           "id": "platform-go-3",
           "title": "platform_go: ghosts hold only over Nauvis, thruster ghost, measured fuel and magazines",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review fixes: ghosts away from Nauvis, thruster ghost, measured limits, live test"
+          "note": "review fixes: ghosts away from Nauvis, thruster ghost, measured limits, live test",
+          "loadable": true,
+          "loadableAt": "54e3c340cbc55f2f459d41c423441d69a1e0e26f"
         },
         {
           "id": "artery-first-2",
@@ -1204,7 +1208,7 @@
           "changed": "2026-12-23",
           "note": "re-review of 697e6f72",
           "loadable": true,
-          "loadableAt": "140afbed71e0b0068f3d8e8ff3290fc59624a6e0"
+          "loadableAt": "54e3c340cbc55f2f459d41c423441d69a1e0e26f"
         },
         {
           "id": "planet-travel",
@@ -1218,7 +1222,7 @@
           "title": "Agents act for the surface they are on: aboard a platform, on another planet",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "places carry their surface; duties and calls only on the own one"
+          "note": "reviewing 26ce17d0: surfaces, old state files, merges"
         },
         {
           "id": "vulcanus-base-lab",
@@ -1239,14 +1243,35 @@
           "title": "Turret rule for alarms lands; zones only when switched on; alarm areas in orders",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "zones off by default, line for an attack that is over, --alarms areas in orders"
+          "note": "review done: ACCEPT WITH FIXES (quoting, live observation)"
         },
         {
           "id": "losses-not-at-nests-2",
           "title": "Losses near nests are left: 60 tiles, build_ghosts and the way too",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "nest check at 60 tiles, build_ghosts, the way, needed machines (the line before named a wrong agent type)"
+          "note": "reviewing fb2e180d"
+        },
+        {
+          "id": "losses-not-at-nests-3",
+          "title": "A needed line near a nest and its turrets stay rebuildable",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review findings: several gaps, turrets of a needed line, announce, cost under the lock"
+        },
+        {
+          "id": "turret-direction",
+          "title": "Turrets turn to the direction asked for",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "45 degree turning"
+        },
+        {
+          "id": "planet-travel-2",
+          "title": "Planet travel: only on an order, and an agent can restart in orbit",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "rebasing planet-travel; travel only on purpose, restart in orbit"
         }
       ]
     },
