@@ -156,8 +156,8 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       if (n?.v?.tidy) return false; // an offer: told at the next step, never an interruption
       if (!n?.v?.over && (!called(n) || n.a.type === 'turret_fire')) return false; // turrets at work: told in the next step, nothing is broken off
       const id = n.v?.id;
-      // once per call of the board; an alert newer than the last one that woke is news too
-      if (!(id && !wokenIds.has(id)) && (n.stored || n.a.tick <= woken)) return false;
+      // once per attack and call of the board; without a board's id, an alert newer than the last one that woke is news
+      if (id ? wokenIds.has(id) : n.stored || n.a.tick <= woken) return false;
       if (id) wokenIds.add(id);
       if (!n.stored) woken = c!.tick;
       far = Math.hypot(n.a.x - c!.position.x, n.a.y - c!.position.y) > FAR_CALL_TILES;
