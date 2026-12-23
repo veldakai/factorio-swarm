@@ -37,10 +37,8 @@ test('14 drills on a narrow patch: powered, ore on both lanes of the output tile
   t.diagnostic(short(r));
   assert.ok(r.ok, short(r));
   assert.equal(r.drills, 14);
-  // Power: one energy interface beside each pole row's far end, by fixture (the tool leaves connecting to the player).
-  const poles = r.built.filter((e) => e.name === 'small-electric-pole');
-  await truth(`local s, f = P.surface, P.force ${poles.map((q) => `local at = s.find_non_colliding_position('electric-energy-interface', {${q.x - 1.5}, ${q.y}}, 3, 0.5) if at and at.x < ${q.x - 1} and at.y == at.y then end`).join(' ')}
-    local q = {${Math.min(...poles.map((q) => q.x))}, 0}
+  // Power: a source joined to the westmost pole, by fixture (the tool leaves connecting to the player).
+  await truth(`local s, f = P.surface, P.force
     local west for _, e in ipairs(s.find_entities_filtered{name = 'small-electric-pole', area = {{${o.x - 50}, ${o.y - 50}}, {${o.x + 50}, ${o.y + 50}}}}) do if not west or e.position.x < west.position.x then west = e end end
     s.create_entity{name = 'small-electric-pole', position = {west.position.x - 5, west.position.y}, force = f}
     s.create_entity{name = 'electric-energy-interface', position = {west.position.x - 7, west.position.y}, force = f} return true`);
@@ -50,7 +48,8 @@ test('14 drills on a narrow patch: powered, ore on both lanes of the output tile
   assert.ok(again.ok, short(again));
   assert.equal(Object.keys(again.placed).length, 0);
   assert.equal(again.already, r.built.length);
-  assert.deepEqual(again.check!.status, { working: 14 }, short(again));
+  assert.deepEqual(again.check!.wrong, [], short(again)); // the output is a dead end: full drills wait for space
+  assert.equal((again.check!.status.working ?? 0) + (again.check!.status.waiting_for_space_in_destination ?? 0), 14, short(again));
   const lanes = (await lanesAt(hands, [again.output!.position]))[0];
   assert.ok(lanes.left.includes('iron-ore') && lanes.right.includes('iron-ore'), JSON.stringify(lanes));
 });

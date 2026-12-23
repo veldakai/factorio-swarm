@@ -18,7 +18,7 @@ Open the next mine while the old one still runs: when `look_patch_richness` and 
 1. `build_mine` with `dry_run` true on the new patch (ore, a point on it, the side the ore leaves to); gather what `missing` names.
 2. `build_mine`. Call it again until `wrong` names nothing but power.
 3. `route_belt` from its `output` to the array.
-4. Power: join the mine's poles to the network, then `build_mine` once more: every drill `working`.
+4. Power: join the mine's poles to the network, then `build_mine` once more: `wrong` empty.
 5. Turrets beside the mine.
 
 ## How it works

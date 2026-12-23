@@ -15,7 +15,7 @@ import { viewRect } from '../looks.ts';
 import { CHARTED, query, type Box, type Pos } from '../senses.ts';
 import { turn, turnsFor, vec, type Dir } from '../build.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
-import { billOf, boxAround, buildParts, cellAt, lacking, lookGround, routeBelt, said, showBox, TAKEN, type Built, type Ground, type RouteHands, type Route, type NoRoute } from './belt-route.ts';
+import { billOf, boxAround, buildParts, cellAt, lacking, lookGround, parts, routeBelt, said, showBox, TAKEN, type Built, type Ground, type RouteHands, type Route, type NoRoute } from './belt-route.ts';
 import { lanesAt, type Lanes } from './smelter.ts';
 
 export const MINE = { name: 'build_mine', version: 1 } as const;
@@ -357,7 +357,8 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
     if (Object.keys(sum.missing).length) return fail(`not started: the bag is short of ${said(sum.missing)}`);
 
     // ----- 2. build: the belts first, so no drill drops on the ground -----
-    for (const list of [plan.belts, plan.drills, plan.poles]) {
+    for (const list of [plan.belts, plan.drills, plan.poles].flatMap((l) => parts(l, 20))) {
+      await stepOff(list, all);
       await buildParts(h, list, { deadline, now, signal, into: b, size: 20 });
       if (b.stop?.why === 'interrupted') { sum.built = all; return stopped(b.stop.interrupted!); }
       if (b.stop?.why === 'failed') { sum.built = all; return fail(`${b.stop.reason}. When that is solved, ${AGAIN}`); }
@@ -371,6 +372,25 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
     sum.check = await check(plan);
     if (signal?.aborted) return stopped(stopReason(signal)!);
     return { ok: true, ...(sum.check.wrong.length ? { next: `the mine stands but ${sum.check.wrong.length} drills do not work: see wrong` } : {}), ...done() };
+  };
+
+  /**
+   * build_plan judges a place before it walks, and a body standing in it refuses the whole part ("no ore under it"): so leave the
+   * footprints of the next part first, for a spot that no drill of the plan covers.
+   */
+  const stepOff = async (list: PlanEntry[], all: PlanEntry[]) => {
+    const inside = (p: Pos, e: PlanEntry) => { const half = (e.name === DRILL ? 1.5 : e.name === SPLITTER ? 1 : 0.5) + 0.35; return Math.abs(p.x - e.x) < half && Math.abs(p.y - e.y) < half; };
+    const solid = list.filter((e) => e.name !== BELT && e.name !== UNDER);
+    const me = (await h.self()).position;
+    if (!solid.some((e) => inside(me, e))) return;
+    const spots: Pos[] = [];
+    for (let dx = -10; dx <= 10; dx++) for (let dy = -10; dy <= 10; dy++) {
+      const p = { x: Math.floor(me.x) + dx + 0.5, y: Math.floor(me.y) + dy + 0.5 };
+      if (!all.some((e) => e.name === DRILL && inside(p, e)) && !solid.some((e) => inside(p, e))) spots.push(p);
+    }
+    for (const p of spots.sort((a, z) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(z.x - me.x, z.y - me.y)).filter((_, i) => i % 5 === 0).slice(0, 3)) {
+      if ((await h.walkTo(p, 0.4, 15000)).ok) return;
+    }
   };
 
   /** Walks past the drills and reads what each shows while it is on the screen, then the output tile. */
@@ -387,7 +407,8 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
         if (!d) continue;
         left.delete(key(r.x, r.y));
         out.status[r.status] = (out.status[r.status] ?? 0) + 1;
-        if (r.status === 'working') continue;
+        // Full: the output belt backs up because nothing takes from it yet. The mine is not at fault.
+        if (r.status === 'working' || r.status === 'waiting_for_space_in_destination') continue;
         const way = vec(d.direction!), drop = { x: d.x + 2 * way.x, y: d.y + 2 * way.y };
         let why = `drill at ${at(d)} (drops at ${at(drop)}): ${r.status}`;
         if (r.status === 'no_power') {

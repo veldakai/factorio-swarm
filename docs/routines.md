@@ -14,7 +14,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `route_belt` | 4 | working; unit and live tests pass (see below) |
 | `route_pipe` | 1 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
-| `build_mine` | 1 | unit tested; one live run (see below) |
+| `build_mine` | 1 | working; unit and one live test pass (see below) |
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
@@ -316,7 +316,9 @@ ore patch, with one output belt.
 It does not connect power, and one yellow output belt carries 900 ore a minute (30 drills). Tool options: `ore`, `x`, `y`,
 `output_side`, `drills`, `dry_run`; the routine also takes `to`, a tile the output belt is led to.
 
-Live (`rig/test/live/mine.test.ts`, game 2.1.25, peaceful): 14 drills.
+Live (`rig/test/live/mine.test.ts`, game 2.1.25, peaceful, background profile): 14 drills on a 12 x 24 patch, two trunks joined by a
+splitter, powered by a fixture, ore on both lanes of the output tile. Completing a half-built mine is unit tested only; a live second
+call only checks. Sides other than east are unit tested only.
 
 ## build_smelter
 
