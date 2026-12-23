@@ -17,11 +17,13 @@ const STEP = 2, TOTAL = 600, FIGHT_S = 50, LULL_S = 20, TILES_PER_S = 8, RESPAWN
 const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** at once: all three places, each again a lull after it is beaten; then in turn, one at a time. dead: who dies at 100 s. */
-async function simulate(urgent: boolean, dead: number = RESPAWN_NEVER) {
+async function simulate(urgent: boolean, dead: number = RESPAWN_NEVER, held = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-'));
   const clock = { t: 1_000_000 };
   try {
     const b = new Board(dir, { now: () => clock.t });
+    // held: the places after the first are loaded turret blocks, and only the first one's gap counts
+    if (held) await b.turretLooks('kit', PLACES.slice(1).flatMap((p) => Array.from({ length: 12 }, (_, i) => ({ x: p.x + 2 * (i % 4), y: p.y + 3 + 2 * Math.floor(i / 4), ammo: 20, tick: 1 }))));
     if (urgent) for (const n of NAMES) assert.ok((await b.postHuman(HUMAN_PREFIX + 'lead', n, ['URGENT work'])).ok);
     let tick = 0, second = 0;
     const on = PLACES.map(() => false), fought = PLACES.map(() => 0), again = PLACES.map(() => 0);
@@ -67,12 +69,20 @@ async function simulate(urgent: boolean, dead: number = RESPAWN_NEVER) {
       PLACES.forEach((_, i) => {
         const nobody = on[i] && !me.some((a) => a.alive && a.target === i) && (attacked <= alive || manned < alive);
         gap[i] = nobody ? gap[i]! + STEP : 0;
-        worst = Math.max(worst, gap[i]!);
+        if (!held || i === 0) worst = Math.max(worst, gap[i]!);
         if (gap[i]! === 40 && dead >= 0) process.stderr.write(`DBG ${second} ${urgent} place ${i} on ${on} me ${me.map((a) => `${a.alive}:${a.target}:${a.fighting}:${Math.round(a.x)},${Math.round(a.y)}`)} ${fs.readFileSync(path.join(dir, 'board.json'), 'utf8').match(/"attacks":\[.*?\],"works"/)?.[0].replace(/"(hurt|hit|stands)":(\{.*?\}|\[.*?\]),/g, '')}\n`);
       });
     }
     return { worst, calls: me.map((a) => a.calls), stops: me.map((a) => a.stops) };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+for (const urgent of [true, false]) {
+  test(`waves at two held blocks and one core place: it has its defender${urgent ? ', all under URGENT orders' : ''}`, async (t) => {
+    const r = await simulate(urgent, RESPAWN_NEVER, true);
+    t.diagnostic(JSON.stringify(r));
+    assert.ok(r.worst <= 12, `unmanned ${r.worst} s`);
+  });
 }
 
 test('a newer alert of an attack that already stopped the tool stops nothing again', async () => {

@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Board, HELD_AMMO, HELD_CALL_TILES, HELD_ENDS_MS, HELD_FRESH_MS, HELD_TURRETS, OVER_MS, type AlertKind } from '../../src/board.ts';
+import { Board, HELD_AMMO, HELD_CALL_TILES, HELD_ENDS_MS, HELD_FRESH_MS, HELD_PAUSE_MS, HELD_TURRETS, OVER_MS, type AlertKind } from '../../src/board.ts';
+import { withBoard } from '../../src/board-tools.ts';
+import { ToolRegistry, type Hands } from '../../src/tools.ts';
+import { Memory } from '../../../rig/src/memory.ts';
 
 const HIT = 'entity_under_attack';
 const at = (x: number) => ({ x, y: 0, alive: true, armed: true });
@@ -72,3 +75,51 @@ test('rule 4: after the attack one agent is offered the refill, busy and far as 
   const calls = await b.attackCalls('juno', at(200));
   assert.deepEqual(calls.map((c) => [c.verdict.tidy, c.verdict.call]), [[true, false]]);
 }));
+
+test('pauses under HELD_PAUSE_MS do not start the HELD_ENDS_MS again; a pause that long does', () => block(12, 200, async (_b, clock, hit) => {
+  const called: number[] = [];
+  for (let t = 0; t < 400_000; t += 12_000) { if ((await hit()).by) called.push(t); clock.t += 12_000; }
+  assert.equal(called[0], HELD_ENDS_MS); // the usual rule from then on: the core place gets its defender
+  clock.t += HELD_PAUSE_MS - 12_000;
+  assert.equal((await hit()).nobody, 'held');
+}));
+
+test('a destroyed turret leaves the count; a rebuilt one counts only when seen or filled with HELD_AMMO', () => block(12, 200, async (b, clock, hit, tick) => {
+  const spots = Array.from({ length: 10 }, (_, i) => ({ x: 2 * (i % 4), y: 3 + 2 * Math.floor(i / 4) }));
+  clock.t += 1000;
+  for (const p of spots) await b.answerAttack('juno', { ...p, name: 'gun-turret', tick: tick() }, 'entity_destroyed', at(200));
+  // an older look does not bring one back
+  assert.equal((await b.turretLooks('mira', spots.map((p) => ({ ...p, ammo: HELD_AMMO, tick: 1 })))).length, 2);
+  // whether the block holds the next wave (a strong place that is no full block is another rule, so the attack's record is read)
+  const wave = async () => { clock.t += HELD_PAUSE_MS; await hit(); return !!JSON.parse(fs.readFileSync(path.join((b as unknown as { dir: string }).dir, 'board.json'), 'utf8')).attacks.at(-1).holding; };
+  assert.equal(await wave(), false);
+  await b.turretLooks('kit', spots.map((p) => ({ ...p, ammo: HELD_AMMO - 1, tick: tick(), filled: true })));
+  assert.equal(await wave(), false);
+  await b.turretLooks('kit', spots.map((p) => ({ ...p, ammo: HELD_AMMO, tick: tick() })));
+  assert.equal(await wave(), true);
+}));
+
+test('insert_into with also notes every turret it filled on the board, in one write, and so does a look', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'held-'));
+  try {
+    const b = new Board(dir);
+    const writes: number[] = [], real = b.turretLooks.bind(b);
+    b.turretLooks = (agent, facts) => { if (facts.length) writes.push(facts.length); return real(agent, facts); };
+    const memory = new Memory();
+    const h = { looks: { memory }, self: async () => ({ tick: 500 }) } as unknown as Hands;
+    const turrets = [0, 2, 4].map((x) => ({ x, y: 0, moved: HELD_AMMO }));
+    const none = { type: 'object' as const, properties: {}, required: [], additionalProperties: false as const };
+    const reg = new ToolRegistry().add(
+      { name: 'insert_into', description: '', input_schema: none, async run() { return { ok: true, moved: 3 * HELD_AMMO, turrets }; } },
+      { name: 'look_at', description: '', input_schema: none, async run() {
+        memory.remember('at', 'gun-turret@8,0', { name: 'gun-turret', position: { x: 8, y: 0 }, ammo: [{ name: 'firearm-magazine', count: 7 }] }, { tick: 600, wall: 0 });
+        return { ok: true };
+      } });
+    const tools = withBoard(reg, b, 'kit').tools;
+    await tools.get('insert_into')!.run(h, { name: 'gun-turret', x: 0, y: 0, item: 'firearm-magazine', count: HELD_AMMO, also: ['2,0', '4,0'] });
+    await tools.get('look_at')!.run(h, {});
+    await tools.get('look_at')!.run(h, {}); // the same look again is nothing new
+    assert.deepEqual(writes, [3, 1]);
+    assert.deepEqual((await real('juno', [])).map((t) => [t.x, t.ammo]), [[0, HELD_AMMO], [2, HELD_AMMO], [4, HELD_AMMO], [8, 7]]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

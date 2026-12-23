@@ -2,7 +2,7 @@
 // and the hook that puts the active claims and open tasks (and quoted messages) into the prompt.
 import { ToolRegistry, loose, withReason, type Effect, type Hands, type Tool, type ToolResult, type Schema } from './tools.ts';
 import { listView } from './board-view.ts';
-import { Board, rectOf, type BoardEvent, type Claim, type Msg, type Rect } from './board.ts';
+import { Board, rectOf, type BoardEvent, type Claim, type Msg, type Rect, type TurretFact } from './board.ts';
 import type { Tracer } from './trace.ts';
 import { tagPlaces } from '../../rig/src/chat-text.ts';
 import { TEAMMATE_NORM } from './prompt.ts';
@@ -393,7 +393,7 @@ export const BOARD_PROMPT = boardPrompt('norm');
 
 /** Everything one agent needs to use the board: the guarded registry with the board tools, and a hook for the prompt. */
 export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership): { tools: ToolRegistry; beforeStep: () => Promise<string | undefined> } {
-  const tools = guardTools(sharesChests(refusingIdleWait(followsOrders(tellsMachines(reg, board, agent), board, agent), board, agent, gameTick), board, agent, gameTick), board, agent);
+  const tools = guardTools(notesTurrets(sharesChests(refusingIdleWait(followsOrders(tellsMachines(reg, board, agent), board, agent), board, agent, gameTick), board, agent, gameTick), board, agent), board, agent);
   const rebuild = guardTools(new ToolRegistry().add(withReason(rebuildTool(board, agent))), board, agent).get('rebuild_losses')!; // it builds, so it is guarded too
   tools.add(rebuild, ...boardTools(board, agent, gameTick, own));
   let lastSummary = '', lastMessage = 0, lastMade = Date.now() - NEWS_MS;
@@ -414,6 +414,52 @@ export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTi
       return parts.length ? parts.join('\n') : undefined;
     },
   };
+}
+
+type Filled = { x: number; y: number; moved: number };
+
+/**
+ * The same tools; after each, the gun turrets the call filled or the agent has looked at anew go on the team's board, all in one
+ * write (none when there is nothing new), so a block just filled is known as loaded without a turn about turrets.
+ */
+function notesTurrets(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {
+  const out = new ToolRegistry();
+  const sent = new Map<string, string>();
+  const note = async (h: Hands, tool: string, i: Record<string, unknown>, r: ToolResult | undefined) => {
+    const facts = new Map<string, TurretFact>(), at = (p: { x: number; y: number }) => `${p.x},${p.y}`;
+    if (tool === 'insert_into' && r && i.name === 'gun-turret' && /magazine$/.test(String(i.item))) {
+      const spots = (r.turrets as Filled[] | undefined) ?? [{ x: i.x as number, y: i.y as number, moved: Number(r.moved) || 0 }];
+      const went = spots.filter((s) => s.moved > 0);
+      if (went.length) {
+        const tick = (await h.self()).tick;
+        // magazines that came out again (a better kind went in) are not added to
+        for (const s of went) facts.set(at(s), { x: s.x, y: s.y, ammo: s.moved, tick, ...(r.came_back ? {} : { filled: true }) });
+      }
+    }
+    const seen: [string, string][] = [];
+    for (const key of h.looks?.memory?.keys('at') ?? []) {
+      const f = h.looks.memory.recall<{ name?: string; position?: { x: number; y: number }; ammo?: { count: number }[] }>('at', key, { tick: 0, wall: 0 });
+      if (f?.value.name !== 'gun-turret' || !f.value.position) continue;
+      const { x, y } = f.value.position, ammo = (f.value.ammo ?? []).reduce((n, a) => n + a.count, 0), sig = `${f.tick}:${ammo}`;
+      // a look taken after the filling says what is in it; a stale one is from before
+      if (sent.get(key) === sig || (f.stale && facts.has(at({ x, y })))) continue;
+      facts.set(at({ x, y }), { x, y, ammo, tick: f.tick });
+      seen.push([key, sig]);
+    }
+    if (!facts.size) return;
+    await board.turretLooks(agent, [...facts.values()]);
+    for (const [key, sig] of seen) sent.set(key, sig);
+  };
+  for (const spec of reg.specs()) {
+    const tool = reg.get(spec.name)!;
+    out.add({ ...tool, async run(h, i, ...rest) {
+      let r: ToolResult | undefined;
+      try {
+        return (r = await (tool.run as (...a: unknown[]) => Promise<ToolResult>)(h, i, ...rest));
+      } finally { await note(h, tool.name, i, r).catch(() => undefined); } // a note that fails costs a look, not the call
+    } });
+  }
+  return out;
 }
 
 /** The same call twice within this long, with an order open, is taken as the order done over again. */
