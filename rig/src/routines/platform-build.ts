@@ -17,10 +17,10 @@ export const PLATFORM_SECONDS = 170;
 export const FOUNDATION = 'space-platform-foundation';
 /** How long a look into the hub is remembered. */
 export const STOCK_SECONDS = 20;
-/** Attack alerts that have counted once, per bridge, for as long as the game shows them; lost on a restart. */
-const counted = new WeakMap<object, Map<string, { tick: number; at: number }>>();
-/** A counted alert that was not looked at for this long (ticks) and carries another tick by now may have ended in between. */
-const UNSEEN_TICKS = 600;
+/** What was last seen of the body and the attack near it, per bridge: the attack that lasts and has stopped a call. Lost on a restart. */
+const watched = new WeakMap<object, { health: number | null; attack?: { tick: number; near: number; keys: Set<string> } }>();
+/** An attack of which no fresh alert was seen for this long (ticks) is over, as is one whose alerts the game dropped. */
+export const ATTACK_GAP = 3600;
 const seen = new WeakMap<object, Map<string, { at: number; stock: Record<string, number> }>>();
 /** One rocket lifts one ton (grams). */
 const ROCKET_GRAMS = 1_000_000;
@@ -178,22 +178,23 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
   const refuse = (why: string): never => { throw new Refused(why); };
   const screen = () => look.readScreen(h);
   const tree = (): Promise<Tree | null> => readTree(h.bridge, h.window.pxPerPt);
-  let health: number | null = null;
   /** Why the character on the ground needs its player back now, or ''. */
   const danger = async (): Promise<string> => {
     const d = await look.readDanger(h);
-    const hurt = health !== null && d.health !== null && d.health < health;
-    health = d.health;
-    const known = counted.get(h.bridge) ?? new Map<string, { tick: number; at: number }>(), shown = new Set(d.alerts.map((a) => a.key));
-    counted.set(h.bridge, known);
-    for (const k of known.keys()) if (!shown.has(k)) known.delete(k);
-    const fresh = d.alerts.filter((a) => {
-      const k = known.get(a.key);
-      return a.fresh && (!k || (a.tick !== k.tick && d.now - k.at > UNSEEN_TICKS));
-    });
-    for (const a of d.alerts) if (known.has(a.key) || fresh.includes(a)) known.set(a.key, { tick: a.tick, at: d.now });
-    if (!fresh.length && !hurt) return '';
-    return `your character is in danger or your side is attacked near you (${fresh.length} new attack alerts within ${look.ALERT_TILES} tiles, health ${Math.round(d.health ?? 0)}${hurt ? ', falling' : ''}): the call ended. Next: see to it, then call again, it goes on where it was`;
+    const was = watched.get(h.bridge) ?? { health: null };
+    const hurt = was.health !== null && d.health !== null && d.health < was.health;
+    let attack = d.alerts.length ? was.attack : undefined;
+    if (attack && d.now - attack.tick > ATTACK_GAP) attack = undefined;
+    const fresh = d.alerts.filter((a) => a.fresh);
+    // An attack that lasts stops a call once: after that only a place not seen under attack and nearer than any so far does.
+    const last = attack;
+    const news = last ? fresh.filter((a) => !last.keys.has(a.key) && a.d < last.near) : fresh;
+    if (fresh.length) {
+      attack = { tick: d.now, near: Math.min(attack?.near ?? Infinity, ...fresh.map((a) => a.d)), keys: new Set([...(attack?.keys ?? []), ...fresh.map((a) => a.key)]) };
+    }
+    watched.set(h.bridge, { health: d.health, ...(attack ? { attack } : {}) });
+    if (!news.length && !hurt) return '';
+    return `your character is in danger or your side is attacked near you (${news.length} new attack alerts within ${look.ALERT_TILES} tiles, health ${Math.round(d.health ?? 0)}${hurt ? ', falling' : ''}): the call ended. Next: get safe; when you stand safe you may call again, it goes on where it was`;
   };
   /** Before every step; the watch below asks the same while a step runs. */
   const guard = async (): Promise<void> => {
@@ -249,6 +250,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
         { op: 'mouse_button', button: MOUSE.left, down: false },
       ]);
       await wait(250);
+      await closeWindows(); // the press may have opened what stood under it
     }
     return (await off(hub)).tiles <= CENTRED_TILES;
   };

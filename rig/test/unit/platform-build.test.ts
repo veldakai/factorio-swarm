@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fitZoom, floorBuilt, misfits, needs, normalize, platformBuild, runs, shipping, snap, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
+import { fitZoom, floorBuilt, misfits, needs, normalize, platformBuild, runs, ATTACK_GAP, shipping, snap, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
 import { stoppable } from '../../src/cancel.ts';
 import { DANGER, ALERT_TILES, type Proto, type Surface } from '../../src/routines/platform-look.ts';
 import { hasLua, runLua, type World } from './lua-fake.ts';
@@ -64,10 +64,10 @@ test('the zoom keeps the plan clear of the side panels and the hotbar', () => {
   assert.equal(fitZoom(1, 1, { w: 1280, h: 720 }, 32), 1);
 });
 
-const WALL = { key: 'entity_under_attack 5 0', fresh: true };
+const WALL = { key: 'entity_under_attack 5 0', d: 5, fresh: true };
 
 /** A game that answers the reads by their Lua, with a remote view that opens on M, a cursor that selects the hub and a ghost cursor. */
-type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number; alerts?: { key: string; fresh: boolean; tick?: number }[]; cells?: string[]; throwAt?: string; stock?: Record<string, number>; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
+type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
 function fake(o: FakeOptions = {}) {
   const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false };
   const sent: string[] = [];
@@ -78,8 +78,8 @@ function fake(o: FakeOptions = {}) {
     for (const s of steps) {
       if (s.op === 'mouse_move') at = { x: s.x!, y: s.y! };
       if (s.op !== 'mouse_button') continue;
-      if (s.down) held = at;
-      else if (held && !o.deaf) { camera.x -= (at.x - held.x) / 16; camera.y -= (at.y - held.y) / 16; held = null; }
+      if (s.down) { held = at; if (o.opens) { o.opens = false; state.opened = 1; } }
+      else if (held && !o.deaf && !state.opened) { camera.x -= (at.x - held.x) / 16; camera.y -= (at.y - held.y) / 16; held = null; }
     }
   };
   const reply = (lua: string): unknown => {
@@ -100,7 +100,7 @@ function fake(o: FakeOptions = {}) {
     openMap: async () => { state.mode = 3; state.surface = 'platform-1'; return { ok: true }; },
     closeMap: async () => { state.mode = 1; state.surface = 'nauvis'; state.selected = false; return { ok: true }; },
     releaseAll: async () => { sent.push('release'); },
-    tap: async (key: string) => { sent.push(key); if (key === 'clear-cursor') state.ghost = null; },
+    tap: async (key: string) => { sent.push(key); if (key === 'toggle-menu') state.opened = 0; if (key === 'clear-cursor') state.ghost = null; },
     view: async () => ({ position: { ...camera }, zoom: 0.5, render_mode: 'chart_zoomed_in', density: 2 }),
     toScreen: (p: { x: number; y: number }) => ({ x: 640 + (p.x - camera.x) * 16, y: 360 + (p.y - camera.y) * 16 }),
     moveMouse: async () => { sent.push('hover'); state.selected = !o.noSelect; },
@@ -222,13 +222,15 @@ test('damage without an alert ends the call and the remote view', async () => {
   assert.match((await during(o, () => { o.health = 290; })).reason!, /0 new attack alerts.*falling/);
 });
 
-test('the same alert does not end a second call; another one does, and so does the same one after the game dropped it', async () => {
+test('the same alert does not end a second call; a nearer one does, and so does the same one after the game dropped it', async () => {
   const o: FakeOptions = { alerts: [WALL], stock: {} };
   const f = fake(o);
   const call = async () => (await platformBuild(f.h, {})).interrupted;
   assert.equal(await call(), 'alarm');
   assert.equal(await call(), undefined);
-  o.alerts = [WALL, { key: 'entity_destroyed 6 0', fresh: true }];
+  o.alerts = [WALL, { key: 'entity_destroyed 6 0', d: 5, fresh: true }];
+  assert.equal(await call(), undefined); // another place, no nearer
+  o.alerts = [WALL, { key: 'entity_destroyed 4 0', d: 4, fresh: true }];
   assert.equal(await call(), 'alarm');
   o.alerts = [];
   assert.equal(await call(), undefined);
@@ -236,14 +238,38 @@ test('the same alert does not end a second call; another one does, and so does t
   assert.equal(await call(), 'alarm');
 });
 
-test('an alert that ended and was raised again between two calls counts as new; one seen a moment ago does not', async () => {
-  const o: FakeOptions = { alerts: [{ ...WALL, tick: 100 }], now: 100, stock: {} };
+test('calls 20 s apart under an attack of 5 minutes: one stop, then work; hurt in between stops again', async () => {
+  const o: FakeOptions = { stock: {} };
   const f = fake(o);
-  const call = async (now: number, tick: number) => { o.now = now; o.alerts = [{ ...WALL, tick }]; return (await platformBuild(f.h, {})).interrupted; };
-  assert.equal(await call(100, 100), 'alarm');
-  assert.equal(await call(700, 690), undefined); // looked at 600 ticks ago: still the same one
-  assert.equal(await call(1301, 1290), 'alarm');
-  assert.equal(await call(2000, 1290), undefined); // not raised again
+  const call = async (i: number) => {
+    o.now = i * 1200;
+    o.alerts = [{ ...WALL, tick: o.now - 10 }, { key: `entity_under_attack ${20 + i} 0`, d: 20 + i, fresh: true, tick: o.now - 10 }];
+    return platformBuild(f.h, {});
+  };
+  const first = await call(0);
+  assert.equal(first.interrupted, 'alarm');
+  assert.match(first.reason!, /when you stand safe you may call again/);
+  for (let i = 1; i <= 15; i++) assert.equal((await call(i)).ok, true, `call ${i}`);
+  o.health = 250;
+  assert.equal((await call(16)).interrupted, 'alarm');
+  assert.equal((await call(17)).ok, true);
+});
+
+test('an attack not seen for longer than the gap is a new one; at the gap it still lasts', async () => {
+  const o: FakeOptions = { stock: {} };
+  const f = fake(o);
+  const call = async (now: number) => { o.now = now; o.alerts = [{ ...WALL, tick: now }]; return (await platformBuild(f.h, {})).interrupted; };
+  assert.equal(await call(100), 'alarm');
+  assert.equal(await call(100 + ATTACK_GAP), undefined);
+  assert.equal(await call(101 + 2 * ATTACK_GAP), 'alarm');
+});
+
+test('a window opened by the press that drags the camera is closed, and the drag goes on', async () => {
+  const f = fake({ camera: { x: 37, y: -30 }, stock: {}, opens: true });
+  const r = await platformBuild(f.h, {});
+  assert.equal(r.ok, true, r.reason);
+  assert.ok(f.sent.includes('toggle-menu'));
+  assert.ok(Math.hypot(f.camera.x, f.camera.y) <= 2);
 });
 
 test('a panned camera is dragged back to the hub and the look succeeds', async () => {
@@ -275,7 +301,7 @@ test('the danger read: alerts up to 60 tiles of the body count, a distant one do
   assert.equal(listed(danger({ alerts: [hit(ALERT_TILES)] })).length, 1);
   assert.deepEqual(listed(danger({ alerts: [hit(ALERT_TILES + 1), hit(400)] })), []);
   assert.deepEqual(listed(danger({ view: { x: 400, y: 0 }, mode: 3, alerts: [hit(400)] })), []);
-  assert.deepEqual(listed(danger({ alerts: [hit(10, 100)] })), [{ key: 'entity_under_attack 10 0', fresh: false, tick: 100 }]);
+  assert.deepEqual(listed(danger({ alerts: [hit(10, 100)] })), [{ key: 'entity_under_attack 10 0', d: 10, fresh: false, tick: 100 }]);
 });
 
 test('the danger read says nothing of enemies: a worm in range is not the game showing anything', { skip: !hasLua }, () => {
