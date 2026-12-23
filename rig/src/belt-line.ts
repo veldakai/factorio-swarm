@@ -65,14 +65,39 @@ return helpers.table_to_json{sides = sides, belts = #down + #up - 1, loaded_by =
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []); // an empty Lua table comes as {}
 
 /** A tile a call is about to change: dir is the way the new or turned belt will run, null when the belt is taken away. */
-export type BeltChange = { x: number; y: number; dir: Dir | null; /** An underground entrance feeds no tile ahead of it. */ entrance?: boolean };
+export type BeltChange = { x: number; y: number; dir: Dir | null; /** An underground entrance feeds no tile ahead of it, only its exit. */ entrance?: boolean; exit?: boolean;
+  /** The same value on the two tiles of one splitter. */ split?: string };
 /** feeds: machines whose inserters take from the belt; ends: its last tiles; items: what lies on it. */
 export type Downstream = { feeds: Count[]; ends: Pos[]; items: string[] };
 /** cut: a standing belt is turned or taken away, and this lies past it; other: what still reaches that part by another way.
  *  join: the new belt feeds a standing line; brings: what the new belt would carry there. */
-export type Stakes = { cut?: Downstream & { at: Pos; other: string[] }; join?: Downstream & { at: Pos; brings: string[] } };
+export type Stakes = { cut?: Downstream & { at: Pos; other: string[] }; joins?: (Downstream & { at: Pos; brings: string[] })[] };
 
-// One walk of at most WALK belts for all the tiles of a call. A tile whose ghost says the same belt is being put back and is left out.
+const STEPS: Record<Dir, [number, number]> = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] };
+const OPPOSITE: Record<Dir, Dir> = { north: 'south', east: 'west', south: 'north', west: 'east' };
+const UNDER_REACH = 11; // tiles from an entrance to its exit, turbo belt
+/** Which planned tiles carry each other's items: a number per change, equal within one connected run of the plan. */
+export function runsOf(changes: BeltChange[]): number[] {
+  const up = changes.map((_, i) => i);
+  const root = (i: number): number => (up[i] === i ? i : (up[i] = root(up[i]!)));
+  const join = (i: number, j: number) => { up[root(i)] = root(j); };
+  const key = (x: number, y: number) => `${Math.floor(x)},${Math.floor(y)}`;
+  const at = new Map(changes.map((c, i) => [key(c.x, c.y), i]));
+  const splitters = new Map<string, number>();
+  changes.forEach((c, i) => {
+    if (!c.dir) return;
+    if (c.split) { const o = splitters.get(c.split); if (o === undefined) splitters.set(c.split, i); else join(i, o); }
+    const [dx, dy] = STEPS[c.dir];
+    for (let k = 1; k <= (c.entrance ? UNDER_REACH : 1); k++) {
+      const j = at.get(key(c.x + dx * k, c.y + dy * k));
+      const t = j === undefined ? undefined : changes[j]!;
+      if (t?.dir && (c.entrance ? t.exit && t.dir === c.dir : t.dir !== OPPOSITE[c.dir])) { join(i, j!); break; }
+    }
+  });
+  return changes.map((_, i) => root(i));
+}
+
+// One walk of at most WALK belts for the cut, and one for each join (16 at most). A tile whose ghost says the same belt is being put back and is left out.
 const WALK = 400;
 const STAKES = `local P = game.get_player(A.player)
 ` + CHARTED + `local s = P.surface
@@ -122,8 +147,12 @@ local function down(l)
   local f = {} for n, c in pairs(feeds) do f[#f + 1] = {name = n, count = c} end table.sort(f, function(a, b) return a.count > b.count end)
   return {feeds = f, ends = ends, items = names(items)}, t, area
 end
-local cutFrom, cutTiles, joinAt, joinBelt = {}, {}, nil, nil
-local brings = {}
+local cutFrom, cutTiles, toJoin, brought = {}, {}, {}, {}
+local intoLine = {} -- a splitter put into a line: the way out this warning recommends, so its own tiles join nothing
+for _, c in ipairs(A.changes) do
+  local e = c.split and c.dir and belt(math.floor(c.x) + 0.5, math.floor(c.y) + 0.5)
+  if e and e.direction == DIR[c.dir] then intoLine[c.split] = true end
+end
 for _, c in ipairs(A.changes) do
   local x, y = math.floor(c.x) + 0.5, math.floor(c.y) + 0.5
   local e, d = belt(x, y), c.dir and DIR[c.dir]
@@ -134,12 +163,14 @@ for _, c in ipairs(A.changes) do
     if not d then cutFrom[#cutFrom + 1] = e
     else for _, n in ipairs(e.belt_neighbours.outputs) do if n.type ~= 'entity-ghost' and shown(n) then cutFrom[#cutFrom + 1] = n end end end
   end
-  if d and not back and not (e and e.direction == d) then
+  if d and not back and not (e and e.direction == d) and not (c.split and intoLine[c.split]) then
     local t = belt(x + STEP[d][1], y + STEP[d][2])
-    if t and not joinBelt and not c.entrance and not planned[key(t.position.x, t.position.y)] and math.abs(t.direction - d) ~= 8 then joinBelt, joinAt = t, {x = x + STEP[d][1], y = y + STEP[d][2]} end
+    if t and not c.entrance and not planned[key(t.position.x, t.position.y)] and math.abs(t.direction - d) ~= 8 then toJoin[#toJoin + 1] = {t = t, at = {x = x + STEP[d][1], y = y + STEP[d][2]}, run = c.run} end
   end
   -- what the new belt would carry: what lies on it already, on a belt that runs into it, what a drill or inserter puts on it
   if d then
+    local brings = brought[c.run] or {}
+    brought[c.run] = brings
     if e then carried(e, brings) end
     for way, v in pairs(STEP) do
       local n = belt(x - v[1], y - v[2])
@@ -177,22 +208,30 @@ if #cutFrom > 0 then
     out.cut = cut
   end
 end
-if joinBelt and next(brings) then
-  local join = down((walk({joinBelt})))
-  join.at, join.brings = joinAt, names(brings)
-  if #join.feeds > 0 and #join.items > 0 then out.join = join end
+local joins, seenJoin, walks = {}, {}, 0
+for _, j in ipairs(toJoin) do
+  local k, brings = j.t.unit_number .. ':' .. j.run, brought[j.run]
+  if not seenJoin[k] and brings and next(brings) and walks < 16 then
+    seenJoin[k] = true
+    walks, budget = walks + 1, A.walk
+    local join = down((walk({j.t})))
+    join.at, join.brings = j.at, names(brings)
+    if #join.feeds > 0 and #join.items > 0 then joins[#joins + 1] = join end
+  end
 end
+if #joins > 0 then out.joins = joins end
 return helpers.table_to_json(out)`;
 
 /** Who lives on the belts a call is about to change. Read-only: what a player sees by following the belt on the map. */
 export async function beltStakes(b: Bridge, player: string, changes: BeltChange[]): Promise<Stakes> {
   if (!changes.length) return {};
-  const r = await query(b, STAKES, { player, changes, walk: WALK });
+  const runs = runsOf(changes);
+  const r = await query(b, STAKES, { player, changes: changes.map((c, i) => ({ ...c, run: runs[i] })), walk: WALK });
   if (r?.asked !== true) throw new Error('the belt read gave nothing');
   const side = (d: any) => ({ ...d, feeds: list<Count>(d.feeds), ends: list<Pos>(d.ends), items: list<string>(d.items) });
   return {
     ...(r.cut ? { cut: { ...side(r.cut), other: list<string>(r.cut.other) } } : {}),
-    ...(r.join ? { join: { ...side(r.join), brings: list<string>(r.join.brings) } } : {}),
+    ...(r.joins ? { joins: list<any>(r.joins).map((j) => ({ ...side(j), brings: list<string>(j.brings) })) } : {}),
   };
 }
 
@@ -205,9 +244,10 @@ export function stakesText(s: Stakes): string | undefined {
   if (c?.feeds.length && !(c.items.length ? c.items.some((n) => c.other.includes(n)) : c.other.length)) {
     out.push(`machines live on the belt at ${at(c.at)} past this tile: ${who(c)}, ${c.items.length ? `carries ${c.items.join(', ')}` : 'nothing lies on it now'}. They would get nothing from it any more. The way out: keep it running and put a splitter on that tile, then take your branch off one output`);
   }
-  const j = s.join;
-  const news = j ? j.brings.filter((n) => !j.items.includes(n)) : [];
-  if (j?.feeds.length && news.length) out.push(`this puts ${news.join(', ')} onto the belt at ${at(j.at)}, which carries ${j.items.join(', ')}: ${who(j)}. The way out: give ${news.join(', ')} a belt of its own`);
+  for (const j of s.joins ?? []) {
+    const news = j.brings.filter((n) => !j.items.includes(n));
+    if (j.feeds.length && news.length && out.length < 3) out.push(`this puts ${news.join(', ')} onto the belt at ${at(j.at)}, which carries ${j.items.join(', ')}: ${who(j)}. The way out: give ${news.join(', ')} a belt of its own`);
+  }
   return out.length ? out.join('. Also ') : undefined;
 }
 /** The belt line through a tile, or undefined when no belt is there. */

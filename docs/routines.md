@@ -732,9 +732,10 @@ who has walked away, or who works from the map view, is not recognised and is pu
 `build_assemblers` is never ok while `belts_broken` is set.
 
 **Who lives on a belt is told first** (`beltStakes` in `rig/src/belt-line.ts`; checked once in a game with `rotate`).
-`place`, `rotate`, `pick_up_entity` and `mine` of a belt, `build_plan`, and `route_belt` with `join` follow the belt
-(one walk of at most 400 belts a call) before they act. The first call does nothing and says why; the same call again
-within 2 minutes does it. This is a warning, not a ban.
+`place`, `rotate`, `pick_up_entity` and `mine` of a belt, `lay_belt`, `build_plan` (and so `build_ghosts`), and
+`route_belt` with `join` follow the belt before they act (at most 400 belts for a cut and 400 for each join). Each
+connected run of a plan is judged by itself, at every place it joins. The first call does nothing and says why; the
+same change to the same tiles again within 2 minutes is done, by whichever tool and with whatever reason. This is a warning, not a ban.
 
 | The call would | The answer names |
 |---|---|
@@ -742,8 +743,8 @@ within 2 minutes does it. This is a warning, not a ban.
 | feed a standing line with an item it does not carry | the items, the line's machines and end |
 
 No warning when no inserter feeds a machine from that part, when a drill or another belt still brings the same item, or
-when the belt is put back where its ghost stands. When the belt cannot be followed the call goes on and says so in `note`.
-`lay_belt` and `clear_belt` are not covered.
+when the belt is put back where its ghost stands. A splitter put into a line never warns. When the belt cannot be followed the call goes on and says so in `note`.
+`clear_belt` and coded routines that lay belts are not covered.
 
 A `clear_belt` that leaves the belt open is ok false and names the `lay_belt` or `place` call that closes it.
 

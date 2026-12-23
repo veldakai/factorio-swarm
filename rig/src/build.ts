@@ -362,6 +362,8 @@ export type BeltOptions = {
   now?: () => number;
   /** The belt item to lay (default transport-belt). */
   item?: string;
+  /** Asked once with the chosen run, before anything is built: a text holds the run back and is the reason. Only the lay_belt tool sets it. */
+  holds?: (route: BeltTile[]) => Promise<string | undefined>;
 };
 export type BeltTile = { tile: Pos; direction: Dir };
 export type BeltResult = Result<{ tiles: number; placed: number; corrected: number; seconds: number; tilesPerSecond: number; path: BeltTile[]; side_feeds?: string[] }>
@@ -556,6 +558,9 @@ export async function layBelt(h: BeltHands, a: Pos, b: Pos, opts: BeltOptions = 
     if (!route) return fail(`both routes are blocked at ${firstBlocked!.tile.x},${firstBlocked!.tile.y}${firstBlocked!.by ? ' by ' + firstBlocked!.by : ''}`, { blockedAt: firstBlocked!.tile });
     const have = me.inventory.filter((i) => i.name === item).reduce((s, i) => s + i.count, 0) + (me.cursor?.name === item ? me.cursor.count : 0);
     if (have < route.length) return fail(`missing ${item}: have ${have}, need ${route.length}`);
+
+    const held = await opts.holds?.(route);
+    if (held) return fail(held);
 
     const read = (r: BeltTile[]) => readBelts(h, r, [item]);
     planned = route;

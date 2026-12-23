@@ -551,7 +551,7 @@ export const mine: Tool = changing({
     'Returns what was added to your inventory. Fails with "not found", "not selectable" (something covers it), "out of reach" or "timeout". Ore tiles stay after mining; trees and rocks vanish. ' +
     'Mining one thing is slow work: for more than a couple of items use gather, which does the walking and the mining of many tiles in one call.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "iron-ore" or "tree-01".' }, x, y }),
-  run: (h, i) => guardingPower(h, 'mine', i.name as string, { x: i.x as number, y: i.y as number }, () => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } })),
+  run: (h, i) => guardingPower(h, i.name as string, { x: i.x as number, y: i.y as number }, () => h.mine({ name: i.name as string, position: { x: i.x as number, y: i.y as number } })),
 }, ['inventory', 'around', 'at', 'richness', 'map']); // mining can exhaust an ore tile: its amount and the patch change
 
 /** Slack on top of a routine's own cap in deadlineSeconds: a routine may end a little after its limit (a walk or a look in progress). */
@@ -702,9 +702,12 @@ export async function placeMakingRoom(h: Hands, item: string, pos: { x: number; 
 
 /** Belts, underground belts and splitters: a click or R meant for one can change a standing one. */
 const BELTLIKE = /(belt|splitter)$/;
-/** The tiles a click at pos is meant to change: a splitter takes two, to either side. */
-const ownTiles = (name: string, p: { x: number; y: number }) =>
-  (name.endsWith('splitter') ? [[-0.5, 0], [0.5, 0], [0, -0.5], [0, 0.5]] : [[0, 0]]).map(([dx, dy]) => ({ x: p.x + dx, y: p.y + dy }));
+/** The tiles a click at pos is meant to change: a splitter takes two, side by side across the way it runs (without a way, told by its centre). */
+const ownTiles = (name: string, p: { x: number; y: number }, dir?: BeltChange['dir']) => {
+  if (!name.endsWith('splitter')) return [{ x: p.x, y: p.y, name }];
+  const wide = dir ? dir === 'north' || dir === 'south' : Number.isInteger(p.x);
+  return [-0.5, 0.5].map((d) => ({ x: p.x + (wide ? d : 0), y: p.y + (wide ? 0 : d), name, split: `${p.x},${p.y}` }));
+};
 
 export const place: Tool = changing({
   name: 'place',
@@ -723,9 +726,9 @@ export const place: Tool = changing({
     const act = () => placeMakingRoom(h, i.item as string, pos, i.direction as (typeof DIRS)[number] | undefined);
     if (!BELTLIKE.test(String(i.item))) return act();
     const dir = i.direction as BeltChange['dir'] | undefined;
-    const users = dir ? await tellUsers(h, 'place', i, ownTiles(String(i.item), pos).map((q) => ({ ...q, dir }))) : {};
+    const users = dir ? await tellUsers(h, ownTiles(String(i.item), pos, dir).map((q) => ({ ...q, dir }))) : {};
     if (users.reason) return { ok: false, reason: users.reason };
-    return told(await guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.item), pos), act), users);
+    return told(await guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.item), pos, dir), act), users);
   },
 }, ['inventory', 'around', 'at']); // map and richness left: charted ore patches and ore amounts do not change by building
 
@@ -739,9 +742,9 @@ export const rotate: Tool = changing({
     const d = i.direction as (typeof DIRS)[number];
     const pos = { x: i.x as number, y: i.y as number };
     const act = () => h.rotateEntity({ name: i.name as string, position: pos }, d);
-    const users = BELTLIKE.test(String(i.name)) ? await tellUsers(h, 'rotate', i, ownTiles(String(i.name), pos).map((q) => ({ ...q, dir: d }))) : {};
+    const users = BELTLIKE.test(String(i.name)) ? await tellUsers(h, ownTiles(String(i.name), pos, d).map((q) => ({ ...q, dir: d }))) : {};
     if (users.reason) return { ok: false, reason: users.reason };
-    const r = BELTLIKE.test(String(i.name)) ? told(await guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.name), pos), act), users) : await act();
+    const r = BELTLIKE.test(String(i.name)) ? told(await guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.name), pos, d), act), users) : await act();
     // agents turned a whole row the wrong way twice: say in words what the direction means for an inserter
     if (!r.ok || !/inserter$/.test(i.name as string)) return r;
     return withEnds(h, { ...r, carries: opposite(d), note: `it picks up from the ${d} side and drops on the ${opposite(d)} side; wrong way round? rotate it to ${opposite(d)}` }, i.name as string, pos);
@@ -771,12 +774,13 @@ async function feedsPower(h: Hands, name: string, p: { x: number; y: number }): 
 const USERS_AGAIN_MS = 2 * 60_000;
 const usersAsked = new WeakMap<object, Map<string, number>>();
 type Told = { reason?: string; unchecked?: true };
-async function tellUsers(h: Hands, call: string, args: unknown, changes: BeltChange[]): Promise<Told> {
+async function tellUsers(h: Hands, changes: (BeltChange & { name: string })[]): Promise<Told> {
   const via = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } } | undefined)?.p;
   if (!changes.length || !via?.bridge || !via.name) return {};
   const asked = usersAsked.get(via.bridge) ?? new Map<string, number>();
   usersAsked.set(via.bridge, asked);
-  const key = `${call} ${JSON.stringify(args)}`;
+  // the change to the world alone: a model words its reason anew each time, and may take another tool
+  const key = changes.map((c) => `${Math.floor(c.x)},${Math.floor(c.y)} ${c.name} ${c.dir}`).sort().join(';');
   if (Date.now() - (asked.get(key) ?? -Infinity) <= USERS_AGAIN_MS) return {};
   let text: string | undefined;
   try { text = stakesText(await beltStakes(via.bridge, via.name, changes)); } catch { return { unchecked: true }; }
@@ -788,12 +792,12 @@ const UNTOLD = 'the belt could not be followed: who lives on it was not checked'
 const told = (r: ToolResult, u: Told): ToolResult => (u.unchecked ? { ...r, note: [(r as { note?: string }).note, UNTOLD].filter(Boolean).join('; ') } : r);
 
 /** Every tool that takes a building away goes through this: it asks once for the boilers' sake; a check that fails lets the removal go on and says so. */
-async function guardingPower(h: Hands, call: string, name: string, p: { x: number; y: number }, act: () => Promise<ToolResult>): Promise<ToolResult> {
+async function guardingPower(h: Hands, name: string, p: { x: number; y: number }, act: () => Promise<ToolResult>): Promise<ToolResult> {
   let ask: string | undefined, unchecked = false;
   const asked = powerAsked.has(`${name}@${p.x},${p.y}`); // told about the boilers already: not asked a second time about the same belt
   try { ask = await feedsPower(h, name, p); } catch { unchecked = true; }
   if (ask) return { ok: false, reason: ask };
-  const users = asked || !BELTLIKE.test(name) ? {} : await tellUsers(h, call, { name, ...p }, ownTiles(name, p).map((q) => ({ ...q, dir: null })));
+  const users = asked || !BELTLIKE.test(name) ? {} : await tellUsers(h, ownTiles(name, p).map((q) => ({ ...q, dir: null })));
   if (users.reason) return { ok: false, reason: users.reason };
   const r = told(await act(), users);
   return unchecked ? { ...r, note: 'the belt could not be checked: whether this fed the boilers is not known. Look at the boilers' } : r;
@@ -805,7 +809,7 @@ export const pickUpEntity: Tool = changing({
     'Pick up a building (hold the mining button on it): it goes back to your inventory with everything inside it. Use it to undo a misplaced belt, inserter or machine, or to help take a build down. ' +
     'Fails with "not found" or "cannot be picked up". Before a belt that feeds machines is taken away it says who lives on it; the same call again acts.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y }),
-  run: (h, i) => guardingPower(h, 'pick_up_entity', i.name as string, { x: i.x as number, y: i.y as number }, () => h.pickUpEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } })),
+  run: (h, i) => guardingPower(h, i.name as string, { x: i.x as number, y: i.y as number }, () => h.pickUpEntity({ name: i.name as string, position: { x: i.x as number, y: i.y as number } })),
 }, ['inventory', 'around', 'at']);
 
 export const placeInserterTool: Tool = checkingPower(changing({
@@ -851,16 +855,21 @@ export const layBeltTool: Tool = changing({
   description:
     'Lay a conveyor belt from one tile to another by dragging with the mouse held, as a player does: walks along, follows an L-shaped route (turns once) that is clear, ' +
     'and checks every tile faces the way the belt runs. Needs one transport-belt per tile in your inventory. The last belt keeps the way the belt was running; turn it with rotate (for example to feed a machine). ' +
-    'Returns the tile count and seconds. Fails with "missing transport-belt: have N, need M" or "both routes are blocked at X,Y by NAME".',
+    'Returns the tile count and seconds. Fails with "missing transport-belt: have N, need M" or "both routes are blocked at X,Y by NAME". Before a run that would turn a belt machines live on, or join other items into one, it says so; the same call again lays it.',
   input_schema: schema({
     from_x: { type: 'number', description: 'World x of the first belt tile.' }, from_y: { type: 'number', description: 'World y of the first belt tile.' },
     to_x: { type: 'number', description: 'World x of the last belt tile.' }, to_y: { type: 'number', description: 'World y of the last belt tile.' },
   }),
   async run(h, i) {
+    let users: Told = {};
+    const holds = async (route: { tile: { x: number; y: number }; direction: BeltChange['dir'] }[]) => {
+      users = await tellUsers(h, route.map((t) => ({ x: t.tile.x + 0.5, y: t.tile.y + 0.5, dir: t.direction, name: 'transport-belt' })));
+      return users.reason;
+    };
     const r = await layBelt(buildHands(h), { x: i.from_x as number, y: i.from_y as number }, { x: i.to_x as number, y: i.to_y as number },
-      { maxSeconds: 80 });
+      { maxSeconds: 80, holds });
     if (!r.ok) return r;
-    return { ok: true, tiles: r.tiles, placed: r.placed, corrected: r.corrected, seconds: r.seconds, first: r.path[0].tile, last: r.path[r.path.length - 1].tile, last_direction: r.path[r.path.length - 1].direction, ...(r.side_feeds ? { side_feeds: r.side_feeds } : {}) };
+    return { ok: true, tiles: r.tiles, placed: r.placed, corrected: r.corrected, seconds: r.seconds, first: r.path[0].tile, last: r.path[r.path.length - 1].tile, last_direction: r.path[r.path.length - 1].direction, ...(r.side_feeds ? { side_feeds: r.side_feeds } : {}), ...(users.unchecked ? { note: UNTOLD } : {}) };
   },
 }, ['inventory', 'around', 'at']); // walks and builds; ore and map facts are unchanged
 
@@ -881,6 +890,7 @@ export const clearBeltTool: Tool = changing({
   },
 }, ['inventory', 'around', 'at']);
 
+const underEnd = (u: string | undefined) => (u === 'input' ? { entrance: true } : u === 'output' ? { exit: true } : {});
 const planEntries = (i: Record<string, unknown>): PlanEntry[] => (Array.isArray(i.entities) ? i.entities as PlanEntry[] : []);
 const MAX_LISTED = 12; // failed entries spelled out in one answer
 /** A problem with the shape of the list, or null: validateInput leaves nested objects to the tool. */
@@ -951,8 +961,8 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     const off = await offTheDrawing(h, pe.filter((e) => /furnace$/.test(e.name)).map((e) => ({ x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) })));
     if (off) return { ok: false, reason: off };
     const changes = (planEntries(i) as (PlanEntry & { direction?: BeltChange['dir']; underground?: string })[]).filter((e) => BELTLIKE.test(e.name))
-      .flatMap((e) => ownTiles(e.name, { x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) }).map((q) => ({ ...q, dir: e.direction ?? 'north' as const, ...(e.underground === 'input' ? { entrance: true } : {}) })));
-    const users = i.dry_run === true ? {} : await tellUsers(h, 'build_plan', i, changes);
+      .flatMap((e) => ownTiles(e.name, { x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) }, e.direction ?? 'north').map((q) => ({ ...q, dir: e.direction ?? 'north' as const, ...underEnd(e.underground) })));
+    const users = i.dry_run === true ? {} : await tellUsers(h, changes);
     if (users.reason) return { ok: false, reason: users.reason };
     const r = await buildPlan(planHands(h), { entities: planEntries(i), anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, ...ctx });
     if (r.placed.length) {
@@ -1007,7 +1017,7 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
   async run(h, i, ctx) {
     let users: Told = {};
     const holds = i.join === true ? async (list: PlanEntry[]) => {
-      users = await tellUsers(h, 'route_belt', i, list.flatMap((e) => ownTiles(e.name, e).map((q) => ({ ...q, dir: e.direction ?? 'north' as const, ...(e.underground === 'input' ? { entrance: true } : {}) }))));
+      users = await tellUsers(h, list.flatMap((e) => ownTiles(e.name, e, e.direction ?? 'north').map((q) => ({ ...q, dir: e.direction ?? 'north' as const, ...underEnd(e.underground) }))));
       return users.reason;
     } : undefined;
     const r = await layRoute(routeHands(h), { holds,
