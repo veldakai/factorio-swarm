@@ -629,16 +629,16 @@
           "title": "fight weighs a crowd before walking in",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "follow-up: recall spam, idle far enemy, refill turrets while behind them",
+          "note": "send-back survives gaps; sent-back agents are no help",
           "loadable": true,
           "loadableAt": "ab1162f1af7f136967442645e8c9c88c8b68f13c"
         },
         {
           "id": "held-blocks",
           "title": "A loaded turret block does not call builders from afar",
-          "state": "blocked",
+          "state": "doing",
           "changed": "2026-12-23",
-          "note": "held-blocks-3 committed, not landed: builder time limit; full npm test not passed",
+          "note": "taking over held-blocks-3; turrets run dry then destroyed end the hold",
           "loadable": true,
           "loadableAt": "ab1162f1af7f136967442645e8c9c88c8b68f13c"
         },
