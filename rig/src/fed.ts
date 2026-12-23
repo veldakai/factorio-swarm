@@ -95,34 +95,64 @@ const FUEL = /^(coal|wood|solid-fuel|rocket-fuel|nuclear-fuel)$/;
 const SIDE: Record<number, Pos> = { 0: { x: 0, y: -1 }, 4: { x: 1, y: 0 }, 8: { x: 0, y: 1 }, 12: { x: -1, y: 0 } };
 type Thing = { name: string; position: Pos; direction?: number; box?: Box; contents?: { name: string }[]; mining_target?: { name: string } };
 
+/** What the agent remembers standing where, sorted by place. */
+type Index = { version: string; screens: Screen[]; near: (p: Pos, r: number) => Seen[] };
+type Seen = Thing & { tick: number };
+type Screen = { tick: number; value: { rect?: { left_top: Pos; right_bottom: Pos }; entities?: Thing[] } };
+const KINDS = ['around', 'at', 'placed'];
+const CELL = 4;
+const indexes = new WeakMap<Memory, Index>();
+/** Built once per change of these kinds of facts: upkeep asks for every machine after every step, and a big factory has thousands of parts. */
+function indexOf(memory: Memory): Index {
+  const version = KINDS.map((k) => memory.versionOf(k)).join();
+  const old = indexes.get(memory);
+  if (old?.version === version) return old;
+  const screens = memory.keys('around').map((k) => memory.recall<Screen['value']>('around', k, ZERO)!);
+  const cells = new Map<string, { n: number; t: Seen }[]>();
+  let n = 0;
+  const add = (t: Seen) => {
+    const key = `${Math.floor(t.position.x / CELL)},${Math.floor(t.position.y / CELL)}`, c = cells.get(key);
+    if (c) c.push({ n: n++, t }); else cells.set(key, [{ n: n++, t }]);
+  };
+  for (const s of screens) for (const e of s.value.entities ?? []) add({ ...e, tick: s.tick });
+  for (const kind of ['at', 'placed']) for (const k of memory.keys(kind)) { const f = memory.recall<Partial<Thing>>(kind, k, ZERO)!; if (f.value?.name && f.value.position) add({ ...(f.value as Thing), tick: f.tick }); }
+  /** The things within r tiles (and a few more), in the order they were remembered. */
+  const near = (p: Pos, r: number) => {
+    const out: { n: number; t: Seen }[] = [];
+    for (let x = Math.floor((p.x - r) / CELL); x <= Math.floor((p.x + r) / CELL); x++) for (let y = Math.floor((p.y - r) / CELL); y <= Math.floor((p.y + r) / CELL); y++) out.push(...(cells.get(`${x},${y}`) ?? []));
+    return out.sort((a, b) => a.n - b.n).map((e) => e.t);
+  };
+  const index = { version, screens, near };
+  indexes.set(memory, index);
+  return index;
+}
+/** The centre of the widest thing is this near to any spot it covers (a silo is 9 wide). */
+const HALF = 5;
+
 /**
  * Whether the screens and looks this agent remembers show an inserter that puts into this machine from a belt, a machine or a
  * chest that may carry fuel: its fuel arrives by itself. The one check of this kind, so that a sense of what runs by itself can replace it.
  */
 export function suppliedByInserter(memory: Memory, m: FedMachine): boolean {
-  const screens = memory.keys('around').map((k) => memory.recall<{ rect?: { left_top: Pos; right_bottom: Pos }; entities?: Thing[] }>('around', k, ZERO)!);
-  const things: (Thing & { tick: number })[] = screens.flatMap((s) => (s.value.entities ?? []).map((e) => ({ ...e, tick: s.tick })));
-  for (const kind of ['at', 'placed']) for (const k of memory.keys(kind)) { const f = memory.recall<Partial<Thing>>(kind, k, ZERO)!; if (f.value?.name && f.value.position) things.push({ ...(f.value as Thing), tick: f.tick }); }
+  const { screens, near } = indexOf(memory);
   const covers = (t: Thing, p: Pos) => (t.box
     ? p.x > t.box.left_top.x && p.x < t.box.right_bottom.x && p.y > t.box.left_top.y && p.y < t.box.right_bottom.y
     : Math.max(Math.abs(p.x - t.position.x), Math.abs(p.y - t.position.y)) < (/furnace$|drill$/.test(t.name) ? 1 : 0.6));
-  const machine: Thing = things.find((t) => t.box && same(t, m)) ?? m;
+  const machine: Thing = near(m.position, 1).find((t) => t.box && same(t, m)) ?? m;
   /** A later screen that shows the spot without this inserter: it was taken away. */
-  const gone = (i: Thing & { tick: number }) => screens.some((s) => {
+  const gone = (i: Seen) => screens.some((s) => {
     const r = s.value.rect, p = i.position;
     return s.tick > i.tick && !!r && p.x > r.left_top.x && p.x < r.right_bottom.x && p.y > r.left_top.y && p.y < r.right_bottom.y && !(s.value.entities ?? []).some((e) => same(e, i));
   });
-  /** What was seen at the pickup carries no fuel: a belt or chest of ore, a drill on ore. Unseen or empty says nothing. */
-  const noCoal = (p: Pos) => {
-    const at = things.filter((t) => SOURCE.test(t.name) && !same(t, m) && covers(t, p));
-    const seen = at.flatMap((t) => [...(t.contents ?? []), ...(t.mining_target ? [t.mining_target] : [])]);
-    return seen.length > 0 && !seen.some((c) => FUEL.test(c.name));
-  };
-  return things.some((i) => {
+  return near(m.position, HALF + 3).some((i) => {
     const v = INSERTER.test(i.name) && i.direction !== undefined ? SIDE[i.direction] : undefined;
     if (!v) return false;
     const reach = i.name.startsWith('long-handed') ? 2 : 1, p = i.position;
+    if (!covers(machine, { x: p.x - v.x * reach * 1.2, y: p.y - v.y * reach * 1.2 })) return false;
     const pickup = { x: p.x + v.x * reach, y: p.y + v.y * reach };
-    return covers(machine, { x: p.x - v.x * reach * 1.2, y: p.y - v.y * reach * 1.2 }) && things.some((t) => SOURCE.test(t.name) && !same(t, m) && covers(t, pickup)) && !noCoal(pickup) && !gone(i);
+    const sources = near(pickup, HALF).filter((t) => SOURCE.test(t.name) && !same(t, m) && covers(t, pickup));
+    // What was seen at the pickup carries no fuel: a belt or chest of ore, a drill on ore. Unseen or empty says nothing.
+    const seen = sources.flatMap((t) => [...(t.contents ?? []), ...(t.mining_target ? [t.mining_target] : [])]);
+    return sources.length > 0 && (!seen.length || seen.some((c) => FUEL.test(c.name))) && !gone(i);
   });
 }

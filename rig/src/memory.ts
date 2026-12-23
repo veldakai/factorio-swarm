@@ -42,6 +42,10 @@ export class Memory {
   private windows: Record<string, number>;
   /** Counts every change (remember, invalidate, forget): a saver writes only when it moved. */
   version = 0;
+  private kinds = new Map<string, number>();
+  /** Counts the changes of one kind of facts (dropping everything counts for each). */
+  versionOf(kind: string): number { return (this.kinds.get(kind) ?? 0) + (this.kinds.get('') ?? 0); }
+  private changed(kind = ''): void { this.version++; this.kinds.set(kind, (this.kinds.get(kind) ?? 0) + 1); }
 
   constructor(windows: Record<string, number> = WINDOWS) {
     this.windows = windows;
@@ -55,7 +59,7 @@ export class Memory {
     let m = this.facts.get(kind);
     if (!m) this.facts.set(kind, (m = new Map()));
     m.set(key, { value, tick: now.tick, wall: now.wall, invalid: false });
-    this.version++;
+    this.changed(kind);
   }
 
   /** The remembered value with its age, or undefined when never seen. Stale = older than the window, or invalidated. */
@@ -73,14 +77,14 @@ export class Memory {
   invalidate(kind: string, key?: string): void {
     const m = this.facts.get(kind);
     if (!m) return;
-    this.version++;
+    this.changed(kind);
     if (key !== undefined) { const f = m.get(key); if (f) f.invalid = true; return; }
     for (const f of m.values()) f.invalid = true;
   }
 
   /** Drops facts for good: one key, one kind, or everything. */
   forget(kind?: string, key?: string): void {
-    this.version++;
+    this.changed(kind);
     if (kind === undefined) this.facts.clear();
     else if (key === undefined) this.facts.delete(kind);
     else this.facts.get(kind)?.delete(key);
@@ -113,7 +117,7 @@ export class Memory {
         n++;
       }
     }
-    this.version++;
+    this.changed();
     return n;
   }
 

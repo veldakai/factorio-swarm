@@ -137,3 +137,19 @@ test('a dry boiler is fuelled first, inserter or not', async () => {
   assert.ok(rep.ran);
   assert.match(r.st.walks[0]!, /^boiler@-38$/);
 });
+
+test('many machines are asked about with one read of the remembered screens; a change is seen at once', () => {
+  const m = new Memory();
+  for (let i = 0; i < 40; i++) m.remember('around', `s${i}`, { rect: { left_top: { x: i * 10, y: 90 }, right_bottom: { x: i * 10 + 10, y: 115 } }, entities: [ent('stone-furnace', i * 10 + 4, 100), ent('transport-belt', i * 10 + 4.5, 102.5, 4), ent('inserter', i * 10 + 4.5, 101.5, 8)] }, { tick: 10, wall: 0 });
+  let reads = 0;
+  const recall = m.recall.bind(m);
+  m.recall = ((...a: Parameters<typeof recall>) => { reads++; return recall(...a); }) as typeof m.recall;
+  for (let i = 0; i < 40; i++) assert.equal(suppliedByInserter(m, furnace(i * 10 + 4, 100)), true);
+  assert.equal(reads, 40);
+  m.remember('fed', 'x', {}, { tick: 11, wall: 0 }); // another kind of fact changes nothing here
+  suppliedByInserter(m, furnace(4, 100));
+  assert.equal(reads, 40);
+  m.remember('around', 'later', { rect: { left_top: { x: 0, y: 90 }, right_bottom: { x: 10, y: 115 } }, entities: [] }, { tick: 20, wall: 0 });
+  assert.equal(suppliedByInserter(m, furnace(4, 100)), false);
+  assert.equal(suppliedByInserter(m, furnace(14, 100)), true);
+});
