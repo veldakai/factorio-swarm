@@ -23,6 +23,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `launch_rocket` | 1 | working: a rocket from parts and starter pack to a platform in orbit, and cargo to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
+| `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
 | `platform_build` | 3 | working: foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
@@ -972,7 +973,7 @@ read. The alert and health looks run twice a second. Outside this tool the agent
 | Any end, also a stop or an error | windows closed, ghost hand emptied, remote view left |
 | A stop (attack, urgent order, chat) during a wait | the wait ends at once |
 | The process is killed mid-call | the client stays in the remote view; `close_map` leaves it, and an agent's start closes it (`Player.ready`) |
-| Removing foundation, taking back an upgrade order, logistic requests | not done |
+| Removing foundation, taking back an upgrade order, logistic requests of the hub | not done |
 
 ## orbital_drop
 
@@ -1001,6 +1002,39 @@ Result: `sent`, what the hub still holds, its free slots, where the pods land an
 | Moving takes over 35 s, or no pod takes the full drop slots | the call ends and says what is left |
 | The drop slots are full already and stay so for 12 s | refused with nothing clicked; says to call again in about 2 minutes |
 | A stop or an alarm in the middle | what is in the drop slots goes down all the same; the answer says how much |
+
+## pad_request
+
+`padRequest` (`rig/src/routines/pad-request.ts`, tool `pad_request`) sets a request in the window of a cargo landing pad. From
+then on the platforms over that planet send the item down by themselves whenever the pad holds less.
+
+| Input | Meaning |
+|---|---|
+| `x`, `y` | the pad; the tool walks there (up to 250 tiles) |
+| `item` | empty: only look |
+| `count` | how many the pad shall hold; 0 removes the request |
+
+Result: every request with what of it is in the pad, on the way and in orbit, what the pad holds, its free slots, and in
+`next` what is still needed.
+
+| Measured (2.1.28, 1280 x 720 window) | Fact |
+|---|---|
+| Needed | the pad (recipe comes with `rocket-silo`) and a platform over the planet with the item in its hub. No logistics research, robots or setting on the platform |
+| Time | a new or changed request, or packs taken out: the pod leaves within 0 to 9 s and lands 19.5 s later |
+| Pods | one per item at a time, with what is missing; the next leaves after it has landed. A hub that gets one pack every 3 s sent one pack, then waited |
+| Full pad | no pod leaves; the packs stay in the hub |
+| Hub that requests the same item from this planet | sends nothing down until that request is gone |
+| Section box unticked | its requests rest |
+| Trash unrequested (box in the window) | moves all other goods from the pad's slots to its 20 trash slots; the tool does not touch it |
+| Inserter | takes straight out of the pad |
+| Call | 2 to 4 s beside the pad |
+
+| Limit | Behaviour |
+|---|---|
+| Several items match the search | one piece is requested first; a wrong pick is cleared and the next cell tried. So a single piece may come down before the rest |
+| Requests of another quality, or set by the circuit network | not changed |
+| Request slot scrolled out of sight or under a tip | refused |
+| A stop in the middle | windows closed, the answer says what the pad requests then |
 
 ## repair_area
 

@@ -1,6 +1,6 @@
 ---
 name: rocket-and-platform
-version: 10
+version: 11
 description: Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket and platform_build, and what comes after.
 applies: starter-base-60, builder
 ---
@@ -57,4 +57,4 @@ Makes space science packs about 2 minutes after it stands (tested over Nauvis). 
 | solar-panel | -8.5 | 2.5 | |
 | solar-panel | -5.5 | 1.5 | |
 
-The science packs lie in the hub: `orbital_drop` item space-science-pack brings them down, into the cargo-landing-pad when one stands (recipe unlocked with the silo); take them to the labs. Ore, carbon and ice pile up in the hub too. Thrusters need 500 each of red, green, blue and space science. The map is won at the solar system edge: Nauvis, Gleba or Fulgora (15000 km), Aquilo (30000 km), then 100000 km; its technology takes every science pack but promethium.
+The science packs lie in the hub. `place` a cargo-landing-pad (25 steel-plate, 10 processing-unit, 200 concrete) and call `pad_request` once: item space-science-pack, count 200. From then on the platform sends them down by itself; inserters take them out of the pad, onto a belt to the labs. `orbital_drop` is for other goods, or without a pad. Ore, carbon and ice pile up in the hub too. Thrusters need 500 each of red, green, blue and space science. The map is won at the solar system edge: Nauvis, Gleba or Fulgora (15000 km), Aquilo (30000 km), then 100000 km; its technology takes every science pack but promethium.

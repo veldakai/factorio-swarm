@@ -36,6 +36,7 @@ import { readSpace } from './routines/arm.ts';
 import { readItems } from './item-filter.ts';
 import { readItem, readPart, readPlatforms } from './routines/launch-rocket.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
+import { readPad } from './routines/pad-request.ts';
 import * as platformLook from './routines/platform-look.ts';
 
 export const CALL_MS = 10_000;
@@ -168,6 +169,7 @@ export const READS: SenseRead[] = [
   read('routines/platform-look.ts', 'readDanger', (s) => platformLook.readDanger(hands(s))),
   read('routines/orbital-drop.ts', 'readHub', (s) => readHub(hands(s))),
   read('routines/orbital-drop.ts', 'readLanding', (s) => readLanding(hands(s), 'nauvis')),
+  read('routines/pad-request.ts', 'readPad', (s) => readPad(hands(s))),
   read('routines/launch-rocket.ts', 'readPlatforms', (s) => readPlatforms(hands(s))),
   read('routines/launch-rocket.ts', 'readItem', async (s) => {
     const r = await readItem(hands(s), 'speed-module');

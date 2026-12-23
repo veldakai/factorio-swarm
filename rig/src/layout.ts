@@ -271,6 +271,39 @@ export function hubSlots(t: Tree, size: number): Map<number, { rect: Rect; shown
   return out;
 }
 
+// ---------- cargo landing pad ----------
+
+/** The logistic part of a cargo landing pad's open window: per section its request slots in order (free: a click reaches it, nothing hides it), and the button that adds a section. */
+export type PadWindow = { sections: { rect: Rect; free: boolean }[][]; add: Rect | null };
+export function padWindow(t: Tree): PadWindow | null {
+  const win = dialog(t, (c) => c === 'CargoLandingPadGui');
+  const part = win && descendants(t, win.i).find((w) => w.cls === 'ItemLogisticGui');
+  if (!part) return null;
+  // The game's tip buttons lie over windows and take the click.
+  const tips = t.widgets.filter((w) => w.cls === 'TipsAndTricksNotificationButton').map((w) => w.rect);
+  const under = (r: Rect) => { const c = centre(r); return tips.some((b) => c.x >= b.x && c.x <= b.x + b.w && c.y >= b.y && c.y <= b.y + b.h); };
+  const all = descendants(t, part.i);
+  return {
+    sections: all.filter((w) => w.cls === 'LogisticGuiSection').map((s) => descendants(t, s.i).filter((w) => w.cls === 'ChooseLogisticRequestAndTrashButton').map((w) => ({ rect: w.rect, free: shown(w) && !under(w.rect) }))),
+    add: all.filter((w) => w.cls === 'agui::TextButton' && !ancestry(t, w.i).includes('LogisticGuiSection') && shown(w)).pop()?.rect ?? null,
+  };
+}
+
+export type RequestPicker = { search: Rect; field: Rect | null; tabs: Rect[]; cells: Rect[]; /** The number asked for (left of the slider) and the green check. */ low: Rect; ok: Rect };
+/** The selection window of a request slot, when open: like the filter one, with the least and the most to keep and a check mark. */
+export function requestPicker(t: Tree): RequestPicker | null {
+  const win = dialog(t, (c) => c === 'ItemAndDoubleCountSelectGui');
+  if (!win) return null;
+  const all = descendants(t, win.i), of = (cls: string) => all.filter((w) => w.cls === cls);
+  const search = of('SearchBar')[0], slider = of('agui::DoubleSlider')[0];
+  if (!search || !slider) return null;
+  const row = (w: Widget) => Math.abs(centre(w.rect).y - centre(slider.rect).y) < slider.rect.h;
+  const low = of('agui::TextField').find((w) => row(w) && w.rect.x < slider.rect.x), ok = of('IconButton').filter(row).pop();
+  if (!low || !ok) return null;
+  const rects = (cls: string) => of(cls).filter(shown).map((w) => w.rect);
+  return { search: search.rect, field: of('agui::TextField').find((w) => ancestry(t, w.i).includes('SearchPopup'))?.rect ?? null, tabs: rects('ItemGroupTab'), cells: rects('SimpleSlot'), low: low.rect, ok: ok.rect };
+}
+
 // ---------- recipe picker ----------
 
 export type Picker = { search: Rect; field: Rect | null; cells: Rect[]; confirm: Rect | null };
