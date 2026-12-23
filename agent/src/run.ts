@@ -52,7 +52,7 @@ import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
 import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
-import { attacker, LEASH_TILES, recentTrouble, selfDefence } from './self-defence.ts';
+import { attacker, flightStep, LEASH_TILES, recentTrouble, selfDefence } from './self-defence.ts';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { farLook, fight, type FightHands } from '../../rig/src/routines/fight.ts';
 import { readScreen } from '../../rig/src/routines/clear-nest.ts';
@@ -219,7 +219,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       try { return await coded(() => fight(powerHands(hands) as unknown as FightHands, { target, maxSeconds, signal, leash: LEASH_TILES })); }
       finally { clearInterval(beat); }
     },
-    stepAway: (to) => coded(() => hands.walkTo(to, 2, 8000)),
+    stepAway: (to) => coded(() => flightStep(hands)(to)),
     farLook: () => coded(() => farLook(powerHands(hands) as unknown as FightHands, combat)),
     screen: () => readScreen(powerHands(hands).bridge, powerHands(hands).name), owner: () => powerHands(hands).bridge,
     rearm: (signal) => trip('magazines before a fight', async () => armed?.urgent(signal)),

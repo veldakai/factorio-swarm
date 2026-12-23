@@ -4,7 +4,7 @@ import type { Looks } from '../../rig/src/looks.ts';
 import type { Memory, Clock } from '../../rig/src/memory.ts';
 import { rememberedBurners } from '../../rig/src/routines/refuel.ts';
 import { tick } from '../../rig/src/senses.ts';
-import { assess, direction, readThreats, seedNests, COMPASS, type NestBase, type Threats } from '../../rig/src/threats.ts';
+import { assess, direction, forgetNests, readThreats, seedNests, COMPASS, type NestBase, type Threats } from '../../rig/src/threats.ts';
 import type { Tool } from './tools.ts';
 import type { Upkeep, UpkeepReport } from './upkeep.ts';
 
@@ -70,6 +70,17 @@ export function recallNests(looks: unknown): void {
   const l = looks as Partial<Looks> | undefined;
   const bridge = l?.p?.bridge, nests = l?.memory?.recall<Remembered>('threats', 'me', { tick: 0, wall: 0 })?.value.nests;
   if (bridge && nests) seedNests(bridge, nests);
+}
+
+/** Nests seen to be gone leave the client's memory and the remembered look, so a restart does not bring them back. */
+export function dropNests(looks: unknown, gone: (n: { x: number; y: number }) => boolean): void {
+  const l = looks as Partial<Looks> | undefined;
+  if (l?.p?.bridge) forgetNests(l.p.bridge, gone);
+  const old = l?.memory?.recall?.<Remembered>('threats', 'me', { tick: 0, wall: 0 });
+  const nests = old?.value.nests?.filter((n) => !gone(n));
+  if (!old || !nests || nests.length === old.value.nests!.length) return;
+  l!.memory!.remember('threats', 'me', { ...old.value, nests }, { tick: old.tick, wall: old.wall });
+  l!.memory!.invalidate('threats', 'me'); // its lines still name them
 }
 
 export const lookThreats: Tool = {

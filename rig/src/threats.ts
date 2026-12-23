@@ -69,6 +69,12 @@ export function seedNests(b: Bridge, nests: ThreatRead['nests']): void {
   for (const n of nests) memo.set(`${n.x},${n.y}`, n);
 }
 
+/** Nests known to be destroyed: not told to the sense again, worms among them neither. */
+export function forgetNests(b: Bridge, gone: (n: Pos) => boolean): void {
+  for (const [key, n] of seenNests.get(b) ?? []) if (gone(n)) seenNests.get(b)!.delete(key);
+  for (const w of noteWorms(b, [])) if (gone(w)) noteWorms(b, [], { x1: w.x - 3, y1: w.y - 3, x2: w.x + 3, y2: w.y + 3 });
+}
+
 /** What the map shows of nests and pollution inside `box`. Call it with the map open on that box. */
 export async function readThreats(b: Bridge, player: string, box: Box): Promise<ThreatRead> {
   const inBox = (p: Pos) => p.x >= box.left_top.x && p.x < box.right_bottom.x && p.y >= box.left_top.y && p.y < box.right_bottom.y;

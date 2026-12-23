@@ -46,6 +46,10 @@ export type Defence = {
   /** What happened since the last call, for the model. */
   lines(): string | undefined;
 };
+/** A step out of harm: the straight way round what is near, never a search of the map for a long way. */
+export const flightStep = (hands: { walkTo(to: Pos, tolerance: number, timeoutMs: number, detours: number, round: boolean): Promise<unknown> }) =>
+  (to: Pos) => hands.walkTo(to, 2, 8000, 4, false);
+
 export type DefenceOptions = {
   read: () => Promise<Combat>;
   fight: (target: Pos, seconds: number, signal: AbortSignal) => Promise<FightResult>;

@@ -454,7 +454,9 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
     lets the process work between slices of 50 ms, and a walk stopped meanwhile returns
     `interrupted`. One call walks at most 110 s; `walk_to` shares 110 s among its retries, and
     a tool that walks first declares that time on top of its own. After a restart the nests
-    under fog are those of the agent's last `look_threats`. A really walled-in start gets `walled in, no path: the
+    under fog are those of the agent's last `look_threats`, less the nests seen to be gone
+    since (`clear_nest` or its look at the map). The nests near a target are read once for the
+    retries of a `walk_to` (kept 10 s). A really walled-in start gets `walled in, no path: the
     ring round you is NAME from X,Y to X,Y; water on the west`. Measured (2.1.25, background
     client, live check): reads of one 64 x 64 block median 1.6 ms, max 6.4 ms round trip, all 100
     blocks of 640 x 640 tiles 190 ms; a walk out of a pocket of walls 60 x 44 tiles open away

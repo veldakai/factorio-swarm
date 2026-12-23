@@ -5,6 +5,7 @@ import type { StopReason } from '../../rig/src/cancel.ts';
 import { readThreats } from '../../rig/src/threats.ts';
 import { clearNest, bring, lacking, linkedBase, mergeNests, readScreen, tooBig, biters, CLEAR_NEST, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
 import { LINK_TILES } from '../../rig/src/threats.ts';
+import { dropNests } from './threats-tool.ts';
 import { powerHands } from './hands-guard.ts';
 import { hasDied, type Hands, type Tool, type ToolResult } from './tools.ts';
 
@@ -46,6 +47,8 @@ async function charted(h: Hands, x: number, y: number): Promise<Charted> {
     if (!shown.ok) throw new Error(`could not look at the map there: ${shown.reason}`);
     const t = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
     const { left_top: a, right_bottom: b } = shown.value.rect;
+    const listed = (n: { x: number; y: number }) => t.nests.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5);
+    dropNests(looks, (n) => n.x >= a.x && n.x < b.x && n.y >= a.y && n.y < b.y && !listed(n));
     // A turret left out there that the map does not show has been fetched; off the map nothing is known.
     return { nests: t.nests, own: t.turrets, standing: (p) => p.x < a.x || p.x > b.x || p.y < a.y || p.y > b.y || t.turrets.some((u) => Math.hypot(u.x - p.x, u.y - p.y) < 1.5) };
   } finally {
@@ -114,7 +117,7 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
     }
     const key = (h.looks as unknown as Looks).p, again = goingOn(key, base, standing);
     const r = await clearNest(hands, { target, charted: nests, own, ...(again ? { again } : {}), maxSeconds: Math.max(Number(i.max_seconds) || MAX_CLEAR_SECONDS, 60), ...(interrupted ? { chat: interrupted } : {}), ...(ctx ? { signal: ctx.signal } : {}) });
-    if (r.cleared) begun.delete(key);
+    if (r.cleared) { begun.delete(key); dropNests(h.looks, (n) => base.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5)); }
     else if (r.turrets_back + r.turrets_lost + r.left_standing.length) begun.set(key, { at: target, left: r.left_standing });
     try { for (const k of ['around', 'at', 'inventory', 'map', 'threats']) h.looks.changed(k); h.looks.memory.invalidate('threats', 'me'); } catch { /* only notes */ }
     return r as unknown as ToolResult;

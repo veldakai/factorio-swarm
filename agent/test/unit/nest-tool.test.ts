@@ -1,6 +1,7 @@
 // Unit: clear_nest's dry run counts each nest once, the map read and the screen read together, and counts the linked base.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Memory } from '../../../rig/src/memory.ts';
 import { Player } from '../../../rig/src/player.ts';
 import { noBoardHands } from '../../src/hands-guard.ts';
 import { armourAdvice, begun, nestTool } from '../../src/nest-tool.ts';
@@ -20,6 +21,14 @@ function hands(map: { x: number; y: number; worm: boolean }[], screen: { x: numb
   return noBoardHands(Object.assign(p, { looks: { p, map: async () => ({ ok: true, value: { rect } }) } }) as never);
 }
 const dry = (h: ReturnType<typeof hands>, x: number) => nestTool().run(h, { x, y: 0, max_seconds: 240, dry_run: true }) as Promise<any>;
+
+test('a look at the map that shows no nest there drops it from what is remembered', async () => {
+  const h = hands([{ x: 30, y: 0, worm: false }], []), memory = new Memory();
+  Object.assign((h as any).looks, { memory });
+  memory.remember('threats', 'me', { lines: [], radius: 96, nests: [{ x: 30, y: 0, worm: false }, { x: 60, y: 0, worm: false }, { x: 900, y: 0, worm: false }] }, { tick: 1, wall: 1 });
+  await dry(h, 30);
+  assert.deepEqual(memory.recall<any>('threats', 'me', { tick: 1, wall: 1 })!.value.nests.map((n: any) => n.x), [30, 900]);
+});
 
 test('a waiting chat line is not a stop for the watch: the routine hears it and ends by itself', async () => {
   const h = hands([{ x: 30, y: 0, worm: false }], []);

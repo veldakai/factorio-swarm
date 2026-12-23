@@ -23,6 +23,7 @@ const LIFE_EVERY_MS = 1000;
 const UNREACHABLE_MS = 60_000;
 type Unreachable = { at: number; from: Pos; gap: number; points: Pos[]; why: string };
 const ATTACK_TILES = 45; // a walk that ends this near a nest or worm goes to attack it
+const FOES_MS = 10_000; // one read of the nests serves the retries of a walk_to
 /** The longest an input call waits for the life read; a hung read lets the input through and the next call asks again. */
 const LIFE_READ_MS = 2000;
 /** The one sentence every primitive fails with while the player is dead. Its first words are what callers and tools test for. */
@@ -738,7 +739,7 @@ export class Player {
           const key = `${x},${y}`;
           if (!blocks.has(key)) blocks.set(key, read(x, y));
           return blocks.get(key)!;
-        }, at, target, tolerance, await this.foes(at, target).catch((e) => {
+        }, at, target, tolerance, await this.foes(searchArea(at, target)).catch((e) => {
           if (e instanceof Cancelled) throw e;
           unread = `nests could not be read (${(e as Error).message}): the way may pass them`;
           return noteWorms(this.bridge, []);
@@ -798,7 +799,9 @@ export class Player {
   private async hopeless(key: string, at: Pos, target: Pos): Promise<Unreachable | undefined> {
     const memo = this.unreachable.get(key);
     if (!memo || Date.now() - memo.at >= UNREACHABLE_MS || dist(at, memo.from) > 4) return undefined;
-    const foes = await this.foes(at, target).catch((e) => {
+    // Only nests near the target matter here: a small read.
+    const t = ATTACK_TILES, near = { x0: target.x - t, x1: target.x + t, y0: target.y - t, y1: target.y + t };
+    const foes = await this.foes(near).catch((e) => {
       if (e instanceof Cancelled) throw e;
       return noteWorms(this.bridge, []);
     });
@@ -806,11 +809,15 @@ export class Player {
   }
 
   /** Nests and worms where a search would go: those the map shows on charted ground, and remembered worms. */
-  private async foes(from: Pos, target: Pos): Promise<Pos[]> {
-    const { x0, x1, y0, y1 } = searchArea(from, target);
-    const seen = await readThreats(this.bridge, this.name, { left_top: { x: x0, y: y0 }, right_bottom: { x: x1, y: y1 } });
-    return [...seen.nests, ...noteWorms(this.bridge, [])];
+  private async foes({ x0, x1, y0, y1 }: { x0: number; x1: number; y0: number; y1: number }): Promise<Pos[]> {
+    let c = this.foesRead;
+    if (!c || Date.now() - c.at >= FOES_MS || c.x0 > x0 || c.x1 < x1 || c.y0 > y0 || c.y1 < y1) {
+      const seen = await readThreats(this.bridge, this.name, { left_top: { x: x0, y: y0 }, right_bottom: { x: x1, y: y1 } });
+      this.foesRead = c = { at: Date.now(), x0, x1, y0, y1, nests: seen.nests };
+    }
+    return [...c.nests, ...noteWorms(this.bridge, [])];
   }
+  private foesRead?: { at: number; x0: number; x1: number; y0: number; y1: number; nests: Pos[] };
 
   /** Plans a walkable path to target from the obstacles in view (see planPath). */
   async plan(from: Pos, target: Pos, tolerance: number): Promise<Waypoint[] | null> {

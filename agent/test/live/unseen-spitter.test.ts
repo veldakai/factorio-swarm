@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { connect, arena } from '../../../rig/test/live/fixture.ts';
 import { readCombat } from '../../../rig/src/combat.ts';
 import { farLook, fight } from '../../../rig/src/routines/fight.ts';
-import { selfDefence } from '../../src/self-defence.ts';
+import { flightStep, selfDefence } from '../../src/self-defence.ts';
 
 const { p, rcon, truth } = await connect();
 await truth(`return true`).catch(() => {}); // the first command on a fresh server is eaten by the achievements warning
@@ -33,7 +33,7 @@ test('a spitter 12 tiles north in the dark is found and killed', { timeout: 120_
     read, hands: p,
     farLook: async () => { looks++; const c = await farLook(p); seen.push(c.enemies); return c; },
     fight: (target, maxSeconds, signal) => fight(p, { target, maxSeconds, signal, leash: 20 }),
-    stepAway: async (to) => { steps.push(to); await p.walkTo(to, 2, 8000); },
+    stepAway: async (to) => { steps.push(to); await flightStep(p)(to); },
   });
   await truth(`P.surface.create_entity{name = 'small-spitter', position = {P.position.x, P.position.y - 12}, force = 'enemy'} return true`);
   const from = Date.now(), alive = () => truth(`return P.surface.count_entities_filtered{position = P.position, radius = 60, force = 'enemy', type = 'unit'}`);
