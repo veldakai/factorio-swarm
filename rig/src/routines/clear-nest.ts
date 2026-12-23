@@ -694,7 +694,8 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     for (;;) {
       await Promise.race([work, sleep(LOOK_MS)]);
       if (got) break;
-      if (fight && attacked(await look())) await repel(fight); else over();
+      const c = await look();
+      if (fight && attacked(c)) await repel(fight); else over();
     }
     if (got.error) throw got.error;
     return got.way!;

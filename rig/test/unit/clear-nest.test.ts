@@ -678,7 +678,7 @@ function country(l: Land) {
     self: async () => ({ inventory: [{ name: 'gun-turret', count: 6 - placed.length }] }),
     place: async (_i, at) => { placed.push(at); return { ok: true, entity: { position: at } as never }; },
     pickUpEntity: async (e) => { const i = placed.findIndex((p) => span(p, e.position) < 1); if (i >= 0) placed.splice(i, 1); return { ok: i >= 0 }; },
-    tap: async (k: string, ms = 40) => { const s = ms * 8.9 / 1000; if (k === 'move-left') me.x -= s; if (k === 'move-right') me.x += s; if (k === 'move-up') me.y -= s; if (k === 'move-down') me.y += s; },
+    tap: async (k: string, ms?: number) => { const s = (ms ?? 40) * 8.9 / 1000; if (k === 'move-left') me.x -= s; if (k === 'move-right') me.x += s; if (k === 'move-up') me.y -= s; if (k === 'move-down') me.y += s; },
     walkTo: async (to, tolerance = 0.5, ms = 60_000) => {
       const from = c.now(), signal = runningSignal();
       let still = 0;

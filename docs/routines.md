@@ -19,7 +19,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
-| `clear_nest` | 6 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together, or up to 4 spawners and 6 small worms, 10 together, with 20 turrets; refuses bigger ones, see [clear_nest](#clear_nest) |
+| `clear_nest` | 7 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together, or up to 4 spawners and 6 small worms, 10 together, with 20 turrets; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
@@ -639,11 +639,22 @@ Getting there:
 
 | Case | What it does |
 | --- | --- |
-| Over 70 tiles from the first group's place, no biter within 60 | the ordinary long walk (round water and walls) to 40 tiles short of it, in slices of 6 s with a look after each; it ends on a biter within 60, health below 0.7, a chat line, death, the time limit, a nest too big, arrival, or a slice that gains less than 2 tiles |
-| The straight way passes within 45 tiles of another nest the map shows | goes by way points that keep 45 tiles off; when no way does, `broke off: no way to the nest keeps 45 tiles from the other nests` |
-| Nearer | legs of up to 10 tiles, looking after each |
-| Two legs bring it less than 2 tiles nearer | legs of up to 6 tiles turned 30 and 60 degrees to both sides, then one long walk |
-| Still no nearer | `broke off: did not get to the nest: stuck at x,y`, with what the walk said stands in the way; no turret is tried. A long walk that gained nothing counts as one of the two lost legs, so a body that cannot move answers after about 20 s of walking |
+| Over 70 tiles from the first group's place, or another nest within 45 tiles of the straight line | one search of the way over the known map, round water, walls and the other nests, then point by point; it ends 40 tiles of way short of the place. When no way keeps 45 tiles off, `broke off: no way to the nest keeps 45 tiles from the other nests` |
+| Nearer | straight legs of up to 10 tiles |
+| Two legs bring it less than 2 tiles nearer | legs of up to 6 tiles turned 30 and 60 degrees to both sides, then one searched way |
+| Still no nearer | `broke off: did not get to the nest: stuck at x,y`, with what stands in the way; no turret is tried |
+
+The way home and the way back to own turrets are walked the same way, off all known nests and worms (25 tiles when there
+is no way with 45; the answer says so). On every walk:
+
+| What | How |
+| --- | --- |
+| Looks | health, ammunition, enemies and the aim every second, beside the walk, which keeps its planned way |
+| Biters within 20 tiles | it stands and shoots until they are dead (at most 12 s); 10 or more on a long walk or the way home are met behind turrets, which are picked up again. On the way back to own turrets it does not stop |
+| A nest nearer than 30 tiles that was not known | a new search from there, at most 3 times a walk |
+| No place 5 tiles from all it has been to for 12 s of walking, or two failed legs at one place | the walk ends as stuck |
+| A failed read of the nests or a failed search | said in the answer; it walks straight only when no known nest is on the line |
+| Time | the walk home, by the length of the way out, is kept back from `max_seconds` |
 
 Only the two long walks above go the long way over the known map; legs, steps and retreats use
 the near planner alone, as does self-defence's step away. A cleared nest is dropped from the
@@ -651,7 +662,10 @@ remembered nests.
 
 The ground is judged only within 15 tiles of a turret group's place. The answer tells apart: did not get there, out
 of reach, ground takes no turret. Run live once on 2.1.25: from a pocket of boilers and inserters, a lake between,
-2 spawners 150 tiles away, cleared in 107 s. The stuck answer and the turned legs are unit tested only.
+2 spawners 150 tiles away, cleared in 107 s; and with version 7: 2 spawners and a small worm 200 tiles away behind a
+lake 120 tiles long, 5 biters sent on the way out and 5 on the way home, cleared and home in 194 s, standing 0.4 s
+after the biters came within 20 tiles. Other nests on the way, failed reads, the stuck answer and the turned legs are
+unit tested only.
 
 Biters met on the way (counted on the zoomed-out screen):
 
