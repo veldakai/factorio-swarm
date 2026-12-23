@@ -568,7 +568,7 @@
           "title": "Build on a space platform from the ground",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: remote-view fair play, work stop rules, playbook"
+          "note": "review 599cc39..5c26a14 combat eyes and platform playbook; not loadable"
         },
         {
           "id": "lead-tools",
