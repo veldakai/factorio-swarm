@@ -331,7 +331,7 @@
         {
           "id": "walk-detour",
           "title": "Walking finds the way round lakes and buildings",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "recall nests after restart; name long detours in walk_to"
         },
