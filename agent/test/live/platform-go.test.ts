@@ -17,7 +17,7 @@ const tool = defaultTools({}).get('platform_go')!;
 const MAG = 'firearm-magazine';
 const NAUVIS = { planet: 'nauvis', wait_seconds: 30 }, VULCANUS = { planet: 'vulcanus', wait_seconds: 30 };
 const call = async (input: Record<string, unknown>, signals?: AbortSignal[]) => {
-  const t0 = Date.now(), r = (await callTool(tool, hands, { platform: '', stops: [], start: false, dry_run: false, ...input }, { limitMs: 130_000, ...(signals ? { signals } : {}) })).result as any;
+  const t0 = Date.now(), r = (await callTool(tool, hands, { platform: '', stops: [], start: false, min_magazines: 0, dry_run: false, ...input }, { limitMs: 130_000, ...(signals ? { signals } : {}) })).result as any;
   console.log(`${((Date.now() - t0) / 1000).toFixed(1)} s`, JSON.stringify(r));
   return r;
 };
@@ -72,9 +72,14 @@ before(async () => {
 after(async () => { await p.neutral(5000).catch(() => {}); await p.releaseAll().catch(() => {}); p.close(); rcon.close(); });
 
 test('a look says place, plan, fuel, magazines and changes nothing', { timeout: 200_000 }, async () => {
+  await truth(Q + `s.find_entities_filtered{name = 'gun-turret'}[1].health = 100 q.damage_tile{position = {-8, 10}, damage = 5} return 1`);
+  await new Promise((d) => setTimeout(d, 500));
   const r = await call({ dry_run: true, stops: [NAUVIS, VULCANUS], start: true });
   assert.equal(r.ok, true, r.reason);
-  assert.deepEqual([r.at, r.plan, r.started, r.hub_magazines, r.thrusters.length, r.turrets.map((t: any) => t.magazines), r.not_ready, r.damaged], ['nauvis', 'no stops', false, 500, 1, [20, 20], undefined, []]);
+  assert.equal(r.damaged.length, 2, 'the turret and a tile');
+  assert.match(r.damaged[0], /^gun-turret .* 25 % health$/);
+  await truth(Q + `for _, e in ipairs(s.find_entities_filtered{name = 'gun-turret'}) do e.health = e.max_health end return 1`);
+  assert.deepEqual([r.at, r.plan, r.started, r.hub_magazines, r.thrusters.length, r.turrets.map((t: any) => t.magazines), r.not_ready], ['nauvis', 'no stops', false, 500, 1, [20, 20], undefined]);
   assert.ok(r.fuel > 20_000 && r.oxidizer > 20_000, 'both fluids are seen');
   assert.deepEqual((await server()).plan, {});
   await plain();
@@ -150,8 +155,8 @@ test('more stops than the window shows: scrolled, then replaced by one', { timeo
 
 test('a call stopped in the middle leaves no window open and a paused platform', { timeout: 200_000 }, async () => {
   const stop = new AbortController();
-  const running = call({ stops: [NAUVIS, VULCANUS, { planet: 'nauvis', wait_seconds: 5 }], start: true }, [stop.signal]);
-  await p.until(server, (s) => s.plan[1]?.startsWith('vulcanus'), 60_000, 100);
+  const running = call({ stops: [VULCANUS, NAUVIS, { planet: 'vulcanus', wait_seconds: 5 }], start: true }, [stop.signal]);
+  assert.ok((await p.until(server, (s) => String(s.plan[1]).startsWith('nauvis'), 60_000, 100)).held);
   stop.abort();
   const r = await running;
   assert.equal(r.ok, false);

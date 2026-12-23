@@ -281,30 +281,49 @@ function underTip(t: Tree): (r: Rect) => boolean {
 export type Spot = { rect: Rect; free: boolean };
 /** A wait condition of a stop: its number of seconds (time) or its item, comparison and number (item count). */
 export type ConditionRow = { time?: Spot; item?: Spot; compare?: Spot; number?: Spot };
-/** The flight plan in the open hub window: the words beside its switch, its stops in order, the button that adds one, and the part that scrolls. */
-export type SchedulePane = { automatic: Spot; paused: Spot; stops: { remove: Spot; add: Spot; conditions: ConditionRow[] }[]; add: Spot; pane: Rect };
+/** The flight plan in the open hub window: the words beside its switch, its stops and their conditions by place (from 0), the button that adds a
+ *  stop, and the part that scrolls. The window holds only what is in sight: a stop or button scrolled away is missing. */
+export type SchedulePane = { automatic: Spot; paused: Spot; stops: Map<number, { remove?: Spot; add?: Spot; conditions: Map<number, ConditionRow> }>; add?: Spot; pane: Rect };
 export function schedulePane(t: Tree): SchedulePane | null {
   const win = dialog(t, (c) => c === 'SpacePlatformHubGui');
   const all = win ? descendants(t, win.i) : [], gui = all.find((w) => w.cls === 'ScheduleGui'), sw = all.find((w) => w.cls === 'LabeledSwitch');
-  if (!gui || !sw) return null;
+  const words = sw ? descendants(t, sw.i).filter((w) => w.cls === 'agui::Label') : [], inside = gui ? descendants(t, gui.i) : [];
+  const pane = inside.find((w) => w.cls === 'agui::VerticalScrollPane'), flow = pane && inside.find((w) => w.parent === pane.i);
+  if (words.length !== 2 || !pane || !flow) return null;
   const under = underTip(t), spot = (w: Widget): Spot => ({ rect: w.rect, free: shown(w) && !under(w.rect) });
-  const words = descendants(t, sw.i).filter((w) => w.cls === 'agui::Label'), inside = descendants(t, gui.i);
-  const pane = inside.find((w) => w.cls === 'agui::VerticalScrollPane');
-  const add = inside.find((w) => w.cls === 'agui::TextButton' && !ancestry(t, w.i).includes('ScheduleStationGui'));
-  const stops: SchedulePane['stops'] = [];
+  const kids = (w: Widget) => t.children[w.i].map((k) => t.widgets[k]);
+  const stops: SchedulePane['stops'] = new Map();
   for (const s of inside.filter((w) => w.cls === 'ScheduleStationGui')) {
-    const own = descendants(t, s.i), head = own.filter((w) => w.cls === 'IconButton' && !ancestry(t, w.i).includes('ConditionDragPane'));
-    const more = own.find((w) => w.cls === 'agui::TextButton' && w.parent === s.i);
-    if (head.length !== 3 || !more) return null; // go there, change the stop, remove
-    const conditions = own.filter((w) => w.cls === 'ScheduleConditionGui').map((c) => {
-      const parts = descendants(t, c.i), part = (cls: string, within: string) => { const w = parts.find((x) => x.cls === cls && ancestry(t, x.i).includes(within)); return w && spot(w); };
-      const time = part('agui::TextButton', 'ScheduleConditionGui::TimeConditionEdit'), item = part('ChooseButton', 'CircuitConditionGui');
-      const compare = part('agui::DropDown', 'CircuitConditionGui'), number = part('ChooseSignalOrNumberButton', 'CircuitConditionGui');
-      return { ...(time ? { time } : {}), ...(item ? { item } : {}), ...(compare ? { compare } : {}), ...(number ? { number } : {}) };
-    });
-    stops.push({ remove: spot(head[2]), add: spot(more), conditions });
+    const head = kids(s).find((w) => w.cls === 'agui::Frame'), more = kids(s).find((w) => w.cls === 'agui::TextButton');
+    const icons = head ? descendants(t, head.i).filter((w) => w.cls === 'IconButton') : []; // go there, change the stop, remove
+    const conditions = new Map<number, ConditionRow>();
+    for (const c of descendants(t, s.i).filter((w) => w.cls === 'ScheduleConditionGui')) {
+      const part = (cls: string, within: string) => { const w = descendants(t, c.i).find((x) => x.cls === cls && ancestry(t, x.i).includes(within)); return w && spot(w); };
+      conditions.set(c.index, {
+        time: part('agui::TextButton', 'ScheduleConditionGui::TimeConditionEdit'), item: part('ChooseButton', 'CircuitConditionGui'),
+        compare: part('agui::DropDown', 'CircuitConditionGui'), number: part('ChooseSignalOrNumberButton', 'CircuitConditionGui'),
+      });
+    }
+    stops.set(s.index, { ...(icons.length === 3 ? { remove: spot(icons[2]) } : {}), ...(more ? { add: spot(more) } : {}), conditions });
   }
-  return words.length === 2 && pane && add ? { automatic: spot(words[0]), paused: spot(words[1]), stops, add: spot(add), pane: pane.rect } : null;
+  // Below the stops: the button that adds one, the head of the interrupts, the interrupts, the button that adds one.
+  const interrupts = kids(flow).find((w) => w.cls === 'agui::Frame'), add = kids(flow).find((w) => w.cls === 'agui::TextButton');
+  const own = add && (interrupts ? add.index < interrupts.index : stops.size > 0);
+  return { automatic: spot(words[0]), paused: spot(words[1]), stops, ...(own ? { add: spot(add) } : {}), pane: pane.rect };
+}
+export type SchedulePart = { stop: number; part: 'remove' | 'add' } | { stop: number; condition: number; part: keyof ConditionRow } | { part: 'station'; stops: number };
+/** Where a part of the plan is, or which way to scroll to it. station: the button that adds a stop after so many. Null: not where it should be (yet). */
+export function schedulePart(p: SchedulePane, want: SchedulePart): Spot | 'up' | 'down' | null {
+  const seen = [...p.stops.keys()], last = Math.max(-1, ...seen);
+  if (want.part === 'station') return last >= want.stops ? null : !p.add ? 'down' : last === want.stops - 1 ? p.add : null;
+  const s = p.stops.get(want.stop);
+  if (!s) return seen.length && want.stop < Math.min(...seen) ? 'up' : 'down';
+  if (want.part === 'remove') return s.remove ?? 'up';
+  if (want.part === 'add') return s.add ?? 'down';
+  if (!('condition' in want)) return null;
+  const rows = [...s.conditions.keys()], row = s.conditions.get(want.condition);
+  if (row) return row[want.part] ?? null;
+  return rows.length ? (want.condition < Math.min(...rows) ? 'up' : 'down') : s.remove ? 'down' : 'up';
 }
 /** The rows of the list that opens under 'Add station' or 'Add wait condition', or of the comparison of an item count; null when it is not open. */
 export function scheduleList(t: Tree, kind: 'stations' | 'conditions' | 'compare'): Rect[] | null {

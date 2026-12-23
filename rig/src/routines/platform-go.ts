@@ -2,7 +2,7 @@
 // set its flight plan in the hub window, and let it depart or pause it. A platform that is not ready does not depart. Only mouse and keyboard;
 // every step is read back from the open window. However a call ends, it leaves the remote view. Measured on 2.1.28 (docs/routines.md, platform_go).
 import { query, type Pos } from '../senses.ts';
-import { centre, scheduleList, scheduleNumber, schedulePane, signalPicker, type SchedulePane, type Spot, type Tree } from '../layout.ts';
+import { centre, scheduleList, scheduleNumber, schedulePane, schedulePart, signalPicker, type ConditionRow, type SchedulePane, type SchedulePart, type Tree } from '../layout.ts';
 import { guessCell, inOrder, readItems } from '../item-filter.ts';
 import { MOUSE } from '../keys.ts';
 import { shownName } from '../shown-names.ts';
@@ -25,10 +25,14 @@ const MAGAZINES = ['firearm-magazine', 'piercing-rounds-magazine', 'uranium-roun
 const FUEL = 'thruster-fuel', OXIDIZER = 'thruster-oxidizer', THRUSTER = 'thruster', TURRET = 'gun-turret';
 /** The rows of the list of wait conditions a platform offers (12, in the order of their words), and of the comparisons (6). */
 const CONDITION_ROWS = { requests: 0, item: 6, time: 11, all: 12 } as const, AT_LEAST = 3, COMPARISONS = 6;
+/** The window is drawn anew within this time after the plan changed. */
+const DRAWN_MS = 120;
 /** Selections tried for one item before giving up. */
 const PICKS = 6;
 /** A tip of the game fades after about ten seconds. */
 const TIP_MS = 12_000;
+/** The most notches of the wheel for one button: a plan of MAX_STOPS stops has fewer rows. */
+const TURNS = 40;
 
 /** A stop: all it names must hold before the platform leaves again. requests: every request of the hub is satisfied; item, count: the hub holds at least so many. */
 export type Stop = { planet: string; wait_seconds?: number; item?: string; count?: number; requests?: boolean };
@@ -95,10 +99,16 @@ export function asStop(planet: string, conditions: Condition[]): Shown {
   }
   return other.length ? { ...s, other } : s;
 }
-export async function readPlan(h: Eyes): Promise<Schedule | null> {
+type Raw = { current: number; automatic: boolean; interrupts: number; stops: { planet: string; conditions: Condition[] }[] };
+/** The plan with every condition as the window lists it, also one that is not filled in yet. */
+export async function readStops(h: Eyes): Promise<Raw | null> {
   const r = await query(h.bridge, PLAN, { player: h.name });
   if (r.automatic === undefined) return null;
-  return { current: r.current, automatic: r.automatic, interrupts: r.interrupts ?? 0, stops: list<{ planet: string; conditions: unknown }>(r.stops).map((s) => asStop(s.planet, list(s.conditions))) };
+  return { current: r.current, automatic: r.automatic, interrupts: r.interrupts ?? 0, stops: list<{ planet: string; conditions: unknown }>(r.stops).map((s) => ({ planet: s.planet, conditions: list(s.conditions) })) };
+}
+export async function readPlan(h: Eyes): Promise<Schedule | null> {
+  const r = await readStops(h);
+  return r && { ...r, stops: r.stops.map((s) => asStop(s.planet, s.conditions)) };
 }
 
 /** The places the list under 'Add station' names, in its order. */
@@ -203,7 +213,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   const { refuse, tree, guard, until, pointOf } = remote;
   const min = o.minMagazines ?? HUB_MAGAZINES;
   const again = 'Next: call again; when it stays so, tell a person';
-  /** Whether the old plan is touched and the new one not complete. */
+  /** Whether the platform was paused for a new plan that is not complete. */
   let half = false;
 
   const flight = async (): Promise<Flight> => (await readFlight(h)) ?? refuse(`the remote view does not show the platform. ${again}`);
@@ -237,7 +247,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (p.name === TURRET) ready.turrets.push({ x: p.x, y: p.y, magazines: sum(x.ammo, MAGAZINES) });
     }
     Object.assign(res, { fuel, oxidizer, thrusters: ready.thrusters, turrets: ready.turrets });
-    res.damaged = [...damaged.map((d) => `${d.name} ${at(d)}: ${Math.max(1, Math.floor(d.health * 100))} % health`), ...(tiles ? [`${tiles} foundation tiles`] : [])];
+    res.damaged = [...damaged.map((d) => `${d.name} ${at(d)}: ${Math.max(1, Math.floor(d.health * 100))} % health`), ...(tiles ? [`foundation tiles: ${tiles}`] : [])];
     return ready;
   };
 
@@ -245,22 +255,22 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const got = await until(async () => { const t = await tree(); return t && schedulePane(t); }, (p) => !!p, 1500);
     return got.value ?? refuse(`the flight plan was not found in the hub window: clicked nothing. ${again}`);
   };
-  /** Clicks a widget of the plan, scrolled into sight first. */
-  const press = async (find: (p: SchedulePane) => Spot | undefined): Promise<void> => {
+  /** Clicks a part of the plan, scrolled into sight first. */
+  const press = async (want: SchedulePart | 'automatic' | 'paused'): Promise<void> => {
     const end = Date.now() + TIP_MS;
-    for (let turns = 0; ;) {
+    for (let turns = 0; turns < TURNS && Date.now() < end;) {
       await guard();
-      const p = await pane(), s = find(p);
-      if (!s) return refuse(`the flight plan in the hub window looks different than expected. ${again}`);
-      if (s.free) return h.click(centre(s.rect));
-      const c = centre(s.rect), inside = c.y > p.pane.y && c.y < p.pane.y + p.pane.h;
-      if (Date.now() > end || turns > 40) refuse(`a button of the flight plan stays hidden in the hub window. ${again}`);
-      if (inside && s.rect.y >= p.pane.y && s.rect.y + s.rect.h <= p.pane.y + p.pane.h) { await wait(400); continue; } // under a tip, which fades
+      const p = await pane(), s = typeof want === 'string' ? p[want] : schedulePart(p, want);
+      if (s && typeof s === 'object' && s.free) return h.click(centre(s.rect));
+      // Not drawn yet, or under a tip, which fades.
+      if (!s || (typeof s === 'object' && (typeof want === 'string' || (s.rect.y >= p.pane.y && s.rect.y + s.rect.h <= p.pane.y + p.pane.h)))) { await wait(200); continue; }
+      const down = typeof s === 'object' ? centre(s.rect).y > centre(p.pane).y : s === 'down';
       await h.moveMouse(centre(p.pane));
-      await h.wheel(c.y > centre(p.pane).y ? -1 : 1);
+      await h.wheel(down ? -1 : 1); // one notch is one row
       turns++;
       await wait(120);
     }
+    refuse(`a button of the flight plan could not be reached in the hub window. ${again}`);
   };
   /** Waits until the open window shows it. */
   const shows = async (ok: (s: Schedule) => boolean, what: string, ms = 1500): Promise<Schedule> => {
@@ -277,7 +287,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   const setSwitch = async (automatic: boolean): Promise<Schedule> => {
     const now = await plan();
     if (now.automatic === automatic) return now;
-    await press((p) => (automatic ? p.automatic : p.paused));
+    await press(automatic ? 'automatic' : 'paused');
     return shows((s) => s.automatic === automatic, `the switch between automatic and paused thrust did not move`);
   };
   const number = async (n: number): Promise<void> => {
@@ -290,11 +300,12 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     await wait(120);
     await h.click(centre(box.ok));
   };
-  const cond = (i: number, k: number) => (p: SchedulePane) => p.stops[i]?.conditions[k];
+  const cond = (stop: number, condition: number, part: keyof ConditionRow) => press({ stop, condition, part });
+  const conditions = async (i: number): Promise<Condition[]> => (await readStops(h))?.stops[i]?.conditions ?? [];
   const addCondition = async (i: number, k: number, index: number): Promise<void> => {
-    await press((p) => p.stops[i]?.add);
+    await press({ stop: i, part: 'add' });
     await row('conditions', index, CONDITION_ROWS.all);
-    if (!(await until(pane, (p) => p.stops[i]?.conditions.length === k + 1, 1500)).held) refuse(`the wait condition was not added. ${again}`);
+    if (!(await until(() => conditions(i), (c) => c.length === k + 1, 1500)).held) refuse(`the wait condition was not added. ${again}`);
   };
   /** Chooses the item of a wait condition in the selection window. */
   const chooseItem = async (i: number, k: number, item: string): Promise<void> => {
@@ -302,7 +313,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const order = inOrder(found), place = (n: string) => order.findIndex((r) => r.n === n);
     const cell = guessCell(found, groups, item) ?? refuse(`the selection window has no ${item}`);
     for (let n = 0; n < PICKS; n++) {
-      await press((p) => cond(i, k)(p)?.item);
+      await cond(i, k, 'item');
       const first = await open(signalPicker, 'the selection window');
       if (!first.field) await h.click(centre(first.search));
       await open((t) => (signalPicker(t)?.field ? true : null), 'the search box');
@@ -320,7 +331,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       await wait(150);
       const t = await tree(), confirm = t && signalPicker(t)?.confirm;
       if (confirm) await h.click(centre(confirm));
-      const got = (await until(() => conditionItem(i, k), (x) => !!x, 1000)).value;
+      const got = (await until(async () => (await conditions(i))[k]?.item, (x) => !!x, 1000)).value;
       if (got === item) return;
       if (!got) continue;
       const g = order[place(got)], mine = order[place(item)];
@@ -328,27 +339,25 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     }
     refuse(`${item} could not be chosen in the selection window`);
   };
-  const conditionItem = async (i: number, k: number): Promise<string | undefined> => (await query(h.bridge, PLAN, { player: h.name })).stops?.[i]?.conditions?.[k]?.item;
 
   /** Replaces the plan. The platform is paused meanwhile, so that it follows no half plan. */
   const setPlan = async (stops: Stop[], places: string[]): Promise<void> => {
-    let now = await setSwitch(false);
     half = true;
+    let now = await setSwitch(false);
     while (now.stops.length) {
       const n = now.stops.length;
-      await press((p) => (p.stops.length === n ? p.stops[0].remove : undefined));
+      await press({ stop: 0, part: 'remove' });
       now = await shows((s) => s.stops.length < n, 'a stop could not be removed');
-      await until(pane, (p) => p.stops.length === now.stops.length, 1000);
+      await wait(DRAWN_MS);
     }
     for (const [i, s] of stops.entries()) {
-      await press((p) => (p.stops.length === i ? p.add : undefined));
+      await press({ part: 'station', stops: i });
       await row('stations', places.indexOf(s.planet), places.length);
       await shows((x) => x.stops[i]?.planet === s.planet, `${s.planet} was not added as a stop`);
-      await until(pane, (p) => p.stops.length === i + 1, 1000);
       let k = 0;
       if (s.wait_seconds !== undefined) {
         await addCondition(i, k, CONDITION_ROWS.time);
-        await press((p) => cond(i, k)(p)?.time);
+        await cond(i, k, 'time');
         await number(s.wait_seconds);
         await shows((x) => x.stops[i]?.wait_seconds === s.wait_seconds, `the ${s.wait_seconds} s were not taken`);
         k++;
@@ -356,10 +365,10 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       if (s.item) {
         await addCondition(i, k, CONDITION_ROWS.item);
         await chooseItem(i, k, s.item);
-        await press((p) => cond(i, k)(p)?.compare);
+        await cond(i, k, 'compare');
         await row('compare', AT_LEAST, COMPARISONS);
         await wait(200);
-        await press((p) => cond(i, k)(p)?.number);
+        await cond(i, k, 'number');
         await number(s.count!);
         await shows((x) => x.stops[i]?.item === s.item && x.stops[i]?.count === s.count, `the count of ${s.item} was not taken`);
         k++;
@@ -413,6 +422,9 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   };
 
   await remote.run(run, GO_SECONDS);
-  if (half) res.reason = `${res.reason} (the platform is paused with an unfinished plan: call again with all stops)`;
+  if (half) {
+    for (const k of ['line', 'plan', 'stops', 'started'] as const) delete res[k]; // as they were before
+    res.reason = `${res.reason} (the platform is paused with an unfinished plan: call again with all stops)`;
+  }
   return res;
 }

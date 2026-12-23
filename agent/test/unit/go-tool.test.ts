@@ -1,0 +1,40 @@
+// platform_go as a model calls it: loose arguments reach the routine, a wrong stop changes nothing.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { goTool, stopRows } from '../../src/go-tool.ts';
+import { loadPlaybook } from '../../src/playbooks.ts';
+import { loadCharter } from '../../src/goals.ts';
+import { validateInput } from '../../src/tools.ts';
+
+test('stops: objects or JSON text, numbers as text, empty fields not given', () => {
+  const want = { stops: [{ planet: 'nauvis', wait_seconds: 30 }, { planet: 'vulcanus', item: 'coal', count: 5, requests: true }] };
+  const rows = [{ planet: 'nauvis', wait_seconds: '30', item: '', count: 0, until: '' }, { planet: 'vulcanus', wait_seconds: 0, item: 'coal', count: 5, until: 'requests_satisfied' }];
+  assert.deepEqual(stopRows(rows), want);
+  assert.deepEqual(stopRows(JSON.stringify(rows)), want);
+  assert.deepEqual(stopRows(rows.map((r) => JSON.stringify(r))), want);
+  assert.deepEqual([undefined, null, '', []].map(stopRows), Array(4).fill({ stops: [] }));
+  for (const bad of ['nauvis', [{ wait_seconds: 5 }], [{ planet: 'nauvis', wait_seconds: 'long' }], [{ planet: 'nauvis', until: 'full' }]]) assert.ok('error' in stopRows(bad), JSON.stringify(bad));
+});
+
+test('the arguments reach the routine; the remembered looks of the map go stale; wrong ones call nothing', async () => {
+  const got: unknown[] = [], stale: string[] = [];
+  const t = goTool(undefined, (async (_h: unknown, o: unknown) => { got.push(o); return { ok: true }; }) as never);
+  const hands = { looks: { changed: (k: string) => stale.push(k) } } as never;
+  for (const input of [{ platform: '', stops: [{ planet: 'nauvis' }], start: true, min_magazines: 0, dry_run: false }, { platform: ' Pelican ', stops: '[]', start: 'false', dry_run: 'true', min_magazines: '50' }]) {
+    assert.equal(validateInput(t.input_schema, input), null);
+    await t.run(hands, input);
+  }
+  assert.deepEqual(got, [{ platform: undefined, stops: [{ planet: 'nauvis' }], start: true, dryRun: false }, { platform: 'Pelican', stops: [], start: false, dryRun: true, minMagazines: 50 }]);
+  assert.deepEqual(stale, ['at', 'map', 'at', 'map']);
+  assert.match(String((await t.run(hands, { stops: 'vulcanus' })).reason), /list of stops/);
+  assert.match(String((await t.run(hands, { stops: [], min_magazines: 'few' })).reason), /whole number/);
+  assert.equal(got.length, 2);
+});
+
+test('the playbook is short, names only fields the tool has, and the starter charter lets agents load it', () => {
+  const p = loadPlaybook('ship-flight');
+  assert.ok(p.body.split('\n').length + 6 <= 40);
+  const stop = (goTool(undefined).input_schema.properties.stops as any).items.properties;
+  for (const [, row] of p.body.matchAll(/(\{"planet".*?\})/g)) for (const k of Object.keys(JSON.parse(row))) assert.ok(k in stop, k);
+  assert.ok(loadCharter('starter-base-60').playbooks!.includes('ship-flight'));
+});

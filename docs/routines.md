@@ -24,6 +24,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `launch_rocket` | 2 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
+| `platform_go` | 1 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `platform_build` | 3 | working: foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
@@ -1061,6 +1062,50 @@ Result: every request with what of it is in the pad, on the way and in orbit, wh
 | Request slot scrolled out of sight or under a tip | refused |
 | A stop in the middle | windows closed, the answer says what the pad requests then |
 | The pad window closes or cannot be read after a pick | nothing more is clicked; the reason says a wrong item may still be requested |
+
+## platform_go
+
+`platformGo` (`rig/src/routines/platform-go.ts`, tool `platform_go`) flies an own space platform from the ground: it looks at the
+platform as a pilot does, sets the flight plan in the hub window, and lets it depart or pauses it. Know-how for agents:
+[ship-flight](../playbooks/ship-flight.md).
+
+| Input | Meaning |
+|---|---|
+| `platform` | its name; empty when there is one |
+| `stops` | 1 to 8 stops, flown in order and then again from the first; they replace the old plan. Empty: only look |
+| stop | `planet`; `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied. All it names must hold. Nothing named: 30 s, or it stays there when it is the only stop |
+| `start` | true: automatic. false: paused thrust |
+| `min_magazines` | what the hub must hold to depart; 0: the usual 400 |
+| `dry_run` | only look |
+
+| Result | Seen where |
+|---|---|
+| place or way, state, speed, km to go | panel beside the remote view |
+| `fuel`, `oxidizer` (thrusters and tanks), magazines per `gun-turret` | pointing at each thruster, tank and turret |
+| `hub_magazines`, `plan`, `stops` | hub window |
+| `damaged` | health bars, cracked foundation |
+| `not_ready` | what keeps it from departing |
+
+It does not depart (the plan is set, the platform stays paused) with no thruster, a thruster without fuel or oxidizer, no
+`gun-turret`, a turret under 10 magazines, or too few magazines in the hub. Under way it is not held back; `note` says what is short.
+
+| Measured (2.1.28, 1280 x 720 window) | Fact |
+|---|---|
+| Stops offered | the planets discovered, in the game's order |
+| Wait conditions offered | 12: all requests satisfied, any request not satisfied, any request zero, circuit, damage taken, inactivity, item count, passenger not present, passenger present, request not satisfied, request satisfied, time passed. No fluid count |
+| Not used by the tool | the other nine conditions, OR, interrupts, unload box, the arrow that sends it to a stop at once |
+| Pause on the way | slows from 126 to 12 km/s in 6 s, then drifts on at 10 km/s |
+| New plan on the way | taken at once, it turns round |
+| Test platform (83 t, 1 thruster) | Nauvis to Vulcanus, 15000 km: about 100 s, up to 180 km/s, 6500 of each fluid |
+| Call | look 1 to 2 s, two stops 4 s, six stops 10 s |
+
+| Limit | Behaviour |
+|---|---|
+| The game's tips lie over the buttons for about 10 s after research | waited for, up to 12 s |
+| The hub window shows about 9 rows | scrolled |
+| Conditions set by hand that the tool does not know | shown in words; the same plan is then set anew |
+| A stop in the middle of a new plan | windows closed, the platform stays paused; the answer says so |
+| Magazines on belts, thrust, the "damage taken" number | not read |
 
 ## repair_area
 

@@ -33,7 +33,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
     'Fly your space platform from the ground: set its flight plan and let it depart or pause it. Says where it is, speed, plan, fuel, magazines, damage and what is missing; it does not depart unready. ' +
     'dry_run true or no stops: only look. New stops replace the old plan; repeated for ever in their order. Steps: playbook ship-flight.',
   input_schema: {
-    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'dry_run'],
+    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'dry_run'],
     properties: {
       platform: { type: 'string', description: 'Empty when there is one.' },
       stops: loose({
@@ -50,7 +50,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
         },
       }),
       start: loose({ type: 'boolean', description: 'true: fly by the plan. false: paused.' }),
-      min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart; ${HUB_MAGAZINES} when not given.` }),
+      min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart. 0: the usual ${HUB_MAGAZINES}.` }),
       dry_run: loose({ type: 'boolean', description: 'true: only look.' }),
     },
   },
@@ -61,7 +61,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
   async run(h, i) {
     const read = stopRows(i.stops);
     if ('error' in read) return { ok: false, reason: read.error };
-    const min = given(i.min_magazines) ? Number(i.min_magazines) : undefined;
+    const min = given(i.min_magazines) && Number(i.min_magazines) !== 0 ? Number(i.min_magazines) : undefined; // 0 is what a model sends for a field it does not use
     if (min !== undefined && !(Number.isInteger(min) && min >= 0)) return { ok: false, reason: '"min_magazines" must be a whole number; nothing was changed' };
     try {
       return await go(powerHands(h) as unknown as GoHands, {
