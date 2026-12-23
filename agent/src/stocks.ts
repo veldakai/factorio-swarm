@@ -3,11 +3,12 @@
 // low on magazines walks to the nearest one and takes its share by itself (no model call), before a call to an attack as well,
 // and the rebuilding of turrets is supplied the same way. With no stock known it hovers the chests it knows, a few per try.
 // A stock that can bring the agent to ARM_BELOW goes before a nearer one that cannot; one that failed is left alone for a while;
-// a new order or a chat line ends a walk. What this agent skips is kept in the process only (the mark for the team is on the board).
+// a chest an inserter empties (it feeds a machine or a belt) comes last and gives at most a quarter; a new order or a chat line ends a walk. What this agent skips is kept in the process only (the mark for the team is on the board).
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import type { Combat } from '../../rig/src/combat.ts';
-import { takeStock, MAGAZINES, type ArmHands } from '../../rig/src/routines/arm.ts';
+import { spare, takeStock, MAGAZINES, type ArmHands } from '../../rig/src/routines/arm.ts';
+import { emptiedByInserter } from '../../rig/src/fed.ts';
 import { recentTrouble } from './self-defence.ts';
 import { ATTACK_TILES, WALK_TILES_PER_S, type Board, type StockBook } from './board.ts';
 import type { Upkeep, UpkeepReport } from './upkeep.ts';
@@ -40,25 +41,26 @@ export const LOOKS_PER_TRY = 3;
 const LOOK_AGAIN_TICKS = 10 * 3600;
 const CLAIM_MS = 90_000;
 
-export type Stock = { key: string; name: string; x: number; y: number; items: Record<string, number>; tick: number; failed?: { by: string; at: number } };
+export type Stock = { key: string; name: string; x: number; y: number; items: Record<string, number>; tick: number; failed?: { by: string; at: number }; /** An inserter takes from it: true or false as seen, absent when not known. */ feeds?: boolean };
 export type Danger = { x: number; y: number; at: number };
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const CONTAINER = /chest$/;
 export const stockKey = (name: string, p: Pos) => `${name}@${p.x},${p.y}`;
-export const stockOf = (name: string, position: Pos, contents: { name: string; count: number }[], tick: number): Stock => {
+export const stockOf = (name: string, position: Pos, contents: { name: string; count: number }[], tick: number, feeds?: boolean): Stock => {
   const items: Record<string, number> = {};
   for (const i of contents) if (STOCK_ITEMS.includes(i.name) && i.count > 0) items[i.name] = (items[i.name] ?? 0) + i.count;
-  return { key: stockKey(name, position), name, x: position.x, y: position.y, items, tick };
+  return { key: stockKey(name, position), name, x: position.x, y: position.y, items, tick, ...(feeds === undefined ? {} : { feeds }) };
 };
 
-/** The newest look at each chest wins. A look ahead of the game's clock is another game's. */
+/** The newest look at each chest wins; what was known of an inserter at it stays until a newer look says otherwise. A look ahead of the game's clock is another game's. */
 export function mergeStocks(list: Stock[], seen: Stock[], tick: number): Stock[] {
   const by = new Map(list.filter((s) => s.tick <= tick).map((s) => [s.key, s]));
   for (const s of seen) {
     const old = by.get(s.key);
     // a chest never seen with anything of these is no news
-    if (s.tick <= tick && (old ? s.tick > old.tick : Object.keys(s.items).length > 0)) by.set(s.key, s);
+    if (s.tick <= tick && (old ? s.tick > old.tick : Object.keys(s.items).length > 0)) by.set(s.key, s.feeds === undefined && old?.feeds !== undefined ? { ...s, feeds: old.feeds } : s);
+    else if (old && old.feeds === undefined && s.feeds !== undefined) by.set(s.key, { ...old, feeds: s.feeds });
   }
   return [...by.values()].slice(-100);
 }
@@ -121,7 +123,8 @@ export class Stocks {
     const win = await this.o.opened?.().catch(() => null);
     if (win && CONTAINER.test(win.name) && win.inventories.contents) seen.push(stockOf(win.name, win.position, win.inventories.contents.items, tick));
     seen.push(...extra);
-    const merge = (list: Stock[]) => mergeStocks(mergeStocks(list, seen, tick), extra, tick);
+    // an inserter beside the chest may be seen after the chest itself was looked into
+    const merge = (list: Stock[]) => mergeStocks(mergeStocks(list, seen, tick), extra, tick).map((s) => (s.feeds === undefined && emptiedByInserter(this.o.memory, s) ? { ...s, feeds: true } : s));
     this.list = merge(this.list);
     if (this.o.board) {
       try {
@@ -148,21 +151,23 @@ export class Stocks {
   }
 
   /**
-   * The safe stock to go to for one of these items: the nearest that holds at least `need`, else the nearest with any. attack: where
+   * The safe stock to go to for one of these items: the nearest that holds at least `need`, else the nearest with any. A chest an
+   * inserter empties only when there is no other, counted at what may be taken of it. attack: where
    * the called attack is, no stock that way.
    */
   nearest(list: Stock[], items: string[], from: Pos, o: { need?: number; within?: number; attacks?: Pos[]; /** The fight the agent goes to: chests little off the way. */ to?: Pos } = {}): { stock: Stock; item: string } | undefined {
     const need = o.need ?? 1;
     return list.flatMap((stock) => {
-      const held = items.filter((i) => stock.items[i]);
+      const free = (i: string) => spare(stock.items[i] ?? 0, stock.feeds);
+      const held = items.filter((i) => free(i) > 0);
       if (!held.length || dist(from, stock) > (o.within ?? Infinity) || (this.skip.get(stock.key) ?? -Infinity) > this.now() || !this.safe(from, stock)) return [];
       const to = o.to;
       if (to && (dist(stock, to) <= DANGER_TILES || dist(from, stock) + dist(stock, to) - dist(from, to) > DETOUR_TILES)) return [];
       // the way to the fight itself is no reason to pass a chest by
       if (o.attacks?.some((a) => (!to || dist(a, to) > ATTACK_TILES) && towardAttack(a, from, stock))) return [];
-      const enough = held.find((i) => stock.items[i]! >= need);
+      const enough = held.find((i) => free(i) >= need);
       return [{ stock, item: enough ?? held.sort((a, b) => stock.items[b]! - stock.items[a]!)[0]!, full: !!enough }];
-    }).sort((a, b) => Number(b.full) - Number(a.full) || dist(from, a.stock) - dist(from, b.stock))[0];
+    }).sort((a, b) => Number(!!a.stock.feeds) - Number(!!b.stock.feeds) || Number(b.full) - Number(a.full) || dist(from, a.stock) - dist(from, b.stock))[0];
   }
 
   /** The line the model reads: its own magazines and where the team's stocks are. */
@@ -212,11 +217,11 @@ export function armer(o: ArmOptions) {
   const fetch = async (s: Stock, item: string, howMany: (n: number) => number, p: { signal?: AbortSignal; ms: number }) => {
     if (o.board && !(await o.board.claimFuel(o.agent, [`arm:${s.key}`], CLAIM_MS).catch(() => [true])).length) return undefined;
     const { value: r, cut } = await cuttable((signal) => takeStock(hands, { name: s.name, position: { x: s.x, y: s.y } }, item, howMany,
-      { ...(signal ? { signal } : {}), deadline: stocks.now() + p.ms, now: stocks.now }), p.ms, p.signal);
+      { ...(signal ? { signal } : {}), ...(s.feeds === undefined ? {} : { emptied: s.feeds }), deadline: stocks.now() + p.ms, now: stocks.now }), p.ms, p.signal);
     if (!r) return undefined;
     // a window that showed none of it, and a chest that is gone, take the stock off the list
     const gone = !r.contents && /no such|not found|nothing there|no entity/i.test(r.reason ?? '');
-    if (r.contents || gone) await stocks.sync([stockOf(s.name, s, r.contents ?? [], await o.tick())]);
+    if (r.contents || gone) await stocks.sync([stockOf(s.name, s, r.contents ?? [], await o.tick(), r.emptied)]);
     // a full bag is no fault of the stock, nor is a walk that was ended
     if (!r.taken && !r.ok && !gone && !cut && !p.signal?.aborted && !/bag has no room|nothing to take/.test(r.reason ?? '')) await stocks.fail(s.key);
     return { ...r, cut };

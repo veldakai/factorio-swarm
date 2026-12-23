@@ -295,3 +295,61 @@ for (const near of [{ name: '1 magazine', count: 1 }, { name: '40 magazines', co
     }
   });
 }
+
+// ----- chests that feed a machine -----
+
+const inserterAt = (x: number, y: number, direction: number, name = 'inserter') => ({ name, type: 'inserter', position: { x, y }, direction });
+/** A screen that shows these things, as look_around remembers it. */
+const screen = (m: Memory, entities: unknown[], tick = 5000, key = 'here') => m.remember('around', key, { rect: { left_top: { x: 40, y: -20 }, right_bottom: { x: 80, y: 20 } }, entities, resources: [] }, { tick, wall: 0 });
+
+test('a chest an inserter empties comes after one farther off that none empties, and is counted at a quarter', () => {
+  const s = world().agent('a').stocks, from = { x: 0, y: 0 }, fed = (x: number, n: number) => ({ ...stockAt(x, n), feeds: true });
+  assert.equal(s.nearest([fed(5, 4000), stockAt(50, 100)], [MAG], from, { need: 60 })!.stock.x, 50);
+  assert.equal(s.nearest([fed(5, 4000), stockAt(50, 1)], [MAG], from, { need: 60 })!.stock.x, 50, 'also when the free one holds little');
+  assert.equal(s.nearest([fed(5, 239), fed(50, 240)], [MAG], from, { need: 60 })!.stock.x, 50, 'a quarter of 239 does not reach 60');
+  assert.equal(s.nearest([fed(5, 4)], [MAG], from, { need: 60 })!.stock.x, 5);
+  assert.equal(s.nearest([fed(5, 3)], [MAG], from, { need: 60 }), undefined, 'a quarter of 3 is nothing');
+});
+
+test('an inserter on a remembered screen that takes from the chest marks it, for the team too; the arming trip takes a quarter', async () => {
+  const w = world({ count: 400 }), b = board(), a = w.agent('a', b), c = w.agent('b', b);
+  w.see(a.memory, 400);
+  screen(a.memory, [inserterAt(61.5, 0.5, 12)]); // east of the chest, picks up to the west
+  assert.equal((await a.stocks.sync())[0]!.feeds, true);
+  assert.equal((await c.stocks.sync())[0]!.feeds, true);
+  assert.match((await a.arm.duty())!.line, /took 100 firearm-magazine/);
+  assert.equal(w.chest(), 300);
+});
+
+test('an inserter that fills the chest, one past it and one taken away since leave it free', async () => {
+  for (const [name, i, mark] of [['fills', inserterAt(61.5, 0.5, 4), undefined], ['past it', inserterAt(62.5, 0.5, 12), undefined], ['long-handed', inserterAt(62.5, 0.5, 12, 'long-handed-inserter'), true]] as const) {
+    const w = world(), a = w.agent('a');
+    w.see(a.memory, 400);
+    screen(a.memory, [i]);
+    assert.equal((await a.stocks.sync())[0]!.feeds, mark, name);
+  }
+  const w = world(), a = w.agent('a');
+  w.see(a.memory, 400);
+  screen(a.memory, [inserterAt(61.5, 0.5, 12)], 5000);
+  screen(a.memory, [], 6000, 'later');
+  assert.equal((await a.stocks.sync())[0]!.feeds, undefined);
+});
+
+test('beside the chest the agent sees the inserter itself: at most a quarter though it knew of none, and the mark goes when it is gone', async () => {
+  const w = world({ count: 400 }), a = w.agent('a');
+  w.see(a.memory, 400);
+  let there = true;
+  (w.hands as { emptied?: unknown }).emptied = async () => there;
+  assert.match((await a.arm.duty())!.line, /took 100 /);
+  assert.equal((await a.stocks.sync())[0]!.feeds, true);
+  there = false;
+  w.st.magazines = 5;
+  w.st.tick += ARM_GAP_TICKS;
+  assert.match((await a.arm.duty())!.line, /took 200 /);
+  assert.equal((await a.stocks.sync())[0]!.feeds, false);
+  // a failed sense leaves what was known
+  (w.hands as { emptied?: unknown }).emptied = async () => { throw new Error('senses: gone'); };
+  const r = await takeStock(w.hands, { name: 'iron-chest', position: at }, MAG, share, { emptied: true });
+  assert.equal(r.taken, 25);
+  assert.equal(r.emptied, undefined);
+});

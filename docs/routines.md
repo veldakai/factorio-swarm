@@ -818,6 +818,7 @@ wins; an emptied chest goes off. Machines' own inventories are not stocks.
 | When | Rule |
 | --- | --- |
 | Quiet, under 60 magazines | walks to the nearest stock that holds enough to reach 60 (else the nearest with any) and takes 200, or half of a smaller stock but at least what reaches 60; a try per 2 game minutes; a walk of at most 30 s |
+| A chest an inserter empties (it feeds a machine or a belt) | only when no other stock can be had, and at most a quarter of what it holds. Known from the screens and looks the agent remembers, shared on the board, and seen again beside the chest before taking |
 | A stock that failed (no way there, gone window) | this agent skips it for 10 minutes; the board line says who could not get it. The skip does not survive a restart |
 | A new order or a chat line | handled first: no walk starts, one under way ends |
 | Call to an attack or self-defence, under 20 | fetches first if a stock is within 80 tiles, at most 15 s; not with a biter within 8 tiles or while being bitten; no stock toward or beyond the attack; 2 minutes' wait after a fetch that got nothing |
@@ -825,6 +826,8 @@ wins; an emptied chest goes off. Machines' own inventories are not stocks.
 | No stock known | hovers up to 3 chests it knows, those beside assembling machines first; a search that finds nothing doubles its wait |
 | Rebuilding turrets | fetches the job's turrets and 10 magazines each before the model gets the job |
 | Every model step | one line: own magazines, stocks with place and count |
+
+The inserter rule is tested with fakes only (`agent/test/unit/stocks.test.ts`).
 
 Turret feeding by the model is only asked to take from stocks first.
 

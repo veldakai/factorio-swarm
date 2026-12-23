@@ -2,6 +2,7 @@
 // and put each into the bag (Q). Exactly as many as asked, so that a part of a stock can be left for the others. The bag's free
 // space is read slot by slot (can_insert desyncs the client, measured, 2.1.25).
 import { query } from '../senses.ts';
+import { takesFrom } from '../fed.ts';
 import type { Player } from '../player.ts';
 import type { Pos } from '../senses.ts';
 
@@ -12,11 +13,15 @@ export const betterAmmo = (a: string, b: string) => MAGAZINES.indexOf(a) >= 0 &&
 export type ArmHands = Pick<Player, 'self' | 'walkTo' | 'openEntity' | 'opened' | 'pickFromSlot' | 'clearCursor' | 'closeGui'> & {
   /** How many of the item the main inventory has room for, as the inventory screen shows it. */
   space(item: string): Promise<number>;
+  /** Whether an inserter takes from this chest, as one standing beside it sees. */
+  emptied?(chest: Chest): Promise<boolean>;
 };
 export type Chest = { name: string; position: Pos };
 /** contents: everything the window showed, less what was taken; absent when the window was never open. */
-export type TakeResult = { ok: boolean; reason?: string; taken: number; contents?: { name: string; count: number }[] };
+export type TakeResult = { ok: boolean; reason?: string; taken: number; /** An inserter takes from the chest; absent when it was not seen. */ emptied?: boolean; contents?: { name: string; count: number }[] };
 export const WALK_MS = 60_000;
+/** What of n may be taken from a chest: all, or a quarter when an inserter empties it, so that what it feeds runs on. */
+export const spare = (n: number, emptied?: boolean) => (emptied ? Math.floor(n / 4) : n);
 
 const SPACE = `local P = game.get_player(A.player)
 local inv = P.get_main_inventory()
@@ -40,15 +45,16 @@ export const armHandsOf = (p: Player): ArmHands => ({
   self: () => p.self(), walkTo: (a, r, ms) => p.walkTo(a, r, ms), openEntity: (e) => p.openEntity(e), opened: () => p.opened(),
   pickFromSlot: (e, role, slot, n) => p.pickFromSlot(e, role, slot, n), clearCursor: () => p.clearCursor(), closeGui: () => p.closeGui(),
   space: (item) => readSpace(p, item),
+  emptied: async (chest) => (await p.nearby(2.6, { center: chest.position, types: ['inserter'], resources: false })).some((i) => takesFrom(i, chest.position)),
 });
 
-/** howMany: from the number the chest holds to the number to take. Stops at the deadline with what it has. */
-export async function takeStock(h: ArmHands, chest: Chest, item: string, howMany: (inChest: number) => number, o: { signal?: AbortSignal; deadline?: number; now?: () => number } = {}): Promise<TakeResult> {
+/** howMany: from the number the chest holds to the number to take; a chest an inserter empties gives at most a quarter (spare). o.emptied: what was known of that before. Stops at the deadline with what it has. */
+export async function takeStock(h: ArmHands, chest: Chest, item: string, howMany: (inChest: number) => number, o: { emptied?: boolean; signal?: AbortSignal; deadline?: number; now?: () => number } = {}): Promise<TakeResult> {
   const now = o.now ?? Date.now;
   const left = () => (o.deadline === undefined ? WALK_MS : o.deadline - now());
   const late = () => o.signal?.aborted || left() <= 0;
-  let taken = 0, contents: { name: string; count: number }[] | undefined;
-  const done = (ok: boolean, reason?: string): TakeResult => ({ ok, ...(reason ? { reason } : {}), taken, ...(contents ? { contents } : {}) });
+  let taken = 0, contents: { name: string; count: number }[] | undefined, emptied: boolean | undefined;
+  const done = (ok: boolean, reason?: string): TakeResult => ({ ok, ...(reason ? { reason } : {}), taken, ...(emptied === undefined ? {} : { emptied }), ...(contents ? { contents } : {}) });
   try {
     if (late()) return done(false, 'no time left');
     const w = await h.walkTo(chest.position, 6, Math.min(WALK_MS, left()));
@@ -61,8 +67,9 @@ export async function takeStock(h: ArmHands, chest: Chest, item: string, howMany
     const stacks = items.filter((i) => i.name === item).sort((a, b) => b.count - a.count);
     const total = stacks.reduce((s, i) => s + i.count, 0);
     if (!total) return done(false, `no ${item} in it`);
-    const want = Math.min(howMany(total), await h.space(item));
-    if (want <= 0) return done(false, howMany(total) > 0 ? 'the bag has no room' : 'nothing to take');
+    emptied = await h.emptied?.(chest).catch(() => undefined); // not seen: what the caller knew stands
+    const wish = Math.min(howMany(total), spare(total, emptied ?? o.emptied)), want = Math.min(wish, await h.space(item));
+    if (want <= 0) return done(false, wish > 0 ? 'the bag has no room' : 'nothing to take');
     for (const s of stacks) {
       if (taken >= want || late()) break;
       const k = Math.min(s.count, want - taken);

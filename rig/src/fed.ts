@@ -199,6 +199,26 @@ export function coalSupply(memory: Memory, boilers: Pos[]): (lost: FedMachine) =
   };
 }
 
+/** Whether an inserter standing so takes from the one tile a chest covers. */
+export function takesFrom(i: { name: string; position: Pos; direction?: number }, chest: Pos): boolean {
+  const v = INSERTER.test(i.name) && i.direction !== undefined ? SIDE[i.direction] : undefined;
+  if (!v) return false;
+  const reach = i.name.startsWith('long-handed') ? 2 : 1;
+  return Math.max(Math.abs(i.position.x + v.x * reach - chest.x), Math.abs(i.position.y + v.y * reach - chest.y)) < 0.5;
+}
+
+/** A later screen that shows the spot without this thing: it was taken away. */
+const goneFrom = (screens: Screen[], i: Seen) => screens.some((s) => {
+  const r = s.value.rect, p = i.position;
+  return s.tick > i.tick && !!r && p.x > r.left_top.x && p.x < r.right_bottom.x && p.y > r.left_top.y && p.y < r.right_bottom.y && !(s.value.entities ?? []).some((e) => same(e, i));
+});
+
+/** Whether the screens and looks this agent remembers show an inserter that takes from this chest. */
+export function emptiedByInserter(memory: Memory, chest: Pos): boolean {
+  const { screens, near } = indexOf(memory);
+  return near(chest, 3).some((i) => takesFrom(i, chest) && !goneFrom(screens, i));
+}
+
 /**
  * Whether the screens and looks this agent remembers show an inserter that puts into this machine from a belt, a machine or a
  * chest that may carry fuel: its fuel arrives by itself. The one check of this kind, so that a sense of what runs by itself can replace it.
@@ -209,11 +229,6 @@ export function suppliedByInserter(memory: Memory, m: FedMachine): boolean {
     ? p.x > t.box.left_top.x && p.x < t.box.right_bottom.x && p.y > t.box.left_top.y && p.y < t.box.right_bottom.y
     : Math.max(Math.abs(p.x - t.position.x), Math.abs(p.y - t.position.y)) < (/furnace$|drill$/.test(t.name) ? 1 : 0.6));
   const machine = near(m.position, 1).find((t) => t.box && same(t, m)) ?? m;
-  /** A later screen that shows the spot without this inserter: it was taken away. */
-  const gone = (i: Seen) => screens.some((s) => {
-    const r = s.value.rect, p = i.position;
-    return s.tick > i.tick && !!r && p.x > r.left_top.x && p.x < r.right_bottom.x && p.y > r.left_top.y && p.y < r.right_bottom.y && !(s.value.entities ?? []).some((e) => same(e, i));
-  });
   return near(m.position, HALF + 3).some((i) => {
     const v = INSERTER.test(i.name) && i.direction !== undefined ? SIDE[i.direction] : undefined;
     if (!v) return false;
@@ -223,6 +238,6 @@ export function suppliedByInserter(memory: Memory, m: FedMachine): boolean {
     const sources = near(pickup, HALF).filter((t) => SOURCE.test(t.name) && !same(t, m) && covers(t, pickup));
     // What was seen at the pickup carries no fuel: a belt or chest of ore, a drill on ore. Unseen or empty says nothing.
     const seen = sources.flatMap((t) => [...t.holds]);
-    return sources.length > 0 && (!seen.length || seen.some((c) => FUEL.test(c))) && !gone(i);
+    return sources.length > 0 && (!seen.length || seen.some((c) => FUEL.test(c))) && !goneFrom(screens, i);
   });
 }
