@@ -238,16 +238,19 @@ function lookedBeside(memory: Memory, p: Pos): Shown[] {
 }
 
 /** Where this agent knows the base to be. */
-const basePlaces = (memory: Memory): (Pos & { name?: string })[] => ['placed', 'at'].flatMap((kind) => memory.keys(kind).flatMap((k) => {
-  const v = memory.recall<{ position?: Pos; name?: string; type?: string }>(kind, k, { tick: 0, wall: 0 })?.value;
-  return v?.position && !wreck(v) ? [{ ...v.position, ...(v.name ? { name: v.name } : {}) }] : [];
+const worked = (status: string | undefined, tick: number) => (status === 'working' ? { worked: tick } : {});
+const basePlaces = (memory: Memory): (Pos & { name?: string; worked?: number })[] => ['placed', 'at'].flatMap((kind) => memory.keys(kind).flatMap((k) => {
+  const fact = memory.recall<{ position?: Pos; name?: string; type?: string; status?: string }>(kind, k, { tick: 0, wall: 0 }), v = fact?.value;
+  return v?.position && !wreck(v) ? [{ ...v.position, ...(v.name ? { name: v.name } : {}), ...worked(v.status, fact!.tick) }] : [];
 }));
 
 /** The buildings this agent has seen or placed that a defence piece could stand for. */
-export const seenAnchors = (memory: Memory): (Pos & { name?: string })[] => [
+export const seenAnchors = (memory: Memory): (Pos & { name?: string; worked?: number })[] => [
   ...basePlaces(memory),
-  ...memory.keys('around').flatMap((k) => ((memory.recall<{ entities?: { name?: string; type?: string; position?: Pos }[] }>('around', k, { tick: 0, wall: 0 })?.value?.entities ?? [])
-    .flatMap((e) => (e.position && !wreck(e) ? [{ ...e.position, ...(e.name ? { name: e.name } : {}) }] : [])))),
+  ...memory.keys('around').flatMap((k) => {
+    const fact = memory.recall<{ entities?: { name?: string; type?: string; position?: Pos; status?: string }[] }>('around', k, { tick: 0, wall: 0 });
+    return (fact?.value?.entities ?? []).flatMap((e) => (e.position && !wreck(e) ? [{ ...e.position, ...(e.name ? { name: e.name } : {}), ...worked(e.status, fact!.tick) }] : []));
+  }),
 ];
 
 /**

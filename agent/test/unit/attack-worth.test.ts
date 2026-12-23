@@ -114,12 +114,12 @@ test('a far call lets a short tool end, at most the wait; a near one and a long 
   assert.equal(await run('take_from', 'far', 5000, 600), 'alarm');
 });
 
-test('on the way to a fight a chest nearer than it, or at most 60 tiles off the way, is taken; not one at the fight', () => {
+test('on the way to a fight a chest nearer than it, or adding at most 60 tiles, is taken; not one at the fight', () => {
   const s = new Stocks({ agent: 'a', memory: new Memory(), tick: async () => 0 });
   const chest = (x: number, y = 0) => stockOf('iron-chest', { x, y }, [{ name: 'firearm-magazine', count: 100 }], 1);
   const pick = (x: number, y = 0) => !!s.nearest([chest(x, y)], ['firearm-magazine'], { x: 0, y: 0 }, { to: { x: 200, y: 0 }, attacks: [{ x: 200, y: 0 }] });
   assert.equal(towardAttack({ x: 200, y: 0 }, { x: 0, y: 0 }, { x: 120, y: 0 }), true);
   // short of the fight, beside the way, behind within the detour
-  assert.deepEqual([pick(120), pick(-30), pick(0, 120)], [true, true, true]);
-  assert.deepEqual([pick(190), pick(-250), pick(260)], [false, false, false]);
+  assert.deepEqual([pick(120), pick(-30), pick(100, 60)], [true, true, true]);
+  assert.deepEqual([pick(190), pick(-250), pick(260), pick(0, 120)], [false, false, false, false]);
 });

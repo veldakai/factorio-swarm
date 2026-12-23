@@ -151,13 +151,13 @@ export class Stocks {
    * The safe stock to go to for one of these items: the nearest that holds at least `need`, else the nearest with any. attack: where
    * the called attack is, no stock that way.
    */
-  nearest(list: Stock[], items: string[], from: Pos, o: { need?: number; within?: number; attacks?: Pos[]; /** The fight the agent goes to: chests nearer than it, or little off the way. */ to?: Pos } = {}): { stock: Stock; item: string } | undefined {
+  nearest(list: Stock[], items: string[], from: Pos, o: { need?: number; within?: number; attacks?: Pos[]; /** The fight the agent goes to: chests little off the way. */ to?: Pos } = {}): { stock: Stock; item: string } | undefined {
     const need = o.need ?? 1;
     return list.flatMap((stock) => {
       const held = items.filter((i) => stock.items[i]);
       if (!held.length || dist(from, stock) > (o.within ?? Infinity) || (this.skip.get(stock.key) ?? -Infinity) > this.now() || !this.safe(from, stock)) return [];
       const to = o.to;
-      if (to && (dist(stock, to) <= DANGER_TILES || (dist(from, stock) >= dist(from, to) && dist(from, stock) + dist(stock, to) - dist(from, to) > DETOUR_TILES))) return [];
+      if (to && (dist(stock, to) <= DANGER_TILES || dist(from, stock) + dist(stock, to) - dist(from, to) > DETOUR_TILES)) return [];
       // the way to the fight itself is no reason to pass a chest by
       if (o.attacks?.some((a) => (!to || dist(a, to) > ATTACK_TILES) && towardAttack(a, from, stock))) return [];
       const enough = held.find((i) => stock.items[i]! >= need);
