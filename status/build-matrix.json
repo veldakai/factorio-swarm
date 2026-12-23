@@ -683,7 +683,9 @@
           "title": "Small tool faults seen in play",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review 3460f7e..018ed8b"
+          "note": "review c00e9fb..f9cd0cc",
+          "loadable": true,
+          "loadableAt": "f9cd0cca9928703af63cd245237a4d32cd43268b"
         },
         {
           "id": "chest-limit",
@@ -707,14 +709,18 @@
           "id": "play-tool-faults-2",
           "title": "Ghost rest: redrawn and ordered ghosts (not cleared, fixed by play-tool-faults-3)",
           "state": "todo",
-          "changed": "2026-12-23"
+          "changed": "2026-12-23",
+          "loadable": true,
+          "loadableAt": "f9cd0cca9928703af63cd245237a4d32cd43268b"
         },
         {
           "id": "play-tool-faults-4",
           "title": "Refused ghosts are not reported as left",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review findings: ghosts_left after refusal, place parsing, current task only"
+          "note": "unbuildable place parsing: sentence-end places and ore/coal/science counts",
+          "loadable": true,
+          "loadableAt": "f9cd0cca9928703af63cd245237a4d32cd43268b"
         }
       ]
     },

@@ -1145,3 +1145,6 @@
 {"at":"2026-12-23T10:26:15.286Z","item":"chest-limit","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of the chest limit tool"}
 {"at":"2026-12-23T10:28:14.325Z","item":"long-orders","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fix: open line means finish_task blocked"}
 {"at":"2026-12-23T10:28:14.437Z","item":"chest-limit","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fix: chat notice only after the limit changed"}
+{"at":"2026-12-23T10:28:45.809Z","item":"play-tool-faults-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review c00e9fb..f9cd0cc"}
+{"at":"2026-12-23T10:28:45.970Z","item":"play-tool-faults-4","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review c00e9fb..f9cd0cc"}
+{"at":"2026-12-23T10:30:26.828Z","item":"play-tool-faults-4","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"unbuildable place parsing: sentence-end places and ore/coal/science counts"}
