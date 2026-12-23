@@ -317,7 +317,7 @@
         {
           "id": "hands-comfort",
           "title": "Inserter answers name both ends, tools walk further by themselves",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "fixing b95517e findings: walk note, full chest, unchecked inserters"
         },
