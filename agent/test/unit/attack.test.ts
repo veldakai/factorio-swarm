@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Alert, Combat } from '../../../rig/src/combat.ts';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Board, ANSWER_MS, ANSWERED_MS, ATTACK_TTL_MS, UPTO_ONE, UPTO_TWO, LOST_MS, BREAK_BUILDINGS, FAR_TILES, REACH_TILES, WALK_TILES_PER_S, POSITION_FRESH_MS, buildings, RUN_TILES, POLE_TILES, SEEN_MS, FORWARD_TILES, CALL_TILES, OVER_MS } from '../../src/board.ts';
+import { Board, ATTACK_TILES, ANSWER_MS, ANSWERED_MS, ATTACK_TTL_MS, UPTO_ONE, UPTO_TWO, LOST_MS, BREAK_BUILDINGS, FAR_TILES, REACH_TILES, WALK_TILES_PER_S, POSITION_FRESH_MS, buildings, RUN_TILES, POLE_TILES, SEEN_MS, FORWARD_TILES, CALL_TILES, OVER_MS } from '../../src/board.ts';
 import { fightTool } from '../../src/fight-tool.ts';
 import { attackText, attackWatch } from '../../src/fight-tool.ts';
 import { executeRun } from '../../src/run.ts';
@@ -602,4 +602,25 @@ test('with no base machine known, a turret is not taken as a forward one', () =>
   await b.standing('kit', { ...at(60), armed: true });
   await b.standing('juno', { ...at(100), armed: true });
   assert.equal((await b.answerAttack('juno', hit(1), HIT, at(100))).by, 'kit');
+}));
+
+test('an agent that got there and left again does not hear that the attack is over', () => withBoard(async (b, clock) => {
+  await b.standing('juno', { ...at(300), armed: true });
+  assert.equal((await b.answerAttack('juno', hit(1), HIT, { ...at(300), armed: true })).call, true);
+  await b.standing('juno', at(ATTACK_TILES));
+  await b.standing('juno', at(300));
+  clock.t += OVER_MS;
+  assert.deepEqual(await b.attackCalls('juno', at(300)), []);
+}));
+
+test('damage again after a lull: the next agent is not called at once', () => withBoard(async (b, clock) => {
+  await three(b);
+  const ask = (tick: number) => b.answerAttack('mira', hit(tick), HIT, at(100));
+  await ask(1);
+  clock.t += Math.max(OVER_MS, ANSWER_MS);
+  await three(b);
+  await ask(2);
+  assert.equal((await b.answerAttack('kit', hit(2), HIT, at(60))).call, false);
+  clock.t += ANSWER_MS;
+  assert.equal((await b.answerAttack('kit', hit(2), HIT, at(60))).all, 'no answer');
 }));

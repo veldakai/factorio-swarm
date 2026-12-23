@@ -98,7 +98,7 @@ export type Standing = Pos & { alive: boolean; armed?: boolean; foes?: boolean; 
 export type CallAll = 'died' | 'no answer' | 'asked for help' | 'large' | 'second';
 /** The alert an attack is told by later, when the game's own has grown old. */
 type Hit = { type: AlertKind; name: string; tick: number };
-type Attack = Pos & { by: string; at: number; /** the second agent called */ helper?: string; two?: boolean; repair?: boolean; lost?: { b: string; at: number }[]; hitLast?: number; walk?: number; hit?: Hit; hitAt?: number; answeredAt?: number; quiet?: boolean; hurt?: string[]; foes?: number; large?: boolean; all?: CallAll; help?: boolean; /** Called one by one because nobody had answered in time. */ late?: string[]; /** Last time an enemy was on a screen there, or damage was still listed. */ seenAt?: number; /** After a re-pick: the game tick of the hit before it; alerts up to then are of the earlier wave. */ since?: number };
+type Attack = Pos & { by: string; at: number; /** the second agent called */ helper?: string; two?: boolean; repair?: boolean; lost?: { b: string; at: number }[]; hitLast?: number; walk?: number; hit?: Hit; hitAt?: number; answeredAt?: number; quiet?: boolean; hurt?: string[]; foes?: number; large?: boolean; all?: CallAll; help?: boolean; /** Called one by one because nobody had answered in time. */ late?: string[]; /** Who has been within ATTACK_TILES since this call began: no word that it is over. */ there?: string[]; /** Last time an enemy was on a screen there, or damage was still listed. */ seenAt?: number; /** After a re-pick: the game tick of the hit before it; alerts up to then are of the earlier wave. */ since?: number };
 /** What is known of a large attack, from what agents' screens and alerts showed. */
 export type Size = { enemies: number; buildings: number };
 /** by answers; call: this agent is to go; others: there is more than one agent to choose from; id: which attack. */
@@ -290,6 +290,7 @@ export class Board {
     const fightingAt = me.fighting ? this.now() : s.where?.[agent]?.fightingAt;
     (s.where ??= {})[agent] = { ...(fightingAt === undefined ? {} : { fightingAt }), x: me.x, y: me.y, alive: me.alive, ...(me.armed === undefined ? {} : { armed: me.armed }), ...(me.enemies ? { enemies: me.enemies } : {}), at: this.now() };
     for (const a of s.attacks ?? []) if ((me.enemies || me.foes) && near(a, me) <= ATTACK_TILES) a.seenAt = this.now();
+    for (const a of s.attacks ?? []) if (near(a, me) <= ATTACK_TILES && !a.there?.includes(agent)) (a.there ??= []).push(agent);
     for (const a of s.attacks ?? []) if (a.by === agent || a.helper === agent || a.late?.includes(agent)) {
       if (!me.alive) {
         if (a.helper === agent) delete a.helper; // judge picks another
@@ -335,12 +336,12 @@ export class Board {
         if (fresh && a.answeredAt !== undefined && now - a.answeredAt >= ANSWERED_MS) { // a new wave, or the one answering has left: picked anew, the 20 s from this hit
           const best = nearest(place, a);
           a.since = a.hit!.tick;
-          for (const k of ['answeredAt', 'hitAt', 'quiet', 'hurt', 'foes', 'large', 'all', 'help', 'helper', 'two', 'repair', 'lost', 'late', 'seenAt'] as const) delete a[k];
+          for (const k of ['answeredAt', 'hitAt', 'quiet', 'hurt', 'foes', 'large', 'all', 'help', 'helper', 'two', 'repair', 'lost', 'late', 'there', 'seenAt'] as const) delete a[k];
           a.by = best ?? agent; a.at = now; a.walk = best ? walk(best) : 0;
           emit({ kind: 'attack_answer', agent: a.by, x: a.x, y: a.y });
         }
         // damage again after it was over: a new call, told again
-        if (a.hit && (place.tick ?? 0) > a.hit.tick && isOver(a, now)) { a.at = now; delete a.late; }
+        if (a.hit && (place.tick ?? 0) > a.hit.tick && isOver(a, now)) { a.at = now; delete a.late; delete a.there; delete a.hitAt; }
         if (fresh) delete a.quiet;
         old = a.since !== undefined && (place.tick ?? 0) <= a.since;
         if (a.answeredAt === undefined) a.hitAt ??= now; // while the answer stands nothing is counted
@@ -374,7 +375,7 @@ export class Board {
         this.judge(s, a, emit);
         if (isOver(a, this.now())) {
           const called = a.by === agent || a.helper === agent || !!a.late?.includes(agent) || !!a.all || !!a.large;
-          if (called && near(s.where![agent]!, a) > ATTACK_TILES) out.push({ alert: { x: a.x, y: a.y, ...a.hit }, verdict: { by: a.by, call: false, others: true, over: true, id: attackId(a) + '+over' } });
+          if (called && !a.there?.includes(agent)) out.push({ alert: { x: a.x, y: a.y, ...a.hit }, verdict: { by: a.by, call: false, others: true, over: true, id: attackId(a) + '+over' } });
           continue;
         }
         if (a.by === agent) continue;
