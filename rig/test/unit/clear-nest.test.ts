@@ -313,6 +313,57 @@ test('a chat line before any turret stands: it walks home shooting', async () =>
   assert.match(r.reason, /a chat line is waiting; you walked back.*none of your turrets/);
 });
 
+/** A body 26 tiles from a medium worm, inside its reach of 30; what goes wrong is given by the case. */
+function inReach() {
+  const real = [worm(100, 0, 'medium-worm-turret')];
+  const w = world(real);
+  w.me.x = 74;
+  const out = () => Math.hypot(100 - w.me.x, w.me.y);
+  return { ...w, out };
+}
+
+test('every way out walks out of the reach of the living worm: an error, an abort, time over, a start refused', async () => {
+  const failing = inReach();
+  let reads = 0;
+  const a = await failing.run({ read: async () => { if (++reads === 3) throw new Error('bridge gone'); return combat({ position: { ...failing.me }, magazines: 120 }); } });
+  assert.match(a.reason, /bridge gone/);
+  assert.ok(failing.out() > 31, `error: ${failing.out()}`);
+
+  const aborted = inReach(), stop = new AbortController();
+  let looks = 0;
+  await aborted.run({ signal: stop.signal, read: async () => { if (++looks === 2) stop.abort(new Cancelled('timeout')); return combat({ position: { ...aborted.me }, magazines: 120 }); } });
+  assert.ok(aborted.out() > 31, `abort: ${aborted.out()}`);
+
+  const late = inReach();
+  await late.run({ maxSeconds: 0 });
+  assert.ok(late.out() > 31, `time: ${late.out()}`);
+
+  const unarmed = inReach();
+  const r = await unarmed.run();
+  assert.match(r.reason, /you lack/);
+  assert.ok(unarmed.out() > 31, `refused: ${unarmed.out()}`);
+});
+
+test('a chat line does not end the run while a wave is on the agent; it is told when the wave is gone', async () => {
+  const w = world([spawner(100)]);
+  let reads = 0;
+  const r = await w.run({
+    chat: async () => true,
+    read: async () => combat({ position: { ...w.me }, magazines: 120, enemies: (++reads < 30 ? [{ kind: 'unit', distance: 15, count: 3, nearest: { x: w.me.x + 15, y: 0 } }] : []) as never }),
+  });
+  assert.equal(r.interrupted, 'chat');
+  assert.ok(reads >= 30, `ended after ${reads} looks`);
+});
+
+test('with a medium worm alive a second call asks for the full kit, counting turrets that still stand', () => {
+  const nests = [...nest(5), ...small(3), ...medium(1)];
+  assert.deepEqual(needs(nests, true), needs(nests));
+  assert.deepEqual(needs(nests, true), { turrets: 20, magazines: 900, piercing: 400, gun: 'submachine-gun', armour: 'heavy-armor' });
+  const armed = combat({ magazines: 900, armour: 'heavy-armor' });
+  assert.deepEqual(lacking(armed, 20, nests, true, 12, false, 400), []);
+  assert.match(lacking(armed, 19, nests, true, 11, false, 400).join(), /1 more gun-turret/);
+});
+
 test('a stop with the inventory open: the window is closed before the wheel zooms back', async () => {
   const w = world([spawner(100)]);
   const stop = new AbortController();

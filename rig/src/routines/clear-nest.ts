@@ -109,6 +109,8 @@ export const HOME_MAX_MS = 120_000;
 /** How long after its time the call may still be on the walk home. */
 const LATE_MS = 25_000;
 const WAIT_MS = 300, REFILL_MS = 5000, QUIET_MS = 2000;
+/** The longest walk out of worm reach on the way out of a call. */
+const STEP_OUT_MS = 15_000;
 
 /** A crowd: this many biters on screen with the nearest this close, or any this close, is met behind turrets. */
 export const CROWD_MANY = 10, CROWD_AT = 40, CROWD_NEAR = 20;
@@ -295,9 +297,8 @@ export const isLarge = (nests: Nest[]): boolean => { const n = counted(nests); r
 export type Needs = { turrets: number; magazines: number; gun?: string; /** Of the magazines. */ piercing?: number; armour?: string };
 export function needs(nests: Nest[], again = false): Needs {
   if (forMedium(nests)) {
-    const n = counted(nests);
-    const less = again && { turrets: Math.max(8, n.spawners + n.worms + 2), magazines: Math.max(200, AMMO_PER_SPAWNER * n.spawners + 2 * AMMO_PER_WORM * n.worms), piercing: 100 };
-    return { ...(less || { turrets: MEDIUM_TURRETS, magazines: MEDIUM_AMMO, piercing: MEDIUM_PIERCING }), gun: 'submachine-gun', armour: 'heavy-armor' };
+    // The full kit also on a second call while the medium worm lives (turrets still standing there count); dead, it is not asked here.
+    return { turrets: MEDIUM_TURRETS, magazines: MEDIUM_AMMO, piercing: MEDIUM_PIERCING, gun: 'submachine-gun', armour: 'heavy-armor' };
   }
   if (!isLarge(nests)) return { turrets: MIN_TURRETS, magazines: MIN_AMMO };
   const n = counted(nests);
@@ -362,17 +363,24 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     held = down;
   };
   const stopped = () => { if (o.signal?.aborted) throw new Error(`stopped: ${(o.signal.reason as Error | undefined)?.message ?? 'interrupted'}`); };
-  let asked = -Infinity, chatted = false; // once stopped by chat the line is not asked for again
+  let asked = -Infinity, waiting = false, chatted = false; // once stopped by chat the line is not asked for again
+  /** A worm that reaches the body, or biters near it: a chat line waits until neither is so. */
+  const onAgent = () => !!last && (worms().some((n) => dist(n, last!.position) <= wormRange(n) + 1) || last.enemies.some((e) => e.kind === 'unit' && e.distance <= CROWD_NEAR));
   const heard = async () => {
-    if (chatted || !o.chat || now() - asked < CHAT_EVERY_MS) return;
-    asked = now();
-    if (!(await o.chat().catch(() => false))) return;
+    if (chatted || !o.chat) return;
+    if (!waiting) {
+      if (now() - asked < CHAT_EVERY_MS) return;
+      asked = now();
+      if (!(await o.chat().catch(() => false))) return;
+      waiting = true;
+    }
+    if (!last || onAgent()) return;
     chatted = true;
     throw new ChatStop('stopped: a chat line is waiting');
   };
   const look = async () => {
     stopped();
-    await heard();
+    await heard(); // with the last look's position and screen
     const was = last?.position, c = last = await read();
     if (c.health === null) throw new Error('you died');
     if (approaching && !luring && was) outLen += dist(was, c.position);
@@ -549,7 +557,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
       const near = (p: Pos) => Math.min(...known.map((n) => dist(n, p)));
       const rear = mine.reduce((a, b) => (near(b) > near(a) ? b : a));
       let d = BEHIND;
-      while (d < dist(rear, start) && worms().some((n) => dist(n, towards(rear, start, d)) < wormSafe(n) + 1)) d += 2;
+      while (d < dist(rear, start) && worms().some((n) => dist(n, towards(rear, start, d)) <= wormRange(n) + 1)) d += 2;
       if (d < dist(rear, start)) to = towards(rear, start, d);
     }
     if (dist(me, to) > 2) {
@@ -558,6 +566,24 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     }
     await fend(mine.length ? 12 : HOME_CLEAR, HOME_CALM_MS, 0);
     reason += mine.length ? '; you stepped back behind your turrets' : '; you walked back to where you started';
+  };
+  /** Every way out of a call ends here: out of the reach of every worm that still lives plus 1 tile, to the clear place
+   *  nearest home. Uses the hands and the reads alone: a stopped call may not look(). */
+  const stepOut = async () => {
+    const until = now() + STEP_OUT_MS;
+    for (let i = 0; i < 8 && now() < until; i++) {
+      const c = last = await read();
+      if (c.health === null) return;
+      const me = c.position;
+      if (!worms().some((n) => dist(n, me) <= wormRange(n) + 1)) return;
+      const clear = (p: Pos) => worms().every((n) => dist(n, p) > wormRange(n) + 2);
+      let to: Pos | undefined;
+      for (let d = 2; d <= 80 && !to; d += 2)
+        to = Array.from({ length: 24 }, (_, k) => towards(me, { x: me.x + 1, y: me.y }, d, 15 * k)).filter(clear).sort((a, b) => dist(a, home) - dist(b, home))[0];
+      if (!to) return;
+      await hold(true).catch(() => {}); // shooting what follows
+      await hands.walkTo(to, 0.5, Math.max(1, until - now()), 4, false);
+    }
   };
   /** The nest to take next: the outermost, worms before spawners. */
   const outermost = (from: Pos) => [...nests].sort((a, b) => (dist(a, from) - (mediumWorm(a) ? 30 : a.worm ? 12 : 0)) - (dist(b, from) - (mediumWorm(b) ? 30 : b.worm ? 12 : 0)))[0];
@@ -1167,6 +1193,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
       }
       await fend(HOME_CLEAR, HOME_CALM_MS, 0); // whatever the health: letting go of the gun saves nothing
     }
+    if (waiting && !chatted) { chatted = true; reason += '; a chat line is waiting'; }
   } catch (e) {
     reason = (e as Error).message;
     if (e instanceof ChatStop && began) {
@@ -1174,6 +1201,12 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     }
   } finally {
     // cleanup: these still go through after a chat or death stop, which blocks all other input
+    await cleanup(async () => {
+      // an open window would keep the body from walking
+      await h.closeMap().catch(() => {});
+      await h.closeGui().catch(() => {});
+      await stepOut().catch((e: unknown) => tell(`it could not walk out of worm reach (${(e as Error).message})`));
+    }, STEP_OUT_MS + 5000);
     await cleanup(async () => {
       if (held) {
         try { await h.key(SHOOT_KEY, false); } catch { await h.releaseAll().catch(() => {}); }

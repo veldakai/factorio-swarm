@@ -694,7 +694,10 @@ group comes from the bag: a large nest is not started with fewer than 4 turrets 
 If no first group can be stood, it tries 60 degrees to either side, then comes back and says why
 (unit tested only). A NOW order on the team board and an attack on the base do not end a call. Afterwards, cleared or
 not, it walks back to where it started, shooting what follows, and keeps shooting there until no biter is within 24
-tiles (at most 12 s). A chat line or low health makes it retreat; death stops it and the turrets stay out.
+tiles (at most 12 s). A chat line or low health makes it retreat; a chat line waits while a worm reaches the body or a biter is within 20
+tiles, and is otherwise told when the run ends. Every way out (chat, stop, error, time over, refusal) first walks out
+of the reach of every living worm plus 1 tile (at most 15 s; unit tested only). Death stops it and the turrets stay
+out. A stop from outside the tool (its deadline, shutdown) leaves only about 2 s of walking.
 
 To see worms in time it zooms out until the screen shows 33 tiles up and down (15 wheel notches from the client's
 usual zoom at 1280 x 720, still the game view, not the map) and zooms back afterwards. A screen that cannot show
@@ -764,7 +767,7 @@ It reaches 30 tiles and a gun turret 18, so the body builds inside its reach (25
 
 | What | With a medium worm |
 | --- | --- |
-| To bring | 20 turrets, 900 magazines of which 400 piercing-rounds-magazine, a submachine gun, heavy armour or better worn. `dry_run` says it as `bring` and `lacking`; going on with a begun nest asks less, 100 piercing |
+| To bring | 20 turrets, 900 magazines of which 400 piercing-rounds-magazine, a submachine gun, heavy armour or better worn. `dry_run` says it as `bring` and `lacking`; the same on a second call while the medium worm lives, turrets still standing there counted |
 | Order | the medium worm first, 6 turrets on it; piercing rounds go into the turrets while any are left |
 | Steps back | below 75% health, out of every worm's reach, until 95% |
 | Size seen only on arrival, not armed | `broke off: a medium-worm-turret there and you lack: ...`, nothing built |
