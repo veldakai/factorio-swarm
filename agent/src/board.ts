@@ -177,7 +177,7 @@ const isMachine = (name: string) => !INFRA.test(name) && !/turret|wall|gate|^cha
 const HELP_RE = /\b(help|backup)\b/i;
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
-type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** Lone turrets already said to be written off. */ writtenOff?: Pos[]; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number }>; /** The last look at a pole's window and the open power alarm (upkeep.ts). */ power?: PowerState };
+type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** Lone turrets already said to be written off. */ writtenOff?: Pos[]; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number }>; /** The last look at a pole's window and the open power alarm (upkeep.ts). */ power?: Record<string, PowerNet> };
 export type StockBook = { list: Stock[]; hot: { x: number; y: number; at: number }[] };
 const MAX_ASSAULT = 300;
 /** until: the call that put it down has ended; kept that long for the alert of a turret lost in it. */
@@ -258,13 +258,18 @@ export type BoardOptions = {
 /** A science job for the same step is given out at most this often. */
 export const SCIENCE_EVERY_MS = 10 * 60_000;
 /** The open power shortage (upkeep.ts): ticks of the first and latest sighting, of the last boiler look, and whether "all fed" was said. */
-/** A team member looks at a pole's window once per this many ticks. */
-export const POWER_LOOK_TICKS = 3 * 3600;
-/** After one agent was sent to the boilers, nobody is sent again for this long. */
+/** A team member looks at a pole's window of a network once per this many ticks. */
+export const POWER_LOOK_TICKS = 3600;
+/** After one agent was sent to the boilers for a network, nobody is sent again for this long. */
 export const POWER_ALARM_TICKS = 10 * 3600;
 /** An alarm waits this long for the others to offer themselves; an offer counts this long. */
-export const POWER_BID_TICKS = 20 * 60, POWER_OFFER_TICKS = 90 * 60;
-type PowerState = { looked?: number; sent?: number; alarm?: { since: number; boilers: Pos[]; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
+export const POWER_BID_TICKS = 10 * 60, POWER_OFFER_TICKS = 90 * 60;
+/** With every boiler seen fed, a network is looked into again only when its satisfaction is this much lower. */
+export const POWER_WORSE = 0.1;
+/** A boiler round that failed opens the alarm again, this often in a row. */
+export const POWER_TRIES = 3;
+/** fed: the satisfaction at which all boilers were last found with coal. */
+type PowerNet = { looked?: number; sent?: number; fed?: number; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
 
 export type ShortageBox = { shortage?: { since: number; seen: number; looked?: number; told?: boolean } };
 
@@ -1271,35 +1276,39 @@ export class Board {
     return this.withLock((s) => Object.values(s.boilerLooks ?? {}).filter((l) => l.tick <= tick));
   }
 
-  /** Whether a look at a pole's window is due for the team; true takes it (nobody else looks for POWER_LOOK_TICKS). */
-  async powerDue(tick: number): Promise<boolean> {
+  /** Whether a look at this network is due for the team; true takes it (nobody else looks for POWER_LOOK_TICKS). */
+  async powerDue(net: number, tick: number): Promise<boolean> {
     return this.withLock((s) => {
-      const p = (s.power ??= {});
+      const p = ((s.power ??= {})[net] ??= {});
       if (p.looked !== undefined && Math.abs(tick - p.looked) < POWER_LOOK_TICKS) return false;
       p.looked = tick;
       return true;
     });
   }
 
-  /** What a look showed: a short network opens the alarm (once per POWER_ALARM_TICKS), a fed one closes it. */
-  async powerSeen(short: boolean, boilers: Pos[], tick: number): Promise<void> {
+  /** What a look showed: a short network opens its alarm (once per POWER_ALARM_TICKS), a fed one closes it. */
+  async powerSeen(net: number, short: boolean, boilers: Pos[], tick: number, satisfaction?: number): Promise<void> {
     await this.withLock((s) => {
-      const p = (s.power ??= {});
-      if (!short) delete p.alarm;
-      else if (p.alarm) p.alarm.boilers = boilers.length ? boilers : p.alarm.boilers;
-      else if (p.sent === undefined || Math.abs(tick - p.sent) >= POWER_ALARM_TICKS) p.alarm = { since: tick, boilers, bids: {} };
+      const p = ((s.power ??= {})[net] ??= {});
+      const known = p.fed !== undefined && (satisfaction === undefined || satisfaction >= p.fed - POWER_WORSE); // at its limit, and said
+      if (!short || known) delete p.alarm;
+      else if (p.alarm) Object.assign(p.alarm, { satisfaction }, boilers.length ? { boilers } : {});
+      else if (p.sent === undefined || Math.abs(tick - p.sent) >= POWER_ALARM_TICKS) p.alarm = { since: tick, boilers, satisfaction, bids: {} };
     });
   }
 
-  /** The boilers of the open alarm, if one is. */
-  async powerAlarm(): Promise<Pos[] | undefined> {
-    return this.withLock((s) => s.power?.alarm?.boilers);
+  /** The first open alarm, if one is. */
+  async powerAlarm(): Promise<{ net: number; boilers: Pos[]; satisfaction?: number } | undefined> {
+    return this.withLock((s) => {
+      const open = Object.entries(s.power ?? {}).find(([, p]) => p.alarm);
+      return open && { net: Number(open[0]), boilers: open[1].alarm!.boilers, satisfaction: open[1].alarm!.satisfaction };
+    });
   }
 
   /** This agent offers itself; true: it is the one to go (the nearest with coal, else the nearest) and the alarm is closed. */
-  async powerTake(agent: string, offer: { coal: boolean; dist: number }, tick: number): Promise<boolean> {
+  async powerTake(agent: string, net: number, offer: { coal: boolean; dist: number }, tick: number): Promise<boolean> {
     return this.withLock((s) => {
-      const p = s.power, a = p?.alarm;
+      const p = s.power?.[net], a = p?.alarm;
       if (!p || !a) return false;
       a.bids[agent] = { ...offer, tick };
       if (tick - a.since < POWER_BID_TICKS) return false;
@@ -1309,6 +1318,24 @@ export class Board {
       delete p.alarm;
       p.sent = tick;
       return true;
+    });
+  }
+
+  /** How the boiler round of an alarm ended; true: tell the team. All fed is told once, a failed round not while it is tried again. */
+  async powerDone(net: number, found: 'dry' | 'fed' | 'failed', tick: number, boilers: Pos[], satisfaction?: number): Promise<boolean> {
+    return this.withLock((s) => {
+      const p = ((s.power ??= {})[net] ??= {});
+      if (found === 'failed' && (p.fails = (p.fails ?? 0) + 1) < POWER_TRIES) {
+        delete p.sent;
+        p.alarm = { since: tick, boilers, satisfaction, bids: {} };
+        return false;
+      }
+      delete p.fails;
+      if (found === 'failed') return true;
+      const first = p.fed === undefined;
+      if (found === 'dry') delete p.fed;
+      else p.fed = satisfaction ?? 1;
+      return found === 'dry' || first;
     });
   }
 

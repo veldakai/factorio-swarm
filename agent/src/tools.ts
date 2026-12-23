@@ -62,7 +62,8 @@ type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | '
   | 'rotateEntity' | 'replaceEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'name' | 'window' | 'clearCursor'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
 export type LooksHands = Pick<Looks, 'inventory' | 'weapons' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
-  | 'technologies' | 'availablePacks' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory' | 'shore' | 'shoreNearest' | 'reach'>;
+  | 'technologies' | 'availablePacks' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory' | 'shore' | 'shoreNearest' | 'reach'
+  | 'powerPole' | 'powerIcon' | 'power' | 'combat'>;
 /** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
 export type Hands = Motor & { looks: LooksHands };
 /** What the player itself has: Hands and the raw operations. Only guardHands and the named capabilities see this. */

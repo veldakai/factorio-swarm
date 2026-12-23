@@ -8,6 +8,7 @@ import type { Player, Result, View } from './player.ts';
 import * as senses from './senses.ts';
 import type { Box, Entity, Hovered, Item, Patch, Pos, SelfState } from './senses.ts';
 import { MOUSE } from './keys.ts';
+import { readCombat, type Combat } from './combat.ts';
 import * as research from './research.ts';
 import * as recipes from './recipes.ts';
 import * as production from './production.ts';
@@ -130,6 +131,43 @@ export class Looks {
       senses.resources(this.p.bridge, this.p.name, rect),
     ]);
     return this.fresh('around', key, { rect, entities, resources: patches.map(hideAmount) }, now);
+  }
+
+  // ---------- the power ----------
+
+  private around_(tiles: number, up: number, me: Pos): Box {
+    return { left_top: { x: me.x - tiles, y: me.y - up }, right_bottom: { x: me.x + tiles, y: me.y + up } };
+  }
+
+  /** The nearest electric pole on screen within `tiles` (and `up` tiles up or down). */
+  async powerPole(tiles: number, up: number): Promise<{ name: string; position: Pos; network: number } | undefined> {
+    const me = (await this.p.self()).position, d = (p: Pos) => Math.hypot(p.x - me.x, p.y - me.y);
+    const { poles } = await senses.powerLines(this.p.bridge, this.p.name, this.around_(tiles, up, me));
+    return poles.filter((x) => d(x.position) <= tiles).sort((a, b) => d(a.position) - d(b.position))[0];
+  }
+
+  /** A power icon over a machine on screen: looking at the screen needs no gesture. */
+  async powerIcon(tiles: number, up: number): Promise<{ network: number; dead: boolean } | undefined> {
+    const me = (await this.p.self()).position;
+    return (await senses.powerIcon(this.p.bridge, this.p.name, this.around_(tiles, up, me))) ?? undefined;
+  }
+
+  /** Clicks a pole, reads its network window and closes it; undefined when no window came up. */
+  async power(pole: { name: string; position: Pos }): Promise<senses.PowerWindow | undefined> {
+    if (!(await this.p.closeGui()).ok) return undefined;
+    const sel = await this.p.select(pole);
+    if (!sel.ok) return undefined;
+    try {
+      await this.p.click(sel.screen);
+      return (await this.p.until(() => senses.powerWindow(this.p.bridge, this.p.name), (w) => w !== null, 1500)).value ?? undefined;
+    } finally {
+      await this.p.closeGui();
+    }
+  }
+
+  /** The character's health and the enemies near, as the screen shows them. */
+  async combat(): Promise<Combat> {
+    return readCombat(this.p.bridge, this.p.name);
   }
 
   /** Hovers something on screen (an entity or a position) and reads what its hover panel shows: name, type, status, contents, ore amount. */

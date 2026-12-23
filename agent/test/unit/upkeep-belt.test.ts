@@ -17,11 +17,11 @@ const boiler = (p: Pos, coal: number): Hovered => ({ name: 'boiler', type: 'boil
 const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}@${h.position.x},${h.position.y}`, h, { tick, wall: 0 });
 const HOMES: Record<string, Pos> = { ada: { x: -10, y: 142 }, mira: { x: 0, y: 160 }, pax: { x: 40, y: 170 } };
 
-function setup(homes = HOMES) {
-  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'belt-board-'))), tick = { v: 0 }, world = { coal: 5 };
+function setup(homes = HOMES, at = boilers) {
+  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'belt-board-'))), tick = { v: 0 }, world = { coal: 5, sat: 1, pole: true, icon: false, broken: 0 };
   const team = Object.entries(homes).map(([name, home]) => {
     const memory = new Memory();
-    for (const p of boilers) {
+    for (const p of at) {
       see(memory, { name: 'inserter', type: 'inserter', position: { x: p.x, y: p.y + 1.5 } } as Hovered, 0);
       see(memory, { name: 'transport-belt', type: 'transport-belt', position: { x: p.x, y: p.y + 2.5 } } as Hovered, 0);
       see(memory, boiler(p, 5), 0);
@@ -30,10 +30,11 @@ function setup(homes = HOMES) {
     const hands: UpkeepHands = {
       guiOpen: async () => false, cursor: async () => null, position: async () => home, carried: async () => 200,
       walkTo: async () => ({ ok: true }), takeFrom: async () => ({ ok: false, reason: 'no' }), changed: () => {},
-      calm: async () => true, pole: async () => ({ name: 'small-electric-pole', position: home }), beltCoal: async () => world.coal > 0,
-      powerLook: async () => { st.glances++; return world.coal ? { satisfaction: 1, output: 5e6, max: 9e6, demand: 5e6 } : { satisfaction: 0, output: 0, max: 0, demand: 5e6 }; },
+      calm: async () => true, pole: async () => (world.pole ? { name: 'small-electric-pole', position: home, network: 1 } : undefined), powerIcon: async () => (world.icon && !world.coal ? { network: 1, dead: true } : undefined), beltCoal: async () => world.coal > 0,
+      powerLook: async () => { st.glances++; return world.coal ? { satisfaction: world.sat, output: 5e6, max: 9e6, demand: 5e6 } : { satisfaction: 0, output: 0, max: 0, demand: 5e6 }; },
       round: async (r) => {
         st.walks++;
+        if (world.broken > 0) { world.broken--; st.rows++; return { ok: false, item: 'coal', target: r.target, reserve: 0, carried: 200, left: 200, machines: [], unreachable: [], seconds: 1, routine: 'refuel_round', version: 4 } as unknown as RefuelResult; }
         if (r.lookOnly) st.rows++;
         if (r.lookOnly) st.looked += r.machines.length; else st.fills++;
         for (const m of r.machines) see(memory, boiler(m.position, r.lookOnly ? world.coal : r.target), tick.v);
@@ -68,7 +69,7 @@ test('two hours, 9 belt-fed boilers 200 tiles away, three agents: at most 3 walk
   assert.equal((await s.board.boilerLooks(s.tick.v)).length, 9);
 });
 
-test('the coal runs out without a sign: a click on a pole notices it within 4 minutes, and one agent goes', async () => {
+test('the coal runs out without a sign: a click on a pole notices it within 90 s, and one agent goes', async () => {
   const s = setup();
   await s.board.addPlan('human:lead', 'NOW ada: build the line');
   await s.run(1800);
@@ -76,12 +77,67 @@ test('the coal runs out without a sign: a click on a pole notices it within 4 mi
   s.world.coal = 0;
   const t0 = s.tick.v;
   assert.ok(await s.run(1800 + 240, () => s.sum('rows') > before), 'somebody went');
-  assert.ok(s.tick.v - t0 <= 240 * 60);
+  assert.ok(s.tick.v - t0 <= 90 * 60, String((s.tick.v - t0) / 60));
   await s.run(2000 + 240);
   assert.equal(s.sum('rows'), before + 1, 'one agent looked at the row, once');
   const said = (await s.board.list('pax')).messages.filter((m) => m.text.startsWith('power is short'));
   assert.equal(said.length, 1);
   assert.match(said[0]!.text, /dry at .*no coal on the belt/);
+});
+
+const eleven: Pos[] = Array.from({ length: 11 }, (_, i) => ({ x: -15 + 3 * i, y: -58 }));
+const shortSaid = async (s: ReturnType<typeof setup>) => (await s.board.list('pax')).messages.filter((m) => m.text.startsWith('power is short')).length;
+
+test('two hours, 11 boilers 200 tiles away, three agents, no outage: at most 3 walks', async () => {
+  const s = setup(HOMES, eleven);
+  await s.run(7200);
+  assert.ok(s.sum('walks') <= 3, String(s.sum('walks')));
+  assert.equal(await shortSaid(s), 0);
+});
+
+test('power at its limit with every boiler fed: one walk and one message, again only when clearly worse', async () => {
+  const s = setup(HOMES, eleven);
+  s.world.sat = 0.95;
+  await s.run(7200);
+  assert.ok(s.sum('walks') <= 3, String(s.sum('walks')));
+  assert.equal(await shortSaid(s), 1);
+  const before = s.sum('rows');
+  s.world.sat = 0.86; // 9 points lower: still the same
+  await s.run(7500);
+  assert.equal(s.sum('rows'), before);
+  s.world.sat = 0.7;
+  await s.run(7800);
+  assert.equal(s.sum('rows'), before + 1);
+  assert.equal(await shortSaid(s), 1);
+});
+
+test('a healthy look at one network leaves the alarm of another', async () => {
+  const s = setup();
+  await s.board.powerSeen(1, true, boilers, 0, 0.5);
+  await s.board.powerSeen(2, false, boilers, 60, 1);
+  assert.equal((await s.board.powerAlarm())?.net, 1);
+  assert.equal(await s.board.powerDue(1, 100), true);
+  assert.equal(await s.board.powerDue(2, 100), true);
+  assert.equal(await s.board.powerDue(1, 101), false);
+});
+
+test('no pole near and an order open: a power icon on the screen is enough', async () => {
+  const s = setup();
+  for (const n of Object.keys(HOMES)) await s.board.addPlan('human:lead', `NOW ${n}: build the line`);
+  Object.assign(s.world, { pole: false, icon: true });
+  await s.run(1800);
+  s.world.coal = 0;
+  const before = s.sum('rows');
+  assert.ok(await s.run(1800 + 90, () => s.sum('rows') > before), 'somebody went');
+});
+
+test('a boiler look that was broken off is tried again at once, three times at most', async () => {
+  const s = setup();
+  await s.run(1800);
+  const before = s.sum('rows');
+  Object.assign(s.world, { coal: 0, broken: 99 });
+  await s.run(1800 + 300);
+  assert.equal(s.sum('rows'), before + 3);
 });
 
 test('a boiler taken down and built again in place inherits no proof', async () => {

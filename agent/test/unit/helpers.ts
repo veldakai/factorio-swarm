@@ -65,6 +65,10 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
       { name: 'tree-01', type: 'tree', position: { x: 2, y: 1 }, box: {}, direction: 0, minable: true, dist: 2.2 }], resources: [{ resource: 'iron-ore', tiles: 40, centroid: { x: 10, y: 5 }, box: {} }] })],
     at: ['at', () => ({ name: 'wooden-chest', type: 'container', position: { x: 3, y: 3 }, contents: [{ name: 'wood', count: 10 }] })],
     map: ['map', () => ({ rect: { left_top: { x: 0, y: 0 }, right_bottom: { x: 100, y: 60 } }, position: { x: 50, y: 30 }, zoom: 0.3, render_mode: 'chart', patches: [{ resource: 'coal', tiles: 20, centroid: { x: 40.25, y: 20 }, box: {} }] })],
+    combat: ['combat', () => ({ tick: 0 })],
+    power: ['power', () => undefined],
+    powerPole: ['powerPole', () => undefined],
+    powerIcon: ['powerIcon', () => undefined],
     richness: ['richness', () => ({ resource: 'iron-ore', position: { x: 10, y: 5 }, amount: 1234 })],
     shore: ['shore', () => ({ area: { left_top: { x: 0, y: 0 }, right_bottom: { x: 40, y: 40 } }, water: 30, spots: [{ position: { x: 12.5, y: 20.5 }, direction: 'south', stand: { x: 12.5, y: 18.5 }, distance: 3.2 }] })],
     shoreNearest: ['shore', () => ({ from: { x: 1, y: 2 }, centre: { x: 1, y: 2 }, steps: 1, radius: 48, seconds: 3.2, water: 30, spots: [

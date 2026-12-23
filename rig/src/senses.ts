@@ -609,6 +609,21 @@ if not sub then return 'null' end
 local f = sub.parent_network.flow_last_tick
 return helpers.table_to_json{satisfaction = f.consumption_satisfaction, output = f.total_transfer * 60, max = f.maximum_production * 60, demand = f.maximum_consumption * 60}`;
 
+const POWER_ICON = PRE + CHARTED + `
+local bx = A.box
+for _, e in ipairs(P.surface.find_entities_filtered{area = {{bx.left_top.x, bx.left_top.y}, {bx.right_bottom.x, bx.right_bottom.y}}, force = P.force}) do
+  local s, id = e.status, e.electric_network_id
+  if id and shown(e) and (s == defines.entity_status.low_power or s == defines.entity_status.no_power) then
+    return J{network = id, dead = s == defines.entity_status.no_power}
+  end
+end
+return 'null'`;
+
+/** The power icon over a connected machine inside `box` (low or no power), with the network it hangs on; null when none shows. */
+export async function powerIcon(b: Bridge, player: string, box: Box): Promise<{ network: number; dead: boolean } | null> {
+  return (await query(b, POWER_ICON, { player, box })) ?? null;
+}
+
 /** The open pole window, or null when no pole window is open. */
 export async function powerWindow(b: Bridge, player: string): Promise<PowerWindow | null> {
   return (await query(b, POWER_WINDOW, { player })) ?? null;

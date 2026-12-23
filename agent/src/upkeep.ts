@@ -14,9 +14,6 @@ import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import { brokenFeeds, dropSeen, fedState, fedToCheck, markFed, noteDry, suppliedByInserter, unfed, FED_DRY_TICKS } from '../../rig/src/fed.ts';
 import type { Around } from '../../rig/src/looks.ts';
 import type { PowerWindow } from '../../rig/src/senses.ts';
-import { powerLines, powerWindow } from '../../rig/src/senses.ts';
-import type { Player } from '../../rig/src/player.ts';
-import { readCombat } from '../../rig/src/combat.ts';
 import { underAttack } from '../../rig/src/routines/repair-area.ts';
 import { estimateFuel, rememberedBurners, coalPatches, takeCoalFromChests, boilerRate, boilerTarget, lastsSeconds, BOILER, BOILER_LASTS_SECONDS, BOILER_STACK, FURNACE_OUTPUTS, HALF_STACK, type Burn, type FuelEstimate, type Machine, type RefuelOptions, type RefuelResult } from '../../rig/src/routines/refuel.ts';
 
@@ -168,7 +165,9 @@ export type UpkeepHands = {
   /** No fight here: nothing to do with power is begun in one. */
   calm?(): Promise<boolean>;
   /** The nearest electric pole within POLE_TILES, if any. */
-  pole?(): Promise<Machine | undefined>;
+  pole?(): Promise<(Machine & { network?: number }) | undefined>;
+  /** A power icon over a machine on screen, for when no pole is near. */
+  powerIcon?(): Promise<{ network: number; dead: boolean } | undefined>;
   /** Clicks the pole, reads its window and closes it; undefined when no window came up. */
   powerLook?(pole: Machine): Promise<PowerWindow | undefined>;
   /** Hovers the belt tile: whether coal lies on it. */
@@ -194,25 +193,10 @@ export function upkeepHandsOf(hIn: GuardedHands): UpkeepHands {
     round: (r) => refuelRound(h as unknown as RefuelHands, { reserve: 0, ...r, machines: r.machines.filter((m) => !offLimits(h, m.position)) }),
     look: async (e) => { await h.looks.at({ name: e.name, position: e.position }, { refresh: true }); },
     changed: (k) => h.looks.changed(k),
-    calm: async () => { const p = h as unknown as Pick<Player, 'bridge' | 'name'>; return !underAttack(await readCombat(p.bridge, p.name)); },
-    pole: async () => {
-      const me = (await h.self()).position;
-      const box = { left_top: { x: me.x - POLE_TILES, y: me.y - POLE_TILES_UP }, right_bottom: { x: me.x + POLE_TILES, y: me.y + POLE_TILES_UP } };
-      const p = h as unknown as Pick<Player, 'bridge' | 'name'>;
-      return (await powerLines(p.bridge, p.name, box)).poles.filter((p) => dist(p.position, me) <= POLE_TILES).sort((a, b) => dist(a.position, me) - dist(b.position, me))[0];
-    },
-    powerLook: async (pole) => {
-      const p = h as unknown as Pick<Player, 'closeGui' | 'select' | 'click' | 'until' | 'bridge' | 'name'>;
-      if (!(await p.closeGui()).ok) return undefined;
-      const sel = await p.select(pole);
-      if (!sel.ok) return undefined;
-      try {
-        await p.click(sel.screen);
-        return (await p.until(() => powerWindow(p.bridge, p.name), (w) => w !== null, 1500)).value ?? undefined;
-      } finally {
-        await p.closeGui();
-      }
-    },
+    calm: async () => !underAttack(await h.looks.combat()),
+    pole: () => h.looks.powerPole(POLE_TILES, POLE_TILES_UP),
+    powerIcon: () => h.looks.powerIcon(POLE_TILES, POLE_TILES_UP),
+    powerLook: (pole) => h.looks.power(pole),
     beltCoal: async (belt) => {
       const seen = await h.looks.at({ name: belt.name, position: belt.position }, { refresh: true });
       return seen.ok ? !!seen.value.contents?.some((i) => i.name === 'coal') : undefined;
@@ -240,14 +224,14 @@ export type BoilerTeam = {
   /** The team's power shortage record, changed atomically. */
   shortage?<T>(f: (box: ShortageBox) => T): Promise<T>;
   /** The team's look at the power (the rules are in board.ts). */
-  power?: Pick<Board, 'powerDue' | 'powerSeen' | 'powerAlarm' | 'powerTake'>;
+  power?: Pick<Board, 'powerDue' | 'powerSeen' | 'powerAlarm' | 'powerTake' | 'powerDone'>;
   /** One line to the others. */
   say?(text: string, tick: number, quiet?: boolean): Promise<void>;
   /** One line to the others, said once per 10 minutes per boiler (the plant burns more than hand-fuelling can supply). */
   advise?(b: Machine, text: string): Promise<void>;
 };
 /** The board's version of BoilerTeam: an area claim round the boiler is the one-agent lock, a message to all is the report. */
-export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'message' | 'list'> & Partial<Pick<Board, 'teamPlaces' | 'boilerLook' | 'boilerLooks' | 'shortage' | 'orders' | 'losses' | 'powerDue' | 'powerSeen' | 'powerAlarm' | 'powerTake'>>, agent: string, tick: () => Promise<number>): BoilerTeam {
+export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'message' | 'list'> & Partial<Pick<Board, 'teamPlaces' | 'boilerLook' | 'boilerLooks' | 'shortage' | 'orders' | 'losses' | 'powerDue' | 'powerSeen' | 'powerAlarm' | 'powerTake' | 'powerDone'>>, agent: string, tick: () => Promise<number>): BoilerTeam {
   const held = new Map<string, string>(); // boiler -> claim id
   const fresh = new Map<string, number>(); // boiler -> tick up to which a teammate's fuelling lasts
   const shortSaid = new Set<string>(), advised = new Map<string, number>();
@@ -266,7 +250,7 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
     looks: async () => (await board.boilerLooks?.(await tick())) ?? [],
     looked: async (b, coal, t) => { await board.boilerLook?.(b.position, coal, t); },
     ordered: async () => ((await board.orders?.(agent))?.length ?? 0) > 0,
-    ...(board.powerDue ? { power: { powerDue: (t: number) => board.powerDue!(t), powerSeen: (s: boolean, b: Pos[], t: number) => board.powerSeen!(s, b, t), powerAlarm: () => board.powerAlarm!(), powerTake: (a: string, o: { coal: boolean; dist: number }, t: number) => board.powerTake!(a, o, t) } } : {}),
+    ...(board.powerDue ? { power: { powerDue: board.powerDue.bind(board), powerSeen: board.powerSeen!.bind(board), powerAlarm: board.powerAlarm!.bind(board), powerTake: board.powerTake!.bind(board), powerDone: board.powerDone!.bind(board) } } : {}),
     sign: async (boilers, t) => {
       const near = (p: Pos) => boilers.some((b) => dist(b, p) <= SIGN_TILES);
       const lost = (await board.losses?.(agent, (book) => book.list.filter((l) => !l.done && (/^(transport-belt|underground-belt|splitter|mining-drill)$/.test(l.kind) || (l.kind === 'inserter' && near(l)))).map((l) => l.tick))) ?? [];
@@ -1021,15 +1005,21 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     } catch { /* the board: a claim lapses by itself */ }
   };
 
-  /** A click on a near pole, once per POWER_LOOK_TICKS for the whole team; a short network opens the alarm. */
+  /** A click on a near pole, once per POWER_LOOK_TICKS and network for the whole team; a short network opens the alarm. With no pole near, a power icon on screen does. */
   const powerGlance = async (tick: number, now: { tick: number; wall: number }): Promise<void> => {
     const team = o.boilerTeam?.power;
     if (!team || !o.hands.pole || !o.hands.powerLook) return;
     if ((await o.hands.guiOpen()) || (await o.hands.cursor())) return;
     const pole = await o.hands.pole();
-    if (!pole || !(await team.powerDue(tick))) return;
+    if (!pole) {
+      const icon = await o.hands.powerIcon?.();
+      if (icon && (await team.powerDue(icon.network, tick))) await team.powerSeen(icon.network, true, await boilerPlaces(now), tick, icon.dead ? 0 : undefined);
+      return;
+    }
+    const net = pole.network ?? 0;
+    if (!(await team.powerDue(net, tick))) return;
     const seen = await o.hands.powerLook(pole);
-    if (seen) await team.powerSeen(powerShort(seen), await boilerPlaces(now), tick);
+    if (seen) await team.powerSeen(net, powerShort(seen), await boilerPlaces(now), tick, seen.satisfaction);
   };
   /** Every boiler this agent or the team knows of. */
   const boilerPlaces = async (now: { tick: number; wall: number }, more: Pos[] = []): Promise<Pos[]> => {
@@ -1041,11 +1031,11 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const powerCheck = async (tick: number, now: { tick: number; wall: number }, s: { signal?: AbortSignal }): Promise<UpkeepReport | undefined> => {
     const team = o.boilerTeam?.power, alarm = team && (await team.powerAlarm());
     if (!team || !alarm || (await o.hands.guiOpen()) || (await o.hands.cursor())) return undefined;
-    const places = await boilerPlaces(now, alarm);
+    const places = await boilerPlaces(now, alarm.boilers);
     if (!places.length) return undefined;
     const me = await o.hands.position(), coal = ((await o.hands.carried('coal')) ?? 0) > 0;
     places.sort((a, b) => dist(me, a) - dist(me, b));
-    if (!(await team.powerTake(o.boilerTeam!.name ?? '', { coal, dist: dist(me, places[0]!) }, tick))) return undefined;
+    if (!(await team.powerTake(o.boilerTeam!.name ?? '', alarm.net, { coal, dist: dist(me, places[0]!) }, tick))) return undefined;
     try {
       const r = await o.hands.round({ machines: places.map((position) => ({ name: BOILER, position })), target, maxSeconds: o.maxSeconds ?? MAX_SECONDS, lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) });
       const at1 = await o.tick();
@@ -1062,10 +1052,13 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         break;
       }
       const line = `power is short. Boilers: ${dry.length ? `dry at ${dry.map((b) => at(b.m.position)).join('; ')}` : facts.length ? 'all seen have coal' : 'none seen'}${facts.length < places.length ? ` (${places.length - facts.length} not seen)` : ''}${belt === undefined ? '' : belt ? '; coal is on the belt' : '; no coal on the belt'}`;
-      await o.boilerTeam!.say?.(line, at1);
+      // Dry is an answer; all fed is one only when every boiler was seen. Else the round failed and the alarm opens again.
+      const found = dry.length ? 'dry' : facts.length >= places.length ? 'fed' : 'failed';
+      if (await team.powerDone(alarm.net, found, at1, places, alarm.satisfaction)) await o.boilerTeam!.say?.(line, at1);
       return { ran: true, ok: r.ok, line, detail: { boiler: true, power: true } };
     } catch (e) {
       o.hands.changed('at');
+      await team.powerDone(alarm.net, 'failed', tick, places, alarm.satisfaction).catch(() => {});
       return { ran: true, ok: false, line: `power is short; looking at the boilers failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, detail: { boiler: true, power: true } };
     }
   };
