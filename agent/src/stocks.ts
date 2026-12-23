@@ -79,10 +79,18 @@ export function mergeStocks(list: Stock[], seen: Stock[], tick: number): Stock[]
 const gaveOf = (s: Stock, item: string, tick: number) => { const g = s.gave?.[item]; return g && tick - g.tick < GAVE_TICKS ? g.n : 0; };
 /** What of the item an agent may take from the stock now. */
 const freeOf = (s: Stock, item: string, tick: number) => spare(s.items[item] ?? 0, s.feeds, gaveOf(s, item, tick));
-/** Magazines an agent carrying `have` is owed although the quarter is given: what brings it to ARM_BELOW, under URGENT_BELOW only. */
-const owed = (item: string, have?: number) => (have !== undefined && have < URGENT_BELOW && MAGAZINES.some((m) => m === item) ? ARM_BELOW - have : 0);
-/** freeOf for this agent: an empty gun still has a quarter of what is there now, up to what it is owed. */
-const freeFor = (s: Stock, item: string, tick: number, have?: number) => Math.max(freeOf(s, item, tick), Math.min(spare(s.items[item] ?? 0, s.feeds), owed(item, have)));
+const emptyGun = (item: string, have?: number): have is number => have !== undefined && have < URGENT_BELOW && MAGAZINES.some((m) => m === item);
+/**
+ * What an empty gun may have of n in a feeding chest although the quarter is given: up to ARM_BELOW, at most a quarter of n, and
+ * half of what was there (n and what was given) stays. Nothing when that would leave the agent under URGENT_BELOW.
+ */
+const owed = (item: string, n: number, gave: number, have?: number) => {
+  if (!emptyGun(item, have)) return 0;
+  const k = Math.max(0, Math.min(ARM_BELOW - have, spare(n, true), Math.floor((n + gave) / 2) - gave));
+  return have + k < URGENT_BELOW ? 0 : k;
+};
+/** freeOf for this agent. */
+const freeFor = (s: Stock, item: string, tick: number, have?: number) => Math.max(freeOf(s, item, tick), owed(item, s.items[item] ?? 0, gaveOf(s, item, tick), have));
 
 /** Whether a biter seen in the last minute is at the stock or on the straight way to it. */
 export function amongBiters(dangers: Danger[], from: Pos, to: Pos, now: number): boolean {
@@ -235,11 +243,11 @@ export function armer(o: ArmOptions) {
   const fetch = async (s: Stock, item: string, howMany: (n: number) => number, p: { signal?: AbortSignal; ms: number; have: number }) => {
     if (o.board && !(await o.board.claimFuel(o.agent, [`arm:${s.key}`], CLAIM_MS).catch(() => [true])).length) return undefined;
     const given = gaveOf(s, item, await o.tick());
-    // an empty gun: the quarter is of what is there now, and past the team's quarter only what it is owed is taken
-    const due = given ? owed(item, p.have) : 0;
-    const wish = due ? (n: number) => Math.min(howMany(n), Math.max(spare(n, true, given), due)) : howMany;
+    // an empty gun past the team's quarter takes only what it is owed of what the window shows
+    const past = given > 0 && emptyGun(item, p.have);
+    const wish = past ? (n: number) => Math.min(howMany(n), Math.max(spare(n, true, given), owed(item, n, given, p.have))) : howMany;
     const { value: r, cut } = await cuttable((signal) => takeStock(hands, { name: s.name, position: { x: s.x, y: s.y } }, item, wish,
-      { ...(signal ? { signal } : {}), ...(s.feeds === undefined ? {} : { emptied: s.feeds }), gave: due ? 0 : given, deadline: stocks.now() + p.ms, now: stocks.now }), p.ms, p.signal);
+      { ...(signal ? { signal } : {}), ...(s.feeds === undefined ? {} : { emptied: s.feeds }), gave: past ? 0 : given, deadline: stocks.now() + p.ms, now: stocks.now }), p.ms, p.signal);
     if (!r) return undefined;
     // a window that showed none of it, and a chest that is gone, take the stock off the list
     const gone = !r.contents && /no such|not found|nothing there|no entity/i.test(r.reason ?? '');

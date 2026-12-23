@@ -402,3 +402,42 @@ test('the quarter of ten minutes is no refusal for an empty gun: under 20 magazi
     assert.equal((await c.stocks.sync())[0]!.gave![MAG]!.n, 200 + took);
   }
 });
+
+test('three empty guns at one feeding chest: half of it stays for ten minutes, and no trip past the quarter is for less than 20', async () => {
+  for (const count of [800, 400, 200]) {
+    const w = world({ count }), b = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'stocks-')), { now: () => w.st.ms });
+    const team = ['a', 'b', 'c'].map((name) => ({ ...w.agent(name, b), magazines: 0 }));
+    for (const x of team) {
+      w.see(x.memory, count);
+      screen(x.memory, [inserterAt(61.5, 0.5, 12)]);
+    }
+    let trips = 0;
+    for (const start = w.st.tick; w.st.tick - start < GAVE_TICKS;) {
+      for (const x of team) {
+        for (const go of [() => x.arm.urgent(), () => x.arm.duty()]) {
+          w.st.tick += 100; // no two takes of the chest in one tick
+          w.st.ms += 1700;
+          if (w.st.tick - start >= GAVE_TICKS) break;
+          w.st.magazines = x.magazines;
+          const before = w.chest();
+          await go();
+          if (w.chest() < before) {
+            trips++;
+            if (count - w.chest() > count / 4) assert.ok(w.st.magazines >= 20, `${count}: a trip past the quarter left ${w.st.magazines}`);
+          }
+          x.magazines = 0; // all of it fired
+        }
+      }
+    }
+    assert.ok(trips > 1, `${count}: ${trips} trips`);
+    assert.ok(w.chest() >= count / 2, `${count}: ${w.chest()} left`);
+  }
+});
+
+test('past the quarter the half of a feeding chest bounds an empty gun, and less than brings it to 20 is nothing', () => {
+  const s = world().agent('a').stocks, from = { x: 0, y: 0 };
+  const given = (n: number) => ({ ...stockAt(5, n), feeds: true, gave: { [MAG]: { n: 200, tick: 0 } } });
+  assert.ok(s.nearest([given(240)], [MAG], from, { have: 0 }), 'half of 440 leaves exactly 20 to give');
+  assert.equal(s.nearest([given(239)], [MAG], from, { have: 0 }), undefined, '19 would leave it under 20');
+  assert.ok(s.nearest([given(239)], [MAG], from, { have: 1 }), '1 carried and 19 make 20');
+});
