@@ -1,7 +1,7 @@
 // launch_rocket against fake hands: what is missing, what comes next, every refusal launches nothing, a failing sense ends it cleanly.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describe, lacking, launchRocket, listOrder, nextStep, comeBack, siloState, STARTER_PACK, type LaunchHands, type PartRecipe, type Platform } from '../../src/routines/launch-rocket.ts';
+import { describe, hubSlots, kindsOf, lacking, launchRocket, listOrder, nextStep, comeBack, planLoad, siloState, STARTER_PACK, type Kind, type LaunchHands, type PartRecipe, type Platform } from '../../src/routines/launch-rocket.ts';
 import { destinationRows, newPlatformButton, parseTree, siloButtons } from '../../src/layout.ts';
 import { Cancelled } from '../../src/cancel.ts';
 import { readFileSync } from 'node:fs';
@@ -284,4 +284,118 @@ test('the line says what lies in the module slots', () => {
   const o = silo({ stage: 'rocket_ready' });
   o.inventories.modules = { size: 4, items: [{ slot: 1, name: 'speed-module', count: 1 }] };
   assert.match(describe(siloState(o, RECIPE)), /module slots, not cargo: 1 speed-module/);
+});
+
+const TON = 1_000_000;
+const KINDS: Record<string, Kind> = {
+  'speed-module': { module: true, stack: 50, weight: 20_000, lift: TON }, pipe: { stack: 100, weight: 5000, lift: TON },
+  'iron-plate': { stack: 100, weight: 1000, lift: TON }, 'processing-unit': { stack: 100, weight: 3333.3333282470703, lift: TON },
+  'space-platform-foundation': { stack: 100, weight: 20_000, lift: TON },
+};
+/** A silo whose rocket really holds what is loaded; its launch buttons are not there, so a full call ends just before the launch. */
+function loading(o: { bag: Record<string, number>; cargo?: Record<string, number>; hub?: { stock: Record<string, number>; free: number; size: number }; parts?: boolean; gone?: (item: string) => boolean }) {
+  const cargo = { ...o.cargo }, bag = { ...o.bag };
+  const { h, log } = hands({ platforms: [mike], bag, hub: o.hub, open: () => { const w = silo(o.parts ? {} : { stage: 'rocket_ready', cargo }); w.inventories.cargo = inv(cargo); return w; } });
+  const raw = h.bridge.raw.bind(h.bridge);
+  h.bridge.raw = (async (q: any) => {
+    const item = q.code?.includes('p.stack_size') && Object.keys(KINDS).concat('unobtainium').find((n) => q.code.includes(n));
+    return item ? { ok: true, result: JSON.stringify(KINDS[item] ?? { unknown: true, stack: 1, weight: 0, lift: TON }) } : raw(q);
+  }) as typeof h.bridge.raw;
+  const move = (item: string, n: number) => { if (o.gone?.(item)) return 0; const k = Math.min(n, bag[item] ?? 0); bag[item] -= k; cargo[item] = (cargo[item] ?? 0) + k; return k; };
+  h.self = (async () => ({ inventory: Object.entries(bag).filter(([, k]) => k > 0).map(([name, count]) => ({ name, count })) })) as never;
+  h.clearCursor = async () => ({ ok: true });
+  h.insertInto = (async (_e: unknown, item: string, n: number) => { log.push(`insert ${n} ${item}`); const moved = move(item, n); return moved ? { ok: true, moved } : { ok: false, reason: 'nothing moved', moved }; }) as never;
+  h.putInSlot = (async (_e: unknown, _r: string, _s: number, p: { item: string; n: number }) => { log.push(`slot ${p.n} ${p.item}`); return { ok: true, item: p.item, count: move(p.item, p.n) }; }) as never;
+  return { h, cargo, acts: () => log.filter((l) => /^(insert|slot|click)/.test(l)) };
+}
+const LIST = [{ item: 'pipe', count: 100 }, { item: 'speed-module', count: 4 }];
+
+test('several kinds: each goes in its own way, modules first, exactly the counts of the list', async () => {
+  const { h, cargo, acts } = loading({ bag: { pipe: 120, 'speed-module': 6 } });
+  const r = await launchRocket(h, { at, target: 'mike', cargo: LIST });
+  assert.deepEqual(acts(), ['slot 4 speed-module', 'insert 100 pipe'], r.reason);
+  assert.deepEqual(cargo, { 'speed-module': 4, pipe: 100 });
+  assert.deepEqual(r.load, { items: { pipe: 100, 'speed-module': 4 }, kg: 580, lifts_kg: 1000, slots: 2 });
+  assert.match(r.reason!, /launch buttons were not found/); // all aboard: it went on to the launch
+});
+
+test('what is in the rocket counts: the same call goes on with the kind that is open, and loads nothing when all is in', async () => {
+  const part = loading({ bag: { pipe: 120, 'speed-module': 2 }, cargo: { 'speed-module': 4 } });
+  await launchRocket(part.h, { at, target: 'mike', cargo: LIST });
+  assert.deepEqual(part.acts(), ['insert 100 pipe']);
+  const all = loading({ bag: {}, cargo: { 'speed-module': 4, pipe: 100 } });
+  assert.match((await launchRocket(all.h, { at, target: 'mike', cargo: LIST })).reason!, /launch buttons were not found/);
+  assert.deepEqual(all.acts(), []);
+});
+
+test('a stop after the first kind says what is in; the next call does the rest', async () => {
+  const w = loading({ bag: { pipe: 120, 'speed-module': 6 } });
+  const insert = w.h.insertInto;
+  w.h.insertInto = (async () => ({ ok: false, reason: 'stopped: chat; moved 0', interrupted: 'chat', moved: 0 })) as never;
+  const r = await launchRocket(w.h, { at, target: 'mike', cargo: LIST });
+  assert.equal(r.interrupted, 'chat');
+  assert.deepEqual(r.put_in, { 'speed-module': 4 });
+  assert.match(r.reason!, /Some of the cargo may be in the rocket. Next: call again with the same cargo/);
+  assert.equal(r.line, undefined);
+  w.h.insertInto = insert;
+  await launchRocket(w.h, { at, target: 'mike', cargo: LIST });
+  assert.deepEqual(w.cargo, { 'speed-module': 4, pipe: 100 });
+});
+
+test('refused before anything moves, also in dry_run: too heavy, other cargo, too few, an unknown item, a hub without room', async () => {
+  const cases: [Parameters<typeof loading>[0], { item: string; count?: number }[], RegExp][] = [
+    [{ bag: { pipe: 300, 'speed-module': 10 } }, [{ item: 'speed-module', count: 10 }, { item: 'pipe', count: 300 }], /weighs 1700 kg .* one rocket lifts 1000 kg: nothing was loaded. In the order of your list it takes 10 of 10 speed-module, 160 of 300 pipe. Next: /],
+    [{ bag: { pipe: 200, 'speed-module': 10 } }, [{ item: 'pipe', count: 200 }, { item: 'speed-module' }], /fill the rocket: no room for speed-module.*200 of 200 pipe, 0 of 10 speed-module/],
+    [{ bag: { pipe: 200 }, cargo: { 'iron-plate': 7, 'speed-module': 5 } }, LIST, /holds 7 iron-plate, 5 speed-module, not what was asked.*7 iron-plate not on the list, 1 speed-module too many. Next: take that out/],
+    [{ bag: { pipe: 60 }, cargo: { pipe: 30 } }, LIST, /holds 30 pipe and your bag 60 pipe, 0 speed-module: missing 10 pipe, 4 speed-module. Next: /],
+    [{ bag: { pipe: 100 } }, [{ item: 'pipe', count: 1 }, { item: 'unobtainium', count: 1 }], /no item called unobtainium/],
+    [{ bag: { pipe: 100, 'speed-module': 4 }, hub: { stock: { crusher: 1 }, free: 1, size: 59 } }, LIST, /has 1 free slot and 100 pipe, 4 speed-module takes 2: the game lets a rocket go only when all of it fits. Next: /],
+    [{ bag: {}, cargo: { pipe: 100, 'speed-module': 4 }, hub: { stock: {}, free: 1, size: 59 } }, [], /has 1 free slot and 100 pipe, 4 speed-module takes 2/],
+  ];
+  for (const [w, cargo, re] of cases) for (const dryRun of [true, false]) {
+    const { h, acts } = loading(w);
+    const r = await launchRocket(h, { at, target: 'mike', cargo, dryRun });
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, re);
+    assert.deepEqual(acts(), []);
+  }
+});
+
+test('dry_run says the weight and the cargo slots of the list', async () => {
+  const { h, acts } = loading({ bag: { pipe: 120, 'speed-module': 6 } });
+  const r = await launchRocket(h, { at, target: 'mike', cargo: LIST, dryRun: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.line!, /the cargo asked for: 100 pipe, 4 speed-module, 580 of 1000 kg, 2 cargo slots$/);
+  assert.deepEqual(acts(), []);
+});
+
+test('a kind that does not go in keeps the rocket here', async () => {
+  const { h, acts } = loading({ bag: { pipe: 120, 'speed-module': 6 }, gone: (item) => item === 'pipe' });
+  const r = await launchRocket(h, { at, target: 'mike', cargo: LIST });
+  assert.equal(r.launched, false);
+  assert.match(r.reason!, /not launched. Next: only 0 of 100 pipe are in the rocket \(nothing moved\): call again with the same cargo/);
+  assert.ok(!acts().includes('click'));
+});
+
+test('one kind alone is cut to what a rocket lifts, with a note', async () => {
+  const { h, cargo } = loading({ bag: { 'space-platform-foundation': 80 } });
+  const r = await launchRocket(h, { at, target: 'mike', cargo: { item: 'space-platform-foundation', count: 60 } });
+  assert.deepEqual(cargo, { 'space-platform-foundation': 50 });
+  assert.equal(r.note, 'one rocket lifts 50 space-platform-foundation, not 60: the rest needs another rocket');
+});
+
+test('the load: exactly a ton goes, a piece more does not; no count shares the room left and keeps the parts the rocket needs', () => {
+  const s = siloState(silo({ stage: 'rocket_ready' }), RECIPE), plan = (list: { item: string; count?: number }[], bag: Record<string, number>, st = s) => planLoad(st, bag, kindsOf(list), KINDS);
+  assert.equal(plan([{ item: 'pipe', count: 100 }, { item: 'speed-module', count: 25 }], {}).heavy, undefined);
+  assert.match(plan([{ item: 'pipe', count: 101 }, { item: 'speed-module', count: 25 }], {}).heavy!, /weighs 1005 kg/);
+  assert.equal(plan([{ item: 'processing-unit' }], { 'processing-unit': 400 }).items['processing-unit'], 300);
+  assert.deepEqual(plan([{ item: 'pipe' }, { item: 'speed-module', count: 40 }], { pipe: 90, 'speed-module': 40 }).items, { pipe: 40, 'speed-module': 40 });
+  assert.deepEqual(plan([{ item: 'processing-unit' }], { 'processing-unit': 60 }, siloState(silo(), RECIPE)).items, { 'processing-unit': 10 });
+  assert.deepEqual(kindsOf([{ item: 'pipe', count: 5 }, { item: 'pipe', count: 6 }, { item: 'a' }, { item: 'a', count: 3 }]), [{ item: 'pipe', count: 11 }, { item: 'a', count: 0 }]);
+});
+
+test('hub slots: what tops up a stack takes none, one piece more takes one', () => {
+  assert.equal(hubSlots({ 'iron-plate': 20 }, { 'iron-plate': 80 }, KINDS), 0);
+  assert.equal(hubSlots({ 'iron-plate': 21 }, { 'iron-plate': 80 }, KINDS), 1);
+  assert.equal(hubSlots({ 'iron-plate': 100, pipe: 1 }, { 'iron-plate': 200 }, KINDS), 2);
 });

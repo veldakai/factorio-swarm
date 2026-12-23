@@ -182,3 +182,66 @@ for (const [item, count, modules] of [['speed-module', 4, 0], ['speed-module', 4
     await plain();
   });
 }
+
+/** What the hub of mike holds of these, once all of it is there (40 s at most). */
+const arrived = async (want: Record<string, number>) => (await p.until(() => truth(`local o = {} for _, q in pairs(P.force.platforms) do for n in pairs(helpers.json_to_table('${JSON.stringify(want)}')) do o[n] = q.hub.get_inventory(1).get_item_count(n) end end return o`),
+  (o: any) => Object.entries(want).every(([n, k]) => o[n] === k), 40_000, 1000)).value;
+const bagHas = async (item: string) => (await p.self()).inventory.filter((i) => i.name === item).reduce((a, i) => a + i.count, 0);
+
+test('three kinds in one rocket arrive in the hub', { timeout: 200_000 }, async () => {
+  await orbit({ 'speed-module': 6, pipe: 120, 'low-density-structure': 13 });
+  const cargo = [{ item: 'pipe', count: 100 }, { item: 'speed-module', count: 4 }, { item: 'low-density-structure', count: 10 }], all = { pipe: 100, 'speed-module': 4, 'low-density-structure': 10 };
+  const dry = await launch({ target: 'mike', cargo, dry_run: true });
+  assert.equal(dry.ok, true, dry.reason);
+  assert.deepEqual(dry.load, { items: all, kg: 630, lifts_kg: 1000, slots: 3 });
+  const r = await launch({ target: 'mike', cargo });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.on_board, all);
+  assert.deepEqual(await arrived(all), all);
+  assert.deepEqual([await bagHas('pipe'), await bagHas('speed-module'), await bagHas('low-density-structure')], [20, 2, 3]);
+  await plain();
+});
+
+test('a list that is too heavy, and one the hub has no room for, are refused with nothing moved', { timeout: 200_000 }, async () => {
+  await orbit({ 'speed-module': 10, pipe: 300 });
+  const heavy = await launch({ target: 'mike', cargo: [{ item: 'speed-module', count: 10 }, { item: 'pipe', count: 300 }] });
+  assert.match(heavy.reason, /weighs 1700 kg.*takes 10 of 10 speed-module, 160 of 300 pipe/);
+  await truth("for _, q in pairs(P.force.platforms) do local h = q.hub.get_inventory(1) h.clear() for i = 1, #h - 1 do h[i].set_stack{name = 'metallic-asteroid-chunk', count = 1} end end return 1");
+  const full = await launch({ target: 'mike', cargo: [{ item: 'speed-module', count: 4 }, { item: 'pipe', count: 100 }] });
+  assert.match(full.reason, /1 free slot and 4 speed-module, 100 pipe takes 2/);
+  assert.deepEqual((await slots()).cargo, {});
+  assert.deepEqual([await bagHas('pipe'), await bagHas('speed-module')], [300, 10]);
+  await plain();
+});
+
+test('stopped after the first kind, the same call goes on: 4 speed-modules and 100 pipes, not doubled', { timeout: 200_000 }, async () => {
+  await orbit({ 'speed-module': 10, pipe: 250 });
+  const cargo = [{ item: 'speed-module', count: 4 }, { item: 'pipe', count: 100 }];
+  const stop = new AbortController();
+  const watch = setInterval(() => { void slots().then((s) => { if (s.cargo['speed-module'] === 4) stop.abort(); }).catch(() => {}); }, 50);
+  const cut = await launch({ target: 'mike', cargo }, [stop.signal]).finally(() => clearInterval(watch));
+  assert.equal(cut.ok, false);
+  assert.equal(cut.launched, false);
+  assert.match(cut.reason, /call again with the same cargo/);
+  const left = (await slots()).cargo;
+  console.log('left', JSON.stringify(left));
+  assert.equal(left['speed-module'], 4);
+  assert.ok((left.pipe ?? 0) < 100);
+  const r = await launch({ target: 'mike', cargo });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.on_board, { 'speed-module': 4, pipe: 100 });
+  assert.equal(r.put_in['speed-module'], undefined);
+  assert.deepEqual(await arrived({ 'speed-module': 4, pipe: 100 }), { 'speed-module': 4, pipe: 100 });
+  await plain();
+});
+
+test('a module goes in as the eleventh stack', { timeout: 200_000 }, async () => {
+  await orbit({ 'speed-module': 2 });
+  const ten = ['iron-plate', 'copper-plate', 'pipe', 'stone', 'coal', 'inserter', 'steel-plate', 'iron-gear-wheel', 'copper-cable', 'iron-stick'];
+  await truth(`local c = game.surfaces.nauvis.find_entities_filtered{name = 'rocket-silo'}[1].get_inventory(9) for _, n in ipairs{'${ten.join("', '")}'} do c.insert{name = n, count = 5} end return 1`);
+  const r = await launch({ target: 'mike', cargo: [...ten.map((item) => ({ item, count: 5 })), { item: 'speed-module', count: 1 }] });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.put_in, { 'speed-module': 1 });
+  assert.equal(Object.keys(r.on_board).length, 11);
+  await plain();
+});

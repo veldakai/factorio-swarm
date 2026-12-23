@@ -21,7 +21,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 | `clear_nest` | 9 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or with 1 medium worm up to 5 spawners and 3 small worms, 9 together; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
-| `launch_rocket` | 1 | working: a rocket from parts and starter pack to a platform in orbit, and cargo to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
+| `launch_rocket` | 2 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
 | `platform_build` | 3 | working: foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
@@ -870,7 +870,7 @@ Turret feeding by the model is only asked to take from stocks first.
 |---|---|
 | `x`, `y` | the silo |
 | `target` | `new` for a new platform, else the name of a platform in orbit here |
-| `cargo`, `count` | what to load for a platform by name (0: all that fits); a new platform takes one starter pack by itself |
+| `cargo`, `count` | what the rocket shall hold for a platform by name: a list of `{item, count}`, or one item name with `count` beside it (0: all that fits). A new platform takes one starter pack by itself |
 | `dry_run` | only the state and the next step |
 
 What the silo does (measured on 2.1.28, no modules):
@@ -883,6 +883,8 @@ What the silo does (measured on 2.1.28, no modules):
 | Quick transfer (shift click) | speed module into the module slots, ingredients into the ingredient slots, iron plate into cargo, quality module nowhere |
 | Window | Deliver cargo (opens the list of platforms in orbit here, sorted by name; a click launches), Build new space platform (needs the starter pack; opens the remote view and a dialog with name and Create; Create launches), Travel to space platform |
 | Flight | 20 s until the silo is free, 28 s from Create to a platform with a hub; cargo is there within half a minute after the rocket has left |
+| Mixed cargo | one ton in all, any number of kinds and stacks. Launched by hand to a platform, all of it arrives in the hub |
+| Hub nearly full | the rocket leaves only when the hub has room for the whole load, topping up stacks it has counted in. Else the click on the platform does nothing and the cargo stays in the rocket |
 
 Steps: list of platforms (map open), walk, open the silo, cargo in, a stack of each part from the bag in, then, if the
 rocket is ready, click and verify; else return "assembling, come back in about N s" (the next call goes on). Launched means the new platform is in the list with its hub, or the silo showed the rocket leave. When parts, pack or power are
@@ -890,9 +892,20 @@ missing, what the bag holds goes in, nothing is launched, and the reason names a
 `Next:`. Short of parts, it also says to wait when inserters feed the silo. Cargo that is not what was asked, or less than
 `count`, is refused before anything goes in.
 
+Several kinds in one rocket: `load` gives the weight and the cargo slots of the list, also in `dry_run`. What the rocket holds
+already counts, so the same call goes on after an interruption. It launches only when the whole list is in; `on_board` says
+what flew. Refused before anything is moved:
+
+| Case | The reason names |
+|---|---|
+| The list weighs more than the rocket lifts (one kind alone is cut to a ton, with a `note`) | the weight, and how much of the list fits |
+| Cargo that is not on the list, or more of a kind than asked | each kind and count |
+| Too few in rocket and bag | what is missing |
+| The hub has no room for all of it | free slots and slots needed |
+
 For an existing platform it first opens the platform in remote view and hovers the hub. With no free slot the game takes no
 rocket, so it refuses, also in `dry_run`: nothing is loaded or clicked. If the hub cannot be read it goes on and says so in
-`note`. Proven against a fake only.
+`note`. The refusal at no free slot is proven against a fake only; the one for a load that needs more slots than are free is live tested.
 
 | Limit | Behaviour |
 |---|---|

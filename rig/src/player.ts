@@ -2918,7 +2918,7 @@ export class Player {
     if (!o.ok) return o;
     const inv = o.opened.inventories[role];
     if (!inv) return { ok: false, reason: `${e.name} has no ${role} inventory` };
-    const slots = role === 'cargo' ? Math.max(inv.size, 10) : inv.size; // a rocket's empty cargo reads size 0 but shows a row
+    const slots = role === 'cargo' ? Math.max(inv.size + 1, 10) : inv.size; // a rocket's cargo has the size of its stacks, its window shows free slots after them
     if (slot < 1 || slot > slots) return { ok: false, reason: `slot ${slot} outside 1..${slots}` };
     const f = await this.guiSlot(o.opened, role, slot);
     if (!f.ok) return f;

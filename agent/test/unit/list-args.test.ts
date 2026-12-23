@@ -9,6 +9,7 @@ import { withBoard } from '../../src/board-tools.ts';
 import { withResearchHold } from '../../src/research-duty.ts';
 import { Board } from '../../src/board.ts';
 import { planRows, platformTool } from '../../src/platform-tool.ts';
+import { cargoList, rocketTool } from '../../src/rocket-tool.ts';
 
 type P = Schema['properties'][string];
 const sample = (p: P): unknown => p.enum?.[0] ?? (p.type === 'string' ? 'a' : p.type === 'boolean' ? true : p.type === 'array' ? [] : 1);
@@ -84,4 +85,16 @@ test('a wrong row is named with the right form, and the routine is not called', 
     assert.deepEqual(got, []);
   }
   assert.ok('error' in planRows('all of them'));
+});
+
+test('launch_rocket takes one item name with a count, or a list, as objects or as JSON text', () => {
+  const list = [{ item: 'speed-module', count: 4 }, { item: 'pipe', count: 0 }], schema = rocketTool({} as never).input_schema;
+  for (const cargo of ['pipe', '', list, JSON.stringify(list)]) assert.equal(validateInput(schema, { x: 0, y: 0, target: 'mike', cargo, count: 0, dry_run: true }), null);
+  assert.deepEqual(cargoList(' pipe ', 100), { cargo: [{ item: 'pipe', count: 100 }] });
+  assert.deepEqual(cargoList('', 0), { cargo: [] });
+  assert.deepEqual(cargoList([], 0), { cargo: [] });
+  for (const given of [list, JSON.stringify(list), list.map((r) => JSON.stringify(r))]) assert.deepEqual(cargoList(given, 0), { cargo: list });
+  for (const bad of [{ count: 4 }, { item: '', count: 1 }, { item: 'pipe', count: -1 }, { item: 'pipe', count: 1.5 }, 5, null, '[{"item"'])
+    assert.match((cargoList([list[0], bad], 0) as { error: string }).error, /^cargo row 2 is wrong, nothing was loaded: .*\{"item": "pipe", "count": 100\}/);
+  assert.ok('error' in cargoList('[{"item"', 0));
 });
