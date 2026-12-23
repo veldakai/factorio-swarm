@@ -72,7 +72,7 @@ test('the topic put first is done: the next switch needs no 10 minutes', async (
   const h = game([military, tech('a', 100, RED), tech('b', 100, RED)], ['military-3']);
   await h.run(150_000);
   h.queue.splice(0, h.queue.length, 'military-3'); h.done.push('a');
-  await h.run(3 * 60_000);
+  await h.run(6 * 60_000); // the screen is opened for this at most once in 5 minutes
   assert.equal(h.jobs.filter((j) => j.text.includes('first: true')).length, 2);
 });
 
@@ -90,7 +90,7 @@ test('a research goal: nothing off the way to it is put first', async () => {
   const goal = { name: 'tank', known: true, researched: false, chain: [{ name: 'military-3', prerequisites: [], packs: {}, units: 1 }, { name: 'braking-force-5', prerequisites: [], packs: {}, units: 1 }] };
   const base = game(topics, ['military-3', 'braking-force-2']);
   const g = game(topics, ['military-3', 'braking-force-2'], { view: async () => ({ ...base.view(), goal }) });
-  await g.run(150_000, false);
+  await g.run(6 * 60_000, false); // the look that found the queue full counts towards the 5 minutes
   assert.deepEqual([...g.jobs[0]!.text.matchAll(/^- (\S+)/gm)].map((m) => m[1]), ['braking-force-5']);
 });
 

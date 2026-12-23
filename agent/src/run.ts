@@ -344,6 +344,17 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       },
       labsLack: async () => (conn.memory ? machineFacts(conn.memory, await conn.tick!()) : [])
         .filter((h) => h.type === 'lab' && h.status === 'missing_science_packs' && !!h.contents?.length).map((h) => h.contents!.map((c) => c.name)),
+      supply: async () => {
+        const sum: Record<string, number> = {};
+        for (const h of conn.memory ? machineFacts(conn.memory, await conn.tick!()) : [])
+          if (h.type === 'lab') for (const c of h.contents ?? []) sum[c.name] = (sum[c.name] ?? 0) + c.count;
+        return sum;
+      },
+      ...(d.board && a.team ? { switches: {
+        read: () => d.board!.researchSwitch(),
+        turn: (kind: 'looked' | 'said', ms: number) => d.board!.researchTurn(kind, ms),
+        put: (to: string[], behind: string) => d.board!.putResearchFirst(a.agent, to, behind),
+      } } : {}),
       ...(d.board && a.team ? { stuck: async (s: Stuck | undefined) => {
         const due = await d.board!.holdPack(a.agent, s, SAY_AGAIN_MS);
         if (due) await d.board!.message(a.agent, 'all', s!.line);
