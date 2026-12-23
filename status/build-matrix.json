@@ -995,7 +995,7 @@
           "title": "Lab-proven platform layout that flies Nauvis to Vulcanus and back by itself",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "building the Vulcanus ship on a lab server and flying it five round trips"
+          "note": "reviewing the Vulcanus ship layout 07e6e2ce"
         },
         {
           "id": "small-frictions",
@@ -1018,7 +1018,9 @@
           "title": "launch_rocket takes several kinds of items in one rocket",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of ab744f82: mixed cargo in one rocket"
+          "note": "review of ab744f82: mixed cargo in one rocket",
+          "loadable": true,
+          "loadableAt": "273fb61c642bc77a280cfa7309948cd79f3304b4"
         },
         {
           "id": "small-frictions-2",
@@ -1050,7 +1052,9 @@
           "title": "Observe the far fight live and fix the step-back doc row",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "live observation of the far fight, doc row"
+          "note": "live observation of the far fight, doc row",
+          "loadable": true,
+          "loadableAt": "273fb61c642bc77a280cfa7309948cd79f3304b4"
         },
         {
           "id": "pad-request-2",
@@ -1068,14 +1072,14 @@
           "changed": "2026-12-23",
           "note": "review of 294c17ac",
           "loadable": true,
-          "loadableAt": "a5a0a7d830e43dbff6c0f22b07569e8832290935"
+          "loadableAt": "273fb61c642bc77a280cfa7309948cd79f3304b4"
         },
         {
           "id": "platform-go",
           "title": "platform_go: an agent gives a space platform its flight plan, checks it and lets it depart",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "finding out what the hub window offers for the schedule, then the platform_go tool"
+          "note": "reviewing 16206c5b against main"
         },
         {
           "id": "nest-medium-4",
@@ -1097,14 +1101,16 @@
           "title": "A fight that ends because the attack is over is a success",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 8dc7f6f6"
+          "note": "stacking craft-thruster and fight-over on evening-5 as evening-6"
         },
         {
           "id": "boiler-signs-4",
           "title": "Skipped hourly boiler looks claim nothing; land with far fight and boiler looks",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "evening-5 assembled and fix committed at 4f00c6a9, not landed (recorded after the work)"
+          "note": "evening-5 assembled and fix committed at 4f00c6a9, not landed (recorded after the work)",
+          "loadable": true,
+          "loadableAt": "273fb61c642bc77a280cfa7309948cd79f3304b4"
         },
         {
           "id": "mixed-cargo-2",
@@ -1113,14 +1119,16 @@
           "changed": "2026-12-23",
           "note": "re-review of fix commit efaef9e2",
           "loadable": true,
-          "loadableAt": "a5a0a7d830e43dbff6c0f22b07569e8832290935"
+          "loadableAt": "273fb61c642bc77a280cfa7309948cd79f3304b4"
         },
         {
           "id": "craft-thruster",
           "title": "craft finds the recipe when the search shows more than expected",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing craft-thruster 2d60dee0"
+          "note": "reviewing craft-thruster 2d60dee0",
+          "loadable": true,
+          "loadableAt": "273fb61c642bc77a280cfa7309948cd79f3304b4"
         },
         {
           "id": "nest-medium-5",
@@ -1128,6 +1136,34 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "waves do not stop a winning assault: strength by research, retreat cap, cover walk, refill cap"
+        },
+        {
+          "id": "ramon-collectors",
+          "title": "Collectors and layout stages for the space platform Ramon",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "lab: measure asteroid collectors on a copy of platform Ramon"
+        },
+        {
+          "id": "platform-go-2",
+          "title": "platform_go never strands a ship and always names a next step that can be done",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "platform_go: departure away from Nauvis, ghosts, low fuel, looks, no thruster"
+        },
+        {
+          "id": "platform-layout",
+          "title": "platform_build builds a named ship layout in few calls and names the next loads",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "platform_build takes a layout by name and builds it group by group"
+        },
+        {
+          "id": "team-zones-4",
+          "title": "Alarms only for places that need somebody",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "alarm rule from the logs, quiet fixes, simulation script"
         }
       ]
     },

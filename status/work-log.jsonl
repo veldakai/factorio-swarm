@@ -1261,3 +1261,10 @@
 {"at":"2026-12-23T19:02:57.128Z","item":"nest-medium-5","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"waves do not stop a winning assault: strength by research, retreat cap, cover walk, refill cap"}
 {"at":"2026-12-23T19:03:37.591Z","item":"team-zones-3","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"third round: attackWatch probes, lull, quiet rule, simulated hour"}
 {"at":"2026-12-23T19:05:45.409Z","item":"craft-thruster","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing craft-thruster 2d60dee0"}
+{"at":"2026-12-23T19:07:52.118Z","item":"platform-go","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 16206c5b against main"}
+{"at":"2026-12-23T19:11:11.832Z","item":"ramon-collectors","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"lab: measure asteroid collectors on a copy of platform Ramon"}
+{"at":"2026-12-23T19:12:23.290Z","item":"platform-go-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"platform_go: departure away from Nauvis, ghosts, low fuel, looks, no thruster"}
+{"at":"2026-12-23T19:17:28.094Z","item":"fight-over","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"stacking craft-thruster and fight-over on evening-5 as evening-6"}
+{"at":"2026-12-23T19:17:32.252Z","item":"platform-layout","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"platform_build takes a layout by name and builds it group by group"}
+{"at":"2026-12-23T19:17:46.910Z","item":"ship-lab","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing the Vulcanus ship layout 07e6e2ce"}
+{"at":"2026-12-23T19:20:54.547Z","item":"team-zones-4","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"alarm rule from the logs, quiet fixes, simulation script"}
