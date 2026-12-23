@@ -247,10 +247,10 @@ export async function claudeChecks(o: PlayOpts, d: Pick<CheckDeps, 'env' | 'list
   }
 }
 
-/** Before a reload: the checks as lines, from the environment the new agents inherit. Throws when they would have no login. */
+/** Before a reload: the login check as a line, from the environment the new agents inherit. Throws when they would have no login. (The reload command prints the plan itself.) */
 export async function reloadChecks(o: PlayOpts, d: Pick<CheckDeps, 'env' | 'listModels' | 'claudeLogin' | 'plan'>): Promise<string[]> {
   const checks = await claudeChecks(o, d), bad = checks.find((c) => !c.ok);
-  if (!bad) return checks.map((c) => `${c.name}: ${c.detail}`);
+  if (!bad) return checks.filter((c) => !c.warn).map((c) => `${c.name}: ${c.detail}`);
   const where = billingOf(o) === 'subscription' ? `; the agents use the login of the environment the session was started in (${d.env.CLAUDE_CONFIG_DIR ? `CLAUDE_CONFIG_DIR=${d.env.CLAUDE_CONFIG_DIR}` : 'CLAUDE_CONFIG_DIR not set, so ~/.claude'}): sign in there, or stop the session and start it from a shell where the login works` : '';
   throw new Error(`the new agents would have no Claude login: ${bad.detail}${where}`);
 }

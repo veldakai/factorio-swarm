@@ -538,7 +538,7 @@ loop runs the tools -> call(history + results) -> GameMcp answers -> next reques
 | New process with a history of 30 steps | 0.9 s |
 | A reflex, start of the process included | 0.8 s |
 | A text in the middle of a task | about 60 tokens of the program's own words around it |
-| Usage reports | MEASURED |
+| Usage reports | 1 to 2 ms after the first answer of a process, then only after an answer at which a number changed. One process of 15 minutes with a call every 45 s reported both rises of the 5 hour window (13 to 14 to 15 %); new processes beside it said the same |
 
 **Personal data.** The program puts the date, the machine, the folder and the account's email address
 into the first message. Switches in its environment remove all but the address. It takes the

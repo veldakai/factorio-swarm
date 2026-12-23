@@ -144,7 +144,7 @@ test('the login check asks the new code in the given environment, and its refusa
   await assert.rejects(askNewCode(cli, 'rl', env('/good'), 300), /did not finish/);
 
   const o = base().opts!, deps = (ok: boolean, e: Record<string, string> = {}) => ({ env: e, listModels: async () => { throw new Error('401'); }, claudeLogin: async () => (ok ? { ok: true as const, plan: 'max' } : { ok: false as const, why: 'claude is not signed in' }), plan: () => undefined });
-  assert.match((await reloadChecks(o, deps(true))).join('\n'), /^claude login: subscription \(max\).*\nclaude plan: .*agents stop at 50 %/);
+  assert.deepEqual(await reloadChecks(o, deps(true)), ["claude login: subscription (max): the agents' calls are not billed"]);
   await assert.rejects(reloadChecks(o, deps(false, { CLAUDE_CONFIG_DIR: '/c' })), /no Claude login: claude is not signed in.*CLAUDE_CONFIG_DIR=\/c/);
   await assert.rejects(reloadChecks(o, deps(false)), /CLAUDE_CONFIG_DIR not set, so ~\/\.claude/);
   await assert.rejects(reloadChecks({ ...o, billing: 'api' }, deps(true)), /profile swarm did not answer: 401/);
