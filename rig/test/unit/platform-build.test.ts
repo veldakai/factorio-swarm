@@ -1,7 +1,8 @@
 // platform_build: the plan's geometry and counting, and that the call leaves the remote view however it ends.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fitZoom, misfits, needs, normalize, platformBuild, runs, shipping, snap, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
+import { fitZoom, floorBuilt, misfits, needs, normalize, platformBuild, runs, shipping, snap, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
+import { stoppable } from '../../src/cancel.ts';
 import type { Proto, Surface } from '../../src/routines/platform-look.ts';
 
 const proto = (name: string, w: number, h: number, more: Partial<Proto> = {}): [string, Proto] =>
@@ -13,7 +14,7 @@ const PROTOS = new Map([
 const floor = (x0: number, y0: number, x1: number, y1: number): [number, number][] =>
   Array.from({ length: (x1 - x0 + 1) * (y1 - y0 + 1) }, (_, i) => [x0 + (i % (x1 - x0 + 1)), y0 + Math.floor(i / (x1 - x0 + 1))]);
 const surface = (more: Partial<Surface> = {}): Surface =>
-  ({ surface: 'platform-1', hub: { x: 0, y: 0 }, stock: {}, tiles: floor(-5, -5, 4, 4), tileGhosts: [], things: [{ name: 'space-platform-hub', ghost: false, x: 0, y: 0, dir: 0, w: 8, h: 8 }], ...more });
+  ({ surface: 'platform-1', hub: { x: 0, y: 0 }, tiles: floor(-5, -5, 4, 4), tileGhosts: [], things: [{ name: 'space-platform-hub', ghost: false, x: 0, y: 0, dir: 0, w: 8, h: 8 }], ...more });
 const plan = (e: Entry[]) => normalize(e, PROTOS).plan;
 
 test('middles snap as the game does, and a turned crusher is 3 wide', () => {
@@ -61,34 +62,102 @@ test('the zoom keeps the plan clear of the side panels and the hotbar', () => {
   assert.equal(fitZoom(1, 1, { w: 1280, h: 720 }, 32), 1);
 });
 
-/** A game that answers the reads by their Lua, with a remote view that opens on M and a ghost cursor. */
-function fake(o: { enemies?: number; throwAt?: string } = {}) {
-  const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null };
+/** A game that answers the reads by their Lua, with a remote view that opens on M, a cursor that selects the hub and a ghost cursor. */
+type FakeOptions = { enemies?: number; throwAt?: string; stock?: Record<string, number>; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
+function fake(o: FakeOptions = {}) {
+  const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false };
   const sent: string[] = [];
   const reply = (lua: string): unknown => {
     if (o.throwAt && lua.includes(o.throwAt)) throw new Error('lost');
     if (lua.includes('physical_position')) return { health: 300, enemies: o.enemies ?? 0 };
-    if (lua.includes('cursor_ghost')) return { ...state, zoom: 0.5, tick: 1 };
+    if (lua.includes('cursor_ghost')) return { ...state, selected: undefined, zoom: 0.5, tick: 1 };
     if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'one', location: 'nauvis', state: 'waiting_at_station', hub: true }] };
+    if (lua.includes('items_to_place_this') && lua.includes('A.names')) return [...PROTOS.values()];
     if (lua.includes('q.surface.name')) return { name: 'platform-1' };
-    if (lua.includes('tileGhosts')) return { surface: state.surface, hub: { x: 0, y: 0 }, stock: {}, tiles: floor(-5, -5, 4, 4), tileGhosts: [], things: [] };
+    if (lua.includes('hub_main')) { sent.push('stock'); return state.selected ? { stock: o.stock ?? {} } : {}; }
+    if (lua.includes('tileGhosts')) return { surface: state.surface, hub: { x: 0, y: 0 }, tiles: floor(-5, -5, 4, 4), tileGhosts: o.tileGhosts ?? [], things: o.things ?? [] };
     return [];
   };
   const h = {
     name: 'a', window: { w: 1280, h: 720, pxPerPt: 2 },
     bridge: { raw: async (req: { op: string; code?: string }) => (req.op === 'gui' ? { ok: false, error: 'no' } : { ok: true, result: JSON.stringify(reply(req.code ?? '')) }) },
     openMap: async () => { state.mode = 3; state.surface = 'platform-1'; return { ok: true }; },
-    closeMap: async () => { state.mode = 1; state.surface = 'nauvis'; return { ok: true }; },
+    closeMap: async () => { state.mode = 1; state.surface = 'nauvis'; state.selected = false; return { ok: true }; },
     releaseAll: async () => { sent.push('release'); },
     tap: async (key: string) => { sent.push(key); if (key === 'clear-cursor') state.ghost = null; },
+    view: async () => ({ position: { x: 0, y: 0 }, zoom: 0.5, render_mode: 'chart_zoomed_in', density: 2 }),
+    toScreen: (p: { x: number; y: number }) => ({ x: 640 + p.x * 16, y: 360 + p.y * 16 }),
+    moveMouse: async () => { sent.push('hover'); state.selected = !o.noSelect; },
+    zoom: async () => ({ ok: true }),
+    seq: async () => { sent.push('seq'); },
+    click: async () => { sent.push('click'); },
   };
   return { h: h as unknown as BuildHands, state, sent };
 }
+const COLLECTOR: Entry[] = [{ name: FOUNDATION, x: -4, y: -7, w: 3, h: 2 }, { name: 'asteroid-collector', x: -2.5, y: -6.5 }];
+const PAINTED: [number, number][] = floor(-4, -7, -2, -6);
 
 test('a dry run looks, empties the hand and leaves the remote view', async () => {
   const f = fake();
   const r = await platformBuild(f.h, { dryRun: true, entities: [{ name: 'x', x: 0, y: 0 }] });
   assert.equal(r.platform, 'one');
+  assert.deepEqual([f.state.mode, f.state.ghost], [1, null]);
+});
+
+test('parts not placed although the hub holds them are not reported as nothing open', async () => {
+  const f = fake({ stock: { [FOUNDATION]: 10, 'asteroid-collector': 2 }, tileGhosts: [] });
+  const r = await platformBuild(f.h, { dryRun: true, entities: COLLECTOR });
+  assert.deepEqual(r.not_placed, ['asteroid-collector -2.5,-6.5']);
+  assert.equal(r.send!.length, 0);
+  assert.match(r.next!, /7 parts of the plan are not placed yet.*dry_run false/);
+  assert.doesNotMatch(r.next!, /nothing is open/);
+});
+
+test('a partial delivery: what is missing is still to be launched, without a count that a later call would refuse', async () => {
+  const f = fake({ stock: { [FOUNDATION]: 2 } });
+  const r = await platformBuild(f.h, { dryRun: true, entities: COLLECTOR });
+  assert.equal(r.ok, true);
+  assert.match(r.next!, /still to be launched: 4 space-platform-foundation \(1 rocket\).*count 0/);
+});
+
+test('a collector whose foundation is not built yet waits for the next call: no click, no failure', async () => {
+  const f = fake({ tileGhosts: PAINTED, stock: { 'asteroid-collector': 1 } });
+  const r = await platformBuild(f.h, { entities: COLLECTOR });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.placed, 0);
+  assert.ok(!f.sent.includes('click'));
+  assert.match(r.next!, /still to be launched.*platform_build again/);
+  assert.equal(floorBuilt(plan(COLLECTOR).things[0], surface({ tiles: PAINTED })), true);
+});
+
+test('the stock is read with the cursor on the hub, and remembered for the next call', async () => {
+  const f = fake({ stock: { crusher: 1 } });
+  const first = await platformBuild(f.h, {});
+  assert.deepEqual(first.stock, { crusher: 1 });
+  assert.ok(f.sent.indexOf('hover') < f.sent.indexOf('stock') && f.sent.includes('hover'));
+  f.sent.length = 0;
+  const second = await platformBuild(f.h, {});
+  assert.deepEqual(second.stock, { crusher: 1 });
+  assert.ok(!f.sent.includes('stock') && !f.sent.includes('hover'));
+});
+
+test('a hub that cannot be hovered is said, not read as empty', async () => {
+  const f = fake({ noSelect: true });
+  const r = await platformBuild(f.h, {});
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /could not be looked into/);
+  assert.equal(r.stock, undefined);
+});
+
+test('a stop during the wait for the foundation ends the call at once, out of the remote view', async () => {
+  const f = fake({ tileGhosts: PAINTED });
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 600);
+  const from = Date.now();
+  const r = await stoppable(() => platformBuild(f.h, { entities: COLLECTOR }), { hands: {}, limitMs: 20_000, signals: [stop.signal] });
+  assert.ok(Date.now() - from < 2000, `took ${Date.now() - from} ms`);
+  assert.equal(r.settled, true);
+  assert.equal(r.value!.interrupted, 'takeover');
   assert.deepEqual([f.state.mode, f.state.ghost], [1, null]);
 });
 
@@ -106,4 +175,11 @@ test('a read that throws mid-run still ends in the normal view with empty hands'
   assert.equal(r.ok, false);
   assert.match(r.reason!, /broke off/);
   assert.deepEqual([f.state.mode, f.state.ghost], [1, null]);
+});
+
+test('a screen read that fails on the way out does not keep the view open', async () => {
+  const f = fake({ throwAt: 'cursor_ghost' });
+  const r = await platformBuild(f.h, {});
+  assert.equal(r.ok, false);
+  assert.equal(f.state.mode, 1);
 });

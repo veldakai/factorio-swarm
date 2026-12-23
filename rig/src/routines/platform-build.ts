@@ -1,11 +1,11 @@
 // platform_build: from the ground, in remote view, place ghosts on an own space platform (foundation and entities, with direction
-// and recipe), and say what stands, what is open, what the hub holds and what rockets still have to bring. The hub builds the
-// ghosts by itself from its stock. Only mouse and keyboard; every action is verified by reading the platform. However a call
+// and recipe), and say what stands, what is open, what the hub holds (seen by hovering it) and what rockets still have to bring.
+// The hub builds the ghosts by itself from its stock; a delivery that covers only part is built as far as it reaches. Only mouse and keyboard; every action is verified by reading the platform. However a call
 // ends, it leaves the remote view with empty hands. Measured on 2.1.28 (docs/routines.md, platform_build).
 import * as look from './platform-look.ts';
 import { picker, recipeButton, centre, readTree, type Tree } from '../layout.ts';
 import { readPlatforms } from './launch-rocket.ts';
-import { Cancelled, cleanup, type StopReason } from '../cancel.ts';
+import { Cancelled, cleanup, rest, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { MOUSE, KEYS } from '../keys.ts';
 import { shownName } from '../shown-names.ts';
 import type { Player } from '../player.ts';
@@ -15,6 +15,9 @@ import type { Pos } from '../senses.ts';
 export const PLATFORM_BUILD = { name: 'platform_build', version: 1 } as const;
 export const PLATFORM_SECONDS = 170;
 export const FOUNDATION = 'space-platform-foundation';
+/** How long a look into the hub is remembered. */
+export const STOCK_SECONDS = 20;
+const seen = new WeakMap<object, Map<string, { at: number; stock: Record<string, number> }>>();
 /** One rocket lifts one ton (grams). */
 const ROCKET_GRAMS = 1_000_000;
 const DIRECTIONS = { north: 0, east: 4, south: 8, west: 12 } as const;
@@ -102,6 +105,14 @@ export function needs(plan: Plan, s: Surface, protos: Map<string, Proto>): Recor
   return out;
 }
 
+/** The plan's entities that are neither built nor a ghost. */
+export const unplaced = (plan: Plan, s: Surface): Placed[] => plan.things.filter((p) => !s.things.some((t) => sameSpot(t, p)));
+/** Whether the built floor carries a thing now: a collector cannot stand on floor that is only a ghost. */
+export function floorBuilt(p: Placed, s: Surface): boolean {
+  const built = new Set(s.tiles.map(([x, y]) => key(x, y))), over = overhang(p);
+  return covered(p).every(([x, y]) => over(x, y) || built.has(key(x, y)));
+}
+
 /** What rockets have to bring: what is needed and the hub does not hold, one item to a rocket. */
 export function shipping(need: Record<string, number>, stock: Record<string, number>, grams: Record<string, number>): Send[] {
   return Object.entries(need).flatMap(([item, n]) => {
@@ -137,13 +148,19 @@ export type BuildResult = {
   ok: boolean; reason?: string; interrupted?: StopReason;
   platform?: string; line?: string;
   foundation?: { tiles: number; ghosts: number; from: [number, number]; to: [number, number] };
-  stands?: string[]; ghosts?: string[]; stock?: Record<string, number>;
+  stands?: string[]; ghosts?: string[]; not_placed?: string[]; stock?: Record<string, number>; stock_seen_seconds_ago?: number;
   needs?: Record<string, number>; send?: Send[]; launches?: number; problems?: string[];
   placed?: number; next?: string;
 };
 
 class Refused extends Error {}
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** A wait that a stopped call does not sit out. */
+const wait = async (ms: number): Promise<void> => {
+  const signal = runningSignal();
+  await rest(ms, signal);
+  if (signal?.aborted) throw new Cancelled(stopReason(signal)!);
+};
 const face = (dir: number) => Object.keys(DIRECTIONS)[dir / 4] ?? String(dir);
 const row = (t: Thing) => `${t.name} ${t.x},${t.y}${t.dir ? ` ${face(t.dir)}` : ''}${t.recipe ? ` (${t.recipe})` : ''}`;
 
@@ -171,9 +188,12 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
 
   /** Windows closed, the ghost cursor emptied, the remote view left. Sends input even when the call was stopped. */
   const leave = () => cleanup(async () => {
-    await h.releaseAll();
-    for (let i = 0; i < 4 && (await screen()).opened !== 0; i++) { await h.tap('toggle-menu'); await wait(250); }
-    if ((await screen()).ghost) { await h.tap('clear-cursor'); await wait(120); }
+    // A step that fails must not keep the view from being closed.
+    try {
+      await h.releaseAll();
+      for (let i = 0; i < 4 && (await screen()).opened !== 0; i++) { await h.tap('toggle-menu'); await sleep(250); }
+      if ((await screen()).ghost) { await h.tap('clear-cursor'); await sleep(120); }
+    } catch { /* the close below still runs */ }
     const closed = await h.closeMap();
     if (!closed.ok) res.next = 'the remote view did not close: call close_map before anything else';
   }, 4000);
@@ -192,6 +212,22 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     return at;
   };
   const platform = () => look.readSurface(h);
+
+  /** The hub's stock: hover the hub and read what it shows, or what was seen there a moment ago. */
+  const stockOf = async (surface: string, hub: Pos): Promise<Record<string, number>> => {
+    const memory = seen.get(h.bridge) ?? new Map<string, { at: number; stock: Record<string, number> }>();
+    seen.set(h.bridge, memory);
+    let known = memory.get(surface);
+    if (!known || Date.now() - known.at > STOCK_SECONDS * 1000) {
+      await emptyHand();
+      await h.moveMouse(await pointOf(hub));
+      const got = await until(() => look.readStock(h), (v) => v !== null, 1500);
+      const stock = got.value ?? refuse('the hub could not be looked into (the cursor did not select it). Next: call again; when it stays so, tell a person');
+      memory.set(surface, known = { at: Date.now(), stock });
+    }
+    res.stock_seen_seconds_ago = Math.round((Date.now() - known.at) / 1000);
+    return known.stock;
+  };
 
   /** Opens the surface list's row that shows this platform. */
   const openPlatform = async (surface: string): Promise<void> => {
@@ -329,20 +365,25 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     return got?.held ? null : fail(`the recipe could not be set to ${p.recipe}`);
   };
 
-  const report = (s: Surface, plan: Plan, protos: Map<string, Proto>, grams: Record<string, number>): void => {
+  const report = (s: Surface, plan: Plan, protos: Map<string, Proto>, grams: Record<string, number>, stock: Record<string, number>): void => {
     const built = s.things.filter((t) => !t.ghost), ghosts = s.things.filter((t) => t.ghost);
     const xs = s.tiles.map((t) => t[0]), ys = s.tiles.map((t) => t[1]);
     res.foundation = { tiles: s.tiles.length, ghosts: s.tileGhosts.length, from: [Math.min(...xs), Math.min(...ys)], to: [Math.max(...xs), Math.max(...ys)] };
     res.stands = built.slice(0, 80).map(row);
     res.ghosts = ghosts.slice(0, 80).map(row);
-    res.stock = s.stock;
+    const left = unplaced(plan, s), floor = new Set([...s.tiles, ...s.tileGhosts].map(([x, y]) => key(x, y)));
+    const bare = plan.tiles.filter(([x, y]) => !floor.has(key(x, y))).length;
+    if (left.length) res.not_placed = left.slice(0, 80).map((p) => `${p.name} ${p.x},${p.y}`);
+    res.stock = stock;
     res.needs = needs(plan, s, protos);
-    res.send = shipping(res.needs, s.stock, grams);
+    res.send = shipping(res.needs, stock, grams);
     res.launches = res.send.reduce((n, x) => n + x.rockets, 0);
     res.line = `${s.tiles.length} foundation, ${built.length} things stand, ${ghosts.length + s.tileGhosts.length} ghosts open`;
+    const open = left.length + bare, again = 'call platform_build again with the same entities and dry_run false';
     res.next = res.send.length
-      ? `send ${res.send.map((x) => `${x.count} ${x.item} (${x.rockets} rocket${x.rockets > 1 ? 's' : ''})`).join(', ')} with launch_rocket, target ${res.platform}; the hub builds the ghosts as the items arrive`
-      : ghosts.length + s.tileGhosts.length ? 'the hub is building the ghosts from its stock: look again with dry_run in a minute' : 'nothing is open';
+      ? `still to be launched: ${res.send.map((x) => `${x.count} ${x.item} (${x.rockets} rocket${x.rockets > 1 ? 's' : ''})`).join(', ')}. launch_rocket, target ${res.platform}, that cargo, count 0 (takes what your bag has, one ton a rocket); after it arrives ${open ? again : 'the hub builds the ghosts'}`
+      : open ? `${open} parts of the plan are not placed yet: ${again}`
+      : ghosts.length + s.tileGhosts.length ? 'the hub is building the ghosts from its stock: look again in a minute' : 'nothing is open';
   };
 
   const run = async (): Promise<void> => {
@@ -358,12 +399,13 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const entries = o.entities ?? [];
     const names = [...new Set([FOUNDATION, ...entries.map((e) => e.name), ...s.things.map((t) => t.name)])];
     const protos = await look.readProtos(h, names, surfaceName);
+    let stock = await stockOf(surfaceName, s.hub!);
     const { plan, faults } = normalize(entries, protos);
     const grams = Object.fromEntries([...protos.values()].map((p) => [p.item, p.weight]));
     const problems = [...faults, ...misfits(plan, s)];
     if (problems.length) res.problems = problems.slice(0, 20);
-    if (o.dryRun || !entries.length) { report(s, plan, protos, grams); res.ok = !problems.length; if (problems.length) res.reason = 'the plan does not fit, see problems'; return; }
-    if (problems.length) { report(s, plan, protos, grams); refuse(`the plan does not fit, nothing was placed: ${problems[0]}. Next: change the plan (dry_run true checks it)`); }
+    if (o.dryRun || !entries.length) { report(s, plan, protos, grams, stock); res.ok = !problems.length; if (problems.length) res.reason = 'the plan does not fit, see problems'; return; }
+    if (problems.length) { report(s, plan, protos, grams, stock); refuse(`the plan does not fit, nothing was placed: ${problems[0]}. Next: change the plan (dry_run true checks it)`); }
 
     const reach = [...plan.tiles.map(([x, y]) => ({ x: x + 0.5, y: y + 0.5 })), ...plan.things];
     const max = (a: 'x' | 'y') => Math.max(4, ...reach.map((p) => Math.abs(p[a]) + 1));
@@ -378,17 +420,21 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const failed: string[] = [];
     await paint(plan.tiles);
     const open = plan.things.filter((p) => !s.things.some((t) => sameSpot(t, p)));
-    // A collector needs built floor: wait for the hub while it has the foundation for it.
+    // A collector needs built floor: wait while the hub goes on building it.
     if (open.some((p) => p.collector)) {
-      for (let i = 0; i < 60; i++) {
+      let left = -1, since = Date.now();
+      for (const end = Date.now() + 30_000; Date.now() < end;) {
         await guard();
-        const now = await platform();
-        if (!now.tileGhosts.length || !(now.stock[FOUNDATION] > 0)) break;
+        const n = (await platform()).tileGhosts.length;
+        if (n !== left) { left = n; since = Date.now(); }
+        if (!n || Date.now() - since > 3000) break;
         await wait(500);
       }
     }
+    const floored = await platform();
     res.placed = 0;
     for (const p of [...open].sort((a, b) => a.name.localeCompare(b.name) || a.y - b.y || a.x - b.x)) {
+      if (p.collector && !floorBuilt(p, floored)) continue; // its floor is not there yet: reported as not placed
       const why = await put(p, protos.get(p.name)!.item);
       if (why) failed.push(why); else res.placed++;
     }
@@ -397,7 +443,9 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     for (const p of plan.things) if (p.recipe && await thingAt(p)) { const why = await setRecipe(p); if (why) failed.push(why); }
 
     s = await platform();
-    report(s, plan, protos, grams);
+    seen.get(h.bridge)?.delete(surfaceName); // the hub has been taking from its stock
+    stock = await stockOf(surfaceName, s.hub!);
+    report(s, plan, protos, grams, stock);
     const floor = new Set([...s.tiles, ...s.tileGhosts].map(([x, y]) => key(x, y)));
     const bare = plan.tiles.filter(([x, y]) => !floor.has(key(x, y))).length;
     if (bare) failed.push(`${bare} foundation tiles were not taken (they must touch the floor there is)`);

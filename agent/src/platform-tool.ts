@@ -7,30 +7,28 @@ import { powerHands } from './hands-guard.ts';
 export const platformTool = (watch: Tool['watch']): Tool => ({
   name: 'platform_build',
   description:
-    'Look at and build on your space platform from the ground, in remote view: nobody has to be up there. Places ghosts (space-platform-foundation, asteroid-collector, crusher, assembling-machine-2, inserter, transport-belt, solar-panel, electric-furnace ...) ' +
-    'at tiles relative to the hub, with direction and recipe; the platform hub builds them by itself from its own stock. dry_run true (or no entities) only looks: foundation, what stands, open ghosts, hub stock, what the plan needs and what does not fit. ' +
-    'send lists what rockets still have to bring and how many launches each takes (launch_rocket, target the platform, cargo and count). The same plan again only does what is left. A collector goes on the edge of the foundation, direction towards space, its front row over empty space. ' +
-    'Chests and other things that need gravity cannot stand there. The view is back to normal when the call ends.',
+    'Look at or build on your space platform from the ground (remote view): ghosts of foundation and machines, which the hub builds from what rockets brought; ' +
+    'says what is placed and what is still to be launched. dry_run true only looks. Layout and steps: playbook rocket-and-platform.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['platform', 'entities', 'dry_run'],
     properties: {
-      platform: { type: 'string', description: 'Name of the platform; empty when there is one.' },
+      platform: { type: 'string', description: 'Empty when there is one.' },
       entities: {
-        type: 'array', description: 'The plan.',
+        type: 'array', description: 'The plan; x, y in tiles from the hub middle (y south).',
         items: {
           type: 'object', additionalProperties: false, required: ['name', 'x', 'y'],
           properties: {
-            name: { type: 'string', description: 'Entity or tile name, e.g. crusher.' },
-            x: { type: 'number', description: 'Tiles east of the hub middle: the middle of an entity; for foundation the west tile of the rectangle.' },
-            y: { type: 'number', description: 'Tiles south of it (negative is north); for foundation the north tile.' },
-            direction: { type: 'string', enum: ['north', 'east', 'south', 'west'], description: 'The game direction, as the place tool takes it.' },
-            recipe: { type: 'string', description: 'For a crusher or an assembling machine.' },
-            w: { type: 'integer', description: 'Foundation only: width of the rectangle.' },
-            h: { type: 'integer', description: 'Foundation only: height.' },
+            name: { type: 'string', description: 'e.g. crusher' },
+            x: { type: 'number', description: 'Middle of an entity; west tile of a foundation rectangle.' },
+            y: { type: 'number', description: 'Middle; north tile for foundation.' },
+            direction: { type: 'string', enum: ['north', 'east', 'south', 'west'], description: 'Game direction.' },
+            recipe: { type: 'string', description: 'Crusher, assembler.' },
+            w: { type: 'integer', description: 'Foundation only.' },
+            h: { type: 'integer', description: 'Foundation only.' },
           },
         },
       },
-      dry_run: { type: 'boolean', description: 'true: only look and report.' },
+      dry_run: { type: 'boolean', description: 'true: only look.' },
     },
   },
   routine: { name: PLATFORM_BUILD.name, version: PLATFORM_BUILD.version },

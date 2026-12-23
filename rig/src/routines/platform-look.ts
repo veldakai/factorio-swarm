@@ -10,7 +10,7 @@ type Hands = Pick<Player, 'bridge' | 'name'>;
 
 /** An entity or a ghost on the platform. dir: the game's direction (0 north, 4 east, 8 south, 12 west). */
 export type Thing = { name: string; ghost: boolean; x: number; y: number; dir: number; w: number; h: number; recipe?: string };
-export type Surface = { surface: string; hub: Pos | null; stock: Record<string, number>; tiles: [number, number][]; tileGhosts: [number, number][]; things: Thing[] };
+export type Surface = { surface: string; hub: Pos | null; tiles: [number, number][]; tileGhosts: [number, number][]; things: Thing[] };
 export type Screen = { surface: string; mode: number; zoom: number; opened: number; ghost: string | null; selected: string | null; tick: number };
 export type Proto = { name: string; w: number; h: number; item: string; tile: boolean; weight: number; refused: string | null; rotates: boolean; collector: boolean };
 
@@ -32,12 +32,9 @@ export async function readScreen(h: Hands): Promise<Screen> {
 const SURFACE = `local P = game.get_player(A.player)
 local s = P.surface
 if not s.platform or s.platform.force ~= P.force then return helpers.table_to_json{surface = s.name} end
-local o = {surface = s.name, stock = {}, tiles = {}, tileGhosts = {}, things = {}}
+local o = {surface = s.name, tiles = {}, tileGhosts = {}, things = {}}
 local hub = s.platform.hub
-if hub then
-  o.hub = hub.position
-  for _, c in ipairs(hub.get_inventory(defines.inventory.hub_main).get_contents()) do o.stock[c.name] = (o.stock[c.name] or 0) + c.count end
-end
+if hub then o.hub = hub.position end
 for _, t in ipairs(s.find_tiles_filtered{name = 'space-platform-foundation'}) do o.tiles[#o.tiles+1] = {t.position.x, t.position.y} end
 for _, e in ipairs(s.find_entities_filtered{force = P.force}) do
   if e.name == 'tile-ghost' then o.tileGhosts[#o.tileGhosts+1] = {math.floor(e.position.x), math.floor(e.position.y)}
@@ -55,7 +52,19 @@ return helpers.table_to_json(o)`;
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 export async function readSurface(h: Hands): Promise<Surface> {
   const r = await senses.query(h.bridge, SURFACE, { player: h.name });
-  return { surface: r.surface, hub: r.hub ?? null, stock: Array.isArray(r.stock) ? {} : r.stock ?? {}, tiles: list(r.tiles), tileGhosts: list(r.tileGhosts), things: list(r.things) };
+  return { surface: r.surface, hub: r.hub ?? null, tiles: list(r.tiles), tileGhosts: list(r.tileGhosts), things: list(r.things) };
+}
+
+/** The hub's inventory, answered only while the cursor is on the hub: what its tooltip shows. */
+const STOCK = `local P = game.get_player(A.player)
+local h = P.selected
+if not h or h.type ~= 'space-platform-hub' or h.force ~= P.force then return '{}' end
+local stock = {}
+for _, c in ipairs(h.get_inventory(defines.inventory.hub_main).get_contents()) do stock[c.name] = (stock[c.name] or 0) + c.count end
+return helpers.table_to_json{stock = stock}`;
+export async function readStock(h: Hands): Promise<Record<string, number> | null> {
+  const r = await senses.query(h.bridge, STOCK, { player: h.name });
+  return !r.stock ? null : Array.isArray(r.stock) ? {} : r.stock;
 }
 
 const PROTOS = `local P = game.get_player(A.player)

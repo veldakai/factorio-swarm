@@ -871,9 +871,11 @@ ground; the hub builds them from its stock. Plans for it: [rocket-and-platform](
 | `entities` | `{name, x, y, direction?, recipe?, w?, h?}`; x, y in tiles from the hub's middle (y south). An entity: its middle. Foundation: the north-west tile of a w by h rectangle |
 | `dry_run` | only look; also what happens with no entities |
 
-Result: the foundation, what stands, open ghosts, the hub's stock, what is needed, `send` (item, count, rockets: one ton each,
-one item to a rocket) and `problems` (what cannot go where asked: then nothing is placed). The same plan again does only what
-is left.
+Result: the foundation, what stands, open ghosts, `not_placed` (parts of the plan that are neither built nor a ghost), the hub's
+stock, what is needed, `send` (still to be launched: item, count, rockets: one ton each, one item to a rocket) and `problems`
+(what cannot go where asked: then nothing is placed). The same plan again does only what is left. A partial delivery is built
+as far as it reaches: a collector whose foundation is not built yet is left for the next call. The stock is read while the
+cursor is on the hub, and remembered for 20 s.
 
 | Measured (2.1.28, 1280 x 720 window) | Fact |
 |---|---|
@@ -892,6 +894,8 @@ is left.
 | Plan beyond about 40 tiles from the hub | refused: the camera is not panned |
 | Enemy within 20 tiles of the character, or its health drops | the call ends before the next step |
 | Any end, also a stop or an error | windows closed, ghost hand emptied, remote view left |
+| A stop (attack, urgent order, chat) during a wait | the wait ends at once |
+| The process is killed mid-call | the client stays in the remote view; `close_map` leaves it, and an agent's start closes it (`Player.ready`) |
 | Removing or changing what is built, filters, logistic requests | not done |
 
 ## repair_area
