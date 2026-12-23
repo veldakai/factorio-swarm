@@ -269,3 +269,18 @@ test('a wrong technology queued by mistake is removed by name from any queue cel
   }
   await resetResearch();
 });
+
+test('technologies the screen names differently are found by that name', async () => {
+  await clean();
+  await resetResearch();
+  const names = ['solar-panel-equipment', 'research-speed-2', 'worker-robots-speed-1'];
+  await truth(`
+    local function need(t) for _, pr in pairs(t.prerequisites) do need(pr) pr.researched = true end end
+    for _, n in ipairs({'${names.join("', '")}'}) do need(P.force.technologies[n]) end
+    return true`);
+  await sleep(500);
+  const r = await startResearchAll(p, names);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual((await truthResearch()).queue, names);
+  await screenIsClosed();
+});

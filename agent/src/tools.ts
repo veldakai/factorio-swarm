@@ -159,6 +159,8 @@ export class ToolRegistry {
   }
   /** Takes a tool out: one that is on main but not yet given to playing agents. */
   without(name: string): this { this.tools.delete(name); return this; }
+  /** Puts another tool in the place of the one with its name (the same spot in the order). */
+  replace(t: Tool): this { this.tools.set(t.name, t); return this; }
   get(name: string): Tool | undefined {
     return this.tools.get(name);
   }

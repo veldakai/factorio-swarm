@@ -10,6 +10,7 @@ import { query, type Pos } from './senses.ts';
 import { totals } from './machines.ts';
 import { readTree, researchScreen, centre, queueCrossOf, coveringWindows, noteFallback, lastTreeError, type ResearchScreen } from './layout.ts';
 import type { Player, Result } from './player.ts';
+import { TECH_SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -51,8 +52,8 @@ export function resultPoint(l: ResearchLayout, k: number): Pos {
   return { x: l.firstResult.x + l.cell.w * (k % l.cell.cols), y: l.firstResult.y + l.cell.h * Math.floor(k / l.cell.cols) };
 }
 
-/** What a player types to find a technology or recipe: its name as the screen writes it (dashes become spaces). */
-export const searchText = (name: string) => name.replace(/-/g, ' ');
+/** What a player types to find a technology: the name the screen shows ("portable solar panel" for solar-panel-equipment), not the internal one. */
+export const searchText = (name: string) => TECH_SHOWN_NAMES[name] ?? name.replace(/-/g, ' ');
 
 const PRE = `local P = game.get_player(A.player)
 local f = P.force
@@ -100,7 +101,7 @@ table.sort(done)
 return J{current = current(), queue = queue(), available = av, by_action = act, researched = done}`;
 
 // One technology as the research screen would show it, plus the queue.
-const TECH = PRE + `
+const TECH = PRE + WORDS_LUA + `
 local t = f.technologies[A.name]
 local q, cur = queue(), current()
 if not t then return J{known = false, queue = q, current = cur} end
@@ -109,7 +110,7 @@ for n, pr in pairs(t.prerequisites) do if not pr.researched then missing[#missin
 table.sort(missing)
 local cands = 0
 for n, o in pairs(f.technologies) do
-  if ready(o) and not trigger(o) and n:gsub('-', ' '):find(A.text, 1, true) then cands = cands + 1 end
+  if ready(o) and not trigger(o) and words(n):find(A.text, 1, true) then cands = cands + 1 end
 end
 return J{known = true, researched = t.researched, enabled = t.enabled, missing = missing, trigger = trigger(t) or '\\0',
   queue = q, current = cur, candidates = cands}`;
@@ -134,7 +135,7 @@ export async function researchGlance(p: Pick<Player, 'bridge' | 'name'>): Promis
 
 type TechState = { known: boolean; researched?: boolean; enabled?: boolean; missing?: string[]; trigger?: string; queue: string[]; current: ResearchView['current']; candidates?: number };
 export async function techState(p: Player, name: string, text = searchText(name)): Promise<TechState> {
-  const r = await query(p.bridge, TECH, { player: p.name, name, text });
+  const r = await query(p.bridge, TECH, { player: p.name, name, text, shown: TECH_SHOWN_NAMES });
   return { ...r, queue: arr<string>(r.queue), missing: arr<string>(r.missing), current: nul(r.current), trigger: r.trigger === '\0' ? undefined : r.trigger };
 }
 

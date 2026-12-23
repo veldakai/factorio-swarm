@@ -4,7 +4,9 @@
 // kept in this object (a new process knows none and looks). The team's wait is on the board.
 import type { ResearchView, Tech } from '../../rig/src/research.ts';
 import type { Combat } from '../../rig/src/combat.ts';
+import type { ToolRegistry } from './tools.ts';
 
+const NOT_QUEUED = 'technology was not queued';
 /** The glance is taken at most this often. */
 export const GLANCE_MS = 10_000;
 /** The same agent is given the job again this much later at the earliest; a teammate's claim lasts as long. */
@@ -13,6 +15,10 @@ export const AGAIN_MS = 90_000;
 export const STUCK_MS = 5 * 60_000;
 /** The queue is about to end below this many entries. */
 export const WANTED = 2;
+/** "No research left" is said at most this often, by the whole team. */
+export const SAY_AGAIN_MS = 20 * 60_000;
+/** A technology name the screen's search did not find is not tried again for this long, by anybody. */
+export const NAME_HOLD_MS = 20 * 60_000;
 /** An enemy this near ends a nearOnly tool. */
 export const CLOSE_TILES = 25;
 const READ_MS = 500;
@@ -26,6 +32,25 @@ export const researchState = (current: Current, queue: string[] | undefined): st
 
 const cost = (t: Tech) => `${t.units} x ${Object.entries(t.packs).map(([p, n]) => `${n > 1 ? `${n} ` : ''}${p.replace(/-science-pack$/, '')}`).join(' + ')}`;
 const offer = (t: Tech) => `- ${t.name} (${t.unlocks?.length ? `unlocks ${t.unlocks.slice(0, 3).join(', ')}${t.unlocks.length > 3 ? ', ...' : ''}; ` : ''}${cost(t)})`;
+
+const COLOUR: Record<string, string> = { 'automation-science-pack': 'red', 'logistic-science-pack': 'green' };
+const colour = (p: string) => COLOUR[p] ?? p.replace(/-science-pack$/, '');
+
+/** A further pack is what holds research back: the pack that opens the most, and the line that says so. */
+export type Stuck = { pack: string; line: string };
+/** Nothing on the screen can be started with the packs: which single further pack opens what. undefined: something can be started, or no one pack would open anything. */
+export function stuckOn(view: ResearchView, packs: string[], labs?: number): Stuck | undefined {
+  const opens = new Map<string, number>();
+  for (const t of view.available) {
+    const lack = Object.keys(t.packs).filter((p) => !packs.includes(p));
+    if (!lack.length) return undefined;
+    if (lack.length === 1) opens.set(lack[0]!, (opens.get(lack[0]!) ?? 0) + 1);
+  }
+  const next = [...opens].sort((a, b) => b[1] - a[1]);
+  if (!next.length) return undefined;
+  const list = next.slice(0, 2).map(([p, n], i) => `${colour(p)} (${i ? n : `opens ${n} technologies`})`).join(', ');
+  return { pack: next[0]![0], line: `no research left with ${packs.map(colour).join(' and ')}: ${labs ? `${labs} labs` : 'labs'} idle; next pack: ${list}` };
+}
 
 /** The job's text. packs: the science packs that are being made (undefined: not known); empty result: nothing can be started. */
 export function researchJob(view: ResearchView, packs: string[] | undefined, goals: string[]): { text: string; startable: number } {
@@ -55,11 +80,15 @@ export type DutyOptions = {
   goals(): Promise<string[]>;
   trouble?: () => boolean;
   now?: () => number;
+  /** How many labs this agent knows of. */
+  labs?: () => Promise<number | undefined>;
+  /** Tells the team what holds research back (undefined: nothing does). True: the line is due to be said now. Absent: this agent alone. */
+  stuck?: (s: Stuck | undefined) => Promise<boolean>;
 };
 
 export function researchDuty(o: DutyOptions) {
   const now = o.now ?? Date.now;
-  let glanceAt = -Infinity, last: Current | undefined, notBefore = -Infinity, busy = false;
+  let glanceAt = -Infinity, last: Current | undefined, notBefore = -Infinity, busy = false, saidAt = -Infinity;
   let seen: string[] | undefined; // the queue at the last look at the technology screen
   const glance = async (): Promise<Current | undefined> => {
     if (now() - glanceAt >= GLANCE_MS) { glanceAt = now(); last = await o.glance().catch(() => undefined); }
@@ -86,8 +115,19 @@ export function researchDuty(o: DutyOptions) {
         if (!view) return undefined;
         seen = view.queue;
         last = view.current;
-        if (view.queue.length >= WANTED) return undefined;
-        const job = researchJob(view, await o.packs(), await o.goals());
+        if (view.queue.length >= WANTED) { await o.stuck?.(undefined); return undefined; }
+        const packs = await o.packs();
+        const held = !view.current && !view.queue.length && packs ? stuckOn(view, packs, await o.labs?.()) : undefined;
+        const due = await o.stuck?.(held);
+        if (held) {
+          notBefore = now() + STUCK_MS;
+          if (o.claim) await o.claim(STUCK_MS);
+          if (!(due ?? now() - saidAt >= SAY_AGAIN_MS)) return undefined;
+          saidAt = now();
+          const act = view.by_action.map((a) => `${a.name} (${a.trigger})`).join(', ');
+          return `${held.line}${act ? `\nNot researched in labs, finished by doing what they need: ${act}.` : ''}`;
+        }
+        const job = researchJob(view, packs, await o.goals());
         notBefore = now() + (job.startable ? AGAIN_MS : STUCK_MS);
         if (!job.startable && o.claim) await o.claim(STUCK_MS); // the whole team waits, not only this agent
         return job.text;
@@ -112,4 +152,28 @@ export function closeAlarm(read: () => Promise<Combat>, now: () => number = Date
       return close;
     };
   };
+}
+
+type NameHolds = { heldResearch(): Promise<string[]>; holdResearch(names: string[], forMs: number): Promise<void> };
+
+/** start_research with a memory of the team: a name the screen's search did not find is not typed again for NAME_HOLD_MS. */
+export function withResearchHold(reg: ToolRegistry, board: NameHolds): ToolRegistry {
+  const t = reg.get('start_research');
+  if (!t) return reg;
+  return reg.replace({
+    ...t,
+    run: async (h, input, ...rest) => {
+      const names = input.names as string[];
+      const held = new Set(await board.heldResearch().catch(() => []));
+      const skipped = names.filter((n) => held.has(n));
+      const why = skipped.length ? `${skipped.join(', ')}: the screen's search did not find it lately, not tried again for ${NAME_HOLD_MS / 60_000} minutes: choose another` : '';
+      const left = names.filter((n) => !held.has(n));
+      if (skipped.length && !left.length) return { ok: false as const, reason: why };
+      const r = await t.run(h, { ...input, names: left }, ...rest);
+      // With one name the reason has no name before it.
+      const failed = r.ok ? [] : left.filter((n) => (left.length === 1 ? r.reason?.startsWith(NOT_QUEUED) : r.reason?.split('; ').some((x) => x.startsWith(`${n}: ${NOT_QUEUED}`))));
+      if (failed.length) await board.holdResearch(failed, NAME_HOLD_MS).catch(() => {});
+      return why ? { ...r, ok: false as const, reason: [why, r.ok ? '' : r.reason].filter(Boolean).join('; ') } : r;
+    },
+  });
 }

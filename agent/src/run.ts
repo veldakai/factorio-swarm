@@ -20,7 +20,7 @@ import { makeDeathWatch, type DeathHands } from './death.ts';
 import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './tools.ts';
 import { attackWatch, NEW_ALERT_TICKS, standingOf } from './fight-tool.ts';
 import { lossTracker } from './losses.ts';
-import { scienceDuty, type ScienceDuty } from './science.ts';
+import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import { fileTracer, type Tracer } from './trace.ts';
@@ -46,7 +46,7 @@ import { armer, armTalk, Stocks, withArm } from './stocks.ts';
 import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
-import { researchDuty, closeAlarm } from './research-duty.ts';
+import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck } from './research-duty.ts';
 import { beltDuty, beltHandsOf } from './belt-duty.ts';
 import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
@@ -324,10 +324,20 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         return v.ok ? v.value : undefined;
       },
       packs: async () => {
-        const v = await coded(() => hands.looks.production('10m', { refresh: true }));
-        const made = v.ok ? v.value.rows.filter((x) => x.item.endsWith('-science-pack') && (x.produced > 0 || x.consumed > 0)).map((x) => x.item) : [];
-        return made.length ? made : undefined;
+        // Idle labs and full belts leave the short window empty after a while: then the hour.
+        for (const span of ['10m', '1h'] as const) {
+          const v = await coded(() => hands.looks.production(span, { refresh: true }));
+          const made = v.ok ? v.value.rows.filter((x) => x.item.endsWith('-science-pack') && (x.produced > 0 || x.consumed > 0)).map((x) => x.item) : [];
+          if (made.length) return made;
+        }
+        return undefined;
       },
+      labs: async () => (conn.memory ? machineFacts(conn.memory, await conn.tick!()).filter((h) => h.type === 'lab').length : 0) || undefined,
+      ...(d.board && a.team ? { stuck: async (s: Stuck | undefined) => {
+        const due = await d.board!.holdPack(a.agent, s, SAY_AGAIN_MS);
+        if (due) await d.board!.message(a.agent, 'all', s!.line);
+        return due;
+      } } : {}),
       ...(d.board && a.team ? { claim: async (ms: number) => d.board!.claimResearch(a.agent, ms) } : {}),
       goals: async () => [...(charter ? [charter.text] : []), ...((await orders?.().catch(() => undefined)) ?? [])],
       trouble: () => recentTrouble(),
@@ -337,7 +347,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const focus: { f?: () => Promise<Focus | undefined>; jobs?: () => Promise<Job[]> } = {};
     const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: () => focus.jobs?.() ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
     const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting() } : {}) });
-    const wired = d.board ? withBoard(toolset(), d.board, a.agent, conn.tick, own) : undefined;
+    const wired = d.board ? withBoard(withResearchHold(toolset(), d.board), d.board, a.agent, conn.tick, own) : undefined;
     const one = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
       const first = resumeNote; resumeNote = undefined; // the first prompt after a resume says so, once
       keeper?.setDoing({ goal: goal.split('\n')[0], finished: false });

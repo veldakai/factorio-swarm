@@ -13,3 +13,17 @@ export const SHOWN_NAMES: Record<string, string> = {
 export const shownName = (recipe: string): string => SHOWN_NAMES[recipe] ?? recipe.replace(/-/g, ' ');
 /** The same for a query: words(n) in Lua, from the argument A.shown. */
 export const WORDS_LUA = "local function words(n) return A.shown[n] or (n:gsub('-', ' ')) end\n";
+
+/** The same for the technology screen: technologies whose shown name differs (from the game's English locale files, 2.1.25). */
+export const TECH_SHOWN_NAMES: Record<string, string> = {
+  'artillery-shell-speed-1': 'artillery shell shooting speed', 'battery-equipment': 'personal battery', 'battery-mk2-equipment': 'personal battery mk2',
+  'battery-mk3-equipment': 'personal battery mk3', 'discharge-defense-equipment': 'discharge defense', 'fission-reactor-equipment': 'portable fission reactor',
+  'fusion-reactor-equipment': 'portable fusion reactor', 'land-mine': 'land mines', 'night-vision-equipment': 'nightvision equipment',
+  'personal-laser-defense-equipment': 'personal laser defense', 'personal-roboport-equipment': 'personal roboport', 'personal-roboport-mk2-equipment': 'personal roboport mk2',
+  'research-speed-1': 'lab research speed', 'research-speed-2': 'lab research speed', 'research-speed-3': 'lab research speed',
+  'research-speed-4': 'lab research speed', 'research-speed-5': 'lab research speed', 'research-speed-6': 'lab research speed',
+  'solar-panel-equipment': 'portable solar panel', 'worker-robots-speed-1': 'worker robot speed', 'worker-robots-speed-2': 'worker robot speed',
+  'worker-robots-speed-3': 'worker robot speed', 'worker-robots-speed-4': 'worker robot speed', 'worker-robots-speed-5': 'worker robot speed',
+  'worker-robots-speed-6': 'worker robot speed', 'worker-robots-speed-7': 'worker robot speed', 'worker-robots-storage-1': 'worker robot cargo size',
+  'worker-robots-storage-2': 'worker robot cargo size', 'worker-robots-storage-3': 'worker robot cargo size',
+};

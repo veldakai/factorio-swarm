@@ -10,7 +10,7 @@ import type { Board } from './board.ts';
 /** Ingredient names of each item's recipe. */
 export type Ingredients = (item: string) => string[];
 export type Step = { working: number; waiting: number; full: number; total: number };
-export type ScienceFacts = { machines: Hovered[]; rows?: ProductionRow[]; ingredients: Ingredients; /** The packs of the research that runs, when the research screen showed them. */ research?: string[] };
+export type ScienceFacts = { /** No research is left with the packs there are (research-duty.ts): the further pack that is the step, and why. */ held?: { pack: string; line: string }; machines: Hovered[]; rows?: ProductionRow[]; ingredients: Ingredients; /** The packs of the research that runs, when the research screen showed them. */ research?: string[] };
 export type Science = { line: string; /** Set when something holds science back: 'power', 'labs' or an item. */ step?: string; /** A look that is still missing: the job begins with it. */ look?: string };
 
 /** A hover look older than this says nothing about a machine now. */
@@ -19,6 +19,8 @@ export const SCIENCE_FACT_TICKS = 30 * 3600;
 export const STOCKED = 200;
 /** A step holds when at least this share of its machines wait. */
 export const WAIT_SHARE = 0.2;
+/** The research duty looks again every 5 minutes while nothing can start: older than this the note is over. */
+export const HELD_FRESH_MS = 11 * 60_000;
 /** A line is never longer than this. */
 export const LINE_MAX = 160;
 /** The job is limited for the team as a whole: agents see different steps, so the limit is not kept by step. */
@@ -72,6 +74,8 @@ export function science(f: ScienceFacts): Science | undefined {
     if (dark && dark >= list.length * WAIT_SHARE) return { step: 'power', line: fit(`science: power holds it back; ${dark} of ${list.length} ${what} have low or no power: check boilers for coal, add engines`, facts) };
   }
 
+  if (f.held) return { step: f.held.pack, line: fit(`science: ${f.held.pack} holds it back; ${f.held.line}`, []) };
+
   let at = holds(labs) ? 'labs' : packs.find(waits);
   const seen = new Set<string>();
   let inputs: string[] = [];
@@ -120,7 +124,7 @@ export function machineFacts(memory: Memory, tick: number): Hovered[] {
 export type ScienceJob = { text: string; done: () => Promise<void> };
 export type ScienceDuty = { line: () => Promise<string | undefined>; job: () => Promise<ScienceJob | undefined> };
 
-export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void> }): ScienceDuty {
+export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJob' | 'endScienceJob'> & Partial<Pick<Board, 'packHold'>>; memory: Memory; tick: () => Promise<number>; ingredients: Ingredients; /** Opens the production window when that disturbs nothing. */ look?: () => Promise<void> }): ScienceDuty {
   const now = async () => {
     const tick = await o.tick();
     const p = o.memory.recall<ProductionView>('production_10m', 'me', { tick, wall: 0 });
@@ -129,7 +133,9 @@ export function scienceDuty(o: { agent: string; board: Pick<Board, 'takeScienceJ
     const hud = o.memory.recall<{ name: string } | null>('research', 'me', { tick, wall: 0 });
     const running = (hud && !hud.stale ? hud.value?.name : undefined) ?? (screen && !screen.stale ? screen.value.current?.name : undefined);
     const packs = screen?.value.available?.find((t) => t.name === running)?.packs;
-    return { machines: machineFacts(o.memory, tick), rows: p && !p.stale ? p.value.rows : undefined, ingredients: o.ingredients, ...(packs ? { research: Object.keys(packs) } : {}) };
+    // Said by the research duty; something running on the HUD again ends it.
+    const held = running ? undefined : await o.board.packHold?.(HELD_FRESH_MS);
+    return { ...(held ? { held } : {}), machines: machineFacts(o.memory, tick), rows: p && !p.stale ? p.value.rows : undefined, ingredients: o.ingredients, ...(packs ? { research: Object.keys(packs) } : {}) };
   };
   return {
     line: async () => science(await now())?.line,

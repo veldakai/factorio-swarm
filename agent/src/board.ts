@@ -137,7 +137,7 @@ const fightingElsewhere = (w: Pos & { fightingAt?: number }, place: Pos, now: nu
 const HELP_RE = /\b(help|backup)\b/i;
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
-type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number }> };
+type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; at: number; said: number }; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number }> };
 export type StockBook = { list: Stock[]; hot: { x: number; y: number; at: number }[] };
 const MAX_ASSAULT = 300;
 /** until: the call that put it down has ended; kept that long for the alert of a turret lost in it. */
@@ -967,6 +967,30 @@ export class Board {
       s.researchJob = { by: agent, until: this.now() + forMs };
       return true;
     });
+  }
+
+  /** Notes what holds research back (undefined: nothing does). True when it was not said for againMs: the caller says it now. */
+  async holdPack(agent: string, held: { pack: string; line: string } | undefined, againMs: number): Promise<boolean> {
+    return this.withLock((s) => {
+      this.touch(s, agent);
+      if (!held) { delete s.packHold; return false; }
+      const due = !s.packHold || this.now() - s.packHold.said >= againMs;
+      s.packHold = { ...held, at: this.now(), said: due ? this.now() : s.packHold!.said };
+      return due;
+    });
+  }
+
+  /** The pack that holds research back, as noted within freshMs. */
+  async packHold(freshMs: number): Promise<{ pack: string; line: string } | undefined> {
+    return this.withLock((s) => (s.packHold && this.now() - s.packHold.at <= freshMs ? { pack: s.packHold.pack, line: s.packHold.line } : undefined));
+  }
+
+  async holdResearch(names: string[], forMs: number): Promise<void> {
+    await this.withLock((s) => { for (const n of names) (s.researchNames ??= {})[n] = this.now() + forMs; });
+  }
+
+  async heldResearch(): Promise<string[]> {
+    return this.withLock((s) => Object.entries(s.researchNames ?? {}).filter(([, until]) => until > this.now()).map(([n]) => n));
   }
 
   /** The round is over: this agent's machine claims go, and what it saw of the machines it visited is noted. */

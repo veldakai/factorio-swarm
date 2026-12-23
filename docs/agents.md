@@ -179,6 +179,14 @@ target rate -> calculator (recipes from the game's own data dump, so mods and ve
   then goes and looks at that spot.
 - Rates are measured over at least a few minutes and re-measured after each fix.
 
+### Research that nothing can feed
+
+When nothing startable is left with the science packs being made, the team gets one line,
+on the board and in one model's prompt, again every 20 minutes: `no research left with red
+and green: 29 labs idle; next pack: chemical (opens 14 technologies), military (6)`. The
+science line and job name that pack as the step. A technology name the screen's search did
+not find is not typed again for 20 minutes by anybody.
+
 ## Game phases
 
 A phase bundles entry conditions, a checkable exit, the practices allowed in it, and the
