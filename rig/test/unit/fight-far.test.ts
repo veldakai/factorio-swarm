@@ -132,7 +132,7 @@ test('the result repeats what the far walk said about nests, also when it was cu
   }
 });
 
-test('a nest seen beside the way of a far fight is neither walked to nor cuts the walk; it is told as standing', async () => {
+test('a nest seen beside the way of a far fight is neither walked to nor cuts the walk', async () => {
   const at = { x: 100, y: 50 }, target = { x: 200, y: 0 };
   const seenFrom = (p: Pos) => dist(p, at) < 80;
   const f = world(target, { enemies: (p) => (seenFrom(p) ? [
