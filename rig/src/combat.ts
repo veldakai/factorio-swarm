@@ -33,8 +33,10 @@ export type Combat = {
 };
 
 const COMBAT = `local P = game.get_player(A.player)
-local surf, c = P.surface, P.character
-local out = {tick = game.tick, position = P.position, half = {}, enemies = {}, turrets = {}, alerts = {}, friends = {}}
+local c = P.character
+-- The body, not the view: in a remote view the player's own surface and position are those of what is looked at.
+local surf, o = P.physical_surface, P.physical_position
+local out = {tick = game.tick, position = o, half = {}, enemies = {}, turrets = {}, alerts = {}, friends = {}}
 local types = {entity_under_attack = defines.alert_type.entity_under_attack, entity_destroyed = defines.alert_type.entity_destroyed, turret_fire = defines.alert_type.turret_fire}
 local mine = P.get_alerts{}[surf.index] or {}
 local all = {}
@@ -51,7 +53,6 @@ local ppt = 32 * P.zoom * P.display_density_scale
 local hw = math.min(P.display_resolution.width / ppt / 2, A.half.x)
 local hh = math.min(P.display_resolution.height / ppt / 2, A.half.y)
 out.half = {x = hw, y = hh}
-local o = P.position
 local area = {{o.x - hw, o.y - hh}, {o.x + hw, o.y + hh}}
 local function seen(p) return p.x >= o.x - hw and p.x <= o.x + hw and p.y >= o.y - hh and p.y <= o.y + hh
   and P.force.is_chunk_visible(surf, {math.floor(p.x / 32), math.floor(p.y / 32)}) end
@@ -87,8 +88,8 @@ for _, e in ipairs(guns) do
   end
 end
 for _, q in pairs(game.connected_players) do
-  if q.index ~= P.index and q.force == P.force and q.surface == surf and q.character and seen(q.position) then
-    out.friends[#out.friends+1] = {name = q.name, x = q.position.x, y = q.position.y}
+  if q.index ~= P.index and q.force == P.force and q.physical_surface == surf and q.character and seen(q.physical_position) then
+    out.friends[#out.friends+1] = {name = q.name, x = q.physical_position.x, y = q.physical_position.y}
   end
 end
 out.magazines, out.spare, out.selectedSlot = 0, 0, 1
@@ -104,7 +105,7 @@ if c then
   for k = 1, #guns do
     if not out.loadedSlot and guns[k].valid_for_read and ammo[k].valid_for_read then out.loadedSlot = k end
   end
-  for _, it in ipairs(P.get_main_inventory().get_contents()) do
+  for _, it in ipairs(c.get_main_inventory().get_contents()) do
     if string.sub(it.name, -8) == 'magazine' then out.spare = out.spare + it.count end
   end
   local armour = c.get_inventory(defines.inventory.character_armor)
