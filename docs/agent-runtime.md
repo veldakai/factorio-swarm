@@ -191,12 +191,19 @@ replayed from recorded attacks, not tried in a game.
 
 | What is known | Who goes |
 |---|---|
-| 2 or more turrets there with ammunition (looked at in the last 10 minutes), at most 15 enemies, nothing but belts, pipes and poles destroyed | Nobody hurries; the nearest repairs there after the fight |
+| A lone turret: known to the team, nothing else of ours within 25 tiles | Nobody; one line to the team, once, writes it off |
+| Strong place: 4 or more loaded turrets (looked at in the last 10 minutes), under 2 turrets and no machine destroyed | One agent without a `NOW` order. With nothing destroyed only one within 120 tiles, else nobody |
+| 2 or 3 loaded turrets, at most 15 enemies, no machine in the place, nothing but belts, pipes and poles destroyed | Nobody hurries; the nearest repairs there after the fight |
+| Fewer than 4 loaded turrets and a machine in the place, being damaged | The two nearest at once (the second within 150 tiles) |
 | Up to 15 enemies | The nearest (one within 200 tiles before one farther off) |
-| 16 to 40 enemies, or a turret destroyed | The two nearest (the second within 150 tiles) |
+| 16 to 40 enemies or a turret destroyed (not at a strong place), or 2 turrets destroyed in this attack | The two nearest |
 | Over 40 enemies, or 2 turrets or 6 buildings destroyed within 20 s | Everybody |
 | The answerer died, or wrote "help" or "backup" on the board | Everybody, busy or far |
-| Nobody had answered in time | The next nearest free agent, one at a time; the first stays called. One beyond 200 tiles only when none within 200 is free |
+| Nobody had answered in time | The next nearest free agent, one at a time; the first stays called. One beyond 200 tiles only when none within 200 is free. A strong place with nothing destroyed: only one within 120 tiles without an order |
+
+After an attack on a place with turrets that damaged something, one agent (the nearest without
+a `NOW` order) is told to refill and repair there. No map look shows biters: whether an attack
+still goes on is judged from the alerts and from agents' screens.
 
 - Enemies are the most one agent's screen showed there. Radar cover is not read.
 - Destroyed turrets and buildings count over all places under attack. With damage only, the
@@ -209,9 +216,9 @@ replayed from recorded attacks, not tried in a game.
   within 15 tiles of it with no enemy on screen. In time is 45 s after the first damage (turrets
   firing alone do not count), plus the walk beyond 100 tiles at 8 tiles a second. The 45 s cover
   a long tool call that delays the notice (35 s seen).
-- **Over**: seen quiet, or for 20 s no new damage, no loss, no damage alert still listed and no
+- **Over**: seen quiet, or for 10 s no new damage, no loss, no damage alert still listed and no
   enemy on a screen there. A called agent that was never within 40 tiles of the place (a death
-  starts this anew) is told "the attack is over" once; that ends a wait or a running tool, and a `fight` walking there stops.
+  starts this anew) is told "the attack is over" once; that ends a wait or a running tool, and a `fight` walking there stops. The line names where the agent was when called.
 - A lone belt, pipe or pole lost at one place does not make it part of a breaking elsewhere.
 - The answer holds 10 s after the last such moment; a hit after that, or after the attack was
   over, is a new wave: everything is picked anew, and alerts from before it are not counted. A damage alert still listed after

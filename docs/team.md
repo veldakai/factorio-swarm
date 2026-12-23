@@ -204,6 +204,12 @@ of the first table apply only when it is on. The job and the line to a busy agen
 Limits: the wanted items on a lifted tile come along too; undergrounds and splitters are not
 lifted; inserter filters are not read.
 
+## Who goes to an attack
+
+As many as the place needs: none for a lone turret, one for a strong turret group, two for a
+thin place with machines, everybody for a large attack or a call for help. The table is in
+[agent-runtime.md](agent-runtime.md) (**Attack notice**). Unit tested, not tried in a game.
+
 ## Rebuilding after an attack
 
 Working: a small line destroyed by RCON came back as it stood (live, peaceful). Not yet seen after a real biter attack.
