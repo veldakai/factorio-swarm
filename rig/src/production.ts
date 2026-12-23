@@ -4,7 +4,7 @@
 // op and the look is only taken once that button shows pressed in (what the player sees selected). The game creates the
 // statistics of a surface when Lua first asks for them, which desyncs the client: they are asked for only while the
 // window shows a row, which proves that they exist. Without the gui op there is no look. Acts only through bridge input.
-import { query } from './senses.ts';
+import { query, self } from './senses.ts';
 import { closeModals } from './research.ts';
 import { readTree, productionWindow, centre, lastTreeError } from './layout.ts';
 import type { Player, Result } from './player.ts';
@@ -59,10 +59,9 @@ export type ProductionView = { frame: Frame; rows: ProductionRow[] };
 // Nothing when the window is not open. A.made: the window shows a row, so the statistics of this surface exist. Never ask for them
 // without that: get_item_production_statistics creates them on first use, a write that desyncs the client (measured, 2.1.28).
 // A.surface: the surface whose rows were seen. On another one the statistics may not exist, so they are not touched.
-const SURFACE = 'return helpers.table_to_json{index = game.get_player(A.player).surface.index}';
 const READ = `local P = game.get_player(A.player)
 if P.opened_gui_type ~= defines.gui_type.production then return helpers.table_to_json{open = false} end
-if P.surface.index ~= A.surface then return helpers.table_to_json{open = true, changed = true} end
+if P.surface.name ~= A.surface then return helpers.table_to_json{open = true, changed = true} end
 if not A.made then return helpers.table_to_json{open = true, rows = {}} end
 local st = P.force.get_item_production_statistics(P.surface)
 local idx = defines.flow_precision_index[A.index]
@@ -84,15 +83,13 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 const onScreen = async (p: Player) => { const t = await readTree(p.bridge, p.window.pxPerPt); return t && productionWindow(t); };
 
-const surfaceIndex = async (p: Player): Promise<number> => (await query(p.bridge, SURFACE, { player: p.name })).index;
-
 /**
  * The Items tab of the open window for the frame selected in it (`open: false` when the window is not open). No row on screen: nothing
  * was made or used in the frame, and the statistics are not asked for. Throws when the screen does not say whether there are rows,
  * or when the player is no longer on the surface the look started on (by default: the one it is on when this is called).
  */
-export async function readWindow(p: Player, frame: Frame, surface?: number): Promise<{ open: boolean; rows: ProductionRow[] }> {
-  const at = surface ?? (await surfaceIndex(p));
+export async function readWindow(p: Player, frame: Frame, surface?: string): Promise<{ open: boolean; rows: ProductionRow[] }> {
+  const at = surface ?? (await self(p.bridge, p.name)).surface;
   const shown = (await onScreen(p))?.rows ?? null;
   const r = await query(p.bridge, READ, { player: p.name, index: FRAMES[frame].index, made: (shown ?? 0) > 0, surface: at });
   if (r.changed === true) throw new Error('surface changed during the look');
@@ -147,7 +144,7 @@ export async function lookProduction(p: Player, frame: Frame): Promise<Result<{ 
       ok = r.held;
     }
     if (!ok) return { ok: false, reason: `the ${frame} button did not show selected` };
-    const surface = await surfaceIndex(p);
+    const { surface } = await p.self();
     await sleep(ROWS_MS); // the rows of the frame are drawn a moment after its button
     const w = await readWindow(p, frame, surface);
     if (!w.open) return { ok: false, reason: 'production window closed before it was read' };

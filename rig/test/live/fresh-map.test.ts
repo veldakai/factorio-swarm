@@ -83,16 +83,14 @@ test('moved to another surface between the rows and the statistics: the look fai
   await truth(`local s = game.create_surface('${other}', {seed = 2, peaceful_mode = true})
     s.request_to_generate_chunks({0, 0}, 2) s.force_generate_chunk_requests() return true`);
   const raw = p.bridge.raw.bind(p.bridge);
-  let armed = false, moved = false;
+  let moved = false;
   p.bridge.raw = async (r, timeout) => {
-    if (r.op === 'lua' && String(r.code).includes('surface.index') && !String(r.code).includes('statistics')) armed = true;
-    const reply = await raw(r, timeout); // the rows as they were on the old surface
-    if (r.op === 'gui' && armed && !moved) {
+    if (r.op === 'lua' && String(r.code).includes('get_item_production_statistics') && !moved) { // the rows were seen on the old surface
       moved = true;
       await truth(`P.teleport(game.surfaces['${other}'].find_non_colliding_position('character', {0, 0}, 64, 1), '${other}') return true`);
       await p.until(() => p.self(), (s) => s.surface === other, 10_000);
     }
-    return reply;
+    return raw(r, timeout);
   };
   try {
     const r = await new Looks(p).production('1m', { refresh: true });

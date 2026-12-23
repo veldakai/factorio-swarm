@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { FRAMES, frameFor, lookProduction, readWindow, onTargetRun } from '../../src/production.ts';
 import { Looks } from '../../src/looks.ts';
 
-type State = { opened: string; chat: boolean; cursor: string | null; frame: number; made: number; used: number; noLists: boolean; surface: number; queries: any[]; read: unknown };
+type State = { opened: string; chat: boolean; cursor: string | null; frame: number; made: number; used: number; noLists: boolean; surface: string; queries: any[]; read: unknown };
 type Fake = { p: any; log: string[]; state: State };
 const ITEMS = { x: 314.5, y: 83 };
 const button = (i: number) => ({ x: 322.5 + i * 79, y: 53 }); // the centre of the i-th frame button
@@ -29,7 +29,7 @@ function guiReply(s: State) {
 }
 function fake(over: { chat?: boolean; neverOpens?: boolean; readThrows?: boolean; closeFails?: boolean; noGui?: boolean } = {}): Fake {
   const log: string[] = [];
-  const state: State = { opened: 'none', chat: over.chat ?? false, cursor: null, frame: 0, made: 1, used: 1, noLists: false, surface: 1, queries: [], read: { open: true, rows: [{ item: 'iron-plate', produced: 29.996, consumed: 12 }] } as unknown };
+  const state: State = { opened: 'none', chat: over.chat ?? false, cursor: null, frame: 0, made: 1, used: 1, noLists: false, surface: 'nauvis', queries: [], read: { open: true, rows: [{ item: 'iron-plate', produced: 29.996, consumed: 12 }] } as unknown };
   const p: any = {
     name: 's1', window: { w: 1280, h: 720, pxPerPt: 2 },
     bridge: { raw: async (r: { op: string; code: string }) => {
@@ -38,13 +38,13 @@ function fake(over: { chat?: boolean; neverOpens?: boolean; readThrows?: boolean
       const args = JSON.parse(/\[==\[(.*?)\]==\]/.exec(r.code)![1]);
       const stats = r.code.includes('get_item_production_statistics');
       if (stats) state.queries.push(args);
-      else if (r.code.includes('surface.index')) return { ok: true, result: JSON.stringify({ index: state.surface }) };
+      else if (r.code.includes('surface = P.surface.name')) return { ok: true, result: JSON.stringify({ surface: state.surface }) };
       if (stats && args.surface !== state.surface) return { ok: true, result: JSON.stringify({ open: true, changed: true }) };
       if (r.code.includes('game.tick')) return { ok: true, result: JSON.stringify('1000') };
       if (over.readThrows) return { ok: false, error: 'boom' };
       return { ok: true, result: JSON.stringify(state.opened === 'production' ? state.read : { open: false }) };
     } },
-    self: async () => ({ opened: state.opened, render_mode: 'game', scale: 1.25, selected: null, tick: 1, cursor: state.cursor ? { name: state.cursor, count: 1 } : null }),
+    self: async () => ({ surface: state.surface, opened: state.opened, render_mode: 'game', scale: 1.25, selected: null, tick: 1, cursor: state.cursor ? { name: state.cursor, count: 1 } : null }),
     clearCursor: async () => { log.push('clear cursor'); state.cursor = null; return { ok: true }; },
     view: async () => ({ render_mode: 'game' }),
     nearby: async () => [],
@@ -114,15 +114,14 @@ test('look: P opens it, Items and the frame are clicked, rates are read and roun
 test('look: a surface that changes between the rows seen and the statistics fails the look; the Lua compares before it asks', async () => {
   const { p, state } = fake();
   const raw = p.bridge.raw;
-  let code = '', armed = false;
+  let code = '';
   p.bridge.raw = async (r: { op: string; code: string }) => {
-    if (r.op === 'gui' && armed) state.surface = 2; // the player is moved after the surface was read
-    if (r.op === 'lua') { if (r.code.includes('get_item_production_statistics')) code = r.code; else if (r.code.includes('surface.index')) armed = true; }
+    if (r.op === 'lua' && r.code.includes('get_item_production_statistics')) { code = r.code; state.surface = 'other'; } // moved after the rows were seen
     return raw(r);
   };
   assert.deepEqual(await lookProduction(p, '1m'), { ok: false, reason: 'production look failed: surface changed during the look' });
-  assert.deepEqual(state.queries.map((q) => q.surface), [1]);
-  assert.ok(code.indexOf('P.surface.index ~= A.surface') > 0 && code.indexOf('P.surface.index ~= A.surface') < code.indexOf('get_item_production_statistics('));
+  assert.deepEqual(state.queries.map((q) => q.surface), ['nauvis']);
+  assert.ok(code.indexOf('P.surface.name ~= A.surface') > 0 && code.indexOf('P.surface.name ~= A.surface') < code.indexOf('get_item_production_statistics('));
   assert.equal(state.opened, 'none');
 });
 
