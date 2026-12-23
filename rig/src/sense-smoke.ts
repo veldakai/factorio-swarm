@@ -33,6 +33,7 @@ import { gearHandsOf } from './routines/gear-up.ts';
 import { lanesAt } from './routines/smelter.ts';
 import { readDamaged, readRoom } from './routines/repair-area.ts';
 import { readSpace } from './routines/arm.ts';
+import { readItems } from './item-filter.ts';
 import { readPart, readPlatforms } from './routines/launch-rocket.ts';
 import * as platformLook from './routines/platform-look.ts';
 
@@ -149,6 +150,11 @@ export const READS: SenseRead[] = [
   read('routines/gear-up.ts', 'gearHandsOf', (s) => gearHandsOf(hands(s)).gear()),
   read('routines/repair-area.ts', 'readDamaged', (s) => readDamaged(hands(s), s.box)),
   read('routines/repair-area.ts', 'readRoom', (s) => readRoom(hands(s))),
+  read('item-filter.ts', 'readItems', async (s) => {
+    const r = await readItems(hands(s), 'iron', ['coal', 'no-such-item']);
+    if (!r.list.some((i) => i.n === 'iron-plate') || r.unknown.join() !== 'no-such-item') throw new Error('the items by name did not come out');
+    return r;
+  }),
   read('routines/arm.ts', 'readSpace', (s) => readSpace(hands(s), 'firearm-magazine')),
   read('routines/platform-look.ts', 'readScreen', (s) => platformLook.readScreen(hands(s))),
   read('routines/platform-look.ts', 'readSurfaceName', (s) => platformLook.readSurfaceName(hands(s), 1)),

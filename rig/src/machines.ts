@@ -2,7 +2,7 @@
 // pure helpers on its result. Only the entity whose GUI this player has open can be read, which is
 // what a human sees in that window (inventory slots by role, recipe, status).
 import type { Bridge } from './bridge.ts';
-import { query, type Pos, type Item } from './senses.ts';
+import { FILTER_LUA, query, type Pos, type Item } from './senses.ts';
 import { readTree, entitySlot, choose, noteFallback, lastTreeError, type Found } from './layout.ts';
 
 /** One inventory of the opened entity: its slot count and the occupied slots (1-based index). */
@@ -19,9 +19,14 @@ export type Opened = {
   rocket?: { parts: number; parts_needed: number; stage: string };
   /** Chests with the red X set only: how many slots stay open (the first ones). */
   limit?: number;
+  /** Inserters and splitters: the filter part of their window. */
+  filter?: OpenedFilter;
   /** By role: contents (chests), fuel, input, output, modules, burnt, trash, dump, cargo (the rocket's, in a silo). Only roles the entity has. */
   inventories: Record<string, Slots>;
 };
+
+/** on: the filter box is ticked (a splitter: its output priority). slots: the filter slots left to right, '' for an empty one. A splitter's sides are seen along the belt. */
+export type OpenedFilter = { on: boolean; mode?: 'whitelist' | 'blacklist'; slots: string[]; output?: 'left' | 'right'; input?: 'left' | 'right' };
 
 // Which inventory index means what, per entity type (Factorio 2.1 defines.inventory; the numbers
 // repeat across kinds of entities, so the entity type decides).
@@ -40,6 +45,7 @@ if P.opened_gui_type ~= defines.gui_type.entity then return 'null' end
 local e = P.opened
 if not e or not e.valid then return 'null' end
 ${ROLES}
+${FILTER_LUA}
 local roles = ROLES[e.type] or {}
 local inv = {}
 for i = 1, e.get_max_inventory_index() do
@@ -68,6 +74,15 @@ if e.type == 'container' or e.type == 'logistic-container' then
   local c = e.get_inventory(defines.inventory.chest)
   if c and c.supports_bar() and c.get_bar() <= #c then limit = c.get_bar() - 1 end
 end
+local filter
+if e.type == 'inserter' and e.filter_slot_count > 0 then
+  local l = {}
+  for i = 1, e.filter_slot_count do l[i] = fname(e.get_filter(i)) or '' end
+  filter = {on = e.use_filters, mode = e.inserter_filter_mode, slots = l}
+elseif e.type == 'splitter' then
+  local o = side(e.splitter_output_priority)
+  filter = {on = o ~= nil, slots = {fname(e.splitter_filter) or ''}, output = o, input = side(e.splitter_input_priority)}
+end
 local rocket
 if e.type == 'rocket-silo' then
   local stage
@@ -77,7 +92,7 @@ end
 local st
 for k, v in pairs(defines.entity_status) do if v == e.status then st = k end end
 return helpers.table_to_json{name = e.name, type = e.type, position = e.position, status = st or 'normal',
-  recipe = recipe or '\\0', progress = progress or '\\0', rocket = rocket, limit = limit, inventories = inv}`;
+  recipe = recipe or '\\0', progress = progress or '\\0', rocket = rocket, limit = limit, filter = filter, inventories = inv}`;
 
 /** What the open entity GUI shows, or null when no entity GUI is open. */
 export async function readOpened(b: Bridge, player: string): Promise<Opened | null> {

@@ -280,6 +280,37 @@ export function recipeButton(t: Tree): Rect | null {
   return b ? b.rect : null;
 }
 
+// ---------- item filters ----------
+
+export type FilterPicker = { search: Rect; field: Rect | null; tabs: Rect[]; cells: Rect[]; confirm: Rect | null };
+/** The selection window of a filter slot, when open: like the recipe picker, with a tab per item group. After a search only tabs with a match can be clicked. */
+export function filterPicker(t: Tree): FilterPicker | null {
+  const win = dialog(t, (c) => c === 'FilterSelectGui');
+  if (!win) return null;
+  const all = descendants(t, win.i);
+  const search = all.find((w) => w.cls === 'SearchBar');
+  if (!search) return null;
+  const quality = all.find((w) => w.cls === 'QualityConditionGui');
+  let bar = quality ? quality.parent : -1;
+  while (bar >= 0 && t.widgets[bar].cls !== 'agui::Frame') bar = t.widgets[bar].parent;
+  const confirm = bar >= 0 ? descendants(t, bar).filter((w) => w.cls === 'IconButton' && !ancestry(t, w.i).includes('QualitySelector')).pop() : undefined;
+  const rects = (cls: string) => all.filter((w) => w.cls === cls && shown(w)).map((w) => w.rect);
+  return { search: search.rect, field: all.find((w) => w.cls === 'agui::TextField')?.rect ?? null, tabs: rects('ItemGroupTab'), cells: rects('SimpleSlot'), confirm: confirm?.rect ?? null };
+}
+
+/** The filter part of an open inserter or splitter window. left and right are the words beside the switch: whitelist and blacklist, or L and R. A click on a word sets that side, the switch itself has a middle. */
+export type FilterControls = { tick: Rect; left: Rect; right: Rect; slots: Rect[] };
+export function filterControls(t: Tree): FilterControls | null {
+  const inserter = dialog(t, (c) => c === 'InserterGui'), win = inserter ?? dialog(t, (c) => c === 'SplitterGui');
+  if (!win) return null;
+  const all = descendants(t, win.i), of = (cls: string) => all.filter((w) => w.cls === cls);
+  // An inserter's filter row comes first in its window; a splitter's row of output priority and filter stands below the one of the input priority.
+  const n = inserter ? 0 : 1, tick = of('agui::CheckBox')[n], sw = of('LabeledSwitch')[n];
+  const words = sw ? t.children[sw.i].map((k) => t.widgets[k]).filter((w) => w.cls === 'agui::Label') : [];
+  const slots = of('ChooseButton');
+  return tick && words.length === 2 && slots.length ? { tick: tick.rect, left: words[0].rect, right: words[1].rect, slots: slots.map((w) => w.rect) } : null;
+}
+
 // ---------- research screen ----------
 
 export type ResearchScreen = { search: Rect; field: Rect | null; start: Rect | null; results: Rect[]; queue: Rect[] };

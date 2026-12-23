@@ -377,11 +377,28 @@ export type Hovered = {
   ends?: { pickup: InserterEnd; drop: InserterEnd };
   /** Chests with the red X set only: how many slots stay open. */
   limit?: number;
+  /** Inserters and splitters, in alt mode only: the filter icons on them (an inserter draws the first 4 at most) and a splitter's priority arrows. */
+  filter?: ShownFilter;
 };
+
+/** What an inserter's or splitter's filter shows. items as named by FILTER_LUA; output and input: a splitter's priority sides, seen along the belt. */
+export type ShownFilter = { mode?: 'whitelist' | 'blacklist'; items?: string[]; output?: 'left' | 'right'; input?: 'left' | 'right' };
+/** Alt mode draws no more filter icons than this on an inserter (measured with 5 set, 2.1.25). */
+export const FILTER_ICONS = 4;
+/** fname(f): the item of a filter slot as its icon shows it, with the quality badge when it is not the plain one; nil for an empty slot. */
+export const FILTER_LUA = `local function fname(f)
+  if not f or not f.name then return nil end
+  local function str(v) return type(v) == 'string' and v or v and v.name end
+  local n, q, c = str(f.name), str(f.quality), f.comparator
+  if q and (q ~= 'normal' or (c and c ~= '=')) then n = n .. ' (' .. ((c and c ~= '=') and c or '') .. q .. ')' end
+  return n
+end
+local function side(s) return s ~= 'none' and s or nil end
+`;
 
 export type InserterEnd = { position: Pos; name?: string; type?: string; ghost?: true };
 
-export const HOVERED = PRE + `
+export const HOVERED = PRE + FILTER_LUA + `
 local e = P.selected
 if not e then return '{}' end
 local t = e.type
@@ -433,6 +450,17 @@ elseif t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' then
   if #order > 0 then contents = {}; for _, k in ipairs(order) do contents[#contents+1] = m[k] end end
 elseif t == 'ammo-turret' then
   ammo = items(e.get_inventory(defines.inventory.turret_ammo))
+end
+local filter
+if P.game_view_settings.show_entity_info then
+  if t == 'inserter' and e.use_filters then
+    local l = {}
+    for i = 1, e.filter_slot_count do local n = fname(e.get_filter(i)) if n and #l < ${FILTER_ICONS} then l[#l+1] = n end end
+    if #l > 0 then filter = {mode = e.inserter_filter_mode, items = l} end
+  elseif t == 'splitter' then
+    local n, o, i = fname(e.splitter_filter), side(e.splitter_output_priority), side(e.splitter_input_priority)
+    if n or o or i then filter = {items = n and {n} or nil, output = o, input = i} end
+  end
 end
 local ends
 if t == 'inserter' then
@@ -498,7 +526,7 @@ return J{fluid = fluid, fluid_connections = ports, name = e.name, type = t, posi
   underground = t == 'underground-belt' and e.belt_to_ground_type or nil,
   health = e.health and {now = e.health, max = e.max_health} or nil,
   amount = t == 'resource' and e.amount or nil,
-  ends = ends, limit = limit, contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
+  ends = ends, limit = limit, filter = filter, contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
 
 /** The entity under this player's cursor with what the hover panel shows, or null. */
 export async function hovered(b: Bridge, player: string): Promise<Hovered | null> {
