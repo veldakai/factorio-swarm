@@ -116,6 +116,16 @@ test('60 tiles off or nearer, and in self-defence: only the present approach', a
   }
 });
 
+test('a fight begun near that steps back past 60 tiles stays a near fight: no far walk, nothing said of one', async () => {
+  for (const seconds of [6, 30]) { // the time over far off, and time enough to go there again
+    const f = world({ x: 55, y: 0 }, { nest: { x: 30, y: 0 }, health: () => 90, enemies: (at, t) => (t < 8000 ? [foe(at, { x: at.x + 6, y: at.y })] : []) });
+    const r = await f.run(seconds);
+    assert.ok(f.w.path.some((p) => dist(p, { x: 55, y: 0 }) > 60), 'it was past 60 tiles');
+    assert.ok(f.w.walks.every((w) => !w.journey));
+    assert.doesNotMatch(r.reason, /call fight again|you stand at/);
+  }
+});
+
 test('the far walk is not the fight time: max_seconds shorter than the walk still arrives', async () => {
   const f = world({ x: 160, y: 0 }, { tickMs: 2000 });
   const r = await f.run(20);

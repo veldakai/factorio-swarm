@@ -473,7 +473,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
       if (wasFar) await readNests();
       let end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
       let approached = 0; // time spent on the far walk: not the fight's
-      const far = (p: Pos) => o.leash === undefined && dist(p, o.target) > SHORT_TILES;
+      const far = (p: Pos) => wasFar && dist(p, o.target) > SHORT_TILES;
       const stillAway = (p: Pos) => `the place at ${round(o.target.x)}, ${round(o.target.y)} is still ${Math.round(dist(p, o.target))} tiles away: call fight again to go on`;
       let quiet: number | undefined, stuck = 0, from: Pos | undefined;
       let seenAt: { at: Pos; distance: number } | undefined; // the nearest mover at the last look
