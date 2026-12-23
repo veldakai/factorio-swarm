@@ -3,6 +3,7 @@
 // into its slot (a gun swaps with the one there, so its magazines stay). Every step is verified by reading; expected problems
 // come back as ok false with what was done so far.
 import * as senses from '../senses.ts';
+import { MAGAZINES, betterAmmo } from './arm.ts';
 import { loadGameData, type Recipe } from '../gamedata.ts';
 import { readTree, centre, characterSlot } from '../layout.ts';
 import type { Player } from '../player.ts';
@@ -12,7 +13,6 @@ export const GUN = 'submachine-gun';
 export const ARMOR = 'heavy-armor';
 /** Armour that is as good as heavy armour or better: left on. */
 const ARMOR_GOOD = new Set([ARMOR, 'modular-armor', 'power-armor', 'power-armor-mk2', 'mech-armor']);
-const MAGAZINES = ['uranium-rounds-magazine', 'piercing-rounds-magazine', 'firearm-magazine'];
 /** The longest one craft is waited for (ms); a longer queue ends the call, the next one puts the item on. */
 export const CRAFT_WAIT_MS = 45_000;
 
@@ -117,10 +117,12 @@ export const wantsGun = (g: Gear) => g.known.gun && !g.guns.includes(GUN);
 /** A pistol kept beside a submachine gun, or a submachine gun that is not the selected weapon. */
 export const wantsSwap = (g: Gear) => g.guns.includes(GUN) && (g.guns[g.selected - 1] !== GUN || g.guns.includes('pistol'));
 export const wantsArmor = (g: Gear) => g.known.armor && !ARMOR_GOOD.has(g.armor ?? '');
-/** The submachine gun is worn with an empty ammunition slot and there are magazines to put there. */
+/** The submachine gun is worn with an empty ammunition slot and there are magazines to put there, or the bag holds better ones. */
 export const wantsAmmo = (g: Gear, bag: Stack[]) => {
   const i = g.guns.indexOf(GUN);
-  return i >= 0 && !g.ammo[i] && (MAGAZINES.some((m) => count(bag, m) > 0) || g.ammo.some((s) => s && MAGAZINES.includes(s.name)));
+  const worn = i >= 0 ? g.ammo[i]?.name : undefined;
+  if (worn) return MAGAZINES.some((m) => betterAmmo(m, worn) && count(bag, m) >= 5);
+  return i >= 0 && (MAGAZINES.some((m) => count(bag, m) > 0) || g.ammo.some((s) => s && MAGAZINES.includes(s.name)));
 };
 export const missingLine = (item: string, m: Record<string, number>) => `${item} needs ${Object.entries(m).map(([k, v]) => `${v} more ${k}`).join(', ')}`;
 

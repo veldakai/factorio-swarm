@@ -5,6 +5,10 @@ import { query } from '../senses.ts';
 import type { Player } from '../player.ts';
 import type { Pos } from '../senses.ts';
 
+/** Ammunition of a gun or gun turret, best first. */
+export const MAGAZINES = ['uranium-rounds-magazine', 'piercing-rounds-magazine', 'firearm-magazine'];
+export const betterAmmo = (a: string, b: string) => MAGAZINES.indexOf(a) >= 0 && MAGAZINES.indexOf(a) < MAGAZINES.indexOf(b);
+
 export type ArmHands = Pick<Player, 'self' | 'walkTo' | 'openEntity' | 'opened' | 'pickFromSlot' | 'clearCursor' | 'closeGui'> & {
   /** How many of the item the main inventory has room for, as the inventory screen shows it. */
   space(item: string): Promise<number>;

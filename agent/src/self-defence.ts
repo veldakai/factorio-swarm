@@ -117,7 +117,7 @@ export function selfDefence(o: DefenceOptions): Defence {
     if (c && c.health !== null && (hurt || c.enemies.some((e) => moves(e) && e.distance <= LEASH_TILES))) trouble();
     if (c && c.health !== null && !attacker(c, hurt) && c.magazines + c.spare < LOW_MAGAZINES && now() - lowSaid >= LOW_SAID_MS) {
       lowSaid = now();
-      said.push(`You carry only ${c.magazines + c.spare} magazines: take some from a team stock, else craft 10 firearm-magazine soon (4 iron plates each), before biters come.`);
+      said.push(`You carry only ${c.magazines + c.spare} magazines: take some from a team stock, else craft 10 firearm-magazine soon (4 iron plates each; piercing-rounds-magazine is better), before biters come.`);
     }
   };
   const alarm = async (): Promise<boolean> => {
@@ -199,7 +199,7 @@ export function selfDefence(o: DefenceOptions): Defence {
       const r = f.value;
       if (!r || /time is over/.test(r.reason)) notBefore = now() + PAUSE_MS; // still not over after all that time: the model gets a turn. Otherwise the next bite is answered at once
       const seen = Object.entries(r?.enemies_seen ?? {}).map(([n, k]) => `${k} ${n}`).join(', ') || `${count} ${foe.name}`;
-      const ammo = r && r.magazines_left < LOW_MAGAZINES ? `; only ${r.magazines_left} magazines left: craft 10 firearm-magazine (4 iron plates each)` : '';
+      const ammo = r && r.magazines_left < LOW_MAGAZINES ? `; only ${r.magazines_left} magazines left: craft 10 firearm-magazine (4 iron plates each; piercing-rounds-magazine is better)` : '';
       const danger = [r?.worm ? `You left or kept out of a worm's reach. ${wormText(r.worm)}` : '', r?.acid ? 'You stood on acid and left it.' : ''].filter(Boolean).join(' ');
       if (danger) said.push(danger);
       if (r?.fell_back) said.push(`You were attacked at ${at(c.position)} (done for you): ${fallBackText(r.fell_back)} ${r.ok ? '' : `It ended: ${r.reason}. `}Health ${r.health ?? 'unknown'} of ${c.maxHealth}, ${r.enemies_left} enemies on screen${ammo}. What you were doing was stopped.`);

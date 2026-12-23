@@ -1,6 +1,7 @@
 // Clear a small biter nest by turret creep: put gun turrets just inside their range of the nearest worm or spawner, load them,
 // wait, move them forward, and pick everything up afterwards. Only the hands of the Player and read-only looks at the screen.
 import type { Bridge } from '../bridge.ts';
+import { MAGAZINES } from './arm.ts';
 import { Cancelled, cleanup, stoppable } from '../cancel.ts';
 import { readCombat, MAX_HALF, type Combat } from '../combat.ts';
 import { noteSeen, spot as turretKey } from '../refuge.ts';
@@ -289,7 +290,7 @@ export function lacking(c: Combat, turrets: number, nests: Nest[] = [], again = 
   if (turrets < want.turrets) out.push(`${want.turrets - turrets} more gun-turret (you carry ${turrets}, need ${want.turrets})`);
   else if (isLarge(nests) && carried < GROUP_CARRY) out.push(`${GROUP_CARRY - carried} more gun-turret in the bag (you carry ${carried}, the first group takes ${GROUP_CARRY}: fetch those left out)`);
   const ammo = c.magazines + c.spare;
-  if (ammo < want.magazines) out.push(`${want.magazines - ammo} more firearm-magazine (you carry ${ammo}, need ${want.magazines}${crowd ? ' for this crowd' : isLarge(nests) ? ' for this many spawners and worms' : `: ${PER_TURRET} a turret and ${SPARE_AMMO} spare`})`);
+  if (ammo < want.magazines) out.push(`${want.magazines - ammo} more firearm-magazine or piercing-rounds-magazine (you carry ${ammo}, need ${want.magazines}${crowd ? ' for this crowd' : isLarge(nests) ? ' for this many spawners and worms' : `: ${PER_TURRET} a turret and ${SPARE_AMMO} spare`})`);
   return out;
 }
 
@@ -396,7 +397,10 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     const behind = towards(t, home, STAND_BACK);
     if (dist((await look()).position, t) > HAND_REACH - 0.05 && (unsafe(behind) || !(await standAt(behind, t)))) { note('load: no safe way'); return; }
     // insertInto takes from the gun's own slot when the bag holds none, as most crafted magazines sit there.
-    const r = await h.insertInto({ name: TURRET, position: t }, AMMO, Math.min(n, have - GUN_RESERVE), { exact: true });
+    // The best kind in the bag (an older one in the turret is changed out), else what the gun holds.
+    const inv = (await h.self()).inventory;
+    const kind = MAGAZINES.find((m) => count(inv, m) >= 5) ?? (await read()).ammo ?? AMMO;
+    const r = await h.insertInto({ name: TURRET, position: t }, kind, Math.min(n, have - GUN_RESERVE), { exact: true });
     note(`load ${JSON.stringify(r)}`);
   };
   /** With biters about a few magazines first, so that it shoots soon, and the rest after a look round. */

@@ -876,3 +876,15 @@ test('a walk that does not come back is cut off', async () => {
   await w.run({ target: { x: 400, y: 0 }, maxSeconds: 36, now: () => (t += 1) });
   assert.ok(released > 0);
 });
+
+test('turrets are loaded with piercing when the bag holds 5, else with what the gun holds; both count towards the need', async () => {
+  for (const [piercing, want] of [[5, 'piercing-rounds-magazine'], [4, 'firearm-magazine']] as const) {
+    const w = world([spawner(100)]);
+    const loaded: string[] = [];
+    w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 6 }, { name: 'piercing-rounds-magazine', count: piercing }] });
+    w.h.insertInto = async (_e, item) => { loaded.push(item); return { ok: true }; };
+    await w.run();
+    assert.equal(loaded[0], want);
+  }
+  assert.deepEqual(lacking(combat({ magazines: MIN_AMMO - 30, spare: 30 }), MIN_TURRETS), []);
+});

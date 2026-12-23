@@ -7,13 +7,13 @@
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import type { Combat } from '../../rig/src/combat.ts';
-import { takeStock, type ArmHands } from '../../rig/src/routines/arm.ts';
+import { takeStock, MAGAZINES, type ArmHands } from '../../rig/src/routines/arm.ts';
 import { recentTrouble } from './self-defence.ts';
 import type { Board, StockBook } from './board.ts';
 import type { Upkeep, UpkeepReport } from './upkeep.ts';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 
-export const MAGAZINES = ['piercing-rounds-magazine', 'firearm-magazine'];
+export { MAGAZINES };
 export const STOCK_ITEMS = [...MAGAZINES, 'gun-turret', 'repair-pack', 'stone-wall'];
 /** Below this many magazines an agent arms itself when it is quiet. */
 export const ARM_BELOW = 60;
