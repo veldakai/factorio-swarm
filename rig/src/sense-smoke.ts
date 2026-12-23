@@ -30,6 +30,7 @@ import { FEEDS, readSite } from './routines/build-plan.ts';
 import { readPath } from './routines/clear-belt.ts';
 import { inSight, readScreen } from './routines/clear-nest.ts';
 import { lookOre, ON_BELT } from './routines/coal-feed.ts';
+import { KINDS } from './routines/gather.ts';
 import { gearHandsOf } from './routines/gear-up.ts';
 import { readGrid } from './routines/armour-grid.ts';
 import { lanesAt } from './routines/smelter.ts';
@@ -159,6 +160,7 @@ export const READS: SenseRead[] = [
     return r;
   }),
   read('routines/coal-feed.ts', 'lookOre', (s) => lookOre(hands<Parameters<typeof lookOre>[0]>(s), s.pos, { ...around(s), cells: new Uint8Array() })),
+  read('routines/gather.ts', 'KINDS', (s) => lua(s, KINDS, { type: 'simple-entity', word: 'rock' })),
   read('routines/coal-feed.ts', 'ON_BELT', (s) => lua(s, ON_BELT, { list: [{ name: belt(s)?.name ?? BELT, ...spot(s), direction: belt(s)?.direction ?? 0 }] }), noBelt),
   read('routines/gear-up.ts', 'gearHandsOf', (s) => gearHandsOf(hands(s)).gear()),
   read('routines/armour-grid.ts', 'readGrid', async (s) => (await readGrid(hands(s))) ?? 'no armour window open', () => 'reads the grid only while the armour window is open'),

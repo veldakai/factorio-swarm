@@ -740,15 +740,17 @@ let gatherHinted = -Infinity;
 export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'gather',
   description:
-    'Gather a number of one resource by hand in one call: finds the nearest ore tiles or trees on screen, walks to them, mines tile after tile, ' +
-    'and when nothing is in view opens the map to find a charted patch (ores) or walks on to look for trees. Hand mining is slow (about 30 ore a minute, much faster for wood). The time limit follows the amount (walking, plus 2 s an ore, plus a margin), at most 180 s: one call fits about 80 ore, coal or stone, and 500 wood, a far patch less. ' +
+    'Gather a number of one resource by hand in one call: finds the nearest ore tiles, trees or rocks on screen, walks to them, mines tile after tile, ' +
+    'and when nothing is in view opens the map to find a charted patch (ores) or a group of trees or rocks, or walks on to look for them. Hand mining is slow (about 30 ore a minute, much faster for wood). The time limit follows the amount (walking, plus 2 s an ore, plus a margin), at most 180 s: one call fits about 80 ore, coal or stone, and 500 wood, a far patch less. ' +
+    'For rock and ash-tree count is the number of rocks or trees, and gained says which items they gave: on Vulcanus rocks give iron-ore, copper-ore, stone and tungsten-ore, about 7 s each with the walking (some 25 in one call), an ash tree gives 2 carbon in about 2.5 s (it leaves out ashland-lichen-tree-flaming: mined, that leaves a fire that spreads and kills, so do not mine one yourself); elsewhere rocks give mostly stone, huge ones coal too. ' +
+    'On Vulcanus it does not know the areas of demolishers: start it well inside land you know to be free of them. ' +
     'Prefer it to repeated mine calls whenever you need more than a couple of items. Returns how many were gathered (as the inventory shows), the seconds used and the tiles mined. ' +
     'When time runs out with part of the amount it still succeeds: gathered, missing and next say how to go on (call again for the rest). Fails with a reason such as "no iron-ore charted near here", "mining keeps failing" or nothing mined at all; it can stop a little after the limit. ' +
     'It takes nothing near a known nest or worm, and walks to nothing over 100 tiles off: it answers where that is instead. ' +
     'A count that hand mining cannot reach in max_seconds (2 s an ore, wood 4 a second) is refused with the largest that fits; after "no trees in view" asking for wood again nearby fails at once.',
   input_schema: schema({
-    resource: { type: 'string', enum: [...GATHER_RESOURCES], description: 'What to gather: iron-ore, copper-ore, coal, stone, or wood from trees.' },
-    count: bounded({ type: 'integer', description: 'How many items to gather.' }, 1, 500),
+    resource: { type: 'string', enum: [...GATHER_RESOURCES], description: 'What to gather: iron-ore, copper-ore, coal, stone, calcite, wood from trees, rock (big and huge rocks), or ash-tree (the trees of Vulcanus, for carbon; there is no wood there).' },
+    count: bounded({ type: 'integer', description: 'How many items to gather; for rock and ash-tree how many rocks or trees.' }, 1, 500),
     max_seconds: bounded({ type: 'integer', description: 'Upper limit in seconds; the call may end sooner, as the amount needs. Default 180.' }, 5, 180),
   }, ['resource', 'count']),
   routine: { name: GATHER.name, version: GATHER.version },

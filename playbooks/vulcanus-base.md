@@ -1,6 +1,6 @@
 ---
 name: vulcanus-base
-version: 3
+version: 4
 description: Load when you stand on Vulcanus, or pack for it: the order of the first base there with base_layout, what is done by hand, where not to build (demolishers, lava), and where the cargo lists are.
 applies: starter-base-60, builder
 ---
@@ -17,7 +17,8 @@ applies: starter-base-60, builder
 ## Hand work: rocks, ash trees, calcite
 - `gather` collects them in bulk: resource "calcite", "rock" (volcanic rocks: tungsten ore, iron and copper ore, stone) or "ash-tree" (2 carbon each). Call it again until the bag has the carbon and ore of the table below.
 - Rocks and ash trees are found on the screen only. When it finds none: walk on, `look_around` for names with rock or tree, then `mine` each by its name and position, or `gather` again there.
-- Gather before you build, away from demolisher areas; rocks inside the place of a group are mined by `base_layout` itself.
+- Never `mine` an ashland-lichen-tree-flaming: it leaves a fire that spreads and kills. `gather` leaves them out. When something burns near you, walk away from it first.
+- Gather before you build, away from demolisher areas (`gather` does not know them: start it well inside free land); rocks inside the place of a group are mined by `base_layout` itself.
 
 ## What unlocks what
 No packs are needed; each act opens the next. Big or huge rock mined: carbon, tungsten carbide. Calcite mined: steam from acid, so **mine one calcite before `power`**. One tungsten carbide made: the foundry and all lava and casting recipes. One foundry: the big mining drill. One big drill, made in a foundry: tungsten plates. One tungsten plate: metallurgic science.

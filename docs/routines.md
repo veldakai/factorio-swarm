@@ -9,7 +9,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 
 | Routine | Version | Status |
 |---|---|---|
-| `gather` | 6 | working; live tests pass on a peaceful map (see below), except two whose expectations are older than the up-front refusal and the early end without trees |
+| `gather` | 7 | working; calcite, rocks and ash trees live tested on Vulcanus (see below); the older live tests pass on a peaceful map with version 6, except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 4 | working; live tests pass (see below); the warning about poles is unit tested only |
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
 | `route_belt` | 5 | working; unit and live tests pass (see below) |
@@ -33,16 +33,29 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 
 ## gather
 
-Collect N of one resource by hand.
+Collect N of one resource by hand, or mine N rocks or ash trees.
 
 | Parameter | Meaning |
 |---|---|
-| `resource` | `iron-ore`, `copper-ore`, `coal`, `stone` or `wood` (from trees) |
-| `count` | items wanted, a whole number of at least 1 (the tool allows up to 500) |
-| `maxSeconds` | upper limit of one call (the tool: `max_seconds`, 5 to 180, default 180). The call's own time limit is lower: 2 s per ore, coal or stone (0.25 s per wood) times the count, plus 15 s margin, plus the time spent walking so far |
+| `resource` | `iron-ore`, `copper-ore`, `coal`, `stone`, `calcite`, `wood` (from trees), `rock` or `ash-tree` |
+| `count` | items wanted, for `rock` and `ash-tree` the number of rocks or trees; a whole number of at least 1 (the tool allows up to 500) |
+| `maxSeconds` | upper limit of one call (the tool: `max_seconds`, 5 to 180, default 180). The call's own time limit is lower: 2 s per ore, coal or stone (0.25 s per wood; for rocks and ash trees the slowest kind's mining time and 2 s of walking) times the count, plus 15 s margin, plus the time spent walking so far |
 
 A count that cannot be mined by hand in `maxSeconds` is refused before anything is done (`ok: false`, the reason names the
 largest count that fits). Fastest hand speed: 2 s per ore, coal or stone, 0.25 s per wood (a tree takes 1 s and gives 4), walking not counted.
+
+`rock` and `ash-tree`:
+
+| | `rock` | `ash-tree` |
+|---|---|---|
+| What counts | minable rocks of the running game: every one with the word `rock` in its name (`big-rock`, `huge-volcanic-rock-hot`, ...). Not chimneys, ruins or corpses | trees that give carbon (`ashland-lichen-tree`). Not `ashland-lichen-tree-flaming`: mined, it leaves a fire that spreads from tree to tree and killed the character in the lab. Do not `mine` one by name either |
+| Mining time by hand | big 4 s, huge 6 s | 1 s |
+| One gives | Vulcanus, big: 5 to 9 iron ore, 3 to 7 copper ore, 2 to 12 stone, 2 to 8 tungsten ore; huge: 9 to 27, 6 to 18, 6 to 18, 3 to 15. Nauvis: stone, a huge one coal too | 2 carbon |
+| Result | `gathered` is the number of rocks, `gained` the items by name | the same |
+
+Names, mining times and items are read from the prototypes of the running game, as is whether the planet's map generation
+places them. Where none grow the call is refused at once: `wood` on Vulcanus names `ash-tree`. The areas of demolishers are
+not known to the routine: it neither avoids them nor warns.
 
 Result: `{ok: true, resource, gathered, seconds, tiles}`, or `{ok: false, reason, gathered, seconds, tiles}`.
 When the time limit ends the call with part of the amount, the result is still ok and adds `missing` and `next`
@@ -66,7 +79,11 @@ A chat line from another player ends the call within about a second, also in the
 | `not started` or `stopped`: the nearest is N tiles away | a charted patch or group of trees more than 100 tiles from where the call began: nothing is walked; the answer names place, distance and walking time (`far`), and a chest the agent saw with coal, solid fuel or poles. `walk_to` there, then call again |
 | `no <resource> to gather safely near here` | what was near lies in reach of a known nest or worm, or only past one (the rule of the ghosts and losses); the text says to `walk_to` a source farther from the nests or take from a chest. The same holds for the filler's gather job and for `refuel_round`'s hand mining. A patch's middle and a turned walk leg are checked too |
 | `no trees in view: ...` | no tree on screen, on the map or around: the text says to `walk_to` 100 tiles or more away and call again, or to take wood or poles from a chest |
-| `no trees in view: ...` again | A call for wood within 120 s of game time and 30 tiles of the last `no trees in view` fails at once with the same text, without searching. The memory lives in the process |
+| `no rocks in view`, `no ash trees in view` | the same for these |
+| `no more rocks on the map near here` | the charted map shows no further one; `gathered` and `gained` say what was mined |
+| `no wood on <planet>`, `no rocks on <planet>`, `no ash trees on <planet>` | none grow there: refused before a step is taken |
+| `could not read which trees there are: <message>` (or rocks) | the read of the prototypes failed; nothing was done |
+| `no trees in view: ...` again | A call for the same (wood, rocks, ash trees) within 120 s of game time and 30 tiles of the last `no trees in view` fails at once with the same text, without searching. The memory lives in the process |
 | `no character` | the player is dead or in remote view (also when a sense reports it) |
 | `error: <message>` | any other error from a sense or primitive; keys and buttons are still released |
 
@@ -85,7 +102,8 @@ How it works:
    start, every 20 s and at the end.
 4. Nothing on screen: ores open the map around the player (400, then 200, then 100 tiles
    wide) and walk to the nearest charted patch in legs of at most 60 tiles; a leg with no path turns
-   aside. With no tree in view the map is opened for green dots (trees); with none there the routine
+   aside. A patch is walked to at the near edge of its box, and from there to its middle.
+   With no tree or rock in view the map is opened for green dots (trees) or brown ones (rocks); with none there the routine
    sweeps square rings around where it started, up to 100 tiles out, about one screen height apart,
    and looks again after each leg of about one screen width. With known nests (this agent's looks
    and the team's list) nothing near one is taken, and each walk goes whole, round them, as in
@@ -104,6 +122,15 @@ live test `rig/test/live/gather.test.ts`, run on a server created with the peace
 | wood, natural forest | 110 to 150 | 20 wood in 9 to 12 s; 4 wood per tree, about 1 s per tree, trees a few tiles apart |
 | wood, sparse country (3 or fewer trees within 40 tiles) | 0 to 5 | 8 wood in 104 s on one run, 0 in 120 s on another from the same spot: it is walking and searching. Dead desert trees give 2 wood |
 | copper-ore from 90 tiles away | 10 in 35 s | includes the map look and the walk |
+
+On Vulcanus (`agent/test/live/gather-vulcanus.test.ts`, two seeds, no steel axe, from the middle of the starting area; the first seed's 25 trees were
+taken before the flaming ones were left out):
+
+| Asked | Seconds | Gained |
+|---|---|---|
+| 20 `rock` | 141, 149 (174 where 20 had been taken before) | 155 to 175 stone, 177 to 241 iron ore, 125 to 145 copper ore, 134 to 143 tungsten ore |
+| 25 `ash-tree` | 58, 54 | 50 carbon, no damage taken in the second |
+| 60 `calcite`, with the walk to the patch | 132, 142 | 60 calcite |
 
 The selection defect behind "not selectable" in `Player.select`: a tree's selection box reaches about
 two tiles above its position, so in a forest a neighbour covers the target's position and the game

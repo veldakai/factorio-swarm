@@ -20,7 +20,7 @@ function world(o: { trees: P[]; nests?: (P & { worm: boolean })[]; poles?: boole
   const rect = () => ({ left_top: { x: st.pos.x - 13, y: st.pos.y - 8 }, right_bottom: { x: st.pos.x + 13, y: st.pos.y + 8 } });
   const hands = {
     self: async () => ({ name: 'mira', position: st.pos, opened: 'none' }),
-    call: async (req: { code: string }) => ({ ok: true, result: JSON.stringify(req.code.includes('is_chunk_charted') ? o.trees.map((t) => ({ n: 20, ...t })) : { ok: true }) }),
+    call: async (req: { code: string }) => ({ ok: true, result: JSON.stringify(req.code.includes('is_chunk_charted') ? o.trees.map((t) => ({ n: 20, ...t })) : req.code.includes('mineable_properties') ? { surface: 'nauvis', kinds: [{ name: 'tree-01', time: 0.55, gives: ['wood'], here: true }] } : { ok: true }) }),
     walkTo: async (p: P) => { st.walks.push(p); st.pos = p; return { ok: true, position: p }; },
     releaseAll: async () => {},
     nearby: async () => o.trees.map((t) => ({ name: 'tree-01', type: 'tree', position: t, minable: true, dist: Math.hypot(t.x - st.pos.x, t.y - st.pos.y) })).sort((a, b) => a.dist - b.dist),

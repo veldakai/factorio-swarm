@@ -1,7 +1,8 @@
 // Unit: the gather routine against a fake player and fake looks (no game).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gather, forgetNoTrees, GATHER, NO_TREES_TICKS, secondsPerItem, type GatherHands } from '../../src/routines/gather.ts';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { gather, forgetNoTrees, GATHER, KINDS, NO_TREES_TICKS, secondsPerItem, type GatherHands } from '../../src/routines/gather.ts';
 import { Cancelled } from '../../src/cancel.ts';
 
 type P = { x: number; y: number };
@@ -14,7 +15,7 @@ function world(o: { tick?: () => number; tiles?: P[]; item?: string; name?: stri
   const st = { opened: o.opened ?? 'none', selfCalls: 0, full: o.full ?? false, pos: { x: 0, y: 0 }, inv: 0, ms: 0, minesCalled: 0, held: false, released: 0, mapCalls: 0, walks: [] as P[], changed: [] as string[], wantSeen: [] as number[] };
   const hands = {
     self: async () => { const e = o.selfThrows?.(++st.selfCalls); if (e) throw e; return { name: 'a1', position: st.pos, opened: st.opened, ...(o.tick ? { tick: o.tick() } : {}) }; },
-    call: async () => ({ ok: true, result: JSON.stringify({ ok: !st.full }) }),
+    call: async (req: { code: string }) => ({ ok: true, result: JSON.stringify(req.code.includes('mineable_properties') ? { surface: 'nauvis', kinds: [{ name, time: 0.5, gives: [item], here: true }] } : { ok: !st.full }) }),
     walkTo: async (p: P) => { st.walks.push(p); st.pos = p; return { ok: true, position: p }; },
     releaseAll: async () => { st.held = false; st.released++; },
     nearby: async () => tiles.filter((t) => t.left > 0).map((t) => ({ name, type: o.type ?? 'resource', position: { x: t.x, y: t.y }, box: RECT, direction: 0, minable: true, dist: Math.hypot(t.x - st.pos.x, t.y - st.pos.y) })),
@@ -236,7 +237,7 @@ test('wood with no tree on screen: the map is opened and the nearest group of tr
   const near = w.hands.nearby;
   (w.hands as any).nearby = async (...a: any[]) => (Math.hypot(w.st.pos.x - tree.x, w.st.pos.y - tree.y) < 8 ? [{ name: 'tree', type: 'tree', position: { x: w.st.pos.x + 1, y: w.st.pos.y }, minable: true, dist: 1 }] : (near as any)(...a));
   (w.hands as any).mine = async (_t: any, _ms: number, want: number) => { w.st.inv += Math.min(4, want); return { ok: true, gained: { wood: Math.min(4, want) } }; };
-  (w.hands as any).call = async (r: any) => ({ ok: true, result: /is_chunk_charted/.test(r.code) ? JSON.stringify([{ n: 20, ...tree }, { n: 30, x: -190, y: 0 }]) : JSON.stringify({ ok: true }) });
+  (w.hands as any).call = async (r: any) => ({ ok: true, result: /is_chunk_charted/.test(r.code) ? JSON.stringify([{ n: 20, ...tree }, { n: 30, x: -190, y: 0 }]) : JSON.stringify({ ok: true, surface: 'nauvis', kinds: [{ name: 'tree', time: 0.55, gives: ['wood'], here: true }] }) });
   const r = await gather(w.hands, { resource: 'wood', count: 8, maxSeconds: 60, now: () => w.st.ms });
   assert.ok(r.ok, JSON.stringify(r));
   assert.equal(w.st.mapCalls, 1);
@@ -443,4 +444,128 @@ test('no trees in view: the refusal names the next step', async () => {
   const r = await gather(w.hands, { resource: 'wood', count: 4, maxSeconds: 60, now: () => w.st.ms });
   assert.match((r as { reason: string }).reason, /^no trees in view.*walk_to a place 100 tiles or more away and call gather again, or take_from a chest/);
   forgetNoTrees();
+});
+
+/** Vulcanus as KINDS reads it: rocks and ash trees, no tree that gives wood. mine() takes one thing away and gives what its kind gives. */
+const ROCK = { name: 'big-volcanic-rock', time: 2, gives: ['stone', 'iron-ore', 'tungsten-ore'], here: true };
+const HUGE = { ...ROCK, name: 'huge-volcanic-rock', time: 3 };
+const ASH = { name: 'ashland-lichen-tree', time: 0.5, gives: ['carbon'], here: true };
+const WOOD = { name: 'tree-01', time: 0.55, gives: ['wood'], here: false };
+function vulcanus(o: { things?: (P & { name: string })[]; map?: P[]; mine?: (n: number) => any; crafted?: boolean }) {
+  const st = { pos: { x: 0, y: 0 }, inv: { 'iron-ore': 7 } as Record<string, number>, mined: [] as string[], walks: [] as P[], wants: [] as number[], asked: [] as any[], ms: 0, luas: [] as string[] };
+  let things = [...(o.things ?? [])];
+  const seen = <T>(value: T) => ({ ok: true, value, tick: 1, ageTicks: 0, remembered: false });
+  const hands = {
+    self: async () => ({ name: 'mira', position: st.pos, opened: 'none' }),
+    call: async (req: { code: string }) => {
+      st.luas.push(req.code);
+      const kinds = !req.code.includes('mineable_properties') ? [] : req.code.includes('"word":"rock"') ? [ROCK, HUGE] : req.code.includes('"gives":"carbon"') ? [ASH] : [WOOD];
+      return { ok: true, result: JSON.stringify(req.code.includes('mineable_properties') ? { surface: 'vulcanus', kinds } : req.code.includes('is_chunk_charted') ? (o.map ?? []).filter((p) => things.some((t) => t.x === p.x && t.y === p.y)).map((p) => ({ n: 1, ...p })) : { ok: true }) };
+    },
+    walkTo: async (p: P) => { st.walks.push(p); st.pos = p; st.ms += 1000; return { ok: true, position: p }; },
+    releaseAll: async () => {},
+    nearby: async (_r: number, q: { names: string[] }) => { st.asked.push(q); return things.filter((t) => q.names.includes(t.name)).map((t) => ({ name: t.name, type: 'x', position: { x: t.x, y: t.y }, minable: true, dist: Math.hypot(t.x - st.pos.x, t.y - st.pos.y) })).sort((a, b) => a.dist - b.dist); },
+    mine: async (t: { name: string; position: P }, _ms: number, want: number) => {
+      st.wants.push(want); st.ms += 4000;
+      const other = o.mine?.(st.wants.length); if (other) return other;
+      things = things.filter((q) => q.x !== t.position.x || q.y !== t.position.y);
+      st.mined.push(t.name);
+      const gave: Record<string, number> = t.name === ASH.name ? { carbon: 2 } : { stone: 5, 'iron-ore': 6, 'tungsten-ore': 3 };
+      for (const [n, c] of Object.entries(gave)) st.inv[n] = (st.inv[n] ?? 0) + c;
+      return { ok: true, gained: { ...gave, ...(o.crafted ? { 'iron-gear-wheel': 1 } : {}) } };
+    },
+    looks: {
+      around: async () => seen({ rect: { left_top: { x: st.pos.x - 13, y: st.pos.y - 8 }, right_bottom: { x: st.pos.x + 13, y: st.pos.y + 8 } }, entities: [], resources: [] }),
+      map: async () => seen({ patches: [] }),
+      inventory: async () => seen(Object.entries(st.inv).map(([name, count]) => ({ name, count }))),
+      changed: () => {},
+    },
+  };
+  return { hands: hands as unknown as GatherHands, st };
+}
+
+test('calcite: an ore patch like iron ore, found on the map', async () => {
+  assert.equal(secondsPerItem('calcite'), 2);
+  const near = world({ item: 'calcite' });
+  const r = await gather(near.hands, { resource: 'calcite', count: 60, maxSeconds: 180, now: () => near.st.ms });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([r.gathered, 'gained' in r], [60, false]);
+  const far = world({ item: 'calcite', tiles: [], mapPatches: [{ resource: 'calcite', box: { left_top: { x: 50, y: 0 }, right_bottom: { x: 60, y: 8 } }, centroid: { x: 55, y: 4 } }] });
+  await gather(far.hands, { resource: 'calcite', count: 5, maxSeconds: 60, now: () => far.st.ms });
+  assert.deepEqual(far.st.walks[0], { x: 50, y: 0 });
+});
+
+test('a patch whose near corner has no ore: from two tiles beside the corner the way goes on to its middle, not to the corner again', async () => {
+  const w = world({ item: 'calcite', tiles: [], mapPatches: [{ resource: 'calcite', box: { left_top: { x: 2, y: -1 }, right_bottom: { x: 40, y: 50 } }, centroid: { x: 25, y: 25 } }] });
+  w.st.pos = { x: 0.7, y: -2 }; // 1.6 tiles from the corner, as in the lab
+  await gather(w.hands, { resource: 'calcite', count: 5, maxSeconds: 60, now: () => w.st.ms });
+  assert.ok(Math.hypot(w.st.walks[0].x - 25, w.st.walks[0].y - 25) < 0.01, JSON.stringify(w.st.walks[0]));
+});
+
+test('rock: count is the number of rocks, big and huge, and the result names the items they gave', async () => {
+  const w = vulcanus({ things: [{ x: 3, y: 0, name: ROCK.name }, { x: 5, y: 1, name: HUGE.name }, { x: 7, y: 0, name: ROCK.name }, { x: 2, y: 2, name: 'vulcanus-chimney' }], crafted: true });
+  const r = await gather(w.hands, { resource: 'rock', count: 2, maxSeconds: 60, now: () => w.st.ms });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([r.gathered, r.gained], [2, { stone: 10, 'iron-ore': 12, 'tungsten-ore': 6 }]); // not the 7 ore from before, not the gears crafted meanwhile
+  assert.deepEqual(w.st.mined, [ROCK.name, HUGE.name]);
+  assert.deepEqual(w.st.wants, [Infinity, Infinity], 'held until the rock is gone');
+});
+
+test('rock: the time follows the mining times of the game: exactly what fits is accepted, one more is refused', async () => {
+  const w = vulcanus({});
+  const r = await gather(w.hands, { resource: 'rock', count: 16, maxSeconds: 60, now: () => w.st.ms }); // big: 2 s / 0.5 = 4 s
+  assert.match((r as { reason: string }).reason, /16 rock cannot be gathered in 60 s by hand \(about 4 s each before walking\): at most 15 fit/);
+  assert.deepEqual(w.st.walks, []);
+  const fits = vulcanus({ things: Array.from({ length: 15 }, (_, i) => ({ x: i - 7, y: 1, name: ROCK.name })) });
+  assert.equal((await gather(fits.hands, { resource: 'rock', count: 15, maxSeconds: 60, now: () => fits.st.ms })).gathered, 15);
+});
+
+test('rock: none on screen, the next ones are on the map; with none left it says so and keeps what it has', async () => {
+  forgetNoTrees();
+  const places = [{ x: 40, y: 0 }, { x: 60, y: 10 }];
+  const w = vulcanus({ things: places.map((p) => ({ ...p, name: ROCK.name })), map: places });
+  const r = await gather(w.hands, { resource: 'rock', count: 3, maxSeconds: 180, now: () => w.st.ms });
+  assert.ok(!r.ok);
+  assert.match(r.reason, /^no more rocks on the map near here/);
+  assert.deepEqual([r.gathered, r.gained], [2, { stone: 10, 'iron-ore': 12, 'tungsten-ore': 6 }]);
+  const none = vulcanus({});
+  const n = await gather(none.hands, { resource: 'rock', count: 3, maxSeconds: 180, now: () => none.st.ms });
+  assert.match((n as { reason: string }).reason, /^no rocks in view: .*walk_to a place 100 tiles or more away/);
+  forgetNoTrees();
+});
+
+test('rock: a hold that fails counts no rock, though something was crafted meanwhile', async () => {
+  const w = vulcanus({ things: [{ x: 3, y: 0, name: ROCK.name }, { x: 5, y: 0, name: ROCK.name }], mine: (n) => (n === 1 ? { ok: false, reason: 'timeout', gained: { 'iron-gear-wheel': 1 } } : undefined) });
+  const r = await gather(w.hands, { resource: 'rock', count: 1, maxSeconds: 60, now: () => w.st.ms });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([r.gathered, w.st.mined.length, w.st.wants.length], [1, 1, 2]);
+});
+
+test('ash-tree: count is the number of trees, the carbon is named', async () => {
+  const w = vulcanus({ things: [1, 2, 3, 4].map((x) => ({ x, y: 1, name: ASH.name })) });
+  const r = await gather(w.hands, { resource: 'ash-tree', count: 3, maxSeconds: 60, now: () => w.st.ms });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([r.gathered, r.gained], [3, { carbon: 6 }]);
+});
+
+test('wood on Vulcanus: answered at once, with ash-tree as the way to carbon; nothing is mined or walked', async () => {
+  const w = vulcanus({ things: [{ x: 3, y: 0, name: ASH.name }] });
+  const r = await gather(w.hands, { resource: 'wood', count: 20, maxSeconds: 60, now: () => w.st.ms });
+  assert.ok(!r.ok);
+  assert.match(r.reason, /^no wood on vulcanus: .*gather ash-tree gives carbon/);
+  assert.deepEqual([w.st.walks, w.st.mined, w.st.asked, w.st.luas.length], [[], [], [], 1]);
+});
+
+test('the read of the kinds: by the item given, here only where the map generation places it, never one that leaves a fire', { skip: spawnSync('lua', ['-v']).status !== 0 }, () => {
+  const names = (args: string, placed: string) => execFileSync('lua', ['-'], { encoding: 'utf8', timeout: 10_000, input: `
+    local function e(name, item, left, control) return {name = name, mineable_properties = {minable = true, mining_time = 1, products = {{name = item}}}, remains_when_mined = left, autoplace_specification = {control = control}} end
+    local A = {player = 'mira', ${args}}
+    game = {get_player = function() return {surface = {name = 'x', planet = {name = 'vulcanus'}, map_gen_settings = {autoplace_controls = {}, autoplace_settings = {entity = {settings = {${placed}}}}}}} end}
+    prototypes = {get_entity_filtered = function() return {['ash'] = e('ash', 'carbon', {{type = 'corpse'}}), ['ash-flaming'] = e('ash-flaming', 'carbon', {{type = 'fire'}}), ['tree-01'] = e('tree-01', 'wood', nil, 'trees'),
+      ['big-rock-hot'] = e('big-rock-hot', 'stone', {}), ['rocket-ruin'] = e('rocket-ruin', 'stone', {})} end}
+    helpers = {table_to_json = function(t) local o = {} for _, k in ipairs(t.kinds) do o[#o + 1] = k.name .. '=' .. tostring(k.here) end return table.concat(o, ' ') end}
+    print((function() ${KINDS} end)())` }).trim();
+  assert.equal(names("gives = 'carbon'", "['ash'] = {}, ['ash-flaming'] = {}"), 'ash=true');
+  assert.equal(names("gives = 'wood'", "['ash'] = {}"), 'tree-01=false');
+  assert.equal(names("word = 'rock'", "['big-rock-hot'] = {}"), 'big-rock-hot=true');
 });

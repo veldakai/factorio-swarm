@@ -1,6 +1,6 @@
-// Routine gather (rung 2, plain code, no model): collect N of one resource by hand. It finds the nearest tiles or
-// trees on screen, walks into reach, holds the mouse on a tile until it is mined out or enough is gained, and moves on.
-// When nothing is on screen it looks at the map for a charted patch (ores) or walks on and looks again (trees).
+// Routine gather (rung 2, plain code, no model): collect N of one resource by hand, or mine N rocks or ash trees. It finds the
+// nearest tiles, trees or rocks on screen, walks into reach, holds the mouse on a tile until it is mined out or enough is gained, and moves on.
+// When nothing is on screen it looks at the map for a charted patch (ores) or a group (trees, rocks), or walks on and looks again.
 // Expected situations come back as {ok: false, reason, gathered}; keys and buttons are released on every exit, and an
 // error from a sense or a primitive (a dead character, a lost bridge) also ends as a clean result, never a throw.
 import type { Player } from '../player.ts';
@@ -9,12 +9,44 @@ import type { Box, Entity, Pos } from '../senses.ts';
 import { loadGameData, type GameData } from '../gamedata.ts';
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 
-export const GATHER = { name: 'gather', version: 6 } as const;
+export const GATHER = { name: 'gather', version: 7 } as const;
 /** A source farther than this from where the call began is not walked to: its place and the time of the way are said instead. */
 export const FAR_TILES = 100;
 const WALK_SECONDS_PER_TILE = 0.13;
-export const GATHER_RESOURCES = ['iron-ore', 'copper-ore', 'coal', 'stone', 'wood'] as const;
+export const GATHER_RESOURCES = ['iron-ore', 'copper-ore', 'coal', 'stone', 'calcite', 'wood', 'rock', 'ash-tree'] as const;
 export type GatherResource = (typeof GATHER_RESOURCES)[number];
+/** What stands singly instead of lying in a patch. Which entities these are comes from the running game: by an item they give, or by a word of their name. */
+type Loose = { type: 'tree' | 'simple-entity'; gives?: string; word?: string; /** How a text names several. */ many: string; /** `count` is the number of them, not of items. */ pieces: boolean };
+const LOOSE: { [K in GatherResource]?: Loose } = {
+  wood: { type: 'tree', gives: 'wood', many: 'trees', pieces: false },
+  'ash-tree': { type: 'tree', gives: 'carbon', many: 'ash trees', pieces: true },
+  rock: { type: 'simple-entity', word: 'rock', many: 'rocks', pieces: true },
+};
+/** One kind of tree or rock as the game's own prototypes have it. here: it grows on this planet. */
+export type Kind = { name: string; time: number; gives: string[]; here: boolean };
+/** The trees or rocks of the running game: name, mining time, items given, and whether this planet's map generation places them (what Factoriopedia shows). */
+export const KINDS = `local P = game.get_player(A.player) local s = P.surface
+local controls, placed = {}, {}
+if s.planet then
+  local g = s.map_gen_settings
+  controls = g.autoplace_controls or {}
+  placed = g.autoplace_settings and g.autoplace_settings.entity and g.autoplace_settings.entity.settings or {}
+end
+local o = {}
+for name, e in pairs(prototypes.get_entity_filtered{{filter = 'type', type = A.type}}) do
+  local m = e.mineable_properties
+  local burns = false -- mined, it leaves a fire that spreads and kills whoever stands there (the flaming ash tree)
+  for _, left in pairs(e.remains_when_mined or {}) do burns = burns or left.type == 'fire' end
+  if m.minable and m.products and not burns then
+    local gives, fits = {}, A.word ~= nil and ('-' .. name .. '-'):find('-' .. A.word .. '-', 1, true) ~= nil
+    for _, p in ipairs(m.products) do gives[#gives + 1] = p.name if p.name == A.gives then fits = true end end
+    if fits then
+      local a = e.autoplace_specification
+      o[#o + 1] = {name = name, time = m.mining_time, gives = gives, here = placed[name] ~= nil or (a ~= nil and a.control ~= nil and controls[a.control] ~= nil)}
+    end
+  end
+end
+return helpers.table_to_json{surface = s.planet and s.planet.name or s.name, kinds = o}`;
 
 /** What the routine uses: the motor primitives and senses of the Player, and the looks that answer and remember. */
 export type GatherHands = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'releaseAll' | 'call'> & {
@@ -35,7 +67,7 @@ export type GatherOptions = {
 };
 /** The nearest source was too far to walk to unasked. */
 export type FarSource = { position: Pos; distance: number; seconds: number };
-type Summary = { resource: string; gathered: number; seconds: number; tiles: number; routine: string; version: number };
+type Summary = { resource: string; gathered: number; /** Rocks and ash trees: the items they gave, by name. */ gained?: Record<string, number>; seconds: number; tiles: number; routine: string; version: number };
 /** A call that ran out of time with part of the amount: `missing` is what is still to gather, `next` says how to go on. */
 type Partial = { missing: number; next: string; interrupted?: StopReason };
 export type GatherResult = ({ ok: true } & Summary & Partial) | ({ ok: true } & Summary) | ({ ok: false; reason: string; far?: FarSource } & Summary);
@@ -45,8 +77,13 @@ const MAP_SIDES = [400, 200, 100]; // map areas tried when nothing is on screen 
 const MAX_FAILS_IN_A_ROW = 12; // tiles skipped one after another without any gain
 const MAX_RELOCATIONS = 150;
 const MAX_TREE_GROUPS = 4; // groups of trees taken from the map in one call
+const MAX_PIECE_GROUPS = 60; // the same where every rock or tree counts: they stand far apart, the time limit ends it
+/** Walking to and hovering one rock or ash tree among others, on top of its mining time. */
+const PIECE_SECONDS = 2;
 /** The reason when wood was asked for and no tree was ever on screen. Trees are not on the map, so no direction is known. */
 export const NO_TREES = 'no trees in view: none on screen or around where you stood. walk_to a place 100 tiles or more away and call gather again, or take_from a chest that holds wood or poles';
+/** The same for rocks and ash trees. */
+const noneInView = (l: Loose) => (l.pieces ? `no ${l.many} in view: none on screen, on the map or around where you stood. walk_to a place 100 tiles or more away and call gather again` : NO_TREES);
 /** Slack on top of the mining time the amount needs (looking, stepping, a missed tile). Walking to the patch is added as it happens. */
 export const MARGIN_SECONDS = 15;
 /** The upper limit of one call, and the default when the caller gives none. */
@@ -70,9 +107,13 @@ export function secondsPerItem(resource: string, data?: MiningData): number {
 /** After "no trees in view", another call for wood within this many game ticks (120 s) and this many tiles fails at once. */
 export const NO_TREES_TICKS = 7200;
 export const NO_TREES_TILES = 30;
-let lastNoTrees: { tick: number; position: Pos } | undefined; // lives in the process: a restarted run searches again
+const lastNone = new Map<string, { tick: number; position: Pos }>(); // by resource; lives in the process: a restarted run searches again
 /** Forgets the last "no trees" failure (tests). */
-export function forgetNoTrees(): void { lastNoTrees = undefined; }
+export function forgetNoTrees(): void { lastNone.clear(); }
+/** Why there is nothing to gather on this planet, and what to do instead. */
+const noneGrow = (resource: string, planet: string): string => (resource === 'wood'
+  ? `no wood on ${planet}: no tree that gives wood grows here. ${planet === 'vulcanus' ? 'The trees here are ash trees: gather ash-tree gives carbon (2 each). ' : ''}Bring wood or poles from another planet`
+  : `no ${LOOSE[resource as GatherResource]!.many} on ${planet}${resource === 'ash-tree' ? ': they grow on vulcanus' : ''}`);
 const key = (p: Pos) => `${Math.round(p.x * 100)},${Math.round(p.y * 100)}`;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const clampTo = (p: Pos, b: Box): Pos => ({ x: Math.max(b.left_top.x, Math.min(b.right_bottom.x, p.x)), y: Math.max(b.left_top.y, Math.min(b.right_bottom.y, p.y)) });
@@ -83,14 +124,19 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   // The time cap follows the amount: mining time at hand speed plus a margin, plus the time spent walking so far; never past maxSeconds.
   const hardEnd = t0 + Math.min(o.maxSeconds, MAX_CALL_SECONDS) * 1000;
   let walkedMs = 0;
-  const left = () => Math.min(hardEnd, t0 + (o.count * secondsPerItem(o.resource, o.data) + MARGIN_SECONDS) * 1000 + walkedMs) - now();
-  const wood = o.resource === 'wood';
-  const item = o.resource;
+  const loose = LOOSE[o.resource];
+  const pieces = loose?.pieces ?? false;
+  let kinds: Kind[] = []; // the trees or rocks of the game that count
+  let items: string[] = [o.resource]; // what lands in the inventory
+  /** Seconds one takes by hand: the fastest kind, or the slowest. */
+  const each = (pick: (...n: number[]) => number) => (pieces ? pick(...kinds.map((k) => k.time)) / HAND_MINING_SPEED : secondsPerItem(o.resource, o.data));
+  const left = () => Math.min(hardEnd, t0 + (o.count * (each(Math.max) + (pieces ? PIECE_SECONDS : 0)) + MARGIN_SECONDS) * 1000 + walkedMs) - now();
+  const gained: Record<string, number> = {}; // rocks and ash trees: the items so far
   let known = 0; // gained so far, from what each mine call reported
-  let base = 0; // inventory count of the item at the start
+  let base: Record<string, number> = {}; // what the inventory held of the items at the start
   const used = new Set<string>();
   const skip = new Set<string>(); // tiles that could not be selected, reached or mined
-  const summary = () => ({ resource: o.resource, gathered: known, seconds: Math.round((now() - t0) / 100) / 10, tiles: used.size, routine: GATHER.name, version: GATHER.version });
+  const summary = () => ({ resource: o.resource, gathered: known, ...(pieces ? { gained } : {}), seconds: Math.round((now() - t0) / 100) / 10, tiles: used.size, routine: GATHER.name, version: GATHER.version });
   const fail = (reason: string): GatherResult => ({ ok: false, reason, ...summary(), ...(far ? { far } : {}) });
   let far: FarSource | undefined;
   let left_out: string | undefined; // why the last source near a nest was left out
@@ -102,21 +148,36 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   if (!(GATHER_RESOURCES as readonly string[]).includes(o.resource)) return fail(`unknown resource "${o.resource}"`);
   if (!Number.isInteger(o.count) || o.count < 1) return fail('count must be a whole number of at least 1');
   if (!(o.maxSeconds > 0)) return fail('maxSeconds must be positive');
+  if (loose) {
+    try {
+      const A = JSON.stringify({ player: (await h.self()).name, type: loose.type, gives: loose.gives, word: loose.word });
+      const r = await h.call({ op: 'lua', code: `local A = helpers.json_to_table([==[${A}]==])\n${KINDS}` });
+      const seen = JSON.parse(r.result) as { surface: string; kinds: Kind[] };
+      kinds = Array.isArray(seen.kinds) ? seen.kinds : []; // an empty Lua table arrives as {}
+      if (!kinds.some((k) => k.here)) return fail(noneGrow(o.resource, seen.surface));
+      if (pieces) items = [...new Set(kinds.flatMap((k) => k.gives))];
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return NO_BODY.test(msg) ? fail('no character') : fail(`could not read which ${loose.many} there are: ${msg}`);
+    }
+  }
   // A count that cannot be mined by hand in the time asked is refused before anything is done.
-  const each = secondsPerItem(o.resource, o.data);
-  const fits = Math.floor(o.maxSeconds / each);
-  if (o.count > fits) return fail(`${o.count} ${o.resource} cannot be gathered in ${o.maxSeconds} s by hand (about ${each} s each before walking): at most ${fits} fit; ask for ${fits} or less, or give more max_seconds`);
-  if (wood && lastNoTrees) {
+  const least = each(Math.min);
+  const fits = Math.floor(o.maxSeconds / least);
+  if (o.count > fits) return fail(`${o.count} ${o.resource} cannot be gathered in ${o.maxSeconds} s by hand (about ${least} s each before walking): at most ${fits} fit; ask for ${fits} or less, or give more max_seconds`);
+  const none = lastNone.get(o.resource);
+  if (loose && none) {
     try {
       const me = await h.self();
-      if (typeof me.tick === 'number' && me.tick - lastNoTrees.tick >= 0 && me.tick - lastNoTrees.tick < NO_TREES_TICKS && dist(me.position, lastNoTrees.position) < NO_TREES_TILES) return fail(NO_TREES);
+      if (typeof me.tick === 'number' && me.tick - none.tick >= 0 && me.tick - none.tick < NO_TREES_TICKS && dist(me.position, none.position) < NO_TREES_TILES) return fail(noneInView(loose));
     } catch { /* the run below reads the body again and fails cleanly */ }
   }
 
   const signal = o.signal ?? runningSignal();
-  const count = async () => {
+  /** How many of each of the items the inventory holds more than at the start. */
+  const count = async (): Promise<Record<string, number> | null> => {
     const inv = await h.looks.inventory({ refresh: true });
-    return inv.ok ? inv.value.filter((i) => i.name === item).reduce((a, i) => a + i.count, 0) : null;
+    return inv.ok ? Object.fromEntries(items.map((n) => [n, inv.value.filter((i) => i.name === n).reduce((a, i) => a + i.count, 0) - (base[n] ?? 0)])) : null;
   };
   // The screen as the last look saw it: half extents of the viewport, used to keep to what is visible.
   let half = { w: 10, h: 6 };
@@ -129,7 +190,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   /** The tiles or trees on screen, nearest first, without those already given up on. */
   const onScreen = async (): Promise<Entity[]> => {
     const me = (await h.self()).position;
-    const list = await h.nearby(Math.max(half.w, half.h), wood ? { types: ['tree'], limit: 80 } : { names: [o.resource], resources: true, limit: 80 });
+    const list = await h.nearby(Math.max(half.w, half.h), loose ? { names: kinds.map((k) => k.name), limit: 80 } : { names: [o.resource], resources: true, limit: 80 });
     return list.filter((e) => e.minable && !skip.has(key(e.position)) && Math.abs(e.position.x - me.x) <= half.w - 0.5 && Math.abs(e.position.y - me.y) <= half.h - 0.5 && safe(e.position, me));
   };
   /** A source too far from where the call began: nothing is walked, the reason says where it is. */
@@ -140,13 +201,15 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     return `${known ? 'stopped' : 'not started'}: the nearest ${o.resource}${left_out ? ' clear of the nests' : ''} is ${d} tiles away at ${far.position.x}, ${far.position.y}, about ${far.seconds} s of walking. If it is worth that, walk_to there, then call gather again`;
   };
 
-  /** Whether the main inventory could take one more of the item (the inventory screen shows free slots). */
+  /** Whether the main inventory could take one more of each item (the inventory screen shows free slots). */
   const canTake = async (): Promise<boolean> => {
     const me = await h.self();
-    const A = JSON.stringify({ player: me.name, item });
+    const A = JSON.stringify({ player: me.name, items });
     const r = await h.call({ op: 'lua', code: `local A = helpers.json_to_table([==[${A}]==])
       local P = game.get_player(A.player) local inv = P.get_main_inventory()
-      return helpers.table_to_json{ok = inv ~= nil and inv.can_insert{name = A.item, count = 1}}` });
+      local ok = inv ~= nil
+      for _, n in ipairs(A.items) do ok = ok and inv.can_insert{name = n, count = 1} end
+      return helpers.table_to_json{ok = ok}` });
     return JSON.parse(r.result).ok === true;
   };
   const blockers = new Set<string>();
@@ -161,22 +224,22 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   let searched = 0; // corners of the tree search visited
   let start: Pos = { x: 0, y: 0 };
   let goal: Pos | null = null; // where the last look at the map sent us; kept until reached or the way is blocked
-  const mapped: Pos[] = []; // groups of trees the map sent us to
+  const mapped: Pos[] = []; // groups of trees or rocks the map sent us to
   let mapDone = false; // the map shows no further group
-  /** Opens the map, where trees show as green dots, and picks a near group on the charted land that was not visited yet. */
-  const treesOnMap = async (): Promise<Pos | null> => {
-    if (mapDone || mapped.length >= MAX_TREE_GROUPS) return null;
+  /** Opens the map, where trees show as green dots and rocks as brown ones, and picks a near group on the charted land that was not visited yet. */
+  const looseOnMap = async (): Promise<Pos | null> => {
+    if (mapDone || mapped.length >= (pieces ? MAX_PIECE_GROUPS : MAX_TREE_GROUPS)) return null;
     try {
       const me = (await h.self()).position;
       const side = MAP_SIDES[0] / 2;
       await h.looks.map({ left_top: { x: me.x - side, y: me.y - side }, right_bottom: { x: me.x + side, y: me.y + side } }, { refresh: true }); // the visible gesture
-      const A = JSON.stringify({ player: (await h.self()).name, x: me.x, y: me.y, r: side });
+      const A = JSON.stringify({ player: (await h.self()).name, x: me.x, y: me.y, r: side, names: kinds.map((k) => k.name) });
       const r = await h.call({ op: 'lua', code: `local A = helpers.json_to_table([==[${A}]==])
         local P = game.get_player(A.player) local s, f, o = P.surface, P.force, {}
         for cx = math.floor((A.x - A.r) / 32), math.floor((A.x + A.r) / 32) do for cy = math.floor((A.y - A.r) / 32), math.floor((A.y + A.r) / 32) do
           if f.is_chunk_charted(s, {cx, cy}) then
             local n, best, bd = 0, nil, nil
-            for _, e in ipairs(s.find_entities_filtered{area = {{cx * 32, cy * 32}, {cx * 32 + 32, cy * 32 + 32}}, type = 'tree'}) do
+            for _, e in ipairs(s.find_entities_filtered{area = {{cx * 32, cy * 32}, {cx * 32 + 32, cy * 32 + 32}}, name = A.names}) do
               local d = (e.position.x - A.x) ^ 2 + (e.position.y - A.y) ^ 2
               n = n + 1 if not bd or d < bd then best, bd = e.position, d end
             end
@@ -184,33 +247,35 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
           end
         end end
         return #o > 0 and helpers.table_to_json(o) or '[]'` });
-      const groups = (JSON.parse(r.result) as { n: number; x: number; y: number }[]).filter((g) => !mapped.some((p) => dist(p, g) < 24) && dist(me, g) > 3 && safe(g, me));
+      const groups = (JSON.parse(r.result) as { n: number; x: number; y: number }[]).filter((g) => !mapped.some((p) => dist(p, g) < (pieces ? 6 : 24)) && dist(me, g) > 3 && safe(g, me));
       // A group too small for the count costs a detour; one too far comes after all that are not.
-      const best = groups.map((g) => ({ g, cost: dist(me, g) + (g.n * 4 < o.count - known ? 40 : 0) + (dist(start, g) > FAR_TILES ? 1e6 : 0) })).sort((a, b) => a.cost - b.cost)[0]?.g;
+      const best = groups.map((g) => ({ g, cost: dist(me, g) + (g.n * (pieces ? 1 : 4) < o.count - known ? 40 : 0) + (dist(start, g) > FAR_TILES ? 1e6 : 0) })).sort((a, b) => a.cost - b.cost)[0]?.g;
       if (!best) { mapDone = true; return null; }
       const p = { x: best.x, y: best.y };
       mapped.push(p);
       return p;
     } catch { mapDone = true; return null; } // the sweep on foot is still there
   };
+  const near = pieces ? 4 : 3; // a tree or rock this near counts as reached; a huge rock is 3 tiles wide
   /** Nothing on screen: walk to where more is. Returns a reason when there is nowhere to go. */
   const relocate = async (): Promise<string | null> => {
     const here = (await h.self()).position;
-    if (wood && goal && (dist(here, goal) <= 3 || blocked >= 3)) goal = null;
-    if (wood && !goal) goal = await treesOnMap();
-    if (wood && !goal && mapDone && left_out && used.size === 0) return NO_TREES; // the map's trees are all left out: no search on foot
-    if (wood && used.size === 0 && searched >= 4 && !mapped.some((p) => p === goal)) return NO_TREES; // a whole ring of corners seen, not one tree
-    if (++leg > MAX_RELOCATIONS) return used.size > 0 && wood ? 'no more trees found' : 'gave up looking for more';
+    if (loose && goal && (dist(here, goal) <= near || blocked >= 3)) goal = null;
+    if (loose && !goal) goal = await looseOnMap();
+    if (loose && !goal && mapDone && left_out && used.size === 0) return noneInView(loose); // all the map shows are left out: no search on foot
+    if (loose && used.size === 0 && searched >= 4 && !mapped.some((p) => p === goal)) return noneInView(loose); // a whole ring of corners seen, not one
+    if (loose && pieces && !goal && mapDone && used.size > 0) return `no more ${loose.many} on the map near here`;
+    if (++leg > MAX_RELOCATIONS) return used.size > 0 && loose ? `no more ${loose.many} found` : 'gave up looking for more';
     const me = (await h.self()).position;
     const a = await look();
     if (!a.ok) return a.reason;
     const open = <T extends { resource: string; box: Box }>(list: T[]) => list.filter((p) => p.resource === o.resource && safe(clampTo(me, p.box), me));
-    let patches = wood ? [] : open(a.value.resources);
+    let patches = loose ? [] : open(a.value.resources);
     // Ore in view but every tile of it already given up on: nothing here can be mined.
     if (patches.some((p) => p.box.left_top.x >= a.value.rect.left_top.x && p.box.right_bottom.x <= a.value.rect.right_bottom.x
       && p.box.left_top.y >= a.value.rect.left_top.y && p.box.right_bottom.y <= a.value.rect.right_bottom.y)) return blockedReason();
-    if (goal && ((!wood && patches.length) || dist(me, goal) <= (wood ? 3 : 8) || blocked >= 3)) goal = null;
-    if (!wood && !patches.length && !goal) {
+    if (goal && ((!loose && patches.length) || dist(me, goal) <= (loose ? near : 8) || blocked >= 3)) goal = null;
+    if (!loose && !patches.length && !goal) {
       for (const side of MAP_SIDES) {
         const area = { left_top: { x: me.x - side / 2, y: me.y - side / 2 }, right_bottom: { x: me.x + side / 2, y: me.y + side / 2 } };
         const m = await h.looks.map(area, { refresh: true });
@@ -221,25 +286,25 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
       if (!patches.length) return used.size > 0 ? 'patch exhausted' : `no ${o.resource} charted near here`;
     }
     let target: Pos = me;
-    if (wood) {
-      // No trees on the charted map (or the map did not help): sweep square rings around where the routine started, about one screen height apart, so
+    if (loose) {
+      // None on the charted map (or the map did not help): sweep square rings around where the routine started, about one screen height apart, so
       // that the strips seen along the way nearly touch. Each ring is four corners.
       if (!goal) {
         const ring = Math.floor(searched / 4) + 1, s = ring * Math.max(10, half.h * 2 + 4);
         const [cx, cy] = [[1, -1], [1, 1], [-1, 1], [-1, -1]][searched++ % 4];
         goal = { x: start.x + cx * s, y: start.y + cy * s };
-        if (dist(start, goal) > FAR_TILES) return used.size > 0 ? `no more trees within ${FAR_TILES} tiles` : NO_TREES;
+        if (dist(start, goal) > FAR_TILES) return used.size > 0 ? `no more ${loose.many} within ${FAR_TILES} tiles` : noneInView(loose);
         if (!safe(goal, me)) { goal = null; return null; }
       }
       const why = mapped.some((p) => p === goal) ? await tooFar(goal) : null;
       if (why) return why;
       target = goal;
     } else {
-      // Where a patch is walked to: its near edge, or its middle once there. The middle may lie beside a nest though the edge does not.
-      const near = goal ? null : patches.map((p) => { const c = clampTo(me, p.box), d = dist(me, c); return { d, to: d > 1 ? c : p.centroid }; })
+      // Where a patch is walked to: its near edge, or its middle once there (a corner of its box often has no ore; the walk ends up to 2 tiles short). The middle may lie beside a nest though the edge does not.
+      const edge = goal ? null : patches.map((p) => { const c = clampTo(me, p.box), d = dist(me, c); return { d, to: d > 3 ? c : p.centroid }; })
         .filter((p) => safe(p.to, me)).sort((x, y) => x.d - y.d)[0];
-      if (!goal && !near) return used.size > 0 ? 'patch exhausted' : `no ${o.resource} charted near here`;
-      target = goal = near ? near.to : goal!;
+      if (!goal && !edge) return used.size > 0 ? 'patch exhausted' : `no ${o.resource} charted near here`;
+      target = goal = edge ? edge.to : goal!;
       const why = await tooFar(target);
       if (why) return why;
     }
@@ -249,7 +314,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     const d = dist(me, target);
     const turn = blocked === 0 ? 0 : (blocked % 2 ? 1 : -1) * Math.ceil(blocked / 2) * 0.7;
     const heading = Math.atan2(target.y - me.y, target.x - me.x) + turn;
-    const len = Math.min(d, wood && !mapped.some((p) => p === goal) ? Math.max(8, half.w * 0.8) : o.avoid && !blocked ? d : 60); // a blind tree search looks again after about one screen
+    const len = Math.min(d, loose && !mapped.some((p) => p === goal) ? Math.max(8, half.w * 0.8) : o.avoid && !blocked ? d : 60); // a blind search looks again after about one screen
     target = { x: me.x + len * Math.cos(heading), y: me.y + len * Math.sin(heading) };
     // A turned or shortened leg ends elsewhere than the source: that place is checked as well, and the next leg turns another way.
     if (!safe(target, me)) {
@@ -257,7 +322,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
       return used.size > 0 ? 'patch exhausted' : `no ${o.resource} charted near here`;
     }
     const walkStart = now();
-    const w = await h.walkTo(target, 2, Math.max(1000, Math.min(left(), 40000)));
+    const w = await h.walkTo(target, pieces ? 3 : 2, Math.max(1000, Math.min(left(), 40000)));
     walkedMs += now() - walkStart;
     if (!w.ok && w.reason === 'not in game view') return w.reason;
     blocked = w.ok ? 0 : blocked + 1;
@@ -291,23 +356,27 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
         continue;
       }
       const t = tiles[0];
-      const hold = Math.max(1000, Math.min(left(), MINE_MS));
-      const r = await h.mine({ name: t.name, position: t.position }, hold, o.count - known);
-      const got = Object.values((r as { gained?: Record<string, number> }).gained ?? {}).reduce((a, n) => a + n, 0);
+      const hold = Math.max(1000, Math.min(left(), pieces ? (each(Math.max) + 8) * 1000 : MINE_MS));
+      // A rock or ash tree is held until it is gone: crafted items that come in meanwhile do not end the hold.
+      const r = await h.mine({ name: t.name, position: t.position }, hold, pieces ? Infinity : o.count - known);
+      const came = Object.entries((r as { gained?: Record<string, number> }).gained ?? {}).filter(([n]) => !pieces || items.includes(n));
+      const got = pieces ? (r.ok && came.length ? 1 : 0) : came.reduce((a, [, n]) => a + n, 0);
+      if (pieces) for (const [n, c] of got ? came : []) gained[n] = (gained[n] ?? 0) + c;
+      if (pieces && r.ok && !got) skip.add(key(t.position)); // gone, but not into this inventory
       if (got > 0) { known += got; used.add(key(t.position)); fails = 0; }
       if (signal?.aborted) return known >= o.count ? null : 'interrupted';
       if (!r.ok && got === 0) {
         if (r.reason === 'no character') return r.reason;
         const sel = (r as { selected?: { name: string; type: string } | null }).selected;
-        if (r.reason === 'not selectable' && sel && sel.type !== 'resource' && sel.type !== 'tree') blockers.add(sel.type === 'character' ? 'character' : sel.name);
+        if (r.reason === 'not selectable' && sel && !['resource', 'tree', 'simple-entity'].includes(sel.type)) blockers.add(sel.type === 'character' ? 'character' : sel.name);
         else if (!(await canTake())) return 'inventory full';
         skip.add(key(t.position));
         if (++fails >= MAX_FAILS_IN_A_ROW) return blockers.size ? blockedReason() : `mining keeps failing: ${r.reason}`;
       }
       if (now() - lastCheck >= VERIFY_EVERY_MS) {
         lastCheck = now();
-        const c = await count();
-        if (c !== null) known = c - base;
+        const c = pieces ? null : await count();
+        if (c !== null) known = c[o.resource]!;
       }
     }
     return null;
@@ -325,15 +394,18 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   } catch (e) {
     reason = `could not release the keys: ${e instanceof Error ? e.message : String(e)}`;
   }
-  if (wood && reason !== null && used.size === 0 && /^(timeout|gave up looking for more|nothing left to mine in view)$/.test(reason)) reason = NO_TREES;
+  if (loose && reason !== null && used.size === 0 && /^(timeout|gave up looking for more|nothing left to mine in view)$/.test(reason)) reason = noneInView(loose);
   // Sources near nests were all there was: that is the reason, not an empty screen or map.
-  if (left_out && !far && used.size === 0 && reason !== null && /^(no |patch exhausted|gave up|nothing left|timeout)/.test(reason) && reason !== 'no character') reason = `no ${o.resource} to gather safely near here: ${left_out}. walk_to ${o.resource} farther from the nests and call gather again, or take_from a chest that holds it`;
-  if (wood && reason === NO_TREES) {
-    try { const me = await h.self(); if (typeof me.tick === 'number') lastNoTrees = { tick: me.tick, position: me.position }; } catch { /* no memory of it */ }
+  if (left_out && !far && used.size === 0 && reason !== null && /^(no |patch exhausted|gave up|nothing left|timeout)/.test(reason) && reason !== 'no character') reason = `no ${o.resource} to gather safely near here: ${left_out}. walk_to ${o.resource} farther from the nests and call gather again${pieces ? '' : ', or take_from a chest that holds it'}`;
+  if (loose && reason === noneInView(loose)) {
+    try { const me = await h.self(); if (typeof me.tick === 'number') lastNone.set(o.resource, { tick: me.tick, position: me.position }); } catch { /* no memory of it */ }
   }
   // What counts is what the inventory shows now. A stopped call opens no window any more: it reports what each hold gained.
   const c = signal?.aborted ? null : await count().catch(() => null);
-  if (c !== null && reason !== 'could not read the inventory') known = Math.max(0, c - base);
+  if (c !== null && reason !== 'could not read the inventory') {
+    if (!pieces) known = Math.max(0, c[o.resource]!);
+    else for (const n of items) { if (c[n]! > 0) gained[n] = c[n]!; else delete gained[n]; }
+  }
   for (const k of ['inventory', 'around', 'richness', 'map']) h.looks.changed(k); // not "at": mining ore, wood or stone changes no machine
   if (reason === null && known < o.count) reason = 'inventory shows less than was mined';
   // Stopped: not a failure. Say what is done and what is missing; the next step of the model sees both.
