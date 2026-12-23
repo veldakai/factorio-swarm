@@ -253,7 +253,8 @@ a window is open, a failure is a line to the model, never an exception. The caps
 starts them again. While an `URGENT` or `POWER` order waits to be tried, or its own task runs, no coded
 upkeep or final supply starts; one under way stops at its next step, and what it left undone stays due,
 using none of the limits. A stopped round counts no machine as unreachable. An order given back or blocked
-holds nothing back. Other orders change nothing (unit-tested, not yet seen live).
+holds nothing back. While the agent only waits for its model (spent budget, outage), no order holds upkeep back:
+none can be taken. Other orders change nothing (unit-tested, not yet seen live).
 Spans: `upkeep` under the charter span, `swarm.upkeep_rounds` on it and `upkeepRounds` in the result.
 Not yet measured against the real game apart from the run in [evaluation.md](evaluation.md#variance-baseline).
 The run's cost includes the model calls of a task that was killed (summed from their spans).

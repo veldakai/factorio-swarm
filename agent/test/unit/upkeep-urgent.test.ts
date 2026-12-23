@@ -19,7 +19,7 @@ const P: Pos = { x: 10, y: 10 };
 let gameTick = 1000;
 
 /** The real upkeep and the real Turns over a fake body; a round walks until walk says it is there, or it is stopped. */
-function setup(walk: (signal?: AbortSignal) => Promise<void> = async () => {}) {
+function setup(walk: (signal?: AbortSignal) => Promise<void> = async () => {}, runOne: () => Outcome = () => ({}) as Outcome) {
   const memory = new Memory(), orders: string[] = [], rounds: boolean[] = [], spans: SpanRecord[] = [];
   memory.remember('at', `burner-mining-drill@${P.x},${P.y}`, { name: 'burner-mining-drill', type: 'mining-drill', position: P, status: 'working', fuel: [{ name: 'coal', count: 1 }] } as Hovered, { tick: 1000, wall: 0 });
   const hands: UpkeepHands = {
@@ -37,9 +37,9 @@ function setup(walk: (signal?: AbortSignal) => Promise<void> = async () => {}) {
   };
   const upkeep = makeUpkeep({ memory, tick: async () => gameTick, hands, burn, now: () => 0 });
   const tracer = createTracer({ sink: (s) => spans.push(s) }), parent = tracer.startSpan('charter');
-  const waiter = new Waiter({ tracer, parent, killed: () => false, upkeep: async () => {}, sleep: async () => {} });
+  const waiter = new Waiter({ tracer, parent, killed: () => false, upkeep: () => turns.upkeep({ boundary: true }), sleep: async () => {} });
   const turns = new Turns({ agent: 'kit', tracer, parent, stay: true, killed: () => false, waiter, say: async () => {}, upkeep,
-    urgent: async () => orders.some(urgentOrder), runOne: async () => ({}) as Outcome });
+    urgent: async () => orders.some(urgentOrder), runOne: async () => runOne() });
   return { turns, upkeep, orders, rounds };
 }
 
@@ -129,4 +129,56 @@ test('ten urgent orders in a row, after which upkeep runs again', async () => {
   s.orders.length = 0;
   assert.equal((await s.turns.upkeep({ boundary: true }))?.ran, true);
   assert.deepEqual(s.rounds, [true]);
+});
+
+const down = (reason: string) => ({ kind: 'stopped', reason, detail: 'out', steps: 1, costUsd: 0, messages: [] }) as unknown as Outcome;
+
+/** An hour, or until the order is asked for, of a driver whose model is spent or down until backS: the upkeep steps meanwhile and the first task after. */
+async function waiting(t: { mock: { method: any } }, order: string, reason: 'budget' | 'model_down', backS = Infinity) {
+  let ms = 0, steps = 0, first: string | undefined;
+  t.mock.method(Date, 'now', () => ms);
+  const ac = new AbortController(), tick = () => Math.floor(ms * 0.06);
+  await runCharter({
+    agent: 'kit', memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), signal: ac.signal,
+    charter: { name: 'tiny', version: 1, text: 'Collect.', profile: { speed: 'relaxed', preferences: [] }, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 99 } }] },
+    clock: { tick: async () => tick() }, sleep: async (d) => { ms += d; if (ms >= 3600_000) ac.abort(new Error('over')); }, stay: {},
+    orders: async () => [order], orderEnded: async () => {},
+    upkeep: { step: async () => { steps++; return undefined; }, supply: async () => ({ line: '', ran: false, ok: true }), rounds: () => 0, notes: () => 0, watches: () => 0 } as any,
+    runOne: async (goal) => {
+      if (ms < backS * 1000) return down(reason);
+      first = goal; ac.abort(new Error('over'));
+      return down(reason);
+    },
+  });
+  return { steps, first };
+}
+
+test('a spent budget with an untried urgent order for an hour: upkeep as with an ordinary order', async (t) => {
+  const usual = await waiting(t, 'p1: NOW kit: build a mall', 'budget'), urgent = await waiting(t, 'p1: NOW kit: URGENT build a mall', 'budget');
+  assert.ok(usual.steps > 500, `${usual.steps} steps`);
+  assert.equal(urgent.steps, usual.steps);
+});
+
+test('a model outage of 5 minutes: upkeep goes on, and the urgent order is the first task after it', async (t) => {
+  const r = await waiting(t, 'p1: NOW kit: URGENT repair', 'model_down', 300);
+  assert.ok(r.steps >= 50, `${r.steps} steps`);
+  assert.match(r.first!, /Your task now is this order.*URGENT repair/);
+});
+
+test('an urgent order holds no round back while the model is waited for; after it, one holds and stops a walk as before', async () => {
+  let arrive = false;
+  const s = setup(async (signal) => {
+    if (!arrive) return;
+    s.orders.push('p1: NOW kit: URGENT repair');
+    await rest(10_000, signal);
+  }, () => down('model_down'));
+  s.orders.push('p1: NOW kit: URGENT repair');
+  await s.turns.modelTurn('work', 'go');
+  assert.deepEqual(s.rounds, [true]);
+  gameTick += 301 * 60;
+  assert.equal(await s.turns.upkeep({ boundary: true }), undefined); // the model is asked again: the order goes first
+  s.orders.length = 0;
+  arrive = true;
+  await s.turns.upkeep({ boundary: true });
+  assert.deepEqual(s.rounds, [true, false]);
 });

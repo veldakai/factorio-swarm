@@ -114,7 +114,7 @@ export type TurnDeps = {
   signal?: AbortSignal;
   waiter: Waiter;
   upkeep?: Upkeep;
-  /** An urgent order waits for this agent: no upkeep starts, and one under way stops. */
+  /** An urgent order waits for this agent: no upkeep starts, and one under way stops. Not while the model is waited for. */
   urgent?(): Promise<boolean>;
   filler?: { setFocus(f: (() => Promise<Focus | undefined>) | undefined): void };
   death?: DeathWatch;
@@ -148,6 +148,8 @@ export class Turns {
   private down?: { ms: number; step: number; chatTried: boolean; /** The supervisor was told that calls work again. */ up?: boolean };
   /** The hourly budget is spent, and the players were told. */
   private spent = false;
+  /** Waiting for a model that gives no answer or has no budget: no order can be taken meanwhile, so none holds the upkeep back. */
+  private away = false;
 
   constructor(d: TurnDeps) {
     this.d = d;
@@ -249,7 +251,7 @@ export class Turns {
     down.up = false;
     if (down.ms >= MODEL_DOWN_MAX_MS) return { kind: 'stopped', reason: 'model_down', detail };
     const deaf = down.chatTried && await d.chat?.().catch(() => false);
-    const w = await d.waiter.waitFor({ reason: `the model does not answer (${detail})`, maxMs: MODEL_BACKOFF_MS[Math.min(down.step++, MODEL_BACKOFF_MS.length - 1)]!, wakeOn: deaf ? [] : ['chat'] });
+    const w = await this.waitModel({ reason: `the model does not answer (${detail})`, maxMs: MODEL_BACKOFF_MS[Math.min(down.step++, MODEL_BACKOFF_MS.length - 1)]!, wakeOn: deaf ? [] : ['chat'] });
     down.ms += w.ms;
     if (w.woke === 'chat') down.chatTried = true;
     return { kind: w.woke === 'killed' ? 'killed' : 'model_down' };
@@ -262,14 +264,20 @@ export class Turns {
   private async broke(detail: string): Promise<Ending> {
     const { d } = this;
     if (!this.spent) { this.spent = true; await d.say(MODEL_SPENT_LINE); }
-    const w = await d.waiter.waitFor({ reason: `the hourly budget is spent (${detail})`, maxMs: BUDGET_WAIT_MS, wakeOn: [] });
+    const w = await this.waitModel({ reason: `the hourly budget is spent (${detail})`, maxMs: BUDGET_WAIT_MS, wakeOn: [] });
     return { kind: w.woke === 'killed' ? 'killed' : 'model_down' };
+  }
+
+  /** A wait for the model itself. */
+  private async waitModel(o: Parameters<Waiter['waitFor']>[0]): ReturnType<Waiter['waitFor']> {
+    this.away = true;
+    try { return await this.d.waiter.waitFor(o); } finally { this.away = false; }
   }
 
   /** The fuel upkeep: before a model step, in a wait, as a filler of wait_until. The line is what the model is told; never throws. */
   async upkeep(s: { boundary: boolean; signal?: AbortSignal; /** Offers a watch round for it. */ goal?: TurnGoal; /** The caller hands the line to the model. */ read?: boolean; /** A line from it ends the round like a chat line does. */ ordered?: () => Promise<string | undefined> }): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> {
     const { d } = this;
-    const urgent = async (): Promise<boolean> => !!(await d.urgent?.().catch(() => false));
+    const urgent = async (): Promise<boolean> => !this.away && !!(await d.urgent?.().catch(() => false));
     if (!d.upkeep || d.killed() || await urgent() || await s.ordered?.()) return undefined;
     // A chat line that comes in during the round ends it: the person is answered first, the rest is fuelled at the next round. One that waited before the round is not counted (nothing may starve the machines).
     const heard = new AbortController(), before = d.chat ? await d.chat().catch(() => true) : true;
