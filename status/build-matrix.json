@@ -727,7 +727,16 @@
           "title": "Game agents call Claude through the subscription login",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "claude CLI as model seam: long-lived process, MCP tool bridge, limits"
+          "note": "review of c919fbd..4fdd8be: subscription calls through the claude program",
+          "loadable": true,
+          "loadableAt": "4fdd8bec4af5458d4b011feec00f0be06abcb6e5"
+        },
+        {
+          "id": "subscription-model-2",
+          "title": "Subscription: login check on reload, fresh plan usage",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "login check before a reload stops agents, late usage events, fresh plan usage, billing explicit in evaluations"
         }
       ]
     },

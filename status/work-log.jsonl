@@ -1165,3 +1165,5 @@
 {"at":"2026-12-23T10:58:05.052Z","item":"platform-build","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: dead character ends platform_build; own-body alert and shield loss"}
 {"at":"2026-12-23T11:03:09.186Z","item":"platform-build","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of landing 51d9829..c919fbd"}
 {"at":"2026-12-23T11:20:54.547Z","item":"subscription-model","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"claude CLI as model seam: long-lived process, MCP tool bridge, limits"}
+{"at":"2026-12-23T11:58:26.420Z","item":"subscription-model","phase":"review","agent":"review-work","model":"claude-opus-5-6","note":"review of c919fbd..4fdd8be: subscription calls through the claude program"}
+{"at":"2026-12-23T12:12:07.091Z","item":"subscription-model-2","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"login check before a reload stops agents, late usage events, fresh plan usage, billing explicit in evaluations"}
