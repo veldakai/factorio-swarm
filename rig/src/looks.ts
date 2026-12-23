@@ -486,6 +486,7 @@ export class Looks {
    * wheel back in to the zoom the map had, then drag the rest.
    */
   private async panTo(target: Pos): Promise<Result> {
+    if (!Number.isFinite(target.x) || !Number.isFinite(target.y)) return { ok: false, reason: `no place to pan the map to: ${target.x},${target.y}` };
     const v = await this.p.view();
     const k = this.p.ptsPerTile(v);
     const drags = Math.max(Math.abs(target.x - v.position.x) * k / (this.p.window.w * DRAG), Math.abs(target.y - v.position.y) * k / (this.p.window.h * DRAG));

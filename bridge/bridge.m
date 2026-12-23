@@ -288,6 +288,10 @@ static NSDictionary *writeTexture(id<MTLTexture> tex, NSString *path, double sca
   if (scale > 0 && scale != 1.0) {
     ow = (size_t)llround(w * scale); oh = (size_t)llround(h * scale);
     CGContextRef ctx = CGBitmapContextCreate(NULL, ow, oh, 8, 0, cs, kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst);
+    if (!ctx) { // a scale that leaves no picture
+      CGImageRelease(img); CGDataProviderRelease(dp); CGColorSpaceRelease(cs);
+      return @{@"ok": @NO, @"error": @"bad scale"};
+    }
     CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
     CGContextDrawImage(ctx, CGRectMake(0, 0, ow, oh), img);
     out = CGBitmapContextCreateImage(ctx);
@@ -310,12 +314,14 @@ static NSDictionary *writeTexture(id<MTLTexture> tex, NSString *path, double sca
 
 static NSDictionary *screenshot(NSDictionary *req) {
   NSString *path = req[@"path"];
-  if (![path isKindOfClass:NSString.class]) return @{@"ok": @NO, @"error": @"path required"};
+  if (!path.length) return @{@"ok": @NO, @"error": @"path required"};
   double scale = [req[@"scale"] doubleValue], quality = [req[@"quality"] doubleValue];
+  if (scale < 0 || scale > 4) return @{@"ok": @NO, @"error": @"scale must be from 0 to 4"};
   dispatch_semaphore_t sem = dispatch_semaphore_create(0);
   __block NSDictionary *res = nil;
   ShotBlock b = ^(id<MTLTexture> tex) {
-    res = writeTexture(tex, path, scale, quality);
+    @try { res = writeTexture(tex, path, scale, quality); }
+    @catch (NSException *e) { res = @{@"ok": @NO, @"error": [NSString stringWithFormat:@"exception: %@", e.reason]}; }
     dispatch_semaphore_signal(sem);
   };
   pthread_mutex_lock(&gFrameLock);
@@ -329,6 +335,35 @@ static NSDictionary *screenshot(NSDictionary *req) {
 // ---------- commands that must run on the game's main thread ----------
 static NSDictionary *err(NSString *m) { return @{@"ok": @NO, @"error": m}; }
 
+// The type of every field a request or step may carry, whatever its op; nil when they are all fine. JSON null (what NaN
+// becomes in JSON.stringify) arrives as NSNull: asked for a number on the main thread it ended the game.
+static bool isNumber(id v) { return [v isKindOfClass:NSNumber.class] && isfinite([v floatValue]); }
+static NSDictionary *checkFields(NSDictionary *r) {
+  if (![r isKindOfClass:NSDictionary.class]) return err(@"not an object");
+  NSString *bad = nil;
+  for (NSString *k in @[@"x", @"y", @"ms", @"button", @"scancode", @"scale", @"quality", @"limit"])
+    if (r[k] && !isNumber(r[k])) bad = [k stringByAppendingString:@" must be a finite number"];
+  for (NSString *k in @[@"down", @"detached"])
+    if (r[k] && !isNumber(r[k])) bad = [k stringByAppendingString:@" must be true or false"];
+  for (NSString *k in @[@"key", @"text", @"path", @"code", @"order"])
+    if (r[k] && !([r[k] isKindOfClass:NSString.class] && [r[k] UTF8String])) bad = [k stringByAppendingString:@" must be a string"];
+  if (r[@"steps"] && ![r[@"steps"] isKindOfClass:NSArray.class]) bad = @"steps must be a list";
+  if (r[@"frame"]) {
+    NSArray *f = r[@"frame"];
+    if (![f isKindOfClass:NSArray.class] || f.count != 4) bad = @"frame must be a list of 4 numbers";
+    else for (id v in f) if (!isNumber(v)) bad = @"frame must be a list of 4 numbers";
+  }
+  if ([r[@"op"] isEqual:@"mouse_move"] && !(r[@"x"] && r[@"y"])) bad = @"x and y required";
+  if ([r[@"op"] isEqual:@"mouse_button"] && !r[@"button"]) bad = @"button required";
+  if ([r[@"op"] isEqual:@"text"] && !r[@"text"]) bad = @"text required";
+  return bad ? err([NSString stringWithFormat:@"%@: %@", r[@"op"], bad]) : nil;
+}
+// An exception that leaves a block on the main thread ends the game: it becomes an error reply.
+static NSDictionary *guarded(NSDictionary *(^block)(void)) {
+  @try { return block(); }
+  @catch (NSException *e) { return err([NSString stringWithFormat:@"exception: %@", e.reason]); }
+}
+
 // Runs block on the main thread and waits up to 5 s. A request that has not started by then is cancelled: it never
 // runs, so what was reported as failed cannot happen later. With keep it stays queued (releases: late beats never).
 enum { QUEUED, STARTED, CANCELLED };
@@ -340,7 +375,7 @@ static NSDictionary *runOnMain(BOOL keep, NSDictionary *(^block)(void)) {
   dispatch_async(dispatch_get_main_queue(), ^{
     int q = QUEUED;
     if (!atomic_compare_exchange_strong(&state, &q, STARTED)) return;
-    res = block();
+    res = guarded(block);
     dispatch_semaphore_signal(sem);
   });
   if (!dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC))) return res;
@@ -409,10 +444,10 @@ static NSDictionary *inputOp(NSString *op, NSDictionary *r, int conn) {
   uint64_t ts = nowNS();
   if ([op isEqual:@"key"]) {
     int sc = scancodeOf(r);
-    if (!sc) return err([NSString stringWithFormat:@"unknown key %@", r[@"key"]]);
+    if (sc <= 0 || sc >= 512) return err([NSString stringWithFormat:@"unknown key %@", r[@"key"] ?: r[@"scancode"]]);
     if (!S.SendKeyboardKey) return err(@"SDL_SendKeyboardKey missing");
     S.SendKeyboardKey(ts, 1, 0, sc, [r[@"down"] boolValue]);
-    if (sc > 0 && sc < 512) setHold(&gKeyBy[sc], [r[@"down"] boolValue], conn);
+    setHold(&gKeyBy[sc], [r[@"down"] boolValue], conn);
     return OK();
   }
   if ([op isEqual:@"text"]) {
@@ -427,7 +462,8 @@ static NSDictionary *inputOp(NSString *op, NSDictionary *r, int conn) {
   }
   if ([op isEqual:@"mouse_button"]) {
     if (!S.SendMouseButton) return err(@"SDL_SendMouseButton missing");
-    uint8_t b = (uint8_t)[r[@"button"] intValue];
+    int b = [r[@"button"] intValue];
+    if (b < 1 || b > 5) return err([NSString stringWithFormat:@"unknown button %@", r[@"button"]]);
     S.SendMouseButton(ts, w, 1, b, [r[@"down"] boolValue]);
     setHold(&gButtonBy[b], [r[@"down"] boolValue], conn);
     return OK();
@@ -466,7 +502,7 @@ static NSDictionary *windowOp(NSDictionary *r) {
   if (r[@"detached"]) gDetached = [r[@"detached"] boolValue];
   if (r[@"detached"] && !gDetached) [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
   gOurOrdering = YES;
-  for (NSWindow *x in NSApp.windows) {
+  @try { for (NSWindow *x in NSApp.windows) {
     if (!x.isVisible && !r[@"order"]) continue;
     if (r[@"detached"]) {
       if (gDetached) park(x);
@@ -480,8 +516,7 @@ static NSDictionary *windowOp(NSDictionary *r) {
     if ([order isEqual:@"front"]) { x.level = gDetached ? NSFloatingWindowLevel : NSNormalWindowLevel; [x orderFrontRegardless]; }
     else if ([order isEqual:@"back"]) { if (gDetached) park(x); [x orderBack:nil]; }
     else if ([order isEqual:@"out"]) [x orderOut:nil];
-  }
-  gOurOrdering = NO;
+  } } @finally { gOurOrdering = NO; } // a frame AppKit refuses must not let the game raise its window
   if (r[@"detached"] && !gDetached) [NSApp activateIgnoringOtherApps:YES];
   return info();
 }
@@ -751,8 +786,9 @@ static NSDictionary *handleSeq(NSDictionary *r) {
   if (![steps isKindOfClass:NSArray.class]) return err(@"steps required");
   NSUInteger i = 0;
   for (NSDictionary *st in steps) {
-    NSDictionary *res;
-    if ([st[@"op"] isEqual:@"wait"]) res = waitMs([st[@"ms"] doubleValue], tFd) ? OK() : err(@"connection closed");
+    NSDictionary *res = checkFields(st);
+    if (res) ; // a bad value: the step fails
+    else if ([st[@"op"] isEqual:@"wait"]) res = waitMs([st[@"ms"] doubleValue], tFd) ? OK() : err(@"connection closed");
     else res = handle(st);
     if (![res[@"ok"] boolValue]) {
       // the rest does not run, except its releases of what this connection holds: a step that failed half way must not
@@ -760,7 +796,7 @@ static NSDictionary *handleSeq(NSDictionary *r) {
       int conn = tConn;
       for (NSUInteger j = i + 1; j < steps.count; j++) {
         NSDictionary *up = steps[j];
-        if (isRelease(up)) dispatch_async(dispatch_get_main_queue(), ^{ dropHold(up, conn); });
+        if (!checkFields(up) && isRelease(up)) dispatch_async(dispatch_get_main_queue(), ^{ dropHold(up, conn); });
       }
       return @{@"ok": @NO, @"error": res[@"error"] ?: @"?", @"failed_step": @(i)};
     }
@@ -770,6 +806,8 @@ static NSDictionary *handleSeq(NSDictionary *r) {
 }
 
 static NSDictionary *handle(NSDictionary *r) {
+  NSDictionary *bad = checkFields(r);
+  if (bad) return bad;
   NSString *op = r[@"op"];
   if (![op isKindOfClass:NSString.class]) return err(@"op required");
   if ([op isEqual:@"ping"] || [op isEqual:@"info"]) return onMain(^{ return info(); });

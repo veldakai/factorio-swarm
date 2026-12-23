@@ -48,6 +48,18 @@ const BELT_TYPES = ['transport-belt', 'underground-belt', 'splitter'];
 /** What the click is meant for: an entity (the game must have selected it) or a tile to build on. */
 type Meant = { entity: { name: string; position: Pos } } | { tile: Pos; belt: boolean };
 
+/** The first mouse step whose x or y is not a finite number (JSON makes null of NaN), in words; undefined when all are fine. */
+export function badMouse(req: Step): string | undefined {
+  if (req.op === 'seq') {
+    const steps = req.steps as Step[];
+    for (const [i, s] of steps.entries()) { const bad = badMouse(s); if (bad) return `step ${i} of ${steps.length}: ${bad}`; }
+    return undefined;
+  }
+  if (req.op !== 'mouse_move' && req.op !== 'mouse_wheel') return undefined;
+  const k = (['x', 'y'] as const).find((c) => !Number.isFinite(req[c]));
+  return k && `${req.op} with ${k} = ${req[k]}`;
+}
+
 // What has to be read right before a click: where the screen is centred now and what the game has under the cursor.
 export const AIM = `local P = game.get_player(A.player)
 local s = P.selected
@@ -434,9 +446,11 @@ export class Player {
     if (steps.length) await this.seq(steps);
   }
 
-  /** One bridge request with a timeout; throws on bridge errors. */
+  /** One bridge request with a timeout; throws on bridge errors, and before sending anything when a mouse position is no number. */
   async call(req: Step): Promise<any> {
     this.gate(req.op);
+    const bad = badMouse(req);
+    if (bad) throw new Error(`bridge ${req.op}: ${bad}; nothing was sent`);
     if (!READ_ONLY.has(req.op) && !inCleanup()) { await this.aliveOrThrow(); this.gate(req.op); } // asked again: the call may have been stopped during the read
     this.track([req], 'before');
     let timer: ReturnType<typeof setTimeout> | undefined;

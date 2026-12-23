@@ -60,6 +60,12 @@ under [Slow or lost connections](#slow-or-lost-connections).
 | `gui` | `limit` (default 20000) | What the player sees of the game's own GUI: only visible widgets not wholly cut away by a scrolled or sized parent. `fields` names the columns of each `widgets` row: class (mangled C++ name), x, y, w, h (window pixels), depth, index among the parent's children (private children count down from -1), parent row, toggled (a text button pressed in, such as the selected time frame; null for anything else). Read-only |
 | `window` | `detached`, `frame` [x,y,w,h], `order` (`front`, `back`, `out`) | `back` parks the window below all others (default); `front` floats it on top for watching; `detached:false` hands it to a human |
 
+Every field is checked before an op runs. A value of the wrong type is refused with an error that names the
+field (`mouse_move: x must be a finite number`), and the game goes on. That includes `null`, which is what
+`JSON.stringify` makes of `NaN`. `mouse_move` needs both `x` and `y`. In a `seq` the step fails like any
+other. An Objective-C exception inside an op also becomes an error reply. `Player.call` and
+`Player.seq` refuse such a mouse position before they send anything.
+
 Window points versus pixels: on a Retina display a 1280x720 window is 2560x1440 pixels.
 Mouse coordinates are points; screenshots are pixels (before `scale`).
 
