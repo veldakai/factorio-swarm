@@ -33,12 +33,11 @@ function wrongLane(e: End, waiting: Taker[], lane: 0 | 1): { item: string; last:
   const front = mine.findIndex((i) => i.length);
   if (front < 0 || front >= FRONT || mine[front]!.length !== 1) return undefined;
   const a = mine[front]![0]!;
-  if (e.takers.some((t) => t.lacks?.includes(a))) return undefined; // somebody can still use it up
-  const otherFront = other.slice(0, FRONT).filter((i) => i.length);
-  const otherFullOfA = otherFront.length > 0 && otherFront.every((i) => i.length === 1 && i[0] === a);
-  const comesHere = (t: Taker, b: string) => !other.some((i) => i.includes(b)) &&
-    (mine.slice(front + 1).some((i) => i.includes(b)) || (otherFullOfA && (t.takes as string[]).length === 2 && (t.takes as string[]).includes(a) && (t.takes as string[]).includes(b)));
-  if (!waiting.every((t) => t.only && t.lacks?.length && !t.lacks.includes(a) && t.lacks.some((b) => comesHere(t, b)))) return undefined;
+  // somebody can still use it up: one that lacks it, or one that takes it and is not starving
+  if (e.takers.some((t) => t.lacks?.includes(a) || ((t.takes as string[]).includes(a) && !waiting.includes(t)))) return undefined;
+  // only what is seen lying behind on this lane: an item may also come by hand or drill on the other one
+  const comesHere = (b: string) => !other.some((i) => i.includes(b)) && mine.slice(front + 1).some((i) => i.includes(b));
+  if (!waiting.every((t) => t.only && t.lacks?.length && !t.lacks.includes(a) && t.lacks.some(comesHere))) return undefined;
   let last = front;
   mine.forEach((i, k) => { if (i.includes(a)) last = k; });
   return { item: a, last };
@@ -120,11 +119,11 @@ local function takes(d, items)
   local burner = d.prototype.burner_prototype
   if burner then known = true for _, n in ipairs(items) do for _, c in pairs(prototypes.item[n].fuel_categories or {}) do if burner.fuel_categories[c] then set[n] = true end end end end
   if d.type == 'assembling-machine' or d.type == 'rocket-silo' or d.type == 'furnace' then
-    known = true
     local r = d.get_recipe()
     if not r and d.type == 'furnace' then local prev = d.previous_recipe r = prev and prototypes.recipe[type(prev.name) == 'string' and prev.name or prev.name.name] end
-    if r then for _, i in ipairs(r.ingredients) do set[i.name] = true end
-    elseif d.type == 'furnace' then for _, n in ipairs(items) do if n:find('-ore$') or n:find('-plate$') or n == 'stone' then set[n] = true end end end
+    if not r then return nil end -- nobody knows what it will take
+    known = true
+    for _, i in ipairs(r.ingredients) do set[i.name] = true end
   elseif d.type == 'lab' then known = true for _, n in ipairs(items) do if n:find('science%-pack$') then set[n] = true end end
   elseif d.type:find('turret') then known = true for _, n in ipairs(items) do if prototypes.item[n].type == 'ammo' then set[n] = true end end end
   if not known then return 'any' end
@@ -206,7 +205,10 @@ for _, last in ipairs(s.find_entities_filtered{type = kinds, force = P.force}) d
           end
           local here = {}
           for _, belt in ipairs(s.find_entities_filtered{type = kinds, position = i.pickup_position}) do contents(belt, here) end
-          takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = takes(d, items), lacks = lacks(d, items), here = names(here), only = only, waiting = waits(i, d)}
+          local t = takes(d, items)
+          if not t then whole = false else
+            takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = t, lacks = lacks(d, items), here = names(here), only = only, waiting = waits(i, d)}
+          end
         end
       end
     end

@@ -111,7 +111,7 @@ test('what came off is stowed, away from the source', async () => {
   fs.rmSync(r.dir, { recursive: true, force: true });
 });
 
-test('stow: a chest holding the item, else an empty one, else the bag; never one at the source', async () => {
+test('stow: only a chest that holds the item, never an empty one, one at the source or a teammate\'s', async () => {
   const chest = (x: number) => ({ name: 'wooden-chest', position: { x, y: 0 } });
   const holds: Record<number, string[]> = { 1: ['coal'], 5: [], 9: ['iron-ore'], 20: ['iron-ore'] };
   const put: [number, string][] = [];
@@ -123,8 +123,9 @@ test('stow: a chest holding the item, else an empty one, else the bag; never one
   } as unknown as StowHands;
   await stow(h, { 'iron-ore': 7 }, [{ x: 20, y: 0 }]);
   await stow(h, { 'steel-plate': 1, 'stone': 2 }, []);
-  assert.deepEqual(put, [[9, 'iron-ore'], [5, 'steel-plate']]);
-  assert.equal(await stow({ ...h, nearby: async () => [chest(1)] } as never, { stone: 1 }, []), 'kept in the bag');
+  assert.deepEqual(put, [[9, 'iron-ore']]);
+  assert.equal(await stow(h, { 'iron-ore': 7 }, [{ x: 20, y: 0 }], async (p) => p.x !== 9), 'kept in the bag');
+  assert.equal(put.length, 1);
 });
 
 test('one holder: a teammate with the claim keeps the others off', async () => {

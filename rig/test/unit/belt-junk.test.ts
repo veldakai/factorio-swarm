@@ -54,12 +54,11 @@ const lanes = (...tiles: [string[], string[]][]) => tiles.map((l, k) => ({ x: 0.
 const cu = ['copper-plate'], gear = ['iron-gear-wheel'];
 const end = (t: End['tail'], ...takers: Taker[]): End => ({ tail: t, takers, sources: [], dead: true, whole: true });
 
-test('red science: copper on the gear lane, seen by the gears behind it or by the other lane full of copper', () => {
+test('red science: copper on the gear lane, seen by the gears behind it; both lanes full of copper is not told', () => {
   const [behind] = judge([end(lanes([cu, cu], [cu, cu], [[], gear]), red(gear))]);
   assert.deepEqual(behind!.foreign, cu);
   assert.deepEqual(behind!.from, { x: 1.5, y: -58 }, 'the last tile with copper on the wrong lane');
-  const [full] = judge([end(lanes([cu, cu], [cu, cu]), red(gear))]);
-  assert.deepEqual(full!.foreign, cu);
+  assert.deepEqual(judge([end(lanes([cu, cu], [cu, cu]), red(gear))]), []); // gears may come by hand or by a drill
 });
 
 test('red science, healthy or not to be told apart: nothing is said', () => {
@@ -86,4 +85,46 @@ test('the front: foreign on the third tile counts, on the fourth it does not', (
   const end = (k: number): End => ({ tail: tail(...Array.from({ length: 5 }, (_, n) => [n === k ? 'iron-ore' : 'coal'])), takers: [taker('boiler', ['coal'], true)], sources: [] });
   assert.equal(judge([end(2)]).length, 1);
   assert.equal(judge([end(3)]).length, 0);
+});
+
+// healthy layouts: none may be judged
+const on = (name: string, takes: string[], lacks: string[] = [], over: Partial<Taker> = {}): Taker => ({ ...taker(name, takes, lacks.length > 0), lacks, here: [], only: true, ...over });
+const [coal, ore, plate, cable, circuit, steel] = [['coal'], ['iron-ore'], ['iron-plate'], ['copper-cable'], ['electronic-circuit'], ['steel-plate']];
+const row = (l: string[], r: string[]) => lanes([l, r], [l, r], [l, r], [l, r]);
+const quiet = (...ends: End[]) => assert.deepEqual(judge(ends), []);
+
+test('healthy: smelting row with ore and coal lanes, one furnace waits', () => {
+  const takes = [...ore, ...coal];
+  for (const lacks of [ore, coal, takes]) quiet(end(row(ore, coal), on('stone-furnace', takes), on('stone-furnace', takes, lacks)));
+});
+
+test('healthy: a plate belt feeds circuits, gears and magazines while gears wait', () => {
+  quiet(end(row(plate, plate), on('assembling-machine-1', [...plate, ...cable], cable), on('assembling-machine-1', plate, plate), on('assembling-machine-1', plate)));
+});
+
+test('healthy: red science belt with copper standing and gears short', () => {
+  for (const t of [row(cu, cu), row(cu, []), row(cu, gear), lanes([cu, cu], [cu, cu], [[], cu])]) quiet(end(t, red(gear)));
+});
+
+test('healthy: steel and circuits share a belt to two consumers', () => {
+  const a = (lacks: string[]) => on('assembling-machine-1', steel, lacks), b = (lacks: string[]) => on('assembling-machine-2', [...circuit, ...cable], lacks);
+  for (const t of [row(steel, circuit), row(circuit, circuit), lanes([circuit, []], [steel, []], [circuit, []])]) {
+    quiet(end(t, a(steel), b([])), end(t, a(steel), b(cable)), end(t, a([]), b(circuit)));
+  }
+});
+
+test('healthy: a machine without a recipe leaves the line not whole; a half-built mine; a belt fed by hand', () => {
+  quiet({ ...end(row(coal, ore), on('boiler', coal, coal)), whole: false });
+  quiet(end(row(ore, ore)), end(row(ore, []), on('burner-mining-drill', coal)));
+  quiet(end(row(cu, cu), red(gear)), end(row(plate, []), on('assembling-machine-1', plate, plate)), end(row(coal, coal), on('boiler', coal)));
+});
+
+test('real: ore and gears at the end of a boiler coal belt, the last boiler has no fuel', () => {
+  const [j] = judge([end(lanes([ore, gear], [ore, gear], [coal, coal]), on('boiler', coal), on('boiler', coal, coal))]);
+  assert.deepEqual(j!.foreign, ['iron-gear-wheel', 'iron-ore']);
+});
+
+test('real: steel at the end of a circuit belt whose only consumer is an inserter machine without circuits', () => {
+  const [j] = judge([end(lanes([steel, steel], [circuit, []]), on('assembling-machine-1', [...circuit, ...gear, ...plate], circuit))]);
+  assert.deepEqual(j!.foreign, steel);
 });

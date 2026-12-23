@@ -34,15 +34,19 @@ export type BeltHands = {
   combat(): Promise<Combat>;
   walkTo(p: { x: number; y: number }, reach: number, timeoutMs?: number): Promise<{ ok: boolean; reason?: string }>;
   clear(from: { x: number; y: number }, to: { x: number; y: number }): Promise<ClearResult>;
-  /** Puts what was taken off into chests nearby, never one within 2 tiles of `avoid`; says what went where. */
-  stow?(items: Record<string, number>, avoid: { x: number; y: number }[]): Promise<string>;
+  /** Puts what was taken off into chests nearby that hold the same, never one within 2 tiles of `avoid`; says what went where. */
+  stow?(items: Record<string, number>, avoid: { x: number; y: number }[], free?: Free): Promise<string>;
 };
 /** The duty's hands over guarded power hands. */
 export type StowHands = Pick<Player, 'nearby' | 'walkTo' | 'stashInto'> & { looks: Pick<Looks, 'at'> };
-/** A chest that holds the item already, else an empty one; what finds no chest stays in the bag. */
-export async function stow(h: StowHands, items: Record<string, number>, avoid: { x: number; y: number }[]): Promise<string> {
-  const near = (await h.nearby(CHEST_TILES, { names: CHESTS, resources: false, limit: 30 }))
-    .filter((c) => !avoid.some((a) => Math.hypot(a.x - c.position.x, a.y - c.position.y) <= 2));
+/** Whether no teammate's claim holds the place. */
+export type Free = (p: { x: number; y: number }) => Promise<boolean>;
+/** Only a chest that holds the item already and is no teammate's; what finds none stays in the bag. */
+export async function stow(h: StowHands, items: Record<string, number>, avoid: { x: number; y: number }[], free: Free = async () => true): Promise<string> {
+  const near = [];
+  for (const c of await h.nearby(CHEST_TILES, { names: CHESTS, resources: false, limit: 30 })) {
+    if (!avoid.some((a) => Math.hypot(a.x - c.position.x, a.y - c.position.y) <= 2) && await free(c.position)) near.push(c);
+  }
   const seen: { name: string; position: { x: number; y: number }; holds: string[] }[] = [];
   for (const c of near) {
     const l = await h.looks.at({ name: c.name, position: c.position }, { refresh: true });
@@ -50,16 +54,16 @@ export async function stow(h: StowHands, items: Record<string, number>, avoid: {
   }
   const said: string[] = [];
   for (const [item, n] of Object.entries(items)) {
-    const c = seen.find((x) => x.holds.includes(item)) ?? seen.find((x) => !x.holds.length);
+    const c = seen.find((x) => x.holds.includes(item));
     if (!c || !(await h.walkTo(c.position, 6, 20_000)).ok) continue;
     const r = await h.stashInto(c, item, n);
     const moved = 'moved' in r ? Number(r.moved ?? 0) : 0;
-    if (moved > 0) { said.push(`${moved} ${item} into the chest at ${c.position.x}, ${c.position.y}`); c.holds.push(item); }
+    if (moved > 0) said.push(`${moved} ${item} into the chest at ${c.position.x}, ${c.position.y}`);
   }
   return said.length ? `put ${said.join(', ')}` : 'kept in the bag';
 }
 export const beltHandsOf = (h: ClearHands & StowHands & Pick<BeltHands, 'self'>): BeltHands => ({
-  stow: (items, avoid) => stow(h, items, avoid),
+  stow: (items, avoid, free) => stow(h, items, avoid, free),
   ends: () => beltEnds(h.bridge, h.name),
   self: () => h.self(), combat: () => readCombat(h.bridge, h.name),
   walkTo: (p, reach, ms) => h.walkTo(p, reach, ms),
@@ -70,7 +74,7 @@ export type BeltDutyOptions = {
   agent: string;
   hands: BeltHands;
   tick: () => Promise<number>;
-  board?: Pick<Board, 'claimFuel' | 'message' | 'list' | 'post' | 'allTasks' | 'events'>;
+  board?: Pick<Board, 'claimFuel' | 'message' | 'list' | 'post' | 'allTasks' | 'events' | 'check'>;
   /** Default CLEARS. */
   clears?: boolean;
   trouble?: () => boolean;
@@ -152,7 +156,7 @@ export function beltDuty(o: BeltDutyOptions): (signal?: AbortSignal) => Promise<
       const line = `${head(jam)}: took ${jam.foreign.join(', ')} off (${jam.waiting[0]!.name} was waiting); it comes from ${sourceText(jam.sources)}.`;
       await o.board?.message(o.agent, 'all', line, tick, true);
       let put = '';
-      if (o.hands.stow && r.gained && Object.keys(r.gained).length) put = await o.hands.stow(r.gained, jam.sources).catch((e) => `kept in the bag (${(e as Error).message.slice(0, 80)})`);
+      if (o.hands.stow && r.gained && Object.keys(r.gained).length) put = await o.hands.stow(r.gained, jam.sources, async (p) => !o.board || (await o.board.check(o.agent, [{ x1: p.x, y1: p.y, x2: p.x, y2: p.y }], 'stash_into', { probe: true })).ok).catch((e) => `kept in the bag (${(e as Error).message.slice(0, 80)})`);
       return report(put ? `${line} Then ${put}.` : line, true, true);
     } catch (e) {
       return report(`Belt: the belt ends could not be checked (${(e as Error).message.slice(0, 120)}).`, false, false);
