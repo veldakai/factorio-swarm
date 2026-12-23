@@ -1642,7 +1642,7 @@ function movedNote(r: ToolResult, item: string): ToolResult {
 
 /** The further turrets of an insert_into call; a badly written one is undefined. */
 const alsoSpots = (i: Record<string, unknown>): ({ x: number; y: number } | undefined)[] => (Array.isArray(i.also) ? i.also : []).map((s) => {
-  const m = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*$/.exec(String(s));
+  const m = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*(?:,\s*\d+\s*)?$/.exec(String(s)); // a count behind it is the count of the call
   const x = Number(m?.[1]), y = Number(m?.[2]);
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
 });
