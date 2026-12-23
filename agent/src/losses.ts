@@ -515,7 +515,8 @@ const summary = (group: Loss[]): { what: string; centre: string } => {
 };
 
 export type Entry = { name: string; x: number; y: number; direction?: 'north' | 'east' | 'south' | 'west'; recipe?: string; underground?: 'input' | 'output' };
-/** The build_plan entries of these losses, the loss each stands for, and the ones whose facing nobody knows (they stay open). */
+/** The build_plan entries of these losses, the loss each stands for, and the ones whose facing nobody knows (they stay open).
+ * A flamethrower turret that stood between two directions comes back in the next one clockwise: a plan knows only four. */
 export function planOf(group: Loss[]): { entries: Entry[]; of: Loss[]; unknown: Loss[] } {
   const dirs = beltDirections(group);
   const directed = (l: Loss) => BELT.test(l.name) || ['underground-belt', 'pipe-to-ground', 'splitter', 'inserter', 'mining-drill', 'fluid-turret'].includes(l.kind);
@@ -524,7 +525,7 @@ export function planOf(group: Loss[]): { entries: Entry[]; of: Loss[]; unknown: 
     const d = dirs.get(l) ?? l.direction;
     if (directed(l) && (d === undefined || (l.kind === 'underground-belt' && !l.underground))) { unknown.push(l); continue; }
     of.push(l);
-    entries.push({ name: l.name, x: l.x, y: l.y, ...(directed(l) ? { direction: DIRS[d!] as Entry['direction'] } : {}), ...(l.recipe && l.kind === 'assembling-machine' ? { recipe: l.recipe } : {}), ...(l.underground ? { underground: l.underground } : {}) });
+    entries.push({ name: l.name, x: l.x, y: l.y, ...(directed(l) ? { direction: DIRS[d! % 4 ? (d! + 2) % 16 : d!] as Entry['direction'] } : {}), ...(l.recipe && l.kind === 'assembling-machine' ? { recipe: l.recipe } : {}), ...(l.underground ? { underground: l.underground } : {}) });
   }
   return { entries, of, unknown };
 }

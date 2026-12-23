@@ -615,7 +615,8 @@ test('fourth round, 3: a lost flamethrower turret is listed, also beside one tha
   assert.deepEqual(entries, [{ name: 'flamethrower-turret', x: -306, y: 85.5, direction: 'west' }]);
   s.end();
   // one that faced between two straight ways keeps that; one whose facing nobody knows is not guessed
-  assert.equal(planOf([loss('flamethrower-turret', 0, 0.5, { direction: 2 })]).entries[0]!.direction, 'north-east');
+  assert.equal(planOf([loss('flamethrower-turret', 0, 0.5, { direction: 2 })]).entries[0]!.direction, 'east');
+  assert.equal(planOf([loss('flamethrower-turret', 0, 0.5, { direction: 14 })]).entries[0]!.direction, 'north');
   const blind = loss('flamethrower-turret', 0, 0.5);
   assert.deepEqual(planOf([blind]), { entries: [], of: [], unknown: [blind] });
   assert.equal(unknownLine(blind), 'flamethrower-turret at 0, 0.5');
