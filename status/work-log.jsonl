@@ -1173,3 +1173,5 @@
 {"at":"2026-12-23T13:04:53.370Z","item":"stats-desync","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing the production statistics desync fix"}
 {"at":"2026-12-23T13:17:29.735Z","item":"stats-desync-2","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"bind statistics read to the surface whose rows were seen"}
 {"at":"2026-12-23T13:26:10.583Z","item":"set-filter","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing inserter and splitter filter tool, plan-limit, arming"}
+{"at":"2026-12-23T13:34:47.952Z","item":"set-filter-2","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"undo an interrupted filter change; feeding chest does not stop the magazine search"}
+{"at":"2026-12-23T13:46:49.793Z","item":"set-filter-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"undo of an interrupted filter change works live; limit_chest next (the first line named the agent rig-builder by mistake)"}

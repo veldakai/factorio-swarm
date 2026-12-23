@@ -746,6 +746,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "reviewing inserter and splitter filter tool, plan-limit, arming"
+        },
+        {
+          "id": "set-filter-2",
+          "title": "An interrupted filter change leaves the inserter as it was",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "undo of an interrupted filter change works live; limit_chest next (the first line named the agent rig-builder by mistake)"
         }
       ]
     },
@@ -872,7 +879,9 @@
           "title": "Production look bound to the surface it saw",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "bind statistics read to the surface whose rows were seen"
+          "note": "bind statistics read to the surface whose rows were seen",
+          "loadable": true,
+          "loadableAt": "a1623f959eabf959897b6a422e0bf24ecbf2370e"
         }
       ]
     },
