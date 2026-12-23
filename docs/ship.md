@@ -97,7 +97,7 @@ Build nothing, foundation included, south of the thruster. Send the spares last.
 | Tanks | 20,000 fuel and 20,000 oxidizer, full is 25,000 | a round trip at full speed uses 20,500 of each. With less it flies slower and still arrived (5,000 oxidizer at the start: top speed 98 km/s, 206 s) |
 | Hub | the spares | the hub repairs and rebuilds by itself, but only with what it holds |
 
-The first departure came 58 minutes after the build, with 300 magazines sent up. Hold it back until the hub shows 900.
+The first departure came 58 and 67 minutes after the build in two runs, with 300 magazines sent up. Hold it back until the hub shows 900.
 
 ## Schedule
 
@@ -116,7 +116,7 @@ The first departure came 58 minutes after the build, with 300 magazines sent up.
 
 ## Measured
 
-Five round trips, only what the ship makes, 10 s over Vulcanus. Magazines used include those from belt and turrets.
+Five round trips, only what the ship makes, 10 s over Vulcanus. A second run of five with the spares aboard, on another map, gave the same: no damage, at least 248 left in the hub. Magazines used include those from belt and turrets.
 
 | Trip | Way | Seconds | Top km/s | Fuel, oxidizer each | Magazines used | Asteroids shot | Left in the hub |
 |---|---|---|---|---|---|---|---|
@@ -134,8 +134,8 @@ Five round trips, only what the ship makes, 10 s over Vulcanus. Magazines used i
 | Also measured | Result |
 |---|---|
 | Damage and losses in these trips | none |
-| Wait over Nauvis between trips | 52 to 57 minutes: the magazines take that long, the tanks are full by then |
-| Ten minutes over Vulcanus | no damage; 134 to 142 magazines used, 100 made |
+| Wait over Nauvis between trips | 48 to 57 minutes in two runs: the magazines take that long, the tanks are full by then |
+| Ten minutes over Vulcanus, twice (tanks and magazines topped up by script) | no damage; 134 to 142 magazines used, 100 made |
 | Chunks over Nauvis, two collectors | about 3.0 metallic, 1.5 carbonic, 1.1 oxide a minute |
 | 25 flights in a row at full speed, spares in the hub (tanks and magazines topped up by script) | two hits, repaired with 4 repair packs, nothing lost |
 | The same without spares, turrets as here | a turret lost on flight 22, the ship wrecked on flight 24. **The spares are not optional** |
@@ -149,4 +149,4 @@ one at the hub (turrets ran dry at 150 km/s); an underground belt across empty s
 | Check | Command |
 |---|---|
 | Overlaps, foundation, inserters, belts, pipes, parts | `node --test rig/test/unit/ship-layout.test.ts` |
-| Five trips on a server of its own, about 20 minutes | `FSWARM_LIVE=1 FSWARM_SHIP=1 node --test rig/test/live/ship-vulcanus.test.ts` |
+| Five trips on a server of its own, 9 to 20 minutes | `FSWARM_LIVE=1 FSWARM_SHIP=1 node --test rig/test/live/ship-vulcanus.test.ts` |
