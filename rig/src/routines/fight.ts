@@ -153,16 +153,29 @@ async function zoomBack(h: FightHands, z: Zoom, sleep: (ms: number) => Promise<v
   return why;
 }
 
-/** One look with the screen zoomed out as in a fight, and the zoom put back: what hurts from off the screen. Throws when it
- *  cannot look or cannot put the zoom back. */
+/** A far look that found something to shoot leaves its zoom to the fight that follows at once: one zoom, not out, in, out.
+ *  If no fight has taken it after HAND_ON_MS (a stop came between), it is put back. */
+const handedOn = new WeakMap<object, Zoom>();
+export const HAND_ON_MS = 1000;
+
+/** One look with the screen zoomed out as in a fight: what hurts from off the screen. The zoom is put back, unless the gun is
+ *  loaded and something that moves is there: the caller then fights at once, and that fight puts it back. Throws when it cannot
+ *  look or cannot put the zoom back. */
 export async function farLook(h: FightHands, read: () => Promise<Combat> = () => readCombat(h.bridge, h.name), sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<Combat> {
   const z: Zoom = { notches: 0 };
-  let c: Combat, stillOut: string | undefined;
+  let c: Combat, stillOut: string | undefined, keep = false;
   try {
     await h.closeMap();
     await h.closeGui();
     c = await zoomOut(h, await read(), read, sleep, z);
-  } finally { stillOut = await zoomBack(h, z, sleep); }
+    keep = !unarmed(c) && c.enemies.some(moves);
+  } finally {
+    if (keep) {
+      const key = h.bridge ?? h;
+      handedOn.set(key, z);
+      setTimeout(() => { if (handedOn.get(key) === z) { handedOn.delete(key); void zoomBack(h, z, sleep); } }, HAND_ON_MS);
+    } else stillOut = await zoomBack(h, z, sleep);
+  }
   if (stillOut) throw new Error(stillOut);
   return c;
 }
@@ -251,7 +264,8 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     }
     return why;
   };
-  const zoomed: Zoom = { notches: 0 };
+  const zoomed: Zoom = handedOn.get(h.bridge ?? h) ?? { notches: 0 };
+  handedOn.delete(h.bridge ?? h);
   let ended = 0;
   let blocked: string | undefined, sides = 0;
   let stall: { at: Pos; hp: number; since: number } | undefined;
@@ -272,9 +286,10 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
       const first = foesOf(c)[0];
       if (first) await hold(true, first.nearest);
       c = await zoomOut(h, c, look, sleep, zoomed, held, async (x) => {
-        if (!held) return;
+        const foe = foesOf(x)[0]; // also one that only now comes onto the screen
+        if (!held && !foe) return;
         aimed = undefined; // the zoom moved what is under the mouse
-        await hold(true, foesOf(x)[0]?.nearest);
+        await hold(true, foe?.nearest);
       });
       const end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
       let quiet: number | undefined, stuck = 0, from: Pos | undefined;

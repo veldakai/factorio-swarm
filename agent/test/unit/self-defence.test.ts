@@ -7,6 +7,9 @@ import type { Combat, Enemy } from '../../../rig/src/combat.ts';
 import type { FightResult } from '../../../rig/src/routines/fight.ts';
 import { rest } from '../../../rig/src/cancel.ts';
 import type { Hands, Tool } from '../../src/tools.ts';
+import { noteFoes } from '../../src/fight-tool.ts';
+import { seenEnemies } from '../../src/death.ts';
+import { Memory } from '../../../rig/src/memory.ts';
 
 const biter = (distance: number, count = 3): Enemy => ({ name: 'small-biter', kind: 'unit', count, nearest: { x: distance, y: 0 }, distance });
 const worm = (distance: number): Enemy => ({ name: 'small-worm-turret', kind: 'turret', count: 1, nearest: { x: distance, y: 0 }, distance });
@@ -18,7 +21,7 @@ function body(over: Partial<DefenceOptions> = {}) {
   const d = selfDefence({
     read: async () => st.c, hands: {}, now: () => st.t,
     fight: async () => { st.fights++; st.c = combat({ health: 200 }); return won; },
-    stepAway: async (to) => { st.steps.push(to); }, ...over,
+    stepAway: async (to) => { st.steps.push(to); return { ok: true }; }, ...over,
   });
   return { st, d, later: (ms = 1000) => { st.t += ms; } };
 }
@@ -150,14 +153,58 @@ test('hurt with nothing on the screen: one far look, and what it shows is fought
   assert.equal(b.st.steps.length, 0);
 });
 
-test('nothing even zoomed out (own fire, acid, anything unseen): one step of 8, a look each 10 s at most, no loop', async () => {
+test('nothing even zoomed out (own fire, acid, anything unseen): one step of 8, then it leaves the area, no third interruption', async () => {
   const b = unseenBody();
   for (let i = 0; i < 60; i++) { await b.d.defend(); b.later(); } // the first read has nothing to compare with
   assert.equal(b.st.fights, 0);
-  assert.equal(b.looks(), 6);
-  assert.deepEqual(b.st.steps, [{ x: -8, y: 0 }], 'once while the damage goes on');
-  assert.match(b.d.lines()!, /^Something you could not see hurt you at 0, 0: nothing to shoot even with the screen zoomed out, so you stepped 8 tiles away/);
+  assert.equal(b.looks(), 2);
+  assert.deepEqual(b.st.steps, [{ x: -8, y: 0 }, { x: 0, y: -30 }]);
+  const said = b.d.lines()!;
+  assert.match(said, /^Something you could not see hurt you at 0, 0: nothing to shoot even with the screen zoomed out, so you stepped 8 tiles away/);
+  assert.equal(said.match(/you left the area, away \(you know of no turret of yours\)/g)?.length, 1);
   b.stop();
   b.later(2000);
   for (let i = 0; i < 30; i++) { b.later(); assert.equal(await b.d.alarm(), false); }
+});
+
+test('a spawner on screen is not the attacker: no step and no claim of a hit; a worm that reaches is', async () => {
+  const nest: Enemy = { name: 'biter-spawner', kind: 'unit-spawner', count: 1, nearest: { x: 15, y: 0 }, distance: 15 };
+  assert.equal(attacker(combat({ enemies: [nest] }), true), undefined);
+  assert.equal(attacker(combat({ enemies: [nest, worm(20)] }), true)?.name, 'small-worm-turret');
+  assert.equal(attacker(combat({ enemies: [worm(26)] }), true), undefined, 'out of its reach');
+  const { st, d, later } = body();
+  st.c = combat({ enemies: [nest] }); await d.defend();
+  later(); st.c = combat({ health: 200, enemies: [nest] }); await d.defend();
+  assert.equal(st.steps.length, 0);
+  assert.equal(d.lines(), undefined);
+});
+
+test('a step that fails is not claimed', async () => {
+  let health = 250;
+  const { d, later } = body({ read: async () => combat({ health: health -= 5 }), farLook: async () => combat(), stepAway: async () => ({ ok: false, reason: 'blocked' }) });
+  await d.defend(); later(); await d.defend();
+  const said = d.lines()!;
+  assert.match(said, /a step away from there failed/);
+  assert.doesNotMatch(said, /you stepped/);
+});
+
+test('an unseen source that goes on: the second time the body leaves towards its nearest own turrets', async () => {
+  let health = 250;
+  const turrets = [{ x: 60, y: 0, loaded: true }];
+  const { st, d, later } = body({ read: async () => combat({ health: health -= 1.5, turrets }), farLook: async () => combat({ turrets }) });
+  for (let i = 0; i < 40; i++) { await d.defend(); later(); }
+  assert.deepEqual(st.steps, [{ x: -8, y: 0 }, { x: 30, y: 0 }]);
+  assert.match(d.lines()!, /you left the area, towards your turrets at 60, 0/);
+});
+
+test('a death in self-defence knows what its looks showed: the kinds, or acid', async () => {
+  const memory = new Memory();
+  const onLook = (c: Combat, acid: { x: number; y: number }[]) => noteFoes(memory, c, acid);
+  const acid = async () => ({ box: { x1: -20, y1: -10, x2: 20, y2: 10 }, nests: [], turrets: [], acid: [{ x: 1, y: 0 }] });
+  const { st, d, later } = body({ onLook, screen: acid });
+  st.c = combat({ tick: 60 }); await d.defend();
+  later(); st.c = combat({ tick: 120, health: 220 }); await d.defend();
+  assert.deepEqual(seenEnemies(memory, { x: 0, y: 0 }, 180)?.enemies, { 'acid puddle': 1 });
+  later(); st.c = combat({ tick: 240, enemies: [biter(5)] }); await d.defend();
+  assert.deepEqual(seenEnemies(memory, { x: 0, y: 0 }, 300)?.enemies, { 'small-biter': 3 });
 });

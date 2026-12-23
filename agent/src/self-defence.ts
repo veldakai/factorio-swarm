@@ -6,7 +6,7 @@ import { rest, stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { acidAt, cover, reaching, wayOut, wormText, type Worm } from '../../rig/src/danger.ts';
 import { fallBackText, isWorm, noteSeen, noteWorms } from '../../rig/src/refuge.ts';
 import type { Screen } from '../../rig/src/routines/clear-nest.ts';
-import { retreatPoint, unarmed, type FightResult } from '../../rig/src/routines/fight.ts';
+import { unarmed, type FightResult } from '../../rig/src/routines/fight.ts';
 
 /** An enemy that moves and is this near is an attack, bitten or not. */
 export const NEAR_TILES = 12;
@@ -18,13 +18,13 @@ const PAUSE_MS = 5000;
 export const LEASH_TILES = 20;
 /** Without a loaded gun nothing can be done here: the model hears it at most this often. */
 const UNARMED_MS = 30_000;
-/** A nest that hurts is not fought with a pistol: this far away from it (a worm: out of its reach). */
-const NEST_STEP = 20;
 /** Health lost this recently with nothing on the screen: what hurts may be just off it (a spitter reaches 13 tiles). */
 const UNSEEN_MS = 2000;
 export const LOOK_EVERY_MS = 10_000;
-/** With nothing to see even zoomed out, the body steps this far from the spot, once while the damage goes on. */
+/** With nothing to see even zoomed out, the body steps this far from the spot; a second time while the damage goes on it
+ *  leaves the area, at most LEAVE_TILES towards own turrets, and is not interrupted for it again. */
 export const UNSEEN_STEP = 8;
+export const LEAVE_TILES = 30;
 const SIDES = [{ x: -1, y: 0 }, { x: 0, y: -1 }, { x: 1, y: 0 }, { x: 0, y: 1 }];
 export const LOW_MAGAZINES = 5;
 /** In peace the model hears that ammunition is low this often. */
@@ -66,16 +66,19 @@ export type DefenceOptions = {
   rearm?: (signal: AbortSignal) => Promise<string | undefined>;
   /** For the trace. */
   onFight?: (attributes: Record<string, string | number | boolean>) => void;
+  /** What the defence's own looks showed, and the acid: for what is told of a death. */
+  onLook?: (c: Combat, acid: Pos[]) => void;
 };
 
 const moves = (e: Enemy) => e.kind !== 'turret' && e.kind !== 'unit-spawner';
 const at = (p: Pos) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
-/** What attacks this body: the nearest enemy that moves within NEAR_TILES, or, when health is falling, whatever enemy is nearest. */
+/** What attacks this body: the nearest enemy that moves within NEAR_TILES, or, when health is falling, the nearest that moves or
+ *  else a worm that reaches the body. A spawner never is: it does not hit from afar. */
 export function attacker(c: Combat, hurt: boolean): Enemy | undefined {
   if (c.health === null) return undefined;
   const mover = c.enemies.find(moves);
   if (mover && (hurt || mover.distance <= NEAR_TILES)) return mover;
-  return hurt ? c.enemies[0] : undefined;
+  return hurt ? c.enemies.find((e) => isWorm(e) && !!reaching(c.position, [{ ...e.nearest, name: e.name }])) : undefined;
 }
 
 export function selfDefence(o: DefenceOptions): Defence {
@@ -85,9 +88,12 @@ export function selfDefence(o: DefenceOptions): Defence {
   /** Where to step when acid or a worm hurts and nothing is there to shoot. */
   let out: { to: Pos; worm?: Worm } | undefined;
   const own = {};
-  let lostAt = -Infinity, lossAt = -Infinity, lookedAt = -Infinity, stepped = false, steps = 0;
+  let lostAt = -Infinity, lossAt = -Infinity, lookedAt = -Infinity, fruitless = 0, steps = 0;
   /** Hurt a moment ago, nothing on the screen, and no far look for a while. */
-  const unseen = () => !!o.farLook && !out && last?.health != null && !last.enemies.length && now() - lostAt <= UNSEEN_MS && now() - lookedAt >= LOOK_EVERY_MS;
+  const unseen = () => !!o.farLook && !out && fruitless < 2 && last?.health != null && !attacker(last, true) && now() - lostAt <= UNSEEN_MS && now() - lookedAt >= LOOK_EVERY_MS;
+  /** True only when the body got there. */
+  const step = async (to: Pos): Promise<boolean> =>
+    ((await stoppable(() => o.stepAway(to), { hands: o.hands, limitMs: 10_000 })).value as { ok?: boolean } | undefined)?.ok === true;
   const look = async () => {
     if (now() - readAt < ASK_EVERY_MS) return;
     readAt = now();
@@ -95,14 +101,16 @@ export function selfDefence(o: DefenceOptions): Defence {
     hurt = c?.health != null && last?.health != null && c.health < last.health - 1;
     last = c ?? last;
     if (hurt) {
-      if (now() - lossAt > LOOK_EVERY_MS) stepped = false; // it had stopped: this is something new
+      if (now() - lossAt > LOOK_EVERY_MS) fruitless = 0; // it had stopped: this is something new
       lostAt = lossAt = now();
     }
     out = undefined;
+    if (c) o.onLook?.(c, []);
     if (o.screen && c && hurt && !attacker(c, hurt)) {
       const s = await o.screen().catch(() => undefined);
       if (s) {
         const memo = o.owner?.() ?? own, worms = noteWorms(memo, s.nests.filter((n) => n.worm), s.box), worm = reaching(c.position, worms), from = worm ?? acidAt(c.position, s.acid);
+        if (from) o.onLook?.(worm ? { ...c, enemies: [{ name: worm.name ?? 'worm', kind: 'turret', count: 1, nearest: worm, distance: Math.hypot(worm.x - c.position.x, worm.y - c.position.y) }] } : c, s.acid);
         if (from) out = { to: wayOut(c, from, worm, cover(noteSeen(memo, c), c.position, worms)), ...(worm ? { worm } : {}) };
       }
     }
@@ -123,9 +131,9 @@ export function selfDefence(o: DefenceOptions): Defence {
       const { to, worm } = out;
       busy = true;
       try {
-        await stoppable(() => o.stepAway(to), { hands: o.hands, limitMs: 10_000 });
-        said.push(`You were being hurt where you stood and stepped out of it (done for you). ${worm ? wormText(worm) : 'Acid lies there.'}`);
-        o.onFight?.({ ok: true, reason: 'left a worm or acid', enemy: worm?.name ?? 'acid' });
+        const ok = await step(to);
+        said.push(`You were being hurt where you stood and ${ok ? 'stepped out of it (done for you)' : 'the step out of it failed'}. ${worm ? wormText(worm) : 'Acid lies there.'}`);
+        o.onFight?.({ ok, reason: ok ? 'left a worm or acid' : 'could not leave a worm or acid', enemy: worm?.name ?? 'acid' });
       } finally { busy = false; readAt = -Infinity; last = undefined; hurt = false; out = undefined; lostAt = -Infinity; }
       return;
     }
@@ -135,16 +143,27 @@ export function selfDefence(o: DefenceOptions): Defence {
       try {
         const spot = last!.position, far = await stoppable(() => o.farLook!(), { hands: o.hands, limitMs: 10_000 });
         const failed = far.value ? undefined : (far.error as Error | undefined)?.message ?? 'it did not settle';
-        if (far.value && attacker(far.value, true)) { last = far.value; hurt = true; }
+        if (far.value) o.onLook?.(far.value, []);
+        if (far.value && attacker(far.value, true)) { last = far.value; hurt = true; fruitless = 0; }
         else {
-          const step = !stepped, side = SIDES[steps % SIDES.length]!;
-          if (step) {
-            stepped = true; steps++;
-            await stoppable(() => o.stepAway({ x: spot.x + side.x * UNSEEN_STEP, y: spot.y + side.y * UNSEEN_STEP }), { hands: o.hands, limitMs: 10_000 });
+          const why = failed ? `the look with the screen zoomed out failed (${failed})` : 'nothing to shoot even with the screen zoomed out';
+          let ok: boolean, what: string;
+          if (++fruitless === 1) {
+            const side = SIDES[steps++ % SIDES.length]!;
+            ok = await step({ x: spot.x + side.x * UNSEEN_STEP, y: spot.y + side.y * UNSEEN_STEP });
+            what = ok ? `, so you stepped ${UNSEEN_STEP} tiles away (done for you)` : ', and a step away from there failed';
+          } else {
+            const turret = [...noteSeen(o.owner?.() ?? own, last!).turrets.values()]
+              .map((t) => ({ t, d: Math.hypot(t.x - spot.x, t.y - spot.y) })).filter((x) => x.d > UNSEEN_STEP).sort((a, b) => a.d - b.d)[0];
+            const side = SIDES[steps++ % SIDES.length]!, far = turret ? Math.min(1, LEAVE_TILES / turret.d) : 0;
+            const to = turret ? { x: spot.x + (turret.t.x - spot.x) * far, y: spot.y + (turret.t.y - spot.y) * far } : { x: spot.x + side.x * LEAVE_TILES, y: spot.y + side.y * LEAVE_TILES };
+            ok = await step(to);
+            const where = turret ? `towards your turrets at ${at(turret.t)}` : 'away (you know of no turret of yours)';
+            what = `. It goes on, so ${ok ? `you left the area, ${where} (done for you)` : `leave the area: the walk ${where} failed`}. You will not be stopped for it again while it lasts`;
           }
-          said.push(`Something you could not see hurt you at ${at(spot)}: ${failed ? `the look with the screen zoomed out failed (${failed})` : 'nothing to shoot even with the screen zoomed out'}${step ? `, so you stepped ${UNSEEN_STEP} tiles away (done for you)` : ''}.`);
-          o.onFight?.({ ok: !failed, reason: failed ?? (step ? 'unseen damage: stepped away' : 'unseen damage: nothing seen'), enemy: 'unseen' });
-          readAt = -Infinity; last = undefined; hurt = false; lostAt = -Infinity;
+          said.push(`Something you could not see hurt you at ${at(spot)}: ${why}${what}.`);
+          o.onFight?.({ ok: !failed && ok, reason: failed ?? (fruitless === 1 ? (ok ? 'unseen damage: stepped away' : 'unseen damage: step failed') : (ok ? 'unseen damage: left the area' : 'unseen damage: could not leave')), enemy: 'unseen' });
+          readAt = -Infinity; last = undefined; hurt = false; lostAt = -Infinity; lossAt = now();
           return;
         }
       } finally { busy = false; }
@@ -167,15 +186,11 @@ export function selfDefence(o: DefenceOptions): Defence {
         o.onFight?.({ ok: false, reason: why, enemy: foe.name });
         return;
       }
-      if (!moves(foe)) {
-        let to = retreatPoint(c.position, foe.nearest, [], NEST_STEP);
-        if (isWorm(foe)) { // out of its reach, behind own turrets if there are some
-          const memo = o.owner?.() ?? own, shot = { ...foe.nearest, name: foe.name }, worms = noteWorms(memo, [shot]);
-          to = wayOut(c, shot, shot, cover(noteSeen(memo, c), c.position, worms));
-        }
-        await stoppable(() => o.stepAway(to), { hands: o.hands, limitMs: 10_000 });
-        said.push(`A ${foe.name} at ${at(foe.nearest)} hit you: you stepped away from it (done for you). ${/worm/.test(foe.name) ? wormText({ ...foe.nearest, name: foe.name }) : 'Keep more than 30 tiles from it.'}`);
-        o.onFight?.({ ok: true, reason: 'stepped away', enemy: foe.name });
+      if (!moves(foe)) { // a worm: out of its reach, behind own turrets if there are some
+        const memo = o.owner?.() ?? own, shot = { ...foe.nearest, name: foe.name }, worms = noteWorms(memo, [shot]);
+        const ok = await step(wayOut(c, shot, shot, cover(noteSeen(memo, c), c.position, worms)));
+        said.push(`A ${foe.name} at ${at(foe.nearest)} hit you: ${ok ? 'you stepped away from it (done for you)' : 'the step away from it failed'}. ${wormText(shot)}`);
+        o.onFight?.({ ok, reason: ok ? 'stepped away' : 'could not step away', enemy: foe.name });
         return;
       }
       const f = await stoppable((signal) => o.fight(foe.nearest, FIGHT_SECONDS, signal), { hands: o.hands, limitMs: (FIGHT_SECONDS + 15) * 1000 });

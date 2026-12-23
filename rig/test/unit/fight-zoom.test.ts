@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Combat } from '../../src/combat.ts';
-import { farLook, fight, FIGHT_SEE, STILL_LOSING_MS, type FightHands } from '../../src/routines/fight.ts';
+import { farLook, fight, FIGHT_SEE, HAND_ON_MS, STILL_LOSING_MS, type FightHands } from '../../src/routines/fight.ts';
 
 /** A screen 7.5 tiles up and down at notch 0, 1.1 times more per notch out; an enemy 11.5 tiles north until shot. */
 function world(o: { health?: (t: number) => number; stuck?: boolean; fail?: () => boolean; dist?: number } = {}) {
@@ -40,7 +40,8 @@ test('zooms out until 16 tiles up and down are seen, sees the enemy at 11.5, and
   const r = await w.run();
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.enemies_seen['small-spitter'], 1);
-  assert.ok(7.5 * 1.1 ** Math.max(...w.seenAt) >= FIGHT_SEE);
+  assert.equal(w.wheels.filter((n) => n < 0).length, 8); // the enemy dies mid zoom now, the zoom still goes all the way
+  assert.ok(7.5 * 1.1 ** 8 >= FIGHT_SEE);
   assert.equal(w.notch(), 0);
   assert.equal(w.wheels.at(-1), 8);
 });
@@ -62,10 +63,20 @@ test('the first read after a wheel step fails: the step is undone all the same',
   assert.equal(w.notch(), 0);
 });
 
-test('a far look sees what is off the screen and puts the zoom back', async () => {
+test('a far look that finds a foe leaves the zoom to the fight that follows: one zoom out, one back', async () => {
   const w = world();
   const c = await farLook(w.hands, w.read, async () => {});
   assert.equal(c.enemies[0]?.distance, 11.5);
+  assert.ok(w.notch() > 0);
+  await w.run();
+  assert.equal(w.notch(), 0);
+  assert.deepEqual(w.wheels, [...Array(8).fill(-1), 8]);
+});
+
+test('a far look that no fight follows puts the zoom back by itself', async () => {
+  const w = world();
+  await farLook(w.hands, w.read, async () => {});
+  await new Promise((r) => setTimeout(r, HAND_ON_MS + 100));
   assert.equal(w.notch(), 0);
   assert.ok(!w.events.includes('down'));
 });
@@ -96,4 +107,11 @@ test('health lost within the last 2 s: not ok; longer ago: ok', async () => {
   assert.match(late.reason, /health is still dropping/);
   const early = await at(STILL_LOSING_MS + 250);
   assert.equal(early.ok, true, early.reason);
+});
+
+test('a foe that comes into view in the middle of the zoom is shot before the zoom ends', async () => {
+  const w = world(); // 11.5 north: seen after the fifth notch of eight
+  await w.run();
+  const down = w.events.indexOf('down');
+  assert.equal(w.events.slice(0, down).filter((e) => e === 'wheel').length, 5, w.events.join(' '));
 });

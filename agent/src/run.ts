@@ -18,7 +18,7 @@ import { OPERATOR_PROMPT } from './prompt.ts';
 import { composeSystem, listPlaybooks, loadPlaybook, playbookId, PLAYBOOKS_DIR } from './playbooks.ts';
 import { makeDeathWatch, type DeathHands } from './death.ts';
 import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './tools.ts';
-import { attackWatch, NEW_ALERT_TICKS, standingOf } from './fight-tool.ts';
+import { attackWatch, NEW_ALERT_TICKS, noteFoes, standingOf } from './fight-tool.ts';
 import { lossTracker } from './losses.ts';
 import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
@@ -211,12 +211,13 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     fightReadAt = Date.now(); notedAt = -Infinity;
     void read().then((c) => note(c, true)).catch(() => undefined);
   } : undefined;
+  const onLook = (c: Combat, acid: { x: number; y: number }[]) => noteFoes(conn.memory, c, acid); // for what is told of a death
   const defence = combat && conn.memory ? selfDefence({
-    read: combat, hands: { get stopSignal() { return (hands as StopHands).stopSignal; }, releaseAll: () => (hands as StopHands).releaseAll?.() ?? Promise.resolve(), neutral: (ms) => (hands as StopHands).neutral?.(ms) ?? Promise.resolve({ ok: true, open: [] }) },
+    onLook, read: combat, hands: { get stopSignal() { return (hands as StopHands).stopSignal; }, releaseAll: () => (hands as StopHands).releaseAll?.() ?? Promise.resolve(), neutral: (ms) => (hands as StopHands).neutral?.(ms) ?? Promise.resolve({ ok: true, open: [] }) },
     fight: async (target, maxSeconds, signal) => {
       duringFight?.();
       const beat = duringFight && setInterval(duringFight, NOTE_POSITION_MS);
-      try { return await coded(() => fight(powerHands(hands) as unknown as FightHands, { target, maxSeconds, signal, leash: LEASH_TILES })); }
+      try { return await coded(() => fight(powerHands(hands) as unknown as FightHands, { target, maxSeconds, signal, leash: LEASH_TILES, onLook })); }
       finally { clearInterval(beat); }
     },
     stepAway: (to) => coded(() => flightStep(hands)(to)),

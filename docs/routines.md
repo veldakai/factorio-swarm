@@ -581,9 +581,13 @@ within 9 tiles and goes 8 tiles toward a further one (`rig/src/routines/aim.ts`)
 | Time over, out of ammunition, chat, death | ends, ok false with the reason; a lone small enemy within 20 tiles is named as not hit |
 
 **Hurt from off the screen** (self-defence, `agent/src/self-defence.ts`; the screen there is at the
-usual zoom, about 10 tiles up and down). Health fell in the last 2 s and no enemy is on the
-screen: one look zoomed out as in a fight, zoom put back, and what it shows is fought. With nothing
-there either, one step of 8 tiles while the damage goes on; a look at most every 10 s.
+usual zoom, about 10 tiles up and down). Health fell in the last 2 s and nothing on the screen can
+have done it (only what moves, or a worm that reaches the body, counts; a spawner does not): one look
+zoomed out as in a fight. What moves there is fought at once, at that zoom; else the zoom goes back.
+With nothing to fight, one step of 8 tiles. A second time while the damage goes on, it leaves the
+area (at most 30 tiles, towards the nearest own turrets it knows), says so once and is not
+interrupted for it again. A look at most every 10 s. A step is reported only when it was walked.
+What these looks show (enemies, acid) is remembered for the death notice.
 
 **Crowds.** Within 20 tiles, more than about 15 small biters for a submachine gun, or 8 for a
 pistol, are too many for one player (`rig/src/refuge.ts`; bigger enemies count for more).
