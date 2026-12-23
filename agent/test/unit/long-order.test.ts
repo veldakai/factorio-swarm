@@ -108,7 +108,7 @@ test('the driver puts the whole order in the task of its agent, and only the nex
   const task = prompts.find((p) => /Your task now is this order/.test(p) && p.includes('Move the iron'))!;
   assert.ok(task.includes(JSON.stringify('p1: NOW kit: ' + JOB)), task);
   assert.equal(task.split('plates must arrive').length, 2, 'once');
-  assert.match(task, /work every line; report done only when each line is done, else say which line is open\./);
+  assert.match(task, /work every line; report done only when each line is done, else call finish_task with status blocked and name the open line\./);
   const above = prompts.filter((p) => /FIRST job/.test(p) && !/Your task now/.test(p));
   for (const p of above) assert.ok(!(p.includes('plates must arrive') && p.includes('second detail')), 'one whole order at most');
 }));
