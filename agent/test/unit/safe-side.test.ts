@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Memory } from '../../../rig/src/memory.ts';
-import { fromSafeSide, noteAttackSide, OWN_MAGAZINES } from '../../src/safe-side.ts';
+import { fromSafeSide, JUST_FILLED_MS, noteAttackSide, OWN_MAGAZINES } from '../../src/safe-side.ts';
 import type { Hands, Tool } from '../../src/tools.ts';
 
 type P = { x: number; y: number };
@@ -184,12 +184,12 @@ test('newer attacks count more, old ones expire, a repeated one is refreshed', a
   see(eight, column(-285, 8));
   t.mock.timers.tick(8 * 60_000);
   see(eight, EAST);
-  assert.ok((await stands(eight))!.x > -248, 'one fresh reading does not turn over eight of 8 min ago');
+  assert.ok((await stands(eight))!.x < -248, 'one reading just made decides alone over eight of 8 min ago');
   const three = setup();
   see(three, column(-285, 3));
   t.mock.timers.tick(30 * 60_000);
   see(three, EAST);
-  assert.ok(!((await stands(three))?.x! < -248), 'nor three of 30 min ago');
+  assert.ok((await stands(three))!.x < -248, 'and over three of 30 min ago');
   const both = setup();
   see(both, EAST);
   t.mock.timers.tick(60_000);
@@ -207,4 +207,64 @@ test('newer attacks count more, old ones expire, a repeated one is refreshed', a
   see(old, EAST);
   t.mock.timers.tick(40 * 60_000 + 1);
   assert.equal(await stands(old), undefined, 'forgotten after 40 min');
+});
+
+test('readings up to a minute old decide the side alone, alarms too; a moment older they are weighed with the rest', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const see = (w: ReturnType<typeof world>, foes: P[], alarms: P[] = []) => noteAttackSide(w.hands.looks.memory, { tick: 100, enemies: foes.map((p) => ({ name: 'small-biter', kind: 'unit', count: 1, nearest: p, distance: 30 })), alerts: alarms.map((p) => ({ ...p, type: 'entity_destroyed' as const, name: 'wall', tick: 100 })) });
+  const west = Array.from({ length: 8 }, (_, k) => ({ x: -285, y: 92 + 4 * k }));
+  const after = async (ms: number, foes: P[], alarms: P[] = []) => {
+    const w = world({ turrets: LIVE.slice(4, 8), foes: [], at: { x: -248, y: 80 } });
+    see(w, west);
+    t.mock.timers.tick(8 * 60_000);
+    see(w, foes, alarms);
+    t.mock.timers.tick(ms);
+    await w.tool('repair_area').run(w.hands, { x: -248, y: 108 }, undefined as never);
+    return w.walks.at(-1)!.x;
+  };
+  assert.ok(await after(60_000, EAST) < -248, 'at one minute it still decides');
+  assert.ok(await after(60_001, EAST) > -248, 'just over a minute: the eight older ones weigh more');
+  assert.ok(await after(0, [], EAST) < -248, 'an alarm just raised beats older enemies');
+});
+
+test('enemies stay 35 tiles off: the same call again goes on with the turrets not filled, for a while', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  let w!: ReturnType<typeof live>;
+  let calls = 0; // tool calls made before this call of the agent
+  w = live({ bag: 200, close: () => (w.ran.length > calls ? 1 : 0) });
+  const spots = () => w.stood.slice(calls).flatMap((s) => s.spots.map((p) => `${p.x},${p.y}`));
+  const done = new Set<string>();
+  let last!: { note?: string };
+  for (let n = 0; n < 11 && done.size < 11; n++) {
+    calls = w.ran.length;
+    last = await w.run() as { note?: string };
+    assert.ok(spots().length > 0 && spots().every((s) => !done.has(s)), `refilled: ${spots()} of ${[...done]}`);
+    for (const s of spots()) done.add(s);
+  }
+  assert.equal(done.size, 11);
+  assert.doesNotMatch(String(last.note), /not filled/);
+  const again = async () => { calls = w.ran.length; return (await w.run() as { requested?: number }).requested; };
+  assert.equal(await again(), 110, 'all done: the next call starts over');
+  const rest = 110 - 10 * spots().length;
+  t.mock.timers.tick(JUST_FILLED_MS);
+  assert.equal(await again(), rest, 'left out up to JUST_FILLED_MS');
+  t.mock.timers.tick(JUST_FILLED_MS + 1);
+  assert.equal(await again(), 110, 'then forgotten');
+});
+
+test('every turret not filled is named: a failed one, a refused call, and one the spare magazines did not reach', async () => {
+  const w = live({ bag: 200 });
+  const failing = fromSafeSide({ name: 'insert_into', async run(_h: Hands, i: Record<string, unknown>) {
+    const spots = [`${i.x},${i.y}`, ...(i.also as string[])].map((s) => ({ x: Number(s.split(',')[0]), y: Number(s.split(',')[1]) }));
+    if (spots.some((p) => p.x === -251)) return { ok: false, reason: 'out of reach' };
+    return { ok: true, moved: 10, turrets: spots.map((p, k) => ({ ...p, moved: k ? 0 : 10 })) };
+  } } as unknown as Tool);
+  const r = await failing.run(w.hands, { name: 'gun-turret', ...LIVE[0]!, item: 'firearm-magazine', count: 10, also: LIVE.slice(1).map((p) => `${p.x},${p.y}`) }, undefined as never) as unknown as { note: string; turrets: { x: number; y: number; moved: number }[] };
+  const got = r.turrets.filter((p) => p.moved > 0);
+  const named = /not filled: ([^a-z]*)$/.exec(r.note)![1]!.split('; ');
+  assert.deepEqual([...named].sort(), LIVE.filter((p) => !got.some((g) => g.x === p.x && g.y === p.y)).map((p) => `${p.x},${p.y}`).sort());
+
+  const short = live({ bag: 21 });
+  const s = await short.run() as { note: string };
+  assert.equal(/not filled: ([^a-z]*);/.exec(s.note)![1]!.split('; ').length, 10, s.note);
 });

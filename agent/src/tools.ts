@@ -2218,6 +2218,8 @@ export const lookShore: Tool = {
   },
 };
 
+const plainRepair = () => repairTool; // the module's tool, which defaultTools shadows
+
 const ONLY_LOOKS = /^(look_|open_|close_|glance$|read_opened$|gap_report$|finish_task$|wait_until$|chat$)/;
 
 /** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
@@ -2239,11 +2241,13 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   const waitEnds = opts.answered ? async () => !!(await opts.interrupted?.()) || await opts.answered!() : opts.interrupted;
   // Every tool that does more than look tells the waiter: a wait after it starts short again (filler.ts).
   const told = (t: Tool): Tool => (!opts.waiter?.acted || ONLY_LOOKS.test(t.name) ? t : { ...t, run: (h, i, ctx) => { opts.waiter!.acted!(); return t.run(h, i, ctx); } });
+  // Shadows the module's tool, so the list below needs no wrapper on its own line (that line is shared with other items).
+  const repairTool = fromSafeSide(plainRepair());
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(fromSafeSide(buildGhostsTool(buildPlanTool(opts.interrupted)))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(fromSafeSide(insertInto), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds), finishTask,
-    lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, fromSafeSide(repairTool), rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)),
+    lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)),
   ].map(nearTarget).map(told));
 }
