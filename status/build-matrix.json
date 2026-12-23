@@ -254,9 +254,9 @@
         {
           "id": "nest-crowd",
           "title": "A nest with a crowd around it is thinned before the assault",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
-          "note": "fix: max_seconds retreat fights from cover first; tests for empty-turret filter and magazine guards"
+          "note": "review: clear_nest time-over cover and guard tests, landed bd83af4"
         },
         {
           "id": "attack-call-size",
@@ -268,35 +268,35 @@
         {
           "id": "defence-worms",
           "title": "Self defence leaves worm range and falls back when hurt",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "review of bf0adba before loading main"
         },
         {
           "id": "assault-losses",
           "title": "Turrets of an assault are not rebuilt as base losses",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "review of 17439b9: drills beside a lost turret anchor it; picked-up turret spots are forgotten"
         },
         {
           "id": "research-never-idle",
           "title": "Labs never stand still for want of research",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "review of e4fa744..eff1286 before loading main"
         },
         {
           "id": "science-bottleneck",
           "title": "The team sees what holds science back and works on that",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "name a missing lab pack only when certain"
         },
         {
           "id": "nest-limit",
           "title": "clear_nest takes four or five worms when there are few spawners",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "landed 75e34ee; 3 of 3 live runs cleared"
         },
@@ -305,14 +305,14 @@
           "title": "An agent lays a long pipeline and joins oil machines with it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "checking route_pipe before loading into the running game"
+          "note": "closing route_pipe review findings: foreign fluids on resume, half-line pickup, uncharted, partial text, walkable gaps"
         },
         {
           "id": "belt-users-warning",
           "title": "An agent hears who lives on a belt before it cuts or turns it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing belt-users-warning d1fae3f..51cf156"
+          "note": "fixing warning review findings: override key, per-run join, splitter tiles, lay_belt"
         }
       ]
     },
@@ -421,7 +421,7 @@
         {
           "id": "turret-loading",
           "title": "A turret is loaded in one click",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "reviewing turret-loading fixes before load"
         }

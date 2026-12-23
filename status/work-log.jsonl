@@ -767,3 +767,13 @@
 {"at":"2026-12-23T00:06:22.097Z","item":"nest-crowd","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix: max_seconds retreat fights from cover first; tests for empty-turret filter and magazine guards"}
 {"at":"2026-12-23T00:08:11.226Z","item":"belt-users-warning","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed, awaiting review"}
 {"at":"2026-12-23T00:08:25.419Z","item":"belt-users-warning","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing belt-users-warning d1fae3f..51cf156"}
+{"at":"2026-12-23T00:12:24.346Z","item":"nest-crowd","phase":"review","agent":"work-reviewer","note":"review: clear_nest time-over cover and guard tests, landed bd83af4"}
+{"at":"2026-12-23T00:13:13.282Z","item":"nest-crowd","phase":"accepted"}
+{"at":"2026-12-23T00:13:13.456Z","item":"route-pipe","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"closing route_pipe review findings: foreign fluids on resume, half-line pickup, uncharted, partial text, walkable gaps"}
+{"at":"2026-12-23T00:13:13.463Z","item":"defence-worms","phase":"accepted"}
+{"at":"2026-12-23T00:13:13.641Z","item":"turret-loading","phase":"accepted"}
+{"at":"2026-12-23T00:13:13.812Z","item":"assault-losses","phase":"accepted"}
+{"at":"2026-12-23T00:13:13.993Z","item":"research-never-idle","phase":"accepted"}
+{"at":"2026-12-23T00:13:14.174Z","item":"science-bottleneck","phase":"accepted"}
+{"at":"2026-12-23T00:13:14.353Z","item":"nest-limit","phase":"accepted"}
+{"at":"2026-12-23T00:13:25.376Z","item":"belt-users-warning","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing warning review findings: override key, per-run join, splitter tiles, lay_belt"}
