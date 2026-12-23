@@ -467,6 +467,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "committed, landing now"
+        },
+        {
+          "id": "board-fits",
+          "title": "The board can always be read and keeps the plans of the lead",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "board_list always fits, long tool results cut, more human plans"
         }
       ]
     },

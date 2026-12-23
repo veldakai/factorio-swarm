@@ -923,3 +923,4 @@
 {"at":"2026-12-23T03:20:47.636Z","item":"map-far","phase":"build","agent":"rig-developer","model":"claude-sonnet-5-6","note":"committed; landing runs checks"}
 {"at":"2026-12-23T03:24:12.798Z","item":"loss-taken","phase":"review","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"committed, landing now"}
 {"at":"2026-12-23T03:25:57.540Z","item":"walk-detour","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fix review findings: gaps, search CPU, budget, clear-nest, fog nests"}
+{"at":"2026-12-23T03:26:45.069Z","item":"board-fits","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"board_list always fits, long tool results cut, more human plans"}
