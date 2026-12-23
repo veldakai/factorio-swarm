@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Board, FURNACE_WORKED_TICKS, type AttackVerdict } from '../../src/board.ts';
+import { ATTACK_TTL_MS, Board, FURNACE_WORKED_TICKS, WORKS_MAX, WORKS_TTL_MS, type AttackVerdict } from '../../src/board.ts';
 import { stockOf, Stocks } from '../../src/stocks.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 
@@ -91,4 +91,40 @@ test('a chest behind the agent is on the way only with a detour of at most 60 ti
   const s = new Stocks({ agent: 'a', memory: new Memory(), tick: async () => 0 });
   const pick = (x: number) => !!s.nearest([stockOf('iron-chest', { x, y: 0 }, [{ name: 'firearm-magazine', count: 100 }], 1)], ['firearm-magazine'], { x: 0, y: 0 }, { to: { x: 200, y: 0 }, attacks: [{ x: 200, y: 0 }] });
   assert.deepEqual([pick(-30), pick(-31)], [true, false]);
+});
+
+/** A board with a clock: kit reports what it remembers at a hit, then the attack is long forgotten. */
+async function later(f: (b: Board, call: () => Promise<AttackVerdict>, pass: (ms: number) => void) => Promise<void>) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'works-'));
+  let now = 1_000_000;
+  try {
+    const b = new Board(dir, { now: () => now });
+    await hit(b, e('gun-turret', -308, 265), [e('pumpjack', -300, 297)]);
+    now += ATTACK_TTL_MS;
+    await f(b, () => hit(b, e('gun-turret', -308, 265), [e('gun-turret', -308, 265)], TICK + 60_000), (ms) => { now += ms; });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('pumpjacks only an earlier report knew keep the place', () => later(async (_b, call) => assert.equal((await call()).call, true)));
+
+test('a remembered thing is dropped when taken down, destroyed or older than 6 hours', async () => {
+  await later(async (b, call) => { await b.noted('kit', 'touch', { act: 'mine', entity: 'pumpjack', x: -300, y: 297 }); assert.equal((await call()).nobody, 'bare'); });
+  await later(async (b, call, pass) => {
+    await hit(b, e('pumpjack', -300, 297), [], TICK + 60);
+    pass(ATTACK_TTL_MS);
+    assert.equal((await call()).nobody, 'bare');
+  });
+  await later(async (_b, call, pass) => { pass(WORKS_TTL_MS - ATTACK_TTL_MS); assert.equal((await call()).call, true); });
+  await later(async (_b, call, pass) => { pass(WORKS_TTL_MS - ATTACK_TTL_MS + 1); assert.equal((await call()).nobody, 'bare'); });
+});
+
+test('what is remembered stays a few kilobytes', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'works-'));
+  try {
+    const b = new Board(dir, { now: () => 1_000_000 });
+    for (let i = 0; i < 60; i++) await hit(b, e('transport-belt', i * 200, 0), Array.from({ length: 20 }, (_, k) => e('electric-mining-drill', i * 200 + k, 3)), TICK + i);
+    const { works } = JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8')) as { works: Record<string, number> };
+    assert.equal(Object.keys(works).length, WORKS_MAX);
+    assert.ok(JSON.stringify(works).length < 6000);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

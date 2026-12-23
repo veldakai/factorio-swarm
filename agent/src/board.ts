@@ -101,6 +101,11 @@ export const CORE_THINGS = 8;
 /** Kept per attack of what the agents remember standing there. */
 const MAX_STANDS = 200;
 export const TURRET_FRESH_MS = 10 * 60_000;
+/** Working things any agent reported, kept for later judging of the place: WORKS_PER_PLACE per square of WORKS_PLACE_TILES, WORKS_MAX in all. */
+export const WORKS_TTL_MS = 6 * 3600_000;
+export const WORKS_PLACE_TILES = 25;
+export const WORKS_PER_PLACE = 5;
+export const WORKS_MAX = 120;
 /** An agent farther than this is not the second: only a large attack (or an answer that failed) calls it. */
 export const FAR_TILES = 150;
 /** An agent with a NOW order and a loaded forward turret this near, looked at within SEEN_MS, holds those turrets. */
@@ -191,8 +196,20 @@ const HELP_RE = /\b(help|backup)\b/i;
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 /** The place in a "name@x,y". */
 const spotOf = (s: string): Pos => { const [x, y] = s.split('@')[1]!.split(',').map(Number); return { x: x!, y: y! }; };
+/** Renews what was just reported (a "name@x,y" each, with the ms), drops the old, and keeps the core kinds and the newest of each square. */
+function keepWorks(works: Record<string, number>, reported: string[], now: number): Record<string, number> {
+  for (const t of reported) if (productive(t.split('@')[0]!)) works[t] = now;
+  const places = new Map<string, number>(), core = (t: string) => Number(CORE.test(t.split('@')[0]!));
+  return Object.fromEntries(Object.entries(works).filter(([, at]) => now - at <= WORKS_TTL_MS).sort(([a, x], [b, y]) => core(b) - core(a) || y - x).filter(([t]) => {
+    const p = spotOf(t), key = `${Math.floor(p.x / WORKS_PLACE_TILES)},${Math.floor(p.y / WORKS_PLACE_TILES)}`, n = places.get(key) ?? 0;
+    places.set(key, n + 1);
+    return n < WORKS_PER_PLACE;
+  }).sort(([, x], [, y]) => y - x).slice(0, WORKS_MAX));
+}
+/** What was seen destroyed or was taken down stands there no more. */
+const dropWork = (works: Record<string, number> | undefined, at: Pos) => { for (const t of Object.keys(works ?? {})) if (near(spotOf(t), at) < 1) delete works![t]; };
 
-type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** Places already said to be written off; bare: nothing there works. */ writtenOff?: (Pos & { bare?: boolean })[]; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number }>; /** The last look at a pole's window and the open power alarm (upkeep.ts). */ power?: Record<string, PowerNet> };
+type State = { /** "name@x,y" of working things any agent reported: when last (ms, board clock). */ works?: Record<string, number>; where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** Places already said to be written off; bare: nothing there works. */ writtenOff?: (Pos & { bare?: boolean })[]; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number }>; /** The last look at a pole's window and the open power alarm (upkeep.ts). */ power?: Record<string, PowerNet> };
 export type StockBook = { list: Stock[]; hot: { x: number; y: number; at: number }[] };
 const MAX_ASSAULT = 300;
 /** until: the call that put it down has ended; kept that long for the alert of a turret lost in it. */
@@ -448,6 +465,10 @@ export class Board {
         const idle = /furnace/.test(p.name!) && !(p.worked !== undefined && (place.tick ?? 0) - p.worked <= FURNACE_WORKED_TICKS);
         return `${idle ? 'idle ' : ''}${p.name}@${Math.round(p.x)},${Math.round(p.y)}`;
       });
+      s.works = keepWorks(s.works ?? {}, stands, now);
+      if (kind === 'entity_destroyed') dropWork(s.works, place);
+      // what any agent saw standing round here judges the place along with this agent's memory
+      stands.push(...Object.keys(s.works).filter((t) => Math.min(near(spotOf(t), a!), near(spotOf(t), place)) <= LONE_TILES + TURRET_REACH_TILES));
       if (stands.length) a.stands = [...new Set([...(a.stands ?? []), ...stands])].sort((x, y) => Number(productive(y.split('@')[0]!)) - Number(productive(x.split('@')[0]!))).slice(0, MAX_STANDS);
       if (place.name === 'character') a.danger = true;
       let old = false; // an alert of the wave before a re-pick, still listed
@@ -1248,6 +1269,7 @@ export class Board {
       emit({ kind, agent, ...fields });
       const { act, entity, x, y } = fields;
       if (kind !== 'touch' || !REMOVING_ACTS.includes(String(act)) || typeof entity !== 'string' || typeof x !== 'number' || typeof y !== 'number') return;
+      dropWork(s.works, { x, y });
       s.removals = [...(s.removals ?? []), { by: agent, name: entity, x, y, at: this.now() }].slice(-MAX_REMOVALS);
       s.fuelFacts = s.fuelFacts?.filter((f) => f.name !== entity || Math.hypot(f.x - x, f.y - y) >= 0.5);
       if (entity === 'boiler') forgetBoilerLooks(s, [{ x, y }]);
