@@ -27,6 +27,7 @@ import type { PowerHands } from '../../rig/src/routines/power.ts';
 import type { PlanHands } from '../../rig/src/routines/build-plan.ts';
 import type { RouteHands } from '../../rig/src/routines/belt-route.ts';
 import type { SmelterHands } from '../../rig/src/routines/smelter.ts';
+import type { MineHands } from '../../rig/src/routines/mine.ts';
 import type { FeedHands } from '../../rig/src/routines/coal-feed.ts';
 
 /** What a teammate placed this recently is not taken down by another agent. */
@@ -422,6 +423,8 @@ export function powerHands(h: Hands): PowerHands { return bindAll(fullOf(h)) as 
 export function planHands(h: Hands): PlanHands { return bindAll(fullOf(h)) as PlanHands; }
 /** route_belt: as build_plan, plus the memory its paths are kept in. */
 export function routeHands(h: Hands): RouteHands { return bindAll(fullOf(h)) as unknown as RouteHands; }
+/** build_mine: as route_belt, plus the screen box its check reads in. */
+export function mineHands(h: Hands): MineHands { return bindAll(fullOf(h)) as unknown as MineHands; }
 /** build_smelter: as route_belt, plus the look at what stands around and the hover of the check. */
 export function smelterHands(h: Hands): SmelterHands { return bindAll(fullOf(h)) as unknown as SmelterHands; }
 /** build_coal_feed: as route_belt, plus the hover looks and the first coal by hand. */

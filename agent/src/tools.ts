@@ -25,6 +25,7 @@ import type { Player as GearPlayer } from '../../rig/src/player.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { layPipe, ROUTE_PIPE, PIPE_MAX_SECONDS, PIPE_MAX_RUN } from '../../rig/src/routines/pipe-route.ts';
+import { buildMine, MAX_DRILLS as MINE_MAX, MIN_DRILLS as MINE_MIN, MINE, MINE_SECONDS } from '../../rig/src/routines/mine.ts';
 import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
 import { ASSEMBLERS, ASSEMBLERS_SECONDS, buildAssemblers, MACHINES, MAX_LABS, MAX_MACHINES, type ClaimGround, type RowFlow, type RowSummary, type Source } from '../../rig/src/routines/assembler-row.ts';
 import { fixPower, FIX_POWER, FIX_POWER_SECONDS, type FixHands } from '../../rig/src/routines/fix-power.ts';
@@ -41,7 +42,7 @@ import { lookThreats } from './threats-tool.ts';
 import { lookByHand } from './by-hand-tool.ts';
 import { nestTool } from './nest-tool.ts';
 import { repairTool } from './repair.ts';
-import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands } from './hands-guard.ts';
+import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
 import { seenLying, SEEN_MS } from './seen-lying.ts';
 import { beltLine, beltStakes, lineText, stakesText, type BeltChange, type BeltLine } from '../../rig/src/belt-line.ts';
 import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts';
@@ -1060,6 +1061,49 @@ export const routePipeTool = (interrupted?: () => Promise<boolean>): Tool => cha
   },
 }, ['inventory', 'around', 'at']);
 
+/** The build_mine tool: electric drills along belts on an ore patch. */
+export const buildMineTool = (interrupted?: () => Promise<boolean>): Tool => changing({
+  name: 'build_mine',
+  description:
+    `Build a mine of ${MINE_MIN} to ${MINE_MAX} electric mining drills on an ore patch: belts across it with drills on both sides, small poles that power them, and one output belt (both lanes) to route_belt on from. ` +
+    'Give the ore, a point on the patch and the side the output leaves to. It takes the richest rows first, skips places that would also mine another ore, and keeps what stands already, so the same call completes a half-built mine. ' +
+    'Ask first with dry_run true: needs (all parts), missing (what your bag lacks: nothing is built then), output (the last belt tile and the way it runs) and ore_per_minute. ' +
+    'After building it walks past the drills and returns drills_by_status, wrong (each drill that does not work, where it drops, the nearest pole when it has no power) and output_lanes. ' +
+    'It does not connect power: join its poles to the electric network, then route_belt the output, then turrets.',
+  input_schema: schema({
+    ore: { type: 'string', description: 'Ore name, for example "iron-ore".' },
+    x: { type: 'number', description: 'World x of a point on the patch (its centroid).' }, y: { type: 'number', description: 'World y of it.' },
+    output_side: { ...direction, description: 'The side the output belt leaves to.' },
+    drills: bounded({ type: 'integer', description: 'How many drills.' }, MINE_MIN, MINE_MAX),
+    dry_run: { type: 'boolean', description: 'true: only plan and count, build nothing.' },
+  }),
+  routine: { name: MINE.name, version: MINE.version },
+  // The place is chosen after the look: the given point is judged here, every part again by the guarded hands.
+  effect: { cells: (i) => [{ x1: Number(i.x) - 10, y1: Number(i.y) - 10, x2: Number(i.x) + 10, y2: Number(i.y) + 10 }] },
+  deadlineSeconds: () => MINE_SECONDS + DEADLINE_MARGIN_SECONDS,
+  watch: chatOrDeath(interrupted),
+  async run(h, i, ctx) {
+    const off = await offTheDrawing(h, 'elsewhere');
+    if (off) return { ok: false, reason: off };
+    const r = await buildMine(mineHands(h), {
+      ore: i.ore as string, at: { x: i.x as number, y: i.y as number }, side: i.output_side as (typeof DIRS)[number], drills: i.drills as number, dryRun: i.dry_run === true, ...ctx,
+    });
+    const mem = h.looks.memory;
+    try {
+      const clock = { tick: (await h.self()).tick, wall: Date.now() };
+      for (const e of r.built) mem.remember('placed', `${e.name}@${e.x},${e.y}`, { name: e.name, position: { x: e.x, y: e.y } }, clock);
+    } catch { /* they stand; the note is only a memory */ }
+    const some = (o: Record<string, number>) => Object.keys(o).length > 0;
+    return {
+      ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}),
+      ...(r.output ? { output: { tile: pos1(r.output.position), runs: r.output.direction }, drills: r.drills, belts: r.trunks, ore_per_minute: r.orePerMinute } : {}),
+      ...(some(r.needs) ? { needs: r.needs } : {}), ...(some(r.missing) ? { missing: r.missing } : {}), placed: r.placed, already_there: r.already, ...failedOut(r.failed),
+      ...(r.check ? { drills_by_status: r.check.status, ...(r.check.wrong.length ? { wrong: r.check.wrong.slice(0, 8), wrong_total: r.check.wrong.length } : {}), ...(r.check.output ? { output_lanes: r.check.output } : {}) } : {}),
+      ...(r.notes.length ? { notes: r.notes } : {}), ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next ? { next: r.next } : {}), seconds: r.seconds,
+    } as ToolResult;
+  },
+}, ['inventory', 'around', 'at']);
+
 /** The build_smelter tool: a furnace column that feeds itself. */
 export const buildSmelterTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'build_smelter',
@@ -2027,7 +2071,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   const told = (t: Tool): Tool => (!opts.waiter?.acted || ONLY_LOOKS.test(t.name) ? t : { ...t, run: (h, i, ctx) => { opts.waiter!.acted!(); return t.run(h, i, ctx); } });
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, opts.interrupted), finishTask,
     lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool,

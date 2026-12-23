@@ -293,7 +293,7 @@ for i, p in ipairs(A.list) do
   out[i] = o
 end
 return helpers.table_to_json(out)`;
-export async function lanesAt(h: SmelterHands, list: Pos[]): Promise<Lanes[]> {
+export async function lanesAt(h: Pick<SmelterHands, 'bridge' | 'name'>, list: Pos[]): Promise<Lanes[]> {
   const r = await query(h.bridge, LANES, { player: h.name, list });
   return list.map((_, i) => ({ left: r[i]?.left ?? [], right: r[i]?.right ?? [] }));
 }

@@ -14,6 +14,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `route_belt` | 4 | working; unit and live tests pass (see below) |
 | `route_pipe` | 1 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
+| `build_mine` | 1 | unit tested; one live run (see below) |
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
@@ -297,6 +298,25 @@ Measured (Factorio 2.1.25, background client): 144 tiles from a pumpjack to a re
 and 28 pipe-to-ground (215 iron plates): 55 s, plan 1.3 s. Crude arrived and the refinery made petroleum gas.
 
 Not handled: pumps (very long lines), teeing onto a standing pipe.
+
+## build_mine
+
+`buildMine(hands, {ore, at, side, drills})` (`rig/src/routines/mine.ts`, tool `build_mine`) builds 4 to 60 electric mining drills on an
+ore patch, with one output belt.
+
+| Part | How |
+|---|---|
+| Trunk belts | run toward the output side, drills (3x3) on both sides without gaps, so both lanes fill; trunks 8 tiles apart |
+| Drills | only with the ore under their 5x5 area and no other resource there; richest rows first, counted in ore tiles (amounts are not read) |
+| Poles | small poles in a row beyond the drills, one joining pole at the far end of each trunk |
+| More trunks | each turns toward the first and joins it through a splitter |
+| Standing parts | kept; the same call completes a half-built mine |
+| Check | each drill's status as the screen shows it, where it drops, the nearest pole when unpowered, items on the output tile's lanes |
+
+It does not connect power, and one yellow output belt carries 900 ore a minute (30 drills). Tool options: `ore`, `x`, `y`,
+`output_side`, `drills`, `dry_run`; the routine also takes `to`, a tile the output belt is led to.
+
+Live (`rig/test/live/mine.test.ts`, game 2.1.25, peaceful): 14 drills.
 
 ## build_smelter
 
@@ -970,6 +990,7 @@ Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful 
 | `build_plan` | every half second; acted on at the next input, and before every entity, tree and recipe | ok, `interrupted: "chat"`, what stands so far; the same call finishes it |
 | `route_belt` | as `build_plan` | the same; the same call continues it |
 | `build_smelter` | as `build_plan`, and between two looks of the check | the same; the same call continues it |
+| `build_mine` | as `build_plan`, and between two looks of the check | the same; the same call continues it |
 | `build_assemblers` | as `build_smelter` | the same; the same call continues it |
 | `coal_feed` | as `build_plan`, and between two machines it fuels and two looks at the belt's end | the same; the same call continues it |
 | `fix_power` | every half second; acted on at the next input and between two steps | `interrupted: "chat"`, what was done so far; the same call goes on |
@@ -1003,6 +1024,7 @@ task's own time limit).
 | `build_plan` | 30 s + 2 s an entry + 4 s a recipe (at most 210) + 30 s |
 | `route_belt`, `route_pipe` | 240 s + 30 s |
 | `build_smelter` | 240 s + 30 s |
+| `build_mine` | 420 s + 30 s |
 | `build_assemblers` | 330 s + 30 s |
 | `build_coal_feed` | 360 s + 30 s |
 | `wait_until` | its `max_seconds` (at most 150) + 60 s |

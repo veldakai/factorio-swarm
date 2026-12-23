@@ -20,6 +20,7 @@ import { SHOWN_NAMES, shownName } from './shown-names.ts';
 import { readThreats } from './threats.ts';
 import { RECIPE } from './routines/assembler-row.ts';
 import { beltsStood } from './routines/belt-guard.ts';
+import { MINE_DRILLS, MINE_LOOK } from './routines/mine.ts';
 import { BELT, GROUND, JOINED, standing, UNDER } from './routines/belt-route.ts';
 import { readSite } from './routines/build-plan.ts';
 import { readPath } from './routines/clear-belt.ts';
@@ -123,6 +124,8 @@ export const READS: SenseRead[] = [
     box: { left_top: { x: s.pos.x - 1.4, y: s.pos.y - 1.4 }, right_bottom: { x: s.pos.x + 1.4, y: s.pos.y + 1.4 } },
   } as Parameters<typeof readSite>[1][number]])),
   read('routines/pipe-route.ts', 'PIPES', (s) => lua(s, PIPES, around(s))),
+  read('routines/mine.ts', 'MINE_LOOK', (s) => lua(s, MINE_LOOK, { x1: s.pos.x - HALF, y1: s.pos.y - HALF, x2: s.pos.x + HALF, y2: s.pos.y + HALF })),
+  read('routines/mine.ts', 'MINE_DRILLS', (s) => lua(s, MINE_DRILLS, { x1: s.pos.x - HALF, y1: s.pos.y - HALF, x2: s.pos.x + HALF, y2: s.pos.y + HALF })),
   read('routines/clear-belt.ts', 'readPath', (s) => readPath(s.b, s.player, spot(s), spot(s)), noBelt),
   read('routines/clear-nest.ts', 'readScreen', (s) => readScreen(s.b, s.player)),
   read('routines/coal-feed.ts', 'lookOre', (s) => lookOre(hands<Parameters<typeof lookOre>[0]>(s), s.pos, { ...around(s), cells: new Uint8Array() })),
@@ -147,6 +150,7 @@ export const EXCEPTIONS: Record<string, string> = {
   'shore.ts:withStands': 'runs inside readShore (the stand check only when there is water near)',
   'routines/assembler-row.ts:buildAssemblers': 'builds; its read is RECIPE',
   'routines/belt-route.ts:lookGround': 'moves the map; its read is GROUND',
+  'routines/mine.ts:buildMine': 'builds; its reads are MINE_LOOK and MINE_DRILLS',
   'routines/belt-route.ts:layRoute': 'builds; its read is JOINED',
   'routines/pipe-route.ts:layPipe': 'builds; its reads are IRON, PIPES and pipeEnd',
   'routines/pipe-route.ts:lookPipes': 'its read is PIPES',

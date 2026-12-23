@@ -1,6 +1,6 @@
 ---
 name: smelting-array
-version: 2
+version: 3
 description: The owner's standard smelting array: one module of 48 stone furnaces fed with ore and coal by belt, copied southwards. Load when plates are to be made in quantity.
 applies: starter-base-60, builder
 ---
@@ -9,6 +9,17 @@ applies: starter-base-60, builder
 One module turns a full belt of ore (900 a minute) into plates; nobody carries anything to it. Built once, checked, then copied.
 When the owner drew it as ghosts, build exactly those with `build_ghosts`, one module at a time (give its area), the one nearest the coal first:
 a finished module makes the plates for the next one.
+
+## Its ore: a new mine
+
+Open the next mine while the old one still runs: when `look_patch_richness` and the drills on it say less than one hour is left
+(ore left divided by drills times 30 a minute, over the drills' tiles).
+
+1. `build_mine` with `dry_run` true on the new patch (ore, a point on it, the side the ore leaves to); gather what `missing` names.
+2. `build_mine`. Call it again until `wrong` names nothing but power.
+3. `route_belt` from its `output` to the array.
+4. Power: join the mine's poles to the network, then `build_mine` once more: every drill `working`.
+5. Turrets beside the mine.
 
 ## How it works
 
