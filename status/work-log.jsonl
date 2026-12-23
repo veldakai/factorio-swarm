@@ -979,3 +979,5 @@
 {"at":"2026-12-23T04:26:03.739Z","item":"boiler-looks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 51ff00e boiler looks"}
 {"at":"2026-12-23T04:26:06.644Z","item":"boiler-looks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 51ff00e"}
 {"at":"2026-12-23T04:29:11.520Z","item":"path-out","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"reproducing walk-in/walk-out path failure"}
+{"at":"2026-12-23T04:31:53.064Z","item":"research-chain","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing bfc5f7e..dc13d7f"}
+{"at":"2026-12-23T04:34:07.318Z","item":"research-chain","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"chains: missing packs, goal parsing, hold per name, queue re-read"}
