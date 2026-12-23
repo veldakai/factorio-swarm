@@ -88,3 +88,14 @@ test('while held, a new pack is noticed within a minute, without a job or anothe
   t += 30_000;
   assert.match((await duty.job())!, /^JOB \(research\)/);
 });
+
+test('one name with a chain: the failed search is held, for the name asked and the step that failed', async () => {
+  const calls: string[][] = [];
+  const reg = new ToolRegistry().add({ name: 'start_research', run: async (_h: unknown, i: Record<string, unknown>) => { calls.push(i.names as string[]); return { ok: false, reason: 'bravo: technology was not queued (no match); delta: prerequisites not researched: bravo' }; } } as unknown as Tool);
+  const held = withResearchHold(reg, new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'chain-')))).get('start_research')!;
+  const h = undefined as never;
+  await held.run(h, { names: ['delta'] });
+  await held.run(h, { names: ['delta'] });
+  await held.run(h, { names: ['bravo'] });
+  assert.deepEqual(calls, [['delta']]);
+});

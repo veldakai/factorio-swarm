@@ -99,11 +99,14 @@ nothing is researched, or nothing is queued behind the current one, one agent (a
 fuel rounds leave alone) opens the technology screen and the production window and gets a job: queue up to 4 of
 the technologies startable with the science packs being made. Technologies finished by an action are always
 named with what they need. The job comes between model steps, or as a turn of its own in stay mode; again
-after 90 s if still open. When nothing can be started, the whole team waits 5 minutes.
+after 90 s if still open. `start_research` itself does not queue a technology whose science pack was
+neither made nor used in the last 10 minutes (production window), nor what follows it: the answer names it and
+the pack (packs resting unused in idle labs are not seen). When nothing can be started, the whole team waits 5 minutes.
 
 **A research goal** narrows the job. A plan or order of a human on the board with `research goal NAME`
-(for example `research goal rocket-silo`, the newest wins) makes the job offer only what is on the way to
-it and itself, in order, until it is researched. The job selects the goal on the technology screen and
+(for example `research goal rocket-silo`, also with "is", "to", a colon or quotes; the newest wins) makes the job offer only what is on the way to
+it and itself, in order, until it is researched. A goal given in an order (`NOW ...`) stays after the order
+is closed or removed; an unknown name is answered in chat once. The job selects the goal on the technology screen and
 reads its tree. Unit-tested and the tree read live; not yet seen with a model.
 
 **Fuel rounds are shared (team; unit-tested, not yet seen live).** Before an upkeep round an agent claims its machines on the board for the round's time plus 30 s, and a teammate leaves those out of its own. Afterwards it notes what each holds; a teammate reckons the fuel from that when it is newer than its own look, never for a goal check. The final supply still visits all. Without a board, or when it fails, each agent walks its own round.

@@ -18,6 +18,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const cx = Math.floor(home.x), cy = Math.floor(home.y);
 
 const DONE = ['electronics', 'steam-power', 'automation-science-pack'];
+/** The team has made these packs just now, as the production window shows: without that start_research refuses. */
+const packsMade = (...packs: string[]) => truth(`local s = P.force.get_item_production_statistics(P.surface) for _, n in ipairs({${packs.map((n) => `'${n}-science-pack'`).join(', ')}}) do s.on_flow(n, 1) end return true`);
+await packsMade('automation', 'logistic', 'chemical');
 /** The force knows only the three starting technologies, nothing is queued. */
 const resetResearch = () => truth(`
   local f = P.force

@@ -1,9 +1,12 @@
 // Unit: a research goal a human posted on the board narrows the research job to what is on the way to it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { researchDuty, researchGoal, researchJob } from '../../src/research-duty.ts';
 import { startResearch } from '../../src/tools.ts';
-import type { Plan } from '../../src/board.ts';
+import { Board, type Plan } from '../../src/board.ts';
 import type { ResearchView } from '../../../rig/src/research.ts';
 import { fakeHands } from './helpers.ts';
 
@@ -52,4 +55,23 @@ test('start_research passes first on to the screen', async () => {
   await startResearch.run(hands, { names: ['silo'], first: true });
   await startResearch.run(hands, { names: ['silo'] });
   assert.deepEqual(seen, [[['silo'], { first: true }], [['silo']]]);
+});
+
+test('the goal may be said with is, to, a colon or quotes; one from an order outlives it; an unknown one is answered at its first look', async () => {
+  for (const said of ['research goal is rocket-silo', 'research goal to rocket-silo.', 'Research goal: "rocket-silo"', "research goal is: 'rocket-silo'"]) assert.equal(researchGoal([plan('human:ann', said, 1)]), 'rocket-silo', said);
+  let t = 1000;
+  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'goal-')), { now: () => t++ });
+  const posted = await board.addPlan('human:ann', 'NOW: research goal is rocket-silo');
+  assert.ok(posted.ok);
+  await board.removePlan('human:ann', posted.plan.id);
+  assert.equal(await board.researchGoal(), 'rocket-silo');
+  await board.addPlan('human:ann', 'research goal laser');
+  assert.equal(await board.researchGoal(), 'laser');
+  const told: string[] = [];
+  const unknown = { ...view(['a', 'b']), goal: { name: 'sillo', known: false, researched: false, chain: [] } };
+  const d = researchDuty({ glance: async () => ({ name: 'a', progress: 0 }), packs: async () => [RED], goals: async () => [], goal: async () => 'sillo', view: async () => unknown,
+    unknownGoal: async (n) => { if (await board.tellUnknownGoal(n)) told.push(n); } });
+  await d.job(); // a full queue: looked at all the same
+  assert.deepEqual(told, ['sillo']);
+  assert.equal(await board.tellUnknownGoal('sillo'), false);
 });

@@ -5,6 +5,7 @@
 // Positions are world tiles. A claim is a rectangle one agent works in, so two agents do not build on the same spot; only agents hold
 // claims. The reserved name "human:NAME", which no agent name can equal, marks a plan a human posted through the command line.
 import fs from 'node:fs';
+import { goalIn, researchGoal } from './research-duty.ts';
 import path from 'node:path';
 import { takeLock } from '../../rig/src/lock.ts';
 import type { Loss } from './losses.ts';
@@ -128,6 +129,8 @@ const dealt = (a: Attack) => a.answeredAt !== undefined && a.hitAt === undefined
 const attackId = (a: Attack) => `${a.x},${a.y}@${a.at}${a.help ? '+help' : ''}`;
 /** Whom a NOW plan of a human is for: the name in "NOW name:", '' for all ("NOW:"), undefined when the plan is no order. */
 const orderOf = (p: Plan): string | undefined => { const m = p.by.startsWith(HUMAN_PREFIX) && p.text.match(/^NOW(?: +([\w-]+))? *:/); return m ? m[1] ?? '' : undefined; };
+/** Keeps the research goal of a human's order; a plain plan's goal is read from the plan while it stands. */
+const keepGoal = (s: State, p: Plan, at: number): void => { const name = orderOf(p) !== undefined ? goalIn(p.text) : undefined; if (name) s.goal = { name, at }; };
 /** An order this agent still has to do: for it or for all, and not reported by it. */
 const orderFor = (agent: string) => (p: Plan) => { const to = orderOf(p); return to !== undefined && (!to || to === agent) && p.closedAt === undefined && !p.reports?.some((r) => r.by === agent); };
 /** A plan as agents read it. */
@@ -155,7 +158,7 @@ const fightingElsewhere = (w: Pos & { fightingAt?: number }, place: Pos, now: nu
 const HELP_RE = /\b(help|backup)\b/i;
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
-type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number }> };
+type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number }> };
 export type StockBook = { list: Stock[]; hot: { x: number; y: number; at: number }[] };
 const MAX_ASSAULT = 300;
 /** until: the call that put it down has ended; kept that long for the alert of a turret lost in it. */
@@ -875,6 +878,7 @@ export class Board {
       const dropped = mine.slice(0, Math.max(0, mine.length + 1 - (by.startsWith(HUMAN_PREFIX) ? MAX_HUMAN_PLANS : MAX_PLANS_PER_POSTER)));
       const rest = open.filter((x) => !dropped.includes(x));
       if (!isOrder && rest.filter((x) => orderOf(x) === undefined).length >= MAX_PLANS) return { ok: false, reason: `your plan ${JSON.stringify(p.text)} was not posted: the board holds ${MAX_PLANS} plans already; remove one of yours or ask its poster` };
+      keepGoal(s, p, this.now());
       s.plans = [...closed, ...rest, p].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id, 'en', { numeric: true }));
       emit({ kind: 'plan_posted', agent: by, plan: p.id, text: p.text });
       const gone = dropped.map((x) => `${x.id} ${JSON.stringify(x.text)}`).join(', ');
@@ -893,6 +897,7 @@ export class Board {
       p.text = text.trim().slice(0, PLAN_CHARS);
       if (rect) p.rect = rectOf({ x: rect.x1, y: rect.y1 }, { x: rect.x2, y: rect.y2 });
       delete p.reports; delete p.notes; delete p.closedAt; // a changed order is a new one
+      keepGoal(s, p, this.now());
       emit({ kind: 'plan_edited', agent: by, plan: id, text: p.text });
       return { ok: true, plan: p };
     });
@@ -911,6 +916,16 @@ export class Board {
   }
 
   async plans(): Promise<Plan[]> { return this.withLock((s) => s.plans ?? []); }
+
+  /** The research goal: the newest a human said. One given in an order is kept, so it outlives the order. */
+  async researchGoal(): Promise<string | undefined> {
+    return this.withLock((s) => researchGoal([...(s.plans ?? []), ...(s.goal ? [{ by: HUMAN_PREFIX, text: `research goal ${s.goal.name}`, at: s.goal.at }] : [])]));
+  }
+
+  /** True once per name: the caller then answers that there is no such technology. */
+  async tellUnknownGoal(name: string): Promise<boolean> {
+    return this.withLock((s) => { if (s.goalTold === name) return false; s.goalTold = name; return true; });
+  }
 
   /** What a human posted for this agent to do first: plans that begin with "NOW name:" (or "NOW:" for all). Only the command line posts as a human. */
   async orders(agent: string): Promise<Plan[]> {

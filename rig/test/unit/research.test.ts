@@ -62,7 +62,7 @@ test('queue cell centres from the measured table', () => {
 });
 
 /** The research screen of the measured table with a force behind it: clicks and drags change the queue as the game does. */
-function fakeScreen(pre: Record<string, string[]>, start: string[] = []) {
+function fakeScreen(pre: Record<string, string[]>, start: string[] = [], opts: { packs?: Record<string, string[]>; onStart?: (queue: string[]) => void } = {}) {
   const queue = [...start];
   const l = RESEARCH_LAYOUTS['1280x720@1.25']!;
   let open = false, typed = '', selected = '', held = -1, mouse = { x: 0, y: 0 };
@@ -74,7 +74,7 @@ function fakeScreen(pre: Record<string, string[]>, start: string[] = []) {
     const state = { current: queue[0] ? { name: queue[0], progress: 0 } : undefined, queue: [...queue] };
     if (!code.includes('candidates')) return state;
     if (!pre[a.name]) return { known: false, ...state };
-    return { known: true, researched: false, enabled: true, trigger: '\0', candidates: hits().length || 1, chain: way(a.name).map((name) => ({ name, enabled: true })), ...state };
+    return { known: true, researched: false, enabled: true, trigger: '\0', candidates: hits().length || 1, chain: way(a.name).map((name) => ({ name, enabled: true, packs: opts.packs?.[name] })), ...state };
   };
   const p = {
     name: 'x', window: { w: 1280, h: 720, pxPerPt: 2 },
@@ -99,7 +99,7 @@ function fakeScreen(pre: Record<string, string[]>, start: string[] = []) {
       const r = [0, 1, 2, 3, 4, 5].find((i) => at(resultPoint(l, i), q));
       const cross = [0, 1, 2, 3, 4, 5, 6].find((i) => at(queueCross(l, i), q));
       if (r !== undefined) selected = hits()[r] ?? '';
-      else if (at(l.start, q) && selected && queue.length < QUEUE_MAX && pre[selected]!.every((n) => queue.includes(n))) queue.push(selected);
+      else if (at(l.start, q) && selected && queue.length < QUEUE_MAX && pre[selected]!.every((n) => queue.includes(n))) { queue.push(selected); opts.onStart?.(queue); }
       else if (cross !== undefined) queue.splice(cross, 1);
     },
     until: async <T>(read: () => Promise<T>, ok: (v: T) => boolean) => { const value = await read(); return { held: ok(value), value }; },
@@ -149,4 +149,23 @@ test('a full queue: what did not fit is named; with first the last others make r
   assert.ok(s.ok, JSON.stringify(s));
   assert.deepEqual(g.queue, ['alpha', 'bravo', 'laser', 'inserter', 'lamp', 'radar', 'wall']);
   assert.deepEqual(s.removed, ['turret', 'gate']);
+});
+
+test('a pack nobody makes: refused at the first step, else queued up to the step that needs it', async () => {
+  const packs = { alpha: ['red'], bravo: ['red'], carol: ['red', 'military'], delta: ['red'], laser: ['military'] };
+  const made = async () => ({ ok: true as const, packs: new Set(['red']) });
+  const f = fakeScreen(SILO, ['inserter'], { packs });
+  const r = await startResearchAll(f.p, ['delta'], { first: true, made });
+  assert.ok(!r.ok && r.reason === 'queued only up to carol: it needs military, which nobody makes', JSON.stringify(r));
+  assert.deepEqual(f.queue, ['alpha', 'bravo', 'inserter']);
+  const s = await startResearchAll(f.p, ['laser'], { first: true, made });
+  assert.ok(!s.ok && s.reason === 'not queued: laser needs military, which nobody makes', JSON.stringify(s));
+  assert.deepEqual(f.queue, ['alpha', 'bravo', 'inserter']);
+});
+
+test('what a teammate queued at the same moment stays; the wrong click is taken out', async () => {
+  let once = true;
+  const f = fakeScreen({ engine: [], 'electric-engine': [], lamp: [] }, [], { onStart: (q) => { if (once) { once = false; q.push('lamp'); } } });
+  const r = await startResearchAll(f.p, ['electric-engine'], { search: 'engine' });
+  assert.deepEqual(f.queue, ['lamp', 'electric-engine'], JSON.stringify(r));
 });

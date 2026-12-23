@@ -5,7 +5,7 @@
 import type { ResearchView, Tech } from '../../rig/src/research.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import type { ToolRegistry } from './tools.ts';
-import { HUMAN_PREFIX, type Plan } from './board.ts';
+import { HUMAN_PREFIX } from './board.ts';
 
 const NOT_QUEUED = 'technology was not queued';
 /** The glance is taken at most this often. */
@@ -27,11 +27,14 @@ export const CLOSE_TILES = 25;
 const READ_MS = 500;
 const QUEUE_SIZE = 7; // rig/src/research.ts QUEUE_MAX
 
-/** The technology a human's newest plan or order on the board names as the goal ("research goal rocket-silo"). */
-export function researchGoal(plans: Plan[]): string | undefined {
-  const said = plans.filter((p) => p.by.startsWith(HUMAN_PREFIX)).sort((a, b) => b.at - a.at)
-    .map((p) => /research goal\s*[:=]?\s*([a-z][a-z0-9-]*[a-z0-9])/i.exec(p.text)?.[1]);
-  return said.find((n) => n)?.toLowerCase();
+/** The technology a line names as the goal: "research goal rocket-silo", also with is, to, a colon or quotes. */
+export const goalIn = (text: string): string | undefined =>
+  /research goal(?:\s+(?:is|to)\b|\s*[:=])*[\s"'`“‘]*([a-z][a-z0-9-]*[a-z0-9])/i.exec(text)?.[1]?.toLowerCase();
+
+/** The technology a human's newest plan or order on the board names as the goal. */
+export function researchGoal(plans: { by: string; text: string; at: number }[]): string | undefined {
+  const said = plans.filter((p) => p.by.startsWith(HUMAN_PREFIX)).sort((a, b) => b.at - a.at).map((p) => goalIn(p.text));
+  return said.find((n) => n);
 }
 
 /** The job while a goal is set: only what is on the way to it, in order. undefined: all of that is queued already. */
@@ -116,6 +119,8 @@ export type DutyOptions = {
   view(goal?: string): Promise<ResearchView | undefined>;
   /** The technology a human named as the research goal (researchGoal). */
   goal?: () => Promise<string | undefined>;
+  /** The goal is no technology of this game: called at the look that finds that out. */
+  unknownGoal?: (name: string) => Promise<void>;
   /** The science packs the production window shows as made or used; undefined: not known. */
   packs(): Promise<string[] | undefined>;
   /** The packs noted with the team's hold, for a process that has seen none yet. */
@@ -134,6 +139,7 @@ export type DutyOptions = {
 export function researchDuty(o: DutyOptions) {
   const now = o.now ?? Date.now;
   let glanceAt = -Infinity, last: Current | undefined, notBefore = -Infinity, busy = false, saidAt = -Infinity;
+  let checked: string | undefined; // the goal the technology screen was last asked about
   let seen: string[] | undefined; // the queue at the last look at the technology screen
   const glance = async (): Promise<Current | undefined> => {
     if (now() - glanceAt >= GLANCE_MS) { glanceAt = now(); last = await o.glance().catch(() => undefined); }
@@ -166,10 +172,14 @@ export function researchDuty(o: DutyOptions) {
         }
         holding = undefined;
         const c = await glance();
-        if (c === undefined || (queueOf(c)?.length ?? 0) >= WANTED) return undefined;
+        const goal = await o.goal?.();
+        // A goal not yet looked up is worth one look whatever the queue holds: a wrong name is answered at once.
+        if (c === undefined || (goal === checked && (queueOf(c)?.length ?? 0) >= WANTED)) return undefined;
         if (o.claim && !(await o.claim(AGAIN_MS))) return undefined;
-        const view = await o.view(await o.goal?.());
+        const view = await o.view(goal);
         if (!view) return undefined;
+        checked = goal;
+        if (goal && view.goal && !view.goal.known) await o.unknownGoal?.(goal);
         seen = view.queue;
         last = view.current;
         if (view.queue.length >= WANTED) { await o.stuck?.(undefined); return undefined; }
@@ -228,9 +238,15 @@ export function withResearchHold(reg: ToolRegistry, board: NameHolds): ToolRegis
       const left = names.filter((n) => !held.has(n));
       if (skipped.length && !left.length) return { ok: false as const, reason: why };
       const r = await t.run(h, { ...input, names: left }, ...rest);
-      // With one name the reason has no name before it.
-      const failed = r.ok ? [] : left.filter((n) => (left.length === 1 ? r.reason?.startsWith(NOT_QUEUED) : r.reason?.split('; ').some((x) => x.startsWith(`${n}: ${NOT_QUEUED}`))));
-      if (failed.length) await board.holdResearch(failed, NAME_HOLD_MS).catch(() => {});
+      // Each failed search is held under its own name (also a prerequisite's). A single name has none before it,
+      // unless a chain came with it; then the name asked for is held too, so it does not search again.
+      const failed = new Set<string>();
+      for (const part of r.ok ? [] : (r.reason ?? '').split('; ')) {
+        const named = /^([a-z0-9-]+): (.*)$/.exec(part);
+        if (named?.[2]!.startsWith(NOT_QUEUED)) failed.add(named[1]!);
+        if (left.length === 1 && (named?.[2] ?? part).startsWith(NOT_QUEUED)) failed.add(left[0]!);
+      }
+      if (failed.size) await board.holdResearch([...failed], NAME_HOLD_MS).catch(() => {});
       return why ? { ...r, ok: false as const, reason: [why, r.ok ? '' : r.reason].filter(Boolean).join('; ') } : r;
     },
   });
