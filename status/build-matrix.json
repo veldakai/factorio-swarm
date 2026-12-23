@@ -647,7 +647,7 @@
           "title": "Small gaps that stop a lot are closed first",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fixing six review findings of ab1162f..25710a4e"
+          "note": "re-review of fix 896c9030"
         }
       ]
     },
