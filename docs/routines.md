@@ -626,7 +626,8 @@ It needs a gun with magazines in the ammunition slot. A gun holding fewer than 1
 the bag (`loadGun`): before the fight when it is empty or no enemy is in the gun's range, else at
 the next pause (loading under attack costs health). A gun that runs dry is loaded then, while the
 bag has magazines. Once all that moved is gone from within the gun's reach, a fall back or a
-give-up answers ok, with the low health named. Self-defence loads an empty gun the same way. It does not pick up armour, throw
+give-up answers ok, with the low health named. Self-defence loads an empty gun the same way. It does not pick up
+armour, throw
 grenades or capsules, or kite. Enemies are read by `rig/src/combat.ts` (alerts, enemies on
 screen, health, gun; reads only).
 
