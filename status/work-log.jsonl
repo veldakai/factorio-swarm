@@ -1209,3 +1209,5 @@
 {"at":"2026-12-23T17:35:42.065Z","item":"safe-route-4","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"the blocked line before this was wrong: review finished, verdict REJECT (way back over 60 tiles is not watched)"}
 {"at":"2026-12-23T17:36:30.345Z","item":"safe-route-5","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"far fight: short step back instead of the long way back, worms plus nests refused, notes kept"}
 {"at":"2026-12-23T17:37:41.491Z","item":"space-pack-research","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 8528017c"}
+{"at":"2026-12-23T17:41:59.788Z","item":"space-pack-research-2","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"team record on lab open, hover keeps packs, refusal says what to do"}
+{"at":"2026-12-23T17:42:14.682Z","item":"space-pack-research-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing efd99bec: lab record, refusal text, hover keeps packs"}

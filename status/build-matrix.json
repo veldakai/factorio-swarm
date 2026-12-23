@@ -855,14 +855,18 @@
           "title": "Long walks keep clear of known nests",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing e248a14e"
+          "note": "reviewing e248a14e",
+          "loadable": true,
+          "loadableAt": "48ca9675ddc74b50d6c2998c26f2650f5f94a285"
         },
         {
           "id": "safe-route-2",
           "title": "Detours round nests never break a walk that worked, and use only seen nests",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing b02b946d and 92033767"
+          "note": "reviewing b02b946d and 92033767",
+          "loadable": true,
+          "loadableAt": "48ca9675ddc74b50d6c2998c26f2650f5f94a285"
         },
         {
           "id": "safe-route-3",
@@ -898,6 +902,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "far fight: short step back instead of the long way back, worms plus nests refused, notes kept"
+        },
+        {
+          "id": "space-pack-research-2",
+          "title": "Any opened lab counts for the team; the refusal says what to do",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reviewing efd99bec: lab record, refusal text, hover keeps packs"
         }
       ]
     },
