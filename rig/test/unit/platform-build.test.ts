@@ -156,7 +156,7 @@ test('parts not placed although the hub holds them are not reported as nothing o
   assert.doesNotMatch(r.next!, /nothing is open/);
 });
 
-test('a partial delivery: what is missing is still to be launched, without a count that a later call would refuse', async () => {
+test('a partial delivery: what is missing is still to be launched, as cargo with counts', async () => {
   const f = fake({ stock: { [FOUNDATION]: 2 } });
   const r = await platformBuild(f.h, { dryRun: true, entities: COLLECTOR });
   assert.equal(r.ok, true);
