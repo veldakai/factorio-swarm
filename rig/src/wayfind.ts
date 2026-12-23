@@ -1,7 +1,8 @@
 // The long way round: when the walk's own planner (a small square of fine cells) finds nothing, a coarse
 // search over the known map in 1 tile cells: water and building footprints of charted land, as the map view
 // shows them. Read-only. Uncharted land counts as probably open (walking there charts it). The read goes in
-// blocks of 2 x 2 chunks, only those the search reaches, so no single Lua call is long.
+// blocks of 2 x 2 chunks, only those the search reaches, so no single Lua call is long. The way keeps away from
+// the nests and worms the player knows of (findSafeWay).
 import type { Bridge } from './bridge.ts';
 import { CHARTED, query, type Pos } from './senses.ts';
 
@@ -16,7 +17,13 @@ const FREE = 0, SOLID = 1, UNKNOWN = 2;
 export type ReadBlock = (bx: number, by: number) => Promise<string>;
 export type Way =
   | { ok: true; points: Pos[] } // way points from the start (not included) to the end of the way
-  | { ok: false; closed: boolean; ring: Pos[] }; // closed: the start is walled in; ring: the blocked tiles round it
+  // closed: the start is walled in; ring: the blocked tiles round it; foes: a nest circle stood in the search's way;
+  // near: the reachable spot nearest the aim, gap tiles from it, and the way there
+  | { ok: false; closed: boolean; ring: Pos[]; foes?: boolean; near?: { gap: number; points: Pos[] } };
+
+/** Tiles kept from nests and worms: the first that has a way. */
+export const KEEP = [45, 25];
+const DANGER_COST = 8; // inside a circle that holds the start or the target: go in no farther than needed
 
 const BLOCKS = `local P = game.get_player(A.player)
 local S = P.surface
@@ -92,18 +99,49 @@ export function describeRing(from: Pos, tiles: Pos[], names: string[]): string {
   }).join('; ');
 }
 
-/** A* from `from` to within `radius` tiles of `target` over the blocks `read` gives. */
-export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: number): Promise<Way> {
+/** Where a search from `from` towards `target` aims, and the box (tiles) it covers. */
+export function searchArea(from: Pos, target: Pos) {
   const d0 = Math.hypot(target.x - from.x, target.y - from.y);
-  const goalR = d0 > REACH ? 8 : Math.max(radius, 1.5);
   const aim = d0 > REACH ? { x: from.x + ((target.x - from.x) * REACH) / d0, y: from.y + ((target.y - from.y) * REACH) / d0 } : target;
   const axis = (a: number, b: number) => {
     const mid = (a + b) / 2, half = Math.min(MAX_SIDE, Math.abs(a - b) + 2 * MARGIN) / 2;
     return [Math.floor((mid - half) / BLOCK) * BLOCK, Math.ceil((mid + half) / BLOCK) * BLOCK];
   };
   const [x0, x1] = axis(from.x, aim.x), [y0, y1] = axis(from.y, aim.y);
+  return { d0, aim, x0, x1, y0, y1 };
+}
+
+/** findWay keeping 45 tiles from `foes`, 25 when there is no other way; `keeps` is set when it had to be 25. */
+export async function findSafeWay(read: ReadBlock, from: Pos, target: Pos, radius: number, foes: Pos[]): Promise<Way & { keeps?: number }> {
+  const way = await findWay(read, from, target, radius, foes, KEEP[0]);
+  if (way.ok || !way.foes) return way;
+  const close = await findWay(read, from, target, radius, foes, KEEP[1]);
+  return close.ok ? { ...close, keeps: KEEP[1] } : close;
+}
+
+/**
+ * A* from `from` to within `radius` tiles of `target` over the blocks `read` gives. No cell within `keep` tiles
+ * of a foe is used, except in a circle that holds the start or the target, where each step costs much more.
+ */
+export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: number, foes: Pos[] = [], keep = KEEP[0]): Promise<Way> {
+  const { d0, aim, x0, x1, y0, y1 } = searchArea(from, target);
+  let goalR = d0 > REACH ? 8 : Math.max(radius, 1.5);
   const w = x1 - x0, h = y1 - y0;
   const cells = new Uint8Array(w * h), loaded = new Uint8Array((w / BLOCK) * (h / BLOCK));
+  const zone = new Uint8Array(w * h); // 1: too near a foe, 2: near one, but passable at a price
+  for (const f of foes) {
+    const dt = Math.hypot(f.x - target.x, f.y - target.y), exempt = dt < keep || Math.hypot(f.x - from.x, f.y - from.y) < keep;
+    // A stage's aim inside a circle cannot be reached: stop short of it, outside.
+    const da = Math.hypot(f.x - aim.x, f.y - aim.y);
+    if (!exempt && d0 > REACH && da < keep) goalR = Math.max(goalR, keep - da + 8);
+    for (let j = Math.max(0, Math.floor(f.y - keep) - y0); j <= Math.min(h - 1, Math.ceil(f.y + keep) - y0); j++) {
+      for (let i = Math.max(0, Math.floor(f.x - keep) - x0); i <= Math.min(w - 1, Math.ceil(f.x + keep) - x0); i++) {
+        if (Math.hypot(x0 + i + 0.5 - f.x, y0 + j + 0.5 - f.y) >= keep) continue;
+        const k = j * w + i;
+        if (!exempt) zone[k] = 1; else if (!zone[k]) zone[k] = 2;
+      }
+    }
+  }
   const load = async (i: number, j: number) => {
     const bi = Math.floor(i / BLOCK), bj = Math.floor(j / BLOCK), id = bj * (w / BLOCK) + bi;
     if (loaded[id]) return;
@@ -151,7 +189,7 @@ export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: n
   };
   const gap = (i: number, j: number) => Math.hypot(x0 + i + 0.5 - aim.x, y0 + j + 0.5 - aim.y);
   g[start] = 0; push(gap(si, sj), start);
-  let goal = -1, open = false; // open: the search left the known, walled area (map edge of the search, uncharted land)
+  let goal = -1, open = false, hit = false, best = start; // open: the search left the known, walled area (map edge of the search, uncharted land)
   const ring = new Set<number>();
   while (heap.length) {
     const k = pop()[1];
@@ -159,44 +197,52 @@ export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: n
     done[k] = 1;
     const i = k % w, j = (k - i) / w;
     if (gap(i, j) <= goalR) { goal = k; break; }
+    if (gap(i, j) < gap(best % w, Math.floor(best / w))) best = k;
     await around(i, j);
     if (i < 2 || j < 2 || i >= w - 2 || j >= h - 2 || cells[k] === UNKNOWN) open = true;
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const a = i + di, b = j + dj, n = b * w + a;
       if ((!di && !dj) || a < 1 || b < 1 || a >= w - 1 || b >= h - 1) continue;
       if (cells[n] === SOLID) { if (!di || !dj) ring.add(n); continue; }
+      if (zone[n] === 1) { hit = open = true; continue; }
       if (di && dj && (cells[j * w + a] === SOLID || cells[b * w + i] === SOLID)) continue; // no corner cutting
-      const c = g[k] + (di && dj ? Math.SQRT2 : 1) * (cells[n] === UNKNOWN ? 1.5 : beside(n) ? 2 : 1);
+      const c = g[k] + (di && dj ? Math.SQRT2 : 1) * (cells[n] === UNKNOWN ? 1.5 : beside(n) ? 2 : 1) * (zone[n] ? DANGER_COST : 1);
       if (c < g[n]) { g[n] = c; prev[n] = k; push(c + gap(a, b), n); }
     }
   }
   const at = (k: number): Pos => ({ x: x0 + (k % w) + 0.5, y: y0 + Math.floor(k / w) + 0.5 });
-  if (goal < 0) {
-    const d = (k: number) => Math.hypot(at(k).x - from.x, at(k).y - from.y);
-    const tiles = open ? [] : [...ring].sort((a, b) => d(a) - d(b)).slice(0, 400).map((k) => ({ x: at(k).x - 0.5, y: at(k).y - 0.5 }));
-    return { ok: false, closed: !open, ring: tiles };
-  }
-  const path: number[] = [];
-  for (let k = goal; k >= 0; k = prev[k]) path.unshift(k);
   // Straighten: from each way point go to the farthest cell (at most LEG away) in a clear line with room beside it.
-  const clear = (a: Pos, b: Pos) => {
+  const clear = (a: Pos, b: Pos, inDanger: boolean) => {
     const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2);
     for (let t = 1; t < steps; t++) {
       const k = Math.floor(a.y + ((b.y - a.y) * t) / steps - y0) * w + Math.floor(a.x + ((b.x - a.x) * t) / steps - x0);
-      if (cells[k] === SOLID || beside(k)) return false;
+      if (cells[k] === SOLID || beside(k) || zone[k] === 1 || (zone[k] === 2 && !inDanger)) return false;
     }
     return true;
   };
-  const points: Pos[] = [];
-  for (let n = 0; n < path.length - 1;) {
-    let next = n + 1;
-    const a = at(path[n]);
-    for (let m = Math.min(path.length - 1, n + 2 * LEG); m > n + 1; m--) {
-      const b = at(path[m]);
-      if (Math.hypot(b.x - a.x, b.y - a.y) <= LEG && clear(a, b)) { next = m; break; }
+  const straighten = (end: number) => {
+    const path: number[] = [];
+    for (let k = end; k >= 0; k = prev[k]) path.unshift(k);
+    const points: Pos[] = [];
+    for (let n = 0; n < path.length - 1;) {
+      let next = n + 1;
+      const a = at(path[n]);
+      for (let m = Math.min(path.length - 1, n + 2 * LEG); m > n + 1; m--) {
+        const b = at(path[m]);
+        if (Math.hypot(b.x - a.x, b.y - a.y) <= LEG && clear(a, b, zone[path[n]] === 2)) { next = m; break; }
+      }
+      points.push(at(path[next]));
+      n = next;
     }
-    points.push(at(path[next]));
-    n = next;
+    return points;
+  };
+  if (goal < 0) {
+    const d = (k: number) => Math.hypot(at(k).x - from.x, at(k).y - from.y);
+    const tiles = open ? [] : [...ring].sort((a, b) => d(a) - d(b)).slice(0, 400).map((k) => ({ x: at(k).x - 0.5, y: at(k).y - 0.5 }));
+    const near = { gap: gap(best % w, Math.floor(best / w)), points: straighten(best) };
+    return { ok: false, closed: !open, ring: tiles, foes: hit, near };
   }
-  return { ok: true, points };
+  const path: number[] = [];
+  for (let k = goal; k >= 0; k = prev[k]) path.unshift(k);
+  return { ok: true, points: straighten(goal) };
 }

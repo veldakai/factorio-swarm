@@ -5,7 +5,9 @@
 import { Bridge, READ_ONLY, type Step } from './bridge.ts';
 import { Cancelled, cleanup, givenUp, inCleanup, inputStop, type StopReason } from './cancel.ts';
 import * as senses from './senses.ts';
-import { describeRing, findWay, readBlock, readNames, type Way } from './wayfind.ts';
+import { describeRing, findSafeWay, readBlock, readNames, searchArea, type Way } from './wayfind.ts';
+import { readThreats } from './threats.ts';
+import { noteWorms } from './refuge.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import { SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
@@ -17,6 +19,8 @@ import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, type Dir } from 
 
 /** How often an input call may read whether the player is alive (ms). */
 const LIFE_EVERY_MS = 1000;
+/** How long a target the map showed no way to is not searched for again. */
+const UNREACHABLE_MS = 5 * 60_000;
 /** The longest an input call waits for the life read; a hung read lets the input through and the next call asks again. */
 const LIFE_READ_MS = 2000;
 /** The one sentence every primitive fails with while the player is dead. Its first words are what callers and tools test for. */
@@ -613,7 +617,7 @@ export class Player {
    * known map (see walkRound). Keys are always released on return. A stopped call ends it at once: ok false with
    * interrupted (the reason) and where it came to stand.
    */
-  async walkTo(target: Pos, tolerance = 0.5, timeoutMs = 60000, detours = 4, round = true): Promise<Result<{ position: Pos; offTarget?: number }>> {
+  async walkTo(target: Pos, tolerance = 0.5, timeoutMs = 60000, detours = 4, round = true): Promise<Result<{ position: Pos; offTarget?: number; note?: string }>> {
     const held = new Set<string>();
     const set = async (want: Set<string>) => {
       const steps: Step[] = [];
@@ -641,7 +645,7 @@ export class Player {
             const stuck = { ok: false as const, reason: `stuck${describeBlock(this.lastObstacles, pos, 3, ' near you')}`, position: pos, distance: d };
             if (!round) return stuck;
             await set(new Set());
-            return await this.walkRound(target, tolerance, timeoutMs - (Date.now() - start), stuck);
+            return await this.walkRound(target, tolerance, timeoutMs, start, stuck);
           }
           tries++;
           const path = await this.plan(pos, target, tolerance);
@@ -653,7 +657,7 @@ export class Player {
             const none = { ok: false as const, reason: noWay(this.lastObstacles, target, this.lastMiss.nearest), position: pos, distance: d };
             if (!round) return none;
             await set(new Set());
-            return await this.walkRound(target, tolerance, timeoutMs - (Date.now() - start), none);
+            return await this.walkRound(target, tolerance, timeoutMs, start, none);
           }
           await set(new Set());
           let from = pos;
@@ -706,22 +710,38 @@ export class Player {
    * The long way, for when the near planner finds nothing: way points over the known map (wayfind.ts), walked
    * leg by leg, searched again from where a leg failed. `failed` is the answer when the map knows no way either;
    * a walled-in start is told what closes the ring. A call with the default time limit or more gets the time the
-   * way needs, up to 110 s (under the agents' 120 s tool deadline).
+   * way needs, up to 110 s for the whole call, walking before this one counted (under the agents' 120 s tool
+   * deadline). The way keeps off the nests and worms on the map or remembered. A target the map shows no way to is
+   * remembered for 5 minutes (this process only): no new search, and only a wider tolerance walks to the nearest spot found.
    */
-  private async walkRound(target: Pos, tolerance: number, timeLeft: number, failed: WalkFail): Promise<Result<{ position: Pos; offTarget?: number }>> {
-    const start = Date.now(), blocks = new Map<string, Promise<string>>(), read = readBlock(this.bridge, this.name);
+  private async walkRound(target: Pos, tolerance: number, timeoutMs: number, walkStart: number, failed: WalkFail): Promise<Result<{ position: Pos; offTarget?: number; note?: string }>> {
+    const start = Date.now(), spent = start - walkStart, timeLeft = timeoutMs - spent;
+    const key = `${Math.floor(target.x)},${Math.floor(target.y)}`, memo = this.unreachable.get(key);
+    const remembered = memo && start - memo.at < UNREACHABLE_MS ? memo : undefined;
+    if (remembered && !(tolerance >= remembered.gap && dist(failed.position, remembered.from) <= 4)) return { ...failed, reason: `${failed.reason}; the map showed no way there ${Math.round((start - remembered.at) / 1000)} s ago` };
+    let note: string | undefined, unread = '';
+    const blocks = new Map<string, Promise<string>>(), read = readBlock(this.bridge, this.name);
     let budget = timeLeft, last = failed, at = failed.position;
     for (let search = 0; search < 3; search++) {
-      let way: Way;
+      let way: Way & { keeps?: number };
       try {
         // Read afresh after a failed leg: something may stand there now.
         blocks.clear();
-        way = await findWay((x, y) => {
+        way = remembered ? { ok: true, points: remembered.points } : await findSafeWay((x, y) => {
           const key = `${x},${y}`;
           if (!blocks.has(key)) blocks.set(key, read(x, y));
           return blocks.get(key)!;
-        }, at, target, tolerance);
+        }, at, target, tolerance, await this.foes(at, target).catch((e) => {
+          if (e instanceof Cancelled) throw e;
+          unread = `nests could not be read (${(e as Error).message}): the way may pass them`;
+          return noteWorms(this.bridge, []);
+        }));
         if (!way.ok) {
+          const area = searchArea(at, target);
+          if (!way.closed && way.near && area.aim === target) {
+            this.unreachable.set(key, { at: Date.now(), from: at, gap: way.near.gap, points: way.near.points });
+          }
+          if (way.foes) return { ...last, reason: `${last.reason}; no way there keeps 25 tiles from the nests and worms` };
           if (!way.closed || !way.ring.length) return last;
           const ring = describeRing(at, way.ring, await readNames(this.bridge, this.name, way.ring));
           return { ...last, reason: `walled in, no path: the ring round you is ${ring}` };
@@ -731,32 +751,43 @@ export class Player {
         return { ...last, reason: `${last.reason}; the map could not be searched: ${(e as Error).message}` };
       }
       if (!way.points.length) return last;
+      if (way.keeps) note = `there was no other way: it passes within 45 tiles of a nest or worm, keeping ${way.keeps}`;
+      const told = [note, unread].filter(Boolean).join('; '), said = told ? { note: told } : {};
       const length = way.points.reduce((s, p, i) => s + dist(i ? way.points[i - 1] : at, p), 0);
-      if (search === 0 && timeLeft > 50000) budget = Math.max(timeLeft, Math.min(110000, length * 250));
+      if (search === 0 && timeLeft > 50000) budget = Math.max(timeLeft, Math.min(110000 - spent, length * 250));
       const from = at;
       for (const [i, w] of way.points.entries()) {
         const left = budget - (Date.now() - start);
-        if (left <= 0) return { ...last, reason: 'timeout', position: at, distance: dist(at, target) };
+        if (left <= 0) return { ...last, ...said, reason: 'timeout', position: at, distance: dist(at, target) };
         const final = i === way.points.length - 1 && dist(w, target) <= Math.max(tolerance, 1.5);
         const r = await this.walkTo(final ? target : w, final ? tolerance : 1.2, left, 4, false);
         if (!r.ok) {
-          if (r.interrupted) return r;
+          if (r.interrupted) return { ...r, distance: dist(r.position as Pos, target) };
           at = r.position as Pos;
           last = { ...(r as unknown as WalkFail), distance: dist(at, target) };
           break;
         }
         at = r.position;
-        if (final) return r;
+        if (final) return { ...r, ...said };
         if (i === way.points.length - 1) {
           // The end of a stage towards a far target (or beside a target the map shows as blocked): search on from here.
-          if (dist(at, target) <= Math.max(tolerance, 1.5)) return { ok: true, position: at };
+          if (dist(at, target) <= Math.max(tolerance, 1.5)) return { ok: true, position: at, ...said };
           last = { ok: false, reason: failed.reason, position: at, distance: dist(at, target) };
           if (dist(at, from) > 100) search--;
         }
       }
-      if (dist(at, from) < 1) break; // nothing moved: the same search would give the same way
+      if (dist(at, from) < 1 || remembered) break; // nothing moved: the same search would give the same way
     }
-    return last;
+    return note || unread ? { ...last, reason: `${last.reason}; ${[note, unread].filter(Boolean).join('; ')}` } : last;
+  }
+
+  private unreachable = new Map<string, { at: number; from: Pos; gap: number; points: Pos[] }>();
+
+  /** Nests and worms where a search would go: those the map shows on charted ground, and remembered worms. */
+  private async foes(from: Pos, target: Pos): Promise<Pos[]> {
+    const { x0, x1, y0, y1 } = searchArea(from, target);
+    const seen = await readThreats(this.bridge, this.name, { left_top: { x: x0, y: y0 }, right_bottom: { x: x1, y: y1 } });
+    return [...seen.nests, ...noteWorms(this.bridge, [])];
   }
 
   /** Plans a walkable path to target from the obstacles in view (see planPath). */

@@ -1,7 +1,7 @@
 // Unit: the long way round over a fake map: the pocket by the power plant, a long lake shore, a closed ring.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOCK, describeRing, findWay, type ReadBlock } from '../../src/wayfind.ts';
+import { BLOCK, describeRing, findSafeWay, findWay, type ReadBlock } from '../../src/wayfind.ts';
 
 type Rect = [number, number, number, number]; // x0, y0, x1, y1 in tiles, inclusive
 const inside = (x: number, y: number, [a, b, c, d]: Rect) => x >= a && x <= c && y >= b && y <= d;
@@ -82,4 +82,36 @@ test('a gap one tile wide, as underground pipes leave, is a way through', async 
   const way = await findWay(map(wall), { x: 0.5, y: 0.5 }, { x: 40, y: 0.5 }, 1);
   assert.ok(way.ok);
   dry({ x: 0.5, y: 0.5 }, way.points, wall);
+});
+
+/** The nearest the way's straight pieces come to `at`. */
+const closest = (from: { x: number; y: number }, points: { x: number; y: number }[], at: { x: number; y: number }) => {
+  let best = Infinity, a = from;
+  for (const b of points) {
+    for (let t = 0; t <= 1; t += 0.01) best = Math.min(best, Math.hypot(a.x + (b.x - a.x) * t - at.x, a.y + (b.y - a.y) * t - at.y));
+    a = b;
+  }
+  return best;
+};
+
+test('way points keep 45 tiles from a nest, 25 when there is no other way, which is said', async () => {
+  const from = { x: 0.5, y: 0.5 }, to = { x: 200.5, y: 0.5 }, nest = { x: 100, y: 0 };
+  const way = await findSafeWay(map([]), from, to, 1, [nest]);
+  assert.ok(way.ok && way.keeps === undefined);
+  assert.ok(closest(from, way.points, nest) >= 44, String(closest(from, way.points, nest)));
+  // a corridor 30 tiles to either side of the nest, so only 25 tiles can be kept
+  const corridor: Rect[] = [[-300, -300, 300, -31], [-300, 31, 300, 300]];
+  const close = await findSafeWay(map(corridor), from, to, 1, [nest]);
+  assert.ok(close.ok && close.keeps === 25);
+  assert.ok(closest(from, close.points, nest) >= 24, String(closest(from, close.points, nest)));
+  const none = await findSafeWay(map([[-300, -300, 300, -11], [-300, 11, 300, 300]]), from, to, 1, [nest]);
+  assert.ok(!none.ok && none.foes);
+});
+
+test('a target inside a nest circle is reached, from the side where the circle is entered last', async () => {
+  const from = { x: 0.5, y: 0.5 }, to = { x: 120.5, y: 0.5 }, nest = { x: 120, y: 0 }, other = { x: 60, y: 0 };
+  const way = await findSafeWay(map([]), from, to, 1, [nest, other]);
+  assert.ok(way.ok);
+  assert.ok(Math.hypot(way.points.at(-1)!.x - to.x, way.points.at(-1)!.y - to.y) <= 1.5);
+  assert.ok(closest(from, way.points, other) >= 44);
 });

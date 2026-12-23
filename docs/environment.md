@@ -444,7 +444,12 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
     map in 1 tile cells for the long way round (`rig/src/wayfind.ts`: water and building
     footprints of charted land, uncharted land counted as probably open, up to 640 x 640
     tiles, a farther target in stages) and walks it in legs of at most 32 tiles, searching again
-    from where a leg failed (3 times). A really walled-in start gets `walled in, no path: the
+    from where a leg failed (3 times). Its way points keep 45 tiles from the nests and worms on
+    the map (charted land) or remembered, 25 when there is no other way (the result's `note` says
+    so); a circle holding the start or the target is entered no farther than needed. Only the
+    long way does this: a walk the near planner manages is straight. A target the map shows no
+    way to is remembered for 5 minutes (not across a restart): no new search, the failure says
+    when it was searched. One call walks at most 110 s. A really walled-in start gets `walled in, no path: the
     ring round you is NAME from X,Y to X,Y; water on the west`. Measured (2.1.25, background
     client, live check): reads of one 64 x 64 block median 1.6 ms, max 6.4 ms round trip, all 100
     blocks of 640 x 640 tiles 190 ms; a walk out of a pocket of walls 60 x 44 tiles open away
