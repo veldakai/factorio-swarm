@@ -5,6 +5,7 @@ import { MAGAZINES } from './arm.ts';
 import { Cancelled, cleanup, rest, stoppable } from '../cancel.ts';
 import { readCombat, MAX_HALF, type Combat } from '../combat.ts';
 import { capacity, noteSeen, spot as turretKey, weigh } from '../refuge.ts';
+import { placeKey } from '../place.ts';
 import type { Player } from '../player.ts';
 import { query, type Entity, type Pos } from '../senses.ts';
 import { closeModals, lookResearchScreen } from '../research.ts';
@@ -17,7 +18,7 @@ import { noteKinds, noteWorms, seenKinds } from '../refuge.ts';
 /** Beside every walk the screen is read this often: a cut walk stands within a second, so attackers are met in under 2 s. */
 export const LOOK_MS = 1000;
 
-export const CLEAR_NEST = { name: 'clear_nest', version: 12 };
+export const CLEAR_NEST = { name: 'clear_nest', version: 13 };
 export const MAX_CLEAR_SECONDS = 420;
 export const TURRET = 'gun-turret', AMMO = 'firearm-magazine';
 export const MIN_TURRETS = 4, PER_TURRET = 10, SPARE_AMMO = 40;
@@ -221,22 +222,27 @@ for _, e in ipairs(surf.find_entities_filtered{area = area, type = 'fire'}) do
 end
 return helpers.table_to_json(out)`;
 
+/** Once one of these was seen, a trip starts only with MEDIUM_PIERCING piercing rounds. */
+const MEDIUMS = /^(medium|big|behemoth)-(biter|spitter)$/;
+export const mediumSeen = (owner: object, surface?: string): boolean => seenKinds(owner, surface).some((name) => MEDIUMS.test(name));
+
 /** Why no nest is gone at any more, once such an enemy was seen: the kinds do not get weaker again. */
 export function tooStrong(owner: object, surface?: string): string | undefined {
   const seen = seenKinds(owner, surface).filter((name) => TOO_STRONG.test(name)).sort();
-  return seen.length ? `too strong: ${seen.join(' and ')} seen on this map, and turret creep dies to them at any nest. Instead hold the base: blocks of 12 to 16 gun-turret with ${PIERCING} on the sides the waves come from, flamethrower turrets among them, and damage research; the nest itself takes a tank or artillery` : undefined;
+  return seen.length ? `too strong: ${seen.join(' and ')} seen on this map, and turret creep dies to them at any nest. Instead hold the base: blocks of 12 to 16 gun-turret with ${PIERCING} on the sides the waves come from, flamethrower turrets among them, and damage research; for the nest itself, a tank is what clears it (a small one, with 20 gun turrets beside it), on foot nearly nothing does` : undefined;
 }
 
 /** When each nest was last in sight (wall clock), per client; lost on a restart. */
 const sights = new WeakMap<object, Map<string, number>>();
 export function noteSight(owner: object, nests: Pos[], at = Date.now()): void {
-  let m = sights.get(owner);
-  if (!m) sights.set(owner, (m = new Map()));
+  const place = placeKey(owner); // the same spot on another surface is another nest
+  let m = sights.get(place);
+  if (!m) sights.set(place, (m = new Map()));
   for (const n of nests) m.set(turretKey(n), at);
 }
 /** How long ago the longest unseen of these was in sight; undefined when that is not known. */
 export function sightAge(owner: object, nests: Pos[], at = Date.now()): number | undefined {
-  const seen = nests.map((n) => sights.get(owner)?.get(turretKey(n)));
+  const seen = nests.map((n) => sights.get(placeKey(owner))?.get(turretKey(n)));
   return seen.includes(undefined) ? undefined : Math.max(0, ...seen.map((t) => at - t!));
 }
 const IN_SIGHT = `local P = game.get_player(A.player)
@@ -279,6 +285,8 @@ export type ClearOptions = {
   recount?: () => Promise<{ nests: Nest[]; box: { x1: number; y1: number; x2: number; y2: number }; /** No part of it or beside it under fog. */ whole: boolean }>;
   /** The armour that can be made now and its parts, said when none is worn. */
   armourTip?: string;
+  /** Said with a lack of piercing rounds: where this agent has seen some. */
+  piercingFrom?: string;
   /** Own turrets the map shows, to draw biters to when none seen loaded is remembered. */
   own?: Pos[];
   /** Set when an earlier call began on this nest and broke off: less is asked for, and `left` are the turrets it left out there. */
@@ -410,7 +418,7 @@ export function bring(nests: Nest[], again = false, crowd = false): Needs {
 
 /** What the bag and the gun lack for the job; empty when everything is there. `turrets` counts those left out there, `carried` does not;
  *  `piercing` counts the piercing rounds in bag and gun; `old`: seen long ago, so asked for by the size limit. */
-export function lacking(c: Combat, turrets: number, nests: Nest[] = [], again = false, carried = turrets, crowd = false, piercing = 0, old = false): string[] {
+export function lacking(c: Combat, turrets: number, nests: Nest[] = [], again = false, carried = turrets, crowd = false, piercing = 0, old = false, mediums = false): string[] {
   const out: string[] = [], why = unarmed(c), want = old ? LIMIT_KIT : bring(nests, again, crowd), spawners = counted(nests).spawners;
   if (why) out.push(why);
   if (turrets < want.turrets) out.push(`${want.turrets - turrets} more gun-turret (you carry ${turrets}, need ${want.turrets})`);
@@ -418,7 +426,8 @@ export function lacking(c: Combat, turrets: number, nests: Nest[] = [], again = 
   const ammo = c.magazines + c.spare;
   if (ammo < want.magazines && want.piercing) out.push(`${want.magazines - ammo} more magazines (you carry ${ammo}, need ${want.magazines} in all, the piercing ones among them)`);
   else if (ammo < want.magazines) out.push(`${want.magazines - ammo} more firearm-magazine or piercing-rounds-magazine (you carry ${ammo}, need ${want.magazines}${crowd ? ' for this crowd' : isLarge(nests) ? ' for this many spawners and worms' : `: ${PER_TURRET} a turret and ${SPARE_AMMO} spare`})`);
-  if (want.piercing && piercing < want.piercing) out.push(`${want.piercing - piercing} more ${PIERCING} (you carry ${piercing}, need ${want.piercing}: a medium worm and its biters shrug off firearm-magazine)`);
+  const pierce = Math.max(want.piercing ?? 0, mediums ? MEDIUM_PIERCING : 0);
+  if (piercing < pierce) out.push(`${pierce - piercing} more ${PIERCING} (you carry ${piercing}, need ${pierce}: ${want.piercing ? 'a medium worm and its biters shrug off firearm-magazine' : 'medium biters or spitters were seen on this map'})`);
   if (!want.armour && !c.armour && spawners > 1) out.push(`armour worn (you wear none, and it has ${spawners} spawners)`);
   if (want.armour && !ARMOUR.includes(c.armour ?? '')) out.push(`${want.armour} worn (you wear ${c.armour ?? 'none'}: the turrets go down inside a medium worm's reach)`);
   return out;
@@ -1309,7 +1318,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
 
   let stageWhy: string | undefined;
   /** What the body set out with; a worm's size may show only on arrival. */
-  let armed: { c: Combat; brought: number; carried: number; piercing: number } | undefined;
+  let armed: { c: Combat; brought: number; carried: number; piercing: number; /** seen when it set out: a first sight on the way ends no trip */ mediums: boolean } | undefined;
   /** Why this nest is not to be gone on with: too strong an enemy seen, too big, or a medium worm and the parts for it were not brought. */
   const unfit = (): string | undefined => {
     const foe = strong(), big = tooBig(nests, true), is = counted(nests);
@@ -1320,7 +1329,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     const lack = armed ? lackingNow(armed) : [];
     return lack.length ? `broke off: ${more}${hasMedium(nests) ? 'a medium-worm-turret there and ' : ''}you lack: ${lack.join('; ')}` : undefined;
   };
-  const lackingNow = (a: NonNullable<typeof armed>) => lacking(a.c, a.brought, nests, !!o.again, a.carried, false, a.piercing).map((l) => (/^armour worn|-armor worn/.test(l) && o.armourTip ? `${l}: ${o.armourTip}` : l));
+  const lackingNow = (a: NonNullable<typeof armed>) => lacking(a.c, a.brought, nests, !!o.again, a.carried, false, a.piercing, false, a.mediums).map((l) => (/^armour worn|-armor worn/.test(l) && o.armourTip ? `${l}: ${o.armourTip}` : l.includes(PIERCING) && o.piercingFrom ? `${l}: ${o.piercingFrom}` : l));
   const TIME_OVER = 'broke off: the time is over; call clear_nest again to go on with what is left';
   /** What the walk home from here takes, by the way out as it was walked. */
   const homeMs = () => {
@@ -1386,7 +1395,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     const foe = strong(), big = tooBig(nests, true);
     const carried = await bag(TURRET);
     brought = carried + mine.length;
-    armed = { c, brought, carried, piercing: (await bag(PIERCING)) + (c.ammo === PIERCING ? c.magazines : 0) };
+    armed = { c, brought, carried, piercing: (await bag(PIERCING)) + (c.ammo === PIERCING ? c.magazines : 0), mediums: mediumSeen(h.bridge ?? h, c.surface) };
     const lack = lackingNow(armed);
     planned = counted(nests);
     countAt = Math.min(RECOUNT_AT, fromNest(start) - COUNT_STEP); // the map was just looked at

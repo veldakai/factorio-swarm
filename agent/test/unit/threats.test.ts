@@ -7,7 +7,8 @@ import { markFed } from '../../../rig/src/fed.ts';
 import { evaluate, loadCharter } from '../../src/goals.ts';
 import { Turns } from '../../src/turn.ts';
 import { createTracer } from '../../src/trace.ts';
-import { lookThreats, threatLines, threatsReminder, withThreatsReminder, REMEMBER_TICKS, REMIND_TICKS } from '../../src/threats-tool.ts';
+import { noteKinds } from '../../../rig/src/refuge.ts';
+import { lookThreats, noCircle, threatLines, threatsReminder, withThreatsReminder, REMEMBER_TICKS, REMIND_TICKS } from '../../src/threats-tool.ts';
 import type { Hands } from '../../src/tools.ts';
 
 const origin = { x: 0, y: 0 };
@@ -126,4 +127,16 @@ test('turrets-4-armed holds for loaded turrets that are idle', () => {
   const c = loadCharter('starter-base-60');
   for (let i = 0; i < 4; i++) m.remember('at', `gun-turret@${i * 2},0`, { name: 'gun-turret', type: 'ammo-turret', position: { x: i * 2, y: 0 }, status: 'no_target', ammo: [{ name: 'firearm-magazine', count: 10 }] }, { tick: 0, wall: 0 });
   assert.equal(evaluate(c, { memory: m, events: [], tick: 1, wall: 0 } as any).get('turrets-4-armed')!.status, 'done');
+});
+
+test('once clear_nest refuses every nest, look_threats does not advise clearing one, in a remembered answer too', async () => {
+  const f = fake(), bridge = (f.hands.looks as unknown as { p: { bridge: object } }).p.bridge;
+  const small = threatLines(assess(read, origin), 320);
+  assert.equal(noCircle(small, bridge), small);
+  noteKinds(bridge, { tick: 1, surface: 'nauvis', enemies: [{ name: 'medium-spitter', kind: 'unit', count: 1, nearest: origin, distance: 9 }] });
+  const lines = noCircle(small, bridge).join('\n');
+  assert.doesNotMatch(lines, /near enough to clear/);
+  assert.match(lines, /The small nest at 210, 5 \(1 spawner, 1 worm\) is near, but do not clear it: medium-spitter seen on this map and clear_nest refuses; a tank is what clears it\./);
+  f.memory.remember('threats', 'me', { lines: small, radius: 320 }, { tick: f.st.tick, wall: Date.now() });
+  assert.doesNotMatch((await lookThreats.run(f.hands, {}) as unknown as { lines: string[] }).lines.join(' '), /near enough to clear/);
 });

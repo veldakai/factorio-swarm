@@ -151,5 +151,16 @@ test('dry run: a big biter, a medium or a big spitter on screen is named and the
   assert.match((await dry(h, 30)).advice, /^do not: too strong: medium-spitter/);
   assert.match((await nestTool().run(h, { x: 30, y: 0, max_seconds: 240, dry_run: false }) as any).reason, /^not started: too strong: medium-spitter/);
   enemies.push({ name: 'medium-biter', kind: 'unit', count: 2, nearest: { x: 30, y: 0 }, distance: 30 });
-  assert.match((await dry(hands([{ x: 30, y: 0, worm: false }], [], [], { enemies }), 30)).advice, /^go/, 'another client has seen none');
+  const other = await dry(hands([{ x: 30, y: 0, worm: false }], [], [], { enemies }), 30); // another client has seen no spitter
+  assert.deepEqual([other.advice, other.bring.piercing], ['get what is lacking first', 400]);
+});
+
+test('dry run: medium biters seen ask for 400 piercing rounds and name a chest the agent saw them in; at 400 it goes', async () => {
+  const nests = [{ x: 30, y: 0, worm: false }], enemies = [{ name: 'medium-biter', kind: 'unit', count: 1, nearest: { x: 30, y: 0 }, distance: 30 }];
+  const rounds = (count: number) => hands(nests, [], [], { enemies, inventory: [{ name: 'piercing-rounds-magazine', count }] });
+  const h = rounds(399), memory = new Memory();
+  Object.assign((h as any).looks, { memory });
+  memory.remember('at', 'iron-chest@5,6', { name: 'iron-chest', type: 'container', position: { x: 5, y: 6 }, contents: [{ name: 'piercing-rounds-magazine', count: 800 }] }, { tick: 1, wall: 1 });
+  assert.match((await dry(h, 30)).lacking.join('; '), /1 more piercing-rounds-magazine \(you carry 399, need 400: medium biters or spitters were seen on this map\): you saw 800 in the iron-chest at 5, 6/);
+  assert.deepEqual((await dry(rounds(400), 30)).lacking, []);
 });

@@ -4,6 +4,10 @@ import type { Looks } from '../../rig/src/looks.ts';
 import type { Memory, Clock } from '../../rig/src/memory.ts';
 import { rememberedBurners } from '../../rig/src/routines/refuel.ts';
 import { tick } from '../../rig/src/senses.ts';
+import { placeNow } from '../../rig/src/place.ts';
+import { seenKinds } from '../../rig/src/refuge.ts';
+import { tooStrong } from '../../rig/src/routines/clear-nest.ts';
+import { keepKinds } from './losses-nests.ts';
 import { assess, direction, forgetNests, readThreats, seedNests, COMPASS, type NestBase, type Threats } from '../../rig/src/threats.ts';
 import type { Tool } from './tools.ts';
 import type { Upkeep, UpkeepReport } from './upkeep.ts';
@@ -63,6 +67,13 @@ export function threatLines(t: Threats, radius: number): string[] {
   return lines;
 }
 
+/** The advice to clear a nest, turned round once clear_nest refuses every nest: else the two send each other in a circle. */
+export function noCircle(lines: string[], owner: object): string[] {
+  const surface = placeNow(owner).surface;
+  if (!tooStrong(owner, surface)) return lines;
+  return lines.map((l) => (l.startsWith('The small nest at ') ? `${l.slice(0, l.indexOf(' is near enough'))} is near, but do not clear it: ${seenKinds(owner, surface).filter((n) => /^(medium|big|behemoth)-/.test(n)).sort().join(' and ')} seen on this map and clear_nest refuses; a tank is what clears it. Hold that side with gun turrets (playbook defence).` : l));
+}
+
 type Remembered = { lines: string[]; radius: number; nests?: Parameters<typeof seedNests>[1] };
 
 /** Before a walk: after a restart the nests under fog are those the agent's memory holds. */
@@ -70,6 +81,7 @@ export function recallNests(looks: unknown): void {
   const l = looks as Partial<Looks> | undefined;
   const bridge = l?.p?.bridge, nests = l?.memory?.recall<Remembered>('threats', 'me', { tick: 0, wall: 0 })?.value.nests;
   if (bridge && nests) seedNests(bridge, nests);
+  if (bridge && l!.memory) void keepKinds(l!.memory, bridge).catch(() => {}); // the team's file is read at once, written when the lock is free
 }
 
 /** Nests seen to be gone leave the client's memory and the remembered look, so a restart does not bring them back. */
@@ -95,7 +107,8 @@ export const lookThreats: Tool = {
     const looks = h.looks as unknown as Looks; // the sense needs the bridge; it only reads
     const now: Clock = { tick: await tick(looks.p.bridge), wall: Date.now() };
     const old = looks.memory.recall<Remembered>('threats', 'me', now);
-    if (old && !old.invalid && old.ageTicks <= REMEMBER_TICKS) return { ok: true, lines: old.value.lines, age_ticks: old.ageTicks, remembered: true };
+    recallNests(looks);
+    if (old && !old.invalid && old.ageTicks <= REMEMBER_TICKS) return { ok: true, lines: noCircle(old.value.lines, looks.p.bridge), age_ticks: old.ageTicks, remembered: true };
     if (old) looks.memory.invalidate('threats', 'me');
     let from = (await h.self()).position;
     let why = 'the map did not open';
@@ -108,7 +121,7 @@ export const lookThreats: Tool = {
         const { left_top: a, right_bottom: z } = shown.value.rect;
         const beyond = (old?.value.nests ?? []).filter((n) => n.x < a.x || n.x >= z.x || n.y < a.y || n.y >= z.y);
         looks.memory.remember('threats', 'me', { lines, radius, nests: [...beyond, ...read.nests] }, now); // the nests survive a restart here
-        return { ok: true, lines, age_ticks: 0, remembered: false };
+        return { ok: true, lines: noCircle(lines, looks.p.bridge), age_ticks: 0, remembered: false };
       } catch (e) {
         why = e instanceof Error ? e.message : String(e);
         break;

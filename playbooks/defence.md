@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 15
+version: 16
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -50,7 +50,8 @@ lines of 7 were overrun.
 ## Clearing a small nest (`clear_nest`)
 Only while the biters are small: once a big biter, a medium spitter or a big spitter has been seen it refuses every nest, and at
 the first sight of one it turns back. Do not go in another way then: hold the base with the blocks above, piercing rounds,
-flamethrower turrets and damage research. The nest takes a tank or artillery.
+flamethrower turrets and damage research. For the nest itself a tank is what clears it (small ones, with 20 gun turrets:
+[nests](../docs/nests.md)); on foot nearly nothing does.
 
 | Nest, counted whole | Bring (all with a submachine gun but the first) |
 | --- | --- |
@@ -59,6 +60,7 @@ flamethrower turrets and damage research. The nest takes a tank or artillery.
 | up to 4 spawners and 6 small worms, 10 together | 20 turrets, 1100 magazines |
 | up to 5 spawners, 4 small and 2 medium worms, 11 together | 20 turrets, 900 magazines (400 of them piercing), heavy armour |
 
+Once medium biters or spitters were seen, no trip starts without 400 piercing-rounds-magazine in the bag or gun.
 Carry piercing rounds on the way there too: turrets with plain magazines hardly hurt a big biter.
 Bigger ones and any big worm: not at all. Whole means the nests within 40 tiles of the place and all linked by gaps of up to 40:
 aiming at a big base's edge does not make it small. A nest that keeps attacking the base is worth clearing: the attacks stop with it.

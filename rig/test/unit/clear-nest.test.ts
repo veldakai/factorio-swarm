@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inCleanup, Cancelled, runningSignal, stoppable, SETTLE_MS } from '../../src/cancel.ts';
 import { capacity, noteKinds, seenKinds } from '../../src/refuge.ts';
-import { ACID_CLEAR, clearNest, FILLED_MS, firepower, RECOUNT_AT, isLarge, needs, lacking, linkedBase, tooBig, wormRange, MIN_AMMO, MIN_TURRETS, WORM_SAFE, REFUGE_REACH, CROWD_AMMO, CROWD_TURRETS, bring, tooStrong, type Nest, type NestHands, type Screen, MAX_NOTCHES } from '../../src/routines/clear-nest.ts';
+import { notePlace } from '../../src/place.ts';
+import { ACID_CLEAR, clearNest, FILLED_MS, firepower, RECOUNT_AT, isLarge, needs, lacking, linkedBase, tooBig, wormRange, MIN_AMMO, MIN_TURRETS, WORM_SAFE, REFUGE_REACH, CROWD_AMMO, CROWD_TURRETS, bring, tooStrong, noteSight, sightAge, type Nest, type NestHands, type Screen, MAX_NOTCHES } from '../../src/routines/clear-nest.ts';
 import type { Combat } from '../../src/combat.ts';
 import { Player } from '../../src/player.ts';
 import { BLOCK, findSafeWay } from '../../src/wayfind.ts';
@@ -1455,9 +1456,29 @@ test('a big biter, a medium or a big spitter seen: no nest is started any more, 
     w.h.bridge = {} as never; // the client: what it saw outlives the call
     noteKinds(w.h.bridge, combat({ enemies: foes(name, 50, w.me) }));
     const r = await w.run();
-    assert.match(r.reason, new RegExp(`^not started: too strong: ${name} seen .*piercing-rounds-magazine.*flamethrower turrets.*tank or artillery`));
+    assert.match(r.reason, new RegExp(`^not started: too strong: ${name} seen .*piercing-rounds-magazine.*flamethrower turrets.*a tank is what clears it`));
     assert.deepEqual([w.placed.length, w.walks.length, r.cleared], [0, 0, false]);
   }
+});
+
+test('once medium biters were seen a nest is not started without 400 piercing rounds; the reason says where some are', async () => {
+  const w = world([spawner(100)]);
+  w.h.bridge = {} as never;
+  noteKinds(w.h.bridge, combat({ enemies: foes('medium-biter', 50, w.me) }));
+  const r = await w.run({ piercingFrom: 'you saw 800 in the iron-chest at 5, 6' });
+  assert.match(r.reason, /^not started, you lack: .*400 more piercing-rounds-magazine \(you carry 0, need 400: medium biters or spitters were seen on this map\): you saw 800 in the iron-chest at 5, 6/);
+  assert.deepEqual([w.placed.length, w.walks.length], [0, 0]);
+});
+
+test('the age of a sight is that of the surface the body is on', () => {
+  const client = {}, nests = [{ x: 10, y: 20 }];
+  noteSight(client, nests, 1000);
+  notePlace(client, { surface: 'gleba' });
+  assert.equal(sightAge(client, nests, 2000), undefined);
+  noteSight(client, nests, 1500);
+  assert.equal(sightAge(client, nests, 2000), 500);
+  notePlace(client, { surface: 'nauvis' });
+  assert.equal(sightAge(client, nests, 2000), 1000);
 });
 
 test('the kinds seen are kept by surface, worms and spawners are none, and another game forgets them', () => {

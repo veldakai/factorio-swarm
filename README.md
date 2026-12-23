@@ -65,6 +65,7 @@ Without agents:
 | [goals.md](docs/goals.md) | Charters: goal trees with checks |
 | [team.md](docs/team.md) | Several agents on one map |
 | [routines.md](docs/routines.md) | Coded procedures the model can call |
+| [nests.md](docs/nests.md) | Which weapons clear a nest at evolution 0.6 to 0.8 (lab figures) |
 | [ship.md](docs/ship.md) | The space platform that flies to Vulcanus: layout, parts, loads, measurements |
 | [reflexes.md](docs/reflexes.md) | Typed small-model decisions |
 | [evaluation.md](docs/evaluation.md) | How agents are tested and scored |

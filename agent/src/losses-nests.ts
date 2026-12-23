@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Memory } from '../../rig/src/memory.ts';
-import { surfaceFile } from '../../rig/src/place.ts';
+import { HOME, surfaceFile } from '../../rig/src/place.ts';
+import { kindTicks, seedKinds } from '../../rig/src/refuge.ts';
 import { wormRange } from '../../rig/src/routines/clear-nest.ts';
 import { planRoute } from '../../rig/src/safe-route.ts';
 import type { Pos } from '../../rig/src/senses.ts';
@@ -49,7 +50,7 @@ const reach = (n: Nest) => (n.worm ? wormRange(n) + WORM_MARGIN : SPAWNER_TILES)
 
 // ----- the team's nests -----
 
-type Stored = { tick: number; nests: (Nest & { /** Seen on a screen only: when. */ screen?: number })[]; /** Seen to be gone, for good: an older look of a teammate does not bring it back. */ gone: string[] };
+type Stored = { tick: number; nests: (Nest & { /** Seen on a screen only: when. */ screen?: number })[]; /** Seen to be gone, for good: an older look of a teammate does not bring it back. */ gone: string[]; /** Kinds of moving enemies an agent has had on screen here, each with the game tick it was last added. */ kinds?: Record<string, number> };
 const MAX_GONE = 2000;
 
 const onMap = (memory: Memory): Nest[] => memory.recall<{ nests?: Nest[] }>('threats', 'me', { tick: 0, wall: 0 })?.value.nests ?? [];
@@ -69,6 +70,19 @@ export class TeamNests {
     try { return JSON.parse(fs.readFileSync(this.file, 'utf8')) as Stored; } catch { return { tick: 0, nests: [], gone: [] }; }
   }
   list(): Nest[] { return this.read().nests; }
+  /** The kinds seen; one from a later tick than now is another game's. */
+  kinds(now = Infinity): Record<string, number> { return Object.fromEntries(Object.entries(this.read().kinds ?? {}).filter(([, t]) => t <= now)); }
+  addKinds(seen: Record<string, number>): void {
+    const s = this.read(), now = Math.max(0, ...Object.values(seen));
+    const kinds = { ...this.kinds(now) };
+    for (const [name, tick] of Object.entries(seen)) kinds[name] ??= tick;
+    if (JSON.stringify(kinds) !== JSON.stringify(s.kinds ?? {})) this.write({ ...s, kinds });
+  }
+  private write(next: Stored): void {
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(next));
+    fs.renameSync(tmp, this.file);
+  }
   /** The agent's memory holds a look that was not put in yet. */
   news(memory: Memory): boolean { return `${memory.versionOf('threats')}/${onScreen(memory).nests.map(key).join(' ')}` !== this.noted; }
 
@@ -89,12 +103,24 @@ export class TeamNests {
     }
     for (const [k, n] of all) if (n.screen !== undefined && tick - n.screen >= SCREEN_TICKS) all.delete(k);
     this.noted = `${memory.versionOf('threats')}/${seen.nests.map(key).join(' ')}`;
-    const next: Stored = { tick, nests: [...all.values()], gone: [...gone].slice(-MAX_GONE) };
+    const next: Stored = { tick, nests: [...all.values()], gone: [...gone].slice(-MAX_GONE), ...(s.kinds ? { kinds: s.kinds } : {}) };
     if (JSON.stringify([next.nests, next.gone]) === before) return;
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(next));
-    fs.renameSync(tmp, this.file);
+    this.write(next);
   }
+}
+
+/**
+ * The kinds of enemies seen go both ways between the client's memory, lost at a restart, and the team's file: what is kept there is
+ * known again, what is new on screen is written under the board's lock.
+ */
+export async function keepKinds(memory: Memory, bridge: object): Promise<void> {
+  const team = nestTeam(memory);
+  if (!team) return;
+  const nests = new TeamNests(team.board.dir, team.board.surface), surface = team.board.surface ?? HOME;
+  const mine = kindTicks(bridge, surface), now = Object.keys(mine).length ? Math.max(...Object.values(mine)) : Infinity;
+  const kept = nests.kinds(now);
+  seedKinds(bridge, surface, kept);
+  if (Object.keys(mine).some((name) => !(name in kept))) await team.board.losses(team.agent, () => nests.addKinds(mine));
 }
 
 /** Every nest and worm this agent or its team knows of: the team's list, the agent's own looks and the worms it has had on screen. */

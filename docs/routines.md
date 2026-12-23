@@ -19,7 +19,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
-| `clear_nest` | 12 | working until a big biter, a medium or a big spitter is seen, for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or up to 5 spawners, 4 small and 2 medium worms, 11 together, with the parts for medium worms; refuses bigger ones, see [clear_nest](#clear_nest) |
+| `clear_nest` | 13 | working until a big biter, a medium or a big spitter is seen, for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or up to 5 spawners, 4 small and 2 medium worms, 11 together, with the parts for medium worms; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `launch_rocket` | 2 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
@@ -703,6 +703,8 @@ biter, or a medium, big or behemoth spitter among them:
 
 | When | What it does |
 | --- | --- |
+| Medium biters or spitters seen | every trip needs 400 `piercing-rounds-magazine` in bag or gun at the start; the refusal names the number and a chest the agent saw them in |
+| Kept over a restart | the kinds seen, in the team's `nests.json` of that surface |
 | `dry_run` | `advice`: `do not: too strong: medium-spitter seen on this map, ...` and what helps instead |
 | At the start | `not started: too strong: ...`, no step is taken |
 | They run at the body on the way in or on the walk home | turrets go down where it stands as soon as they are seen to come, not at 20 tiles; it goes home when they are dead |

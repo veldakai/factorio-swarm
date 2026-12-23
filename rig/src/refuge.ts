@@ -125,6 +125,13 @@ export function noteKinds(owner: object, c: Kinds): void {
 }
 /** The kinds of moving enemies this client has had on its screen on that surface. */
 export const seenKinds = (owner: object, surface = ''): string[] => [...(kindMemos.get(owner)?.values() ?? [])].filter((k) => k.surface === surface).map((k) => k.name);
+/** The same with when each was last seen (game tick), to be kept over a restart; and what was kept, put back. */
+export const kindTicks = (owner: object, surface = ''): Record<string, number> => Object.fromEntries([...(kindMemos.get(owner)?.values() ?? [])].filter((k) => k.surface === surface).map((k) => [k.name, k.tick]));
+export function seedKinds(owner: object, surface: string, ticks: Record<string, number>): void {
+  let m = kindMemos.get(owner);
+  if (!m) kindMemos.set(owner, (m = new Map()));
+  for (const [name, tick] of Object.entries(ticks)) if (!m.has(`${surface} ${name}`)) m.set(`${surface} ${name}`, { name, surface, tick });
+}
 export const isWorm = (e: { name: string; kind: string }): boolean => e.kind === 'turret' && /worm/.test(e.name);
 
 /** The same memory less the given spots. */
