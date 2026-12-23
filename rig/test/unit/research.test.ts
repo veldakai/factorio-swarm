@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RESEARCH_LAYOUTS, resultPoint, searchText, queueCross, QUEUE_MAX, queuePoint, startResearchAll } from '../../src/research.ts';
 import type { Player } from '../../src/player.ts';
-import { Looks } from '../../src/looks.ts';
+import { Looks, SEEN_TICKS } from '../../src/looks.ts';
+import { forgetEntity } from '../../../agent/src/known.ts';
 import { researchDuty } from '../../../agent/src/research-duty.ts';
 import { Board } from '../../../agent/src/board.ts';
 import { teamPacks } from '../../../agent/src/run.ts';
@@ -275,6 +276,52 @@ test('open a lab, hover it: its packs still count, with the age of the window', 
   assert.equal(looks.memory.recall('lab', 'lab@3,3', { tick: 1000, wall: 0 })?.tick, 500);
   const r = await looks.startResearch(['thruster']);
   assert.ok(r.ok, JSON.stringify(r));
+});
+
+/** One agent over the real Looks: its lab windows and hovers at chosen ticks, its own record of labs (no board). */
+function labAgent() {
+  const f = fakeScreen({ thruster: [] }, [], { packs: { thruster: [SPACE_PACK] } });
+  const looks = looksOver(f, () => [RED]);
+  let tick = 500, win: unknown = WINDOW;
+  const { hands } = fakeHands({ openEntity: async () => ({ ok: true, opened: win }), opened: async () => win, self: async () => ({ tick }) });
+  Object.assign(hands, { looks });
+  Object.assign(looks, { clock: async () => ({ tick, wall: 0 }) });
+  looks.labPacks = async () => Object.keys((await teamPacks({ agent: 'a', memory: looks.memory, tick, labsOnly: true })).packs);
+  const hoverer = new Looks({ ...f.p, hover: async () => ({ ok: true }), bridge: { raw: async (c: { code?: string }) => ({ ok: true, result: c.code!.includes('health') ? JSON.stringify({ ...LAB, health: { now: 150, max: 150 } }) : String(tick) }) } } as unknown as Player, looks.memory);
+  Object.assign(hoverer, { clock: async () => ({ tick, wall: 0 }) });
+  return {
+    looks,
+    open: async (at: number, contents = true) => { tick = at; win = contents ? WINDOW : { ...LAB, inventories: {} }; await openLab(hands); },
+    hover: async (at: number) => { tick = at; assert.ok((await hoverer.at({ name: 'lab', position: LAB.position }, { refresh: true })).ok); },
+    has: async (at: number) => { tick = at; const r = await looks.availablePacks(); assert.ok(r.ok); return r.packs.has(SPACE_PACK); },
+  };
+}
+
+test('a lab opened, hovered, then seen empty: its packs do not count, also once that view is invalidated', async () => {
+  const a = labAgent();
+  await a.open(500);
+  await a.hover(600);
+  assert.equal(await a.has(650), true);
+  await a.open(700, false);
+  assert.equal(await a.has(750), false);
+  a.looks.memory.invalidate('at');
+  assert.equal(await a.has(800), false);
+});
+
+test('a lab sighting counts for 30 minutes, not after, also when it was asked about while fresh', async () => {
+  const a = labAgent();
+  await a.open(500);
+  await a.hover(600);
+  assert.equal(await a.has(500 + SEEN_TICKS), true);
+  assert.equal(await a.has(501 + SEEN_TICKS), false);
+});
+
+test('a mined lab does not count', async () => {
+  const a = labAgent();
+  await a.open(500);
+  await a.hover(600);
+  forgetEntity(a.looks.memory, 'lab', LAB.position);
+  assert.equal(await a.has(700), false);
 });
 
 test("a team record of labs that cannot be read is said, not taken as no packs", async () => {

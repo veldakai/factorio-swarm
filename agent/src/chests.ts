@@ -2,6 +2,7 @@
 // board (newest look wins, an emptied chest stays as empty), and the answer names the nearest ones that hold enough.
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { Memory } from '../../rig/src/memory.ts';
+import { SEEN_TICKS } from '../../rig/src/looks.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import type { Board } from './board.ts';
 import { ago } from './seen-lying.ts';
@@ -10,7 +11,7 @@ import { MAGAZINES } from './stocks.ts';
 /** feeds: it supplies a machine, turret or belt (or holds a turret's magazines), so it is no free stock. */
 export type Chest = { name: string; x: number; y: number; items: Record<string, number>; tick: number; feeds?: true };
 /** A look older than this many game ticks (30 minutes) says nothing about the chest now. */
-export const CHEST_TICKS = 30 * 3600;
+export const CHEST_TICKS = SEEN_TICKS; // one age with what was seen inside labs
 const MAX_CHESTS = 200;
 /** Asked for without a number, a chest holds enough with this many. */
 const SOME = 5;
