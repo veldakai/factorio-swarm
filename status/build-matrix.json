@@ -804,7 +804,7 @@
           "title": "The team finds and clears foreign items that block a belt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "close review findings of the foreign-item belt duty"
+          "note": "review of 5d5d39e: false alarms of the belt junk duty"
         }
       ]
     },
