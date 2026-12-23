@@ -57,6 +57,7 @@ import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, t
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
 import { useNests } from './losses-nests.ts';
+import { turrets as teamTurrets, useWalkNests } from './walk-nests.ts';
 import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
 import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
@@ -258,6 +259,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       finally { clearInterval(beat); }
     },
     stepAway: (to) => coded(() => flightStep(hands)(to)),
+    turrets: () => teamTurrets(conn.memory!),
     loadGun: (item) => coded(async () => { const h = powerHands(hands) as unknown as FightHands; await h.closeMap(); await h.closeGui(); return h.loadGun?.(item); }),
     farLook: () => coded(() => farLook(powerHands(hands) as unknown as FightHands, combat)),
     screen: () => readScreen(powerHands(hands).bridge, powerHands(hands).name), owner: () => powerHands(hands).bridge,
@@ -431,6 +433,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const ghostBook = () => { if (d.board && a.team && conn.memory) useUnbuildable(conn.memory, unbuildable(d.board.dir, undefined, where.place.surface), doing.orders); }; // drawn ghosts the team gave up
     ghostBook(); moves.push(ghostBook);
     if (d.board && a.team && conn.memory) useNests(conn.memory, d.board, a.agent); // ghosts at a nest are left alone (losses-nests.ts)
+    const body = conn.memory && (powerHands(hands).bridge as object | undefined);
+    if (body) useWalkNests(body, conn.memory!); // and every walk keeps clear of the nests (walk-nests.ts)
     const wired = d.board ? withBoard(withResearchHold(toolset(), d.board), d.board, a.agent, conn.tick, own) : undefined;
     const one = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
       const first = resumeNote; resumeNote = undefined; // the first prompt after a resume says so, once

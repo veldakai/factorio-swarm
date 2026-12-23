@@ -605,7 +605,7 @@ export function lossTracker(o: LossTrackerOptions) {
       let left: string[] = [];
       if (places.length || r.lost.length || r.hot.length || nests.news(o.memory)) await o.board.losses(o.agent, (book) => {
         noteLosses(book, r, o.memory, asked, details.lookup());
-        if (nests.news(o.memory)) nests.add(o.memory, r.tick);
+        if (nests.news(o.memory)) nests.add(o.memory, r.tick, { agent: o.agent, book });
         const near = nests.list();
         noteFeeds(book, near, o.memory, fed);
         judgePlaces(book, near);

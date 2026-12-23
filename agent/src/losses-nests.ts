@@ -8,18 +8,17 @@ import path from 'node:path';
 import type { Memory } from '../../rig/src/memory.ts';
 import { HOME, surfaceFile } from '../../rig/src/place.ts';
 import { kindTicks, seedKinds } from '../../rig/src/refuge.ts';
-import { tooStrongKinds, wormRange } from '../../rig/src/routines/clear-nest.ts';
-import { planRoute } from '../../rig/src/safe-route.ts';
+import { tooStrongKinds } from '../../rig/src/routines/clear-nest.ts';
+import { nestReach, planRoute, SPAWNER_TILES, TURRET_TILES, WORM_MARGIN, type Danger } from '../../rig/src/safe-route.ts';
 import { tick as gameTick, type Pos } from '../../rig/src/senses.ts';
 import { MAX_NESTS } from '../../rig/src/threats.ts';
 import type { Board, LossBook } from './board.ts';
-import { FOES_KIND } from './death.ts';
+import { BITERS, DEATH_KIND, FOES_KIND, type DeathFact } from './death.ts';
 import { WIRE } from './ghost-sweep.ts';
 import { GROUP_TILES, HOT_TILES, isListed, lossLines, ofLine, release, seenAnchors, type Loss } from './losses.ts';
 
-/** This near a spawner, or this far beyond a worm's own range, nothing is rebuilt. */
-export const SPAWNER_TILES = 60;
-export const WORM_MARGIN = 10;
+/** This near a spawner, or this far beyond a worm's own range, nothing is rebuilt, and no way leads there (safe-route.ts). */
+export { SPAWNER_TILES, WORM_MARGIN };
 /** Two falls after a rebuild within this time, and the place is left until no attack came there for CALM_MS. */
 export const AGAIN_MS = 15 * 60_000;
 export const CALM_MS = 20 * 60_000;
@@ -30,7 +29,7 @@ export const SCREEN_TICKS = 108_000;
 /** A working machine of ours this near makes a place needed. */
 export const NEEDED_TILES = 15;
 /** A needed place is built at while a loaded gun turret stands this near: its range. */
-export const COVER_TILES = 18;
+export const COVER_TILES = TURRET_TILES;
 /** What a belt, pipe or pole feeds stands this near it (middle to middle). */
 const FEED_TILES = 5;
 /** A place near a nest is walked to up to this far, and looked at from there, before anything is built. */
@@ -45,12 +44,17 @@ export type Marked = Loss & { leave?: Leave; falls?: number[]; hitAt?: number; /
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const at = (p: Pos) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
 const key = (p: Pos) => `${p.x},${p.y}`;
-const label = (n: Nest) => (n.name?.replace(/-turret$/, '') ?? (n.worm ? 'worm' : 'spawner'));
-const reach = (n: Nest) => (n.worm ? wormRange(n) + WORM_MARGIN : SPAWNER_TILES);
+export const label = (n: Nest) => (n.name?.replace(/-turret$/, '') ?? (n.worm ? 'worm' : 'spawner'));
+const reach = (n: Nest) => nestReach(n);
 
 // ----- the team's nests -----
 
-type Stored = { tick: number; nests: (Nest & { /** Seen on a screen only: when. */ screen?: number })[]; /** Seen to be gone, for good: an older look of a teammate does not bring it back. */ gone: string[]; /** Kinds of moving enemies an agent has had on screen here, each with the game tick it was last added. */ kinds?: Record<string, number> };
+type Stored = { tick: number; nests: (Nest & { /** Seen on a screen only: when. */ screen?: number })[]; /** Seen to be gone, for good: an older look of a teammate does not bring it back. */ gone: string[]; /** Where one of the team was killed by biters. */ deaths?: Death[]; /** Kinds of moving enemies an agent has had on screen here, each with the game tick it was last added. */ kinds?: Record<string, number> };
+export type Death = Pos & { by: string; /** Wall clock, ms. */ at: number };
+/** Biters notice a body from 30 tiles (vision_distance in data/base): so far is kept from the place where one of the team was killed, for
+ *  half an hour; then the distance shrinks, and after an hour the place counts no more. */
+export const DEATH_TILES = 30, DEATH_FULL_MS = 30 * 60_000, DEATH_MS = 60 * 60_000;
+export const deathTiles = (ageMs: number): number => (ageMs < 0 || ageMs >= DEATH_MS ? 0 : DEATH_TILES * Math.min(1, (DEATH_MS - ageMs) / (DEATH_MS - DEATH_FULL_MS)));
 const MAX_GONE = 2000;
 
 const onMap = (memory: Memory): Nest[] => memory.recall<{ nests?: Nest[] }>('threats', 'me', { tick: 0, wall: 0 })?.value.nests ?? [];
@@ -64,7 +68,8 @@ export class TeamNests {
   private readonly file: string;
   private mine: Map<string, Nest> | undefined;
   private noted = '';
-  constructor(dir: string, surface?: string) { this.file = path.join(dir, surfaceFile('nests.json', surface)); }
+  private readonly surface: string;
+  constructor(dir: string, surface?: string) { this.surface = surface ?? HOME; this.file = path.join(dir, surfaceFile('nests.json', surface)); }
 
   private read(): Stored {
     try { return JSON.parse(fs.readFileSync(this.file, 'utf8')) as Stored; } catch { return { tick: 0, nests: [], gone: [] }; }
@@ -83,13 +88,23 @@ export class TeamNests {
     fs.writeFileSync(tmp, JSON.stringify(next));
     fs.renameSync(tmp, this.file);
   }
+  /** The places where one of the team was killed within the last hour, as something a way keeps clear of. */
+  deaths(now = Date.now()): Danger[] {
+    return (this.read().deaths ?? []).filter((d) => deathTiles(now - d.at) > 0).map((d) => ({ x: d.x, y: d.y, tiles: deathTiles(now - d.at), died: `${d.by} was killed by biters ${Math.round((now - d.at) / 60_000)} min ago` }));
+  }
+  private death(memory: Memory): DeathFact | undefined {
+    const f = memory.recall<DeathFact>(DEATH_KIND, 'me', { tick: 0, wall: 0 })?.value;
+    return f && (f.surface ?? HOME) === this.surface && Object.keys(f.enemies).some((n) => BITERS.test(n)) ? f : undefined;
+  }
+  private looksOf(memory: Memory): string { return `${memory.versionOf('threats')}/${onScreen(memory).nests.map(key).join(' ')}/${this.death(memory)?.tick ?? ''}`; }
   /** The agent's memory holds a look that was not put in yet. */
-  news(memory: Memory): boolean { return `${memory.versionOf('threats')}/${onScreen(memory).nests.map(key).join(' ')}` !== this.noted; }
+  news(memory: Memory): boolean { return this.looksOf(memory) !== this.noted; }
 
-  /** Puts in what this agent's looks show. What its earlier look had and its newest has not is gone. tick: now; a store from later is another game's. */
-  add(memory: Memory, tick: number): void {
+  /** Puts in what this agent's looks show. What its earlier look had and its newest has not is gone. tick: now; a store from later is another game's.
+   *  team: whose looks they are, and the board's book: a death counts only outside what is ours, an attack on the base is no reason to go round. */
+  add(memory: Memory, tick: number, team?: { agent: string; book: LossBook }): void {
     let s = this.read();
-    const before = JSON.stringify([s.nests, s.gone]);
+    const before = JSON.stringify([s.nests, s.gone, s.deaths ?? []]);
     if (s.tick > tick) s = { tick, nests: [], gone: [] };
     const map = new Map(onMap(memory).map((n) => [key(n), n])), seen = onScreen(memory);
     const gone = new Set(s.gone), all = new Map(s.nests.map((n) => [key(n), n]));
@@ -102,9 +117,14 @@ export class TeamNests {
       else if (!gone.has(k) && tick - seen.tick < SCREEN_TICKS) all.set(k, { ...n, screen: Math.max(old?.screen ?? 0, seen.tick) });
     }
     for (const [k, n] of all) if (n.screen !== undefined && tick - n.screen >= SCREEN_TICKS) all.delete(k);
-    this.noted = `${memory.versionOf('threats')}/${seen.nests.map(key).join(' ')}`;
-    const next: Stored = { tick, nests: [...all.values()], gone: [...gone].slice(-MAX_GONE), ...(s.kinds ? { kinds: s.kinds } : {}) };
-    if (JSON.stringify([next.nests, next.gone]) === before) return;
+    this.noted = this.looksOf(memory);
+    const wall = Date.now(), died = team && this.death(memory), deaths = (s.deaths ?? []).filter((d) => deathTiles(wall - d.at) > 0);
+    if (died && died.tick <= tick) {
+      const d: Death = { ...died.at, by: team.agent, at: wall - Math.round((tick - died.tick) * 1000 / 60) };
+      if (deathTiles(wall - d.at) > 0 && !deaths.some((o) => o.by === d.by && Math.abs(o.at - d.at) < 60_000 && dist(o, d) < 1) && !isOurs(team.book, d)) deaths.push(d);
+    }
+    const next: Stored = { tick, nests: [...all.values()], gone: [...gone].slice(-MAX_GONE), ...(deaths.length ? { deaths } : {}), ...(s.kinds ? { kinds: s.kinds } : {}) };
+    if (JSON.stringify([next.nests, next.gone, deaths]) === before) return;
     this.write(next);
   }
 }
@@ -145,7 +165,7 @@ export function whyOff(to: Pos, from: Pos, nests: Nest[]): string | undefined {
 
 // ----- the check -----
 
-const nestNear = (p: Pos, nests: Nest[]): Nest | undefined => nests.filter((n) => dist(n, p) <= reach(n)).sort((a, b) => dist(a, p) - dist(b, p))[0];
+export const nestNear = (p: Pos, nests: Nest[]): Nest | undefined => nests.filter((n) => dist(n, p) <= reach(n)).sort((a, b) => dist(a, p) - dist(b, p))[0];
 
 /** The nest no way there keeps clear of. One with a way round is no reason: goClear leads there. */
 function nestInWay(from: Pos, to: Pos, nests: Pos[]): Pos | undefined {
@@ -159,6 +179,9 @@ const stands = (book: LossBook, p: Pos) => !book.list.some((o) => !o.done && dis
 /** A machine of ours works beside this place, or the lost line there joins two. */
 const isNeeded = (book: LossBook, p: Pos & { feeds?: boolean }): boolean => !!p.feeds || (book.works ?? []).some((w) => dist(w, p) <= NEEDED_TILES && MACHINE.test(w.name) && stands(book, w));
 const isCovered = (book: LossBook, p: Pos): boolean => book.turrets.some((t) => !t.dead && t.ammo > 0 && dist(t, p) <= COVER_TILES && stands(book, t));
+
+/** Inside what is ours: a loaded turret covers the place, or a machine of ours stands beside it. */
+const isOurs = (book: LossBook, p: Pos): boolean => isCovered(book, p) || [...(book.works ?? []), ...book.anchors].some((w) => dist(w, p) <= NEEDED_TILES);
 
 const FLAMES = 'flamethrower-turret';
 /** A flamethrower turret passes its crude on to the next: it is a part of the pipe line, and what the line feeds. */

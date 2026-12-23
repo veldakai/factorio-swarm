@@ -15,6 +15,7 @@ import { forgetEntity } from './known.ts';
 import { markFed, unfed } from '../../rig/src/fed.ts';
 import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { gatherClear } from './gather-nests.ts';
+import { allowed, atNest, nestsFor, noteRefused } from './walk-nests.ts';
 import { PLACES_EXAMPLE, readPlaces, richLine } from '../../rig/src/chat-text.ts';
 import { guardBelts, type MendHands } from '../../rig/src/routines/belt-guard.ts';
 import { inserterReport, isInserter, rawDirection, rawEntries } from './inserter-plan.ts';
@@ -443,7 +444,10 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
       if (far > maxTiles) {
         const ours = far <= OWN_WALK_MAX_TILES && !!(await places?.own(i.name as string | undefined, to).catch(() => false));
         if (!ours) refuse = `(at most ${maxTiles}${places ? `, or ${OWN_WALK_MAX_TILES} to a thing of ours: ${far > OWN_WALK_MAX_TILES ? 'this is farther' : 'none is known there'}` : ''})`;
-        else refuse = passesNest(h, from, to);
+        else if ((refuse = passesNest(h, from, to))) {
+          const memory = h.looks?.memory as unknown as Memory | undefined;
+          if (memory && (await allowed(memory, to))) refuse = undefined; else noteRefused(memory, to);
+        }
       }
       const takes = tool.name === 'take_from' || tool.name === 'pick_from_slot';
       const nearer = takes && far > TIMED_WALK_TILES ? await places?.nearer(to, from, i.item ? String(i.item) : undefined).catch(() => undefined) : undefined;
@@ -466,9 +470,10 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
       const took = tiles > TIMED_WALK_TILES ? { seconds } : {};
       const walked = { from: pos(from), to: pos(at), tiles: round(tiles), ...took };
       // What the walk said about nests on its way.
-      const note = w.ok && far > maxTiles && typeof w.note === 'string' ? { walk_note: w.note } : {};
+      const note = w.ok && typeof w.note === 'string' && (far > maxTiles || /nest|worm|killed/.test(w.note)) ? { walk_note: w.note } : {};
       if (beside && (beside.ok || !whys.some((x) => String(beside.reason ?? '').includes(x)))) return { ...beside, walked, now_at: pos(at), ...hint };
       if (!w.ok) {
+        if (NO_WAY_ROUND.test(String(w.reason))) noteRefused(h.looks?.memory, to);
         const left = Math.hypot(to.x - at.x, to.y - at.y);
         // Cut on a long way (an alarm, a chat line, the time cap): the same call takes it up from here.
         const goes = far > TIMED_WALK_TILES && left <= far - 10 ? `; came ${Math.round(tiles)} tiles${tiles > TIMED_WALK_TILES ? ` in ${seconds} s` : ''}, the same call goes on from here` : '';
@@ -480,12 +485,12 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
   };
 }
 
+/** What a walk says that stopped before a nest (player.ts travel). */
+const NO_WAY_ROUND = /no way round .* was found, and the walk does not pass it|no way there keeps \d+ tiles from the nests/;
+
 /** The refusal for a long walk whose way passes a known nest or worm that it cannot go round within one walk. */
 function passesNest(h: Hands, from: { x: number; y: number }, to: { x: number; y: number }): string | undefined {
-  const looks = h.looks as { p?: { bridge?: object }; memory?: Memory } | undefined;
-  const bridge = looks?.p?.bridge;
-  const seen = looks?.memory?.recall<{ nests?: { x: number; y: number }[] }>('threats', 'me', { tick: 0, wall: 0 })?.value.nests ?? [];
-  const route = planRoute(from, to, [...seen, ...(bridge ? noteWorms(bridge, []) : [])]);
+  const route = planRoute(from, to, nestsFor(h));
   if (route.kind === 'straight') return undefined;
   const length = route.kind === 'round' ? route.points.reduce((s, p, i) => { const a = i ? route.points[i - 1]! : from; return s + Math.hypot(p.x - a.x, p.y - a.y); }, 0) : Infinity;
   return length * MS_PER_TILE < WALK_SECONDS * 1000 - 2000 ? undefined : `and the way passes a nest at ${Math.round(route.nest.x)},${Math.round(route.nest.y)} that one walk cannot go round`;
@@ -651,28 +656,32 @@ export const gapReport = gapReportTool();
 export const walkTo: Tool = {
   name: 'walk_to',
   description:
-    'Walk to a world position by holding the movement keys, going around obstacles it can see. Takes a few seconds to a minute. ' +
+    'Walk to a world position by holding the movement keys, going around obstacles it can see, and round the nests your team knows. Takes a few seconds to a minute. ' +
     'Returns your final position. It fails with a reason such as "stuck", "no path" or "timeout"; then look around and pick another route or target.',
   input_schema: schema({ x, y, tolerance: bounded({ type: 'number', description: 'Stop when this close, in tiles. Default 0.5.' }, 0.3, 20) }, ['x', 'y']),
   run: async (h, i) => {
     const target = { x: i.x as number, y: i.y as number };
     recallNests(h.looks);
+    const near = await atNest(h, target);
+    if (near && 'refuse' in near) return { ok: false, reason: near.refuse };
     const end = Date.now() + WALK_SECONDS * 1000;
     let r = await h.walkTo(target, i.tolerance as number | undefined);
     // No way to the tile itself (dense buildings, a wall, water): the nearest the path finder reaches, trying wider circles.
     const why = r.ok ? '' : r.reason; // what is in the way, kept when a wider circle succeeds
-    for (const near of [2, 4, 6]) {
-      if (r.ok || !/^(no path|cannot be reached)/.test(r.reason) || near <= ((i.tolerance as number | undefined) ?? 0.5)) break;
+    for (const wide of [2, 4, 6]) {
+      if (r.ok || !/^(no path|cannot be reached)/.test(r.reason) || wide <= ((i.tolerance as number | undefined) ?? 0.5)) break;
       // 50 s at most: a walk given more may take the whole 110 s for itself (see walkRound).
       const left = end - Date.now();
       if (left < 1000) break;
-      const n = await h.walkTo(target, near, Math.min(50000, left));
+      const n = await h.walkTo(target, wide, Math.min(50000, left));
       if (n.ok) r = { ...n, note: `${target.x}, ${target.y} itself is not reachable from here (${why}): stopped at ${round(n.position.x)}, ${round(n.position.y)}, ${round(Math.hypot(n.position.x - target.x, n.position.y - target.y))} tiles from it` } as typeof n;
     }
+    if (!r.ok && NO_WAY_ROUND.test(r.reason)) noteRefused(h.looks.memory, target);
     // Worms this player has seen (memory only, no new look).
     const bridge = (h.looks as { p?: { bridge?: object } } | undefined)?.p?.bridge;
     const worm = bridge && reaching(target, noteWorms(bridge, []));
-    return worm ? { ...r, warning: wormText(worm) } : r;
+    const warning = [near?.warning, worm ? wormText(worm) : undefined].filter(Boolean).join(' ');
+    return warning ? { ...r, warning } : r;
   },
 };
 

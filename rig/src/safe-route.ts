@@ -14,9 +14,9 @@ export const WORM_MARGIN = 10;
 export const nestReach = (n: Pos & { worm?: boolean; name?: string }): number => (n.worm ? wormRange({ ...n, worm: true }) + WORM_MARGIN : SPAWNER_TILES);
 /** What a way keeps clear of: a nest or worm, or a place where a teammate died (tiles: how far, died: in words). */
 export type Danger = Pos & { worm?: boolean; name?: string; tiles?: number; died?: string };
-const wayKeep = (n: Danger, most: number): number => Math.min(most, n.tiles ?? (n.worm === undefined ? KEEP_TILES : Math.max(KEEP_TILES, nestReach(n))));
+const wayKeep = (n: Danger): number => n.tiles ?? (n.worm === undefined ? KEEP_TILES : Math.max(KEEP_TILES, nestReach(n)));
 /** The same as a number on each nest, for the search over the known map (wayfind.ts). */
-export const withKeep = (nests: Danger[]): (Danger & { keep: number })[] => nests.map((n) => ({ ...n, keep: wayKeep(n, Infinity) }));
+export const withKeep = (nests: Danger[]): (Danger & { keep: number })[] => nests.map((n) => ({ ...n, keep: wayKeep(n) }));
 /** A loaded gun turret of ours covers what is this near: its range. */
 export const TURRET_TILES = 18;
 /** Every part of the straight way that comes too near to a nest lies under loaded turrets of ours. */
@@ -25,7 +25,7 @@ export function covered(from: Pos, to: Pos, nests: Danger[], turrets: Pos[]): bo
   const n = Math.max(1, Math.ceil(dist(from, to) / 4));
   for (let k = 0; k <= n; k++) {
     const p = { x: from.x + ((to.x - from.x) * k) / n, y: from.y + ((to.y - from.y) * k) / n };
-    if (nests.some((o) => dist(o, p) < wayKeep(o, Infinity)) && !turrets.some((t) => dist(t, p) <= TURRET_TILES)) return false;
+    if (nests.some((o) => dist(o, p) < wayKeep(o)) && !turrets.some((t) => dist(t, p) <= TURRET_TILES)) return false;
   }
   return true;
 }
@@ -64,7 +64,7 @@ const fromSegment = (p: Pos, a: Pos, b: Pos) => {
 };
 
 /** Nests within a few tiles of one another, as one circle that holds what is kept from each. */
-function clusters(nests: Danger[], from: Pos, to: Pos, most: number): Circle[] {
+function clusters(nests: Danger[], from: Pos, to: Pos): Circle[] {
   const groups = new Map<string, Danger[]>();
   for (const n of nests) {
     const key = `${Math.floor(n.x / CLUSTER_TILES)},${Math.floor(n.y / CLUSTER_TILES)}`;
@@ -73,17 +73,17 @@ function clusters(nests: Danger[], from: Pos, to: Pos, most: number): Circle[] {
   }
   return [...groups.values()].map((g) => {
     const c = { x: g.reduce((s, n) => s + n.x, 0) / g.length, y: g.reduce((s, n) => s + n.y, 0) / g.length };
-    const r = Math.max(...g.map((n) => dist(c, n) + wayKeep(n, most)));
+    const r = Math.max(...g.map((n) => dist(c, n) + wayKeep(n)));
     const ends = [dist(c, from), dist(c, to)].filter((d) => d < r);
     return { ...c, r, hard: ends.length ? Math.max(0, Math.min(...ends) - END_SLACK) : r };
   });
 }
 
-/** short: a way up to this long is not looked at; 0 for a way that must keep clear however short it is. most: keep at most this far from anything. */
-export function planRoute(from: Pos, to: Pos, nests: Danger[], short: number = SHORT_TILES, most = Infinity): Route {
+/** short: a way up to this long is not looked at; 0 for a way that must keep clear however short it is. */
+export function planRoute(from: Pos, to: Pos, nests: Danger[], short: number = SHORT_TILES): Route {
   const straight = dist(from, to);
   if (straight <= short || !straight) return { kind: 'straight' };
-  const circles = clusters(nests, from, to, most);
+  const circles = clusters(nests, from, to);
   // A circle that holds an end counts only when the line goes clearly deeper into it than that end is.
   const hit = circles.filter((c) => fromSegment(c, from, to) < c.hard).sort((a, b) => dist(a, from) - dist(b, from))[0];
   if (!hit) return { kind: 'straight' };

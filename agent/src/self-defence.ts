@@ -4,8 +4,9 @@ import type { Combat, Enemy } from '../../rig/src/combat.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { rest, stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { acidAt, cover, reaching, wayOut, wormText, type Worm } from '../../rig/src/danger.ts';
-import { fallBackText, isWorm, noteSeen, noteWorms } from '../../rig/src/refuge.ts';
+import { capacity, fallBackText, isWorm, noteSeen, noteWorms, pickRefuge, weigh } from '../../rig/src/refuge.ts';
 import type { Screen } from '../../rig/src/routines/clear-nest.ts';
+import { TURRET_TILES } from '../../rig/src/safe-route.ts';
 import { unarmed, type FightResult } from '../../rig/src/routines/fight.ts';
 
 /** An enemy that moves and is this near is an attack, bitten or not. */
@@ -58,6 +59,8 @@ export type DefenceOptions = {
   hands: StopHands;
   /** Fills the gun in hand from the bag (Player.loadGun): for an attack found with an empty gun. */
   loadGun?: (item?: string) => Promise<unknown>;
+  /** The team's loaded gun turrets: where to go from a crowd, also after a restart, when this process has seen none. */
+  turrets?: () => Promise<Pos[]>;
   /** One look with the screen zoomed out (fight.ts farLook), for damage from something off the screen. */
   farLook?: () => Promise<Combat>;
   now?: () => number;
@@ -84,6 +87,21 @@ export function attacker(c: Combat, hurt: boolean): Enemy | undefined {
   return hurt ? c.enemies.find((e) => isWorm(e) && !!reaching(c.position, [{ ...e.nearest, name: e.name }])) : undefined;
 }
 
+/** Two looks this far apart: the body walks. */
+const WALKS_TILES = 2;
+/** The board may be held by a teammate: the turrets are not waited for longer. */
+const TURRETS_WAIT_MS = 300;
+const enemyTo = (c: Combat): Enemy | undefined => c.enemies.find(moves);
+/** A body that walks towards a group stronger than it can beat in the open, not under a loaded turret: the nearest of them. */
+export function groupAhead(before: Combat | undefined, c: Combat): Enemy | undefined {
+  const e = enemyTo(c);
+  if (!before || !e || c.health === null) return undefined;
+  const dx = c.position.x - before.position.x, dy = c.position.y - before.position.y;
+  if (Math.hypot(dx, dy) < WALKS_TILES || dx * (e.nearest.x - c.position.x) + dy * (e.nearest.y - c.position.y) <= 0) return undefined;
+  if (c.turrets.some((t) => t.loaded && Math.hypot(t.x - c.position.x, t.y - c.position.y) <= TURRET_TILES)) return undefined;
+  return weigh(c, c.position).worth > capacity(c) ? e : undefined;
+}
+
 export function selfDefence(o: DefenceOptions): Defence {
   const now = o.now ?? Date.now;
   let readAt = -Infinity, last: Combat | undefined, hurt = false, notBefore = -Infinity, busy = false, lowSaid = -Infinity;
@@ -91,6 +109,12 @@ export function selfDefence(o: DefenceOptions): Defence {
   /** Where to step when acid or a worm hurts and nothing is there to shoot. */
   let out: { to: Pos; worm?: Worm } | undefined;
   const own = {};
+  /** A group too strong, ahead on the walk and not at the body yet. */
+  let ahead: Enemy | undefined;
+  const learnTurrets = async (c: Combat) => {
+    const known = await Promise.race([o.turrets?.().catch(() => []) ?? [], rest(TURRETS_WAIT_MS).then((): Pos[] => [])]);
+    if (known.length) noteSeen(o.owner?.() ?? own, { tick: c.tick, turrets: known.map((t) => ({ ...t, loaded: true })), friends: [] });
+  };
   let lostAt = -Infinity, lossAt = -Infinity, lookedAt = -Infinity, fruitless = 0, steps = 0;
   /** Hurt a moment ago, nothing on the screen, and no far look for a while. */
   const unseen = () => !!o.farLook && !out && fruitless < 2 && last?.health != null && !attacker(last, true) && now() - lostAt <= UNSEEN_MS && now() - lookedAt >= LOOK_EVERY_MS;
@@ -102,6 +126,7 @@ export function selfDefence(o: DefenceOptions): Defence {
     readAt = now();
     const c = await o.read().catch(() => undefined);
     hurt = c?.health != null && last?.health != null && c.health < last.health - 1;
+    ahead = c && groupAhead(last, c);
     last = c ?? last;
     if (hurt) {
       if (now() - lossAt > LOOK_EVERY_MS) fruitless = 0; // it had stopped: this is something new
@@ -126,10 +151,22 @@ export function selfDefence(o: DefenceOptions): Defence {
   const alarm = async (): Promise<boolean> => {
     if (busy || now() < notBefore) return false;
     await look();
-    return !!last && (!!attacker(last, hurt) || !!out || unseen());
+    return !!last && (!!attacker(last, hurt) || !!ahead || !!out || unseen());
   };
   const defend = async (): Promise<void> => {
     if (!(await alarm())) return;
+    if (ahead && !attacker(last!, hurt)) {
+      const c = last!, foe = ahead;
+      busy = true;
+      try {
+        await learnTurrets(c);
+        const to = pickRefuge(c, foe.nearest, noteSeen(o.owner?.() ?? own, c)), ok = await step(to.to), n = weigh(c, c.position).count;
+        const where = to.kind === 'turrets' ? `towards your loaded turrets at ${at(to.turrets[0]!)}` : to.kind === 'teammate' ? `towards a teammate at ${at(to.to)}` : 'away from them (no loaded turret of yours within reach)';
+        said.push(`A group of ${n} enemies came into view at ${at(foe.nearest)}, too many to meet alone in the open: your walk was stopped and you ${ok ? 'turned back' : 'tried to turn back'} ${where} (done for you). Do not walk on that way now: wait under loaded turrets until they have passed, or take another way.`);
+        o.onFight?.({ ok, reason: `turned back from a group: ${to.kind}`, enemy: foe.name, left: n });
+      } finally { trouble(); busy = false; readAt = -Infinity; last = undefined; hurt = false; ahead = undefined; }
+      return;
+    }
     if (out && !attacker(last!, hurt)) {
       const { to, worm } = out;
       busy = true;
@@ -204,6 +241,7 @@ export function selfDefence(o: DefenceOptions): Defence {
         o.onFight?.({ ok, reason: ok ? 'stepped away' : 'could not step away', enemy: foe.name });
         return;
       }
+      if (weigh(c, c.position).worth > capacity(c)) await learnTurrets(c); // the fight falls back to turrets it knows
       const f = await stoppable((signal) => o.fight(foe.nearest, FIGHT_SECONDS, signal), { hands: o.hands, limitMs: (FIGHT_SECONDS + 15) * 1000 });
       const r = f.value;
       if (!r || /time is over/.test(r.reason)) notBefore = now() + PAUSE_MS; // still not over after all that time: the model gets a turn. Otherwise the next bite is answered at once

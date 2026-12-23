@@ -6,6 +6,7 @@ import { shownEntry } from './inserter-plan.ts';
 import type { Clock, Memory } from '../../rig/src/memory.ts';
 import { richLine } from '../../rig/src/chat-text.ts';
 import { bookOf, ghostKey, orderPlaces, tilesTo, LASTING, NAMED_TILES, type Failure } from './unbuildable.ts';
+import { noteRefused } from './walk-nests.ts';
 import { clearRun, goClear, nestInWay, nestTeam, noteOff, offKeys, offLine, sortGhosts, TeamNests, wasTold, type Off } from './losses-nests.ts';
 import type { Loss } from './losses.ts';
 import { underAttack } from './rebuild.ts';
@@ -165,6 +166,7 @@ export function buildGhostsTool(plan: Tool): Tool {
         if (crowd) return { ok: false, reason: crowd, ghosts: ghosts.length, ...shortOf, ...leftSaid() } as ToolResult;
       }
       const warning = nests.length && now.some(accepted) ? { warning: `in reach of a nest: ${warned.find((o) => now.some((g) => id(g) === id(o.g)))!.leave.what}. Built because ${warned.some((o) => again2.has(id(o.g))) ? 'you called again' : 'an order names the place'}: go no farther out, and leave when biters come` } : {};
+      for (const g of now) if (accepted(g)) noteRefused(memory, g); // the walk there is allowed too (walk-nests.ts)
       const r = await plan.run(h, { entities: now.map((g) => shownEntry(planOf(g))), anchor_x: 0, anchor_y: 0, dry_run: false, partial: true, join: true, ...(i.reason ? { reason: i.reason } : {}) }, ctx);
       // build_plan's answer gives each place as text, "x, y"
       const failed = ((r as { failed?: { name: string; at: string; reason: string }[] }).failed ?? []).map((f): Failure => { const [x, y] = f.at.split(',').map(Number); return { name: f.name, at: { x: x!, y: y! }, reason: f.reason }; });

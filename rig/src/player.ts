@@ -9,7 +9,7 @@ import * as senses from './senses.ts';
 import { describeRing, findSafeWay, KEEP, readBlock, readNames, searchArea, type Way } from './wayfind.ts';
 import { knownTo, readThreats, seenSoFar } from './threats.ts';
 import { noteWorms } from './refuge.ts';
-import { covered, KEEP_TILES, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, withKeep, type Danger, type Route } from './safe-route.ts';
+import { covered, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, withKeep, type Danger, type Route } from './safe-route.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { bounds, boxesNear, gapTo, hits, type SolidBox } from './boxes.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
@@ -705,27 +705,18 @@ export class Player {
       nests = await this.foes(routeArea(from, target));
     } catch (e) {
       if (e instanceof Cancelled) return plain(); // the walk itself answers a stopped call
-      return saying(await plain(), `nests could not be read (${(e as Error).message}): the way may pass them`);
+      if (!known) return saying(await plain(), `nests could not be read (${(e as Error).message}): the way may pass them`);
+      nests = [...seenSoFar(this.bridge), ...(await known.dangers().catch(() => []))]; // those remembered still count
     }
     const first = planRoute(from, target, nests, known ? 0 : SHORT_TILES);
     if (first.kind === 'straight') return plain();
     if (known && covered(from, target, nests, await known.turrets().catch(() => []))) return plain();
-    const spot = `${Math.round(first.nest.x)},${Math.round(first.nest.y)}`;
-    const nest = first.nest.died ? `the place at ${spot} where ${first.nest.died}` : `the nest at ${spot}`;
-    const passes = `the way passes ${first.nest.died ? nest : `a nest at ${spot}`}`;
-    // Without a way that keeps the whole distance: past where somebody died, then nearer to the nests.
-    let route = first as Route, nearer = '';
-    if (route.kind === 'blocked') {
-      const only = nests.filter((n) => !n.died);
-      for (const most of [Infinity, KEEP_TILES]) {
-        const r = planRoute(from, target, only, 0, most);
-        if (r.kind === 'blocked') continue;
-        route = r;
-        nearer = most === KEEP_TILES ? `, which comes as near as ${KEEP_TILES} tiles: no other way was found` : `; it passes ${nest}`;
-        break;
-      }
-    }
-    if (route.kind === 'straight') return saying(await plain(), `${passes}${nearer}`);
+    // A place where somebody died is passed when nothing else is left; a nest is not.
+    const route: Route = first.kind === 'blocked' && nests.some((n) => n.died) ? planRoute(from, target, nests.filter((n) => !n.died), 0) : first;
+    const met = route.kind === 'straight' ? first.nest : route.nest, spot = `${Math.round(met.x)},${Math.round(met.y)}`;
+    const nest = met.died ? `the place at ${spot} where ${met.died}` : `the nest at ${spot}`;
+    const passes = `the way passes ${met.died ? nest : `a nest at ${spot}`}`;
+    if (route.kind === 'straight') return saying(await plain(), `${passes}: no other way was found`);
     /** What an agent's walk that will not pass the nest answers. */
     const refuse = (at: Pos) => ({ ok: false as const, position: at, distance: dist(at, target), reason: `no way round ${nest} was found, and the walk does not pass it: walk_to a place farther to the side first, or clear the nest (clear_nest, dry_run true); if you must go there, the same call again walks past it` });
     if (route.kind === 'blocked') {
@@ -738,7 +729,7 @@ export class Player {
     // A detour that does not fit into the caller's time would fail a walk that works straight.
     // An agent's walk goes round as far as its time reaches.
     if (!known && length * 130 + DETOUR_MARGIN_MS > budget - (Date.now() - start)) return saying(await plain(), `${passes}: no time to go round`);
-    const words = `went round ${nest} to keep clear${nearer}`;
+    const words = `went round ${nest} to keep clear`;
     let at = from;
     for (const [i, w] of route.points.entries()) {
       const last = i === route.points.length - 1, left = budget - (Date.now() - start);
@@ -759,7 +750,7 @@ export class Player {
       const rest = budget - (Date.now() - start);
       if (round.ok || round.interrupted || rest <= 0) return saying(round, words);
       const now = (round.position as Pos | undefined) ?? at;
-      if (known && planRoute(now, target, nests, 0, KEEP_TILES).kind !== 'straight' && !(await known.allows(target).catch(() => undefined))) return refuse(now);
+      if (known && planRoute(now, target, nests, 0).kind !== 'straight' && !(await known.allows(target).catch(() => undefined))) return refuse(now);
       return saying(await this.steer(target, tolerance, rest, 4, true), `found no way round, walked the plain way: ${passes}`);
     }
     return saying(await plain(), words); // not reached: a route has at least one point
@@ -867,10 +858,10 @@ export class Player {
    */
   private async walkRound(target: Pos, tolerance: number, timeoutMs: number, walkStart: number, failed: WalkFail): Promise<Result<{ position: Pos; offTarget?: number; note?: string }>> {
     const start = Date.now(), spent = start - walkStart, timeLeft = timeoutMs - spent;
-    const key = `${Math.floor(target.x)},${Math.floor(target.y)}`;
     let note: string | undefined, unread = '';
     const blocks = new Map<string, Promise<string>>(), read = readBlock(this.bridge, this.name);
-    const known = knownTo(this.bridge), least = known && !(await known.allows(target).catch(() => undefined)) ? KEEP[0]! : KEEP[1]!; // an agent's walk goes no nearer unasked
+    const known = knownTo(this.bridge), least = known && !(await known.allows(target).catch(() => undefined)) ? SPAWNER_TILES : KEEP[1]!; // an agent's walk goes no nearer unasked
+    const key = `${Math.floor(target.x)},${Math.floor(target.y)},${least}`;
     let budget = timeLeft, last = failed, at = failed.position;
     let walked = 0, round: Danger[] | undefined; // round: the foes the last search kept off
     const arrived = (end: Pos) => {

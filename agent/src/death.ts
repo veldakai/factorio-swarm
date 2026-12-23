@@ -32,7 +32,7 @@ export type DeathWatch = {
   recover(d: DeathFact, signal?: AbortSignal, maxWaitMs?: number): Promise<Recovered>;
 };
 
-const BITERS = /biter|spitter|worm/;
+export const BITERS = /biter|spitter|worm/;
 const ENEMY = /biter|spitter|worm|spawner|acid/;
 /** How far from the death place a look still counts as a look at that place (tiles). */
 const NEAR_TILES = 25;

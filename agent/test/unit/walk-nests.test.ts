@@ -1,0 +1,180 @@
+// Every walk of an agent keeps clear of what its team knows (walk-nests.ts, player.ts travel), with the places of the session of
+// 2026-12-23: mira died at -348, 49 and at -345, 47 on the way from -296, 88 to -392, -8, past a nest she had seen.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Memory } from '../../../rig/src/memory.ts';
+import { Player } from '../../../rig/src/player.ts';
+import { covered, KEEP_TILES, nestReach, planRoute, SPAWNER_TILES } from '../../../rig/src/safe-route.ts';
+import { knownTo } from '../../../rig/src/threats.ts';
+import { Board, type LossBook } from '../../src/board.ts';
+import { DEATH_KIND } from '../../src/death.ts';
+import { DEATH_FULL_MS, DEATH_MS, DEATH_TILES, deathTiles, TeamNests, useNests, type Nest } from '../../src/losses-nests.ts';
+import { walkingFirst, walkTo, type Hands, type Tool } from '../../src/tools.ts';
+import { allowed, noteRefused, useWalkNests } from '../../src/walk-nests.ts';
+
+type P = { x: number; y: number };
+/** The nests round -300, 0 and -335, -105 as the team's list had them. */
+const REAL: Nest[] = [{"x":-300.8,"y":1,"worm":true},{"x":-286.4,"y":0.3,"worm":true},{"x":-292.6,"y":-10.2,"worm":true},{"x":-302.3,"y":-7.9,"worm":true},{"x":-290,"y":-7.1,"worm":true},{"x":-286.8,"y":-7.8,"worm":true},{"x":-299.3,"y":-4.2,"worm":true},{"x":-283.1,"y":-3.7,"worm":true},{"x":-290.5,"y":1.5,"worm":false},{"x":-284.5,"y":4.5,"worm":false},{"x":-308.5,"y":6.5,"worm":false},{"x":-290.5,"y":7.5,"worm":false},{"x":-298.5,"y":8.5,"worm":false},{"x":-347.6,"y":-108.3,"worm":true},{"x":-341,"y":-111.5,"worm":true},{"x":-339.6,"y":-106.5,"worm":true},{"x":-341,"y":-98,"worm":true},{"x":-336.7,"y":-106.4,"worm":true},{"x":-332.4,"y":-104.7,"worm":true},{"x":-324.7,"y":-97.7,"worm":true},{"x":-322.9,"y":-107.3,"worm":true},{"x":-344.5,"y":-102.5,"worm":false},{"x":-336.5,"y":-111.5,"worm":false},{"x":-334.5,"y":-100.5,"worm":false},{"x":-330.5,"y":-114.5,"worm":false},{"x":-327.5,"y":-102.5,"worm":false}];
+const FROM = { x: -296, y: 88 }, TO = { x: -392, y: -8 }, DEATHS = [{ x: -348.3, y: 48.9 }, { x: -344.8, y: 46.6 }];
+const dist = (a: P, b: P) => Math.hypot(a.x - b.x, a.y - b.y);
+/** The least distance of the way to any of the places. */
+const least = (from: P, points: P[], places: P[]) => {
+  let best = Infinity, a = from;
+  for (const b of points) { for (let k = 0; k <= 100; k++) for (const n of places) best = Math.min(best, dist(n, { x: a.x + (b.x - a.x) * k / 100, y: a.y + (b.y - a.y) * k / 100 })); a = b; }
+  return best;
+};
+const spawners = (nests: Nest[]) => nests.filter((n) => !n.worm);
+
+function world(o: { nests?: Nest[]; own?: Nest[]; from?: P; order?: string } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walk-nests-')), board = new Board(dir), memory = new Memory();
+  if (o.nests?.length) { const mate = new Memory(); mate.remember('threats', 'me', { lines: [], radius: 320, nests: o.nests }, { tick: 50, wall: 0 }); new TeamNests(dir).add(mate, 100); }
+  if (o.own?.length) memory.remember('threats', 'me', { lines: [], radius: 320, nests: o.own }, { tick: 50, wall: 0 });
+  useNests(memory, board, 'mira');
+  let at = o.from ?? FROM, reads = 0;
+  // the map shows nothing by itself: all is under fog, so only what is told comes back (as the Lua of threats.ts does)
+  let told: Nest[] = [];
+  const bridge = { raw: async () => { reads++; return { ok: true, result: JSON.stringify({ nests: told }) }; } };
+  const p = new Player(bridge as never, 'mira') as any;
+  const legs: P[] = [];
+  p.view = async () => ({ position: at, render_mode: 'game' });
+  p.self = async () => ({ position: at });
+  p.steer = async (to: P) => { legs.push(to); at = to; return { ok: true, position: to }; };
+  p.looks = { p, memory };
+  useWalkNests(bridge, memory);
+  const known = knownTo(bridge)!;
+  return { dir, board, memory, p, legs, known, reads: () => reads, sees: async () => { told = (await known.dangers()).filter((n) => !n.died) as Nest[]; }, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('the two deaths: 45 tiles from every nest was a straight way past it, the one rule leads round, and by no place where she died', () => {
+  assert.equal(planRoute(FROM, TO, REAL.map(({ x, y }) => ({ x, y })), 0).kind, 'straight', 'as it was: 45 tiles from everything');
+  assert.ok(least(FROM, [TO], spawners(REAL)) > KEEP_TILES && least(FROM, [TO], spawners(REAL)) < SPAWNER_TILES);
+  for (const d of DEATHS) assert.ok(spawners(REAL).some((n) => dist(n, d) < SPAWNER_TILES));
+  const r = planRoute(FROM, TO, REAL, 0);
+  assert.equal(r.kind, 'round');
+  if (r.kind !== 'round') return;
+  assert.ok(least(FROM, r.points, spawners(REAL)) >= SPAWNER_TILES - 1, String(least(FROM, r.points, spawners(REAL))));
+  for (const n of REAL.filter((x) => x.worm)) assert.ok(least(FROM, r.points, [n]) >= Math.max(KEEP_TILES, nestReach(n)) - 1);
+});
+
+test('walk_to goes round a nest that only a teammate has seen, and says so', async () => {
+  const w = world({ nests: REAL });
+  await w.sees();
+  const r = await walkTo.run(w.p as Hands, { ...TO }) as any;
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.note, /^went round the nest at -(29|30)\d,\d+ to keep clear$/);
+  assert.ok(least(FROM, w.legs, spawners(REAL)) >= SPAWNER_TILES - 1);
+  w.end();
+});
+
+test('a tool that walks first goes round too and says so, a short walk without a look at the map', async () => {
+  const far = world({ nests: REAL });
+  await far.sees();
+  const tool = walkingFirst({ name: 'take_from', description: '', input_schema: {} as never, run: async (h: any, i: any) => (dist((await h.self()).position, i) < 5 ? { ok: true } : { ok: false, reason: 'out of reach' }) } as unknown as Tool, 'out of reach');
+  const r = await tool.run(far.p as Hands, { name: 'iron-chest', ...TO }) as any;
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.walk_note, /went round the nest/);
+  far.end();
+  const near = world({ nests: [{ x: 25, y: 0, worm: false }], from: { x: -40, y: -50 } });
+  await near.p.walkTo({ x: -45, y: 5 });
+  assert.equal(near.legs.length, 1, 'a short walk with nothing in its way is one straight walk');
+  assert.equal(near.reads(), 0, 'and reads nothing');
+  near.end();
+});
+
+test('under loaded turrets of ours the way stays straight; one gap in the cover, and it does not', async () => {
+  const nests: Nest[] = [{ x: 0, y: -50, worm: false }], from = { x: -100, y: 0 }, to = { x: 100, y: 0 };
+  const line = Array.from({ length: 9 }, (_, i) => ({ x: -80 + i * 20, y: 0 }));
+  assert.equal(covered(from, to, nests, line), true);
+  assert.equal(covered(from, to, nests, line.filter((t) => Math.abs(t.x) > 20)), false);
+  assert.equal(covered(from, to, nests, []), false);
+  for (const ammo of [20, 0]) {
+    const w = world({ nests, from });
+    await w.board.turretLooks('kit', line.map((t) => ({ ...t, ammo, tick: 1 })));
+    await w.sees();
+    const r = await w.p.walkTo(to);
+    assert.equal(w.legs.length === 1 && r.note === undefined, ammo > 0, `ammo ${ammo}: ${w.legs.length} legs, ${r.note}`);
+    w.end();
+  }
+});
+
+test('a target in reach of a nest: refused with the next step, walked to with a warning when asked again or when an order names it', async () => {
+  const inside = { x: -330, y: 45 };
+  const w = world({ nests: REAL });
+  await w.sees();
+  const first = await walkTo.run(w.p as Hands, { ...inside }) as any;
+  assert.equal(first.ok, false);
+  assert.match(first.reason, /^not walked there, it lies in reach of a nest: a spawner at -3\d\d, \d+ is \d+ tiles from -330, 45\. .*clear_nest with x -3\d\d.*call again/);
+  assert.equal(w.legs.length, 0);
+  const second = await walkTo.run(w.p as Hands, { ...inside }) as any;
+  assert.equal(second.ok, true, second.reason);
+  assert.match(second.warning, /in reach of a nest: .*because you called again/);
+  assert.equal((await walkTo.run(w.p as Hands, { ...FROM }) as any).warning, undefined, 'the way out is not asked about');
+  w.end();
+  const o = world({ nests: REAL });
+  assert.equal((await o.board.postHuman('human:lead', 'mira', ['NOW mira: walk to -330,45 and look at the drill there.'])).ok, true);
+  await o.sees();
+  const sent = await walkTo.run(o.p as Hands, { ...inside }) as any;
+  assert.equal(sent.ok, true, sent.reason);
+  assert.match(sent.warning, /because an order names the place/);
+  o.end();
+});
+
+test('no way round: the walk stays, names the nest and what to do; the same call again walks past it', async () => {
+  const ring = Array.from({ length: 36 }, (_, i): Nest => ({ x: 130 * Math.cos(i * Math.PI / 18), y: 130 * Math.sin(i * Math.PI / 18), worm: false })), to = { x: 400, y: 0 };
+  const w = world({ nests: ring, from: { x: 0, y: 0 } });
+  await w.sees();
+  const r = await walkTo.run(w.p as Hands, { ...to }) as any;
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^no way round the nest at \d+,-?\d+ was found, and the walk does not pass it: .*clear_nest.*the same call again walks past it$/);
+  assert.equal(w.legs.length, 0);
+  const again = await walkTo.run(w.p as Hands, { ...to }) as any;
+  assert.equal(again.ok, true, again.reason);
+  assert.match(again.note, /the way passes a nest at .*walked all the same because you called again/);
+  assert.equal(await allowed(w.memory, { x: 380, y: 0 }), undefined, 'another place is asked about anew');
+  noteRefused(w.memory, { x: 380, y: 0 });
+  assert.equal(await allowed(w.memory, { x: 370, y: 0 }), 'you called again');
+  assert.equal(await allowed(w.memory, { x: 369.9, y: 0 }), undefined);
+  w.end();
+});
+
+test('a way point that cannot be reached (the cliffs at -354, 59) does not end in the straight walk past the nest', async () => {
+  const w = world({ nests: REAL });
+  await w.sees();
+  const asked: P[] = [];
+  w.p.steer = async (to: P) => { asked.push(to); return { ok: false, reason: 'enclosed at -354.5,58.9 by cliff', position: FROM, distance: 1 }; };
+  w.p.walkRound = async () => ({ ok: false, reason: 'no way', position: FROM, distance: 1 });
+  const r = await w.p.walkTo(TO);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^no way round the nest at/);
+  assert.ok(asked.every((p) => dist(p, TO) > 1), 'never told to go straight to the target');
+  w.end();
+});
+
+test('where one of the team was killed counts for an hour and fades, is kept in the file, and nothing of ours or without biters counts', async () => {
+  assert.deepEqual([0, DEATH_FULL_MS, (DEATH_FULL_MS + DEATH_MS) / 2, DEATH_MS - 1, DEATH_MS].map((t) => Math.round(deathTiles(t))), [DEATH_TILES, DEATH_TILES, DEATH_TILES / 2, 0, 0]);
+  const book = (o: Partial<LossBook> = {}): LossBook => ({ now: 0, list: [], hot: [], removals: [], turrets: [], assault: [], anchors: [], absent: () => false, ...o });
+  const died = (enemies: Record<string, number>, tick = 1000) => { const m = new Memory(); m.remember(DEATH_KIND, 'me', { tick, at: DEATHS[0]!, enemies, cause: '', corpse: null }, { tick, wall: 0 }); return m; };
+  const note = (m: Memory, b: LossBook, tick = 1000) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deaths-')), n = new TeamNests(dir); assert.equal(n.news(m), true); n.add(m, tick, { agent: 'mira', book: b }); assert.equal(n.news(m), false); const out = new TeamNests(dir).deaths(); fs.rmSync(dir, { recursive: true, force: true }); return out; };
+  const d = note(died({ 'medium-spitter': 12 }), book())[0]!;
+  assert.deepEqual([d.x, d.y, Math.round(d.tiles!)], [-348.3, 48.9, DEATH_TILES]);
+  assert.match(d.died!, /^mira was killed by biters 0 min ago$/);
+  assert.equal(note(died({ 'medium-spitter': 12 }), book(), 1000 + 61 * 3600).length, 0, 'an hour later');
+  assert.equal(note(died({}), book()).length, 0, 'cause unknown');
+  assert.equal(note(died({ 'small-biter': 1 }), book({ turrets: [{ x: -340, y: 49, ammo: 5, tick: 1, at: 0 }] as never })).length, 0, 'under a loaded turret');
+  assert.equal(note(died({ 'small-biter': 1 }), book({ works: [{ name: 'electric-mining-drill', x: -340, y: 49 }] })).length, 0, 'beside a machine of ours');
+});
+
+test('with no nest known the way still goes round the place of the death, and past it when there is nothing else', async () => {
+  const w = world();
+  const place = { x: -345, y: 40 }, mate = new Memory();
+  mate.remember(DEATH_KIND, 'me', { tick: 1000, at: place, enemies: { 'medium-spitter': 8 }, cause: '', corpse: null }, { tick: 1000, wall: 0 });
+  await w.board.losses('kit', (book) => new TeamNests(w.dir).add(mate, 1000, { agent: 'kit', book }));
+  const r = await w.p.walkTo(TO);
+  assert.equal(r.ok, true);
+  assert.match(r.note, /^went round the place at -345,40 where kit was killed by biters 0 min ago to keep clear$/);
+  assert.ok(least(FROM, w.legs, [place]) >= DEATH_TILES - 1);
+  w.end();
+});
