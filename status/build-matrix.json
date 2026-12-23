@@ -550,7 +550,7 @@
           "title": "Craft says queue time; cancel_craft",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "queue time in craft results, cancel_craft, landing"
+          "note": "fix craft cancel: shifting queue, list left open, items not crafts"
         }
       ]
     },
