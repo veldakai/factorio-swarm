@@ -231,6 +231,34 @@ test('sent back from a crowd: not called there again for ten minutes of damage, 
   assert.equal(called.juno!.size, before + 1);
 }));
 
+test('sent back from a crowd: at most 3 ATTACK lines each in ten minutes of alerts, alone or two, however often it looks', async () => {
+  const got: Record<string, number> = {};
+  for (const agents of [['juno'], ['juno', 'kit']]) {
+    for (const every of [3, 9, 15]) {
+      await withBoard(async (b, clock) => {
+        let tick = 10_000;
+        const all = agents.map((name, i) => {
+          const position = { x: 10 + 90 * i, y: 0 };
+          const read = async () => combat({ tick, position, alerts: [{ type: HIT, name: 'wall', x: 0, y: 0, tick }] });
+          return { name, position, lines: 0, watch: attackWatch(read, new Memory(), () => clock.t, { board: b, agent: name }) };
+        });
+        for (let s = 0; s < 600; s += every) {
+          clock.t += every * 1000; tick += every * 60;
+          for (const a of all) await b.standing(a.name, { ...a.position, alive: true, armed: true });
+          for (const a of all) {
+            if (!(await a.watch.line())?.startsWith('ATTACK')) continue;
+            a.lines++;
+            await b.standing(a.name, { ...a.position, alive: true, armed: true, fighting: true, foes: true });
+            await b.sentBack(a.name, { x: 0, y: 0 });
+          }
+        }
+        for (const a of all) got[`${agents.length} agents, every ${every}s, ${a.name}`] = a.lines;
+      });
+    }
+  }
+  assert.ok(Object.values(got).every((n) => n >= 1 && n <= 3), JSON.stringify(got));
+});
+
 test('the fight tool tells the board when it is sent back from a crowd', () => withBoard(async (b) => {
   const memory = new Memory();
   const enemy = { name: 'medium-biter', kind: 'unit', count: 20, nearest: { x: 36, y: 0 }, distance: 36 };

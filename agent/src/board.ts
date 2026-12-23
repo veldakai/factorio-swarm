@@ -563,10 +563,10 @@ export class Board {
     return [a.by, a.helper, ...(a.late ?? [])].filter((n): n is string => !!n);
   }
 
-  /** Damage or an enemy there now: the attack is not over. After a quiet of OVER_MS it was, and everybody may be called again. */
+  /** Damage or an enemy there now: the attack is not over. After HELD_PAUSE_MS without either it was, and everybody may be called again: a longer gap than between looks or alerts. */
   private stillOn(s: State, place: Pos) {
     const now = this.now();
-    s.sentBack = s.sentBack?.filter((e) => now - e.last < OVER_MS);
+    s.sentBack = s.sentBack?.filter((e) => now - e.last <= HELD_PAUSE_MS);
     for (const e of s.sentBack ?? []) if (near(e, place) <= ATTACK_TILES) e.last = now;
   }
 
@@ -576,7 +576,7 @@ export class Board {
     for (const e of s.sentBack ?? []) {
       if (!e.off || near(e, a) > ATTACK_TILES) continue;
       const armed = (n: string) => s.where?.[n]?.alive && s.where[n]!.armed !== false;
-      if (this.loadedSpots(s, a).some((t) => !e.turrets.includes(t)) || this.onIt(s, a).some((n) => n !== e.agent && !e.with.includes(n) && armed(n) && !this.turnedAway(s, a, n))) {
+      if (this.loadedSpots(s, a).some((t) => !e.turrets.includes(t)) || this.onIt(s, a).some((n) => n !== e.agent && !e.with.includes(n) && armed(n) && !this.backOf(s, a, n))) { // a sent-back one is no help, also after it was let in again
         e.off = false;
         a.again = (a.again ?? 0) + 1;
       }
