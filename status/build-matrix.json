@@ -347,7 +347,7 @@
           "title": "Coded duties do not drag an agent across the map, and every trip leaves a trace",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "upkeep limits: a dry power plant always gets somebody within minutes"
+          "note": "re-review of b7f2825"
         },
         {
           "id": "research-names",

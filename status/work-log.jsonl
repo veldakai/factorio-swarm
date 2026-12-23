@@ -827,3 +827,5 @@
 {"at":"2026-12-23T01:13:50.738Z","item":"order-done","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: busy only for unreported orders, no hint for feed_lab/put_in_slot"}
 {"at":"2026-12-23T01:13:50.837Z","item":"attack-next-nearest","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"review fixes: pick nearest anew after lull, dead agent leaves arrived list, docs"}
 {"at":"2026-12-23T01:16:44.161Z","item":"rotate-carries","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"rotate on inserters takes carry direction"}
+{"at":"2026-12-23T01:17:25.036Z","item":"upkeep-near","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"fix landed; ready for review"}
+{"at":"2026-12-23T01:17:43.381Z","item":"upkeep-near","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of b7f2825"}
