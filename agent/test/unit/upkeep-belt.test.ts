@@ -18,7 +18,7 @@ const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}
 const HOMES: Record<string, Pos> = { ada: { x: -10, y: 142 }, mira: { x: 0, y: 160 }, pax: { x: 40, y: 170 } };
 
 function setup(homes = HOMES, at = boilers) {
-  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'belt-board-'))), tick = { v: 0 }, world = { coal: 5, sat: 1, pole: true, icon: false, broken: 0, throwCalm: false, throwPole: false };
+  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'belt-board-'))), tick = { v: 0 }, world = { fight: false, coal: 5, sat: 1, pole: true, icon: false, broken: 0, throwCalm: false, throwPole: false };
   const team = Object.entries(homes).map(([name, home]) => {
     const memory = new Memory();
     for (const p of at) {
@@ -30,7 +30,7 @@ function setup(homes = HOMES, at = boilers) {
     const hands: UpkeepHands = {
       guiOpen: async () => false, cursor: async () => null, position: async () => home, carried: async () => 200,
       walkTo: async () => ({ ok: true }), takeFrom: async () => ({ ok: false, reason: 'no' }), changed: () => {},
-      calm: async () => { if (world.throwCalm) throw new Error('no combat read'); return true; }, pole: async () => world.throwPole ? Promise.reject(new Error('no pole read')) : (world.pole ? { name: 'small-electric-pole', position: home, network: 1 } : undefined), powerIcon: async () => (world.icon && !world.coal ? { network: 1, dead: true } : undefined), beltCoal: async () => world.coal > 0,
+      calm: async () => { if (world.throwCalm) throw new Error('no combat read'); return !world.fight; }, pole: async () => world.throwPole ? Promise.reject(new Error('no pole read')) : (world.pole ? { name: 'small-electric-pole', position: home, network: 1 } : undefined), powerIcon: async () => (world.icon && !world.coal ? { network: 1, dead: true } : undefined), beltCoal: async () => world.coal > 0,
       powerLook: async () => { st.glances++; return world.coal ? { satisfaction: world.sat, output: 5e6, max: 9e6, demand: 5e6 } : { satisfaction: 0, output: 0, max: 0, demand: 5e6 }; },
       round: async (r) => {
         st.walks++;
@@ -307,5 +307,89 @@ test('a coal drill that runs out of ore is still noticed', async () => {
   show('working'); await s.run(1810);
   show('no_minable_resources');
   await s.run(1800 + 360);
+  assert.equal(walked(), 1);
+});
+
+/** Each agent remembers the belt that runs 80 tiles up from the first boiler's inserter: the coal path. */
+function line(s: ReturnType<typeof setup>) {
+  const b = boilers[0]!;
+  for (const a of s.team) {
+    const belt = Array.from({ length: 79 }, (_, i) => ({ name: 'transport-belt', position: { x: b.x, y: b.y + 2.5 + i }, direction: 0 }));
+    a.memory.remember('around', 'line', { entities: [{ name: 'inserter', position: { x: b.x, y: b.y + 1.5 }, direction: 8 }, ...belt] }, { tick: s.tick.v, wall: 0 });
+  }
+  return { x: b.x, y: b.y + 40.5 };
+}
+
+test('a sign older than 10 minutes that nobody walked for stays open', async () => {
+  const { s, walked } = await proven();
+  await s.cut();
+  await s.run(1800 + 360);
+  assert.equal(walked(), 1);
+  await s.cut(boilers[1]!.x); // just after the walk
+  s.tick.v += 660 * 60; // nobody stepped until the sign was older than 10 minutes
+  await s.run(s.tick.v / 60 + 120);
+  assert.equal(walked(), 2);
+});
+
+test('coal lying on a cut belt does not settle the sign: a second look 4 minutes later', async () => {
+  const { s, walked } = await proven();
+  const far = line(s);
+  await s.cut(far.x, far.y);
+  await s.run(1800 + 270);
+  assert.equal(walked(), 1);
+  await s.run(1800 + 450);
+  assert.equal(walked(), 1);
+  await s.run(1800 + 540);
+  assert.equal(walked(), 2);
+  await s.run(1800 + 1800);
+  assert.equal(walked(), 2, 'no third look for the same loss');
+});
+
+test('with no coal path remembered, a belt far off sends one agent while the power is unknown, unless its row carries something else', async () => {
+  for (const [ore, walks] of [[false, 1], [true, 0]] as const) {
+    const s = setup();
+    await s.run(1800);
+    s.world.pole = false;
+    s.tick.v += 180 * 60; // the last click on the pole is old
+    const before = s.sum('rows');
+    if (ore) for (const a of s.team) a.memory.remember('around', 'ore', { entities: [{ name: 'transport-belt', position: { x: 110, y: 60 }, contents: [{ name: 'iron-ore' }] }] }, { tick: s.tick.v, wall: 0 });
+    await s.cut(100, 60);
+    await s.run(s.tick.v / 60 + 60);
+    await s.cut(130, 60);
+    await s.run(s.tick.v / 60 + 300);
+    assert.equal(s.sum('rows') - before, walks, `ore ${ore}`);
+  }
+});
+
+test('the sign marks are a field on the board, not messages', async () => {
+  const { s, walked } = await proven();
+  await s.cut();
+  await s.run(1800 + 360);
+  assert.equal(walked(), 1);
+  assert.deepEqual((await s.board.list('pax')).messages.filter((m) => m.text.startsWith('boiler-signs')), []);
+  const marks = await boardBoilerTeam(s.board, 'new', async () => s.tick.v).signs!(s.tick.v);
+  assert.ok(marks.walked! > 0 && marks.cleared! > 0);
+});
+
+test('no belt look is started in a fight', async () => {
+  const { s, walked } = await proven();
+  s.world.fight = true;
+  await s.cut();
+  await s.run(1800 + 400);
+  assert.equal(walked(), 0);
+  s.world.fight = false;
+  await s.run(1800 + 500);
+  assert.equal(walked(), 1);
+});
+
+test('all agents under an order, power unknown: a sign older than 4 minutes sends exactly one', async () => {
+  const { s, walked } = await proven();
+  for (const n of Object.keys(HOMES)) await s.board.addPlan('human:lead', `NOW ${n}: build the line`);
+  s.world.pole = false;
+  s.tick.v += 180 * 60;
+  await s.cut();
+  await s.run(s.tick.v / 60 + 230);
+  assert.equal(walked(), 0);
+  await s.run(s.tick.v / 60 + 150);
   assert.equal(walked(), 1);
 });

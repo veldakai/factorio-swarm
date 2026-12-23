@@ -224,11 +224,15 @@ export type BoilerTeam = {
   looks?(): Promise<{ position: Pos; coal: number; tick: number; fedSince?: number }[]>;
   /** An owner's NOW order is open for this agent. */
   ordered?(): Promise<boolean>;
-  /** The game tick of the oldest sign that the coal for these boilers stopped, if one younger than SIGN_TICKS is open. belongs: coalSupply. */
-  sign?(boilers: Pos[], tick: number, belongs?: (lost: Machine) => boolean | undefined): Promise<number | undefined>;
-  /** When anybody last saw a whole group with coal (signs up to then are settled) and last walked for a sign. */
-  signs?(tick: number): Promise<{ cleared?: number; walked?: number }>;
-  signsMark?(what: 'cleared' | 'walked', tick: number): Promise<void>;
+  /**
+   * The oldest open sign that the coal for these boilers stopped. One stays open SIGN_TICKS, and longer until somebody walked for it.
+   * far: only a belt that may be the coal belt, far off (belongs: coalSupply). torn: a lost part of the coal path is among them.
+   */
+  sign?(boilers: Pos[], tick: number, belongs?: (lost: Machine) => boolean | 'anywhere' | undefined): Promise<{ tick: number; far?: boolean; torn?: boolean } | undefined>;
+  /** When anybody last saw a whole group with coal (signs up to then are settled), last looked for a sign, and when to look again. */
+  signs?(tick: number): Promise<SignMarks>;
+  /** 'walked' ends an 'again'. */
+  signsMark?(what: keyof SignMarks, tick: number): Promise<void>;
   looked?(b: Machine, coal: number, tick: number): Promise<void>;
   /** The team's power shortage record, changed atomically. */
   shortage?<T>(f: (box: ShortageBox) => T): Promise<T>;
@@ -239,21 +243,26 @@ export type BoilerTeam = {
   /** One line to the others, said once per 10 minutes per boiler (the plant burns more than hand-fuelling can supply). */
   advise?(b: Machine, text: string): Promise<void>;
 };
+type SignMarks = NonNullable<ShortageBox['signMarks']>;
 /** The board's version of BoilerTeam: an area claim round the boiler is the one-agent lock, a message to all is the report. */
 export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'message' | 'list'> & Partial<Pick<Board, 'teamPlaces' | 'boilerLook' | 'boilerLooks' | 'shortage' | 'orders' | 'losses' | 'powerDue' | 'powerSeen' | 'powerAlarm' | 'powerTake' | 'powerDone'>>, agent: string, tick: () => Promise<number>): BoilerTeam {
   const held = new Map<string, string>(); // boiler -> claim id
   const fresh = new Map<string, number>(); // boiler -> tick up to which a teammate's fuelling lasts
   const shortSaid = new Set<string>(), advised = new Map<string, number>();
   let since = 0;
-  const marks: { cleared?: number; walked?: number } = {};
-  const mark = (what: 'cleared' | 'walked', t: number) => { marks[what] = Math.max(t, marks[what] ?? t); };
+  // The team's marks are a field on the board, not messages: the model reads those. Without a board that keeps one, this agent's own.
+  const own: ShortageBox = {};
+  const marked = async <T>(f: (m: SignMarks) => T): Promise<T> => (board.shortage ? board.shortage((box) => f((box.signMarks ??= {}))) : f((own.signMarks ??= {})));
+  /** The marks as of t: one further ahead comes from a game left for an older save. */
+  const marksAt = (t: number): Promise<SignMarks> => marked((m) => {
+    const past = (x?: number, ahead = 0) => (x !== undefined && x <= t + ahead + SKEW_TICKS ? x : undefined);
+    return { cleared: past(m.cleared), walked: past(m.walked), again: past(m.again, SIGN_WAIT_TICKS) };
+  });
   const key = (b: Machine) => `${b.position.x},${b.position.y}`;
   const read = async () => {
     const l = await board.list(agent, since);
     for (const m of l.messages) {
       since = Math.max(since, m.id);
-      const g = /^boiler-signs (cleared|walked)$/.exec(m.text);
-      if (g && m.tick !== null) mark(g[1] as 'cleared' | 'walked', m.tick);
       const f = /^boiler-fuelled (-?[\d.]+),(-?[\d.]+) coal=\d+ lasts=([\d.]+) min/.exec(m.text);
       if (f && m.tick !== null) fresh.set(`${f[1]},${f[2]}`, m.tick + Number(f[3]) * 3600);
     }
@@ -264,25 +273,30 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
     looked: async (b, coal, t) => { await board.boilerLook?.(b.position, coal, t); },
     ordered: async () => ((await board.orders?.(agent))?.length ?? 0) > 0,
     ...(board.powerDue ? { power: { powerDue: board.powerDue.bind(board), powerSeen: board.powerSeen!.bind(board), powerAlarm: board.powerAlarm!.bind(board), powerTake: board.powerTake!.bind(board), powerDone: board.powerDone!.bind(board) } } : {}),
-    signs: async (t) => {
-      await read();
-      const past = (x?: number) => (x !== undefined && x <= t + SKEW_TICKS ? x : undefined); // further ahead: a game left for an older save
-      return { cleared: past(marks.cleared), walked: past(marks.walked) };
-    },
-    signsMark: async (what, t) => { mark(what, t); await board.message(agent, 'all', `boiler-signs ${what}`, t, true); },
+    signs: marksAt,
+    signsMark: async (what, t) => { await marked((m) => { m[what] = t; if (what === 'walked') delete m.again; }); },
     sign: async (boilers, t, belongs) => {
       const within = (p: Pos, r: number) => boilers.some((b) => dist(b, p) <= r);
       const near = (p: Pos) => within(p, SIGN_TILES);
-      const supplies = (l: { name: string; x: number; y: number }) => belongs?.({ name: l.name, position: { x: l.x, y: l.y } }) ?? within(l, SIGN_UNKNOWN_TILES);
-      const lost = (await board.losses?.(agent, (book) => book.list.filter((l) => !l.done && /^(transport-belt|underground-belt|splitter|mining-drill|inserter)$/.test(l.kind) && supplies(l)).map((l) => l.tick))) ?? [];
+      /** A lost part as a sign, if it is one: far when only 'anywhere' speaks for it, torn when it is of the coal path. */
+      const asSign = (l: { name: string; x: number; y: number; tick: number }) => {
+        const b = belongs?.({ name: l.name, position: { x: l.x, y: l.y } });
+        if (b === false) return [];
+        if (b === true) return [{ tick: l.tick, far: false, torn: true }];
+        const close = within(l, SIGN_UNKNOWN_TILES);
+        return close || b === 'anywhere' ? [{ tick: l.tick, far: !close, torn: false }] : [];
+      };
+      const lost = (await board.losses?.(agent, (book) => book.list.filter((l) => !l.done && /^(transport-belt|underground-belt|splitter|mining-drill|inserter)$/.test(l.kind)).flatMap(asSign))) ?? [];
       const jams = (await board.list(agent)).messages.flatMap((m) => {
         const f = /^Belt jam at (-?[\d.]+), (-?[\d.]+): .* stands there/.exec(m.text);
-        return f && m.tick !== null && (/\bboiler\b/.test(m.text) || near({ x: Number(f[1]), y: Number(f[2]) })) ? [m.tick] : [];
+        return f && m.tick !== null && (/\bboiler\b/.test(m.text) || near({ x: Number(f[1]), y: Number(f[2]) })) ? [{ tick: m.tick, far: false, torn: false }] : [];
       });
-      const open = [...lost, ...jams].filter((s) => s <= t + SKEW_TICKS && t - s < SIGN_TICKS);
-      await read();
-      const unsettled = open.filter((s) => s > (marks.cleared ?? -Infinity) || (marks.cleared ?? 0) > t + SKEW_TICKS);
-      return unsettled.length ? Math.min(...unsettled) : undefined;
+      const { cleared, walked, again } = await marksAt(t);
+      // A near sign nobody walked for does not lapse; nor does one that was open at a look which is to be made again.
+      const open = [...lost, ...jams].filter((s) => s.tick <= t + SKEW_TICKS && s.tick > (cleared ?? -Infinity)
+        && (t - s.tick < SIGN_TICKS || (!s.far && (s.tick > (walked ?? -Infinity) || (again !== undefined && s.tick > again - SIGN_WAIT_TICKS - SIGN_TICKS)))));
+      const close = open.filter((s) => !s.far), counted = close.length ? close : open;
+      return counted.length ? { tick: Math.min(...counted.map((s) => s.tick)), far: !close.length, torn: counted.some((s) => s.torn) } : undefined;
     },
     name: agent,
     ...(board.shortage ? { shortage: <T>(f: (box: ShortageBox) => T) => board.shortage!(f) } : {}),
@@ -657,14 +671,19 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const me = await o.hands.position(), team = await teamPlaces();
     const places = belted.map((b) => b.m.position), book = (await o.boilerTeam?.signs?.(tick).catch(() => undefined)) ?? {};
     const dry = dryMine(now);
-    const signs = [dry !== undefined && dry > (book.cleared ?? -Infinity) ? dry : undefined, await o.boilerTeam?.sign?.(places, tick, coalSupply(o.memory, places)).catch(() => undefined)].filter((x): x is number => x !== undefined);
-    const sign = signs.length ? Math.min(...signs) : undefined;
+    const told = await o.boilerTeam?.sign?.(places, tick, coalSupply(o.memory, places)).catch(() => undefined);
+    const signs = [dry !== undefined && dry > (book.cleared ?? -Infinity) ? dry : undefined, told && !told.far ? told.tick : undefined].filter((x): x is number => x !== undefined);
+    const far = !signs.length && !!told?.far, sign = signs.length ? Math.min(...signs) : told?.tick;
     // What the team's clicks on poles showed (board.ts): failing, or good since the sign.
     const nets = (await shortage((box) => Object.values(box.power ?? {}).map((p) => ({ ...(p as { out?: boolean; looked?: number }) })))) ?? [];
     const failing = nets.some((p) => p.out);
     const good = !failing && sign !== undefined && nets.some((p) => p.looked !== undefined && p.looked >= sign - DARK_LOOK_TICKS && p.looked <= tick + SKEW_TICKS);
-    const due = sign !== undefined && (!good || tick - sign >= SIGN_WAIT_TICKS) && (book.walked === undefined || tick - book.walked >= SIGN_TICKS);
-    if (!failing && !!(await o.boilerTeam?.ordered?.().catch(() => false))) return undefined;
+    // A far belt is walked to only while the click on a pole cannot show the power good.
+    const due = sign !== undefined && (!good || (!far && tick - sign >= SIGN_WAIT_TICKS))
+      && (book.again !== undefined ? tick >= book.again : book.walked === undefined || tick - book.walked >= SIGN_TICKS);
+    // An owner's order holds the looks back, but not the one for an old sign while the power is failing or unknown.
+    const held = !failing && !!(await o.boilerTeam?.ordered?.().catch(() => false));
+    if (held && !(due && !good && tick - sign! >= SIGN_WAIT_TICKS)) return undefined;
     for (const b of [...belted].sort((x, y) => dist(me, x.m.position) - dist(me, y.m.position))) {
       const k = keyOf(b.m), far = dist(me, b.m.position), seenBelt = belts.get(k);
       const last = Math.max(b.lookTick, seenBelt?.tick ?? -Infinity), age = tick - last, proven = provenBelt(k);
@@ -677,7 +696,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         : age > anyAge ? `nobody looked for ${anyAge / 3600} min` : undefined;
       const walked = !!why && far > BELT_PASS_TILES && why !== 'does the belt feed it';
       if (walked && leaveIt(k, b.m.position, me, team, tick)) why = undefined;
-      if (!why) continue;
+      if (!why || (held && why !== 'a sign that the coal stopped')) continue;
+      if (o.hands.calm && !(await o.hands.calm().catch(() => true))) return undefined; // not into a fight; an unreadable one is the power look's to report
       // One claim for all of them (the same boiler for every agent): a visit sees its neighbours, so one walker is enough.
       const lead = [...belted].sort((x, y) => keyOf(x.m).localeCompare(keyOf(y.m))).find((x) => dist(x.m.position, b.m.position) <= BELT_VISIT_TILES)!;
       if (tick - (failedAt.get(keyOf(lead.m)) ?? -Infinity) < FAILED_LOOK_TICKS) continue;
@@ -693,8 +713,11 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         const empty = seen.filter((x) => x.items <= 0).length;
         saw = seen.length;
         const after = await o.tick();
-        if (walked && why === 'a sign that the coal stopped' && saw) await o.boilerTeam?.signsMark?.('walked', tick).catch(() => {});
-        if (saw === group.length && !empty && sign !== undefined) await o.boilerTeam?.signsMark?.('cleared', after).catch(() => {});
+        if (why === 'a sign that the coal stopped' && saw) await o.boilerTeam?.signsMark?.('walked', tick).catch(() => {});
+        // Coal still on the belt proves nothing while a part of the coal path is lost: no settling, look again soon.
+        // One such look is always made; more only while the sign is young.
+        const again = !!told?.torn && (book.again === undefined || tick + SIGN_WAIT_TICKS - told.tick < SIGN_TICKS);
+        if (saw === group.length && !empty && sign !== undefined) await o.boilerTeam?.signsMark?.(again ? 'again' : 'cleared', again ? tick + SIGN_WAIT_TICKS : after).catch(() => {});
         return { ran: true, ok: r.ok, quiet: true, line: `looked at ${seen.length} of ${group.length} belt-fed boilers at ${at(b.m.position)}, ${Math.round(far)} tiles away (${why}): ${empty ? `${empty} without coal` : 'all seen hold coal'}`, detail: { boiler: true, look: why } };
       } finally {
         if (!saw) failedAt.set(keyOf(lead.m), tick);

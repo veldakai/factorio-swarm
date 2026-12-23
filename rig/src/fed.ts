@@ -140,12 +140,15 @@ function indexOf(memory: Memory): Index {
 const HALF = 5;
 
 const BELTS = /transport-belt$|underground-belt$|splitter$/;
+/** How far along its line a belt is taken to be the same row. */
+const ROW_TILES = 32;
 /**
  * Whether a destroyed belt, splitter, inserter or drill belonged to the coal supply of these boilers, as far as this agent remembers
  * what stood there: true (on the belts that lead to their inserters, a belt seen with coal, a drill on coal), false (seen carrying
- * or mining something else), undefined (not known).
+ * or mining something else), undefined (not known), 'anywhere' (a belt, while no belt of the coal path is remembered, as after a
+ * reload, and no belt in line with it is known to carry something else: it may be the coal belt however far off).
  */
-export function coalSupply(memory: Memory, boilers: Pos[]): (lost: FedMachine) => boolean | undefined {
+export function coalSupply(memory: Memory, boilers: Pos[]): (lost: FedMachine) => boolean | 'anywhere' | undefined {
   const { near } = indexOf(memory);
   const on = (t: Seen, p: Pos) => (t.box
     ? p.x > t.box.left_top.x && p.x < t.box.right_bottom.x && p.y > t.box.left_top.y && p.y < t.box.right_bottom.y
@@ -188,7 +191,11 @@ export function coalSupply(memory: Memory, boilers: Pos[]): (lost: FedMachine) =
     if (seen.some((t) => path.has(t))) return true;
     const holds = seen.flatMap((t) => [...t.holds]);
     if (holds.includes('coal')) return true;
-    return holds.length && !INSERTER.test(lost.name) ? false : undefined;
+    if (holds.length && !INSERTER.test(lost.name)) return false;
+    if (!BELTS.test(lost.name) || [...path].some((t) => BELTS.test(t.name))) return undefined;
+    const { x, y } = lost.position;
+    const other = near(lost.position, ROW_TILES).some((t) => BELTS.test(t.name) && (Math.abs(t.position.x - x) < 0.5 || Math.abs(t.position.y - y) < 0.5) && t.holds.size > 0 && !t.holds.has('coal'));
+    return other ? false : 'anywhere';
   };
 }
 

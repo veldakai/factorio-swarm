@@ -327,7 +327,7 @@ export const POWER_TRIES = 3;
 type PowerNet = { looked?: number; sent?: number; fed?: number; /** Short since the last healthy look. */ out?: boolean; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
 
 /** outageTold: who has said its one line about the outage that is on. */
-export type ShortageBox = { shortage?: { since: number; seen: number; looked?: number; told?: boolean }; outageTold?: string[]; power?: Record<string, { out?: boolean }> };
+export type ShortageBox = { shortage?: { since: number; seen: number; looked?: number; told?: boolean }; outageTold?: string[]; power?: Record<string, { out?: boolean }>; /** Signs that the coal stopped (upkeep.ts), in game ticks: settled up to, walked for, look again at. */ signMarks?: { cleared?: number; walked?: number; again?: number } };
 
 /** A boiler taken down or destroyed: the next one in its place inherits no proof. */
 function forgetBoilerLooks(s: State, at: Pos[]): void {
