@@ -1075,7 +1075,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `stops` | 1 to 8 stops, flown in order and then again from the first; they replace the old plan. Empty: only look |
 | stop | `planet`; `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied. All it names must hold. Nothing named: 30 s, or it stays there when it is the only stop |
 | `start` | true: automatic. false: paused thrust |
-| `min_magazines` | what the hub must hold to depart; 0: the usual 400 |
+| `min_magazines` | what the hub must hold to depart; 0: the usual 900 |
 | `dry_run` | only look |
 
 | Result | Seen where |
@@ -1091,9 +1091,11 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | Missing | Over Nauvis | Over another planet | Under way |
 |---|---|---|---|
 | No thruster | refused, nothing is changed | the same | the same |
-| A thruster without fuel or oxidizer, no `gun-turret`, parts or foundation that are only ghosts | plan set, stays paused | plan set, stays paused | flies on, `note` |
+| No thruster built, but a ghost of one | refused, nothing is changed; `next`: `platform_build`, or wait for the hub | the same | the same |
+| A thruster without fuel or oxidizer, no `gun-turret` | plan set, stays paused | plan set, stays paused | flies on, `note` |
+| Parts or foundation that are only ghosts (named) | plan set, stays paused | departs, `note`: the hub may lack the part there | flies on, `note` |
 | A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | departs, `note`: none can be brought there | flies on, `note` |
-| Under 6500 of a fluid in tanks and thrusters (what one leg used) | departs, `note` | departs, `note` | flies on, `note` |
+| Too little of a fluid in tanks and thrusters for the measured leg | under 12000: departs, `note` | under 9000: departs, `note` | under 9000: flies on, `note` |
 | Damaged foundation | departs, `note` | departs, `note` | flies on, `note` |
 
 A new plan is read back before the switch goes to automatic; when it reads differently, the platform stays paused.
@@ -1106,6 +1108,7 @@ A new plan is read back before the switch goes to automatic; when it reads diffe
 | Pause on the way | slows from 126 to 12 km/s in 6 s, then drifts on at 10 km/s |
 | New plan on the way | taken at once, it turns round |
 | Test platform (83 t, 1 thruster) | Nauvis to Vulcanus, 15000 km: about 100 s, up to 180 km/s, 6500 of each fluid |
+| Vulcanus ship (1 thruster), five round trips on a lab server | at most 12037 of each fluid from Nauvis, 8875 back; up to 744 magazines a round trip, with those from belt and turrets |
 | Call | look 1 to 2 s, two stops 4 s, six stops 10 s |
 
 | Limit | Behaviour |

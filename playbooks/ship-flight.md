@@ -8,16 +8,16 @@ applies: starter-base-60, builder
 You fly it from the ground with `platform_go`. A platform that makes your space science stops doing so while it is away: fly another one.
 
 ## Before the first flight
-1. `platform_go` with `dry_run` true: place, plan, fuel, magazines, damage. `not_ready` names what is missing. Over a planet no fuel, no turret and unbuilt parts keep it there; too few magazines do so only over Nauvis. Unbuilt parts: finish them with `platform_build`. No thruster: it cannot fly, name another platform.
-2. Fuel and oxidizer: each thruster needs both. A small platform (83 tons, one thruster) used 6500 of each on the 15000 km between Nauvis and Vulcanus, in about 100 s. A heavier one uses more: look before and after the first leg, and let it leave again only with more than that in the tanks. Under 6500 the answer warns, but the platform departs: hold it with `start` false until the tanks are filled.
-3. Turrets: 10 magazines in each `gun-turret`, 400 in the hub. `launch_rocket` brings them, 100 firearm-magazine a rocket. Lower `min_magazines` only when a belt or an assembler on board feeds the turrets.
+1. `platform_go` with `dry_run` true: place, plan, fuel, magazines, damage. `not_ready` names what is missing. Over a planet no fuel and no turret keep it there; ghosts and too few magazines do so only over Nauvis. Ghosts: finish them with `platform_build`, also when the thruster is one. Neither a thruster nor its ghost: it cannot fly, name another platform.
+2. Fuel and oxidizer: each thruster needs both. A measured ship with one thruster used up to 12000 of each from Nauvis to Vulcanus (15000 km) and 9000 back, 105 to 146 s a leg. Yours may use more: look before and after the first leg, and let it leave again only with more than that in the tanks. Under 12000 over Nauvis, or 9000 elsewhere, the answer warns, but the platform departs: hold it with `start` false until the tanks are filled.
+3. Turrets: 10 magazines in each `gun-turret`, 900 in the hub. `launch_rocket` brings them, 100 firearm-magazine a rocket; an assembler on board makes more. The measured ship used up to 744 on a round trip to Vulcanus, so with a lower `min_magazines` the turrets may run dry.
 4. A planet must be discovered by research before it can be a stop.
 5. The first flight carries nothing you would miss.
 
 ## The plan
 Stops are flown to in their order, then again from the first, for ever. Over a planet it waits for everything its stop names. The first stop is the planet it stands over when it shall wait there first.
 ```
-{"planet": "nauvis", "wait_seconds": 60, "item": "firearm-magazine", "count": 400}
+{"planet": "nauvis", "wait_seconds": 60, "item": "firearm-magazine", "count": 900}
 {"planet": "vulcanus", "wait_seconds": 60}
 ```
 | Want | Call |

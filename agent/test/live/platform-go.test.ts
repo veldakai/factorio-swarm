@@ -34,7 +34,7 @@ const until = async (ok: (s: any) => boolean, ms: number) => {
   return r.value;
 };
 /** Fluids in the tanks and the thruster, magazines in the turrets and the hub. */
-const supply = (o: { fuel?: number; oxidizer?: number; turrets?: [number, number]; hub?: number }) => truth(Q + `local o = helpers.json_to_table('${JSON.stringify({ fuel: 25000, oxidizer: 25000, turrets: [20, 20], hub: 500, ...o })}')
+const supply = (o: { fuel?: number; oxidizer?: number; turrets?: [number, number]; hub?: number }) => truth(Q + `local o = helpers.json_to_table('${JSON.stringify({ fuel: 25000, oxidizer: 25000, turrets: [20, 20], hub: 900, ...o })}')
   local v = s.find_entities_filtered{name = 'thruster'}[1]
   local tank = s.find_entities_filtered{name = 'storage-tank'}
   table.sort(tank, function(a, b) return a.position.x < b.position.x end)
@@ -79,17 +79,17 @@ test('a look says place, plan, fuel, magazines and changes nothing', { timeout: 
   assert.equal(r.damaged.length, 2, 'the turret and a tile');
   assert.match(r.damaged[0], /^gun-turret .* 25 % health$/);
   await truth(Q + `for _, e in ipairs(s.find_entities_filtered{name = 'gun-turret'}) do e.health = e.max_health end return 1`);
-  assert.deepEqual([r.at, r.plan, r.started, r.hub_magazines, r.thrusters.length, r.turrets.map((t: any) => t.magazines), r.not_ready], ['nauvis', 'no stops', false, 500, 1, [20, 20], undefined]);
+  assert.deepEqual([r.at, r.plan, r.started, r.hub_magazines, r.thrusters.length, r.turrets.map((t: any) => t.magazines), r.not_ready], ['nauvis', 'no stops', false, 900, 1, [20, 20], ['1 foundation tiles are damaged']]);
   assert.ok(r.fuel > 20_000 && r.oxidizer > 20_000, 'both fluids are seen');
   assert.deepEqual((await server()).plan, {});
   await plain();
 });
 
 test('not ready: no fuel, no oxidizer, a turret short of magazines, a hub short of them; the plan is set, it stays paused', { timeout: 200_000 }, async () => {
-  await supply({ fuel: 0, turrets: [20, 9], hub: 399 });
+  await supply({ fuel: 0, turrets: [20, 9], hub: 899 });
   const r = await call({ stops: [NAUVIS, VULCANUS], start: true });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /no thruster-fuel; the gun-turret at .* has 9 magazines, 10 are needed; the hub has 399 magazines, 400 are needed/);
+  assert.match(r.reason, /no thruster-fuel; the gun-turret at .* has 9 magazines, 10 are needed; the hub has 899 magazines, 900 are needed/);
   const s = await server();
   assert.deepEqual([s.plan, s.paused, s.at], [['nauvis: time 1800', 'vulcanus: time 1800'], true, 'nauvis']);
   await plain();
@@ -97,10 +97,16 @@ test('not ready: no fuel, no oxidizer, a turret short of magazines, a hub short 
   assert.match((await call({ stops: [NAUVIS, VULCANUS], start: true, min_magazines: 50 })).reason, /^not started: the thruster at 0, 8.5 has no thruster-oxidizer\. /);
 });
 
-test('no thruster and no turret keep it from departing', { timeout: 200_000 }, async () => {
+test('no thruster: it cannot fly; a ghost of one: platform_build is the next step', { timeout: 200_000 }, async () => {
   await truth(Q + `for _, e in ipairs(s.find_entities_filtered{name = {'thruster', 'gun-turret'}}) do e.teleport({e.position.x, e.position.y}) e.destroy() end return 1`);
   const r = await call({ stops: [NAUVIS, VULCANUS], start: true });
-  assert.match(r.reason, /no thruster; no gun-turret/);
+  assert.match(r.reason, /no thruster and cannot fly; nothing was changed/);
+  await truth(Q + `s.create_entity{name = 'entity-ghost', inner_name = 'thruster', position = {0, 8.5}, force = P.force} return 1`);
+  await new Promise((d) => setTimeout(d, 500));
+  const ghost = await call({ stops: [NAUVIS, VULCANUS], start: true });
+  assert.match(ghost.reason, /still a ghost, it cannot fly yet; nothing was changed\. Next: finish the platform with platform_build/);
+  assert.match(ghost.not_ready[1], /^still ghosts: 1 thruster \(/);
+  await truth(Q + `for _, e in ipairs(s.find_entities_filtered{type = 'entity-ghost'}) do e.destroy() end return 1`);
   await truth(Q + `s.create_entity{name = 'thruster', position = {0, 8.5}, force = P.force} for _, x in ipairs{-3, 3} do s.create_entity{name = 'gun-turret', position = {x, -6}, force = P.force} end return 1`);
 });
 
@@ -126,7 +132,14 @@ test('ready: it leaves, a pause and another start on the way, it arrives and com
   await until((s) => s.paused && s.speed < 15, 30_000);
   assert.equal((await call({ stops: [NAUVIS, VULCANUS], start: true })).ok, true);
   await until((s) => s.at === 'vulcanus', 200_000);
-  assert.match((await call({})).line, /waiting at vulcanus/);
+  await truth(Q + `s.create_entity{name = 'entity-ghost', inner_name = 'inserter', position = {-6.5, 9.5}, force = P.force} return 1`);
+  await new Promise((d) => setTimeout(d, 500));
+  const there = await call({ stops: [NAUVIS, VULCANUS], start: true });
+  assert.equal(there.ok, true, there.reason);
+  assert.match(there.line, /waiting at vulcanus/);
+  assert.match(there.note, /^it flies although: still ghosts: 1 inserter \(/);
+  assert.equal((await server()).paused, false);
+  await truth(Q + `for _, e in ipairs(s.find_entities_filtered{type = 'entity-ghost'}) do e.destroy() end return 1`);
   await until((s) => s.at === 'nauvis', 250_000);
   console.log('after one round trip', JSON.stringify(await call({ dry_run: true })));
 });
@@ -135,11 +148,11 @@ test('another plan on the way, with an item to wait for and the requests of the 
   await supply({});
   await call({ stops: [VULCANUS, NAUVIS], start: true });
   await until((s) => s.at === 'space' && s.way > 0.05, 90_000);
-  const plan = [{ planet: 'nauvis', wait_seconds: 45, item: MAG, count: 600 }, { planet: 'vulcanus', until: 'requests_satisfied' }];
+  const plan = [{ planet: 'nauvis', wait_seconds: 45, item: MAG, count: 1000 }, { planet: 'vulcanus', until: 'requests_satisfied' }];
   const r = await call({ stops: plan, start: true });
   assert.equal(r.ok, true, r.reason);
   const s = await server();
-  assert.deepEqual([s.plan, s.paused, s.current], [[`nauvis: time 2700, item_count ${MAG}≥600`, 'vulcanus: all_requests_satisfied '], false, 1]);
+  assert.deepEqual([s.plan, s.paused, s.current], [[`nauvis: time 2700, item_count ${MAG}≥1000`, 'vulcanus: all_requests_satisfied '], false, 1]);
   await until((x) => x.at === 'nauvis', 90_000);
   await plain();
 });

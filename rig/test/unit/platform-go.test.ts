@@ -11,7 +11,7 @@ const good: Ready = { thrusters: [{ x: 0, y: 8.5, fuel: 1, oxidizer: 1 }], turre
 
 test('ready at exactly the limits; each thing short of them is named', () => {
   assert.deepEqual(notReady(good), []);
-  assert.deepEqual(notReady({ ...good, hub_magazines: HUB_MAGAZINES - 1 }), ['the hub has 399 magazines, 400 are needed']);
+  assert.deepEqual(notReady({ ...good, hub_magazines: HUB_MAGAZINES - 1 }), ['the hub has 899 magazines, 900 are needed']);
   assert.deepEqual(notReady({ ...good, hub_magazines: 50 }, 50), []);
   assert.deepEqual(notReady({ ...good, turrets: [{ x: 3, y: -6, magazines: 9 }] }), ['the gun-turret at 3, -6 has 9 magazines, 10 are needed']);
   assert.deepEqual(notReady({ ...good, thrusters: [{ x: 0, y: 8.5, fuel: 0, oxidizer: 500 }, { x: 5, y: 8.5, fuel: 0, oxidizer: 0 }] }),
@@ -50,7 +50,7 @@ test('where it is, in words: standing, on the way there and back, paused between
 
 type Cond = { type: string; mode: string; ticks?: number; item?: string; sign?: string; count?: number };
 type FakeStop = { planet: string; conditions: Cond[] };
-type Options = { stops?: FakeStop[]; automatic?: boolean; at?: string | null; fuel?: number; turret?: number; hub?: number; far?: boolean; tip?: boolean; deafSwitch?: boolean; onRemove?: () => void; throwAfter?: number; extraRow?: boolean; /** ghosts of parts and of foundation */ ghosts?: number; floor?: number; noThruster?: boolean; fullTank?: boolean; /** the first stop changes when the second is set */ spoilt?: boolean };
+type Options = { stops?: FakeStop[]; automatic?: boolean; at?: string | null; fuel?: number; turret?: number; hub?: number; far?: boolean; tip?: boolean; deafSwitch?: boolean; onRemove?: () => void; throwAfter?: number; extraRow?: boolean; /** ghosts of parts and of foundation */ ghosts?: Record<string, number>; floor?: number; noThruster?: boolean; fullTank?: boolean; /** the first stop changes when the second is set */ spoilt?: boolean; /** it is under way as soon as it is automatic */ leaves?: boolean };
 /** A platform and its hub window: the list of stops scrolls, a click reaches what is drawn there and in sight. */
 function fake(o: Options = {}) {
   const s = { mode: 1, open: false, automatic: o.automatic ?? false, stops: structuredClone(o.stops ?? []) as FakeStop[], scroll: 0, zoomed: 0, cursor: { x: 0, y: 0 }, clicks: 0, tip: o.tip ?? false, now: 0, history: [] as string[],
@@ -127,15 +127,15 @@ function fake(o: Options = {}) {
       if (o.throwAfter !== undefined && s.clicks > o.throwAfter) throw new Error('lost');
       return s.open ? { current: 1, automatic: s.automatic, stops: s.stops, interrupts: 0 } : {};
     }
-    if (code.includes('space_connection')) return { state: s.automatic ? (o.at === null ? 'on_the_path' : 'waiting_at_station') : 'paused', paused: !s.automatic, speed: o.at === null ? 150 : 0, tons: 80, ...(o.at === null ? { from: 'nauvis', to: 'vulcanus', km: 5000, length: 15000 } : { at: o.at ?? 'nauvis' }) };
+    if (code.includes('space_connection')) { const at = o.leaves && s.automatic ? null : o.at; return { state: s.automatic ? (at === null ? 'on_the_path' : 'waiting_at_station') : 'paused', paused: !s.automatic, speed: at === null ? 150 : 0, tons: 80, ...(at === null ? { from: 'nauvis', to: 'vulcanus', km: 5000, length: 15000 } : { at: at ?? 'nauvis' }) }; }
     if (code.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'Pelican', location: 'nauvis', state: 'paused', hub: true }] };
     if (code.includes('is_space_location_unlocked')) return places;
-    if (code.includes('damaged_tiles')) return { parts, damaged: [{ name: 'gun-turret', x: 3, y: -6, health: 0.456 }], tiles: 2, ghosts: o.ghosts ?? 0, floor: o.floor ?? 0 };
+    if (code.includes('damaged_tiles')) return { parts, damaged: [{ name: 'gun-turret', x: 3, y: -6, health: 0.456 }], tiles: 2, ghosts: o.ghosts ?? [], floor: o.floor ?? 0 };
     if (code.includes('turret_ammo')) {
       const e = parts.find((x) => Math.hypot(640 + x.x * 5 - s.cursor.x, 360 + x.y * 5 - s.cursor.y) < 3);
       return !e || s.open ? {} : { ...e, fluids: e.name === 'thruster' ? { ...(o.fuel === 0 ? {} : { 'thruster-fuel': o.fuel ?? 900.7 }), 'thruster-oxidizer': 900 } : e.name === 'storage-tank' ? (o.fullTank === undefined ? { 'thruster-fuel': 5000 } : o.fullTank ? { 'thruster-fuel': 25000, 'thruster-oxidizer': 25000 } : {}) : {}, ammo: e.name === 'gun-turret' ? { [MAG]: o.turret ?? 10 } : {} };
     }
-    if (code.includes('hub_trash')) return s.open ? { size: 59, free: 50, stacks: [{ slot: 1, name: MAG, count: o.hub ?? 400 }], dropSize: 10, drop: [] } : {};
+    if (code.includes('hub_trash')) return s.open ? { size: 59, free: 50, stacks: [{ slot: 1, name: MAG, count: o.hub ?? HUB_MAGAZINES }], dropSize: 10, drop: [] } : {};
     if (code.includes('q.surface.name')) return { name: 'platform-1' };
     if (code.includes('tileGhosts')) return { surface: 'platform-1', hub: { x: 0, y: 0 } };
     return { list: items.map((n, i) => ({ n, g: 'c', go: 'c', so: 'a', o: String(i), shown: true })), groups: { c: 'c' }, unknown: code.includes('A.names') ? undefined : [] };
@@ -193,7 +193,7 @@ test('a look, by dry_run or without stops: place, plan, fuel, magazines, damage;
     const f = fake({ stops: BOTH, automatic: true });
     const r = await platformGo(f.h, input);
     assert.equal(r.ok, true, r.reason);
-    assert.deepEqual([r.at, r.fuel, r.oxidizer, r.hub_magazines, r.turrets![0].magazines, r.damaged], ['nauvis', 5900, 900, 400, 10, ['gun-turret 3, -6: 45 % health', 'foundation tiles: 2']]);
+    assert.deepEqual([r.at, r.fuel, r.oxidizer, r.hub_magazines, r.turrets![0].magazines, r.damaged], ['nauvis', 5900, 900, 900, 10, ['gun-turret 3, -6: 45 % health', 'foundation tiles: 2']]);
     assert.match(r.line!, /^Pelican: waiting at nauvis\. Plan: 1\. nauvis \(waits 30 s\), 2\. vulcanus/);
     assert.deepEqual([f.s.stops, f.s.automatic, f.s.history], [BOTH, true, []]);
     ended(f);
@@ -231,12 +231,14 @@ test('not ready over a planet: the plan is set, it does not start and stands pau
   assert.match(way.note!, /it flies on although: the gun-turret/);
 });
 
-test('what holds the platform: faults over any planet, magazines only over Nauvis, nothing under way; damaged foundation is only named', () => {
-  const bad: Ready = { ...good, turrets: [{ x: 3, y: -6, magazines: 9 }], hub_magazines: 350, ghosts: 0, floor: 1, tiles: 2 };
-  const floor = '0 parts and 1 foundation tiles are not built yet: finish them with platform_build';
-  const short = ['the gun-turret at 3, -6 has 9 magazines, 10 are needed', 'the hub has 350 magazines, 400 are needed'];
+test('what holds the platform: faults over any planet, ghosts and magazines only over Nauvis, nothing under way; damaged foundation is only named', () => {
+  const bad: Ready = { ...good, turrets: [{ x: 3, y: -6, magazines: 9 }], hub_magazines: 350, ghosts: { thruster: 1, 'gun-turret': 2 }, floor: 1, tiles: 2 };
+  const floor = 'still ghosts: 2 gun-turret, 1 thruster, 1 foundation tiles (platform_build finishes them when the hub has the parts)';
+  const short = ['the gun-turret at 3, -6 has 9 magazines, 10 are needed', 'the hub has 350 magazines, 900 are needed'];
   assert.deepEqual(notReady(bad), [floor, ...short, '2 foundation tiles are damaged']);
-  assert.deepEqual([holds(bad, 'nauvis'), holds(bad, 'vulcanus'), holds(bad, null)], [[floor, ...short], [floor], []]);
+  assert.deepEqual([holds(bad, 'nauvis'), holds(bad, 'vulcanus'), holds(bad, null)], [[floor, ...short], [], []]);
+  const kinds = Object.fromEntries([...'abcdefgh'].map((k) => [k, 2]));
+  assert.match(notReady({ ...good, ghosts: kinds })[0], /^still ghosts: 2 a, .*2 f, 4 other parts \(/);
   assert.deepEqual(holds({ ...good, thrusters: [{ x: 0, y: 8.5, fuel: 0, oxidizer: 1 }], turrets: [] }, 'vulcanus').length, 2);
 });
 
@@ -247,32 +249,39 @@ test('away from Nauvis a shortage of magazines is named and does not hold it; ov
     const r = await platformGo(f.h, { stops, start: true });
     assert.equal(r.ok, true, r.reason);
     assert.deepEqual([f.s.automatic, f.s.history, r.started], [true, [], true]);
-    assert.match(r.note!, /^it flies although: the gun-turret at 3, -6 has 9 magazines, 10 are needed; the hub has 350 magazines, 400 are needed/);
+    assert.match(r.note!, /^it flies although: the gun-turret at 3, -6 has 9 magazines, 10 are needed; the hub has 350 magazines, 900 are needed/);
     ended(f);
   }
   const g = fake({ hub: 350, stops: BOTH }), r = await platformGo(g.h, { stops: [NAUVIS, VULCANUS], start: true });
-  assert.match(r.reason!, /^not started: the hub has 350 magazines, 400 are needed; min_magazines .*Next: bring what is missing/);
+  assert.match(r.reason!, /^not started: the hub has 350 magazines, 900 are needed; min_magazines .*Next: bring what is missing/);
   const v = fake({ at: 'vulcanus', fuel: 0, stops: BOTH, automatic: true }), held = await platformGo(v.h, { stops: [NAUVIS, VULCANUS], start: true });
   assert.match(held.reason!, /^not started: the thruster at 0, 8\.5 has no thruster-fuel\. .*Next: put it right on board/);
   assert.equal(v.s.automatic, false);
 });
 
-test('a part or a tile that is only a ghost keeps it paused, over Nauvis and elsewhere', async () => {
-  for (const [o, why] of [[{ ghosts: 1 }, /1 parts and 0 foundation tiles are not built yet: finish them with platform_build/], [{ floor: 3, at: 'vulcanus' }, /0 parts and 3 foundation tiles/]] as [Options, RegExp][]) {
+test('a part or a tile that is only a ghost keeps it paused over Nauvis; elsewhere it departs and the note names the ghosts', async () => {
+  for (const [o, why] of [[{ ghosts: { inserter: 1 } }, /still ghosts: 1 inserter \(platform_build/], [{ floor: 3 }, /still ghosts: 3 foundation tiles \(platform_build/]] as [Options, RegExp][]) {
     const f = fake({ ...o, stops: BOTH }), r = await platformGo(f.h, { stops: [NAUVIS, VULCANUS], start: true });
     assert.equal(r.ok, false);
     assert.match(r.reason!, why);
     assert.match(r.not_ready!.join('; '), why);
     assert.deepEqual([f.s.automatic, f.s.history], [false, []]);
+    const v = fake({ ...o, at: 'vulcanus', stops: BOTH }), left = await platformGo(v.h, { stops: [NAUVIS, VULCANUS], start: true });
+    assert.equal(left.ok, true, left.reason);
+    assert.deepEqual([v.s.automatic, v.s.history, left.started], [true, ['automatic'], true]);
+    assert.match(left.note!, /^it flies although: still ghosts: /);
+    assert.match(left.note!, why);
+    assert.match(left.not_ready!.join('; '), why);
   }
 });
 
 test('less fuel than one leg used is said by the start and by the look, and holds nothing; exactly that much is enough', async () => {
-  assert.equal(lowFuel(LEG_FLUID, LEG_FLUID, 'here'), '');
-  assert.match(lowFuel(LEG_FLUID - 1, LEG_FLUID, 'here'), /^low fuel: 6499 thruster-fuel and 6500 thruster-oxidizer .*start false/);
-  assert.doesNotMatch(lowFuel(LEG_FLUID, LEG_FLUID - 1, ''), /start false/);
+  assert.deepEqual(LEG_FLUID, { out: 12_000, back: 9_000 });
+  assert.deepEqual([lowFuel(12_000, 12_000, 'nauvis', 'here'), lowFuel(9000, 9000, 'vulcanus', 'here'), lowFuel(9000, 9000, null, 'next')], ['', '', '']);
+  assert.match(lowFuel(11_999, 12_000, 'nauvis', 'here'), /^low fuel: 11999 thruster-fuel and 12000 thruster-oxidizer .* about 12000 of each on the way from nauvis.*start false/);
+  for (const at of ['vulcanus', null]) assert.match(lowFuel(9000, 8999, at, ''), /about 9000 of each on the way back to nauvis\. Fill the tanks first$/);
   const f = fake({ fuel: 1, fullTank: false, stops: BOTH });
-  const said = /low fuel: 1 thruster-fuel and 900 thruster-oxidizer .* used 6500 of each\. Fill the tanks first/;
+  const said = /low fuel: 1 thruster-fuel and 900 thruster-oxidizer .* about 12000 of each on the way from nauvis\. Fill the tanks first/;
   const look = await platformGo(f.h, { dryRun: true });
   assert.match(look.note!, said);
   assert.match(look.next!, said);
@@ -283,6 +292,8 @@ test('less fuel than one leg used is said by the start and by the look, and hold
   assert.match(r.next!, /Fill the tanks first: the same stops with start false hold it here/);
   const gone = fake({ fuel: 1, fullTank: false, stops: BOTH, at: null }), left = await platformGo(gone.h, { stops: [NAUVIS, VULCANUS], start: true });
   assert.match(left.note!, /Fill the tanks first: over the next planet the same stops with start false hold it$/); // paused under way it would drift
+  const quick = fake({ stops: BOTH, leaves: true }), off = await platformGo(quick.h, { stops: [NAUVIS, VULCANUS], start: true }); // left within the call: still the leg from Nauvis
+  assert.match(off.note!, /about 12000 of each on the way from nauvis\. Fill the tanks first: over the next planet/);
   const full = fake({ fullTank: true, stops: BOTH }), ok = await platformGo(full.h, { dryRun: true });
   assert.deepEqual([ok.note, ok.next], [undefined, 'ready: call platform_go with stops and start true']);
 });
@@ -293,12 +304,15 @@ test('a look at a platform that is not ready says what it will do by itself and 
   assert.match(await next({ automatic: true, turret: 0, at: 'vulcanus' }), /^it departs by itself although: .*start false hold it, but magazines come up only over nauvis$/);
   assert.match(await next({ turret: 0, at: 'vulcanus' }), /^it may depart although: .*nauvis among them for magazines$/);
   assert.match(await next({ turret: 0 }), /^before a departure: the gun-turret/);
+  assert.match(await next({ ghosts: { inserter: 1 } }), /^before a departure: still ghosts: 1 inserter/);
+  assert.match(await next({ ghosts: { inserter: 1 }, at: 'vulcanus' }), /^it may depart although: still ghosts: 1 inserter .*nauvis among them for parts$/);
+  assert.match(await next({ floor: 1, turret: 0, automatic: true, at: 'vulcanus' }), /hold it, but parts and magazines come up only over nauvis$/);
   assert.match(await next({ automatic: true, turret: 0, stops: [{ planet: 'nauvis', conditions: [] }] }), /^before a departure/); // its only stop is here: it stays
   assert.match(await next({ automatic: true, fuel: 0, at: null }), /^it flies on by itself although: the thruster/);
 });
 
 test('without a thruster nothing is touched, and the look asks for nothing else', async () => {
-  const f = fake({ noThruster: true, automatic: true, turret: 0, hub: 0, ghosts: 2, stops: BOTH });
+  const f = fake({ noThruster: true, automatic: true, turret: 0, hub: 0, ghosts: { inserter: 2 }, stops: BOTH });
   const r = await platformGo(f.h, { stops: [VULCANUS, NAUVIS], start: true });
   assert.equal(r.ok, false);
   assert.equal(r.reason, 'this platform has no thruster and cannot fly; nothing was changed. Next: name another platform');
@@ -306,6 +320,17 @@ test('without a thruster nothing is touched, and the look asks for nothing else'
   ended(f);
   const look = await platformGo(f.h, { dryRun: true });
   assert.deepEqual([look.ok, look.not_ready, look.next, look.note], [true, ['no thruster: it cannot fly'], 'this platform cannot fly: name another platform', undefined]);
+});
+
+test('a thruster that is still a ghost: nothing is touched, the next step is platform_build or to wait', async () => {
+  const f = fake({ noThruster: true, automatic: true, ghosts: { thruster: 1 }, stops: BOTH }), step = 'finish the platform with platform_build, or wait until the hub has built the thruster';
+  const r = await platformGo(f.h, { stops: [VULCANUS, NAUVIS], start: true });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, `the thruster of this platform is still a ghost, it cannot fly yet; nothing was changed. Next: ${step}`);
+  assert.deepEqual([f.s.history, f.s.automatic, f.s.stops], [[], true, BOTH]);
+  ended(f);
+  const look = await platformGo(f.h, { dryRun: true });
+  assert.deepEqual([look.ok, look.next, look.not_ready![0], look.not_ready!.length], [true, step, 'the thruster is still a ghost: it cannot fly yet', 2]);
 });
 
 test('a new plan that reads back differently never becomes automatic', async () => {
