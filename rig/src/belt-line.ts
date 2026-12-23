@@ -108,6 +108,30 @@ local function key(x, y) return math.floor(x) .. ',' .. math.floor(y) end
 local function belt(x, y) local e = s.find_entities_filtered{type = kinds, position = {x, y}, limit = 1}[1] if e and shown(e) then return e end end
 local planned = {}
 for _, c in ipairs(A.changes) do planned[key(c.x, c.y)] = true end
+-- R on one end of an underground pair turns both, and the ends swap: the other end is a changed tile too
+for i = 1, #A.changes do
+  local c = A.changes[i]
+  local e = c.dir and not c.entrance and not c.exit and belt(math.floor(c.x) + 0.5, math.floor(c.y) + 0.5)
+  if e and e.type == 'underground-belt' then
+    local entrance = e.belt_to_ground_type == 'input'
+    local turned = math.abs(e.direction - DIR[c.dir]) == 8
+    if turned then entrance = not entrance end
+    c.entrance, c.exit = entrance, not entrance
+    local p = turned and e.underground_belt_neighbour
+    if p and not planned[key(p.position.x, p.position.y)] then
+      planned[key(p.position.x, p.position.y)] = true
+      A.changes[#A.changes + 1] = {x = p.position.x, y = p.position.y, dir = c.dir, entrance = not entrance, exit = entrance, run = c.run}
+    end
+  end
+end
+-- an underground entrance puts nothing on the tile in front of it: what passes on comes out at its exit
+local function ahead(e) return not (e.type == 'underground-belt' and e.belt_to_ground_type == 'input') end
+-- whether items going way get onto a belt part facing own: never head-on, a splitter only from behind, an exit not from behind
+local function takes(splitter, exit, own, way)
+  if math.abs(own - way) == 8 then return false end
+  if splitter then return own == way end
+  return not (exit and own == way)
+end
 local function carried(e, into) for i = 1, e.get_max_transport_line_index() do for _, c in ipairs(e.get_transport_line(i).get_contents()) do into[c.name] = true end end end
 local function names(set) local l = {} for n in pairs(set) do l[#l + 1] = n end table.sort(l) return l end
 local budget = A.walk
@@ -165,7 +189,7 @@ for _, c in ipairs(A.changes) do
   end
   if d and not back and not (e and e.direction == d) and not (c.split and intoLine[c.split]) then
     local t = belt(x + STEP[d][1], y + STEP[d][2])
-    if t and not c.entrance and not planned[key(t.position.x, t.position.y)] and math.abs(t.direction - d) ~= 8 then toJoin[#toJoin + 1] = {t = t, at = {x = x + STEP[d][1], y = y + STEP[d][2]}, run = c.run} end
+    if t and not c.entrance and not planned[key(t.position.x, t.position.y)] and takes(t.type == 'splitter', t.type == 'underground-belt' and t.belt_to_ground_type == 'output', t.direction, d) then toJoin[#toJoin + 1] = {t = t, at = {x = x + STEP[d][1], y = y + STEP[d][2]}, run = c.run} end
   end
   -- what the new belt would carry: what lies on it already, on a belt that runs into it, what a drill or inserter puts on it
   if d then
@@ -174,7 +198,7 @@ for _, c in ipairs(A.changes) do
     if e then carried(e, brings) end
     for way, v in pairs(STEP) do
       local n = belt(x - v[1], y - v[2])
-      if n and n.direction == way and not planned[key(x - v[1], y - v[2])] then carried(n, brings) end
+      if n and n.direction == way and ahead(n) and takes(c.split, c.exit, d, way) and not planned[key(x - v[1], y - v[2])] then carried(n, brings) end
     end
     for _, m in ipairs(s.find_entities_filtered{type = {'mining-drill', 'inserter'}, area = {{x - 4, y - 4}, {x + 4, y + 4}}}) do
       local p = shown(m) and m.drop_position

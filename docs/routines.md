@@ -1281,6 +1281,8 @@ who has walked away, or who works from the map view, is not recognised and is pu
 `route_belt` with `join` follow the belt before they act (at most 400 belts for a cut and 400 for each join). Each
 connected run of a plan is judged by itself, at every place it joins. The first call does nothing and says why; the
 same change to the same tiles again within 2 minutes is done, by whichever tool and with whatever reason. This is a warning, not a ban.
+An underground entrance puts nothing on the tile in front of it (its exit does), so a line that only passes underneath is
+not named; an exit is not fed from behind, a splitter only from behind; turning one end of a pair swaps both ends.
 
 | The call would | The answer names |
 |---|---|
