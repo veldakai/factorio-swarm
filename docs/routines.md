@@ -865,7 +865,8 @@ What the silo does (measured on 2.1.28, no modules):
 |---|---|
 | Recipe | fixed, no choice: a rocket part is 1 processing unit, 1 low density structure, 1 rocket fuel, 3 s |
 | Rocket | 50 parts; then about 15 s until it can be launched. The counter starts again for the next rocket meanwhile |
-| Slots | one stack of each ingredient (100, 50, 20). The cargo is taken before the rocket is built |
+| Slots | one stack of each ingredient (100, 50, 20), 4 module slots. The cargo is taken before the rocket is built |
+| Quick transfer (shift click) | speed module into the module slots, ingredients into the ingredient slots, iron plate into cargo, quality module nowhere |
 | Window | Deliver cargo (opens the list of platforms in orbit here, sorted by name; a click launches), Build new space platform (needs the starter pack; opens the remote view and a dialog with name and Create; Create launches), Travel to space platform |
 | Flight | 20 s until the silo is free, 28 s from Create to a platform with a hub; cargo is there within half a minute after the rocket has left |
 
@@ -881,7 +882,8 @@ rocket, so it refuses, also in `dry_run`: nothing is loaded or clicked. If the h
 
 | Limit | Behaviour |
 |---|---|
-| Rocket part ingredients as cargo | refused: the quick transfer puts them into the ingredient slots |
+| Modules and rocket part ingredients as cargo | a quick transfer would give them to the silo, so they are clicked into a cargo slot. With count 0, an ingredient this rocket still needs stays in the bag |
+| Modules already in the silo's module slots | named in `line` and `silo.modules`; `take_from` gets them back |
 | Two platforms of one name, or a list longer than shown | refused, nothing clicked |
 | A stop (chat, death) after the launch click | says the click was made: look at the platforms before launching again |
 | A stop (chat, death) before Create | nothing launched. The dialog keeps the keyboard in its name box, so `closeMap` presses Escape first |

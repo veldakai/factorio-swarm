@@ -2913,7 +2913,8 @@ export class Player {
     if (!o.ok) return o;
     const inv = o.opened.inventories[role];
     if (!inv) return { ok: false, reason: `${e.name} has no ${role} inventory` };
-    if (slot < 1 || slot > inv.size) return { ok: false, reason: `slot ${slot} outside 1..${inv.size}` };
+    const slots = role === 'cargo' ? Math.max(inv.size, 10) : inv.size; // a rocket's empty cargo reads size 0 but shows a row
+    if (slot < 1 || slot > slots) return { ok: false, reason: `slot ${slot} outside 1..${slots}` };
     const f = await this.guiSlot(o.opened, role, slot);
     if (!f.ok) return f;
     const it = inv.items.find((i) => i.slot === slot);

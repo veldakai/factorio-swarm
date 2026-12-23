@@ -39,11 +39,13 @@ export type SiloState = {
   /** What the silo still has to be given for this rocket (nothing once it is built). */
   missing: Counts;
   in_silo: Counts; cargo: Counts;
+  /** In the silo's own module slots: not cargo, the rocket does not carry it. */
+  modules?: Counts;
 };
 export type Platform = { index: number; name: string; location: string | null; state: string; hub: boolean };
 export type Platforms = { here: string | null; list: Platform[] };
 
-export type LaunchHands = Pick<Player, 'self' | 'nearby' | 'walkTo' | 'openEntity' | 'opened' | 'insertInto' | 'closeGui' | 'openMap' | 'closeMap' | 'click' | 'until' | 'bridge' | 'name' | 'window'> & BuildHands;
+export type LaunchHands = Pick<Player, 'self' | 'nearby' | 'walkTo' | 'openEntity' | 'opened' | 'insertInto' | 'putInSlot' | 'clearCursor' | 'closeGui' | 'openMap' | 'closeMap' | 'click' | 'until' | 'bridge' | 'name' | 'window'> & BuildHands;
 export type LaunchOptions = {
   at: Pos;
   /** 'new' for a new platform, else the name of a platform in orbit here. */
@@ -84,6 +86,9 @@ for _, i in ipairs(r and r.ingredients or {}) do
 end
 return #out > 0 and helpers.table_to_json(out) or '[]'`;
 
+const ITEM = `local p = prototypes.item[A.item]
+return helpers.table_to_json{module = p ~= nil and p.type == 'module', stack = p and p.stack_size or 1}`;
+
 /** What one rocket part is made of: the recipe the silo window shows. */
 export const readPart = (h: Pick<Player, 'bridge'>, recipe: string): Promise<PartRecipe> => senses.query(h.bridge, PART, { recipe });
 
@@ -95,7 +100,8 @@ export function siloState(o: Opened, recipe: PartRecipe): SiloState {
     const left = r.parts_needed - r.parts - ((o.progress ?? 0) > 0 ? 1 : 0); // the part in work has its material already
     for (const i of recipe) { const n = left * i.amount - (in_silo[i.name] ?? 0); if (n > 0) missing[i.name] = n; }
   }
-  return { parts: r.parts, parts_needed: r.parts_needed, stage: r.stage, status: o.status, ready: r.stage === READY, missing, in_silo, cargo: totals(o.inventories.cargo) };
+  return { parts: r.parts, parts_needed: r.parts_needed, stage: r.stage, status: o.status, ready: r.stage === READY, missing, in_silo, cargo: totals(o.inventories.cargo),
+    ...(o.inventories.modules?.items.length ? { modules: totals(o.inventories.modules) } : {}) };
 }
 
 export const words = (c: Counts): string => Object.entries(c).map(([n, k]) => `${k} ${n}`).join(', ');
@@ -114,7 +120,8 @@ export function describe(s: SiloState): string {
     : `${s.parts} of ${s.parts_needed} rocket parts made`;
   const need = Object.keys(s.missing).length ? `; still to put in: ${words(s.missing)}` : '';
   const cargo = Object.keys(s.cargo).length ? `cargo: ${words(s.cargo)}` : 'no cargo';
-  return `${rocket}${need}; ${cargo}${s.status === 'no_power' || s.status === 'low_power' ? `; status ${s.status}` : ''}`;
+  const modules = s.modules ? `; in the silo's own module slots, not cargo: ${words(s.modules)}` : '';
+  return `${rocket}${need}; ${cargo}${modules}${s.status === 'no_power' || s.status === 'low_power' ? `; status ${s.status}` : ''}`;
 }
 
 const PACK_NEXT = `make one ${STARTER_PACK} (20 steel-plate, 20 processing-unit, 60 space-platform-foundation: craft does it by hand, 60 s) and carry it here`;
@@ -127,7 +134,7 @@ export function cargoFault(s: SiloState, bag: Counts, cargo: { item: string; cou
   const holds = Object.keys(s.cargo).length ? words(s.cargo) : 'no cargo';
   if (Object.keys(s.cargo).some((n) => n !== item) || (count && inRocket > count))
     return `the silo holds ${holds}, not what was asked (${count || 'any number of'} ${item}). Next: take that out with take_from, or call with empty cargo to send what is in it`;
-  if (have < Math.max(count, 1)) return `the silo holds ${holds} and your bag ${bag[item] ?? 0} ${item}: missing ${Math.max(count, 1) - have} ${item}. Next: get them, then call again`;
+  if (have < Math.max(count, 1)) return `the silo holds ${holds} and your bag ${bag[item] ?? 0} ${item}: missing ${Math.max(count, 1) - have} ${item}. Next: ${s.modules?.[item] ? `${s.modules[item]} are in the silo's own module slots, take_from gets them back` : 'get them'}, then call again`;
   return null;
 }
 
@@ -168,12 +175,15 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
   /** Set just before the click that launches: from then on the rocket may be on its way. */
   let clicked = false;
   let silo: Entity | undefined, recipe: PartRecipe | undefined;
+  /** The silo's window as last looked at. */
+  let shown: Opened | undefined;
   /** Opens the silo's window (or finds it open) and reads it. */
   const look = async (): Promise<SiloState> => {
     const r = await h.openEntity(silo!);
     if (!r.ok) return refuse(`the silo's window did not open: ${r.reason}. Next: close_gui, then call again`);
     if (!r.opened.rocket) return refuse('the silo window shows no rocket progress. Next: look_at the silo');
     recipe ??= await readPart(h, r.opened.recipe ?? 'rocket-part');
+    shown = r.opened;
     const s = siloState(r.opened, recipe);
     res.silo = { ...s, x: silo!.position.x, y: silo!.position.y };
     res.line = describe(s);
@@ -183,6 +193,33 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     const r = await h.insertInto(silo!, item, count);
     if (r.moved) put[item] = (put[item] ?? 0) + (r.moved as number);
     return r as { ok: boolean; reason?: string; moved?: number };
+  };
+
+  /**
+   * For an item a quick transfer gives to the silo itself (a module, a rocket part's ingredient): up to n from the bag are
+   * clicked into cargo slots. Returns why it stopped short, if it did.
+   */
+  const intoCargo = async (item: string, n: number, stack: number): Promise<string | undefined> => {
+    let why: string | undefined;
+    try {
+      for (let i = 0; i < 20 && n > 0 && !why; i++) {
+        const cargo = shown!.inventories.cargo;
+        const slot = cargo?.items.find((x) => x.name === item && x.count < stack)?.slot
+          ?? Array.from({ length: Math.max(cargo?.size ?? 0, 10) }, (_, k) => k + 1).find((k) => !cargo?.items.some((x) => x.slot === k));
+        if (slot === undefined) return 'no cargo slot is free';
+        const bag = (await h.self()).inventory.filter((x) => x.name === item).reduce((a, x) => a + x.count, 0);
+        const k = Math.min(n, bag, stack - (cargo?.items.find((x) => x.slot === slot)?.count ?? 0));
+        if (k <= 0) break;
+        const r = await h.putInSlot(silo!, 'cargo', slot, { item, n: k, min: k });
+        await h.clearCursor(); // what is left in the hand goes back to the bag
+        if (r.ok) n -= r.count;
+        else why = r.reason;
+        await look();
+      }
+    } finally {
+      await h.clearCursor().catch(() => {});
+    }
+    return why;
   };
 
   const run = async (): Promise<void> => {
@@ -219,7 +256,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     let s = await look();
     let bag = bagOf((await h.self()).inventory);
     const named = o.cargo?.item ?? '';
-    const fault = o.target !== NEW_PLATFORM && named && !LEAVING.has(s.stage) && !recipe!.some((i) => i.name === named) && here.filter((p) => p.name === o.target).length === 1
+    const fault = o.target !== NEW_PLATFORM && named && !LEAVING.has(s.stage) && here.filter((p) => p.name === o.target).length === 1
       ? cargoFault(s, bag, o.cargo!) : null;
     if (fault && o.dryRun) refuse(fault);
     if (o.dryRun) { res.next = nextStep(s, bag, o.target, here); res.ok = true; return; }
@@ -231,7 +268,6 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
       const same = here.filter((p) => p.name === o.target).length;
       if (same !== 1) refuse(same ? `${same} platforms are called ${o.target}: the list does not tell them apart. Next: have a person rename one` : `no platform called ${o.target} is in orbit here. Next: ${nextStep({ ...s, missing: {}, status: '' }, bag, o.target, here)}`);
       if (!item && !Object.keys(s.cargo).length) refuse('the rocket is empty and no cargo was named. Next: call again with cargo');
-      if (item && recipe!.some((i) => i.name === item)) refuse(`${item} is also what rocket parts are made of: the silo takes it for the next rocket, not as cargo. Next: name another cargo, or let a person load it by hand`);
     }
     if (LEAVING.has(s.stage)) {
       await h.closeGui();
@@ -247,14 +283,31 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     const inRocket = s.cargo[item] ?? 0;
     const others = Object.keys(s.cargo).filter((n) => n !== item);
     if (fresh && others.length) refuse(`the rocket holds ${words(s.cargo)}, and a ${STARTER_PACK} needs it empty. Next: take that out with take_from, or send it to a platform by name`);
-    const want = !item ? 0 : fresh ? 1 - inRocket : o.cargo?.count ? Math.max(0, o.cargo.count - inRocket) : bag[item] ?? 0;
-    if (want > 0 && !bag[item]) problems.push(fresh ? `no ${STARTER_PACK} in the rocket or your bag: ${PACK_NEXT}` : `no ${item} in your bag: get ${want}`);
+    // All that fits of a part's ingredient leaves what this rocket still needs.
+    const want = !item ? 0 : fresh ? 1 - inRocket : o.cargo?.count ? Math.max(0, o.cargo.count - inRocket) : Math.max(0, (bag[item] ?? 0) - (s.missing[item] ?? 0));
+    if (want > 0 && !bag[item]) problems.push(fresh ? `no ${STARTER_PACK} in the rocket or your bag: ${PACK_NEXT}` : `no ${item} in your bag: get ${want}${s.modules?.[item] ? ` (${s.modules[item]} are in the silo's own module slots: take_from gets them back)` : ''}`);
     else if (want > 0) {
       let left = Math.min(want, bag[item]);
+      const kind: { module?: boolean; stack?: number } = await senses.query(h.bridge, ITEM, { item });
+      const own = kind.module || recipe!.some((i) => i.name === item);
+      if (own) {
+        const why = await intoCargo(item, left, kind.stack ?? 1);
+        const gained = (shown!.inventories.cargo ? totals(shown!.inventories.cargo)[item] ?? 0 : 0) - inRocket;
+        if (gained > 0) put[item] = gained;
+        else if (!inRocket) refuse(`could not load ${item}: ${why ?? 'the cargo slots show none of it'}. Next: look at the rocket's cargo with dry_run; one rocket lifts one ton`);
+        left = 0;
+      }
       for (let i = 0; i < 20 && left > 0; i++) { // a stack or 50 pieces at a time; the rocket is full when nothing moves any more
         const r = await insert(item, left);
         if (!r.moved) { if (!inRocket && !put[item]) refuse(`could not load ${item}: ${r.reason}. Next: look at the rocket's cargo with dry_run; one rocket lifts one ton`); break; }
         left -= r.moved;
+      }
+      // A quick transfer may give an item to the silo itself: the window says so.
+      if (!own) {
+        const had = s;
+        s = await look();
+        const kept = [s.modules, s.in_silo].reduce((a, c, i) => a + Math.max(0, (c?.[item] ?? 0) - ([had.modules, had.in_silo][i]?.[item] ?? 0)), 0);
+        if (kept) refuse(`${kept} ${item} went into the silo itself, not into the rocket. Next: take_from the silo, then tell a person`);
       }
       if (!fresh && (put[item] ?? 0) < want) res.note = `${res.note ? `${res.note}; ` : ''}only ${put[item] ?? 0} of ${want} ${item} went into the rocket (your bag held ${bag[item]}, one rocket lifts one ton)`;
     }

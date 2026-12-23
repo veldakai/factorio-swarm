@@ -103,7 +103,6 @@ test('refusals: no power, other cargo in the way, a part as cargo, a platform na
     [{ open: () => silo({ status: 'no_power' }), bag: { [STARTER_PACK]: 1 } }, { target: 'new' }, /no power: call fix_power/],
     [{ open: ready({ 'iron-plate': 5 }), bag: { [STARTER_PACK]: 1 } }, { target: 'new' }, /holds 5 iron-plate.*take_from/],
     [{ open: ready() }, { target: 'new', cargo: { item: 'iron-plate' } }, /carries the space-platform-starter-pack alone/],
-    [{ open: ready(), platforms: [mike] }, { target: 'mike', cargo: { item: 'rocket-fuel' } }, /not as cargo/],
     [{ open: ready(), platforms: [mike] }, { target: 'bravo', cargo: { item: 'iron-plate' } }, /no platform called bravo.*mike/],
     [{ open: ready(), platforms: [{ ...mike, location: 'vulcanus' }] }, { target: 'mike', cargo: { item: 'iron-plate' } }, /no platform called mike is in orbit here/],
     [{ open: ready(), platforms: [mike, { ...mike, index: 2 }] }, { target: 'mike', cargo: { item: 'iron-plate' } }, /2 platforms are called mike/],
@@ -260,4 +259,29 @@ test('the hub is looked into once per call, also when cargo goes in', async () =
   await launchRocket(h, { at, target: 'mike', cargo: { item: 'iron-plate' } });
   assert.ok(log.some((l) => l.startsWith('insert')), log.join());
   assert.equal(log.filter((l) => l === 'hover').length, 1);
+});
+
+for (const [item, isModule] of [['speed-module', true], ['low-density-structure', false]] as const) {
+  test(`${item} is clicked into a cargo slot, never transferred`, async () => {
+    const cargo: { slot: number; name: string; count: number }[] = [];
+    const open = () => { const o = silo({ stage: 'rocket_ready' }); o.inventories.cargo = { size: cargo.length, items: cargo }; return o; };
+    const { h, log } = hands({ open, platforms: [mike], bag: { [item]: 10 } });
+    const raw = h.bridge.raw.bind(h.bridge);
+    h.bridge.raw = (async (q: any) => (q.code?.includes('p.stack_size') ? { ok: true, result: JSON.stringify({ module: isModule, stack: 50 }) } : raw(q))) as typeof h.bridge.raw;
+    h.clearCursor = async () => ({ ok: true });
+    h.putInSlot = (async (_e: unknown, role: string, slot: number, o: { item: string; n: number }) => {
+      log.push(`slot ${role} ${slot} ${o.n}`);
+      cargo.push({ slot, name: o.item, count: o.n });
+      return { ok: true, item: o.item, count: o.n };
+    }) as typeof h.putInSlot;
+    const r = await launchRocket(h, { at, target: 'mike', cargo: { item, count: 4 } });
+    assert.deepEqual(r.put_in, { [item]: 4 }, r.reason);
+    assert.deepEqual(log.filter((l) => /insert|slot/.test(l)), ['slot cargo 1 4']);
+  });
+}
+
+test('the line says what lies in the module slots', () => {
+  const o = silo({ stage: 'rocket_ready' });
+  o.inventories.modules = { size: 4, items: [{ slot: 1, name: 'speed-module', count: 1 }] };
+  assert.match(describe(siloState(o, RECIPE)), /module slots, not cargo: 1 speed-module/);
 });

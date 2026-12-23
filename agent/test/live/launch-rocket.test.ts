@@ -154,3 +154,31 @@ test('a stop with the new platform dialog open launches nothing and leaves the p
   assert.equal((await server()).n, 0);
   await plain();
 });
+
+const slots = () => truth(`local e = game.surfaces.nauvis.find_entities_filtered{name = 'rocket-silo'}[1]
+  local function t(i) local o = {} for _, c in ipairs(e.get_inventory(i).get_contents()) do o[c.name] = (o[c.name] or 0) + c.count end return o end
+  return {input = t(2), modules = t(4), cargo = t(9)}`);
+const ready = async () => {
+  await almost();
+  assert.ok((await p.until(() => truth(`return game.surfaces.nauvis.find_entities_filtered{name = 'rocket-silo'}[1].rocket_silo_status == defines.rocket_silo_status.rocket_ready`), (x) => x === true, 60_000, 1000)).held);
+};
+/** A platform in orbit and a ready rocket, with that in the silo's module slots. */
+const orbit = async (bag: Record<string, number>, modules = 0) => {
+  await setup(bag);
+  await truth(`P.force.create_space_platform{name = 'mike', planet = 'nauvis', starter_pack = '${PACK}'}.apply_starter_pack() return 1`);
+  if (modules) await truth(`game.surfaces.nauvis.find_entities_filtered{name = 'rocket-silo'}[1].get_inventory(4).insert{name = 'speed-module', count = ${modules}} return 1`);
+  await ready();
+};
+for (const [item, count, modules] of [['speed-module', 4, 0], ['speed-module', 4, 4], ['low-density-structure', 10, 0], ['processing-unit', 10, 0], ['rocket-fuel', 10, 0], ['quality-module', 4, 0], ['iron-plate', 20, 0]] as const) {
+  test(`cargo ${item}, ${modules} modules in the silo: it goes into the rocket`, { timeout: 200_000 }, async () => {
+    await orbit({ [item]: count + 3 }, modules);
+    const r = await launch({ target: 'mike', cargo: item, count });
+    const now = await slots();
+    console.log('silo after', JSON.stringify(now));
+    assert.equal(r.ok, true, r.reason);
+    assert.deepEqual(r.put_in, { [item]: count });
+    assert.equal(now.modules['speed-module'] ?? 0, modules);
+    assert.equal((await p.self()).inventory.filter((i) => i.name === item).reduce((a, i) => a + i.count, 0), 3);
+    await plain();
+  });
+}

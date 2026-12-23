@@ -187,7 +187,8 @@ export function entitySlots(t: Tree, sizes: Record<string, number>): Record<stri
   if (tables[0]?.inv) { const c = tables.shift()!; if (c.slots.length === sizes.character) out.character = c.slots; }
   const burner = tables.filter((x) => x.burner);
   const rest = tables.filter((x) => !x.burner);
-  const want = (role: string) => (sizes[role] ?? 0) > 0;
+  // A silo's cargo inventory has size 0 while empty; its window shows the row of slots all the same.
+  const want = (role: string) => (role === 'cargo' ? role in sizes : (sizes[role] ?? 0) > 0);
   if (want('fuel')) { const b = burner.shift(); if (!b) return null; out.fuel = b.slots; }
   if (want('burnt')) { const b = burner.shift(); if (!b) return null; out.burnt = b.slots; }
   for (const role of ROLE_ORDER.filter(want)) {
