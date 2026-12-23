@@ -674,9 +674,9 @@
           "title": "Magazines never get stuck in the gun",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "fight answer names nests and worms still standing",
+          "note": "review e0a76e2a",
           "loadable": true,
-          "loadableAt": "599cc39d4727643e684c9d01728368e5690805cd"
+          "loadableAt": "e0a76e2acbd50cbf52a6ae6189e8d21e986e14de"
         },
         {
           "id": "play-tool-faults-1",
@@ -692,18 +692,18 @@
           "title": "Agents can limit the slots of a chest",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review fix: chat notice only after the limit changed",
+          "note": "review 4650a14..451b1aa",
           "loadable": true,
-          "loadableAt": "c00e9fb55cb42cf2e0463348c69ca9856e02fbe5"
+          "loadableAt": "e0a76e2acbd50cbf52a6ae6189e8d21e986e14de"
         },
         {
           "id": "long-orders",
           "title": "An order of the lead stays in one piece",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review fix: open line means finish_task blocked",
+          "note": "review 4650a14..451b1aa",
           "loadable": true,
-          "loadableAt": "c00e9fb55cb42cf2e0463348c69ca9856e02fbe5"
+          "loadableAt": "e0a76e2acbd50cbf52a6ae6189e8d21e986e14de"
         },
         {
           "id": "play-tool-faults-2",
@@ -718,9 +718,9 @@
           "title": "Refused ghosts are not reported as left",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "correction: the builder's review line just before was wrong; fix landed as 73949cde, not yet reviewed",
+          "note": "review 73949cde",
           "loadable": true,
-          "loadableAt": "f9cd0cca9928703af63cd245237a4d32cd43268b"
+          "loadableAt": "e0a76e2acbd50cbf52a6ae6189e8d21e986e14de"
         }
       ]
     },
