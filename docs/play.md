@@ -266,7 +266,7 @@ after logging in again: `./swarm play stop`, then `./swarm play start` with the 
 
 | Command | What |
 |---|---|
-| `./swarm play order --name S AGENT TEXT [TEXT ...]` | `NOW AGENT: TEXT` orders, worked in the order given; replaces the agent's open ones (`--add` keeps them). `--alarms X1,Y1,X2,Y2` (several with `;`): while the order lasts, alarms call the agent only there ([team.md](team.md#orders-that-name-where-alarms-count)). A text that begins with `URGENT` keeps the agent from far attacks ([team.md](team.md)). One order per job: up to 900 characters, line breaks allowed; lists show the first line. A longer text (the error names its length), or more than 14 open orders, changes nothing |
+| `./swarm play order --name S AGENT TEXT [TEXT ...]` | `NOW AGENT: TEXT` orders, worked in the order given; replaces the agent's open ones (`--add` keeps them). `--alarms "X1,Y1,X2,Y2"` (several with `;`, so in quotes): while the order lasts, alarms call the agent only there ([team.md](team.md#orders-that-name-where-alarms-count)). A text that begins with `URGENT` keeps the agent from far attacks ([team.md](team.md)). One order per job: up to 900 characters, line breaks allowed; lists show the first line. A longer text (the error names its length), or more than 14 open orders, changes nothing |
 | `./swarm play order --name S --draw TEXT [TEXT ...]` | A drawing or plan without an agent |
 | `./swarm play orders --name S` | Open orders per agent: id, age, status, reports |
 | `./swarm play unorder --name S ID` | Removes one |

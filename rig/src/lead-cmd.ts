@@ -12,7 +12,7 @@ import { MAIN_ROOT } from './paths.ts';
 import { readSession, sessionDir, type Session } from './play.ts';
 import { parseArgs, flag } from './proc.ts';
 
-const USAGE = `usage: swarm play order [--name play] AGENT TEXT [TEXT ...] [--add] [--alarms X1,Y1,X2,Y2[;X1,Y1,X2,Y2]] | order [--name play] --draw TEXT [TEXT ...]
+const USAGE = `usage: swarm play order [--name play] AGENT TEXT [TEXT ...] [--add] [--alarms "X1,Y1,X2,Y2[;X1,Y1,X2,Y2]"] | order [--name play] --draw TEXT [TEXT ...]
        swarm play orders [--name play] | unorder [--name play] ID
        swarm play zone [--name play] [on | off | AGENT "x -150..-40, y > 100" | AGENT off]  (nothing: show the switch and the zones)
        swarm play candidate [--name play] [--without ITEM ...] [--allow BRANCH ...]
