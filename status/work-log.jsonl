@@ -856,3 +856,7 @@
 {"at":"2026-12-23T01:42:17.012Z","item":"upkeep-near","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"skew between clients, partial looks, extra look when shortage worsens"}
 {"at":"2026-12-23T01:43:40.508Z","item":"build-mine","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"fixes landed, awaiting review"}
 {"at":"2026-12-23T01:43:57.882Z","item":"build-mine","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 6c32408..0849d23"}
+{"at":"2026-12-23T01:47:37.871Z","item":"team-answers","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing ed43c3c"}
+{"at":"2026-12-23T01:47:38.141Z","item":"belt-junk","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 41a0df6: no false reports, split read"}
+{"at":"2026-12-23T01:52:15.613Z","item":"team-answers","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing review findings of ed43c3c: answer flooding, feed chests, wait_until filler progress, board write rate, item match"}
+{"at":"2026-12-23T01:53:26.686Z","item":"build-mine","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fix: finish an unfinished mine first; shorter look"}

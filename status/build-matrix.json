@@ -368,7 +368,7 @@
           "title": "An agent hears the teammate who answers it",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "hear answering teammates; board_request chest lookup"
+          "note": "fixing review findings of ed43c3c: answer flooding, feed chests, wait_until filler progress, board write rate, item match"
         },
         {
           "id": "fight-still",
@@ -832,7 +832,7 @@
           "title": "The team finds and clears foreign items that block a belt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "landed 41a0df6, awaiting review"
+          "note": "re-review 41a0df6: no false reports, split read"
         }
       ]
     },
@@ -1133,7 +1133,7 @@
           "title": "One call builds a mine: drills along belts on a patch, track play, stage s2",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "re-review 6c32408..0849d23"
+          "note": "review fix: finish an unfinished mine first; shorter look"
         }
       ]
     },
