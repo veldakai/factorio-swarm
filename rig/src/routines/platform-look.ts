@@ -5,14 +5,18 @@ import * as senses from '../senses.ts';
 import { shownName, SHOWN_NAMES, WORDS_LUA } from '../shown-names.ts';
 import type { Player } from '../player.ts';
 import type { Pos } from '../senses.ts';
+import type { Opened } from '../machines.ts';
 
 type Hands = Pick<Player, 'bridge' | 'name'>;
 
-/** An entity or a ghost on the platform. dir: the game's direction (0 north, 4 east, 8 south, 12 west). */
-export type Thing = { name: string; ghost: boolean; x: number; y: number; dir: number; w: number; h: number; recipe?: string };
+/** An entity or a ghost on the platform. dir: the game's direction (0 north, 4 east, 8 south, 12 west). filter: the icons on an inserter
+ *  in alt mode (senses.FILTER_ICONS at most). */
+export type Thing = { name: string; ghost: boolean; x: number; y: number; dir: number; w: number; h: number; recipe?: string; filter?: senses.ShownFilter };
 export type Surface = { surface: string; hub: Pos | null; tiles: [number, number][]; tileGhosts: [number, number][]; things: Thing[] };
 export type Screen = { surface: string; mode: number; zoom: number; opened: number; ghost: string | null; selected: string | null; tick: number };
-export type Proto = { name: string; w: number; h: number; item: string; tile: boolean; weight: number; refused: string | null; rotates: boolean; collector: boolean };
+export type Proto = { name: string; w: number; h: number; item: string; tile: boolean; weight: number; refused: string | null; rotates: boolean; collector: boolean; reach?: Reach };
+/** An inserter that faces north: where it takes from and where it drops, in tiles from its middle. */
+export type Reach = { pick: [number, number]; drop: [number, number] };
 
 const SURFACE_OF = `local P = game.get_player(A.player)
 for _, q in pairs(P.force.platforms) do if q.index == A.index and q.surface then return helpers.table_to_json{name = q.surface.name} end end
@@ -29,7 +33,8 @@ export async function readScreen(h: Hands): Promise<Screen> {
   return { ...r, ghost: r.ghost ?? null, selected: r.selected ?? null };
 }
 
-const SURFACE = `local P = game.get_player(A.player)
+const SURFACE = senses.FILTER_LUA + `local P = game.get_player(A.player)
+local alt = P.game_view_settings.show_entity_info
 local s = P.surface
 if not s.platform or s.platform.force ~= P.force then return helpers.table_to_json{surface = s.name} end
 local o = {surface = s.name, tiles = {}, tileGhosts = {}, things = {}}
@@ -44,8 +49,14 @@ for _, e in ipairs(s.find_entities_filtered{force = P.force}) do
     local turned = e.direction == 4 or e.direction == 12
     local recipe
     if (ghost and e.ghost_type or e.type) == 'assembling-machine' then local r = e.get_recipe() recipe = r and r.name or nil end
+    local filter
+    if alt and (ghost and e.ghost_type or e.type) == 'inserter' and e.use_filters then
+      local l = {}
+      for i = 1, e.filter_slot_count do local n = fname(e.get_filter(i)) if n and #l < ${senses.FILTER_ICONS} then l[#l+1] = n end end
+      if #l > 0 then filter = {mode = e.inserter_filter_mode, items = l} end
+    end
     o.things[#o.things+1] = {name = ghost and e.ghost_name or e.name, ghost = ghost, x = e.position.x, y = e.position.y, dir = e.direction,
-      w = turned and p.tile_height or p.tile_width, h = turned and p.tile_width or p.tile_height, recipe = recipe}
+      w = turned and p.tile_height or p.tile_width, h = turned and p.tile_width or p.tile_height, recipe = recipe, filter = filter}
   end
 end
 return helpers.table_to_json(o)`;
@@ -53,6 +64,24 @@ const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 export async function readSurface(h: Hands): Promise<Surface> {
   const r = await senses.query(h.bridge, SURFACE, { player: h.name });
   return { surface: r.surface, hub: r.hub ?? null, tiles: list(r.tiles), tileGhosts: list(r.tileGhosts), things: list(r.things) };
+}
+
+/** The filter part of the open window of an inserter or of its ghost on the own platform; null when no entity window is open. */
+const FILTER_WINDOW = senses.FILTER_LUA + `local P = game.get_player(A.player)
+if P.opened_gui_type ~= defines.gui_type.entity then return 'null' end
+local e = P.opened
+if not e or not e.valid or e.force ~= P.force then return 'null' end
+local ghost = e.name == 'entity-ghost'
+local t, filter = ghost and e.ghost_type or e.type, nil
+if t == 'inserter' and e.filter_slot_count > 0 then
+  local l = {}
+  for i = 1, e.filter_slot_count do l[i] = fname(e.get_filter(i)) or '' end
+  filter = {on = e.use_filters, mode = e.inserter_filter_mode, slots = l}
+end
+return helpers.table_to_json{name = ghost and e.ghost_name or e.name, type = t, position = e.position, filter = filter}`;
+export async function readFilterWindow(h: Hands): Promise<Opened | null> {
+  const r = await senses.query(h.bridge, FILTER_WINDOW, { player: h.name });
+  return r?.name ? { status: 'normal', recipe: null, progress: null, inventories: {}, ...r } : null;
 }
 
 /** The hub's inventory, answered only while the cursor is on the hub: what its tooltip shows. */
@@ -98,8 +127,10 @@ for _, n in ipairs(A.names) do
       local v = s and s.get_property(c.property)
       if v and (v < c.min or v > c.max) then refused = c.property .. ' ' .. v .. ' on a platform, it needs ' .. (c.min == c.max and c.min or c.min .. ' or more') end
     end
+    local reach
+    if proto and proto.type == 'inserter' then reach = {pick = proto.inserter_pickup_position, drop = proto.inserter_drop_position} end
     o[#o+1] = {name = n, w = tile and 1 or proto.tile_width, h = tile and 1 or proto.tile_height, item = it.name, tile = tile ~= nil, weight = prototypes.item[it.name].weight,
-      refused = refused, rotates = proto ~= nil and proto.supports_direction, collector = proto ~= nil and proto.type == 'asteroid-collector'}
+      refused = refused, rotates = proto ~= nil and proto.supports_direction, collector = proto ~= nil and proto.type == 'asteroid-collector', reach = reach}
   end
 end
 return #o > 0 and helpers.table_to_json(o) or '[]'`;

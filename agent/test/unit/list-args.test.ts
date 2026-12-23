@@ -59,6 +59,15 @@ test('the whole plan of the playbook reaches the routine, as objects or as JSON 
   }
 });
 
+test('an optional field sent as null is not given; filters arrive as a list', async () => {
+  const { t, got } = tool();
+  const row = { name: 'inserter', x: 0, y: 0 };
+  assert.equal((await t.run(hands, { platform: '', dry_run: false, entities: [{ ...row, direction: null, recipe: null, w: null, h: null, filters: null }, { ...row, filters: ['stone'] }] })).ok, true);
+  assert.deepEqual(got, [[row, { ...row, filters: ['stone'] }]]);
+  for (const filters of [[], ['a', 'b', 'c', 'd', 'e', 'f'], 'stone', [1]]) assert.ok('error' in planRows([{ ...row, filters }]), JSON.stringify(filters));
+  assert.ok('error' in planRows([{ ...row, x: null }]));
+});
+
 test('a wrong row is named with the right form, and the routine is not called', async () => {
   const good = { name: 'inserter', x: 0, y: 0 };
   for (const bad of ['crusher', '{"name": "crusher"}', 5, null, [], { x: 1, y: 1 }, { name: 'crusher', x: '1', y: 1 }, { ...good, w: 'wide' }]) {

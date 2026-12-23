@@ -1,10 +1,11 @@
 // The platform_build tool: ghosts on a space platform from the ground, what is missing and the rockets it takes
 // (rig/src/routines/platform-build.ts).
-import { platformBuild, PLATFORM_BUILD, PLATFORM_SECONDS, type BuildHands, type Entry } from '../../rig/src/routines/platform-build.ts';
+import { platformBuild, MAX_FILTERS, PLATFORM_BUILD, PLATFORM_SECONDS, type BuildHands, type Entry } from '../../rig/src/routines/platform-build.ts';
 import { loose, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
 
 const FORM = '{"name": "crusher", "x": -6, "y": -2.5}';
+const OPTIONAL = ['direction', 'recipe', 'w', 'h', 'filters'];
 const unjson = (v: unknown): unknown => {
   if (typeof v !== 'string') return v;
   try { return JSON.parse(v); } catch { return v; }
@@ -15,10 +16,14 @@ export function planRows(given: unknown): { rows: Entry[] } | { error: string } 
   if (!Array.isArray(list)) return { error: `"entities" must be a list of rows like ${FORM}; nothing was placed` };
   const rows: Entry[] = [];
   for (const [k, v] of list.entries()) {
-    const e = unjson(v) as Entry;
+    const given = unjson(v);
+    // An optional field sent as null is not given.
+    const e = (typeof given === 'object' && given !== null && !Array.isArray(given) ? Object.fromEntries(Object.entries(given).filter(([n, x]) => x !== null || !OPTIONAL.includes(n))) : given) as Entry;
+    if (typeof e?.filters === 'string') e.filters = unjson(e.filters) as string[];
     const ok = typeof e === 'object' && e !== null && typeof e.name === 'string' && Number.isFinite(e.x) && Number.isFinite(e.y)
-      && [e.w, e.h].every((n) => n === undefined || Number.isFinite(n)) && (e.recipe === undefined || typeof e.recipe === 'string');
-    if (!ok) return { error: `entities row ${k + 1} is wrong, nothing was placed: each row is an object like ${FORM} (x, y, w, h are numbers, name and recipe are text)` };
+      && [e.w, e.h].every((n) => n === undefined || Number.isFinite(n)) && (e.recipe === undefined || typeof e.recipe === 'string')
+      && (e.filters === undefined || (Array.isArray(e.filters) && e.filters.length >= 1 && e.filters.length <= MAX_FILTERS && e.filters.every((n) => typeof n === 'string' && n)));
+    if (!ok) return { error: `entities row ${k + 1} is wrong, nothing was placed: each row is an object like ${FORM} (x, y, w, h are numbers, name and recipe are text, filters is a list of 1 to ${MAX_FILTERS} item names)` };
     rows.push(e);
   }
   return { rows };
@@ -43,6 +48,7 @@ export const platformTool = (watch: Tool['watch'], build: typeof platformBuild =
             y: { type: 'number', description: 'Middle; north tile for foundation.' },
             direction: { type: 'string', enum: ['north', 'east', 'south', 'west'], description: 'Game direction.' },
             recipe: { type: 'string', description: 'Crusher, assembler.' },
+            filters: { type: 'array', items: { type: 'string' }, description: 'Inserter: takes only these 1 to 5 items. Needed when it throws from the hub into space.' },
             w: { type: 'integer', description: 'Foundation only.' },
             h: { type: 'integer', description: 'Foundation only.' },
           },

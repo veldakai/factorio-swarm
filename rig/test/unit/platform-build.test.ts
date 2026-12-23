@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fitZoom, floorBuilt, misfits, needs, normalize, platformBuild, runs, shipping, snap, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
+import { fitZoom, floorBuilt, misfits, needs, normalize, platformBuild, runs, shipping, snap, filtersShown, spills, throwers, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
 import { ATTACK_GAP } from '../../src/routines/platform-view.ts';
 import { stoppable } from '../../src/cancel.ts';
 import { DANGER, ALERT_TILES, type Proto, type Surface } from '../../src/routines/platform-look.ts';
@@ -11,7 +11,8 @@ import { hasLua, runLua, type World } from './lua-fake.ts';
 const proto = (name: string, w: number, h: number, more: Partial<Proto> = {}): [string, Proto] =>
   [name, { name, w, h, item: name, tile: false, weight: 20000, refused: null, rotates: true, collector: false, ...more }];
 const PROTOS = new Map([
-  proto(FOUNDATION, 1, 1, { tile: true }), proto('crusher', 2, 3, { weight: 100000 }), proto('inserter', 1, 1),
+  proto(FOUNDATION, 1, 1, { tile: true }), proto('crusher', 2, 3, { weight: 100000 }), proto('inserter', 1, 1, { reach: { pick: [0, -1], drop: [0, 1.2] } }),
+  proto('long-handed-inserter', 1, 1, { reach: { pick: [0, -2], drop: [0, 2.2] } }),
   proto('asteroid-collector', 3, 3, { collector: true, weight: 100000 }), proto('iron-chest', 1, 1, { refused: 'gravity 0' }),
 ]);
 const floor = (x0: number, y0: number, x1: number, y1: number): [number, number][] =>
@@ -68,9 +69,10 @@ test('the zoom keeps the plan clear of the side panels and the hotbar', () => {
 const WALL = { key: 'entity_under_attack 5 0', d: 5, fresh: true };
 
 /** A game that answers the reads by their Lua, with a remote view that opens on M, a cursor that selects the hub and a ghost cursor. */
-type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; free?: number; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
+type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; free?: number; builds?: boolean; hand?: string; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
 function fake(o: FakeOptions = {}) {
-  const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false };
+  const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false, window: null as Surface['things'][number] | null };
+  const things = o.things ?? [];
   const sent: string[] = [];
   // The camera of the remote view, in tiles; a drag of d points moves it d / 16 tiles the other way.
   const camera = { ...(o.camera ?? { x: 0, y: 0 }) };
@@ -79,10 +81,12 @@ function fake(o: FakeOptions = {}) {
     for (const s of steps) {
       if (s.op === 'mouse_move') at = { x: s.x!, y: s.y! };
       if (s.op !== 'mouse_button') continue;
+      if ((s as { button?: number }).button === 3) { if (s.down) for (let i = things.length - 1; i >= 0; i--) if (things[i].ghost && hit(things[i])) things.splice(i, 1); continue; }
       if (s.down) { held = at; if (o.opens) { o.opens = false; state.opened = 1; } }
       else if (held && !o.deaf && !state.opened) { camera.x -= (at.x - held.x) / 16; camera.y -= (at.y - held.y) / 16; held = null; }
     }
   };
+  const hit = (t: { x: number; y: number }) => Math.hypot(640 + (t.x - camera.x) * 16 - at.x, 360 + (t.y - camera.y) * 16 - at.y) < 2;
   const reply = (lua: string): unknown => {
     if (o.throwAt && lua.includes(o.throwAt)) throw new Error('lost');
     if (lua.includes('physical_position')) return { health: o.health === undefined ? 300 : o.health, shield: o.shield, now: o.now ?? 0, alerts: o.alerts ?? [] };
@@ -92,7 +96,8 @@ function fake(o: FakeOptions = {}) {
     if (lua.includes('items_to_place_this') && lua.includes('A.names')) return [...PROTOS.values()];
     if (lua.includes('q.surface.name')) return { name: 'platform-1' };
     if (lua.includes('hub_main')) { sent.push('stock'); return state.selected ? { stock: o.stock ?? {}, ...(o.free === undefined ? {} : { free: o.free, size: 59 }) } : {}; }
-    if (lua.includes('tileGhosts')) return { surface: state.surface, hub: { x: 0, y: 0 }, tiles: floor(-5, -5, 4, 4), tileGhosts: o.tileGhosts ?? [], things: o.things ?? [] };
+    if (lua.includes('tileGhosts')) return { surface: state.surface, hub: { x: 0, y: 0 }, tiles: floor(-5, -5, 4, 4), tileGhosts: o.tileGhosts ?? [], things };
+    if (lua.includes('e.ghost_type or e.type, nil')) return state.window && { name: state.window.name, type: 'inserter', position: { x: state.window.x, y: state.window.y }, filter: { on: false, mode: 'whitelist', slots: ['', '', '', '', ''] } };
     return [];
   };
   const h = {
@@ -101,15 +106,22 @@ function fake(o: FakeOptions = {}) {
     openMap: async () => { state.mode = 3; state.surface = 'platform-1'; return { ok: true }; },
     closeMap: async () => { state.mode = 1; state.surface = 'nauvis'; state.selected = false; return { ok: true }; },
     releaseAll: async () => { sent.push('release'); },
-    tap: async (key: string) => { sent.push(key); if (key === 'toggle-menu') state.opened = 0; if (key === 'clear-cursor') state.ghost = null; },
+    tap: async (key: string) => { sent.push(key); if (key === 'open-character-gui' && o.hand) state.ghost = o.hand; if (key === 'toggle-menu') { state.opened = 0; state.window = null; } if (key === 'rotate') for (const t of things) if (hit(t)) t.dir = (t.dir + 4) % 16; if (key === 'clear-cursor') state.ghost = null; },
     view: async () => ({ position: { ...camera }, zoom: 0.5, render_mode: 'chart_zoomed_in', density: 2 }),
     toScreen: (p: { x: number; y: number }) => ({ x: 640 + (p.x - camera.x) * 16, y: 360 + (p.y - camera.y) * 16 }),
-    moveMouse: async () => { sent.push('hover'); state.selected = !o.noSelect; },
+    moveMouse: async (p: { x: number; y: number }) => { at = p; sent.push('hover'); state.selected = !o.noSelect; },
     zoom: async () => ({ ok: true }),
     seq: async (steps: Parameters<typeof drag>[0]) => { sent.push('seq'); drag(steps); },
-    click: async () => { sent.push('click'); },
+    // A click with a ghost in the hand places it (the hub builds it at once with `builds`), with an empty hand it opens the window.
+    click: async (p: { x: number; y: number }) => {
+      at = p; sent.push('click');
+      const under = things.find(hit);
+      if (state.ghost) things.push({ name: state.ghost, ghost: !o.builds, x: camera.x + (p.x - 640) / 16, y: camera.y + (p.y - 360) / 16, dir: 0, w: 1, h: 1 });
+      else if (under) { state.opened = 1; state.window = under; }
+    },
+    until: async <T>(read: () => Promise<T>, ok: (v: T) => boolean) => { let value = await read(); for (let i = 0; i < 3 && !ok(value); i++) value = await read(); return { held: ok(value), value }; },
   };
-  return { h: h as unknown as BuildHands, state, sent, camera };
+  return { h: h as unknown as BuildHands, state, sent, camera, things };
 }
 const COLLECTOR: Entry[] = [{ name: FOUNDATION, x: -4, y: -7, w: 3, h: 2 }, { name: 'asteroid-collector', x: -2.5, y: -6.5 }];
 const PAINTED: [number, number][] = floor(-4, -7, -2, -6);
@@ -366,6 +378,101 @@ test('a ghost that is not taken into the hand is tried three times, each with a 
   assert.equal(f.sent.filter((s) => s === 'cells').length, 3);
   assert.equal(f.sent.filter((s) => s === 'open-character-gui').length, 3);
   assert.deepEqual([f.state.mode, f.state.ghost], [1, null]);
+});
+
+const HUB_THING = { name: 'space-platform-hub', ghost: false, x: 0, y: 0, dir: 0, w: 8, h: 8 };
+const EDGE: Entry = { name: 'inserter', x: 3.5, y: 4.5, direction: 'north' };
+const CHUNK = 'metallic-asteroid-chunk';
+
+test('an inserter that takes from the hub and drops over the edge spills, in every direction and reach; one with floor or a thing below does not', () => {
+  const s = surface(), one = (e: Entry, at = s, more: Entry[] = []) => { const p = plan([e, ...more]); return spills(p.things[0], p, at); };
+  assert.equal(one(EDGE), true);
+  assert.equal(one({ ...EDGE, direction: 'south' }), false);
+  assert.equal(one({ name: 'inserter', x: 4.5, y: 0.5, direction: 'west' }), true);
+  assert.equal(one({ name: 'inserter', x: -4.5, y: 0.5, direction: 'east' }), true);
+  assert.equal(one({ name: 'inserter', x: 0.5, y: -4.5, direction: 'south' }), true);
+  assert.equal(one({ name: 'inserter', x: 4.5, y: 4.5, direction: 'north' }), false); // north of it is no hub
+  assert.equal(one({ ...EDGE, name: 'long-handed-inserter' }), true);
+  assert.equal(one(EDGE, s, [{ name: FOUNDATION, x: 3, y: 5 }]), false);
+  assert.equal(one(EDGE, surface({ tileGhosts: [[3, 5]] })), false);
+  assert.equal(one(EDGE, surface({ things: [HUB_THING, { name: 'crusher', ghost: true, x: 3, y: 6.5, dir: 0, w: 2, h: 3 }] })), false);
+});
+
+test('a spilling row needs filters, unless what stands there has them', () => {
+  const stands = (filter?: Surface['things'][number]['filter']) => surface({ things: [HUB_THING, { name: 'inserter', ghost: false, x: 3.5, y: 4.5, dir: 0, w: 1, h: 1, ...(filter ? { filter } : {}) }] });
+  assert.match(throwers(plan([EDGE]), surface())[0], /^inserter at 3\.5, 4\.5: without filters it would throw the whole hub into space/);
+  assert.equal(throwers(plan([{ ...EDGE, filters: [CHUNK] }]), surface()).length, 0);
+  assert.equal(throwers(plan([EDGE]), stands()).length, 1);
+  assert.equal(throwers(plan([EDGE]), stands({ mode: 'blacklist', items: ['coal'] })).length, 1);
+  assert.equal(throwers(plan([EDGE]), stands({ mode: 'whitelist', items: [CHUNK] })).length, 0);
+});
+
+test('filters: 1 to 5 items, only on inserters', () => {
+  const faults = (e: Partial<Entry>) => normalize([{ ...EDGE, ...e }], PROTOS).faults;
+  assert.deepEqual(faults({ filters: ['a', 'b', 'c', 'd', 'e'] }), []);
+  assert.match(faults({ filters: ['a', 'b', 'c', 'd', 'e', 'f'] })[0], /1 to 5/);
+  assert.match(faults({ filters: [] })[0], /1 to 5/);
+  assert.match(faults({ name: 'crusher', filters: ['a'] })[0], /only an inserter/);
+});
+
+test('the icons show at most four filters: with four or five asked for, four icons count as set', () => {
+  const t = (...items: string[]) => ({ name: 'inserter', ghost: false, x: 0, y: 0, dir: 0, w: 1, h: 1, filter: { mode: 'whitelist' as const, items } });
+  assert.equal(filtersShown(t('a', 'b'), ['b', 'a']), true);
+  assert.equal(filtersShown(t('a', 'b'), ['a']), false);
+  assert.equal(filtersShown(t('a', 'b', 'c', 'd'), ['a', 'b', 'c', 'd']), true);
+  assert.equal(filtersShown(t('a', 'b', 'c', 'd'), ['a', 'b', 'c', 'd', 'e']), true);
+  assert.equal(filtersShown(t('a', 'b', 'c'), ['a', 'b', 'c', 'd']), false);
+  assert.equal(filtersShown(undefined, ['a']), false);
+});
+
+test('while the hub holds an inserter the row is refused and nothing is clicked; a dry run says launch none yet', async () => {
+  const full = fake({ stock: { inserter: 1, [CHUNK]: 5 }, things: [HUB_THING] });
+  const r = await platformBuild(full.h, { entities: [{ ...EDGE, filters: [CHUNK] }] });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /the hub holds 1 inserter and would build it before its filters are set/);
+  assert.ok(!full.sent.includes('click'));
+  const dry = await platformBuild(fake({ stock: { [CHUNK]: 5 }, things: [HUB_THING] }).h, { dryRun: true, entities: [{ ...EDGE, filters: [CHUNK] }] });
+  assert.equal(dry.ok, true, dry.reason);
+  assert.match(dry.next!, /^launch no inserter yet: first call platform_build again.*Launch inserters after that$/);
+});
+
+test('a ghost whose filters cannot be set is removed again, and the answer says so', async () => {
+  const f = fake({ stock: {}, things: [HUB_THING], cells: ['inserter'], hand: 'inserter' }); // its window tree cannot be read
+  const r = await platformBuild(f.h, { entities: [{ ...EDGE, filters: [CHUNK] }] });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /the filters could not be set \(cannot find the filter.*; the ghost was removed/);
+  assert.deepEqual(f.things, [HUB_THING]);
+  assert.match(r.next!, /launch no inserter yet/);
+  assert.deepEqual([f.state.mode, f.state.ghost], [1, null]);
+});
+
+test('a read that throws between the ghost and its filters leaves no ghost', async () => {
+  const f = fake({ stock: {}, things: [HUB_THING], cells: ['inserter'], hand: 'inserter', throwAt: 'e.ghost_type or e.type, nil' });
+  const r = await platformBuild(f.h, { entities: [{ ...EDGE, filters: [CHUNK] }] });
+  assert.equal(r.ok, false);
+  assert.match(String(r.problems), /the ghost was removed/);
+  assert.deepEqual(f.things, [HUB_THING]);
+});
+
+test('an inserter that was built before its filters could be set is turned round', async () => {
+  const f = fake({ stock: {}, things: [HUB_THING], cells: ['inserter'], hand: 'inserter', builds: true });
+  const r = await platformBuild(f.h, { entities: [{ ...EDGE, filters: [CHUNK] }] });
+  assert.match(String(r.problems), /turned round and takes nothing from the hub/);
+  assert.equal(f.things[1].dir, 8);
+  // Placed facing north although asked to face west: it must end facing east, not merely the other way round.
+  const w = fake({ stock: {}, things: [HUB_THING], cells: ['inserter'], hand: 'inserter', builds: true });
+  await platformBuild(w.h, { entities: [{ name: 'inserter', x: 4.5, y: 0.5, direction: 'west', filters: [CHUNK] }] });
+  assert.equal(w.things[1].dir, 4);
+});
+
+test('the look names the filters of inserters; an unset one of the plan is open', async () => {
+  const things = [HUB_THING, { name: 'inserter', ghost: false, x: 3.5, y: 4.5, dir: 0, w: 1, h: 1, filter: { mode: 'whitelist' as const, items: [CHUNK] } }];
+  const same = await platformBuild(fake({ stock: {}, things }).h, { dryRun: true, entities: [{ ...EDGE, filters: [CHUNK] }] });
+  assert.ok(same.stands!.includes('inserter 3.5,4.5 (takes only metallic-asteroid-chunk)'));
+  assert.equal(same.next, 'nothing is open');
+  const other = await platformBuild(fake({ stock: {}, things }).h, { dryRun: true, entities: [{ ...EDGE, filters: ['coal'] }] });
+  assert.match(other.line!, /1 without their filters/);
+  assert.match(other.next!, /filters not set yet: inserter 3\.5,4\.5.*dry_run false/);
 });
 
 test('the playbook says how the cargo is made and that each launch needs a new rocket', () => {

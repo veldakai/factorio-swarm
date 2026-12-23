@@ -1,6 +1,6 @@
 ---
 name: rocket-and-platform
-version: 8
+version: 9
 description: Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket and platform_build, and what comes after.
 applies: starter-base-60, builder
 ---
@@ -13,10 +13,10 @@ Silo: 1000 steel-plate, 1000 concrete, 200 processing-unit, 200 electric-engine-
 
 ## Space science on the platform
 Makes space science packs about 2 minutes after it stands (tested over Nauvis). No belts: inserters pass everything to and from the hub; the furnace feeds the assembler directly. To bare platform: 171 foundation (4 rockets), then one rocket each of 13 solar-panel, 2 asteroid-collector, 3 crusher, 12 inserter, 1 electric-furnace, 1 assembling-machine-2. Foundation first, then solar.
-1. Load: `launch_rocket`, target the platform's name, cargo the item, count 0 (takes what your bag has, one ton a rocket). The first cargo is space-platform-foundation, 50 a rocket.
-2. Launch, and wait for the arrival (`launch_rocket` says when). A full hub takes no rocket: `orbital_drop` frees it, one item kind per call (a mixed hub needs one call per kind).
-3. Call `platform_build` with all rows below as `entities`, `dry_run` false. It places what it can and says what is still to be launched. `dry_run` true only looks and places nothing.
-4. Repeat from 1 until it says nothing is open. Collectors wait for their foundation; each faces empty space with its front row.
+1. Load: `launch_rocket`, target the platform's name, cargo the item, count 0 (takes what your bag has, one ton a rocket). The first cargo is space-platform-foundation, 50 a rocket. Wait for the arrival (`launch_rocket` says when). A full hub takes no rocket: `orbital_drop` frees it, one item kind per call (a mixed hub needs one call per kind).
+2. Call `platform_build` with all rows below as `entities`, `dry_run` false. It places what it can and says what is still to be launched. `dry_run` true only looks and places nothing.
+3. Repeat from 1 until it says nothing is open. Collectors wait for their foundation; each faces empty space with its front row.
+4. Overflow, last: chunks fill the hub. With no inserter left in the hub, `platform_build` the row inserter 3.5, 4.5, north, `filters` metallic-asteroid-chunk, carbonic-asteroid-chunk, oxide-asteroid-chunk: it throws them into space. Only then launch 1 inserter for it.
 
 | name | x | y | direction, recipe or size |
 | --- | --- | --- | --- |
