@@ -247,10 +247,12 @@ export function researchDuty(o: DutyOptions) {
     const cur = view.available.find((t) => t.name === view.current?.name);
     if (!cur) return undefined;
     const supply = supplyOf(made, stock);
-    if (!inside && speedOf(cur, supply) === 0) return undefined; // a pack nobody has seen: no line, no switch
+    // No lab seen inside: a pack neither made nor in stock is unknown, not 0. The topic counts as slow: no line says the
+    // pack is missing, but a topic whose packs are known may go first, SWITCH_MS after the last switch at the earliest.
+    const speed = speedOf(cur, supply), unknown = !inside && speed === 0;
     const way = view.goal?.known && !view.goal.researched ? new Set(view.goal.chain.map((t) => t.name)) : undefined;
     const startable = view.available.filter((t) => Object.keys(t.packs).length && (!way || way.has(t.name)));
-    if ([cur, ...startable].every((t) => speedOf(t, supply) === 0)) {
+    if (!unknown && [cur, ...startable].every((t) => speedOf(t, supply) === 0)) {
       const wait = waitsFor(startable, supply);
       const say = wait && await record((r) => {
         if (now() - (r.said ?? -Infinity) < SAY_AGAIN_MS) return false;
@@ -260,7 +262,7 @@ export function researchDuty(o: DutyOptions) {
       if (say) await o.stuck?.({ ...wait, packs: Object.keys(supply).filter((p) => supply[p]! > 0) });
       return undefined;
     }
-    const speed = speedOf(cur, supply), queued = (t: Tech) => view.queue.includes(t.name);
+    const queued = (t: Tech) => view.queue.includes(t.name);
     let room = QUEUE_SIZE - view.queue.length;
     const list = startable
       .filter((t) => t !== cur && speedOf(t, supply) > 0 && speedOf(t, supply) >= FASTER * speed)
@@ -269,7 +271,7 @@ export function researchDuty(o: DutyOptions) {
       .slice(0, QUEUE_SIZE - 1); // several, so that the labs go on with a fast one when the first is done
     if (!list.length) return undefined;
     const take = await record((r) => {
-      if (speed > 0 && now() - (r.at ?? -Infinity) < SWITCH_MS) return false;
+      if ((speed > 0 || unknown) && now() - (r.at ?? -Infinity) < SWITCH_MS) return false;
       r.at = now();
       return true;
     });

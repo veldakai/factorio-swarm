@@ -195,9 +195,11 @@ The speed of a topic is the smallest value, over its packs, of supply a minute d
 the packs it needs per unit. Supply is what the production window shows as made in the last
 10 minutes, plus a tenth of the packs any agent saw in labs and chests in the last 30
 minutes. A lab's content is remembered only after an agent moved something in or out of
-it. Until the team has that of one lab, a pack neither made nor seen in a chest is
-unknown, not 0: no line and no switch for it. No screen is opened while an attack alert is
-on or an urgent line or a new first job waits.
+it, also when it was empty. Until the team has that of one lab seen in the last 30
+minutes, a pack neither made nor seen in a chest is unknown, not 0: no line says it is
+missing, but its topic counts as slow, and a topic whose packs are made or in stock may
+go first, 10 minutes after the last switch at the earliest. No screen is opened while an
+attack alert is on or an urgent line or a new first job waits.
 
 | When | What happens |
 |---|---|

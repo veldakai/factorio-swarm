@@ -15,10 +15,10 @@ const RED = 'automation-science-pack', GREEN = 'logistic-science-pack', MIL = 'm
 const tech = (name: string, ...packs: string[]): Tech => ({ name, units: 100_000, seconds: 30, progress: 0, packs: Object.fromEntries(packs.map((p) => [p, 1])) });
 const AGENTS = ['juno', 'mira', 'pax'], STEP = 10_000, HOUR = 3_600_000, START = 1_000_000;
 
-type Seen = { type: 'container' | 'lab'; items: Record<string, number> }[];
+type Seen = { type: 'container' | 'lab'; items?: Record<string, number>; hover?: true }[];
 
-/** An hour in which the current research never moves; pax alone has seen `seen`. */
-async function hour(topics: Tech[], rates: (ms: number) => Record<string, number>, seen: Seen) {
+/** An hour (or `ms`) in which the current research never moves; pax alone has seen `seen`. */
+async function hour(topics: Tech[], rates: (ms: number) => Record<string, number>, seen: Seen, ms = HOUR) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seen-'));
   let t = START, queue = [topics[0]!.name], slowest = 0;
   const tick = () => Math.round(t * 0.06);
@@ -27,7 +27,7 @@ async function hour(topics: Tech[], rates: (ms: number) => Record<string, number
   try {
     const team = AGENTS.map((name) => {
       const memory = new Memory(), board = new Board(dir, { now: () => t });
-      if (name === 'pax') seen.forEach((f, i) => memory.remember('at', `x@${i},0`, { name: f.type === 'lab' ? 'lab' : 'steel-chest', type: f.type, position: { x: i, y: 0 }, contents: Object.entries(f.items).map(([n, count]) => ({ name: n, count })) }, { tick: tick(), wall: 0 }));
+      if (name === 'pax') seen.forEach((f, i) => memory.remember('at', `x@${i},0`, { name: f.type === 'lab' ? 'lab' : 'steel-chest', type: f.type, position: { x: i, y: 0 }, ...(f.items ? { contents: Object.entries(f.items).map(([n, count]) => ({ name: n, count })) } : {}), ...(f.hover ? { health: { now: 150, max: 150 } } : {}) }, { tick: tick(), wall: 0 }));
       let labsSeen = false;
       return researchDuty({
         now: () => t, glance: async () => view().current, view: async () => view(), goals: async () => [], labs: async () => 29,
@@ -38,7 +38,7 @@ async function hour(topics: Tech[], rates: (ms: number) => Record<string, number
         stuck: async (s) => { const due = await board.holdPack(name, s, SAY_AGAIN_MS); if (due) await board.message(name, 'all', s!.line); return due; },
       });
     });
-    for (; t < START + HOUR; t += STEP) {
+    for (; t < START + ms; t += STEP) {
       for (const duty of team) {
         const from = performance.now();
         const text = await duty.job();
@@ -65,9 +65,56 @@ test('6,400 packs one agent saw: no line says there are none', async (ctx) => {
   assert.deepEqual([g.lines.length, g.switches.length], [0, 0]);
 });
 
-test('packs nobody has seen are unknown: no line and no switch', async () => {
-  const g = await hour([tech('a', RED, GREEN), tech('m', MIL)], flat({ [MIL]: 9 }), []);
+const BLUE = 'chemical-science-pack';
+const gaps = (s: number[]) => s.slice(1).map((x, i) => x - s[i]!);
+
+test('three hours on a topic whose pack is unknown: a known one goes first at once, no line', async () => {
+  const g = await hour([tech('u', RED, BLUE), tech('a', RED, GREEN)], flat({ [RED]: 20, [GREEN]: 20 }), [], 3 * HOUR);
+  assert.equal(g.lines.length, 0);
+  assert.equal(g.switches.length, 1);
+  assert.ok(g.switches[0]! < SWITCH_MS, String(g.switches));
+});
+
+test('packs nobody has seen and no topic is known to be fed: no line and no switch', async () => {
+  const g = await hour([tech('a', RED, GREEN), tech('m', MIL)], flat({}), [], 3 * HOUR);
   assert.deepEqual([g.lines.length, g.switches.length], [0, 0]);
+});
+
+test('a sighting that grows older than 30 minutes: the topic then counts as slow', async () => {
+  // Military is made only from the fifth minute on, when the one who saw the chest has shared it.
+  const g = await hour([tech('a', RED, GREEN), tech('m', MIL)], (ms): Record<string, number> => (ms < 5 * 60_000 ? {} : { [MIL]: 9 }), [{ type: 'container', items: { [RED]: 6400, [GREEN]: 6400 } }]);
+  assert.equal(g.lines.length, 0);
+  assert.equal(g.switches.length, 1, String(g.switches));
+  assert.ok(g.switches[0]! > 30 * 60_000, String(g.switches));
+});
+
+test('a pack that comes and goes, no lab seen: switches back, at most one in 10 minutes', async () => {
+  for (const minutes of [2, 15]) {
+    const swing = (ms: number): Record<string, number> => (Math.floor(ms / (minutes * 60_000)) % 2 ? { [RED]: 20, [BLUE]: 20 } : { [RED]: 20, [GREEN]: 20 });
+    const g = await hour([tech('u', RED, BLUE), tech('a', RED, GREEN)], swing, [], 3 * HOUR);
+    assert.ok(g.switches.length >= 2, String(g.switches));
+    assert.ok(gaps(g.switches).every((x) => x >= SWITCH_MS), String(g.switches));
+    assert.equal(g.lines.length, 0);
+  }
+});
+
+test('a lab seen empty is a sighting of 0; a hover of a lab is none', async () => {
+  const topics = [tech('a', RED, GREEN), tech('m', MIL)];
+  const run = async (lab: Seen) => {
+    const g = await hour(topics, flat({}), lab);
+    return g.lines.length;
+  };
+  assert.ok((await run([{ type: 'lab' }])) >= 1);
+  assert.equal(await run([{ type: 'lab', hover: true }]), 0);
+  const memory = new Memory(), lab = { name: 'lab', type: 'lab', position: { x: 0, y: 0 } };
+  memory.remember('at', 'lab@0,0', { ...lab, contents: [{ name: RED, count: 50 }] }, { tick: 100, wall: 0 });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seen-'));
+  try {
+    const team = new Board(dir);
+    assert.deepEqual((await teamPacks({ agent: 'pax', memory, tick: 100, team })).packs, { [RED]: 50 });
+    memory.remember('at', 'lab@0,0', lab, { tick: 200, wall: 0 });
+    assert.deepEqual(await teamPacks({ agent: 'pax', memory, tick: 200, team }), { packs: {}, labsSeen: true });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a lab seen inside without the pack, and none in a chest: known to be 0', async () => {

@@ -530,8 +530,8 @@ export async function teamPacks(o: { agent: string; memory: Memory; tick: number
   for (const k of o.memory.keys('at')) {
     const f = o.memory.recall<Hovered>('at', k, { tick: o.tick, wall: 0 });
     const h = f?.value;
-    // no contents: a hover, which does not show what a lab holds
-    if (f && !f.invalid && h?.type === 'lab' && h.contents?.length) own[`${h.position.x},${h.position.y}`] = { tick: f.tick, items: Object.fromEntries(h.contents.map((c) => [c.name, c.count])) };
+    // A hover does not show what a lab holds, and has its health; an opened window has none, and lists nothing for an empty lab.
+    if (f && !f.invalid && h?.type === 'lab' && (h.contents || !h.health)) own[`${h.position.x},${h.position.y}`] = { tick: f.tick, items: Object.fromEntries((h.contents ?? []).map((c) => [c.name, c.count])) };
   }
   const merge = (all: Seen = {}): Seen => {
     for (const [k, v] of Object.entries(own)) if (!all[k] || v.tick > all[k]!.tick) all[k] = v;
