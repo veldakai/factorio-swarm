@@ -248,6 +248,37 @@ test('a called neighbour goes home for an attack in its own zone, and comes back
     '117.5 kit called to WEST, at MIDDLE', '122.5 kit called to WEST', '135 kit called to WEST, at WEST', '240 juno free', '247.5 kit free, at WEST', '260 kit free', '275 kit free, at MIDDLE']);
 });
 
+test('a called neighbour that walks off while the damage goes on hears the call again, not when the attack ends', async (c) => {
+  for (const urgent of [false, true]) {
+    const s = await setup(c), on = { x: WEST.x + 20, y: WEST.y }, off = { x: WEST.x + 60, y: WEST.y };
+    const where = { juno: { x: WEST.x - 37, y: WEST.y - 66 } };
+    if (urgent) await order(s, 'juno', 'URGENT load the wagons');
+    const kit = async (me: Partial<Standing>, damage = true) => {
+      s.clock.t += 5000; s.clock.tick += 300;
+      const r = await s.b.attackLook('kit', damage ? [s.alert(WEST)] : [], { alive: true, armed: true, foes: false, ...AT.kit!, ...me }, damage ? [WEST] : []);
+      return r.verdicts[0]?.call ? r.verdicts[0].id : undefined;
+    };
+    await siege(s, [WEST], ANSWER_MS, NAMES, where);
+    const first = await kit({});
+    assert.ok(first);
+    const fight = { ...on, foes: true, fighting: true };
+    assert.equal(await kit(fight), first);
+    assert.equal(await kit(off), first, 'it fought 5 s ago');
+    const again = await kit(off);
+    assert.ok(again && again !== first, `urgent ${urgent}`);
+    assert.equal(await kit(off), again, 'once');
+    assert.equal(await kit(on), again);
+    const third = await kit(off);
+    assert.ok(third && third !== again, 'it left once more');
+    await kit(fight);
+    assert.equal(await kit(off, false), undefined); // the end: no damage since its fight
+    const board = () => (JSON.parse(fs.readFileSync(path.join(s.dir, 'board.json'), 'utf8')) as { attacks: { again?: number }[] }).attacks[0]!.again;
+    const n = board();
+    await kit(off, false);
+    assert.equal(board(), n);
+  }
+});
+
 test('a zone agent held by an URGENT order is not called while another can go', async (c) => {
   const away = { juno: { x: WEST.x - 37, y: WEST.y - 66 } }; // 76 tiles
   const far = { ...away, kit: { x: 0, y: 170 } };
