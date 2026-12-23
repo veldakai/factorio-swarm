@@ -631,7 +631,7 @@
           "changed": "2026-12-23",
           "note": "reviewing 1371d1d..dfe4e47: recall while machines die",
           "loadable": true,
-          "loadableAt": "1e0632a60eed4c8920eb77450fe04053e400f5f4"
+          "loadableAt": "3c0696b289cd7922adf57138337c8ad6c1baf3c8"
         },
         {
           "id": "held-blocks",
@@ -656,14 +656,18 @@
           "title": "Research goes on with topics whose packs really flow",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 54cb26c..19e9485: topic speed rule"
+          "note": "review findings: team stock in research speed rule, no screen during attack",
+          "loadable": true,
+          "loadableAt": "3c0696b289cd7922adf57138337c8ad6c1baf3c8"
         },
         {
           "id": "front-line-safety",
           "title": "Turrets are served from behind, own gun first",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "stop between turret places on enemies near; 10 min half-life; doc"
+          "note": "review of 19e9485..3c0696b",
+          "loadable": true,
+          "loadableAt": "3c0696b289cd7922adf57138337c8ad6c1baf3c8"
         }
       ]
     },
