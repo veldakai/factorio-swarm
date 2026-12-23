@@ -14,6 +14,8 @@ export type Enemy = { name: string; type: string; x: number; y: number };
 export type Alert = { kind: 'entity_under_attack' | 'entity_destroyed'; x: number; y: number; tick: number };
 export type World = {
   tick?: number; body?: { x: number; y: number }; view?: { x: number; y: number }; health?: number;
+  /** The shield of the worn armour's grid; max 0 is armour without shield equipment. */
+  shield?: { shield: number; max_shield: number };
   /** 1 the normal view, 2 the chart, 3 the zoomed-in map or remote view. */
   mode?: 1 | 2 | 3; viewSurface?: 'body' | 'other'; enemies?: Enemy[]; alerts?: Alert[];
 };
@@ -54,7 +56,7 @@ local P = {index = 1, physical_surface = body, physical_position = W.body, posit
   surface = W.viewSurface == 'other' and other or body, zoom = 1, display_density_scale = 1, display_resolution = {width = 1280, height = 720},
   force = {is_chunk_visible = function() return true end}, get_alerts = function() return {[1] = mine} end}
 if W.health then P.character = {health = W.health, max_health = 250, get_inventory = function() return {{valid_for_read = false}} end,
-  get_main_inventory = function() return {get_contents = function() return {} end} end} end
+  get_main_inventory = function() return {get_contents = function() return {} end} end, grid = W.shield} end
 game = {tick = W.tick, connected_players = {}, get_player = function() return P end}
 `;
 

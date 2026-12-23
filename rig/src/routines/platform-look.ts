@@ -132,8 +132,8 @@ export async function readCells(h: Hands, want: string, kind: 'item' | 'recipe',
   return { names: list(r.names), tab: r.tab ?? 0, first: r.first !== false };
 }
 
-/** The character on the ground while the view is elsewhere, read only from what the remote view shows of it: its health and the
- *  game's attack alerts near it. No look at the enemies round it: they are not on the screen. */
+/** The character on the ground while the view is elsewhere, read only from what the remote view shows of it: its health, its shield when the
+ *  worn armour has one, and the game's attack alerts near it. No look at the enemies round it: they are not on the screen. */
 export const DANGER = `local P = game.get_player(A.player)
 local c = P.character
 local s, o = P.physical_surface, P.physical_position
@@ -148,12 +148,13 @@ for _, k in ipairs{'entity_under_attack', 'entity_destroyed'} do
     end
   end
 end
-return helpers.table_to_json{health = c and c.health or nil, alerts = alerts, now = game.tick}`;
+local g = c and c.grid
+return helpers.table_to_json{health = c and c.health or nil, shield = g and g.max_shield > 0 and g.shield or nil, alerts = alerts, now = game.tick}`;
 /** key: which alert it is (kind and place); d: tiles from the character; fresh: raised or renewed in the last ten seconds. */
-export type Danger = { health: number | null; now: number; alerts: { key: string; d: number; fresh: boolean; tick: number }[] };
+export type Danger = { health: number | null; shield: number | null; now: number; alerts: { key: string; d: number; fresh: boolean; tick: number }[] };
 /** How near the character an attack alert must be to count. */
 export const ALERT_TILES = 60;
 export async function readDanger(h: Hands, tiles = ALERT_TILES): Promise<Danger> {
   const r = await senses.query(h.bridge, DANGER, { player: h.name, tiles, ticks: 600 });
-  return { health: r.health ?? null, now: r.now ?? 0, alerts: list(r.alerts) };
+  return { health: r.health ?? null, shield: r.shield ?? null, now: r.now ?? 0, alerts: list(r.alerts) };
 }

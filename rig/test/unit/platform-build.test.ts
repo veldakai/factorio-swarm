@@ -67,7 +67,7 @@ test('the zoom keeps the plan clear of the side panels and the hotbar', () => {
 const WALL = { key: 'entity_under_attack 5 0', d: 5, fresh: true };
 
 /** A game that answers the reads by their Lua, with a remote view that opens on M, a cursor that selects the hub and a ghost cursor. */
-type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
+type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
 function fake(o: FakeOptions = {}) {
   const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false };
   const sent: string[] = [];
@@ -84,7 +84,7 @@ function fake(o: FakeOptions = {}) {
   };
   const reply = (lua: string): unknown => {
     if (o.throwAt && lua.includes(o.throwAt)) throw new Error('lost');
-    if (lua.includes('physical_position')) return { health: o.health ?? 300, now: o.now ?? 0, alerts: o.alerts ?? [] };
+    if (lua.includes('physical_position')) return { health: o.health === undefined ? 300 : o.health, shield: o.shield, now: o.now ?? 0, alerts: o.alerts ?? [] };
     if (lua.includes('A.label')) { sent.push('cells'); return { names: o.cells ?? [], tab: 0, first: true }; }
     if (lua.includes('cursor_ghost')) return { ...state, selected: undefined, zoom: 0.5, tick: 1 };
     if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'one', location: 'nauvis', state: 'waiting_at_station', hub: true }] };
@@ -219,7 +219,32 @@ test('a near attack alert while a step waits ends the call and the remote view',
 
 test('damage without an alert ends the call and the remote view', async () => {
   const o: FakeOptions = { tileGhosts: PAINTED };
-  assert.match((await during(o, () => { o.health = 290; })).reason!, /0 new attack alerts.*falling/);
+  assert.match((await during(o, () => { o.health = 290; })).reason!, /0 new attack alerts.*health falling/);
+});
+
+test('a dead character ends the call before the view is opened, and in the middle of one', async () => {
+  const f = fake({ health: null, stock: {} });
+  const r = await platformBuild(f.h, {});
+  assert.equal(r.interrupted, 'alarm');
+  assert.match(r.reason!, /character is dead/);
+  assert.deepEqual([f.state.mode, f.state.surface], [1, 'nauvis']);
+  const o: FakeOptions = { tileGhosts: PAINTED };
+  assert.match((await during(o, () => { o.health = null; })).reason!, /character is dead/);
+});
+
+test('an alert on the body stops every call, and one further off stops the next', async () => {
+  const o: FakeOptions = { alerts: [{ key: 'entity_under_attack 0 0', d: 0, fresh: true }], stock: {} };
+  const f = fake(o);
+  const call = async () => (await platformBuild(f.h, {})).interrupted;
+  assert.equal(await call(), 'alarm');
+  assert.equal(await call(), 'alarm');
+  o.alerts = [{ key: 'entity_under_attack 30 0', d: 30, fresh: true }];
+  assert.equal(await call(), 'alarm');
+});
+
+test('a shield that falls with the health full ends the call and the remote view', async () => {
+  const o: FakeOptions = { health: 300, shield: 150, tileGhosts: PAINTED };
+  assert.match((await during(o, () => { o.shield = 100; })).reason!, /0 new attack alerts.*shield falling/);
 });
 
 test('the same alert does not end a second call; a nearer one does, and so does the same one after the game dropped it', async () => {
@@ -302,6 +327,12 @@ test('the danger read: alerts up to 60 tiles of the body count, a distant one do
   assert.deepEqual(listed(danger({ alerts: [hit(ALERT_TILES + 1), hit(400)] })), []);
   assert.deepEqual(listed(danger({ view: { x: 400, y: 0 }, mode: 3, alerts: [hit(400)] })), []);
   assert.deepEqual(listed(danger({ alerts: [hit(10, 100)] })), [{ key: 'entity_under_attack 10 0', d: 10, fresh: false, tick: 100 }]);
+});
+
+test('the danger read: the shield only when the armour has one, no health for a dead body', { skip: !hasLua }, () => {
+  assert.equal(danger({ shield: { shield: 40, max_shield: 50 } }).shield, 40);
+  assert.equal(danger({ shield: { shield: 0, max_shield: 0 } }).shield, undefined);
+  assert.equal(danger({ health: 0 }).health, 0);
 });
 
 test('the danger read says nothing of enemies: a worm in range is not the game showing anything', { skip: !hasLua }, () => {

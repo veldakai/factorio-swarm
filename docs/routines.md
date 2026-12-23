@@ -885,9 +885,10 @@ cursor is on the hub, and remembered for 20 s. A machine that lacks the recipe a
 that was not taken into the hand is tried up to three times.
 
 The remote view hides the character, so it is watched, only through what that view shows: a new attack alert within 60 tiles
-of the character (raised in the last 10 s), lost health or an urgent order ends the call and leaves the view. An attack that
-lasts stops a call once: the next call works on, unless the character was hurt since, an urgent order is there, or a place not
-seen under attack is hit nearer than any so far. The attack is over when the game drops its alerts, or when no fresh one was
+of the character (raised in the last 10 s), lost health or shield (of armour that has one) or an urgent order ends the call and
+leaves the view. So does a dead character: the answer says so. An alert on the character itself always stops a call. An attack
+elsewhere that lasts stops a call once: the next call works on, unless the character was hurt since, an urgent order is there, or
+a place not seen under attack is hit nearer than any so far (an alert on the body does not count as nearest). The attack is over when the game drops its alerts, or when no fresh one was
 seen for a minute (remembered until a restart). A window opened by the press that drags the camera is closed. Enemies and worms near the character are not
 read. The alert and health looks run twice a second. Outside this tool the agent's own attack notice can still end a call.
 
@@ -907,7 +908,7 @@ read. The alert and health looks run twice a second. Outside this tool the agent
 | Limit | Behaviour |
 |---|---|
 | Plan beyond about 40 tiles from the hub | refused: the camera is not panned |
-| An attack alert near the character begins or comes nearer, or its health drops | the call ends before the next step; call again when safe |
+| An attack alert near the character begins or comes nearer, or its health or shield drops, or it dies | the call ends before the next step; call again when safe |
 | Any end, also a stop or an error | windows closed, ghost hand emptied, remote view left |
 | A stop (attack, urgent order, chat) during a wait | the wait ends at once |
 | The process is killed mid-call | the client stays in the remote view; `close_map` leaves it, and an agent's start closes it (`Player.ready`) |

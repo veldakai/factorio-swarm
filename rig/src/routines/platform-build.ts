@@ -18,9 +18,11 @@ export const FOUNDATION = 'space-platform-foundation';
 /** How long a look into the hub is remembered. */
 export const STOCK_SECONDS = 20;
 /** What was last seen of the body and the attack near it, per bridge: the attack that lasts and has stopped a call. Lost on a restart. */
-const watched = new WeakMap<object, { health: number | null; attack?: { tick: number; near: number; keys: Set<string> } }>();
+const watched = new WeakMap<object, { health: number | null; shield: number | null; attack?: { tick: number; near: number; keys: Set<string> } }>();
 /** An attack of which no fresh alert was seen for this long (ticks) is over, as is one whose alerts the game dropped. */
 export const ATTACK_GAP = 3600;
+/** An alert closer than this (tiles) is on the character itself. */
+const OWN_TILES = 0.5;
 const seen = new WeakMap<object, Map<string, { at: number; stock: Record<string, number> }>>();
 /** One rocket lifts one ton (grams). */
 const ROCKET_GRAMS = 1_000_000;
@@ -181,20 +183,27 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
   /** Why the character on the ground needs its player back now, or ''. */
   const danger = async (): Promise<string> => {
     const d = await look.readDanger(h);
-    const was = watched.get(h.bridge) ?? { health: null };
-    const hurt = was.health !== null && d.health !== null && d.health < was.health;
+    if (d.health === null) {
+      watched.delete(h.bridge); // the body that respawns is a new one
+      return 'your character is dead: the call ended. Next: when it has respawned and stands safe you may call again, it goes on where it was';
+    }
+    const was = watched.get(h.bridge) ?? { health: null, shield: null };
+    const fell = (before: number | null, now: number | null) => before !== null && now !== null && now < before;
+    const hurt = fell(was.health, d.health) ? 'health falling' : fell(was.shield, d.shield) ? 'shield falling' : '';
     let attack = d.alerts.length ? was.attack : undefined;
     if (attack && d.now - attack.tick > ATTACK_GAP) attack = undefined;
     const fresh = d.alerts.filter((a) => a.fresh);
-    // An attack that lasts stops a call once: after that only a place not seen under attack and nearer than any so far does.
+    // A hit on the body always stops a call. An attack elsewhere that lasts stops one once: after that only a place not seen
+    // under attack and nearer than any so far does.
+    const own = fresh.filter((a) => a.d < OWN_TILES), others = fresh.filter((a) => a.d >= OWN_TILES);
     const last = attack;
-    const news = last ? fresh.filter((a) => !last.keys.has(a.key) && a.d < last.near) : fresh;
+    const news = [...own, ...(last ? others.filter((a) => !last.keys.has(a.key) && a.d < last.near) : others)];
     if (fresh.length) {
-      attack = { tick: d.now, near: Math.min(attack?.near ?? Infinity, ...fresh.map((a) => a.d)), keys: new Set([...(attack?.keys ?? []), ...fresh.map((a) => a.key)]) };
+      attack = { tick: d.now, near: Math.min(attack?.near ?? Infinity, ...others.map((a) => a.d)), keys: new Set([...(attack?.keys ?? []), ...fresh.map((a) => a.key)]) };
     }
-    watched.set(h.bridge, { health: d.health, ...(attack ? { attack } : {}) });
+    watched.set(h.bridge, { health: d.health, shield: d.shield, ...(attack ? { attack } : {}) });
     if (!news.length && !hurt) return '';
-    return `your character is in danger or your side is attacked near you (${news.length} new attack alerts within ${look.ALERT_TILES} tiles, health ${Math.round(d.health ?? 0)}${hurt ? ', falling' : ''}): the call ended. Next: get safe; when you stand safe you may call again, it goes on where it was`;
+    return `your character is in danger or your side is attacked near you (${news.length} new attack alerts within ${look.ALERT_TILES} tiles, health ${Math.round(d.health)}${hurt ? `, ${hurt}` : ''}): the call ended. Next: get safe; when you stand safe you may call again, it goes on where it was`;
   };
   /** Before every step; the watch below asks the same while a step runs. */
   const guard = async (): Promise<void> => {
