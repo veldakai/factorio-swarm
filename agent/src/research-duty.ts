@@ -147,6 +147,7 @@ export type Switch = {
   /** When the technology screen was last read. */ seen?: number;
   /** Spaces those looks: each adds LOOK_MS, one may run ahead. */ tat?: number;
   /** When the wait was last said. */ said?: number;
+  /** What any agent saw inside a lab, by "x,y" (run.ts teamPacks). */ labs?: Record<string, { tick: number; items: Record<string, number> }>;
 };
 /** Reads and changes the record in one step. */
 export type SwitchRecord = <T>(f: (r: Switch) => T) => Promise<T>;
@@ -154,8 +155,10 @@ export type SwitchRecord = <T>(f: (r: Switch) => T) => Promise<T>;
 export type DutyOptions = {
   /** The team's record of switching (the board). Absent: this agent alone. */
   record?: SwitchRecord;
-  /** Each science pack this agent saw lying in labs and in the chests that feed them. */
+  /** Each science pack the team saw lying in labs and chests. Also shares what this agent saw. */
   stock?: () => Promise<Record<string, number>>;
+  /** After stock: has anyone seen inside a lab? If not, a pack neither made nor in stock is unknown, not 0. Absent: yes. */
+  labsSeen?: () => Promise<boolean>;
   /** Packs made a minute in the last ten minutes (production window); undefined: not looked at now. Absent: no topic is put ahead. */
   rates?: () => Promise<Record<string, number> | undefined>;
   /** The research shown at the top right of the screen; null: none. */
@@ -228,6 +231,8 @@ export function researchDuty(o: DutyOptions) {
   };
   /** The job that puts faster topics first; undefined: none is due (or only the team's line was). */
   const putAhead = async (): Promise<string | undefined> => {
+    const stock = (await o.stock?.()) ?? {}; // every stalled agent, so that the one that looks has what the others saw
+    const inside = (await o.labsSeen?.()) ?? true;
     const due = await record((r) => {
       if (now() - (r.looked ?? -Infinity) < AGAIN_MS || (r.tat ?? 0) - now() > LOOK_MS) return false;
       r.looked = now(); // a look that fails holds the team back no longer than this
@@ -241,7 +246,8 @@ export function researchDuty(o: DutyOptions) {
     topics = view.available; seen = view.queue; last = view.current;
     const cur = view.available.find((t) => t.name === view.current?.name);
     if (!cur) return undefined;
-    const supply = supplyOf(made, (await o.stock?.()) ?? {});
+    const supply = supplyOf(made, stock);
+    if (!inside && speedOf(cur, supply) === 0) return undefined; // a pack nobody has seen: no line, no switch
     const way = view.goal?.known && !view.goal.researched ? new Set(view.goal.chain.map((t) => t.name)) : undefined;
     const startable = view.available.filter((t) => Object.keys(t.packs).length && (!way || way.has(t.name)));
     if ([cur, ...startable].every((t) => speedOf(t, supply) === 0)) {

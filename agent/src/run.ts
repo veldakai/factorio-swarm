@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Player, neutralState } from '../../rig/src/player.ts';
-import { onlinePlayers, query, chatTick, tick, type SelfState } from '../../rig/src/senses.ts';
+import { onlinePlayers, query, chatTick, tick, type Hovered, type SelfState } from '../../rig/src/senses.ts';
 import { Looks } from '../../rig/src/looks.ts';
 import type { Frame } from '../../rig/src/production.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
@@ -22,7 +22,7 @@ import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './t
 import { attackWatch, NEW_ALERT_TICKS, noteFoes, standingOf } from './fight-tool.ts';
 import { lossTracker } from './losses.ts';
 import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
-import { CHEST_TICKS, ownChests } from './chests.ts';
+import { CHEST_TICKS, ownChests, teamChests } from './chests.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import { fileTracer, type Tracer } from './trace.ts';
@@ -320,40 +320,37 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   try {
     if (d.board) d.board.onEvent = traceBoard(tracer, a.agent);
     // Research never stands still (research-duty.ts): one line of state for every task, and the job of filling the queue.
+    let labsSeen = false;
+    // No screen is opened while the agent is called to an attack or an urgent order (a line, a new first job) waits.
+    const free = () => screenFree({ self: () => hands.self(), trouble: () => recentTrouble(), ...(read ? { combat: read } : {}),
+      urgent: async () => !!(await ears?.urgent()) || !!(ordersTold && (await orders?.())?.some((t) => !ordersTold!.has(t))) });
     const research = conn.tick ? researchDuty({
       glance: async () => (await researchGlance(powerHands(hands) as unknown as Player)).current, // the queue is not on screen: not used
       ...(d.board ? { goal: () => d.board!.researchGoal(), unknownGoal: async (name: string) => { if (await d.board!.tellUnknownGoal(name)) await hands.chat(`I do not know a technology called ${name}.`); } } : {}),
       view: async (goal?: string) => {
-        const s = await hands.self();
-        if (s.opened !== 'none' || s.cursor || s.cursor_ghost) return undefined;
+        if (!(await free())) return undefined;
         const v = await coded(() => hands.looks.technologies({ refresh: true, ...(goal ? { goal } : {}) }));
         return v.ok ? v.value : undefined;
       },
       packs: async () => {
-        const s = await hands.self();
-        if (s.opened !== 'none' || s.cursor || s.cursor_ghost) return undefined;
+        if (!(await free())) return undefined;
         const v = await coded(() => hands.looks.availablePacks()); // the rule start_research goes by
         return v.ok ? [...v.packs] : undefined;
       },
       ...(d.board && a.team ? { known: async () => (await d.board!.packHold(Infinity))?.packs } : {}),
       labs: async () => (conn.memory ? machineFacts(conn.memory, await conn.tick!()).filter((h) => h.type === 'lab').length : 0) || undefined,
       rates: async () => {
-        const s = await hands.self();
-        if (s.opened !== 'none' || s.cursor || s.cursor_ghost) return undefined;
+        if (!(await free())) return undefined;
         const v = await coded(() => hands.looks.production('10m', { refresh: true }));
         return v.ok ? Object.fromEntries(v.value.rows.filter((r) => r.item.endsWith('-science-pack')).map((r) => [r.item, r.produced])) : undefined;
       },
       stock: async () => {
-        const sum: Record<string, number> = {};
-        if (!conn.memory) return sum;
-        const tick = await conn.tick!();
-        const held = [
-          ...machineFacts(conn.memory, tick).filter((h) => h.type === 'lab').flatMap((h) => (h.contents ?? []).map((c) => [c.name, c.count] as const)),
-          ...ownChests(conn.memory).filter((c) => c.feeds && tick - c.tick <= CHEST_TICKS).flatMap((c) => Object.entries(c.items)),
-        ];
-        for (const [item, n] of held) if (item.endsWith('-science-pack')) sum[item] = (sum[item] ?? 0) + n;
-        return sum;
+        if (!conn.memory) return {};
+        const seen = await teamPacks({ agent: a.agent, memory: conn.memory, tick: await conn.tick!(), ...(d.board && a.team ? { team: d.board } : {}) });
+        labsSeen = seen.labsSeen;
+        return seen.packs;
       },
+      labsSeen: async () => labsSeen,
       ...(d.board && a.team ? { record: <T>(f: (r: Switch) => T) => d.board!.researchRecord(f) } : {}),
       ...(d.board && a.team ? { stuck: async (s: Stuck | undefined) => {
         const due = await d.board!.holdPack(a.agent, s, SAY_AGAIN_MS);
@@ -388,7 +385,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
       ...(ears || wired || attack || armed || research || hooks?.beforeStep ? { beforeStep: async (signal) => {
         const call = await attack?.line(), fresh = await newOrders(), order = hooks?.ordered ? undefined : fresh, board = await wired?.beforeStep(), heard = await ears?.poll();
-        return [call, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || heard ? undefined : await research?.job(), call ? undefined : await jamLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        return [call, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || fresh || heard ? undefined : await research?.job(), call ? undefined : await jamLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
@@ -511,7 +508,7 @@ export function productionLook(o: { self: () => Promise<Pick<SelfState, 'opened'
   const busy = async (): Promise<boolean> => {
     if (o.routine() || o.trouble()) return true;
     const c = await o.combat?.();
-    if (c && (attacker(c, false) || c.alerts.some((a) => a.type !== 'turret_fire' && c.tick - a.tick <= NEW_ALERT_TICKS))) return true;
+    if (c && attackOn(c)) return true;
     const s = await o.self(); // last: nearest to the look itself
     return s.opened !== 'none' || !!s.cursor || !!s.cursor_ghost || o.routine();
   };
@@ -521,6 +518,43 @@ export function productionLook(o: { self: () => Promise<Pick<SelfState, 'opened'
       await o.look(f);
     }
   };
+}
+
+/**
+ * The science packs seen lying in labs and chests: the team's when there is a record and a board, else this agent's. What this
+ * agent saw inside labs goes on the record. labsSeen false: nobody has seen inside one, so an absent pack is unknown.
+ */
+export async function teamPacks(o: { agent: string; memory: Memory; tick: number; team?: Board }): Promise<{ packs: Record<string, number>; labsSeen: boolean }> {
+  type Seen = NonNullable<Switch['labs']>;
+  const own: Seen = {};
+  for (const k of o.memory.keys('at')) {
+    const f = o.memory.recall<Hovered>('at', k, { tick: o.tick, wall: 0 });
+    const h = f?.value;
+    // no contents: a hover, which does not show what a lab holds
+    if (f && !f.invalid && h?.type === 'lab' && h.contents?.length) own[`${h.position.x},${h.position.y}`] = { tick: f.tick, items: Object.fromEntries(h.contents.map((c) => [c.name, c.count])) };
+  }
+  const merge = (all: Seen = {}): Seen => {
+    for (const [k, v] of Object.entries(own)) if (!all[k] || v.tick > all[k]!.tick) all[k] = v;
+    return Object.fromEntries(Object.entries(all).filter(([, v]) => v.tick <= o.tick && o.tick - v.tick <= CHEST_TICKS));
+  };
+  const labs = o.team ? await o.team.researchRecord((r) => (r.labs = merge(r.labs))) : merge();
+  const chests = o.team ? await teamChests(o.team, o.agent, o.memory, o.tick) : ownChests(o.memory);
+  const packs: Record<string, number> = {};
+  const held = [...Object.values(labs), ...chests.filter((c) => c.tick <= o.tick && o.tick - c.tick <= CHEST_TICKS)];
+  for (const { items } of held) for (const [item, n] of Object.entries(items)) if (item.endsWith('-science-pack')) packs[item] = (packs[item] ?? 0) + n;
+  return { packs, labsSeen: Object.keys(labs).length > 0 };
+}
+
+/** An attack on the screen: something bites this agent, or a fresh alert is on. */
+const attackOn = (c: Combat): boolean => !!attacker(c, false) || c.alerts.some((a) => a.type !== 'turret_fire' && c.tick - a.tick <= NEW_ALERT_TICKS);
+
+/** Whether the research duty may open a screen now: no fight, no attack alert, no urgent order, no window open or item in the cursor. */
+export async function screenFree(o: { self: () => Promise<Pick<SelfState, 'opened' | 'cursor' | 'cursor_ghost'>>; trouble: () => boolean; combat?: () => Promise<Combat>; urgent?: () => Promise<boolean> }): Promise<boolean> {
+  if (o.trouble() || await o.urgent?.()) return false;
+  const c = await o.combat?.();
+  if (c && attackOn(c)) return false;
+  const s = await o.self(); // last: nearest to the look itself
+  return s.opened === 'none' && !s.cursor && !s.cursor_ghost;
 }
 
 /** Closes the telemetry (one bounded flush) and says how much of the run reached the collector. */
