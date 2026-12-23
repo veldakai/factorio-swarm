@@ -12,7 +12,7 @@ import { Budget } from '../../src/budget.ts';
 import { runCharter } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { runTask } from '../../src/loop.ts';
-import { beltDirections, JOB_TURNS, lossTracker, noteLosses, planOf, QUIET_MS, rebuildText, REST_MS, type Loss } from '../../src/losses.ts';
+import { beltDirections, JOB_TURNS, lossTracker, noteLosses, planOf, QUIET_MS, rebuildText, REST_MS, type Loss , noteRefusals } from '../../src/losses.ts';
 import { executeRun } from '../../src/run.ts';
 import { ScriptedModel, say } from '../../src/model.ts';
 import { defaultTools } from '../../src/tools.ts';
@@ -319,6 +319,21 @@ test('twenty lone walls get one job turn each, then a line on the board', async 
   assert.deepEqual(await s.list(), []);
   const lines = (await s.board.list('lead')).messages.filter((m) => /Not rebuilt after one try/.test(m.text));
   assert.equal(lines.length, 20);
+  s.end();
+});
+
+test('a lone wall refused for a passing reason only rests: it is offered again later', async () => {
+  const s = setup();
+  s.w.alerts.push({ name: 'stone-wall', kind: 'wall', x: 0.5, y: 30.5, tick: 900 });
+  const mira = s.mk('mira', new Memory());
+  await mira.scan();
+  s.later(QUIET_MS);
+  assert.ok(await mira.job());
+  await s.board.losses('mira', (book) => { noteRefusals(book, 'mira', [{ loss: book.list[0]!, reason: 'kit stands on the spot' }]); return undefined; });
+  let turns = 0;
+  for (let i = 0; i < 600; i++) { if (await mira.job()) turns++; s.later(6000); } // one hour
+  assert.ok(turns >= 3 && turns <= 8, `${turns} turns`);
+  assert.ok(!(await s.board.list('lead')).messages.some((m) => /Not rebuilt after one try/.test(m.text)));
   s.end();
 });
 

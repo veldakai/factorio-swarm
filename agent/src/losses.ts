@@ -484,13 +484,14 @@ export function lossTracker(o: LossTrackerOptions) {
         held.key = key.join(';');
         const cheap = lone(book, g);
         if (held.turns >= (cheap ? 1 : JOB_TURNS)) {
-          if (cheap) { const s = summary(g); left = `Not rebuilt after one try, far from the rest of the base: ${s.what} round ${s.centre}.`; }
+          if (cheap && !g.some((l) => l.pauses)) { const s = summary(g); left = `Not rebuilt after one try, far from the rest of the base: ${s.what} round ${s.centre}.`; }
           for (const l of g) {
             delete l.by;
-            l.restUntil = book.now + REST_MS;
+            l.restUntil = Math.max(l.restUntil ?? 0, book.now + REST_MS);
+            if (l.pauses) continue; // refused for a passing reason: it only rests
             l.gaveUp = (l.gaveUp ?? 0) + 1;
-            if (cheap && !l.pauses) l.done = true; // never refused: a lone scrap nobody built in its turn
-            else if (cheap || l.gaveUp >= GIVE_UPS) l.left = true;
+            if (cheap) l.done = true; // a lone scrap nobody built in its turn
+            else if (l.gaveUp >= GIVE_UPS) l.left = true;
           }
           held = { key: '', turns: 0, left: 0 };
           return undefined;
