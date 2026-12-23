@@ -17,6 +17,10 @@ export const GO_SECONDS = 110;
 export const TURRET_MAGAZINES = 10;
 /** Magazines the hub must hold for a departure, unless the call says otherwise: what the first trip to Vulcanus is planned with. */
 export const HUB_MAGAZINES = 400;
+/** What one leg (Nauvis to Vulcanus) of an 83 t ship used of each fluid, measured. With less on board the answer says so. */
+export const LEG_FLUID = 6500;
+/** The one place launch_rocket brings magazines up from: only there does a shortage of them hold the platform back. */
+const HOME = 'nauvis';
 /** What a stop waits when several are given and one names no condition: without any the platform would not stop there. */
 export const DEFAULT_WAIT = 30;
 export const MAX_STOPS = 8;
@@ -41,10 +45,11 @@ export type Shown = Stop & { other?: string[] };
 export type Schedule = { current: number; automatic: boolean; stops: Shown[]; interrupts: number };
 export type Flight = { state: string; paused: boolean; at: string | null; from?: string; to?: string; km?: number; length?: number; speed: number; tons: number };
 export type Part = { name: string; x: number; y: number };
-export type Parts = { parts: Part[]; damaged: { name: string; x: number; y: number; health: number }[]; tiles: number };
+/** tiles: damaged foundation. ghosts, floor: parts and foundation tiles that are planned and not built. */
+export type Parts = { parts: Part[]; damaged: { name: string; x: number; y: number; health: number }[]; tiles: number; ghosts: number; floor: number };
 export type Hover = { name: string; x: number; y: number; fluids: Record<string, number>; ammo: Record<string, number> };
 /** What the look found, as far as it decides on a departure. */
-export type Ready = { thrusters: { x: number; y: number; fuel: number; oxidizer: number }[]; turrets: { x: number; y: number; magazines: number }[]; hub_magazines: number };
+export type Ready = { thrusters: { x: number; y: number; fuel: number; oxidizer: number }[]; turrets: { x: number; y: number; magazines: number }[]; hub_magazines: number; ghosts?: number; floor?: number; tiles?: number };
 
 type Eyes = Pick<Player, 'bridge' | 'name'>;
 export type GoHands = ViewHands & Pick<Player, 'type' | 'zoom' | 'wheel'>;
@@ -52,7 +57,7 @@ export type GoOptions = { platform?: string; stops?: Stop[]; start?: boolean; dr
 export type GoResult = ViewResult & {
   line?: string; state?: string; at?: string; speed_km_s?: number; km_to_go?: number; plan?: string; stops?: Shown[]; started?: boolean;
   fuel?: number; oxidizer?: number; thrusters?: Ready['thrusters']; turrets?: Ready['turrets']; hub_magazines?: number;
-  damaged?: string[]; /** What keeps the platform from departing. */ not_ready?: string[]; note?: string;
+  damaged?: string[]; /** What is missing or broken; line, note and reason say whether it holds the platform. */ not_ready?: string[]; note?: string;
 };
 
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
@@ -120,19 +125,20 @@ local o = {} for i, x in ipairs(l) do o[i] = x.n end
 return #o > 0 and helpers.table_to_json(o) or '[]'`;
 export const readPlaces = async (h: Eyes): Promise<string[]> => list(await query(h.bridge, PLACES, { player: h.name }));
 
-/** What of the platform on screen matters for a flight: where its thrusters, tanks and turrets stand, and what shows a health bar or cracks. */
+/** What of the platform on screen matters for a flight: where its thrusters, tanks and turrets stand, what shows a health bar or cracks, and what is only a ghost. */
 const PARTS = `local P = game.get_player(A.player)
 local q = P.surface.platform
 if not q or q.force ~= P.force then return '{}' end
-local parts, damaged = {}, {}
+local parts, damaged, ghosts, floor = {}, {}, 0, 0
 for _, e in ipairs(P.surface.find_entities_filtered{force = P.force}) do
   if e.type == 'thruster' or e.type == 'storage-tank' or e.type == 'ammo-turret' then parts[#parts+1] = {name = e.name, x = e.position.x, y = e.position.y} end
+  if e.type == 'entity-ghost' then ghosts = ghosts + 1 elseif e.type == 'tile-ghost' then floor = floor + 1 end
   if e.health and e.type ~= 'character' and e.health < e.max_health then damaged[#damaged+1] = {name = e.name, x = e.position.x, y = e.position.y, health = e.health / e.max_health} end
 end
-return helpers.table_to_json{parts = parts, damaged = damaged, tiles = #q.damaged_tiles}`;
+return helpers.table_to_json{parts = parts, damaged = damaged, tiles = #q.damaged_tiles, ghosts = ghosts, floor = floor}`;
 export async function readParts(h: Eyes): Promise<Parts> {
   const r = await query(h.bridge, PARTS, { player: h.name });
-  return { parts: list(r.parts), damaged: list(r.damaged), tiles: r.tiles ?? 0 };
+  return { parts: list(r.parts), damaged: list(r.damaged), tiles: r.tiles ?? 0, ghosts: r.ghosts ?? 0, floor: r.floor ?? 0 };
 }
 
 /** The panel of the thruster, tank or turret under the cursor: its fluids and its ammunition. */
@@ -154,8 +160,8 @@ export async function readHover(h: Eyes): Promise<Hover | null> {
 const sum = (c: Record<string, number>, names: string[]): number => names.reduce((n, k) => n + (c[k] ?? 0), 0);
 const at = (p: Pos): string => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
 
-/** What keeps the platform from departing, each with what is missing. */
-export function notReady(r: Ready, minMagazines = HUB_MAGAZINES): string[] {
+/** What keeps the platform over any planet: it could not fly, or would break. */
+function faults(r: Ready): string[] {
   const out: string[] = [];
   if (!r.thrusters.length) out.push('no thruster');
   for (const t of r.thrusters) {
@@ -163,9 +169,27 @@ export function notReady(r: Ready, minMagazines = HUB_MAGAZINES): string[] {
     if (lacks.length) out.push(`the thruster at ${at(t)} has no ${lacks.join(' and no ')}`);
   }
   if (!r.turrets.length) out.push('no gun-turret: asteroids would break the platform');
+  if (r.ghosts || r.floor) out.push(`${r.ghosts ?? 0} parts and ${r.floor ?? 0} foundation tiles are not built yet: finish them with platform_build`);
+  return out;
+}
+/** Too few magazines: only over Nauvis does this keep it, elsewhere none can be brought. */
+function shortage(r: Ready, minMagazines: number): string[] {
+  const out: string[] = [];
   for (const t of r.turrets) if (t.magazines < TURRET_MAGAZINES) out.push(`the gun-turret at ${at(t)} has ${t.magazines} magazines, ${TURRET_MAGAZINES} are needed`);
   if (r.hub_magazines < minMagazines) out.push(`the hub has ${r.hub_magazines} magazines, ${minMagazines} are needed`);
   return out;
+}
+/** All that is missing or broken. Damaged foundation is named, it holds nothing back. */
+export const notReady = (r: Ready, minMagazines = HUB_MAGAZINES): string[] =>
+  [...faults(r), ...shortage(r, minMagazines), ...(r.tiles ? [`${r.tiles} foundation tiles are damaged`] : [])];
+/** The part of it that keeps the platform from departing. at: the planet it is over; under way (null) nothing does, paused it would drift on among the asteroids. */
+export const holds = (r: Ready, at: string | null, minMagazines = HUB_MAGAZINES): string[] =>
+  (at === null ? [] : [...faults(r), ...(at === HOME ? shortage(r, minMagazines) : [])]);
+
+/** What is on board when it is less than one leg used, or ''. held: over a planet it can be kept there. */
+export function lowFuel(fuel: number, oxidizer: number, held: boolean): string {
+  if (fuel >= LEG_FLUID && oxidizer >= LEG_FLUID) return '';
+  return `low fuel: ${fuel} ${FUEL} and ${oxidizer} ${OXIDIZER} in tanks and thrusters, one leg of an 83 t ship used ${LEG_FLUID} of each. Fill the tanks first${held ? ': the same stops with start false hold it here' : ''}`;
 }
 
 /** The stops of a call as they will be set, or what is wrong with them. places: the known planets. */
@@ -233,9 +257,9 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   };
   /** Points at every thruster, tank and turret and reads its panel. */
   const lookAround = async (hub: Pos): Promise<Ready> => {
-    const { parts, damaged, tiles } = await readParts(h);
+    const { parts, damaged, tiles, ghosts, floor } = await readParts(h);
     await fit(hub, parts);
-    const ready: Ready = { thrusters: [], turrets: [], hub_magazines: 0 };
+    const ready: Ready = { thrusters: [], turrets: [], hub_magazines: 0, ghosts, floor, tiles };
     let fuel = 0, oxidizer = 0;
     for (const p of parts) {
       await h.moveMouse(await pointOf(p));
@@ -395,30 +419,59 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     await h.click(await pointOf(hub));
     if (!(await until(() => readHub(h), (x) => x !== null, 2000)).held) refuse(`the hub window did not open. ${again}`);
     ready.hub_magazines = res.hub_magazines = sum(totals((await readHub(h))?.stacks ?? []), MAGAZINES);
-    const lacks = notReady(ready, min);
+    const flies = ready.thrusters.length > 0, lacks = flies ? notReady(ready, min) : ['no thruster: it cannot fly'];
     if (lacks.length) res.not_ready = lacks;
     let s = await plan();
-    tell(await flight(), s);
+    const now = await flight();
+    tell(now, s);
+    const low = (held: boolean): string => (flies ? lowFuel(res.fuel!, res.oxidizer!, held) : '');
+    const say = (...parts: string[]): string => parts.filter(Boolean).join('. ');
     if (o.dryRun || !stops.length) {
-      res.next = lacks.length ? `before a departure: ${lacks.join('; ')}` : s.automatic ? 'nothing: it flies its plan by itself' : 'ready: call platform_go with stops and start true';
+      const leaves = s.automatic && now.at !== null && s.stops.some((x) => x.planet !== now.at), little = low(leaves);
+      if (little) res.note = little;
+      res.next = !flies ? 'this platform cannot fly: name another platform' : say(advice(now.at, leaves, s.automatic, ready, !!little), little);
       res.ok = true;
       return;
     }
+    if (!flies) refuse('this platform has no thruster and cannot fly; nothing was changed. Next: name another platform');
     const known = samePlan(stops, s.stops);
-    if (!known) await setPlan(stops, places);
-    // Under way it is not held back: paused it would drift on among the asteroids.
-    const standing = (await flight()).at !== null, go = o.start === true && (!lacks.length || !standing);
+    if (!known) {
+      await setPlan(stops, places);
+      s = await plan();
+      if (!samePlan(stops, s.stops)) refuse(`the plan reads: ${planText(s.stops)}; the platform stays paused. ${again}`);
+    }
+    const over = (await flight()).at, held = holds(ready, over, min), go = o.start === true && !held.length;
     s = await setSwitch(go);
-    if (!samePlan(stops, s.stops)) refuse(`the plan reads: ${planText(s.stops)}. ${again}`);
     if (go) await until(flight, (f) => !f.paused && f.state !== 'paused', 1000);
     const f = await flight();
     tell(f, s);
     res.line = `${known ? 'the plan was set already' : 'plan set'}${go ? ', automatic' : ', paused'}. ${res.line}`;
-    if (o.start && !go) refuse(`not started: ${lacks.join('; ')}. The plan is set and the platform stays paused. Next: bring what is missing, then call again with the same stops`);
-    if (go && ['no_path', 'no_schedule'].includes(f.state)) refuse(`the platform does not leave: the game says ${f.state.replaceAll('_', ' ')}`);
-    if (go && lacks.length) res.note = `it flies on although: ${lacks.join('; ')}`;
-    res.next = go ? 'call platform_go with dry_run true to see where it is' : 'call again with the same stops and start true to let it fly';
+    const note = say(go && lacks.length ? `it flies ${over === null ? 'on ' : ''}although: ${lacks.join('; ')}` : '', low(go && over !== null));
+    if (note) res.note = note;
+    if (o.start && !go) {
+      const fewer = over === HOME && ready.hub_magazines < min ? '; min_magazines (1 or more) sets how many the hub must hold' : '';
+      refuse(`not started: ${held.join('; ')}${fewer}. The plan is set and the platform stays paused. Next: ${remedy(over)}, then call again with the same stops`);
+    }
+    if (go && ['no_path', 'no_schedule'].includes(f.state)) refuse(`the platform does not leave: the game says ${f.state.replaceAll('_', ' ')}. Next: call with other stops`);
+    res.next = say(go ? 'call platform_go with dry_run true to see where it is' : 'call again with the same stops and start true to let it fly', low(go && over !== null));
     res.ok = true;
+  };
+  /** How what holds it can be put right where it is. */
+  const remedy = (over: string | null): string => (over === HOME ? 'bring what is missing' : 'put it right on board (fluids are made there, parts come out of the hub)');
+  /** What a look says to do next. leaves: it stands over a planet and its plan takes it away by itself. little: too little fuel for a leg. */
+  const advice = (place: string | null, leaves: boolean, automatic: boolean, ready: Ready, little: boolean): string => {
+    const held = holds(ready, place, min), lacks = [...faults(ready), ...shortage(ready, min)];
+    if (place === null) {
+      if (!automatic) return 'it drifts between planets: call platform_go with stops and start true, under way nothing holds it back';
+      return lacks.length ? `it flies on by itself although: ${lacks.join('; ')}. Over the next planet the same stops with start false hold it` : 'nothing: it flies its plan by itself';
+    }
+    if (leaves) {
+      if (!lacks.length) return little ? 'it departs by itself' : 'nothing: it flies its plan by itself';
+      return `it departs by itself although: ${lacks.join('; ')}. The same stops with start false hold it${held.length ? `, then ${remedy(place)}` : `, but magazines come up only over ${HOME}`}`;
+    }
+    if (held.length) return `before a departure: ${held.join('; ')}`;
+    if (lacks.length) return `it may depart although: ${lacks.join('; ')}. Call platform_go with start true and stops, ${HOME} among them for magazines`;
+    return little ? 'call platform_go with stops and start true when the tanks are filled' : 'ready: call platform_go with stops and start true';
   };
 
   await remote.run(run, GO_SECONDS);

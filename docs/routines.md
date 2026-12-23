@@ -1084,10 +1084,19 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `fuel`, `oxidizer` (thrusters and tanks), magazines per `gun-turret` | pointing at each thruster, tank and turret |
 | `hub_magazines`, `plan`, `stops` | hub window |
 | `damaged` | health bars, cracked foundation |
-| `not_ready` | what keeps it from departing |
+| `not_ready` | what is missing or broken: the table below, and the number of damaged foundation tiles |
+| `note` | what is short although it flies; low fuel |
+| `next` | a step that can be done where the platform is |
 
-It does not depart (the plan is set, the platform stays paused) with no thruster, a thruster without fuel or oxidizer, no
-`gun-turret`, a turret under 10 magazines, or too few magazines in the hub. Under way it is not held back; `note` says what is short.
+| Missing | Over Nauvis | Over another planet | Under way |
+|---|---|---|---|
+| No thruster | refused, nothing is changed | the same | the same |
+| A thruster without fuel or oxidizer, no `gun-turret`, parts or foundation that are only ghosts | plan set, stays paused | plan set, stays paused | flies on, `note` |
+| A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | departs, `note`: none can be brought there | flies on, `note` |
+| Under 6500 of a fluid in tanks and thrusters (what one leg used) | departs, `note` | departs, `note` | flies on, `note` |
+| Damaged foundation | departs, `note` | departs, `note` | flies on, `note` |
+
+A new plan is read back before the switch goes to automatic; when it reads differently, the platform stays paused.
 
 | Measured (2.1.28, 1280 x 720 window) | Fact |
 |---|---|
