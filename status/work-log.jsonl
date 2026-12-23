@@ -927,3 +927,6 @@
 {"at":"2026-12-23T03:28:36.954Z","item":"map-far","phase":"review","agent":"rig-developer","model":"claude-sonnet-5-6","note":"landed d0e48c8; awaiting review"}
 {"at":"2026-12-23T03:28:58.912Z","item":"map-far","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing d0e48c8: far map targets by zoom out/drag/zoom back"}
 {"at":"2026-12-23T03:30:59.060Z","item":"board-fits","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"landed, awaiting review"}
+{"at":"2026-12-23T03:33:22.235Z","item":"upgrade-in-place","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed, waiting for review"}
+{"at":"2026-12-23T03:33:45.098Z","item":"upgrade-in-place","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing upgrade tool diff"}
+{"at":"2026-12-23T03:35:19.932Z","item":"upgrade-in-place","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"refuse downgrades and burner swaps, keep underground pairs whole, stop on full bag"}
