@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { land, guardSet, guardStatus, listTrees, idleWarnings, dirtyFiles, IDLE_WARN_MS, STATUS_FILES } from '../../src/land.ts';
 import { ROOT, mainCheckout } from '../../src/paths.ts';
+import { lockDir } from '../../src/lock.ts';
+import { takeSlot } from '../../src/test-gate.ts';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'land-')));
 process.env.FSWARM_LOCKS_ROOT = path.join(tmp, 'locks'); // children inherit it
@@ -166,6 +168,21 @@ test('a worktree outside .claude/worktrees is refused with the node_modules reas
     assert.equal(res.ok, false); assert.match(res.reason!, /outside .*\.claude\/worktrees.*no node_modules.*checks.*would fail/);
   }
   assert.ok(!fs.existsSync(path.join(r.main, 'c.txt')));
+});
+
+test('a landing queues for a test slot before it takes the landing lock, and its checks run with the gate off', async () => {
+  const r = repo(); const w = r.wt('f1');
+  commit(w, 'c.txt', 'c\n');
+  const testGate = { dir: path.join(path.dirname(r.main), 'gate'), slots: 1 };
+  const free = await takeSlot({ ...testGate, who: 'other-tree' });
+  const lines: string[] = [];
+  const landing = land({ cwd: w, testGate, log: (l) => lines.push(l), checks: [{ cmd: 'sh', args: ['-c', 'test "$FSWARM_TEST_SLOTS" = 0'] }] });
+  while (!lines.some((l) => l.includes('waiting for a test slot'))) await new Promise((res) => setTimeout(res, 20));
+  assert.ok(!fs.existsSync(lockDir('land', 'main')));
+  free();
+  const res = await landing;
+  assert.equal(res.ok, true, res.reason);
+  (await takeSlot({ ...testGate, log: () => assert.fail('the landing kept its slot') }))();
 });
 
 test('dry run changes nothing', async () => {

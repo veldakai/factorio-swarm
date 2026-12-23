@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mainCheckout } from './paths.ts';
 import { lockDir, takeLock } from './lock.ts';
+import { gateDir, slotCount, takeSlot } from './test-gate.ts';
 
 /** The live status files: always read and written in the main checkout, committed by the landing command only. */
 export const STATUS_FILES = ['status/build-matrix.json', 'status/work-log.jsonl'];
@@ -53,6 +54,8 @@ export type LandResult = { ok: boolean; reason?: string; files?: string[]; range
 export type LandOpts = {
   cwd: string; dryRun?: boolean; checks?: Check[]; checkTimeoutMs?: number; lockWaitMs?: number;
   log?: (line: string) => void;
+  /** Where to queue for a test slot; by default the repository's gate, and none when the checks are given. */
+  testGate?: { dir: string; slots: number };
 };
 
 /** Lands the branch checked out in the worktree cwd on main. Never throws for an expected refusal: ok false and a reason. */
@@ -102,8 +105,15 @@ export async function land(o: LandOpts): Promise<LandResult> {
     return { ok: true, notes };
   }
 
+  // The test slot is taken before the landing lock, so a landing that queues for tests holds up no other one.
+  // npm test below then runs with the gate off.
+  const dir = o.testGate?.dir ?? (o.checks ? null : gateDir(tree));
+  let slot = () => {};
   let release: () => void;
-  try { release = await takeLock(lockDir('land', 'main'), { what: 'another landing', timeoutMs: o.lockWaitMs ?? 15 * 60_000 }); } catch (e) { return refuse((e as Error).message); }
+  try {
+    if (dir) slot = await takeSlot({ dir, slots: o.testGate?.slots ?? slotCount(), log });
+    release = await takeLock(lockDir('land', 'main'), { what: 'another landing', timeoutMs: o.lockWaitMs ?? 15 * 60_000 });
+  } catch (e) { slot(); return refuse((e as Error).message); }
   try {
     const bad = preflight();
     if (bad) return bad;
@@ -122,7 +132,7 @@ export async function land(o: LandOpts): Promise<LandResult> {
     for (const c of o.checks ?? defaultChecks(main)) {
       const label = `${path.basename(c.cmd)} ${c.args.join(' ')}`;
       log(`running ${label}`);
-      const r = run(c.cmd, c.args, tree, { timeoutMs: checkMs, env: { PATH: `${path.join(main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
+      const r = run(c.cmd, c.args, tree, { timeoutMs: checkMs, env: { ...(dir ? { FSWARM_TEST_SLOTS: '0' } : {}), PATH: `${path.join(main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
       if (!r.ok) return refuse(`${label} failed on the rebased branch; main is untouched (${b} is rebased)\n${r.out.split('\n').slice(-25).join('\n')}`);
     }
 
@@ -146,7 +156,7 @@ export async function land(o: LandOpts): Promise<LandResult> {
 
     const end = git(main, ['rev-parse', 'HEAD']).out;
     return { ok: true, range: `${before.slice(0, 7)}..${end.slice(0, 7)}`, commits: lines(git(main, ['log', '--oneline', `${before}..${end}`]).out), notes };
-  } finally { release(); }
+  } finally { release(); slot(); }
 }
 
 /** The core.hooksPath guard: the versioned githooks directory of the main checkout. */

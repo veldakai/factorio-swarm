@@ -552,6 +552,18 @@ refuses a move ahead of a prerequisite); hovering a cell shows its drag handle a
 - **Not done yet.** Starting a technology that is not startable yet (queueing its prerequisites),
   reordering the queue, recipes of furnaces and chemical plants.
 
+`npm test` takes one of 2 slots shared by all worktrees of the repository before a full
+run (8 processes), so parallel builders queue up, first come first served. While it waits
+it prints a line a minute with its place and who holds the slots; there is no time limit,
+and the slot of a dead process is taken over. `swarm land` queues the same way, before it
+takes the landing lock.
+
+| Command | Slot |
+| --- | --- |
+| `npm test` | needs one |
+| `npm test -- FILE...`, at most 5 files | none, runs at once |
+| `FSWARM_TEST_SLOTS=N npm test` | N slots instead of 2; 0 switches the gate off |
+
 Tests: `npm test` (pure logic) and `FSWARM_LIVE=1 node --test --test-concurrency=1
 rig/test/live/` (needs a running server and clients; uses operator RCON only to set up
 fixtures and to compare with ground truth). Without `FSWARM_LIVE=1` every live test file

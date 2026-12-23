@@ -85,7 +85,8 @@ The guard is set in the main checkout (`core.hooksPath` is `githooks/`).
 `swarm land` refuses with uncommitted changes (untracked files included) and with ignored files
 under test or fixture paths (they pass the checks in the tree and fail on main: `git add -f PATH` or
 move the fixture); ignored files elsewhere under source paths only warn. `--dry-run` shows both. It rebases onto main (on a
-conflict it aborts and names the files), runs `tsc --noEmit` and `npm test` on the result, takes a landing lock, fast-forwards
+conflict it aborts and names the files), runs `tsc --noEmit` and `npm test` on the result (after queueing for a
+[test slot](environment.md)), takes a landing lock, fast-forwards
 main without touching uncommitted files there (it refuses and names files the branch also changes),
 and commits the two status files.
 
