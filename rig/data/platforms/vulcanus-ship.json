@@ -5,7 +5,7 @@
   "tiles": 397,
   "parts": {"assembling-machine-2":{"count":1,"kg":20,"rockets":1},"asteroid-collector":{"count":2,"kg":200,"rockets":1},"chemical-plant":{"count":3,"kg":300,"rockets":1},"crusher":{"count":3,"kg":300,"rockets":1},"electric-furnace":{"count":2,"kg":40,"rockets":1},"fast-inserter":{"count":8,"kg":160,"rockets":1},"gun-turret":{"count":6,"kg":120,"rockets":1},"inserter":{"count":13,"kg":260,"rockets":1},"long-handed-inserter":{"count":4,"kg":80,"rockets":1},"pipe":{"count":9,"kg":45,"rockets":1},"solar-panel":{"count":8,"kg":160,"rockets":1},"space-platform-foundation":{"count":287,"kg":5740,"rockets":6},"storage-tank":{"count":2,"kg":40,"rockets":1},"thruster":{"count":1,"kg":200,"rockets":1},"transport-belt":{"count":47,"kg":470,"rockets":1}},
   "hub": {"firearm-magazine":300},
-  "spares": {"repair-pack":20,"space-platform-foundation":10,"asteroid-collector":1,"gun-turret":1,"fast-inserter":2,"transport-belt":10},
+  "spares": {"space-platform-foundation":13,"repair-pack":20,"gun-turret":2,"asteroid-collector":1,"transport-belt":10,"fast-inserter":2,"inserter":2,"solar-panel":1},
   "groups": [
     {"name": "foundation", "rows": [
       {"name":"space-platform-foundation","x":5,"y":-9,"w":1,"h":13},

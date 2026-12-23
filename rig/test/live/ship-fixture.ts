@@ -5,7 +5,7 @@ import { loadServer } from '../../src/server.ts';
 import { Rcon } from '../../src/rcon.ts';
 
 export type Row = { name: string; x: number; y: number; w?: number; h?: number; direction?: string; recipe?: string; filters?: string[] };
-export type Ship = { name: string; hub: Record<string, number>; groups: { name: string; rows: Row[] }[] };
+export type Ship = { name: string; tiles: number; hub: Record<string, number>; spares: Record<string, number>; groups: { name: string; rows: Row[] }[] };
 export const readShip = (file: string | URL): Ship => JSON.parse(fs.readFileSync(file, 'utf8')) as Ship;
 
 export type Lab = { lua: <T>(code: string) => Promise<T>; close: () => void };

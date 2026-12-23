@@ -29,7 +29,7 @@ test('the ship flies five round trips by its schedule, supplies itself and loses
     await lab.lua(S.FRESH);
     for (const g of ship.groups) assert.deepEqual((await lab.lua<{ bad: unknown }>(S.place(g.rows))).bad, {}, g.name);
     await lab.lua(S.WATCH);
-    await lab.lua(S.fill(ship.hub));
+    await lab.lua(S.fill({ ...ship.hub, ...ship.spares }));
     await lab.lua(S.fly(SPEED));
     let marks: S.Mark[] = [];
     const trips = () => marks.filter((m, i) => i > 0 && m.at === 'nauvis' && !marks[i - 1].at).length;
