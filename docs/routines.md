@@ -353,7 +353,8 @@ ore patch, with one output belt.
 | Trunk belts | run toward the output side, drills (3x3) on both sides without gaps, so both lanes fill; trunks 8 tiles apart |
 | Amounts | up to 6 ore tiles spread over the patch are hovered on the map (no new one after 12 s); every other tile counts as the nearest of them |
 | Drills | only with the ore under their 5x5 area and no other resource there; rows with the most ore first; a row that would run dry within 30 minutes is left out, and the result says so |
-| Unfinished first | a standing mine of the same ore and output side with a drill without a belt, or a free drill place beside a trunk belt, is completed whatever start point or number is given (read from what stands; unit tested only). The result's `mine` is `completed`, `same` or `new` |
+| Unfinished first | a standing mine of the same ore and output side that lacks something is completed, whatever start point or number is given: a belt under a drill, a drill beside a trunk belt (one with under 900 ore below it is named, not built; with no amount read, one odd place is only named), a pole over a drill or in the pole network. The standing splitter and the north turns say how far the rows went, so a mine destroyed in an attack is rebuilt. The result's `mine` is `completed`, `same` or `new` |
+| Limit | a far end with no drill, belt or joining pole left is rebuilt only by the same call in the same process (it remembers its drills) |
 | Number | `drills` is the number of drills of a new mine; drills already standing on the patch are not counted. The same call again (same arguments) counts its own drills and only checks a finished mine. That is remembered by the agent's process: after a restart it plans a new one |
 | Trees and rocks | those on or within 1.5 tiles of a part are mined first |
 | Time | when it ends, the result is ok with `next`; the same call goes on |
@@ -368,7 +369,7 @@ hovered tiles). It does not connect power, and one yellow output belt carries 90
 
 Live (`rig/test/live/mine.test.ts`, game 2.1.25, peaceful, background profile): 14 drills on a 12 x 24 patch, two trunks joined by a
 splitter, 72 trees and a rock on it, powered by a fixture, ore on both lanes of the output tile (about 200 s). Completing a
-half-built mine, others' drills and dry rows are unit tested only; a live second call only checks. Sides other than east are unit tested only.
+
 
 ## build_smelter
 

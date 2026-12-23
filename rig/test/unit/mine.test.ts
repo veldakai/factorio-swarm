@@ -182,3 +182,79 @@ test('nothing unfinished: an empty patch, a full mine, an odd number of drills, 
   none(stood(plan(w), plan(w).drills.slice(0, 6).concat(plan(w).belts)), { side: 'north' });
   none(Array.from({ length: 40 }, (_, i) => ({ name: 'transport-belt', type: 'transport-belt', x: i - 19.5, y: 0.5, direction: 'east' as const })));
 });
+
+/** A survey as the game shows it after a partial build or an attack: what stands is also taken in the ground. */
+function withStanding(patch: (x: number, y: number) => boolean, standing: Stand[], amount?: (y: number) => number) {
+  const tiles = standing.flatMap((e) => {
+    const [a, b] = e.name === 'electric-mining-drill' ? [1, 1] : e.name === 'splitter' ? [0, 0.5] : [0, 0];
+    const out: [number, number][] = [];
+    for (let x = e.x - a; x <= e.x + a; x++) for (let y = e.y - b; y <= e.y + b; y++) out.push([Math.floor(x), Math.floor(y)]);
+    return out;
+  });
+  const w = survey([[IRON, patch]], tiles, standing);
+  if (amount) w.amounts = sampled(amount);
+  return w;
+}
+const long = rect(-16, -11, 16, 11);
+
+/** The completion of what stands of first: every one of its parts is planned again where it was. */
+function completes(first: MinePlan, standing: typeof first.drills, what: string, o: { mine?: Set<string> } = {}) {
+  const r = planMine(withStanding(long, stood(first, standing), () => 5000), { ...wish, drills: 30, finish: true, ...o });
+  assert.ok(r.ok, `${what}: ${r.ok ? '' : r.reason}`);
+  sound(r.plan);
+  assert.equal(r.plan.trunks, first.trunks, what);
+  const have = new Set(entriesOf(r.plan).map((e) => `${e.name}@${e.x},${e.y},${e.direction}`));
+  for (const e of [...first.belts, ...first.drills]) assert.ok(have.has(`${e.name}@${e.x},${e.y},${e.direction}`), `${what}: ${e.name} at ${e.x},${e.y} missing`);
+  assert.deepEqual(r.plan.output, first.output, what);
+  return r.plan;
+}
+const thirty = () => {
+  const w = survey([[IRON, long]]);
+  w.amounts = sampled(() => 5000);
+  const p = plan(w, { drills: 30 });
+  assert.equal(p.drills.length, 30);
+  assert.equal(p.trunks, 2);
+  return p;
+};
+
+test('a half-built mine of 30 drills on two trunks is completed, splitter and all', () => {
+  const p = thirty();
+  for (const drills of [6, 14, 22]) completes(p, [...p.belts, ...p.drills.slice(0, drills), ...p.poles.slice(0, 3)], `${drills} drills`);
+});
+
+test('a mine that lacks only poles is unfinished', () => {
+  const p = thirty();
+  for (const [what, poles] of [['no poles', []], ['one gone', p.poles.filter((_, i) => i !== 3)], ['a joining pole gone', p.poles.slice(1)]] as const) {
+    const r = completes(p, [...p.belts, ...p.drills, ...poles], what);
+    assert.ok(r.standing < entriesOf(r).length, what);
+  }
+});
+
+test('one or two drills missing at the far end: built when the ore is worth it, else named', () => {
+  const p = thirty();
+  const far = [...p.drills].sort((a, b) => a.x - b.x || a.y - b.y);
+  for (const n of [1, 2]) {
+    const gone = new Set(far.slice(0, n)), standing = [...p.belts, ...p.drills.filter((d) => !gone.has(d)), ...p.poles];
+    completes(p, standing, `${n} missing`);
+    for (const amount of [() => 5, undefined]) {
+      if (n === 2 && !amount) continue;
+      const r = planMine(withStanding(long, stood(p, standing), amount), { ...wish, finish: true });
+      assert.ok(!r.ok && r.reason === 'nothing unfinished');
+      assert.match(r.notes!.join(' '), /left empty/);
+    }
+  }
+});
+
+test('after an attack: 20 of 30 drills, 38 belts and 6 poles gone, the output belt stands', () => {
+  const p = thirty();
+  const belts = p.belts.filter((e) => e.name !== 'splitter'), far = [...belts].sort((a, b) => a.x - b.x || a.y - b.y);
+  assert.ok(belts.length > 45, `${belts.length}`);
+  const gone = new Set([...[...p.drills].sort((a, b) => a.x - b.x || a.y - b.y).slice(0, 20), ...far.slice(0, 38), ...p.poles.slice(0, 6)]);
+  // With the far end wholly gone, the drills the first call planned say how far the rows went.
+  completes(p, entriesOf(p).filter((e) => !gone.has(e)), 'west destroyed', { mine: new Set(p.drills.map((d) => `${d.x},${d.y}`)) });
+  // Without that memory the joining poles still standing say the same.
+  const start = new Set([...[...p.drills].sort((a, b) => a.x - b.x || a.y - b.y).slice(0, 4), ...far.slice(0, 4)]);
+  completes(p, entriesOf(p).filter((e) => !start.has(e)), 'start destroyed, joining poles stand');
+  const eastGone = new Set([...[...p.drills].sort((a, b) => b.x - a.x).slice(0, 20), ...p.poles.slice(-6)]);
+  completes(p, entriesOf(p).filter((e) => !eastGone.has(e)), 'east destroyed');
+});
