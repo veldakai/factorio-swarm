@@ -191,18 +191,20 @@ not find is not typed again for 20 minutes by anybody.
 
 ### A topic that waits for a scarce pack
 
+The speed of a topic is the smallest value, over its packs, of supply a minute divided by
+the packs it needs per unit. Supply is what the production window shows as made in the last
+10 minutes, plus a tenth of the packs seen in labs and in the chests that feed them.
+
 | When | What happens |
 |---|---|
-| The current research moves at under a quarter of what the labs could do for 60 s (20 s for a pack found scarce in the last 30 minutes) | The technology screen and the production window are looked at |
-| One of its packs is made at under a quarter of what the labs could use, or labs were seen waiting for it | One agent gets the job: put up to 6 fed topics first (`first: true`); it names the pack and the amount a minute |
-| No open topic is fed | No job; one line on the board for the whole team, at most every 20 minutes, to make more of that pack |
+| The current research moves at under half of what the labs could do for 50 s | The production window and the technology screen are looked at |
+| A startable topic is at least twice as fast | One agent gets the job: put the fastest ones first (`first: true`). Within 10 minutes of the last switch only if the current one stands at 0 |
+| Every startable topic stands at 0 | One line for the whole team, at most every 20 minutes, naming up to two packs there are none of |
 
-A topic is fed when each of its packs is made at a quarter of what the labs could use or
-more (10 a minute while no lab is known), or the labs were seen holding enough of it for
-the whole topic. No other topic is put first for 10 minutes, or until the first one put
-ahead is researched. The team keeps this on the board, also over a restart, and opens the
-technology screen for it at most once in 5 minutes. With a research goal, only topics on
-the way to it are put first.
+The team opens the screen for this once in 6 minutes (one look more in between, at most 12
+an hour); a failed look holds nobody back for more than 90 s. The record is in
+`research.json` beside the board and survives a restart. With a research goal, only topics
+on the way to it are put first.
 
 ## Game phases
 

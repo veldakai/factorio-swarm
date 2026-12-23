@@ -31,7 +31,7 @@ function game(topics: Tech[], queue: string[], extra: Partial<DutyOptions> = {})
         else queue.push(...names.filter((n) => !queue.includes(n)).slice(0, 7 - queue.length));
       }
       // One step of the labs: a unit per lab each 30 s, military topics only as far as their packs last.
-      stock += 3 * STEP / 60_000;
+      if (stock >= 0) stock += 3 * STEP / 60_000;
       const head = queue[0];
       if (!head) { idleMs += STEP; continue; }
       let n = LABS * STEP / 30_000;
@@ -40,7 +40,7 @@ function game(topics: Tech[], queue: string[], extra: Partial<DutyOptions> = {})
       if (units.get(head)! >= of(head).units) { done.push(head); queue.shift(); }
     }
   };
-  return { run, jobs, said, queue, view, done, idle: () => idleMs, looks: () => looks, check: () => checkMs / checks };
+  return { run, stop: () => { stock = -1e9; }, jobs, said, queue, view, done, idle: () => idleMs, looks: () => looks, check: () => checkMs / checks };
 }
 
 const military = tech('military-3', 2000, RED, GREEN, MIL);
@@ -68,21 +68,24 @@ test('no second switch within 10 minutes, also when the first was not carried ou
   assert.ok(at.slice(1).every((a, i) => a - at[i]! >= SWITCH_MS), String(at));
 });
 
-test('the topic put first is done: the next switch needs no 10 minutes', async () => {
-  const h = game([military, tech('a', 100, RED), tech('b', 100, RED)], ['military-3']);
+test('the current research stands at speed 0: the next switch needs no 10 minutes', async () => {
+  let mil = 3;
+  const h = game([military, tech('a', 100, RED), tech('b', 100, RED)], ['military-3'], { rates: async () => ({ [RED]: 58, [MIL]: mil }) });
   await h.run(150_000);
+  mil = 0; // nothing feeds the labs any more
+  h.stop();
   h.queue.splice(0, h.queue.length, 'military-3'); h.done.push('a');
-  await h.run(6 * 60_000); // the screen is opened for this at most once in 5 minutes
+  await h.run(3 * 60_000);
   assert.equal(h.jobs.filter((j) => j.text.includes('first: true')).length, 2);
 });
 
 test('every open topic needs the scarce pack: no job, one line at most every 20 minutes naming the pack', async () => {
-  const g = game([military, tech('military-4', 100, MIL), tech('military-5', 100, MIL)], ['military-3', 'military-4']);
+  const g = game([military, tech('military-4', 100, MIL), tech('military-5', 100, MIL)], ['military-3', 'military-4'], { rates: async () => ({ [RED]: 58, [GREEN]: 58 }) });
   await g.run(HOUR);
   assert.equal(g.jobs.length, 0);
   assert.ok(g.said.length >= 2 && g.said.length <= HOUR / SAY_AGAIN_MS, String(g.said.length));
   assert.equal(g.said[0]!.pack, MIL);
-  assert.match(g.said[0]!.line, /military science packs \(about 3 made a minute\).*more of it must be made/);
+  assert.match(g.said[0]!.line, /no military science packs made lately or in stock, make them/);
 });
 
 test('a research goal: nothing off the way to it is put first', async () => {
@@ -90,7 +93,7 @@ test('a research goal: nothing off the way to it is put first', async () => {
   const goal = { name: 'tank', known: true, researched: false, chain: [{ name: 'military-3', prerequisites: [], packs: {}, units: 1 }, { name: 'braking-force-5', prerequisites: [], packs: {}, units: 1 }] };
   const base = game(topics, ['military-3', 'braking-force-2']);
   const g = game(topics, ['military-3', 'braking-force-2'], { view: async () => ({ ...base.view(), goal }) });
-  await g.run(6 * 60_000, false); // the look that found the queue full counts towards the 5 minutes
+  await g.run(150_000, false);
   assert.deepEqual([...g.jobs[0]!.text.matchAll(/^- (\S+)/gm)].map((m) => m[1]), ['braking-force-5']);
 });
 

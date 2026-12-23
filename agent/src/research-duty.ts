@@ -20,19 +20,20 @@ export const RECHECK_MS = 30_000;
 export const WANTED = 2;
 /** "No research left" is said at most this often, by the whole team. */
 export const SAY_AGAIN_MS = 20 * 60_000;
-/** The progress of the current research is judged over this long; of one that needs a pack found scarce before, over the shorter. */
-export const SLOW_MS = 60_000;
-export const SLOW_AGAIN_MS = 20_000;
-/** After a topic was put first, no other is until this long after or until it is researched. */
+/** The progress of the current research is judged over this long. */
+export const SLOW_MS = 50_000;
+/** A topic is put first when it is this many times as fast as the current one. */
+export const FASTER = 2;
+/** After a switch there is no other for this long, unless the current research stands at speed 0. */
 export const SWITCH_MS = 10 * 60_000;
-/** A pack made at less than this share of what the labs could use is scarce; so is progress under this share. */
-export const SHARE = 0.25;
-/** Without a known number of labs, a pack flows from this many a minute on. */
-export const FLOW_A_MINUTE = 10;
-/** The whole team opens the technology screen to put a topic first at most this often. */
-export const LOOK_MS = 5 * 60_000;
-/** A pack found scarce is in no topic offered ahead for this long. */
-export const SHUN_MS = 30 * 60_000;
+/** Packs seen lying in labs and the chests feeding them count as supply spread over this many minutes. */
+export const SPREAD_MIN = 10;
+/** The team opens the technology screen to judge the topics once in this long (one look more in between: at most 12 an hour). */
+export const LOOK_MS = 6 * 60_000;
+/** A teammate's look at the technology screen stands for this agent's own this long. */
+export const STAND_MS = LOOK_MS + 60_000;
+/** While nothing changes, the goal is read from the board at most this often. */
+export const GOAL_MS = 60_000;
 /** A technology name the screen's search did not find is not tried again for this long, by anybody. */
 export const NAME_HOLD_MS = 20 * 60_000;
 /** An enemy this near ends a nearOnly tool. */
@@ -119,71 +120,44 @@ export function researchJob(view: ResearchView, packs: string[] | undefined, goa
   return { startable: open.length, text: [head, `Choose up to 4 and queue them in ONE start_research call (names, in order). Startable now with ${lab}:`, ...open.slice(0, 16).map(offer), ...byDoing, ...goal].join('\n') };
 }
 
-/** The pack that holds the current research back: of those it needs, the ones the labs could use far more of than is made. */
-export function scarcePacks(view: ResearchView, rates: Record<string, number>, labs: number | undefined, labsLack: string[][]): string[] {
-  const t = view.available.find((x) => x.name === view.current?.name);
-  if (!t) return [];
-  const rate = (p: string) => (rates[p] ?? 0) / t.packs[p]!;
-  const needs = Object.keys(t.packs);
-  const low = labs ? needs.filter((p) => rate(p) < SHARE * labs * 60 / t.seconds) : needs;
-  const seen = low.filter((p) => labsLack.some((has) => !has.includes(p))); // the labs' tooltips: waiting, and not holding it
-  if (seen.length) return seen;
-  if (!labs || !low.length) return [];
-  // Red and green back up to the same rate when the labs stall: of equal ones, the one the fewest open topics need.
-  const users = (p: string) => view.available.filter((x) => p in x.packs).length;
-  const least = Math.min(...low.map(rate));
-  return [low.filter((p) => rate(p) === least).sort((a, b) => users(a) - users(b))[0]!];
+/** Packs of each kind a minute that the labs can be fed with: made (production window) and seen in stock. */
+export function supplyOf(made: Record<string, number>, stock: Record<string, number>): Record<string, number> {
+  const s = { ...made };
+  for (const [p, n] of Object.entries(stock)) s[p] = (s[p] ?? 0) + n / SPREAD_MIN;
+  return s;
 }
 
-/** Whether a topic can be researched through: each of its packs flows (and was not found scarce), or the labs hold enough of it. */
-export function fed(t: Tech, rates: Record<string, number>, labs: number | undefined, supply: Record<string, number>, scarce: string[]): boolean {
-  const least = labs ? SHARE * labs * 60 / t.seconds : FLOW_A_MINUTE;
-  return Object.entries(t.packs).every(([p, n]) =>
-    (supply[p] ?? 0) >= Math.ceil(t.units * (1 - t.progress)) * n || (!scarce.includes(p) && (rates[p] ?? 0) / n >= least));
+/** Units of a topic a minute that the supply feeds: what its scarcest pack allows. */
+export const speedOf = (t: Tech, supply: Record<string, number>): number =>
+  Math.min(...Object.entries(t.packs).map(([p, n]) => (supply[p] ?? 0) / n));
+
+/** The line while every startable topic stands: the packs there are none of, those most topics lack first. */
+function waitsFor(topics: Tech[], supply: Record<string, number>): { pack: string; line: string } | undefined {
+  const lack = new Map<string, number>();
+  for (const t of topics) for (const p of Object.keys(t.packs)) if (!supply[p]) lack.set(p, (lack.get(p) ?? 0) + 1);
+  const top = [...lack].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([p]) => p);
+  if (!top.length) return undefined;
+  return { pack: top[0]!, line: `research waits: every open topic lacks a pack; no ${top.map(colour).join(' or ')} science packs made lately or in stock, make them` };
 }
 
-/** Topics to put ahead of the current one: startable, fed, on the way to the goal if one is set. */
-export function aheadOf(view: ResearchView, feeds: (t: Tech) => boolean): Tech[] {
-  const way = view.goal?.known && !view.goal.researched ? new Set(view.goal.chain.map((t) => t.name)) : undefined;
-  const queued = (t: Tech) => (view.queue.includes(t.name) ? 0 : 1);
-  let room = QUEUE_SIZE - view.queue.length;
-  return view.available
-    .filter((t) => t.name !== view.current?.name && (!way || way.has(t.name)) && feeds(t))
-    .sort((a, b) => queued(a) - queued(b) || a.units - b.units)
-    .filter((t) => !queued(t) || room-- > 0)
-    .slice(0, QUEUE_SIZE - 1); // many at once: the scarce topic comes up, and stalls the labs, less often
-}
-
-const aMinute = (rates: Record<string, number>, scarce: string[]) => scarce.map((p) => `${colour(p)} science packs (about ${Math.round(rates[p] ?? 0)} made a minute)`).join(' and ');
-
-/** The team's one record of topics put first: what, ahead of what, when, by whom; and when the screen was last opened for it and the wait last said. */
-export type Switch = { at?: number; by?: string; to?: string[]; behind?: string; looked?: number; said?: number };
-export type SwitchBook = {
-  read(): Promise<Switch>;
-  /** Takes the team's turn to open the screen, or to say the line. False: taken within everyMs. */
-  turn(kind: 'looked' | 'said', everyMs: number): Promise<boolean>;
-  put(to: string[], behind: string): Promise<void>;
+/** The team's one record (a small file beside the board). */
+export type Switch = {
+  /** When a topic was last put first. */ at?: number;
+  /** When an agent last set out to judge the topics. */ looked?: number;
+  /** When the technology screen was last read. */ seen?: number;
+  /** Spaces those looks: each adds LOOK_MS, one may run ahead. */ tat?: number;
+  /** When the wait was last said. */ said?: number;
 };
-
-/** The record of an agent without a team. */
-function ownBook(now: () => number): SwitchBook {
-  const r: Switch = {};
-  return {
-    read: async () => ({ ...r }),
-    turn: async (kind, everyMs) => { if (now() - (r[kind] ?? -Infinity) < everyMs) return false; r[kind] = now(); return true; },
-    put: async (to, behind) => { Object.assign(r, { at: now(), to, behind }); },
-  };
-}
+/** Reads and changes the record in one step. */
+export type SwitchRecord = <T>(f: (r: Switch) => T) => Promise<T>;
 
 export type DutyOptions = {
-  /** Where the team keeps what was put first (the board). Absent: this agent alone. */
-  switches?: SwitchBook;
-  /** How many of each science pack the labs were last seen holding, together. */
-  supply?: () => Promise<Record<string, number>>;
+  /** The team's record of switching (the board). Absent: this agent alone. */
+  record?: SwitchRecord;
+  /** Each science pack this agent saw lying in labs and in the chests that feed them. */
+  stock?: () => Promise<Record<string, number>>;
   /** Packs made a minute in the last ten minutes (production window); undefined: not looked at now. Absent: no topic is put ahead. */
   rates?: () => Promise<Record<string, number> | undefined>;
-  /** For each lab last seen waiting for packs, the packs it held (its tooltip). */
-  labsLack?: () => Promise<string[][]>;
   /** The research shown at the top right of the screen; null: none. */
   glance(): Promise<Current>;
   /** Opens the technology screen; undefined: it could not be looked at now (a window in use, a fight). */
@@ -233,57 +207,71 @@ export function researchDuty(o: DutyOptions) {
   // The current research since when and how far, to see whether it moves; the last view's topics give units and unit time.
   let since: { name: string; at: number; progress: number } | undefined;
   let topics: Tech[] = [];
-  const book = o.switches ?? ownBook(now);
-  const shunned = new Map<string, number>();
-  /** True at the end of a span in which the current research moved far less than the labs could move it (arithmetic on the glance). */
+  const own: Switch = {};
+  const record: SwitchRecord = o.record ?? (async (f) => f(own));
+  let goal: string | undefined, goalAt = -Infinity;
+  const goalNow = async () => {
+    if (now() - goalAt >= GOAL_MS) { goal = await o.goal?.(); goalAt = now(); }
+    return goal;
+  };
+  /** True at the end of a span in which the current research moved so little that another topic could be FASTER times as fast. */
   const crawls = async (c: Current): Promise<boolean> => {
     if (!c) { since = undefined; return false; }
     if (since?.name !== c.name || c.progress < since.progress) since = { name: c.name, at: glanceAt, progress: c.progress };
     const ms = glanceAt - since.at;
-    const t = topics.find((x) => x.name === c.name);
-    // Packs collected meanwhile are used up first (full speed is not slow); after that a short span tells.
-    const again = t && Object.keys(t.packs).some((p) => now() < (shunned.get(p) ?? 0));
-    if (ms < (again ? SLOW_AGAIN_MS : SLOW_MS)) return false;
+    if (ms < SLOW_MS) return false;
     const gained = c.progress - since.progress;
     since = { name: c.name, at: glanceAt, progress: c.progress };
+    const t = topics.find((x) => x.name === c.name);
     const labs = t && await o.labs?.();
-    return labs ? gained * t!.units < SHARE * labs * ms / 1000 / t!.seconds : gained <= 0;
+    return labs ? gained * t!.units < labs * ms / 1000 / t!.seconds / FASTER : gained <= 0;
   };
-  /** The job that puts a topic with flowing packs first; undefined: none is due (or only the board's line was). */
+  /** The job that puts faster topics first; undefined: none is due (or only the team's line was). */
   const putAhead = async (): Promise<string | undefined> => {
-    // The team's record first: within its times the screen stays shut.
-    const sw = await book.read();
-    const recent = sw.at !== undefined && now() - sw.at < SWITCH_MS;
-    if (recent && last?.name === sw.to?.[0]) return undefined; // the topic put first is being researched
-    if (sw.looked !== undefined && now() - sw.looked < LOOK_MS) return undefined;
-    if (o.claim && !(await o.claim(AGAIN_MS))) return undefined;
-    if (!(await book.turn('looked', LOOK_MS))) return undefined;
-    const goal = await o.goal?.();
-    const view = await o.view(goal);
+    const due = await record((r) => {
+      if (now() - (r.looked ?? -Infinity) < AGAIN_MS || (r.tat ?? 0) - now() > LOOK_MS) return false;
+      r.looked = now(); // a look that fails holds the team back no longer than this
+      return true;
+    });
+    if (!due) return undefined;
+    const made = await o.rates!();
+    const view = made && await o.view(goal);
     if (!view) return undefined;
+    await record((r) => { r.seen = now(); r.tat = Math.max(r.tat ?? 0, now()) + LOOK_MS; });
     topics = view.available; seen = view.queue; last = view.current;
-    if (!view.current) return undefined;
-    if (recent && !view.researched.includes(sw.to?.[0] ?? '')) return undefined;
-    const rates = await o.rates!();
-    if (!rates) return undefined;
-    const labs = await o.labs?.();
-    const scarce = scarcePacks(view, rates, labs, (await o.labsLack?.()) ?? []);
-    if (!scarce.length) return undefined; // slow for another reason (power, no labs)
-    for (const p of scarce) shunned.set(p, now() + SHUN_MS);
-    const avoid = [...shunned].filter(([, until]) => now() < until).map(([p]) => p);
-    const supply = (await o.supply?.()) ?? {};
-    const list = aheadOf(view, (t) => fed(t, rates, labs, supply, avoid));
-    if (!list.length) {
-      // A time of its own: the hold on the board is cleared whenever the queue is full again.
-      if (!(await book.turn('said', SAY_AGAIN_MS))) return undefined;
-      const made = [...new Set([...Object.keys(rates).filter((p) => rates[p]! > 0), ...((await packsNow()) ?? [])])];
-      await o.stuck?.({ pack: scarce[0]!, packs: made, line: `research waits for ${aMinute(rates, scarce)}: every open topic needs a scarce pack, more of it must be made` });
+    const cur = view.available.find((t) => t.name === view.current?.name);
+    if (!cur) return undefined;
+    const supply = supplyOf(made, (await o.stock?.()) ?? {});
+    const way = view.goal?.known && !view.goal.researched ? new Set(view.goal.chain.map((t) => t.name)) : undefined;
+    const startable = view.available.filter((t) => Object.keys(t.packs).length && (!way || way.has(t.name)));
+    if ([cur, ...startable].every((t) => speedOf(t, supply) === 0)) {
+      const wait = waitsFor(startable, supply);
+      const say = wait && await record((r) => {
+        if (now() - (r.said ?? -Infinity) < SAY_AGAIN_MS) return false;
+        r.said = now();
+        return true;
+      });
+      if (say) await o.stuck?.({ ...wait, packs: Object.keys(supply).filter((p) => supply[p]! > 0) });
       return undefined;
     }
-    await book.put(list.map((t) => t.name), view.current.name);
+    const speed = speedOf(cur, supply), queued = (t: Tech) => view.queue.includes(t.name);
+    let room = QUEUE_SIZE - view.queue.length;
+    const list = startable
+      .filter((t) => t !== cur && speedOf(t, supply) > 0 && speedOf(t, supply) >= FASTER * speed)
+      .sort((a, b) => speedOf(b, supply) - speedOf(a, supply) || Number(queued(b)) - Number(queued(a)) || a.units - b.units)
+      .filter((t) => queued(t) || room-- > 0)
+      .slice(0, QUEUE_SIZE - 1); // several, so that the labs go on with a fast one when the first is done
+    if (!list.length) return undefined;
+    const take = await record((r) => {
+      if (speed > 0 && now() - (r.at ?? -Infinity) < SWITCH_MS) return false;
+      r.at = now();
+      return true;
+    });
+    if (!take) return undefined;
     notBefore = now() + AGAIN_MS;
-    return [`JOB (research), when your hands are free: the labs stand almost still on ${view.current.name}, short of ${aMinute(rates, scarce)}.`,
-      `Put topics with flowing packs ahead of it in ONE start_research call with first: true (${view.current.name} stays queued behind them):`,
+    const slow = Object.keys(cur.packs).sort((a, b) => (supply[a] ?? 0) / cur.packs[a]! - (supply[b] ?? 0) / cur.packs[b]!)[0]!;
+    return [`JOB (research), when your hands are free: the labs stand almost still on ${cur.name}, short of ${colour(slow)} science packs (about ${Math.round(made[slow] ?? 0)} made a minute).`,
+      `Put faster topics ahead of it in ONE start_research call with first: true (${cur.name} stays queued behind them):`,
       ...list.map(offer)].join('\n');
   };
   return {
@@ -308,13 +296,13 @@ export function researchDuty(o: DutyOptions) {
         }
         holding = undefined;
         const c = await glance();
-        const goal = await o.goal?.();
+        const goal = await goalNow();
         // A goal not yet looked up is worth one look whatever the queue holds: a wrong name is answered at once.
         if (c === undefined || (goal === checked && (queueOf(c)?.length ?? 0) >= WANTED)) return undefined;
         // Research runs and only the queue behind it is unknown here: a teammate's recent look stands for it.
         if (c && goal === checked && !queueOf(c)) {
-          const { looked } = await book.read();
-          if (looked !== undefined && now() - looked < LOOK_MS) { notBefore = now() + RECHECK_MS; return undefined; }
+          const at = await record((r) => r.seen);
+          if (at !== undefined && now() - at < STAND_MS) { notBefore = now() + RECHECK_MS; return undefined; }
         }
         if (o.claim && !(await o.claim(AGAIN_MS))) return undefined;
         const view = await o.view(goal);
@@ -324,7 +312,7 @@ export function researchDuty(o: DutyOptions) {
         if (goal && view.goal && !view.goal.known) await o.unknownGoal?.(goal);
         seen = view.queue;
         last = view.current;
-        if (view.queue.length >= WANTED) { await book.turn('looked', 0); await o.stuck?.(undefined); return undefined; }
+        if (view.queue.length >= WANTED) { await record((r) => { r.seen = now(); }); await o.stuck?.(undefined); return undefined; }
         const packs = await packsNow();
         const held = !view.current && !view.queue.length && packs ? stuckOn(view, packs, await o.labs?.()) : undefined;
         const due = await o.stuck?.(held && { ...held, packs: packs! });

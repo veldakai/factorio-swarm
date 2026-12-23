@@ -22,6 +22,7 @@ import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './t
 import { attackWatch, NEW_ALERT_TICKS, noteFoes, standingOf } from './fight-tool.ts';
 import { lossTracker } from './losses.ts';
 import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
+import { CHEST_TICKS, ownChests } from './chests.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import { fileTracer, type Tracer } from './trace.ts';
@@ -47,7 +48,7 @@ import { armer, armTalk, Stocks, withArm } from './stocks.ts';
 import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
-import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck } from './research-duty.ts';
+import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, type Switch } from './research-duty.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
 import { researchGlance } from '../../rig/src/research.ts';
@@ -342,19 +343,18 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         const v = await coded(() => hands.looks.production('10m', { refresh: true }));
         return v.ok ? Object.fromEntries(v.value.rows.filter((r) => r.item.endsWith('-science-pack')).map((r) => [r.item, r.produced])) : undefined;
       },
-      labsLack: async () => (conn.memory ? machineFacts(conn.memory, await conn.tick!()) : [])
-        .filter((h) => h.type === 'lab' && h.status === 'missing_science_packs' && !!h.contents?.length).map((h) => h.contents!.map((c) => c.name)),
-      supply: async () => {
+      stock: async () => {
         const sum: Record<string, number> = {};
-        for (const h of conn.memory ? machineFacts(conn.memory, await conn.tick!()) : [])
-          if (h.type === 'lab') for (const c of h.contents ?? []) sum[c.name] = (sum[c.name] ?? 0) + c.count;
+        if (!conn.memory) return sum;
+        const tick = await conn.tick!();
+        const held = [
+          ...machineFacts(conn.memory, tick).filter((h) => h.type === 'lab').flatMap((h) => (h.contents ?? []).map((c) => [c.name, c.count] as const)),
+          ...ownChests(conn.memory).filter((c) => c.feeds && tick - c.tick <= CHEST_TICKS).flatMap((c) => Object.entries(c.items)),
+        ];
+        for (const [item, n] of held) if (item.endsWith('-science-pack')) sum[item] = (sum[item] ?? 0) + n;
         return sum;
       },
-      ...(d.board && a.team ? { switches: {
-        read: () => d.board!.researchSwitch(),
-        turn: (kind: 'looked' | 'said', ms: number) => d.board!.researchTurn(kind, ms),
-        put: (to: string[], behind: string) => d.board!.putResearchFirst(a.agent, to, behind),
-      } } : {}),
+      ...(d.board && a.team ? { record: <T>(f: (r: Switch) => T) => d.board!.researchRecord(f) } : {}),
       ...(d.board && a.team ? { stuck: async (s: Stuck | undefined) => {
         const due = await d.board!.holdPack(a.agent, s, SAY_AGAIN_MS);
         if (due) await d.board!.message(a.agent, 'all', s!.line);
