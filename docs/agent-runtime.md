@@ -194,7 +194,7 @@ replayed from recorded attacks, not tried in a game.
 - Destroyed turrets and buildings count over all places under attack. With damage only, the
   turrets must have been looked at in the last 2 minutes. A second who dies is replaced.
 - **Busy** agents are picked last and not called for size: fighting elsewhere (`fight`,
-  `clear_nest`), with a `NOW` order at a turret (20 tiles) that is loaded, looked at in the last 2
+  `clear_nest`), with a `NOW` order not yet reported (done or cannot be done) at a turret (20 tiles) that is loaded, looked at in the last 2
   minutes and over 40 tiles from the base's known machines (none known: not counted), or on another attack hit in the last
   30 s. With two large attacks each agent goes to the nearer one.
 - **Answering** means: armed and fighting with enemies on screen within 40 tiles of the place, or
@@ -202,11 +202,11 @@ replayed from recorded attacks, not tried in a game.
   firing alone do not count), plus the walk beyond 100 tiles at 8 tiles a second. The 45 s cover
   a long tool call that delays the notice (35 s seen).
 - **Over**: seen quiet, or for 20 s no new damage, no loss, no damage alert still listed and no
-  enemy on a screen there. A called agent still more than 40 tiles away is told "the attack is
-  over" once; that ends a wait or a running tool, and a `fight` walking there stops.
+  enemy on a screen there. A called agent that was never within 40 tiles of the place (a death
+  starts this anew) is told "the attack is over" once; that ends a wait or a running tool, and a `fight` walking there stops.
 - A lone belt, pipe or pole lost at one place does not make it part of a breaking elsewhere.
-- The answer holds 10 s after the last such moment; a hit after that is a new wave: everything
-  is picked anew, and alerts from before it are not counted. A damage alert still listed after
+- The answer holds 10 s after the last such moment; a hit after that, or after the attack was
+  over, is a new wave: everything is picked anew, and alerts from before it are not counted. A damage alert still listed after
   the answer has lapsed, at a place not seen quiet, starts the time even if the game gives it no
   newer time.
 - A large attack's line says how many enemies and buildings are known and to bring ammunition

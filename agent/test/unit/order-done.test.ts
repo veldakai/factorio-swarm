@@ -97,7 +97,7 @@ test('finish_task reports the order only when its reason names the plan id', asy
 
 test('calls that rightly repeat never carry the hint', async () => {
   const { b, rm } = make();
-  const names = ['insert_into', 'take_from', 'refuel_round', 'fight', 'gather', 'mine', 'wait_until', 'chat', 'craft', 'look_at', 'look_around', 'walk_to'];
+  const names = ['insert_into', 'take_from', 'feed_lab', 'put_in_slot', 'refuel_round', 'fight', 'gather', 'mine', 'wait_until', 'chat', 'craft', 'look_at', 'look_around', 'walk_to'];
   const reg = new ToolRegistry();
   reg.add(...names.map((name): Tool => ({ ...belt, name })));
   const { tools } = withBoard(reg, b, 'juno');
@@ -116,8 +116,8 @@ test('a reworded reason is still the same call', async () => {
   rm();
 });
 
-test('a reported order to hold turrets still keeps the agent busy at them; a failed one does not', async () => {
-  for (const [state, called] of [['done', false], ['failed', true]] as const) {
+test('only an order not yet reported keeps the agent busy at its forward turrets', async () => {
+  for (const [state, called] of [[undefined, false], ['done', true], ['failed', true]] as const) {
     const { b, rm } = make(), at = (x: number) => ({ x, y: 0, alive: true, armed: true });
     const hit = { x: 0, y: 0, name: 'gun-turret', tick: 1 }, type = 'entity_under_attack' as const;
     const id = await order(b, 'NOW kit: hold the forward turrets');
@@ -126,7 +126,7 @@ test('a reported order to hold turrets still keeps the agent busy at them; a fai
     await b.endFuel('mira', [{ key: 'd', name: 'burner-mining-drill', x: 1000, y: 0, fuel: 1, status: 'working', tick: 1 }]);
     await b.standing('kit', at(60));
     await b.answerAttack('mira', hit, type, at(100));
-    assert.ok((await b.report(id, 'kit', state, 'x')).ok);
+    if (state) assert.ok((await b.report(id, 'kit', state, 'x')).ok);
     await b.standing('mira', { ...at(20), enemies: UPTO_TWO + 1 });
     assert.equal((await b.answerAttack('kit', hit, type, at(60))).call, called, state);
     rm();

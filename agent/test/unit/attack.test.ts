@@ -624,3 +624,21 @@ test('damage again after a lull: the next agent is not called at once', () => wi
   clock.t += ANSWER_MS;
   assert.equal((await b.answerAttack('kit', hit(2), HIT, at(60))).all, 'no answer');
 }));
+
+test('damage again after a lull: the nearest is picked anew, not the old answerer now far away', () => withBoard(async (b, clock) => {
+  await three(b);
+  assert.equal((await b.answerAttack('mira', hit(1), HIT, at(100))).by, 'juno');
+  clock.t += OVER_MS;
+  await three(b, { juno: 600, kit: 60, mira: 100 });
+  assert.equal((await b.answerAttack('mira', hit(2), HIT, at(100))).by, 'kit');
+}));
+
+test('one that got there, died and respawned far away hears that the attack is over', () => withBoard(async (b, clock) => {
+  await b.standing('juno', { ...at(300), armed: true });
+  await b.answerAttack('juno', hit(1), HIT, { ...at(300), armed: true });
+  await b.standing('juno', at(ATTACK_TILES));
+  await b.standing('juno', at(ATTACK_TILES, 0, false));
+  await b.standing('juno', at(300));
+  clock.t += OVER_MS;
+  assert.equal((await b.attackCalls('juno', at(300)))[0]?.verdict.over, true);
+}));

@@ -127,8 +127,6 @@ const attackId = (a: Attack) => `${a.x},${a.y}@${a.at}${a.help ? '+help' : ''}`;
 const orderOf = (p: Plan): string | undefined => { const m = p.by.startsWith(HUMAN_PREFIX) && p.text.match(/^NOW(?: +([\w-]+))? *:/); return m ? m[1] ?? '' : undefined; };
 /** An order this agent still has to do: for it or for all, and not reported by it. */
 const orderFor = (agent: string) => (p: Plan) => { const to = orderOf(p); return to !== undefined && (!to || to === agent) && p.closedAt === undefined && !p.reports?.some((r) => r.by === agent); };
-/** An order to this agent still on the board, open or reported done: it may still stand at what it was told to hold. */
-const toldTo = (agent: string) => (p: Plan) => { const to = orderOf(p); return to !== undefined && (!to || to === agent) && !p.reports?.some((r) => r.by === agent && r.state === 'failed'); };
 /** A plan as a human reads it, with the agents' reports on it. */
 export const planText = (p: Plan): string => [`${p.id} ${p.by.replace(HUMAN_PREFIX, '')}: ${p.text}`,
   ...(p.reports ?? []).map((r) => `reported by ${r.by} ${new Date(r.at).toTimeString().slice(0, 5)}: ${r.state === 'failed' ? 'cannot be done: ' : ''}${r.line}`)].join(' | ');
@@ -290,7 +288,10 @@ export class Board {
     const fightingAt = me.fighting ? this.now() : s.where?.[agent]?.fightingAt;
     (s.where ??= {})[agent] = { ...(fightingAt === undefined ? {} : { fightingAt }), x: me.x, y: me.y, alive: me.alive, ...(me.armed === undefined ? {} : { armed: me.armed }), ...(me.enemies ? { enemies: me.enemies } : {}), at: this.now() };
     for (const a of s.attacks ?? []) if ((me.enemies || me.foes) && near(a, me) <= ATTACK_TILES) a.seenAt = this.now();
-    for (const a of s.attacks ?? []) if (near(a, me) <= ATTACK_TILES && !a.there?.includes(agent)) (a.there ??= []).push(agent);
+    for (const a of s.attacks ?? []) {
+      if (!me.alive) a.there = a.there?.filter((n) => n !== agent); // it respawns elsewhere and has to be told again
+      else if (near(a, me) <= ATTACK_TILES && !a.there?.includes(agent)) (a.there ??= []).push(agent);
+    }
     for (const a of s.attacks ?? []) if (a.by === agent || a.helper === agent || a.late?.includes(agent)) {
       if (!me.alive) {
         if (a.helper === agent) delete a.helper; // judge picks another
@@ -333,15 +334,13 @@ export class Board {
       let old = false; // an alert of the wave before a re-pick, still listed
       if (kind !== 'turret_fire') { // turrets at work call nobody else
         const fresh = !!a.hit && (place.tick ?? 0) > a.hit.tick;
-        if (fresh && a.answeredAt !== undefined && now - a.answeredAt >= ANSWERED_MS) { // a new wave, or the one answering has left: picked anew, the 20 s from this hit
+        if (fresh && (isOver(a, now) || (a.answeredAt !== undefined && now - a.answeredAt >= ANSWERED_MS))) { // damage after a lull or a new wave, or the one answering has left: picked anew, the 20 s from this hit
           const best = nearest(place, a);
           a.since = a.hit!.tick;
           for (const k of ['answeredAt', 'hitAt', 'quiet', 'hurt', 'foes', 'large', 'all', 'help', 'helper', 'two', 'repair', 'lost', 'late', 'there', 'seenAt'] as const) delete a[k];
           a.by = best ?? agent; a.at = now; a.walk = best ? walk(best) : 0;
           emit({ kind: 'attack_answer', agent: a.by, x: a.x, y: a.y });
         }
-        // damage again after it was over: a new call, told again
-        if (a.hit && (place.tick ?? 0) > a.hit.tick && isOver(a, now)) { a.at = now; delete a.late; delete a.there; delete a.hitAt; }
         if (fresh) delete a.quiet;
         old = a.since !== undefined && (place.tick ?? 0) <= a.since;
         if (a.answeredAt === undefined) a.hitAt ??= now; // while the answer stands nothing is counted
@@ -398,7 +397,7 @@ export class Board {
     const w = s.where![n]!, now = this.now();
     if (near(w, place) <= ATTACK_TILES) return false; // it is there already
     if (fightingElsewhere(w, place, now)) return true;
-    if ((s.plans ?? []).some(toldTo(n))) {
+    if ((s.plans ?? []).some(orderFor(n))) {
       const base: Pos[] = [...(s.fuelFacts ?? []), ...s.tasks.flatMap((t) => t.report?.built ?? []).filter((b) => !/turret/.test(b.name))];
       if ((s.turrets ?? []).some((t) => near(t, w) <= HOLD_TILES && t.ammo > 0 && now - t.at <= SEEN_MS && base.length > 0 && base.every((m) => near(m, t) > FORWARD_TILES))) return true;
     }
