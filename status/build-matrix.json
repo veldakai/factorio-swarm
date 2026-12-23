@@ -745,7 +745,7 @@
           "title": "Agents can set filters on inserters and splitters",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "set_filter tool, filters in looks, two small fixes"
+          "note": "reviewing inserter and splitter filter tool, plan-limit, arming"
         }
       ]
     },
