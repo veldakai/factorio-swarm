@@ -568,7 +568,7 @@
           "title": "Build on a space platform from the ground",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review fixes: attack stops a call once; window opened by camera drag is closed"
+          "note": "review fixes: dead character ends platform_build; own-body alert and shield loss"
         },
         {
           "id": "lead-tools",
