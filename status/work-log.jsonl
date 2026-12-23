@@ -877,3 +877,6 @@
 {"at":"2026-12-23T02:12:33.965Z","item":"build-mine","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"live check of 715bb28 mine completion"}
 {"at":"2026-12-23T02:14:00.436Z","item":"loss-details","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"landed 699be58; rebuild_losses and team layout memory, ready for review"}
 {"at":"2026-12-23T02:14:26.731Z","item":"loss-details","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 699be58"}
+{"at":"2026-12-23T02:21:30.575Z","item":"route-pipe","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"landed 2451a2e..d6c58d9, awaiting review"}
+{"at":"2026-12-23T02:24:24.579Z","item":"loss-details","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review of rebuild_losses: recipe memory, no rotating, layout size"}
+{"at":"2026-12-23T02:24:24.608Z","item":"route-pipe","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing route_pipe honest ok and part cap"}

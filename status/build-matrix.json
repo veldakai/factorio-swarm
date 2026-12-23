@@ -303,9 +303,9 @@
         {
           "id": "route-pipe",
           "title": "An agent lays a long pipeline and joins oil machines with it",
-          "state": "done",
+          "state": "doing",
           "changed": "2026-12-23",
-          "note": "findings fixed and landed (7ca069e); awaiting review"
+          "note": "reviewing route_pipe honest ok and part cap"
         },
         {
           "id": "belt-users-warning",
@@ -382,7 +382,7 @@
           "title": "What was destroyed is rebuilt as it stood, with direction, recipe and contents",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review 699be58"
+          "note": "review of rebuild_losses: recipe memory, no rotating, layout size"
         },
         {
           "id": "plan-feeds",
