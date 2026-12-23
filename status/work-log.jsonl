@@ -963,3 +963,4 @@
 {"at":"2026-12-23T04:07:48.689Z","item":"build-mine","phase":"accepted"}
 {"at":"2026-12-23T04:07:48.857Z","item":"loss-taken","phase":"accepted"}
 {"at":"2026-12-23T04:07:49.039Z","item":"nest-size","phase":"accepted"}
+{"at":"2026-12-23T04:09:04.106Z","item":"boiler-looks","phase":"build","agent":"implementer","model":"claude-sonnet-5-6","note":"upkeep: proven belt-fed boilers looked at on signs"}
