@@ -14,7 +14,7 @@ import { noteWorms } from '../refuge.ts';
 /** A long walk goes in slices this long with a look after each: walkTo's own time limit does not bound a planned walk. */
 export const SLICE_MS = 6000;
 
-export const CLEAR_NEST = { name: 'clear_nest', version: 5 };
+export const CLEAR_NEST = { name: 'clear_nest', version: 6 };
 export const MAX_CLEAR_SECONDS = 420;
 export const TURRET = 'gun-turret', AMMO = 'firearm-magazine';
 export const MIN_TURRETS = 4, PER_TURRET = 10, SPARE_AMMO = 40;
@@ -23,6 +23,9 @@ export const PER_WORM = 6;
 export const MIN_AMMO = MIN_TURRETS * PER_TURRET + SPARE_AMMO;
 /** The biggest nest it cleared and came back from in every live run; bigger ones ate the turrets and the time. */
 export const MAX_SPAWNERS = 5, MAX_WORMS = 5, MAX_NEST = 8;
+/** A second, wider size with fewer spawners and more worms, and what it takes. 4 spawners and 6 small worms: no death in the
+ *  runs with 20 turrets (with 14 the body died); 7 spawners and 3 worms killed it with 14 and with 20, so no more spawners. */
+export const WIDE_SPAWNERS = 4, WIDE_WORMS = 6, WIDE_NEST = 10, WIDE_TURRETS = 20, WIDE_AMMO = 1100;
 /** More than this and the crowd round the nest is met differently: a larger first group further out, lured, and more turrets a target. */
 export const SMALL_SPAWNERS = 2, SMALL_WORMS = 3;
 /** Turrets and magazines for a large nest, by what is in it. */
@@ -201,7 +204,7 @@ const towards = (from: Pos, to: Pos, d: number, turn = 0): Pos => {
 /** Why this nest should be left alone; undefined when it is small enough. */
 export function tooBig(nests: Nest[]): string | undefined {
   const spawners = nests.filter((n) => !n.worm).length, worms = nests.length - spawners, big = nests.find(bigWorm);
-  if (spawners > MAX_SPAWNERS || worms > MAX_WORMS || nests.length > MAX_NEST) return `too big: ${spawners} spawners and ${worms} worms there, this method takes at most ${MAX_SPAWNERS} and ${MAX_WORMS}, ${MAX_NEST} together`;
+  if ((spawners > MAX_SPAWNERS || worms > MAX_WORMS || nests.length > MAX_NEST) && !isWide(nests)) return `too big: ${spawners} spawners and ${worms} worms there, this method takes at most ${MAX_SPAWNERS} spawners and ${MAX_WORMS} small worms, ${MAX_NEST} together, or up to ${WIDE_SPAWNERS} spawners and ${WIDE_WORMS} small worms, ${WIDE_NEST} together, with ${WIDE_TURRETS} gun-turret and ${WIDE_AMMO} firearm-magazine`;
   if (big) return `too big: it has a ${big.name}, which outranges this method`;
   return undefined;
 }
@@ -226,12 +229,18 @@ export function linkedBase(all: Nest[], target: Pos, before: Nest[] = []): Nest[
 }
 
 const counted = (nests: Nest[]) => ({ spawners: nests.filter((n) => !n.worm).length, worms: nests.filter((n) => n.worm).length });
+/** Past the first size and within the wider one. */
+const isWide = (nests: Nest[]): boolean => {
+  const { spawners, worms } = counted(nests);
+  return (spawners > MAX_SPAWNERS || worms > MAX_WORMS || nests.length > MAX_NEST) && spawners <= WIDE_SPAWNERS && worms <= WIDE_WORMS && nests.length <= WIDE_NEST;
+};
 export const isLarge = (nests: Nest[]): boolean => { const n = counted(nests); return n.spawners > SMALL_SPAWNERS || n.worms > SMALL_WORMS; };
 
 /** The least to bring for this nest; less to go on with one already begun (measured: about 30 magazines a spawner). */
 export function needs(nests: Nest[], again = false): { turrets: number; magazines: number; gun?: string } {
   if (!isLarge(nests)) return { turrets: MIN_TURRETS, magazines: MIN_AMMO };
   const n = counted(nests);
+  if (isWide(nests)) return { turrets: WIDE_TURRETS, magazines: WIDE_AMMO, gun: 'submachine-gun' };
   if (again) return { turrets: Math.max(6, n.spawners + n.worms + 2), magazines: Math.max(MIN_AMMO, AMMO_PER_SPAWNER * n.spawners + AMMO_PER_WORM * n.worms) };
   if (n.spawners >= MAX_SPAWNERS || n.worms > SMALL_WORMS) return { turrets: FULL_TURRETS, magazines: FULL_AMMO, gun: 'submachine-gun' };
   return { turrets: Math.max(8, n.spawners + n.worms + 4), magazines: Math.max(LARGE_AMMO_MIN, AMMO_PER_SPAWNER * n.spawners + AMMO_PER_WORM * n.worms) };

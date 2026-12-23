@@ -19,7 +19,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
-| `clear_nest` | 4 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together; refuses bigger ones, see [clear_nest](#clear_nest) |
+| `clear_nest` | 6 | working for a nest of at most 5 spawners and 5 small worms, 8 of both together, or up to 4 spawners and 6 small worms, 10 together, with 20 turrets; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
@@ -605,14 +605,15 @@ screen, health, gun; reads only).
 
 Destroys a small biter nest by turret creep (`rig/src/routines/clear-nest.ts`). Parameters:
 `x`, `y`, `max_seconds` (60 to 420), `dry_run`. It refuses without a loaded gun and the parts below,
-and on more than 5 spawners, more than 5 worms, more than 8 of both together or a medium or bigger worm. These count
-the whole base: what is within 40 tiles of `x`, `y` and all linked to it by gaps of up to 40. Worm sizes show
+and on a medium or bigger worm or a nest over both sizes: 5 spawners, 5 worms and 8 together; or 4 spawners, 6 worms and
+10 together. A nest of the second size only (4 spawners and 6 worms, say) asks for 20 turrets, 1100 magazines and a
+submachine gun, also when going on. These count the whole base: what is within 40 tiles of `x`, `y` and all linked to it by gaps of up to 40. Worm sizes show
 only on screen, so they are checked on the way in, before anything is built. A first group of turrets goes down
 outside worm range, then one turret at a time inside range of the outermost worm or spawner.
 
 | | Small: up to 2 spawners and 3 worms | Large |
 | --- | --- | --- |
-| Least to carry | 4 turrets, 80 magazines | turrets: spawners + worms + 4, at least 8; magazines: 40 a spawner + 20 a worm, at least 300. 5 spawners or 4 or more worms: 12, 400 and a submachine gun. `dry_run` says it as `bring` |
+| Least to carry | 4 turrets, 80 magazines | turrets: spawners + worms + 4, at least 8; magazines: 40 a spawner + 20 a worm, at least 300. 5 spawners or 4 or more worms: 12, 400 and a submachine gun. The second size: 20, 1100 and a submachine gun. `dry_run` says it as `bring` |
 | First group | up to 3 turrets, 31 tiles out | up to 6 turrets loaded with 15, 52 tiles out |
 | Drawing the crowd | waits for what charges | steps forward up to 7 times, never nearer than 30 tiles, and back behind the group when biters come |
 | Going forward | one turret 18 tiles from the target | at most 8 tiles past the foremost turret, so the others cover it; 4 on a target |
@@ -704,7 +705,19 @@ physical damage 1 and 2, shooting speed 1 and 2, 12 turrets, 500 magazines, subm
 | --- | --- | --- | --- | --- |
 | cleared 3 of 3 | 159 to 190 s | 2 or 3 | 140 (the other two runs 239 and 250) | 75 to 83 |
 
-Other mixes of 4 or 5 worms, 6 spawners, 6 worms and more than 8 together are not measured; the last three are refused.
+Other mixes of 4 or 5 worms are not measured.
+
+The second size, measured on 2.1.25 with one agent: heavy armor, research gun turrets, physical damage 1 and 2, shooting speed
+1, evolution 0.29, submachine gun, small and some medium biters and small spitters, 70 tiles away.
+
+| Nest | Carried | Result |
+| --- | --- | --- |
+| 4 spawners, 6 small worms, 40 biters | 14 turrets, 900 magazines | the body died at 213 s, 13 turrets lost, 4 of 10 nests left |
+| the same | 20 turrets, 1100 magazines | no death 3 of 3: the nest gone twice, once the last of it fell as half the turrets were lost and it broke off; 253 to 293 s, 7 to 10 turrets lost, 244 to 285 magazines used, lowest health 109, 144 and 246 of 250 |
+| 7 spawners, 3 small worms, 60 biters | 14 turrets, 900 magazines | the body died at 196 s, 8 of 10 left |
+| the same | 20 turrets, 1100 magazines | the body died at 172 s, 10 of 10 left |
+
+So 7 spawners are refused. 8 spawners, 7 worms, or two agents on one nest are not measured.
 
 Crowd, measured on 2.1.25: the same nest with 90 biters (6 medium) spread 40 tiles towards home, 80 tiles away,
 8 loaded turrets behind the body, 14 turrets and 500 magazines carried, same research, no armour.

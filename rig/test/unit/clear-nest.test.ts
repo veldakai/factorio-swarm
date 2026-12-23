@@ -28,8 +28,14 @@ test('too big: more than 5 spawners, more than 5 worms or 8 together, or a worm 
   assert.match(tooBig([...nest(6), ...nest(3, true)])!, /6 spawners/);
   assert.equal(tooBig([...nest(2), ...nest(4, true)]), undefined);
   assert.equal(tooBig([...nest(3), ...nest(5, true)]), undefined);
-  assert.match(tooBig([...nest(2), ...nest(6, true)])!, /6 worms/);
-  assert.match(tooBig([...nest(4), ...nest(5, true)])!, /8 together/);
+  assert.match(tooBig([...nest(2), ...nest(7, true)])!, /7 worms.*20 gun-turret and 1100/);
+  assert.match(tooBig([...nest(5), ...nest(4, true)])!, /8 together/);
+  // the wider size: 4 spawners, 6 small worms, 10 together
+  assert.equal(tooBig([...nest(4), ...nest(6, true)]), undefined);
+  assert.match(tooBig([...nest(5), ...nest(5, true)])!, /too big/);
+  assert.match(tooBig([...nest(7), ...nest(3, true)])!, /too big/);
+  for (const again of [false, true]) assert.deepEqual(needs([...nest(4), ...nest(6, true)], again), { turrets: 20, magazines: 1100, gun: 'submachine-gun' });
+  assert.deepEqual(needs([...nest(5), ...nest(3, true)]), { turrets: 12, magazines: 400, gun: 'submachine-gun' });
   assert.match(tooBig(nest(1, true, 'medium-worm-turret'))!, /medium-worm/);
   assert.equal(tooBig(nest(3, true, 'small-worm-turret')), undefined);
 });
