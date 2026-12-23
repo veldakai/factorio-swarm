@@ -17,6 +17,8 @@ export const PLATFORM_SECONDS = 170;
 export const FOUNDATION = 'space-platform-foundation';
 /** How long a look into the hub is remembered. */
 export const STOCK_SECONDS = 20;
+/** Attack alerts that have counted once, per bridge, for as long as the game shows them; lost on a restart. */
+const counted = new WeakMap<object, Set<string>>();
 const seen = new WeakMap<object, Map<string, { at: number; stock: Record<string, number> }>>();
 /** One rocket lifts one ton (grams). */
 const ROCKET_GRAMS = 1_000_000;
@@ -175,8 +177,13 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const d = await look.readDanger(h);
     const hurt = health !== null && d.health !== null && d.health < health;
     health = d.health;
-    if (!d.enemies && !d.alerts && !hurt) return '';
-    return `your character is in danger or your side is attacked (${d.enemies} enemies within 40 tiles of you, ${d.alerts} attack alerts, health ${Math.round(d.health ?? 0)}): the call ended. Next: see to it, then call again, it goes on where it was`;
+    const known = counted.get(h.bridge) ?? new Set<string>(), shown = new Set(d.alerts.map((a) => a.key));
+    counted.set(h.bridge, known);
+    for (const k of known) if (!shown.has(k)) known.delete(k);
+    const fresh = d.alerts.filter((a) => a.fresh && !known.has(a.key));
+    for (const a of fresh) known.add(a.key);
+    if (!fresh.length && !hurt) return '';
+    return `your character is in danger or your side is attacked near you (${fresh.length} new attack alerts within ${look.ALERT_TILES} tiles, health ${Math.round(d.health ?? 0)}${hurt ? ', falling' : ''}): the call ended. Next: see to it, then call again, it goes on where it was`;
   };
   /** Before every step; the watch below asks the same while a step runs. */
   const guard = async (): Promise<void> => {

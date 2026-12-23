@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fitZoom, floorBuilt, misfits, needs, normalize, platformBuild, runs, shipping, snap, FOUNDATION, type BuildHands, type Entry } from '../../src/routines/platform-build.ts';
 import { stoppable } from '../../src/cancel.ts';
-import type { Proto, Surface } from '../../src/routines/platform-look.ts';
+import { DANGER, ALERT_TILES, type Proto, type Surface } from '../../src/routines/platform-look.ts';
+import { hasLua, runLua, type World } from './lua-fake.ts';
 
 const proto = (name: string, w: number, h: number, more: Partial<Proto> = {}): [string, Proto] =>
   [name, { name, w, h, item: name, tile: false, weight: 20000, refused: null, rotates: true, collector: false, ...more }];
@@ -63,14 +64,16 @@ test('the zoom keeps the plan clear of the side panels and the hotbar', () => {
   assert.equal(fitZoom(1, 1, { w: 1280, h: 720 }, 32), 1);
 });
 
+const WALL = { key: 'entity_under_attack 5 0', fresh: true };
+
 /** A game that answers the reads by their Lua, with a remote view that opens on M, a cursor that selects the hub and a ghost cursor. */
-type FakeOptions = { enemies?: number; alerts?: number; cells?: string[]; throwAt?: string; stock?: Record<string, number>; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
+type FakeOptions = { health?: number; alerts?: { key: string; fresh: boolean }[]; cells?: string[]; throwAt?: string; stock?: Record<string, number>; tileGhosts?: [number, number][]; things?: Surface['things']; noSelect?: boolean };
 function fake(o: FakeOptions = {}) {
   const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false };
   const sent: string[] = [];
   const reply = (lua: string): unknown => {
     if (o.throwAt && lua.includes(o.throwAt)) throw new Error('lost');
-    if (lua.includes('physical_position')) return { health: 300, enemies: o.enemies ?? 0, alerts: o.alerts ?? 0 };
+    if (lua.includes('physical_position')) return { health: o.health ?? 300, alerts: o.alerts ?? [] };
     if (lua.includes('A.label')) { sent.push('cells'); return { names: o.cells ?? [], tab: 0, first: true }; }
     if (lua.includes('cursor_ghost')) return { ...state, selected: undefined, zoom: 0.5, tick: 1 };
     if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'one', location: 'nauvis', state: 'waiting_at_station', hub: true }] };
@@ -163,8 +166,8 @@ test('a stop during the wait for the foundation ends the call at once, out of th
   assert.deepEqual([f.state.mode, f.state.ghost], [1, null]);
 });
 
-test('a fight at the character ends the call before the view is opened', async () => {
-  const f = fake({ enemies: 2 });
+test('an attack alert near the character ends the call before the view is opened', async () => {
+  const f = fake({ alerts: [WALL] });
   const r = await platformBuild(f.h, {});
   assert.equal(r.ok, false);
   assert.match(r.reason!, /in danger/);
@@ -198,14 +201,49 @@ async function during(o: FakeOptions, happen: () => void, why: 'alarm' | 'takeov
   return r;
 }
 
-test('an enemy that comes near the body while a step waits ends the call and the remote view', async () => {
+test('a near attack alert while a step waits ends the call and the remote view', async () => {
   const o: FakeOptions = { tileGhosts: PAINTED };
-  assert.match((await during(o, () => { o.enemies = 1; })).reason!, /in danger/);
+  assert.match((await during(o, () => { o.alerts = [WALL]; })).reason!, /1 new attack alerts/);
 });
 
-test('an attack alert while a step waits ends the call and the remote view', async () => {
+test('damage without an alert ends the call and the remote view', async () => {
   const o: FakeOptions = { tileGhosts: PAINTED };
-  assert.match((await during(o, () => { o.alerts = 1; })).reason!, /1 attack alerts/);
+  assert.match((await during(o, () => { o.health = 290; })).reason!, /0 new attack alerts.*falling/);
+});
+
+test('the same alert does not end a second call; another one does, and so does the same one after the game dropped it', async () => {
+  const o: FakeOptions = { alerts: [WALL], stock: {} };
+  const f = fake(o);
+  const call = async () => (await platformBuild(f.h, {})).interrupted;
+  assert.equal(await call(), 'alarm');
+  assert.equal(await call(), undefined);
+  o.alerts = [WALL, { key: 'entity_destroyed 6 0', fresh: true }];
+  assert.equal(await call(), 'alarm');
+  o.alerts = [];
+  assert.equal(await call(), undefined);
+  o.alerts = [WALL];
+  assert.equal(await call(), 'alarm');
+});
+
+test('an old alert that is only still listed does not end the call', async () => {
+  const f = fake({ alerts: [{ ...WALL, fresh: false }], stock: {} });
+  assert.equal((await platformBuild(f.h, {})).interrupted, undefined);
+});
+
+const danger = (w: World) => runLua(DANGER, { player: 'a', tiles: ALERT_TILES, ticks: 600 }, { health: 200, ...w });
+const listed = (r: any): unknown[] => (Array.isArray(r.alerts) ? r.alerts : []);
+const hit = (x: number, tick = 9990) => ({ kind: 'entity_under_attack' as const, x, y: 0, tick });
+
+test('the danger read: alerts up to 60 tiles of the body count, a distant one does not', { skip: !hasLua }, () => {
+  assert.equal(listed(danger({ alerts: [hit(ALERT_TILES)] })).length, 1);
+  assert.deepEqual(listed(danger({ alerts: [hit(ALERT_TILES + 1), hit(400)] })), []);
+  assert.deepEqual(listed(danger({ view: { x: 400, y: 0 }, mode: 3, alerts: [hit(400)] })), []);
+  assert.deepEqual(listed(danger({ alerts: [hit(10, 100)] })), [{ key: 'entity_under_attack 10 0', fresh: false }]);
+});
+
+test('the danger read says nothing of enemies: a worm in range is not the game showing anything', { skip: !hasLua }, () => {
+  assert.deepEqual(danger({ enemies: [{ name: 'small-worm-turret', type: 'turret', x: 20, y: 0 }] }), { health: 200, alerts: {} });
+  assert.doesNotMatch(DANGER, /find_entities/);
 });
 
 test('an urgent order (the call is taken over) leaves the remote view at once', async () => {

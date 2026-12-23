@@ -883,9 +883,10 @@ as far as it reaches: a collector whose foundation is not built yet is left for 
 cursor is on the hub, and remembered for 20 s. A machine that lacks the recipe asked for is named as open in `next`. A ghost
 that was not taken into the hand is tried up to three times.
 
-The remote view hides the character, so it is watched: an enemy within 40 tiles of it, an attack alert of its surface raised in
-the last 10 s, lost health or a change of orders ends the call at once and leaves the view. The enemy, alert and health looks
-run twice a second.
+The remote view hides the character, so it is watched, only through what that view shows: a new attack alert within 60 tiles
+of the character (raised in the last 10 s), lost health or an urgent order ends the call and leaves the view. An alert counts
+once, for as long as the game keeps showing it (remembered until a restart). Enemies and worms near the character are not
+read. The alert and health looks run twice a second. Outside this tool the agent's own attack notice can still end a call.
 
 | Measured (2.1.28, 1280 x 720 window) | Fact |
 |---|---|
@@ -902,7 +903,7 @@ run twice a second.
 | Limit | Behaviour |
 |---|---|
 | Plan beyond about 40 tiles from the hub | refused: the camera is not panned |
-| Enemy within 20 tiles of the character, or its health drops | the call ends before the next step |
+| A new attack alert near the character, or its health drops | the call ends before the next step |
 | Any end, also a stop or an error | windows closed, ghost hand emptied, remote view left |
 | A stop (attack, urgent order, chat) during a wait | the wait ends at once |
 | The process is killed mid-call | the client stays in the remote view; `close_map` leaves it, and an agent's start closes it (`Player.ready`) |

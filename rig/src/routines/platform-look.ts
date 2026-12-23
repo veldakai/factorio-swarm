@@ -132,22 +132,28 @@ export async function readCells(h: Hands, want: string, kind: 'item' | 'recipe',
   return { names: list(r.names), tab: r.tab ?? 0, first: r.first !== false };
 }
 
-/** The character on the ground while the view is elsewhere: its health and the enemies close to it that the force sees now. */
+/** The character on the ground while the view is elsewhere, read only from what the remote view shows of it: its health and the
+ *  game's attack alerts near it. No look at the enemies round it: they are not on the screen. */
 export const DANGER = `local P = game.get_player(A.player)
-local c, n = P.character, 0
+local c = P.character
 local s, o = P.physical_surface, P.physical_position
-for _, e in ipairs(s.find_entities_filtered{position = o, radius = A.tiles, force = 'enemy', type = {'unit', 'turret', 'spider-unit', 'segmented-unit'}}) do
-  if P.force.is_chunk_visible(s, {math.floor(e.position.x / 32), math.floor(e.position.y / 32)}) then n = n + 1 end
-end
-local alerts = 0
+local alerts = {}
 local mine = P.get_alerts{}[s.index] or {}
-for _, t in ipairs{defines.alert_type.entity_under_attack, defines.alert_type.entity_destroyed} do
-  for _, a in pairs(mine[t] or {}) do if game.tick - a.tick < A.ticks then alerts = alerts + 1 end end
+for _, k in ipairs{'entity_under_attack', 'entity_destroyed'} do
+  for _, a in pairs(mine[defines.alert_type[k]] or {}) do
+    local ok, p = pcall(function() return a.position or a.target.position end)
+    if ok and p then
+      local x, y = p.x or p[1], p.y or p[2]
+      if (x - o.x) ^ 2 + (y - o.y) ^ 2 <= A.tiles ^ 2 then alerts[#alerts+1] = {key = k .. ' ' .. x .. ' ' .. y, fresh = game.tick - a.tick < A.ticks} end
+    end
+  end
 end
-return helpers.table_to_json{health = c and c.health or nil, enemies = n, alerts = alerts}`;
-export type Danger = { health: number | null; enemies: number; alerts: number };
-/** alerts: attack alerts of the body's surface raised in the last ten seconds. */
-export async function readDanger(h: Hands, tiles = 40): Promise<Danger> {
+return helpers.table_to_json{health = c and c.health or nil, alerts = alerts}`;
+/** key: which alert it is (kind and place); fresh: raised or renewed in the last ten seconds. */
+export type Danger = { health: number | null; alerts: { key: string; fresh: boolean }[] };
+/** How near the character an attack alert must be to count. */
+export const ALERT_TILES = 60;
+export async function readDanger(h: Hands, tiles = ALERT_TILES): Promise<Danger> {
   const r = await senses.query(h.bridge, DANGER, { player: h.name, tiles, ticks: 600 });
-  return { health: r.health ?? null, enemies: r.enemies ?? 0, alerts: r.alerts ?? 0 };
+  return { health: r.health ?? null, alerts: list(r.alerts) };
 }
