@@ -424,7 +424,7 @@
           "title": "clear_nest finds its way and says why it could not get there",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review round 2: 83b22ec..6a02fcb"
+          "note": "walks of clear_nest: detours, looks every 2 s, safe way home"
         },
         {
           "id": "nest-size",
@@ -459,7 +459,7 @@
           "title": "An order counts as done only when the agent says so for that order",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 8c4c088"
+          "note": "fixing five review findings on orders"
         },
         {
           "id": "loss-taken",

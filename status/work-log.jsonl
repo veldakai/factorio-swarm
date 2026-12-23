@@ -934,3 +934,5 @@
 {"at":"2026-12-23T03:37:33.599Z","item":"loss-taken","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review findings: remnants never buildings, only lasting refusals count, rest pauses, ore with character, left entries return"}
 {"at":"2026-12-23T03:39:27.330Z","item":"nest-approach","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review round 2: 83b22ec..6a02fcb"}
 {"at":"2026-12-23T03:39:27.632Z","item":"order-mention","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 8c4c088"}
+{"at":"2026-12-23T03:42:08.762Z","item":"nest-approach","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"walks of clear_nest: detours, looks every 2 s, safe way home"}
+{"at":"2026-12-23T03:42:22.601Z","item":"order-mention","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing five review findings on orders"}
