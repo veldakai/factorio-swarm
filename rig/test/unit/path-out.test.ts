@@ -1,7 +1,7 @@
 // Unit: where the hands walk in (between two engines, past a pole, to a boiler), the planner finds the way out.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planPath, enclosedBy, type Waypoint } from '../../src/player.ts';
+import { planPath, planWays, enclosedBy, type Waypoint } from '../../src/player.ts';
 import type { Pos } from '../../src/senses.ts';
 
 const obs = { water: [] as number[][], boxes: [
@@ -49,4 +49,13 @@ test('walking out from beside the boiler has a path to anywhere', () => {
     const last = path![path!.length - 1];
     assert.ok(Math.hypot(last.x - to.x, last.y - to.y) <= 0.5);
   }
+});
+
+test('a wide way that ends beside the target gives way to a shorter one through the narrow gap', () => {
+  const wall = { water: [] as number[][], boxes: [[-8, -0.5, 0, 0.5], [0.5, -0.5, 8, 0.5], [-2, -3.5, 4, -2.5]] };
+  const from = { x: 0, y: 4 }, to = { x: 0, y: -2.25 };
+  const wide = planPath(from, to, 0.5, wall, { x: 0, y: 0 }, 16, 0.3)!, both = planWays(from, to, 0.5, wall, { x: 0, y: 0 }, 16)!;
+  const length = (path: Waypoint[]) => path.reduce((s, p, i) => s + Math.hypot(p.x - (path[i - 1] ?? from).x, p.y - (path[i - 1] ?? from).y), 0);
+  assert.notEqual(wide.at(-1)!.offTarget, undefined);
+  assert.ok(length(both) < length(wide) - 5, `${length(both)} against ${length(wide)}`);
 });

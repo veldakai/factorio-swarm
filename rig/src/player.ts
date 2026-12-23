@@ -857,7 +857,7 @@ export class Player {
     // The generous clearance keeps paths off walls; a gap one tile wide (between two machines or trees) is only open
     // with the character's real half width, so try that when the generous plan finds nothing.
     this.lastMiss = {};
-    return planPath(from, target, tolerance, obs, center, radius, 0.3, false, this.lastMiss) ?? planPath(from, target, tolerance, obs, center, radius, 0.21, false, this.lastMiss);
+    return planWays(from, target, tolerance, obs, center, radius, this.lastMiss);
   }
   private lastMiss: { nearest?: Pos } = {};
   private lastObstacles: { boxes: number[][]; water: number[][]; names?: string[] } | null = null;
@@ -2990,6 +2990,18 @@ export function planPath(from: Pos, target: Pos, tolerance: number,
 }
 
 type WalkFail = { ok: false; reason: string; position: Pos; distance: number };
+
+/** The path with the generous clearance; where that finds none or ends beside the target, also with the real half
+ *  width, and the shorter of the two (the tiles left to the target counted). */
+export function planWays(from: Pos, target: Pos, tolerance: number,
+  obs: { boxes: number[][]; water: number[][] }, center: Pos, radius: number, miss?: { nearest?: Pos }): Waypoint[] | null {
+  const wide = planPath(from, target, tolerance, obs, center, radius, 0.3, false, miss);
+  if (wide && wide.at(-1)?.offTarget === undefined) return wide;
+  const tight = planPath(from, target, tolerance, obs, center, radius, 0.21, false, miss);
+  if (!wide || !tight) return wide ?? tight;
+  const length = (path: Waypoint[]) => path.reduce((sum, p, i) => sum + dist(i ? path[i - 1]! : from, p), path.at(-1)?.offTarget ?? 0);
+  return length(tight) < length(wide) ? tight : wide;
+}
 
 /** A path waypoint; the last one carries offTarget (tiles) when the walk ends beside a target inside an obstacle margin. */
 export type Waypoint = Pos & { offTarget?: number };

@@ -1,11 +1,14 @@
 // Live: two boilers, a pipe, two steam engines and a pole in the gap. The way the hands walk in is walked out again.
 import '../../src/live-guard.ts';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { arena, close, connect } from './fixture.ts';
 
+let open: Awaited<ReturnType<typeof connect>> | undefined;
+after(() => { open?.p.close(); open?.rcon.close(); }); // open connections keep the process, and its client lock, alive
+
 test('walk in past the pole to beside the boiler, and walk out again', { timeout: 300000 }, async () => {
-  const { p, truth } = await connect();
+  const { p, truth } = (open = await connect());
   const at = await arena(truth, { x: 0, y: 24 });
   const ox = 2 * Math.round(at.x / 2), oy = 2 * Math.round(at.y / 2) + 70; // the arrangement's origin, clear of the arena
   const pos = (x: number, y: number) => ({ x: ox + x, y: oy + y });
