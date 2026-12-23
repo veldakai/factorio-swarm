@@ -4,15 +4,23 @@
 import { readTree, descendants, centre, lastTreeError, type Widget } from './layout.ts';
 import type { Player } from './player.ts';
 import type { Pos } from './senses.ts';
+import { Cancelled, cleanup, inCleanup, SETTLE_MS } from './cancel.ts';
 
 export type LimitHands = Pick<Player, 'openEntity' | 'opened' | 'closeGui' | 'click' | 'until' | 'self' | 'bridge' | 'window'>;
 export type LimitResult =
   | { ok: true; name: string; position: Pos; open_slots: number; size: number; limited: boolean; contents: { name: string; count: number }[] }
   | { ok: false; reason: string; open_slots?: number };
 
-/** slots: how many stay open (0 to the chest's size), or 'none' to take the limit away. Leaves no window open. */
+/** A stopped call has SETTLE_MS to report: the undo gets this much of it (it needs about half a second), closing the window the rest. */
+const UNDO_MS = SETTLE_MS - 600, CLOSE_MS = 300;
+/** The undo after any other error. */
+const ERROR_UNDO_MS = 10_000;
+
+/** slots: how many stay open (0 to the chest's size), or 'none' to take the limit away. Leaves no window open and, when it fails or is stopped half way, the limit as it was. */
 export async function limitChest(h: LimitHands, e: { name: string; position: Pos }, slots: number | 'none'): Promise<LimitResult> {
   let open: number | undefined; // the open slots as last read
+  let undo: ((reason: string) => Promise<LimitResult>) | undefined; // set before the first click
+  let stopped = false;
   try {
     // A window closed and opened again cannot have the X armed by an earlier call.
     const shut = await h.closeGui();
@@ -41,22 +49,42 @@ export async function limitChest(h: LimitHands, e: { name: string; position: Pos
         if (r.value) { now = r.value; open = r.value.limit ?? size; }
         return r.held;
       };
-      if (open < size && !await click(cross, size)) return { ok: false, reason: 'the red X did not take the old limit away', open_slots: open };
-      if (want < size) {
+      /** From the limit that stands to another; why it did not come out. */
+      const change = async (to: number): Promise<string | undefined> => {
+        if (open === to) return undefined;
+        if (open! < size && !await click(cross, size)) return 'the red X did not take the old limit away';
+        if (to === size) return undefined;
         await h.click(centre(cross.rect)); // arms it: nothing to read back until a slot is clicked
-        if (!await click(cells[want], want)) {
-          // Not armed, the click picked the stack up: the same slot takes it back.
-          if ((await h.self()).cursor) await h.click(centre(cells[want].rect));
-          return { ok: false, reason: 'the limit did not come out as asked', open_slots: open };
-        }
-      }
+        if (await click(cells[to], to)) return undefined;
+        // Not armed, the click picked the stack up: the same slot takes it back.
+        if ((await h.self()).cursor) await h.click(centre(cells[to].rect));
+        return 'the limit did not come out as asked';
+      };
+      const was = open, words = (n: number) => (n < size ? `${n} open slots` : 'no limit');
+      /** Puts the old limit back, on the window opened anew: the X is not armed then, and a click just before a stop may not be read yet. */
+      const back = undo = async (reason) => {
+        open = undefined; // until it is read again
+        const o = (await h.closeGui()).ok ? await h.openEntity(e) : undefined;
+        if (!o?.ok) return { ok: false, reason: `${reason}; the limit could not be read or put back after that (it was: ${words(was)})` };
+        open = o.opened.limit ?? size;
+        await change(was).catch(async (err) => {
+          if (err instanceof Cancelled && !inCleanup()) throw err; // stopped now, not out of time: the catch below runs this once more
+          const x = await h.opened().catch(() => null); if (x) open = x.limit ?? size;
+        });
+        return { ok: false, reason: open === was ? reason : `${reason}; the old limit is not back: it was ${words(was)}, now it is ${words(open)}`, open_slots: open };
+      };
+      const why = await change(want);
+      if (why) return await back(why);
     }
     const totals = new Map<string, number>();
     for (const s of now.inventories.contents.items) totals.set(s.name, (totals.get(s.name) ?? 0) + s.count);
     return { ok: true, name: now.name, position: now.position, open_slots: open, size, limited: open < size, contents: [...totals].map(([name, count]) => ({ name, count })) };
   } catch (err) {
-    return { ok: false, reason: (err as Error).message, ...(open === undefined ? {} : { open_slots: open }) };
+    const reason = (err as Error).message, f = undo;
+    stopped = err instanceof Cancelled;
+    if (!f) return { ok: false, reason, ...(open === undefined ? {} : { open_slots: open }) };
+    return await cleanup(() => f(reason), stopped ? UNDO_MS : ERROR_UNDO_MS).catch(() => ({ ok: false, reason: `${reason}; the limit could not be read or put back after that` }));
   } finally {
-    await h.closeGui().catch(() => {});
+    await cleanup(() => h.closeGui(), stopped ? CLOSE_MS : ERROR_UNDO_MS).catch(() => {});
   }
 }

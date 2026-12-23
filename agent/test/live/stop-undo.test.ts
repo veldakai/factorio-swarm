@@ -1,5 +1,5 @@
-// Live: set_filter stopped by an alarm in the middle (agent/src/loop.ts callTool). Truth over RCON: the old filter stands
-// again, no window is open, and the inserter still moves items.
+// Live: set_filter and limit_chest stopped by an alarm in the middle (agent/src/loop.ts callTool). Truth over RCON: the old filter and the old
+// limit stand again, no window is open, and the inserter still moves items.
 //   FSWARM_SOCK=runtime/clients/NAME/bridge.sock FSWARM_PLAYER=NAME FSWARM_RCON=127.0.0.1:PORT FSWARM_RCON_PASS=... FSWARM_LIVE=1 node --test agent/test/live/stop-undo.test.ts
 import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
@@ -46,11 +46,11 @@ const at = (name: string) => ({ name, reason: '', ...({ 'burner-inserter': { x: 
 /** The items the inserter has moved since; it must go on, within a few swings. */
 const moves = async () => { const n = (await real()).moved; assert.ok((await p.until(() => real(), (t) => t.moved > n, 6000, 200)).held, 'the inserter moves nothing: ' + JSON.stringify(await real())); };
 /** One call with the attack alarm raised ms after its start. */
-async function alarmed(name: string, input: Record<string, unknown>, ms: number) {
+async function alarmed(name: string, input: Record<string, unknown>, ms: number, exact = EXACT) {
   const before = same(await real()), t0 = Date.now();
   // The alarm is asked for every half second; FSWARM_EXACT=1 stops the call at the very moment instead, with the same reason.
-  const ctl = new AbortController(), timer = EXACT ? setTimeout(() => ctl.abort(new Cancelled('alarm')), ms) : undefined;
-  const c = await callTool(tools.get(name)!, hands, input, { limitMs: 60_000, signals: [ctl.signal], ...(EXACT ? {} : { defence: { alarm: async () => (Date.now() - t0 >= ms ? 'near' : undefined) } as never }) });
+  const ctl = new AbortController(), timer = exact ? setTimeout(() => ctl.abort(new Cancelled('alarm')), ms) : undefined;
+  const c = await callTool(tools.get(name)!, hands, input, { limitMs: 60_000, signals: [ctl.signal], ...(exact ? {} : { defence: { alarm: async () => (Date.now() - t0 >= ms ? 'near' : undefined) } as never }) });
   clearTimeout(timer);
   const took = Date.now() - t0;
   await sleep(300);
@@ -59,7 +59,7 @@ async function alarmed(name: string, input: Record<string, unknown>, ms: number)
   return { before, after: t, c };
 }
 const EXACT = process.env.FSWARM_EXACT === '1';
-const AT = (process.env.FSWARM_ALARMS ?? '400,900,1500').split(',').map(Number);
+const times = (l: string) => (process.env.FSWARM_ALARMS ?? l).split(',').map(Number);
 
 for (const [what, setup, name, input] of [
   ['an inserter without a filter', '', 'set_filter', () => ({ ...at('burner-inserter'), items: ['coal', 'iron-plate'], mode: 'whitelist', side: '' })],
@@ -68,12 +68,15 @@ for (const [what, setup, name, input] of [
   ['an inserter with five items', `i.use_filters = true for k, n in ipairs{'stone', 'wood', 'iron-ore', 'copper-ore', 'coal'} do i.set_filter(k, n) end`, 'set_filter', () => ({ ...at('burner-inserter'), items: ['iron-plate'], mode: 'whitelist', side: '' })],
   ['a splitter with a filter', `sp.splitter_filter = 'coal' sp.splitter_output_priority = 'right'`, 'set_filter', () => ({ ...at('splitter'), items: ['iron-plate'], mode: '', side: 'left' })],
   ['a splitter without one', '', 'set_filter', () => ({ ...at('splitter'), items: ['iron-plate'], mode: '', side: 'right' })],
+  ['a chest with a limit', 'bar.set_bar(6)', 'limit_chest', () => ({ ...at('iron-chest'), slots: '9' })],
+  ['a chest without a limit', '', 'limit_chest', () => ({ ...at('iron-chest'), slots: '9' })],
 ] as const) test(`${what}: stopped by an alarm it is as it was`, { timeout: 120_000 }, async () => {
   const wrong: string[] = [];
-  for (const ms of AT) {
+  const quick = name === 'limit_chest'; // done in about half a second, all its clicks between two questions for the alarm
+  for (const ms of times(quick ? '260,320,380,440' : '400,900,1500')) {
     await build();
     if (setup) { await truth(`${REFS()} ${setup} return 1`); await sleep(300); }
-    const r = await alarmed(name, input(), ms);
+    const r = await alarmed(name, input(), ms, quick || EXACT);
     // A stop that came after the last click finds the change made.
     if (!r.c.result.ok && JSON.stringify(r.after) !== JSON.stringify(r.before)) {
       const said = /not put back into the filter: ([a-z, -]+)/.exec(String(r.c.result.reason))?.[1].split(', ') ?? [], gone = r.before.items.split(',').filter((n) => !r.after.items.split(',').includes(n));
