@@ -42,6 +42,8 @@ export const MAX_CRAFTS = 20;
 export const MAX_WALKS = 60;
 /** A machine is worth a walk only when it is farther than this (tiles); the machine a wait is about, farther than WALK_NEAR. */
 const WALK_FAR = 15;
+/** A wait never walks back to known work further than this. */
+export const WALK_MAX = 250;
 const WALK_NEAR = 8;
 /** A walk to work the wait is not about needs this much of the wait left: a short wait is spent where the body stands. */
 const WALK_LEFT_MS = 15_000;
@@ -352,7 +354,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     const list: Machine[] = [...(c.focus.watch?.machines ?? [])];
     for (const h of facts(c.clock)) if (wanted.has(h.name)) list.push({ name: h.name, position: h.position });
     const mine = list.filter((m) => owned(m) && !((pausedUntil.get(`walk:${keyOf(m)}`) ?? 0) > c.tick)).sort((a, b) => dist(a.position, c.me) - dist(b.position, c.me));
-    return mine.length && dist(mine[0].position, c.me) > WALK_FAR ? mine[0] : undefined; // already near known work: stay, never tour from machine to machine
+    return mine.length && dist(mine[0].position, c.me) > WALK_FAR && dist(mine[0].position, c.me) <= WALK_MAX ? mine[0] : undefined; // already near known work: stay, never tour from machine to machine
   };
   const walk: Filler = {
     kind: 'walk', ready: (c) => used.walks < cap.walks && !!walkTarget(c),

@@ -648,13 +648,14 @@ const beltFed = (coal: number, over: { carried?: number } = {}) => {
   return a;
 };
 
-test('a boiler that a belt feeds: looked at when its coal must have burnt, then every 5 minutes, never fuelled', async () => {
+test('a boiler that a belt feeds: looked at when its coal must have burnt, then every 10 minutes, never fuelled', async () => {
   const a = beltFed(5); // 5 coal at 0.025 coal/s: 200 s
-  const at = async (s: number) => { a.st.tick.v = s * 60; assert.equal(await a.up.step(), undefined, `after ${s} s`); };
+  const at = async (s: number) => { a.st.tick.v = s * 60; const r = await a.up.step(); assert.ok(!r || r.quiet, `after ${s} s: ${r?.line}`); };
   await at(190); assert.equal(a.st.looked.length, 0);
   await at(210); assert.equal(a.st.looked.length, 1, 'one look: still 5, so the belt brings it');
   await at(420); assert.equal(a.st.looked.length, 1);
-  await at(520); assert.equal(a.st.looked.length, 2, '5 minutes later');
+  await at(810); assert.equal(a.st.looked.length, 1, 'exactly 10 minutes: not yet');
+  await at(811); assert.equal(a.st.looked.length, 2);
   assert.deepEqual(a.st.rounds, []);
 });
 

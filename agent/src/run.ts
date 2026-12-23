@@ -193,10 +193,16 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // Coded routines of this agent that are running now: the production window is not opened meanwhile (productionLook).
   let routines = 0;
   const coded = async <T>(work: () => Promise<T>): Promise<T> => { routines++; try { return await work(); } finally { routines--; } };
+  // A coded walk outside upkeep (arming, parts for a rebuild) shows in the trace: what for, what came of it.
+  const trip = async <T>(what: string, work: () => Promise<T>): Promise<T> => {
+    const from = Date.now(), r = await coded(work), seconds = Math.round((Date.now() - from) / 1000);
+    if (r || seconds >= 2) tracer.startSpan('coded_trip', { attributes: { 'swarm.agent': a.agent, 'swarm.trip': what, 'swarm.trip_seconds': seconds, 'swarm.trip_result': String(r ?? 'nothing fetched').slice(0, 600) } }).end();
+    return r;
+  };
   // Arming from the team's stocks (stocks.ts); built below, once the hands are.
   let armed: ReturnType<typeof armer> | undefined, stocks: Stocks | undefined;
   // Each such read also notes what was destroyed: the alerts do not stay for ever.
-  const losses = team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses, supply: (need) => coded(async () => armed?.supply(need)),
+  const losses = team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses, supply: (need) => trip('parts for a rebuild', async () => armed?.supply(need)),
     failed: (kind, error) => { tracer.startSpan('losses_failed', { attributes: { 'swarm.agent': a.agent, 'swarm.losses_kind': kind, 'swarm.losses_error': error } }).end(); } }) : undefined;
   const combat = read && team ? async () => { void losses?.scan(); const c = await read(); note(c, false); return c; } : read;
   // During a fight (the tool or self-defence) nothing else reads the screen: say where this agent is and that it fights.
@@ -215,7 +221,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     },
     stepAway: (to) => coded(() => hands.walkTo(to, 2, 8000)),
     screen: () => readScreen(powerHands(hands).bridge, powerHands(hands).name), owner: () => powerHands(hands).bridge,
-    rearm: (signal) => coded(async () => armed?.urgent(signal)),
+    rearm: (signal) => trip('magazines before a fight', async () => armed?.urgent(signal)),
     onFight: (at) => { tracer.startSpan('self_defence', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(at).map(([k, v]) => [`swarm.fight_${k}`, v])) } }).end(); },
   }) : undefined;
   // An attack on the base (an alert, wherever it is): one line before the next step, and a long tool is ended once for it. In a team one
@@ -252,7 +258,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   }
   // Said before each model step: own magazines and where the stocks are; on a call to an attack, what was fetched for it first.
   const talk = armTalk({
-    urgent: (signal, at) => coded(async () => armed?.urgent(signal, at)), place: () => attack?.place?.(),
+    urgent: (signal, at) => trip('magazines for an attack', async () => armed?.urgent(signal, at)), place: () => attack?.place?.(),
     line: async () => { const c = stocks && await combat?.(); return c && c.health !== null ? stocks!.line(c.magazines + c.spare) : undefined; },
   });
   const armLines = async (called: string | undefined, news: (string | undefined)[], signal?: AbortSignal): Promise<string | undefined> =>

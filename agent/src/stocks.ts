@@ -26,6 +26,8 @@ export const DANGER_MS = 60_000;
 /** A stock, or the way to it, this near a biter seen lately is among them. */
 export const DANGER_TILES = 20;
 export const URGENT_TILES = 80;
+/** Unasked arming and rebuild parts walk no further than this to a chest. */
+export const ARM_TILES = 150;
 export const URGENT_MS = 15_000;
 export const QUIET_WALK_MS = 30_000;
 export const SKIP_MS = 10 * 60_000;
@@ -229,7 +231,7 @@ export function armer(o: ArmOptions) {
     const fed = (p: Pos) => (machines.some((m) => dist(m, p) <= 4) ? 0 : 1);
     const due = [...chests].filter(([k, c]) => {
       const at = o.memory.recall('at', k, zero)?.tick ?? looked.get(k);
-      return (at === undefined || tick - Math.max(at, looked.get(k) ?? 0) >= LOOK_AGAIN_TICKS) && stocks.safe(from, c.position);
+      return (at === undefined || tick - Math.max(at, looked.get(k) ?? 0) >= LOOK_AGAIN_TICKS) && dist(from, c.position) <= ARM_TILES && stocks.safe(from, c.position);
     }).sort(([, a], [, b]) => fed(a.position) - fed(b.position) || dist(from, a.position) - dist(from, b.position)).slice(0, LOOKS_PER_TRY);
     let n = 0, ended = false;
     for (const [key, chest] of due) {
@@ -258,7 +260,7 @@ export function armer(o: ArmOptions) {
         const me = await hands.self();
         if (me.opened !== 'none' || me.cursor) return undefined;
         const need = ARM_BELOW - carried(c);
-        let list = await stocks.sync(), found = stocks.nearest(list, MAGAZINES, me.position, { need });
+        let list = await stocks.sync(), found = stocks.nearest(list, MAGAZINES, me.position, { need, within: ARM_TILES });
         if (!found) {
           last = tick;
           if (list.some((s) => magazinesIn(s) > 0)) return undefined; // among biters, or failed lately: not now
@@ -266,7 +268,7 @@ export function armer(o: ArmOptions) {
           searched = tick;
           const { n, cut } = await search(me.position, tick, signal);
           list = await stocks.sync();
-          found = stocks.nearest(list, MAGAZINES, (await hands.self()).position, { need });
+          found = stocks.nearest(list, MAGAZINES, (await hands.self()).position, { need, within: ARM_TILES });
           if (!found) {
             if (!cut) empty++; // a search that was cut short says nothing about what is out there
             return n ? report(`looked into ${n} chests, no magazines in them.`, true, false) : undefined;
@@ -316,7 +318,7 @@ export function armer(o: ArmOptions) {
           const have = items[0] === 'gun-turret' ? bag.inventory.filter((i) => i.name === 'gun-turret').reduce((s, i) => s + i.count, 0) : carried(c);
           if (have >= wanted) continue;
           if (await interrupted()) break;
-          const found = stocks.nearest(await stocks.sync(), [...items], bag.position, { need: wanted - have });
+          const found = stocks.nearest(await stocks.sync(), [...items], bag.position, { need: wanted - have, within: ARM_TILES });
           if (!found) continue;
           const r = await fetch(found.stock, found.item, (n) => Math.min(n, wanted - have), { ms: QUIET_WALK_MS, ...(signal ? { signal } : {}) });
           if (r?.taken) got.push(`${r.taken} ${found.item}`);

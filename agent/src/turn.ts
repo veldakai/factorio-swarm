@@ -41,6 +41,8 @@ export type TurnKind = 'work' | 'look' | 'final' | 'unblock' | 'help' | 'wait_wo
 /** The span a turn is wrapped in; a goal turn has only the task span the runner opens. */
 /** How often a fuel round looks whether somebody wrote in chat. */
 const UPKEEP_CHAT_MS = 1000;
+/** An upkeep step slower than this is written to the trace, report or none. */
+const TRIP_MS = 2000;
 const SPAN: Partial<Record<TurnKind, string>> = { help: 'team_help', wait_work: 'team_help', wake: 'team_wake', stand_by: 'stand_by', stuck_chat: 'stuck_chat' };
 
 /** The goal a turn is about. */
@@ -270,8 +272,14 @@ export class Turns {
     };
     try {
       const watch = await s.goal?.watch();
+      const from = Date.now();
       const r = await d.upkeep.step({ boundary: s.boundary, signal, ...(watch ? { watch } : {}) });
-      if (!r) return undefined;
+      if (!r) { // a coded trip that reports nothing still shows
+        const took = Date.now() - from;
+        if (took > TRIP_MS) written(true, true, `coded upkeep work took ${Math.round(took / 1000)} s and had nothing to report`);
+        return undefined;
+      }
+      if (r.quiet) { written(r.ran, r.ok, r.line); return undefined; }
       if ('reminder' in r) { if (!s.read) this.reminder = r.line; } // advice, not a shortage: low stays, nothing wakes
       else if (r.watch) this.watchRounds++; else { this.low = r.line; if (r.ran) this.upkeepRounds++; }
       written(r.ran, r.ok, r.line, !!r.watch);

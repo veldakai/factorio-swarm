@@ -137,7 +137,7 @@ const fightingElsewhere = (w: Pos & { fightingAt?: number }, place: Pos, now: nu
 const HELP_RE = /\b(help|backup)\b/i;
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
-type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[] };
+type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number }> };
 export type StockBook = { list: Stock[]; hot: { x: number; y: number; at: number }[] };
 const MAX_ASSAULT = 300;
 /** until: the call that put it down has ended; kept that long for the alert of a turret lost in it. */
@@ -975,6 +975,21 @@ export class Board {
       const told = new Set(facts.map((f) => f.key));
       s.fuelFacts = [...(s.fuelFacts ?? []).filter((f) => !told.has(f.key)), ...facts.map((f) => ({ ...f, by: agent }))].slice(-MAX_FUEL_FACTS);
     });
+  }
+
+  /** Where the other living agents with a fresh position are. */
+  async teamPlaces(agent: string): Promise<Pos[]> {
+    return this.withLock((s) => Object.entries(s.where ?? {}).filter(([n, w]) => n !== agent && w.alive && this.now() - w.at <= POSITION_FRESH_MS).map(([, w]) => ({ x: w.x, y: w.y })));
+  }
+
+  /** Notes what a look at a belt-fed boiler saw. */
+  async boilerLook(position: Pos, coal: number, tick: number): Promise<void> {
+    await this.withLock((s) => { (s.boilerLooks ??= {})[`${position.x},${position.y}`] = { position, coal, tick }; });
+  }
+
+  /** The team's last looks; one ahead of the game's clock comes from a game left for an older save and is dropped. */
+  async boilerLooks(tick: number): Promise<{ position: Pos; coal: number; tick: number }[]> {
+    return this.withLock((s) => Object.values(s.boilerLooks ?? {}).filter((l) => l.tick <= tick));
   }
 
   /** The machine facts teammates noted (not this agent's own). */
