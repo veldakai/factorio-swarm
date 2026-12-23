@@ -976,3 +976,6 @@
 {"at":"2026-12-23T04:18:50.598Z","item":"order-mention","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of order handling 0d56488 4cf6109"}
 {"at":"2026-12-23T04:19:18.214Z","item":"nest-approach","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"walk home no longer shortens the fight; lure not counted in the way out"}
 {"at":"2026-12-23T04:21:33.299Z","item":"walk-detour","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"recall nests after restart; name long detours in walk_to"}
+{"at":"2026-12-23T04:26:03.739Z","item":"boiler-looks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 51ff00e boiler looks"}
+{"at":"2026-12-23T04:26:06.644Z","item":"boiler-looks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 51ff00e"}
+{"at":"2026-12-23T04:29:11.520Z","item":"path-out","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"reproducing walk-in/walk-out path failure"}

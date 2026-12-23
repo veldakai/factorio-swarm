@@ -501,7 +501,7 @@
           "title": "Belt-fed boiler looks: rare, shared, on signs",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "upkeep: proven belt-fed boilers looked at on signs"
+          "note": "reviewing 51ff00e"
         },
         {
           "id": "insert-exact",
@@ -516,6 +516,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "stop a running task when its order changes"
+        },
+        {
+          "id": "path-out",
+          "title": "walk_to finds the way out where the hands walked in",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reproducing walk-in/walk-out path failure"
         }
       ]
     },
