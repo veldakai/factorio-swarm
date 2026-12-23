@@ -683,7 +683,7 @@
           "title": "Small tool faults seen in play",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "remove the asked input of build_ghosts; code decides the extra try"
+          "note": "review 3460f7e..018ed8b"
         },
         {
           "id": "chest-limit",
@@ -706,6 +706,13 @@
           "title": "Ghost rest: redrawn and ordered ghosts (not cleared, fixed by play-tool-faults-3)",
           "state": "todo",
           "changed": "2026-12-23"
+        },
+        {
+          "id": "play-tool-faults-4",
+          "title": "Refused ghosts are not reported as left",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review findings: ghosts_left after refusal, place parsing, current task only"
         }
       ]
     },
