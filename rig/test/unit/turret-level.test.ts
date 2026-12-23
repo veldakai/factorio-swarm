@@ -13,6 +13,7 @@ function world(lying: number[]) {
     name: 'a1',
     bridge: { raw: async () => ({ ok: true, result: JSON.stringify({ close: 0 }) }) },
     have: async () => w.held,
+    loadGun: async () => ({ ok: true, loaded: 0 }), // hand-out.test.ts
     held: async (item: string) => (item === ITEM ? w.held : 0),
     inReach: async (e: any) => { w.reached++; return { ok: true, entity: { ...e, type: 'ammo-turret' } }; },
     turretAmmo: async (e: any) => { w.hovers++; const n = w.lying[index(e.position.x)]!; return n ? { name: ITEM, count: n } : null; },
