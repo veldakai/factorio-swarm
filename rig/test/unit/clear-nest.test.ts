@@ -1,10 +1,11 @@
 // clear_nest against fake hands: refusals, the too-big rule, and that a failing sense leaves no key held.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inCleanup, Cancelled } from '../../src/cancel.ts';
+import { inCleanup, Cancelled, runningSignal } from '../../src/cancel.ts';
 import { ACID_CLEAR, clearNest, isLarge, needs, lacking, linkedBase, tooBig, wormRange, MIN_AMMO, MIN_TURRETS, WORM_SAFE, REFUGE_REACH, CROWD_AMMO, CROWD_TURRETS, bring, type Nest, type NestHands, type Screen, MAX_NOTCHES } from '../../src/routines/clear-nest.ts';
 import type { Combat } from '../../src/combat.ts';
 import { Player } from '../../src/player.ts';
+import { BLOCK, findSafeWay } from '../../src/wayfind.ts';
 
 const combat = (o: Partial<Combat> = {}): Combat => ({
   tick: 1, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 100, loadedSlot: 1, selectedSlot: 1,
@@ -254,7 +255,7 @@ test('biters that arrive at home after the body are shot before the key comes up
 const chatWhen = async (when: (w: ReturnType<typeof world>) => boolean) => {
   const w = world([worm(100, 0, 'small-worm-turret'), spawner(110)]);
   let at: number | undefined;
-  const r = await w.run({ chat: async () => { if (!when(w)) return false; at ??= w.me.x; return true; } });
+  const r = await w.run({ maxSeconds: 90, chat: async () => { if (!when(w)) return false; at ??= w.me.x; return true; } });
   return { w, r, at: at! };
 };
 
@@ -353,7 +354,7 @@ test('ground that takes no turret: other sides are tried, then it comes back and
   w.h.self = async () => ({ inventory: [{ name: 'gun-turret', count: 10 }] });
   const tried: { x: number; y: number }[] = [], notes: string[] = [];
   w.h.place = async (_i, at) => { tried.push(at); return { ok: false, reason: 'cannot build there' }; };
-  const r = await w.run({ read: async () => combat({ position: { ...w.me }, magazines: 300 }), note: (l) => notes.push(l) });
+  const r = await w.run({ read: async () => combat({ position: { ...w.me }, magazines: 300 }), note: (l) => notes.push(l), maxSeconds: 200 });
   assert.equal(r.cleared, false);
   assert.match(r.reason, /ground takes no turret on any of three sides/);
   assert.ok(tried.some((p) => p.y > 30) && tried.some((p) => p.y < -30), JSON.stringify(tried));
@@ -367,7 +368,7 @@ test('ground that takes turrets from another side: it goes on there', async () =
   w.h.place = async (_i, at) => { if (at.y < 30) return { ok: false }; w.placed.push(at); return { ok: true }; };
   const notes: string[] = [];
   let t = 0;
-  await w.run({ read: async () => combat({ position: { ...w.me }, magazines: 300 }), note: (l) => notes.push(l), now: () => (t += 500), maxSeconds: 90 });
+  await w.run({ read: async () => combat({ position: { ...w.me }, magazines: 300 }), note: (l) => notes.push(l), now: () => (t += 500), maxSeconds: 200 });
   assert.ok(notes.some((l) => l.startsWith('group stands')), notes.slice(0, 20).join('\n'));
 });
 
@@ -591,7 +592,7 @@ test('far from the nest one long walk goes to a place short of it, then legs', a
   const w = walls((_f, to) => to);
   const r = await w.run();
   assert.equal(w.legs[0]!.x, 300 - 31 - 40);
-  assert.deepEqual([w.legs[0]!.long, w.legs[0]!.ms], [true, 6000]);
+  assert.equal(w.legs[0]!.long, true);
   assert.ok(w.legs[1]!.x - w.legs[0]!.x <= 10);
   assert.ok(w.placed.length > 0, r.reason);
 });
@@ -608,8 +609,8 @@ test('walled in at home: it breaks off with where it is stuck and what stands th
   assert.match(r.reason, /did not get to the nest: stuck at 0,0, no way towards the nest \(walled in.*boiler/);
   assert.doesNotMatch(r.reason, /ground takes/);
   assert.deepEqual(w.placed, []);
-  // the long walk, one more leg, four turned ones: no second long walk for a body that did not move
-  assert.deepEqual(w.legs.map((l) => l.ms), [6000, 4000, 2500, 2500, 2500, 2500]);
+  // the long walk and four turned legs: no second long walk for a body that did not move
+  assert.deepEqual([w.legs[0]!.long, ...w.legs.slice(1).map((l) => l.ms)], [true, 2500, 2500, 2500, 2500]);
 });
 
 test('a lake between: the long walk goes round it', async () => {
@@ -638,80 +639,210 @@ test('a place that cannot be reached is not judged as ground, and out of reach i
   assert.doesNotMatch(r.reason, /ground takes/);
 });
 
-/** A walk of 53 tiles for each 6 s slice towards a nest 400 tiles out. */
-function longRoad(o: Partial<Parameters<typeof clearNest>[1]> = {}, sense: (x: number) => Partial<Combat> = () => ({})) {
-  const w = world([spawner(400)]);
-  const walks: { x: number; y: number; ms?: number }[] = [];
+type P = { x: number; y: number };
+const span = (a: P, b: P) => Math.hypot(a.x - b.x, a.y - b.y);
+/** Time that runs only while everybody waits: what is awaited is done first, then the clock goes to the next timer. */
+function clock() {
   let t = 0;
-  w.h.walkTo = async (to, _t, ms) => {
-    walks.push({ ...to, ms });
-    const d = Math.hypot(to.x - w.me.x, to.y - w.me.y) || 1, k = Math.min(1, ((ms ?? 0) / 1000) * 8.9 / d);
-    w.me.x += (to.x - w.me.x) * k; w.me.y += (to.y - w.me.y) * k;
-    t += ms ?? 0;
-    return k < 1 ? { ok: false, reason: 'timeout' } : { ok: true };
+  const timers: { at: number; go: () => void }[] = [];
+  const run = async <T>(work: Promise<T>): Promise<T> => {
+    let done = false;
+    void work.then(() => { done = true; }, () => { done = true; });
+    while (!done) {
+      await new Promise((r) => setImmediate(r));
+      const next = timers.sort((a, b) => a.at - b.at).shift();
+      if (next) { t = Math.max(t, next.at); next.go(); }
+    }
+    return work;
   };
-  const notes: string[] = [];
-  const run = (more: Partial<Parameters<typeof clearNest>[1]> = {}) => w.run({ target: { x: 400, y: 0 }, maxSeconds: 300, now: () => (t += 100), note: (l) => notes.push(l), read: async () => combat({ position: { ...w.me }, magazines: 500, ...sense(w.me.x) }), ...o, ...more });
-  return { ...w, walks, notes, run };
+  return { now: () => t, sleep: (ms: number) => new Promise<void>((go) => { timers.push({ at: t + ms, go }); }), run };
 }
+type Land = {
+  /** What the map shows as blocked, and what blocks the body besides. */
+  solid?: (x: number, y: number) => boolean; hidden?: (x: number, y: number) => boolean;
+  nest: P; others?: Nest[]; attack?: (w: { me: P; dead: boolean }) => P[] | undefined;
+  undying?: boolean; options?: Partial<Parameters<typeof clearNest>[1]>;
+};
+/**
+ * A land walked at a player's speed: a walk goes straight until something blocks it and is stuck there after 6 s, as walkTo without its
+ * long way. Ways are searched by the real findSafeWay. Biters run at the body and die by its gun. The nest dies once a turret covers it.
+ */
+function country(l: Land) {
+  const c = clock(), me: P = { x: 0.5, y: 0.5 }, notes: string[] = [], placed: P[] = [], track: (P & { t: number })[] = [], biters: (P & { hp: number })[] = [];
+  const nest: Nest = { ...l.nest, worm: false, name: 'biter-spawner' };
+  let shooting = false, dead = false, lookedAt = 0, blind = 0, searches = 0, attacked: number | undefined, sent = false;
+  const blocked = (x: number, y: number) => !!l.solid?.(Math.floor(x), Math.floor(y)) || !!l.hidden?.(Math.floor(x), Math.floor(y));
+  const h: NestHands = {
+    ...hands(6),
+    key: async (_k, d) => { shooting = d; }, releaseAll: async () => { shooting = false; },
+    self: async () => ({ inventory: [{ name: 'gun-turret', count: 6 - placed.length }] }),
+    place: async (_i, at) => { placed.push(at); return { ok: true, entity: { position: at } as never }; },
+    pickUpEntity: async (e) => { const i = placed.findIndex((p) => span(p, e.position) < 1); if (i >= 0) placed.splice(i, 1); return { ok: i >= 0 }; },
+    tap: async (k: string, ms = 40) => { const s = ms * 8.9 / 1000; if (k === 'move-left') me.x -= s; if (k === 'move-right') me.x += s; if (k === 'move-up') me.y -= s; if (k === 'move-down') me.y += s; },
+    walkTo: async (to, tolerance = 0.5, ms = 60_000) => {
+      const from = c.now(), signal = runningSignal();
+      let still = 0;
+      lookedAt = Math.max(lookedAt, from);
+      for (;;) {
+        if (signal?.aborted) return { ok: false, reason: 'stopped', interrupted: 'takeover' };
+        const d = span(me, to);
+        if (d <= tolerance) return { ok: true };
+        if (c.now() - from > ms) return { ok: false, reason: 'timeout' };
+        const k = Math.min(1, 0.89 / d), next = { x: me.x + (to.x - me.x) * k, y: me.y + (to.y - me.y) * k };
+        if (blocked(next.x, next.y)) { if ((still += 100) > 6000) return { ok: false, reason: 'stuck near water' }; }
+        else { me.x = next.x; me.y = next.y; }
+        track.push({ ...me, t: c.now() });
+        blind = Math.max(blind, c.now() - lookedAt);
+        await c.sleep(100);
+      }
+    },
+  };
+  const live = async () => {
+    for (;;) {
+      await c.sleep(100);
+      if (!dead && !l.undying && placed.some((p) => span(p, nest) < 19)) dead = true;
+      if (!sent) { const more = l.attack?.({ me, dead }); if (more) { sent = true; biters.push(...more.map((p) => ({ ...p, hp: 15 }))); } }
+      for (const b of biters) { const d = span(b, me) || 1, s = Math.min(1.2, Math.max(0, d - 1)); b.x += (me.x - b.x) / d * s; b.y += (me.y - b.y) / d * s; }
+      const near = [...biters].sort((a, b) => span(a, me) - span(b, me))[0];
+      if (near && span(near, me) <= 20) { attacked ??= c.now(); if (shooting && span(near, me) <= 18 && (near.hp -= 5) <= 0) biters.splice(biters.indexOf(near), 1); }
+    }
+  };
+  const read = async () => {
+    lookedAt = c.now();
+    await c.sleep(20);
+    const seen = biters.filter((b) => span(b, me) <= 60).sort((a, b) => span(a, me) - span(b, me));
+    return combat({ position: { ...me }, magazines: 200, enemies: (seen.length ? [{ name: 'small-biter', kind: 'unit', count: seen.length, nearest: { ...seen[0]! }, distance: span(seen[0]!, me) }] : []) as never });
+  };
+  const all = () => [...(dead ? [] : [nest]), ...(l.others ?? [])];
+  const run = () => {
+    void live();
+    return c.run(clearNest(h, {
+      target: l.nest, maxSeconds: 420, charted: [{ ...l.nest, worm: false }], read, now: c.now, sleep: c.sleep, note: (s) => notes.push(`${(c.now() / 1000).toFixed(1)} ${s}`),
+      screen: async () => ({ box: { x1: me.x - 40, y1: me.y - 33, x2: me.x + 40, y2: me.y + 33 }, nests: all().filter((n) => Math.abs(n.x - me.x) <= 40 && Math.abs(n.y - me.y) <= 33), turrets: placed, acid: [] }),
+      around: async () => (l.others ?? []).map((n) => ({ x: n.x, y: n.y, worm: n.worm })),
+      way: async (from, to, foes) => {
+        searches++;
+        return findSafeWay(async (bx, by) => { let s = ''; for (let y = 0; y < BLOCK; y++) for (let x = 0; x < BLOCK; x++) s += l.solid?.(bx * BLOCK + x, by * BLOCK + y) ? '1' : '0'; return s; }, from, to, 2, foes);
+      },
+      ...l.options,
+    }));
+  };
+  return { me, notes, track, run, now: c.now, blind: () => blind, searches: () => searches, left: () => biters.length, 
+    /** From biters within 20 tiles to the body standing for half a second. */
+    answered: () => {
+      const moves = track.filter((p, i) => i && span(p, track[i - 1]!) > 0.01 && p.t >= attacked!).map((p) => p.t);
+      return (moves.find((t, i) => (moves[i + 1] ?? Infinity) - t > 500) ?? attacked!) - attacked!;
+    },
+  };
+}
+const home = (w: { me: P }) => span(w.me, { x: 0.5, y: 0.5 }) <= 4;
+const lake = (x: number, y: number) => y <= -108 && y >= -130 && Math.abs(x) <= 70;
+const nearest = (w: { track: P[] }, p: P) => Math.min(...w.track.map((q) => span(p, q)));
 
-test('the long walk goes in slices of 6 s and arrives', async () => {
-  const w = longRoad();
-  await w.run();
-  assert.deepEqual(w.walks.slice(0, 6).map((s) => s.ms), [6000, 6000, 6000, 6000, 6000, 6000]);
-});
-
-test('biters that appear in the middle of the long walk are met within one slice', async () => {
-  const at: number[] = [];
-  const w = longRoad({ note: (l) => { if (l.startsWith('crowd')) at.push(w.me.x); } }, (x) => (x >= 100 ? { enemies: [{ name: 'small-biter', kind: 'unit', count: 20, nearest: { x: x + 30, y: 0 }, distance: 30 }] as never } : {}));
-  await w.run();
-  assert.ok(at[0]! >= 100 && at[0]! < 100 + 54, String(at));
-});
-
-test('a chat line in the middle of the long walk ends the call', async () => {
-  let x = () => 0;
-  const w = longRoad({ chat: async () => x() >= 100 });
-  x = () => w.me.x;
+test('a lake on the way to a nest 200 tiles north: round it, out and home, one search each way and never 2 s without a look', async () => {
+  const w = country({ nest: { x: 0, y: -240 }, solid: lake });
   const r = await w.run();
-  assert.equal(r.interrupted, 'chat');
-  assert.ok(Math.max(...w.walks.map((s) => s.x)) > 100 && w.walks.filter((s) => s.ms === 6000).length === 2, JSON.stringify(w.walks));
+  assert.equal(r.cleared, true, r.reason + w.notes.join('\n'));
+  assert.ok(home(w), r.reason);
+  assert.equal(w.searches(), 2);
+  assert.ok(w.blind() <= 2000, String(w.blind()));
+  assert.equal(r.reason, 'the nest is destroyed');
 });
 
-test('a death in the middle of the long walk reports the remains within one slice', async () => {
-  const w = longRoad({}, (x) => (x >= 100 ? { health: null } : {}));
+test('a detour that first leads 60 tiles away from the nest is walked to its end', async () => {
+  const pocket = (x: number, y: number) => (Math.abs(x) >= 30 && Math.abs(x) <= 32 && y >= -40 && y <= 60) || (y >= -42 && y <= -40 && Math.abs(x) <= 32);
+  const w = country({ nest: { x: 0, y: -200 }, solid: pocket });
   const r = await w.run();
-  assert.match(r.reason, /you died/);
-  assert.ok(r.remains!.x > 40 && r.remains!.x < 100, JSON.stringify(r.remains));
-  assert.equal(w.walks.length, 2);
+  assert.ok(Math.max(...w.track.map((p) => p.y)) > 60, 'it went away first');
+  assert.equal(r.cleared, true, r.reason + w.notes.join('\n'));
+  assert.ok(home(w), r.reason);
 });
 
-test('the way keeps off another known nest, and there is no walk when no way does', async () => {
-  const other = spawner(150, 10);
-  const round = longRoad({ around: async () => [other], way: async () => ({ ok: true, points: [{ x: 90, y: -60 }, { x: 210, y: -60 }, { x: 329, y: 0 }] }) });
-  await round.run();
-  assert.ok(round.walks.some((s) => s.y < -30), JSON.stringify(round.walks));
-  assert.ok(round.walks.every((s) => Math.hypot(s.x - 150, s.y - 10) >= 45), JSON.stringify(round.walks));
-  for (const way of [{ ok: false as const, closed: false, ring: [], foes: true }, { ok: true as const, points: [], keeps: 25 }]) {
-    const none = longRoad({ around: async () => [other], way: async () => way });
-    const r = await none.run();
-    assert.match(r.reason, /no way to the nest keeps 45 tiles from the other nests \(one at 150,10\)/);
-    assert.deepEqual(none.walks, []);
+test('a real dead end, open on the map: the way is given up within 30 s of the last new ground', async () => {
+  const w = country({ nest: { x: 200, y: 0 }, hidden: (x) => x >= 60 && x <= 63 });
+  const r = await w.run();
+  assert.match(r.reason, /did not get to the nest: stuck at/);
+  const far = w.track.find((p) => p.x > 58)!, back = w.track.findLast((p) => p.x > 50)!;
+  assert.ok(back.t - far.t <= 30_000, `${(back.t - far.t) / 1000} s\n${w.notes.join('\n')}`);
+  assert.ok(home(w), r.reason);
+});
+
+test('a nest on the straight line is kept off on the way out and home, also when the map read fails and only the screen shows it', async () => {
+  const others = [spawner(110)];
+  const w = country({ nest: { x: 230, y: 0 }, others });
+  const r = await w.run();
+  assert.equal(r.cleared, true, r.reason);
+  assert.ok(home(w), r.reason);
+  assert.ok(nearest(w, others[0]!) >= 42, String(nearest(w, others[0]!)));
+  const blindMap = country({ nest: { x: 230, y: 0 }, others, options: { around: async () => { throw new Error('bridge busy'); } } });
+  const s = await blindMap.run();
+  assert.match(s.reason, /the map could not be read for nests on the way \(bridge busy\)/);
+  assert.ok(nearest(blindMap, others[0]!) >= 25, String(nearest(blindMap, others[0]!)));
+});
+
+test('biters on the way out and on the way home: it stands and shoots within 2 s of their coming near, and comes home', async () => {
+  for (const homeward of [false, true]) {
+    const w = country({ nest: { x: 230, y: 0 }, attack: ({ me, dead }) => (dead === homeward && (homeward ? me.x < 120 : me.x > 80) ? [0, 1, 2, 3, 4].map((i) => ({ x: me.x + 40, y: me.y + i })) : undefined) });
+    const r = await w.run();
+    assert.equal(r.cleared, true, r.reason);
+    assert.ok(w.notes.some((l) => /attacked by \d/.test(l)), w.notes.join('\n'));
+    assert.ok(w.answered()! <= 2000, `${w.answered()} ms`);
+    assert.equal(w.left(), 0);
+    assert.ok(home(w), r.reason);
   }
 });
 
-test('a walled-in body 300 tiles out is told it is stuck after about 20 s of walking', async () => {
+test('a search that fails is said, and the straight way is walked only where no nest is on it', async () => {
+  const way = async () => { throw new Error('bridge busy'); };
+  const open = await country({ nest: { x: 200, y: 0 }, options: { way } }).run();
+  assert.match(open.reason, /the way could not be searched \(bridge busy\): it walked straight/);
+  const w = country({ nest: { x: 230, y: 0 }, others: [spawner(110)], options: { way } });
+  const r = await w.run();
+  assert.match(r.reason, /no way to the nest keeps 45 tiles.*could not be searched \(bridge busy\)/);
+  assert.deepEqual(w.track, []);
+});
+
+test('no way that keeps 45 tiles from another nest: no walk at all', async () => {
+  for (const way of [{ ok: false as const, closed: false, ring: [], foes: true }, { ok: true as const, points: [], keeps: 25 }]) {
+    const w = country({ nest: { x: 400, y: 0 }, others: [spawner(150, 10)], options: { way: async () => way } });
+    assert.match((await w.run()).reason, /no way to the nest keeps 45 tiles from the other nests \(a nest at 150,10/);
+    assert.deepEqual(w.track, []);
+  }
+});
+
+test('out of time at a nest that does not die 230 tiles out: it is home inside the time given, the walk home counted', async () => {
+  for (const [solid, maxSeconds] of [[undefined, 150], [(x: number, y: number) => x >= 100 && x <= 110 && Math.abs(y) <= 60, 200]] as const) {
+    const w = country({ nest: { x: 230, y: 0 }, undying: true, options: { maxSeconds }, ...(solid ? { solid } : {}) });
+    const r = await w.run();
+    assert.match(r.reason, /time is over/);
+    assert.ok(home(w), r.reason);
+    assert.ok(w.now() <= maxSeconds * 1000 + 3000, `${w.now() / 1000} s of ${maxSeconds}\n${w.notes.join('\n')}`);
+  }
+});
+
+test('a chat line and a death in the middle of the long walk are noticed within 2 s', async () => {
+  const chat = country({ nest: { x: 400, y: 0 }, options: { chat: async () => chat.me.x > 100 } });
+  const r = await chat.run();
+  assert.equal(r.interrupted, 'chat');
+  assert.ok(Math.max(...chat.track.map((p) => p.x)) < 100 + 18);
+  assert.ok(home(chat), r.reason);
+  const w = country({ nest: { x: 400, y: 0 }, options: { read: async () => combat({ position: { ...w.me }, magazines: 200, health: w.me.x > 100 ? null : 250 }) } });
+  const d = await w.run();
+  assert.match(d.reason, /you died/);
+  assert.ok(Math.max(...w.track.map((p) => p.x)) < 100 + 18);
+});
+
+test('a walled-in body 300 tiles out is told it is stuck', async () => {
   const w = walls((from) => ({ ...from, reason: 'walled in' }), 300);
   const r = await w.run();
   assert.match(r.reason, /stuck at 0,0/);
-  assert.equal(w.legs.reduce((n, l) => n + l.ms!, 0), 20_000);
 });
 
-test('a slice that does not come back is cut off', async () => {
-  const w = longRoad();
+test('a walk that does not come back is cut off', async () => {
+  const w = world([spawner(400)]);
   let t = 0, released = 0, calls = 0;
   w.h.walkTo = async () => { if (calls++ === 0) await new Promise((r) => setTimeout(r, 1500)); return { ok: true }; };
   w.h.releaseAll = async () => { released++; };
-  // 35 s are kept for packing up: 0.1 s is left for this slice.
-  await w.run({ maxSeconds: 36, now: () => (t += 1) });
+  await w.run({ target: { x: 400, y: 0 }, maxSeconds: 36, now: () => (t += 1) });
   assert.ok(released > 0);
 });

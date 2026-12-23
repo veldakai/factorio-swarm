@@ -188,3 +188,47 @@ test('clear_nest: walled in by boilers and inserters, a lake between, the nest 1
   await truth(`for _, e in ipairs(P.surface.find_entities_filtered{position = P.position, radius = 220, name = {'boiler', 'inserter', 'transport-belt'}}) do e.destroy() end return true`);
   assert.equal(r.cleared, true, r.reason);
 });
+
+/** Small biters 40 tiles north of the body, sent at it. */
+const send = (n: number) => truth(`local sent = 0 for i = 1, ${n} do
+    local at = P.surface.find_non_colliding_position('small-biter', {P.position.x + 2 * i, P.position.y - 40}, 20, 1)
+    local e = at and P.surface.create_entity{name = 'small-biter', position = at, force = 'enemy'}
+    if e then e.commandable.set_command{type = defines.command.attack, target = P.character} sent = sent + 1 end end return sent`);
+
+test('clear_nest: a nest 200 tiles away behind a lake, biters sent on the way out and on the way home', when('lake'), async () => {
+  const at = await setup(truth, 2, 1, 8, 200, { distance: 200, biters: 0 });
+  await truth(`local s, x, y = P.surface, math.floor(P.position.x), math.floor(P.position.y)
+    s.request_to_generate_chunks({x + 100, y}, 6) s.force_generate_chunk_requests()
+    for _, e in ipairs(s.find_entities_filtered{area = {{x - 100, y - 200}, {x + 300, y + 200}}, force = 'enemy'}) do
+      if (e.position.x - ${at.x})^2 + (e.position.y - ${at.y})^2 > 400 then e.destroy() end end
+    local tiles = {} for dx = 70, 90 do for dy = -60, 60 do tiles[#tiles+1] = {name = 'water', position = {x + dx, y + dy}} end end
+    s.set_tiles(tiles)
+    P.force.chart(s, {{x - 60, y - 130}, {x + 260, y + 130}}) return true`);
+  const nests = await charted(at), from = await me(), t0 = Date.now(), notes: string[] = [];
+  const sent = { out: 0, home: 0 }, near: (number | undefined)[] = [], stood: (number | undefined)[] = [];
+  let watching = true, low = 999;
+  const watcher = (async () => {
+    while (watching) {
+      const [x, y, hp, walking, close, alive] = await truth(`local n = 999 for _, e in ipairs(P.surface.find_entities_filtered{position = P.position, radius = 45, force = 'enemy', type = 'unit'}) do n = math.min(n, ((e.position.x - P.position.x)^2 + (e.position.y - P.position.y)^2)^0.5) end
+        return {P.position.x, P.position.y, P.character and P.character.health or 0, P.walking_state.walking, n, P.surface.count_entities_filtered{position = {${at.x}, ${at.y}}, radius = 40, force = 'enemy', type = {'unit-spawner', 'turret'}}}`);
+      const t = Date.now(), k = sent.home ? 1 : 0;
+      low = Math.min(low, hp);
+      if (!sent.out && apart({ x, y }, from) > 40) sent.out = await send(5);
+      if (!sent.home && sent.out && !alive && apart({ x, y }, from) < 150) sent.home = await send(5);
+      if ((k ? sent.home : sent.out) && close <= 20) near[k] ??= t;
+      if (near[k] && !walking) stood[k] ??= t;
+      if (process.env.NEST_TRACE) console.log(((t - t0) / 1000).toFixed(1), 'truth', Math.round(x - from.x), Math.round(y - from.y), Math.round(hp), walking, Math.round(close), alive);
+      await new Promise((z) => setTimeout(z, 150));
+    }
+  })();
+  const r = await clearNest(p, { target: at, charted: nests, maxSeconds: 300, note: (l) => { notes.push(`${((Date.now() - t0) / 1000).toFixed(1)} ${l}`); if (process.env.NEST_TRACE) console.log(notes.at(-1)); } });
+  const seconds = Math.round((Date.now() - t0) / 1000);
+  watching = false;
+  await watcher;
+  const end = await me(), answered = near.map((n, i) => (stood[i] ?? Infinity) - n!);
+  console.log('run lake', JSON.stringify({ ...r, seconds, sent, answered, low: Math.round(low), fromStart: apart(end, from) }));
+  assert.equal(r.cleared, true, r.reason);
+  assert.ok(sent.out >= 3 && sent.home >= 3, JSON.stringify(sent));
+  assert.ok(answered.length === 2 && answered.every((ms) => ms <= 2000), `stood after ${answered} ms`);
+  assert.ok(end.hp > 0 && apart(end, from) <= 6, 'alive and home');
+});
