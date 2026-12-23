@@ -568,7 +568,7 @@
           "title": "Build on a space platform from the ground",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 6d535e3..a907382 and 96cf43d..36d2e42"
+          "note": "fixing review findings of a907382 and 36d2e42"
         },
         {
           "id": "lead-tools",
@@ -593,9 +593,9 @@
           "title": "URGENT orders keep their agent; rebuild not refused without enemies",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "urgent order must not hold upkeep back during outage or spent budget",
+          "note": "review of landing 155e1ca..b176f8c",
           "loadable": true,
-          "loadableAt": "afac6e632d48eb9586c197d6556b34477894e08c"
+          "loadableAt": "b176f8c9641ead7cf7b81d983834668a916d5ce2"
         },
         {
           "id": "boiler-signs",
@@ -677,6 +677,13 @@
           "note": "review findings: reserve of 10 held, full bag, split stop, load before fight",
           "loadable": true,
           "loadableAt": "6ba107567dda1a636853fd8881aa3f8c4a79b7fc"
+        },
+        {
+          "id": "play-tool-faults-1",
+          "title": "Small tool faults seen in play",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "inserter items in place_inserter, lasting ghost failures, open_entity unknown name"
         }
       ]
     },
