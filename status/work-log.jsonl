@@ -946,3 +946,4 @@
 {"at":"2026-12-23T03:51:42.123Z","item":"build-mine","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"build_mine repeat resumes its own plan"}
 {"at":"2026-12-23T03:51:42.318Z","item":"fight-approach","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"finding why mira died walking to a fight"}
 {"at":"2026-12-23T03:51:43.852Z","item":"fight-still","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing dadaea5 + 2ca3490: first shot before zoom, loops, unseen foe"}
+{"at":"2026-12-23T03:55:42.506Z","item":"walk-detour","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second round review of 9c6249a..c049e36"}
