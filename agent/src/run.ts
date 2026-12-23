@@ -240,14 +240,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     return fresh.length ? `New first job from the owner's side, before your goal: ${fresh.map((t) => JSON.stringify(t)).join('; ')}. Finish the piece in your hands, then do it, and report it with board_done (its plan id).` : undefined;
   };
   // The attack notice asks the board, so the alarm does not wait for it: a slow answer is taken at a later poll.
-  let waking: Promise<void> | undefined, wokenAt = -Infinity;
+  let waking: Promise<void> | undefined, wokenAt = -Infinity, wokenFar = false;
   const guard = defence && { ...defence, alarm: async () => {
     if (await defence.alarm()) return true;
-    waking ??= attack?.wake().then((w) => { if (w) wokenAt = Date.now(); }).catch(() => {}).finally(() => { waking = undefined; });
+    waking ??= attack?.wake().then((w) => { if (w) { wokenAt = Date.now(); wokenFar = !!attack.far?.(); } }).catch(() => {}).finally(() => { waking = undefined; });
     if (waking) await Promise.race([waking, new Promise((r) => setTimeout(r, ALARM_WAIT_MS))]);
     const woke = Date.now() - wokenAt < NOTE_POSITION_MS;
     wokenAt = -Infinity;
-    return woke;
+    return woke && (wokenFar ? 'far' as const : true);
   } };
   const notice = chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) });
   const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: notice, agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);

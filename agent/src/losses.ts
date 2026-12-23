@@ -244,7 +244,7 @@ const basePlaces = (memory: Memory): (Pos & { name?: string })[] => ['placed', '
 }));
 
 /** The buildings this agent has seen or placed that a defence piece could stand for. */
-const seenAnchors = (memory: Memory): (Pos & { name?: string })[] => [
+export const seenAnchors = (memory: Memory): (Pos & { name?: string })[] => [
   ...basePlaces(memory),
   ...memory.keys('around').flatMap((k) => ((memory.recall<{ entities?: { name?: string; type?: string; position?: Pos }[] }>('around', k, { tick: 0, wall: 0 })?.value?.entities ?? [])
     .flatMap((e) => (e.position && !wreck(e) ? [{ ...e.position, ...(e.name ? { name: e.name } : {}) }] : [])))),

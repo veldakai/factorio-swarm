@@ -87,6 +87,13 @@ export const ONE_TILES = 120;
 /** A turret with nothing else of the team this near calls nobody. */
 export const LONE_TILES = 25;
 const MAX_WRITTEN_OFF = 50;
+/** What makes a place worth going to: it makes, powers, researches or looks. Turrets, walls, belts, small poles and empty chests do not. */
+const PRODUCTIVE = /mining-drill|pumpjack|assembling-machine|furnace|chemical-plant|oil-refinery|centrifuge|foundry|electromagnetic-plant|biochamber|cryogenic-plant|crusher|recycler|agricultural-tower|boiler|steam-engine|steam-turbine|solar-panel|accumulator|offshore-pump|^pump$|^lab$|radar|rocket-silo|roboport|beacon|reactor|heat-exchanger|big-electric-pole|^substation$/;
+const CORE = /boiler|steam-engine|steam-turbine|solar-panel|reactor|offshore-pump|^lab$|rocket-silo/;
+/** This many productive things make a place part of the core. */
+export const CORE_THINGS = 8;
+/** Kept per attack of what the agents remember standing there. */
+const MAX_STANDS = 200;
 export const TURRET_FRESH_MS = 10 * 60_000;
 /** An agent farther than this is not the second: only a large attack (or an answer that failed) calls it. */
 export const FAR_TILES = 150;
@@ -116,12 +123,12 @@ export type Standing = Pos & { alive: boolean; armed?: boolean; foes?: boolean; 
 export type CallAll = 'died' | 'no answer' | 'asked for help' | 'large' | 'second';
 /** The alert an attack is told by later, when the game's own has grown old. */
 type Hit = { type: AlertKind; name: string; tick: number };
-type Attack = Pos & { by: string; at: number; /** the second agent called */ helper?: string; two?: boolean; repair?: boolean; lost?: { b: string; at: number }[]; hitLast?: number; walk?: number; hit?: Hit; hitAt?: number; answeredAt?: number; quiet?: boolean; hurt?: string[]; foes?: number; large?: boolean; all?: CallAll; help?: boolean; /** Called one by one because nobody had answered in time. */ late?: string[]; /** Who has been within ATTACK_TILES since this call began: no word that it is over. */ there?: string[]; /** Last time an enemy was on a screen there, or damage was still listed. */ seenAt?: number; /** After a re-pick: the game tick of the hit before it; alerts up to then are of the earlier wave. */ since?: number; /** by was '' (nobody called) and was picked afterwards. */ later?: boolean; unpicked?: boolean; /** First damage of this wave, and the last time it was still listed. */ hurtAt?: number; stillAt?: number; /** Who refills and repairs once it is over. */ tidy?: string };
+type Attack = Pos & { by: string; at: number; /** the second agent called */ helper?: string; two?: boolean; repair?: boolean; lost?: { b: string; at: number }[]; hitLast?: number; walk?: number; hit?: Hit; hitAt?: number; answeredAt?: number; quiet?: boolean; hurt?: string[]; foes?: number; large?: boolean; all?: CallAll; help?: boolean; /** Called one by one because nobody had answered in time. */ late?: string[]; /** Who has been within ATTACK_TILES since this call began: no word that it is over. */ there?: string[]; /** Last time an enemy was on a screen there, or damage was still listed. */ seenAt?: number; /** After a re-pick: the game tick of the hit before it; alerts up to then are of the earlier wave. */ since?: number; /** by was '' (nobody called) and was picked afterwards. */ later?: boolean; unpicked?: boolean; /** First damage of this wave, and the last time it was still listed. */ hurtAt?: number; stillAt?: number; /** Who refills and repairs once it is over. */ tidy?: string; /** "name@x,y" of what agents remember standing within LONE_TILES. */ stands?: string[]; /** Nobody goes: a lone turret, or nothing there works. */ off?: 'lone' | 'bare'; /** Not the core: the nearest and at most one helper. */ outpost?: boolean; /** A character was hit there. */ danger?: boolean };
 /** What is known of a large attack, from what agents' screens and alerts showed. */
 export type Size = { enemies: number; buildings: number };
 /** by answers; call: this agent is to go; others: there is more than one agent to choose from; id: which attack. */
 /** repair: the turrets there handle it; the answerer goes after the fight. nobody: by is '', none goes. tidy: this agent refills and repairs after. */
-export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; repair?: boolean; /** The attack this agent was to walk to has ended. */ over?: boolean; nobody?: 'held' | 'lone'; tidy?: boolean };
+export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; repair?: boolean; /** The attack this agent was to walk to has ended. */ over?: boolean; nobody?: 'held' | 'lone' | 'bare'; tidy?: boolean };
 /** A call that stands on the board: for agents whose alert is old or who were only told who answers. */
 export type StoredCall = { alert: Pos & Hit; verdict: AttackVerdict };
 /** How many buildings the hurt list (name@x,y) stands for: a run of belts, pipes or poles next to each other is one. */
@@ -177,7 +184,7 @@ const isMachine = (name: string) => !INFRA.test(name) && !/turret|wall|gate|^cha
 const HELP_RE = /\b(help|backup)\b/i;
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
-type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** Lone turrets already said to be written off. */ writtenOff?: Pos[]; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number }>; /** The last look at a pole's window and the open power alarm (upkeep.ts). */ power?: Record<string, PowerNet> };
+type State = { where?: Record<string, Standing & { at: number; fightingAt?: number }>; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** Places already said to be written off; bare: nothing there works. */ writtenOff?: (Pos & { bare?: boolean })[]; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number }>; /** The last look at a pole's window and the open power alarm (upkeep.ts). */ power?: Record<string, PowerNet> };
 export type StockBook = { list: Stock[]; hot: { x: number; y: number; at: number }[] };
 const MAX_ASSAULT = 300;
 /** until: the call that put it down has ended; kept that long for the alert of a turret lost in it. */
@@ -415,7 +422,7 @@ export class Board {
    * follows the size (UPTO_ONE and on); everybody is called when the one who answers died or asked for help on the board. When nobody is fighting
    * there within ANSWER_MS (plus the walk) of the first damage, the next nearest free agent is called too, one at a time; the first stays called.
    */
-  async answerAttack(agent: string, place: Pos & { name?: string; tick?: number }, kind: AlertKind, me: Standing): Promise<AttackVerdict> {
+  async answerAttack(agent: string, place: Pos & { name?: string; tick?: number; /** What this agent remembers standing round it. */ stands?: (Pos & { name?: string })[] }, kind: AlertKind, me: Standing): Promise<AttackVerdict> {
     return this.withLock((s, emit) => {
       this.stand(s, agent, me);
       const now = this.now();
@@ -429,12 +436,15 @@ export class Board {
         a = { x: place.x, y: place.y, by: '', at: now }; // judge picks, from what the attack is by then
         s.attacks.push(a);
       }
+      const stands = (place.stands ?? []).filter((p) => p.name && near(p, a!) <= LONE_TILES).map((p) => `${p.name}@${Math.round(p.x)},${Math.round(p.y)}`);
+      if (stands.length) a.stands = [...new Set([...(a.stands ?? []), ...stands])].sort((x, y) => Number(PRODUCTIVE.test(y.split('@')[0]!)) - Number(PRODUCTIVE.test(x.split('@')[0]!))).slice(0, MAX_STANDS);
+      if (place.name === 'character') a.danger = true;
       let old = false; // an alert of the wave before a re-pick, still listed
       if (kind !== 'turret_fire') { // turrets at work call nobody else
         const fresh = !!a.hit && (place.tick ?? 0) > a.hit.tick;
         if (fresh && (isOver(a, now) || (a.answeredAt !== undefined && now - a.answeredAt >= ANSWERED_MS))) { // damage after a lull or a new wave, or the one answering has left: picked anew, the 20 s from this hit
           a.since = a.hit!.tick;
-          for (const k of ['answeredAt', 'hitAt', 'quiet', 'hurt', 'foes', 'large', 'all', 'help', 'helper', 'two', 'repair', 'lost', 'late', 'there', 'seenAt', 'walk', 'later', 'unpicked', 'tidy', 'hurtAt', 'stillAt'] as const) delete a[k];
+          for (const k of ['answeredAt', 'hitAt', 'quiet', 'hurt', 'foes', 'large', 'all', 'help', 'helper', 'two', 'repair', 'lost', 'late', 'there', 'seenAt', 'walk', 'later', 'unpicked', 'tidy', 'hurtAt', 'stillAt', 'off', 'outpost', 'danger'] as const) delete a[k];
           a.by = ''; a.at = now;
         }
         if (fresh) delete a.quiet;
@@ -471,7 +481,7 @@ export class Board {
         if (isOver(a, this.now())) {
           this.tidy(s, a);
           if (a.tidy === agent) { out.push({ alert: { x: a.x, y: a.y, ...a.hit }, verdict: { by: a.by, call: false, others: true, over: true, tidy: true, id: attackId(a) + '+tidy' } }); continue; }
-          const called = a.by === agent || a.helper === agent || !!a.late?.includes(agent) || !!a.all || !!a.large;
+          const called = a.by === agent || a.helper === agent || !!a.late?.includes(agent) || !!a.all || (!!a.large && !a.outpost);
           if (called && !a.there?.includes(agent)) out.push({ alert: { x: a.x, y: a.y, ...a.hit }, verdict: { by: a.by, call: false, others: true, over: true, id: attackId(a) + '+over' } });
           continue;
         }
@@ -509,14 +519,14 @@ export class Board {
   private verdict(s: State, a: Attack, agent: string, others: boolean): AttackVerdict {
     const w = s.where?.[agent];
     let all: CallAll | undefined = a.all;
-    if (!all && a.large && w && !this.busy(s, a, agent, a)) {
+    if (!all && a.large && !a.outpost && w && !this.busy(s, a, agent, a)) {
       // two large attacks: each agent goes to the nearer one
-      if (!(s.attacks ?? []).some((b) => b !== a && b.large && !b.quiet && this.now() - (b.hitLast ?? b.at) < LIVE_MS && near(b, w) < near(a, w))) all = 'large';
+      if (!(s.attacks ?? []).some((b) => b !== a && b.large && !b.outpost && !b.quiet && this.now() - (b.hitLast ?? b.at) < LIVE_MS && near(b, w) < near(a, w))) all = 'large';
     }
     if (!all && a.helper === agent) all = 'second';
     if (!all && a.late?.includes(agent)) all = 'no answer';
     const repair = !all && !!a.repair && a.by === agent;
-    if (!a.by && !all) return { by: '', call: false, others, id: attackId(a), nobody: this.lone(s, a) ? 'lone' : 'held' };
+    if (!a.by && !all) return { by: '', call: false, others, id: attackId(a), nobody: a.off ?? 'held' };
     return { by: a.by, call: a.by === agent || !!all, others, id: attackId(a) + (repair ? '+repair' : ''), ...(all ? { all } : {}), ...(repair ? { repair } : {}), ...size(a) };
   }
 
@@ -581,11 +591,41 @@ export class Board {
       && !Object.values(s.where ?? {}).some((w) => w.alive && this.now() - w.at <= POSITION_FRESH_MS && near(w, a) <= LONE_TILES);
   }
 
-  /** One line to the team per lone turret, ever. */
+  /** What works within LONE_TILES, by all the team knows, and whether it makes the place core. */
+  private worth(s: State, a: Attack): { things: number; core: boolean } {
+    const found = new Map<string, string>();
+    const add = (name: string, p: Pos) => { if (PRODUCTIVE.test(name) && near(p, a) <= LONE_TILES) found.set(`${Math.round(p.x)},${Math.round(p.y)}`, name); };
+    for (const t of [...(a.stands ?? []), ...(a.hurt ?? [])]) { const [name, at] = t.split('@'), [x, y] = at!.split(',').map(Number); add(name!, { x: x!, y: y! }); }
+    for (const m of this.known(s)) add((m as { name?: string }).name ?? '', m);
+    for (const l of s.losses ?? []) if (!l.done) add(l.name, l);
+    // a chest with something in it is worth a walk, though no part of the core
+    const stocked = (s.stocks ?? []).filter((c) => Object.keys(c.items).length > 0 && near(c, a) <= LONE_TILES).length;
+    return { things: found.size + stocked, core: found.size >= CORE_THINGS || [...found.values()].some((n) => CORE.test(n)) };
+  }
+
+  /** A human's open order or plan names this place. */
+  private wanted(s: State, p: Pos): boolean {
+    return (s.plans ?? []).some((o) => o.by.startsWith(HUMAN_PREFIX) && o.closedAt === undefined && placesOf(o).some((q) => distTo(q, p) <= LONE_TILES));
+  }
+
+  /** Defences lost at a place where nothing works are not rebuilt and not listed, unless a human asks for the place. */
+  private leaveBare(s: State) {
+    const bare = (s.writtenOff ?? []).filter((p) => p.bare);
+    for (const l of (s.losses ?? []) as (Loss & { bare?: boolean })[]) {
+      if (l.done || PRODUCTIVE.test(l.name)) continue;
+      if (bare.some((p) => near(p, l) <= LONE_TILES && !this.wanted(s, p))) { if (!l.lone) { l.bare = true; l.lone = true; } l.told = true; }
+      else if (l.bare) { delete l.bare; delete l.lone; }
+    }
+  }
+
+  /** One line to the team per place written off, ever. */
   private writeOff(s: State, a: Attack, emit: (e: Omit<BoardEvent, 'at'>) => void) {
-    if ((s.writtenOff ??= []).some((p) => near(p, a) <= 1.5)) return;
-    s.writtenOff = [...s.writtenOff, { x: a.x, y: a.y }].slice(-MAX_WRITTEN_OFF);
-    const text = `The lone turret at ${Math.round(a.x)}, ${Math.round(a.y)} is attacked with nothing else of ours near it: nobody goes, it is written off.`;
+    const bare = a.off === 'bare';
+    if ((s.writtenOff ??= []).some((p) => near(p, a) <= (bare || p.bare ? LONE_TILES : 1.5))) return;
+    s.writtenOff = [...s.writtenOff, { x: a.x, y: a.y, ...(bare ? { bare } : {}) }].slice(-MAX_WRITTEN_OFF);
+    const text = bare
+      ? `Nothing of ours works at ${Math.round(a.x)}, ${Math.round(a.y)} (turrets, walls or belts only): nobody goes there and nothing is rebuilt.`
+      : `The lone turret at ${Math.round(a.x)}, ${Math.round(a.y)} is attacked with nothing else of ours near it: nobody goes, it is written off.`;
     s.messages.push({ id: ++s.seq, from: 'board', to: 'all', text, tick: null, at: this.now(), quiet: true });
     if (s.messages.length > MAX_MESSAGES) s.messages.splice(0, s.messages.length - MAX_MESSAGES);
     emit({ kind: 'message', agent: 'board', to: 'all', text, tick: null });
@@ -593,7 +633,7 @@ export class Board {
 
   /** Once an attack that damaged something is over, refilling and repairing is offered to one agent without an order: near, or with no task; with every agent under an order, to the nearest. */
   private tidy(s: State, a: Attack) {
-    if (a.tidy !== undefined || !a.hurt?.length || !(s.turrets ?? []).some((t) => near(t, a) <= ATTACK_TILES) || this.lone(s, a)) return;
+    if (a.tidy !== undefined || !a.hurt?.length || !(s.turrets ?? []).some((t) => near(t, a) <= ATTACK_TILES) || a.off) return;
     const all = this.alive(s, a), unordered = all.filter(([m]) => !(s.plans ?? []).some(orderFor(m)));
     // everybody under an order: still somebody's job, the nearest
     const free = unordered.length ? unordered.filter(([m, w]) => near(w, a) <= TIDY_TILES || !s.tasks.some((t) => t.state === 'claimed' && t.agent === m)) : all.slice(0, 1);
@@ -603,19 +643,26 @@ export class Board {
 
   /** How large the attack is by now, and whether the answer to it has failed. */
   private judge(s: State, a: Attack, emit: (e: Omit<BoardEvent, 'at'>) => void) {
-    const was = a.all, wasLarge = a.large, now = this.now();
+    const was = a.all, wasAll = a.large && !a.outpost, now = this.now();
     for (const w of Object.values(s.where ?? {})) {
       if (w.alive && now - w.at < ANSWERED_MS && near(a, w) <= ATTACK_TILES && (w.enemies ?? 0) > (a.foes ?? 0)) a.foes = w.enemies!;
     }
     const foes = a.foes ?? 0, fallen = (a.lost ?? []).filter((l) => now - l.at <= LOST_MS).map((l) => l.b);
     const turretsFallen = fallen.filter((b) => /turret@/.test(b)).length;
     // the base breaking is counted over every place under attack, not this one alone
-    const everywhere = !fallen.length ? [] : [...new Set((s.attacks ?? []).flatMap((b) => (b.lost ?? []).filter((l) => now - l.at <= LOST_MS).map((l) => l.b)))];
+    const everywhere = !fallen.length ? [] : [...new Set((s.attacks ?? []).filter((b) => b.off !== 'bare').flatMap((b) => (b.lost ?? []).filter((l) => now - l.at <= LOST_MS).map((l) => l.b)))];
     // a lone belt, pipe or pole here does not make this place part of a breaking elsewhere
     if (!fallen.some((b) => !INFRA.test(b.split('@')[0]!))) everywhere.length = 0;
-    const lone = this.lone(s, a), strong = !lone && this.strong(s, a), lostTurrets = turretsLost(a);
+    const place = this.worth(s, a), wanted = this.wanted(s, a), danger = !!a.danger || !!a.all;
+    const written = (s.writtenOff ?? []).some((p) => p.bare && near(p, a) <= LONE_TILES);
+    a.off = wanted || danger || place.things ? undefined : this.lone(s, a) ? 'lone' : a.stands?.length || written ? 'bare' : undefined;
+    // the place works after all, or a human asks for it: what was left there counts again
+    if (!a.off && (place.things || wanted) && written) s.writtenOff = s.writtenOff!.filter((p) => !(p.bare && near(p, a) <= LONE_TILES));
+    // with nothing remembered of the place nothing is concluded about it
+    a.outpost = !a.off && !!a.stands?.length && !place.core && !danger;
+    const lone = !!a.off, strong = !lone && this.strong(s, a), lostTurrets = turretsLost(a);
     if (foes > UPTO_TWO || everywhere.filter((b) => /turret@/.test(b)).length >= BREAK_TURRETS || buildings(everywhere) >= BREAK_BUILDINGS) a.large = true;
-    if (lone) delete a.large;
+    if (lone) { delete a.large; delete a.two; }
     // a place with few turrets and machines in it gets the nearest two at once
     else if (a.large || lostTurrets >= STRONG_LOST || (!strong && (foes > UPTO_ONE || turretsFallen || this.thin(s, a)))) a.two = true;
     const gone = new Set((a.lost ?? []).map((l) => l.b.split('@')[1]));
@@ -637,13 +684,14 @@ export class Board {
     const asked = [...s.requests, ...s.messages].findLast((m) => m.from === a.by && m.at >= a.at && HELP_RE.test(m.text));
     if (asked) { a.help = true; a.all ??= 'asked for help'; a.seenAt = Math.max(a.seenAt ?? 0, asked.at + OVER_MS); } // asking: not over yet, and time to hear it
     if (a.all && !was) emit({ kind: 'attack_call_all', agent: a.by, x: a.x, y: a.y, why: a.all });
-    else if (a.large && !wasLarge && !was) emit({ kind: 'attack_call_all', agent: a.by, x: a.x, y: a.y, why: 'large' });
+    else if (a.large && !a.outpost && !wasAll && !was) emit({ kind: 'attack_call_all', agent: a.by, x: a.x, y: a.y, why: 'large' });
     if (a.by && !a.all && !isOver(a, now) && a.hitAt !== undefined && now - a.hitAt >= ANSWER_MS + (a.walk ?? 0)) this.callNext(s, a, emit);
   }
 
   /** Nobody is there in time: the next nearest free agent is called, one at a time. A far one only when nobody nearer is free. */
   private callNext(s: State, a: Attack, emit: (e: Omit<BoardEvent, 'at'>) => void) {
     const now = this.now();
+    if (a.outpost && (a.helper || a.late?.length)) return; // the nearest and one more, no further
     const held = this.strong(s, a) && !turretsLost(a) && !a.two && !this.breach(s, a); // its turrets hold it: only a near agent without an order
     const free = Object.entries(s.where ?? {}).filter(([n, w]) => w.alive && w.armed !== false && now - w.at <= POSITION_FRESH_MS && !fightingElsewhere(w, a, now)
       && (!held || (near(w, a) <= ONE_TILES && !(s.plans ?? []).some(orderFor(n)))));
@@ -1178,8 +1226,11 @@ export class Board {
       const book: LossBook = { now, list: s.losses ?? [], hot: s.hot ?? [], removals: s.removals ?? [], turrets: s.turrets ?? [], assault: (s.assault ?? []).filter((t) => now <= (t.until ?? Infinity)), anchors: [...(s.fuelFacts ?? []), ...(s.stocks ?? [])], absent: (n) => isAbsent(s.seen?.[n], now),
         ordered: (n, p) => (s.plans ?? []).some((o) => orderFor(n)(o) && placesOf(o).some((q) => distTo(q, p) <= ORDER_PLACE_TILES)) };
       lapse(book.list, now, (n) => { const w = s.where?.[n]; return w && now - w.at <= POSITION_FRESH_MS ? w : undefined; });
+      s.losses = book.list;
+      this.leaveBare(s);
       const out = f(book);
       s.losses = book.list; s.hot = book.hot; s.assault = book.assault;
+      this.leaveBare(s);
       forgetBoilerLooks(s, book.list.filter((l) => !l.done && l.name === 'boiler'));
       return out;
     });

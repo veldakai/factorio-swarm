@@ -7,7 +7,8 @@ import { fight, FIGHT, MAX_FIGHT_SECONDS, threatening, type FightHands } from '.
 import { fallBackText } from '../../rig/src/refuge.ts';
 import { wormText } from '../../rig/src/danger.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
-import { ATTACK_TILES, type AttackVerdict, type Board, type CallAll, type Standing, type StoredCall } from './board.ts';
+import { seenAnchors } from './losses.ts';
+import { ATTACK_TILES, LONE_TILES, type AttackVerdict, type Board, type CallAll, type Standing, type StoredCall } from './board.ts';
 import { powerHands } from './hands-guard.ts';
 import { FOES_KIND } from './death.ts';
 import { hasDied, type Tool, type ToolResult } from './tools.ts';
@@ -18,6 +19,8 @@ export const NEW_ALERT_TICKS = 30 * 60;
 export const SAME_TILES = ATTACK_TILES;
 export const SAME_TICKS = 60 * 60;
 const READ_EVERY_MS = 3000;
+/** A call for a place farther than this lets a short tool end first (loop.ts). */
+export const FAR_CALL_TILES = 60;
 /** The longest the notice waits for the board; then as one alone. */
 const BOARD_WAIT_MS = 2000;
 const OVER_POLL_MS = 1000;
@@ -54,6 +57,7 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
   if (v?.tidy) return `The attack at ${at} is over. When your work allows, refill the turrets there and repair once; it does not come before your work. No chat line is wanted.`;
   if (v?.over) return `The attack at ${at} is over: turn back to your work. No chat line is wanted.`;
   if (v?.nobody === 'lone') return `Attack at ${at}: a lone turret, written off; nobody goes. Keep on with your work.`;
+  if (v?.nobody === 'bare') return `Attack at ${at}: nothing of ours works there, written off; nobody goes. Keep on with your work.`;
   if (v?.nobody) return `Attack at ${at}: the turrets there hold it; nobody is called. Keep on with your work.`;
   if (v?.repair) return `Attack at ${at}: the turrets there handle it. Keep on with your work and repair there after the fight.`;
   if (v && !v.call) return `Attack at ${at}: ${v.by} answers it. Keep on with your work; you are called if it needs you, and no chat line is wanted.`;
@@ -70,6 +74,8 @@ export type AttackWatch = {
   pending(): Promise<boolean>;
   /** True once per attack this agent is called to: ends a wait, not every wait after it. */
   wake(): Promise<boolean>;
+  /** Was the place of the last wake over FAR_CALL_TILES away? */
+  far?(): boolean;
   /** The line, once per attack: the call, or who answers. */
   line(): Promise<string | undefined>;
   /** Where the attack of the last line is. */
@@ -102,7 +108,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     stored = [];
     try {
       await within((async () => {
-        for (const a of now.alerts) if (now.tick - a.tick <= NEW_ALERT_TICKS) out.set(a, await t.board.answerAttack(t.agent, a, a.type, me));
+        for (const a of now.alerts) if (now.tick - a.tick <= NEW_ALERT_TICKS) out.set(a, await t.board.answerAttack(t.agent, { ...a, stands: seenAnchors(memory).filter((p) => Math.hypot(p.x - a.x, p.y - a.y) <= LONE_TILES) }, a.type, me));
         stored = await t.board.attackCalls(t.agent, me, now.alerts.filter((a) => a.type === 'entity_under_attack'));
       })(), BOARD_WAIT_MS);
     } catch { /* no board this moment: as one alone */ }
@@ -137,10 +143,11 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     await news();
     return !!c && stored.some((x) => x.verdict.over && wasCalled(heard(memory, c!.tick), x.verdict) && Math.hypot(x.alert.x - place.x, x.alert.y - place.y) <= SAME_TILES);
   });
-  let lastPlace: { x: number; y: number } | undefined;
+  let lastPlace: { x: number; y: number } | undefined, far = false;
   const called = (n: News | undefined): n is News => !!n && n.v?.call !== false && !n.v?.repair;
   return {
     place: () => lastPlace,
+    far: () => far,
     pending: async () => called(await news()),
     async wake() {
       const n = await news();
@@ -151,6 +158,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       if (!(id && !wokenIds.has(id)) && (n.stored || n.a.tick <= woken)) return false;
       if (id) wokenIds.add(id);
       if (!n.stored) woken = c!.tick;
+      far = Math.hypot(n.a.x - c!.position.x, n.a.y - c!.position.y) > FAR_CALL_TILES;
       return true;
     },
     async line() {

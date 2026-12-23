@@ -175,7 +175,7 @@ test('no stock at, short of or beyond the called attack; an alert of the last mi
   assert.deepEqual([{ x: 60, y: 0 }, { x: 150, y: 0 }, { x: -60, y: 0 }, { x: 0, y: 60 }].map((p) => towardAttack(attack, from, p)), [true, true, false, false]);
   const w = world({ magazines: 0 }), a = w.agent('a');
   w.see(a.memory, 500);
-  assert.equal(await a.arm.urgent(undefined, { x: 100, y: 0 }), undefined);
+  assert.equal(await a.arm.urgent(undefined, { x: 75, y: 0 }), undefined);
   assert.equal(w.st.walks, 0);
   a.stocks.note({ enemies: [], tick: 5000, alerts: [{ x: 60, y: 1, tick: 5000 - 59 * 60 } as any] });
   assert.equal(a.stocks.safe(from, at), false);

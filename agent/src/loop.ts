@@ -367,6 +367,9 @@ export function toolLimitMs(o: Pick<RunTaskOptions, 'tools'>, call: Pick<ToolUse
 const FIGHTS = new Set(['fight', 'clear_nest']);
 /** An attack does not end these: the fight itself, one short line, and a claim that moves nothing. */
 const NOT_INTERRUPTED = new Set(['fight', 'clear_nest', 'chat', FINISH_TOOL]);
+/** Tools that end by themselves within seconds: a call to a place far away waits for that, at most FAR_WAIT_MS. */
+const SHORT = new Set(['place', 'take_from', 'insert_into', 'craft', 'rotate', 'build_ghosts']);
+export const FAR_WAIT_MS = 10_000;
 /** Tools that place things: a change of orders does not cut them, it asks them to end at their next safe point (rig/src/cancel.ts endWanted). */
 const PLACES = new Set(['place', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'upgrade', 'setup_power', 'fix_power', 'rotate', 'pick_up_entity']);
 
@@ -382,14 +385,20 @@ export type ToolCall = {
  * the tool's own watch (a chat line, a death). A stopped call's result says why (interrupted) and what was done; when this returns the
  * hands are free: no key held, no window open, nothing on the cursor, and the call can send nothing any more. Throws what the tool throws.
  */
-export async function callTool(tool: Tool, hands: Hands, input: Record<string, unknown>, o: { limitMs: number; signals?: AbortSignal[]; settleMs?: number; clock?: StopClock; defence?: Defence; meanwhile?: () => void; near?: RunTaskOptions['near']; ordered?: RunTaskOptions['ordered'] }): Promise<ToolCall> {
-  const { defence, meanwhile, near, ordered, ...rest } = o, during = FIGHTS.has(tool.name) ? meanwhile : undefined, own = tool.watch?.(hands), guard = defence && !NOT_INTERRUPTED.has(tool.name) ? defence : undefined;
+export async function callTool(tool: Tool, hands: Hands, input: Record<string, unknown>, o: { limitMs: number; signals?: AbortSignal[]; settleMs?: number; clock?: StopClock; defence?: Defence; meanwhile?: () => void; near?: RunTaskOptions['near']; ordered?: RunTaskOptions['ordered']; farWaitMs?: number }): Promise<ToolCall> {
+  const { defence, meanwhile, near, ordered, farWaitMs = FAR_WAIT_MS, ...rest } = o, during = FIGHTS.has(tool.name) ? meanwhile : undefined, own = tool.watch?.(hands), guard = defence && !NOT_INTERRUPTED.has(tool.name) ? defence : undefined;
   const close = tool.nearOnly ? near?.() : undefined, alarm = close ?? (guard ? () => guard.alarm() : undefined);
   const order = NOT_INTERRUPTED.has(tool.name) ? undefined : ordered;
-  let endSoon = false;
+  let endSoon = false, farAt: number | undefined;
   const watch = own || alarm || during || order ? async (): Promise<StopReason | undefined> => {
     during?.();
-    const why = (await own?.()) ?? ((await alarm?.()) ? 'alarm' as const : undefined);
+    let why = await own?.();
+    if (!why) {
+      const rung = await alarm?.();
+      if (rung === 'far' && SHORT.has(tool.name)) farAt ??= Date.now();
+      else if (rung) why = 'alarm';
+      if (!why && farAt !== undefined && Date.now() - farAt >= farWaitMs) why = 'alarm';
+    }
     if (why || !(await order?.())) return why;
     if (!PLACES.has(tool.name)) return 'takeover';
     endSoon = true;

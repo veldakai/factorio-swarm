@@ -9,7 +9,7 @@ import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import { takeStock, MAGAZINES, type ArmHands } from '../../rig/src/routines/arm.ts';
 import { recentTrouble } from './self-defence.ts';
-import type { Board, StockBook } from './board.ts';
+import { ATTACK_TILES, WALK_TILES_PER_S, type Board, type StockBook } from './board.ts';
 import type { Upkeep, UpkeepReport } from './upkeep.ts';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 
@@ -151,12 +151,15 @@ export class Stocks {
    * The safe stock to go to for one of these items: the nearest that holds at least `need`, else the nearest with any. attack: where
    * the called attack is, no stock that way.
    */
-  nearest(list: Stock[], items: string[], from: Pos, o: { need?: number; within?: number; attacks?: Pos[] } = {}): { stock: Stock; item: string } | undefined {
+  nearest(list: Stock[], items: string[], from: Pos, o: { need?: number; within?: number; attacks?: Pos[]; /** The fight the agent goes to: chests nearer than it, or little off the way. */ to?: Pos } = {}): { stock: Stock; item: string } | undefined {
     const need = o.need ?? 1;
     return list.flatMap((stock) => {
       const held = items.filter((i) => stock.items[i]);
       if (!held.length || dist(from, stock) > (o.within ?? Infinity) || (this.skip.get(stock.key) ?? -Infinity) > this.now() || !this.safe(from, stock)) return [];
-      if (o.attacks?.some((a) => towardAttack(a, from, stock))) return [];
+      const to = o.to;
+      if (to && (dist(stock, to) <= DANGER_TILES || (dist(from, stock) >= dist(from, to) && dist(from, stock) + dist(stock, to) - dist(from, to) > DETOUR_TILES))) return [];
+      // the way to the fight itself is no reason to pass a chest by
+      if (o.attacks?.some((a) => (!to || dist(a, to) > ATTACK_TILES) && towardAttack(a, from, stock))) return [];
       const enough = held.find((i) => stock.items[i]! >= need);
       return [{ stock, item: enough ?? held.sort((a, b) => stock.items[b]! - stock.items[a]!)[0]!, full: !!enough }];
     }).sort((a, b) => Number(b.full) - Number(a.full) || dist(from, a.stock) - dist(from, b.stock))[0];
@@ -184,6 +187,8 @@ export type ArmOptions = {
   stop?: StopHands;
 };
 
+/** A chest this far off the way to a fight is still fetched from. */
+export const DETOUR_TILES = 60;
 /** The share taken of a stock of n: all TAKE when there is that much, else half is left for the others, but never less than is needed. */
 export const share = (n: number, need = 0) => (n >= TAKE ? TAKE : Math.max(Math.floor(n / 2), Math.min(n, need)));
 
@@ -295,10 +300,10 @@ export function armer(o: ArmOptions) {
         if (c.enemies.some((e) => e.kind !== 'unit-spawner' && e.kind !== 'turret' && e.distance <= CLOSE_TILES)) return undefined;
         if (stocks.now() < urgentAfter || await interrupted()) return undefined;
         const need = ARM_BELOW - carried(c);
-        const attacks = [...(c.alerts ?? []).filter((a) => c.tick - a.tick < ALERT_TICKS), ...(attack ? [attack] : [])];
-        const found = stocks.nearest(await stocks.sync(), MAGAZINES, c.position, { need, within: URGENT_TILES, attacks });
+        const attacks = (c.alerts ?? []).filter((a) => c.tick - a.tick < ALERT_TICKS);
+        const found = stocks.nearest(await stocks.sync(), MAGAZINES, c.position, { need, attacks, ...(attack ? { to: attack } : { within: URGENT_TILES }) });
         if (!found) return undefined;
-        const r = await fetch(found.stock, found.item, (n) => share(n, need), { ms: URGENT_MS, ...(signal ? { signal } : {}) });
+        const r = await fetch(found.stock, found.item, (n) => share(n, need), { ms: Math.max(URGENT_MS, dist(c.position, found.stock) / WALK_TILES_PER_S * 1000 + 10_000), ...(signal ? { signal } : {}) });
         if (r && !r.taken && !r.cut) urgentAfter = stocks.now() + URGENT_GAP_MS;
         return r?.taken ? `Done for you first: you fetched ${r.taken} ${found.item} at ${found.stock.x},${found.stock.y}.` : undefined;
       } catch {

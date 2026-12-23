@@ -194,6 +194,8 @@ replayed from recorded attacks, not tried in a game.
 | What is known | Who goes |
 |---|---|
 | A lone turret: known to the team, nothing else of ours within 25 tiles | Nobody; one line to the team, once, writes it off |
+| Nothing that works within 25 tiles (remembered turrets, walls, belts, small poles, empty chests only) and no human order for the place | Nobody; one line per place; its lost defences are not listed or rebuilt |
+| An outpost: something works there, under 8 such things and no power, lab or silo | The nearest and at most one helper, unless a character is hit, the answerer died or someone asked for help |
 | Strong place: 4 or more loaded turrets (looked at in the last 10 minutes), under 2 turrets and no machine destroyed | One agent without a `NOW` order. With nothing destroyed only one within 120 tiles, else nobody |
 | 2 or 3 loaded turrets, at most 15 enemies, no machine in the place, nothing but belts, pipes and poles destroyed | Nobody hurries; the nearest repairs there after the fight |
 | Fewer than 4 loaded turrets and a machine in the place, being damaged | The two nearest at once (the second within 150 tiles) |
@@ -214,6 +216,10 @@ one without an order within 200 tiles goes before one with an order. It is
 read at its next step and never breaks anything off. Destroyed turrets are also rebuilt by
 the rebuild job (see [team.md](team.md)). No map look shows biters: whether an attack
 still goes on is judged from the alerts and from agents' screens.
+
+A call for a place over 60 tiles off lets `place`, `take_from`, `insert_into`, `craft`, `rotate`
+and `build_ghosts` end first (at most 10 s). On a call to fight, under 20 magazines, the agent
+first takes some from a chest nearer than the fight or at most 60 tiles off the way, and says so.
 
 - Enemies are the most one agent's screen showed there. Radar cover is not read.
 - Destroyed turrets and buildings count over all places under attack. With damage only, the

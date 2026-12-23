@@ -38,7 +38,8 @@ export const recentTrouble = (now = Date.now()): boolean => now - troubleAt < QU
 
 export type Defence = {
   /** Asked by a running call: true ends it, because the body must defend itself now. */
-  alarm(): Promise<boolean>;
+  /** 'far': a call to a place far away, which lets a short tool end first. */
+  alarm(): Promise<boolean | 'far'>;
   /** Fights when there is an alarm; nothing else. */
   defend(): Promise<void>;
   /** Keeps watch while nothing else uses the hands (the model is thinking). The returned function ends it, after a fight in progress. */
