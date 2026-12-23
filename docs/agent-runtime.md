@@ -304,8 +304,14 @@ with the `chat-line` reflex ([reflexes.md](reflexes.md)) and acts by who spoke.
 | Speaker | What happens |
 | --- | --- |
 | Owner (`--owner NAME`, repeatable, or `owners` in the charter; default nobody) | Instruction or pattern for me or everyone: `interpret-rule` writes a short rule and its scope, it is stored, the agent says "Understood, NAME: rule" in chat |
-| Another agent | Ignored, not even classified |
+| Another agent | Ignored, not even classified, except a teammate's answer (below) |
 | Anyone else, and the server console unless named as an owner | Never a rule. An instruction or question for the agent reaches the operator as a note marked "not an owner": help if it fits the goals and the owners' rules |
+
+A teammate's line is heard as an answer (unit-tested with fakes, not yet seen live) when it begins with this agent's
+name, or comes within 3 minutes of this agent's own open board request or chat question and does not address someone
+else. It is put into the prompt as data with its map places and the request's id, ends a running `wait_until` (no other
+tool), and needs no reply. At most 3 such lines, newest first, gone after 5 minutes. A second line of the same teammate
+counts only after 5 minutes or after this agent asks again, so two agents cannot keep a conversation going.
 
 An owner line is offered to the operator (question, order, remark, "stop"), whatever else is pending, with these norms:
 

@@ -204,7 +204,7 @@ test('speaker trust: with no owners given nobody can make a rule; the server con
 test('speaker trust: another agent is never a rule or a request, and costs no reflex call', async () => {
   const r = await hear('Bob', 'Ada please mine coal', { owners: ['Bob'], agents: ['Bob'] });
   assert.equal(r.book.all().length, 0);
-  assert.equal(r.note, undefined);
+  assert.match(r.note!, /a teammate, quoted/); // it begins with my name: heard as data, nothing more
   assert.equal(r.seen.length, 0);
 });
 
