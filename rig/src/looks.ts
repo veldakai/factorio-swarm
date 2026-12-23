@@ -349,8 +349,15 @@ export class Looks {
   }
 
   /** Motor: sets an assembling machine's recipe through its window and the recipe picker. */
-  setRecipe(machine: { name: string; position: Pos }, recipe: string) {
-    return recipes.setRecipe(this.p, machine, recipe);
+  async setRecipe(machine: { name: string; position: Pos }, recipe: string) {
+    const r = await recipes.setRecipe(this.p, machine, recipe);
+    // Remembered for the team's layout (agent/src/details.ts): a machine destroyed later is rebuilt with it.
+    if (r.ok) {
+      const position = r.position ?? machine.position;
+      const now = await this.clock().catch(() => undefined);
+      if (now) this.memory.remember('recipe', posKey(position), { name: machine.name, position, recipe }, now);
+    }
+    return r;
   }
 
   /** Motor: puts science packs into a lab in reach and reads the lab. */

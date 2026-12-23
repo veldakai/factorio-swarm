@@ -129,7 +129,7 @@ async function pickerNow(p: Player, ms: number, field = false): Promise<Picker |
  * size and whatever the dialog's height.
  */
 async function setRecipeOnScreen(p: Player, machine: { name: string; position: Pos }, recipe: string):
-  Promise<Result<{ recipe: string; changed: boolean; layout: 'widget' }>> {
+  Promise<Result<{ recipe: string; changed: boolean; layout: 'widget'; position?: Pos }>> {
   const info = await query(p.bridge, INFO, { player: p.name, entity: machine.name, recipe, text: shownName(recipe), shown: SHOWN_NAMES });
   if (!info.known) return { ok: false, reason: 'unknown recipe' };
   if (!info.enabled) return { ok: false, reason: 'recipe not researched' };
@@ -144,7 +144,7 @@ async function setRecipeOnScreen(p: Player, machine: { name: string; position: P
       const o = await p.openEntity(machine);
       if (!o.ok) return o;
       if (o.opened.type !== 'assembling-machine') return { ok: false, reason: `${machine.name} has no recipe to set` };
-      if (o.opened.recipe === recipe) return { ok: true, recipe, changed: false, layout: 'widget' };
+      if (o.opened.recipe === recipe) return { ok: true, recipe, changed: false, layout: 'widget', position: o.opened.position };
       if (o.opened.recipe !== null) { // the picker opens by itself only on a machine without a recipe
         const t = await readTree(p.bridge, p.window.pxPerPt);
         const b = t && recipeButton(t);
@@ -168,7 +168,7 @@ async function setRecipeOnScreen(p: Player, machine: { name: string; position: P
       let r = await p.until(async () => (await p.opened())?.recipe ?? null, (x) => x === recipe, 1200, 100);
       const confirm = r.held ? null : (await pickerNow(p, 300))?.confirm; // with quality researched the cell is only selected
       if (confirm) { await p.click(centre(confirm)); r = await p.until(async () => (await p.opened())?.recipe ?? null, (x) => x === recipe, 1200, 100); }
-      if (r.held) return { ok: true, recipe, changed: true, layout: 'widget' };
+      if (r.held) return { ok: true, recipe, changed: true, layout: 'widget', position: o.opened.position };
       last = r.value;
     }
     return { ok: false, reason: 'recipe was not set (the picker search found no match)', recipe: last };
@@ -187,7 +187,7 @@ async function setRecipeOnScreen(p: Player, machine: { name: string; position: P
  * machine. Leaves no window open.
  */
 export async function setRecipe(p: Player, machine: { name: string; position: Pos }, recipe: string):
-  Promise<Result<{ recipe: string; changed: boolean; shift?: number; layout: 'widget' | 'table'; fallback?: string }>> {
+  Promise<Result<{ recipe: string; changed: boolean; shift?: number; layout: 'widget' | 'table'; fallback?: string; position?: Pos }>> {
   // Every control is found on screen with the bridge's gui op; the measured layout is the fallback without it, or when the
   // screen does not show what layout.ts looks for. A fallback is counted (layout.noteFallback) and named in the result.
   let fallback: string;
@@ -202,7 +202,7 @@ export async function setRecipe(p: Player, machine: { name: string; position: Po
 }
 
 /** setRecipe by the measured picker layout (PICKER_LAYOUTS), for a bridge without the gui op. */
-async function setRecipeByTable(p: Player, machine: { name: string; position: Pos }, recipe: string): Promise<Result<{ recipe: string; changed: boolean; shift?: number }>> {
+async function setRecipeByTable(p: Player, machine: { name: string; position: Pos }, recipe: string): Promise<Result<{ recipe: string; changed: boolean; shift?: number; position?: Pos }>> {
   const key = `${p.window.w}x${p.window.h}@${(await p.self()).scale}`;
   const l = PICKER_LAYOUTS[key];
   const info = await query(p.bridge, INFO, { player: p.name, entity: machine.name, recipe, text: shownName(recipe), shown: SHOWN_NAMES });
@@ -225,7 +225,7 @@ async function setRecipeByTable(p: Player, machine: { name: string; position: Po
       const o = await p.openEntity(machine);
       if (!o.ok) return o;
       if (o.opened.type !== 'assembling-machine') return { ok: false, reason: `${machine.name} has no recipe to set` };
-      if (o.opened.recipe === recipe) return { ok: true, recipe, changed: false };
+      if (o.opened.recipe === recipe) return { ok: true, recipe, changed: false, position: o.opened.position };
       let recipeNow = o.opened.recipe;
       let searched = false;
       for (const k of cellOrder(info.rank, info.matches)) {
@@ -239,7 +239,7 @@ async function setRecipeByTable(p: Player, machine: { name: string; position: Po
         await p.click(cellPoint(l, k, dy + extra));
         if (info.quality) { await sleep(250); await p.click({ x: l.confirm.x, y: l.search.y + dy + l.confirm.y }); }
         const r = await p.until(async () => (await p.opened())?.recipe ?? null, (x) => x === recipe, 1200, 100);
-        if (r.held) { learned.set(sig, dy); return { ok: true, recipe, changed: true, shift: dy }; }
+        if (r.held) { learned.set(sig, dy); return { ok: true, recipe, changed: true, shift: dy, position: o.opened.position }; }
         last = r.value;
         // Nothing changed: the magnifier or the cell was missed at this shift, try the next shift. Another recipe came
         // out: the search worked and this was the wrong result, so the picker is closed: open it again for the next cell.

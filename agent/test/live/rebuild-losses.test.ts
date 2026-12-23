@@ -36,7 +36,7 @@ test('destroyed and rebuilt: direction, underground ends and recipe as before, a
   const o = { x: Math.floor(home.x), y: Math.floor(home.y) };
   const area = `{{${o.x - 20}, ${o.y - 20}}, {${o.x + 20}, ${o.y + 20}}}`;
   await truth(`local s = P.surface
-    P.force.chart(s, ${area}) P.force.technologies['automation'].researched = true
+    P.force.chart(s, ${area}) P.force.technologies['automation'].researched = true P.force.technologies['electronics'].researched = true
     for _, e in ipairs(s.find_entities_filtered{area = ${area}}) do if e.type ~= 'character' then e.destroy() end end
     local tiles = {} for x = ${o.x - 20}, ${o.x + 20} do for y = ${o.y - 20}, ${o.y + 20} do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(tiles)
     P.insert{name = 'transport-belt', count = 8} P.insert{name = 'underground-belt', count = 4} P.insert{name = 'inserter', count = 4} P.insert{name = 'assembling-machine-1', count = 2}
@@ -51,6 +51,13 @@ test('destroyed and rebuilt: direction, underground ends and recipe as before, a
   const built = await buildPlan(hands, { entities: PLAN, anchor: o });
   assert.ok(built.ok, JSON.stringify(built));
   assert.deepEqual(await state(), wanted);
+  // the recipe is changed by hand: the new one is what comes back
+  const at = { x: o.x + 6.5, y: o.y + 2.5 };
+  await p.walkTo({ x: at.x, y: at.y + 4 });
+  const set = await looks.setRecipe({ name: 'assembling-machine-1', position: at }, 'copper-cable');
+  assert.ok(set.ok, JSON.stringify(set));
+  const changed = wanted.map((w) => w.replace(/,iron-gear-wheel$/, ',copper-cable'));
+  assert.deepEqual(await state(), changed.slice().sort());
 
   let ahead = 0;
   const board = new Board(dir, { now: () => Date.now() + ahead });
@@ -65,11 +72,16 @@ test('destroyed and rebuilt: direction, underground ends and recipe as before, a
   assert.equal(open.length, PLAN.length, JSON.stringify(open));
 
   ahead += QUIET_MS;
+  // somebody puts the last belt back facing another way: it stays so and its loss is done
+  await truth(`P.surface.create_entity{name = 'transport-belt', position = {${o.x + 3.5}, ${o.y + 8.5}}, direction = defines.direction.east, force = P.force} return true`);
+  await settle();
+  const last = `transport-belt@${o.x + 3.5},${o.y + 8.5},`;
+  const after = changed.map((w) => (w.startsWith(last) ? `${last}${DIR_NUM.east}` : w)).sort();
   const r = await rebuildTool(board, p.name).run(hands, { x: o.x + 5, y: o.y + 5, radius: 12 });
   t.diagnostic(JSON.stringify(r));
   assert.ok(r.ok, JSON.stringify(r));
   await settle();
-  assert.deepEqual(await state(), wanted);
+  assert.deepEqual(await state(), after);
   assert.deepEqual(await board.losses(p.name, (b) => b.list.filter((l) => !l.done)), []);
 
   // working: an item put on the first belt comes out past the corner and the underground pair

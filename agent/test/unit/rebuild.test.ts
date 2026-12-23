@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { LossRead, Lost } from '../../../rig/src/losses.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
-import { Details, factsOf, merge } from '../../src/details.ts';
+import { Details, factsOf, MAX_DETAILS, merge, WRITE_EVERY_MS } from '../../src/details.ts';
 import { lossTracker, planOf, QUIET_MS, rebuildText } from '../../src/losses.ts';
 import { rebuildTool } from '../../src/rebuild.ts';
 
@@ -85,5 +85,44 @@ test('a later look adds to what is known, another thing on the tile replaces it,
   assert.deepEqual([1, 2, 3].map((n) => !!get('inserter', { x: n, y: 0 })), [false, true, true]);
   await d.add([], 2); // a tick from the future is another game's
   assert.equal(d.lookup()('inserter', { x: 3, y: 0 }), undefined);
+  s.end();
+});
+
+test('a recipe set by hand is kept, the newest one wins, and a later look beats it', async () => {
+  const s = setup();
+  const m = builder();
+  const at = { x: 4.5, y: 0.5 }, machine = { name: 'assembling-machine-1', position: at };
+  const recipe = (store: Details) => store.lookup()(machine.name, at)?.recipe;
+  m.remember('recipe', '4.5,0.5', { ...machine, recipe: 'copper-cable' }, { tick: 20, wall: 0 });
+  // a teammate's look around, later but showing no recipe, is in the store first
+  const d = new Details(s.dir);
+  await new Details(s.dir).add([{ name: machine.name, ...at, recipe: 'iron-gear-wheel', tick: 10 }], 100);
+  await new Details(s.dir).add([{ name: machine.name, ...at, direction: 0, tick: 30 }], 100);
+  await d.add(factsOf(m), 100);
+  assert.equal(recipe(d), 'copper-cable');
+  m.remember('at', 'x', { ...machine, recipe: 'pipe' }, { tick: 40, wall: 0 });
+  await new Details(s.dir).add(factsOf(m), 100);
+  assert.equal(recipe(new Details(s.dir)), 'pipe');
+  s.end();
+});
+
+test('the store is written at most every ten seconds, what waits is seen at once, and a full one stays under 100 KB', async () => {
+  const s = setup();
+  let t = 0;
+  const d = new Details(s.dir, MAX_DETAILS, () => t);
+  const fact = (n: number) => ({ name: 'assembling-machine-1', x: -1000.5 - n, y: -1000.5, direction: 12, recipe: 'electronic-circuit', tick: 10_000_000 + n });
+  await d.add([fact(0)], 20_000_000);
+  t = WRITE_EVERY_MS - 1;
+  await d.add([fact(1)], 20_000_000);
+  const onDisk = () => !!new Details(s.dir).lookup()(fact(1).name, fact(1));
+  assert.equal(onDisk(), false);
+  assert.ok(d.lookup()(fact(1).name, fact(1)));
+  t = WRITE_EVERY_MS;
+  await d.add([], 20_000_000);
+  assert.equal(onDisk(), true);
+  t = 2 * WRITE_EVERY_MS;
+  await d.add(Array.from({ length: MAX_DETAILS }, (_, n) => fact(n)), 20_000_000);
+  const size = fs.statSync(path.join(s.dir, 'layout.json')).size;
+  assert.ok(size < 100_000, `${size}`);
   s.end();
 });

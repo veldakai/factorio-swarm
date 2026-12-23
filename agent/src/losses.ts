@@ -342,7 +342,9 @@ export function lossTracker(o: LossTrackerOptions) {
       const r = await o.read(places);
       position = r.position;
       kind = 'board';
-      if (o.memory.version !== harvested) { const v = o.memory.version; await details.add(factsOf(o.memory), r.tick); harvested = v; }
+      const v = o.memory.version;
+      await details.add(v !== harvested ? factsOf(o.memory) : [], r.tick); // also writes what waited
+      harvested = v;
       if (places.length || r.lost.length || r.hot.length) await o.board.losses(o.agent, (book) => {
         noteLosses(book, r, o.memory, asked, details.lookup());
         for (const l of book.list) if (l.lone && !l.done && !l.told) { l.told = true; unnamed.push(l); }

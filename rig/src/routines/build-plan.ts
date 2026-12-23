@@ -42,6 +42,8 @@ export type PlanOptions = {
   /** false: refuse a plan with a belt that would feed a standing belt by accident (see planFeeds); true: allow it. Both name the
    *  standing belts that run into the plan. Absent (the routines that lay their own joins): not looked at. */
   join?: boolean;
+  /** What stands already under its name is not turned: somebody placed it that way (rebuild_losses). */
+  noTurn?: boolean;
   /** Build what can be built although some entries cannot. */
   partial?: boolean;
   /** Times one entry is tried before it counts as failed (route_belt, route_pipe). Default 1. */
@@ -425,8 +427,9 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
         const why = s.type !== 'assembling-machine' ? 'has no recipe to set' : !s.recipe.known ? `unknown recipe ${i.recipe}` : !s.recipe.enabled ? `recipe ${i.recipe} is not researched` : !s.recipe.can ? `cannot make ${i.recipe}` : null;
         if (why) { problem(i, why); continue; }
       }
+      if (o.noTurn && s.there) i.turns = false;
       const wrong = s.there ? mismatch(i, s.there) : null;
-      if (s.there && !wrong) already.push(standing(i, s.there));
+      if (s.there && (!wrong || (o.noTurn && wrong === 'turn'))) already.push(standing(i, s.there));
       else if (wrong === 'end') problem(i, `an underground belt stands there as the ${s.there!.end} facing ${dirOf(s.there!.direction)}: pick it up first`);
       else if (wrong === 'recipe') problem(i, `stands there but makes ${s.there!.recipe}, not ${i.recipe}: change it with set_recipe if it is yours to change`);
       else todo.push(i);

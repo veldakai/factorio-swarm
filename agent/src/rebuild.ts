@@ -56,7 +56,7 @@ export function rebuildTool(board: Board, agent: string): Tool {
       }
       for (const end = Date.now() + CRAFT_WAIT_MS; crafting && Date.now() < end && !ctx?.signal.aborted && (await h.self()).crafting.length;) await sleep(1000);
 
-      const r = await buildPlan(planHands(h), { entities: entries, partial: true, ...(ctx ? { signal: ctx.signal } : {}) });
+      const r = await buildPlan(planHands(h), { entities: entries, partial: true, noTurn: true, ...(ctx ? { signal: ctx.signal } : {}) });
       const stands = new Set([...r.placed, ...r.already, ...r.rotated].map((s) => s.index));
       const done = plan.of.filter((_, k) => stands.has(k));
       await board.losses(agent, (book) => {

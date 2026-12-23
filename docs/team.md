@@ -211,9 +211,9 @@ Working: a small line destroyed by RCON came back as it stood (live, peaceful). 
 | Take off | `board_list` shows the list; its `drop` (x, y, radius 1 to 30, reason; at most 30 in one call) takes entries off. |
 | Leave the list | The thing, or another building on its tile, is seen on an agent's screen (its own, a teammate's or a human's work), or the team took it down. |
 | Wait | A group (losses within 8 tiles of each other) is left until 45 s after its last loss, attack alert or biter seen within 24 tiles. |
-| Remember | What an agent builds or looks at (direction, recipe, underground end) is kept for the team in `runtime/games/SERVER/layout.json`: 3000 things, oldest out first. Filters and chest contents are not kept. |
+| Remember | What an agent builds or looks at (direction, recipe, underground end) is kept for the team in `runtime/games/SERVER/layout.json`: 2500 things (under 100 KB), oldest out first, written at most every 10 s by each agent. A recipe set with `set_recipe` is remembered too. Filters and chest contents are not kept. |
 | Job | One agent gets the nearest group as a model turn before its goal, as counts and a place: "destroyed 14 transport-belt, 1 assembling-machine-1 (iron-gear-wheel) round 13, 160". Lines and uncovered turrets come first, covered turrets last. |
-| Rebuild | `rebuild_losses` (x, y, radius) builds them back in one `build_plan`, crafts what the bag lacks, marks them done, and names what is missing or unknown. It refuses while the place is under attack. |
+| Rebuild | `rebuild_losses` (x, y, radius) builds them back in one `build_plan`, crafts what the bag lacks, leaves what stands as it faces, marks them done, and names what is missing or unknown. It refuses while the place is under attack. |
 | Belt directions | From the team's memory; else from the belts that stand (seen now or remembered) where one answer fits. Otherwise the job says the direction is unknown and which belts stand beside it. |
 | Limits | 3 turns for a group, a 10 min rest, 3 more, then dropped. Walls, poles, pipes and belts with nothing else of the base within 24 tiles get 1 turn, then a board message to `lead`. A silent holder (3 min) loses its group. Two groups joined by a new loss go to one holder. Entries last 1 h. |
 
