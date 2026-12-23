@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { ClaudeCliModel, askJson, type CliOptions } from '../../src/claude-cli.ts';
 import { claudeFor } from '../../src/billing.ts';
 import { Budget } from '../../src/budget.ts';
+import { parseRunArgs } from '../../src/args.ts';
 import { ModelError, toolUses, type Message } from '../../src/model.ts';
-import { ClaudeLogin, judgeStatus, stripAccount } from '../../../rig/src/claude-login.ts';
+import { ClaudeLogin, DEFAULT_BILLING, judgeStatus, stripAccount } from '../../../rig/src/claude-login.ts';
 import { PlanLimit, judgeLimit, noteLimit, planLine } from '../../../rig/src/plan-limit.ts';
 
 const FAKE = fileURLToPath(new URL('./fake-claude.ts', import.meta.url));
@@ -215,7 +216,12 @@ test('over the limit no call is made and the loop\'s budget check says until whe
   assert.equal(p.paceMs(1000), 5000, 'the time since the last answer and the length of that answer, once more');
 });
 
-test('billing: the subscription by default choice of the caller, API credits only when asked, never mixed', (t) => {
+test('billing: the options of an agent run, and one choice for all models of the run', (t) => {
+  const run = (...more: string[]) => parseRunArgs(['a1', '--goal', 'x', ...more]);
+  assert.equal(run().billing, undefined, 'absent: runAgentCommand takes the subscription');
+  assert.equal(DEFAULT_BILLING, 'subscription');
+  assert.deepEqual([run('--billing', 'api').billing, run('--max-share', '80').maxShare], ['api', 80]);
+  assert.throws(() => run('--billing', 'x'), /--billing must be/);
   const s = setup(t, {});
   const c = claudeFor({ agent: 'x', billing: 'subscription', maxShare: 50, model: 'claude-haiku-5-5', runtime: s.dir, stay: true, planner: true, login: s.login, limit: s.limit });
   assert.equal(c.hold, s.limit.hold);
