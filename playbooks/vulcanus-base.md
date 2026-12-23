@@ -16,7 +16,7 @@ applies: starter-base-60, builder
 
 ## Hand work: rocks, ash trees, calcite
 - `gather` collects them in bulk: resource "calcite", "rock" (volcanic rocks: tungsten ore, iron and copper ore, stone) or "ash-tree" (2 carbon each). Call it again until the bag has the carbon and ore of the table below.
-- Rocks and ash trees are found on the screen only. When it finds none: walk on, `look_around` for names with rock or tree, then `mine` each by its name and position, or `gather` again there.
+- It finds rocks and ash trees on the screen and on the charted map. When it finds none: walk on 100 tiles over free land, which charts more, then `gather` again there.
 - Never `mine` an ashland-lichen-tree-flaming: it leaves a fire that spreads and kills. `gather` leaves them out. When something burns near you, walk away from it first.
 - Gather before you build, away from demolisher areas (`gather` does not know them: start it well inside free land); rocks inside the place of a group are mined by `base_layout` itself.
 

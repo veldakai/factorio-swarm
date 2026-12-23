@@ -450,6 +450,8 @@ test('no trees in view: the refusal names the next step', async () => {
 const ROCK = { name: 'big-volcanic-rock', time: 2, gives: ['stone', 'iron-ore', 'tungsten-ore'], here: true };
 const HUGE = { ...ROCK, name: 'huge-volcanic-rock', time: 3 };
 const ASH = { name: 'ashland-lichen-tree', time: 0.5, gives: ['carbon'], here: true };
+/** A rock of another planet, in the prototypes all the same. */
+const FAR_ROCK = { name: 'huge-rock', time: 9, gives: ['stone', 'coal'], here: false };
 const WOOD = { name: 'tree-01', time: 0.55, gives: ['wood'], here: false };
 function vulcanus(o: { things?: (P & { name: string })[]; map?: P[]; mine?: (n: number) => any; crafted?: boolean }) {
   const st = { pos: { x: 0, y: 0 }, inv: { 'iron-ore': 7 } as Record<string, number>, mined: [] as string[], walks: [] as P[], wants: [] as number[], asked: [] as any[], ms: 0, luas: [] as string[] };
@@ -459,7 +461,7 @@ function vulcanus(o: { things?: (P & { name: string })[]; map?: P[]; mine?: (n: 
     self: async () => ({ name: 'mira', position: st.pos, opened: 'none' }),
     call: async (req: { code: string }) => {
       st.luas.push(req.code);
-      const kinds = !req.code.includes('mineable_properties') ? [] : req.code.includes('"word":"rock"') ? [ROCK, HUGE] : req.code.includes('"gives":"carbon"') ? [ASH] : [WOOD];
+      const kinds = !req.code.includes('mineable_properties') ? [] : req.code.includes('"word":"rock"') ? [ROCK, HUGE, FAR_ROCK] : req.code.includes('"gives":"carbon"') ? [ASH] : [WOOD];
       return { ok: true, result: JSON.stringify(req.code.includes('mineable_properties') ? { surface: 'vulcanus', kinds } : req.code.includes('is_chunk_charted') ? (o.map ?? []).filter((p) => things.some((t) => t.x === p.x && t.y === p.y)).map((p) => ({ n: 1, ...p })) : { ok: true }) };
     },
     walkTo: async (p: P) => { st.walks.push(p); st.pos = p; st.ms += 1000; return { ok: true, position: p }; },
@@ -509,6 +511,15 @@ test('rock: count is the number of rocks, big and huge, and the result names the
   assert.deepEqual([r.gathered, r.gained], [2, { stone: 10, 'iron-ore': 12, 'tungsten-ore': 6 }]); // not the 7 ore from before, not the gears crafted meanwhile
   assert.deepEqual(w.st.mined, [ROCK.name, HUGE.name]);
   assert.deepEqual(w.st.wants, [Infinity, Infinity], 'held until the rock is gone');
+});
+
+test('rock: the rocks of another planet do not count, neither what they give for the room in the bag nor their name on the screen', async () => {
+  const w = vulcanus({ things: [{ x: 3, y: 0, name: ROCK.name }] });
+  const r = await gather(w.hands, { resource: 'rock', count: 1, maxSeconds: 60, now: () => w.st.ms });
+  assert.ok(r.ok, JSON.stringify(r));
+  const room = w.st.luas.filter((l) => l.includes('can_insert'));
+  assert.ok(room.length > 0 && room.every((l) => l.includes('tungsten-ore') && !l.includes('coal')), JSON.stringify(room));
+  assert.ok(w.st.asked.every((q) => !q.names.includes(FAR_ROCK.name)), JSON.stringify(w.st.asked));
 });
 
 test('rock: the time follows the mining times of the game: exactly what fits is accepted, one more is refused', async () => {

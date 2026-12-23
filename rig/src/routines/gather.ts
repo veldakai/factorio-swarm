@@ -155,7 +155,8 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
       const seen = JSON.parse(r.result) as { surface: string; kinds: Kind[] };
       kinds = Array.isArray(seen.kinds) ? seen.kinds : []; // an empty Lua table arrives as {}
       if (!kinds.some((k) => k.here)) return fail(noneGrow(o.resource, seen.surface));
-      if (pieces) items = [...new Set(kinds.flatMap((k) => k.gives))];
+      // Of rocks and ash trees only what grows here: else a bag without room for the coal of another planet's rocks counts as full.
+      if (pieces) { kinds = kinds.filter((k) => k.here); items = [...new Set(kinds.flatMap((k) => k.gives))]; }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       return NO_BODY.test(msg) ? fail('no character') : fail(`could not read which ${loose.many} there are: ${msg}`);
