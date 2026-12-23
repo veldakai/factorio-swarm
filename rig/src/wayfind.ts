@@ -114,12 +114,22 @@ export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: n
     }
     loaded[id] = 1;
   };
-  const si = Math.floor(from.x) - x0, sj = Math.floor(from.y) - y0, start = sj * w + si;
-  // A cell may be judged once its own block and its neighbours' blocks are read.
+    // A cell may be judged once its own block and its neighbours' blocks are read.
   const around = async (i: number, j: number) => {
     for (const [a, b] of [[i - 2, j - 2], [i + 2, j - 2], [i - 2, j + 2], [i + 2, j + 2]]) if (a >= 0 && b >= 0 && a < w && b < h) await load(a, b);
   };
   const beside = (k: number) => cells[k - 1] === SOLID || cells[k + 1] === SOLID || cells[k - w] === SOLID || cells[k + w] === SOLID;
+  // A character touching a wall may stand in a tile counted as blocked: start on the open tile nearest it,
+  // or the search would leave through the wall.
+  let si = Math.floor(from.x) - x0, sj = Math.floor(from.y) - y0;
+  await around(si, sj);
+  if (cells[sj * w + si] === SOLID) {
+    const off = [-1, 0, 1].flatMap((dj) => [-1, 0, 1].map((di) => ({ i: si + di, j: sj + dj })))
+      .filter((c) => cells[c.j * w + c.i] !== SOLID)
+      .sort((a, b) => Math.hypot(x0 + a.i + 0.5 - from.x, y0 + a.j + 0.5 - from.y) - Math.hypot(x0 + b.i + 0.5 - from.x, y0 + b.j + 0.5 - from.y));
+    if (off[0]) ({ i: si, j: sj } = off[0]);
+  }
+  const start = sj * w + si;
   const g = new Float32Array(w * h).fill(Infinity), prev = new Int32Array(w * h).fill(-1), done = new Uint8Array(w * h);
   const heap: [number, number][] = [];
   const push = (f: number, k: number) => {

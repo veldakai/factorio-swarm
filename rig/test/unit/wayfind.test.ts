@@ -70,6 +70,13 @@ test('a target walled in is not a walled-in start', async () => {
   assert.ok(!way.ok && !way.closed);
 });
 
+test('a start touching a wall, inside its tile, does not leave through the wall', async () => {
+  const wall: Rect[] = [[-4, -30, -4, 30]];
+  const way = await findWay(map(wall), { x: -3.008, y: 0 }, { x: -60, y: 0 }, 1);
+  assert.ok(way.ok);
+  dry({ x: -2.5, y: 0.5 }, way.points, wall);
+});
+
 test('a gap one tile wide, as underground pipes leave, is a way through', async () => {
   const wall: Rect[] = [[20, -300, 20, -1], [20, 1, 20, 300]];
   const way = await findWay(map(wall), { x: 0.5, y: 0.5 }, { x: 40, y: 0.5 }, 1);

@@ -440,6 +440,15 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
     tiles). A target inside a margin but free by the real boxes, or the nearest such spot
     within the tolerance or 1.5 tiles, is walked to, and the result carries `offTarget`, the
     distance from the asked target. `no path ... near the target` stays for a target walled in.
+    When the near planner finds nothing, or the walk stays stuck, `walkTo` searches the known
+    map in 1 tile cells for the long way round (`rig/src/wayfind.ts`: water and building
+    footprints of charted land, uncharted land counted as probably open, up to 640 x 640
+    tiles, a farther target in stages) and walks it in legs of at most 32 tiles, searching again
+    from where a leg failed (3 times). A really walled-in start gets `walled in, no path: the
+    ring round you is NAME from X,Y to X,Y; water on the west`. Measured (2.1.25, background
+    client, live check): reads of one 64 x 64 block median 1.6 ms, max 6.4 ms round trip, all 100
+    blocks of 640 x 640 tiles 190 ms; a walk out of a pocket of walls 60 x 44 tiles open away
+    from the target arrived in 22 s; a closed ring was named in 1.9 s.
     The game cuts a shore diagonally across a water tile, so a character may stand up to a
     tile inside a water square of the planner's model (measured on 2.1.25); such a start steps
     out over water squares within 1.2 tiles instead of being called enclosed. A target across

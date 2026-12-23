@@ -706,7 +706,7 @@ export class Player {
    * The long way, for when the near planner finds nothing: way points over the known map (wayfind.ts), walked
    * leg by leg, searched again from where a leg failed. `failed` is the answer when the map knows no way either;
    * a walled-in start is told what closes the ring. A call with the default time limit or more gets the time the
-   * way needs, up to 3 minutes.
+   * way needs, up to 110 s (under the agents' 120 s tool deadline).
    */
   private async walkRound(target: Pos, tolerance: number, timeLeft: number, failed: WalkFail): Promise<Result<{ position: Pos; offTarget?: number }>> {
     const start = Date.now(), blocks = new Map<string, Promise<string>>(), read = readBlock(this.bridge, this.name);
@@ -724,7 +724,7 @@ export class Player {
         if (!way.ok) {
           if (!way.closed || !way.ring.length) return last;
           const ring = describeRing(at, way.ring, await readNames(this.bridge, this.name, way.ring));
-          return { ...last, reason: `no path: walled in here, the ring round you is ${ring}` };
+          return { ...last, reason: `walled in, no path: the ring round you is ${ring}` };
         }
       } catch (e) {
         if (e instanceof Cancelled) throw e;
@@ -732,7 +732,7 @@ export class Player {
       }
       if (!way.points.length) return last;
       const length = way.points.reduce((s, p, i) => s + dist(i ? way.points[i - 1] : at, p), 0);
-      if (search === 0 && timeLeft > 50000) budget = Math.max(timeLeft, Math.min(180000, length * 250));
+      if (search === 0 && timeLeft > 50000) budget = Math.max(timeLeft, Math.min(110000, length * 250));
       const from = at;
       for (const [i, w] of way.points.entries()) {
         const left = budget - (Date.now() - start);
