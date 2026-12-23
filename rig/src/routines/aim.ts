@@ -27,6 +27,27 @@ export async function aimAt(h: AimHands, target: Pos): Promise<void> {
   await h.moveMouse(at);
 }
 
+/** Aims for the shoot key: beside the body, or towards `at` when that is out of the near reach. Returns what was aimed at; pass it as
+ *  `was` while the key stays down, so that the mouse moves only when the aim changes. */
+export async function aimShot(h: AimHands, from: Pos | undefined, at: Pos | undefined, was?: string): Promise<string> {
+  const far = at && from && Math.hypot(at.x - from.x, at.y - from.y) > NEAR_REACH ? at : undefined;
+  const tenth = (n: number) => Math.round(n * 10) / 10;
+  const key = far ? `${tenth(far.x - from!.x)},${tenth(far.y - from!.y)}` : '';
+  if (key !== was) await (far ? aimAt(h, far) : aimNear(h));
+  return key;
+}
+
+/** The guns' ranges in tiles (prototypes); another gun counts as a pistol. */
+const RANGE: Record<string, number> = { pistol: 15, 'submachine-gun': 18 };
+
+/** The enemy to aim at: the nearest one that comes at the body, if the gun reaches it; else the furthest spawner or worm it reaches. */
+export function aimTarget(c: { gun: string | null; enemies: { kind: string; distance: number; nearest: Pos }[] }): Pos | undefined {
+  const reach = c.enemies.filter((e) => e.distance <= (RANGE[c.gun ?? ''] ?? RANGE.pistol!));
+  const still = (e: { kind: string }) => e.kind === 'turret' || e.kind === 'unit-spawner';
+  const near = (a: { distance: number }, b: { distance: number }) => a.distance - b.distance;
+  return (reach.filter((e) => !still(e)).sort(near)[0] ?? reach.sort(near).at(-1))?.nearest;
+}
+
 export async function aimNear(h: AimHands): Promise<void> {
   const v = await h.view(), at = h.toScreen({ x: v.position.x + 1, y: v.position.y }, v);
   await h.moveMouse({ x: at.x + 2, y: at.y + 1 }); // a client that has just joined ignores the first move

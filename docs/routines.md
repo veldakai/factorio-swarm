@@ -623,7 +623,7 @@ in the live case.
 
 | Rule | Why |
 | --- | --- |
-| The mouse rests beside the body while shooting | The shoot key fires at the enemy nearest to the mouse. When that is a worm or spawner out of gun range, the gun stays silent, even under biters |
+| The mouse rests beside the body for an enemy within 9 tiles and goes toward a further one, as in `fight`. First the nearest enemy that comes at the body; with none in gun range, the furthest spawner or worm in range | The shoot key only picks enemies about 10 tiles round the mouse. When the nearest of those is out of gun range, the gun stays silent, even under biters |
 | It builds and loads only from 25.6 tiles or more from every worm | A small worm reaches 25; a turret is put down from at most 8.5 tiles |
 | It does not stand in acid | A puddle takes about 20 health a second and outlasts the worm |
 

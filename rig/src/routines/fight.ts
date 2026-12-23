@@ -7,7 +7,7 @@ import type { Pos } from '../senses.ts';
 import { inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
 import { readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
 import { closeCount, crowdLimit, giveUpBelow, isWorm, moves, noteSeen, noteWorms, pickRefuge, retreatBelow, spot, strength, without, type FellBack, type Refuge } from '../refuge.ts';
-import { aimAt, aimNear, NEAR_REACH, type AimHands } from './aim.ts';
+import { aimShot, type AimHands } from './aim.ts';
 
 export const FIGHT = { name: 'fight', version: 2 };
 export const MAX_FIGHT_SECONDS = 150;
@@ -114,11 +114,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   let aimed: string | undefined;
   /** `at`: the enemy to shoot; the mouse follows it. */
   const hold = async (down: boolean, at?: Pos) => {
-    if (down) {
-      const far = at && last && dist(at, last.position) > NEAR_REACH ? at : undefined;
-      const key = far ? `${round(far.x - last!.position.x)},${round(far.y - last!.position.y)}` : '';
-      if (!held || key !== aimed) { await (far ? aimAt(h, far) : aimNear(h)); aimed = key; }
-    }
+    if (down) aimed = await aimShot(h, last?.position, at, held ? aimed : undefined);
     if (down === held) return;
     held = true; // until the release has gone through
     await h.key(SHOOT_KEY, down);

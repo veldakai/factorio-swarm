@@ -37,6 +37,11 @@ test('clear_nest: 2 spawners and 3 small worms', when('small'), async () => {
   assert.ok(health > 0);
   assert.ok(r.turrets_back >= 4, `turrets back ${r.turrets_back}`);
 });
+test('clear_nest: 2 spawners and 2 small worms', when('two'), async () => {
+  const { r, nestsLeft } = await run(2, 2);
+  assert.equal(r.cleared, true, r.reason);
+  assert.equal(nestsLeft, 0);
+});
 test('clear_nest: too few parts, nothing is done', when('few'), async () => {
   const { r, nestsLeft } = await run(2, 3, { turrets: 2, ammo: 20 });
   assert.equal(r.cleared, false);

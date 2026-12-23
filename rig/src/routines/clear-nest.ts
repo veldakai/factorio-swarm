@@ -6,7 +6,7 @@ import { readCombat, MAX_HALF, type Combat } from '../combat.ts';
 import { noteSeen, spot as turretKey } from '../refuge.ts';
 import { query, type Entity, type Pos } from '../senses.ts';
 import { LINK_TILES } from '../threats.ts';
-import { aimNear } from './aim.ts';
+import { aimShot, aimTarget } from './aim.ts';
 import { unarmed, SHOOT_KEY, type FightHands } from './fight.ts';
 import { noteWorms } from '../refuge.ts';
 
@@ -249,9 +249,12 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
   let back = 0, lost = 0, held = false, cleared = false, reason = '', last: Combat | undefined, s: Screen | undefined;
   let alive: Combat | undefined, seenTurrets: Pos[] = [], lures = 0, hops = 0, shifts = 0, noRoom = false;
   const empty = new Set<string>(); // own turrets last seen without ammunition
+  let aimed: string | undefined;
+  /** The mouse follows the enemy to shoot; called again at each look while the key is down. */
+  const aim = async () => { aimed = await aimShot(h, last?.position, last && aimTarget(last), held ? aimed : undefined); };
   const hold = async (down: boolean) => {
     if (down === held) return;
-    if (down) await aimNear(h);
+    if (down) await aim();
     held = true;
     await h.key(SHOOT_KEY, down);
     held = down;
@@ -285,6 +288,7 @@ export async function clearNest(h: NestHands, o: ClearOptions): Promise<ClearRes
     brought -= fetched;
     lost += gone.length - fetched;
     mine = mine.filter((t) => !gone.includes(t));
+    if (held) await aim();
     return c;
   };
   const note = (what: string) => o.note?.(`${what} me=${last && [Math.round(last.position.x - o.target.x), Math.round(last.position.y - o.target.y)]} hp=${last?.health && Math.round(last.health)} mine=${mine.length} nests=${nests.map((n) => `${n.worm ? 'w' : 's'}${Math.round(n.x - o.target.x)},${Math.round(n.y - o.target.y)}`).join(' ')}`);
