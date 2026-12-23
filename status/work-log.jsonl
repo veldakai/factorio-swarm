@@ -1053,3 +1053,5 @@
 {"at":"2026-12-23T06:33:16.024Z","item":"attack-flood","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"board CPU and message flood under attack"}
 {"at":"2026-12-23T06:34:35.447Z","item":"urgent-order","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of landing e66b887..70fb1c3"}
 {"at":"2026-12-23T06:34:47.085Z","item":"loss-cap","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"trim order for full loss list; rebuild_losses sees ghosts"}
+{"at":"2026-12-23T06:36:55.607Z","item":"boiler-signs","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 70fb1c3..120e145"}
+{"at":"2026-12-23T06:36:56.675Z","item":"urgent-order","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"URGENT sparing must still send a defender; order timeout; position test"}

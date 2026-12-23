@@ -592,14 +592,14 @@
           "title": "URGENT orders keep their agent; rebuild not refused without enemies",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of landing e66b887..70fb1c3"
+          "note": "URGENT sparing must still send a defender; order timeout; position test"
         },
         {
           "id": "boiler-signs",
           "title": "Boiler signs: walk only when the coal supply is really in doubt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "sign rules for belt-fed boilers, landing"
+          "note": "review of 70fb1c3..120e145"
         },
         {
           "id": "attack-flood",
