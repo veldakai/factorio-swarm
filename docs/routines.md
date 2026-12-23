@@ -780,6 +780,7 @@ and 500 firearm magazines.
 | --- | --- | --- | --- | --- |
 | cleared 4 of 4, no death | 226 to 248 s | 3 or 4 | 212 | 128 to 143 |
 
+A fifth run, with turrets loaded with the best magazine carried: cleared, 255 s, 3 lost, lowest 214.
 Big worms, modular armour, no armour and other mixes are not measured.
 
 With a second medium worm and a fourth small one (11 together) the body died in the one run that fought it (242 s,
