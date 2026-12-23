@@ -846,3 +846,6 @@
 {"at":"2026-12-23T01:32:19.127Z","item":"walk-detour","phase":"review","agent":"implementer","model":"claude-sonnet-5-6","note":"findings fixed and landed af2d3bb; awaiting review"}
 {"at":"2026-12-23T01:32:37.099Z","item":"walk-detour","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing af2d3bb"}
 {"at":"2026-12-23T01:35:27.640Z","item":"research-names","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"fixing b5022a8 review: research pack set when unused for an hour, or only green recently; recheck in 60s while held"}
+{"at":"2026-12-23T01:35:37.552Z","item":"upkeep-near","phase":"review","agent":"builder","model":"claude-sonnet-5-6","note":"landed 76823b8, ready for review"}
+{"at":"2026-12-23T01:35:54.321Z","item":"upkeep-near","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 3a07ebc..a64b1e7 power episode"}
+{"at":"2026-12-23T01:36:12.116Z","item":"team-answers","phase":"build","agent":"implementer","model":"claude-sonnet-5-6","note":"hear answering teammates; board_request chest lookup"}

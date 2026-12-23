@@ -347,7 +347,7 @@
           "title": "Coded duties do not drag an agent across the map, and every trip leaves a trace",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "one look per power-shortage episode"
+          "note": "re-review 3a07ebc..a64b1e7 power episode"
         },
         {
           "id": "research-names",
@@ -362,6 +362,13 @@
           "state": "done",
           "changed": "2026-12-23",
           "note": "landed; awaiting review"
+        },
+        {
+          "id": "team-answers",
+          "title": "An agent hears the teammate who answers it",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "hear answering teammates; board_request chest lookup"
         }
       ]
     },
