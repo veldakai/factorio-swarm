@@ -29,6 +29,7 @@ async function noDesync(after: string): Promise<void> {
 }
 
 const name = `fresh-${Date.now() % 1e6}`;
+const other = `${name}-b`; // never made anything on: asking for its statistics would desync
 const home = await truth(`return {surface = P.surface.name, x = P.position.x, y = P.position.y, force = P.force.name}`);
 await truth(`
   P.opened = nil
@@ -38,7 +39,7 @@ await truth(`
   P.teleport(s.find_non_colliding_position('character', {0, 0}, 64, 1), s) return true`);
 await p.until(() => p.self(), (s) => s.surface === name, 10_000);
 after(async () => {
-  await truth(`P.force = '${home.force}' P.teleport({${home.x}, ${home.y}}, '${home.surface}') game.delete_surface('${name}') game.merge_forces('${name}', '${home.force}') return true`).catch(() => {});
+  await truth(`P.force = '${home.force}' P.teleport({${home.x}, ${home.y}}, '${home.surface}') game.delete_surface('${name}') if game.surfaces['${other}'] then game.delete_surface('${other}') end game.merge_forces('${name}', '${home.force}') return true`).catch(() => {});
   p.close(); rcon.close();
 });
 
@@ -76,4 +77,28 @@ test('once something was made the same look reads it, no desync', async () => {
   assert.ok(r.ok, JSON.stringify(r));
   assert.deepEqual(r.value.rows.map((x) => [x.item, x.produced, x.consumed]), [['iron-gear-wheel', 5, 0], ['iron-plate', 0, 10]]);
   await noDesync('a look at a production window with rows');
+});
+
+test('moved to another surface between the rows and the statistics: the look fails, no desync', async () => {
+  await truth(`local s = game.create_surface('${other}', {seed = 2, peaceful_mode = true})
+    s.request_to_generate_chunks({0, 0}, 2) s.force_generate_chunk_requests() return true`);
+  const raw = p.bridge.raw.bind(p.bridge);
+  let armed = false, moved = false;
+  p.bridge.raw = async (r, timeout) => {
+    if (r.op === 'lua' && String(r.code).includes('surface.index') && !String(r.code).includes('statistics')) armed = true;
+    const reply = await raw(r, timeout); // the rows as they were on the old surface
+    if (r.op === 'gui' && armed && !moved) {
+      moved = true;
+      await truth(`P.teleport(game.surfaces['${other}'].find_non_colliding_position('character', {0, 0}, 64, 1), '${other}') return true`);
+      await p.until(() => p.self(), (s) => s.surface === other, 10_000);
+    }
+    return reply;
+  };
+  try {
+    const r = await new Looks(p).production('1m', { refresh: true });
+    assert.ok(moved, 'the player was not moved');
+    assert.ok(!r.ok, JSON.stringify(r));
+    assert.match(r.reason, /surface changed during the look/);
+  } finally { p.bridge.raw = raw; }
+  await noDesync('a surface change during a look');
 });
