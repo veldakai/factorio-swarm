@@ -47,7 +47,7 @@ export type RunTaskOptions = {
   /** Playbooks in the system prompt, as name@version#hash; recorded on the task span. */
   playbooks?: string[];
   /** Asked before every step and while a tool runs (agent/src/order-watch.ts): a line means the task ends, with that line as its detail. */
-  ordered?: () => Promise<string | undefined>;
+  ordered?: (inFight?: boolean) => Promise<string | undefined>;
   /** Called before every step (after the budget check). A returned text goes to the model as a user message: heard chat, for example. Never throws into the run. */
   beforeStep?: (signal: AbortSignal) => Promise<string | undefined>;
   /** For tools marked nearOnly: made anew for each call, true when an enemy is close or the body was hit. Absent: such a tool is stopped like any other. */
@@ -389,8 +389,9 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
   const { defence, meanwhile, near, ordered, farWaitMs = FAR_WAIT_MS, ...rest } = o, during = FIGHTS.has(tool.name) ? meanwhile : undefined, own = tool.watch?.(hands), guard = defence && !NOT_INTERRUPTED.has(tool.name) ? defence : undefined;
   const close = tool.nearOnly ? near?.() : undefined, alarm = close ?? (guard ? () => guard.alarm() : undefined);
   const order = NOT_INTERRUPTED.has(tool.name) ? undefined : ordered;
-  let endSoon = false, farAt: number | undefined;
-  const watch = own || alarm || during || order ? async (): Promise<StopReason | undefined> => {
+  const urgent = tool.name === 'fight' ? ordered : undefined; // a new attack does not end a fight, an URGENT order does
+  let endSoon = false, farAt: number | undefined, cutFor: string | undefined;
+  const watch = own || alarm || during || order || urgent ? async (): Promise<StopReason | undefined> => {
     during?.();
     let why = await own?.();
     if (!why) {
@@ -399,6 +400,7 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
       else if (rung) why = 'alarm';
       if (!why && farAt !== undefined && Date.now() - farAt >= farWaitMs) why = 'alarm';
     }
+    if (!why && (cutFor = await urgent?.(true))) return 'takeover';
     if (why || !(await order?.())) return why;
     if (!PLACES.has(tool.name)) return 'takeover';
     endSoon = true;
@@ -410,6 +412,10 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
     return { result: c.value!, heeded: true };
   }
   if (c.settled && !c.value && c.error === undefined) return { result: { ok: false, reason: `not started: ${STOP_WORDS[c.why]}`, interrupted: c.why }, why: c.why, heeded: true };
+  if (c.why === 'takeover' && cutFor) {
+    const reason = `${cutFor} The fight was ended for it${c.value ? `: ${c.value.reason}` : ''}`;
+    return { result: { ...c.value, ok: false, reason, interrupted: c.why, ...(c.open ? { left_open: c.open } : {}) } as ToolResult, why: c.why, heeded: c.settled };
+  }
   const left = c.open ? { left_open: c.open } : {}, stopped = `stopped: ${STOP_WORDS[c.why]}`;
   const v = c.value;
   if (v?.ok || v?.interrupted) return { result: { ...v, ...(v.interrupted ? { interrupted: c.why } : {}), ...left } as ToolResult, why: c.why, heeded: true };

@@ -10,7 +10,7 @@ import { Board } from '../../src/board.ts';
 import { Budget } from '../../src/budget.ts';
 import { runCharter, type DriverOptions } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
-import { runTask } from '../../src/loop.ts';
+import { callTool, runTask } from '../../src/loop.ts';
 import { calls, type Model, type ModelResponse } from '../../src/model.ts';
 import { KnownOrders, orderWatch } from '../../src/order-watch.ts';
 import { ToolRegistry, finishTask, type Tool } from '../../src/tools.ts';
@@ -95,6 +95,21 @@ test('a new order ends a task that is no order task, asks a build to end at a sa
   }
   const fought = orderWatch({ posted: async () => ['p1: NOW a1: x'], known: new KnownOrders(), fighting: () => true });
   assert.equal(await fought(), undefined);
+});
+
+test('an URGENT order ends a running fight with the reason, also when an enemy is close; POWER and other orders do not', async () => {
+  for (const [word, cut] of [['URGENT', true], ['POWER', false], ['fuel', false]] as const) {
+    const board = { orders: [] as string[] }, seen: { aborted?: boolean } = {};
+    const tool = long('fight', seen, () => { board.orders = [`p1: NOW a1: ${word} at the lab`]; });
+    const short: Tool = { ...tool, run: (h, i, ctx) => Promise.race([tool.run(h, i, ctx), new Promise<{ ok: true }>((r) => setTimeout(() => r({ ok: true }), 1200))]) };
+    const watch = orderWatch({ posted: async () => [...board.orders], known: new KnownOrders(), fighting: () => true });
+    const c = await callTool(short, fakeHands().hands, {}, { limitMs: 10_000, ordered: watch });
+    assert.equal(c.why, cut ? 'takeover' : undefined, word);
+    if (!cut) continue;
+    assert.equal(seen.aborted, true);
+    assert.match((c.result as { reason: string }).reason, /^An urgent order came in from the owner's side: .*URGENT at the lab.*The fight was ended for it/);
+    assert.match((await watch())!, /^An urgent order/, 'the task ends for it at the next step');
+  }
 });
 
 test('an urgent order stops the task of another order, which stays open and comes back', async () => {
