@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { goalIn, researchGoal, type Switch } from './research-duty.ts';
 import path from 'node:path';
 import { takeLock } from '../../rig/src/lock.ts';
-import { lapse, type Loss } from './losses.ts';
+import { lapse, type Crew, type Loss, type Worker } from './losses.ts';
 import { REFUGE_TILES } from '../../rig/src/refuge.ts';
 import type { Stock } from './stocks.ts';
 import type { Chest } from './chests.ts';
@@ -1643,7 +1643,7 @@ export class Board {
   }
 
   /** The list of destroyed things, read and changed under the board's lock (losses.ts holds the rules). */
-  async losses<T>(agent: string, f: (book: LossBook) => T): Promise<T> {
+  async losses<T>(agent: string, f: (book: LossBook & Crew) => T): Promise<T> {
     return this.withLock((s) => {
       this.touch(s, agent);
       const now = this.now();
@@ -1652,12 +1652,22 @@ export class Board {
       lapse(book.list, now, (n) => { const w = s.where?.[n]; return w && now - w.at <= POSITION_FRESH_MS ? w : undefined; });
       s.losses = book.list;
       this.leaveBare(s);
-      const out = f(book);
+      const out = f(Object.assign(book, { who: this.workers(s) }));
       s.losses = book.list; s.hot = book.hot; s.assault = book.assault;
       this.leaveBare(s);
       forgetBoilerLooks(s, book.list.filter((l) => !l.done && l.name === 'boiler'));
       return out;
     });
+  }
+
+  /** Who is alive and seen lately, for a broken line that somebody has to mend at once (losses-line.ts). */
+  private workers(s: State): Worker[] {
+    const now = this.now();
+    return Object.entries(s.where ?? {}).filter(([n, w]) => w.alive && now - w.at <= POSITION_FRESH_MS && !isAbsent(s.seen?.[n], now)).map(([name, w]) => ({
+      name, x: w.x, y: w.y, fighting: w.fightingAt !== undefined && now - w.fightingAt < ANSWERED_MS,
+      urgent: (s.plans ?? []).some((p) => orderFor(name)(p) && urgentOrder(`${p.id}: ${p.text}`) && (p.began?.[name] === undefined || (s.orderNow?.[name] === p.id && now - p.began[name]! < URGENT_HOLD_MS))),
+      attacks: (s.attacks ?? []).filter((a) => (a.by === name || a.helper === name) && !isOver(a, now) && now - (a.hitLast ?? a.at) < LIVE_MS).map((a) => ({ x: a.x, y: a.y })),
+    }));
   }
 
   /** A turret an assault put down (clear_nest): it is no loss when it falls. */

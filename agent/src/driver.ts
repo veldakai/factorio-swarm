@@ -84,6 +84,8 @@ export type DriverOptions = {
   upkeep?: Upkeep;
   /** wait_until's filler (agent/src/filler.ts): told what the open goals are before every task, and cleared at the end of the run. */
   filler?: { setFocus(f: (() => Promise<Focus | undefined>) | undefined): void; setJobs?(f: (() => Promise<Job[]>) | undefined): void };
+  /** This agent is called to mend a broken line (agent/src/losses-line.ts): a wait ends, mend does it. */
+  lineCalled?: () => boolean;
   /** The job of building again what an attack destroyed (agent/src/losses.ts), when it is this agent's turn. Stay mode only. */
   mend?: () => Promise<string | undefined>;
   /** The job of closing a gap in poles, belts or pipes (agent/src/ghost-sweep.ts), when it is this agent's. Stay mode only. */
@@ -474,7 +476,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const fp = o.team?.free ?? new FreePlay(() => Date.now());
   let playSig: string | undefined, news = true; // the board and the upkeep warning at the last slice; whether something changed since the last turn
   /** One wait (wait.ts): up to 30 s, ended by a chat line, a change of the board or the goals, a blocked goal that is due, or what the caller names. An evaluation run waits for its partner's work on the board alone. */
-  const rest = (reason: string, w: Partial<WaitOptions> = {}): Promise<Waited> => waiter.waitFor({ reason, maxMs: MAX_WAIT_MS, wakeOn: o.stay ? ['chat', 'board', 'world'] : ['board'], ...w, due: async () => !!await o.attack?.wake() || !!await w.due?.() || await newOrder() || (await dueBlocks()).length > 0 });
+  const rest = (reason: string, w: Partial<WaitOptions> = {}): Promise<Waited> => waiter.waitFor({ reason, maxMs: MAX_WAIT_MS, wakeOn: o.stay ? ['chat', 'board', 'world'] : ['board'], ...w, due: async () => !!o.lineCalled?.() || !!await o.attack?.wake() || !!await w.due?.() || await newOrder() || (await dueBlocks()).length > 0 });
   const identity = async (): Promise<string> => (o.team ? `${await o.team.identityLine()}\n` : '');
   /**
    * Stay mode, no goal can be worked (all hold, the rest is blocked, or a teammate's word is awaited: awaiting says whose): one slice of play, then the

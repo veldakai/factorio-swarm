@@ -91,20 +91,20 @@ test('the end of a replaced call leaves the new holder alone', async () => {
   s.end();
 });
 
-test('a turret open for 3 minutes ranks with the lines and before nearer new ones', async () => {
+test('a turret open for 3 minutes ranks before nearer new things that carry no line', async () => {
   for (const [age, first] of [[AGED_MS - 1, 'small-electric-pole'], [AGED_MS, 'gun-turret']] as const) {
     const s = await setup([]);
-    await s.board.losses('lead', (b) => { b.list.push(turret(200, { at: b.now - age }), pole(2.5, { near: true, at: b.now - QUIET_MS })); b.turrets.push({ x: 205, y: 1, ammo: 0, at: 0 } as never); });
+    await s.board.losses('lead', (b) => { b.list.push(turret(200, { at: b.now - age }), pole(2.5, { at: b.now - QUIET_MS })); b.turrets.push({ x: 205, y: 1, ammo: 0, at: 0 } as never); });
     assert.equal((await s.take('kit', 0))![0]!.name, first, String(age));
     s.end();
   }
 });
 
-test('a defence line that lost more than half of its turrets ranks first', async () => {
+test('a defence line that lost more than half of its turrets ranks before what carries no line', async () => {
   for (const [standing, first] of [[2, 'small-electric-pole'], [1, 'gun-turret']] as const) {
     const s = await setup([]);
     const g = await s.board.losses('kit', (b) => {
-      b.list = [turret(100, { at: b.now - QUIET_MS }), turret(103, { at: b.now - QUIET_MS }), pole(2.5, { near: true, at: b.now - QUIET_MS })];
+      b.list = [turret(100, { at: b.now - QUIET_MS }), turret(103, { at: b.now - QUIET_MS }), pole(2.5, { at: b.now - QUIET_MS })];
       const notes = [106, 109].slice(0, standing).map((x) => ({ x, y: 1, ammo: 5, at: 0 }));
       return claimGroup({ ...b, turrets: notes as never }, 'kit', { x: 0, y: 0 });
     });

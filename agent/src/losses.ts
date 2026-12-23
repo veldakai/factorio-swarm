@@ -40,7 +40,7 @@ const CHEAP = new Set(['wall', 'gate', 'transport-belt', 'pipe', 'pipe-to-ground
 /** A group given up this often is offered no more: the job's turns are capped. */
 export const GIVE_UPS = 2;
 
-export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; /** The reservation by `by`: since when, when it last worked there, whether it has been near, and whether its rebuild_losses call runs now. */ since?: number; byAt?: number; came?: boolean; running?: boolean; restUntil?: number; gaveUp?: number; /** The holder's distance to it that it has to better, and when it last fetched or made parts. */ closest?: number; prepAt?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board, until it falls again or rebuild_losses is called there. */ left?: boolean; /** Refusals for passing reasons so far: each rests it longer. */ pauses?: number };
+export type Loss = Lost & { at: number; done?: boolean; ends?: Shown[]; by?: string; /** The reservation by `by`: since when, when it last worked there, whether it has been near, and whether its rebuild_losses call runs now. */ since?: number; byAt?: number; came?: boolean; running?: boolean; restUntil?: number; gaveUp?: number; /** The holder's distance to it that it has to better, and when it last fetched or made parts. */ closest?: number; prepAt?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board, until it falls again or rebuild_losses is called there. */ left?: boolean; /** Refusals for passing reasons so far: each rests it longer. */ pauses?: number; /** A broken line this agent (`by`) was called to mend at once (losses-line.ts), how often that was tried, until when nobody is called, who failed, and that the chat was told it still stands. */ call?: boolean; calls?: number; callRest?: number; callFailed?: string[]; said?: boolean };
 
 /** A reservation ends when its holder has not worked there for this long, or has been there and is farther than this. */
 export const HOLD_IDLE_MS = 60_000;
@@ -50,7 +50,7 @@ export const APPROACH_TILES = 4;
 export const HOLD_MAX_MS = 4 * 60_000;
 
 export function release(l: Loss): void {
-  delete l.by; delete l.since; delete l.byAt; delete l.came; delete l.running; delete l.closest; delete l.prepAt;
+  delete l.by; delete l.since; delete l.byAt; delete l.came; delete l.running; delete l.closest; delete l.prepAt; delete l.call;
 }
 
 /** The holder takes parts from a chest, gathers or crafts them: what it holds stays its own. */
@@ -198,14 +198,14 @@ export function revive(l: Loss): void {
 const paused = (l: Loss, now: number): boolean => !!l.pauses && (l.restUntil ?? 0) > now;
 
 const BELT = /transport-belt$/;
-const LINE_KINDS = new Set(['transport-belt', 'underground-belt', 'splitter', 'inserter', 'electric-pole', 'mining-drill', 'pipe', 'pipe-to-ground']);
+const LINE_KINDS = new Set(['transport-belt', 'underground-belt', 'splitter', 'inserter', 'electric-pole', 'mining-drill', 'pipe', 'pipe-to-ground', 'pump', 'offshore-pump']);
 const BUILDINGS = new Set([...LINE_KINDS, 'furnace', 'assembling-machine', 'ammo-turret', 'electric-turret', 'wall', 'gate', 'container', 'logistic-container', 'boiler', 'generator', 'offshore-pump', 'pump', 'lab', 'radar', 'solar-panel', 'accumulator']);
 /** The same by name, for what a look shows. */
 const BUILDING_NAME = /belt|splitter|inserter|electric-pole|substation|mining-drill|pumpjack|pipe|furnace|assembling-machine|turret|wall|gate|chest|boiler|engine|pump|storage-tank|lab|radar|solar-panel|accumulator|refinery|chemical-plant|rocket-silo/;
 const DIRS: Record<number, string> = { 0: 'north', 4: 'east', 8: 'south', 12: 'west' };
 const STEP: Record<number, [number, number]> = { 0: [0, -1], 4: [1, 0], 8: [0, 1], 12: [-1, 0] };
 
-const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+export const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const same = (a: Pos, b: Pos) => dist(a, b) < 0.5;
 /** The direction from a to the tile b beside it. */
 const toward = (a: Pos, b: Pos): number | undefined => {
@@ -426,7 +426,7 @@ export function beltDirections(lost: Loss[]): Map<Loss, number> {
   return out;
 }
 
-function groups(open: Loss[]): Loss[][] {
+export function groups(open: Loss[]): Loss[][] {
   const left = [...open], out: Loss[][] = [];
   while (left.length) {
     const g = [left.shift()!];
@@ -437,9 +437,12 @@ function groups(open: Loss[]): Loss[][] {
 }
 
 /** A belt, pole, inserter or the like of a production line: something of the base stands near it, or its belt goes on. */
-const ofLine = (l: Loss): boolean => LINE_KINDS.has(l.kind) && (!!l.near || !!l.ends?.length);
+export const ofLine = (l: Loss): boolean => LINE_KINDS.has(l.kind) && (!!l.near || !!l.ends?.length);
 
-/** A turret open this long ranks with the production lines. */
+/** What of a line goes first: what everything behind it hangs on (0), then what fills it (1: drills and pumpjacks), then the inserters (2). */
+export const lineRank = (l: Loss): number => (l.kind === 'mining-drill' ? 1 : l.kind === 'inserter' ? 2 : 0);
+
+/** A turret open this long ranks with everything else that is no covered turret. */
 export const AGED_MS = 3 * 60_000;
 const agedTurret = (book: LossBook, l: Loss): boolean => l.kind === 'ammo-turret' && book.now - l.at >= AGED_MS;
 /** More than half of the turrets within 12 tiles of this one, itself among at least two, are lost. */
@@ -449,10 +452,11 @@ function broken(book: LossBook, l: Loss): boolean {
   return down.length + up >= 2 && down.length > up;
 }
 
-/** -1: a turret of a broken defence line; 0: part of a production line, or a turret open AGED_MS; 1: a turret with no loaded one near, and everything else; 2: a turret whose neighbours still shoot. */
+/** -4 to -2: part of a line others depend on (lineRank); -1: a turret of a broken defence line; 0: a turret open AGED_MS; 1: a turret with no loaded one near, and everything else; 2: a turret whose neighbours still shoot. */
 function rank(book: LossBook, l: Loss): number {
+  if (ofLine(l)) return lineRank(l) - 4;
   if (l.kind === 'ammo-turret' && broken(book, l)) return -1;
-  if (ofLine(l) || agedTurret(book, l)) return 0;
+  if (agedTurret(book, l)) return 0;
   if (l.kind !== 'ammo-turret') return 1;
   return book.turrets.some((t) => t.ammo > 0 && !same(t, l) && dist(t, l) <= 12) ? 2 : 1;
 }
@@ -467,7 +471,7 @@ export function claimGroup(book: LossBook, agent: string, from: Pos): Loss[] | u
     for (const l of g) if (l.by && !book.absent(l.by)) n.set(l.by, (n.get(l.by) ?? 0) + 1);
     if (n.size < 2) continue;
     const winner = [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]![0];
-    for (const l of g) if (l.by) hold(l, winner, now);
+    for (const l of g) if (l.by && !l.running && !l.call) hold(l, winner, now); // one being built or called for stays with who does it
   }
   const ready = all.filter((g) => g.every((l) => free(l) && (l.restUntil ?? 0) <= now)
     && !g.some((l) => now - l.at < QUIET_MS || book.hot.some((h) => now - h.at < QUIET_MS && dist(h, l) <= HOT_TILES)));
@@ -541,8 +545,12 @@ export function rebuildText(group: Loss[], still?: string): string {
   ].filter(Boolean).join('\n');
 }
 
+/** An agent as the board knows it now. fighting: in the last seconds; urgent: an urgent order runs or waits; attacks: the live ones it is called to. */
+export type Worker = Pos & { name: string; fighting: boolean; urgent: boolean; attacks: Pos[] };
+export type Crew = { who?: Worker[] };
+
 export type LossFailure = 'read' | 'board' | 'job';
-export type LossTrackerOptions = { board: Board; agent: string; memory: Memory; read: (places: Loss[]) => Promise<LossRead>; now?: () => number; /** Told once for each kind of failure. */ failed?: (kind: LossFailure, error: string) => void; /** Fetches a job's turrets and magazines from the team's stocks before the model sees it (stocks.ts). */ supply?: (need: { turrets: number; magazines: number }) => Promise<string | undefined>; beatMs?: number };
+export type LossTrackerOptions = { board: Board; agent: string; memory: Memory; read: (places: Loss[]) => Promise<LossRead>; now?: () => number; /** Told once for each kind of failure. */ failed?: (kind: LossFailure, error: string) => void; /** Fetches a job's turrets and magazines from the team's stocks before the model sees it (stocks.ts). */ supply?: (need: { turrets: number; magazines: number }) => Promise<string | undefined>; /** Judges the list under the board's lock after every read: who mends a broken line now (losses-line.ts). */ judge?: (book: LossBook & Crew) => void; beatMs?: number };
 
 /** One agent's end of the list: scan() notes what its alerts and screen say; job() is the rebuild job when it is this agent's turn. */
 export function lossTracker(o: LossTrackerOptions) {
@@ -573,6 +581,7 @@ export function lossTracker(o: LossTrackerOptions) {
       if (places.length || r.lost.length || r.hot.length) await o.board.losses(o.agent, (book) => {
         noteLosses(book, r, o.memory, asked, details.lookup());
         for (const l of book.list) if (l.lone && !l.done && !l.told) { l.told = true; unnamed.push(l); }
+        o.judge?.(book);
       });
     } catch (e) { fail(kind, e); }
   };
@@ -628,6 +637,8 @@ export function lossTracker(o: LossTrackerOptions) {
   };
   return {
     scan,
+    /** Reads now, whatever the last read's age. */
+    async fresh(): Promise<void> { await scanning; scannedAt = -Infinity; await scan(); },
     /** The line on defence pieces left unbuilt, once: the board remembers that they were named. */
     told(): string | undefined {
       if (!unnamed.length) return undefined;

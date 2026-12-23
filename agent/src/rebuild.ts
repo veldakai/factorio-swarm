@@ -3,6 +3,7 @@
 import { buildPlan, planSeconds, MAX_ENTRIES } from '../../rig/src/routines/build-plan.ts';
 import type { Combat } from '../../rig/src/combat.ts';
 import type { Board, LossBook } from './board.ts';
+import { chestsWith, teamChests } from './chests.ts';
 import { planHands } from './hands-guard.ts';
 import { hold, isHeldBack, isListed, noteRefusals, planOf, release, revive, unknownLine, type Loss } from './losses.ts';
 import type { Hands, Tool, ToolResult } from './tools.ts';
@@ -92,22 +93,32 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
         return mine;
       });
       if (typeof picked === 'string') return { ok: false, reason: picked === NONE ? await noneButGhosts(h, at, radius) : picked };
+      return buildBack(board, agent, picked, h, { ...(ctx ? { signal: ctx.signal } : {}), build, beatMs });
+    },
+  };
+}
+
+export type BuildBack = { signal?: AbortSignal; build?: typeof buildPlan; beatMs?: number;
+  /** Called once the missing parts are in the crafting queue: the walk there. A reason ends the call. lacking: what could not be crafted. */
+  go?: (lacking: Record<string, number>, entries: number) => Promise<string | undefined> };
+
+/** Builds these losses back and marks them. They are reserved by this agent, with `running` set. */
+export async function buildBack(board: Board, agent: string, picked: Loss[], h: Hands, o: BuildBack = {}): Promise<ToolResult> {
+      const { signal, build = buildPlan, beatMs = 10_000 } = o;
       // the reservation lives as long as this call: renewed while it runs, ended when it returns, throws or is called off
       const own = (book: LossBook) => book.list.filter((l) => l.by === agent && picked.some((p) => p.name === l.name && dist(p, l) < 0.5));
       const beat = setInterval(() => void board.losses(agent, (book) => { for (const l of own(book)) l.byAt = book.now; }).catch(() => {}), beatMs);
       const end = () => { clearInterval(beat); return board.losses(agent, (book) => own(book).forEach(release)); };
       const off = () => void end().catch(() => {});
-      ctx?.signal.addEventListener('abort', off, { once: true });
-      if (ctx?.signal.aborted) off();
+      signal?.addEventListener('abort', off, { once: true });
+      if (signal?.aborted) off();
       try {
-        return await rebuild(picked, h, ctx);
+        return await rebuild();
       } finally {
-        ctx?.signal.removeEventListener('abort', off);
+        signal?.removeEventListener('abort', off);
         await end().catch(() => {}); // a busy board: it lapses by itself
       }
-    },
-  };
-  async function rebuild(picked: Loss[], h: Hands, ctx: Parameters<Tool['run']>[2]): Promise<ToolResult> {
+  async function rebuild(): Promise<ToolResult> {
       const plan = planOf(picked), entries = plan.entries.slice(0, MAX_ENTRIES);
       const unknown = plan.unknown.map(unknownLine);
       if (!entries.length) return { ok: false, reason: 'which way these faced is not known', unknown };
@@ -116,19 +127,22 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
       const need = new Map<string, number>();
       for (const e of entries) need.set(e.name, (need.get(e.name) ?? 0) + 1);
       const bag = await h.looks.inventory({ refresh: true });
-      const not_crafted: string[] = [];
+      const not_crafted: string[] = [], lacking: Record<string, number> = {};
       let crafting = false;
       for (const [name, n] of need) {
         const short = n - (bag.ok ? bag.value.filter((x) => x.name === name).reduce((s, x) => s + x.count, 0) : 0);
         if (short <= 0) continue;
         const c = await h.craft(name, PAIRS.test(name) ? Math.ceil(short / 2) : short);
-        if (c.ok) crafting = true; else not_crafted.push(`${short} ${name}: ${(c as { why?: string }).why ?? c.reason}`);
+        if (c.ok) crafting = true; else { lacking[name] = short; not_crafted.push(`${short} ${name}: ${(c as { why?: string }).why ?? c.reason}`); }
       }
-      for (const end = Date.now() + CRAFT_WAIT_MS; crafting && Date.now() < end && !ctx?.signal.aborted && (await h.self()).crafting.length;) await sleep(1000);
+      const halt = await o.go?.(lacking, entries.length);
+      const fetch = not_crafted.length ? await chestsFor(board, agent, h, lacking) : '';
+      if (halt) return { ok: false, reason: halt, still_open: picked.length, ...(not_crafted.length ? { not_crafted } : {}), ...(fetch ? { nearest_chests: fetch } : {}) };
+      for (const end = Date.now() + CRAFT_WAIT_MS; crafting && Date.now() < end && !signal?.aborted && (await h.self()).crafting.length;) await sleep(1000);
 
       // somebody may step off the spot while the others are built: looked at before and after
       const before = await freeDrills(h, plan.of);
-      const r = await build(planHands(h), { entities: entries, partial: true, noTurn: true, ...(ctx ? { signal: ctx.signal } : {}) });
+      const r = await build(planHands(h), { entities: entries, partial: true, noTurn: true, ...(signal ? { signal } : {}) });
       const stands = new Set([...r.placed, ...r.already, ...r.rotated].map((s) => s.index));
       const done = plan.of.filter((_, k) => stands.has(k));
       const refused = r.failed.flatMap((f) => (plan.of[f.index] ? [{ loss: plan.of[f.index]!, reason: f.reason }] : []));
@@ -142,11 +156,19 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
       const failed = r.failed.slice(0, 8).map((f) => `${f.name} at ${f.position.x}, ${f.position.y}: ${f.reason}`);
       const left = picked.length - done.length - closed.length;
       const out = {
-        rebuilt: done.length, still_open: left, ...(closed.length ? { closed: closed.slice(0, 8) } : {}), ...(Object.keys(r.missing).length ? { missing: r.missing } : {}), ...(not_crafted.length ? { not_crafted } : {}),
+        rebuilt: done.length, still_open: left, ...(closed.length ? { closed: closed.slice(0, 8) } : {}), ...(Object.keys(r.missing).length ? { missing: r.missing } : {}), ...(not_crafted.length ? { not_crafted } : {}), ...(fetch ? { nearest_chests: fetch } : {}),
         ...(unknown.length ? { unknown: unknown.slice(0, 8) } : {}), ...(no_recipe.length ? { recipe_not_known: no_recipe } : {}), ...(failed.length ? { failed } : {}),
       };
       return done.length || (closed.length && !left) ? { ok: true, ...out } : { ok: false, reason: r.ok ? 'nothing was built' : r.reason, ...out };
   }
+}
+
+/** The nearest chests the team knows that hold what could not be crafted; "" when none is known. */
+async function chestsFor(board: Board, agent: string, h: Hands, lacking: Record<string, number>): Promise<string> {
+  try {
+    const { tick, position } = await h.self(), chests = await teamChests(board, agent, h.looks.memory, tick);
+    return Object.entries(lacking).map(([name, n]) => chestsWith(chests, name, position, tick, n).split('; ')[0]!).filter(Boolean).join('; ');
+  } catch { return ''; }
 }
 
 /** Who holds what was asked for, for how long, and what to do. */
