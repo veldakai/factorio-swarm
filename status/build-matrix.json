@@ -515,7 +515,7 @@
           "title": "Orders: withdrawn, changed or new orders reach the running task at once",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "7 review findings on order switching"
+          "note": "second round: review order-switch-2 34dbc98..b31a9f9"
         },
         {
           "id": "path-out",
