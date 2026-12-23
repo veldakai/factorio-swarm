@@ -11,7 +11,7 @@ function stuck(at: Pos) {
   let t = 0;
   const hands: FightHands = {
     bridge: undefined as never, name: 'x',
-    key: async () => {}, tap: async () => {}, closeMap: async () => {}, closeGui: async () => {}, releaseAll: async () => {},
+    key: async () => {}, tap: async () => {}, closeMap: async () => {}, closeGui: async () => {}, wheel: async () => {}, releaseAll: async () => {},
     walkTo: async (to, _tolerance, ms = 0, _detours, round) => { walks.push({ to, round, t }); t += ms; return { ok: false, reason: 'stuck: assembling-machine-1 near you' }; },
     view: async () => ({ position: { x: 0, y: 0 }, zoom: 1, density: 1, render_mode: 'game' }),
     toScreen: (w) => ({ x: w.x, y: w.y }),

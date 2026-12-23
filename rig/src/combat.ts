@@ -16,6 +16,8 @@ export type Turret = Pos & { loaded?: boolean };
 export type Friend = Pos & { name: string };
 export type Combat = {
   tick: number; position: Pos;
+  /** Half the screen at the actual zoom, in tiles (capped at MAX_HALF): how far was looked. */
+  half?: { x: number; y: number };
   health: number | null; maxHealth: number; // health null: no character (dead)
   /** The selected weapon slot: its gun and the magazines in the slot beside it. */
   gun: string | null; ammo: string | null; magazines: number;
@@ -32,7 +34,7 @@ export type Combat = {
 
 const COMBAT = `local P = game.get_player(A.player)
 local surf, c = P.surface, P.character
-local out = {tick = game.tick, position = P.position, enemies = {}, turrets = {}, alerts = {}, friends = {}}
+local out = {tick = game.tick, position = P.position, half = {}, enemies = {}, turrets = {}, alerts = {}, friends = {}}
 local types = {entity_under_attack = defines.alert_type.entity_under_attack, entity_destroyed = defines.alert_type.entity_destroyed, turret_fire = defines.alert_type.turret_fire}
 local mine = P.get_alerts{}[surf.index] or {}
 local all = {}
@@ -48,6 +50,7 @@ for i = 1, math.min(#all, A.maxAlerts) do out.alerts[i] = all[i] end
 local ppt = 32 * P.zoom * P.display_density_scale
 local hw = math.min(P.display_resolution.width / ppt / 2, A.half.x)
 local hh = math.min(P.display_resolution.height / ppt / 2, A.half.y)
+out.half = {x = hw, y = hh}
 local o = P.position
 local area = {{o.x - hw, o.y - hh}, {o.x + hw, o.y + hh}}
 local function seen(p) return p.x >= o.x - hw and p.x <= o.x + hw and p.y >= o.y - hh and p.y <= o.y + hh

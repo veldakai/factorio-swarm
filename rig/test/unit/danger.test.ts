@@ -29,7 +29,7 @@ function world(o: { worms?: typeof WORM[]; turrets?: Pos[]; health?: number[]; a
   const hands = {
     bridge: {} as never, name: 'x', key: async () => {}, tap: async () => {},
     walkTo: async (to: Pos) => { walks.push(to); const d = dist(at, to), s = Math.min(d, 9); if (d) { at.x += (to.x - at.x) / d * s; at.y += (to.y - at.y) / d * s; } t += 1000; return { ok: true }; },
-    closeMap: async () => {}, closeGui: async () => {}, releaseAll: async () => {},
+    closeMap: async () => {}, closeGui: async () => {}, wheel: async () => {}, releaseAll: async () => {},
     view: async () => ({ position: { ...at }, zoom: 1, density: 1, render_mode: 'game' }),
     toScreen: (w: Pos, v: { position: Pos }) => ({ x: 640 + (w.x - v.position.x) * 32, y: 352 + (w.y - v.position.y) * 32 }), moveMouse: async () => {},
   } as FightHands;

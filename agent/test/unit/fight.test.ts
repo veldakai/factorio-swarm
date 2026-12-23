@@ -19,7 +19,7 @@ function setup(reads: (Combat | Error)[]) {
     key: async (_c: string, down: boolean) => { log.push(down ? 'C down' : 'C up'); },
     tap: async (k: string) => { log.push(`tap ${k}`); },
     walkTo: async (to: { x: number; y: number }) => { log.push(`walk ${to.x},${to.y}`); t += 1000; return { ok: false }; },
-    closeMap: async () => {}, closeGui: async () => {}, releaseAll: async () => { log.push('release'); },
+    closeMap: async () => {}, closeGui: async () => {}, wheel: async () => {}, releaseAll: async () => { log.push('release'); },
     view: async () => ({ position: { x: 3, y: 4 }, zoom: 1, density: 1, render_mode: 'game' }),
     toScreen: (w: { x: number; y: number }) => ({ x: w.x * 10, y: w.y * 10 }),
     moveMouse: async (p: { x: number; y: number }) => { mouse.push(`${log.length} ${p.x},${p.y}`); },

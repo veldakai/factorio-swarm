@@ -60,7 +60,7 @@ function world(n: number, turrets: Pos[], away = 14, o: { gone?: Pos[]; empty?: 
       for (let left = ms / 1000; left > 0 && dist(at, to) > tolerance; left -= TICK) step(to);
       return { ok: dist(at, to) <= tolerance };
     },
-    closeMap: async () => {}, closeGui: async () => {}, releaseAll: async () => { shooting = false; },
+    closeMap: async () => {}, closeGui: async () => {}, wheel: async () => {}, releaseAll: async () => { shooting = false; },
     view: async () => ({ position: { ...at }, zoom: 1, density: 1, render_mode: 'game' }),
     toScreen: (w: Pos, v: { position: Pos }) => ({ x: 640 + (w.x - v.position.x) * 32, y: 352 + (w.y - v.position.y) * 32 }), moveMouse: async () => {},
   } as FightHands;

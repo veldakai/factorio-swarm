@@ -1,11 +1,11 @@
 // Defend a place: walk there, hold the game's shoot-enemy control (with the mouse by the body, see aim.ts) while enemies are on screen,
 // step back when hurt. The key is released on every exit.
 import type { Bridge } from '../bridge.ts';
-import { Cancelled, rest, stoppable } from '../cancel.ts';
+import { Cancelled, cleanup, rest, stoppable } from '../cancel.ts';
 import { MAX_HALF, readCombat, type Combat, type Enemy } from '../combat.ts';
 import type { Pos } from '../senses.ts';
 import { inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
-import { readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
+import { MAX_NOTCHES, readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
 import { closeCount, crowdLimit, giveUpBelow, isWorm, moves, noteSeen, noteWorms, pickRefuge, retreatBelow, spot, strength, without, type FellBack, type Refuge } from '../refuge.ts';
 import { aimShot, type AimHands } from './aim.ts';
 
@@ -14,6 +14,11 @@ export const MAX_FIGHT_SECONDS = 150;
 export const ARRIVE_TILES = 15;
 export const CLOSE_TILES = 13; // a pistol reaches 15
 export const QUIET_MS = 3000;
+/** The fight zooms out until the screen shows this far up and down: a spitter reaches 13 tiles. */
+export const FIGHT_SEE = 16;
+/** Health lost this near to the end: something still hits, so the fight does not report success. */
+export const STILL_LOSING_MS = 2000;
+const ZOOM_WAIT_MS = 100, ZOOM_WAITS = 10;
 /** On the way out of a crowd the gun is silent (shooting slows the walk) until they are this near. */
 export const BITING_TILES = 3;
 /** Running with nowhere to go, it shoots once they are this near. */
@@ -56,6 +61,8 @@ export type FightHands = AimHands & {
   closeMap(): Promise<unknown>;
   closeGui(): Promise<unknown>;
   releaseAll(): Promise<void>;
+  /** Mouse wheel: negative zooms out. */
+  wheel(notches: number): Promise<unknown>;
 };
 export type FightOptions = {
   target: Pos; maxSeconds: number; signal?: AbortSignal;
@@ -127,7 +134,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   const known = () => noteSeen(h.bridge ?? memo, last!, inSight);
   const owner: object = h.bridge ?? memo;
   const screen = o.screen ?? (() => readScreen(h.bridge, h.name));
-  let worms: Worm[] = [], acid: Pos[] = [], fallingUntil = -Infinity, before: number | null = null;
+  let worms: Worm[] = [], acid: Pos[] = [], fallingUntil = -Infinity, lostAt = -Infinity, before: number | null = null;
   let wormHit: Worm | undefined, acidHit = false, unread: string | undefined;
   const look = async () => {
     last = await read();
@@ -143,7 +150,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         known();
       }
     }
-    if (before !== null && last.health !== null && last.health < before - 0.5) fallingUntil = now() + FALLING_MS;
+    if (before !== null && last.health !== null && last.health < before - 0.5) { lostAt = now(); fallingUntil = lostAt + FALLING_MS; }
     before = last.health;
     for (const e of last.enemies) seen[e.name] = Math.max(seen[e.name] ?? 0, e.count);
     const sighted = last.enemies.filter(isWorm).map((e) => ({ ...e.nearest, name: e.name }));
@@ -188,6 +195,21 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     }
     return why;
   };
+  let zoomed = 0, ended = 0;
+  /** Zooms out, a notch at a time, until enemies FIGHT_SEE tiles up and down are on the screen. */
+  const zoomOut = async (c: Combat) => {
+    if (!c.half || c.half.y >= FIGHT_SEE) return c;
+    const v = await h.view();
+    await h.moveMouse(h.toScreen(v.position, v)); // over the world: over the minimap the wheel zooms that
+    for (let n = 0; n < MAX_NOTCHES && c.half && c.half.y < FIGHT_SEE; n++) {
+      const was: number = c.half.y;
+      await h.wheel(-1);
+      for (let i = 0; i < ZOOM_WAITS && c.half && c.half.y <= was; i++) { await sleep(ZOOM_WAIT_MS); c = await look(); }
+      if (!c.half || c.half.y <= was) break; // the zoom does not move: nothing to undo for this notch
+      zoomed++;
+    }
+    return c;
+  };
   let blocked: string | undefined, sides = 0;
   let stall: { at: Pos; hp: number; since: number } | undefined;
   let escape: Pos | undefined, escapeFrom: Pos | undefined, legs = 0, still = 0;
@@ -201,6 +223,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     if (why) reason = why;
     else {
       await h.closeGui();
+      c = await zoomOut(c);
       for (let i = 0; i < 2 && c.selectedSlot !== c.loadedSlot && !(c.gun && c.magazines); i++) { await h.tap('Tab'); await sleep(200); c = await look(); }
       const end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
       let quiet: number | undefined, stuck = 0, from: Pos | undefined;
@@ -336,8 +359,19 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     if (held) {
       try { await h.key(SHOOT_KEY, false); } catch { await h.releaseAll().catch(() => {}); }
     }
+    try { await look(); } catch { /* keep the last read */ } // while still zoomed out
+    ended = now();
+    // The zoom goes back, also after a stop or a death: other work is done at the player's own zoom.
+    if (zoomed) await cleanup(async () => {
+      await h.closeMap().catch(() => {}); // an open window would take the wheel
+      await h.closeGui().catch(() => {});
+      try { await h.wheel(zoomed); await sleep(ZOOM_WAIT_MS); } catch (e) { reason += `; the screen is still zoomed out: ${(e as Error).message}`; }
+    });
   }
-  try { await look(); } catch { /* keep the last read */ }
+  if (ok && ended - lostAt <= STILL_LOSING_MS) {
+    ok = false;
+    reason += ', but your health is still dropping: something off the screen or on the ground hurts you';
+  }
   const c = last;
   return {
     ok, reason, enemies_seen: seen,
