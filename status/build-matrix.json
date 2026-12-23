@@ -334,6 +334,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "coarse map search fallback for walking out of pockets"
+        },
+        {
+          "id": "order-done",
+          "title": "An agent reports a NOW order done and it leaves the prompt",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "NOW order can be reported, leaves the prompt, repeat hint"
         }
       ]
     },
@@ -790,7 +797,7 @@
           "title": "The team finds and clears foreign items that block a belt",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "belt-junk duty: read, judge, duty, tests"
+          "note": "reviewing belt-junk up to 42d7510"
         }
       ]
     },
@@ -1085,6 +1092,13 @@
           "state": "done",
           "changed": "2026-12-23",
           "note": "re-review 1e6c2dc..4c4769f: double-counted left turrets, bait without group, nest-tool test"
+        },
+        {
+          "id": "build-mine",
+          "title": "One call builds a mine: drills along belts on a patch, track play, stage s2",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "planner and build_mine tool"
         }
       ]
     },

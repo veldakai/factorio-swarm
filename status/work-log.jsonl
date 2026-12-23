@@ -786,3 +786,7 @@
 {"at":"2026-12-23T00:25:12.171Z","item":"attack-next-nearest","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"next nearest instead of everybody, far agents spared, over message"}
 {"at":"2026-12-23T00:28:04.700Z","item":"hands-comfort","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing b95517e findings: walk note, full chest, unchecked inserters"}
 {"at":"2026-12-23T00:28:36.801Z","item":"walk-detour","phase":"build","agent":"claude","model":"claude-sonnet-5-6","note":"coarse map search fallback for walking out of pockets"}
+{"at":"2026-12-23T00:31:00.187Z","item":"belt-junk","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed 42d7510, waiting for review"}
+{"at":"2026-12-23T00:31:19.250Z","item":"belt-junk","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing belt-junk up to 42d7510"}
+{"at":"2026-12-23T00:34:06.462Z","item":"order-done","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"NOW order can be reported, leaves the prompt, repeat hint"}
+{"at":"2026-12-23T00:34:43.216Z","item":"build-mine","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"planner and build_mine tool"}
