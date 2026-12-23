@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Board, ABSENT_MS, ANSWER_MS, CALL_TILES, FALLEN_MS, HUMAN_PREFIX, ZONE_CHECK_MS, ZONE_SETTLE_MS, type Pos, type Standing } from '../../src/board.ts';
+import { Board, ABSENT_MS, ANSWER_MS, ATTACK_TTL_MS, CALL_TILES, FALLEN_MS, HUMAN_PREFIX, OVER_MS, ZONE_CHECK_MS, ZONE_SETTLE_MS, type Pos, type Standing } from '../../src/board.ts';
 import { claimGroup, ZONE_WAIT_MS, type Loss } from '../../src/losses.ts';
 import { attackText } from '../../src/fight-tool.ts';
 import { zoneLines } from '../../../rig/src/lead-cmd.ts';
@@ -119,6 +119,14 @@ test('overdue: the zone agent lives and never moves; the next one is called at t
   // on its way it stays called; with an alarm of its own it goes home
   assert.deepEqual((await s.look([s.alert(WEST)], ['kit'], { kit: { x: -180, y: 130 } })).kit, [key(WEST)]);
   assert.deepEqual((await s.look([s.alert(WEST), s.alert(MIDDLE)], ['kit'])).kit, [key(MIDDLE)]);
+});
+
+test('overdue: a call from another zone outlives the 3 minutes an attack is kept', async (c) => {
+  const s = await setup(c);
+  for (const ms of [ATTACK_TTL_MS - 5000, 5000, 30_000]) assert.deepEqual((await siege(s, [WEST], ms)).last.kit, [key(WEST)]);
+  s.clock.t += OVER_MS; // the damage stops: over, and the next wave is the zone agent's again
+  s.clock.tick += 600;
+  assert.deepEqual(await s.look([s.alert(WEST)]), { juno: [key(WEST)], kit: [], mira: [] });
 });
 
 test('overdue: two places in the zone of one agent; the other one gets somebody else', async (c) => {

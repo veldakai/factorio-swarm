@@ -231,6 +231,8 @@ const ownerAway = (s: State, c: Claim, now: number) => { const w = s.where?.[c.o
 const movedOn = (s: State, c: Claim, now: number) => ownerAway(s, c, now) && (s.plans ?? []).some((p) => orderOf(p) === c.owner && orderFor(c.owner)(p) && p.at > (c.at ?? Infinity)
   && placesOf(p).length > 0 && placesOf(p).every((q) => Math.hypot(Math.max(c.rect.x1 - q.x2, 0, q.x1 - c.rect.x2), Math.max(c.rect.y1 - q.y2, 0, q.y1 - c.rect.y2)) > CLAIM_AWAY_TILES));
 const isOver = (a: Attack, now: number) => !!a.quiet || now - Math.max(a.hitLast ?? a.at, a.seenAt ?? 0) >= OVER_MS;
+/** Still kept: ATTACK_TTL_MS from its start; one that was overdue until it is over, or the agent sent there would be let go on its way. */
+const current = (a: Attack, now: number) => now - a.at < ATTACK_TTL_MS || (!!a.overdue && !isOver(a, now));
 const walkMs = (from: Pos, to: Pos) => Math.max(0, near(from, to) - REACH_TILES) / WALK_TILES_PER_S * 1000;
 /** In a fight somewhere else right now. */
 const fightingElsewhere = (w: Pos & { fightingAt?: number }, place: Pos, now: number) => w.fightingAt !== undefined && now - w.fightingAt < ANSWERED_MS && near(w, place) > ATTACK_TILES;
@@ -752,7 +754,7 @@ export class Board {
   /** Writes alerts down on their attacks, without judging. The attack of each alert; undefined: a new one, and nobody can answer. */
   private takeAlerts(s: State, alerts: (AttackPlace & { type: AlertKind })[], me: Standing, agent: string): (Attack | undefined)[] {
     const now = this.now();
-    s.attacks = (s.attacks ?? []).filter((a) => now - a.at < ATTACK_TTL_MS);
+    s.attacks = (s.attacks ?? []).filter((a) => current(a, now));
     const armed = Object.values(s.where!).some((w) => w.alive && now - w.at <= POSITION_FRESH_MS && w.armed !== false);
     const found: (Attack | undefined)[] = [], written = new Map<string, Attack>(), notes = new Map<NonNullable<AttackPlace['stands']>[number], string>();
     const seen = new Map<Attack, { stands: Set<string>; places: Map<string, Pos>; took: Set<object> }>(), dead: Pos[] = [], reported = new Set<string>();
@@ -865,7 +867,7 @@ export class Board {
     return this.withLock((s, emit) => {
       this.stand(s, agent, me);
       this.zoning(s, emit);
-      s.attacks = (s.attacks ?? []).filter((a) => this.now() - a.at < ATTACK_TTL_MS);
+      s.attacks = (s.attacks ?? []).filter((a) => current(a, this.now()));
       return this.calls(s, agent, listed, new Set(), emit);
     });
   }

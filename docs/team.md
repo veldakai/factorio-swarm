@@ -220,18 +220,21 @@ tried in a game. A smaller base or one agent: no zones, everything as above. Cod
 
 | What | How |
 | --- | --- |
-| Dividing | The places with gun turrets the team has looked at are cut into one area per agent, of about equal weight, through wide gaps. A place attacked more often weighs more. A single turret far out does not count. Each area goes to the agent that is usually nearest |
+| Dividing | The places with gun turrets the team has looked at are cut into one area per agent, of about equal weight, through wide gaps. A place attacked more often weighs more. A single turret far out does not count. The areas are given out so that all agents together are nearest to theirs |
 | Stable | Kept on the board, also over a reload. Computed again when the agents have been others for 1 minute (a newcomer, or one dead or silent for 3 minutes) and once an hour |
 | Alarm | The zone's agent answers. One attack at a time: the next in its zone is told when the first is over |
-| Others are called | Only when the zone's agent is dead, without ammunition, sent back, fighting elsewhere or held by an `URGENT` order, when it died there or asked for help, or when the attack is large; and only within 200 tiles, with their own zone quiet for 30 s and no `NOW` order open in it (or one that names no place). If nobody fits, nobody goes until the zone's agent can |
+| Others are called | Only when the zone's agent is dead, without ammunition, sent back, fighting elsewhere or held by an `URGENT` order, when it died there or asked for help, or when the attack is large. They come from within 200 tiles, with their own zone quiet for 30 s and no `NOW` order open in it (or one that names no place). For a large attack, a death or a call for help the order does not count, and with nobody free within 200 tiles the nearest free one comes from farther |
+| Overdue | Nobody within 40 tiles of the place for 45 s of the attack, 20 s once a turret has fallen there, whatever the reason: the nearest other agent is called from any distance, also under an ordinary `NOW` order. If nobody gets there either, the next one, after 45 s (20 s) plus the walk of the one before. An `URGENT` order, an attack it answers already, or having been sent back from there keeps an agent out of it. The call stands until the attack is over or its own zone is attacked. A place its turrets hold, or one written off, is never overdue |
 | Work | Refilling after an attack and loading turrets: each agent in its own zone. Lost buildings: the zone's agent first, anybody after 10 minutes. Fuel rounds go to the nearest agent, as before |
 | The agent sees | One line on the board text of its turn: `Your zone: x < -161. ...`. It forbids nothing: an agent may still help |
-| The owner sets them | `./swarm play zone --name S kit "x -150..-40, y > 100"`; `kit off` takes it back; without an agent it shows them, as `swarm play status` does. A set zone wins until removed, on a small base too; agents without one share the rest |
+| The owner sets them | `./swarm play zone --name S kit "x -150..-40, y > 100"`; `kit off` takes it back, also for an agent that has left the session; without an agent it shows them, as `swarm play status` does. A set zone wins until removed, on a small base too; agents without one share the rest |
 
 With zones these rules of [agent-runtime.md](agent-runtime.md) (**Attack notice**) give way, so that
 agents stay near their work: the second agent for a thin place, the next nearest when nobody
 answered in time, everybody for a large attack or a call for help, and a defender of its own for
-every core place. Each of them picks only among the agents the table above allows.
+every core place. Each of them picks only among the agents the table above allows. So a place can
+wait up to 45 s for its own agent before anybody else is called, and longer when all others answer
+attacks of their own.
 
 ## Rebuilding after an attack
 
