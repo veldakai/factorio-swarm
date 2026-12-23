@@ -347,7 +347,7 @@
           "title": "Coded duties do not drag an agent across the map, and every trip leaves a trace",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "re-review 3a07ebc..a64b1e7 power episode"
+          "note": "skew between clients, partial looks, extra look when shortage worsens"
         },
         {
           "id": "research-names",
@@ -369,6 +369,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "hear answering teammates; board_request chest lookup"
+        },
+        {
+          "id": "fight-still",
+          "title": "A fight walks up to the enemy and shoots, it never stands still",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "reproducing the standing fight"
         }
       ]
     },
@@ -1596,7 +1603,7 @@
           "title": "Playbook from crude oil to blue science",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "correcting plastic rates in oil playbook"
+          "note": "plastic rate fix landed"
         }
       ]
     },
