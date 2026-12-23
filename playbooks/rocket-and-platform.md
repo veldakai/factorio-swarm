@@ -5,16 +5,14 @@ description: Load once the technology rocket-silo is researched or a silo stands
 applies: starter-base-60, builder
 ---
 # From the silo to the first platform (2.1.28, no modules)
-- Silo: 1000 steel-plate, 1000 concrete, 200 processing-unit, 200 electric-engine-unit, 100 pipe. Starter pack: 60 space-platform-foundation (made from 1200 steel-plate, 1200 copper-cable), 20 steel-plate, 20 processing-unit.
-- One rocket is 50 parts, each 1 processing-unit, 1 low-density-structure (20 copper-plate, 2 steel-plate, 5 plastic-bar) and 1 rocket-fuel (10 solid-fuel, light-oil). 50 processing-unit take 1000 electronic-circuit, 100 advanced-circuit, sulfuric-acid.
+Silo: 1000 steel-plate, 1000 concrete, 200 processing-unit, 200 electric-engine-unit, 100 pipe. Starter pack: 60 space-platform-foundation (made from 1200 steel-plate, 1200 copper-cable), 20 steel-plate, 20 processing-unit. One rocket is 50 parts, each 1 processing-unit, 1 low-density-structure (20 copper-plate, 2 steel-plate, 5 plastic-bar) and 1 rocket-fuel (10 solid-fuel, light-oil). 50 processing-unit take 1000 electronic-circuit, 100 advanced-circuit, sulfuric-acid.
 1. Start the starter pack early (its steel is slow). Place the silo with `place` (x, y its middle, 9 x 9 tiles, up to 4 MW).
 2. Feed parts by inserter or hand; the silo holds one stack of each (100, 50, 20), so top up rocket fuel. 50 parts take 150 s.
 3. `launch_rocket`, target "new", `dry_run` true: parts, what is missing, next step. Then `dry_run` false with the starter pack in your bag; when it says when to come back, call again. The silo then builds the next rocket.
 4. The new platform has a hub, 100 foundation tiles, 10 foundation in the hub, no power, no defence. One rocket lifts one ton: 50 foundation, 10 asteroid-collector, 10 crusher, 50 solar-panel, 50 inserter, 50 gun-turret, 100 firearm-magazine, 5 thruster.
 
 ## Space science on the platform
-Makes space science packs about 2 minutes after it stands (tested over Nauvis). No belts: inserters pass everything to and from the hub; the furnace feeds the assembler directly. To bare platform: 171 foundation (4 rockets), then one rocket each of
-13 solar-panel, 2 asteroid-collector, 3 crusher, 12 inserter, 1 electric-furnace, 1 assembling-machine-2. Foundation first, then solar.
+Makes space science packs about 2 minutes after it stands (tested over Nauvis). No belts: inserters pass everything to and from the hub; the furnace feeds the assembler directly. To bare platform: 171 foundation (4 rockets), then one rocket each of 13 solar-panel, 2 asteroid-collector, 3 crusher, 12 inserter, 1 electric-furnace, 1 assembling-machine-2. Foundation first, then solar.
 1. Load: `launch_rocket`, target the platform's name, cargo the item, count 0 (takes what your bag has, one ton a rocket).
 2. Launch, and wait for the arrival (`launch_rocket` says when).
 3. Call `platform_build` with all rows below as `entities`, `dry_run` false. It places what it can and says what is still to be launched. `dry_run` true only looks and places nothing.
@@ -59,5 +57,4 @@ Makes space science packs about 2 minutes after it stands (tested over Nauvis). 
 | solar-panel | -8.5 | 2.5 | |
 | solar-panel | -5.5 | 1.5 | |
 
-Not solved: ore, carbon, ice and packs pile up in the hub (nothing limits or brings them down); look at it now and then.
-Thrusters need 500 each of red, green, blue and space science. The map is won at the solar system edge: Nauvis, Gleba or Fulgora (15000 km), Aquilo (30000 km), then 100000 km; its technology takes every science pack but promethium.
+Not solved: ore, carbon, ice and packs pile up in the hub (nothing limits or brings them down); look at it now and then. Thrusters need 500 each of red, green, blue and space science. The map is won at the solar system edge: Nauvis, Gleba or Fulgora (15000 km), Aquilo (30000 km), then 100000 km; its technology takes every science pack but promethium.
