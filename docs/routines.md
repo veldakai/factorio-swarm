@@ -320,6 +320,8 @@ Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 | A part within reach and on screen | Placed from where the body stands, no step (all of `build_plan`) |
 | Out of reach | The body walks to any place the part can be reached from |
 | A part that fails 2 times | Left out, the others are built, the result names it and why |
+| A walk of up to 30 tiles that does not arrive | The part is left out after that one try, the others are built |
+| Time runs out with nothing built | `timeout: nothing was built (NAME at X, Y: why)` with the last thing that stopped it |
 | 10 s with no part placed and no step (1 tile) | The call ends (all of `build_plan`) |
 | `ok` | True only when every part stands, or on a dry run. A stop (chat, takeover) still answers ok with `interrupted` |
 | Parts missing | `ok` false; the reason says how many stand, what is missing and why; `next` when to call again |
@@ -982,6 +984,7 @@ Result: `sent`, what the hub still holds, its free slots, where the pods land an
 |---|---|
 | The platform is travelling, the item is not in the hub | refused with the next step, nothing moved |
 | Moving takes over 35 s, or no pod takes the full drop slots | the call ends and says what is left |
+| The drop slots are full already and stay so for 3 s | refused with nothing clicked; says to call again in about 2 minutes |
 | A stop or an alarm in the middle | what is in the drop slots goes down all the same; the answer says how much |
 
 ## repair_area
@@ -1370,7 +1373,8 @@ one that does not is given up, and the task stops.
 
 ## wait_until: the filler
 
-`wait_until` replaces the plain `wait` tool (`agent/src/filler.ts`). Status: built and unit tested; live effect measured in
+A wait for an item still in the own crafting queue says in how many seconds it is due and
+that other work can be done meanwhile. `wait_until` replaces the plain `wait` tool (`agent/src/filler.ts`). Status: built and unit tested; live effect measured in
 [agents.md](agents.md#flow). The model says what it waits for and a maximum; the driver fills the time and ends the wait the
 moment the condition holds.
 

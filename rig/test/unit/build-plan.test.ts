@@ -267,6 +267,18 @@ test('out of time: what stands is a success with how to go on, nothing built is 
   assert.deepEqual([none.ok, (none as any).reason], [false, 'timeout: nothing was built']);
 });
 
+test('a walk that does not arrive is tried once, named, and the other entries are still built', async () => {
+  const walks: unknown[] = [];
+  const w = world({ bag: { 'transport-belt': 2 }, over: () => ({ walkTo: async (p: unknown) => { walks.push(p); return { ok: false, reason: 'timeout' }; } }) });
+  const r = await buildPlan(w.h, { entities: [{ name: 'transport-belt', x: 1.5, y: 0.5 }, { name: 'transport-belt', x: 25.5, y: 0.5 }], partial: true });
+  assert.deepEqual([walks.length, r.placed.length, r.failed.length], [1, 1, 1], JSON.stringify(r));
+  assert.match(r.failed[0].reason, /^could not walk there: the walk did not arrive, stopped \d+ tiles short at /);
+  let t = 0;
+  const late = world({ bag: { 'transport-belt': 2 }, over: () => ({ walkTo: async () => { t = 60_000; return { ok: false, reason: 'timeout' }; } }) });
+  const none = await buildPlan(late.h, { entities: [{ name: 'transport-belt', x: 25.5, y: 0.5 }, { name: 'transport-belt', x: 27.5, y: 0.5 }], partial: true, maxSeconds: 30, now: () => t });
+  assert.match((none as any).reason, /^timeout: nothing was built \(transport-belt at .*: could not walk there/);
+});
+
 for (const why of ['chat', 'timeout', 'died'] as StopReason[]) for (const during of [false, true]) {
   test(`stopped with ${why} ${during ? 'during a placement' : 'between two entities'}: ok with what stands, the reason named; the same call again finishes`, async () => {
     const ctl = new AbortController();

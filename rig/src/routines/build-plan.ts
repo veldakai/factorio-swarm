@@ -383,6 +383,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
   const signal = o.signal ?? runningSignal();
   let warnings: string[] = [], fedBy: string[] = [], gaps: string[] = [];
   let stood: Stood[] | null = null, mine: Pos[] = [], mend: Mend = {};
+  let lastWhy = ''; // the last thing that kept an entry from being built
   const problem = (i: { index: number; name: string; position: Pos }, reason: string) => { if (!failed.some((f) => f.index === i.index)) failed.push({ index: i.index, name: i.name, position: i.position, reason }); };
   const standing = (i: Item, t: There): Standing => ({ index: i.index, name: i.name, position: i.position, direction: dirOf(t.direction) });
 
@@ -534,7 +535,8 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
     const standable = (p: Pos) => !badSpots.has(at(p)) && !no.some(([ax, ay, bx, by]) => p.x > ax - MARGIN && p.x < bx + MARGIN && p.y > ay - MARGIN && p.y < by + MARGIN);
     let row = 0; // failures one after another
     const lost = new Map<number, number>(); // times no place was found from which an entry could be clicked
-    let progressAt = now(), mark = (await h.self()).position, lastWhy = '';
+    let progressAt = now(), mark = (await h.self()).position;
+    lastWhy = '';
     const idle = () => now() - progressAt;
     const halted = () => `no part placed and no step made for ${IDLE_MS / 1000} s, the last: ${lastWhy}`;
     while (work.length) {
@@ -559,7 +561,15 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
           const w = await h.walkTo(goal, spot ? 0.3 : reach - 2, far > 30 ? 20000 : Math.min(8000, Math.max(2000, IDLE_MS - idle())));
           here = await still(h);
           if (dist(here, mark) >= 1) { mark = here; progressAt = now(); } // a long walk that got there is no idling
-          if (!w.ok) { if (gone(w)) return w.reason; why = w.reason; }
+          if (!w.ok) {
+            if (gone(w)) return w.reason;
+            why = w.reason;
+            if (w.reason.startsWith('timeout')) {
+              why = `could not walk there: the walk did not arrive, stopped ${Math.round(dist(here, goal))} tiles short at ${at(here)}`;
+              // A short walk has time to spare: a second try would only take the other entries' time.
+              if (far <= 30) lost.set(next.index, TRIES - 1);
+            }
+          }
         }
         group = inHand();
         if (!group.length) {
@@ -642,7 +652,8 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
     const s = summary(), why = end === 'time' ? undefined : stopReason(signal) ?? cut ?? 'takeover';
     const lead = why === undefined ? 'time ran out:' : why === 'chat' ? 'stopped for a chat line: answer it, then' : `stopped (${STOP_WORDS[why]}):`;
     const next = `${lead} call build_plan again with the same list for the ${s.left + s.failed.length} not built`;
-    return why || s.placed.length ? { ok: true, ...(why ? { interrupted: why } : {}), next, ...s } : fail('timeout: nothing was built');
+    const hit = s.failed.find((f) => f.reason === lastWhy), cause = hit ? `${hit.name} at ${at(hit.position)}: ${lastWhy}` : lastWhy;
+    return why || s.placed.length ? { ok: true, ...(why ? { interrupted: why } : {}), next, ...s } : fail(`timeout: nothing was built${cause ? ` (${cause})` : ''}`);
   }
   if (end !== null) return fail(end);
   return started && failed.length ? fail(`${failed.length} of ${o.entities.length} entries were not built`) : failed.length ? fail(`${failed.length} of ${o.entities.length} entries cannot be built`) : { ok: true, ...summary() };
