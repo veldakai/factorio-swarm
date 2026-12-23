@@ -598,6 +598,22 @@ local m = A.machine and S.find_entities_filtered{name = A.machine.name, position
 if m and inside(m.position) and shown(m) then machine = {box = m.bounding_box, network = m.electric_network_id} end
 return J{poles = poles, engines = engines, boilers = boilers, machine = machine}`;
 
+/** What the open window of an electric pole shows for its whole network: satisfaction (0 to 1), production and the most it can produce, and the demand, in watts. */
+export type PowerWindow = { satisfaction: number; output: number; max: number; demand: number };
+const POWER_WINDOW = `local P = game.get_player(A.player)
+if P.opened_gui_type ~= defines.gui_type.entity then return 'null' end
+local e = P.opened
+if not e or not e.valid or e.type ~= 'electric-pole' then return 'null' end
+local sub = e.electric_network
+if not sub then return 'null' end
+local f = sub.parent_network.flow_last_tick
+return helpers.table_to_json{satisfaction = f.consumption_satisfaction, output = f.total_transfer * 60, max = f.maximum_production * 60, demand = f.maximum_consumption * 60}`;
+
+/** The open pole window, or null when no pole window is open. */
+export async function powerWindow(b: Bridge, player: string): Promise<PowerWindow | null> {
+  return (await query(b, POWER_WINDOW, { player })) ?? null;
+}
+
 /** Poles, steam engines and boilers inside `box` (what the open map showed, charted land only), and the line one machine hangs on. */
 export async function powerLines(b: Bridge, player: string, box: Box, machine?: { name: string; position: Pos }): Promise<PowerLines> {
   const r = await query(b, POWER_LINES, { player, box, machine });

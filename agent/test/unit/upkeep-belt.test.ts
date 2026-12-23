@@ -8,7 +8,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { makeUpkeep, boardBoilerTeam, type UpkeepHands } from '../../src/upkeep.ts';
+import { makeUpkeep, boardBoilerTeam, powerShort, type UpkeepHands } from '../../src/upkeep.ts';
 import { Board } from '../../src/board.ts';
 
 const burn = burnOf(loadGameData());
@@ -26,12 +26,15 @@ function setup(homes = HOMES) {
       see(memory, { name: 'transport-belt', type: 'transport-belt', position: { x: p.x, y: p.y + 2.5 } } as Hovered, 0);
       see(memory, boiler(p, 5), 0);
     }
-    const st = { walks: 0, looked: 0, fills: 0 };
+    const st = { rows: 0, walks: 0, looked: 0, fills: 0, glances: 0 };
     const hands: UpkeepHands = {
       guiOpen: async () => false, cursor: async () => null, position: async () => home, carried: async () => 200,
       walkTo: async () => ({ ok: true }), takeFrom: async () => ({ ok: false, reason: 'no' }), changed: () => {},
+      calm: async () => true, pole: async () => ({ name: 'small-electric-pole', position: home }), beltCoal: async () => world.coal > 0,
+      powerLook: async () => { st.glances++; return world.coal ? { satisfaction: 1, output: 5e6, max: 9e6, demand: 5e6 } : { satisfaction: 0, output: 0, max: 0, demand: 5e6 }; },
       round: async (r) => {
         st.walks++;
+        if (r.lookOnly) st.rows++;
         if (r.lookOnly) st.looked += r.machines.length; else st.fills++;
         for (const m of r.machines) see(memory, boiler(m.position, r.lookOnly ? world.coal : r.target), tick.v);
         return { ok: true, item: 'coal', target: r.target, reserve: 0, carried: 200, left: 200, machines: r.machines.map((m) => ({ name: m.name, x: m.position.x, y: m.position.y, had: 0, added: r.lookOnly ? 0 : r.target, now: r.target, status: 'working' })), unreachable: [], seconds: 1, routine: 'refuel_round', version: 4 } as RefuelResult;
@@ -40,7 +43,7 @@ function setup(homes = HOMES) {
     const up = makeUpkeep({ memory, tick: async () => tick.v, hands, burn, now: () => 0, boilerTeam: boardBoilerTeam(board, name, async () => tick.v) });
     return { name, home, memory, st, up };
   });
-  const sum = (k: 'walks' | 'looked' | 'fills') => team.reduce((n, a) => n + a.st[k], 0);
+  const sum = (k: 'rows' | 'walks' | 'looked' | 'fills') => team.reduce((n, a) => n + a.st[k], 0);
   /** Steps every 10 s of game time up to `seconds`; stops early when `until` holds. */
   const run = async (seconds: number, until?: () => boolean) => {
     while (tick.v < seconds * 60) {
@@ -63,6 +66,38 @@ test('two hours, 9 belt-fed boilers 200 tiles away, three agents: at most 3 walk
   assert.ok(s.sum('walks') >= 1 && s.sum('walks') <= 3, String(s.sum('walks'))); // 3 walks of 45 s: 0.6 % of three agents' two hours
   assert.equal(s.sum('looked'), 9 * s.sum('walks'));
   assert.equal((await s.board.boilerLooks(s.tick.v)).length, 9);
+});
+
+test('the coal runs out without a sign: a click on a pole notices it within 4 minutes, and one agent goes', async () => {
+  const s = setup();
+  await s.board.addPlan('human:lead', 'NOW ada: build the line');
+  await s.run(1800);
+  const before = s.sum('rows');
+  s.world.coal = 0;
+  const t0 = s.tick.v;
+  assert.ok(await s.run(1800 + 240, () => s.sum('rows') > before), 'somebody went');
+  assert.ok(s.tick.v - t0 <= 240 * 60);
+  await s.run(2000 + 240);
+  assert.equal(s.sum('rows'), before + 1, 'one agent looked at the row, once');
+  const said = (await s.board.list('pax')).messages.filter((m) => m.text.startsWith('power is short'));
+  assert.equal(said.length, 1);
+  assert.match(said[0]!.text, /dry at .*no coal on the belt/);
+});
+
+test('a boiler taken down and built again in place inherits no proof', async () => {
+  const s = setup();
+  await s.run(1800);
+  await s.board.noted('ada', 'touch', { act: 'mine', entity: 'boiler', x: boilers[0]!.x, y: boilers[0]!.y });
+  assert.equal((await s.board.boilerLooks(s.tick.v)).length, 8);
+  const before = s.sum('walks');
+  assert.ok(await s.run(1800 + 60, () => s.sum('walks') > before), 'looked at again');
+});
+
+test('production at its maximum with demand above it is a shortage; a stray piece of line is not', () => {
+  assert.ok(powerShort({ satisfaction: 0.979, output: 5e6, max: 9e6, demand: 5.1e6 }));
+  assert.ok(!powerShort({ satisfaction: 0.98, output: 5e6, max: 9e6, demand: 5e6 }));
+  assert.ok(powerShort({ satisfaction: 0.99, output: 9e6, max: 9e6, demand: 9.2e6 }));
+  assert.ok(!powerShort({ satisfaction: 0, output: 0, max: 0, demand: 1e4 }));
 });
 
 test('a cut coal belt is noticed within 2 minutes and the empty boiler is filled', async () => {

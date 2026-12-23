@@ -81,6 +81,7 @@ export const READS: SenseRead[] = [
   read('senses.ts', 'onlinePlayers', (s) => senses.onlinePlayers(s.b)),
   read('senses.ts', 'obstacles', (s) => senses.obstacles(s.b, s.player, s.pos, HALF)),
   read('senses.ts', 'powerLines', (s) => senses.powerLines(s.b, s.player, s.box, s.machine && sample(s, s.machine, ''))),
+  read('senses.ts', 'powerWindow', (s) => senses.powerWindow(s.b, s.player), () => 'the open pole window, if any'),
   read('build.ts', 'beltsAt', (s) => build.beltsAt(s.b, s.player, beltTiles(s)), noBelt),
   read('build.ts', 'sideNotes', (s) => build.sideNotes(s.b, s.player, [{ ...spot(s), direction: dirName(belt(s)), end: 'output' }]), noUnder),
   read('build.ts', 'protos', (s) => build.protos(s.b, [BELT, UNDER, 'inserter', 'assembling-machine-1'])),
