@@ -120,6 +120,7 @@ test('one agent goes: the nearest that is not fighting, dead or under an urgent 
   const s = setup(), t0 = s.clock.t;
   await s.lose(lost('small-electric-pole', 0.5, 0.5, t0 - CALL_QUIET_MS));
   assert.ok((await s.board.postHuman('human:lead', 'mira', ['URGENT, look at the reactor at 900,900.'])).ok);
+  await s.stand('kit', { x: 80, y: 0 });
   await s.stand('zoe', { x: 120, y: 0 });
   assert.ok((await s.board.postHuman('human:lead', 'kit', ['URGENT, put the pole back at 0.5, 0.5.'])).ok);
   assert.equal(await s.call('zoe'), undefined, 'kit is sent to this very pole');

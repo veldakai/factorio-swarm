@@ -122,7 +122,7 @@ export function lineMender(o: LineMenderOptions) {
       return w.ok ? undefined : `could not walk there: ${w.reason}`;
     };
     let picked = g;
-    if (!planOf(g).entries.length) { // which way they faced shows only there
+    if (planOf(g).unknown.length) { // which way they faced shows only there: no ghost is seen where nobody is
       const why = await walk();
       if (why) return { ok: false, reason: why };
       await o.fresh?.();

@@ -14,6 +14,8 @@ import { Board } from '../../src/board.ts';
 import { lossTracker } from '../../src/losses.ts';
 import { CALL_QUIET_MS, lineMender, STANDS_MS } from '../../src/losses-line.ts';
 import { noBoardHands } from '../../src/hands-guard.ts';
+import { calls, say, ScriptedModel } from '../../src/model.ts';
+import { connectPlayer, executeRun } from '../../src/run.ts';
 
 const ctx = await connect();
 const { p, truth } = ctx;
@@ -31,7 +33,7 @@ test('broken belts and pipes 70 tiles away: called, crafted, walked, mended; the
   const things = [...[0, 1, 2, 3, 4, 5].map((i) => `{name = 'transport-belt', position = {${f.x + i + 0.5}, ${f.y + 0.5}}, direction = defines.direction.east}`),
     ...[0, 1, 2].map((i) => `{name = 'pipe', position = {${f.x + i + 0.5}, ${f.y + 3.5}}}`), `{name = 'gun-turret', position = {${f.x + 3}, ${f.y - 3}}}`, `{name = 'stone-furnace', position = {${f.x + 9}, ${f.y}}}`];
   await truth(`local s = P.surface
-    P.force.chart(s, ${area}) P.force.technologies['automation'].researched = true
+    P.force.chart(s, ${area}) P.force.technologies['automation'].researched = true P.force.technologies['steam-power'].researched = true
     for _, e in ipairs(s.find_entities_filtered{area = ${area}}) do if e.type ~= 'character' then e.destroy() end end
     local tiles = {} for x = ${o.x - 20}, ${f.x + 20} do for y = ${o.y - 20}, ${o.y + 20} do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(tiles)
     for _, e in ipairs({${things.join(', ')}}) do e.force = P.force s.create_entity(e) end
@@ -48,6 +50,9 @@ test('broken belts and pipes 70 tiles away: called, crafted, walked, mended; the
   const stand = async () => board.standing(p.name, { ...(await p.self()).position, alive: true });
   /** Two belts, two pipes (or one) and the turret fall. */
   const fall = (list: string) => truth(`local s = P.surface for _, q in ipairs({${list}}) do for _, e in ipairs(s.find_entities_filtered{position = q, force = P.force}) do if e.type ~= 'entity-ghost' then e.die('enemy') end end end return true`);
+  await tracker.fresh(); // alerts of an earlier run of this test, up to 30 s old
+  await board.losses(p.name, (b) => { for (const l of b.list) l.done = true; });
+  ahead += 60_000;
   await fall(`{${f.x + 2.5}, ${f.y + 0.5}}, {${f.x + 3.5}, ${f.y + 0.5}}, {${f.x + 1.5}, ${f.y + 3.5}}, {${f.x + 3}, ${f.y - 3}}`);
   await settle(1500);
   await stand(); await tracker.fresh();
@@ -80,4 +85,35 @@ test('broken belts and pipes 70 tiles away: called, crafted, walked, mended; the
   assert.deepEqual(said, [`Broken by biters and still not mended after 3 minutes: 1 transport belt at [gps=${Math.round(f.x + 2.5)},${Math.round(f.y + 0.5)}].`]);
   await stand(); await tracker.fresh(); await mender.step();
   assert.equal(said.length, 1);
+});
+
+test('a run with a scripted model, waiting under its goal: the wait ends, the belts are mended, the model hears it and looks', async (t) => {
+  const home = await arena(truth, { x: 0, y: 24 });
+  const o = { x: Math.floor(home.x), y: Math.floor(home.y) }, area = `{{${o.x - 20}, ${o.y - 20}}, {${o.x + 20}, ${o.y + 20}}}`;
+  await truth(`local s = P.surface for _, e in ipairs(s.find_entities_filtered{area = ${area}}) do if e.type ~= 'character' then e.destroy() end end
+    for i = 0, 5 do s.create_entity{name = 'transport-belt', position = {${o.x + 6.5} + i, ${o.y + 4.5}}, direction = defines.direction.east, force = P.force} end
+    P.insert{name = 'iron-plate', count = 20} return true`);
+  const seen: string[] = [];
+  const fall = async () => { await settle(3000); await truth(`for _, x in ipairs({${o.x + 8.5}, ${o.x + 9.5}}) do P.surface.find_entities_filtered{name = 'transport-belt', position = {x, ${o.y + 4.5}}}[1].die('enemy') end return true`); };
+  let fell = 0;
+  // the attack notice ends the first wait; the model waits on until it hears of the belts, then looks
+  const heard = (q: { messages: unknown[] }) => JSON.stringify(q.messages).includes('Biters had broken');
+  let waits = 0, looked = false;
+  const turn = (q: { messages: unknown[] }) => {
+    if (!waits) { fell = Date.now(); void fall(); }
+    if (!heard(q) && waits++ < 6) return calls([['wait_until', { until: 'seconds', what: '', where: '', count: 0, max_seconds: 100 }]]);
+    seen.push(JSON.stringify(looked ? q.messages.slice(-3) : q.messages));
+    if (looked) return say('done');
+    looked = true;
+    return calls([['look_around', { limit: 10, refresh: true }]]);
+  };
+  const model = new ScriptedModel(Array.from({ length: 9 }, () => turn as never));
+  const lines = await executeRun({ agent: p.name, goal: 'Wait.', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 9, stay: true } as never, {
+    model, run: 'line', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 's.json'), lockFile: path.join(dir, 'l.lock'), board: new Board(path.join(dir, 'run')),
+    connect: () => connectPlayer(p.name, process.env.FSWARM_SOCK) });
+  t.diagnostic(`${Math.round((Date.now() - fell) / 1000)} s in all; ${lines.join(' | ').slice(0, 300)}`);
+  t.diagnostic(seen[0]!.slice(-1200));
+  assert.match(seen[0]!, /Biters had broken 2 transport-belt .*have just mended it/);
+  assert.equal(await truth(`return P.surface.count_entities_filtered{name = 'transport-belt', direction = defines.direction.east, area = ${area}}`), 6);
+  assert.match(seen[1]!, /transport-belt/, 'the look works on');
 });

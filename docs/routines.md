@@ -1427,7 +1427,8 @@ machine not working restarts the count), 3 times that per goal, 30 per run. If a
 machines are fuelled as well). The driver samples the window at once and the line to the model says when the check now reads done.
 
 **How far coded work goes** (unit-tested, not seen live). Each trip leaves a span: `upkeep` (a look included; any step over 2 s,
-with or without a report), `coded_trip` (arming before a fight, rebuild parts) or `filler`.
+with or without a report), `coded_trip` (arming before a fight, rebuild parts), `line_mended` (a broken belt, pipe or pole, see
+[team.md](team.md)) or `filler`.
 
 | Duty | Limit |
 |---|---|
