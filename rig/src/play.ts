@@ -43,7 +43,7 @@ export type PlayOpts = {
 export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N | --pick-map [N]] [--bind local|lan|IPV4]\n'
   + '       [--no-auto-pause] [--planner] [--charter NAME] [--playbook NAME]... [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR]\n'
   + '       [--billing subscription|api] [--max-share PERCENT]  (Claude calls on your Claude subscription, the default, or on API credits)\n'
-  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play] [--to HASH]  (new agent and supervisor code, same server, clients and map; HASH from candidate)\n       swarm play order [--name play] AGENT TEXT... [--add] | order --draw TEXT... | orders | unorder ID\n       swarm play candidate [--name play] [--without ITEM ...]\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
+  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play] [--to HASH] [--agents name,name]  (new agent and supervisor code, same server, clients and map; HASH from candidate;\n           --agents is the whole new list: a new name gets a client and an agent, a missing one is stopped)\n       swarm play order [--name play] AGENT TEXT... [--add] | order --draw TEXT... | orders | unorder ID\n       swarm play candidate [--name play] [--without ITEM ...]\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
 
 export function parseBind(s: string | undefined): Bind {
   if (s === undefined || s === 'local') return { mode: 'local', address: '127.0.0.1' };
@@ -328,7 +328,7 @@ export function modelLines(a: SessionAgent, text: string, now = Date.now()): boo
 
 // ----- clients that were lost: started again -----
 /** A client of this session that stopped running. down: it has not been started again yet. owed: its agent waits for it. */
-export type ClientLoss = { down: boolean; since: number; tries: number; nextAt: number; error?: string; backAt?: number; owed: boolean };
+export type ClientLoss = { down: boolean; since: number; tries: number; nextAt: number; error?: string; backAt?: number; owed: boolean; /** A client that is being added (reload --agents): one try, then the agent is dropped. */ added?: boolean };
 export const CLIENT_DELAYS_MS = [5000, 15_000, 30_000, 60_000];
 /** The longest pause: the session is running and waits for this client. */
 export const CLIENT_SLOW_MS = 60_000;
@@ -358,6 +358,8 @@ export type ClientKeeperDeps = {
   mayAct: () => boolean;
   note: (text: string) => void;
   persist: () => void;
+  /** An added client did not come up: take its agent out of the session again. */
+  giveUp?: (client: string, error: string) => void;
 };
 
 /**
@@ -384,7 +386,7 @@ export function clientKeeper(s: Session, d: ClientKeeperDeps) {
     ending.set(c.name, d.stopAgent(c.name).catch((e) => d.note(`agent ${c.name}: ${(e as Error).message.slice(0, 80)}`)).finally(() => ending.delete(c.name)));
     d.persist();
   };
-  const back = (l: ClientLoss): void => { l.down = false; l.backAt = d.now(); delete l.error; };
+  const back = (l: ClientLoss): void => { l.down = false; l.backAt = d.now(); delete l.error; delete l.added; };
   const recover = async (c: Session['clients'][number]): Promise<void> => {
     const l = c.lost!;
     await ending.get(c.name);
@@ -397,6 +399,7 @@ export function clientKeeper(s: Session, d: ClientKeeperDeps) {
       d.note(`client ${c.name}: in game again (try ${l.tries})`);
     } catch (e) {
       l.error = (e as Error).message.slice(0, 160);
+      if (l.added && d.giveUp) { if (d.mayAct()) { d.giveUp(c.name, l.error); d.persist(); } return; }
       const delay = l.error.startsWith('connection refused') && l.tries <= REFUSED_FAST_TRIES ? CLIENT_DELAYS_MS[0]! : clientDelay(l.tries);
       l.nextAt = d.now() + delay;
       d.note(`client ${c.name}: try ${l.tries} failed, next in ${delay / 1000} s: ${l.error.slice(0, 80)}`);
@@ -418,7 +421,7 @@ export function clientKeeper(s: Session, d: ClientKeeperDeps) {
         const l = c.lost;
         if (l?.down) {
           if (starting) continue; // one at a time; a client that is starting counts as running already
-          if (d.running(c.name)) { back(l); d.persist(); }
+          if (!l.added && d.running(c.name)) { back(l); d.persist(); } // an added one that "runs" already is somebody else's
           else if (d.now() >= l.nextAt) starting = recover(c).finally(() => { starting = undefined; });
           continue;
         }
@@ -465,6 +468,8 @@ export type Session = {
   /** True once the supervisor watches and the agents run: only then can a reload hand it over. */ ready?: boolean;
   /** When the supervisor started each agent again after an exit (the hourly cap counts these); kept across a reload. */ restartHistory?: Record<string, number[]>;
   reload?: ReloadState; reloads?: number;
+  /** reload --agents: names that left (their spend still counts), agents whose clients are still to be stopped, and why an added one was dropped. */
+  pastAgents?: string[]; removing?: string[]; addFailed?: Record<string, string>;
   /** The week of the Claude plan at the first report since the agents play on it. */ planStart?: PlanMark;
   /** The checkout the supervisor runs from. Absent: started by code without it. */ root?: string;
   /** The map report of the start (lines for the owner; read only by swarm play status). */ map?: { line: string; verdict: string; kept?: string };
@@ -516,9 +521,70 @@ export function adopt(s: Session, pid: number, now = Date.now()): Session {
     next.ownership = ownership; next.opts = { ...s.opts, ownership };
   }
   next.reload = { ...(s.reload ?? { startedAt: now, steps: [], state: 'working' as const }), adoptedBy: pid, from: s.supervisor, state: 'working' };
-  addReloadStep(next, `new supervisor (pid ${pid}) adopted server ${s.server.name} and client${s.clients.length === 1 ? '' : 's'} ${s.clients.map((c) => c.name).join(', ')}`, now);
+  addReloadStep(next, `new supervisor (pid ${pid}) adopted server ${s.server.name} and client${s.clients.length === 1 ? '' : 's'} ${s.clients.filter((c) => !c.lost?.added).map((c) => c.name).join(', ')}`, now);
   note(next, `reloaded (reload ${next.reloads}, supervisor pid ${pid})`);
   return next;
+}
+
+// ----- adding and removing agents (reload --agents) -----
+export const agentChange = (now: string[], next: string[]): { added: string[]; removed: string[] } => ({ added: next.filter((n) => !now.includes(n)), removed: now.filter((n) => !next.includes(n)) });
+
+/** Every agent that played in this session: the session cap counts the money of those who left too. */
+export const spendAgents = (s: Pick<Session, 'agents' | 'pastAgents'>): string[] => [...new Set([...s.agents.map((a) => a.name), ...(s.pastAgents ?? [])])];
+
+/** Why the agents of a session may not be changed to this list (nothing is touched then), or undefined. */
+export function agentsRefusal(s: Session, next: string[], d: { clientRunning: (name: string) => boolean; room: (newClients: number) => string | undefined }): string | undefined {
+  const { added } = agentChange(s.agents.map((a) => a.name), next);
+  const owner = next.find((n) => s.owners.some((o) => o.toLowerCase() === n.toLowerCase()));
+  if (owner) return `the owner name ${owner} is also an agent name`;
+  const busy = added.filter((n) => d.clientRunning(n));
+  if (busy.length) return `client ${busy.join(', ')} is already running: another session or test uses it (pick another name)`;
+  return added.length ? d.room(added.length) : undefined;
+}
+
+/**
+ * The session with a new list of agents. An added one gets a client marked as lost and added: the client keeper starts it and then its
+ * agent, after the others run again. A removed one leaves the agents at once; its client is in removing until it is stopped.
+ */
+export function withAgents(s: Session, next: string[], now = Date.now()): Session {
+  if (!s.opts) return s;
+  const { added, removed } = agentChange(s.agents.map((a) => a.name), next);
+  if (!added.length && !removed.length) return s;
+  const addFailed = { ...s.addFailed };
+  for (const n of added) delete addFailed[n];
+  return {
+    ...s, addFailed, opts: { ...s.opts, agents: [...next] },
+    agents: next.map((name) => s.agents.find((a) => a.name === name) ?? { name, state: 'stopped' as const }),
+    clients: [...s.clients.filter((c) => !added.includes(c.name)), ...added.map((name) => ({ name, startedByUs: true, lost: { down: true, since: now, tries: 0, nextAt: now, owed: true, added: true } }))],
+    pastAgents: [...new Set([...(s.pastAgents ?? []), ...removed])],
+    removing: [...new Set([...(s.removing ?? []), ...removed])].filter((n) => !next.includes(n)),
+  };
+}
+
+/** Takes an added agent whose client did not come up out of the session again. Changes s and its options in place (the supervisor holds both). */
+export function dropAgent(s: Session, name: string, why: string): void {
+  const names = s.opts?.agents;
+  if (names && names.includes(name)) names.splice(names.indexOf(name), 1);
+  s.agents = s.agents.filter((a) => a.name !== name);
+  s.clients = s.clients.filter((c) => c.name !== name);
+  s.addFailed = { ...s.addFailed, [name]: why };
+  note(s, `agent ${name} not added: ${why.slice(0, 100)}`);
+}
+
+/** Stops the clients of removed agents (only those this session started; stopClient ends them by their pid) and gives back what they held on the board. */
+export async function removeAgents(s: Session, d: { stopClient: (name: string) => Promise<string>; release: (name: string) => Promise<number> }): Promise<string[]> {
+  const lines: string[] = [];
+  for (const n of s.removing ?? []) {
+    const c = s.clients.find((x) => x.name === n);
+    let client = 'left running (this session did not start it)';
+    if (c?.startedByUs) try { client = await d.stopClient(n); } catch (e) { lines.push(`agent ${n}: client not stopped: ${(e as Error).message.slice(0, 100)}`); continue; } // stays in the session: stop closes it
+    s.clients = s.clients.filter((x) => x.name !== n);
+    s.removing = s.removing!.filter((x) => x !== n);
+    let given = '';
+    try { given = `, ${await d.release(n)} task(s) and claim(s) given back to the board`; } catch (e) { given = `, board not updated: ${(e as Error).message.slice(0, 80)}`; }
+    lines.push(`agent ${n}: removed, client ${client}${given}`);
+  }
+  return lines;
 }
 
 export type HandoverDeps = {
