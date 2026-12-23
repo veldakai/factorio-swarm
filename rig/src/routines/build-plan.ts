@@ -9,7 +9,7 @@ import { CHARTED, nearby, obstacles, query, type Box, type Pos } from '../senses
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import { BELTS, beltAhead, feedsSaid, groundOf, mark } from './belt-route.ts';
 import { beltsStood, brokenSaid, mendBelts, type Mend, type Stood } from './belt-guard.ts';
-import { boxAt, canPlace, centre, dirOf, isDir, NOT_CHARTED, laneIn, opposite, overlaps, protos, sideNotes, snap, tileOf, vec, type BeltAt, type Dir, type Proto } from '../build.ts';
+import { boxAt, canPlace, centre, dirOf, isDir, NOT_CHARTED, laneIn, opposite, SWAPS, upgradeHint, overlaps, protos, sideNotes, snap, tileOf, vec, type BeltAt, type Dir, type Proto } from '../build.ts';
 
 export const BUILD_PLAN = { name: 'build_plan', version: 3 } as const;
 export const MAX_ENTRIES = 60;
@@ -119,14 +119,14 @@ export function poleGaps(poles: PolePoint[]): string[] {
 const DRIFT = 0.5;
 
 type Item = PlanEntry & { index: number; proto: Proto; position: Pos; box: Box; turns: boolean };
-type Hit = { name: string; type: string; position: Pos; natural: boolean };
+type Hit = { name: string; type: string; position: Pos; natural: boolean; up?: boolean };
 type There = { name: string; direction: number; end?: 'input' | 'output'; recipe?: string };
 type Site = { type: string; there?: There; hits: Hit[]; water: boolean; person?: string; recipe?: { known: boolean; enabled: boolean; can: boolean } };
 
 // What a player sees at each place of the plan: the entity of that name standing there (its facing, an underground belt's end, the
 // recipe icon), what else covers the spot, water, a person standing on it; and whether the recipe can be chosen in that machine.
 const SITE = `local P = game.get_player(A.player)
-${CHARTED}local skip = {resource = true, ['item-entity'] = true, corpse = true, ['character-corpse'] = true, ['entity-ghost'] = true, ['tile-ghost'] = true, fish = true}
+${CHARTED}${SWAPS}local skip = {resource = true, ['item-entity'] = true, corpse = true, ['character-corpse'] = true, ['entity-ghost'] = true, ['tile-ghost'] = true, fish = true}
 local out = {}
 for i, c in ipairs(A.list) do
   local o = {hits = {}, water = false, type = prototypes.entity[c.name].type}
@@ -141,7 +141,7 @@ for i, c in ipairs(A.list) do
         local r = e.type == 'assembling-machine' and e.get_recipe()
         o.there = {name = e.name, direction = e.direction, ['end'] = e.type == 'underground-belt' and e.belt_to_ground_type or nil, recipe = r and r.name or nil}
       elseif e.prototype.collision_mask and next(e.prototype.collision_mask.layers) then
-        o.hits[#o.hits+1] = {name = e.name, type = e.type, position = {x = p.x, y = p.y}, natural = e.minable and (e.type == 'tree' or e.type == 'simple-entity') and e.force.name == 'neutral'}
+        o.hits[#o.hits+1] = {name = e.name, type = e.type, position = {x = p.x, y = p.y}, up = e.force == P.force and math.abs(p.x - c.position.x) < 0.1 and math.abs(p.y - c.position.y) < 0.1 and swaps(e.prototype, prototypes.entity[c.name]), natural = e.minable and (e.type == 'tree' or e.type == 'simple-entity') and e.force.name == 'neutral'}
       end
     end
   end
@@ -455,7 +455,7 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
       if (green[k].ok) return;
       const s = sites.get(i.index)!;
       const solid = s.hits.filter((x) => !x.natural), natural = s.hits.filter((x) => x.natural);
-      const why = green[k].uncharted ? NOT_CHARTED : solid.length ? `${solid[0].name} at ${at(solid[0].position)} in the way` : s.water ? 'water in the way'
+      const why = green[k].uncharted ? NOT_CHARTED : solid.length ? (solid[0].up ? upgradeHint(solid[0].name, i.name) : `${solid[0].name} at ${at(solid[0].position)} in the way`) : s.water ? 'water in the way'
         : natural.length ? null : s.type === 'mining-drill' ? 'no ore under it that this drill mines' : green[k].blockedBy ? `${green[k].blockedBy} in the way` : 'the game does not allow it there';
       if (why) { problem(i, why); blocked.push(i); return; }
       under.set(i.index, natural);

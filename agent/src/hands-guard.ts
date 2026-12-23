@@ -244,6 +244,12 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
       mine: gate('mine', 'changing', (_r, a) => o.own.forget(a[0].name, a[0].position)),
       pickUpEntity: gate('pick_up_entity', 'changing', (_r, a) => o.own.forget(a[0].name, a[0].position)),
       rotateEntity: gate('rotate', 'changing'),
+      // A swap keeps recipe, direction and contents: help, not a change. What was mine stays mine under its new name.
+      replaceEntity: gate('upgrade', 'additive', (r, a) => {
+        if (!o.own.owns(a[0].name, a[0].position)) return;
+        o.own.forget(a[0].name, a[0].position);
+        o.own.record(r.entity.name, r.entity.position);
+      }),
       insertInto: gate('insert_into', 'additive'),
       takeFrom: gate('take_from', 'changing'),
       pickFromSlot: gate('pick_from_slot', 'changing'),
@@ -375,7 +381,7 @@ export function readOnlyHands(raw: Hands): GuardedHands {
     },
   });
   const looks = raw.looks ? mk(raw.looks, { setRecipe: 'set_recipe', feedLab: 'feed_lab' }) : undefined;
-  return hide(mk(raw, { mine: 'mine', place: 'place', insertInto: 'insert_into', takeFrom: 'take_from', pickFromSlot: 'pick_from_slot', putInSlot: 'put_in_slot', stashInto: 'stash_into', rotateEntity: 'rotate', pickUpEntity: 'pick_up_entity' }, looks)) as unknown as GuardedHands;
+  return hide(mk(raw, { mine: 'mine', place: 'place', insertInto: 'insert_into', takeFrom: 'take_from', pickFromSlot: 'pick_from_slot', putInSlot: 'put_in_slot', stashInto: 'stash_into', rotateEntity: 'rotate', replaceEntity: 'upgrade', pickUpEntity: 'pick_up_entity' }, looks)) as unknown as GuardedHands;
 }
 
 // ----- named capabilities: the raw operations a routine really needs -----

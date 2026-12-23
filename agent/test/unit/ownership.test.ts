@@ -655,3 +655,17 @@ test('orders: only what a human posted, for this agent or for all', async () => 
   assert.deepEqual((await b.orders('a1')).map((p) => p.text), ['NOW a1: defence', 'NOW: everybody to the boilers']);
   rm(dir);
 });
+
+test('upgrade: a swap of a teammate\'s machine is additive help inside their claim; an own one stays on record under its new name', async () => {
+  const r = rig({ replaceEntity: async (e: any) => ({ ok: true, entity: { ...e, name: 'assembling-machine-2' } }) });
+  const theirs = at('assembling-machine-1', 10, 10), mine = at('assembling-machine-1', 30, 30);
+  r.partner.record(theirs.name, theirs.position);
+  r.own.record(mine.name, mine.position);
+  await r.board.claimArea('a2', { x1: 8, y1: 8, x2: 12, y2: 12 }, 'row');
+  assert.equal((await r.h.replaceEntity(theirs, 'assembling-machine-2')).ok, true);
+  assert.deepEqual(r.board.events('touch').map((e) => [e.act, e.group, e.owner]), [['upgrade', 'additive', 'a2']]);
+  assert.ok(!r.own.owns('assembling-machine-2', theirs.position));
+  assert.equal((await r.h.replaceEntity(mine, 'assembling-machine-2')).ok, true);
+  assert.ok(r.own.owns('assembling-machine-2', mine.position) && !r.own.owns('assembling-machine-1', mine.position));
+  rm(r.dir);
+});

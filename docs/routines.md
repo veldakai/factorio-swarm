@@ -11,6 +11,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 |---|---|---|
 | `gather` | 4 | working; live tests pass on a peaceful map (see below), except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 3 | working; live tests pass (see below); the warning about poles is unit tested only |
+| `upgrade` | 1 | working; unit and one live test pass (see below) |
 | `route_belt` | 4 | working; unit and live tests pass (see below) |
 | `route_pipe` | 1 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
@@ -172,6 +173,24 @@ done; the same call goes on from there. Poles and coal go through the guarded ha
 
 Measured (2.1.28, background client, loaded machine, peaceful map; the engine 108 tiles from the drill): 20 to 27 s for a gap of
 7.62 tiles (5 runs), 39 and 40 s for an empty boiler (2 runs), walks both ways included.
+
+## upgrade
+
+Status: working, unit and live tested (`rig/test/live/upgrade.test.ts`, game 2.1.25). Not yet seen in a session with agents.
+`upgrade(hands, {item, points | area, name, count, dryRun})` (`rig/src/routines/upgrade.ts`, tool `upgrade`) swaps standing
+things for a better kind: it takes the item into the hand, turns it as the old one faces and clicks the old one (fast replace).
+
+| What | Rule |
+|---|---|
+| Which swaps | What the game swaps by hand: same type, same `fast_replaceable_group`, same collision box (read from the prototypes) |
+| Kept | Direction, recipe, contents, items on belts, connections; the old one goes into the bag |
+| Before the start | `missing` says how many are needed and how many the bag holds; it swaps as many as are carried |
+| Checked | Each new one stands, faces the same way, has the same recipe and underground end |
+| Limits | 100 swaps a call, an area of 200 tiles a side; 4 failures in a row end the call |
+| Stop | An attack or a chat line stops it; the same call again does the rest |
+| Team | A teammate's machine counts as additive help: recorded on the board, allowed inside their claim |
+
+`place` and `build_plan` with a better item on such a spot refuse and name `upgrade`.
 
 ## build_plan
 

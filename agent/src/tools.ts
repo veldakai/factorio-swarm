@@ -42,6 +42,7 @@ import { lookThreats } from './threats-tool.ts';
 import { lookByHand } from './by-hand-tool.ts';
 import { nestTool } from './nest-tool.ts';
 import { repairTool } from './repair.ts';
+import { upgrade, MAX_UPGRADES, type UpgradeHands } from '../../rig/src/routines/upgrade.ts';
 import { actWith, buildHands, gatherHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
 import { seenLying, SEEN_MS } from './seen-lying.ts';
 import { beltLine, beltStakes, lineText, stakesText, type BeltChange, type BeltLine } from '../../rig/src/belt-line.ts';
@@ -56,7 +57,7 @@ import { noteWorms } from '../../rig/src/refuge.ts';
 export type RawOps = 'call' | 'hover' | 'select' | 'tap' | 'seq' | 'until' | 'bridge';
 type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | 'place' | 'craft' | 'chat' | 'openMap' | 'closeMap' | 'closeGui'
   | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'stashInto' | 'releaseAll'
-  | 'rotateEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'name' | 'window' | 'clearCursor'>;
+  | 'rotateEntity' | 'replaceEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'name' | 'window' | 'clearCursor'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
 export type LooksHands = Pick<Looks, 'inventory' | 'weapons' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
   | 'technologies' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory' | 'shore' | 'shoreNearest' | 'reach'>;
@@ -1374,6 +1375,56 @@ export const setupPower: Tool = changing({
   },
 }, ['inventory', 'around', 'at', 'shore']); // walks and builds; the lab's status is an "at" fact; a pump now stands on the shore
 
+/** The upgrade tool: rig/src/routines/upgrade.ts, then the memory learns what stands now. interrupted ends it for a chat line. */
+export const upgradeTool = (interrupted?: () => Promise<boolean>): Tool => changing({
+  name: 'upgrade',
+  description:
+    'Swap standing machines, belts, furnaces or inserters for a better kind where they stand, as a player does by clicking the better one on the old: recipe, direction, contents and connections stay, the old ones come back to your bag. ' +
+    'Much faster than taking down and building again, and it gives more on the same ground (assembling-machine-2 over -1, steel-furnace over stone-furnace, fast belts, underground and splitter, fast-inserter). ' +
+    `Name the places with at, or an area; walks along and checks each one. Up to ${MAX_UPGRADES} a call. Returns swapped, not (each with why) and missing (need and have in your bag; it swaps as many as you carry). Stopped by an attack or a chat line: call it again for the rest.`,
+  input_schema: schema({
+    with: { type: 'string', description: 'The better item, from your bag, for example "assembling-machine-2".' },
+    at: { type: 'array', items: { type: 'string' }, description: 'Positions of the old ones, each "x,y". Empty list when area is given.' },
+    area: { type: 'string', description: 'Or a rectangle "x1,y1,x2,y2": every one in it that swaps. Empty string when at is given.' },
+    name: { type: 'string', description: 'Only old ones of this name, for example "assembling-machine-1". Empty string: any that swaps.' },
+    count: bounded({ type: 'integer', description: 'Swap at most this many; 0 for all.' }, 0, MAX_UPGRADES),
+    dry_run: { type: 'boolean', description: 'true: only say what would be swapped and what the bag lacks.' },
+  }),
+  routine: { name: 'upgrade', version: 1 },
+  effect: 'global', // every swap is judged by the guarded hands at its own spot
+  deadlineSeconds: (i) => 20 + 6 * (Number(i.count) || (Array.isArray(i.at) && i.at.length) || MAX_UPGRADES) + DEADLINE_MARGIN_SECONDS,
+  watch: chatOrDeath(interrupted),
+  async run(h, i, ctx) {
+    const nums = (s: string) => s.split(',').map((v) => (v.trim() ? Number(v) : NaN));
+    const points = (i.at as string[]).map(nums);
+    const area = String(i.area).trim() ? nums(String(i.area)) : undefined;
+    if (points.some((p) => p.length !== 2 || !p.every(Number.isFinite))) return { ok: false, reason: 'at: write each position as "x,y"' };
+    if (area && (area.length !== 4 || !area.every(Number.isFinite))) return { ok: false, reason: 'area: write it as "x1,y1,x2,y2"' };
+    if (!area === !points.length) return { ok: false, reason: 'give either at or area' };
+    const [x1, y1, x2, y2] = area ?? [];
+    const r = await upgrade(planHands(h) as unknown as UpgradeHands, {
+      item: String(i.with), name: String(i.name), count: i.count as number, dryRun: i.dry_run === true, ...ctx,
+      ...(area ? { area: { x1: Math.min(x1, x2), y1: Math.min(y1, y2), x2: Math.max(x1, x2), y2: Math.max(y1, y2) } } : { points: points.map(([x, y]) => ({ x, y })) }),
+    });
+    try {
+      const clock = { tick: (await h.self()).tick, wall: Date.now() };
+      for (const s of r.swapped) {
+        forgetEntity(h.looks.memory, s.from, s.position);
+        rememberPlaced(h.looks.memory, s.name, s.position, clock);
+        // the team's layout store reads "built": a thing destroyed later is rebuilt as the new one (details.ts)
+        h.looks.memory.remember('built', `${s.position.x},${s.position.y}`, { name: s.name, position: s.position, direction: s.direction, ...(s.recipe ? { recipe: s.recipe } : {}), ...(s.end ? { underground: s.end } : {}) }, clock);
+      }
+    } catch { /* they stand; the note is only a memory */ }
+    const count = new Map<string, number>();
+    for (const s of r.swapped) count.set(`${s.from} to ${s.name}`, (count.get(`${s.from} to ${s.name}`) ?? 0) + 1);
+    return {
+      ok: r.ok, ...(r.reason ? { reason: r.reason } : {}), swapped: r.swapped.length, ...(count.size ? { what: Object.fromEntries(count) } : {}),
+      ...(r.already ? { already_new: r.already } : {}), ...(r.not.length ? { not: r.not.slice(0, 10), not_count: r.not.length } : {}),
+      ...(r.would ? { would_swap: r.would.length, places: r.would.slice(0, 20) } : {}), ...(r.missing ? { missing: r.missing } : {}),
+    } as ToolResult;
+  },
+}, ['inventory', 'around', 'at']);
+
 /** The fix_power tool: why a machine has no power, and the repair. */
 export const fixPowerTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'fix_power',
@@ -2134,7 +2185,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   const told = (t: Tool): Tool => (!opts.waiter?.acted || ONLY_LOOKS.test(t.name) ? t : { ...t, run: (h, i, ctx) => { opts.waiter!.acted!(); return t.run(h, i, ctx); } });
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(place, { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsTool(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, chat, openMap, closeMap, closeGui,
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(insertInto, REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds), finishTask,
     lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool,

@@ -286,6 +286,28 @@ return helpers.table_to_json(out)`;
 /** What a caller says for a place that is not on the player's map. */
 export const NOT_CHARTED = 'not charted yet: walk there or open the map first';
 
+/** Lua, from the prototypes only: whether the game swaps a standing entity of prototype `old` for one of `new` by hand (fast replace):
+ *  same type, same fast_replaceable_group, same collision box. The same prototype is no swap. */
+export const SWAPS = `local function swaps(old, new)
+  if not (old and new) or old.name == new.name or old.type ~= new.type then return false end
+  if not old.fast_replaceable_group or old.fast_replaceable_group ~= new.fast_replaceable_group then return false end
+  local a, b = old.collision_box, new.collision_box
+  return a.left_top.x == b.left_top.x and a.left_top.y == b.left_top.y and a.right_bottom.x == b.right_bottom.x and a.right_bottom.y == b.right_bottom.y
+end
+`;
+
+/** The standing own thing centred on a spot that the item's entity would replace (its name), or false. */
+export const REPLACEABLE = `local P = game.get_player(A.player)
+${SWAPS}local new = prototypes.item[A.item] and prototypes.item[A.item].place_result
+for _, e in ipairs(P.surface.find_entities_filtered{position = A.position, force = P.force}) do
+  if swaps(e.prototype, new) and math.abs(e.position.x - A.position.x) < 0.1 and math.abs(e.position.y - A.position.y) < 0.1 then
+    return helpers.table_to_json{name = e.name, new = new.name}
+  end
+end
+return 'false'`;
+
+export const upgradeHint = (old: string, item: string): string => `${old} stands there: use upgrade with "${item}" to swap it where it stands`;
+
 /** What the build cursor would show at each place: green (ok) or red, and the names of what the player would see in the way when red.
  *  A place on uncharted land is not asked about at all: uncharted. */
 export async function canPlace(b: Bridge, player: string, list: { name: string; position: Pos; direction: Dir }[]): Promise<{ ok: boolean; blockedBy?: string; uncharted?: boolean }[]> {

@@ -14,7 +14,7 @@ test('the default registry lists the tool set in a fixed order, with strict-read
   const specs = defaultTools().specs();
   assert.deepEqual(specs.map((s) => s.name), [
     'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research',
-    'walk_to', 'mine', 'gather', 'pick_item', 'place', 'rotate', 'pick_up_entity', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'setup_power', 'fix_power', 'craft', 'chat', 'open_map', 'close_map', 'close_gui',
+    'walk_to', 'mine', 'gather', 'pick_item', 'place', 'rotate', 'pick_up_entity', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'upgrade', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'setup_power', 'fix_power', 'craft', 'chat', 'open_map', 'close_map', 'close_gui',
     'open_entity', 'read_opened', 'insert_into', 'take_from', 'pick_from_slot', 'put_in_slot', 'refuel_round',
     'look_technologies', 'start_research', 'set_recipe', 'feed_lab', 'look_production', 'gap_report', 'wait_until', 'finish_task', 'look_shore', 'look_threats', 'fight', 'clear_nest', 'look_by_hand', 'gear_up', 'repair_area']);
   for (const s of specs) {

@@ -46,6 +46,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     stashInto: async () => ({ ok: true, moved: 0 }),
     releaseAll: async () => {},
     rotateEntity: async (e: any, d: any) => ({ ok: true, entity: { ...e, direction: d } }),
+    replaceEntity: async (e: any) => ({ ok: true, entity: e }),
     pickUpEntity: async () => ({ ok: true, gained: { 'transport-belt': 1 } }),
     view: async () => ({ position: { x: 1, y: 2 }, zoom: 1, render_mode: 'game', density: 2 }),
     toScreen: (p: any) => ({ x: 640 + p.x * 16, y: 360 + p.y * 16 }),

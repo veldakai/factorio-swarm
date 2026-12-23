@@ -15,7 +15,7 @@ import * as machines from './machines.ts';
 import { readTree, coveringWindows, entitySlot, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf } from './craft-why.ts';
-import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, type Dir } from './build.ts';
+import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, REPLACEABLE, upgradeHint, type Dir } from './build.ts';
 
 /** How often an input call may read whether the player is alive (ms). */
 const LIFE_EVERY_MS = 1000;
@@ -1180,6 +1180,9 @@ export class Player {
     if (!inClickReach({ x: pos.x - at.x, y: pos.y - at.y }, me.reach.build)) return { ok: false, reason: 'out of reach', distance: dist(at, pos) };
     // A stack picked fresh starts facing north (measured); one already in the hand keeps what this Player turned it to.
     let known: Dir | null = !me.cursor || me.cursor.name !== item ? 'north' : this.hand?.item === item ? this.hand.dir : null;
+    // A better machine clicked onto the old one would swap it: that is upgrade's job, with its checks.
+    const old: { name: string; new: string } | false = await senses.query(this.bridge, REPLACEABLE, { player: this.name, item, position: pos });
+    if (old && old.new) return { ok: false, reason: upgradeHint(old.name, item) };
     const belt = BELT_TYPES.includes(info.type || '');
     // A belt clicked onto a standing belt turns it: only a caller that names a direction may ask for that.
     if (belt && !want) {
@@ -1228,6 +1231,43 @@ export class Player {
       }
     }
     return { ok: true, entity: placed, direction: dirOf(placed.direction) ?? undefined };
+  }
+
+  /**
+   * Fast replace: the better thing in the hand, turned as the old one faces, clicked on the old one; the game keeps contents and
+   * connections and the old one goes into the bag. Walks into build reach. The stack stays in the hand for the next one.
+   * Verified by the new entity standing there.
+   */
+  async replaceEntity(e: { name: string; position: Pos }, item: string): Promise<Result<{ entity: Entity }>> {
+    const info: { name: string | false; rot: boolean } = await senses.query(this.bridge,
+      'local p = prototypes.item[A.item] local r = p and p.place_result return helpers.table_to_json{name = r and r.name or false, rot = r and r.supports_direction and true or false}',
+      { item });
+    if (!info.name) return { ok: false, reason: 'item cannot be placed' };
+    const me = await this.self();
+    if (!me.reach) return { ok: false, reason: await this.noCharacter() };
+    if (!inClickReach({ x: e.position.x - me.position.x, y: e.position.y - me.position.y }, me.reach.build)) await this.walkTo(e.position, me.reach.build - 2);
+    const st = await this.standForClick(e.position, me.reach.build);
+    if (!st.ok) return st;
+    const [old] = await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 });
+    if (!old) return { ok: false, reason: `no ${e.name} there` };
+    // A stack picked fresh faces north; one in the hand that this Player did not turn is put back and picked again.
+    const hand = (await this.self()).cursor;
+    if (hand?.name === item && this.hand?.item !== item) { const c = await this.clearCursor(); if (!c.ok) return c; }
+    const known: Dir = hand?.name === item && this.hand?.item === item ? this.hand.dir : 'north';
+    const pick = await this.pickItem(item);
+    if (!pick.ok) return pick;
+    const g = await this.closeGui();
+    if (!g.ok) return g;
+    const want = info.rot ? dirOf(old.direction) : null;
+    if (want) for (let i = turnsFor(known, want); i > 0; i--) await this.tap('rotate');
+    this.hand = { item, dir: want ?? known };
+    const sel = await this.select(old);
+    if (!sel.ok) return sel;
+    const aimed = await this.aim(sel.at, sel.screen, { entity: old });
+    if (!aimed.ok) return aimed;
+    await this.click(aimed.screen);
+    const r = await this.until(() => this.nearby(0.1, { center: e.position, names: [info.name as string], limit: 1 }), (x) => x.length > 0, 1200);
+    return r.held ? { ok: true, entity: r.value[0] } : { ok: false, reason: `still a ${e.name}: the click did not swap it` };
   }
 
   /**

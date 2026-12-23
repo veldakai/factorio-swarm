@@ -1,6 +1,6 @@
 ---
 name: build-standards
-version: 4
+version: 5
 description: Load whenever you place buildings: how to lay out a small base that humans can read and extend.
 applies: burner-city, builder
 ---
@@ -30,6 +30,11 @@ it. Each rule has its reason after the dash.
 
 - One line, one item; two only as one per lane. Put nothing else on it, and drop nothing onto it that its machines do not take.
   - What does not belong blocks everything behind it: the belt stands, and the machines and boilers it feeds starve.
+
+## Speed
+
+- A clean line that is too slow is upgraded where it stands (the upgrade tool) before a second one is built.
+  - The same spot gives more, and nothing has to be laid again.
 
 ## Where things go
 

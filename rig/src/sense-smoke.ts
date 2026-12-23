@@ -5,6 +5,8 @@ import * as senses from './senses.ts';
 import { BLOCK, readBlock, readNames } from './wayfind.ts';
 import * as build from './build.ts';
 import { pipeEnd, PIPES } from './routines/pipe-route.ts';
+import { lookUpgrade } from './routines/upgrade.ts';
+import { REPLACEABLE } from './build.ts';
 import { beltLine, beltStakes } from './belt-line.ts';
 import { beltEnds } from './belt-junk.ts';
 import { readByHand } from './by-hand.ts';
@@ -124,6 +126,11 @@ export const READS: SenseRead[] = [
     name: 'assembling-machine-1', position: s.pos, recipe: BELT,
     box: { left_top: { x: s.pos.x - 1.4, y: s.pos.y - 1.4 }, right_bottom: { x: s.pos.x + 1.4, y: s.pos.y + 1.4 } },
   } as Parameters<typeof readSite>[1][number]])),
+  read('build.ts', 'REPLACEABLE', (s) => lua(s, REPLACEABLE, { item: 'fast-transport-belt', position: spot(s) })),
+  read('routines/upgrade.ts', 'lookUpgrade', async (s) => [
+    await lookUpgrade(hands(s), { item: 'fast-transport-belt', area: s.box && { x1: s.pos.x - 20, y1: s.pos.y - 20, x2: s.pos.x + 20, y2: s.pos.y + 20 } }),
+    await lookUpgrade(hands(s), { item: 'fast-transport-belt', points: [spot(s)] }),
+  ]),
   read('routines/pipe-route.ts', 'PIPES', (s) => lua(s, PIPES, around(s))),
   read('routines/mine.ts', 'MINE_LOOK', (s) => lua(s, MINE_LOOK, { x1: s.pos.x - HALF, y1: s.pos.y - HALF, x2: s.pos.x + HALF, y2: s.pos.y + HALF })),
   read('routines/mine.ts', 'MINE_DRILLS', (s) => lua(s, MINE_DRILLS, { x1: s.pos.x - HALF, y1: s.pos.y - HALF, x2: s.pos.x + HALF, y2: s.pos.y + HALF })),
@@ -142,7 +149,7 @@ export const READS: SenseRead[] = [
 const METHOD = 'a motor primitive (sends input); its Lua reads run as the player.ts entries';
 /** Functions of rig/src that call query and are not run here, each with the reason. */
 export const EXCEPTIONS: Record<string, string> = {
-  ...Object.fromEntries(['aim', 'pickItem', 'takeFromAmmoSlot', 'place', 'rotateEntity', 'craftOpen', 'insertItems', 'stashInto', 'guiSlot', 'putInSlot', 'putFromBag', 'enemyNear',
+  ...Object.fromEntries(['aim', 'pickItem', 'takeFromAmmoSlot', 'place', 'rotateEntity', 'replaceEntity', 'craftOpen', 'insertItems', 'stashInto', 'guiSlot', 'putInSlot', 'putFromBag', 'enemyNear',
     'have', 'bagSlots', 'freeSlots', 'stackSize', 'slotFinder', 'moveStacks', 'slotWithRoom']
     .map((m) => [`player.ts:Player.${m}`, METHOD])),
   'machines.ts:findSlot': 'needs an open window and the gui op; its one query is MAIN_SIZE',
