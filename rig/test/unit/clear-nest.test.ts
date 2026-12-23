@@ -24,7 +24,7 @@ function hands(turrets = 6, log: string[] = []): NestHands {
   };
 }
 
-test('too big: more than 5 spawners, more than 5 worms or 8 together, or a worm bigger than small', () => {
+test('too big: more than 5 spawners, more than 5 worms or 8 together, or a worm over medium', () => {
   assert.equal(tooBig([...nest(5), ...nest(3, true)]), undefined);
   assert.match(tooBig([...nest(6), ...nest(3, true)])!, /6 spawners/);
   assert.equal(tooBig([...nest(2), ...nest(4, true)]), undefined);
@@ -37,7 +37,7 @@ test('too big: more than 5 spawners, more than 5 worms or 8 together, or a worm 
   assert.match(tooBig([...nest(7), ...nest(3, true)])!, /too big/);
   for (const again of [false, true]) assert.deepEqual(needs([...nest(4), ...nest(6, true)], again), { turrets: 20, magazines: 1100, gun: 'submachine-gun' });
   assert.deepEqual(needs([...nest(5), ...nest(3, true)]), { turrets: 12, magazines: 400, gun: 'submachine-gun' });
-  assert.match(tooBig(nest(1, true, 'medium-worm-turret'))!, /medium-worm/);
+  assert.match(tooBig(nest(1, true, 'big-worm-turret'))!, /big-worm/);
   assert.equal(tooBig(nest(3, true, 'small-worm-turret')), undefined);
 });
 
@@ -112,6 +112,41 @@ test('turrets are put down without a step, from outside worm range and clear of 
     for (const a of acid) assert.ok(Math.hypot(a.x - c.me.x, a.y - c.me.y) >= ACID_CLEAR - 1, JSON.stringify(c));
     assert.ok(Math.hypot(c.at.x - c.me.x, c.at.y - c.me.y) <= 8.5);
   }
+});
+
+const medium = (n: number) => nest(n, true, 'medium-worm-turret');
+const small = (n: number) => nest(n, true, 'small-worm-turret');
+
+test('with a medium worm: 5 spawners, 3 small and 1 medium, 9 together, at the boundary', () => {
+  assert.equal(tooBig([...nest(5), ...small(3), ...medium(1)]), undefined);
+  assert.match(tooBig([...nest(6), ...medium(1)])!, /6 spawners/);
+  assert.match(tooBig([...nest(1), ...medium(2)])!, /2 medium/);
+  assert.match(tooBig([...nest(1), ...small(4), ...medium(1)])!, /4 small/);
+  assert.match(tooBig([...nest(5), ...small(3), ...medium(1), ...nest(1)])!, /too big/);
+  // one seen as medium, the others not yet: they are not counted as small ones until seen
+  assert.equal(tooBig([...nest(5), ...nest(3, true), ...medium(1)], true), undefined);
+  assert.match(tooBig([...nest(5), ...nest(4, true), ...medium(1)], true)!, /too big/);
+  // sizes not yet seen: over the small sizes but within the medium one, it is gone to
+  assert.equal(tooBig([...nest(5), ...nest(4, true)], true), undefined);
+  assert.match(tooBig([...nest(5), ...small(4)], true)!, /8 together/);
+});
+
+test('a medium worm asks for piercing rounds and heavy armour, also before its size is seen', () => {
+  const want = { turrets: 20, magazines: 900, piercing: 400, gun: 'submachine-gun', armour: 'heavy-armor' };
+  assert.deepEqual(needs([...nest(5), ...small(3), ...medium(1)]), want);
+  assert.deepEqual(needs([...nest(5), ...nest(4, true)]), want);
+  const nests = [...nest(2), ...medium(1)];
+  assert.deepEqual(lacking(combat({ magazines: 900, armour: 'heavy-armor' }), 20, nests, false, 20, false, 400), []);
+  assert.deepEqual(lacking(combat({ magazines: 900, armour: 'modular-armor' }), 20, nests, false, 20, false, 400), []);
+  const l = lacking(combat({ magazines: 900, armour: 'light-armor' }), 20, nests, false, 20, false, 399).join('; ');
+  assert.match(l, /1 more piercing-rounds-magazine.*heavy-armor worn/);
+});
+
+test('a medium worm seen only on arrival, and not armed for it: it breaks off and builds nothing', async () => {
+  const w = world([worm(100, 0, 'medium-worm-turret'), spawner(110)]);
+  const r = await w.run();
+  assert.match(r.reason, /medium-worm-turret there and you lack: .*piercing-rounds-magazine/);
+  assert.equal(w.placed.length, 0);
 });
 
 const worm = (x: number, y = 0, name?: string): Nest => ({ x, y, worm: true, ...(name ? { name } : {}) });

@@ -3,7 +3,7 @@ import type { Looks } from '../../rig/src/looks.ts';
 import { readCombat } from '../../rig/src/combat.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { readThreats } from '../../rig/src/threats.ts';
-import { clearNest, bring, lacking, linkedBase, mergeNests, readScreen, tooBig, biters, CLEAR_NEST, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, HOME_MAX_MS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
+import { clearNest, bring, lacking, linkedBase, mergeNests, readScreen, tooBig, biters, CLEAR_NEST, PIERCING, MEDIUM_SPAWNERS, MEDIUM_SMALL, MEDIUM_WORMS, MEDIUM_NEST, MEDIUM_TURRETS, MEDIUM_AMMO, MEDIUM_PIERCING, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, HOME_MAX_MS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
 import { LINK_TILES } from '../../rig/src/threats.ts';
 import { dropNests, recallNests } from './threats-tool.ts';
 import { powerHands } from './hands-guard.ts';
@@ -68,7 +68,7 @@ const goingOn = (key: object, base: Nest[], standing: Charted['standing']) => {
 export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
   name: 'clear_nest',
   description:
-    `Destroy a biter nest (at most ${MAX_SPAWNERS} spawners and ${MAX_WORMS} small worms, ${MAX_NEST} of both together; or up to ${WIDE_SPAWNERS} spawners and ${WIDE_WORMS} small worms, ${WIDE_NEST} together, with ${WIDE_TURRETS} gun-turret and ${WIDE_AMMO} firearm-magazine; counting all linked to the one aimed at; bigger ones and medium or big worms it refuses) by turret creep and come back: puts gun turrets in range, loads them, shoots what charges, moves the turrets forward and picks them up after. On a nest of more than 2 spawners or 3 worms it first stands a group of turrets far out and draws the biters onto it. ` +
+    `Destroy a biter nest (at most ${MAX_SPAWNERS} spawners and ${MAX_WORMS} small worms, ${MAX_NEST} of both together; or up to ${WIDE_SPAWNERS} spawners and ${WIDE_WORMS} small worms, ${WIDE_NEST} together, with ${WIDE_TURRETS} gun-turret and ${WIDE_AMMO} firearm-magazine; or with a medium worm up to ${MEDIUM_SPAWNERS} spawners, ${MEDIUM_SMALL} small and ${MEDIUM_WORMS} medium worm, ${MEDIUM_NEST} together, with ${MEDIUM_TURRETS} gun-turret, ${MEDIUM_AMMO} magazines of which ${MEDIUM_PIERCING} piercing-rounds-magazine, a submachine-gun and heavy armor worn; counting all linked to the one aimed at; bigger ones and big worms it refuses) by turret creep and come back: puts gun turrets in range, loads them, shoots what charges, moves the turrets forward and picks them up after. On a nest of more than 2 spawners or 3 worms it first stands a group of turrets far out and draws the biters onto it. ` +
     'With about 10 biters or more on the way it stands a group of turrets where it is and goes on group by group; above 45 it first draws them back to turrets (at most 4 times): bring 14 gun-turret and 500 firearm-magazine then. ' +
     'Bring a gun with ammunition (submachine gun is best; piercing-rounds-magazine counts too and is better). Up to 2 spawners and 3 worms: at least 4 gun-turret and 80 firearm-magazine. Bigger: 8 to 12 gun-turret and 300 to 400 firearm-magazine (dry_run says; for 5 spawners or more than 3 worms 12 turrets, 400 magazines and a submachine gun, as measured; past the first size the numbers above), and teammates hold the base turrets meanwhile. x, y: the nest, from look_threats. Say in chat that you go. ' +
     'First call it with dry_run true: it says what you lack, what this nest needs (bring) and how big it is. If it breaks off or the time runs out, call it again to go on: less is asked for then. It ends when the nest is gone, when you are too hurt, half the turrets are lost, parts or time run out, no ground takes a turret, you die, or a person writes in chat (you then step back out of reach and it says where turrets were left, fetch those later). A NOW order on the team board and an attack on the base do not end it: you see them when it returns.',
@@ -106,8 +106,9 @@ export const nestTool = (interrupted?: () => Promise<boolean>): Tool => ({
         const carried = inventory.reduce((n, s) => n + (s.name === TURRET ? s.count : 0), 0);
         const armour = armourAdvice(c.armour, inventory.reduce((n, s) => n + (s.name === 'steel-plate' ? s.count : 0), 0));
         const crowd = seen > CROWD_MEASURED;
-        const lack = lacking(c, carried + (again?.left.length ?? 0), base, !!again, carried, crowd);
-        const big = tooBig(base);
+        const piercing = inventory.reduce((n, s) => n + (s.name === PIERCING ? s.count : 0), c.ammo === PIERCING ? c.magazines : 0);
+        const lack = lacking(c, carried + (again?.left.length ?? 0), base, !!again, carried, crowd, piercing);
+        const big = tooBig(base, true);
         const spawners = base.filter((n) => !n.worm).length, worms = base.length - spawners;
         return {
           ok: true, dry_run: true, spawners, worms, distance: Math.round(Math.hypot(c.position.x - target.x, c.position.y - target.y)),

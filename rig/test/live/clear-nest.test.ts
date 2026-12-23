@@ -165,6 +165,54 @@ for (const [name, opts] of [['crowd', { distance: 80, spread: 40, biters: 90, me
   });
 }
 
+/** The lab layout with a medium worm, as offsets from the body: the nest lies south, 40 units stand round it. */
+const LAB: [string, number, number][] = [
+  ['small-worm-turret', 15, 77], ['small-worm-turret', 26, 87], ['small-worm-turret', 15, 90], ['medium-worm-turret', 13, 86],
+  ['spitter-spawner', 26, 77], ['spitter-spawner', 8, 86], ['spitter-spawner', 28, 91], ['spitter-spawner', 16, 94], ['biter-spawner', 22, 90],
+];
+test('clear_nest measured: medium', { timeout: 600_000, skip: !only?.includes('medium-lab') }, async () => {
+  const [turrets, piercing, firearm] = (process.env.NEST_BAG ?? '20,400,500').split(',').map(Number) as [number, number, number];
+  const at = await setup(truth, 0, 0, turrets, firearm, { biters: 0, evolution: 0.39 });
+  await clean(truth);
+  const from = await me();
+  const start = { x: Math.round(from.x), y: Math.round(from.y) };
+  await truth(`for _, n in ipairs{'gun-turret', 'military', 'military-2', 'heavy-armor', 'physical-projectile-damage-1', 'physical-projectile-damage-2', 'weapon-shooting-speed-1', 'weapon-shooting-speed-2'} do P.force.technologies[n].researched = true end
+    local s, x, y = P.surface, ${start.x}, ${start.y}
+    s.request_to_generate_chunks({x + 16, y + 60}, 5) s.force_generate_chunk_requests()
+    for _, e in ipairs(s.find_entities_filtered{area = {{x - 50, y - 20}, {x + 80, y + 140}}, type = {'tree', 'simple-entity', 'cliff', 'unit', 'turret', 'unit-spawner', 'ammo-turret', 'corpse'}}) do e.destroy() end
+    local tiles = {} for dx = -30, 60 do for dy = -10, 120 do tiles[#tiles+1] = {name = 'grass-1', position = {x + dx, y + dy}} end end
+    s.set_tiles(tiles)
+    P.force.chart(s, {{x - 100, y - 64}, {x + 120, y + 160}})
+    local c = P.character
+    c.get_inventory(defines.inventory.character_armor)[1].set_stack{name = 'heavy-armor', count = 1}
+    c.health = c.max_health
+    if ${piercing} > 0 then P.insert{name = 'piercing-rounds-magazine', count = ${piercing}} end
+    for _, v in ipairs{${LAB.map(([n, dx, dy]) => `{'${n}', ${dx}, ${dy}}`).join(', ')}} do s.create_entity{name = v[1], position = {x + v[2], y + v[3]}, force = 'enemy'} end
+    for i = 1, 40 do
+      local a, r = i * 2.4, 4 + (i % 10)
+      local name = i % 4 == 0 and 'medium-biter' or i % 4 == 1 and 'small-spitter' or 'small-biter'
+      local q = s.find_non_colliding_position(name, {x + 19 + math.cos(a) * r, y + 85 + math.sin(a) * r}, 12, 0.5)
+      if q then s.create_entity{name = name, position = q, force = 'enemy'} end
+    end return true`);
+  const target = { x: start.x + 19, y: start.y + 85 };
+  await new Promise((r) => setTimeout(r, 2000));
+  const nests = (await readThreats(p.bridge, p.name, { left_top: { x: target.x - 70, y: target.y - 70 }, right_bottom: { x: target.x + 70, y: target.y + 70 } })).nests;
+  const t0 = Date.now();
+  let low = 999, sampling = true;
+  const sampler = (async () => {
+    while (sampling) {
+      low = Math.min(low, await truth(`return P.character and P.character.health or 0`));
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  })();
+  const r = await clearNest(p, { target, charted: nests, maxSeconds: 420, ...(process.env.NEST_TRACE ? { note: (l: string) => console.log(((Date.now() - t0) / 1000).toFixed(1), l.slice(0, 120)) } : {}) });
+  sampling = false;
+  await sampler;
+  const left_ = await truth(`local out = {} for _, e in ipairs(P.surface.find_entities_filtered{position = {${target.x}, ${target.y}}, radius = 60, force = 'enemy', type = {'unit-spawner', 'turret'}}) do out[#out+1] = e.name end return {table.concat(out, ' '), P.character and P.character.health or 0}`);
+  console.log('measured medium', JSON.stringify({ cleared: r.cleared, seconds: Math.round((Date.now() - t0) / 1000), lost: r.turrets_lost, back: r.turrets_back, standing: r.left_standing.length, magazines: r.magazines_left, low: Math.round(low), health: left_[1], left: left_[0], reason: r.reason }));
+  assert.equal(r.cleared, true, r.reason);
+});
+
 /** A pocket like the one at a power plant: boilers north and south, inserters on the side of the nest, open behind. */
 const pocket = () => truth(`local s, x, y = P.surface, math.floor(P.position.x), math.floor(P.position.y)
   for _, e in ipairs(s.find_entities_filtered{area = {{x - 8, y - 6}, {x + 8, y + 6}}}) do if e.type ~= 'character' then e.destroy() end end

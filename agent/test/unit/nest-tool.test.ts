@@ -66,7 +66,7 @@ test('dry run: aiming at the edge of a base counts all of it, and a medium worm 
   assert.deepEqual([r.spawners, r.worms], [6, 0]);
   assert.match(r.advice, /do not: too big: 6 spawners/);
   const m = await dry(hands([{ x: 30, y: 0, worm: true }], [{ x: 30, y: 0, worm: true, name: 'medium-worm-turret' }]), 30);
-  assert.deepEqual([m.worms, /medium-worm/.test(m.advice)], [1, true]);
+  assert.deepEqual([m.worms, m.bring.piercing, m.advice, m.lacking.some((l: string) => /piercing-rounds-magazine/.test(l))], [1, 400, 'get what is lacking first', true]);
 });
 
 test('after a call that began and broke off, the next one there asks for less', async () => {
