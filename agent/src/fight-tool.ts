@@ -51,7 +51,10 @@ const sizeText = ({ enemies, buildings }: { enemies: number; buildings: number }
 /** me and v: with a board and teammates; without them the line is the one for a player alone. */
 export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: string, v?: AttackVerdict): string {
   const at = `${Math.round(a.x)}, ${Math.round(a.y)}`;
+  if (v?.tidy) return `The attack at ${at} is over and you are the nearest: refill the turrets there and repair once, then go on with your work. No chat line is wanted.`;
   if (v?.over) return `The attack at ${at} is over: turn back to your work. No chat line is wanted.`;
+  if (v?.nobody === 'lone') return `Attack at ${at}: a lone turret, written off; nobody goes. Keep on with your work.`;
+  if (v?.nobody) return `Attack at ${at}: the turrets there hold it; nobody is called. Keep on with your work.`;
   if (v?.repair) return `Attack at ${at}: the turrets there handle it. Keep on with your work and repair there after the fight.`;
   if (v && !v.call) return `Attack at ${at}: ${v.by} answers it. Keep on with your work; you are called if it needs you, and no chat line is wanted.`;
   const what = a.type === 'turret_fire' ? `${a.name} firing` : a.type === 'entity_destroyed' ? `${a.name} destroyed` : `${a.name} hit`;
@@ -76,7 +79,7 @@ export type AttackWatch = {
 export type AttackTeam = { board: Board; agent: string };
 type News = { a: Alert; v?: AttackVerdict; stored?: boolean };
 /** Was this agent called to the attack whose end v reports? */
-const wasCalled = (calls: string[], v: AttackVerdict) => calls.some((c) => c.startsWith(v.id!.replace(/\+over$/, '')));
+const wasCalled = (calls: string[], v: AttackVerdict) => calls.some((c) => c.startsWith(v.id!.replace(/\+(over|tidy)$/, '')));
 /** By an agent's memory: is the attack it was called to at this place over? For the fight tool's walk there. */
 const overAt = new WeakMap<Memory, (place: { x: number; y: number }) => Promise<boolean>>();
 
@@ -127,7 +130,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       if (!v || v.call) return { a, ...(v ? { v } : {}) };
       if (!quiet && !before.some((t) => Math.hypot(t.x - a.x, t.y - a.y) <= SAME_TILES)) quiet = { a, v };
     }
-    const s = stored.find((x) => !calls.includes(x.verdict.id!) && (!x.verdict.over || wasCalled(calls, x.verdict)));
+    const s = stored.find((x) => !calls.includes(x.verdict.id!) && (!x.verdict.over || x.verdict.tidy || wasCalled(calls, x.verdict)));
     return s ? { a: s.alert, v: s.verdict, stored: true } : quiet;
   };
   overAt.set(memory, async (place) => {
@@ -155,7 +158,11 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
       tell(memory, n.a.x, n.a.y, c!.tick, called(n) && !n.v?.over);
       lastPlace = n.v?.over ? undefined : { x: n.a.x, y: n.a.y };
       if (n.v?.id && (n.v.call || n.v.over)) memory.remember(KIND, 'calls', [...heard(memory, c!.tick), n.v.id].slice(-20), { tick: c!.tick, wall: Date.now() });
-      return attackText(n.a, c!, team?.agent, n.v);
+      // where it was when called, to go back to
+      const at = `${Math.round(n.a.x)},${Math.round(n.a.y)}`, from = memory.recall<Record<string, string>>(KIND, 'from', { tick: c!.tick, wall: 0 })?.value ?? {};
+      if (called(n) && !n.v?.over && n.v) memory.remember(KIND, 'from', { ...from, [at]: `${Math.round(c!.position.x)}, ${Math.round(c!.position.y)}` }, { tick: c!.tick, wall: Date.now() });
+      const back = n.v?.over && !n.v.tidy && from[at] ? ` You were at ${from[at]}.` : '';
+      return attackText(n.a, c!, team?.agent, n.v) + back;
     },
   };
 }
