@@ -1,5 +1,6 @@
 // Threats: the biter nests and the pollution cloud as the map shows them, read only. The sense reads one rectangle (what the
 // map shows at that moment), charted chunks only; assess() groups the nests into bases and says whether pollution is on them.
+// Nests are those in chunks visible now, and under fog those this process saw earlier.
 import type { Bridge } from './bridge.ts';
 import { noteWorms } from './refuge.ts';
 import { CHARTED, query, type Box, type Pos } from './senses.ts';
@@ -23,7 +24,10 @@ local area = {{box.left_top.x, box.left_top.y}, {box.right_bottom.x, box.right_b
 local nests, own, polluted, turrets, by = {}, {}, {}, {}, {}
 for _, e in ipairs(surf.find_entities_filtered{area = area, force = 'enemy', type = {'unit-spawner', 'turret'}}) do
   local p = e.position
-  if #nests < A.max and charted(p.x, p.y) then nests[#nests+1] = {x = p.x, y = p.y, worm = e.type == 'turret'} end
+  if #nests < A.max and P.force.is_chunk_visible(surf, chunk(p.x, p.y)) then nests[#nests+1] = {x = p.x, y = p.y, worm = e.type == 'turret'} end
+end
+for _, k in ipairs(A.known) do
+  if #nests < A.max and not P.force.is_chunk_visible(surf, chunk(k.x, k.y)) then nests[#nests+1] = k end
 end
 for _, e in ipairs(surf.find_entities_filtered{area = area, force = P.force, type = 'ammo-turret'}) do
   local p = e.position
@@ -51,14 +55,26 @@ for ch in surf.get_chunks() do
 end
 return helpers.table_to_json({nests = nests, own = own, polluted = polluted, turrets = turrets})`;
 
+/** Nests seen, per client: what the map still shows of them under fog. Lost on a restart. */
+const seenNests = new WeakMap<Bridge, Map<string, ThreatRead['nests'][number]>>();
+
 /** What the map shows of nests and pollution inside `box`. Call it with the map open on that box. */
 export async function readThreats(b: Bridge, player: string, box: Box): Promise<ThreatRead> {
-  const r = await query(b, THREATS, { player, box, max: MAX_NESTS });
+  const inBox = (p: Pos) => p.x >= box.left_top.x && p.x < box.right_bottom.x && p.y >= box.left_top.y && p.y < box.right_bottom.y;
+  const spot = (p: Pos) => `${p.x},${p.y}`;
+  let memo = seenNests.get(b);
+  if (!memo) seenNests.set(b, (memo = new Map()));
+  // Worms seen on screen are remembered too (refuge.ts).
+  const worms = noteWorms(b, []).map((w) => ({ x: w.x, y: w.y, worm: true }));
+  const known = [...new Map([...worms, ...memo.values()].filter(inBox).map((n) => [spot(n), n])).values()];
+  const r = await query(b, THREATS, { player, box, max: MAX_NESTS, known });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
   const nests = list(r.nests) as ThreatRead['nests'];
   // What the map showed is known: the fight keeps out of their reach. A full list says nothing about what it left out.
   const shown = nests.length < MAX_NESTS ? { x1: box.left_top.x, y1: box.left_top.y, x2: box.right_bottom.x, y2: box.right_bottom.y } : undefined;
   noteWorms(b, nests.filter((n) => n.worm), shown);
+  if (shown) for (const [key, n] of memo) if (inBox(n)) memo.delete(key); // what is not listed is gone
+  for (const n of nests) memo.set(spot(n), n);
   return { nests, own: list(r.own), polluted: list(r.polluted), turrets: list(r.turrets) };
 }
 

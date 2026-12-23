@@ -3,15 +3,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Player } from '../../src/player.ts';
+import { readThreats } from '../../src/threats.ts';
 
 type Pos = { x: number; y: number };
 /** A player standing at 0,0 whose near planner finds nothing, over a map with the given solid tiles. */
-function fake(solid: (x: number, y: number) => boolean = () => false) {
+function fake(solid: (x: number, y: number) => boolean = () => false, nests: { x: number; y: number; worm: boolean }[] = []) {
   const reads = { blocks: 0 };
   const bridge = {
     raw: async (r: { op: string; code: string }) => {
       const a = JSON.parse(/\[==\[(.*)\]==\]/.exec(r.code)![1]);
-      if (!r.code.includes('find_tiles_filtered')) return { ok: true, result: JSON.stringify({ nests: {}, own: {}, polluted: {}, turrets: {} }) };
+      if (!r.code.includes('find_tiles_filtered')) return { ok: true, result: JSON.stringify({ nests, own: {}, polluted: {}, turrets: {} }) };
       reads.blocks++;
       let cells = '';
       for (let y = a.y; y < a.y + a.size; y++) for (let x = a.x; x < a.x + a.size; x++) cells += solid(x, y) ? '1' : '0';
@@ -26,7 +27,7 @@ function fake(solid: (x: number, y: number) => boolean = () => false) {
 }
 const failed = { ok: false, reason: 'no path', position: { x: 0.5, y: 0.5 }, distance: 400 };
 
-test('a target in a lake is searched once: not for the wider circles, not on a repeat within 5 minutes', async () => {
+test('a target in a lake is searched once: not for the wider circles, not on a repeat within 60 seconds', async () => {
   const { p, reads } = fake((x, y) => Math.hypot(x - 60, y) < 20);
   const first = await p.walkTo({ x: 60.5, y: 0.5 });
   assert.equal(first.ok, false);
@@ -39,7 +40,7 @@ test('a target in a lake is searched once: not for the wider circles, not on a r
   }
   assert.equal(reads.blocks, once);
   const real = Date.now;
-  Date.now = () => real() + 5 * 60_000;
+  Date.now = () => real() + 60_000;
   try { await p.walkTo({ x: 60.5, y: 0.5 }); } finally { Date.now = real; }
   assert.equal(reads.blocks, 2 * once);
 });
@@ -58,4 +59,50 @@ test('the 110 s cap counts the walking done before the long way', async () => {
   p.walkTo = async (_w: Pos, _t: number, ms: number) => { given = ms; return { ok: false, reason: 'stopped', interrupted: 'chat', position: { x: 0.5, y: 0.5 } }; };
   await p.walkRound({ x: 440.5, y: 0.5 }, 0.5, 60000, Date.now() - 8000, failed);
   assert.ok(given <= 102000 && given > 99000, String(given));
+});
+
+const lake = (x: number, y: number) => Math.hypot(x - 60, y) < 20;
+/** Walks twice to the middle of the lake; says whether the second walk searched the map again. */
+async function searchesAgain(nests: { x: number; y: number; worm: boolean }[] = [], between: (p: any) => void = () => {}) {
+  const { p, reads } = fake(lake, nests);
+  await p.walkTo({ x: 60.5, y: 0.5 });
+  const once = reads.blocks;
+  between(p);
+  await p.walkTo({ x: 60.5, y: 0.5 });
+  return reads.blocks > once;
+}
+
+test('the memory of an unreachable target holds only within 4 tiles of where it failed', async () => {
+  const at = (x: number) => (p: any) => { p.view = async () => ({ position: { x, y: 0.5 }, render_mode: 'game' }); };
+  assert.equal(await searchesAgain([], at(4.5)), false);
+  assert.equal(await searchesAgain([], at(-4)), true);
+});
+
+test('a failure with a nest in the way is not remembered', async () => {
+  assert.equal(await searchesAgain([{ x: 30.5, y: 90.5, worm: false }]), true);
+});
+
+test('a walk to an attack is never refused from memory', async () => {
+  assert.equal(await searchesAgain([{ x: 60.5, y: 0.5, worm: false }]), true);
+});
+
+test('nests under fog are only those seen before: the sense is told what the agent remembers', async () => {
+  const sent: { code: string; known: unknown[] }[] = [];
+  const nest = { x: 10, y: 10, worm: false };
+  let listed: unknown[] = [nest];
+  const bridge = {
+    raw: async (r: { code: string }) => {
+      sent.push({ code: r.code, known: JSON.parse(/\[==\[(.*)\]==\]/.exec(r.code)![1]).known });
+      return { ok: true, result: JSON.stringify({ nests: listed, own: {}, polluted: {}, turrets: {} }) };
+    },
+  };
+  const box = { left_top: { x: 0, y: 0 }, right_bottom: { x: 100, y: 100 } };
+  const read = () => readThreats(bridge as never, 't', box);
+  await read();
+  await read();
+  listed = []; // seen again, and gone
+  await read();
+  await read();
+  assert.deepEqual(sent.map((s) => s.known), [[], [nest], [nest], []]);
+  assert.match(sent[0].code, /is_chunk_visible\(surf, chunk\(p\.x, p\.y\)\) then nests/);
 });

@@ -44,8 +44,8 @@ What a query may tell about a place:
 | Charted, under fog | Water, trees, rocks, cliffs and its own side's buildings, as the map shows them |
 | Seen right now | Also the things of other forces |
 
-One exception: `look_threats` reports enemy nests in charted land under fog, because the map
-shows a nest where it was last seen, so a nest founded in the fog since then is shown too early.
+`look_threats` reports enemy nests in chunks visible now and, under fog, only those the agent
+saw earlier. Seen on 2.1.25: the map shows a nest charted before the fog, not one made under it.
 
 The map seed is kept only as a hash, to tell one game from another on resume. No prompt or
 trace carries it.
@@ -448,8 +448,9 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
     the map (charted land) or remembered, 25 when there is no other way (the result's `note` says
     so); a circle holding the start or the target is entered no farther than needed. Only the
     long way does this: a walk the near planner manages is straight. A target the map shows no
-    way to is remembered for 5 minutes (not across a restart): no new search, the failure says
-    when it was searched. One call walks at most 110 s. A really walled-in start gets `walled in, no path: the
+    way to (nests aside) is remembered for 60 seconds (not across a restart) for walks from
+    within 4 tiles of the same spot that do not end within 45 tiles of a nest or worm: no new
+    search, the failure says when it was searched. One call walks at most 110 s. A really walled-in start gets `walled in, no path: the
     ring round you is NAME from X,Y to X,Y; water on the west`. Measured (2.1.25, background
     client, live check): reads of one 64 x 64 block median 1.6 ms, max 6.4 ms round trip, all 100
     blocks of 640 x 640 tiles 190 ms; a walk out of a pocket of walls 60 x 44 tiles open away

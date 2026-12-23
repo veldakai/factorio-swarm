@@ -20,7 +20,8 @@ import { DIR_NUM, DIRS, dirOf, turnsFor, canPlace, NOT_CHARTED, type Dir } from 
 /** How often an input call may read whether the player is alive (ms). */
 const LIFE_EVERY_MS = 1000;
 /** How long a target the map showed no way to is not searched for again. */
-const UNREACHABLE_MS = 5 * 60_000;
+const UNREACHABLE_MS = 60_000;
+const ATTACK_TILES = 45; // a walk that ends this near a nest or worm goes to attack it
 /** The longest an input call waits for the life read; a hung read lets the input through and the next call asks again. */
 const LIFE_READ_MS = 2000;
 /** The one sentence every primitive fails with while the player is dead. Its first words are what callers and tools test for. */
@@ -711,14 +712,22 @@ export class Player {
    * leg by leg, searched again from where a leg failed. `failed` is the answer when the map knows no way either;
    * a walled-in start is told what closes the ring. A call with the default time limit or more gets the time the
    * way needs, up to 110 s for the whole call, walking before this one counted (under the agents' 120 s tool
-   * deadline). The way keeps off the nests and worms on the map or remembered. A target the map shows no way to is
-   * remembered for 5 minutes (this process only): no new search, and only a wider tolerance walks to the nearest spot found.
+   * deadline). The way keeps off the nests and worms on the map or remembered. A target the map shows no way to, nests
+   * aside, is remembered for 60 seconds (this process only) for a walk from within 4 tiles of the same spot, unless it
+   * goes to attack: no new search, and only a wider tolerance walks to the nearest spot found.
    */
   private async walkRound(target: Pos, tolerance: number, timeoutMs: number, walkStart: number, failed: WalkFail): Promise<Result<{ position: Pos; offTarget?: number; note?: string }>> {
     const start = Date.now(), spent = start - walkStart, timeLeft = timeoutMs - spent;
     const key = `${Math.floor(target.x)},${Math.floor(target.y)}`, memo = this.unreachable.get(key);
-    const remembered = memo && start - memo.at < UNREACHABLE_MS ? memo : undefined;
-    if (remembered && !(tolerance >= remembered.gap && dist(failed.position, remembered.from) <= 4)) return { ...failed, reason: `${failed.reason}; the map showed no way there ${Math.round((start - remembered.at) / 1000)} s ago` };
+    let remembered = memo && start - memo.at < UNREACHABLE_MS && dist(failed.position, memo.from) <= 4 ? memo : undefined;
+    if (remembered) {
+      const foes = await this.foes(failed.position, target).catch((e) => {
+        if (e instanceof Cancelled) throw e;
+        return noteWorms(this.bridge, []);
+      });
+      if (foes.some((f) => dist(f, target) < ATTACK_TILES)) remembered = undefined;
+    }
+    if (remembered && tolerance < remembered.gap) return { ...failed, reason: `${failed.reason}; the map showed no way there ${Math.round((start - remembered.at) / 1000)} s ago` };
     let note: string | undefined, unread = '';
     const blocks = new Map<string, Promise<string>>(), read = readBlock(this.bridge, this.name);
     let budget = timeLeft, last = failed, at = failed.position;
@@ -738,7 +747,7 @@ export class Player {
         }));
         if (!way.ok) {
           const area = searchArea(at, target);
-          if (!way.closed && way.near && area.aim === target) {
+          if (!way.closed && !way.foes && way.near && area.aim === target) {
             this.unreachable.set(key, { at: Date.now(), from: at, gap: way.near.gap, points: way.near.points });
           }
           if (way.foes) return { ...last, reason: `${last.reason}; no way there keeps 25 tiles from the nests and worms` };
