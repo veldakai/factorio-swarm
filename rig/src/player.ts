@@ -135,6 +135,11 @@ return helpers.table_to_json(o)`;
 
 export const SELECTED_GUN = `local c = game.get_player(A.player).character return tostring(c and c.selected_gun_index or 1)`;
 
+/** What an open window holds, for a refusal: at most six kinds, the most first. */
+function holds(inventories: Record<string, { items: { name: string; count: number }[] }>): string {
+  const all = [...sum(Object.entries(inventories).flatMap(([role, s]) => (role === 'trash' ? [] : s.items)))].sort((a, b) => b[1] - a[1]);
+  return all.length ? `it holds ${all.slice(0, 6).map(([n, c]) => `${c} ${n}`).join(', ')}${all.length > 6 ? ` and ${all.length - 6} more kinds` : ''}` : 'it is empty';
+}
 const sum = (items: { name: string; count: number }[]) => {
   const m = new Map<string, number>();
   for (const i of items) m.set(i.name, (m.get(i.name) ?? 0) + i.count);
@@ -2563,7 +2568,7 @@ export class Player {
           spots.push(at.at);
         }
       }
-      if (!spots.length) return { ok: false, reason: 'item not in the entity' };
+      if (!spots.length) return { ok: false, reason: `item not in the entity: ${holds(o.opened.inventories)}` };
       await this.ctrlClick(spots[0]); // measured: one Ctrl+click moves every stack of that item
       const t = await wait();
       if (!t.held) return { ok: false, reason: (await this.roomInBag(item)) === 0 ? BAG_FULL : 'nothing taken' };
@@ -2796,7 +2801,7 @@ export class Player {
       const names = [...new Set(roles.flatMap((r) => o.opened.inventories[r].items.map((i) => i.name)))];
       if (item === undefined && names.length > 1) return { ok: false, reason: `say which item to take: it holds ${names.join(', ')}` };
       const what = item ?? names[0];
-      if (what === undefined || !names.includes(what)) return { ok: false, reason: item === undefined ? 'nothing taken (empty, or no output)' : 'item not in the entity' };
+      if (what === undefined || !names.includes(what)) return { ok: false, reason: item === undefined ? 'nothing taken (empty, or no output)' : `item not in the entity: ${holds(o.opened.inventories)}` };
       if ((await this.roomInBag(what)) === 0) return { ok: false, reason: BAG_FULL };
       const m = await this.moveStacks(o.opened, roles, what, count, 'out');
       if (!m.moved) return { ok: false, reason: m.why ?? 'nothing taken' };
