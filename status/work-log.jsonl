@@ -930,3 +930,5 @@
 {"at":"2026-12-23T03:33:22.235Z","item":"upgrade-in-place","phase":"review","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"landed, waiting for review"}
 {"at":"2026-12-23T03:33:45.098Z","item":"upgrade-in-place","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing upgrade tool diff"}
 {"at":"2026-12-23T03:35:19.932Z","item":"upgrade-in-place","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"refuse downgrades and burner swaps, keep underground pairs whole, stop on full bag"}
+{"at":"2026-12-23T03:36:07.920Z","item":"loss-taken","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 7bac7ff loss closing and failure counting"}
+{"at":"2026-12-23T03:37:33.599Z","item":"loss-taken","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review findings: remnants never buildings, only lasting refusals count, rest pauses, ore with character, left entries return"}

@@ -466,7 +466,7 @@
           "title": "A loss whose spot is taken is closed, not offered for ever",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "committed, landing now"
+          "note": "review findings: remnants never buildings, only lasting refusals count, rest pauses, ore with character, left entries return"
         },
         {
           "id": "board-fits",
