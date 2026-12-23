@@ -32,6 +32,7 @@ export type OpenedFilter = { on: boolean; mode?: 'whitelist' | 'blacklist'; slot
 // repeat across kinds of entities, so the entity type decides).
 const ROLES = `local ROLES = {
   container = {[1] = 'contents'}, ['logistic-container'] = {[1] = 'contents'},
+  ['temporary-container'] = {[1] = 'contents'}, ['cargo-landing-pad'] = {[1] = 'contents', [2] = 'trash'},
   furnace = {[1] = 'fuel', [2] = 'input', [3] = 'output', [4] = 'modules', [6] = 'burnt', [8] = 'trash'},
   ['assembling-machine'] = {[1] = 'fuel', [2] = 'input', [3] = 'output', [4] = 'modules', [6] = 'burnt', [7] = 'dump', [8] = 'trash'},
   lab = {[1] = 'fuel', [2] = 'input', [3] = 'modules', [6] = 'burnt', [8] = 'trash'},

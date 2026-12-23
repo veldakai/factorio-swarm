@@ -248,6 +248,23 @@ export function destinationRows(t: Tree): { rect: Rect; shown: boolean }[] | nul
   return descendants(t, win.i).filter((w) => w.cls === 'agui::TextButton' && ancestry(t, w.i).includes('agui::ListBox')).map((w) => ({ rect: w.rect, shown: shown(w) }));
 }
 
+// ---------- space platform hub ----------
+
+/**
+ * The slots of the open window of a platform's hub, by slot number: its inventory and its orbital drop slots, each with whether a
+ * player can see it (a hub with cargo bays scrolls). Null when it is not open or its tables have other sizes than the hub reports.
+ */
+export function hubSlots(t: Tree, mainSize: number, dropSize: number): Record<'main' | 'drop', { rect: Rect; shown: boolean }[]> | null {
+  const win = dialog(t, (c) => c === 'SpacePlatformHubGui');
+  if (!win) return null;
+  const table = (gui: string, size: number) => {
+    const of = descendants(t, win.i).find((w) => w.cls === 'agui::Table' && ancestry(t, w.i).includes(gui) && t.children[w.i].filter((k) => t.widgets[k].cls === 'InventoryGuiSlot').length === size);
+    return of ? t.children[of.i].map((k) => t.widgets[k]).filter((w) => w.cls === 'InventoryGuiSlot').map((w) => ({ rect: w.rect, shown: shown(w) })) : null;
+  };
+  const main = table('InventoryWithBarGui', mainSize), drop = table('InventoryGui', dropSize);
+  return main && drop ? { main, drop } : null;
+}
+
 // ---------- recipe picker ----------
 
 export type Picker = { search: Rect; field: Rect | null; cells: Rect[]; confirm: Rect | null };
