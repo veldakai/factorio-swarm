@@ -27,6 +27,7 @@ import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { CHEST_TICKS, ownChests, teamChests } from './chests.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
+import { readVehicle } from '../../rig/src/drive.ts';
 import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
 import { takeLock } from './lock.ts';
@@ -260,6 +261,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     },
     stepAway: (to) => coded(() => flightStep(hands)(to)),
     turrets: () => teamTurrets(conn.memory!),
+    seated: async () => (await readVehicle(powerHands(hands).bridge, powerHands(hands).name)) !== null,
     loadGun: (item) => coded(async () => { const h = powerHands(hands) as unknown as FightHands; await h.closeMap(); await h.closeGui(); return h.loadGun?.(item); }),
     farLook: () => coded(() => farLook(powerHands(hands) as unknown as FightHands, combat)),
     screen: () => readScreen(powerHands(hands).bridge, powerHands(hands).name), owner: () => powerHands(hands).bridge,

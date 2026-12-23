@@ -44,6 +44,8 @@ import { readPad } from './routines/pad-request.ts';
 import * as go from './routines/platform-go.ts';
 import { readPlanets, readSilos, readTrip, readWorn } from './routines/passenger.ts';
 import * as platformLook from './routines/platform-look.ts';
+import { parkedNear, peopleNear, readTrunk, readVehicle } from './drive.ts';
+import { readGround } from './drive-path.ts';
 
 export const CALL_MS = 10_000;
 const READ_MS = 30_000;
@@ -120,6 +122,11 @@ export const READS: SenseRead[] = [
   read('shore.ts', 'nearestUncharted', (s) => nearestUncharted(hands(s), s.pos, 320)),
   read('wayfind.ts', 'readBlock', (s) => readBlock(s.b, s.player)(Math.floor(s.pos.x / BLOCK), Math.floor(s.pos.y / BLOCK))),
   read('wayfind.ts', 'readNames', (s) => readNames(s.b, s.player, [s.pos])),
+  read('drive.ts', 'readVehicle', async (s) => (await readVehicle(s.b, s.player)) ?? 'on foot', () => 'sitting in a vehicle only'),
+  read('drive.ts', 'parkedNear', (s) => parkedNear(s.b, s.player, 50), () => 'a parked car, if any'),
+  read('drive.ts', 'peopleNear', (s) => peopleNear(s.b, s.player, 200), () => 'other people in sight, if any'),
+  read('drive.ts', 'readTrunk', (s) => readTrunk(s.b, s.player), () => 'sitting in a vehicle only'),
+  read('drive-path.ts', 'readGround', (s) => readGround(s.b, s.player)(Math.floor(s.pos.x / BLOCK), Math.floor(s.pos.y / BLOCK))),
   read('player.ts', 'Player.view', (s) => Player.prototype.view.call(hands(s))),
   read('player.ts', 'AIM', (s) => lua(s, AIM)),
   read('player.ts', 'SLOTS', (s) => lua(s, SLOTS)),
@@ -232,6 +239,7 @@ export const EXCEPTIONS: Record<string, string> = {
   'shore.ts:withStands': 'runs inside readShore (the stand check only when there is water near)',
   'routines/armour-grid.ts:gridHandsOf': 'sends input; its reads are GRID, SLOTS and MAIN_SIZE',
   'routines/assembler-row.ts:buildAssemblers': 'builds; its read is RECIPE',
+  'routines/drive-to.ts:enemyNear': 'its read is ENEMY_CLOSE',
   'routines/belt-route.ts:lookGround': 'moves the map; its read is GROUND',
   'routines/mine.ts:buildMine': 'builds; its reads are MINE_LOOK and MINE_DRILLS',
   'routines/belt-route.ts:layRoute': 'builds; its read is JOINED',

@@ -9,6 +9,7 @@ export const KEYS = {
   'move-right': 'D',
   'open-character-gui': 'E',
   'confirm-gui': 'Return',
+  'toggle-driving': 'Return', // in the world: into the vehicle beside the player, or out of it
   'toggle-menu': 'Escape', // also closes the open GUI
   'toggle-map': 'M',
   'open-technology-gui': 'T',

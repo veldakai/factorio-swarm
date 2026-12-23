@@ -39,6 +39,7 @@ const ROLES = `local ROLES = {
   ['mining-drill'] = {[1] = 'fuel', [2] = 'modules', [6] = 'burnt'},
   ['rocket-silo'] = {[2] = 'input', [3] = 'output', [4] = 'modules', [5] = 'pod', [8] = 'dump', [9] = 'cargo', [11] = 'trash'},
   boiler = {[1] = 'fuel', [6] = 'burnt'}, inserter = {[1] = 'fuel', [6] = 'burnt'},
+  car = {[1] = 'fuel', [2] = 'contents', [3] = 'ammo', [4] = 'trash', [6] = 'burnt'}, -- the tank too; contents is the trunk
 }`;
 
 const OPENED = `local P = game.get_player(A.player)

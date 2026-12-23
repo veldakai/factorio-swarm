@@ -12,7 +12,7 @@ export type OwnershipMode = (typeof OWNERSHIP_MODES)[number];
 export const DEFAULT_OWNERSHIP: OwnershipMode = 'norm';
 
 export type Pos = { x: number; y: number };
-type Row = { name: string; x: number; y: number; /** The game tick it was placed at (absent in records written before ticks were kept). */ tick?: number };
+type Row = { name: string; x: number; y: number; /** The game tick it was placed at (absent in records written before ticks were kept). */ tick?: number; /** A car last seen here rolling or driven: it may stand elsewhere. */ loose?: true };
 type Saved = { placed: Row[]; shared: Pos[] };
 
 /** Ore, trees, rocks, fish, cliffs and the wreckage of the crash site: nobody's. */
@@ -23,6 +23,9 @@ export const isNatural = (name: string, type?: string): boolean => NATURAL_NAME.
 /** A container that can be shared: chests only. */
 export const isContainer = (name: string): boolean => /chest$/.test(name);
 
+/** A loose car is looked for this far from where it was last seen. Its place is written down once a second; after a killed call at
+ *  22 tiles/s it rolled on 72 tiles in the few seconds until its player got out (measured on 2.1.28). */
+const LOOSE_TILES = 120;
 const NEAR = 0.5; // tiles: an owned entity is confirmed by name and its exact position (looks and placements agree to a few hundredths)
 const near = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y) < NEAR;
 const num = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
@@ -100,6 +103,30 @@ export class Ownership {
     if (this.s.placed.length !== n) this.save();
   }
   owns(name: string, p: Pos): boolean { return this.s.placed.some((r) => r.name === name && near(r, p)); }
+  /** A car of this agent recorded at `from` is at `to` now. Not on record there: it replaces the nearest loose record of that name, else it is new. */
+  move(name: string, from: Pos, to: Pos, loose = false): void {
+    if (!num(to?.x) || !num(to?.y)) return;
+    const old = this.s.placed.find((r) => r.name === name && near(r, from)) ?? this.loose(name, to);
+    this.s.placed = this.s.placed.filter((r) => r !== old && !(r.name === name && near(r, to)));
+    this.s.placed.push({ name, x: to.x, y: to.y, ...(num(old?.tick) ? { tick: old.tick } : {}), ...(loose ? { loose: true } : {}) });
+    this.save();
+  }
+  private loose(name: string, p: Pos): Row | undefined {
+    const d = (r: Row) => Math.hypot(r.x - p.x, r.y - p.y);
+    return this.s.placed.filter((r) => r.name === name && r.loose).sort((a, b) => d(a) - d(b))[0];
+  }
+  /** A car standing here is this agent's: on record here, or its loose car that came to rest near where it was last seen (then the record is mended). */
+  ownsCar(name: string, p: Pos): boolean {
+    if (this.owns(name, p)) return true;
+    const r = this.loose(name, p);
+    if (!r || Math.hypot(r.x - p.x, r.y - p.y) > LOOSE_TILES || this.ownerOf(name, p)) return false;
+    this.move(name, r, p);
+    return true;
+  }
+  /** Whether a car of that name is under way or was last seen rolling. */
+  hasLoose(name: string): boolean { return this.s.placed.some((r) => r.name === name && r.loose); }
+  /** Where the things of these names stand by the record. */
+  placesOf(names: string[]): { name: string; position: Pos }[] { return this.s.placed.filter((r) => names.includes(r.name)).map((r) => ({ name: r.name, position: { x: r.x, y: r.y } })); }
   count(): number { return this.s.placed.length; }
 
   /** Marks a container this agent placed as shared with the team. */

@@ -1,6 +1,6 @@
 ---
 name: road-to-the-edge
-version: 13
+version: 14
 description: Load in a long game with a human: the goal of the map (the edge of the solar system), the road there, and the numbers of a starter base that makes 60 red and 60 green science a minute.
 applies: electric-start-1, starter-base-60, builder
 ---
@@ -33,6 +33,8 @@ bridge for one trip; the belt that replaces it is your next job. Automate in thi
 - The human's pattern, tip or build was on purpose: look (`look_around`, `look_at`), build the next one that way, and
   ask before changing it. Ghosts you build with `build_ghosts` as drawn, `dry_run` first, until `ghosts_left` is 0.
   Pick up what is marked for deconstruction when you pass.
+- Long trips, from 250 tiles on: drive (`drive_to`), cargo in the trunk. On foot a wave on the way kills you. Bring
+  the car back or take it along (`pick_up_entity`).
 - Iron comes first; while plates are short, widen iron.
 - Lay out away from the ore, with room to double each row. Research never stops.
 - Say in one short line what you start and when it runs. Ask when a choice is theirs.

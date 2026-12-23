@@ -8,6 +8,7 @@ import { MAGAZINES, betterAmmo } from './routines/arm.ts';
 import * as senses from './senses.ts';
 import { describeRing, findSafeWay, KEEP, readBlock, readNames, searchArea, type Way } from './wayfind.ts';
 import { knownTo, readThreats, seenSoFar } from './threats.ts';
+import { leave, readVehicle, restingPlace } from './drive.ts';
 import { noteWorms, offWay } from './refuge.ts';
 import { covered, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, withKeep, type Danger, type Route } from './safe-route.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
@@ -38,7 +39,7 @@ export function deadReason(l: Pick<senses.Life, 'respawnTicks'>): string {
 }
 
 export type Result<T = {}> = ({ ok: true } & T) | { ok: false; reason: string; [k: string]: unknown };
-export type View = { position: Pos; zoom: number; render_mode: string; density: number; /** As in SelfState. */ aboard?: boolean };
+export type View = { position: Pos; zoom: number; render_mode: string; density: number; /** As in SelfState. */ aboard?: boolean; /** Sits in a vehicle. */ driving?: true };
 
 const TILE_PX = 32; // pixels per tile at zoom 1 and density 1
 /** How far (tiles) the world point under the mouse may be from the one meant for the game's selection to speak for it. */
@@ -68,7 +69,7 @@ return helpers.table_to_json{position = P.position, zoom = P.zoom, density = P.d
   moving = P.walking_state.walking, selected = s and {name = s.name, type = s.type, position = s.position} or nil}`;
 
 const VIEW = `local P = game.get_player(A.player)
-return helpers.table_to_json{position = P.position, zoom = P.zoom,
+return helpers.table_to_json{position = P.position, zoom = P.zoom, driving = P.driving or nil,
   render_mode = P.render_mode == 1 and 'game' or P.render_mode == 2 and 'chart' or 'chart_zoomed_in',
   aboard = (P.physical_surface.platform and P.surface == P.physical_surface) or nil,
   density = P.display_density_scale}`;
@@ -655,6 +656,9 @@ export class Player {
 
   // ---------- movement ----------
 
+  /** The car a walk got out of, until its owner has written down where it stands (agent/src/hands-guard.ts). loose: it still rolled. */
+  leftCar?: { name: string; position: Pos; loose: boolean };
+
   /** Where the character came to stand after the walk keys went up: read until it neither walks nor moves, at most 1 s. Reads only, so it works in a stopped call. */
   private async standing(from: Pos): Promise<Pos> {
     let at = from, was: Pos | undefined;
@@ -782,8 +786,16 @@ export class Player {
     };
     const start = Date.now();
     let best = Infinity, bestAt = Date.now(), tries = 0, escapeMs = 0; // escapeMs: time spent in short step-out hops, capped at ESCAPE_CAP_MS in all
-    let pos: Pos = (await this.view()).position;
+    const first = await this.view();
+    let pos: Pos = first.position;
     try {
+      // The walking keys would drive: a call that was killed under way may have left the character in its car.
+      if (first.driving) {
+        const car = await readVehicle(this.bridge, this.name);
+        if (!(await leave(this))) return { ok: false, reason: 'you sit in a vehicle and could not get out', position: pos };
+        const at = car && await restingPlace(this, car.name).catch(() => undefined); // not read: loose, and looked for by the next drive_to
+        if (car) this.leftCar = { name: car.name, position: at ?? car.position, loose: !at };
+      }
       for (;;) {
         const c = this.stopped();
         if (c) throw c;
@@ -2379,7 +2391,8 @@ export class Player {
   /** insertItems' part for what the bag holds. */
   private async putCarried(entity: Entity, e: { name: string; position: Pos }, item: string, count: number | undefined, own: { kept?: string }): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
     // A chest: stacks are moved inside its window, whatever the number.
-    if (/chest/.test(e.name)) { const put = await this.fillChest(e, item, count); return put.ok ? { ...put, ...own } : put; }
+    // So is the trunk of a car or tank (its fuel slot is filled by drive_to).
+    if (/chest|^car$|^tank$/.test(e.name)) { const put = await this.fillChest(e, item, count); return put.ok ? { ...put, ...own } : put; }
     const start = await this.held(item);
     if (!start) return { ok: false, reason: 'not in inventory', moved: 0 };
     if (count !== undefined && count < start) {

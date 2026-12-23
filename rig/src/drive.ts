@@ -1,0 +1,353 @@
+// Driving a car or tank with the keyboard: Return gets in and out, W and S are gas and brake, short presses of A and D
+// turn it. steer() is the pure driver (what to press for this place on the way); driveWay() presses the keys, reads the
+// own vehicle back several times a second and says how it went. The way comes from drive-path.ts.
+import type { Player } from './player.ts';
+import type { Bridge, Step } from './bridge.ts';
+import { Cancelled, cleanup, inputStop, type StopReason } from './cancel.ts';
+import { CAR, TANK, wrap, type Body, type Way } from './drive-path.ts';
+import { KEYS } from './keys.ts';
+import { CHARTED, query, type Pos } from './senses.ts';
+import { BLOCK, type ReadBlock } from './wayfind.ts';
+
+export const VEHICLES = ['car', 'tank'];
+export const bodyOf = (name: string): Body => (name === 'tank' ? TANK : CAR);
+/** What one tick of a held A or D turns the vehicle by (rad), measured on 2.1.28: 5.4 and 1.26 degrees. */
+export const TURN_TICK: Record<string, number> = { car: 0.015 * 2 * Math.PI, tank: 0.0035 * 2 * Math.PI };
+const turnTick = (name: string) => TURN_TICK[name] ?? TURN_TICK.car!;
+
+/** The own vehicle as its window, its bars and the screen show it. speed in tiles/s, backwards negative; heading in rad, 0 north, clockwise. */
+export type Vehicle = { tick: number; name: string; position: Pos; heading: number; speed: number; health: number; maxHealth: number; fuel: number; gas: number; wheel: number };
+
+const VEHICLE = `local P = game.get_player(A.player)
+local v, c = P.vehicle, P.character
+if not v then return helpers.table_to_json{tick = game.tick, on_foot = true, position = P.position, alive = c ~= nil} end
+local f, n = v.get_fuel_inventory(), 0
+if f then for i = 1, #f do if f[i].valid_for_read then n = n + f[i].count end end end
+local b = v.burner
+local r = P.riding_state
+return helpers.table_to_json{tick = game.tick, name = v.name, position = v.position, orientation = v.orientation, speed = v.speed, health = v.health, max = v.max_health,
+  fuel = n + ((b and b.remaining_burning_fuel > 0) and 1 or 0), gas = r.acceleration, wheel = r.direction}`;
+
+/** The vehicle this player sits in, or null on foot. */
+export async function readVehicle(b: Bridge, player: string): Promise<Vehicle | null> {
+  const r = await query(b, VEHICLE, { player });
+  if (r.on_foot || typeof r.name !== 'string') return null;
+  return { tick: r.tick, name: r.name, position: r.position, heading: wrap(r.orientation * 2 * Math.PI), speed: r.speed * 60, health: r.health, maxHealth: r.max, fuel: r.fuel, gas: r.gas, wheel: r.wheel };
+}
+
+/** An empty own-force vehicle standing on charted land, as the map and the screen show it; fuel as its window shows it. */
+export type Parked = { name: string; position: Pos; dist: number; fuel: number };
+const PARKED = `local P = game.get_player(A.player)
+` + CHARTED + `
+local o, out = P.position, {}
+for _, e in ipairs(P.surface.find_entities_filtered{position = o, radius = A.radius, type = 'car', force = P.force}) do
+  if shown(e) and not e.get_driver() and not e.get_passenger() and math.abs(e.speed) < 0.01 then
+    local f, n = e.get_fuel_inventory(), 0
+    if f then for i = 1, #f do if f[i].valid_for_read then n = n + f[i].count end end end
+    out[#out + 1] = {name = e.name, position = e.position, dist = math.sqrt((e.position.x - o.x) ^ 2 + (e.position.y - o.y) ^ 2), fuel = n}
+  end
+end
+table.sort(out, function(a, b) return a.dist < b.dist end)
+return #out > 0 and helpers.table_to_json(out) or '[]'`;
+const PEOPLE = `local P = game.get_player(A.player)
+local o, me, own, out = P.position, P.character, P.vehicle, {}
+for _, e in ipairs(P.surface.find_entities_filtered{position = o, radius = A.radius, type = {'character', 'car'}}) do
+  local p = e.position
+  local there
+  if e.type == 'car' then there = e ~= own and (e.get_driver() or e.get_passenger()) else there = e ~= me and not (e.player and e.player.vehicle) end
+  if there and P.force.is_chunk_visible(P.surface, {math.floor(p.x / 32), math.floor(p.y / 32)}) then out[#out + 1] = {x = p.x, y = p.y} end
+end
+return #out > 0 and helpers.table_to_json(out) or '[]'`;
+/** Where other people are, on foot or in a vehicle, within radius and in sight. */
+export const peopleNear = (b: Bridge, player: string, radius: number): Promise<Pos[]> => query(b, PEOPLE, { player, radius });
+
+const TRUNK = `local v = game.get_player(A.player).vehicle
+local t, out = v and v.type == 'car' and v.get_inventory(defines.inventory.car_trunk), {}
+if t then for _, i in ipairs(t.get_contents()) do out[#out + 1] = {name = i.name, count = i.count} end end
+table.sort(out, function(a, b) return a.count > b.count end)
+return #out > 0 and helpers.table_to_json(out) or '[]'`;
+/** What the trunk of the vehicle the player sits in holds: its inventory shows it beside the bag. Empty on foot. */
+export const readTrunk = (b: Bridge, player: string): Promise<{ name: string; count: number }[]> => query(b, TRUNK, { player });
+
+export const parkedNear = (b: Bridge, player: string, radius: number): Promise<Parked[]> => query(b, PARKED, { player, radius });
+
+// ---------- the pure driver ----------
+
+/** One press sent: the wheel to side for ticks, from game tick at on. */
+export type Press = { at: number; ticks: number; side: 1 | -1 };
+export type Plan = { /** Wheel: ticks to hold it, to the right positive. */ turn: number; gas: 1 | 0 | -1; /** Where on the way it is. */ index: number; /** Tiles beside the way. */ off: number };
+/** The longest single press (ticks): between presses the driver looks again. */
+export const PRESS_TICKS = 5;
+const FAST_LOOK = 0.32, LEAST_LOOK = 2.5, MOST_LOOK = 9; // seconds and tiles the driver looks ahead
+const CREEP = 3; // tiles/s: the least while it is not there yet
+
+/** Where the vehicle will be when a key pressed now takes effect: lag ticks on, with the presses still on their way. */
+export function ahead(v: Vehicle, presses: Press[], lag: number): { position: Pos; heading: number } {
+  const per = turnTick(v.name) * (v.speed < 0 ? -1 : 1);
+  let { x, y } = v.position, heading = v.heading;
+  for (let t = v.tick - lag; t < v.tick; t++) { // a press of tick t shows at t + lag
+    for (const p of presses) if (t >= p.at && t < p.at + p.ticks) heading += p.side * per;
+    x += (Math.sin(heading) * v.speed) / 60;
+    y -= (Math.cos(heading) * v.speed) / 60;
+  }
+  return { position: { x, y }, heading };
+}
+
+/** What to press now to follow the way. from: the index on the way last time; most: not faster than this. */
+export function steer(v: Vehicle, way: Way[], from: number, presses: Press[], lag: number, most = Infinity): Plan {
+  const at = ahead(v, presses, lag);
+  const d = (p: Pos) => Math.hypot(p.x - at.position.x, p.y - at.position.y);
+  let index = from;
+  for (let i = from; i < Math.min(way.length, from + 30); i++) if (d(way[i]!) <= d(way[index]!)) index = i;
+  const off = d(way[index]!);
+  const look = Math.max(LEAST_LOOK, Math.min(MOST_LOOK, 1.5 + FAST_LOOK * Math.abs(v.speed)));
+  let k = index;
+  while (k < way.length - 1 && d(way[k]!) < look) k++;
+  const aim = way[k]!;
+  const error = wrap(Math.atan2(aim.x - at.position.x, -(aim.y - at.position.y)) - at.heading);
+  const per = turnTick(v.name);
+  const end = index >= way.length - 2 || d(way.at(-1)!) < 1.5;
+  const turn = end ? 0 : Math.sign(error) * Math.min(PRESS_TICKS, Math.round(Math.abs(error) / per)) || 0;
+  let want = end ? 0 : Math.min(most, Math.max(CREEP, way[index]!.v));
+  // Beside the way or facing away from it: slowly, so that it turns within a tile or two.
+  if (off > 1.5) want = Math.min(want, 8);
+  if (Math.abs(error) > 0.7) want = Math.min(want, 5);
+  // A slow client shows a key late: less speed, or it swings from one side of the way to the other.
+  if (lag > 8) want *= Math.max(0.4, 1 - (lag - 8) * 0.03);
+  const gas = v.speed < want - 0.3 ? 1 : v.speed > want + 1.2 || (end && v.speed > 0.3) ? -1 : 0;
+  return { turn, gas, index, off };
+}
+
+// ---------- people ----------
+
+const AHEAD = 40; // tiles of the way ahead that are watched for people
+const ON_WAY = 2.4; // tiles from the way: the car would touch or nearly touch somebody there
+const BESIDE = 10; // tiles beside the way from which somebody can step onto it before the car is past
+const PASS = 7; // tiles/s past somebody that near: it stands within 3 tiles
+
+/** Who stands on the next AHEAD tiles of the way, and the speed for those beside it. Somebody the car is just leaving is not on its way. */
+export function heed(v: Vehicle, way: Way[], index: number, people: Pos[]): { on?: Pos; most: number } {
+  let most = Infinity, on: Pos | undefined;
+  const brake = bodyOf(v.name).brake * 0.8;
+  for (const p of people) {
+    let near = Infinity, at = index;
+    for (let i = index; i < Math.min(way.length, index + AHEAD); i++) { const d = Math.hypot(way[i]!.x - p.x, way[i]!.y - p.y); if (d < near) { near = d; at = i; } }
+    if (near < Math.min(ON_WAY, Math.hypot(v.position.x - p.x, v.position.y - p.y) - 0.3)) on ??= p;
+    if (near < BESIDE && at > index) most = Math.min(most, Math.sqrt(PASS ** 2 + 2 * brake * Math.max(0, at - index - 6)));
+  }
+  return { ...(on ? { on } : {}), most };
+}
+
+/** Somebody right before the vehicle, where it would turn or start; somebody behind it, where it would roll back. */
+export function besides(v: Pick<Vehicle, 'position' | 'heading'>, people: Pos[]): { front: boolean; behind: boolean } {
+  const f = { x: Math.sin(v.heading), y: -Math.cos(v.heading) };
+  const rel = people.map((p) => ({ x: p.x - v.position.x, y: p.y - v.position.y })).map((d) => ({ along: d.x * f.x + d.y * f.y, side: Math.abs(d.y * f.x - d.x * f.y) }));
+  return { front: rel.some((d) => d.along > 0 && d.along < 4.5 && d.side < 1.8), behind: rel.some((d) => d.along <= 0 && d.along > -9 && d.side < 1.5) };
+}
+
+// ---------- the keys ----------
+
+export type DriveHands = Pick<Player, 'bridge' | 'name' | 'seq' | 'key' | 'tap' | 'releaseAll' | 'until'>;
+export type Drove = {
+  ok: boolean; reason?: string; interrupted?: StopReason;
+  position: Pos; seconds: number; tiles: number; crashes: number; health: number; maxHealth: number;
+  /** The vehicle is gone: destroyed under way. */
+  lost?: boolean;
+  /** Enemies hold it up: back a little and on along the same way at once. */
+  mob?: boolean;
+  /** For the log: what was pressed and what the game showed of it when it did not move. */
+  keys?: string;
+  /** Somebody stands on the way, here; it stands before them. */
+  person?: Pos;
+  /** It stands because until() held. */
+  ended?: boolean;
+  /** Something stands on the way that was not known when it was made, or it ran into something: plan again from here. */
+  again?: boolean;
+};
+
+const rest = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const LAG_TICKS = 5; // until the first key press has shown
+const MOST_LAG = 60;
+const OFF_TILES = 8, OFF_IN_MOB = 25;
+const TICK_MS = 1000 / 60;
+const STUCK_TICKS = 50; // full gas and not moving for so long
+const CRASH_DROP = 7; // tiles/s lost between two looks without the brake
+const STOP_MS = 1500;
+const BRAKING = 2; // riding_state.acceleration
+const PEDAL_TICKS = 3;
+const PEOPLE_TICKS = 6; // between two looks for people
+const LOOK_AHEAD = 90; // tiles of the way looked at again while it leads over land that was not charted
+/** Tiles a nest that was not known when the way was made must be off it. */
+const NEST_CLEAR = 40;
+
+/** Gets into the vehicle beside the player; true when the player sits in one of that name. */
+export async function enter(h: DriveHands, name: string): Promise<boolean> {
+  let v = await readVehicle(h.bridge, h.name);
+  // The key gets in and out: a second press before the first one shows would undo it, so the wait is long.
+  for (let i = 0; i < 3 && !v; i++) {
+    await h.tap('toggle-driving');
+    v = (await h.until(() => readVehicle(h.bridge, h.name), (x) => x !== null, 3000)).value;
+  }
+  return v?.name === name;
+}
+
+/** Where the vehicle just left stands: waits up to a second until it does. Undefined: it still rolls, or somebody took it. */
+export async function restingPlace(h: Pick<DriveHands, 'bridge' | 'name' | 'until'>, name: string): Promise<Pos | undefined> {
+  const r = await h.until(async () => (await parkedNear(h.bridge, h.name, 15)).find((c) => c.name === name), (c) => c !== undefined, 1000, 50);
+  return r.value?.position;
+}
+
+/** Brakes until the vehicle stands and gets out. True when on foot. */
+export async function leave(h: DriveHands): Promise<boolean> {
+  let v = await readVehicle(h.bridge, h.name);
+  if (!v) return true;
+  if (Math.abs(v.speed) > 0.5) await halt(h, STOP_MS);
+  for (let i = 0; i < 2; i++) {
+    v = await readVehicle(h.bridge, h.name);
+    if (!v) return true;
+    await h.tap('toggle-driving');
+    if ((await h.until(() => readVehicle(h.bridge, h.name), (x) => x === null, 1500)).held) return true;
+  }
+  return false;
+}
+
+/** The brake (or the gas when it rolls backwards) until it stands. */
+async function halt(h: DriveHands, ms: number): Promise<void> {
+  const v = await readVehicle(h.bridge, h.name);
+  if (!v || Math.abs(v.speed) < 0.3) return;
+  const key = v.speed > 0 ? KEYS['move-down'] : KEYS['move-up'];
+  await h.key(key, true);
+  try { await h.until(() => readVehicle(h.bridge, h.name), (x) => !x || Math.abs(x.speed) < 0.3 || Math.sign(x.speed) !== Math.sign(v.speed), ms, 20); } finally { await h.key(key, false); }
+}
+
+/** Rolls back some 5 tiles after it ran into something. */
+export async function backOff(h: DriveHands, ms = 700): Promise<void> {
+  await halt(h, 500);
+  await rest(120); // the brake let go, or the key would go on braking instead of reversing
+  await h.key(KEYS['move-down'], true);
+  try { await rest(ms); } finally { await h.key(KEYS['move-down'], false); }
+  await halt(h, 800);
+}
+
+/** Brakes to a stand: a new way is made from where the vehicle will be, not from where it was. */
+export const standStill = (h: DriveHands): Promise<void> => halt(h, STOP_MS);
+
+/** Drives along the way and stops at its end. The player sits in the vehicle before and after (unless it was destroyed). A stopped call brakes first. */
+export async function driveWay(h: DriveHands, way: Way[], o: { maxMs: number; read?: ReadBlock; /** Nests that came on the map since the way was made. */ news?: () => Promise<Pos[]>; /** Enemies close by: then it pushes on where it would take a jolt for a crash. */ enemy?: () => Promise<boolean>;
+  /** Where people are: it slows down beside them and brakes to a stand before one on the way. */ people?: () => Promise<Pos[]>;
+  /** Asked twice a second: once it holds, the vehicle brakes to a stand (ended). */ until?: () => Promise<boolean>;
+  /** Told of every look at the vehicle. */ seen?: (v: Vehicle) => void;
+  /** A second decision at every look (the turret): its steps go out behind those of the driving. */ also?: (v: Vehicle) => Step[];
+  /** Test seam: the pause between two looks. */ pause?: (ms: number) => Promise<unknown> }): Promise<Drove> {
+  const t0 = Date.now();
+  let v = await readVehicle(h.bridge, h.name), gas: 0 | 1 | -1 = 0, index = 0, tiles = 0, lag = LAG_TICKS;
+  if (!v) return { ok: false, reason: 'not in a vehicle', position: way[0] ?? { x: 0, y: 0 }, seconds: 0, tiles: 0, crashes: 0, health: 0, maxHealth: 0 };
+  const presses: Press[] = [];
+  let people = await o.people?.() ?? [], failed: { error: unknown } | undefined, stand: Partial<Drove> & { reason: string } | undefined; // stand: brake to a stand and answer this
+  const wild = way.some((p) => p.unknown);
+  let still = 0, looked = 0, blocked = '', asked = 0, asking = false, looking = false, watched = v.tick, watching = false, wished = -Infinity, wishing = false, gasAt = -Infinity, measured = false;
+  const shown = (ticks: number) => { const t = Math.max(2, Math.min(MOST_LAG, ticks)); lag = measured ? lag + (t - lag) * 0.4 : t; measured = true; };
+  const mob = async () => !!o.enemy && await o.enemy().catch(() => false);
+  const done = (ok: boolean, reason?: string, more: Partial<Drove> = {}): Drove => ({ ok, ...(reason ? { reason } : {}), position: v!.position, seconds: (Date.now() - t0) / 1000, tiles, crashes: 0, health: v!.health, maxHealth: v!.maxHealth, ...more });
+  // Braking latches: with the other pedal pressed in the same frame, or held until it stands, the vehicle goes on braking for as long
+  // as a pedal is down (measured on 2.1.28). So between two pedals, and once it stands, both are up for PEDAL_TICKS.
+  const pedal = (want: 0 | 1 | -1): Step[] => {
+    if (gas > 0 && v!.gas === BRAKING && Math.abs(v!.speed) < 0.3 && v!.tick - gasAt > lag + 2) want = 0;
+    if (want === gas || (want && !gas && v!.tick - gasAt < PEDAL_TICKS)) return [];
+    const up: Step[] = gas ? [{ op: 'key', key: gas > 0 ? KEYS['move-up'] : KEYS['move-down'], down: false }] : [];
+    const down: Step[] = !gas && want ? [{ op: 'key', key: want > 0 ? KEYS['move-up'] : KEYS['move-down'], down: true }] : [];
+    gas = gas ? 0 : want;
+    gasAt = v!.tick;
+    return [...up, ...down];
+  };
+  /** The next part of the way over land that was not charted before: charted by now, and free? */
+  const lookOn = async (read: ReadBlock) => {
+    const part = way.slice(index, index + LOOK_AHEAD).filter((p) => p.unknown);
+    const cells = new Map<string, string>();
+    const cell = async (x: number, y: number) => {
+      const bx = Math.floor(x / BLOCK), by = Math.floor(y / BLOCK), k = `${bx},${by}`;
+      if (!cells.has(k)) cells.set(k, await read(bx, by));
+      return cells.get(k)![(Math.floor(y) - by * BLOCK) * BLOCK + Math.floor(x) - bx * BLOCK];
+    };
+    for (const p of part) {
+      let open = true;
+      for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) {
+        const c = await cell(p.x + dx, p.y + dy);
+        if (c === '1' || c === 'w') { blocked = 'something stands on the way'; return; }
+        if (c === '?') open = false;
+      }
+      if (open) delete p.unknown;
+    }
+  };
+  /** One look and the keys for it. stopping: brake along the way until it stands. */
+  const step = async (stopping: boolean): Promise<Drove | undefined> => {
+    const was = v!, seen = await readVehicle(h.bridge, h.name);
+    if (!seen) return done(false, 'the vehicle was destroyed', { lost: true });
+    v = seen;
+    o.seen?.(v);
+    if (failed) throw failed.error;
+    tiles += Math.hypot(v.position.x - was.position.x, v.position.y - was.position.y);
+    while (presses[0] && presses[0].at + presses[0].ticks < v.tick - 60) presses.shift();
+    // The wheel shows a press lag ticks after it was sent.
+    const shows = v.wheel !== 1 ? presses.findLast((p) => p.at <= v!.tick && (p.side > 0) === (v!.wheel === 2)) : undefined;
+    if (shows && was.wheel === 1) shown(v.tick - shows.at);
+    else if (gas === 1 && v.gas === 1 && was.gas === 0) shown(v.tick - gasAt);
+    const round = heed(v, way, index, people);
+    const p = steer(v, way, index, presses, Math.round(lag), round.most);
+    index = p.index;
+    if (stopping && Math.abs(v.speed) < 0.5) return done(true);
+    const here = way[index]!, last = way.at(-1)!;
+    if (!stopping && Math.abs(v.speed) < 0.5 && (index >= way.length - 2 || Math.hypot(v.position.x - last.x, v.position.y - last.y) < 2)) return done(true);
+    if (!stopping && round.on) { stand = { reason: 'somebody stands on the way', again: true, person: round.on }; return undefined; }
+    // A brake let go goes on for the lag: what the game shows counts, not the key.
+    if (!stopping && gas !== -1 && was.gas !== BRAKING && v.gas !== BRAKING && was.speed - v.speed > CRASH_DROP && !(await mob())) return done(false, 'ran into something', { again: true, crashes: 1 });
+    still = p.gas === 1 && Math.abs(v.speed) < 0.5 ? still + v.tick - was.tick : 0;
+    if (!stopping && still > STUCK_TICKS / 2 && v.fuel && await mob()) return done(false, 'held up by enemies', { again: true, mob: true });
+    if (!stopping && still > STUCK_TICKS) return done(false, v.fuel ? 'did not move' : 'the fuel ran out', { again: v.fuel > 0, crashes: v.fuel ? 1 : 0, keys: `gas key ${gas} for ${v.tick - gasAt} ticks, the game shows ${v.gas}, lag ${Math.round(lag)}` });
+    if (!stopping && p.off > OFF_TILES && (p.off > OFF_IN_MOB || !(await mob()))) return done(false, 'came off the way', { again: true });
+    if (!stopping && blocked) return done(false, blocked, { again: true });
+    if (o.people && !watching && v.tick - watched >= PEOPLE_TICKS) {
+      watching = true; watched = v.tick;
+      void o.people().then((n) => { people = n; }).catch((error: unknown) => { failed ??= { error }; }).finally(() => { watching = false; });
+    }
+    if (o.until && !stopping && !wishing && v.tick - wished >= 30) {
+      wishing = true; wished = v.tick;
+      void o.until().then((yes) => { if (yes) stand ??= { reason: 'ended early', ended: true }; }).catch((error: unknown) => { failed ??= { error }; }).finally(() => { wishing = false; });
+    }
+    if (o.read && here && !looking && v.tick - looked > 40 && way.slice(index, index + LOOK_AHEAD).some((q) => q.unknown)) {
+      looking = true; looked = v.tick;
+      void lookOn(o.read).catch(() => {}).finally(() => { looking = false; });
+    }
+    if (o.news && wild && !asking && v.tick - asked > 60) {
+      asking = true; asked = v.tick;
+      void o.news().then((n) => { if (way.slice(index).some((q) => n.some((f) => Math.hypot(f.x - q.x, f.y - q.y) < NEST_CLEAR))) blocked = 'a nest came in sight beside the way'; }).catch(() => {}).finally(() => { asking = false; });
+    }
+    const steps = pedal(stopping ? (v.speed > 0 ? -1 : 1) : p.gas);
+    if (p.turn) {
+      const key = p.turn > 0 ? KEYS['move-right'] : KEYS['move-left'], ticks = Math.abs(p.turn);
+      presses.push({ at: v.tick, ticks, side: p.turn > 0 ? 1 : -1 });
+      steps.push({ op: 'key', key, down: true }, { op: 'wait', ms: Math.round(ticks * TICK_MS) }, { op: 'key', key, down: false });
+    }
+    if (!stopping) steps.push(...(o.also?.(v) ?? []));
+    if (steps.length) await h.seq(steps);
+    await (o.pause ?? rest)(p.turn ? 8 : 25);
+    return undefined;
+  };
+  const brake = async (more: Partial<Drove>): Promise<Drove> => { for (;;) { const c = inputStop(); if (c) throw c; const r = await step(true); if (r) return r.lost ? r : { ...r, ok: false, ...more }; } };
+  try {
+    for (;;) {
+      const c = inputStop();
+      if (c) throw c;
+      if (Date.now() - t0 > o.maxMs) return await brake({ reason: 'out of time' });
+      if (stand) return await brake(stand);
+      const r = await step(false);
+      if (r) return r;
+    }
+  } catch (e) {
+    if (!(e instanceof Cancelled)) throw e;
+    const r = await cleanup(async () => { gas = 0; gasAt = v!.tick; await h.releaseAll(); for (;;) { const x = await step(true); if (x) return x; } }, STOP_MS).catch(() => undefined);
+    return { ...(r ?? done(false)), ok: false, reason: e.message, interrupted: e.why };
+  } finally {
+    await cleanup(() => h.releaseAll());
+  }
+}

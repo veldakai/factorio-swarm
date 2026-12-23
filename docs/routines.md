@@ -29,6 +29,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `platform_build` | 4 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 1 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 2 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
+| `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
@@ -1449,6 +1450,61 @@ A new plan is read back before the switch goes to automatic; when it reads diffe
 | Conditions set by hand that the tool does not know | shown in words; the same plan is then set anew |
 | A stop in the middle of a new plan | windows closed, the platform stays paused; the answer says so |
 | Magazines on belts, thrust, the "damage taken" number | not read |
+
+## drive_to
+
+`driveTo` (`rig/src/routines/drive-to.ts`, tool `drive_to`) drives a car or tank over open land to a far place and gets
+out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/src/drive.ts`.
+
+| Input | Meaning |
+|---|---|
+| `x`, `y` | the place; 40 to 1500 tiles away |
+| `dry_run` | only say which car, how far, how long |
+
+| Step | What it does |
+|---|---|
+| Car | the nearest of its own that stands within 50 tiles, else the one in the bag, put down on free ground beside the player. Somebody else's is named, never taken. With none near, the refusal names where its own car stands |
+| Fuel | with fewer than 3 pieces in the tank: 5 rocket-fuel, 10 solid-fuel, 20 coal or 40 wood from the bag, the first it carries |
+| Way | the least driving time over the known map. Water, cliffs, trees, rocks and buildings stand in the way, belts do not. 45 tiles kept from known nests, 28 when there is no other way. Slanted cliffs count with their true shape |
+| People | those within 200 tiles (on foot or in a vehicle, in sight) are driven round, some 4 tiles off. Under way it looks for them ten times a second: past somebody within 10 tiles of the way at 7 tiles/s; somebody on the next 40 tiles of it: it brakes to a stand and makes a new way. It never rolls back into anybody. Nobody makes room for 5 s, or 13 stops: it ends, and `next` says to ask them |
+| Driving | as fast as the room beside the way and the next curve allow. Land not charted before is looked at again as it comes on the map |
+| Unknown land | nests that come on the map are kept off like the known ones. When the way grows to more than 1.5 times its first length (plus 150 tiles) it stops there, and `next` names the way back |
+| After a crash | backs off some 5 tiles and makes a new way from a stand; the same place three times, or 8 crashes: it gives up |
+| End | within 7 tiles of the place, not on a belt; where the car comes no nearer, up to 45 tiles off, and `next` says how far to walk |
+| Out | the player gets out and stands beside the car. With an enemy within 25 tiles it stays in the car, however the call ends, and `note` says so |
+| A new order | the drive ends at the next place with no enemy within 25 tiles, `ended` is true. A stop of the process and the time limit end it at once |
+| Its own failure among enemies | drives back over the land it came on, up to 20 s, until no enemy is within 35 tiles, then gets out |
+| Whose car | the record of what the agent owns names the place once the car stands (it waits up to 1 s). Under way the record follows once a second, so a killed process, also one whose player then walks off, finds its car again within 120 tiles of there |
+
+| Answer | Meaning |
+|---|---|
+| `position`, `from_target` | where the player stands, tiles left to the place |
+| `tiles`, `seconds` | driven, and the time of the whole call |
+| `car` | name, place and health; for `insert_into`, `take_from` and `pick_up_entity` |
+| `crashes`, `note`, `next` | what went wrong, damage, what the trunk holds, the next step |
+
+| Trunk | |
+|---|---|
+| `insert_into` with name car | always into the trunk (80 stacks), fuel too |
+| `take_from` | by item, with or without a count |
+| `pick_up_entity` | the car and all its cargo come into the bag |
+
+| Attack | |
+|---|---|
+| In the car | drives on, near or far; held up by biters it backs a little and goes on along the same way, 12 times at the most; neither the alarm nor a broken belt line cuts the call |
+| On foot on the way to the car | hurt and an enemy within 15 tiles: the call ends |
+| Sitting in the car after a call | self-defence does not start a fight, which would get out: the model is told to drive away. `walk_to` gets out |
+| The car is destroyed | the answer says where and what the trunk held; the player is on foot |
+
+| Measured (2.1.28) | Fact |
+|---|---|
+| Car | 5.4 degrees a tick with A or D held, only while it rolls; brakes from 21 tiles/s in 0.9 s; coal: 0 to 18 tiles/s in 1.8 s, about 25 at the most |
+| Key press | shows after 4 ticks, after about 20 in the first seconds after a join or on a slow machine: the driver measures it and reckons with it, and drives slower above 8 ticks. Up to 20 ticks it keeps to the way in the simulation, at 30 it swings up to 8 tiles off |
+| Pedals | W and S changed in the same frame, or a pedal held until the car stands: it goes on braking until both are up. The driver leaves 3 ticks between them |
+| Reversing | A and D turn it the other way round |
+| 600 tiles off through forest, lakes and cliffs, three seeds | 35 to 59 s (623 to 1066 tiles driven), on foot 70 to 120 s; no damage |
+| Through a base of 4697 belts, poles, pipes and machines | nothing hit, but 58 s for 420 tiles: on foot 41 s |
+| 20 small and medium biters across the way | three drives, no damage |
 
 ## repair_area
 

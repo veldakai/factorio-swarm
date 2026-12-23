@@ -31,6 +31,8 @@ import type { SmelterHands } from '../../rig/src/routines/smelter.ts';
 import type { MineHands } from '../../rig/src/routines/mine.ts';
 import type { FeedHands } from '../../rig/src/routines/coal-feed.ts';
 import { limitChest, type LimitHands, type LimitResult } from '../../rig/src/chest-limit.ts';
+import { VEHICLES } from '../../rig/src/drive.ts';
+import type { DriveToOptions } from '../../rig/src/routines/drive-to.ts';
 import { setItemFilter, type FilterHands, type FilterResult, type FilterWish } from '../../rig/src/item-filter.ts';
 
 /** What a teammate placed this recently is not taken down by another agent. */
@@ -252,6 +254,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
       return r;
     };
     const wrappers: Record<string, Wrap> = {
+      walkTo: (f) => async (...a: any[]) => { try { return await f(...a); } finally { stepped(); } },
       mine: gate('mine', 'changing', (_r, a) => o.own.forget(a[0].name, a[0].position)),
       pickUpEntity: gate('pick_up_entity', 'changing', (_r, a) => o.own.forget(a[0].name, a[0].position)),
       rotateEntity: gate('rotate', 'changing'),
@@ -356,7 +359,22 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     // The red X of a chest (limitSlots below): a change like the others. No method of the Player, so it is added here.
     const limit = gate('set_limit_on', 'changing')((e: Ent, slots: number | 'none') => limitChest(buildHands(raw as Hands) as unknown as LimitHands, e, slots));
     const filter = gate('set_filter_on', 'changing')((e: Ent, wish: FilterWish) => setItemFilter(buildHands(raw as Hands) as unknown as FilterHands, e, wish));
-    return wrapObj(raw, wrappers, (k) => (k === 'looks' ? looks : k === 'limitChest' ? limit : k === 'setItemFilter' ? filter : undefined));
+    // A car is recorded where it stands, and after a drive it stands somewhere else.
+    /** A walk got out of a car (after a killed call, or among enemies): its record names where it stands now. */
+    const stepped = () => {
+      const r = raw as { leftCar?: { name: string; position: Pos; loose: boolean } }, l = r.leftCar;
+      if (!l) return;
+      r.leftCar = undefined;
+      if (o.own.hasLoose(l.name)) o.own.move(l.name, l.position, l.position, l.loose);
+    };
+    const cars: CarBook = {
+      owns: (name, p) => { stepped(); return o.own.ownsCar(name, p); },
+      moved: (name, from, to, loose) => o.own.move(name, from, to, loose),
+      underWay: (name, from, to) => { stepped(); o.own.move(name, from, to, true); },
+      where: () => { stepped(); return o.own.placesOf(VEHICLES); },
+      gone: (name, at) => o.own.forget(name, at),
+    };
+    return wrapObj(raw, wrappers, (k) => (k === 'looks' ? looks : k === 'limitChest' ? limit : k === 'setItemFilter' ? filter : k === 'cars' ? cars : undefined));
   };
   const claimOn = async (rects: Rect[]) => { const c = await o.board.check(o.agent, rects, 'build', { probe: true }); return c.ok ? undefined : { owner: c.owner as string | undefined, reason: c.reason }; };
   const extras = { spots, act, touches, claimOn, closed: () => o.board.closedTo(o.agent) };
@@ -398,6 +416,11 @@ export function readOnlyHands(raw: Hands): GuardedHands {
   const looks = raw.looks ? mk(raw.looks, { setRecipe: 'set_recipe', feedLab: 'feed_lab' }) : undefined;
   return hide(mk(raw, { mine: 'mine', place: 'place', insertInto: 'insert_into', takeFrom: 'take_from', pickFromSlot: 'pick_from_slot', putInSlot: 'put_in_slot', stashInto: 'stash_into', rotateEntity: 'rotate', replaceEntity: 'upgrade', pickUpEntity: 'pick_up_entity', limitChest: 'set_limit_on', setItemFilter: 'set_filter_on' }, looks)) as unknown as GuardedHands;
 }
+
+/** Whose a parked car is and where it was left (drive_to). */
+export type CarBook = Required<Pick<DriveToOptions, 'moved' | 'underWay' | 'where' | 'gone'>> & { owns(name: string, p: Pos): boolean };
+/** Undefined for hands without a board: every car is this agent's then. */
+export const carBook = (h: object): CarBook | undefined => (h as { cars?: CarBook }).cars;
 
 // ----- named capabilities: the raw operations a routine really needs -----
 const fullOf = (h: object): any => (h as any)[CAP] ?? h; // hands that never went through hide (a test fake) are their own full set
@@ -448,6 +471,8 @@ export function watchPlace(h: Hands, placed: (item: string, at: { x: number; y: 
   });
   return watched(h);
 }
+/** drive_to: the keys and the bridge it reads its own vehicle through; putting the car down and fuelling it go through the guard. */
+export function driveHands(h: Hands): FullHands { return bindAll(fullOf(h)) as FullHands; }
 /** setup_power: select and the bridge, for reading placement spots and the status of what it built. */
 export function powerHands(h: Hands): PowerHands { return bindAll(fullOf(h)) as PowerHands; }
 /** build_plan: the bridge for its read-only site look, and the screen geometry it chooses standing spots with. Every place, turn and recipe goes through the guard. */

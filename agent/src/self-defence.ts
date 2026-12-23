@@ -68,6 +68,8 @@ export type DefenceOptions = {
   screen?: () => Promise<Screen>;
   /** Whose memory of worms and turrets (the bridge); default: its own. */
   owner?: () => object;
+  /** Sits in a vehicle: a fight would get out of it among the enemies, so there is none and the model is told. */
+  seated?: () => Promise<boolean>;
   /** Fetches ammunition first when the fight can wait (stocks.ts decides: low, near, not at close range). The line says what was done. */
   rearm?: (signal: AbortSignal) => Promise<string | undefined>;
   /** For the trace. */
@@ -122,7 +124,7 @@ export function groupAhead(before: Combat | undefined, c: Combat): Enemy | undef
 
 export function selfDefence(o: DefenceOptions): Defence {
   const now = o.now ?? Date.now;
-  let readAt = -Infinity, last: Combat | undefined, hurt = false, notBefore = -Infinity, busy = false, lowSaid = -Infinity;
+  let readAt = -Infinity, last: Combat | undefined, hurt = false, notBefore = -Infinity, busy = false, lowSaid = -Infinity, seatedSaid = -Infinity;
   const said: string[] = [];
   /** Where to step when acid or a worm hurts and nothing is there to shoot. */
   let out: { to: Pos; worm?: Worm } | undefined;
@@ -172,7 +174,14 @@ export function selfDefence(o: DefenceOptions): Defence {
   const alarm = async (): Promise<boolean> => {
     if (busy || now() < notBefore) return false;
     await look();
-    return !!last && (!!attacker(last, hurt) || !!ahead || !!out || unseen());
+    if (!last || !(attacker(last, hurt) || ahead || out || unseen())) return false;
+    if (!(await o.seated?.().catch(() => false))) return true;
+    notBefore = now() + PAUSE_MS;
+    if (now() - seatedSaid >= UNARMED_MS) {
+      seatedSaid = now();
+      said.push(`Enemies are at your car at ${at(last.position)} and you sit in it, which is safer than on foot: drive_to a place away from them. walk_to gets out.`);
+    }
+    return false;
   };
   const defend = async (): Promise<void> => {
     if (!(await alarm())) return;

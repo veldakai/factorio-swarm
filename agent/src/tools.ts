@@ -57,6 +57,7 @@ import { orbitalTool } from './orbital-tool.ts';
 import { boardTool, dropTool, type Journey } from './passenger-tool.ts';
 import { padTool } from './pad-tool.ts';
 import { goTool } from './go-tool.ts';
+import { driveTool } from './drive-tool.ts';
 import { repairTool } from './repair.ts';
 import { upgrade, MAX_UPGRADES, type UpgradeHands } from '../../rig/src/routines/upgrade.ts';
 import { actWith, buildHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
@@ -127,6 +128,8 @@ export type Tool = {
   watch?: (hands: Hands) => () => Promise<StopReason | undefined>;
   /** A short call that only an enemy close by or a hit on the body ends (RunTaskOptions.near), not a call for an attack elsewhere. */
   nearOnly?: boolean;
+  /** An attack does not end the call, near or far: its own watch says when one must (drive_to: a car outruns it). */
+  ownAlarm?: boolean;
   /**
    * ctx.signal is aborted when the call must stop (rig/src/cancel.ts): the tool ends within 2 s and returns what it did so far. The hands
    * know the signal too: after the abort every input throws Cancelled, whether the tool looks at ctx or not.
@@ -659,7 +662,7 @@ const NEARER_TILES = 5;
 export const walkTo: Tool = {
   name: 'walk_to',
   description:
-    'Walk to a world position by holding the movement keys, going around obstacles it can see, and round the nests your team knows. Takes a few seconds to a minute. ' +
+    'Walk to a world position by holding the movement keys, going around obstacles it can see, and round the nests your team knows. Takes a few seconds to a minute. From 250 tiles on use drive_to. ' +
     'Returns your final position. It fails with a reason such as "stuck", "no path" or "timeout"; then look around and pick another route or target.',
   input_schema: schema({ x, y, tolerance: bounded({ type: 'number', description: 'Stop when this close, in tiles. Default 0.5.' }, 0.3, 20) }, ['x', 'y']),
   run: async (h, i) => {
@@ -2083,6 +2086,7 @@ function rememberedCounts(h: Hands_, i: Record<string, unknown>): Hovered | unde
 }
 /** The items a transfer says it moved (insert_into and feed_lab: the item and count moved; take_from: what it took). */
 function expectedMoves(tool: string, i: Record<string, unknown>, r: ToolResult): Record<string, number> {
+  if (i.name === 'car' || i.name === 'tank') return {}; // the panel shows no trunk: nothing to compare
   if (tool === 'take_from') return Object.fromEntries(Object.entries((r.taken ?? {}) as Record<string, number>).filter(([, n]) => n > 0));
   const item = tool === 'feed_lab' ? i.pack : i.item;
   return typeof item === 'string' && typeof r.moved === 'number' && r.moved > 0 ? { [item]: r.moved } : {};
@@ -2353,6 +2357,6 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(fromSafeSide(insertInto), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds), finishTask,
     lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)),
-    boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),
+    driveTool(chatOrDeath()), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),
   ].map(nearTarget).map(told));
 }

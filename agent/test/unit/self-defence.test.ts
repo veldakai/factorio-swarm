@@ -237,3 +237,19 @@ test('attacked with an empty gun and nothing in the bag: nothing is loaded and i
   assert.deepEqual([loads, st.fights], [0, 0]);
   assert.match(d.lines()!, /you cannot shoot/);
 });
+
+test('in a vehicle there is no fight, which would get out among them: the model is told to drive away, twice a minute at the most', async () => {
+  let seated = true;
+  const { st, d, later } = body({ seated: async () => seated });
+  st.c = combat({ enemies: [biter(5)] });
+  await d.defend();
+  assert.equal(st.fights, 0);
+  assert.match(d.lines()!, /Enemies are at your car at 0, 0 and you sit in it.*drive_to a place away from them\. walk_to gets out/);
+  later(6000);
+  assert.equal(await d.alarm(), false);
+  assert.equal(d.lines(), undefined);
+  seated = false;
+  later(6000);
+  await d.defend();
+  assert.equal(st.fights, 1);
+});
