@@ -1,6 +1,6 @@
 {
   "project": "factorio-swarm",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "states": [
     "todo",
     "doing",
@@ -1502,6 +1502,29 @@
           "note": "review fixes committed on branch nest-refuse-3, not landed",
           "loadable": true,
           "loadableAt": "bddc173fc79fe811ad71fa1462e9c25e622dacb6"
+        },
+        {
+          "id": "walk-clear-of-nests-2",
+          "title": "Allowed walks past nests keep 45 or 25 tiles off, and refusals name the nest",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "rebase and the six points of the review",
+          "loadable": true,
+          "loadableAt": "2e266d95da5f7d7abfbb35fa69b99a0a4386bd0c"
+        },
+        {
+          "id": "gather-vulcanus",
+          "title": "gather: calcite, rocks and ash trees on Vulcanus",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "gather learns calcite, rock and ash-tree; wood on a planet without wood trees says so"
+        },
+        {
+          "id": "vulcanus-base-4",
+          "title": "A stopped base build goes on at its place; refusals name the right next step",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "resume after a stop, find at a half-built place, next step of refusals, playbook"
         }
       ]
     },

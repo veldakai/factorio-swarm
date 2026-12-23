@@ -1348,3 +1348,6 @@
 {"at":"2026-12-23T22:40:07.861Z","item":"drive-tool-2","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings 1 to 5 on drive_to, rebased on main"}
 {"at":"2026-12-23T22:44:57.726Z","item":"nest-refuse-3","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes committed on branch nest-refuse-3, not landed"}
 {"at":"2026-12-23T22:50:32.695Z","item":"walk-clear-of-nests","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of d942d2ab"}
+{"at":"2026-12-23T23:01:46.954Z","item":"walk-clear-of-nests-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"rebase and the six points of the review"}
+{"at":"2026-12-23T23:06:09.027Z","item":"gather-vulcanus","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"gather learns calcite, rock and ash-tree; wood on a planet without wood trees says so"}
+{"at":"2026-12-23T23:07:26.130Z","item":"vulcanus-base-4","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"resume after a stop, find at a half-built place, next step of refusals, playbook"}
