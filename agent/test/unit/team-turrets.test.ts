@@ -176,11 +176,12 @@ test('driver: the owner\'s order stands before the turret text', async () => {
     agent: 'mira', charter, memory: mira.memory, events: [], tracer, clock: { tick: async () => (tick += 10) }, team: mira.team, signal: ctl.signal,
     stay: { chatWaiting: async () => false, helpEveryMs: 1e12, waitMs: 0 }, orders: async () => ['build a wall north'], sleep: async () => {},
     runOne: async (goal, t) => {
-      prompts.push(goal); ctl.abort();
+      if (prompts.push(goal) === 2) ctl.abort();
       return runTask({ agent: 'mira', goal, system: 'S', model, tools: defaultTools(), hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 2, timeoutMs: 5000 });
     },
   });
-  const p = prompts[0]!;
+  assert.match(prompts[0]!, /Your task now is this order[^\n]*build a wall north/); // the order is its own turn, before team work
+  const p = prompts[1]!;
   assert.ok(p.indexOf('build a wall north') >= 0 && p.indexOf('build a wall north') < p.indexOf('Turrets come first'), p);
   assert.equal(p.split('build a wall north').length, 2);
   s.end();
