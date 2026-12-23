@@ -56,9 +56,10 @@ function clusters(nests: Pos[], from: Pos, to: Pos): Circle[] {
   });
 }
 
-export function planRoute(from: Pos, to: Pos, nests: Pos[]): Route {
+/** short: a way up to this long is not looked at; 0 for a way that must keep clear however short it is. */
+export function planRoute(from: Pos, to: Pos, nests: Pos[], short: number = SHORT_TILES): Route {
   const straight = dist(from, to);
-  if (straight <= SHORT_TILES) return { kind: 'straight' };
+  if (straight <= short || !straight) return { kind: 'straight' };
   const circles = clusters(nests, from, to);
   // A circle that holds an end counts only when the line goes clearly deeper into it than that end is.
   const hit = circles.filter((c) => fromSegment(c, from, to) < c.hard).sort((a, b) => dist(a, from) - dist(b, from))[0];

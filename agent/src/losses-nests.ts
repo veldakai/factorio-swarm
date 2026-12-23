@@ -1,0 +1,469 @@
+// Which losses and ghosts are left alone: in reach of a nest, reached only past one, twice rebuilt and twice destroyed, or one part far
+// outside the turrets. Where a machine of ours works beside it, or the lost line joins two, the duty goes on while a loaded turret covers
+// the place. keepOff is the one check; the rebuild job, rebuild_losses, build_ghosts, the gap job and the list go by it. The nests are those
+// the agents' own looks have shown (look_threats on the map, a fight on the screen), put together for the team in nests.json beside the board.
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Memory } from '../../rig/src/memory.ts';
+import { wormRange } from '../../rig/src/routines/clear-nest.ts';
+import { planRoute } from '../../rig/src/safe-route.ts';
+import type { Pos } from '../../rig/src/senses.ts';
+import { MAX_NESTS } from '../../rig/src/threats.ts';
+import type { Board, LossBook } from './board.ts';
+import { FOES_KIND } from './death.ts';
+import { WIRE } from './ghost-sweep.ts';
+import { GROUP_TILES, HOT_TILES, isListed, lossLines, ofLine, release, seenAnchors, type Loss } from './losses.ts';
+
+/** This near a spawner, or this far beyond a worm's own range, nothing is rebuilt. */
+export const SPAWNER_TILES = 60;
+export const WORM_MARGIN = 10;
+/** Two falls after a rebuild within this time, and the place is left until no attack came there for CALM_MS. */
+export const AGAIN_MS = 15 * 60_000;
+export const CALM_MS = 20 * 60_000;
+/** One part farther than this beyond the outermost turret is no duty. */
+export const BEYOND_TILES = 30;
+/** A nest only seen on the screen, never on a map look, is forgotten after this long (game ticks: 30 minutes): no look would say it is gone. */
+export const SCREEN_TICKS = 108_000;
+/** A working machine of ours this near makes a place needed. */
+export const NEEDED_TILES = 15;
+/** A needed place is built at while a loaded gun turret stands this near: its range. */
+export const COVER_TILES = 18;
+/** What a belt, pipe or pole feeds stands this near it (middle to middle). */
+const FEED_TILES = 5;
+/** A place near a nest is walked to up to this far, and looked at from there, before anything is built. */
+const LOOK_TILES = 15;
+
+export type Nest = Pos & { worm: boolean; /** Known once it was on a screen: the map shows no size. */ name?: string };
+/** said: the team was told. refused: the agents whose rebuild_losses call got the whole reason. */
+export type Leave = Pos & { why: 'nest' | 'way' | 'again' | 'far'; what: string; /** A machine of ours works there. */ needed?: boolean; said?: boolean; refused?: string[] };
+/** Kept on the loss, on the board. falls: when it fell again after it had been rebuilt. hitAt: the last attack near it. */
+export type Marked = Loss & { leave?: Leave; falls?: number[]; hitAt?: number; /** Something of ours needs it (feeding), by what one agent remembers; it holds for the whole team until the thing falls again. */ feeds?: boolean };
+
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const at = (p: Pos) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
+const key = (p: Pos) => `${p.x},${p.y}`;
+const label = (n: Nest) => (n.name?.replace(/-turret$/, '') ?? (n.worm ? 'worm' : 'spawner'));
+const reach = (n: Nest) => (n.worm ? wormRange(n) + WORM_MARGIN : SPAWNER_TILES);
+
+// ----- the team's nests -----
+
+type Stored = { tick: number; nests: (Nest & { /** Seen on a screen only: when. */ screen?: number })[]; /** Seen to be gone, for good: an older look of a teammate does not bring it back. */ gone: string[] };
+const MAX_GONE = 2000;
+
+const onMap = (memory: Memory): Nest[] => memory.recall<{ nests?: Nest[] }>('threats', 'me', { tick: 0, wall: 0 })?.value.nests ?? [];
+const onScreen = (memory: Memory): { tick: number; nests: Nest[] } => {
+  const f = memory.recall<{ entities?: { name: string; position: Pos }[] }>(FOES_KIND, 'fight', { tick: 0, wall: 0 });
+  return { tick: f?.tick ?? 0, nests: (f?.value.entities ?? []).filter((e) => /-worm-turret$|-spawner$/.test(e.name)).map((e) => ({ x: e.position.x, y: e.position.y, name: e.name, worm: /worm/.test(e.name) })) };
+};
+
+/** Read and written only under the board's lock. */
+export class TeamNests {
+  private readonly file: string;
+  private mine: Map<string, Nest> | undefined;
+  private noted = '';
+  constructor(dir: string) { this.file = path.join(dir, 'nests.json'); }
+
+  private read(): Stored {
+    try { return JSON.parse(fs.readFileSync(this.file, 'utf8')) as Stored; } catch { return { tick: 0, nests: [], gone: [] }; }
+  }
+  list(): Nest[] { return this.read().nests; }
+  /** The agent's memory holds a look that was not put in yet. */
+  news(memory: Memory): boolean { return `${memory.versionOf('threats')}/${onScreen(memory).nests.map(key).join(' ')}` !== this.noted; }
+
+  /** Puts in what this agent's looks show. What its earlier look had and its newest has not is gone. tick: now; a store from later is another game's. */
+  add(memory: Memory, tick: number): void {
+    let s = this.read();
+    const before = JSON.stringify([s.nests, s.gone]);
+    if (s.tick > tick) s = { tick, nests: [], gone: [] };
+    const map = new Map(onMap(memory).map((n) => [key(n), n])), seen = onScreen(memory);
+    const gone = new Set(s.gone), all = new Map(s.nests.map((n) => [key(n), n]));
+    if (this.mine && map.size < MAX_NESTS) for (const k of this.mine.keys()) if (!map.has(k)) { gone.add(k); all.delete(k); }
+    this.mine = map;
+    for (const [k, n] of map) if (!gone.has(k)) { const name = n.name ?? all.get(k)?.name; all.set(k, { x: n.x, y: n.y, worm: n.worm, ...(name ? { name } : {}) }); }
+    for (const n of seen.nests) {
+      const k = key(n), old = all.get(k);
+      if (old && old.screen === undefined) all.set(k, { ...old, name: n.name! });
+      else if (!gone.has(k) && tick - seen.tick < SCREEN_TICKS) all.set(k, { ...n, screen: Math.max(old?.screen ?? 0, seen.tick) });
+    }
+    for (const [k, n] of all) if (n.screen !== undefined && tick - n.screen >= SCREEN_TICKS) all.delete(k);
+    this.noted = `${memory.versionOf('threats')}/${seen.nests.map(key).join(' ')}`;
+    const next: Stored = { tick, nests: [...all.values()], gone: [...gone].slice(-MAX_GONE) };
+    if (JSON.stringify([next.nests, next.gone]) === before) return;
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(next));
+    fs.renameSync(tmp, this.file);
+  }
+}
+
+// ----- the check -----
+
+const nestNear = (p: Pos, nests: Nest[]): Nest | undefined => nests.filter((n) => dist(n, p) <= reach(n)).sort((a, b) => dist(a, p) - dist(b, p))[0];
+
+/** The nest no way there keeps clear of. One with a way round is no reason: goClear leads there. */
+function nestInWay(from: Pos, to: Pos, nests: Pos[]): Pos | undefined {
+  const r = planRoute(from, to, nests, 0);
+  return r.kind === 'blocked' ? r.nest : undefined;
+}
+
+const MACHINE = /mining-drill|furnace|assembling-machine|chemical-plant|refinery|pumpjack|^lab$|boiler|steam-engine/;
+type Thing = Pos & { name: string };
+const stands = (book: LossBook, p: Pos) => !book.list.some((o) => !o.done && dist(o, p) < 1);
+/** A machine of ours works beside this place, or the lost line there joins two. */
+const isNeeded = (book: LossBook, p: Pos & { feeds?: boolean }): boolean => !!p.feeds || (book.works ?? []).some((w) => dist(w, p) <= NEEDED_TILES && MACHINE.test(w.name) && stands(book, w));
+const isCovered = (book: LossBook, p: Pos): boolean => book.turrets.some((t) => !t.dead && t.ammo > 0 && dist(t, p) <= COVER_TILES && stands(book, t));
+
+const LINES = [/transport-belt$|underground-belt$|splitter$/, /^pipe$|^pipe-to-ground$|^pump$|^storage-tank$/, /electric-pole$|^substation$/];
+const UNDER = /underground-belt$|^pipe-to-ground$/;
+const joined = (a: Thing, b: Thing): boolean => {
+  const d = dist(a, b);
+  if (WIRE[a.name] && WIRE[b.name]) return d <= Math.min(WIRE[a.name]!, WIRE[b.name]!);
+  if (UNDER.test(a.name) && UNDER.test(b.name) && (a.x === b.x || a.y === b.y)) return d <= 11;
+  return d <= (a.name === 'storage-tank' || b.name === 'storage-tank' ? 2.5 : 1.5);
+};
+
+/** Things by their square: the ones within some tiles of a place, without going through all of them. */
+class Grid<T extends Pos> {
+  private readonly cells = new Map<number, T[]>();
+  private readonly cell: number;
+  constructor(cell: number, things: Iterable<T> = []) { this.cell = cell; for (const t of things) this.add(t); }
+  /** The same thing seen twice is one. */
+  once(t: T & { name: string }): void { if (!this.cells.get(this.square(t.x, t.y))?.some((o) => o.x === t.x && o.y === t.y && (o as T & { name: string }).name === t.name)) this.add(t); }
+  private square(x: number, y: number): number { return Math.floor(x / this.cell) * 1_000_000 + Math.floor(y / this.cell); }
+  add(t: T): void { const k = this.square(t.x, t.y), list = this.cells.get(k); if (list) list.push(t); else this.cells.set(k, [t]); }
+  near(p: Pos, tiles: number): T[] {
+    const out: T[] = [], c = this.cell;
+    for (let x = Math.floor((p.x - tiles) / c); x <= Math.floor((p.x + tiles) / c); x++) for (let y = Math.floor((p.y - tiles) / c); y <= Math.floor((p.y + tiles) / c); y++) {
+      for (const t of this.cells.get(x * 1_000_000 + y) ?? []) if (dist(t, p) <= tiles) out.push(t);
+    }
+    return out;
+  }
+}
+
+/** All that hangs together with the first thing. */
+function chain<T>(first: T, seen: Set<T>, next: (t: T) => Iterable<T>): T[] {
+  const run = [first];
+  seen.add(first);
+  for (const p of run) for (const q of next(p)) if (!seen.has(q)) { seen.add(q); run.push(q); }
+  return run;
+}
+
+/** The nodes that lie on a way from one end to another, each passed once: those in one ring with a node joined to every end. */
+function between(links: Set<number>[], ends: Set<number>): Set<number> {
+  const root = links.length, of = (n: number): Iterable<number> => (n === root ? ends : ends.has(n) ? [...links[n]!, root] : links[n]!);
+  const seen = new Map<number, number>(), low = new Map<number, number>(), under = new Map<number, number[]>(), out = new Set<number>();
+  const visit = (n: number, from: number): void => {
+    seen.set(n, seen.size);
+    low.set(n, seen.get(n)!);
+    under.set(n, []);
+    for (const m of of(n)) {
+      if (m === from) continue;
+      if (!seen.has(m)) { visit(m, n); under.get(n)!.push(m); low.set(n, Math.min(low.get(n)!, low.get(m)!)); } else low.set(n, Math.min(low.get(n)!, seen.get(m)!));
+    }
+  };
+  visit(root, -1);
+  // a branch from which nothing leads back past the node it hangs on is a spur
+  const keep = (n: number): void => { out.add(n); for (const m of under.get(n)!) if (low.get(m)! < seen.get(n)!) keep(m); };
+  for (const first of under.get(root)!) if (under.get(first)!.some((m) => low.get(m)! < seen.get(first)!)) keep(first);
+  return out;
+}
+
+const TURRET = 'gun-turret';
+/**
+ * Those of the gone things that something of ours needs, by what this agent remembers: a machine it saw working stands beside the place; or
+ * it is a belt, pipe or pole whose line has a working machine on both sides of the gap (a drill and a furnace, a pumpjack and the refinery,
+ * the power plant and what it powers), over further gaps too; or it is a gun turret that covers a part of such a line, lost or standing. A
+ * spur to a place where nothing works is not among them.
+ */
+export function feeding<T extends Thing>(gone: T[], memory: Memory, book: LossBook): Set<T> {
+  if (!gone.length) return new Set();
+  const open = (book.list as Marked[]).filter((l) => !l.done), isOpen = new Set<Thing>(open), down = new Grid<Thing>(8, new Set<Thing>([...gone, ...open]));
+  const up = (p: Pos) => !down.near(p, 1).some((o) => dist(o, p) < (isOpen.has(o) ? 1 : 0.5));
+  // a long game's memory holds 250,000 such notes: only the kinds asked about are gone through
+  const guards = gone.some((g) => g.name === TURRET), kinds = LINES.filter((k) => guards || gone.some((g) => k.test(g.name)));
+  const machines = new Grid<Thing>(8), standing = kinds.map((k) => new Grid<Thing>(k === LINES[2] ? 8 : 4)), use = new Map<string, Grid<Thing> | undefined>();
+  for (const p of [...seenAnchors(memory), ...(book.works ?? []).map((w) => ({ ...w, worked: 0 }))]) {
+    if (!p.name) continue;
+    if (!use.has(p.name)) use.set(p.name, standing[kinds.findIndex((k) => k.test(p.name!))] ?? (MACHINE.test(p.name) ? machines : undefined));
+    const to = use.get(p.name);
+    if (to && (to !== machines || p.worked !== undefined) && up(p)) to.once(p as Thing);
+  }
+  const out = new Set(gone.filter((g) => machines.near(g, NEEDED_TILES).length)), turrets = gone.filter((g) => g.name === TURRET && !out.has(g));
+  /** The parts of needed lines, for the turrets beside them. */
+  const lines: Pos[] = [];
+  for (const [i, kind] of kinds.entries()) {
+    if (!turrets.length && !gone.some((g) => !out.has(g) && kind.test(g.name))) continue;
+    const reach = (p: Thing) => WIRE[p.name] ?? (UNDER.test(p.name) ? 11 : 2.5), line = standing[i]!;
+    const lost = [...new Set<Thing>([...gone, ...open])].filter((p) => kind.test(p.name)), lostAt = new Grid(8, lost);
+    const beside = (p: Thing, all: Grid<Thing>) => all.near(p, reach(p)).filter((q) => q !== p && joined(p, q));
+
+    // the gaps and the pieces of line that stand between them, and what each touches
+    const nodes: Thing[][] = [], nodeOf = new Map<Thing, number>(), links: Set<number>[] = [], ends = new Set<number>(), seen = new Set<Thing>();
+    /** For each piece that stands: the part nearest to each working machine, and the part beside each gap. */
+    const tips = new Map<number, Map<Thing | number, Thing>>();
+    const add = (first: Thing, next: (p: Thing) => Iterable<Thing>): number => {
+      const n = nodes.push(chain(first, seen, next)) - 1, near = new Map<Thing | number, Thing>();
+      links.push(new Set());
+      for (const p of nodes[n]!) { nodeOf.set(p, n); for (const m of machines.near(p, FEED_TILES)) { const o = near.get(m); if (!o || dist(p, m) < dist(o, m)) near.set(m, p); } }
+      tips.set(n, near);
+      return n;
+    };
+    const join = (a: number, b: number) => { if (a !== b) { links[a]!.add(b); links[b]!.add(a); } };
+    const piece = (p: Thing): number => {
+      let n = nodeOf.get(p);
+      if (n === undefined && tips.get(n = add(p, (q) => beside(q, line)))!.size) ends.add(n);
+      return n;
+    };
+    for (const p of lost) if (!seen.has(p)) add(p, (q) => lostAt.near(q, GROUP_TILES));
+    const gaps = nodes.length;
+    for (const p of lost) {
+      const n = nodeOf.get(p)!;
+      for (const q of beside(p, lostAt)) join(n, nodeOf.get(q)!);
+      for (const q of beside(p, line)) { const m = piece(q); join(n, m); tips.get(m)!.set(n, q); }
+    }
+    // a gap that reaches to a machine is an end too, but not by a machine its line is already at: that would make every spur a way through
+    for (let n = 0; n < gaps; n++) {
+      const old = [...links[n]!].filter((o) => ends.has(o)).flatMap((o) => [...tips.get(o)!.keys()]).filter((m) => typeof m !== 'number');
+      if ([...tips.get(n)!.keys()].some((m) => typeof m !== 'number' && !old.some((o) => dist(o, m) <= NEEDED_TILES))) ends.add(n);
+    }
+    const needed = between(links, ends), isGone = new Set<Thing>(gone);
+    for (const n of needed) if (n < gaps) for (const p of nodes[n]!) { lines.push(p); if (isGone.has(p)) out.add(p as T); }
+    if (!turrets.length) continue;
+    for (const p of lost) if ((p as Marked).feeds || machines.near(p, NEEDED_TILES).length) lines.push(p);
+    // of a piece that stands: the shortest ways between its machines and needed gaps, so no spur
+    for (const n of new Set(turrets.flatMap((t) => line.near(t, COVER_TILES)).map(piece))) {
+      const [first, ...rest] = [...tips.get(n)!].filter(([to]) => typeof to !== 'number' || needed.has(to)).map(([, p]) => p);
+      if (!rest.length) continue;
+      const back = new Map<Thing, Thing | undefined>([[first!, undefined]]), on = new Set<Thing>();
+      for (const p of back.keys()) for (const q of beside(p, line)) if (!back.has(q)) back.set(q, p);
+      for (const tip of rest) for (let p: Thing | undefined = tip; p && !on.has(p); p = back.get(p)) on.add(p);
+      lines.push(...on);
+    }
+  }
+  const lineAt = new Grid<Pos>(8, lines);
+  for (const t of turrets) if (lineAt.near(t, COVER_TILES).length) out.add(t);
+  return out;
+}
+
+/** Notes on the losses that may be left alone whether something of ours needs them. asked: what this agent has looked up. */
+export function noteFeeds(book: LossBook, nests: Nest[], memory: Memory, asked: Set<string>): void {
+  const id = (l: Loss) => `${l.name}@${key(l)}#${l.tick}`;
+  const open = (book.list as Marked[]).filter((l) => isListed(l) && !l.feeds && !asked.has(id(l)) && ((l.falls?.length ?? 0) > 1 || nestNear(l, nests)));
+  if (!open.length) return;
+  for (const l of open) asked.add(id(l));
+  const feeds = feeding(book.list.filter((l) => !l.done), memory, book);
+  for (const l of open) if (feeds.has(l)) l.feeds = true;
+}
+
+/** The turret nearest to a single part that lies more than BEYOND_TILES farther out than it. */
+function farBeyond(book: LossBook, l: Loss): Pos | undefined {
+  if (ofLine(l) || book.list.some((o) => o !== l && isListed(o) && dist(o, l) <= GROUP_TILES)) return undefined;
+  const up = book.turrets.filter((t) => !t.dead && !book.list.some((o) => !o.done && dist(o, t) < 0.5));
+  const last = up.reduce<Pos | undefined>((a, t) => (!a || dist(t, l) < dist(a, l) ? t : a), undefined);
+  if (!last || dist(last, l) <= BEYOND_TILES) return undefined;
+  const base = book.anchors.length ? book.anchors : up, middle = { x: base.reduce((s, p) => s + p.x, 0) / base.length, y: base.reduce((s, p) => s + p.y, 0) / base.length };
+  return dist(l, middle) > dist(last, middle) ? last : undefined;
+}
+
+/** Why a loss is left alone; undefined: it may be rebuilt. from: where the agent that would go stands (without it the way is not looked at). */
+export function keepOff(book: LossBook, l: Marked, nests: Nest[], from?: Pos): Leave | undefined {
+  const needed = isNeeded(book, l), held = needed && isCovered(book, l);
+  const mark = needed ? { needed } : {}, bare = needed ? `, and no loaded turret stands within ${COVER_TILES} tiles of it` : '';
+  const near = nestNear(l, nests);
+  if (near && !held) return { why: 'nest', x: near.x, y: near.y, what: `a ${label(near)} at ${at(near)} is ${Math.round(dist(near, l))} tiles from it${bare}`, ...mark };
+  const [older, newer] = (l.falls ?? []).slice(-2);
+  if (!held && newer !== undefined && newer - older! <= AGAIN_MS && book.now - (l.hitAt ?? newer) < CALM_MS) return { why: 'again', x: l.x, y: l.y, what: `it was rebuilt twice and destroyed twice within ${AGAIN_MS / 60_000} minutes${bare}`, ...mark };
+  const last = farBeyond(book, l);
+  if (last) return { why: 'far', x: last.x, y: last.y, what: `it is one part ${Math.round(dist(last, l))} tiles beyond the outermost turret, at ${at(last)}`, ...mark };
+  const passed = from && nestInWay(from, l, nests);
+  return passed ? { why: 'way', x: passed.x, y: passed.y, what: `no way there from ${at(from!)} keeps clear of the nest at ${at(passed)}`, ...mark } : undefined;
+}
+
+/** A thing that had been rebuilt is destroyed again: what is remembered of it. */
+export const fellAgain = (l: Marked, now: number): Pick<Marked, 'falls' | 'hitAt'> => ({ falls: [...(l.falls ?? []), now].slice(-3), hitAt: now });
+
+const isSame = (a: Leave | undefined, b: Leave) => a?.why === b.why && (a.why === 'far' || dist(a, b) <= SPAWNER_TILES);
+function mark(l: Marked, to: Leave | undefined, now: number): void {
+  if (l.leave?.why === 'nest' && to?.why !== 'nest') l.at = now; // the nest is gone: its hour on the list begins now
+  if (!to) { delete l.leave; return; }
+  const old = isSame(l.leave, to) ? l.leave : undefined;
+  l.leave = { ...to, ...(old?.said ? { said: true } : {}), ...(old?.refused ? { refused: old.refused } : {}) };
+  if (l.by && !l.running) release(l);
+}
+
+/** Marks every open loss that is left alone and clears the marks that no longer hold. A mark for the way stays until a claim looks at the way again, or the nest is gone. */
+export function judgePlaces(book: LossBook, nests: Nest[]): void {
+  for (const l of book.list as Marked[]) {
+    if (l.done) continue;
+    const hit = Math.max(l.hitAt ?? l.at, ...book.hot.filter((h) => dist(h, l) <= HOT_TILES).map((h) => h.at));
+    if (hit !== l.hitAt) l.hitAt = hit;
+    if (!isListed(l)) continue;
+    const why = keepOff(book, l, nests);
+    if (why || l.leave?.why !== 'way' || !nests.some((n) => dist(n, l.leave!) < 1)) mark(l, why, book.now);
+  }
+}
+
+/** Left alone whoever asks for the job. A single far part is a job again for an agent that an order sends there. */
+export const barred = (book: LossBook, agent: string, l: Marked): boolean => !!l.leave && l.leave.why !== 'way' && !(l.leave.why === 'far' && book.ordered?.(agent, l));
+
+/** No way there for this agent keeps clear of the nests: marked so, for another agent's claim to look at again. */
+export function wayBarred(book: LossBook, g: Loss[], from: Pos, nests: Nest[]): boolean {
+  const l = g.reduce((a, b) => (dist(b, from) < dist(a, from) ? b : a)), why = nests.length ? keepOff(book, l, nests, from) : undefined;
+  const barring = why?.why === 'way' ? why : undefined;
+  for (const o of g as Marked[]) if (barring || o.leave?.why === 'way') mark(o, barring, book.now);
+  return !!barring;
+}
+
+// ----- what is said -----
+
+const INFRA = /belt|splitter|pipe|electric-pole|mining-drill|pump/;
+const HEAD: Record<Leave['why'], (l: Leave) => string> = {
+  nest: (l) => `lost to a nest (${at(l)}), not rebuilt ${l.needed ? 'until a loaded turret covers the place' : 'while it stands'}`,
+  way: (l) => `lost to a nest (${at(l)}) on the way there, not rebuilt while it stands`,
+  again: () => `rebuilt twice and destroyed twice, left until ${CALM_MS / 60_000} minutes without an attack there`,
+  far: () => 'one part far outside the turrets, rebuilt only on an order',
+};
+/** The lines of the list for what is left alone, the parts of a line first. */
+export function leftLines(list: Marked[]): string[] {
+  const by = new Map<Leave, Marked[]>();
+  for (const l of list) if (l.leave) { const k = [...by.keys()].find((o) => o.why !== 'again' ? isSame(o, l.leave!) : l.leave!.why === 'again') ?? l.leave; by.set(k, [...(by.get(k) ?? []), l]); }
+  return [...by].sort(([, a], [, b]) => Number(b.some((l) => INFRA.test(l.kind))) - Number(a.some((l) => INFRA.test(l.kind))))
+    .map(([k, of]) => `${HEAD[k.why](k)}: ${lossLines(of.map(({ leave: _, ...l }) => l)).join('; ')}`);
+}
+
+/** What the team has not been told yet, one line for each nest or place, once: belts, pipes, poles, drills and needed turrets lost to a nest, and what is not built a third time. */
+export function newlyLeft(book: LossBook): string[] {
+  const tell = (book.list as Marked[]).filter((l) => isListed(l) && (l.leave?.why === 'again' || (l.leave?.why === 'nest' && (INFRA.test(l.kind) || l.leave.needed))));
+  const told = tell.filter((l) => l.leave!.said), fresh = new Map<Leave, Marked[]>();
+  for (const l of tell) {
+    if (l.leave!.said) continue;
+    const leave = l.leave!;
+    leave.said = true;
+    if (told.some((o) => isSame(o.leave, leave))) continue;
+    const head = [...fresh.keys()].find((k) => isSame(k, leave));
+    if (head) fresh.get(head)!.push(l); else fresh.set(leave, [l]);
+  }
+  const text = (leave: Leave, of: Marked[]): string => {
+    const what = lossLines(of.map(({ leave: _, ...l }) => l)).slice(0, 4).join('; ');
+    return leave.why === 'nest' && leave.needed ? `Lost near the nest at ${at(leave)}: ${what}. Something of ours works there: it is rebuilt once a loaded gun turret stands within ${COVER_TILES} tiles again, or by a second call of rebuild_losses there.` : leave.why === 'nest' ? `Lost to the nest at ${at(leave)}: ${what}. Nobody rebuilds it while the nest stands. If the base needs it, the nest has to go first (clear_nest, dry_run true).`
+      : `Rebuilt twice and destroyed twice within ${AGAIN_MS / 60_000} minutes: ${what}. It is left until no attack came there for ${CALM_MS / 60_000} minutes.`;
+  };
+  // at one nest what is needed and what is not may lie side by side: one message, each with its own line
+  const nestNeeds = (l: Marked) => l.leave!.why === 'nest' && !!l.leave!.needed;
+  return [...fresh.values()].map((of) => [true, false].flatMap((needed) => { const some = of.filter((l) => nestNeeds(l) === needed); return some.length ? [text(some[0]!.leave!, some)] : []; }).join(' '));
+}
+
+const NEXT: Record<Leave['why'], (l: Leave) => string> = {
+  nest: (l) => l.needed ? 'something of ours works there, so put a loaded gun turret beside the last ones that stand, then rebuild from there' : `clear_nest with x ${Math.round(l.x)}, y ${Math.round(l.y)}, dry_run true says what the nest takes; or move gun turrets forward from the last loaded ones, a few tiles at a time`,
+  way: (l) => `clear_nest with x ${Math.round(l.x)}, y ${Math.round(l.y)}, dry_run true says what the nest takes; or leave it to an agent on the other side`,
+  again: () => 'find where the attacks come from (look_threats, then clear_nest with dry_run true), or build a group of loaded turrets nearer the base instead of this one',
+  far: () => 'go on with your own work; if the place is needed, ask the lead on the board for an order',
+};
+/**
+ * A rebuild_losses call: what may be built now, and the reason for the rest. The whole reason with the next step is given once to an agent,
+ * after that one short line. The second call builds only where an order names the place or a machine of ours works there.
+ */
+export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: Nest[], from?: Pos): { go: Loss[]; left?: string } {
+  judgePlaces(book, nests);
+  const open = asked.filter((l) => !barred(book, agent, l));
+  if (from && open.length) wayBarred(book, open, from, nests);
+  const no = asked.filter((l) => l.leave && (l.leave.why === 'way' ? from : barred(book, agent, l)) && !(l.leave.refused?.includes(agent) && (l.leave.needed || book.ordered?.(agent, l))));
+  if (!no.length) return { go: asked };
+  const first = no.find((l) => !l.leave!.refused?.includes(agent)), l = first ?? no[0]!, leave = l.leave!;
+  const ordered = no.some((o) => book.ordered?.(agent, o)), needed = no.some((o) => o.leave!.needed);
+  for (const o of no) o.leave!.refused = [...new Set([...(o.leave!.refused ?? []), agent])];
+  const head = `${l.name} at ${l.x}, ${l.y}${no.length > 1 ? ` and ${no.length - 1} more` : ''} left alone: ${leave.what}`;
+  return { go: asked.filter((o) => !no.includes(o)), left: !first ? `${head}. As you were told: do not call again for it, go on with other work.`
+    : `${head}. Next step: ${NEXT[leave.why](leave)}. ${ordered ? 'An order names this place: call again and it is built all the same.' : needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}` };
+}
+
+// ----- ghosts -----
+
+/** The team an agent's tools ask about ghosts: set where the tools get their hands (run.ts). */
+const teams = new WeakMap<Memory, { board: Pick<Board, 'dir' | 'losses'>; agent: string }>();
+export const useNests = (memory: Memory, board: Pick<Board, 'dir' | 'losses'>, agent: string): void => { teams.set(memory, { board, agent }); };
+export const nestTeam = (memory: Memory) => teams.get(memory);
+
+/** Why a ghost is left alone. One that a loss of the list left goes by all the rules, any other by the nests alone. */
+function ghostLeave(book: LossBook, g: Thing & { feeds?: boolean }, nests: Nest[]): Leave | undefined {
+  const lost = (book.list as Marked[]).find((l) => isListed(l) && l.name === g.name && dist(l, g) < 0.5);
+  if (lost) return keepOff(book, g.feeds ? { ...lost, feeds: true } : lost, nests);
+  const why = nestNear(g, nests) && keepOff(book, { ...g, kind: g.name, tick: 0, at: 0 }, nests);
+  return why && why.why === 'nest' ? why : undefined;
+}
+
+export type Off<G> = { g: G; leave: Leave };
+/** What of these ghosts the team builds, and what it leaves alone. ordered: left alone but for an order that names the place. near: built, though in reach of a nest. */
+export function sortGhosts<G extends Thing>(book: LossBook, agent: string, ghosts: G[], nests: Nest[], memory: Memory): { go: G[]; near: G[]; off: Off<G>[]; ordered: Off<G>[] } {
+  const close = ghosts.filter((g) => nestNear(g, nests)), feeds = close.length ? feeding(ghosts, memory, book) : new Set<G>();
+  const out = { go: [] as G[], near: [] as G[], off: [] as Off<G>[], ordered: [] as Off<G>[] };
+  for (const g of ghosts) {
+    const leave = ghostLeave(book, feeds.has(g) ? { ...g, feeds: true } : g, nests), ordered = !!leave && !!book.ordered?.(agent, g);
+    if (leave && !ordered) { out.off.push({ g, leave }); continue; }
+    if (leave) out.ordered.push({ g, leave });
+    out.go.push(g);
+    if (close.includes(g)) out.near.push(g);
+  }
+  return out;
+}
+
+const OFF = 'ghosts_off';
+type Told = Leave & { g: Pos };
+type OffFact = { keys: string[]; told: Told[] };
+const zero = { tick: 0, wall: 0 };
+const offFact = (memory: Memory, tick: number): OffFact => {
+  const f = memory.recall<OffFact>(OFF, 'me', { ...zero, tick });
+  return f && tick - f.tick < SCREEN_TICKS && f.tick <= tick ? f.value : { keys: [], told: [] };
+};
+/** The ghosts (ghostKey) a call of this agent found to be left alone in the last 30 minutes: they are no open job. */
+export const offKeys = (memory: Memory, tick: number): Set<string> => new Set(offFact(memory, tick).keys);
+/** Notes what of the ghosts looked at is left alone. */
+export function noteOff(memory: Memory, tick: number, looked: string[], off: string[]): void {
+  const f = offFact(memory, tick), seen = new Set(looked), keys = [...f.keys.filter((k) => !seen.has(k)), ...off].slice(-3000);
+  if (keys.length || f.keys.length) memory.remember(OFF, 'me', { ...f, keys }, { tick, wall: Date.now() });
+}
+/** This agent was given the reason for this place: a needed one is known by its own place, the others by their nest. */
+export const wasTold = <G extends Pos>(memory: Memory, tick: number, o: Off<G>): boolean =>
+  offFact(memory, tick).told.some((t) => isSame(t, o.leave) && (!o.leave.needed || dist(t.g, o.g) <= NEEDED_TILES * 2));
+/** What the answer says of ghosts left alone: the whole reason with the next step once, then one short line. */
+export function offLine<G extends Thing>(memory: Memory, tick: number, off: Off<G>[], dry = false): string {
+  const o = off.find((x) => !wasTold(memory, tick, x)), { g, leave } = o ?? off[0]!;
+  const head = `${g.name} at ${g.x}, ${g.y}${off.length > 1 ? ` and ${off.length - 1} more` : ''} left alone: ${leave.what}`;
+  if (!o) return `${head}. As you were told: do not call again for it, go on with other work.`;
+  const f = offFact(memory, tick), fresh = off.filter((x) => !(dry && x.leave.needed) && !wasTold(memory, tick, x)).map((x): Told => ({ ...x.leave, g: { x: x.g.x, y: x.g.y } }));
+  memory.remember(OFF, 'me', { ...f, told: [...f.told, ...fresh].slice(-300) }, { tick, wall: Date.now() });
+  return `${head}. Next step: ${NEXT[leave.why](leave)}. ${leave.needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}`;
+}
+
+// ----- the way -----
+
+type Walks = { walkTo(to: Pos, tolerance?: number, timeoutMs?: number): Promise<{ ok: boolean; reason?: string; position?: Pos; interrupted?: unknown }> };
+const LEG_MS = 15_000;
+/**
+ * Leads the body round the nests to where the straight way to the place is clear; near a nest on up to LOOK_TILES from it, so that it is
+ * seen before anything is built. A reason: it stopped short, and the place is left.
+ */
+export async function goClear(h: Walks, from: Pos, to: Pos, nests: Nest[], signal?: AbortSignal): Promise<string | undefined> {
+  if (!nests.length) return undefined;
+  const r = planRoute(from, to, nests, 0), nest = r.kind === 'straight' ? undefined : r.nest;
+  if (r.kind === 'blocked') return `no way there keeps clear of the nest at ${at(r.nest)}`;
+  let p = from, missed = '';
+  const leg = async (q: Pos, tiles: number, ms: number): Promise<string | undefined> => {
+    // after a way point that was not reached the next one may lie behind the nest
+    if (missed && planRoute(p, q, nests, 0).kind !== 'straight') return `could not go round the nest at ${at(nest!)}: ${missed}`;
+    const w = await h.walkTo(q, tiles, ms);
+    p = w.position ?? (w.ok ? q : p);
+    if (w.interrupted || signal?.aborted) return `stopped on the way: ${w.reason ?? 'called off'}`;
+    missed = w.ok ? '' : w.reason ?? 'not reached';
+    return undefined;
+  };
+  for (const q of r.kind === 'round' ? r.points.slice(0, -1) : []) { const why = await leg(q, 3, LEG_MS); if (why) return why; }
+  if (missed && planRoute(p, to, nests, 0).kind !== 'straight') return `could not go round the nest at ${at(nest!)}: ${missed}`;
+  if (!nestNear(to, nests) || dist(p, to) <= LOOK_TILES) return undefined;
+  return (await leg(to, LOOK_TILES, Math.max(LEG_MS, dist(p, to) * 250))) ?? (missed ? `could not walk there: ${missed}` : undefined);
+}
+/** The next of these places in order, up to the first whose way from the one before passes a nest. */
+export function clearRun<G extends Pos>(places: G[], nests: Pos[]): G[] {
+  const n = nests.length ? places.findIndex((p, i) => i > 0 && planRoute(places[i - 1]!, p, nests, 0).kind !== 'straight') : -1;
+  return n < 0 ? places : places.slice(0, n);
+}
+export { nestInWay };

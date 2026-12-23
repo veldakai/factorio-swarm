@@ -5,6 +5,7 @@ import type { Combat } from '../../rig/src/combat.ts';
 import type { Board, LossBook } from './board.ts';
 import { chestsWith, teamChests } from './chests.ts';
 import { planHands } from './hands-guard.ts';
+import { goClear, sortGhosts, sortOut, TeamNests, type Marked } from './losses-nests.ts';
 import { hold, isHeldBack, isListed, noteRefusals, planOf, release, revive, unknownLine, type Loss } from './losses.ts';
 import type { Hands, Tool, ToolResult } from './tools.ts';
 
@@ -48,11 +49,15 @@ export function underAttack(c: Combat, losses: Loss[], now: number): string | un
 const NONE = 'no open loss there';
 
 /** The list can have dropped or closed what the game still shows as ghosts: then the place is not done. */
-async function noneButGhosts(h: Hands, at: { x: number; y: number }, radius: number): Promise<string> {
+async function noneButGhosts(board: Board, agent: string, h: Hands, at: { x: number; y: number }, radius: number): Promise<string> {
   const seen = await h.nearby(radius, { center: at, types: ['entity-ghost'], resources: false, limit: 3000 }).catch(() => undefined);
   if (!seen) return `${NONE} on the list, but the ghosts there could not be looked at: NOT done, call again`;
-  const ghosts = seen.filter((e) => e.ghost);
-  if (!ghosts.length) return NONE;
+  const all = seen.filter((e) => e.ghost), nests = new TeamNests(board.dir).list();
+  if (!all.length) return NONE;
+  // what is left alone (losses-nests.ts) is no work to send anybody to
+  const { go, off } = nests.length ? await board.losses(agent, (book) => sortGhosts(book, agent, all.map((e) => ({ name: e.ghost!, ...e.position })), nests, h.looks.memory)) : { go: undefined, off: [] };
+  const ghosts = go ? all.filter((e) => go.some((g) => g.name === e.ghost && dist(g, e.position) < 0.1)) : all;
+  if (!ghosts.length) return `${NONE}, and the ${off.length} ghosts there are left alone: ${off[0]!.leave.what}. Go on with other work`;
   const counts = new Map<string, number>();
   for (const g of ghosts) counts.set(g.ghost!, (counts.get(g.ghost!) ?? 0) + 1);
   const near = ghosts.reduce((a, b) => (dist(b.position, at) < dist(a.position, at) ? b : a)).position;
@@ -80,20 +85,30 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
       const at = { x: Number(i.x), y: Number(i.y) }, radius = Number(i.radius);
       const combat = await h.looks.combat().catch(() => undefined);
       if (!combat) return { ok: false, reason: 'could not look for enemies: call again' };
+      let left_alone: string | undefined;
+      const nests = new TeamNests(board.dir).list();
       const picked = await board.losses(agent, (book): Loss[] | string => {
         // asked for here: what was given up counts again
-        const here = book.list.filter((l) => isListed(l) && (l.left || !isHeldBack(l, book.now)) && dist(l, at) <= radius);
+        const here = book.list.filter((l: Marked) => isListed(l) && (l.left || l.leave || !isHeldBack(l, book.now)) && dist(l, at) <= radius);
         // a teammate's reservation stands, unless a human's order sends this agent there and not the holder
         const held = here.filter((l) => l.by && l.by !== agent && !book.absent(l.by) && !(book.ordered?.(agent, l) && !book.ordered(l.by, l)));
-        const mine = here.filter((l) => !held.includes(l));
-        if (!mine.length) return held.length ? heldLine(held, book.now) : NONE;
+        const asked = here.filter((l) => !held.includes(l));
+        if (!asked.length) return held.length ? heldLine(held, book.now) : NONE;
+        // what lies at a nest and the like is not built, said with the reason and the next step (losses-nests.ts)
+        const { go: mine, left } = sortOut(book, agent, asked, nests, combat.position);
+        if (!mine.length) return left!;
+        left_alone = left;
         const hot = underAttack(combat, mine, book.now);
         if (hot) return hot;
         for (const l of mine) { revive(l); hold(l, agent, book.now); l.running = true; }
         return mine;
       });
-      if (typeof picked === 'string') return { ok: false, reason: picked === NONE ? await noneButGhosts(h, at, radius) : picked };
-      return buildBack(board, agent, picked, h, { ...(ctx ? { signal: ctx.signal } : {}), build, beatMs });
+      if (typeof picked === 'string') return { ok: false, reason: picked === NONE ? await noneButGhosts(board, agent, h, at, radius) : picked };
+      // a second call that builds although no way keeps clear walks as it can
+      const go = async () => (!nests.length || (picked as Marked[]).some((l) => l.leave?.why === 'way') ? undefined
+        : goClear(h, combat.position, picked.reduce((a, b) => (dist(b, combat.position) < dist(a, combat.position) ? b : a)), nests, ctx?.signal));
+      const ready = async () => { const c = nests.length ? await h.looks.combat().catch(() => undefined) : undefined; return c && underAttack(c, picked, Infinity); };
+      return { ...(await buildBack(board, agent, picked, h, { ...(ctx ? { signal: ctx.signal } : {}), build, beatMs, go, ready })), ...(left_alone ? { left_alone } : {}) };
     },
   };
 }

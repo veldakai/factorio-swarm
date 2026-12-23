@@ -6,6 +6,7 @@ import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
 import { Details, factsOf, wreck, WRECK, type Detail } from './details.ts';
+import { barred, fellAgain, judgePlaces, leftLines, newlyLeft, noteFeeds, TeamNests, wayBarred, type Marked, type Nest } from './losses-nests.ts';
 
 /** A loss farther than this from everything the noting agent knows of the base does not count. */
 export const FAR_TILES = 150;
@@ -182,8 +183,9 @@ export function noteRefusals(book: LossBook, agent: string, refused: { loss: Los
   return out;
 }
 
-/** Not offered: given up for good, or resting after the tries of two agents. */
-export const isHeldBack = (l: Loss, now: number): boolean => !!l.left || ((l.tried?.length ?? 0) >= 2 && (l.restUntil ?? 0) > now);
+const tired = (l: Loss, now: number): boolean => !!l.left || ((l.tried?.length ?? 0) >= 2 && (l.restUntil ?? 0) > now);
+/** Not offered: given up for good, resting after the tries of two agents, or left alone (losses-nests.ts; a way past a nest is judged for each agent). */
+export const isHeldBack = (l: Marked, now: number): boolean => tired(l, now) || (!!l.leave && l.leave.why !== 'way');
 
 /** Somebody asked for the losses of a place: what was given up there is offered again (the tries of two agents stay counted: one more each call). */
 export function revive(l: Loss): void {
@@ -308,7 +310,7 @@ export function trimLosses(list: Loss[], max: number = MAX_KEPT): Loss[] {
 }
 
 /** The list in short, a line for each group of neighbours. */
-export const lossLines = (list: Loss[]): string[] => groups(list).sort((a, b) => Number(b.some(ofLine)) - Number(a.some(ofLine))).map((g) => { const s = summary(g); return `${s.what} round ${s.centre}`; });
+export const lossLines = (list: Marked[]): string[] => [...groups(list.filter((l) => !l.leave)).sort((a, b) => Number(b.some(ofLine)) - Number(a.some(ofLine))).map((g) => { const s = summary(g); return `${s.what} round ${s.centre}`; }), ...leftLines(list)];
 export const isListed = (l: Loss): boolean => !l.done && !l.lone;
 
 /** Puts one agent's read into the list: new losses, what stands again, what the team took down itself, where it is still hot. */
@@ -324,16 +326,16 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
     l.recipe ??= known.recipe;
     if (BELT.test(l.name) && !l.ends?.length) l.ends = lookedBeside(memory, l);
   };
-  book.list = book.list.filter((l) => (l.left || now - l.at < KEEP_MS) && l.tick <= read.tick); // a later tick is another game's
+  book.list = book.list.filter((l: Marked) => (l.left || l.leave?.why === 'nest' || now - l.at < KEEP_MS) && l.tick <= read.tick); // a later tick is another game's
   const base: (Pos & { name?: string })[] = basePlaces(memory);
   const solid = base.filter((p) => p.name && !CHEAP.has(p.name.replace(/^.*(transport-belt|wall|electric-pole)$/, '$1')));
   if (!base.length) base.push(read.position);
   for (const lost of read.lost) {
     if (!BUILDINGS.has(lost.kind) || !base.some((p) => dist(p, lost) <= FAR_TILES)) continue;
     let l = book.list.find((x) => x.name === lost.name && same(x, lost));
-    let anchored: boolean | undefined;
-    if ((l?.done || l?.left) && lost.tick > l.tick) { anchored = l.anchored; book.list.splice(book.list.indexOf(l), 1); l = undefined; } // destroyed again
-    if (!l) book.list.push((l = { ...lost, at: now, ...(anchored ? { anchored } : {}) }));
+    let anchored: boolean | undefined, before = {};
+    if ((l?.done || l?.left) && lost.tick > l.tick) { anchored = l.anchored; before = fellAgain(l, now); book.list.splice(book.list.indexOf(l), 1); l = undefined; } // destroyed again
+    if (!l) book.list.push((l = { ...lost, at: now, ...(anchored ? { anchored } : {}), ...before }));
     if (l.done) continue;
     const known = { ...(lost.direction !== undefined ? { direction: lost.direction } : {}), ...(lost.recipe ? { recipe: lost.recipe } : {}), ...(lost.underground ? { underground: lost.underground } : {}) };
     Object.assign(l, known);
@@ -464,10 +466,10 @@ function rank(book: LossBook, l: Loss): number {
 }
 
 /** The group this agent rebuilds now, claimed for it; undefined when there is none it may take. */
-export function claimGroup(book: LossBook, agent: string, from: Pos): Loss[] | undefined {
+export function claimGroup(book: LossBook, agent: string, from: Pos, nests: Nest[] = []): Loss[] | undefined {
   const now = book.now;
   const free = (l: Loss) => !l.by || l.by === agent || book.absent(l.by);
-  const all = groups(book.list.filter((l) => isListed(l) && !isHeldBack(l, now) && !paused(l, now)));
+  const all = groups(book.list.filter((l) => isListed(l) && !tired(l, now) && !barred(book, agent, l) && !paused(l, now)));
   for (const g of all) { // a new loss joined two holders' groups: one of them has it all, or neither could take it
     const n = new Map<string, number>();
     for (const l of g) if (l.by && !book.absent(l.by)) n.set(l.by, (n.get(l.by) ?? 0) + 1);
@@ -484,7 +486,7 @@ export function claimGroup(book: LossBook, agent: string, from: Pos): Loss[] | u
   const held = (g: Loss[]) => (g.some((l) => l.by === agent) ? 0 : 1);
   // among equals the longest waiting turret first: nearer new belts must not keep it waiting
   const waited = (g: Loss[]) => Math.min(book.now, ...g.filter((l) => agedTurret(book, l)).map((l) => l.at));
-  const g = ready.sort((a, b) => held(a) - held(b) || best(a) - best(b) || waited(a) - waited(b) || near(a) - near(b))[0];
+  const g = ready.sort((a, b) => held(a) - held(b) || best(a) - best(b) || waited(a) - waited(b) || near(a) - near(b)).find((g) => !wayBarred(book, g, from, nests));
   if (!g) return undefined;
   for (const l of book.list) if (l.by === agent && !g.includes(l)) release(l); // one group at a time
   for (const l of g) hold(l, agent, now);
@@ -561,8 +563,8 @@ export function lossTracker(o: LossTrackerOptions) {
   const now = o.now ?? Date.now;
   let scannedAt = -Infinity, position: Pos = { x: 0, y: 0 }, scanning: Promise<void> | undefined;
   let held = { key: '', turns: 0, left: 0 };
-  const asked = new Set<string>();
-  const details = new Details(o.board.dir);
+  const asked = new Set<string>(), fed = new Set<string>();
+  const details = new Details(o.board.dir), nests = new TeamNests(o.board.dir);
   let harvested = -1;
   let unnamed: Loss[] = []; // to be named in the next attack line
   const told = new Set<LossFailure>();
@@ -582,11 +584,18 @@ export function lossTracker(o: LossTrackerOptions) {
       const v = o.memory.version;
       await details.add(v !== harvested ? factsOf(o.memory) : [], r.tick); // also writes what waited
       harvested = v;
-      if (places.length || r.lost.length || r.hot.length) await o.board.losses(o.agent, (book) => {
+      let left: string[] = [];
+      if (places.length || r.lost.length || r.hot.length || nests.news(o.memory)) await o.board.losses(o.agent, (book) => {
         noteLosses(book, r, o.memory, asked, details.lookup());
+        if (nests.news(o.memory)) nests.add(o.memory, r.tick);
+        const near = nests.list();
+        noteFeeds(book, near, o.memory, fed);
+        judgePlaces(book, near);
+        left = newlyLeft(book);
         for (const l of book.list) if (l.lone && !l.done && !l.told) { l.told = true; unnamed.push(l); }
         o.judge?.(book);
       });
+      for (const line of left) await o.board.message(o.agent, 'all', line, null, true);
     } catch (e) { fail(kind, e); }
   };
   /** At most every 5 s. A failed read or a busy board is no news. */
@@ -603,7 +612,7 @@ export function lossTracker(o: LossTrackerOptions) {
       let left: string | undefined; // a group given up after its one try
       let turrets = 0;
       const text = await o.board.losses(o.agent, (book) => {
-        const g = claimGroup(book, o.agent, position);
+        const g = claimGroup(book, o.agent, position, nests.list());
         if (!g) return undefined;
         // the group is known by its members: progress (fewer of them) gives the turns back
         const key = g.map((l) => `${l.x},${l.y}`);

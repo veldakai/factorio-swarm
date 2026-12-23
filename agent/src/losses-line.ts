@@ -8,6 +8,7 @@ import { richLine } from '../../rig/src/chat-text.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
 import { CHEST_TICKS, teamChests, type Chest } from './chests.ts';
+import { goClear, TeamNests } from './losses-nests.ts';
 import { dist, groups, hold, HOT_TILES, isHeldBack, isListed, lineRank, lossLines, ofLine, planOf, release, type Crew, type Loss, type Worker } from './losses.ts';
 import { buildBack, underAttack, type BuildBack } from './rebuild.ts';
 import { ToolRegistry, type Hands, type Tool } from './tools.ts';
@@ -177,7 +178,11 @@ export function lineMender(o: LineMenderOptions) {
     const quiet = async (): Promise<string | undefined> => (st.hot = await attacked(g));
     const going = async (p: Pos, tiles: number) => {
       st.walking = true;
-      try { return await h.walkTo({ x: p.x, y: p.y }, tiles, MEND_MS - 25_000); } finally { st.walking = false; }
+      try {
+        // round the nests the team knows; the walk itself keeps clear of them only when it is long and has the time
+        const why = await goClear(h, (await h.self()).position, p, new TeamNests(board.dir).list(), signal);
+        return why ? { ok: false as const, reason: why } : await h.walkTo({ x: p.x, y: p.y }, tiles, MEND_MS - 25_000);
+      } finally { st.walking = false; }
     };
     if (await quiet()) return { ok: false, reason: st.hot! };
     const walk = async (): Promise<string | undefined> => {

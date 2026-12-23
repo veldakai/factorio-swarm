@@ -16,6 +16,7 @@ import type { Looks } from '../../rig/src/looks.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Board } from './board.ts';
 import { seenAnchors } from './losses.ts';
+import { nestInWay, sortGhosts, TeamNests } from './losses-nests.ts';
 import { FIGHT } from './belt-duty.ts';
 import { bookOf } from './unbuildable.ts';
 import { recentTrouble } from './self-defence.ts';
@@ -43,7 +44,7 @@ const POLE_GROUP = 8, OTHER_GROUP = 3;
 const BASE_TILES = 384;
 const CHECK_MS = 10_000;
 /** How far a standing pole's wire reaches to a ghost pole. */
-const WIRE: Record<string, number> = { 'small-electric-pole': 7.5, 'medium-electric-pole': 9, 'big-electric-pole': 32, substation: 18 };
+export const WIRE: Record<string, number> = { 'small-electric-pole': 7.5, 'medium-electric-pole': 9, 'big-electric-pole': 32, substation: 18 };
 /** Poles of one network asked for a dark machine, the nearest to the gap first. */
 const LINK_POLES = 20;
 
@@ -270,8 +271,17 @@ export function ghostSweep(o: SweepOptions) {
     const s = await gaps(combat, me);
     if (combat.enemies.length) return undefined; // on the screen: here, on the way, or at the place
     const left = (g: Gap) => g.parts.every((p) => bookOf(o.memory)?.left(p, combat.tick));
-    const open = s.gaps.filter((g) => (g.tries ?? 0) < TRIES && !left(g) && !taken(s, g, now()) && fits(g, dist(g, me.position)))
+    let open = s.gaps.filter((g) => (g.tries ?? 0) < TRIES && !left(g) && !taken(s, g, now()) && fits(g, dist(g, me.position)))
       .sort((a, b) => byStop(a, b) || dist(a, me.position) - dist(b, me.position));
+    // a gap at a nest or reached only past one is no job (losses-nests.ts); an order that names it reaches the agent as an order
+    const nests = open.length ? new TeamNests(o.board.dir).list() : [];
+    if (nests.length) {
+      const ghosts = open.flatMap((g) => g.parts.map((p) => { const [name, x, y] = p.split(/[@,]/); return { gap: g, name: name!, x: Number(x), y: Number(y) }; }));
+      // only the list is read under the board's lock: the check goes through all this agent remembers
+      const book = await o.board.losses(o.agent, (b) => ({ ...b, ordered: () => false }));
+      const off = new Set(sortGhosts(book, o.agent, ghosts, nests, o.memory).off.map((x) => x.g.gap));
+      open = open.filter((g) => !off.has(g) && !nestInWay(me.position, g, nests));
+    }
     if (!open.length) return undefined;
     const all = recipes(), pick = (bag: Record<string, number>) => open.find((g) => canMake(g.need, bag, all));
     const seen = o.memory.recall<{ name: string; count: number }[]>('inventory', 'me', { tick: combat.tick, wall: now() });

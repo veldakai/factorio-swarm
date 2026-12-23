@@ -303,7 +303,7 @@ const MAX_ASSAULT = 300;
 export type AssaultSpot = { x: number; y: number; until?: number };
 /** A "destroyed" alert stays in the player's list this long. */
 export const ALERT_MS = 30_000;
-export type LossBook = { now: number; list: Loss[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; assault: AssaultSpot[]; /** Buildings the team has on the board: fuelled machines and stock chests. */ anchors: { name: string; x: number; y: number }[]; absent: (agent: string) => boolean; /** The place is in the zone of another agent that plays now. */ foreign?: (agent: string, p: Pos) => boolean; /** An open order of a human to this agent names a place at or near p. */ ordered?: (agent: string, p: Pos) => boolean };
+export type LossBook = { now: number; list: Loss[]; hot: { x: number; y: number; at: number }[]; removals: Removal[]; turrets: TurretNote[]; assault: AssaultSpot[]; /** Buildings the team has on the board: fuelled machines and stock chests. */ anchors: { name: string; x: number; y: number }[]; /** What the team knows to be working, by name and place. */ works?: { name: string; x: number; y: number }[]; absent: (agent: string) => boolean; /** The place is in the zone of another agent that plays now. */ foreign?: (agent: string, p: Pos) => boolean; /** An open order of a human to this agent names a place at or near p. */ ordered?: (agent: string, p: Pos) => boolean };
 /** An agreed build: a line of text and, optionally, where. Shown to every agent as data; placing complementary pieces along another's work inside it is expected. */
 export type Plan = { id: string; by: string; text: string; rect?: Rect; at: number; /** What agents said of a NOW order. */ reports?: OrderReport[]; /** Lines on an order that is still open. */ notes?: { by: string; at: number; line: string }[]; /** When nobody has the order to do any more (ms, board clock). */ closedAt?: number; /** When each agent's first task for the order began. */ began?: Record<string, number>; /** While its agent has this order to do, alarms call it only to places in these areas (see barred). */ alarms?: Rect[] };
 export type OrderReport = { by: string; at: number; state: 'done' | 'failed'; line: string };
@@ -2033,6 +2033,7 @@ export class Board {
       this.touch(s, agent);
       const now = this.now();
       const book: LossBook = { now, list: s.losses ?? [], hot: s.hot ?? [], removals: s.removals ?? [], turrets: s.turrets ?? [], assault: (s.assault ?? []).filter((t) => now <= (t.until ?? Infinity)), anchors: [...(s.fuelFacts ?? []), ...(s.stocks ?? [])], absent: (n) => isAbsent(s.seen?.[n], now), foreign: (n, p) => (this.zoneOf(s, p) ?? n) !== n,
+        works: [...Object.keys(s.works ?? {}).map((t) => ({ name: t.slice(0, t.indexOf('@')), ...spotOf(t) })), ...(s.fuelFacts ?? []).filter((f) => f.status === 'working').map(({ name, x, y }) => ({ name, x, y }))],
         ordered: (n, p) => (s.plans ?? []).some((o) => orderFor(n)(o) && placesOf(o).some((q) => distTo(q, p) <= ORDER_PLACE_TILES)) };
       lapse(book.list, now, (n) => { const w = s.where?.[n]; return w && now - w.at <= POSITION_FRESH_MS ? w : undefined; });
       s.losses = book.list;
