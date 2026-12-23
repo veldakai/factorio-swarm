@@ -29,6 +29,7 @@ import type { RouteHands } from '../../rig/src/routines/belt-route.ts';
 import type { SmelterHands } from '../../rig/src/routines/smelter.ts';
 import type { MineHands } from '../../rig/src/routines/mine.ts';
 import type { FeedHands } from '../../rig/src/routines/coal-feed.ts';
+import { limitChest, type LimitHands, type LimitResult } from '../../rig/src/chest-limit.ts';
 
 /** What a teammate placed this recently is not taken down by another agent. */
 export const FRESH_TICKS = 5 * 3600;
@@ -204,7 +205,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     // Cooperation: additive help, taking items out and hand-gathering of natural things (ore not under another's drill) pass inside a
     // teammate's claim: a claim keeps two builders off one spot, what the machines make belongs to the team.
     // Taking down or correcting what stands there is help too when the agent says why: not what the teammate placed a moment ago, and not coded routines.
-    const helping = !coded && reason.trim() !== '' && ['pick_up_entity', 'rotate', 'set_recipe'].includes(verb) && !(await justPlaced(e.name, p));
+    const helping = !coded && reason.trim() !== '' && ['pick_up_entity', 'rotate', 'set_recipe', 'set_limit_on'].includes(verb) && !(await justPlaced(e.name, p));
     const help = group === 'additive' || TAKES.has(verb) || helping ? { additive: true } : verb === 'mine' && isNatural(e.name) && !o.own.drillOver(p) ? { natural: true } : undefined;
     const copts = help ? { help } : {};
     const c = await o.board.check(o.agent, [around(p, MARGIN)], verb, copts);
@@ -342,7 +343,9 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
       },
     });
     const looks = raw.looks ? wrapObj(raw.looks, lookWrappers) : raw.looks;
-    return wrapObj(raw, wrappers, (k) => (k === 'looks' ? looks : undefined));
+    // The red X of a chest (limitSlots below): a change like the others. No method of the Player, so it is added here.
+    const limit = gate('set_limit_on', 'changing')((e: Ent, slots: number | 'none') => limitChest(buildHands(raw as Hands) as unknown as LimitHands, e, slots));
+    return wrapObj(raw, wrappers, (k) => (k === 'looks' ? looks : k === 'limitChest' ? limit : undefined));
   };
   const extras = { spots, act, touches };
   return hide(build(false), extras, hide(build(true), extras)) as unknown as GuardedHands;
@@ -381,7 +384,7 @@ export function readOnlyHands(raw: Hands): GuardedHands {
     },
   });
   const looks = raw.looks ? mk(raw.looks, { setRecipe: 'set_recipe', feedLab: 'feed_lab' }) : undefined;
-  return hide(mk(raw, { mine: 'mine', place: 'place', insertInto: 'insert_into', takeFrom: 'take_from', pickFromSlot: 'pick_from_slot', putInSlot: 'put_in_slot', stashInto: 'stash_into', rotateEntity: 'rotate', replaceEntity: 'upgrade', pickUpEntity: 'pick_up_entity' }, looks)) as unknown as GuardedHands;
+  return hide(mk(raw, { mine: 'mine', place: 'place', insertInto: 'insert_into', takeFrom: 'take_from', pickFromSlot: 'pick_from_slot', putInSlot: 'put_in_slot', stashInto: 'stash_into', rotateEntity: 'rotate', replaceEntity: 'upgrade', pickUpEntity: 'pick_up_entity', limitChest: 'set_limit_on' }, looks)) as unknown as GuardedHands;
 }
 
 // ----- named capabilities: the raw operations a routine really needs -----
@@ -401,6 +404,11 @@ export function gatherHands(h: Hands): GatherHands {
 }
 /** belt runs and inserters: hover, tap, seq, until and the bridge of the build gestures. */
 export function buildHands(h: Hands): BeltHands & InserterHands { return bindAll(fullOf(h)) as BeltHands & InserterHands; }
+/** limit_chest: guarded hands carry their own, checked like every change; hands of a run without a board run the gesture as they are. */
+export function limitSlots(h: Hands, e: { name: string; position: Pos }, slots: number | 'none'): Promise<LimitResult> {
+  const own = (h as any).limitChest as ((e: unknown, slots: unknown) => Promise<LimitResult>) | undefined;
+  return own ? own(e, slots) : limitChest(buildHands(h) as unknown as LimitHands, e, slots);
+}
 /** The same hands, routines' full set included, that tell of every item they put down. */
 export function watchPlace(h: Hands, placed: (item: string, at: { x: number; y: number }) => Promise<void>, pickedUp?: (e: { name: string; position: { x: number; y: number } }) => Promise<void>): Hands {
   const watched = (t: any): any => new Proxy(t, {
