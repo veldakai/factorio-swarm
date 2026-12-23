@@ -738,18 +738,24 @@ export const rotate: Tool = changing({
   name: 'rotate',
   description:
     'Turn a building so that it faces a direction (hovers it and presses R until it does). Walks within reach first when farther (up to 250 tiles). ' +
-    'Use it to fix a belt, inserter or drill that was placed facing the wrong way. An inserter picks up from the side you give and drops on the opposite one: to make it carry north, give south. Fails with "cannot be rotated", "out of reach" or "did not turn (blocked by a neighbour?)". Before a belt that machines live on is turned, or faced into a line with other items, it says so; the same call again acts.',
+    'Use it to fix a belt, inserter or drill that was placed facing the wrong way. For an inserter the direction is the way the item is carried, as in place_inserter. Fails with "cannot be rotated", "out of reach" or "did not turn (blocked by a neighbour?)". Before a belt that machines live on is turned, or faced into a line with other items, it says so; the same call again acts.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name, for example "transport-belt".' }, x, y, direction }),
   run: async (h, i) => {
     const d = i.direction as (typeof DIRS)[number];
     const pos = { x: i.x as number, y: i.y as number };
-    const act = () => h.rotateEntity({ name: i.name as string, position: pos }, d);
+    // an inserter is asked for the way it carries; the game turns it by the side it picks up from
+    const inserter = /inserter$/.test(i.name as string);
+    const raw = inserter ? opposite(d) : d;
+    if (inserter) {
+      const [there] = await h.nearby(0.5, { center: pos, names: [i.name as string], limit: 1 }).catch(() => []) as unknown as Near[]; // unread: rotateEntity reads again and says why
+      if (there && dirOf(there.direction) === raw) return withEnds(h, { ok: true, carries: d, note: `already carries ${d}, nothing changed` }, i.name as string, pos);
+    }
+    const act = () => h.rotateEntity({ name: i.name as string, position: pos }, raw);
     const users = BELTLIKE.test(String(i.name)) ? await tellUsers(h, ownTiles(String(i.name), pos, d).map((q) => ({ ...q, dir: d }))) : {};
     if (users.reason) return { ok: false, reason: users.reason };
     const r = BELTLIKE.test(String(i.name)) ? told(await guardBelts(buildHands(h) as unknown as MendHands, ownTiles(String(i.name), pos, d), act), users) : await act();
-    // agents turned a whole row the wrong way twice: say in words what the direction means for an inserter
-    if (!r.ok || !/inserter$/.test(i.name as string)) return r;
-    return withEnds(h, { ...r, carries: opposite(d), note: `it picks up from the ${d} side and drops on the ${opposite(d)} side; wrong way round? rotate it to ${opposite(d)}` }, i.name as string, pos);
+    if (!r.ok || !inserter) return r;
+    return withEnds(h, { ok: true, carries: d }, i.name as string, pos);
   },
 }, ['around', 'at']); // nothing enters or leaves the inventory by turning
 

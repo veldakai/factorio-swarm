@@ -278,6 +278,24 @@ test('each changing tool marks the kinds it can change as stale, and leaves the 
   }
 });
 
+test('rotate on an inserter: direction is the way it carries, the answer names both ends, and standing that way already is said', async () => {
+  let facing = 8; // raw south: picks up from the south, carries north
+  const ends = { pickup: { name: 'transport-belt', position: { x: 1.5, y: 3.5 } }, drop: { name: 'stone-furnace', position: { x: 1.5, y: 1.5 } } };
+  const { hands, calls } = fakeHands(
+    { nearby: async () => [{ name: 'burner-inserter', direction: facing }], rotateEntity: async (e: any) => { facing = 0; return { ok: true, entity: e }; } },
+    { at: async () => ({ ok: true, age_ticks: 0, value: { name: 'burner-inserter', type: 'inserter', position: { x: 1.5, y: 2.5 }, status: 'normal', ends } }) });
+  const input = { name: 'burner-inserter', x: 1.5, y: 2.5, direction: 'south' };
+  const text = 'takes from transport-belt at 1.5,3.5, puts into stone-furnace at 1.5,1.5';
+  const asked: unknown[] = [];
+  const turn = hands.rotateEntity.bind(hands);
+  hands.rotateEntity = (async (e: any, d: any) => { asked.push(d); return turn(e, d); }) as any;
+  assert.deepEqual(await run('rotate', hands, input), { ok: true, carries: 'south', ends: text });
+  assert.deepEqual(asked, ['north']); // the game is asked for the side it picks up from
+  assert.deepEqual(await run('rotate', hands, input), { ok: true, carries: 'south', note: 'already carries south, nothing changed', ends: text });
+  assert.equal(asked.length, 1);
+  assert.ok(calls.every((c) => c[0] !== 'place'));
+});
+
 test('building tools: direction reaches the primitive, rotate and pick up pass their entity, schemas take only the four directions', async () => {
   const { hands, calls } = fakeHands();
   await run('place', hands, { item: 'transport-belt', x: 5, y: 6, direction: 'west' });
@@ -287,9 +305,6 @@ test('building tools: direction reaches the primitive, rotate and pick up pass t
   assert.deepEqual(places[1].slice(1), ['transport-belt', { x: 5, y: 6 }]); // no direction: nothing extra is passed
   assert.deepEqual(await run('rotate', hands, { name: 'transport-belt', x: 1, y: 2, direction: 'south' }), { ok: true, entity: { name: 'transport-belt', position: { x: 1, y: 2 }, direction: 'south' } });
   assert.deepEqual(calls.find((c) => c[0] === 'rotateEntity')!.slice(1), [{ name: 'transport-belt', position: { x: 1, y: 2 } }, 'south']);
-  const ins: any = await run('rotate', hands, { name: 'burner-inserter', x: 1, y: 2, direction: 'north' }); // the side it picks up from
-  assert.equal(ins.carries, 'south');
-  assert.match(ins.note, /picks up from the north side and drops on the south side/);
   assert.deepEqual((await run('pick_up_entity', hands, { name: 'transport-belt', x: 1, y: 2 })), { ok: true, gained: { 'transport-belt': 1 } });
   const specs = Object.fromEntries(defaultTools().specs().map((s) => [s.name, s.input_schema as any]));
   for (const [tool, prop] of [['place', 'direction'], ['rotate', 'direction'], ['place_inserter', 'carries']] as const)
