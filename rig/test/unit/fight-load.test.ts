@@ -20,8 +20,8 @@ function world(magazines: number, spare: number, near?: number) {
     tick: 0, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: w.magazines ? 'firearm-magazine' : null, magazines: w.magazines,
     loadedSlot: w.magazines ? 1 : null, selectedSlot: 1, spare: w.spare, armour: null, alerts: [], turrets: [], enemies: near !== undefined && t < 1000 ? [{ name: 'small-biter', kind: 'unit', count: 1, nearest: { x: near, y: 0 }, distance: near }] : [],
   });
-  const run = () => fight(hands, { target: { x: 0, y: 0 }, maxSeconds: 20, read, now: () => t, sleep: async (ms) => { t += ms; } });
-  return { w, run, hands };
+  const run = (r: () => Promise<Combat> = read) => fight(hands, { target: { x: 0, y: 0 }, maxSeconds: 60, read: r, now: () => t, sleep: async (ms) => { t += ms; } });
+  return { w, run, hands, read, t: () => t };
 }
 
 test('a gun with 2 and magazines in the bag is loaded first', async () => {
@@ -64,22 +64,49 @@ test('an enemy at exactly the gun\'s range counts as near, one just beyond does 
   assert.deepEqual([at.w.order[0], beyond.w.order[0]], ['shoot', 'load']);
 });
 
-test('a gun with 2 and an enemy in range is loaded before the first shot', async () => {
-  const f = world(2, 30, 5);
-  await f.run();
-  assert.equal(f.w.order[0], 'load');
-});
-
-test('a gun that falls under 3 while it shoots is loaded then, before it is dry', async () => {
-  const f = world(3, 30, 5);
-  const walk = f.hands.key;
-  f.hands.key = async (k, down) => { await walk(k, down); if (down && !f.w.loads.length) f.w.magazines = 2; };
-  await f.run();
-  assert.deepEqual([f.w.order[0], f.w.loads.length, f.w.magazines], ['shoot', 1, 10]);
+test('a gun with 2 and an enemy in range shoots first, out of range loads first', async () => {
+  const near = world(2, 30, 5), far = world(2, 30, 25);
+  await near.run();
+  await far.run();
+  assert.deepEqual([near.w.order[0], near.w.loads.length, far.w.order[0]], ['shoot', 1, 'load']);
 });
 
 test('an empty gun loads first, also with an enemy near', async () => {
   const f = world(0, 30, 5);
   await f.run();
   assert.equal(f.w.order[0], 'load');
+});
+
+test('10 in the gun and 30 in the bag: loaded each time it is dry, never out of ammunition', async () => {
+  const f = world(10, 30, 5);
+  let shots = 0;
+  const read = async (): Promise<Combat> => {
+    if (f.w.order.at(-1) === 'shoot' && f.w.magazines) { f.w.magazines--; shots++; }
+    const c = await f.read();
+    return { ...c, enemies: shots < 39 ? [{ name: 'small-biter', kind: 'unit', count: 1, nearest: { x: 5, y: 0 }, distance: 5 }] : [] };
+  };
+  const r = await f.run(read);
+  assert.deepEqual([r.ok, shots, f.w.loads.length, f.w.spare], [true, 39, 3, 0], r.reason);
+});
+
+function crowd(vanishAt: number) {
+  const f = world(10, 30);
+  let n = 0;
+  const read = async (): Promise<Combat> => {
+    const c = await f.read();
+    n++;
+    return { ...c, health: n > 1 ? 47 : 250, enemies: c.tick === 0 && f.t() < 1000 ? [{ name: 'small-biter', kind: 'unit', count: 10, nearest: { x: vanishAt, y: 0 }, distance: vanishAt }] : [] };
+  };
+  return f.run(read);
+}
+
+test('all dead at health 47 is a success that names the health', async () => {
+  const r = await crowd(3);
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.reason, /every enemy is dead.*47 of 250/);
+});
+
+test('a crowd that left the screen from out of reach is not called dead', async () => {
+  const r = await crowd(25);
+  assert.equal(r.ok, false, r.reason);
 });

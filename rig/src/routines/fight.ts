@@ -16,8 +16,6 @@ export const CLOSE_TILES = 13; // a pistol reaches 15
 export const QUIET_MS = 3000;
 /** A fight starts by loading a gun that holds fewer magazines than this, when the bag has some. */
 export const LOAD_BELOW = 10;
-/** A gun with fewer is loaded before the next shot, also with an enemy in range: it would run dry in the middle of the attack. */
-export const LOAD_FIRST_BELOW = 3;
 const LOAD_MS = 10_000;
 /** The fight zooms out until the screen shows this far up and down: a crowd is seen well before a spitter (13 tiles) reaches. */
 export const FIGHT_SEE = 28;
@@ -264,6 +262,9 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   const screen = o.screen ?? (() => readScreen(h.bridge, h.name));
   let worms: Worm[] = [], acid: Pos[] = [], fallingUntil = -Infinity, lostAt = -Infinity, before: number | null = null;
   let wormHit: Worm | undefined, acidHit = false, unread: string | undefined;
+  let inReach = false; // of the movers last seen
+  const allDead = (x: Combat) => inReach && !threatening(x.enemies).length;
+  const won = (x: Combat) => `every enemy is dead${x.health !== null && x.health < HURT_BELOW * x.maxHealth ? `; your health is low (${Math.round(x.health)} of ${x.maxHealth}), it comes back by itself` : ''}`;
   const look = async () => {
     last = await read();
     inSight = undefined;
@@ -280,6 +281,9 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
     }
     if (before !== null && last.health !== null && last.health < before - 0.5) { lostAt = now(); fallingUntil = lostAt + FALLING_MS; }
     before = last.health;
+    // All that moved was in the gun's reach and on the screen at its last sight: gone from there, it is dead, not left behind.
+    const movers = last.enemies.filter(moves), reach = Math.min(gunReach(last.gun), last.half?.y ?? Infinity);
+    if (movers.length) inReach = movers.every((e) => e.distance <= reach);
     for (const e of last.enemies) seen[e.name] = Math.max(seen[e.name] ?? 0, e.count);
     const sighted = last.enemies.filter(isWorm).map((e) => ({ ...e.nearest, name: e.name }));
     worms = noteWorms(owner, sighted);
@@ -350,10 +354,11 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
       if (r.error && !(r.error instanceof Cancelled)) blocked = `your gun was not loaded: ${(r.error as Error).message}`;
       c = await look();
     };
-    // A low gun is loaded from the bag: before anything else, or, with LOAD_FIRST_BELOW or more in it and an enemy in range, at the next pause.
-    let owed = false;
+    // A low gun is loaded from the bag: at once when it is empty or no enemy is in range, else at the next pause (loading under
+    // attack costs more health than it saves). A gun that runs dry is loaded then.
+    let owed = false, unfillable = false;
     if (lowGun(c)) {
-      if (c.magazines >= LOAD_FIRST_BELOW && inRange(c)) owed = true;
+      if (c.loadedSlot !== null && inRange(c)) owed = true;
       else await load();
     }
     const why = unarmed(c);
@@ -379,7 +384,12 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         if (o.signal?.aborted) { const s = o.signal.reason as Error | undefined; reason = s instanceof Cancelled ? s.message : `stopped: ${s?.message ?? 'interrupted'}`; break; }
         c = await look();
         if (c.health === null) { reason = 'you died'; break; }
-        if (owed && lowGun(c) && (c.magazines < LOAD_FIRST_BELOW || !inRange(c))) { await load(); continue; }
+        const dry = c.loadedSlot === null;
+        if (lowGun(c) && (dry ? !unfillable : owed && !inRange(c))) {
+          await load();
+          if (dry && c.loadedSlot === null) unfillable = true; // it did not go in: not tried over and over
+          continue;
+        }
         if (c.loadedSlot === null && !fell) { reason = `out of ammunition: ${MAGAZINE_HINT}`; break; }
         if (now() >= end) {
           const left = foesOf(c), one = left[0];
@@ -469,6 +479,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
             await hold(false);
             quiet ??= now();
             if (now() - quiet >= (!fell.why && r.kind === 'turrets' ? HOLD_QUIET_MS : QUIET_MS)) {
+              if (allDead(c)) { ok = true; reason = won(c); break; }
               ok = fell.reached && !fell.short;
               reason = fell.short ? 'the turrets cannot hold them: stayed far behind' : standOff ? 'did not go in: too many for the open and no loaded gun turret known; stayed out of reach' : idle ? 'fell back from a crowd; what is left stays far off' : 'fell back from a crowd; no enemy on screen any more';
               break;
@@ -499,6 +510,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         if (hurt < giveUpBelow(crowd)) {
           const follows = c.enemies.find((e) => e.kind !== 'turret' && e.kind !== 'unit-spawner' && e.distance <= FOLLOW_TILES);
           if (follows) { await hold(true, follows.nearest); await h.walkTo(retreatPoint(c.position, follows.nearest, c.turrets, 10), 1, HOP_MS, 4, false); continue; }
+          if (allDead(c)) { ok = true; reason = won(c); break; }
           reason = 'too hurt: gave up and stepped back; health comes back by itself, or come again with turrets or help';
           break;
         }
