@@ -394,16 +394,23 @@
         {
           "id": "nest-aim",
           "title": "Clearing a nest aims at far enemies too",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "landed; awaiting review"
         },
         {
           "id": "upkeep-fast",
           "title": "Agents do not compute for 10 to 20 s after every step",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-23",
           "note": "remembered things sorted by place and kept once"
+        },
+        {
+          "id": "belt-junk-job",
+          "title": "A reported belt jam is cleared by the nearest free agent",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "belt jam reports become team jobs"
         }
       ]
     },
