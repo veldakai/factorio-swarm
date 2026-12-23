@@ -11,6 +11,22 @@ export type AimHands = {
   moveMouse(screen: Pos): Promise<unknown>;
 };
 
+/** How far from the body the mouse goes towards an enemy: on screen and clear of the GUI in every direction. */
+export const AIM_TILES = 8;
+
+/** With the mouse by the body an enemy this near is shot on any side; a further one needs the mouse its way. */
+export const NEAR_REACH = 9;
+
+/** The mouse towards one enemy. The shoot-enemy key only picks enemies about 10 tiles round the mouse (measured on 2.1.25: with the
+ *  mouse by the body, a spitter 11 tiles to the far side was never shot), so for an enemy further off the mouse goes its way. */
+export async function aimAt(h: AimHands, target: Pos): Promise<void> {
+  const v = await h.view(), dx = target.x - v.position.x, dy = target.y - v.position.y;
+  const k = Math.min(1, AIM_TILES / (Math.hypot(dx, dy) || 1));
+  const at = h.toScreen({ x: v.position.x + dx * k, y: v.position.y + dy * k }, v);
+  await h.moveMouse({ x: at.x + 2, y: at.y + 1 }); // a client that has just joined ignores the first move
+  await h.moveMouse(at);
+}
+
 export async function aimNear(h: AimHands): Promise<void> {
   const v = await h.view(), at = h.toScreen({ x: v.position.x + 1, y: v.position.y }, v);
   await h.moveMouse({ x: at.x + 2, y: at.y + 1 }); // a client that has just joined ignores the first move

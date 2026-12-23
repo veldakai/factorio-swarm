@@ -499,12 +499,15 @@ running out.
 Defends a place against biters (`rig/src/routines/fight.ts`, tool `fight {x, y, max_seconds}`).
 It walks to within 15 tiles, holds the game's shoot-enemy key (Space) while enemies are on
 screen, and lets go when the screen is quiet. The key fires at the enemy nearest to the
-mouse and stays silent when that one is out of gun range, so the mouse is put beside the
-body first (`rig/src/routines/aim.ts`): the enemy nearest to the body is the one shot.
+mouse, stays silent when that one is out of gun range, and only picks enemies about 10
+tiles round the mouse (measured on 2.1.25). So the mouse is beside the body for an enemy
+within 9 tiles and goes 8 tiles toward a further one (`rig/src/routines/aim.ts`).
 
 | When | It does |
 | --- | --- |
-| Enemy further than 13 tiles | walks closer, never into a worm's reach; worms are not walked up to or counted as targets |
+| Enemy further than 13 tiles | walks closer, round buildings on screen, never into a worm's reach; worms are not walked up to or counted as targets |
+| Not moved and no enemy hurt for 3 s | tries the east, south, west, north side of the enemy in turn; the result's `blocked` says what was in the way |
+| The walk to the place does not move | goes the long way over the map, dropped as soon as an enemy shows |
 | In a worm's reach, or on acid | leaves it first: behind own turrets within 40 tiles if known, else straight away from it; also in self-defence |
 | Health under 45 % and falling | falls back (as from a crowd, turrets within 40 tiles); stays until 80 % or quiet; not within 15 s of another fall back |
 | The place to go to is in a worm's reach | does not walk there, ok false |
@@ -513,7 +516,7 @@ body first (`rig/src/routines/aim.ts`): the enemy nearest to the body is the one
 | Health under 25 % | steps back further and gives up |
 | Several enemies within 20 tiles | both health limits rise 5 points for each one beyond 3, up to 75 % to give up |
 | No enemy on screen for 3 s | ends, ok true |
-| Time over, out of ammunition, chat, death | ends, ok false with the reason |
+| Time over, out of ammunition, chat, death | ends, ok false with the reason; a lone small enemy within 20 tiles is named as not hit |
 
 **Crowds.** Within 20 tiles, more than about 15 small biters for a submachine gun, or 8 for a
 pistol, are too many for one player (`rig/src/refuge.ts`; bigger enemies count for more).
