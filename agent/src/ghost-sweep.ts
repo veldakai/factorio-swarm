@@ -1,9 +1,11 @@
 // Small gaps that stop a lot are closed first: a coded look at the map over the ghosts of poles, belts and pipes, at most every
 // 5 minutes for the team (sooner once an attack is over), with no model call. The gaps are ranked by what hangs on them and one
 // agent gets each as a job (ghost-sweep.json beside the board). An agent under an order gets one line for a small gap close by.
+// A place two tries did not close is left out until it changes.
 import fs from 'node:fs';
 import path from 'node:path';
 import { ghostGaps, type GapGhost } from '../../rig/src/ghost-gaps.ts';
+import { powerIcon, powerLines } from '../../rig/src/senses.ts';
 import { underAttack } from '../../rig/src/routines/repair-area.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import { loadGameData, type Recipe } from '../../rig/src/gamedata.ts';
@@ -23,8 +25,10 @@ export const SWEEP_MS = 5 * 60_000;
 export const TAKEN_MS = 30 * 60_000;
 /** A gap is an agent's after this long for each tile it is away: the nearest one that asks comes first. */
 export const MS_PER_TILE = 100;
-/** A place with an enemy this near is left alone. */
-export const ENEMY_TILES = 30;
+/** A place offered this often and still there is left out until its ghosts or what stands beside them change. */
+export const TRIES = 2;
+/** The bag is opened for an offer only when the memory of it is older than this (game ticks). */
+export const BAG_TICKS = 2 * 60 * 60;
 /** Under an order: a gap this near with this few parts is closed on the way. */
 export const WAY_TILES = 40;
 export const WAY_PARTS = 5;
@@ -36,9 +40,17 @@ const POLE_GROUP = 8, OTHER_GROUP = 3;
 /** The longest side of the piece of the map looked at. */
 const BASE_TILES = 384;
 const CHECK_MS = 10_000;
+/** How far a standing pole's wire reaches to a ghost pole. */
+const WIRE: Record<string, number> = { 'small-electric-pole': 7.5, 'medium-electric-pole': 9, 'big-electric-pole': 32, substation: 18 };
+/** Poles of one network asked for a dark machine, the nearest to the gap first. */
+const LINK_POLES = 20;
 
-/** rank 0: poles with dark machines beside them; 1: a short break in a fed belt; 2: the rest. */
-export type Gap = { rank: 0 | 1 | 2; dark: number; x: number; y: number; need: Record<string, number>; area: Box };
+/** link: a pole ghost between two networks of which one has no power. */
+export type SeenGhost = GapGhost & { link?: boolean };
+/** rank 0: poles with a dark part behind them (link) or dark machines beside them; 1: a short break in a fed belt; 2: the rest. */
+export type Gap = { rank: 0 | 1 | 2; dark: number; link?: boolean; x: number; y: number; need: Record<string, number>; area: Box;
+  /** The ghosts of this place ("name@x,y"): two gaps that share one are the same. */ parts: string[];
+  /** The ghosts and what stands beside them: unchanged means a try failed for the same place. */ sig: string };
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const BELT = new Set(['transport-belt', 'underground-belt']);
@@ -46,8 +58,8 @@ const KINDS = new Set(['electric-pole', 'transport-belt', 'underground-belt', 's
 const STEP: Record<number, [number, number]> = { 0: [0, -1], 4: [1, 0], 8: [0, 1], 12: [-1, 0] };
 
 /** Ghosts no further than `reach` apart, chained. */
-function clusters(list: GapGhost[], reach: number): GapGhost[][] {
-  const left = new Set(list), out: GapGhost[][] = [];
+function clusters<G extends GapGhost>(list: G[], reach: number): G[][] {
+  const left = new Set(list), out: G[][] = [];
   for (const first of list) {
     if (!left.delete(first)) continue;
     const group = [first];
@@ -57,22 +69,48 @@ function clusters(list: GapGhost[], reach: number): GapGhost[][] {
   return out;
 }
 
-function gapOf(group: GapGhost[], rank: Gap['rank'], dark = 0): Gap {
+function gapOf(group: SeenGhost[], rank: Gap['rank'], dark = 0): Gap {
   const need: Record<string, number> = {};
   for (const g of group) need[g.name] = (need[g.name] ?? 0) + 1;
   const xs = group.map((g) => g.x), ys = group.map((g) => g.y);
   const area = { left_top: { x: Math.floor(Math.min(...xs) - 0.5), y: Math.floor(Math.min(...ys) - 0.5) }, right_bottom: { x: Math.ceil(Math.max(...xs) + 0.5), y: Math.ceil(Math.max(...ys) + 0.5) } };
   const mid = group[Math.floor(group.length / 2)]!;
-  return { rank, dark, x: mid.x, y: mid.y, need, area };
+  const parts = group.map((g) => `${g.name}@${g.x},${g.y}`);
+  const stands = (n?: number) => (n === undefined ? '' : n < 0 ? '-' : '+');
+  const sig = group.map((g, i) => `${parts[i]}:${g.direction}:${[...(g.dark ?? [])].sort().join(';')}:${stands(g.behind)}${stands(g.ahead)}`).sort().join('|');
+  return { rank, dark, ...(group.some((g) => g.link) ? { link: true } : {}), x: mid.x, y: mid.y, need, area, parts, sig };
 }
 
+/** Marks the pole ghosts that join two networks of which one is dark: the machines there may be far from the gap itself. */
+export async function markLinks(ghosts: GapGhost[], poles: { position: Pos; network: number }[], dead: (pole: { position: Pos; network: number }) => Promise<boolean>): Promise<SeenGhost[]> {
+  const linked = new Set<GapGhost>(), known = new Map<number, boolean>();
+  for (const group of clusters(ghosts.filter((g) => g.type === 'electric-pole'), POLE_GROUP)) {
+    const away = (p: Pos) => Math.min(...group.map((g) => dist(g, p)));
+    const nets = new Set(poles.filter((p) => group.some((g) => dist(g, p.position) <= (WIRE[g.name] ?? 9))).map((p) => p.network));
+    if (nets.size < 2) continue;
+    for (const net of nets) {
+      if (!known.has(net)) {
+        let dark = false;
+        const its = poles.filter((p) => p.network === net).sort((a, b) => away(a.position) - away(b.position)).slice(0, LINK_POLES);
+        for (let i = 0; !dark && i < its.length; i++) dark = await dead(its[i]!);
+        known.set(net, dark);
+      }
+      if (known.get(net)) { for (const g of group) linked.add(g); break; }
+    }
+  }
+  return ghosts.map((g) => (linked.has(g) ? { ...g, link: true } : g));
+}
+
+const byStop = (a: Gap, b: Gap) => a.rank - b.rank || Number(b.link ?? false) - Number(a.link ?? false) || b.dark - a.dark;
+
 /** The gaps among these ghosts, the one that stops most first. */
-export function rankGaps(all: GapGhost[]): Gap[] {
+export function rankGaps(all: SeenGhost[]): Gap[] {
   const ghosts = all.filter((g) => KINDS.has(g.type)); // turrets and machines of a drawing are no gap
   const out: Gap[] = [], rest: GapGhost[] = [];
   for (const group of clusters(ghosts.filter((g) => g.type === 'electric-pole'), POLE_GROUP)) {
     const dark = new Set(group.flatMap((g) => g.dark ?? [])).size;
-    if (group.length <= (dark ? MAX_POLES : MAX_PARTS)) out.push(gapOf(group, dark ? 0 : 2, dark));
+    const stops = dark > 0 || group.some((g) => (g as SeenGhost).link);
+    if (group.length <= (stops ? MAX_POLES : MAX_PARTS)) out.push(gapOf(group, stops ? 0 : 2, dark));
   }
   const key = (g: Pos, d: number) => `${g.x},${g.y},${d}`;
   const belts = new Map(ghosts.filter((g) => BELT.has(g.type)).map((g) => [key(g, g.direction), g]));
@@ -81,12 +119,12 @@ export function rankGaps(all: GapGhost[]): Gap[] {
     if (next(first, -1)) continue;
     const run = [first];
     for (let g = next(first, 1); g && run.length <= belts.size; g = next(g, 1)) run.push(g);
-    if (run.length <= BELT_GAP && (first.behind ?? -1) >= 0 && run.at(-1)!.ahead === 0) out.push(gapOf(run, 1));
+    if (run.length <= BELT_GAP && (first.behind ?? -1) > 0 && run.at(-1)!.ahead === 0) out.push(gapOf(run, 1));
     else rest.push(...run);
   }
   rest.push(...ghosts.filter((g) => g.type !== 'electric-pole' && !BELT.has(g.type)));
   for (const group of clusters(rest, OTHER_GROUP)) if (group.length <= MAX_PARTS) out.push(gapOf(group, 2));
-  return out.sort((a, b) => a.rank - b.rank || b.dark - a.dark);
+  return out.sort(byStop);
 }
 
 /** Whether the bag holds these parts or what hand crafting makes them from. */
@@ -112,7 +150,7 @@ export type SweepHands = {
   combat(): Promise<Combat>;
   bag(): Promise<Record<string, number>>;
   /** Opens the map, pans to the box, reads the ghosts in what it shows, and closes it. */
-  look(box: Box): Promise<GapGhost[] | undefined>;
+  look(box: Box): Promise<SeenGhost[] | undefined>;
 };
 export type SweepPlayer = Pick<Player, 'self' | 'bridge' | 'name' | 'closeMap'> & { looks: Pick<Looks, 'map' | 'inventory'> };
 export const sweepHandsOf = (h: SweepPlayer): SweepHands => ({
@@ -127,27 +165,35 @@ export const sweepHandsOf = (h: SweepPlayer): SweepHands => ({
   look: async (box) => {
     try {
       const m = await h.looks.map(box, { refresh: true, keepOpen: true });
-      return m.ok ? await ghostGaps(h.bridge, h.name, m.value.rect) : undefined;
+      if (!m.ok) return undefined;
+      const ghosts = await ghostGaps(h.bridge, h.name, m.value.rect);
+      if (!ghosts.some((g) => g.type === 'electric-pole')) return ghosts;
+      const { poles } = await powerLines(h.bridge, h.name, m.value.rect);
+      return await markLinks(ghosts, poles, async ({ position: p, network }) => {
+        const icon = await powerIcon(h.bridge, h.name, { left_top: { x: p.x - 2.5, y: p.y - 2.5 }, right_bottom: { x: p.x + 2.5, y: p.y + 2.5 } });
+        return !!icon?.dead && icon.network === network;
+      });
     } finally {
       await h.closeMap();
     }
   },
 });
 
-type Taken = { x: number; y: number; by: string; at: number };
-type State = { lookedAt: number; tick: number; gaps: (Gap & { found: number })[]; taken: Taken[] };
+type Taken = { parts: string[]; by: string; at: number };
+type Known = Gap & { found: number; tries?: number; said?: boolean };
+type State = { lookedAt: number; tick: number; gaps: Known[]; taken: Taken[] };
 export type SweepOptions = {
   agent: string;
   hands: SweepHands;
   memory: Memory;
-  board: Pick<Board, 'dir' | 'losses' | 'orders'>;
+  board: Pick<Board, 'dir' | 'losses' | 'orders' | 'message'>;
   recipes?: () => Record<string, Recipe>;
   trouble?: () => boolean;
   now?: () => number;
 };
 
-const SAME_TILES = 8;
-const taken = (s: State, g: Pos, now: number) => s.taken.some((t) => now - t.at < TAKEN_MS && dist(t, g) <= SAME_TILES);
+const same = (a: string[], b: string[]) => a.some((p) => b.includes(p));
+const taken = (s: State, g: Gap, now: number) => s.taken.some((t) => now - t.at < TAKEN_MS && same(t.parts ?? [], g.parts));
 
 /** The piece of the map that holds what the team knows of the base. */
 export function baseBox(places: Pos[], me: Pos): Box {
@@ -193,31 +239,53 @@ export function ghostSweep(o: SweepOptions) {
     const known: Pos[] = await o.board.losses(o.agent, (book) => [...book.anchors, ...book.list].map((p) => ({ x: p.x, y: p.y })));
     const ghosts = await o.hands.look(baseBox([...known, ...seenAnchors(o.memory)], me.position));
     if (!ghosts) return read();
-    return change((x) => {
+    let given: Known[] = [];
+    const next = await change((x) => {
       const before = x.gaps;
-      x.gaps = rankGaps(ghosts).map((g) => ({ ...g, found: before.find((b) => dist(b, g) <= SAME_TILES)?.found ?? now() }));
       x.taken = x.taken.filter((t) => now() - t.at < TAKEN_MS);
+      x.gaps = rankGaps(ghosts).map((g): Known => {
+        const old = before.find((b) => b.sig === g.sig);
+        return { ...g, found: before.find((b) => same(b.parts ?? [], g.parts))?.found ?? now(), ...(old?.tries ? { tries: old.tries } : {}), ...(old?.said ? { said: true } : {}) };
+      });
+      given = x.gaps.filter((g) => (g.tries ?? 0) >= TRIES && !g.said && !taken(x, g, now()));
+      for (const g of given) g.said = true;
       return x;
     });
+    if (given.length) {
+      const where = given.map((g) => `${parts(g)} at ${g.x}, ${g.y}`).join('; ');
+      await o.board.message(o.agent, 'all', `Left unbuilt after two tries, until something there changes: ${where}.`, combat.tick, true);
+    }
+    return next;
   };
 
   /** Takes for this agent the first gap that fits and that it has the parts for. */
-  const take = async (fits: (g: Gap & { found: number }, away: number) => boolean): Promise<Gap | undefined> => {
+  const take = async (fits: (g: Known, away: number) => boolean): Promise<Gap | undefined> => {
     const combat = await o.hands.combat();
     if (underAttack(combat)) return undefined;
     const me = await o.hands.self();
     const s = await gaps(combat, me);
-    const open = s.gaps.filter((g) => !taken(s, g, now()) && fits(g, dist(g, me.position))
-      && !combat.enemies.some((e) => dist(e.nearest, g) <= ENEMY_TILES))
-      .sort((a, b) => a.rank - b.rank || b.dark - a.dark || dist(a, me.position) - dist(b, me.position));
+    if (combat.enemies.length) return undefined; // on the screen: here, on the way, or at the place
+    const open = s.gaps.filter((g) => (g.tries ?? 0) < TRIES && !taken(s, g, now()) && fits(g, dist(g, me.position)))
+      .sort((a, b) => byStop(a, b) || dist(a, me.position) - dist(b, me.position));
     if (!open.length) return undefined;
-    const bag = await o.hands.bag(), all = recipes();
-    const gap = open.find((g) => canMake(g.need, bag, all));
+    const all = recipes(), pick = (bag: Record<string, number>) => open.find((g) => canMake(g.need, bag, all));
+    const seen = o.memory.recall<{ name: string; count: number }[]>('inventory', 'me', { tick: combat.tick, wall: now() });
+    const known: Record<string, number> = {};
+    for (const i of seen?.value ?? []) known[i.name] = (known[i.name] ?? 0) + i.count;
+    let gap = seen && pick(known);
+    if (seen && !gap) return undefined;
+    // the inventory key closes whatever window is open: only with free hands, and only for a place about to be offered
+    if (!seen || seen.ageTicks > BAG_TICKS) {
+      if (me.opened !== 'none' || me.cursor) return undefined;
+      gap = pick(await o.hands.bag());
+    }
     if (!gap) return undefined;
+    const chosen = gap;
     return change((x) => {
-      if (taken(x, gap, now())) return undefined; // a teammate was quicker
-      x.taken.push({ x: gap.x, y: gap.y, by: o.agent, at: now() });
-      return gap;
+      if (taken(x, chosen, now())) return undefined; // a teammate was quicker
+      x.taken.push({ parts: chosen.parts, by: o.agent, at: now() });
+      for (const g of x.gaps) if (g.sig === chosen.sig) g.tries = (g.tries ?? 0) + 1;
+      return chosen;
     });
   };
   const free = () => {
@@ -243,5 +311,6 @@ export function ghostSweep(o: SweepOptions) {
   };
 }
 
-const what = (g: Gap) => `${Object.entries(g.need).map(([n, c]) => `${c} ${n}`).join(', ')} destroyed at ${g.x}, ${g.y}${g.dark ? `, and ${g.dark} machines beside have no power` : g.rank === 1 ? ', and the belt after it is empty' : ''}`;
+const parts = (g: Gap) => Object.entries(g.need).map(([n, c]) => `${c} ${n}`).join(', ');
+const what = (g: Gap) => `${parts(g)} destroyed at ${g.x}, ${g.y}${g.link ? ', and the part of the network behind has no power' : g.dark ? `, and ${g.dark} machines beside have no power` : g.rank === 1 ? ', and the belt after it is empty' : ''}`;
 const call = (g: Gap) => `Call build_ghosts with x ${g.x}, y ${g.y}, dry_run false, area "${g.area.left_top.x}, ${g.area.left_top.y}, ${g.area.right_bottom.x}, ${g.area.right_bottom.y}".`;

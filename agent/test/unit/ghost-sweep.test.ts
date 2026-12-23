@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ghostSweep, rankGaps, canMake, SWEEP_MS, TAKEN_MS, type SweepHands } from '../../src/ghost-sweep.ts';
+import { ghostSweep, rankGaps, markLinks, canMake, SWEEP_MS, TAKEN_MS, BAG_TICKS, type SweepHands } from '../../src/ghost-sweep.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { GapGhost } from '../../../rig/src/ghost-gaps.ts';
@@ -21,15 +21,20 @@ const turrets = Array.from({ length: 80 }, (_, i) => g('gun-turret', 100 + 3 * i
 
 function world(ghosts: GapGhost[], o: { orders?: string[]; bag?: Record<string, number>; enemies?: Combat['enemies'] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-'));
-  const w = { ghosts, t: 1_000_000, looks: 0, writes: 0, fight: false };
-  const board = { dir, orders: async () => (o.orders ?? []).map((text) => ({ text })) as never, losses: async (_a: string, f: (b: never) => unknown) => { w.writes++; return f({ anchors: [{ x: 0, y: 0 }], list: [] } as never) as never; } };
-  const hands: SweepHands = {
+  const w = { ghosts, t: 1_000_000, looks: 0, writes: 0, opens: 0, said: [] as string[], fight: false };
+  const board = { dir, message: async (_f: string, _t: string, text: string) => { w.said.push(text); return {} as never; }, orders: async () => (o.orders ?? []).map((text) => ({ text })) as never, losses: async (_a: string, f: (b: never) => unknown) => { w.writes++; return f({ anchors: [{ x: 0, y: 0 }], list: [] } as never) as never; } };
+  const hands = (memory: Memory): SweepHands => ({
     self: async () => ({ position: { x: 0, y: 0 }, opened: 'none', cursor: null }),
     combat: async () => ({ tick: w.t * 60 / 1000, alerts: [], enemies: o.enemies ?? [] }) as never,
-    bag: async () => o.bag ?? { 'small-electric-pole': 20, 'transport-belt': 20 },
+    bag: async () => {
+      w.opens++;
+      const bag = o.bag ?? { 'small-electric-pole': 20, 'transport-belt': 20 };
+      memory.remember('inventory', 'me', Object.entries(bag).map(([name, count]) => ({ name, count })), { tick: w.t * 60 / 1000, wall: w.t });
+      return bag;
+    },
     look: async () => { w.looks++; return w.ghosts; },
-  };
-  const agent = (name: string) => ghostSweep({ agent: name, hands, board, memory: new Memory(), now: () => w.t, trouble: () => w.fight });
+  });
+  const agent = (name: string) => { const memory = new Memory(); return ghostSweep({ agent: name, hands: hands(memory), board, memory, now: () => w.t, trouble: () => w.fight }); };
   return Object.assign(w, { agent, wait: (ms: number) => { w.t += ms; } });
 }
 const places = async (w: ReturnType<typeof world>, names: string[]) => {
@@ -113,4 +118,89 @@ test('700 ghosts are ranked well within 60 ms', () => {
   const ms = performance.now() - t;
   console.log(`rankGaps, 700 ghosts: ${ms.toFixed(1)} ms`);
   assert.ok(ms < 60);
+});
+
+test('the bag is opened only for a place about to be offered, and remembered for two minutes', async () => {
+  const empty = world([pole(0.5, 0.5, ['1,1'])], { bag: {} });
+  const a = empty.agent('ada');
+  for (let i = 0; i < 40; i++, empty.wait(11_000)) await a.job();
+  assert.equal(empty.opens, 1, 'what the remembered bag cannot make is no reason to look again');
+  const w = world([pole(0.5, 0.5, ['1,1'])]);
+  const b = w.agent('bo');
+  await b.job(); w.wait(11_000);
+  assert.ok(await b.job());
+  w.wait(BAG_TICKS / 60 * 1000);
+  w.ghosts = [pole(20.5, 0.5, ['1,1'])];
+  w.wait(SWEEP_MS);
+  await b.job(); w.wait(11_000);
+  assert.ok(await b.job());
+  assert.equal(w.opens, 2, 'older than two minutes: looked at again');
+});
+
+test('a missing link with a dark part behind it ranks before poles beside dark machines', async () => {
+  const link = [pole(6.5, 0.5), pole(12.5, 0.5)];
+  const ghosts = [pole(50.5, 50.5, ['1,1', '2,2']), ...link, ...belts(0.5, 20.5, 2)];
+  const poles = [{ position: { x: 0.5, y: 0.5 }, network: 1 }, { position: { x: 18.5, y: 0.5 }, network: 2 }, { position: { x: 30.5, y: 0.5 }, network: 2 }];
+  const marked = await markLinks(ghosts, poles, async (p) => p.position.x === 30.5);
+  const [first] = rankGaps(marked);
+  assert.deepEqual([first!.link, first!.need['small-electric-pole']], [true, 2]);
+  assert.ok((await markLinks(ghosts, poles, async () => false)).every((x) => !x.link), 'both parts have power');
+  assert.ok((await markLinks(ghosts, poles.map((p) => ({ ...p, network: 1 })), async () => true)).every((x) => !x.link), 'one network: nothing is cut off');
+});
+
+test('two tries that did not close a place: left out until it changes, said once', async () => {
+  const w = world([pole(0.5, 0.5, ['1,1'])]);
+  const a = w.agent('ada');
+  let jobs = 0;
+  for (let i = 0; i < 4; i++, w.wait(TAKEN_MS)) if (await a.job()) jobs++;
+  assert.equal(jobs, 2);
+  assert.equal(w.said.length, 1);
+  assert.match(w.said[0]!, /1 small-electric-pole at 0\.5, 0\.5/);
+  w.ghosts = [pole(0.5, 0.5, ['1,1', '2,2'])];
+  w.wait(SWEEP_MS);
+  assert.ok(await a.job());
+});
+
+test('an empty feeding belt is not a fed one', () => {
+  const at = (behind: number) => rankGaps([g('transport-belt', 0.5, 0.5, { behind, ahead: 0 })])[0]!.rank;
+  assert.deepEqual([at(-1), at(0), at(1)], [2, 2, 1]);
+});
+
+test('no offer while an enemy is on the screen, however far from the place', async () => {
+  const far = [{ name: 'small-biter', kind: 'unit', count: 1, distance: 40, nearest: { x: -40, y: 0 } }] as never;
+  assert.equal(await world([pole(0.5, 0.5, ['1,1'])], { enemies: far }).agent('ada').job(), undefined);
+});
+
+test('a place beside one that is being worked on is still given out', async () => {
+  const w = world([...belts(0.5, 0.5, 1), ...belts(0.5, 6.5, 1)]);
+  assert.equal((await places(w, ['ada', 'bo', 'cy'])).length, 2);
+});
+
+test('one hour: three agents, a gap every five minutes, 80 turret ghosts, 20 that cannot be built', async () => {
+  const stuck = Array.from({ length: 20 }, (_, i) => g('pipe', 10.5 + 6 * i, -20.5));
+  const w = world([...turrets, ...stuck], { bag: { 'small-electric-pole': 50, pipe: 50 } }); // the 20: parts there, the place blocked
+  const agents = ['ada', 'bo', 'cy'].map((n) => w.agent(n));
+  const walks = new Map<string, number>();
+  let built = 0, made = 0;
+  let openings = 0;
+  // the second hour shows what becomes of the 20 once both tries are over
+  for (let s = 0; s < 7200; s += 10, w.wait(10_000)) {
+    if (s === 3600) openings = w.opens;
+    if (s < 3600 && s % 300 === 0) w.ghosts = [...w.ghosts, pole(0.5 + 10 * made++, 40.5, ['1,1'])];
+    for (const a of agents) {
+      const job = await a.job();
+      if (!job) continue;
+      const at = /destroyed at (-?[\d.]+), (-?[\d.]+)/.exec(job.text)!;
+      const x = Number(at[1]), y = Number(at[2]);
+      if (y === 40.5) { built++; w.ghosts = w.ghosts.filter((p) => !(p.x === x && p.y === y)); }
+      else walks.set(`${x},${y}`, (walks.get(`${x},${y}`) ?? 0) + 1);
+    }
+  }
+  console.log(`one hour: ${openings} inventory openings, ${built}/${made} gaps built, ${[...walks.values()].reduce((a, b) => a + b, 0)} walks to the 20, ${w.said.length} board lines`);
+  assert.equal(built, made);
+  assert.ok(openings <= 20, `${openings} openings`);
+  assert.ok(w.said.length >= 1 && w.said.length <= 3, `${w.said.length} board lines`);
+  assert.equal(w.said.join().match(/1 pipe at/g)!.length, 20, 'each place said once');
+  assert.equal(walks.size, 20);
+  assert.ok([...walks.values()].every((n) => n === 2), 'no walk to a place given up');
 });

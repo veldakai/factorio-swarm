@@ -241,10 +241,12 @@ Unit tested against a fake, not tried in a game (`agent/src/ghost-sweep.ts`, sta
 | What | How |
 | --- | --- |
 | Look | The map, panned over what the team knows of the base: ghosts of poles, belts, undergrounds, splitters and pipes. At most every 5 minutes for the team, and again when a fight is over. |
-| Order | Pole ghosts beside machines with no power or not connected, then breaks of 1 to 5 belts with a fed belt before and an empty one after, then other small groups. Big groups are left (a drawing). |
-| Job | One agent for each place, the nearest that has the parts or can hand craft them, ahead of rebuilding; one job a place in 30 minutes. |
+| Order | Pole ghosts joining two networks of which one is dark (read from the standing poles and power icons on the same map), then pole ghosts beside machines with no power or not connected, then breaks of 1 to 5 belts with items on the belt before and an empty one after, then other small groups. Big groups are left (a drawing). |
+| Job | One agent for each place, the nearest that has the parts or can hand craft them, ahead of rebuilding; one job a place in 30 minutes. Only the same place or group is held back, not one beside it. |
+| Given up | A place offered twice and still there is left out until its ghosts or what stands beside them change, and named once on the board. Removing what blocks it is not seen by this read. |
+| Bag | The remembered bag decides. The inventory is opened only when a place is about to be offered and that memory is older than 2 minutes, and never over an open window. |
 | Under an order | A gap within 40 tiles needing at most 5 parts is one line: close it on the way. |
-| Never | During a fight, or with an enemy within 30 tiles of the place. |
+| Never | During a fight, or with an enemy on the agent's screen. Enemies at a place off its screen are not seen. |
 
 It runs in stay mode with a board (`agent/src/losses.ts`, `rig/src/losses.ts`). The game keeps
 a "destroyed" alert for 30 s, so a timer in the agent process reads them every 10 s, whatever
