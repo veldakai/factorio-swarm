@@ -53,5 +53,5 @@ test('a drag lost to something under the middle of the map starts elsewhere the 
 
 test('a map that never moves is reported', async () => {
   const f = fake(0, () => true);
-  assert.equal((await f.looks.panTo({ x: 100, y: 0 })).reason, 'map did not pan');
+  assert.equal((await f.looks.panTo({ x: 100, y: 0 })).reason, 'map did not pan: it got 0 tiles and is 100 tiles short of 100,0');
 });

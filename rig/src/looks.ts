@@ -28,6 +28,10 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const posKey = (p: Pos) => `${r2(p.x)},${r2(p.y)}`;
 const MIN_HOVER_ZOOM = 0.5; // below this a hovered map tile can be one off; measured at 0.25 (off by one) and 0.63 (exact)
 const MAP_FIT = 0.8; // the area should fill at most this much of the window when the map is zoomed to it
+const MAX_ZOOM = 3; // the wheel goes no further in (2.1.25); a notch is a factor of the cube root of 2
+const notches = (factor: number) => 3 * Math.log2(factor);
+const DRAG = 0.35; // the longest drag, as a share of the window
+const FAR_DRAGS = 4; // a target more drags away than this is worth a turn of the wheel there and back (about 0.7 s each)
 
 /** The world rectangle a view shows (window centred on the view position). */
 export function viewRect(p: Player, v: View): Box {
@@ -165,6 +169,9 @@ export class Looks {
     if (!o.ok) return o;
     try {
       const centre = { x: (area.left_top.x + area.right_bottom.x) / 2, y: (area.left_top.y + area.right_bottom.y) / 2 };
+      // Pan at the zoom the map opens with (far), zoom to the area, then close the last tiles.
+      const there = await this.panTo(centre);
+      if (!there.ok) return there;
       const z = await this.zoomToFit(area);
       if (!z.ok) return z;
       const pan = await this.panTo(centre);
@@ -370,27 +377,60 @@ export class Looks {
   // zoom (the character's own position is separate), with the same points-per-tile formula as game view.
   // Dragging with the left button pans: a drag of d points moves the centre by d / ptsPerTile tiles opposite.
 
-  /** Zooms the map out until `area` fits the window, then in as far as it still fits. */
+  /** Turns the wheel and waits until the zoom rests: the game glides there, and Player.zoom can return a notch or two early. */
+  private async scroll(n: number): Promise<Result> {
+    const z = await this.p.zoom(n);
+    if (!z.ok) return z;
+    let last = NaN; // two reads apart in time must agree
+    await this.p.until(() => this.p.view(), (v) => { const still = v.zoom === last; last = v.zoom; return still; }, 1500, 150);
+    return { ok: true };
+  }
+
+  /** Scrolls until `area` fits the window, as far in as it still fits: the whole way in one turn of the wheel. */
   private async zoomToFit(area: Box): Promise<Result> {
     const w = area.right_bottom.x - area.left_top.x, h = area.right_bottom.y - area.left_top.y;
-    const fits = (v: View) => { const k = this.p.ptsPerTile(v); return w * k <= this.p.window.w * MAP_FIT && h * k <= this.p.window.h * MAP_FIT; };
-    for (let i = 0; i < 12 && !fits(await this.p.view()); i++) {
-      const z = await this.p.zoom(-1);
-      if (!z.ok) return { ok: false, reason: 'area does not fit even zoomed out' };
+    const room = (v: View) => { const k = this.p.ptsPerTile(v); return Math.min(this.p.window.w * MAP_FIT / (w * k), this.p.window.h * MAP_FIT / (h * k)); };
+    const v = await this.p.view();
+    const n = Math.floor(notches(room(v)) + 1e-6);
+    if (n < 0 || (n > 0 && v.zoom < MAX_ZOOM * 0.99)) await this.scroll(n);
+    for (let i = 0; i < 12 && room(await this.p.view()) < 1; i++) {
+      const z = await this.scroll(-1);
+      if (!z.ok) break;
     }
-    for (let i = 0; i < 12; i++) {
-      const z = await this.p.zoom(1);
-      if (!z.ok) break; // zoom limit
-      if (!fits(await this.p.view())) { await this.p.zoom(-1); break; }
+    return room(await this.p.view()) >= 1 ? { ok: true } : { ok: false, reason: 'area does not fit the map window' };
+  }
+
+  /**
+   * Centres the map on `target`. A far target is gone about as a player does: wheel out until a drag or two reaches it, drag,
+   * wheel back in to the zoom the map had, then drag the rest.
+   */
+  private async panTo(target: Pos): Promise<Result> {
+    const v = await this.p.view();
+    const k = this.p.ptsPerTile(v);
+    const drags = Math.max(Math.abs(target.x - v.position.x) * k / (this.p.window.w * DRAG), Math.abs(target.y - v.position.y) * k / (this.p.window.h * DRAG));
+    if (drags > FAR_DRAGS && (await this.scroll(-Math.ceil(notches(drags / 2)))).ok) {
+      const coarse = await this.dragTo(target);
+      for (let i = 0; i < 3; i++) { // read again after: a notch still gliding would leave the zoom short
+        const back = Math.round(notches(v.zoom / (await this.p.view()).zoom));
+        if (back === 0) break;
+        const z = await this.scroll(back);
+        if (!z.ok) return { ok: false, reason: `could not zoom the map back in: ${z.reason}` };
+      }
+      if (!coarse.ok) return coarse;
     }
-    return fits(await this.p.view()) ? { ok: true } : { ok: false, reason: 'area does not fit the map window' };
+    return this.dragTo(target);
   }
 
   /** Drags the map until its centre is within a tile or two of `target`, or near it after four drags (closed loop on the sensed centre). */
-  private async panTo(target: Pos): Promise<Result> {
-    const maxX = this.p.window.w * 0.35, maxY = this.p.window.h * 0.35;
+  private async dragTo(target: Pos): Promise<Result> {
+    const maxX = this.p.window.w * DRAG, maxY = this.p.window.h * DRAG;
     const clamp = (n: number, m: number) => Math.max(-m, Math.min(m, n));
     let v = await this.p.view();
+    const start = v.position;
+    const short = (why: string) => {
+      const left = Math.round(Math.hypot(target.x - v.position.x, target.y - v.position.y));
+      return { ok: false as const, reason: `${why}: it got ${Math.round(Math.hypot(v.position.x - start.x, v.position.y - start.y))} tiles and is ${left} tiles short of ${Math.round(target.x)},${Math.round(target.y)}` };
+    };
     let stalls = 0; // drags that moved nothing: the first drag after the map opened (or after a join) can be lost
     for (let i = 0; i < 12 + stalls; i++) {
       const k = this.p.ptsPerTile(v);
@@ -419,11 +459,11 @@ export class Looks {
       v = await this.p.view();
       if (!r.held) {
         if (Math.hypot(dx, dy) < Math.max(this.p.window.h * 0.08, k)) return { ok: true }; // too short a drag for the game, and near enough
-        if (++stalls > 2) return { ok: false, reason: 'map did not pan' };
+        if (++stalls > 2) return short('map did not pan');
         await sleep(300 * stalls); // give the freshly opened map a moment, then drag again
       }
     }
-    return { ok: false, reason: 'could not centre the map there' };
+    return short('could not centre the map there');
   }
 }
 
