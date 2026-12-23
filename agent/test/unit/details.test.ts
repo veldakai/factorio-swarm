@@ -19,6 +19,16 @@ test('an old recipe survives newer belts over the cap', async (t) => {
   assert.ok(look('transport-belt', belt(3)));
 });
 
+test('wrecks in a store of an older version are dropped, a new belt stays', async (t) => {
+  const d = dir();
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(d, 'layout.json'), JSON.stringify({ n: ['pipe-to-ground-remnants'], e: { '7,7': [0, 4, 999], '8,7': [0, 4, 999] } }));
+  await new Details(d, 2).add([belt(1), belt(2)], 1e6);
+  const look = new Details(d, 2).lookup();
+  assert.ok(look('transport-belt', belt(1)) && look('transport-belt', belt(2)));
+  assert.equal(look('pipe-to-ground-remnants', { x: 7, y: 7 }), undefined);
+});
+
 test('the order of dropping: what says nothing, plain belts, the rest, recipes', async (t) => {
   const d = dir();
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));

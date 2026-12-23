@@ -34,7 +34,8 @@ export function pack(entries: Iterable<[string, Detail]>): Packed {
 }
 
 export function unpack(p: Packed): Map<string, Detail> {
-  return new Map(Object.entries(p.e).map(([k, [name, direction, tick, ...more]]) => {
+  // a wreck kept by an older version is dropped here
+  return new Map(Object.entries(p.e).filter(([, [name]]) => !WRECK.test(p.n[name]!)).map(([k, [name, direction, tick, ...more]]) => {
     const d: Detail = { name: p.n[name]!, tick };
     if (direction >= 0) d.direction = direction;
     if (typeof more[0] === 'number') { d.recipe = p.n[more[0]]!; d.recipeTick = tick - (typeof more[1] === 'number' ? more[1] : 0); }
