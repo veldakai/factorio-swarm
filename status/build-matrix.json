@@ -1383,7 +1383,9 @@
           "title": "Agents always wear the best armour worth its price, with a useful grid",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing e4f00e58"
+          "note": "reviewing e4f00e58",
+          "loadable": true,
+          "loadableAt": "bddc173fc79fe811ad71fa1462e9c25e622dacb6"
         },
         {
           "id": "alarm-areas-2",
@@ -1476,7 +1478,7 @@
           "title": "Every walk goes round the nests the team knows and says so",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "measuring what mira knew, then one distance rule for every walk"
+          "note": "review of d942d2ab"
         },
         {
           "id": "nest-refuse-2",
@@ -1491,6 +1493,15 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "review findings 1 to 5 on drive_to, rebased on main"
+        },
+        {
+          "id": "nest-refuse-3",
+          "title": "Refused nests: review fixes (teammate kinds, wording, alternatives)",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "review fixes committed on branch nest-refuse-3, not landed",
+          "loadable": true,
+          "loadableAt": "bddc173fc79fe811ad71fa1462e9c25e622dacb6"
         }
       ]
     },
