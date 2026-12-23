@@ -1079,3 +1079,8 @@
 {"at":"2026-12-23T07:55:13.212Z","item":"held-blocks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of held-blocks-3"}
 {"at":"2026-12-23T07:58:25.192Z","item":"fight-crowd","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"send-back survives gaps; sent-back agents are no help"}
 {"at":"2026-12-23T07:59:25.993Z","item":"held-blocks","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"taking over held-blocks-3; turrets run dry then destroyed end the hold"}
+{"at":"2026-12-23T08:07:07.951Z","item":"fight-crowd","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of ef93bb09"}
+{"at":"2026-12-23T08:07:08.157Z","item":"held-blocks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 82f4cf71"}
+{"at":"2026-12-23T08:20:02.182Z","item":"research-packs-flow","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"research duty puts a topic with flowing packs first while a pack starves"}
+{"at":"2026-12-23T08:20:07.715Z","item":"front-line-safety","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"turret work from the safe side, keep own magazines; fight-crowd recall fix"}
+{"at":"2026-12-23T08:23:05.182Z","item":"fight-crowd","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"recall the nearest sent-back agent while machines keep being destroyed"}

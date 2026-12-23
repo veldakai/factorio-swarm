@@ -629,25 +629,41 @@
           "title": "fight weighs a crowd before walking in",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "send-back survives gaps; sent-back agents are no help",
+          "note": "recall the nearest sent-back agent while machines keep being destroyed",
           "loadable": true,
-          "loadableAt": "ab1162f1af7f136967442645e8c9c88c8b68f13c"
+          "loadableAt": "1e0632a60eed4c8920eb77450fe04053e400f5f4"
         },
         {
           "id": "held-blocks",
           "title": "A loaded turret block does not call builders from afar",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "taking over held-blocks-3; turrets run dry then destroyed end the hold",
+          "note": "review of 82f4cf71",
           "loadable": true,
-          "loadableAt": "ab1162f1af7f136967442645e8c9c88c8b68f13c"
+          "loadableAt": "1e0632a60eed4c8920eb77450fe04053e400f5f4"
         },
         {
           "id": "ghost-sweep",
           "title": "Small gaps that stop a lot are closed first",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "re-review of fix 896c9030"
+          "note": "re-review of fix 896c9030",
+          "loadable": true,
+          "loadableAt": "1e0632a60eed4c8920eb77450fe04053e400f5f4"
+        },
+        {
+          "id": "research-packs-flow",
+          "title": "Research goes on with topics whose packs really flow",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "research duty puts a topic with flowing packs first while a pack starves"
+        },
+        {
+          "id": "front-line-safety",
+          "title": "Turrets are served from behind, own gun first",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "turret work from the safe side, keep own magazines; fight-crowd recall fix"
         }
       ]
     },
