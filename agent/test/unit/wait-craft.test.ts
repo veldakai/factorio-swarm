@@ -20,7 +20,8 @@ test('a wait for an own craft is cut short once with what to do instead, and is 
 
 test('a wait for a queued item says how many seconds it takes and that other work can be done', async () => {
   const r = rig([{ recipe: 'lab', count: 1, ready_in: 41.2 } as any]);
-  assert.equal((await r.ask()).crafting, 'lab is in your crafting queue, done in about 42 s; crafting goes on while you walk and work, so do other work meanwhile');
+  assert.equal((await r.ask()).crafting, 'lab is in your crafting queue, done in about 32 s'); // 42 s before a wait of 10; the hint says the rest
+  assert.equal((await r.ask()).crafting, 'lab is in your crafting queue, done in about 17 s; crafting goes on while you walk and work, so do other work meanwhile');
   assert.equal((await rig([{ recipe: 'lab', count: 1, ready_in: 41.2 } as any], true).ask()).crafting, undefined);
 });
 

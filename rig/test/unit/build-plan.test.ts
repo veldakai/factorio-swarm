@@ -267,16 +267,28 @@ test('out of time: what stands is a success with how to go on, nothing built is 
   assert.deepEqual([none.ok, (none as any).reason], [false, 'timeout: nothing was built']);
 });
 
-test('a walk that does not arrive is tried once, named, and the other entries are still built', async () => {
+test('a walk that does not arrive twice is named, and the other entries are still built', async () => {
   const walks: unknown[] = [];
   const w = world({ bag: { 'transport-belt': 2 }, over: () => ({ walkTo: async (p: unknown) => { walks.push(p); return { ok: false, reason: 'timeout' }; } }) });
   const r = await buildPlan(w.h, { entities: [{ name: 'transport-belt', x: 1.5, y: 0.5 }, { name: 'transport-belt', x: 25.5, y: 0.5 }], partial: true });
-  assert.deepEqual([walks.length, r.placed.length, r.failed.length], [1, 1, 1], JSON.stringify(r));
+  assert.deepEqual([walks.length, r.placed.length, r.failed.length], [2, 1, 1], JSON.stringify(r));
   assert.match(r.failed[0].reason, /^could not walk there: the walk did not arrive, stopped \d+ tiles short at /);
   let t = 0;
   const late = world({ bag: { 'transport-belt': 2 }, over: () => ({ walkTo: async () => { t = 60_000; return { ok: false, reason: 'timeout' }; } }) });
   const none = await buildPlan(late.h, { entities: [{ name: 'transport-belt', x: 25.5, y: 0.5 }, { name: 'transport-belt', x: 27.5, y: 0.5 }], partial: true, maxSeconds: 30, now: () => t });
   assert.match((none as any).reason, /^timeout: nothing was built \(transport-belt at .*: could not walk there/);
+});
+
+test('a place behind a detour: its walk times out, the others are built, the second walk gets there', async () => {
+  let walks = 0;
+  const w = world({ bag: { 'transport-belt': 2 }, over: (h, st) => { const walk = h.walkTo; return { walkTo: async (p: { x: number; y: number }) => {
+    if (walks++) return walk(p);
+    st.pos = { x: st.pos.x, y: 8 };
+    return { ok: false, reason: 'timeout' };
+  } }; } });
+  const r = await buildPlan(w.h, { entities: [{ name: 'transport-belt', x: 20.5, y: 0.5 }, { name: 'transport-belt', x: -25.5, y: 0.5 }] });
+  assert.deepEqual([r.ok, r.placed.length, r.failed.length], [true, 2, 0], JSON.stringify(r));
+  assert.deepEqual(w.did('place').map((l) => (l[2] as { x: number }).x), [-25.5, 20.5]);
 });
 
 for (const why of ['chat', 'timeout', 'died'] as StopReason[]) for (const during of [false, true]) {

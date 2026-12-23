@@ -1848,11 +1848,12 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       const queue = forBag ? (await h.self().catch(() => undefined))?.crafting : undefined;
       const forDelivery = !!queue && !queue.length;
       const due = queue && readyIn(queue, i.what as string);
-      const crafting = due === undefined ? undefined : `${i.what} is in your crafting queue, done in about ${due} s; crafting goes on while you walk and work, so do other work meanwhile`;
       const byItself = !!queue?.length || i.until === 'research';
       const again = byItself && !!craftWait && craftWait.item === i.what && Date.now() - craftWait.at < 30_000;
       const forCraft = byItself && !(i.until === 'research' && w.watchesJobs) && !again && (i.max_seconds as number) > CRAFT_WAIT_S;
       const r = await w.wait(p.cond, forDelivery ? Math.min(DELIVERY_WAIT_S, i.max_seconds as number) : forCraft ? CRAFT_WAIT_S : again ? Math.min(CRAFT_WAIT_AGAIN_S, i.max_seconds as number) : i.max_seconds as number, ctx?.signal ?? runningSignal());
+      // Due from now, not from before the wait; the hint of a cut wait already says what to do meanwhile.
+      const crafting = due === undefined ? undefined : `${i.what} is in your crafting queue, done in about ${Math.max(1, Math.ceil(due - r.waited))} s${forCraft ? '' : '; crafting goes on while you walk and work, so do other work meanwhile'}`;
       craftWait = forCraft && !r.held ? { item: i.what as string, at: Date.now() } : undefined;
       let blocked: string | undefined;
       if (r.blocked) {

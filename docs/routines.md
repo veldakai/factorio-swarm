@@ -320,7 +320,7 @@ Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 | A part within reach and on screen | Placed from where the body stands, no step (all of `build_plan`) |
 | Out of reach | The body walks to any place the part can be reached from |
 | A part that fails 2 times | Left out, the others are built, the result names it and why |
-| A walk of up to 30 tiles that does not arrive | The part is left out after that one try, the others are built |
+| A walk that times out | The other parts come first, then it is tried once more while time is left; it is left out and named when that fails too |
 | Time runs out with nothing built | `timeout: nothing was built (NAME at X, Y: why)` with the last thing that stopped it |
 | 10 s with no part placed and no step (1 tile) | The call ends (all of `build_plan`) |
 | `ok` | True only when every part stands, or on a dry run. A stop (chat, takeover) still answers ok with `interrupted` |
@@ -984,7 +984,7 @@ Result: `sent`, what the hub still holds, its free slots, where the pods land an
 |---|---|
 | The platform is travelling, the item is not in the hub | refused with the next step, nothing moved |
 | Moving takes over 35 s, or no pod takes the full drop slots | the call ends and says what is left |
-| The drop slots are full already and stay so for 3 s | refused with nothing clicked; says to call again in about 2 minutes |
+| The drop slots are full already and stay so for 12 s | refused with nothing clicked; says to call again in about 2 minutes |
 | A stop or an alarm in the middle | what is in the drop slots goes down all the same; the answer says how much |
 
 ## repair_area

@@ -16,8 +16,6 @@ const POD_MS = 12_000;
 export const LANDING_SECONDS = 20;
 /** Clicks in a row that move nothing before the call gives up. */
 const MISSES = 3;
-/** A pod leaves about 2 s after the last item went in. */
-const FULL_GRACE_MS = 3000;
 const POD = 'cargo-pod-container', PAD = 'cargo-landing-pad';
 
 export type Stack = { slot: number; name: string; count: number };
@@ -156,7 +154,7 @@ export async function orbitalDrop(h: DropHands, o: DropOptions): Promise<DropRes
     if (!has) refuse(`${item ? `no ${item} in the ${state}` : `no item named; ${state}`}. Next: call again with an item the hub holds`);
 
     // Full drop slots that no pod takes stay so for minutes: said before anything is clicked. A pod about to leave gets a moment.
-    if (b.drop.length >= b.dropSize && !(await until(hub, (x) => x.drop.length < x.dropSize, FULL_GRACE_MS)).held) {
+    if (b.drop.length >= b.dropSize && !(await until(hub, (x) => x.drop.length < x.dropSize, POD_MS)).held) {
       refuse(`nothing went down: the drop slots are full and no cargo pod takes them (clicked nothing); ${state}. Next: do other work and call again in about 2 minutes; when they are still full then, tell a person`);
     }
 
