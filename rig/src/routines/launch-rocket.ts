@@ -203,7 +203,15 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     // A full hub takes no rocket: look into it in remote view, as platform_build does, before anything is loaded.
     if (o.target !== NEW_PLATFORM && here.filter((p) => p.name === o.target).length === 1) {
       const hub = await platformBuild(h, { platform: o.target, dryRun: true, fresh: true });
-      if (hub.interrupted && hub.interrupted !== 'alarm') throw new Cancelled(hub.interrupted);
+      // An alarm or a stop during the look ends this call too: nothing is loaded or clicked while the character is wanted.
+      if (hub.interrupted) {
+        const stop = new Cancelled(hub.interrupted);
+        stop.message = [hub.reason ?? stop.message, hub.next].filter(Boolean).join('. ');
+        throw stop;
+      }
+      // The look leaves the platform view; loading and clicking need the ground, so see that it did.
+      const back = await h.closeMap();
+      if (!back.ok) refuse(`the platform view is still open after the look into the hub (${back.reason}): nothing was loaded. Next: call close_map, then launch_rocket again`);
       if (hub.slots?.free === 0) refuse(hubFull(o.target, hub.slots, hub.stock!));
       if (!hub.slots) res.note = `the hub's free slots could not be read (${hub.reason ?? 'no count'})`;
     }

@@ -45,10 +45,10 @@ test('the next step names what to bring, the pack, the platforms and the power',
 test('the destination list goes by letter, capitals alike', () => assert.deepEqual(listOrder(['zulu', 'i like trains', 'mike', 'Alpha']), ['Alpha', 'i like trains', 'mike', 'zulu']));
 
 /** Hands with a silo that never changes by itself; log holds every act. */
-function hands(o: { open?: () => Opened; bag?: Record<string, number>; platforms?: Platform[]; none?: boolean; hub?: { stock: Record<string, number>; free: number; size: number } } = {}) {
+function hands(o: { open?: () => Opened; bag?: Record<string, number>; platforms?: Platform[]; none?: boolean; hub?: { stock: Record<string, number>; free: number; size: number }; alarm?: boolean; stuck?: boolean } = {}) {
   // What the look into a platform's hub reads, by its Lua.
   const reply = (code: string): unknown => {
-    if (code.includes('physical_position')) return { health: 300, alerts: [], now: 0 };
+    if (code.includes('physical_position')) return { health: 300, alerts: o.alarm ? [{ key: 'hit', d: 0, fresh: true, tick: 0 }] : [], now: 0 };
     if (code.includes('cursor_ghost')) return { surface: 'platform-1', opened: 0, mode: 3, zoom: 1, tick: 1 };
     if (code.includes('q.surface.name')) return { name: 'platform-1' };
     if (code.includes('hub_main')) return o.hub ?? { stock: {}, free: 59, size: 59 };
@@ -65,7 +65,7 @@ function hands(o: { open?: () => Opened; bag?: Record<string, number>; platforms
     view: async () => ({ position: { x: 0, y: 0 }, zoom: 1, density: 1 }), toScreen: () => ({ x: 640, y: 360 }),
     self: async () => ({ inventory: Object.entries(o.bag ?? {}).map(([name, count]) => ({ name, count })) }),
     nearby: async () => (o.none ? [] : [{ name: 'rocket-silo', position: { x: 0.5, y: 0.5 }, reachable: true }]),
-    walkTo: async () => ({ ok: true }), openMap: async () => ({ ok: true }), closeMap: async () => { log.push('closeMap'); return { ok: true }; }, closeGui: async () => { log.push('closeGui'); return { ok: true }; },
+    walkTo: async () => ({ ok: true }), openMap: async () => ({ ok: true }), closeMap: async () => { log.push('closeMap'); return o.stuck && log.includes('hover') ? { ok: false, reason: 'map did not close' } : { ok: true }; }, closeGui: async () => { log.push('closeGui'); return { ok: true }; },
     openEntity: async () => ({ ok: true, opened: (o.open ?? silo)() }), opened: async () => (o.open ?? silo)(),
     insertInto: async (_e: unknown, item: string, count: number) => { log.push(`insert ${count} ${item}`); return { ok: true, moved: count }; },
     click: async () => { log.push('click'); },
@@ -224,4 +224,40 @@ test('a full hub is said before anything is loaded or clicked, also in dry_run; 
   const r = await launchRocket(hands({ platforms: [mike], open, hub: { stock, free: 1, size: 59 } }).h, { at, target: 'mike', dryRun: true });
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.note, undefined);
+});
+
+/** A rocket ready with cargo for mike and more in the bag: everything that would be loaded or clicked is at hand. */
+const toMike = { platforms: [mike], open: () => silo({ stage: 'rocket_ready', cargo: { 'iron-plate': 5 } }), bag: { 'iron-plate': 100 } };
+
+test('an alarm during the look into the hub ends the call: interrupted, nothing inserted or clicked', async () => {
+  const { h, log } = hands({ ...toMike, alarm: true });
+  const r = await launchRocket(h, { at, target: 'mike', cargo: { item: 'iron-plate' } });
+  assert.equal(r.ok, false);
+  assert.equal(r.launched, false);
+  assert.equal(r.interrupted, 'alarm');
+  assert.match(r.reason!, /in danger or your side is attacked.*Next: get safe/);
+  assert.ok(!log.some((l) => /insert|click/.test(l)), log.join());
+});
+
+test('another stop during the look ends the call the same way', async () => {
+  const { h, log } = hands(toMike);
+  h.moveMouse = async () => { throw new Cancelled('chat'); };
+  const r = await launchRocket(h, { at, target: 'mike', cargo: { item: 'iron-plate' } });
+  assert.equal(r.interrupted, 'chat');
+  assert.ok(!log.some((l) => /insert|click/.test(l)), log.join());
+});
+
+test('a platform view that does not close after the look is a refusal that names close_map', async () => {
+  const { h, log } = hands({ ...toMike, stuck: true });
+  const r = await launchRocket(h, { at, target: 'mike', cargo: { item: 'iron-plate' } });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /platform view is still open.*Next: call close_map/);
+  assert.ok(!log.some((l) => /insert|click/.test(l)), log.join());
+});
+
+test('the hub is looked into once per call, also when cargo goes in', async () => {
+  const { h, log } = hands(toMike);
+  await launchRocket(h, { at, target: 'mike', cargo: { item: 'iron-plate' } });
+  assert.ok(log.some((l) => l.startsWith('insert')), log.join());
+  assert.equal(log.filter((l) => l === 'hover').length, 1);
 });
