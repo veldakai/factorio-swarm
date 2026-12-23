@@ -7,9 +7,9 @@ import { Cancelled, cleanup, givenUp, inCleanup, inputStop, type StopReason } fr
 import { MAGAZINES, betterAmmo } from './routines/arm.ts';
 import * as senses from './senses.ts';
 import { describeRing, findSafeWay, KEEP, readBlock, readNames, searchArea, type Way } from './wayfind.ts';
-import { readThreats } from './threats.ts';
+import { knownTo, readThreats, seenSoFar } from './threats.ts';
 import { noteWorms } from './refuge.ts';
-import { planRoute, routeArea, SHORT_TILES } from './safe-route.ts';
+import { covered, KEEP_TILES, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, withKeep, type Danger, type Route } from './safe-route.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
 import { bounds, boxesNear, gapTo, hits, type SolidBox } from './boxes.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
@@ -673,7 +673,7 @@ export class Player {
    * `detours` times before reporting stuck. With `round`, no path or stuck first tries the long way over the
    * known map (see walkRound). Keys are always released on return. A stopped call ends it at once: ok false with
    * interrupted (the reason) and where it came to stand. A call that says neither `detours` nor `round` is a journey:
-   * over SHORT_TILES it keeps off the nests on the map (see travel). Fights and clear_nest say them and steer as before.
+   * it keeps off the nests on the map, a short one off those already known (see travel). Fights and clear_nest say them and steer as before.
    */
   async walkTo(target: Pos, tolerance = 0.5, timeoutMs = 60000, detours?: number, round?: boolean): Promise<Result<{ position: Pos; offTarget?: number; note?: string }>> {
     if (detours === undefined && round === undefined) return this.travel(target, tolerance, timeoutMs);
@@ -685,31 +685,60 @@ export class Player {
    * round it. A way point that cannot be reached leaves the rest to the long way over the known map, which keeps off them
    * too; if that finds none, the plain walk follows. No way round, or none that fits into the caller's time: it walks
    * as usual and says which nest it passes.
+   * An agent's walk (threats.ts useKnown) also keeps off what its team knows, a walk under SHORT_TILES too, without a look at the
+   * map; under own loaded turrets it goes straight. With no way round it does not pass the nest: it stops and says so, unless an order
+   * names the place or the agent asked again.
    */
   private async travel(target: Pos, tolerance: number, timeoutMs: number): Promise<Result<{ position: Pos; offTarget?: number; note?: string }>> {
     const start = Date.now(), from = (await this.view()).position;
     const plain = () => this.steer(target, tolerance, timeoutMs, 4, true);
     const saying = (r: Result<{ position: Pos; offTarget?: number; note?: string }>, words: string) =>
       r.ok ? { ...r, note: [words, r.note].filter(Boolean).join('; ') } : { ...r, reason: `${r.reason}; ${words}` };
-    if (dist(from, target) <= SHORT_TILES || this.stopped()) return plain();
-    let nests: Pos[];
+    if (this.stopped()) return plain();
+    const known = knownTo(this.bridge);
+    if (dist(from, target) <= SHORT_TILES) {
+      const near = known ? [...seenSoFar(this.bridge), ...(await known.dangers().catch(() => []))] : [];
+      if (planRoute(from, target, near, 0).kind === 'straight') return plain();
+    }
+    let nests: Danger[];
     try {
       nests = await this.foes(routeArea(from, target));
     } catch (e) {
       if (e instanceof Cancelled) return plain(); // the walk itself answers a stopped call
       return saying(await plain(), `nests could not be read (${(e as Error).message}): the way may pass them`);
     }
-    const route = planRoute(from, target, nests);
-    if (route.kind === 'straight') return plain();
-    const nest = `${Math.round(route.nest.x)},${Math.round(route.nest.y)}`;
-    const passes = `the way passes a nest at ${nest}`;
-    if (route.kind === 'blocked') return saying(await plain(), passes);
+    const first = planRoute(from, target, nests, known ? 0 : SHORT_TILES);
+    if (first.kind === 'straight') return plain();
+    if (known && covered(from, target, nests, await known.turrets().catch(() => []))) return plain();
+    const spot = `${Math.round(first.nest.x)},${Math.round(first.nest.y)}`;
+    const nest = first.nest.died ? `the place at ${spot} where ${first.nest.died}` : `the nest at ${spot}`;
+    const passes = `the way passes ${first.nest.died ? nest : `a nest at ${spot}`}`;
+    // Without a way that keeps the whole distance: past where somebody died, then nearer to the nests.
+    let route = first as Route, nearer = '';
+    if (route.kind === 'blocked') {
+      const only = nests.filter((n) => !n.died);
+      for (const most of [Infinity, KEEP_TILES]) {
+        const r = planRoute(from, target, only, 0, most);
+        if (r.kind === 'blocked') continue;
+        route = r;
+        nearer = most === KEEP_TILES ? `, which comes as near as ${KEEP_TILES} tiles: no other way was found` : `; it passes ${nest}`;
+        break;
+      }
+    }
+    if (route.kind === 'straight') return saying(await plain(), `${passes}${nearer}`);
+    /** What an agent's walk that will not pass the nest answers. */
+    const refuse = (at: Pos) => ({ ok: false as const, position: at, distance: dist(at, target), reason: `no way round ${nest} was found, and the walk does not pass it: walk_to a place farther to the side first, or clear the nest (clear_nest, dry_run true); if you must go there, the same call again walks past it` });
+    if (route.kind === 'blocked') {
+      const why = known && (await known.allows(target).catch(() => undefined));
+      return known && !why ? refuse(from) : saying(await plain(), why ? `${passes}: no way round, walked all the same because ${why}` : passes);
+    }
     const length = route.points.reduce((s, p, i) => s + dist(i ? route.points[i - 1]! : from, p), 0);
     // The longer way gets the time it needs, up to 110 s (under the agents' 120 s tool deadline), like walkRound.
     const budget = timeoutMs > 50000 ? Math.max(timeoutMs, Math.min(110000, length * 250)) : timeoutMs;
     // A detour that does not fit into the caller's time would fail a walk that works straight.
-    if (length * 130 + DETOUR_MARGIN_MS > budget - (Date.now() - start)) return saying(await plain(), `${passes}: no time to go round`);
-    const words = `went round the nest at ${nest} to keep clear`;
+    // An agent's walk goes round as far as its time reaches.
+    if (!known && length * 130 + DETOUR_MARGIN_MS > budget - (Date.now() - start)) return saying(await plain(), `${passes}: no time to go round`);
+    const words = `went round ${nest} to keep clear${nearer}`;
     let at = from;
     for (const [i, w] of route.points.entries()) {
       const last = i === route.points.length - 1, left = budget - (Date.now() - start);
@@ -729,6 +758,8 @@ export class Player {
       }
       const rest = budget - (Date.now() - start);
       if (round.ok || round.interrupted || rest <= 0) return saying(round, words);
+      const now = (round.position as Pos | undefined) ?? at;
+      if (known && planRoute(now, target, nests, 0, KEEP_TILES).kind !== 'straight' && !(await known.allows(target).catch(() => undefined))) return refuse(now);
       return saying(await this.steer(target, tolerance, rest, 4, true), `found no way round, walked the plain way: ${passes}`);
     }
     return saying(await plain(), words); // not reached: a route has at least one point
@@ -839,8 +870,9 @@ export class Player {
     const key = `${Math.floor(target.x)},${Math.floor(target.y)}`;
     let note: string | undefined, unread = '';
     const blocks = new Map<string, Promise<string>>(), read = readBlock(this.bridge, this.name);
+    const known = knownTo(this.bridge), least = known && !(await known.allows(target).catch(() => undefined)) ? KEEP[0]! : KEEP[1]!; // an agent's walk goes no nearer unasked
     let budget = timeLeft, last = failed, at = failed.position;
-    let walked = 0, round: Pos[] | undefined; // round: the foes the last search kept off
+    let walked = 0, round: Danger[] | undefined; // round: the foes the last search kept off
     const arrived = (end: Pos) => {
       const words = [note, unread, detourNote(walked, failed.position, end, round)].filter(Boolean).join('; ');
       return words ? { note: words } : {};
@@ -863,17 +895,17 @@ export class Player {
           if (e instanceof Cancelled) throw e;
           unread = `nests could not be read (${(e as Error).message}): the way may pass them`;
           return noteWorms(this.bridge, []);
-        }).then((f) => (round = f)));
+        }).then((f) => withKeep(round = f)), least);
         const stop = this.stopped(); // told to stop while the search ran
         if (stop) throw stop;
         if (!way.ok) {
           // Hopeless from here for a while. Only a target of this search's own has a nearest spot worth walking to.
           const own = !way.foes && searchArea(at, target).aim === target && way.near;
           if (way.foes || !way.closed) {
-            const why = way.foes ? 'no way there keeps 25 tiles from the nests and worms, searched' : 'the map showed no way there';
+            const why = way.foes ? `no way there keeps ${least} tiles from the nests and worms, searched` : 'the map showed no way there';
             this.unreachable.set(key, { at: Date.now(), from: at, gap: own ? own.gap : Infinity, points: own ? own.points : [], why });
           }
-          if (way.foes) return { ...last, reason: `${last.reason}; no way there keeps 25 tiles from the nests and worms` };
+          if (way.foes) return { ...last, reason: `${last.reason}; no way there keeps ${least} tiles from the nests and worms` };
           if (!way.closed || !way.ring.length) return last;
           const ring = describeRing(at, way.ring, await readNames(this.bridge, this.name, way.ring));
           return { ...last, reason: `walled in, no path: the ring round you is ${ring}` };
@@ -883,7 +915,7 @@ export class Player {
         return { ...last, reason: `${last.reason}; the map could not be searched: ${(e as Error).message}` };
       }
       if (!way.points.length) return last;
-      if (way.keeps) note = `there was no other way: it passes within 45 tiles of a nest or worm, keeping ${way.keeps}`;
+      if (way.keeps) note = `there was no other way: it passes within ${way.keeps < KEEP[0]! ? KEEP[0] : SPAWNER_TILES} tiles of a nest or worm, keeping ${way.keeps}`;
       const told = [note, unread].filter(Boolean).join('; '), said = told ? { note: told } : {};
       // said: for a failed walk; arrived(): for one that got there, naming a long detour too.
       const length = way.points.reduce((s, p, i) => s + dist(i ? way.points[i - 1] : at, p), 0);
@@ -930,16 +962,17 @@ export class Player {
     return foes.some((f) => dist(f, target) < ATTACK_TILES) ? undefined : memo;
   }
 
-  /** Nests and worms where a search would go: those the map shows on charted ground, and remembered worms. */
-  private async foes({ x0, x1, y0, y1 }: { x0: number; x1: number; y0: number; y1: number }): Promise<Pos[]> {
+  /** Nests and worms where a search would go: those the map shows on charted ground, those the team knows under fog, remembered worms, and the places where one of the team died. */
+  private async foes({ x0, x1, y0, y1 }: { x0: number; x1: number; y0: number; y1: number }): Promise<Danger[]> {
+    const told = (await knownTo(this.bridge)?.dangers().catch(() => [])) ?? [];
     let c = this.foesRead;
     if (!c || Date.now() - c.at >= FOES_MS || c.x0 > x0 || c.x1 < x1 || c.y0 > y0 || c.y1 < y1) {
-      const seen = await readThreats(this.bridge, this.name, { left_top: { x: x0, y: y0 }, right_bottom: { x: x1, y: y1 } });
+      const seen = await readThreats(this.bridge, this.name, { left_top: { x: x0, y: y0 }, right_bottom: { x: x1, y: y1 } }, told.filter((n) => !n.died));
       this.foesRead = c = { at: Date.now(), x0, x1, y0, y1, nests: seen.nests };
     }
-    return [...c.nests, ...noteWorms(this.bridge, [])];
+    return [...c.nests, ...noteWorms(this.bridge, []).map((w) => ({ ...w, worm: true })), ...told.filter((n) => n.died)];
   }
-  private foesRead?: { at: number; x0: number; x1: number; y0: number; y1: number; nests: Pos[] };
+  private foesRead?: { at: number; x0: number; x1: number; y0: number; y1: number; nests: Danger[] };
 
   /** Plans a walkable path to target from the obstacles in view (see planPath). */
   async plan(from: Pos, target: Pos, tolerance: number): Promise<Waypoint[] | null> {

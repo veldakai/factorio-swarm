@@ -1,11 +1,34 @@
 // A long walk keeps clear of the enemy nests and worms the player has seen on its map (player.ts gives them, see
 // threats.ts). planRoute is pure geometry over them. Water and buildings are not planned here: the walk goes round those itself (player.ts).
+import { wormRange } from './routines/clear-nest.ts';
 import type { Pos } from './senses.ts';
 
 /** A walk this short goes straight. */
 export const SHORT_TILES = 60;
-/** Tiles kept from a nest or worm. */
+/** Tiles kept from something whose kind is not told, and the least a way keeps from any nest or worm. */
 export const KEEP_TILES = 45;
+/** Kept from a spawner, and this far beyond a worm's own range: the one distance rule, for places (agent/src/losses-nests.ts) and for ways.
+ *  mira died twice at 54 and 58 tiles from a spawner, on a way that kept 48. */
+export const SPAWNER_TILES = 60;
+export const WORM_MARGIN = 10;
+export const nestReach = (n: Pos & { worm?: boolean; name?: string }): number => (n.worm ? wormRange({ ...n, worm: true }) + WORM_MARGIN : SPAWNER_TILES);
+/** What a way keeps clear of: a nest or worm, or a place where a teammate died (tiles: how far, died: in words). */
+export type Danger = Pos & { worm?: boolean; name?: string; tiles?: number; died?: string };
+const wayKeep = (n: Danger, most: number): number => Math.min(most, n.tiles ?? (n.worm === undefined ? KEEP_TILES : Math.max(KEEP_TILES, nestReach(n))));
+/** The same as a number on each nest, for the search over the known map (wayfind.ts). */
+export const withKeep = (nests: Danger[]): (Danger & { keep: number })[] => nests.map((n) => ({ ...n, keep: wayKeep(n, Infinity) }));
+/** A loaded gun turret of ours covers what is this near: its range. */
+export const TURRET_TILES = 18;
+/** Every part of the straight way that comes too near to a nest lies under loaded turrets of ours. */
+export function covered(from: Pos, to: Pos, nests: Danger[], turrets: Pos[]): boolean {
+  if (!turrets.length) return false;
+  const n = Math.max(1, Math.ceil(dist(from, to) / 4));
+  for (let k = 0; k <= n; k++) {
+    const p = { x: from.x + ((to.x - from.x) * k) / n, y: from.y + ((to.y - from.y) * k) / n };
+    if (nests.some((o) => dist(o, p) < wayKeep(o, Infinity)) && !turrets.some((t) => dist(t, p) <= TURRET_TILES)) return false;
+  }
+  return true;
+}
 /** A way round longer than this many times the straight line is not taken. */
 export const LONGEST = 2.5;
 /** Tiles between way points at most: the 8-way steering strays from a long leg. */
@@ -19,16 +42,16 @@ export type Area = { x0: number; y0: number; x1: number; y1: number };
 
 /** The ground a way of at most LONGEST times the straight line, and the circles round it, can lie in. */
 export function routeArea(from: Pos, to: Pos): Area {
-  const m = Math.ceil(dist(from, to) * Math.sqrt(LONGEST ** 2 - 1) / 2) + KEEP_TILES;
+  const m = Math.ceil(dist(from, to) * Math.sqrt(LONGEST ** 2 - 1) / 2) + SPAWNER_TILES;
   return { x0: Math.min(from.x, to.x) - m, y0: Math.min(from.y, to.y) - m, x1: Math.max(from.x, to.x) + m, y1: Math.max(from.y, to.y) + m };
 }
 
 export type Route =
   | { kind: 'straight' }
   /** points: way points after the start, the last is the target. nest: the one the straight line passed. */
-  | { kind: 'round'; points: Pos[]; nest: Pos }
+  | { kind: 'round'; points: Pos[]; nest: Danger }
   /** No way keeps off within the length allowed. */
-  | { kind: 'blocked'; nest: Pos };
+  | { kind: 'blocked'; nest: Danger };
 
 /** hard: no way goes nearer than this. It is r, or less for a circle that holds the start or the target. */
 type Circle = Pos & { r: number; hard: number };
@@ -40,9 +63,9 @@ const fromSegment = (p: Pos, a: Pos, b: Pos) => {
   return Math.hypot(p.x - a.x - dx * k, p.y - a.y - dy * k);
 };
 
-/** Nests within a few tiles of one another, as one circle that holds the KEEP_TILES of each. */
-function clusters(nests: Pos[], from: Pos, to: Pos): Circle[] {
-  const groups = new Map<string, Pos[]>();
+/** Nests within a few tiles of one another, as one circle that holds what is kept from each. */
+function clusters(nests: Danger[], from: Pos, to: Pos, most: number): Circle[] {
+  const groups = new Map<string, Danger[]>();
   for (const n of nests) {
     const key = `${Math.floor(n.x / CLUSTER_TILES)},${Math.floor(n.y / CLUSTER_TILES)}`;
     const g = groups.get(key);
@@ -50,17 +73,17 @@ function clusters(nests: Pos[], from: Pos, to: Pos): Circle[] {
   }
   return [...groups.values()].map((g) => {
     const c = { x: g.reduce((s, n) => s + n.x, 0) / g.length, y: g.reduce((s, n) => s + n.y, 0) / g.length };
-    const r = KEEP_TILES + Math.max(...g.map((n) => dist(c, n)));
+    const r = Math.max(...g.map((n) => dist(c, n) + wayKeep(n, most)));
     const ends = [dist(c, from), dist(c, to)].filter((d) => d < r);
     return { ...c, r, hard: ends.length ? Math.max(0, Math.min(...ends) - END_SLACK) : r };
   });
 }
 
-/** short: a way up to this long is not looked at; 0 for a way that must keep clear however short it is. */
-export function planRoute(from: Pos, to: Pos, nests: Pos[], short: number = SHORT_TILES): Route {
+/** short: a way up to this long is not looked at; 0 for a way that must keep clear however short it is. most: keep at most this far from anything. */
+export function planRoute(from: Pos, to: Pos, nests: Danger[], short: number = SHORT_TILES, most = Infinity): Route {
   const straight = dist(from, to);
   if (straight <= short || !straight) return { kind: 'straight' };
-  const circles = clusters(nests, from, to);
+  const circles = clusters(nests, from, to, most);
   // A circle that holds an end counts only when the line goes clearly deeper into it than that end is.
   const hit = circles.filter((c) => fromSegment(c, from, to) < c.hard).sort((a, b) => dist(a, from) - dist(b, from))[0];
   if (!hit) return { kind: 'straight' };

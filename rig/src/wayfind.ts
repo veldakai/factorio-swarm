@@ -129,19 +129,25 @@ export function searchArea(from: Pos, target: Pos) {
   return { d0, aim, x0, x1, y0, y1 };
 }
 
-/** findWay keeping 45 tiles from `foes`, 25 when there is no other way; `keeps` is set when it had to be 25. */
-export async function findSafeWay(read: ReadBlock, from: Pos, target: Pos, radius: number, foes: Pos[]): Promise<Way & { keeps?: number }> {
-  const way = await findWay(read, from, target, radius, foes, KEEP[0]);
-  if (way.ok || !way.foes) return way;
-  const close = await findWay(read, from, target, radius, foes, KEEP[1]);
-  return close.ok ? { ...close, keeps: KEEP[1] } : close;
+/** A foe that says how far to keep from it (safe-route.ts withKeep); one that does not is kept KEEP[0] from. */
+export type Foe = Pos & { keep?: number };
+/** findWay keeping from each of `foes` what it asks for (45 tiles when it says nothing), else 45, else `least`; `keeps` is set when it had to be less. */
+export async function findSafeWay(read: ReadBlock, from: Pos, target: Pos, radius: number, foes: Foe[], least = KEEP[1]!): Promise<Way & { keeps?: number }> {
+  let way: Way & { keeps?: number } = await findWay(read, from, target, radius, foes, KEEP[0], true);
+  for (const keep of [...(foes.some((f) => (f.keep ?? 0) > KEEP[0]!) ? [KEEP[0]!] : []), KEEP[1]!]) {
+    if (way.ok || !way.foes || keep < least) return way;
+    way = await findWay(read, from, target, radius, foes, keep);
+    if (way.ok) return { ...way, keeps: keep };
+  }
+  return way;
 }
 
 /**
  * A* from `from` to within `radius` tiles of `target` over the blocks `read` gives. No cell within `keep` tiles
  * of a foe is used, except in a circle that holds the start or the target, where each step costs much more.
+ * keep: `most`, less where a foe asks for less; with `own` what each foe asks for.
  */
-export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: number, foes: Pos[] = [], keep = KEEP[0]): Promise<Way> {
+export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: number, foes: Foe[] = [], most = KEEP[0]!, own = false): Promise<Way> {
   const { d0, aim, x0, x1, y0, y1 } = searchArea(from, target);
   let goalR = d0 > REACH ? 8 : Math.max(radius, 1.5);
   const w = x1 - x0, h = y1 - y0;
@@ -155,6 +161,7 @@ export async function findWay(read: ReadBlock, from: Pos, target: Pos, radius: n
   };
   for (const f of foes) {
     await breathe();
+    const keep = own ? f.keep ?? most : Math.min(most, f.keep ?? most);
     const dt = Math.hypot(f.x - target.x, f.y - target.y), exempt = dt < keep || Math.hypot(f.x - from.x, f.y - from.y) < keep;
     // A stage's aim inside a circle cannot be reached: stop short of it, outside.
     const da = Math.hypot(f.x - aim.x, f.y - aim.y);

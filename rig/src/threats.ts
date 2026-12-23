@@ -4,12 +4,13 @@
 import type { Bridge } from './bridge.ts';
 import { placeKey } from './place.ts';
 import { noteWorms } from './refuge.ts';
+import type { Danger } from './safe-route.ts';
 import { CHARTED, query, type Box, type Pos } from './senses.ts';
 
 export const MAX_NESTS = 600;
 
 export type ThreatRead = {
-  nests: { x: number; y: number; worm: boolean }[];
+  nests: { x: number; y: number; worm: boolean; name?: string }[];
   /** The player's own producing machines, one entry per chunk that has any: their mean position and count. */
   own: { x: number; y: number; n: number }[];
   /** Charted chunks with pollution on them. */
@@ -71,6 +72,18 @@ export function seedNests(b: Bridge, nests: ThreatRead['nests']): void {
   for (const n of nests) memo.set(`${n.x},${n.y}`, n);
 }
 
+/** What the agent's side knows beyond this client's own looks, for the walks of this client (player.ts): the team's nests and the places
+ *  where one of the team died, its loaded turrets, and why a walk past a nest is made all the same (an order, or asked for again). */
+export type Known = { dangers(): Promise<Danger[]>; turrets(): Promise<Pos[]>; allows(to: Pos): Promise<string | undefined> };
+const sources = new WeakMap<object, Known>();
+export const useKnown = (b: object, k: Known): void => { sources.set(b, k); };
+export const knownTo = (b: object): Known | undefined => sources.get(b);
+/** The nests and worms this client has seen, without a look. */
+export const seenSoFar = (b: object): Danger[] => [...(seenNests.get(placeKey(b))?.values() ?? []), ...noteWorms(b, []).map((w) => ({ ...w, worm: true }))];
+
+/** Told by the team and seen by this client to be gone: not taken over again. */
+const goneNests = new WeakMap<object, Set<string>>();
+
 /** Nests known to be destroyed: not told to the sense again, worms among them neither. */
 export function forgetNests(b: Bridge, gone: (n: Pos) => boolean): void {
   const memo = seenNests.get(placeKey(b));
@@ -78,8 +91,8 @@ export function forgetNests(b: Bridge, gone: (n: Pos) => boolean): void {
   for (const w of noteWorms(b, [])) if (gone(w)) noteWorms(b, [], { x1: w.x - 3, y1: w.y - 3, x2: w.x + 3, y2: w.y + 3 });
 }
 
-/** What the map shows of nests and pollution inside `box`. Call it with the map open on that box. */
-export async function readThreats(b: Bridge, player: string, box: Box): Promise<ThreatRead> {
+/** What the map shows of nests and pollution inside `box`. Call it with the map open on that box. told: nests a teammate saw, for the ground under fog. */
+export async function readThreats(b: Bridge, player: string, box: Box, told: Danger[] = []): Promise<ThreatRead> {
   const inBox = (p: Pos) => p.x >= box.left_top.x && p.x < box.right_bottom.x && p.y >= box.left_top.y && p.y < box.right_bottom.y;
   const spot = (p: Pos) => `${p.x},${p.y}`;
   const on = placeKey(b);
@@ -87,7 +100,10 @@ export async function readThreats(b: Bridge, player: string, box: Box): Promise<
   if (!memo) seenNests.set(on, (memo = new Map()));
   // Worms seen on screen are remembered too (refuge.ts).
   const worms = noteWorms(b, []).map((w) => ({ x: w.x, y: w.y, worm: true }));
-  const known = [...new Map([...worms, ...memo.values()].filter(inBox).map((n) => [spot(n), n])).values()];
+  let gone = goneNests.get(on);
+  if (!gone) goneNests.set(on, (gone = new Set()));
+  const team = told.filter((n) => !gone.has(spot(n))).map((n) => ({ x: n.x, y: n.y, worm: !!n.worm, ...(n.name ? { name: n.name } : {}) }));
+  const known = [...new Map([...worms, ...team, ...memo.values()].filter(inBox).map((n) => [spot(n), n])).values()];
   const r = await query(b, THREATS, { player, box, max: MAX_NESTS, known });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
   const nests = list(r.nests) as ThreatRead['nests'];
@@ -95,7 +111,8 @@ export async function readThreats(b: Bridge, player: string, box: Box): Promise<
   const shown = nests.length < MAX_NESTS ? { x1: box.left_top.x, y1: box.left_top.y, x2: box.right_bottom.x, y2: box.right_bottom.y } : undefined;
   noteWorms(b, nests.filter((n) => n.worm), shown);
   if (shown) for (const [key, n] of memo) if (inBox(n)) memo.delete(key); // what is not listed is gone
-  for (const n of nests) memo.set(spot(n), n);
+  if (shown) for (const n of team) if (inBox(n)) gone.add(spot(n));
+  for (const n of nests) { memo.set(spot(n), n); gone.delete(spot(n)); }
   return { nests, own: list(r.own), polluted: list(r.polluted), turrets: list(r.turrets) };
 }
 
