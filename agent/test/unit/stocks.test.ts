@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Board } from '../../src/board.ts';
-import { LOOKS_PER_TRY, armTalk, armer, amongBiters, mergeStocks, share, stockOf, Stocks, towardAttack, ARM_GAP_TICKS, SKIP_MS } from '../../src/stocks.ts';
+import { LOOKS_PER_TRY, armTalk, armer, amongBiters, mergeStocks, share, stockOf, Stocks, towardAttack, ARM_GAP_TICKS, GAVE_TICKS, SKIP_MS } from '../../src/stocks.ts';
 import { takeStock, type ArmHands } from '../../../rig/src/routines/arm.ts';
 import type { Combat } from '../../../rig/src/combat.ts';
 
@@ -344,7 +344,7 @@ test('beside the chest the agent sees the inserter itself: at most a quarter tho
   assert.equal((await a.stocks.sync())[0]!.feeds, true);
   there = false;
   w.st.magazines = 5;
-  w.st.tick += ARM_GAP_TICKS;
+  w.st.tick += GAVE_TICKS; // its quarter is given for that long, then the agent comes again and sees it
   assert.match((await a.arm.duty())!.line, /took 200 /);
   assert.equal((await a.stocks.sync())[0]!.feeds, false);
   // a failed sense leaves what was known
@@ -352,4 +352,36 @@ test('beside the chest the agent sees the inserter itself: at most a quarter tho
   const r = await takeStock(w.hands, { name: 'iron-chest', position: at }, MAG, share, { emptied: true });
   assert.equal(r.taken, 25);
   assert.equal(r.emptied, undefined);
+});
+
+test('a chest an inserter empties gives one quarter in ten minutes, to the whole team, and not once a trip', async () => {
+  const w = world({ count: 400 }), b = board(), a = w.agent('a', b), c = w.agent('b', b);
+  w.see(a.memory, 400);
+  screen(a.memory, [inserterAt(61.5, 0.5, 12)]);
+  assert.match((await a.arm.duty())!.line, /took 100 /);
+  const first = w.st.tick;
+  for (const x of [a, c]) {
+    w.st.magazines = 0;
+    w.st.tick = first + ARM_GAP_TICKS;
+    w.see(x.memory, w.chest(), w.st.tick - 1); // a later look does not make it forget
+    assert.equal((await x.arm.duty())?.ran ?? false, false);
+    assert.equal(w.chest(), 300);
+  }
+  w.st.tick = first + GAVE_TICKS - 1;
+  assert.equal((await c.stocks.sync()).length, 1);
+  assert.equal(c.stocks.nearest(await c.stocks.sync(), [MAG], { x: 0, y: 0 }), undefined);
+  w.st.tick++;
+  assert.ok(c.stocks.nearest(await c.stocks.sync(), [MAG], { x: 0, y: 0 }));
+  // filled up meanwhile: the quarter is of what it would hold, less what was taken
+  const r = await takeStock(w.hands, { name: 'iron-chest', position: at }, MAG, share, { emptied: true, gave: 60 });
+  assert.equal(r.taken, 30);
+});
+
+test('a feeding chest with too little to give does not end the search: the agent looks into the next chest and takes from it', async () => {
+  const w = world({ count: 300, magazines: 0 }), a = w.agent('a'), feeder = { x: 10.5, y: 0.5 };
+  a.memory.remember('at', `iron-chest@${feeder.x},${feeder.y}`, { name: 'iron-chest', type: 'container', position: feeder, contents: [{ name: MAG, count: 3 }] }, { tick: 9900, wall: 0 });
+  screen(a.memory, [inserterAt(11.5, 0.5, 12), { name: 'iron-chest', type: 'container', position: at }]); // the second chest: seen, never looked into
+  assert.deepEqual((await a.stocks.sync()).map((s) => [s.items[MAG], s.feeds]), [[3, true]]);
+  assert.match((await a.arm.duty())!.line, /took 200 firearm-magazine from the iron-chest at 60.5,0.5/);
+  assert.equal(w.chest(), 100);
 });

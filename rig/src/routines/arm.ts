@@ -20,8 +20,8 @@ export type Chest = { name: string; position: Pos };
 /** contents: everything the window showed, less what was taken; absent when the window was never open. */
 export type TakeResult = { ok: boolean; reason?: string; taken: number; /** An inserter takes from the chest; absent when it was not seen. */ emptied?: boolean; contents?: { name: string; count: number }[] };
 export const WALK_MS = 60_000;
-/** What of n may be taken from a chest: all, or a quarter when an inserter empties it, so that what it feeds runs on. */
-export const spare = (n: number, emptied?: boolean) => (emptied ? Math.floor(n / 4) : n);
+/** What of n may be taken from a chest: all, or a quarter when an inserter empties it, so that what it feeds runs on. gave: taken a short while ago, part of the same quarter. */
+export const spare = (n: number, emptied?: boolean, gave = 0) => (emptied ? Math.max(0, Math.floor((n + gave) / 4) - gave) : n);
 
 const SPACE = `local P = game.get_player(A.player)
 local inv = P.get_main_inventory()
@@ -48,8 +48,8 @@ export const armHandsOf = (p: Player): ArmHands => ({
   emptied: async (chest) => (await p.nearby(2.6, { center: chest.position, types: ['inserter'], resources: false })).some((i) => takesFrom(i, chest.position)),
 });
 
-/** howMany: from the number the chest holds to the number to take; a chest an inserter empties gives at most a quarter (spare). o.emptied: what was known of that before. Stops at the deadline with what it has. */
-export async function takeStock(h: ArmHands, chest: Chest, item: string, howMany: (inChest: number) => number, o: { emptied?: boolean; signal?: AbortSignal; deadline?: number; now?: () => number } = {}): Promise<TakeResult> {
+/** howMany: from the number the chest holds to the number to take; a chest an inserter empties gives at most a quarter (spare). o.emptied: what was known of that before; o.gave: taken of the item lately. Stops at the deadline with what it has. */
+export async function takeStock(h: ArmHands, chest: Chest, item: string, howMany: (inChest: number) => number, o: { emptied?: boolean; gave?: number; signal?: AbortSignal; deadline?: number; now?: () => number } = {}): Promise<TakeResult> {
   const now = o.now ?? Date.now;
   const left = () => (o.deadline === undefined ? WALK_MS : o.deadline - now());
   const late = () => o.signal?.aborted || left() <= 0;
@@ -68,7 +68,7 @@ export async function takeStock(h: ArmHands, chest: Chest, item: string, howMany
     const total = stacks.reduce((s, i) => s + i.count, 0);
     if (!total) return done(false, `no ${item} in it`);
     emptied = await h.emptied?.(chest).catch(() => undefined); // not seen: what the caller knew stands
-    const wish = Math.min(howMany(total), spare(total, emptied ?? o.emptied)), want = Math.min(wish, await h.space(item));
+    const wish = Math.min(howMany(total), spare(total, emptied ?? o.emptied, o.gave)), want = Math.min(wish, await h.space(item));
     if (want <= 0) return done(false, wish > 0 ? 'the bag has no room' : 'nothing to take');
     for (const s of stacks) {
       if (taken >= want || late()) break;
