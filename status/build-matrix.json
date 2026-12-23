@@ -375,7 +375,7 @@
           "title": "A fight walks up to the enemy and shoots, it never stands still",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review fight series ae8e54a..main"
+          "note": "fix: unseen-damage rearm throw, idle far foe holds fight open, fight-zoom test assert"
         },
         {
           "id": "loss-details",
@@ -487,7 +487,7 @@
           "title": "Queue research chains, move to front, goal-led research job",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "chains: missing packs, goal parsing, hold per name, queue re-read"
+          "note": "second round: research chain fixes"
         },
         {
           "id": "launch-rocket",
@@ -877,7 +877,7 @@
           "title": "Full test runs of parallel builders queue up instead of slowing each other down",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "reviewing 60d5fa9 test-gate"
+          "note": "bound the test queue: wait limit, slot expiry, empty run fails, signals end the child group"
         }
       ]
     },
