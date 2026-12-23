@@ -51,6 +51,30 @@ test('an URGENT long order is urgent by its first word; a single long line is cu
   assert.match(orderLines(b.read(), Date.now())[1]!, new RegExp(`: z{200}\\.\\.\\.$`));
 }));
 
+test('board_list of 14 long orders: the newest URGENT one is whole', () => withBoard(async (b) => {
+  const body = (n: number) => `job ${n}:\n` + 'x'.repeat(600);
+  await postOrders(b, 'kit', [...Array.from({ length: 13 }, (_, i) => body(i + 1)), 'URGENT\n' + body(14)], false);
+  const seen = (await b.planLines('kit')).join('\n');
+  assert.ok(seen.includes(JSON.stringify('NOW kit: URGENT\n' + body(14))), 'the urgent one whole');
+  assert.ok(seen.includes(JSON.stringify('NOW kit: ' + body(1))), 'then the others as posted');
+  assert.ok(!seen.includes(JSON.stringify('NOW kit: ' + body(13))), 'the cap cuts the last');
+}));
+
+test('the task of a one-line order says nothing of several lines', () => withBoard(async (b) => {
+  await postOrders(b, 'kit', ['move the iron belt'], false);
+  const prompts: string[] = [], ctl = new AbortController();
+  let sleeps = 0;
+  await runCharter({
+    agent: 'kit', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 }, signal: ctl.signal,
+    orders: () => texts(b, 'kit'), stay: { chatWaiting: async () => false, waitMs: 0, say: async () => {} },
+    sleep: async () => { if (++sleeps >= 3) ctl.abort(); },
+    runOne: async (goal) => { prompts.push(goal); if (prompts.length >= 3) ctl.abort(); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', messages: [] } as any; },
+  });
+  const task = prompts.find((p) => /Your task now is this order/.test(p))!;
+  assert.ok(task.includes('move the iron belt'), task);
+  assert.doesNotMatch(task, /work every line/);
+}));
+
 test('a human edit keeps the lines and refuses a longer order with its number of characters', () => withBoard(async (b) => {
   await postOrders(b, 'kit', ['old'], false);
   assert.deepEqual(await b.editPlan(LEAD, 'p1', 'NOW kit: ' + 'y'.repeat(901)), { ok: false, reason: 'the order is 901 characters; the limit is 900; nothing was changed' });
@@ -84,6 +108,7 @@ test('the driver puts the whole order in the task of its agent, and only the nex
   const task = prompts.find((p) => /Your task now is this order/.test(p) && p.includes('Move the iron'))!;
   assert.ok(task.includes(JSON.stringify('p1: NOW kit: ' + JOB)), task);
   assert.equal(task.split('plates must arrive').length, 2, 'once');
+  assert.match(task, /work every line; report done only when each line is done, else say which line is open\./);
   const above = prompts.filter((p) => /FIRST job/.test(p) && !/Your task now/.test(p));
   for (const p of above) assert.ok(!(p.includes('plates must arrive') && p.includes('second detail')), 'one whole order at most');
 }));

@@ -13,6 +13,7 @@ import { REFUGE_TILES } from '../../rig/src/refuge.ts';
 import type { Stock } from './stocks.ts';
 import type { Chest } from './chests.ts';
 import { allPlans, turnPlans } from './board-view.ts';
+import { urgentOrder } from './order-watch.ts';
 
 export type Rect = { x1: number; y1: number; x2: number; y2: number };
 export type Pos = { x: number; y: number };
@@ -1921,8 +1922,9 @@ export class Board {
   /** The plans this agent is shown: not closed and not reported by it, as lines in reading order. */
   async planLines(agent: string): Promise<string[]> {
     const open = await this.openPlans(agent);
-    let used = 0; // the reader's orders whole, the next to do first, while they fit
-    const whole = new Set(open.filter(orderFor(agent)).filter((p) => (used += p.text.length) <= FULL_ORDER_CHARS));
+    let used = 0; // the reader's orders whole while they fit, in the order of work: the urgent ones newest first, then the others
+    const urgent = (p: Plan) => urgentOrder(`${p.id}: ${p.text}`), mine = open.filter(orderFor(agent));
+    const whole = new Set([...mine.filter(urgent).reverse(), ...mine.filter((p) => !urgent(p))].filter((p) => (used += p.text.length) <= FULL_ORDER_CHARS));
     return allPlans(open, agent, orderOf, (p) => planLine(whole.has(p) ? p : { ...p, text: headline(p.text) }));
   }
 
