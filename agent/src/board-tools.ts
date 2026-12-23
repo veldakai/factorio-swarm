@@ -433,7 +433,8 @@ function notesTurrets(reg: ToolRegistry, board: Board, agent: string): ToolRegis
       if (went.length) {
         const tick = (await h.self()).tick;
         // magazines that came out again (a better kind went in) are not added to
-        for (const s of went) facts.set(at(s), { x: s.x, y: s.y, ammo: s.moved, tick, ...(r.came_back ? {} : { filled: true }) });
+        // one note for each turret, also when two spots named the same one
+        for (const s of went) facts.set(at(s), { x: s.x, y: s.y, ammo: s.moved + (facts.get(at(s))?.ammo ?? 0), tick, ...(r.came_back ? {} : { filled: true }) });
       }
     }
     const seen: [string, string][] = [];

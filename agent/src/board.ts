@@ -50,7 +50,7 @@ export type FuelFact = { key: string; name: string; x: number; y: number; fuel: 
 type FuelNote = FuelFact & { by: string };
 /** One gun turret as last looked at: magazines in it, the game tick of the look and when the board got it (ms). */
 export type TurretFact = { x: number; y: number; ammo: number; tick: number; /** ammo is what was just put in, not what a look showed */ filled?: boolean };
-export type TurretNote = TurretFact & { at: number; /** destroyed: kept so that an older look cannot bring it back; no turret to anyone who asks */ dead?: boolean };
+export type TurretNote = TurretFact & { at: number; /** destroyed: kept so that an older look cannot bring it back; no turret to anyone who asks */ dead?: boolean; /** an empty or destroyed one had magazines in an earlier note */ loaded?: boolean };
 const MAX_TURRET_NOTES = 200;
 export const MAX_FUEL_FACTS = 200;
 /** An attack alerts stand for is one place for this far around it, and one agent answers it (the answer is kept ATTACK_TTL_MS). */
@@ -155,7 +155,7 @@ export type Standing = Pos & { alive: boolean; armed?: boolean; foes?: boolean; 
 export type CallAll = 'died' | 'no answer' | 'asked for help' | 'large' | 'second';
 /** The alert an attack is told by later, when the game's own has grown old. */
 type Hit = { type: AlertKind; name: string; tick: number };
-type Attack = Pos & { by: string; at: number; /** the second agent called */ helper?: string; two?: boolean; repair?: boolean; lost?: { b: string; at: number }[]; hitLast?: number; walk?: number; hit?: Hit; hitAt?: number; answeredAt?: number; quiet?: boolean; hurt?: string[]; foes?: number; large?: boolean; all?: CallAll; help?: boolean; /** Called one by one because nobody had answered in time. */ late?: string[]; /** Who has been within ATTACK_TILES since this call began: no word that it is over. */ there?: string[]; /** Last time an enemy was on a screen there, or damage was still listed. */ seenAt?: number; /** After a re-pick: the game tick of the hit before it; alerts up to then are of the earlier wave. */ since?: number; /** by was '' (nobody called) and was picked afterwards. */ later?: boolean; unpicked?: boolean; /** First damage of this wave, and the last time it was still listed. */ hurtAt?: number; /** First damage at this place with no pause of HELD_PAUSE_MS since; a block held there in that time. */ heldFrom?: number; heldBefore?: boolean; stillAt?: number; /** Who refills and repairs once it is over. */ tidy?: string; /** "name@x,y" of what agents remember standing within LONE_TILES. */ stands?: string[]; /** Nobody goes: a lone turret, or nothing there works. */ off?: 'lone' | 'bare'; /** Not the core: the nearest and at most one helper. */ outpost?: boolean; /** A core place that somebody has to defend (see defend). */ core?: boolean; /** A turret block holds it now; it did at some point of this wave (refill after). */ holding?: boolean; wasHeld?: boolean; /** Defenders that died or asked for help: picked again only when nobody else is left. */ gone?: string[]; /** How often a sent-back agent was let in again: a new call. */ again?: number; /** A character was hit there. */ danger?: boolean; /** Something that works is there: not written off again in this wave. */ kept?: boolean };
+type Attack = Pos & { by: string; at: number; /** the second agent called */ helper?: string; two?: boolean; repair?: boolean; lost?: { b: string; at: number; bare?: boolean }[]; hitLast?: number; walk?: number; hit?: Hit; hitAt?: number; answeredAt?: number; quiet?: boolean; hurt?: string[]; foes?: number; large?: boolean; all?: CallAll; help?: boolean; /** Called one by one because nobody had answered in time. */ late?: string[]; /** Who has been within ATTACK_TILES since this call began: no word that it is over. */ there?: string[]; /** Last time an enemy was on a screen there, or damage was still listed. */ seenAt?: number; /** After a re-pick: the game tick of the hit before it; alerts up to then are of the earlier wave. */ since?: number; /** by was '' (nobody called) and was picked afterwards. */ later?: boolean; unpicked?: boolean; /** First damage of this wave, and the last time it was still listed. */ hurtAt?: number; /** First damage at this place with no pause of HELD_PAUSE_MS since; a block held there in that time. */ heldFrom?: number; heldBefore?: boolean; stillAt?: number; /** Who refills and repairs once it is over. */ tidy?: string; /** "name@x,y" of what agents remember standing within LONE_TILES. */ stands?: string[]; /** Nobody goes: a lone turret, or nothing there works. */ off?: 'lone' | 'bare'; /** Not the core: the nearest and at most one helper. */ outpost?: boolean; /** A core place that somebody has to defend (see defend). */ core?: boolean; /** A turret block holds it now; it did at some point of this wave (refill after). */ holding?: boolean; wasHeld?: boolean; /** Defenders that died or asked for help: picked again only when nobody else is left. */ gone?: string[]; /** How often a sent-back agent was let in again: a new call. */ again?: number; /** A character was hit there. */ danger?: boolean; /** Something that works is there: not written off again in this wave. */ kept?: boolean };
 /** What is known of a large attack, from what agents' screens and alerts showed. */
 export type Size = { enemies: number; buildings: number };
 /** by answers; call: this agent is to go; others: there is more than one agent to choose from; id: which attack. */
@@ -219,6 +219,8 @@ const walkMs = (from: Pos, to: Pos) => Math.max(0, near(from, to) - REACH_TILES)
 /** In a fight somewhere else right now. */
 const fightingElsewhere = (w: Pos & { fightingAt?: number }, place: Pos, now: number) => w.fightingAt !== undefined && now - w.fightingAt < ANSWERED_MS && near(w, place) > ATTACK_TILES;
 const turretsLost = (a: Attack) => (a.lost ?? []).filter((l) => /turret@/.test(l.b)).length;
+/** A destroyed gun turret noted empty and never loaded is no sign that the defence breaks. */
+const bareLoss = (l: { b: string; bare?: boolean }) => !!l.bare;
 /** A building that is work to lose: no turret, wall, belt, pipe or pole, and known by name. */
 const isMachine = (name: string) => !INFRA.test(name) && !/turret|wall|gate|^character$|^something$/.test(name);
 const HELP_RE = /\b(help|backup)\b/i;
@@ -615,9 +617,9 @@ export class Board {
       }
       if (place.type === 'entity_destroyed') dead.push(place);
       if (place.type !== 'turret_fire') { const d = this.damaged(s, a, now); a.heldFrom = d.from; a.heldBefore = d.held; }
-      if (place.type === 'entity_destroyed' && place.name === 'gun-turret') this.turretGone(s, place, now);
+      const note = place.type === 'entity_destroyed' && place.name === 'gun-turret' ? this.turretGone(s, place, now) : undefined;
       this.stillOn(s, a);
-      this.hit(a, place);
+      this.hit(a, place, note);
     }
     s.works = keepWorks(s.works ?? {}, [...reported], now);
     for (const p of dead) dropWork(s.works, p);
@@ -643,14 +645,22 @@ export class Board {
     return d;
   }
 
-  /** The note of a destroyed turret no longer counts. A look after the destruction (a rebuilt one) is left. */
-  private turretGone(s: State, at: AttackPlace, now: number) {
+  /** The note of a destroyed turret no longer counts. A look after the destruction (a rebuilt one) is left. Returns what was noted of it; undefined: nothing. */
+  private turretGone(s: State, at: AttackPlace, now: number): 'loaded' | 'bare' | undefined {
     const tick = at.tick ?? 0;
-    for (const [i, t] of (s.turrets ?? []).entries()) if (near(t, at) < 1 && t.tick <= tick) s.turrets![i] = { x: t.x, y: t.y, ammo: 0, tick, at: now, dead: true };
+    let noted: 'loaded' | 'bare' | undefined;
+    for (const [i, t] of (s.turrets ?? []).entries()) {
+      if (near(t, at) >= 1) continue;
+      if (!t.dead && t.tick > tick) continue;
+      const had = !!t.loaded || t.ammo > 0;
+      noted = had || noted === 'loaded' ? 'loaded' : 'bare';
+      if (t.tick <= tick) s.turrets![i] = { x: t.x, y: t.y, ammo: 0, tick, at: now, dead: true, ...(had ? { loaded: had } : {}) };
+    }
+    return noted;
   }
 
   /** What one alert says of its attack. */
-  private hit(a: Attack, place: AttackPlace & { type: AlertKind }) {
+  private hit(a: Attack, place: AttackPlace & { type: AlertKind }, note?: 'loaded' | 'bare') {
     const now = this.now(), kind = place.type;
     if (place.name === 'character') a.danger = true;
     if (kind === 'turret_fire') { a.seenAt = now; return; } // turrets at work call nobody else
@@ -670,7 +680,10 @@ export class Board {
     const building = `${place.name ?? 'something'}@${Math.round(place.x)},${Math.round(place.y)}`;
     if (place.name !== 'character' && !a.hurt?.includes(building)) a.hurt = [...(a.hurt ?? []), building].slice(-50);
     a.hitLast = now; a.hurtAt ??= now;
-    if (kind === 'entity_destroyed' && place.name !== 'character' && !a.lost?.some((l) => l.b === building)) a.lost = [...(a.lost ?? []), { b: building, at: now }].slice(-50);
+    if (kind !== 'entity_destroyed' || place.name === 'character') return;
+    const was = a.lost?.find((l) => l.b === building);
+    if (!was) a.lost = [...(a.lost ?? []), { b: building, at: now, ...(note === 'bare' ? { bare: true } : {}) }].slice(-50);
+    else if (note === 'loaded') delete was.bare; // an empty one went there first, then a loaded one
   }
 
   /**
@@ -853,7 +866,7 @@ export class Board {
 
   /** A loaded turret block holds the place, by what agents looked at or loaded themselves (see HELD_TURRETS). */
   private blockHolds(s: State, a: Attack): boolean {
-    if (a.all || a.help || turretsLost(a) || (a.lost ?? []).some((l) => isMachine(l.b.split('@')[0]!))) return false;
+    if (a.all || a.help || turretsLost({ ...a, lost: a.lost?.filter((l) => !bareLoss(l)) }) || (a.lost ?? []).some((l) => isMachine(l.b.split('@')[0]!))) return false;
     if (a.hurtAt !== undefined && Math.max(a.hitLast ?? 0, a.stillAt ?? 0) - (a.heldFrom ?? a.hurtAt) >= HELD_ENDS_MS) return false;
     const now = this.now(), tick = a.hit?.tick;
     const full = (s.turrets ?? []).filter((t) => t.ammo >= HELD_AMMO && now - t.at <= HELD_FRESH_MS && (tick === undefined || tick - t.tick <= HELD_FRESH_MS * 0.06)
@@ -991,6 +1004,7 @@ export class Board {
     const turretsFallen = fallen.filter((b) => /turret@/.test(b)).length;
     // the base breaking is counted over every place under attack, not this one alone
     const everywhere = !fallen.length ? [] : [...new Set((s.attacks ?? []).filter((b) => b.off !== 'bare').flatMap((b) => (b.lost ?? []).filter((l) => now - l.at <= LOST_MS).map((l) => l.b)))];
+    const bareSpots = new Set((s.attacks ?? []).flatMap((b) => (b.lost ?? []).filter(bareLoss).map((l) => l.b)));
     // a lone belt, pipe or pole here does not make this place part of a breaking elsewhere
     if (!fallen.some((b) => !INFRA.test(b.split('@')[0]!))) everywhere.length = 0;
     const place = this.worth(s, a), wanted = this.wanted(s, a), danger = !!a.danger || !!a.all;
@@ -1013,7 +1027,7 @@ export class Board {
       if (d) d.held = a.heldBefore = true;
     }
     else if (a.holding) { delete a.holding; a.hitAt = now; a.later = true; } // the usual rule, its time from now
-    if (foes > UPTO_TWO || everywhere.filter((b) => /turret@/.test(b)).length >= BREAK_TURRETS || buildings(everywhere) >= BREAK_BUILDINGS) a.large = true;
+    if (foes > UPTO_TWO || everywhere.filter((b) => /turret@/.test(b) && !bareSpots.has(b)).length >= BREAK_TURRETS || buildings(everywhere) >= BREAK_BUILDINGS) a.large = true;
     if (lone || block) { delete a.large; delete a.two; }
     // a place with few turrets and machines in it gets the nearest two at once
     else if (a.large || lostTurrets >= STRONG_LOST || (!strong && (foes > UPTO_ONE || turretsFallen || this.thin(s, a)))) a.two = true;
@@ -1188,7 +1202,8 @@ export class Board {
         // put in on top of what was lately seen there; with no such look only what went in is known
         if (filled && was && this.now() - was.at <= SEEN_MS) fact.ammo += was.ammo;
         if (!was) all.push({ ...fact, at: this.now() });
-        else if (f.tick > was.tick || (filled && f.tick === was.tick && !was.dead)) all[i] = { ...fact, at: this.now() };
+        // run dry is not the same as never loaded
+        else if (f.tick > was.tick || (filled && f.tick === was.tick && !was.dead)) all[i] = { ...fact, at: this.now(), ...(!fact.ammo && !was.dead && (was.ammo > 0 || was.loaded) ? { loaded: true } : {}) };
       }
       s.turrets = all.slice(-MAX_TURRET_NOTES);
       return s.turrets.filter((t) => !t.dead);

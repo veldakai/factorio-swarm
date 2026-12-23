@@ -124,3 +124,11 @@ test('a routine (exact) gets the whole count with an enemy near', async () => {
   const r = await f.p.insertInto({ name: 'gun-turret', position: spots[0] }, 'firearm-magazine', 12, { exact: true });
   assert.deepEqual([r.moved, f.w.got[0]], [12, 12]);
 });
+
+test('a turret asked off its centre is named at its centre, so the board notes it once', async () => {
+  const f = fake(0);
+  f.p.inReach = async (e: any) => ({ ok: true, entity: { ...e, position: { x: e.position.x < 2 ? 0 : 3, y: 0 } } });
+  f.p.dropItems = async (_e: any, _i: string, n: number) => ({ moved: n, why: '' });
+  const r = await f.p.insertInto({ name: 'gun-turret', position: { x: 0.5, y: 0.5 } }, 'firearm-magazine', 5, { exact: true });
+  assert.deepEqual(r.turrets, [{ x: 0, y: 0, moved: 5 }]);
+});

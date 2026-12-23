@@ -123,3 +123,28 @@ test('insert_into with also notes every turret it filled on the board, in one wr
     assert.deepEqual((await real('juno', [])).map((t) => [t.x, t.ammo]), [[0, HELD_AMMO], [2, HELD_AMMO], [4, HELD_AMMO], [8, 7]]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('rule 3: a destroyed turret noted empty and never loaded neither ends the hold nor breaks the base', () => block(12, 200, async (b, _c, hit, tick) => {
+  await b.turretLooks('kit', [{ x: 20, y: 3, ammo: 0, tick: 0 }, { x: 24, y: 3, ammo: 0, tick: 0 }]);
+  await hit();
+  for (const x of [20, 24]) {
+    const v = await b.answerAttack('juno', { x, y: 3, name: 'gun-turret', tick: tick() + 1 }, 'entity_destroyed', at(200));
+    assert.deepEqual([v.by, v.call, v.nobody, v.large], ['', false, 'held', undefined]);
+  }
+}));
+
+test('rule 3: a destroyed turret that was never noted ends the hold', () => block(12, 200, async (b, _c, hit, tick) => {
+  await hit();
+  const v = await b.answerAttack('juno', { x: 20, y: 3, name: 'gun-turret', tick: tick() + 1 }, 'entity_destroyed', at(200));
+  assert.deepEqual([v.by, v.call], ['juno', true]);
+}));
+
+test('rule 3: a turret of the block that runs dry and is then destroyed ends the hold at once', () => block(12, 200, async (b, clock, hit, tick) => {
+  await hit();
+  clock.t += 1000;
+  await b.turretLooks('kit', [{ x: 2, y: 3, ammo: 0, tick: tick() }]);
+  await b.turretLooks('kit', [{ x: 2, y: 3, ammo: 0, tick: tick() + 1 }]); // seen dry twice: still a turret that had been loaded
+  assert.equal((await hit()).nobody, 'held');
+  const v = await b.answerAttack('juno', { x: 2, y: 3, name: 'gun-turret', tick: tick() + 2 }, 'entity_destroyed', at(200));
+  assert.deepEqual([v.by, v.call], ['juno', true]);
+}));

@@ -1718,7 +1718,7 @@ export class Player {
    * the hand and Ctrl+left-clicks the entity (fuel goes to fuel, ingredients to input, anything into a chest), stack by stack.
    * Verified by the player's item total (inventory + hand).
    */
-  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Turrets only: further ones of the same kind, loaded in the same call. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
+  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Turrets only: further ones of the same kind, loaded in the same call. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }>> {
     let before: number | undefined;
     try {
       before = await this.have(item);
@@ -1730,7 +1730,11 @@ export class Player {
       }
       if (/turret$/.test(e.name) && count !== undefined) return await this.loadTurrets(e.name, [e.position, ...(opts.also ?? [])], item, count, !!opts.exact);
       if (opts.also?.length) return { ok: false, reason: 'also is for gun turrets, with a count: call once for each other machine', moved: 0 };
-      return await this.insertItems(e, item, count);
+      const put: Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }> = await this.insertItems(e, item, count);
+      if (e.name !== 'gun-turret' || !put.moved) return put;
+      // as with loadTurrets: the turret's centre is named when it is not the spot asked, so it is noted once
+      const t = (await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 }).catch(() => undefined))?.[0];
+      return t && dist(t.position, e.position) > 0 ? { ...put, turrets: [{ x: t.position.x, y: t.position.y, moved: Number(put.moved) }] } : put;
     } catch (err) {
       if (!(err instanceof Cancelled)) throw err;
       await this.stoppedTransfer();
@@ -1754,7 +1758,9 @@ export class Player {
     const failed = new Set<number>();
     let from: string | undefined, keep = 0, first = '';
     const total = () => got.reduce((s, n) => s + n, 0);
-    const perTurret = () => spots.map((p, i) => ({ x: p.x, y: p.y, moved: got[i] }));
+    const centres: Pos[] = [...spots]; // each turret's own centre, once found: a spot asked may be anywhere on it
+    const offCentre = () => centres.some((c, i) => dist(c, spots[i]) > 0);
+    const perTurret = () => centres.map((p, i) => ({ x: p.x, y: p.y, moved: got[i] }));
     const at = (p: Pos) => `the ${name} at ${p.x}, ${p.y}`;
     const before = await this.have(item);
     const cameBack = () => (Object.keys(back).length ? { came_back: back } : {});
@@ -1809,6 +1815,7 @@ export class Player {
             notes.add(`${at(position)}: ${r.reason}`);
             continue;
           }
+          centres[i] = r.entity.position;
           let old: { name: string; count: number } | undefined;
           if (kinds[i] === undefined) {
             const d = name === 'gun-turret' && MAGAZINES.includes(item) ? await this.kindFor(r.entity, item, looked.has(i), back) : { kind: item };
@@ -1905,7 +1912,7 @@ export class Player {
     return {
       ...cameBack(),
       ok: true, moved, requested: count * spots.length, ...(kept && keep ? { kept: `${kept} ${item} stay in your own gun` } : {}),
-      ...(notes.size ? { why: [...notes].join('; ') } : {}), ...(spots.length > 1 ? { turrets: perTurret() } : {}),
+      ...(notes.size ? { why: [...notes].join('; ') } : {}), ...(spots.length > 1 || offCentre() ? { turrets: perTurret() } : {}),
     };
   }
 
