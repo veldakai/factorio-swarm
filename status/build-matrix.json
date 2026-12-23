@@ -347,7 +347,7 @@
           "title": "Coded duties do not drag an agent across the map, and every trip leaves a trace",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "skew between clients, partial looks, extra look when shortage worsens"
+          "note": "re-review of 30d75e2"
         },
         {
           "id": "research-names",
