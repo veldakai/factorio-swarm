@@ -941,3 +941,8 @@
 {"at":"2026-12-23T03:47:11.301Z","item":"plan-carries","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 5b12cd4"}
 {"at":"2026-12-23T03:47:53.406Z","item":"build-mine","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 939cfe3: complete two-trunk, unpowered and destroyed mines"}
 {"at":"2026-12-23T03:50:01.922Z","item":"test-gate","phase":"blocked","note":"committed on branch test-gate, not landed: land lock busy with other landings past the time limit"}
+{"at":"2026-12-23T03:50:20.824Z","item":"loss-taken","phase":"review","agent":"ts-builder","model":"claude-sonnet-5-6","note":"wrecks and pipe-to-ground facing fixed, landing"}
+{"at":"2026-12-23T03:51:41.367Z","item":"loss-taken","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second round: 19a0d7b"}
+{"at":"2026-12-23T03:51:42.123Z","item":"build-mine","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"build_mine repeat resumes its own plan"}
+{"at":"2026-12-23T03:51:42.318Z","item":"fight-approach","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"finding why mira died walking to a fight"}
+{"at":"2026-12-23T03:51:43.852Z","item":"fight-still","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing dadaea5 + 2ca3490: first shot before zoom, loops, unseen foe"}

@@ -375,7 +375,7 @@
           "title": "A fight walks up to the enemy and shoots, it never stands still",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "first shot before zoom, zoom count on failed read, self defence look when unseen"
+          "note": "reviewing dadaea5 + 2ca3490: first shot before zoom, loops, unseen foe"
         },
         {
           "id": "loss-details",
@@ -466,7 +466,7 @@
           "title": "A loss whose spot is taken is closed, not offered for ever",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "wrecks must not count or change memory; pipe-to-ground direction on rebuild"
+          "note": "second round: 19a0d7b"
         },
         {
           "id": "board-fits",
@@ -474,6 +474,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "landed, awaiting review"
+        },
+        {
+          "id": "fight-approach",
+          "title": "A walk to a fight gets there alive or turns back",
+          "state": "doing",
+          "changed": "2026-12-23",
+          "note": "finding why mira died walking to a fight"
         }
       ]
     },
@@ -1238,7 +1245,7 @@
           "title": "One call builds a mine: drills along belts on a patch, track play, stage s2",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "review of 939cfe3: complete two-trunk, unpowered and destroyed mines"
+          "note": "build_mine repeat resumes its own plan"
         }
       ]
     },
