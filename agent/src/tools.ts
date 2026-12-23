@@ -25,7 +25,7 @@ import { ghostKey } from './unbuildable.ts';
 import { fightTool } from './fight-tool.ts';
 import { fromSafeSide } from './safe-side.ts';
 import { MAGAZINES } from '../../rig/src/routines/arm.ts';
-import { gearUp, gearHandsOf, CRAFT_WAIT_MS } from '../../rig/src/routines/gear-up.ts';
+import { gearUp, gearHandsOf, CRAFT_WAIT_MS, DEAR } from '../../rig/src/routines/gear-up.ts';
 import { queuedNote, readyIn } from '../../rig/src/craft-queue.ts';
 import type { Player as GearPlayer } from '../../rig/src/player.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
@@ -2311,14 +2311,16 @@ const ONLY_LOOKS = /^(look_|open_|close_|glance$|read_opened$|gap_report$|finish
 export const gearUpTool: Tool = changing({
   name: 'gear_up',
   description:
-    'Make and wear the submachine gun and heavy armour once researched, all in one call: it crafts what your bag has material for, puts it on, moves the magazines over, ' +
-    'puts the pistol into the bag and says what you wear and what material is missing. Nothing to do: it changes nothing. It also runs by itself between your steps. Not during a fight.',
-  input_schema: NONE,
-  routine: { name: 'gear_up', version: 1 },
-  deadlineSeconds: () => (2 * CRAFT_WAIT_MS) / 1000 + DEADLINE_MARGIN_SECONDS,
-  async run(h, _i, ctx) {
-    const r = await gearUp(gearHandsOf(powerHands(h) as unknown as GearPlayer), { signal: ctx?.signal });
-    return (r.ok ? { ok: true, line: r.line, did: r.did, missing: r.missing } : { ok: false, reason: r.reason!, line: r.line, did: r.did }) as ToolResult;
+    'Make and wear the submachine gun and armour once researched, and fill the armour\'s equipment grid, all in one call: it crafts what your bag has material for, puts it on, moves the magazines over, ' +
+    'puts the pistol and the old armour into the bag, puts equipment from the bag into the grid, and says what you wear, what is missing and where it lies (lies_at). Heavy armour also comes by itself between your steps. Not during a fight.',
+  input_schema: schema({ armour: { type: 'string', enum: ['', ...DEAR], description:
+    'Empty: the best armour you carry, else heavy. modular-armor: make it with 2 energy shields, 7 solar panels and a battery; the usual choice once energy-shield-equipment is researched. power-armor: only when an order says so (its processing units are for rockets).' } }),
+  routine: { name: 'gear_up', version: 2 },
+  deadlineSeconds: () => (3 * CRAFT_WAIT_MS) / 1000 + DEADLINE_MARGIN_SECONDS,
+  async run(h, i, ctx) {
+    const r = await gearUp(gearHandsOf(powerHands(h) as unknown as GearPlayer), { signal: ctx?.signal, ...(i.armour ? { armour: String(i.armour) } : {}) });
+    const rest = { line: r.line, did: r.did, missing: r.missing, ...(r.grid ? { grid: r.grid } : {}) };
+    return (r.ok ? { ok: true, ...rest } : { ok: false, reason: r.reason!, ...rest }) as ToolResult;
   },
 }, ['inventory', 'weapons']);
 

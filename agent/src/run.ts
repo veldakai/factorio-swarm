@@ -48,6 +48,7 @@ import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { gearDuty, withGear } from './gear.ts';
+import { armourDuty, withArmour, type ArmourDuty } from './armour.ts';
 import { armer, armTalk, Stocks, withArm } from './stocks.ts';
 import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
@@ -234,7 +235,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     return r;
   };
   // Arming from the team's stocks (stocks.ts); built below, once the hands are.
-  let armed: ReturnType<typeof armer> | undefined, stocks: Stocks | undefined;
+  let armed: ReturnType<typeof armer> | undefined, stocks: Stocks | undefined, armoured: ArmourDuty | undefined;
   // Each such read also notes what was destroyed: the alerts do not stay for ever.
   let mender: LineMender | undefined; // a broken belt, pipe or pole is mended at once (losses-line.ts); built below, once the hands are
   const makeLosses = () => (!where.aboard && team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses, judge: (book) => mender?.judge(book), supply: (need) => trip('parts for a rebuild', async () => armed?.supply(need)),
@@ -300,6 +301,13 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       interrupt: async () => !!(await ears?.waiting()) || !!(ordersTold && (await orders?.())?.some((t) => !ordersTold!.has(t))) });
     };
     arms(); moves.push(arms);
+  }
+  if (conn.memory && conn.tick) {
+    const { memory, tick } = conn, player = powerHands(hands) as unknown as Player;
+    armoured = armourDuty({ hands: gearHandsOf(player), take: armHandsOf(player), tick, trip,
+      chests: async () => (d.board && a.team ? teamChests(d.board, a.agent, memory, await tick()) : ownChests(memory)),
+      look: (chest) => hands.looks.at(chest, { refresh: true }), safe: (from, to) => stocks?.safe(from, to) ?? true,
+      ...(combat ? { enemies: async () => { const c = await combat(); stocks?.note(c); return c.enemies.some((e) => e.kind !== 'unit-spawner' && e.kind !== 'turret'); } } : {}) });
   }
   // Said before each model step: own magazines and where the stocks are; on a call to an attack, what was fetched for it first.
   const talk = armTalk({
@@ -436,7 +444,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let jamLine: (() => Promise<string | undefined>) | undefined; // beltOffer, made with a charter's duties below
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
-      tools: ((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset()), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
+      tools: ((t) => (where.aboard ? t : armoured?.tools(t) ?? t))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
       ...(hooks ? { afterTool: hooks.afterTool } : {}), ...(hooks?.ordered ? { ordered: hooks.ordered } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
@@ -491,7 +499,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const mended = withRepair(geared2, repairDuty({ hands: repairHandsOf(powerHands(hands) as unknown as Player), tick,
         ...(team_ ? { claim: async (x) => (await team_.claimFuel(a.agent, [repairKey(x)], CLAIM_MS)).length > 0 } : {}) }));
       // belts blocked by foreign items come after fuel, arms, gear and repair
-      return !where.home ? mended : withRepair(mended, beltDuty({ agent: a.agent, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]), tick, ...(team_ ? { board: team_ } : {}) }));
+      return withArmour(!where.home ? mended : withRepair(mended, beltDuty({ agent: a.agent, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]), tick, ...(team_ ? { board: team_ } : {}) })), armoured!); // armour before everything else
       };
       let unjammed = duties();
       moves.push(() => { unjammed = duties(); });

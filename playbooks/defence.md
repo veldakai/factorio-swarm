@@ -13,7 +13,10 @@ An `ATTACK at x, y` line, or a player saying so, comes before your goal.
 - The nearest agent goes: `fight` there, and says so. The other brings magazines or loaded turrets.
 - A large attack: call `fight` at the loaded turrets the line names, not at a place among the enemy. `fight` does not walk into more than about 15 small or 2 medium biters in the open.
 - Carry a gun with 10 or more magazines. Alone against many: stay near your turrets.
-- Once researched, wear the submachine gun and heavy armour: `gear_up` (also after you died).
+- Never go about without armour. Heavy armour (100 copper, 50 steel) comes by itself after a respawn when the team's chests hold the plates; `gear_up` makes it and the submachine gun from your bag.
+- Once energy-shield-equipment is researched: `gear_up` with armour modular-armor. In all 54 advanced circuits, 115 steel, 7 solar panels and 5 batteries; it names what is missing and where it lies. The shields take the first hits and load again by day.
+- power-armor only when an order says so: its 50 processing units are for rockets.
+- Your corpse holds your armour with its grid: fetch it when the place is quiet, it is worn again by itself.
 - Afterwards replace what `fight` says was destroyed, repair (`repair_area` there: it takes repair packs, turrets first), and check that the magazine belt is whole.
 
 ## Why attacks come

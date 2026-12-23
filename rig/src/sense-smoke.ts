@@ -31,6 +31,7 @@ import { readPath } from './routines/clear-belt.ts';
 import { inSight, readScreen } from './routines/clear-nest.ts';
 import { lookOre, ON_BELT } from './routines/coal-feed.ts';
 import { gearHandsOf } from './routines/gear-up.ts';
+import { readGrid } from './routines/armour-grid.ts';
 import { lanesAt } from './routines/smelter.ts';
 import { readDamaged, readRoom } from './routines/repair-area.ts';
 import { readSpace } from './routines/arm.ts';
@@ -159,6 +160,7 @@ export const READS: SenseRead[] = [
   read('routines/coal-feed.ts', 'lookOre', (s) => lookOre(hands<Parameters<typeof lookOre>[0]>(s), s.pos, { ...around(s), cells: new Uint8Array() })),
   read('routines/coal-feed.ts', 'ON_BELT', (s) => lua(s, ON_BELT, { list: [{ name: belt(s)?.name ?? BELT, ...spot(s), direction: belt(s)?.direction ?? 0 }] }), noBelt),
   read('routines/gear-up.ts', 'gearHandsOf', (s) => gearHandsOf(hands(s)).gear()),
+  read('routines/armour-grid.ts', 'readGrid', async (s) => (await readGrid(hands(s))) ?? 'no armour window open', () => 'reads the grid only while the armour window is open'),
   read('routines/repair-area.ts', 'readDamaged', (s) => readDamaged(hands(s), s.box)),
   read('routines/repair-area.ts', 'readRoom', (s) => readRoom(hands(s))),
   read('item-filter.ts', 'readItems', async (s) => {
@@ -223,6 +225,7 @@ export const EXCEPTIONS: Record<string, string> = {
   'recipes.ts:setRecipeOnScreen': 'sends input; its read is INFO',
   'recipes.ts:setRecipeByTable': 'sends input; its read is INFO',
   'shore.ts:withStands': 'runs inside readShore (the stand check only when there is water near)',
+  'routines/armour-grid.ts:gridHandsOf': 'sends input; its reads are GRID, SLOTS and MAIN_SIZE',
   'routines/assembler-row.ts:buildAssemblers': 'builds; its read is RECIPE',
   'routines/belt-route.ts:lookGround': 'moves the map; its read is GROUND',
   'routines/mine.ts:buildMine': 'builds; its reads are MINE_LOOK and MINE_DRILLS',

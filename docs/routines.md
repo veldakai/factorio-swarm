@@ -1832,24 +1832,59 @@ filler empties those) end after one round of the wait's own filler steps (refuel
 when no step is left that could fix it. The result has `blocked` and `ended_early`. A wait that runs out names the machine's status at the end. A network that stops producing shows on its machines when their status turns `no_power` (the game's delay: with the boiler and engines emptied, an inserter on the network read `no_power` after 21.8 s in two runs, game 2.1.25, background client; that is the time the energy left in the engine and the buffers lasts, not a read delay). Not done: "nothing to
 pick up" for an inserter (it flips between working and waiting for items while the source makes things).
 
-## gear_up: submachine gun and heavy armour
+## gear_up: submachine gun, armour and its equipment grid
 
-Working (live, game 2.1.25, background client: from a pistol to both worn in 26 s; a second call changes nothing). Tool
-`gear_up {}` (`rig/src/routines/gear-up.ts`), for what is researched: it crafts the submachine gun and heavy armour when the
-bag holds the material, puts the gun into the selected weapon slot (no weapon key), fills its ammunition slot, puts the pistol
-into the bag, and answers with one line: what is worn and what material is missing. The game wears a freshly crafted gun or
-armour by itself when a slot is free. All slots are the ones at the bottom left of the screen, clicked with the mouse.
+Working (live, game 2.1.25, background client: from a pistol to submachine gun and heavy armour in 26 s; modular armour with
+2 shields made and its grid filled in 40 s). Tool `gear_up {armour}` (`rig/src/routines/gear-up.ts`), for what is researched: it
+crafts the submachine gun when the bag holds the material, puts it into the selected weapon slot (no weapon key), fills its
+ammunition slot, puts the pistol into the bag, wears the best armour in the bag, and answers with one line: what is worn, what is
+in the grid and what material is missing; `lies_at` says where the team saw it. The game wears a freshly crafted gun or armour by
+itself when a slot is free. All slots are the ones at the bottom left of the screen, clicked with the mouse.
 
-It also runs without the model (`agent/src/gear.ts`; unit tested only): on an upkeep boundary with nothing else to do, at most
-once per 3 game minutes. Its lines are reminders: they leave the low fuel notice in place and wake nobody.
+| `armour` | Makes |
+|---|---|
+| `""` | heavy armour when less is worn |
+| `"modular-armor"` | modular armour and its equipment: the usual choice once `energy-shield-equipment` is researched |
+| `"power-armor"` | power armour and its equipment: only on an order, its processing units are for rockets |
 
-| The duty by itself | Rule |
+The grid (`rig/src/routines/armour-grid.ts`): a right click on the armour slot opens the armour's window, each piece is taken from
+the bag shown there and clicked into its place, and the window is read back. It is read only while it is open. In order:
+
+| Grid | Energy shields | Solar panels | Batteries | Exoskeletons |
+|---|---|---|---|---|
+| Modular armour, 5x5 | 2 | 7 | 1 | |
+| Power armour, 6x8, and better | 4 | 12 | 2 | 1 |
+
+Equipment in the bag goes in whatever `armour` says; only the two names make it. Crafting longer than 45 s ends the call with
+"call gear_up again". Equipment in armour that is taken off stays in that armour. Power armour with its full
+grid from the bag took 5 s; making it and its equipment is unit tested only.
+
+The gun part also runs without the model (`agent/src/gear.ts`; unit tested only): on an upkeep boundary with nothing else to do, at
+most once per 3 game minutes. Its lines are reminders: they leave the low fuel notice in place and wake nobody.
+
+| The gear duty by itself | Rule |
 |---|---|
 | Waits | while a window is open or the hand is full, and for 30 s after a fight or a moving enemy within 20 tiles |
 | Crafts | only with twice the raw material in the bag, so a build keeps its plates; the tool may use all |
 | Stopped | by an attack or a chat message, like a fuel round |
 | After a failure | waits 3, 6, 12, 24, then 30 game minutes; a stop, a craft still running and a missing character do not count |
 | Missing material | said once per run |
+
+## Armour duty: nobody goes about bare
+
+Working (live, 2.1.25: after a respawn, before a trip, at the corpse). `agent/src/armour.ts`, no model call.
+
+| Part | Rule |
+|---|---|
+| When | first at every upkeep boundary, so also right after a respawn; before a tool aimed more than 100 tiles away (not `fight`, `clear_nest` or a look); after `mine` emptied a `character-corpse` |
+| Does | wears the best armour in the bag; puts equipment from the bag into the grid; with less than heavy armour worn makes heavy armour, all of the bag's material if need be |
+| Fetches | the copper and steel it lacks from chests the team saw inside in the last 30 minutes, within 150 tiles, not one that feeds a machine, nor past biters; only when all of it is known to lie somewhere |
+| Waits | while a moving enemy is on the screen, a window is open or the hand is full |
+| After a failed try | 3, 6, 12, then 24 game minutes; not when the material is in the bag |
+| Cannot | the line names what is missing; before a trip it stands in the tool's result as `armour`, and the trip goes on |
+
+A corpse keeps the armour with its grid. Emptied with no armour worn, the game puts that armour on by itself; otherwise the duty
+swaps it for the worse one.
 
 ## craft: hand crafting says why
 
