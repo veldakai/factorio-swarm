@@ -91,6 +91,13 @@ export const LOOK_MS = 60_000;
 /** An agent may take a jam this long after its report for each tile it is away: the nearest free one comes first. */
 export const MS_PER_TILE = 200;
 export const TRIES = 2;
+/** A look from this near that finds no jam at a tried place says it is cleared. */
+export const NEAR_TILES = 30;
+/** A reported jam nobody took for this long goes as a line to an agent that is under an order. */
+export const OFFER_MS = 5 * 60_000;
+const OFFER_KEY = 'belt-offer';
+/** An order about a fight: its agent is not told of jams. */
+const FIGHT = /\b(attack|fight|kill|defen[cd]|nests?|clear_nest|biters?|enem(y|ies)|spawners?)/i;
 
 type TellBoard = Pick<Board, 'claimFuel' | 'message' | 'events'>;
 const blocked = (j: Jam) => `Belt blocked at ${where(j)}:`;
@@ -103,28 +110,76 @@ async function tell(board: TellBoard, agent: string, jams: Jam[], tick: number, 
   await board.message(agent, 'all', `${blocked(jam)} ${jam.foreign.join(', ')} stands there, ${waits} waits; likely from ${sourceText(jam.sources)}.`, tick, true);
 }
 
-/** What the board says of the jobs at a place: how many are spent, when the last one failed, and whether it came back. */
+/** What the board says of the jobs at a place: how many are spent, when the last one failed, whether it is gone now and whether it came back.
+ *  Only an absence of AGAIN_MS starts the count afresh. */
 function history(board: Pick<Board, 'events'>, at: string, now: number) {
-  let tries = 0, failedAt: number | undefined, goneAt: number | undefined;
+  let tries = 0, failedAt: number | undefined, goneAt: number | undefined, came = false;
+  const start = `Belt jam at ${at}: `;
+  const after = (ms: number) => { if (goneAt !== undefined && ms - goneAt >= AGAIN_MS) { tries = 0; came = false; } };
   for (const m of board.events('message')) {
     const text = String(m.text);
-    if (!text.startsWith(`Belt jam at ${at}: `)) continue;
-    if (text.endsWith(' gone.')) { goneAt = m.at; failedAt = undefined; continue; }
-    if (text.includes(' clears it')) {
-      // gone for 20 minutes: what was tried before is another matter
-      if (goneAt !== undefined && m.at - goneAt >= AGAIN_MS) tries = 0;
-      goneAt = undefined;
-      tries++;
-    }
+    if (!text.startsWith(start)) continue;
+    const said = text.slice(start.length);
+    if (said.startsWith('offered ')) continue;
+    if (said === 'gone.') { goneAt ??= m.at; failedAt = undefined; came = true; continue; }
+    after(m.at);
+    goneAt = undefined;
+    if (said === 'back.') continue;
+    if (said.includes(' clears it')) tries++;
     failedAt = m.at;
   }
-  if (goneAt !== undefined && now - goneAt >= AGAIN_MS) tries = 0;
-  return { tries, resting: failedAt !== undefined && now - failedAt < AGAIN_MS, back: goneAt !== undefined && tries > 0 };
+  after(now);
+  return { tries, resting: failedAt !== undefined && now - failedAt < AGAIN_MS, back: came && tries > 0, gone: goneAt !== undefined };
 }
+
+/** Keeps the board true about tried jams: a near look that finds none at the place says it is gone, any look that finds one again says back. */
+async function note(board: TellBoard, agent: string, jams: Jam[], me: { x: number; y: number }, tick: number, now: number): Promise<void> {
+  const places = new Set(board.events('message').flatMap((m) => String(m.text).match(/^Belt jam at (-?[\d.]+, -?[\d.]+): /)?.[1] ?? []));
+  for (const at of places) {
+    const h = history(board, at, now), there = jams.some((j) => where(j) === at), [x, y] = at.split(', ').map(Number);
+    const change = there ? (h.gone ? 'back' : undefined) : !h.gone && h.tries > 0 && Math.hypot(x! - me.x, y! - me.y) <= NEAR_TILES ? 'gone' : undefined;
+    if (change) await board.message(agent, 'all', `Belt jam at ${at}: ${change}.`, tick, true);
+  }
+}
+
+const reportOf = (board: Pick<Board, 'events'>, j: Jam) => board.events('message').filter((m) => String(m.text).startsWith(blocked(j))).at(-1);
+
+/** For an agent under an order that is no fight, which takes no jam job: one line for its next step about a jam nobody else took
+ *  for OFFER_MS, nearer agents first. No turn is taken from the order; a place is offered at most once in SAY_MS. */
+export function beltOffer(o: BeltJobOptions): () => Promise<string | undefined> {
+  const trouble = o.trouble ?? recentTrouble, now = o.now ?? Date.now;
+  let looked = -Infinity;
+  return async () => {
+    if (trouble() || now() - looked < LOOK_MS) return undefined;
+    const orders = await o.board.orders(o.agent);
+    if (!orders.length || orders.some((p) => FIGHT.test(p.text)) || underAttack(await o.hands.combat())) return undefined;
+    looked = now();
+    const me = (await o.hands.self()).position;
+    const far = (j: Jam) => Math.hypot(j.at.x - me.x, j.at.y - me.y);
+    const jams = judge(await o.hands.ends()).sort((a, b) => far(a) - far(b));
+    const tick = await o.tick();
+    await note(o.board, o.agent, jams, me, tick, now());
+    if (!jams.length) return undefined;
+    await tell(o.board, o.agent, jams, tick, now());
+    for (const j of jams) {
+      const report = reportOf(o.board, j), h = history(o.board, where(j), now());
+      if (!report || now() - report.at < OFFER_MS + far(j) * MS_PER_TILE || h.tries >= TRIES || h.resting) continue;
+      const start = `Belt jam at ${where(j)}: offered `;
+      if (o.board.events('message').some((m) => String(m.text).startsWith(start) && now() - m.at < SAY_MS)) continue;
+      if (!(await o.board.claimFuel(o.agent, [OFFER_KEY], LOOK_MS)).length) return undefined;
+      await o.board.message(o.agent, 'all', `${start}to ${o.agent}.`, tick, true);
+      await o.board.claimFuel(o.agent, [OFFER_KEY], 0);
+      return `Belt blocked at ${where(j)} and nobody is free: ${j.foreign.join(', ')} stands there. Your order stays first; when it allows, ${clearCall(j)}.`;
+    }
+    return undefined;
+  };
+}
+
+const clearCall = (j: Jam) => `call clear_belt with from_x ${j.from.x}, from_y ${j.from.y}, to_x ${j.at.x}, to_y ${j.at.y}`;
 
 export function jobText(j: Jam, back: boolean): string {
   const names = j.foreign.join(', '), waits = [...new Set(j.waiting.map((t) => `${t.name} at ${t.x}, ${t.y}`))].join(' and ');
-  const clear = `call clear_belt with from_x ${j.from.x}, from_y ${j.from.y}, to_x ${j.at.x}, to_y ${j.at.y} (the stretch with the wrong items).`;
+  const clear = `${clearCall(j)} (the stretch with the wrong items).`;
   return [
     `Clear a belt jam before your goal. You alone have this job: ${names} stands on the belt from ${j.from.x}, ${j.from.y} to ${where(j)}, and ${waits} waits.${back ? ' It jammed here before.' : ''}`,
     j.sources.length
@@ -158,12 +213,12 @@ export function beltJob(o: BeltJobOptions): () => Promise<JamJob | undefined> {
     const me = (await o.hands.self()).position;
     const far = (j: Jam) => Math.hypot(j.at.x - me.x, j.at.y - me.y);
     const jams = (await look()).sort((a, b) => far(a) - far(b));
-    if (!jams.length) return undefined;
     const tick = await o.tick();
+    await note(o.board, o.agent, jams, me, tick, now());
+    if (!jams.length) return undefined;
     await tell(o.board, o.agent, jams, tick, now());
-    const said = o.board.events('message');
     for (const j of jams) {
-      const report = said.filter((m) => String(m.text).startsWith(blocked(j))).at(-1);
+      const report = reportOf(o.board, j);
       const h = history(o.board, where(j), now());
       if (!report || now() - report.at < far(j) * MS_PER_TILE || h.tries >= TRIES || h.resting) continue;
       if (!(await o.board.claimFuel(o.agent, [JOB_KEY], JOB_MS)).length) return undefined;

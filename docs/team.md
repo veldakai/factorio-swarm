@@ -177,7 +177,7 @@ The team looks for it between model steps, with no model call. It reports it (on
 quiet board line per place in 30 minutes (what stands where, who waits, the likely
 source) and gives one agent's model the job of clearing it (`agent/src/belt-duty.ts`,
 `rig/src/belt-junk.ts`). Coded clearing is switched off (`CLEARS`); the last three rows
-of the first table apply only when it is on. The job is unit tested, not seen live.
+of the first table apply only when it is on. The job and the line to a busy agent are unit tested, not seen live.
 
 | Job (`--stay`, team) | How |
 |---|---|
@@ -185,7 +185,8 @@ of the first table apply only when it is on. The job is unit tested, not seen li
 | Who | The nearest free agent: each may take it 0.2 s per tile of distance after the report. Looked for at most once a minute, between turns |
 | Never above | An attack, a rebuild after one, or an owner's `NOW` order |
 | At most | One jam job in the team at a time |
-| Again | Looked at again after the turn. Still blocked: offered once more after 20 minutes, then it stays a board line. Gone and back within 20 minutes counts the earlier try |
+| Nobody free | A jam reported and untaken for 5 minutes (plus 0.2 s per tile) becomes one line before the next step of an agent under a `NOW` order that is no fight: what stands where and the `clear_belt` call. No turn is taken from the order. Once per place in 30 minutes |
+| Again | Looked at again after the turn. Still blocked: offered once more after 20 minutes, then it stays a board line. A tried jam that a look from within 30 tiles finds cleared is written as gone; back within 20 minutes the earlier tries still count, after 20 minutes it starts afresh |
 
 | What | How |
 |---|---|

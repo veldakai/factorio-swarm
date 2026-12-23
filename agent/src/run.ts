@@ -47,7 +47,7 @@ import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { researchDuty, closeAlarm, packsSeen, SAY_AGAIN_MS, withResearchHold, type Stuck } from './research-duty.ts';
-import { beltDuty, beltHandsOf, beltJob } from './belt-duty.ts';
+import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf } from './upkeep.ts';
@@ -357,6 +357,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     };
     // What the agent works on, in plain words, for the chat answer: the title line of the goal text (never a charter or unit id).
     let title: string | undefined;
+    let jamLine: (() => Promise<string | undefined>) | undefined; // beltOffer, made with a charter's duties below
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
       tools: wired ? wired.tools : toolset(), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
@@ -365,7 +366,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
       ...(ears || wired || attack || armed || research || hooks?.beforeStep ? { beforeStep: async (signal) => {
         const call = await attack?.line(), order = await newOrders(), board = await wired?.beforeStep(), heard = await ears?.poll();
-        return [call, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || heard ? undefined : await research?.job(), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        return [call, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || heard ? undefined : await research?.job(), call ? undefined : await jamLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
@@ -413,7 +414,10 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // belts blocked by foreign items come after fuel, arms, gear and repair
       const unjammed = withRepair(mended, beltDuty({ agent: a.agent, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]), tick: conn.tick, ...(team_ ? { board: team_ } : {}) }));
       // a reported jam is a job for the model (belt-duty.ts); the hands only look
-      const jam = team_ ? beltJob({ agent: a.agent, board: team_, tick: conn.tick, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]) }) : undefined;
+      const jamLook = team_ ? { agent: a.agent, board: team_, tick: conn.tick, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]) } : undefined;
+      const jam = jamLook ? beltJob(jamLook) : undefined;
+      // under an order it is no job: one line before a step
+      jamLine = jamLook ? beltOffer(jamLook) : undefined;
       // the upkeep step runs between model steps and while standing by: a held chat notice goes out there too
       // A fuel round and a stand-by wait are watched for biters like a tool is.
       const upkeep: typeof made = { ...unjammed, supply: (s) => coded(() => unjammed.supply(s)), step: (s) => coded(async () => {

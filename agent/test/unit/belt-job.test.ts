@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { beltJob, AGAIN_MS, LOOK_MS, MS_PER_TILE } from '../../src/belt-duty.ts';
+import { beltJob, beltOffer, AGAIN_MS, LOOK_MS, MS_PER_TILE, OFFER_MS, SAY_MS } from '../../src/belt-duty.ts';
 import { Board } from '../../src/board.ts';
 import type { End } from '../../../rig/src/belt-junk.ts';
 import { Budget } from '../../src/budget.ts';
@@ -14,6 +14,7 @@ import { ScriptedModel, calls, say } from '../../src/model.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
 import { Memory } from '../../../rig/src/memory.ts';
+import { executeRun } from '../../src/run.ts';
 import { fakeHands } from './helpers.ts';
 
 const end = (y: number, source = true): End => ({
@@ -27,7 +28,7 @@ function rig() {
   let at = 1_000_000;
   const board = new Board(dir, { now: () => at });
   const world = { ends: [end(180.5)], attack: false };
-  const agent = (name: string, x = 9.5) => beltJob({
+  const look = (name: string, x: number) => ({
     agent: name, board, now: () => at, trouble: () => world.attack, tick: async () => 1,
     hands: {
       ends: async () => world.ends,
@@ -35,8 +36,10 @@ function rig() {
       combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never,
     },
   });
+  const agent = (name: string, x = 9.5) => beltJob(look(name, x));
+  const offer = (name: string, x = 9.5) => beltOffer(look(name, x));
   const texts = () => board.events('message').map((m) => String(m.text));
-  return { board, world, agent, texts, pass: (ms: number) => { at += ms; }, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { board, world, agent, offer, texts, pass: (ms: number) => { at += ms; }, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
 test('a reported jam is one job with all it needs; the source comes first, without one clear_belt does', async () => {
@@ -150,4 +153,95 @@ test('a stay run takes the jam job as a model turn and looks again after it', as
   });
   assert.match(prompts[0]!, /^Clear a belt jam: THE JOB/);
   assert.equal(done, 1);
+});
+
+/** One agent looking once a minute, doing each job it gets; `each` sets the world before the minute. Returns the minutes of the turns. */
+async function minutes(r: ReturnType<typeof rig>, n: number, each: (minute: number) => void): Promise<number[]> {
+  const turns: number[] = [], a1 = r.agent('a1');
+  for (let minute = 0; minute < n; minute++) {
+    each(minute);
+    const job = await a1();
+    if (job) { turns.push(minute); await job.done(); }
+    r.pass(60_000);
+  }
+  return turns;
+}
+
+test('a jam others cleared after two failed tries starts afresh when it comes back later', async () => {
+  const r = rig(), jam = r.world.ends;
+  const turns = await minutes(r, 120, (m) => { r.world.ends = m >= 30 && m < 90 ? [] : jam; });
+  assert.deepEqual(turns, [0, 20, 90, 110]);
+  assert.ok(r.texts().includes('Belt jam at 9.5, 180.5: gone.'));
+  r.end();
+});
+
+test('a far look does not say a tried jam is gone', async () => {
+  const r = rig();
+  await (await r.agent('a1')())!.done();
+  r.world.ends = [];
+  r.pass(LOOK_MS);
+  await r.agent('a2', 9.5 + 600)();
+  assert.equal(r.texts().some((t) => t.endsWith(' gone.')), false);
+  await r.agent('a2')();
+  assert.ok(r.texts().at(-1)!.endsWith(' gone.'));
+  r.end();
+});
+
+test('3 hours of a jam that returns every 10 minutes, or at once: two turns', async () => {
+  for (const every of [10, 1]) {
+    const r = rig(), jam = r.world.ends;
+    const turns: number[] = [], a1 = r.agent('a1');
+    for (let minute = 0; minute < 180; minute++) {
+      if (minute % every === 0) r.world.ends = jam;
+      const job = await a1();
+      if (job) { turns.push(minute); r.world.ends = []; await job.done(); }
+      r.pass(60_000);
+    }
+    assert.deepEqual(turns, every === 10 ? [0, 10] : [0, 1]);
+    r.end();
+  }
+});
+
+test('nobody free for 5 minutes: one line to an agent whose order is no fight, no job, not to one that fights', async () => {
+  const r = rig();
+  await r.board.addPlan('human:pat', 'NOW a1: defend the north');
+  await r.board.addPlan('human:pat', 'NOW a2: build the wall');
+  const fighter = r.offer('a1'), busy = r.offer('a2');
+  assert.equal(await busy(), undefined, 'reports first');
+  r.pass(OFFER_MS - 1);
+  assert.equal(await busy(), undefined);
+  r.pass(LOOK_MS);
+  assert.equal(await fighter(), undefined);
+  assert.equal(await r.agent('a2')(), undefined, 'the order keeps the turn');
+  assert.match((await busy())!, /^Belt blocked at 9.5, 180.5 and nobody is free: automation-science-pack stands there\. Your order stays first; .*call clear_belt with from_x 9.5, from_y 180.5, to_x 9.5, to_y 180.5\.$/);
+  r.pass(LOOK_MS);
+  assert.equal(await busy(), undefined, 'once');
+  assert.ok(SAY_MS > LOOK_MS);
+  assert.equal(await r.offer('a3')(), undefined, 'a free agent takes jobs, not offers');
+  assert.equal(r.texts().some((t) => t.includes('clears it')), false);
+  r.end();
+});
+
+test('a stay run under an order gets the line before a model step', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'belt-run-'));
+  try {
+    const boardDir = path.join(dir, 'board'), past = new Board(boardDir, { now: () => Date.now() - OFFER_MS - 60_000 });
+    await past.message('a2', 'all', 'Belt blocked at 9.5, 180.5: x', 1, true);
+    await past.addPlan('human:pat', 'NOW: build the wall');
+    fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 2 } }] }));
+    const ctl = new AbortController();
+    const e = end(180.5);
+    const bridge = { raw: async () => ({ ok: true, result: JSON.stringify({ ends: [{ ...e, whole: true }], tick: 1, health: 250, enemies: [], alerts: [] }) }) };
+    const seen: string[] = [];
+    const scripted = new ScriptedModel([say('ok')]);
+    const model = { id: scripted.id, call: async (...a: Parameters<typeof scripted.call>) => { seen.push(JSON.stringify(a[0])); ctl.abort(); return scripted.call(...a); } } as never;
+    let tick = 100;
+    await executeRun({ agent: 'a1', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 2 }, {
+      model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal,
+      board: new Board(boardDir), connect: async () => ({ hands: { ...fakeHands().hands, bridge, name: 'a1' } as never, close: () => {}, memory: new Memory(), tick: async () => (tick += 10) }),
+    });
+    assert.match(seen.join(''), /Belt blocked at 9.5, 180.5 and nobody is free/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
