@@ -1,4 +1,5 @@
 // Live: two boilers, a pipe, two steam engines and a pole in the gap. The way the hands walk in is walked out again.
+import '../../src/live-guard.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { arena, close, connect } from './fixture.ts';
