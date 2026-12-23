@@ -12,7 +12,7 @@ import { Ownership } from '../../src/ownership.ts';
 import { buildPlanTool, defaultTools, validateInput } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
 
-const input = (entities: unknown, more: object = {}) => ({ entities, anchor_x: 10, anchor_y: 10, dry_run: false, partial: false, reason: '', ...more });
+const input = (entities: unknown, more: object = {}) => ({ entities, anchor_x: 10, anchor_y: 10, dry_run: false, partial: false, join: false, reason: '', ...more });
 const belt = { name: 'transport-belt', x: 1.5, y: 1.5, direction: 'east' };
 
 test('the list takes objects; a malformed one is refused by name before the hands do anything', async () => {

@@ -201,6 +201,13 @@ machines without a front (assembling machines, furnaces). An underground belt ne
 after 5 failures in a row and when its time is up (30 s plus 2 s an entry and 4 s a recipe, at most 210 s). Inside another
 agent's claim each entry is judged on its own by the help rules.
 
+The tool (and `buildPlan` with `join: false`; the routines that lay their own joins leave it out) also refuses the whole plan,
+dry run too, when a belt, underground exit or splitter of it would feed a standing belt, underground or splitter, with
+`route_belt`'s wording. `join: true` allows it; `build_ghosts` passes it, the player drew the belts. Allowed without it: the
+standing belt goes on the plan's line (fed from behind, or nothing else feeds it) and the belts before and after carry the same
+item, or one of them is empty and nothing else feeds the standing one, so a gap is repaired as it was. A standing belt that runs
+into the plan is only named, in `fed_by`. Unit tested; not run live.
+
 `warnings` (also in a dry run) names poles that will not join: two poles of the plan, or the plan and the nearest standing pole
 in view, farther apart in a straight line than the wire reaches (7.5 tiles for the small pole, read from the prototype).
 

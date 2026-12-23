@@ -22,7 +22,7 @@ import { RECIPE } from './routines/assembler-row.ts';
 import { beltsStood } from './routines/belt-guard.ts';
 import { MINE_DRILLS, MINE_LOOK } from './routines/mine.ts';
 import { BELT, GROUND, JOINED, standing, UNDER } from './routines/belt-route.ts';
-import { readSite } from './routines/build-plan.ts';
+import { FEEDS, readSite } from './routines/build-plan.ts';
 import { readPath } from './routines/clear-belt.ts';
 import { readScreen } from './routines/clear-nest.ts';
 import { lookOre, ON_BELT } from './routines/coal-feed.ts';
@@ -119,6 +119,7 @@ export const READS: SenseRead[] = [
   read('routines/belt-route.ts', 'GROUND', (s) => lua(s, GROUND, { ...around(s), belt: BELT, under: UNDER, start: { x: Math.floor(s.pos.x), y: Math.floor(s.pos.y) }, ore: true })),
   read('routines/belt-route.ts', 'JOINED', (s) => lua(s, JOINED, { x: spot(s).x, y: spot(s).y }), noBelt),
   read('routines/belt-route.ts', 'standing', (s) => standing(hands<Parameters<typeof standing>[0]>(s), [{ name: BELT, ...spot(s), direction: dirName(belt(s)) }]), noBelt),
+  read('routines/build-plan.ts', 'planFeeds', (s) => lua(s, FEEDS, { tiles: [spot(s)] })),
   read('routines/build-plan.ts', 'readSite', (s) => readSite(hands<Parameters<typeof readSite>[0]>(s), [{
     name: 'assembling-machine-1', position: s.pos, recipe: BELT,
     box: { left_top: { x: s.pos.x - 1.4, y: s.pos.y - 1.4 }, right_bottom: { x: s.pos.x + 1.4, y: s.pos.y + 1.4 } },

@@ -942,7 +942,8 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     'Checks everything first (names, free ground, items in your bag, entries overlapping each other) and starts only when all of it can be built, unless partial is true. ' +
     `Then walks, clears up to ${MAX_CLEAR} trees and rocks, builds, sets recipes and checks each one. What already stands right is skipped and a wrong direction is turned, so call it again with the same list to finish a plan. ` +
     'It never replaces what stands in the way: that is reported. Positions are entity centres in tiles: an entity with an even side sits on a whole number on that axis and one with an odd side on .5 (others are moved and listed in moved), e.g. relative to the anchor: burner drill (10,0) south, inserter (10.5,2.5) north, furnace (11,4). ' +
-    'Returns placed (counts by name), already_there, turned, cleared, failed (each with its reason), missing (items you lack), warnings (poles too far apart to join) and move_by (a nearby shift of the whole plan that fits). A belt entry that would cut a belt machines live on, or join other items into one, is first only told; the same call again builds.',
+    'Returns placed (counts by name), already_there, turned, cleared, failed (each with its reason), missing (items you lack), warnings (poles too far apart to join) and move_by (a nearby shift of the whole plan that fits). A belt entry that would cut a belt machines live on, or join other items into one, is first only told; the same call again builds. ' +
+    'A belt that would feed a standing belt by accident is refused unless join is true; fed_by names standing belts that run into the plan.',
   input_schema: schema({
     entities: loose({
       type: 'array', description: 'What to build, for example {"name": "stone-furnace", "x": 10, "y": 4} or {"name": "transport-belt", "x": 12.5, "y": 4.5, "direction": "south"}.',
@@ -959,6 +960,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     anchor_x: { type: 'number', description: 'Added to every x. 0 when the list has world coordinates.' }, anchor_y: { type: 'number', description: 'Added to every y. 0 when the list has world coordinates.' },
     dry_run: { type: 'boolean', description: 'true: only check and report, build nothing.' },
     partial: { type: 'boolean', description: 'true: build what can be built and report the rest. false: build nothing unless all of it can be.' },
+    join: { type: 'boolean', description: 'true: the plan may feed standing belts.' },
   }),
   routine: { name: BUILD_PLAN.name, version: BUILD_PLAN.version },
   effect: { cells: (i) => planEntries(i).map((e) => {
@@ -979,7 +981,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
       .flatMap((e) => ownTiles(e.name, { x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) }, e.direction ?? 'north').map((q) => ({ ...q, dir: e.direction ?? 'north' as const, ...underEnd(e.underground) })));
     const users = i.dry_run === true ? {} : await tellUsers(h, changes);
     if (users.reason) return { ok: false, reason: users.reason };
-    const r = await buildPlan(planHands(h), { entities: planEntries(i), anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, ...ctx });
+    const r = await buildPlan(planHands(h), { entities: planEntries(i), anchor: { x: i.anchor_x as number, y: i.anchor_y as number }, dryRun: i.dry_run === true, partial: i.partial === true, join: i.join === true, ...ctx });
     if (r.placed.length) {
       try { // like the place tool: the agent knows its own buildings before it has hovered them
         const clock = { tick: (await h.self()).tick, wall: Date.now() };
@@ -996,7 +998,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
       ...(loose ? { inserter_ends: loose } : {}),
       ...(r.rotated.length ? { turned: names(r.rotated) } : {}), ...(some(r.clear) ? { [r.started ? 'cleared' : 'would_clear']: r.clear } : {}),
       ...(list.length ? { failed: list.map((f) => ({ name: f.name, at: pos1(f.position), reason: f.reason })) } : {}), ...(omitted ? { failed_not_listed: omitted } : {}),
-      ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}), ...(r.warnings ? { warnings: r.warnings } : {}), ...(r.side_feeds ? { side_feeds: r.side_feeds } : {}), ...(r.moved ? { moved: r.moved.map((m) => ({ name: m.name, asked: pos1(m.asked), at: pos1(m.at) })) } : {}),
+      ...(some(r.missing) ? { missing: r.missing } : {}), ...(r.left ? { not_built: r.left } : {}), ...(r.shift ? { move_by: r.shift } : {}), ...(r.warnings ? { warnings: r.warnings } : {}), ...(r.side_feeds ? { side_feeds: r.side_feeds } : {}), ...(r.fed_by ? { fed_by: r.fed_by } : {}), ...(r.moved ? { moved: r.moved.map((m) => ({ name: m.name, asked: pos1(m.asked), at: pos1(m.at) })) } : {}),
       ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next ? { next: r.next } : {}), seconds: r.seconds, ...(users.unchecked ? { note: UNTOLD } : {}),
     } as ToolResult;
   },

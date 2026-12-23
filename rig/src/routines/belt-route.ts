@@ -97,6 +97,10 @@ function clash(states: number[], w: number): { state: number } | { dive: string 
   return null;
 }
 
+/** The tile in front of `from` facing d when a belt stands there: the belt on `from` would feed it. build_plan asks the same. */
+export const beltAhead = (ground: Ground, from: Pos, d: Dir): Pos | undefined => { const t = { x: from.x + vec(d).x, y: from.y + vec(d).y }; return cellAt(ground, t) & BELTS ? t : undefined; };
+export const feedsSaid = (tiles: Pos[]): string => `the last belt would feed the standing belt at ${tiles.map((t) => `${t.x},${t.y}`).join(' and ')}: pass join true to join it, or end elsewhere`;
+
 /** The cheapest belt path from one tile to another, both ends included. Pure: the same ground gives the same path. It never uses a tile
  *  twice, never pairs its undergrounds wrongly, and feeds a standing belt only with join. */
 export function routeBelt(from: Pos, to: Pos, ground: Ground, o: RouteOptions = {}): Route | NoRoute {
@@ -112,7 +116,7 @@ export function routeBelt(from: Pos, to: Pos, ground: Ground, o: RouteOptions = 
 function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Banned): Route | NoRoute | { clash: NonNullable<ReturnType<typeof clash>> } {
   const A = tileOf(from), B = tileOf(to), { w, h, cells } = ground;
   /** The standing belt a last belt on B facing d would feed, when that is not asked for or is. */
-  const ahead = (d: Dir): Pos | undefined => { const t = { x: B.x + vec(d).x, y: B.y + vec(d).y }; return cellAt(ground, t) & BELTS ? t : undefined; };
+  const ahead = (d: Dir): Pos | undefined => beltAhead(ground, B, d);
   /** The underground end a last belt on B facing d would run into from the side: that shuts a lane, so no path ends like that. */
   const sideInto = (d: Dir): BeltAt | undefined => ground.unders?.find((u) => Math.floor(u.x) === B.x + vec(d).x && Math.floor(u.y) === B.y + vec(d).y && !!u.end && laneIn(u.end, u.direction, d) !== null);
   const shut = (u: BeltAt): NoRoute => {
@@ -120,7 +124,7 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
     const instead = u.end === 'input' ? `end on the tile behind it, ${t.x - back.x},${t.y - back.y}, with end_direction ${u.direction}` : 'feed a plain belt past it instead';
     return { ok: false, reason: `the last belt would run into the side of the underground at ${t.x},${t.y}, where only one lane enters: ${instead}`, at: t };
   };
-  const feeds = (t: Pos): NoRoute => ({ ok: false, reason: `the last belt would feed the standing belt at ${t.x},${t.y}: pass join true to join it, or end elsewhere`, at: t });
+  const feeds = (t: Pos): NoRoute => ({ ok: false, reason: feedsSaid([t]), at: t });
   if (!o.join && o.endDirection && ahead(o.endDirection)) return feeds(ahead(o.endDirection)!);
   for (const [t, what] of [[A, 'first'], [B, 'last']] as const) {
     const c = cellAt(ground, t);

@@ -7,8 +7,9 @@ import { clickBox, clickable, facingAccepted, DEAD_PREFIX, type ClickBox, type P
 import { viewRect, type Looks } from '../looks.ts';
 import { CHARTED, nearby, obstacles, query, type Box, type Pos } from '../senses.ts';
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
+import { BELTS, beltAhead, feedsSaid, groundOf, mark } from './belt-route.ts';
 import { beltsStood, brokenSaid, mendBelts, type Mend, type Stood } from './belt-guard.ts';
-import { boxAt, canPlace, dirOf, isDir, NOT_CHARTED, opposite, overlaps, protos, sideNotes, snap, type BeltAt, type Dir, type Proto } from '../build.ts';
+import { boxAt, canPlace, centre, dirOf, isDir, NOT_CHARTED, laneIn, opposite, overlaps, protos, sideNotes, snap, tileOf, vec, type BeltAt, type Dir, type Proto } from '../build.ts';
 
 export const BUILD_PLAN = { name: 'build_plan', version: 3 } as const;
 export const MAX_ENTRIES = 60;
@@ -38,6 +39,9 @@ export type PlanOptions = {
   anchor?: Pos;
   /** Only check and report. */
   dryRun?: boolean;
+  /** false: refuse a plan with a belt that would feed a standing belt by accident (see planFeeds); true: allow it. Both name the
+   *  standing belts that run into the plan. Absent (the routines that lay their own joins): not looked at. */
+  join?: boolean;
   /** Build what can be built although some entries cannot. */
   partial?: boolean;
   /** Times one entry is tried before it counts as failed (route_belt, route_pipe). Default 1. */
@@ -64,6 +68,7 @@ export type PlanSummary = Mend & {
   /** Moving the whole plan by this fits (only when places are blocked and nothing of the plan stands yet). */ shift?: Pos;
   /** Entries whose position was moved to the tile grid. */ moved?: { name: string; asked: Pos; at: Pos }[];
   /** Poles of the plan that will not join: farther apart than their wire reaches. */ warnings?: string[];
+  /** Standing belts that run into a tile of the plan: what they carry comes onto it. */ fed_by?: string[];
   /** Belts of the plan (or against its undergrounds) that run into the side of an underground, so one lane is shut. Built as asked. */ side_feeds?: string[];
   started: boolean; seconds: number;
 };
@@ -243,6 +248,93 @@ async function noteBuilt(h: PlanHands, o: PlanOptions, r: PlanResult): Promise<v
   } catch { /* they stand; the note is only a memory */ }
 }
 
+// The belts, underground belts and splitters standing on some tiles: facing, what lies on the lanes, and the tiles that feed them
+// (belt neighbours; for an underground exit its entrance too).
+export const FEEDS = `local P = game.get_player(A.player)
+${CHARTED}local out, seen = {}, {}
+for _, t in ipairs(A.tiles) do
+  for _, e in ipairs(P.surface.find_entities_filtered{type = {'transport-belt', 'underground-belt', 'splitter'}, position = {t.x, t.y}}) do
+    local key = e.position.x .. ',' .. e.position.y
+    if shown(e) and not seen[key] then
+      seen[key] = true
+      local b, tiles, items, from = e.bounding_box, {}, {}, {}
+      for x = math.floor(b.left_top.x + 0.1), math.ceil(b.right_bottom.x - 0.1) - 1 do for y = math.floor(b.left_top.y + 0.1), math.ceil(b.right_bottom.y - 0.1) - 1 do tiles[#tiles + 1] = {x = x, y = y} end end
+      for i = 1, e.get_max_transport_line_index() do for _, c in ipairs(e.get_transport_line(i).get_contents()) do items[#items + 1] = c.name end end
+      for _, n in ipairs(e.belt_neighbours.inputs) do if n.type ~= 'entity-ghost' then from[#from + 1] = {x = math.floor(n.position.x), y = math.floor(n.position.y)} end end
+      local end_ = e.type == 'underground-belt' and e.belt_to_ground_type or nil
+      local pair = end_ == 'output' and e.underground_belt_neighbour
+      if pair then from[#from + 1] = {x = math.floor(pair.position.x), y = math.floor(pair.position.y)} end
+      out[#out + 1] = {type = e.type, direction = e.direction, ['end'] = end_, tiles = tiles, items = items, from = from}
+    end
+  end
+end
+return helpers.table_to_json(out)`;
+
+type Standing_ = { type: string; direction: number; end?: 'input' | 'output'; tiles: Pos[]; items: string[]; from: Pos[] };
+type Part = { name: string; tiles: Pos[]; d: Dir; end?: 'input' | 'output' };
+const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v as T[] : []); // an empty Lua table arrives as {}
+const tileKey = (t: Pos) => `${t.x},${t.y}`;
+const SIDES: Dir[] = ['north', 'east', 'south', 'west'];
+const stepped = (t: Pos, d: Dir, k = 1): Pos => ({ x: t.x + k * vec(d).x, y: t.y + k * vec(d).y });
+/** Whether a part that faces d takes what a belt facing `feed` brings to it. */
+const takes = (type: string, end: 'input' | 'output' | undefined, d: Dir, feed: Dir): boolean =>
+  type === 'splitter' ? feed === d : type === 'underground-belt' ? (end === 'input' && feed === d) || laneIn(end!, d, feed) !== null : feed !== opposite(d);
+
+/**
+ * The standing belts a plan's belts would feed (into: their tiles, those allowed left out) and those that run into the plan (fedBy).
+ * Allowed: the standing belt goes on the plan's line (fed from behind, or nothing else feeds it) and carries the same item as the
+ * standing belts that feed the run, or one of the two is empty and nothing else feeds it: a gap repaired needs no join.
+ */
+export async function planFeeds(h: Pick<Player, 'bridge' | 'name'>, plan: Part[], stands: Set<Part>): Promise<{ into: Pos[]; fedBy: Pos[] }> {
+  if (!plan.length) return { into: [], fedBy: [] };
+  const own = new Set(plan.flatMap((p) => p.tiles.map(tileKey)));
+  const near = new Map(plan.flatMap((p) => p.tiles.flatMap((t) => SIDES.map((d) => stepped(t, d)))).filter((t) => !own.has(tileKey(t))).map((t) => [tileKey(t), t]));
+  const read = list<Standing_>(await query(h.bridge, FEEDS, { player: h.name, tiles: [...near.values()].map(centre) }))
+    .map((s) => ({ ...s, tiles: list<Pos>(s.tiles), items: list<string>(s.items), from: list<Pos>(s.from) }))
+    .filter((s) => !s.tiles.some((t) => own.has(tileKey(t))));
+  const at = new Map(read.flatMap((s) => s.tiles.map((t) => [tileKey(t), s] as const)));
+  const ground = (() => {
+    const all = [...near.values()], x = Math.min(...all.map((t) => t.x)), y = Math.min(...all.map((t) => t.y));
+    const g = groundOf(x, y, Math.max(...all.map((t) => t.x)) - x + 1, Math.max(...all.map((t) => t.y)) - y + 1);
+    for (const s of read) for (const t of s.tiles) mark(g, t, BELTS);
+    return g;
+  })();
+  const fedBy = read.filter((s) => s.end !== 'input' && s.tiles.some((t) => own.has(tileKey(stepped(t, dirOf(s.direction)!)))));
+  const owner = new Map(plan.flatMap((p) => p.tiles.map((t) => [tileKey(t), p] as const)));
+  /** What lies on the standing belts that feed the run of the plan which ends in this part. */
+  const upstream = (last: Part): string[] => {
+    const run = new Set([last]), items: string[] = [];
+    for (const p of run) {
+      for (const t of p.tiles) for (const d of SIDES) { // whatever stands or is planned on a side and faces this tile
+        const q = stepped(t, opposite(d)), mine = owner.get(tileKey(q)), there = at.get(tileKey(q));
+        if (mine && mine !== p && mine.end !== 'input' && mine.d === d && takes('transport-belt', p.end, p.d, d)) run.add(mine);
+        if (there && there.end !== 'input' && dirOf(there.direction) === d) items.push(...there.items);
+      }
+      if (p.end === 'output') for (let k = 1; k <= 11; k++) { // its entrance, the nearest behind
+        const q = owner.get(tileKey(stepped(p.tiles[0]!, p.d, -k)));
+        if (q?.name === p.name && q.end === 'input' && q.d === p.d) { run.add(q); break; }
+      }
+    }
+    return [...new Set(items)];
+  };
+  const into = new Map<string, Pos>();
+  for (const p of plan) {
+    if (stands.has(p)) continue; // it stands: it feeds already
+    for (const t of p.tiles) {
+      const hit = p.end !== 'input' && beltAhead(ground, t, p.d);
+      if (!hit || own.has(tileKey(hit))) continue;
+      const s = at.get(tileKey(hit))!, d = dirOf(s.direction)!;
+      if (!takes(s.type, s.end, d, p.d)) continue;
+      const alone = s.from.every((f) => own.has(tileKey(f)));
+      const goesOn = p.d === d || (alone && s.type === 'transport-belt');
+      const carried = upstream(p), lies = new Set(s.items);
+      const same = carried.length === 1 && lies.size === 1 && lies.has(carried[0]!);
+      if (!(goesOn && (same || ((!carried.length || !lies.size) && alone)))) into.set(tileKey(hit), hit);
+    }
+  }
+  return { into: [...into.values()], fedBy: fedBy.map((s) => s.tiles[0]!) };
+}
+
 export async function buildPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
   const r = await runPlan(h, o);
   await noteBuilt(h, o, r);
@@ -264,11 +356,11 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
   let missing: Record<string, number> = {}, clear: Record<string, number> = {}, shift: Pos | undefined, started = false;
   const summary = (): PlanSummary => ({
     placed, already, rotated, failed: failed.sort((a, b) => a.index - b.index), left: o.entities.length - placed.length - already.length - rotated.length - failed.length,
-    missing, clear, ...(shift ? { shift } : {}), ...(shifted.length ? { moved: shifted } : {}), ...(warnings.length ? { warnings } : {}), started, seconds: Math.round((now() - t0) / 100) / 10, ...mend,
+    missing, clear, ...(shift ? { shift } : {}), ...(shifted.length ? { moved: shifted } : {}), ...(warnings.length ? { warnings } : {}), ...(fedBy.length ? { fed_by: fedBy } : {}), started, seconds: Math.round((now() - t0) / 100) / 10, ...mend,
   });
   const fail = (reason: string): PlanResult => ({ ok: false, reason, ...summary() });
   const signal = o.signal ?? runningSignal();
-  let warnings: string[] = [];
+  let warnings: string[] = [], fedBy: string[] = [];
   let stood: Stood[] | null = null, mine: Pos[] = [], mend: Mend = {};
   const problem = (i: { index: number; name: string; position: Pos }, reason: string) => { if (!failed.some((f) => f.index === i.index)) failed.push({ index: i.index, name: i.name, position: i.position, reason }); };
   const standing = (i: Item, t: There): Standing => ({ index: i.index, name: i.name, position: i.position, direction: dirOf(t.direction) });
@@ -340,6 +432,18 @@ async function runPlan(h: PlanHands, o: PlanOptions): Promise<PlanResult> {
       else todo.push(i);
     }
     const build = todo.filter((i) => !sites.get(i.index)!.there);
+    if (o.join !== undefined) {
+      const stands = new Set<Part>();
+      const parts = items.flatMap((i): Part[] => {
+        if (!['transport-belt', 'underground-belt', 'splitter'].includes(sites.get(i.index)?.type ?? '')) return [];
+        const p: Part = { name: i.name, tiles: tilesUnder(i.box).map(tileOf), d: i.direction ?? 'north', ...(i.underground ? { end: i.underground } : {}) };
+        if (already.some((a) => a.index === i.index)) stands.add(p);
+        return [p];
+      });
+      const f = await planFeeds(h, parts, stands);
+      fedBy = f.fedBy.map((t) => `the standing belt at ${t.x},${t.y} runs into this plan`);
+      if (f.into.length && !o.join) return `not started: ${feedsSaid(f.into)}`;
+    }
     const green = await canPlace(h.bridge, h.name, build.map((i) => ({ name: i.name, position: i.position, direction: i.direction ?? 'north' })));
     const blocked: Item[] = [];
     const trees = new Map<string, Hit>();
