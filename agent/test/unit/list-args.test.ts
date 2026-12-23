@@ -1,0 +1,71 @@
+// Lists of objects in tool arguments: every registry a playing agent gets lets them through, and platform_build takes the playbook's plan.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { defaultTools, validateInput, type Hands, type Schema } from '../../src/tools.ts';
+import { withBoard } from '../../src/board-tools.ts';
+import { withResearchHold } from '../../src/research-duty.ts';
+import { Board } from '../../src/board.ts';
+import { planRows, platformTool } from '../../src/platform-tool.ts';
+
+type P = Schema['properties'][string];
+const sample = (p: P): unknown => p.enum?.[0] ?? (p.type === 'string' ? 'a' : p.type === 'boolean' ? true : p.type === 'array' ? [] : 1);
+const object = (props: Record<string, P>) => Object.fromEntries(Object.entries(props).map(([k, p]) => [k, sample(p)]));
+
+test('every list of objects a tool declares passes validateInput', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'list-args-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const board = new Board(dir);
+  const seen = new Set<string>();
+  for (const reg of [defaultTools(), withResearchHold(defaultTools(), board), withBoard(defaultTools(), board, 'a1').tools]) {
+    for (const { name } of reg.specs()) {
+      const schema = reg.get(name)!.input_schema;
+      for (const [k, p] of Object.entries(schema.properties)) {
+        if (p.type !== 'array' || p.items?.type !== 'object') continue;
+        seen.add(`${name}.${k}`);
+        const input = { ...object(Object.fromEntries(schema.required.map((r) => [r, schema.properties[r]]))), [k]: [object(p.items.properties)] };
+        assert.equal(validateInput(schema, input), null, `${name}.${k}`);
+      }
+    }
+  }
+  assert.ok(seen.has('platform_build.entities') && seen.has('build_plan.entities'), [...seen].join(' '));
+});
+
+/** The rows of the playbook's plan table. */
+const plan = () => fs.readFileSync(new URL('../../../playbooks/rocket-and-platform.md', import.meta.url), 'utf8').split('\n')
+  .filter((l) => /^\| [a-z0-9-]+ \| -?[\d.]+ \|/.test(l)).map((l) => {
+    const [name, x, y, more] = l.split('|').slice(1, -1).map((c) => c.trim());
+    const size = more.match(/^w (\d+), h (\d+)$/);
+    return { name, x: Number(x), y: Number(y), ...(size ? { w: Number(size[1]), h: Number(size[2]) } : /^(north|east|south|west)$/.test(more) ? { direction: more } : more ? { recipe: more } : {}) };
+  });
+const hands = { looks: { changed: () => {} } } as unknown as Hands;
+
+function tool() {
+  const got: unknown[] = [];
+  const t = platformTool(undefined, (async (_h: unknown, o: { entities?: unknown }) => { got.push(o.entities); return { ok: true }; }) as never);
+  return { t, got };
+}
+
+test('the whole plan of the playbook reaches the routine, as objects or as JSON text', async () => {
+  const rows = plan();
+  assert.equal(rows.length, 36);
+  for (const entities of [rows, rows.map((r) => JSON.stringify(r)), JSON.stringify(rows)]) {
+    const { t, got } = tool(), input = { platform: '', entities, dry_run: false };
+    assert.equal(validateInput(t.input_schema, input), null);
+    assert.equal((await t.run(hands, input)).ok, true);
+    assert.deepEqual(got, [rows]);
+  }
+});
+
+test('a wrong row is named with the right form, and the routine is not called', async () => {
+  const good = { name: 'inserter', x: 0, y: 0 };
+  for (const bad of ['crusher', '{"name": "crusher"}', 5, null, [], { x: 1, y: 1 }, { name: 'crusher', x: '1', y: 1 }, { ...good, w: 'wide' }]) {
+    const { t, got } = tool();
+    const r = await t.run(hands, { platform: '', entities: [good, bad], dry_run: false });
+    assert.match(String(!r.ok && r.reason), /^entities row 2 is wrong, nothing was placed: .*\{"name": "crusher", "x": -6, "y": -2\.5\}[^\n]*$/);
+    assert.deepEqual(got, []);
+  }
+  assert.ok('error' in planRows('all of them'));
+});
