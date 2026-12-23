@@ -1071,3 +1071,6 @@
 {"at":"2026-12-23T07:22:24.358Z","item":"held-blocks","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of fix 1fec0aee"}
 {"at":"2026-12-23T07:22:54.191Z","item":"fight-crowd","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"follow-up: recall spam, idle far enemy, refill turrets while behind them"}
 {"at":"2026-12-23T07:24:21.320Z","item":"held-blocks","phase":"fix","agent":"claude","model":"claude-sonnet-5-6","note":"empty new turret ending a block hold; one note per turret at its centre"}
+{"at":"2026-12-23T07:25:21.043Z","item":"ghost-sweep","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of ab1162f..25710a4e ghost sweep"}
+{"at":"2026-12-23T07:29:01.014Z","item":"ghost-sweep","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"fixing six review findings of ab1162f..25710a4e"}
+{"at":"2026-12-23T07:35:36.803Z","item":"held-blocks","phase":"blocked","note":"held-blocks-3 committed, not landed: builder time limit; full npm test not passed"}

@@ -636,9 +636,9 @@
         {
           "id": "held-blocks",
           "title": "A loaded turret block does not call builders from afar",
-          "state": "doing",
+          "state": "blocked",
           "changed": "2026-12-23",
-          "note": "empty new turret ending a block hold; one note per turret at its centre",
+          "note": "held-blocks-3 committed, not landed: builder time limit; full npm test not passed",
           "loadable": true,
           "loadableAt": "ab1162f1af7f136967442645e8c9c88c8b68f13c"
         },
@@ -647,7 +647,7 @@
           "title": "Small gaps that stop a lot are closed first",
           "state": "doing",
           "changed": "2026-12-23",
-          "note": "ghost sweep: find and close small pole/belt gaps"
+          "note": "fixing six review findings of ab1162f..25710a4e"
         }
       ]
     },
