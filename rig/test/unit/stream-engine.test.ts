@@ -294,6 +294,7 @@ test('engine: the overlay of every scene is the same whatever is on air', async 
     await until('built', () => r.m.inputs.has('feed:kit@13'));
     await until('goals', () => r.engine.state().feeds.some((f) => /Mine iron/.test(f.line)));
     const e = r.engine as any;
+    await until('reconciled', () => !!e.obs && e.reconciled === e.obs); // Code is covered until then, whatever its title
     const was = e.onAir, before = JSON.stringify(r.engine.state().overlays);
     assert.deepEqual(Object.keys(JSON.parse(before)), GAMES);
     for (const codeUp of [false, true]) for (const fine of [false, true]) {
