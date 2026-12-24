@@ -1,6 +1,7 @@
 // build_ghosts: builds what a player has planned as ghosts (the see-through blue entities), exactly as drawn. Before construction robots
 // exist this is how one player lays something out and another builds it.
-import { facingName } from '../../rig/src/build.ts';
+import type { Bridge } from '../../rig/src/bridge.ts';
+import { facingName, guardedPlaces } from '../../rig/src/build.ts';
 import { MAX_ENTRIES, type PlanEntry } from '../../rig/src/routines/build-plan.ts';
 import { shownEntry } from './inserter-plan.ts';
 import type { Clock, Memory } from '../../rig/src/memory.ts';
@@ -98,7 +99,15 @@ export function buildGhostsTool(plan: Tool): Tool {
       const named = (g: Ghost) => places.some((p) => tilesTo(p, g) <= NAMED_TILES);
       // a resting ghost that is due for its one try more is not left out
       const leftWhy = (g: Ghost) => { const k = ghostKey(g.name, g), why = book?.left(k, tick); return why && !book!.due(k, tick, named(g)) ? why : undefined; };
-      let leftOut: Ghost[] = [];
+      let leftOut: Ghost[] = [], guarded: Ghost[] = [], guardedSaid = '';
+      const eyes = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } }).p;
+      /** Those outside the areas of living demolishers; the others are not built. */
+      const outside = async (list: Ghost[]): Promise<Ghost[]> => {
+        const why = eyes?.bridge && eyes.name ? await guardedPlaces(eyes.bridge, eyes.name, list.map((g) => ({ name: g.name, position: g }))) : [], n = why.findIndex(Boolean);
+        guarded = list.filter((_, k) => why[k]);
+        if (n >= 0) guardedSaid = `${guarded.length} not built, first the ${list[n]!.name} at ${list[n]!.x}, ${list[n]!.y}: it lies in ${why[n]}`;
+        return list.filter((_, k) => !why[k]);
+      };
       // what lies at a nest is not built (losses-nests.ts); near: built, but only once the place was looked at
       const team = nestTeam(memory), nests = team ? new TeamNests(team.board.dir, team.board.surface).list() : [];
       let off: Off<Ghost>[] = [], near: Ghost[] = [], warned: Off<Ghost>[] = [], offSaid: string | undefined;
@@ -115,8 +124,9 @@ export function buildGhostsTool(plan: Tool): Tool {
         noteOff(memory, tick, list.map(id), off.map((o) => id(o.g)));
         return list.filter(go);
       };
-      const read = async (): Promise<Ghost[]> => { whole = await all(); const here = whole.filter(inArea); leftOut = here.filter(leftWhy); return sort(here.filter((g) => !leftWhy(g))); };
+      const read = async (): Promise<Ghost[]> => { whole = await all(); const here = await outside(whole.filter(inArea)); leftOut = here.filter(leftWhy); return sort(here.filter((g) => !leftWhy(g))); };
       const leftSaid = () => ({ ...(leftOut.length ? { left_unbuilt: leftOut.slice(0, 5).map((g) => `${g.name} at ${g.x}, ${g.y}: ${leftWhy(g)}`) } : {}),
+        ...(guarded.length ? { in_demolisher_area: guardedSaid } : {}),
         ...(off.length ? { left_alone: offSaid ??= offLine(memory, tick, off, i.dry_run === true) } : {}) });
       const all = async (): Promise<Ghost[]> => (await h.nearby(GHOST_RADIUS, { center: area ? { x: (area.x1 + area.x2) / 2, y: (area.y1 + area.y2) / 2 } : { x: i.x as number, y: i.y as number }, types: ['entity-ghost'], resources: false, limit: 3000 }))
         .filter((e) => e.ghost).map((e) => ({ name: e.ghost!, x: e.position.x, y: e.position.y, direction: e.direction, ...(e.underground ? { underground: e.underground } : {}) }));
@@ -126,6 +136,7 @@ export function buildGhostsTool(plan: Tool): Tool {
       await book?.gone((p) => Math.hypot(p.x - c.x, p.y - c.y) <= GHOST_RADIUS - 5, new Set(whole.map((g) => ghostKey(g.name, g)))).catch(() => {});
       const note = async (list: Ghost[]) => rememberGhosts(h.looks.memory, list.length, list[0] ?? { x: 0, y: 0 }, { tick: (await h.self()).tick, wall: Date.now() }, list.map((g) => ghostKey(g.name, g)));
       await note(whole);
+      if (!ghosts.length && guarded.length) return { ok: false, reason: guardedSaid } as ToolResult;
       if (!ghosts.length && off.length) return { ok: false, reason: offSaid ??= offLine(memory, tick, off, i.dry_run === true) } as ToolResult;
       if (!ghosts.length && leftOut.length) return { ok: false, reason: 'only drawn things the team leaves unbuilt for now are there: do not try them or write about them, go on with your goal', ...leftSaid() } as ToolResult;
       if (!ghosts.length) return { ok: false, reason: area ? 'no ghosts in that area: this part stands, or the area is another one' : `no ghosts within ${GHOST_RADIUS} tiles of ${i.x}, ${i.y}: they are built already, or the place is another one` };
@@ -135,7 +146,7 @@ export function buildGhostsTool(plan: Tool): Tool {
       for (const it of (await h.looks.inventory({ refresh: true })).value as { name: string; count: number }[]) bag[it.name] = (bag[it.name] ?? 0) + it.count;
       for (const [n, c] of Object.entries(needs)) if ((bag[n] ?? 0) < c) short[n] = c - (bag[n] ?? 0);
       const shortOf = Object.keys(short).length ? { short_of: short } : {};
-      if (i.dry_run === true) return { ok: true, dry_run: true, ghosts: ghosts.length, needs, ...shortOf } as ToolResult;
+      if (i.dry_run === true) return { ok: true, dry_run: true, ghosts: ghosts.length, needs, ...shortOf, ...(guarded.length ? { in_demolisher_area: guardedSaid } : {}) } as ToolResult;
       const have = { ...bag };
       const from = (await h.self()).position;
       let now = inOrder(ghosts, from).filter((g) => (have[g.name] ?? 0) > 0 && (have[g.name]!--, true)).slice(0, MAX_ENTRIES);

@@ -8,6 +8,7 @@ import type { Looks } from '../looks.ts';
 import { CHARTED, FILTER_ICONS, query, type Box, type Pos } from '../senses.ts';
 import { Cancelled, endWanted, runningSignal, STOP_WORDS, stopReason, type StopReason } from '../cancel.ts';
 import { boxAt, canPlace, overlaps, protos, snap, type Proto } from '../build.ts';
+import { LIVING } from '../demolishers.ts';
 import { setItemFilter, type FilterHands } from '../item-filter.ts';
 import { boxAround, buildParts, showBox, type Built, type RouteHands } from './belt-route.ts';
 import { mismatch, readSite, settleFront, type Item, type Site } from './build-plan.ts';
@@ -51,7 +52,7 @@ export type BaseResult = {
 // liquid and tiles a cliff blocks, things, rocks and trees, the areas of living demolishers (the map draws them); ore by kind; wells with
 // their yield (the hover text); of the own things those named in A.own, or all of them.
 export const LAND = `local P = game.get_player(A.player)
-${CHARTED}local s = P.surface
+${CHARTED}${LIVING}local s = P.surface
 local X, Y, W, H = A.x, A.y, A.w, A.h
 local c, o, ores, idOf, wells, rocks, cliffs, own, want = {}, {}, {}, {}, {}, {}, {}, {}, {}
 local ways = {['transport-belt'] = true, ['underground-belt'] = true, splitter = true, inserter = true, ['pipe-to-ground'] = true}
@@ -108,7 +109,7 @@ end
 for cx = math.floor(X / 32), math.floor((X + W - 1) / 32) do for cy = math.floor(Y / 32), math.floor((Y + H - 1) / 32) do
   if P.force.is_chunk_charted(s, {cx, cy}) then
     local t = s.get_territory_for_chunk{cx, cy}
-    if t and (t.visibility_condition == 'always' or (t.visibility_condition ~= 'never' and #t.get_segmented_units() > 0)) then
+    if t and living(t) then
       for x = cx * 32, cx * 32 + 31 do for y = cy * 32, cy * 32 + 31 do set(x, y, 16) end end
     end
   end

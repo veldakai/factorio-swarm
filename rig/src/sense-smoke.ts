@@ -38,6 +38,7 @@ import { readDamaged, readRoom } from './routines/repair-area.ts';
 import { readSpace } from './routines/arm.ts';
 import { enemyAt } from './routines/turret-ammo.ts';
 import { readLand, readMakes } from './routines/base-layout.ts';
+import { demolisherAreas, readDemolishers } from './demolishers.ts';
 import { readItems } from './item-filter.ts';
 import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
@@ -181,6 +182,8 @@ export const READS: SenseRead[] = [
     if (!r.list.some((i) => i.n === 'iron-plate') || r.unknown.join() !== 'no-such-item') throw new Error('the items by name did not come out');
     return r;
   }),
+  read('demolishers.ts', 'demolisherAreas', async (s) => { await readPlace(s.b, s.player); return demolisherAreas(s.b, s.player, { maxAgeMs: 0 }); }, () => 'asks only where demolishers can live (Vulcanus)'),
+  read('demolishers.ts', 'readDemolishers', (s) => readDemolishers(s.b, s.player)),
   read('routines/base-layout.ts', 'readLand', (s) => readLand(hands<Parameters<typeof readLand>[0]>(s), s.box)),
   read('routines/base-layout.ts', 'readMakes', (s) => readMakes(hands(s), ['iron-gear-wheel', 'no-such-item'])),
   read('routines/arm.ts', 'readSpace', (s) => readSpace(hands(s), 'firearm-magazine')),

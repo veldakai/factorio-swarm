@@ -62,8 +62,10 @@ export type GatherOptions = {
   data?: MiningData;
   /** Aborted (rig/src/cancel.ts): the call ends within a moment as ok with what was gathered so far and interrupted: the reason. Default: the signal of the call it runs in. */
   signal?: AbortSignal;
-  /** Why a source at `to` is left out for a body at `from` (a known nest or worm); undefined: it may be taken. */
+  /** Why a source at `to` is left out for a body at `from` (a known nest or worm, the area of a demolisher); undefined: it may be taken. */
   avoid?: (to: Pos, from: Pos) => string | undefined;
+  /** What is kept off, in words. Default: the nests. */
+  keepsOff?: string;
 };
 /** The nearest source was too far to walk to unasked. */
 export type FarSource = { position: Pos; distance: number; seconds: number };
@@ -199,7 +201,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     if (dist(start, p) <= FAR_TILES) return null;
     const me = (await h.self()).position, d = Math.round(dist(me, p));
     far = { position: { x: Math.round(p.x), y: Math.round(p.y) }, distance: d, seconds: Math.round(d * WALK_SECONDS_PER_TILE) };
-    return `${known ? 'stopped' : 'not started'}: the nearest ${o.resource}${left_out ? ' clear of the nests' : ''} is ${d} tiles away at ${far.position.x}, ${far.position.y}, about ${far.seconds} s of walking. If it is worth that, walk_to there, then call gather again`;
+    return `${known ? 'stopped' : 'not started'}: the nearest ${o.resource}${left_out ? ` clear of ${o.keepsOff ?? 'the nests'}` : ''} is ${d} tiles away at ${far.position.x}, ${far.position.y}, about ${far.seconds} s of walking. If it is worth that, walk_to there, then call gather again`;
   };
 
   /** Whether the main inventory could take one more of each item (the inventory screen shows free slots). */
@@ -396,8 +398,8 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     reason = `could not release the keys: ${e instanceof Error ? e.message : String(e)}`;
   }
   if (loose && reason !== null && used.size === 0 && /^(timeout|gave up looking for more|nothing left to mine in view)$/.test(reason)) reason = noneInView(loose);
-  // Sources near nests were all there was: that is the reason, not an empty screen or map.
-  if (left_out && !far && used.size === 0 && reason !== null && /^(no |patch exhausted|gave up|nothing left|timeout)/.test(reason) && reason !== 'no character') reason = `no ${o.resource} to gather safely near here: ${left_out}. walk_to ${o.resource} farther from the nests and call gather again${pieces ? '' : ', or take_from a chest that holds it'}`;
+  // Sources near nests or demolishers were all there was: that is the reason, not an empty screen or map.
+  if (left_out && !far && used.size === 0 && reason !== null && /^(no |patch exhausted|gave up|nothing left|timeout)/.test(reason) && reason !== 'no character') reason = `no ${o.resource} to gather safely near here: ${left_out}. walk_to ${o.resource} farther from ${o.keepsOff ?? 'the nests'} and call gather again${pieces ? '' : ', or take_from a chest that holds it'}`;
   if (loose && reason === noneInView(loose)) {
     try { const me = await h.self(); if (typeof me.tick === 'number') lastNone.set(o.resource, { tick: me.tick, position: me.position }); } catch { /* no memory of it */ }
   }

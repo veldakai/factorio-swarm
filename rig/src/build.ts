@@ -6,6 +6,7 @@ import type { Player, Result } from './player.ts';
 // Pure functions first, then the senses (every Lua chunk only reads).
 import type { Bridge } from './bridge.ts';
 import { beltsStood, mendBelts, withMend, type Stood } from './routines/belt-guard.ts';
+import { areaWords, AREAS_BUILD_MS, boxInAreas, demolisherAreas } from './demolishers.ts';
 import { query, CHARTED } from './senses.ts';
 import type { Pos, Box } from './senses.ts';
 
@@ -346,11 +347,26 @@ return 'false'`;
 export const upgradeHint = (old: string, item: string): string => `${old} stands there: use upgrade with "${item}" to swap it where it stands`;
 
 /** What the build cursor would show at each place: green (ok) or red, and the names of what the player would see in the way when red.
- *  A place on uncharted land is not asked about at all: uncharted. */
-export async function canPlace(b: Bridge, player: string, list: { name: string; position: Pos; direction: Facing }[]): Promise<{ ok: boolean; blockedBy?: string; uncharted?: boolean }[]> {
+ *  A place on uncharted land is not asked about at all: uncharted. One in the area of a living demolisher is red too, though the game
+ *  would allow it: guarded, in words (a character may stand there). */
+export async function canPlace(b: Bridge, player: string, list: { name: string; position: Pos; direction: Facing }[]): Promise<{ ok: boolean; blockedBy?: string; uncharted?: boolean; guarded?: string }[]> {
   if (!list.length) return [];
   const r: [boolean, string | false, true?][] = await query(b, CAN_PLACE, { player, list: list.map((c) => ({ name: c.name, position: c.position, direction: DIR_NUM[c.direction] })) });
-  return r.map(([ok, why, uncharted]) => (ok ? { ok } : uncharted ? { ok, uncharted } : { ok, blockedBy: why || undefined }));
+  const guarded = await guardedPlaces(b, player, list.map((c) => (c.name === 'character' ? undefined : c)));
+  return r.map(([ok, why, uncharted], i) => (guarded[i] ? { ok: false, blockedBy: guarded[i], guarded: guarded[i] } : ok ? { ok } : uncharted ? { ok, uncharted } : { ok, blockedBy: why || undefined }));
+}
+
+/** For each thing that would lie in the area of a living demolisher, some of it or all: the area in words (demolishers.ts). surface: where the body was just seen. */
+export async function guardedPlaces(b: Bridge, player: string, list: ({ name: string; position: Pos } | undefined)[], surface?: string): Promise<(string | undefined)[]> {
+  const areas = await demolisherAreas(b, player, { surface, maxAgeMs: AREAS_BUILD_MS });
+  if (!areas.chunks.size) return list.map(() => undefined);
+  const known = await protos(b, [...new Set(list.flatMap((c) => (c ? [c.name] : [])))]);
+  return list.map((c) => {
+    if (!c) return undefined;
+    const { x, y } = c.position, k = known[c.name]?.box; // whichever way it faces
+    const r = k ? Math.max(k.right_bottom.x, k.right_bottom.y, -k.left_top.x, -k.left_top.y) : 0.5;
+    return boxInAreas(areas, { left_top: { x: x - r, y: y - r }, right_bottom: { x: x + r, y: y + r } }) ? areaWords(areas, c.position) : undefined;
+  });
 }
 
 /** Where an inserter picks up and drops: the tiles its arm points at (what the game draws when it is hovered). */

@@ -8,6 +8,7 @@ import { MAGAZINES, betterAmmo } from './routines/arm.ts';
 import * as senses from './senses.ts';
 import { describeRing, findSafeWay, KEEP, readBlock, readNames, searchArea, type Way } from './wayfind.ts';
 import { knownTo, readThreats, seenSoFar } from './threats.ts';
+import { BODY_PLAN_TILES, BODY_TILES, demolisherAreas, inAreas, readDemolishers, type Areas } from './demolishers.ts';
 import { leave, readVehicle, restingPlace, type Vehicle } from './drive.ts';
 import { noteWorms, offWay } from './refuge.ts';
 import { covered, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, withKeep, type Danger, type Route } from './safe-route.ts';
@@ -20,7 +21,7 @@ import { readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf, queuedOf } from './craft-why.ts';
 import { queuedNote, queuedReport, wanted } from './craft-queue.ts';
-import { DIR_NUM, DIRS, dirOf, facingName, pressesFor, turnTo, turnsFor, type Facing, canPlace, NOT_CHARTED, REPLACEABLE, upgradeHint, type Dir } from './build.ts';
+import { DIR_NUM, DIRS, dirOf, facingName, pressesFor, turnTo, turnsFor, type Facing, canPlace, guardedPlaces, NOT_CHARTED, REPLACEABLE, upgradeHint, type Dir } from './build.ts';
 
 /** How often an input call may read whether the player is alive (ms). */
 const LIFE_EVERY_MS = 1000;
@@ -39,8 +40,11 @@ export function deadReason(l: Pick<senses.Life, 'respawnTicks'>): string {
 }
 
 export type Result<T = {}> = ({ ok: true } & T) | { ok: false; reason: string; [k: string]: unknown };
-export type View = { position: Pos; zoom: number; render_mode: string; density: number; /** As in SelfState. */ aboard?: boolean; /** Sits in a vehicle. */ driving?: true };
+export type View = { position: Pos; /** Where the body is. */ surface?: string; zoom: number; render_mode: string; density: number; /** As in SelfState. */ aboard?: boolean; /** Sits in a vehicle. */ driving?: true };
 
+const DEMOLISHER = 'demolisher';
+/** Bodies are looked for this often on a walk, and it is planned anew at most this many times. */
+const SHY_MS = 1000, MAX_SHY = 6;
 const TILE_PX = 32; // pixels per tile at zoom 1 and density 1
 /** How far (tiles) the world point under the mouse may be from the one meant for the game's selection to speak for it. */
 const AIM_OFF = 0.35;
@@ -69,7 +73,7 @@ return helpers.table_to_json{position = P.position, zoom = P.zoom, density = P.d
   moving = P.walking_state.walking, selected = s and {name = s.name, type = s.type, position = s.position} or nil}`;
 
 const VIEW = `local P = game.get_player(A.player)
-return helpers.table_to_json{position = P.position, zoom = P.zoom, driving = P.driving or nil,
+return helpers.table_to_json{position = P.position, surface = P.physical_surface.name, zoom = P.zoom, driving = P.driving or nil,
   render_mode = P.render_mode == 1 and 'game' or P.render_mode == 2 and 'chart' or 'chart_zoomed_in',
   aboard = (P.physical_surface.platform and P.surface == P.physical_surface) or nil,
   density = P.display_density_scale}`;
@@ -733,9 +737,13 @@ export class Player {
         throw e;
       }
     }
-    const known = knownTo(this.bridge);
+    if (!this.shy) {
+      const areas = await demolisherAreas(this.bridge, this.name, { surface: seen.surface });
+      if (areas.chunks.size) return this.amongDemolishers(target, tolerance, timeoutMs);
+    }
+    const known = knownTo(this.bridge), bodies = this.bodies();
     if (dist(from, target) <= SHORT_TILES) {
-      const near = known ? [...seenSoFar(this.bridge), ...(await known.dangers().catch(() => []))] : [];
+      const near = known ? [...bodies, ...seenSoFar(this.bridge), ...(await known.dangers().catch(() => []))] : bodies;
       if (planRoute(from, target, near, 0).kind === 'straight') return plain();
     }
     let nests: Danger[];
@@ -744,26 +752,27 @@ export class Player {
     } catch (e) {
       if (e instanceof Cancelled) return plain(); // the walk itself answers a stopped call
       if (!known) return saying(await plain(), `nests could not be read (${(e as Error).message}): the way may pass them`);
-      nests = [...seenSoFar(this.bridge), ...(await known.dangers().catch(() => []))]; // those remembered still count
+      nests = [...bodies, ...seenSoFar(this.bridge), ...(await known.dangers().catch(() => []))]; // those remembered still count
     }
-    const first = planRoute(from, target, nests, known ? 0 : SHORT_TILES);
+    const first = planRoute(from, target, nests, known || bodies.length ? 0 : SHORT_TILES);
     if (first.kind === 'straight') return plain();
     if (known && covered(from, target, nests, await known.turrets().catch(() => []))) return plain();
     // A place where somebody died is passed when nothing else is left; a nest is not.
     let route: Route = first.kind === 'blocked' && nests.some((n) => n.died) ? planRoute(from, target, nests.filter((n) => !n.died), 0) : first;
     const met = route.kind === 'straight' ? first.nest : route.nest, spot = `${Math.round(met.x)},${Math.round(met.y)}`;
-    const nest = met.died ? `the place at ${spot} where ${met.died}` : `the nest at ${spot}`;
-    const passes = `the way passes ${met.died ? nest : `a nest at ${spot}`}`;
+    const body = met.name === DEMOLISHER, nest = met.died ? `the place at ${spot} where ${met.died}` : `the ${body ? DEMOLISHER : 'nest'} at ${spot}`;
+    const passes = `the way passes ${met.died || body ? nest : `a nest at ${spot}`}`;
     if (route.kind === 'straight') return saying(await plain(), `${passes}: no other way was found`);
     /** What an agent's walk that will not pass the nest answers. */
     const refuse = async (at: Pos) => {
+      if (body) return { ok: false as const, position: at, distance: dist(at, target), reason: `no way ${BODY_TILES} tiles off ${nest} was found, and a body in its way dies: wait a minute until it has moved on, or walk_to a place farther to the side first` };
       const clear = met.died || (await known?.noClearing().catch(() => false)) ? '' : ', or clear the nest (clear_nest, dry_run true)';
       return { ok: false as const, position: at, distance: dist(at, target), reason: `no way round ${nest} was found, and the walk does not pass it: walk_to a place farther to the side first${clear}; if you must go there all the same, call walk_to for that place again` };
     };
     let words = `went round ${nest} to keep clear`;
     if (route.kind === 'blocked') {
       const why = known && (await known.allows(target).catch(() => undefined));
-      if (known && !why) return refuse(from);
+      if (body || (known && !why)) return refuse(from);
       const because = why ? `, walked all the same because ${why}` : '', only = nests.filter((n) => !n.died);
       const closer = KEEP.flatMap((most) => [nests, only].map((list) => planRoute(from, target, withKeep(list).map((n) => ({ ...n, tiles: Math.min(n.keep, most) })), 0))).find((r) => r.kind !== 'blocked');
       if (!closer) return saying(await plain(), why ? `${passes}: no way round${because}` : passes);
@@ -778,7 +787,7 @@ export class Player {
     const budget = timeoutMs > 50000 ? Math.max(timeoutMs, Math.min(110000, length * 250)) : timeoutMs;
     // A detour that does not fit into the caller's time would fail a walk that works straight.
     // An agent's walk goes round as far as its time reaches.
-    if (!known && length * 130 + DETOUR_MARGIN_MS > budget - (Date.now() - start)) return saying(await plain(), `${passes}: no time to go round`);
+    if (!known && !body && length * 130 + DETOUR_MARGIN_MS > budget - (Date.now() - start)) return saying(await plain(), `${passes}: no time to go round`);
     let at = from;
     for (const [i, w] of route.points.entries()) {
       const last = i === route.points.length - 1, left = budget - (Date.now() - start);
@@ -799,10 +808,52 @@ export class Player {
       const rest = budget - (Date.now() - start);
       if (round.ok || round.interrupted || rest <= 0) return saying(round, words);
       const now = (round.position as Pos | undefined) ?? at;
+      if (body && planRoute(now, target, nests, 0).kind !== 'straight') return refuse(now);
       if (known && planRoute(now, target, nests, 0).kind !== 'straight' && !(await known.allows(target).catch(() => undefined))) return refuse(now);
       return saying(await this.steer(target, tolerance, rest, 4, true), `found no way round, walked the plain way: ${passes}`);
     }
     return saying(await plain(), words); // not reached: a route has at least one point
+  }
+
+  /** Only while a journey goes over a planet with demolishers: their areas, the bodies seen last, and whether the walk came through an area. */
+  private shy?: { areas: Areas; bodies: Pos[]; readAt: number; /** The nearest a body may come before the walk stops. */ least: number; crossed: boolean; met?: Pos };
+  private bodies(): Danger[] { return (this.shy?.bodies ?? []).map((b) => ({ ...b, tiles: BODY_PLAN_TILES, name: DEMOLISHER })); }
+
+  /** A journey where demolishers live: round the bodies the player sees, planned anew when one comes near on the way. An area may be crossed; that is said. */
+  private async amongDemolishers(target: Pos, tolerance: number, timeoutMs: number): Promise<Result<{ position: Pos; offTarget?: number; note?: string }>> {
+    const start = Date.now(), areas = await demolisherAreas(this.bridge, this.name);
+    const shy = this.shy = { areas, bodies: [], readAt: 0, least: BODY_TILES, crossed: false } as NonNullable<Player['shy']>;
+    try {
+      for (let n = 1; ; n++) {
+        shy.bodies = await readDemolishers(this.bridge, this.name);
+        shy.readAt = Date.now();
+        shy.met = undefined;
+        const at = (await this.view()).position, off = (p: Pos) => Math.min(...shy.bodies.map((b) => dist(b, p)));
+        shy.least = Math.min(BODY_TILES, off(at));
+        const on = shy.bodies.find((b) => dist(b, target) === off(target));
+        const said = <R extends Result<{ position: Pos; offTarget?: number; note?: string }>>(r: R): R => {
+          const words = shy.crossed ? 'the way led through the area of a living demolisher (red on the map): build nothing there' : '';
+          return !words ? r : r.ok ? { ...r, note: [words, r.note].filter(Boolean).join('; ') } : { ...r, reason: `${r.reason}; ${words}` };
+        };
+        if (on && off(target) < BODY_TILES && off(target) <= off(at)) {
+          return said({ ok: false, position: at, distance: dist(at, target), reason: `a ${DEMOLISHER} is ${Math.round(off(target))} tiles from there, at ${Math.round(on.x)},${Math.round(on.y)}, and a body in its way dies: wait a minute until it has moved on, or go to another place` });
+        }
+        const r = await this.travel(target, tolerance, Math.max(1, timeoutMs - (Date.now() - start)));
+        if (r.ok || !shy.met || n >= MAX_SHY || Date.now() - start >= timeoutMs || r.interrupted) return said(r);
+      }
+    } finally { this.shy = undefined; }
+  }
+
+  /** Looks about once a second whether a demolisher came near; the answer is why the walk stops. */
+  private async bodyNear(pos: Pos): Promise<string | undefined> {
+    const s = this.shy;
+    if (!s) return undefined;
+    s.crossed ||= inAreas(s.areas, pos);
+    if (Date.now() - s.readAt >= SHY_MS) { s.bodies = await readDemolishers(this.bridge, this.name); s.readAt = Date.now(); }
+    const near = s.bodies.reduce<Pos | undefined>((a, b) => (a && dist(a, pos) <= dist(b, pos) ? a : b), undefined);
+    if (!near || dist(near, pos) >= s.least - 1) return undefined;
+    s.met = near;
+    return `stopped: a ${DEMOLISHER} is ${Math.round(dist(near, pos))} tiles away at ${Math.round(near.x)},${Math.round(near.y)}`;
   }
 
   private async steer(target: Pos, tolerance: number, timeoutMs: number, detours: number, round: boolean): Promise<Result<{ position: Pos; offTarget?: number; note?: string }>> {
@@ -840,7 +891,9 @@ export class Player {
         const v = await this.view();
         pos = v.position;
         const dx = target.x - pos.x, dy = target.y - pos.y, d = Math.hypot(dx, dy);
+        const body = await this.bodyNear(pos);
         if (d <= tolerance) return { ok: true, position: pos };
+        if (body) return { ok: false, reason: body, position: pos, distance: d };
         if (v.render_mode !== 'game') return { ok: false, reason: 'not in game view', position: pos };
         if (d < best - 0.3) { best = d; bestAt = Date.now(); }
         if (Date.now() - bestAt > 1500) {
@@ -957,10 +1010,10 @@ export class Player {
           // Hopeless from here for a while. Only a target of this search's own has a nearest spot worth walking to.
           const own = !way.foes && searchArea(at, target).aim === target && way.near;
           if (way.foes || !way.closed) {
-            const why = way.foes ? `no way there keeps ${least} tiles from the nests and worms, searched` : 'the map showed no way there';
+            const why = way.foes ? `no way there keeps ${this.shy ? 'clear of the demolishers' : `${least} tiles from the nests and worms`}, searched` : 'the map showed no way there';
             this.unreachable.set(key, { at: Date.now(), from: at, gap: own ? own.gap : Infinity, points: own ? own.points : [], why });
           }
-          if (way.foes) return { ...last, reason: `${last.reason}; no way there keeps ${least} tiles from the nests and worms` };
+          if (way.foes) return { ...last, reason: `${last.reason}; no way there keeps ${this.shy ? 'clear of the demolishers' : `${least} tiles from the nests and worms`}` };
           if (!way.closed || !way.ring.length) return last;
           const ring = describeRing(at, way.ring, await readNames(this.bridge, this.name, way.ring));
           return { ...last, reason: `walled in, no path: the ring round you is ${ring}` };
@@ -1025,7 +1078,7 @@ export class Player {
       const seen = await readThreats(this.bridge, this.name, { left_top: { x: x0, y: y0 }, right_bottom: { x: x1, y: y1 } }, told.filter((n) => !n.died));
       this.foesRead = c = { at: Date.now(), x0, x1, y0, y1, nests: seen.nests };
     }
-    return [...c.nests, ...noteWorms(this.bridge, []).map((w) => ({ ...w, worm: true })), ...told.filter((n) => n.died)];
+    return [...this.bodies(), ...c.nests, ...noteWorms(this.bridge, []).map((w) => ({ ...w, worm: true })), ...told.filter((n) => n.died)];
   }
   private foesRead?: { at: number; x0: number; x1: number; y0: number; y1: number; nests: Danger[] };
 
@@ -1594,6 +1647,11 @@ export class Player {
     const want = info.rot ? opts.direction : undefined;
     const me = await this.self();
     if (!me.reach) return { ok: false, reason: await this.noCharacter() };
+    // The one way every part goes down by hand, whichever tool asks. A car is driven away again: no building.
+    if (!/^(car|spider-vehicle)$/.test(info.type || '')) {
+      const [guarded] = await guardedPlaces(this.bridge, this.name, [{ name: entity, position: pos }], me.render_mode === 'game' ? me.surface : undefined);
+      if (guarded) return { ok: false, reason: `not built: ${pos.x}, ${pos.y} lies in ${guarded}` };
+    }
     // A far target is walked toward first; a walk that fails there is not final: standForClick decides from where we stand.
     if (opts.walk !== false && !inClickReach({ x: pos.x - me.position.x, y: pos.y - me.position.y }, me.reach.build)) await this.walkTo(pos, me.reach.build - 2);
     const st = await this.standForClick(pos, me.reach.build, opts.walk !== false);

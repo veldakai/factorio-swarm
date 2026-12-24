@@ -55,8 +55,8 @@ largest count that fits). Fastest hand speed: 2 s per ore, coal or stone, 0.25 s
 | Result | `gathered` is the number of rocks, `gained` the items by name | the same |
 
 Names, mining times and items are read from the prototypes of the running game, as is whether the planet's map generation
-places them. Where none grow the call is refused at once: `wood` on Vulcanus names `ash-tree`. The areas of demolishers are
-not known to the routine: it neither avoids them nor warns.
+places them. Where none grow the call is refused at once: `wood` on Vulcanus names `ash-tree`. Nothing in the area of a living
+demolisher or within 10 tiles of one is taken, see [Demolisher areas](#demolisher-areas).
 
 Result: `{ok: true, resource, gathered, seconds, tiles}`, or `{ok: false, reason, gathered, seconds, tiles}`.
 When the time limit ends the call with part of the amount, the result is still ok and adds `missing` and `next`
@@ -689,6 +689,27 @@ left there. Self-defence loads an empty gun the same way. It does not pick up ar
 grenades or capsules, or kite. Enemies are read by `rig/src/combat.ts` (alerts, enemies on
 screen, health, gun; reads only). While the player looks elsewhere (remote view, map) it gives the
 alerts, the own state and only the enemies on that screen (none on the zoomed-out chart).
+
+## Demolisher areas
+
+A building in the area of a living demolisher (Vulcanus, red with stripes on the map) brings it within minutes and it
+destroys the whole group; a body in its way dies. `rig/src/demolishers.ts` reads the areas as the map draws them:
+charted land and living demolishers only, about 8 ms, kept for a minute (5 s before something is built). Nothing is asked
+on Nauvis or aboard a platform, and only once on a planet without demolishers.
+
+| Where | What happens |
+|---|---|
+| Every part placed by hand (`Player.place`), whichever tool asks | refused before a step is taken; the reason names the nearest free ground. A car may stand there |
+| `build_plan`, `lay_belt`, `setup_power`, and all that asks what the build cursor would show (`canPlace`) | the spot counts as red, so the call ends before the first part |
+| `route_belt`, `route_pipe` and the ground of `build_mine`, `build_smelter`, `build_assemblers`, `build_coal_feed` (`lookGround`) | the tiles count as taken: the way goes round, an end in an area is refused |
+| The last four with their point in an area | refused before the look at the land |
+| `build_ghosts` | leaves the ghosts in an area, says so (`in_demolisher_area`), and builds the others |
+| `gather` | takes nothing in an area or within 10 tiles of it and walks round them. When only such things are near it fails and says to gather farther from them |
+| `walk_to` and every other journey | may cross an area and says so. It is planned 32 tiles off each demolisher the player sees now; the bodies are read again every second, and one that comes within 25 tiles ends the leg and the way is planned anew, at most six times. A place within 25 tiles of a body is refused until it has moved on |
+| `look_map`, `look_around` | `demolisher_areas`: rectangles of the areas in the picture, the largest first |
+
+Fights walk their own way. `drive_to` and `upgrade` do not know the areas. A turret is a building too, so `clear_nest`
+places none in an area. Proven live on Vulcanus with an area laid beside the start (`agent/test/live/demolisher-areas.test.ts`).
 
 ## Long walks
 

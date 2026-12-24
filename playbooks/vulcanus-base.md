@@ -18,7 +18,7 @@ applies: starter-base-60, builder
 - `gather` collects them in bulk: resource "calcite", "rock" (volcanic rocks: tungsten ore, iron and copper ore, stone) or "ash-tree" (2 carbon each). Call it again until the bag has the carbon and ore of the table below.
 - It finds rocks and ash trees on the screen and on the charted map. When it finds none: walk on 100 tiles over free land, which charts more, then `gather` again there.
 - Never `mine` an ashland-lichen-tree-flaming: it leaves a fire that spreads and kills. `gather` leaves them out. When something burns near you, walk away from it first.
-- Gather before you build, away from demolisher areas (`gather` does not know them: start it well inside free land); rocks inside the place of a group are mined by `base_layout` itself.
+- Gather before you build, `gather` keeps out of the demolisher areas by itself (10 tiles off); rocks inside the place of a group are mined by `base_layout` itself.
 
 ## What unlocks what
 No packs are needed; each act opens the next. Big or huge rock mined: carbon, tungsten carbide. Calcite mined: steam from acid, so **mine one calcite before `power`**. One tungsten carbide made: the foundry and all lava and casting recipes. One foundry: the big mining drill. One big drill, made in a foundry: tungsten plates. One tungsten plate: metallurgic science.
@@ -44,6 +44,7 @@ No packs are needed; each act opens the next. Big or huge rock mined: carbon, tu
 - Cliffs cannot be blown up yet. Rocks and chimneys are mined, and big rocks give tungsten ore: take them.
 
 ## Demolishers
-- Never build in the area of a living demolisher, not one pole or belt tile: it comes within minutes and destroys the whole group, also what stands outside. `base_layout` refuses such a place; `route_belt`, `route_pipe` and `place` do not know the areas, so choose their ends and way yourself.
+- Never build in the area of a living demolisher, not one pole or belt tile: it comes within minutes and destroys the whole group, also what stands outside. `look_map` names the areas in its picture (demolisher_areas). All build tools refuse a place in one and name the nearest free ground; `route_belt` and `route_pipe` go round.
+- `walk_to` may cross an area and keeps 25 tiles off the demolisher itself. Refused because one is near: wait a minute, it moves on.
 - They stay in their area while nobody shoots at them. Do not shoot at one with a few turrets: it heals 2400 a second. One small demolisher took 100 turrets side by side with 8 piercing magazines each, and bullet damage 5.
 - No biters live here; turrets are for that fight only.

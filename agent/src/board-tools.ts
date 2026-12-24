@@ -1,6 +1,8 @@
 // The board as the operator sees it: six tools, the guard that refuses world-changing calls inside areas claimed by others,
 // and the hook that puts the active claims and open tasks (and quoted messages) into the prompt.
 import { armReach } from '../../rig/src/build.ts';
+import type { Bridge } from '../../rig/src/bridge.ts';
+import { AREAS_BUILD_MS, areaWords, demolisherAreas, inAreas } from '../../rig/src/demolishers.ts';
 import { ToolRegistry, loose, withReason, type Effect, type Hands, type Tool, type ToolResult, type Schema, type ToolContext } from './tools.ts';
 import { listView } from './board-view.ts';
 import { Board, rectOf, type BoardEvent, type Claim, type Msg, type Rect, type TurretFact } from './board.ts';
@@ -117,6 +119,21 @@ function rechecked(h: Hands, board: Board, agent: string): Hands {
  */
 /** Tools whose acts are judged again, with the help rules, by the guarded hands under them (hands-guard.ts): here only an unreadable position stops them, the claims are checked there. The routines that plan first (build_plan, route_belt, build_coal_feed, build_smelter, build_mine, build_assemblers) are judged entity by entity there. lay_belt is not in it: it drags with the mouse (seq), which no gated method sees. */
 const JUDGED_BELOW = new Set(['place', 'place_inserter', 'setup_power', 'mine', 'gather', 'insert_into', 'put_in_slot', 'feed_lab', 'take_from', 'pick_from_slot', 'pick_up_entity', 'build_plan', 'build_ghosts', 'fix_power', 'route_belt', 'route_pipe', 'build_coal_feed', 'build_smelter', 'build_mine', 'build_assemblers']);
+/** Tools that choose their ground round a point they are given: with the point in the area of a living demolisher they are refused before the look. Every part is judged again where it goes down (rig/src/player.ts place). */
+const BUILT_AT = new Set(['build_mine', 'build_smelter', 'build_assemblers', 'build_coal_feed']);
+/** A build that found no place this near to an area is told of it. */
+const AREA_NEAR = 60;
+/** The build tools and the areas of living demolishers: why not at these points; or, after a failure, that an area near took ground away. */
+async function guardedPoints(h: Hands, rects: Rect[]): Promise<{ why?: string; near?: string }> {
+  const eyes = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } } | undefined)?.p;
+  if (!eyes?.bridge || !eyes.name) return {};
+  const areas = await demolisherAreas(eyes.bridge, eyes.name, { maxAgeMs: AREAS_BUILD_MS });
+  for (const r of rects) {
+    const c = { x: (r.x1 + r.x2) / 2, y: (r.y1 + r.y2) / 2 };
+    if (inAreas(areas, c)) return { why: `not started: ${c.x}, ${c.y} lies in ${areaWords(areas, c)}` };
+  }
+  return rects.some((r) => inAreas(areas, { x: (r.x1 + r.x2) / 2, y: (r.y1 + r.y2) / 2 }, AREA_NEAR)) ? { near: `the area of a living demolisher (red on the map) begins less than ${AREA_NEAR} tiles from there, and nothing is built in it: a place farther from it has more room` } : {};
+}
 const MAX_REMEMBERED = 200;
 const PREPARES = new Set(['take_from', 'pick_from_slot', 'gather', 'mine', 'craft', 'wait']);
 
@@ -135,8 +152,17 @@ export function guardTools(reg: ToolRegistry, board: Board, agent: string): Tool
         if (eff === 'read' || eff === 'global') return tool.run(h, i);
         const f = await footprint(eff, tool, h, i);
         if ('reason' in f) return { ok: false, reason: f.reason, refused: true };
+        let near: string | undefined;
+        if (BUILT_AT.has(tool.name)) {
+          const at = await guardedPoints(h, f.rects);
+          if (at.why) return { ok: false, reason: at.why };
+          near = at.near;
+        }
         await board.worked(agent, f.rects); // the owner at work inside its own claim keeps it
-        if (JUDGED_BELOW.has(tool.name) && (h as { spots?: unknown }).spots) return tool.run(h, i); // the hands under check the claims, with the help rules
+        if (JUDGED_BELOW.has(tool.name) && (h as { spots?: unknown }).spots) { // the hands under check the claims, with the help rules
+          const r = await tool.run(h, i);
+          return near && !r.ok ? { ...r, demolisher_area: near } : r;
+        }
         const c0 = f.rects[0];
         const key = c0 ? `${tool.name}@${Math.round((c0.x1 + c0.x2))},${Math.round((c0.y1 + c0.y2))}` : '';
         if (key && refusedBefore.has(key)) {

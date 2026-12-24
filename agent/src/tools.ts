@@ -4,7 +4,8 @@
 // the glance tool shows only what the HUD always shows.
 import type { Player } from '../../rig/src/player.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
-import type { Hovered, InserterEnd, Item } from '../../rig/src/senses.ts';
+import type { Box, Hovered, InserterEnd, Item } from '../../rig/src/senses.ts';
+import { areasIn, demolisherAreas } from '../../rig/src/demolishers.ts';
 import type { Opened } from '../../rig/src/machines.ts';
 import { GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
 import { power as powerRoutine, POWER, rememberedPlant } from '../../rig/src/routines/power.ts';
@@ -219,6 +220,16 @@ function countBy<T>(list: T[], key: (t: T) => string, weight: (t: T) => number =
 const first = <T>(list: T[], n: number) => ({ list: list.slice(0, n), omitted: Math.max(0, list.length - n) });
 
 /** The envelope of a look: what was seen, how old the answer is, and whether it came from memory (no gesture made). */
+/** What a picture shows of the areas of living demolishers (red with stripes on the map), a few words each. */
+async function areasShown(h: Hands, rect: () => Box | undefined): Promise<Record<string, unknown>> {
+  const eyes = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } }).p, box = rect();
+  if (!eyes?.bridge || !eyes.name || !box) return {};
+  try {
+    const list = areasIn(await demolisherAreas(eyes.bridge, eyes.name), box);
+    return list ? { demolisher_areas: list, demolisher_note: 'areas of living demolishers: build nothing there' } : {};
+  } catch (e) { return { demolisher_areas: `not read: ${(e as Error).message.slice(0, 80)}` }; }
+}
+
 function seen<T>(r: Seen<T>, shape: (v: T) => Record<string, unknown>): ToolResult {
   if (!r.ok) return r;
   return { ok: true, ...shape(r.value), age_ticks: r.ageTicks, remembered: r.remembered, seen_at_tick: r.tick };
@@ -296,7 +307,9 @@ export const lookAround: Tool = {
   async run(h, i) {
     const limit = (i.limit as number | undefined) ?? 20;
     const tick = await h.self().then((s) => s.tick, () => 0);
-    return seen(await h.looks.around({ refresh: i.refresh as boolean | undefined }), (v: Around) => {
+    const look = await h.looks.around({ refresh: i.refresh as boolean | undefined });
+    const areas = await areasShown(h, () => (look.ok ? look.value.rect : undefined));
+    return seen(look, (v: Around) => {
       const sorted = [...v.entities].sort((a, b) => a.dist - b.dist);
       const list = first(sorted, limit);
       const patches = first(v.resources, 10);
@@ -306,7 +319,7 @@ export const lookAround: Tool = {
       return {
         ...(ghosts.length ? { ghosts: { ...countBy(ghosts, (e) => e.ghost!).counts, nearest: pos(ghosts[0]!.position), farthest: pos(ghosts.at(-1)!.position), note: 'planned by a player; build_ghosts builds them as drawn' } } : {}),
         ...(crossed.length ? { marked_for_deconstruction: crossed.map((e) => ({ name: e.name, position: pos(e.position) })) } : {}),
-        area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) },
+        area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, ...areas,
         found: v.entities.length, ...countBy(v.entities, (e) => e.name),
         entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), ...facing(e.type, e.direction), distance: round(e.dist) })), entities_omitted: list.omitted,
         patches: patches.list.map((p) => ({ resource: p.resource, tiles: p.tiles, centroid: pos(p.centroid) })), patches_omitted: patches.omitted,
@@ -525,6 +538,7 @@ export const lookMap: Tool = {
   name: 'look_map',
   description:
     'Open the map, zoom and pan it to a rectangle of the world and read the ore patches charted there (where they are, not how rich), then close the map. ' +
+    'On Vulcanus it names the areas of living demolishers in the picture. ' +
     'Prefer it to find ore beyond the screen. Fails when the rectangle is too big for the map window. Returns the age of the answer.',
   input_schema: schema({
     x1: { type: 'number', description: 'West edge, world tiles.' }, y1: { type: 'number', description: 'North edge, world tiles.' },
@@ -533,10 +547,12 @@ export const lookMap: Tool = {
   async run(h, i) {
     const a = i as Record<string, number>;
     const area = { left_top: { x: Math.min(a.x1, a.x2), y: Math.min(a.y1, a.y2) }, right_bottom: { x: Math.max(a.x1, a.x2), y: Math.max(a.y1, a.y2) } };
-    return seen(await h.looks.map(area, { refresh: i.refresh as boolean | undefined }), (v: MapView) => {
+    const look = await h.looks.map(area, { refresh: i.refresh as boolean | undefined });
+    const areas = await areasShown(h, () => (look.ok ? look.value.rect : undefined));
+    return seen(look, (v: MapView) => {
       const p = first(v.patches, 15);
       return {
-        seen_area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, zoom: round(v.zoom),
+        seen_area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, zoom: round(v.zoom), ...areas,
         patches: p.list.map((e) => ({ resource: e.resource, tiles: e.tiles, centroid: pos(e.centroid) })), patches_omitted: p.omitted,
       };
     });
@@ -746,7 +762,7 @@ export const gatherTool = (interrupted?: () => Promise<boolean>): Tool => changi
     'Gather a number of one resource by hand in one call: finds the nearest ore tiles, trees or rocks on screen, walks to them, mines tile after tile, ' +
     'and when nothing is in view opens the map to find a charted patch (ores) or a group of trees or rocks, or walks on to look for them. Hand mining is slow (about 30 ore a minute, much faster for wood). The time limit follows the amount (walking, plus 2 s an ore, plus a margin), at most 180 s: one call fits about 80 ore, coal or stone, and 500 wood, a far patch less. ' +
     'For rock and ash-tree count is the number of rocks or trees, and gained says which items they gave: on Vulcanus rocks give iron-ore, copper-ore, stone and tungsten-ore, about 7 s each with the walking (some 25 in one call), an ash tree gives 2 carbon in about 2.5 s (it leaves out ashland-lichen-tree-flaming: mined, that leaves a fire that spreads and kills, so do not mine one yourself); elsewhere rocks give mostly stone, huge ones coal too. ' +
-    'On Vulcanus it does not know the areas of demolishers: start it well inside land you know to be free of them. ' +
+    'On Vulcanus it takes nothing in the area of a living demolisher nor within 10 tiles of one, and walks round them. ' +
     'Prefer it to repeated mine calls whenever you need more than a couple of items. Returns how many were gathered (as the inventory shows), the seconds used and the tiles mined. ' +
     'When time runs out with part of the amount it still succeeds: gathered, missing and next say how to go on (call again for the rest). Fails with a reason such as "no iron-ore charted near here", "mining keeps failing" or nothing mined at all; it can stop a little after the limit. ' +
     'It takes nothing near a known nest or worm, and walks to nothing over 100 tiles off: it answers where that is instead. ' +

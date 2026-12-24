@@ -6,6 +6,7 @@
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
 import type { Player } from '../player.ts';
 import { viewRect, type Looks } from '../looks.ts';
+import { areaWords, AREAS_BUILD_MS, demolisherAreas, inAreas, type Areas } from '../demolishers.ts';
 import { CHARTED, query, type Box, type Pos } from '../senses.ts';
 import { beltsAt, centre, DIR_NUM, DIRS, dirOf, laneIn, NOT_CHARTED, opposite, protos, tileOf, vec, type BeltAt, type Dir } from '../build.ts';
 import type { Mend } from './belt-guard.ts';
@@ -27,7 +28,8 @@ export const UNKNOWN = TAKEN | UNDER_NS | UNDER_EW;
 /** Lava: nothing stands on it, and no underground belt or pipe connects under it (underground_collision_mask in the game's data). Under water they do. */
 export const LAVA = UNKNOWN | NATURAL;
 /** A rectangle of tiles; everything outside it is UNKNOWN. */
-export type Ground = { x: number; y: number; w: number; h: number; cells: Uint8Array; /** Standing underground ends beside the last tile (read only for join). */ unders?: BeltAt[] };
+export type Ground = { x: number; y: number; w: number; h: number; cells: Uint8Array; /** Standing underground ends beside the last tile (read only for join). */ unders?: BeltAt[];
+  /** The areas of living demolishers, when some of these tiles lie in one: those are TAKEN. */ guarded?: Areas };
 export const groundOf = (x: number, y: number, w: number, h: number): Ground => ({ x, y, w, h, cells: new Uint8Array(w * h) });
 export const cellAt = (g: Ground, t: Pos): number => {
   const cx = t.x - g.x, cy = t.y - g.y;
@@ -131,6 +133,7 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
   for (const [t, what] of [[A, 'first'], [B, 'last']] as const) {
     const c = cellAt(ground, t);
     if (c === UNKNOWN) return { ok: false, reason: `the ${what} tile ${t.x},${t.y} is ${NOT_CHARTED}`, at: t };
+    if (ground.guarded && inAreas(ground.guarded, centre(t))) return { ok: false, reason: `the ${what} tile ${t.x},${t.y} lies in ${areaWords(ground.guarded, centre(t))}`, at: t };
     if (c & BELTS) return { ok: false, reason: `a belt stands already on the ${what} tile ${t.x},${t.y}: ${what === 'first' ? 'to carry that belt on, start on the free tile just after its last belt' : 'to feed it, end on the free tile just before it, with join true and end_direction towards it'}`, at: t };
     if (c & TAKEN) return { ok: false, reason: `the ${what} tile ${t.x},${t.y} is taken`, at: t };
   }
@@ -196,7 +199,7 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
   }
   if (last < 0 && fed) return feeds(fed);
   if (last < 0 && sided) return shut(sided);
-  if (last < 0) return { ok: false, reason: `no way for a belt from ${A.x},${A.y} to ${B.x},${B.y}${max ? '' : ' on the surface: allow undergrounds'}` };
+  if (last < 0) return { ok: false, reason: `no way for a belt from ${A.x},${A.y} to ${B.x},${B.y}${max ? '' : ' on the surface: allow undergrounds'}${ground.guarded ? '; the areas of living demolishers in between (red on the map) are not built on' : ''}` };
 
   const states: number[] = [];
   for (let s = last; s >= 0; s = prev[s]) states.push(s);
@@ -372,6 +375,8 @@ export async function lookGround(h: RouteHands, area: Box, /** The tile a new be
     ...(start ? { start: tileOf(start), ore: true } : {}), ...(fluid ? { fluid: true, ends: fluid.ends.map(tileOf), reach: fluid.reach, own: (fluid.own ?? []).map(tileOf) } : {}) });
   const g = groundOf(a.x, a.y, w, hh);
   rows.forEach((r, y) => { for (let x = 0; x < w; x++) g.cells[y * w + x] = parseInt(r[x], 36); });
+  const areas = await demolisherAreas(h.bridge, h.name, { maxAgeMs: AREAS_BUILD_MS });
+  if (areas.chunks.size) for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) if (inAreas(areas, { x: a.x + x + 0.5, y: a.y + y + 0.5 })) { g.cells[y * w + x] |= TAKEN; g.guarded = areas; }
   return { ok: true, ground: g };
 }
 
