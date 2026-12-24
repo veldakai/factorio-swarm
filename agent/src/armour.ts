@@ -135,11 +135,12 @@ export function armourDuty(o: ArmourOptions) {
   };
 
   const wrap = (tool: Tool): Tool => {
-    if (tool.name === 'gear_up') return { ...tool, run: async (h, i, ctx) => {
-      const r = await tool.run(h, i, ctx), missing = (r as { missing?: Record<string, Record<string, number>> }).missing;
-      if (!missing || !Object.keys(missing).length) return r;
-      return { ...r, lies_at: await lies(missing).catch(() => []) } as ToolResult;
-    } };
+    // what gear_up is short of, and the magazines a nearly empty turret needs (turret-topup.ts)
+    const saying = (r: ToolResult) => {
+      const missing = (r as { missing?: Record<string, Record<string, number>> }).missing;
+      return missing && Object.keys(missing).length ? lies(missing).catch(() => []).then((lies_at) => ({ ...r, lies_at }) as ToolResult) : r;
+    };
+    if (tool.name === 'gear_up') return { ...tool, run: async (h, i, ctx) => saying(await tool.run(h, i, ctx)) };
     const { x, y } = tool.input_schema.properties;
     if (AT_ONCE.test(tool.name) || !x || !y) return tool;
     return { ...tool,
@@ -148,7 +149,7 @@ export function armourDuty(o: ArmourOptions) {
         const me = await o.hands.self().then((s) => s.position, () => null);
         const far = me && Number.isFinite(i.x) && Number.isFinite(i.y) && dist(me, { x: i.x as number, y: i.y as number }) > TRIP_TILES;
         const first = far ? await outside('armour before a trip', ctx?.signal, true) : undefined;
-        const r = await tool.run(h, i, ctx);
+        const done = await tool.run(h, i, ctx), r = tool.name === 'insert_into' ? await saying(done) : done;
         // the corpse gives the armour back with what is in its grid
         const again = r.ok && tool.name === 'mine' && i.name === 'character-corpse' ? await outside('armour from the corpse', ctx?.signal) : undefined;
         if (first || again) h.looks?.changed?.('inventory');

@@ -202,6 +202,13 @@ test('gear_up takes heavy and heavy-armor for heavy armour', async () => {
   assert.match(String(validateInput(gear.input_schema, { armour: 'steel' })), /must be one of/);
 });
 
+test('insert_into on a nearly empty turret says where the magazines it needs lie', async () => {
+  const w = world({ chests: [{ ...STEEL, items: { 'piercing-rounds-magazine': 200 } }] });
+  const t = { ...tool('insert_into'), run: async () => ({ ok: false, reason: 'only 1 left', missing: { 'the gun turret at 5, 5': { 'piercing-rounds-magazine': 9 } } }) } as Tool;
+  const r = await call(w, t, { name: 'gun-turret', x: 5, y: 5 }) as unknown as { lies_at: string[] };
+  assert.match(r.lies_at[0]!, /^9 piercing-rounds-magazine: 200 piercing-rounds-magazine in the wooden-chest at -20.5, 39.5/);
+});
+
 test('withArmour: it comes before a fuel notice, which is kept; not between two steps of a task', async () => {
   const w = world();
   const up = withArmour({ step: async () => ({ line: 'Fuel upkeep: no coal.', ran: false, ok: false }) } as never, w.duty);

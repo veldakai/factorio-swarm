@@ -382,6 +382,9 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   left alone after the Ctrl+click only if the hover clearly shows its old magazines still there. A
   call stopped between out and in still fills the turret in hand. What comes out may land in the
   weapon's ammo slot instead of the bag. `gear_up` and `clear_nest` take the better kind from 5.
+  The agents' tool `insert_into` goes further (`agent/src/turret-topup.ts`): a turret left alone with fewer than
+  5 gets more of its own kind when some are carried, else its old ones come out and the plain ones go in; when neither
+  can be done it says how many are left and `lies_at` says where the better ones lie.
 - **`takeFrom(gun-turret, item?, {count})`**: Ctrl+click takes all its magazines; a count below
   what it holds takes half (rounded down) by Ctrl+right click, and a count below half is refused.
   `taken` says what came out.
