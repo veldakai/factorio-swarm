@@ -10,7 +10,7 @@ import { fallBackText, weigh, crowdLimit } from '../../rig/src/refuge.ts';
 import { wormText } from '../../rig/src/danger.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { lookAtAttack, weakTurrets, type AttackLook, type AttackLookHands } from '../../rig/src/attack-look.ts';
-import { seenAnchors } from './losses.ts';
+import { knownStanding } from './losses.ts';
 import { ATTACK_TILES, FIT_MAGAZINES, LONE_TILES, OVER_MS, STILL_HIT_MS, TURRET_REACH_TILES, type AttackVerdict, type Board, type CallAll, type Standing, type StoredCall } from './board.ts';
 import { powerHands } from './hands-guard.ts';
 import { FOES_KIND } from './death.ts';
@@ -162,7 +162,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     stored = [];
     try {
       await within((async () => {
-        const fresh = now.alerts.filter((a) => now.tick - a.tick <= NEW_ALERT_TICKS), anchors = seenAnchors(memory);
+        const fresh = now.alerts.filter((a) => now.tick - a.tick <= NEW_ALERT_TICKS), anchors = knownStanding(memory);
         const look = await t.board.attackLook(t.agent, fresh.map((a) => ({ ...a, ageMs: Math.max(0, now.tick - a.tick) / 0.06, stands: anchors.filter((p) => Math.hypot(p.x - a.x, p.y - a.y) <= LONE_TILES + TURRET_REACH_TILES) })), me, now.alerts.filter((a) => a.type === 'entity_under_attack' && now.tick - a.tick < STILL_TICKS));
         fresh.forEach((a, i) => out.set(a, look.verdicts[i]!));
         stored = look.calls;

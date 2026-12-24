@@ -28,6 +28,7 @@ import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { allTeamChests, CHEST_TICKS, ownChests, teamChests } from './chests.ts';
 import { namesChests } from './chest-hint.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
+import { warmSeen } from '../../rig/src/seen.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import { readVehicle } from '../../rig/src/drive.ts';
 import { fileTracer, type Tracer } from './trace.ts';
@@ -377,6 +378,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const id = gameId; if (!id) throw new Error('no game identity');
       const file = path.join(d.agentDir, RESUME_FILE);
       const got = readResume(file, id, await conn.tick(), conn.memory, warnLine);
+      if (got) await warmSeen(conn.memory);
       if (got?.saved.latch) { seed = got.saved.latch; if (a.stay) stage = stageFrom(got.saved.latch, chain); } // a new game has no file: stage 1
       if (a.stay && a.team) stage = Math.max(stage, teamStage(d.agentDir, (d.agentNames ?? []).filter((n) => n !== a.agent), id, chain)); // the team is further: join it there
       charter = chain[stage] ?? charter;

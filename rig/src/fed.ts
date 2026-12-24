@@ -3,6 +3,7 @@
 // broken, that is said (at most every 10 minutes), and the machine may be fuelled by hand. Kept in Memory (kind 'fed'), so it survives a restart.
 import type { Clock, Memory } from './memory.ts';
 import type { Box, Hovered, Pos } from './senses.ts';
+import { screensOf, standingThings, type Screen, type Thing as Seen } from './seen.ts';
 
 export const FED_DRY_TICKS = 7200;
 export type FedMachine = { name: string; position: Pos };
@@ -93,49 +94,8 @@ const SOURCE = /(transport-belt|underground-belt|splitter|chest|furnace|assembli
 /** The side an inserter picks up from, by its direction (16 directions, north is up). */
 const FUEL = /^(coal|wood|solid-fuel|rocket-fuel|nuclear-fuel)$/;
 const SIDE: Record<number, Pos> = { 0: { x: 0, y: -1 }, 4: { x: 1, y: 0 }, 8: { x: 0, y: 1 }, 12: { x: -1, y: 0 } };
-type Thing = { name: string; position: Pos; direction?: number; box?: Box; contents?: { name: string }[]; mining_target?: { name: string } };
+type Thing = { name: string; position: Pos; box?: Box };
 
-/** What the agent remembers standing where, sorted by place. */
-type Index = { version: string; screens: Screen[]; near: (p: Pos, r: number) => Seen[] };
-/** holds: the names of what was seen in it or under it. */
-type Seen = Omit<Thing, 'contents' | 'mining_target'> & { tick: number; holds: Set<string> };
-type Screen = { tick: number; value: { rect?: { left_top: Pos; right_bottom: Pos }; entities?: Thing[] } };
-const KINDS = ['around', 'at', 'placed'];
-const CELL = 4;
-const indexes = new WeakMap<Memory, Index>();
-/** Built once per change of these kinds of facts: upkeep asks for every machine after every step, and a big factory has thousands of parts. */
-function indexOf(memory: Memory): Index {
-  const version = KINDS.map((k) => memory.versionOf(k)).join();
-  const old = indexes.get(memory);
-  if (old?.version === version) return old;
-  const screens = memory.keys('around').map((k) => memory.recall<Screen['value']>('around', k, ZERO)!);
-  const cells = new Map<string, { n: number; t: Seen }[]>(), known = new Map<string, Seen>();
-  /** One entry for a thing however often it was seen: the newest look says whether it still stands, what it held is kept from all. */
-  const add = (e: Thing, tick: number) => {
-    const { x, y } = e.position, b = e.box;
-    const id = `${e.name}|${x}|${y}|${e.direction}|${b ? [b.left_top.x, b.left_top.y, b.right_bottom.x, b.right_bottom.y].join() : ''}`;
-    let t = known.get(id);
-    if (!t) {
-      known.set(id, (t = { name: e.name, position: e.position, direction: e.direction, box: b, tick, holds: new Set() }));
-      const key = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`, c = cells.get(key), entry = { n: known.size, t };
-      if (c) c.push(entry); else cells.set(key, [entry]);
-    }
-    t.tick = Math.max(t.tick, tick);
-    for (const c of e.contents ?? []) t.holds.add(c.name);
-    if (e.mining_target) t.holds.add(e.mining_target.name);
-  };
-  for (const s of screens) for (const e of s.value.entities ?? []) add(e, s.tick);
-  for (const kind of ['at', 'placed']) for (const k of memory.keys(kind)) { const f = memory.recall<Partial<Thing>>(kind, k, ZERO)!; if (f.value?.name && f.value.position) add(f.value as Thing, f.tick); }
-  /** The things within r tiles (and a few more), in the order they were remembered. */
-  const near = (p: Pos, r: number) => {
-    const out: { n: number; t: Seen }[] = [];
-    for (let x = Math.floor((p.x - r) / CELL); x <= Math.floor((p.x + r) / CELL); x++) for (let y = Math.floor((p.y - r) / CELL); y <= Math.floor((p.y + r) / CELL); y++) out.push(...(cells.get(`${x},${y}`) ?? []));
-    return out.sort((a, b) => a.n - b.n).map((e) => e.t);
-  };
-  const index = { version, screens, near };
-  indexes.set(memory, index);
-  return index;
-}
 /** The centre of the widest thing is this near to any spot it covers (a silo is 9 wide). */
 const HALF = 5;
 
@@ -149,7 +109,7 @@ const ROW_TILES = 32;
  * reload, and no belt in line with it is known to carry something else: it may be the coal belt however far off).
  */
 export function coalSupply(memory: Memory, boilers: Pos[]): (lost: FedMachine) => boolean | 'anywhere' | undefined {
-  const { near } = indexOf(memory);
+  const things = standingThings(memory), near = (p: Pos, r: number) => things.near(p, r);
   const on = (t: Seen, p: Pos) => (t.box
     ? p.x > t.box.left_top.x && p.x < t.box.right_bottom.x && p.y > t.box.left_top.y && p.y < t.box.right_bottom.y
     : /splitter$/.test(t.name) && (t.direction ?? 0) % 8 === 0 ? Math.abs(p.x - t.position.x) < 1 && Math.abs(p.y - t.position.y) < 0.5
@@ -208,15 +168,20 @@ export function takesFrom(i: { name: string; position: Pos; direction?: number }
 }
 
 /** A later screen that shows the spot without this thing: it was taken away. */
-const goneFrom = (screens: Screen[], i: Seen) => screens.some((s) => {
-  const r = s.value.rect, p = i.position;
-  return s.tick > i.tick && !!r && p.x > r.left_top.x && p.x < r.right_bottom.x && p.y > r.left_top.y && p.y < r.right_bottom.y && !(s.value.entities ?? []).some((e) => same(e, i));
-});
+const goneFrom = (screens: readonly Screen[], i: Seen) => {
+  const p = i.position;
+  for (const s of screens) {
+    if (s.tick <= i.tick) return false; // the newest come first
+    const r = s.value.rect;
+    if (r && p.x > r.left_top.x && p.x < r.right_bottom.x && p.y > r.left_top.y && p.y < r.right_bottom.y && !(s.value.entities ?? []).some((e) => same(e, i))) return true;
+  }
+  return false;
+};
 
 /** Whether the screens and looks this agent remembers show an inserter that takes from this chest. */
 export function emptiedByInserter(memory: Memory, chest: Pos): boolean {
-  const { screens, near } = indexOf(memory);
-  return near(chest, 3).some((i) => takesFrom(i, chest) && !goneFrom(screens, i));
+  const things = standingThings(memory), screens = screensOf(memory);
+  return things.near(chest, 3, INSERTER).some((i) => takesFrom(i, chest) && !goneFrom(screens, i));
 }
 
 /**
@@ -224,18 +189,18 @@ export function emptiedByInserter(memory: Memory, chest: Pos): boolean {
  * chest that may carry fuel: its fuel arrives by itself. The one check of this kind, so that a sense of what runs by itself can replace it.
  */
 export function suppliedByInserter(memory: Memory, m: FedMachine): boolean {
-  const { screens, near } = indexOf(memory);
+  const things = standingThings(memory), screens = screensOf(memory);
   const covers = (t: Pick<Thing, 'name' | 'position' | 'box'>, p: Pos) => (t.box
     ? p.x > t.box.left_top.x && p.x < t.box.right_bottom.x && p.y > t.box.left_top.y && p.y < t.box.right_bottom.y
     : Math.max(Math.abs(p.x - t.position.x), Math.abs(p.y - t.position.y)) < (/furnace$|drill$/.test(t.name) ? 1 : 0.6));
-  const machine = near(m.position, 1).find((t) => t.box && same(t, m)) ?? m;
-  return near(m.position, HALF + 3).some((i) => {
+  const machine = things.near(m.position, 1).find((t) => t.box && same(t, m)) ?? m;
+  return things.near(m.position, HALF + 3, INSERTER).some((i) => {
     const v = INSERTER.test(i.name) && i.direction !== undefined ? SIDE[i.direction] : undefined;
     if (!v) return false;
     const reach = i.name.startsWith('long-handed') ? 2 : 1, p = i.position;
     if (!covers(machine, { x: p.x - v.x * reach * 1.2, y: p.y - v.y * reach * 1.2 })) return false;
     const pickup = { x: p.x + v.x * reach, y: p.y + v.y * reach };
-    const sources = near(pickup, HALF).filter((t) => SOURCE.test(t.name) && !same(t, m) && covers(t, pickup));
+    const sources = things.near(pickup, HALF, SOURCE).filter((t) => !same(t, m) && covers(t, pickup));
     // What was seen at the pickup carries no fuel: a belt or chest of ore, a drill on ore. Unseen or empty says nothing.
     const seen = sources.flatMap((t) => [...t.holds]);
     return sources.length > 0 && (!seen.length || seen.some((c) => FUEL.test(c))) && !goneFrom(screens, i);

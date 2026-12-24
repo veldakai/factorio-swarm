@@ -11,6 +11,7 @@ import type { Around } from '../../rig/src/looks.ts';
 import { CHEST_TICKS, ownChests } from './chests.ts';
 import { plan, type Options as CalcOptions, type Plan } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
+import { screensOf } from '../../rig/src/seen.ts';
 import { frameFor, FRAMES, onTargetRun, type Frame, type ProductionView, type ProductionSample } from '../../rig/src/production.ts';
 
 export const CHARTERS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'charters');
@@ -485,8 +486,12 @@ function recipesOf(m: SeenMachine): ReturnType<typeof game>['recipes'][string][]
   const d = game(), shown = m.recipe ? d.recipes[m.recipe] : undefined, can = d.machines[m.name]?.categories ?? [];
   if (shown) return [shown];
   if (!m.makes.length && !can.includes('smelting')) return [];
-  return Object.values(d.recipes).filter((r) => r.categories.some((c) => can.includes(c)) && (!m.makes.length || r.results.some((x) => m.makes.includes(x.name))));
+  const key = `${m.name} ${m.makes.join()}`; // asked for every machine and every rate goal
+  let of = making.get(key);
+  if (!of) making.set(key, (of = Object.values(d.recipes).filter((r) => r.categories.some((c) => can.includes(c)) && (!m.makes.length || r.results.some((x) => m.makes.includes(x.name))))));
+  return of;
 }
+const making = new Map<string, ReturnType<typeof recipesOf>>();
 
 /** How many of the item a machine makes in a minute at full speed, modules and mining bonuses left out. */
 function makesPerMinute(m: SeenMachine, item: string): number {
@@ -623,9 +628,9 @@ const MAX_LISTED = 500; // entitiesIn's limit: a list this long may be cut, so a
 /** A look around newer than the sighting that covers the spot and does not list the entity there: the entity is gone (removed by a teammate, destroyed). Noticed at the next look at the spot; until then it counts. */
 function seenGone(memory: Memory, now: Clock, name: string, pos: Pos | undefined, since: number): boolean {
   if (!pos) return false;
-  for (const key of memory.keys('around')) {
-    const f = memory.recall<Around>('around', key, now);
-    if (!f || f.tick <= since || !f.value.rect || f.value.entities.length >= MAX_LISTED || !inBox(f.value.rect, pos)) continue;
+  for (const f of screensOf(memory)) {
+    if (f.tick <= since) return false; // the newest come first
+    if (!f.value.rect || !f.value.entities || f.value.entities.length >= MAX_LISTED || !inBox(f.value.rect, pos)) continue;
     if (!f.value.entities.some((e) => e.name === name && e.position && near(e.position, pos))) return true;
   }
   return false;

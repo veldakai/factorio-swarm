@@ -492,8 +492,8 @@ export class Board {
     const events: BoardEvent[] = [];
     let out: T;
     try {
-      const file = path.join(this.dir, 'board.json');
-      const s: State = fs.existsSync(file) ? { agents: [], requests: [], ...JSON.parse(fs.readFileSync(file, 'utf8')) } : { seq: 0, tasks: [], claims: [], messages: [], agents: [], requests: [] };
+      const file = path.join(this.dir, 'board.json'), before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
+      const s: State = before !== undefined ? { agents: [], requests: [], ...JSON.parse(before) } : { seq: 0, tasks: [], claims: [], messages: [], agents: [], requests: [] };
       const emit = (e: Omit<BoardEvent, 'at'>) => { events.push({ ...e, ...(surface === HOME ? {} : { surface }), at: this.now() } as BoardEvent); };
       const close = openPage(s, surface);
       s.claims = s.claims.filter((c) => !c.owner.startsWith(HUMAN_PREFIX)); // a board file from before only agents held claims
@@ -504,9 +504,12 @@ export class Board {
       if (s.plans) s.plans = s.plans.filter((p) => p.closedAt === undefined || this.now() - p.closedAt < REPORT_KEEP_MS);
       out = f(s, emit);
       close();
-      const tmp = file + '.' + process.pid + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(s));
-      fs.renameSync(tmp, file);
+      const after = JSON.stringify(s);
+      if (after !== before) { // most calls only read: a file that stays the same is not parsed again by every process (peek)
+        const tmp = file + '.' + process.pid + '.tmp';
+        fs.writeFileSync(tmp, after);
+        fs.renameSync(tmp, file);
+      }
       if (events.length) fs.appendFileSync(path.join(this.dir, 'events.jsonl'), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
     } finally {
       release();

@@ -363,8 +363,10 @@ test('all agents under URGENT orders: the nearest goes; an URGENT order given la
 test('the board text reads the zone with the orders: no more writes than without zones', async (c) => {
   const s = await setup(c), small = await setup(c, [HOME]);
   const writes = async (x: Setup) => { let n = 0; const real = fs.renameSync; c.mock.method(fs, 'renameSync', (...a: Parameters<typeof real>) => { n++; real(...a); }); try { assert.match(await x.b.summary('kit'), /^Board/); } finally { c.mock.restoreAll(); } return n; };
-  assert.equal(await writes(s), 2);
-  assert.equal(await writes(small), 2);
+  const zoned = await writes(s), plain = await writes(small);
+  assert.equal(zoned, 1);
+  assert.equal(plain, 1);
+  assert.ok(zoned <= plain, 'zones cause no write of their own');
   assert.match(await s.b.summary('kit'), /Your zone: x > -161, y > 77\./);
 });
 

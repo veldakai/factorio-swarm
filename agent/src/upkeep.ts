@@ -518,20 +518,35 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   const fedFills = new Map<string, number[]>(); // boiler -> ticks of hand fills made while a feed chest was believed
   type Known = { name: string; position: Pos; fact?: Hovered; tick?: number };
   /** Everything the agent remembers by name and place: its own looks ('at') and what it placed ('placed'). */
-  const knownEntities = (now: { tick: number; wall: number }): Known[] => {
-    const out: Known[] = [];
+  const knownEntities = (): readonly Known[] => {
+    const version = `${o.memory.versionOf('placed')} ${o.memory.versionOf('at')}`;
+    if (entities?.version === version) return entities.list; // asked for every boiler
+    const out: Known[] = [], tiles = new Map<string, number[]>(); // tile and name -> places in out
+    const tile = (name: string, x: number, y: number) => `${Math.floor(x)},${Math.floor(y)} ${name}`;
+    /** The first entry of this name within half a tile. */
+    const same = (name: string, p: Pos): number => {
+      let first = -1;
+      for (const x of new Set([Math.floor(p.x - 0.5), Math.floor(p.x + 0.5)])) for (const y of new Set([Math.floor(p.y - 0.5), Math.floor(p.y + 0.5)])) {
+        for (const i of tiles.get(tile(name, x, y)) ?? []) if ((first < 0 || i < first) && dist(out[i]!.position, p) < 0.5) first = i;
+      }
+      return first;
+    };
     for (const kind of ['placed', 'at']) {
       for (const k of o.memory.keys(kind)) {
-        const f = o.memory.recall<{ name?: string; position?: Pos }>(kind, k, now);
+        const f = o.memory.recall<{ name?: string; position?: Pos }>(kind, k, { tick: 0, wall: 0 });
         const v = f?.value;
         if (!f || !v?.name || !v.position) continue;
         const e: Known = kind === 'at' ? { name: v.name, position: v.position, fact: v as Hovered, tick: f.tick } : { name: v.name, position: v.position };
-        const i = out.findIndex((x) => x.name === v.name && dist(x.position, v.position!) < 0.5);
-        if (i < 0) out.push(e); else if (kind === 'at') out[i] = e;
+        let i = same(v.name, v.position);
+        if (i < 0) i = out.push(e) - 1; else if (kind === 'at') out[i] = e; else continue;
+        const at_ = tile(v.name, v.position.x, v.position.y), there = tiles.get(at_);
+        if (!there) tiles.set(at_, [i]); else if (!there.includes(i)) there.push(i);
       }
     }
+    entities = { version, list: out };
     return out;
   };
+  let entities: { version: string; list: Known[] } | undefined;
   /** The boiler is 3 x 2 tiles: 3 wide along the axis where its centre is on a half tile. Returns the gap from the box to a point and the way out of the box. */
   const outOf = (boiler: Pos, p: Pos) => {
     const wideX = Math.abs(boiler.x * 2 % 2) === 1, hx = wideX ? 1.5 : 1, hy = wideX ? 1 : 1.5;
@@ -541,7 +556,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   };
   /** A boiler fed by a chest: a (burner) inserter that stands next to the boiler's box (1 tile or less from its edge) and a chest one tile further out on the same line (its pickup side). */
   type FeedFacts = { inserter: Known; chest: Known; /** coal reckoned in the chest now: the last look or fill, less what the boiler burns since */ coal: number; /** the inserter or the boiler was seen not working */ broken: string | undefined };
-  const feedOf = (b: BoilerFact, known: Known[], now: { tick: number; wall: number }, rate: number): FeedFacts | undefined => {
+  const feedOf = (b: BoilerFact, known: readonly Known[], now: { tick: number; wall: number }, rate: number): FeedFacts | undefined => {
     for (const i of known) {
       if (!/^(burner-)?inserter$/.test(i.name)) continue;
       const o2 = outOf(b.m.position, i.position);
@@ -577,7 +592,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const r = f?.value?.rect, p = b.m.position;
       if (r && p.x - 3 >= r.left_top.x && p.x + 3 <= r.right_bottom.x && p.y - 3 >= r.left_top.y && p.y + 3 <= r.right_bottom.y && (!seen || f!.tick > seen.tick)) seen = f!;
     }
-    const all: { name: string; position: Pos }[] = [...(seen?.value.entities ?? []), ...knownEntities({ tick: 0, wall: 0 })]; // the screen, and what this agent placed or hovered
+    const all: { name: string; position: Pos }[] = [...(seen?.value.entities ?? []), ...knownEntities()]; // the screen, and what this agent placed or hovered
     for (const i of all) {
       if (!/^(burner-|fast-)?inserter$/.test(i.name)) continue;
       const o2 = outOf(b.m.position, i.position);
@@ -859,7 +874,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       return secs < BOILER_SOON_SECONDS && coal < line && boilerTarget(rate, plain) - Math.floor(coal) >= MIN_FILL;
     };
     // A burner inserter and a chest beside a boiler: the chest feeds it, so the chest is what upkeep serves.
-    const known = knownEntities(now);
+    const known = knownEntities();
     const feeds = new Map<BoilerFact, FeedFacts>();
     const belted = new Set<BoilerFact>(); // fed by a belt and seen with coal: nobody carries any there
     let doubted: string | undefined;

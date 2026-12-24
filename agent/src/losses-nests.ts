@@ -15,7 +15,7 @@ import { MAX_NESTS } from '../../rig/src/threats.ts';
 import type { Board, LossBook } from './board.ts';
 import { BITERS, DEATH_KIND, FOES_KIND, type DeathFact } from './death.ts';
 import { WIRE } from './ghost-sweep.ts';
-import { GROUP_TILES, HOT_TILES, isListed, lossLines, ofLine, release, seenAnchors, type Loss } from './losses.ts';
+import { GROUP_TILES, HOT_TILES, isListed, lossLines, ofLine, release, knownStanding, type Loss } from './losses.ts';
 
 /** This near a spawner, or this far beyond a worm's own range, nothing is rebuilt, and no way leads there (safe-route.ts). */
 export { SPAWNER_TILES, WORM_MARGIN };
@@ -262,10 +262,10 @@ export function feeding<T extends Thing>(gone: T[], memory: Memory, book: LossBo
   if (!gone.length) return new Set();
   const open = (book.list as Marked[]).filter((l) => !l.done), isOpen = new Set<Thing>(open), down = new Grid<Thing>(8, new Set<Thing>([...gone, ...open]));
   const up = (p: Pos) => !down.near(p, 1).some((o) => dist(o, p) < (isOpen.has(o) ? 1 : 0.5));
-  // a long game's memory holds 250,000 such notes: only the kinds asked about are gone through
+  // only the kinds asked about are gone through
   const guards = gone.some(isTurret), kinds = LINES.filter((k) => guards || gone.some((g) => k.test(g.name)));
   const machines = new Grid<Thing>(8), standing = kinds.map((k) => new Grid<Thing>(k === LINES[2] ? 8 : 4)), use = new Map<string, Grid<Thing> | undefined>();
-  for (const p of [...seenAnchors(memory), ...(book.works ?? []).map((w) => ({ ...w, worked: 0 }))]) {
+  for (const p of [...knownStanding(memory), ...(book.works ?? []).map((w) => ({ ...w, worked: 0 }))]) {
     if (!p.name) continue;
     if (!use.has(p.name)) use.set(p.name, standing[kinds.findIndex((k) => k.test(p.name!))] ?? (MACHINE.test(p.name) ? machines : undefined));
     const to = use.get(p.name);

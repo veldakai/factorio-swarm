@@ -3,7 +3,8 @@
 // of losses as a job: a short prompt line with the build_plan call, the belt directions worked out from the ends that stand.
 import { ANCHOR_TILES, type LossRead, type Lost, type Shown } from '../../rig/src/losses.ts';
 import type { Memory } from '../../rig/src/memory.ts';
-import type { Pos } from '../../rig/src/senses.ts';
+import { screensOf, standingThings, type SeenIndex } from '../../rig/src/seen.ts';
+import type { Box, Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
 import { Details, factsOf, wreck, WRECK, type Detail } from './details.ts';
 import { armedFor, armedMate, ArmsRest, ARMS_REST_MS, hasGun, leadsOutside, loadedTurrets, OWN_ROUNDS, type Arms } from './arms-first.ts';
@@ -133,12 +134,21 @@ function close(l: Loss, why: string): void {
 }
 const taken = (l: Loss, name: string, p: Pos): void => close(l, `${replaces(name, l.name) ? 'replaced by' : 'built over by'} ${name} at ${p.x},${p.y}`);
 
+/** A screen can show something whose middle is this far outside it: half the widest thing and a little more. */
+const EDGE_TILES = 10;
+/** Whether a look around may show something at this place: the others need not be gone through. */
+const mayShow = (v: { rect?: Box } | undefined, p: Pos): boolean => {
+  const r = v?.rect;
+  return !r || (p.x > r.left_top.x - EDGE_TILES && p.x < r.right_bottom.x + EDGE_TILES && p.y > r.left_top.y - EDGE_TILES && p.y < r.right_bottom.y + EDGE_TILES);
+};
+
 /** What this agent's looks and builds since the loss show standing on its spot. */
 function closeSeen(open: Loss[], memory: Memory): void {
   type Seen = { name?: string; type?: string; position?: Pos };
   const zero = { tick: 0, wall: 0 };
   for (const kind of ['around', 'at', 'built']) for (const k of memory.keys(kind)) {
-    const f = memory.recall<Seen & { entities?: Seen[] }>(kind, k, zero)!;
+    const f = memory.recall<Seen & { entities?: Seen[]; rect?: Box }>(kind, k, zero)!;
+    if (!open.some((l) => f.tick > l.tick && (kind !== 'around' || mayShow(f.value, l)))) continue;
     for (const e of (kind === 'around' ? f.value?.entities ?? [] : [f.value]) as Seen[]) {
       if (!e?.name || !e.position || PASSING.test(e.name) || wreck(e)) continue;
       for (const l of open) {
@@ -226,10 +236,14 @@ export function lookedAt(memory: Memory, name: string, p: Pos): { direction?: nu
     if (typeof s.direction === 'number') out.direction = s.direction;
     if (typeof s.recipe === 'string') out.recipe = s.recipe;
   };
+  if (!standingThings(memory).near(p, 1).some((t) => t.name === name && same(t.position, p))) return out; // never seen there
   const zero = { tick: 0, wall: 0 };
-  const old = (kind: string) => memory.keys(kind).map((k) => memory.recall<any>(kind, k, zero)!).sort((a, b) => a.tick - b.tick); // the newest look wins
-  for (const f of old('around')) for (const e of (f.value?.entities ?? []) as Seen[]) take(e);
-  for (const f of old('at')) take(f.value as Seen);
+  // the newest look wins
+  const screens = screensOf(memory).filter((f) => mayShow(f.value, p)).reverse();
+  // a belt has no recipe: the newest screen that shows its way tells all there is to know
+  if (BELT.test(name)) while (screens.length && out.direction === undefined) for (const e of (screens.pop()!.value?.entities ?? []) as Seen[]) take(e);
+  else for (const f of screens) for (const e of (f.value?.entities ?? []) as Seen[]) take(e);
+  for (const f of memory.keys('at').map((k) => memory.recall<Seen>('at', k, zero)!).sort((a, b) => a.tick - b.tick)) take(f.value);
   return out;
 }
 
@@ -251,7 +265,23 @@ const basePlaces = (memory: Memory): (Pos & { name?: string; worked?: number })[
   return v?.position && !wreck(v) ? [{ ...v.position, ...(v.name ? { name: v.name } : {}), ...worked(v.status, fact!.tick) }] : [];
 }));
 
-/** The buildings this agent has seen or placed that a defence piece could stand for. */
+type Standing = Pos & { name: string; worked?: number };
+const standing = new WeakMap<SeenIndex, { revision: number; list: Standing[] }>();
+/** The things this agent has seen or placed, each once (and once more with when it was last seen working). */
+export function knownStanding(memory: Memory): readonly Standing[] {
+  const index = standingThings(memory), old = standing.get(index);
+  if (old?.revision === index.revision) return old.list;
+  const list: Standing[] = [];
+  for (const t of index.things()) {
+    if (wreck(t)) continue;
+    if (t.idle) list.push({ ...t.position, name: t.name });
+    if (t.worked !== undefined) list.push({ ...t.position, name: t.name, worked: t.worked });
+  }
+  standing.set(index, { revision: index.revision, list });
+  return list;
+}
+
+/** The same with an entry for every look that showed a thing: hundreds of thousands in a long game. */
 export const seenAnchors = (memory: Memory): (Pos & { name?: string; worked?: number })[] => [
   ...basePlaces(memory),
   ...memory.keys('around').flatMap((k) => {
@@ -267,8 +297,9 @@ export const seenAnchors = (memory: Memory): (Pos & { name?: string; worked?: nu
  * looked up, each loss once.
  */
 function judgeDefence(book: LossBook, memory: Memory, read: LossRead, asked: Set<string>): void {
+  if (!book.list.some((l) => !l.done && DEFENCE.has(l.kind))) return;
   const unsure: Loss[] = [];
-  const anchors = [...seenAnchors(memory), ...book.anchors, ...book.list].filter((p) => p.name && ANCHOR.test(p.name)) as Pos[];
+  const anchors = [...knownStanding(memory), ...book.anchors, ...book.list].filter((p) => p.name && ANCHOR.test(p.name)) as Pos[];
   for (const l of book.list) {
     if (l.done || !DEFENCE.has(l.kind)) continue;
     if (l.kind === 'ammo-turret' && book.assault.some((t) => same(t, l))) {
@@ -542,7 +573,7 @@ export const unknownLine = (l: Loss): string => {
 export function standsStill(group: Loss[], memory: Memory): string | undefined {
   const parts = group.filter(ofLine);
   const away = (p: Pos) => Math.min(...parts.map((l) => dist(l, p)));
-  const m = seenAnchors(memory).filter((p) => p.name && /assembling-machine|^lab$|furnace|boiler|steam-engine/.test(p.name) && away(p) <= STILL_TILES).sort((a, b) => away(a) - away(b))[0];
+  const m = knownStanding(memory).filter((p) => p.name && /assembling-machine|^lab$|furnace|boiler|steam-engine/.test(p.name) && away(p) <= STILL_TILES).sort((a, b) => away(a) - away(b))[0];
   if (!m) return undefined;
   const { recipe } = lookedAt(memory, m.name!, m);
   return `${m.name}${recipe ? ` (${recipe})` : ''} at ${m.x}, ${m.y} probably stands still until this line is back.`;

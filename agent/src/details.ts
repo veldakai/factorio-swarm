@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
+import { SeenIndex, SeenIndexes } from '../../rig/src/seen.ts';
 import { takeLock } from '../../rig/src/lock.ts';
 import { surfaceFile } from '../../rig/src/place.ts';
 
@@ -58,22 +59,21 @@ function worth(d: Detail): number {
   return /transport-belt$/.test(d.name) ? 1 : 2;
 }
 const key = (p: Pos) => `${p.x},${p.y}`;
-type Seen = { name?: string; type?: string; position?: Pos; direction?: number; recipe?: string; underground?: 'input' | 'output' };
+const built = new SeenIndexes(() => new SeenIndex(['around', 'at', 'built', 'recipe'],
+  (e) => `${e.name}|${e.position.x}|${e.position.y}|${e.direction}|${e.recipe}|${e.underground}`, (e) => BUILT.test(e.name) && !wreck(e)));
+const facts = new WeakMap<SeenIndex, { revision: number; list: (Detail & Pos)[] }>();
 
-/** Every entity fact in this agent's memory, oldest first. */
+/** What this agent's memory says of the things in it, oldest first. What many looks say alike is there once, with the newest tick. */
 export function factsOf(memory: Memory): (Detail & Pos)[] {
-  const out: (Detail & Pos)[] = [];
-  const zero = { tick: 0, wall: 0 };
-  for (const kind of ['around', 'at', 'built', 'recipe']) for (const k of memory.keys(kind)) {
-    const f = memory.recall<Seen & { entities?: Seen[] }>(kind, k, zero)!;
-    for (const e of kind === 'around' ? f.value?.entities ?? [] : [f.value]) {
-      if (!e?.name || !e.position || !BUILT.test(e.name) || wreck(e)) continue;
-      out.push({ name: e.name, x: e.position.x, y: e.position.y, tick: f.tick,
-        ...(typeof e.direction === 'number' ? { direction: e.direction } : {}), ...(e.recipe ? { recipe: e.recipe } : {}), ...(e.underground ? { underground: e.underground } : {}) });
-    }
-  }
-  return out.sort((a, b) => a.tick - b.tick);
+  const index = built.get(memory), old = facts.get(index);
+  if (old?.revision === index.revision) return old.list;
+  const list = Array.from(index.things(), (t): Detail & Pos => ({ name: t.name, x: t.position.x, y: t.position.y, tick: t.tick,
+    ...(typeof t.direction === 'number' ? { direction: t.direction } : {}), ...(t.recipe ? { recipe: t.recipe } : {}), ...(t.underground ? { underground: t.underground } : {}) })).sort((a, b) => a.tick - b.tick);
+  facts.set(index, { revision: index.revision, list });
+  return list;
 }
+
+const alike = (a: Detail, b: Detail | undefined): boolean => !!b && a.tick === b.tick && a.name === b.name && a.direction === b.direction && a.recipe === b.recipe && a.recipeTick === b.recipeTick && a.underground === b.underground;
 
 /** A newer fact of the same thing keeps what it does not say itself (a look around shows no recipe); another thing there replaces it. */
 export function merge(store: Map<string, Detail>, facts: (Detail & Pos)[]): boolean {
@@ -86,7 +86,7 @@ export function merge(store: Map<string, Detail>, facts: (Detail & Pos)[]): bool
       const newer = (f.recipeTick ?? 0) >= (old.recipeTick ?? 0) ? f : old;
       next.recipe = newer.recipe!; next.recipeTick = newer.recipeTick!;
     }
-    if (JSON.stringify(next) === JSON.stringify(old)) continue;
+    if (alike(next, old)) continue;
     store.set(k, next);
     changed = true;
   }
@@ -131,8 +131,11 @@ export class Details {
 
   /** What is known of the thing of this name at this place. */
   lookup(): (name: string, p: Pos) => Detail | undefined {
-    const store = this.read();
-    merge(store, this.pending);
-    return (name, p) => { const d = store.get(key(p)); return d?.name === name ? d : undefined; };
+    let store: Map<string, Detail> | undefined; // read when the first loss asks: mostly there is none
+    return (name, p) => {
+      if (!store) merge((store = this.read()), this.pending);
+      const d = store.get(key(p));
+      return d?.name === name ? d : undefined;
+    };
   }
 }
