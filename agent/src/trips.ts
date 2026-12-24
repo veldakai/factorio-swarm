@@ -1,0 +1,272 @@
+// The coded trips: walks that agent code makes with no model call (fuel, arms, armour, repair, turret ammunition and the like). Each one leaves
+// two records, coded_trip_start when its first walk begins and coded_trip when it is over: kind, reason, start, target, seconds, how it ended.
+// One place decides where such a walk may go: neither to nor past an attack that runs or ran in the last minute, and over open land beyond the
+// team's loaded turrets only armed, armoured and where all was quiet. It goes by what the agent saw (screen, alerts) and what its team noted on
+// the board. Magazines fetched for a fight are recorded only: nothing keeps an agent from arming. A new order ends a trip where the ground is
+// safe. Walks the model asked for, fights and flights are not touched. What was seen lives in the process: a restart begins with nothing seen,
+// and the board and the alerts fill it at the first walk (enemies this agent saw before it are forgotten).
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { Cancelled, stoppable, STOP_WORDS, type StopHands } from '../../rig/src/cancel.ts';
+import type { Combat } from '../../rig/src/combat.ts';
+import { offWay } from '../../rig/src/refuge.ts';
+import { ARMOUR } from '../../rig/src/routines/clear-nest.ts';
+import type { Pos } from '../../rig/src/senses.ts';
+import { GROUP } from './safe-side.ts';
+import type { Tracer } from './trace.ts';
+import { beyondLine, beyondOnWay } from './turret-line.ts';
+
+/** An attack counts this long after it was last seen, and this far around. */
+export const CALM_MS = 60_000, ATTACK_TILES = 60;
+/** A way that comes no more than this nearer to an attack still leads away from it. */
+const AWAY = 2;
+/** Beyond the turrets only with this many magazines of its own, where a nest is known within NEST_TILES of the way. */
+export const TRIP_MAGAZINES = 60, NEST_TILES = 150;
+/** And where no attack, death or enemy was seen for this long within this many tiles of the way. */
+export const PAST_MS = 10 * 60_000, PAST_TILES = 40;
+/** What was seen in one square of this size is one place. */
+const SPOT = 8;
+/** So far outside the outermost turret is still beside it. */
+const BESIDE = 6;
+/** A body that stands beyond the turrets may walk home though the way leads up to this much farther beyond them first. */
+const HOME_RISE = 40;
+/** After an attack turned a trip back the same kind of trip to within AGAIN_TILES of that target rests: this long, then twice, then four times it. */
+export const REST_MS = 2 * 60_000, AGAIN_TILES = 40;
+const MAX_REST_DOUBLINGS = 2;
+/** The board is read at most this often. */
+const BOARD_MS = 2000;
+/** A trip that may not go is told once per kind and place in this time. */
+const TOLD_MS = 60_000;
+const LIMIT_MS = 60 * 60_000;
+
+/** The reason of a walk that was held back: the place is not out of reach, only not for now. */
+export const HELD_BACK = /not walked to -?\d+, -?\d+: /;
+
+/** Why a duty goes, for the records; another kind is its own reason. */
+const REASONS: Record<string, string> = {
+  power: 'the power or a boiler is due for a look or for fuel', fuel: 'a machine is due for fuel or for a look', armour: 'less than heavy armour is worn',
+  arms: 'few magazines are carried', gear: 'better gear can be worn', repair: 'something damaged is near', belts: 'the ends of belts are looked at',
+  'turret ammunition': 'gun turrets hold plain rounds or few', 'magazines before a fight': 'the gun is nearly empty and enemies are near',
+  'magazines for an attack': 'called to an attack with few magazines', 'parts for a rebuild': 'destroyed things are to be rebuilt', 'line mender': 'a belt, pipe or pole is broken',
+  arming: 'no submachine gun or no heavy armour is carried', 'arming after a respawn': 'the last body died with its gear', 'a spare gun and armour': 'no chest of the team holds a spare',
+};
+
+/** Arming: recorded, held back by nothing here. stocks.ts and rearm.ts choose the chest and keep off biters themselves. */
+const ARMING = new Set(['magazines before a fight', 'magazines for an attack', 'arming', 'arming after a respawn']);
+
+type Seen = Pos & { at: number };
+/** What makes open land unsafe. what: in words. */
+export type Past = Seen & { what: string };
+/** anyway: work under way that no attack holds back; pressed: why there was such work; delivers: magazines in the bag that are for others. */
+type Trip = { kind: string; anyway?: boolean; pressed?: string; delivers: number; from: number; start?: Pos; targets: Pos[]; walking?: Pos; orders?: Set<string>; stopped?: string; /** Where it was going when an attack turned it back. */ turned?: Pos; order: boolean; barred?: string; over: boolean };
+export type TripOptions = {
+  agent: string; tracer: Tracer; hands: StopHands; now?: () => number;
+  /** The own combat read. */
+  read?: () => Promise<Combat>;
+  /** Attacks the team noted on the board, with when. */
+  attacks?: () => Promise<Seen[]>;
+  /** The team's loaded gun turrets. */
+  turrets?: () => Promise<Pos[]>;
+  nests?: () => Pos[];
+  /** Attacks and deaths of the last PAST_MS the team noted. */
+  past?: () => Promise<Past[]>;
+  /** The orders that stand for this agent. */
+  orders?: () => Promise<string[]>;
+  /** A flight is under way: nothing ends it and no walk is held back. */
+  held?: () => boolean;
+};
+/** order: a new order ended it. went: where it walked and how it ended, in words. */
+export type TripEnd<T> = { value?: T; order: boolean; went?: string };
+
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const at = (p: Pos) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
+const said = (v: unknown): string => String((v as { line?: string } | undefined)?.line ?? v ?? 'nothing to tell').slice(0, 600);
+
+export class Trips {
+  private readonly o: TripOptions;
+  private readonly now: () => number;
+  private readonly here = new AsyncLocalStorage<Trip>();
+  private seen: Seen[] = [];
+  private past = new Map<string, Past>(); // by square and kind, the last PAST_MS
+  private board: { at: number; attacks: Seen[]; turrets: Pos[] } = { at: -Infinity, attacks: [], turrets: [] };
+  /** The board's answer to what makes open land unsafe. */
+  private pastBoard: { at: number; past: Past[] } = { at: -Infinity, past: [] };
+  /** Targets a kind of trip was turned back from by attacks, since it last arrived there: how often, and until when it rests. */
+  private turns: (Pos & { kind: string; times: number; until: number })[] = [];
+  private readonly told = new Map<string, number>();
+  constructor(o: TripOptions) { this.o = o; this.now = o.now ?? Date.now; }
+
+  /** Every combat read of the agent says here where attacks are: alerts of its force, a turret that fires among them, and groups on the screen. */
+  note(c: Pick<Combat, 'tick' | 'alerts' | 'enemies'> & Partial<Pick<Combat, 'health' | 'position'>>): void {
+    const now = this.now(), moving = (c.enemies ?? []).filter((e) => e.kind !== 'turret' && e.kind !== 'unit-spawner');
+    const fresh = [...(c.alerts ?? []).map((a) => ({ x: a.x, y: a.y, at: now - Math.max(0, ((c.tick - a.tick) * 1000) / 60) })),
+      ...(moving.reduce((n, e) => n + e.count, 0) >= GROUP ? moving.map((e) => ({ ...e.nearest, at: now })) : [])];
+    const was = (list: Pos[], what: string, at?: number) => { for (const p of list) { const s = { x: p.x, y: p.y, at: at ?? (p as Seen).at, what }, k = `${Math.round(p.x / SPOT)},${Math.round(p.y / SPOT)} ${what}`; if (s.at >= (this.past.get(k)?.at ?? -Infinity)) this.past.set(k, s); } };
+    was(fresh.slice(0, c.alerts?.length ?? 0), 'an attack');
+    was(moving.map((e) => e.nearest), 'enemies', now);
+    if (c.health === null && c.position) was([c.position], 'a death', now);
+    for (const [k, s] of this.past) if (now - s.at > PAST_MS) this.past.delete(k);
+    const by = new Map<string, Seen>();
+    for (const s of [...this.seen, ...fresh]) if (now - s.at <= CALM_MS && (by.get(`${s.x},${s.y}`)?.at ?? -Infinity) < s.at) by.set(`${s.x},${s.y}`, { x: s.x, y: s.y, at: s.at });
+    this.seen = [...by.values()].slice(-200);
+  }
+  /** Another surface: what was seen lies elsewhere. */
+  moved(): void { this.seen = []; this.past.clear(); this.board = { at: -Infinity, attacks: [], turrets: [] }; this.pastBoard = { at: -Infinity, past: [] }; this.turns = []; }
+
+  private async team(): Promise<{ attacks: Seen[]; turrets: Pos[] }> {
+    if (this.now() - this.board.at >= BOARD_MS) {
+      const [attacks, turrets] = await Promise.all([this.o.attacks?.().catch(() => undefined), this.o.turrets?.().catch(() => undefined)]);
+      this.board = { at: this.now(), attacks: attacks ?? this.board.attacks, turrets: turrets ?? this.board.turrets }; // a busy board: what was known serves
+    }
+    return this.board;
+  }
+  private async look(): Promise<{ c?: Combat; attacks: Seen[]; turrets: Pos[] }> {
+    const c = await this.o.read?.().catch(() => undefined);
+    if (c) this.note(c);
+    const { attacks, turrets } = await this.team(), now = this.now();
+    return { ...(c ? { c } : {}), attacks: [...this.seen, ...attacks].filter((s) => now - s.at <= CALM_MS), turrets };
+  }
+
+  /** What is missing for a way over open land; empty: nothing. Of the magazines carried those the trip delivers do not count. */
+  private lacks(c: Combat, from: Pos, to: Pos, delivers: number, past: Past[]): string {
+    const own = c.magazines + c.spare - delivers, now = this.now();
+    const bad = past.filter((s) => now - s.at <= PAST_MS && offWay(from, to, s) <= PAST_TILES).sort((a, b) => b.at - a.at)[0];
+    return [...(c.gun ? [] : ['a gun']), ...(own < TRIP_MAGAZINES ? [`${TRIP_MAGAZINES - own} more magazines (${own} of your own${delivers ? ` beside the ${delivers} you bring` : ''}, ${TRIP_MAGAZINES} are needed)`] : []),
+      ...(ARMOUR.includes(c.armour ?? '') ? [] : [`heavy armour or better (you wear ${c.armour ?? 'none'})`]),
+      ...(bad ? [`ten quiet minutes on the way (${bad.what} at ${at(bad)} ${Math.round((now - bad.at) / 60_000)} min ago)`] : [])].join(', ');
+  }
+  private async allPast(): Promise<Past[]> {
+    if (this.o.past && this.now() - this.pastBoard.at >= BOARD_MS) {
+      const was = this.pastBoard, past = await this.o.past().catch(() => undefined);
+      if (this.pastBoard === was) this.pastBoard = { at: this.now(), past: past ?? was.past }; // not when the agent moved to another surface meanwhile
+    }
+    return [...this.past.values(), ...this.pastBoard.past];
+  }
+  /** For work that plans far ways: tells of each what is missing for it, by one look now. */
+  async crossing(): Promise<(from: Pos, to: Pos, delivers: number) => string | undefined> {
+    const { c } = await this.look(), past = await this.allPast();
+    return (from, to, delivers) => (c ? this.lacks(c, from, to, delivers, past) || undefined : 'a look at the screen');
+  }
+  /** The work of this trip says how many of the magazines in the bag are for others. */
+  delivers(n: number): void { const t = this.here.getStore(); if (t) t.delivers = n; }
+
+  /** Why no coded walk goes to that place now; undefined: it may. A walk that leads away from the attack, or back towards the turrets, may always. */
+  async barred(to: Pos): Promise<string | undefined> {
+    if (this.o.held?.()) return undefined;
+    const { c, attacks, turrets } = await this.look(), me = c?.position;
+    const near = (s: Pos) => (me ? offWay(me, to, s) : dist(s, to));
+    const hot = attacks.find((s) => near(s) <= ATTACK_TILES && !(me && dist(me, s) < dist(to, s) && near(s) >= dist(me, s) - AWAY));
+    if (hot) return `not walked to ${at(to)}: an attack ${dist(hot, to) <= ATTACK_TILES ? `${Math.round(dist(hot, to))} tiles from it` : `${Math.round(near(hot))} tiles from the way there`}, at ${at(hot)}, ${Math.round((this.now() - hot.at) / 1000)} s ago`;
+    if (!c || !me) return undefined;
+    const out = beyondOnWay(me, to, turrets);
+    if (out === undefined) return undefined;
+    const from = beyondLine(me, turrets)!, end = beyondLine(to, turrets)!, home = from > BESIDE && end <= BESIDE;
+    if (out <= Math.max(BESIDE, from) + (home ? HOME_RISE : 0) || !(this.o.nests?.() ?? []).some((n) => offWay(me, to, n) <= NEST_TILES)) return undefined;
+    const lacks = this.lacks(c, me, to, this.here.getStore()?.delivers ?? 0, await this.allPast());
+    return lacks ? `not walked to ${at(to)}: ${end > BESIDE ? `it lies ${Math.round(end)} tiles beyond the outermost loaded turrets` : `the way there leads ${Math.round(out)} tiles beyond the loaded turrets`}; missing for that: ${lacks}` : undefined;
+  }
+
+  private turnsAt(kind: string, to: Pos) { return this.turns.find((r) => r.kind === kind && dist(r, to) <= AGAIN_TILES); }
+  /** An attack turned this kind of trip back from there: it rests, longer every time. */
+  private turnedBack(kind: string, to: Pos): void {
+    const times = (this.turnsAt(kind, to)?.times ?? 0) + 1;
+    this.arrived(kind, to);
+    this.turns.push({ kind, x: to.x, y: to.y, times, until: this.now() + REST_MS * 2 ** Math.min(times - 1, MAX_REST_DOUBLINGS) });
+  }
+  private arrived(kind: string, to: Pos): void { this.turns = this.turns.filter((r) => !(r.kind === kind && dist(r, to) <= AGAIN_TILES)); }
+  /** Why a trip of this kind does not set out for that place now: barred, or it rests after an attack turned it back. */
+  private async heldBack(t: Trip, to: Pos): Promise<string | undefined> {
+    const r = this.turnsAt(t.kind, to), left = r ? r.until - this.now() : 0;
+    return left > 0 && !this.o.held?.() ? `not walked to ${at(to)}: an attack turned the last such trip back, the next one goes in ${Math.ceil(left / 1000)} s` : this.barred(to);
+  }
+
+  /** Asked by work before it takes a job: a walk there has to wait. Outside a trip nothing has to. */
+  async waits(to: Pos): Promise<boolean> {
+    const t = this.here.getStore(), no = t && !t.anyway ? await this.heldBack(t, to) : undefined;
+    if (no) t!.barred = no;
+    return !!no;
+  }
+  /** Runs work of a trip that no attack holds back or ends. why: for the record. */
+  async anyway<T>(work: () => Promise<T>, why = 'all power is out'): Promise<T> {
+    const t = this.here.getStore();
+    if (!t || t.anyway) return work();
+    t.anyway = true;
+    t.pressed = why;
+    t.barred = undefined;
+    try { return await work(); } finally { t.anyway = false; }
+  }
+
+  /** No attack within ATTACK_TILES of the body, and not outside the turrets with a nest about. */
+  private async safeGround(): Promise<boolean> {
+    const { c, attacks, turrets } = await this.look();
+    if (!c || c.health === null) return false;
+    const me = c.position;
+    return !attacks.some((s) => dist(s, me) <= ATTACK_TILES) && !((beyondLine(me, turrets) ?? -1) > BESIDE && (this.o.nests?.() ?? []).some((n) => dist(n, me) <= NEST_TILES));
+  }
+
+  /** The rule lies under the guard of a run's hands (hands-guard.ts), so that a routine's own walks meet it too. It uses the hands for nothing else. */
+  guardRun(run: { hands: object }): void { this.guard(run.hands); }
+  /** Puts the rule into the walk of these hands: only a walk made inside a trip is recorded and may be refused. */
+  guard(h: object): void {
+    const hands = h as { walkTo?: (to: Pos, ...rest: unknown[]) => Promise<unknown> }, plain = hands.walkTo;
+    if (!plain) return;
+    hands.walkTo = async (to, ...rest) => {
+      const t = this.here.getStore();
+      if (!t || t.over || t.walking) return plain.call(h, to, ...rest); // a walk within a walk is part of it
+      t.walking = to;
+      try {
+        const no = t.anyway ? undefined : await this.heldBack(t, to);
+        if (no) { t.barred = no; return { ok: false, reason: no }; }
+        await this.start(t, to);
+        const r = await plain.call(h, to, ...rest);
+        if ((r as { ok?: boolean } | undefined)?.ok) { this.arrived(t.kind, to); t.turned = undefined; }
+        return r;
+      } finally { t.walking = undefined; }
+    };
+  }
+
+  private write(name: string, t: Trip, more: Record<string, string | number>): void {
+    const target = t.targets.at(-1);
+    this.o.tracer.startSpan(name, { attributes: { 'swarm.agent': this.o.agent, 'swarm.trip': t.kind, 'swarm.trip_reason': t.pressed ?? REASONS[t.kind] ?? t.kind,
+      ...(t.start ? { 'swarm.trip_from': at(t.start) } : {}), ...(target ? { 'swarm.trip_target': at(target) } : {}), ...more } }).end();
+  }
+  private async start(t: Trip, to: Pos): Promise<void> {
+    if (!t.targets.length) t.start = (await this.o.read?.().catch(() => undefined))?.position;
+    t.targets.push({ x: to.x, y: to.y });
+    if (t.targets.length === 1) this.write('coded_trip_start', t, {});
+  }
+
+  /** What ends a trip from outside. */
+  private async watch(t: Trip): Promise<'takeover' | 'alarm' | undefined> {
+    const now = await this.o.orders?.().catch(() => undefined);
+    if (now && !t.orders) t.orders = new Set(now);
+    if (this.o.held?.()) return undefined;
+    if (now?.some((x) => !t.orders!.has(x)) && await this.safeGround()) { t.order = true; return 'takeover'; }
+    const to = t.walking, no = to && !t.anyway && t.targets.length ? await this.barred(to) : undefined;
+    if (!no) return undefined;
+    t.stopped = no.replace(/^not walked to/, 'turned back on the way to');
+    if (t.walking === to && /^[^:]*: an attack /.test(no)) t.turned = to;
+    return 'alarm';
+  }
+
+  /** Runs one trip. Errors of the work are recorded and passed on. alone: no upkeep span tells of it, so work without a walk leaves its record too. */
+  async run<T>(kind: string, work: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal, alone = false): Promise<TripEnd<T>> {
+    const t: Trip = { kind, delivers: 0, from: this.now(), targets: [], order: false, over: false, ...(ARMING.has(kind) ? { anyway: true } : {}) };
+    const c = await this.here.run(t, () => stoppable(work, { hands: this.o.hands, limitMs: LIMIT_MS, watch: () => this.watch(t), ...(signal ? { signals: [signal] } : {}) }));
+    t.over = true;
+    if (t.turned) this.turnedBack(kind, t.turned);
+    const own = t.order || t.stopped !== undefined, seconds = Math.round((this.now() - t.from) / 1000);
+    const dead = t.targets.length > 0 && (await this.o.read?.().catch(() => undefined))?.health === null;
+    const ended = dead ? 'the body died' : t.order ? 'ended by a new order' : t.stopped ?? (c.why ? `stopped: ${STOP_WORDS[c.why]}`
+      : c.error !== undefined ? `failed: ${(c.error instanceof Error ? c.error.message : String(c.error)).slice(0, 200)}` : t.barred ?? 'done');
+    const more = { 'swarm.trip_seconds': seconds, 'swarm.trip_ended': ended, 'swarm.trip_targets': t.targets.slice(0, 12).map(at).join('; '), 'swarm.trip_result': said(c.value) };
+    const told = alone && !t.barred && (c.value !== undefined || c.error !== undefined || seconds >= 2);
+    if (t.targets.length || told) this.write('coded_trip', t, more);
+    else if (t.barred && this.now() - (this.told.get(`${kind} ${t.barred.split(':')[0]}`) ?? -Infinity) >= TOLD_MS) {
+      this.told.set(`${kind} ${t.barred.split(':')[0]}`, this.now());
+      this.write('coded_trip', t, more);
+    }
+    if (c.error !== undefined && !(own && c.error instanceof Cancelled)) throw c.error;
+    const went = t.targets.length ? `walked to ${t.targets.slice(0, 4).map(at).join('; ')}${t.targets.length > 4 ? ` and ${t.targets.length - 4} more` : ''} (${ended})` : t.barred;
+    return { ...(c.value === undefined ? {} : { value: c.value }), order: t.order, ...(went ? { went } : {}) };
+  }
+}

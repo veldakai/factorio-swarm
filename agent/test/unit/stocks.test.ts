@@ -170,6 +170,14 @@ test('a failed stock is skipped for 10 minutes and the team sees it', async () =
   assert.ok(a.stocks.nearest(list, [MAG], w.st.pos));
 });
 
+test('a walk held back for an attack near the chest says nothing against the chest', async () => {
+  const w = world(), b = board(), a = w.agent('a', b), c = w.agent('b', b);
+  w.see(a.memory, 500);
+  w.hands.walkTo = (async () => ({ ok: false, reason: 'not walked to 60, 0: an attack 10 tiles from it, at 70, 0, 3 s ago' })) as ArmHands['walkTo'];
+  assert.equal((await a.arm.duty())!.ok, false);
+  assert.doesNotMatch(await c.stocks.line(0), /could not get it/);
+});
+
 test('no stock at, short of or beyond the called attack; an alert of the last minute counts', async () => {
   const from = { x: 0, y: 0 }, attack = { x: 100, y: 0 };
   assert.deepEqual([{ x: 60, y: 0 }, { x: 150, y: 0 }, { x: -60, y: 0 }, { x: 0, y: 60 }].map((p) => towardAttack(attack, from, p)), [true, true, false, false]);

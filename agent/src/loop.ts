@@ -37,6 +37,8 @@ export type RunTaskOptions = {
   timeoutMs: number;
   /** Test seams: how long a beforeStep hook may run before its abort signal fires, how long it then has to wind down (default SETTLE_MS in rig/src/cancel.ts), and the period of the clock's own timer. */
   hookTimeoutMs?: number;
+  /** Milliseconds the limit of the beforeStep hook leaves out: a flight comes to its end first (DutyBook.heldFor). */
+  uncounted?: () => number;
   hookGraceMs?: number;
   clockTickMs?: number;
   /** One tool call. At this limit its signal is aborted: a tool that heeds it returns what it did so far and the task goes on; one that does not is given up (its hands send nothing any more) and the task stops. Default 120 s; a tool that declares a longer duration (Tool.deadlineSeconds) gets that instead. */
@@ -152,7 +154,7 @@ async function release(o: RunTaskOptions, clock: ActiveClock): Promise<void> {
 
 /** A hook that may use the hands, bounded like a tool call: past its limit it is stopped and can send nothing any more. */
 const hooked = <T>(o: RunTaskOptions, clock: ActiveClock, fn: (signal: AbortSignal) => Promise<T>, limitMs: number, settleMs?: number) =>
-  stoppable(fn, { hands: o.hands as StopHands, limitMs, clock, ...(settleMs !== undefined ? { settleMs } : {}) });
+  stoppable(fn, { hands: o.hands as StopHands, limitMs, clock: { now: () => clock.now() - (o.uncounted?.() ?? 0) }, ...(settleMs !== undefined ? { settleMs } : {}) });
 
 /** body.clean: the loop ended on a stopped tool whose cleanup already released the hands. */
 async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boolean; cut?: CutCall }): Promise<Outcome> {

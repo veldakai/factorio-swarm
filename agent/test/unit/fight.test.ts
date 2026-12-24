@@ -30,6 +30,20 @@ function setup(reads: (Combat | Error)[]) {
 }
 const held = (log: string[]) => log.filter((l) => l.startsWith('C ')).at(-1);
 
+test('with a post it goes there and closes in on nothing from it; without one it does', async () => {
+  const far = { ...biter(30), nearest: { x: 30, y: 0 } };
+  const at = (x: number) => state({ position: { x, y: 0 }, enemies: [{ ...far, distance: 30 - x }] });
+  const s = setup([at(0), at(0), at(0), state()]);
+  await fight(s.hands, { ...s.opts, post: { x: 0, y: 0 } });
+  assert.deepEqual(s.log.filter((l) => l.startsWith('walk')), []);
+  const off = setup([at(-8), at(-8), state({ position: { x: 0, y: 0 } })]);
+  await fight(off.hands, { ...off.opts, post: { x: 0, y: 0 } });
+  assert.ok(off.log.includes('walk 0,0') && !off.log.includes('walk 30,0'), off.log.join('; '));
+  const free = setup([at(0), at(0), at(0), state()]);
+  await fight(free.hands, free.opts);
+  assert.ok(free.log.includes('walk 30,0'), free.log.join('; '));
+});
+
 test('shoots while enemies are near, stops 3 s after the last one, releases the key', async () => {
   const s = setup([state(), state({ enemies: [biter(8, 3)] }), state({ enemies: [biter(8)] }), state()]);
   const r = await fight(s.hands, s.opts);

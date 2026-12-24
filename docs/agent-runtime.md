@@ -370,6 +370,7 @@ point with an empty bag. The corpse stays where the player died and holds the it
 | Remember | Remembered bag voided (bag goals are read again); fact `death/me`: place, tick, the enemies and acid puddles the agent's own last look around or fight screen showed near the place, with their age (none seen: `cause unknown`; the death message cannot be read from the client and nothing near the corpse is searched), corpse place. Goal progress stays | `agent/src/death.ts` |
 | Say | One chat line per death: "I was killed by biters at [gps=X,Y]; back in a moment." | `agent/src/death.ts` |
 | Release | Team mode: the unit goes to the board with the reason and is parked (retry rules as for a blocked unit); not an attempt | `agent/src/driver.ts` |
+| Arm | Before the next model call the agent fetches a submachine gun, magazines and armour from the team's chests, or makes them (seen live: armed 21 to 46 s after the death; [Rearming](routines.md#rearming-after-a-death-the-gun-and-armour-come-first)) | `agent/src/rearm.ts` |
 | Tell the model | Every goal prompt for 30 game minutes starts with one line: where it died, that the bag is lost, where the corpse is, the `mine` call that empties it, and what the last look near the place showed (or that the cause is unknown) | `agent/src/death.ts` |
 | Trace | Span `death`: `swarm.death_x`, `_y`, `_tick`, `_cause`, `_respawn_s`, `_recovered`, `_corpse_x`, `_corpse_y` | `agent/src/driver.ts` |
 

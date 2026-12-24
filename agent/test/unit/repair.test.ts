@@ -1,7 +1,9 @@
 // Unit: the repair duty: only a badly damaged turret near by, not while in trouble, once per gap, one agent per turret.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { repairDuty, withRepair, REPAIR_GAP_TICKS, SKIP_TICKS } from '../../src/repair.ts';
+import { repairDuty, REPAIR_GAP_TICKS, SKIP_TICKS } from '../../src/repair.ts';
+import { DutyBook, dutyChain, type Duty } from '../../src/duties.ts';
+import { createTracer } from '../../src/trace.ts';
 import type { Damaged, RepairHands } from '../../../rig/src/routines/repair-area.ts';
 
 const turret = (x: number, health: number): Damaged => ({ name: 'gun-turret', type: 'ammo-turret', position: { x, y: 0 }, health, max: 400 });
@@ -21,6 +23,8 @@ function hands(list: Damaged[], o: { inventory?: { name: string; count: number }
   } as unknown as RepairHands;
   return { h, seen };
 }
+/** The chain of the duties with this one alone behind the fuel step. */
+const behind = (fuel: () => Promise<unknown>, run: Duty['run']) => dutyChain({ book: new DutyBook({ agent: 'a1', tracer: createTracer({ sink: () => {} }) }), fuel: { step: fuel } as never, turns: [{ name: 'repair', run }], ordered: async () => false });
 let tick = 100_000;
 const duty = (h: RepairHands, o: Partial<Parameters<typeof repairDuty>[0]> = {}) => repairDuty({ hands: h, tick: async () => tick, trouble: () => false, ...o });
 
@@ -61,14 +65,14 @@ test('a turret that cannot be reached is left for a while and the next is taken'
 
 test('a reminder does not hold the duty back and is kept', async () => {
   const waiting = { line: 'waiting.', ran: false, ok: true, reminder: true };
-  const step = (first: unknown) => withRepair({ step: async () => first } as never, async () => ({ line: 'mended.', ran: true, ok: true, reminder: true }) as never).step({ boundary: true });
+  const step = (first: unknown) => behind(async () => first, async () => ({ line: 'mended.', ran: true, ok: true, reminder: true }) as never).step({ boundary: true });
   assert.equal((await step(waiting))!.line, 'waiting. mended.');
   assert.equal((await step({ line: 'fuelled.', ran: true, ok: true }))!.line, 'fuelled.');
 });
 
 test('a merged report ran if either did', async () => {
   for (const [a, b] of [[true, false], [false, true], [false, false]] as const) {
-    const up = withRepair({ step: async () => ({ line: 'a.', ran: a, ok: true, reminder: true }) } as never, async () => ({ line: 'b.', ran: b, ok: true, reminder: true }) as never);
+    const up = behind(async () => ({ line: 'a.', ran: a, ok: true, reminder: true }), async () => ({ line: 'b.', ran: b, ok: true, reminder: true }) as never);
     assert.equal((await up.step({ boundary: true }))!.ran, a || b, `${a} ${b}`);
   }
 });
@@ -111,10 +115,10 @@ test('not while in trouble, not when a teammate has every turret', async () => {
   assert.deepEqual(f.seen, []);
 });
 
-test('the duty runs only after an upkeep step with nothing to do, and not inside a build', async () => {
+test('the duty runs after an upkeep step with nothing to do, and inside a build not again at once', async () => {
   let ran = 0;
-  const up = withRepair({ step: async () => undefined } as never, async () => { ran++; return undefined; });
-  await up.step({ boundary: false });
+  const up = behind(async () => undefined, async () => { ran++; return undefined; });
   await up.step({ boundary: true });
+  await up.step({ boundary: false });
   assert.equal(ran, 1);
 });

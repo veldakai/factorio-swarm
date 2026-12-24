@@ -40,6 +40,13 @@ export function gearBody(bag: Stack[], over: Partial<Gear> = {}, o: { /** Takes 
     click: async () => {
       const { slot, i, p } = at!;
       if (slot === 'bag') return toBag();
+      if (slot === 'ammo') { // the same kind is filled up to a stack, another one changes places with the hand
+        const there = g.ammo[i], k = there && hand && there.name === hand.name ? Math.min(100 - there.count, hand.count) : 0;
+        calls.push(`ammo ${i} ${hand?.name ?? null}`);
+        if (k > 0) { there!.count += k; if ((hand!.count -= k) <= 0) hand = null; return; }
+        [g.ammo[i], hand] = [hand, there ?? null];
+        return;
+      }
       if (slot === 'grid') { grids[g.armor!]!.push(p!); calls.push(`grid ${p!.x},${p!.y} ${p!.name}`); if (hand && --hand.count <= 0) hand = null; return; }
       const was = slot === 'gun' ? g.guns[i] : slot === 'armor' ? g.armor : null, put = hand?.name ?? null;
       hand = was ? stack(was) : null;

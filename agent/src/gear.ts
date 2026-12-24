@@ -1,4 +1,4 @@
-// The gear duty: between model steps, at the upkeep boundary, an agent that could wear the submachine gun or heavy armour and
+// The gear duty: between model steps, when its turn comes (duties.ts), an agent that could wear the submachine gun or heavy armour and
 // does not runs gear_up by itself (rig/src/routines/gear-up.ts), at most once per GEAR_GAP_TICKS and with no model call. It is
 // kept harmless: it waits while a window is open, the hand holds something or a fight is near or just over, it crafts only with
 // twice the raw material in the bag (the rest is for building), and after failures it waits longer each time. The caller watches
@@ -6,7 +6,7 @@
 import { gearUp, shortOf, missingLine, wantsGun, wantsArmor, wantsSwap, wantsAmmo, GUN, ARMOR, type GearHands, type Stack } from '../../rig/src/routines/gear-up.ts';
 import { loadGameData, type Recipe } from '../../rig/src/gamedata.ts';
 import { recentTrouble } from './self-defence.ts';
-import type { Upkeep, UpkeepReport } from './upkeep.ts';
+import type { UpkeepReport } from './upkeep.ts';
 
 export const GEAR_GAP_TICKS = 3 * 3600;
 /** The longest wait after repeated failures. */
@@ -14,7 +14,7 @@ export const MAX_GEAR_GAP_TICKS = 30 * 3600;
 
 const half = (bag: Stack[]): Stack[] => bag.map((s) => ({ ...s, count: Math.floor(s.count / 2) }));
 
-export function gearDuty(o: { hands: GearHands; tick: () => Promise<number>; recipes?: Record<string, Recipe> }): (signal?: AbortSignal) => Promise<UpkeepReport | undefined> {
+export function gearDuty(o: { hands: GearHands; tick: () => Promise<number>; recipes?: Record<string, Recipe>; failed?: (e: unknown) => void }): (signal?: AbortSignal) => Promise<UpkeepReport | undefined> {
   let last = -Infinity, failures = 0;
   const said = new Set<string>();
   return async (signal) => {
@@ -58,14 +58,9 @@ export function gearDuty(o: { hands: GearHands; tick: () => Promise<number>; rec
       if (r.ok) failures = 0;
       else if (!signal?.aborted && !/still crafting|no character/.test(r.reason ?? '')) failures++;
       return report([r.line, ...notes].join('; '), r.did.length > 0, r.ok);
-    } catch {
-      return undefined; // no character, or the screen cannot be read: a later boundary tries again
+    } catch (e) {
+      o.failed?.(e);
+      return undefined; // no character, or the screen cannot be read: a later step tries again
     }
   };
 }
-
-/** Upkeep with the gear duty behind it: it runs when a boundary step had nothing else to do. */
-export const withGear = (upkeep: Upkeep, gear: (signal?: AbortSignal) => Promise<UpkeepReport | undefined>): Upkeep => ({
-  ...upkeep,
-  step: async (s) => (await upkeep.step(s)) ?? (s?.boundary === false ? undefined : gear(s?.signal)),
-});

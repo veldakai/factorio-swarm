@@ -290,6 +290,7 @@ export class Turns {
     const chat = before ? undefined : d.chat;
     // The round ends at its next safe point (between two chests or machines): input still passes, so hand and windows are left clean.
     const listen = async (): Promise<void> => {
+      if (d.upkeep?.fleeing?.()) return; // asked again in a second: the body does not stop in the open
       if (await urgent()) heard.abort(ORDER_STOP);
       else if (await chat?.() || await s.ordered?.()) heard.abort('chat');
     };
@@ -304,9 +305,9 @@ export class Turns {
       const watch = await s.goal?.watch();
       const from = Date.now();
       const r = await d.upkeep.step({ boundary: s.boundary, signal, ...(watch ? { watch } : {}) });
-      if (!r) { // a coded trip that reports nothing still shows
+      if (!r) { // work that has no line for the model still shows, with what was looked at or walked to
         const took = Date.now() - from;
-        if (took > TRIP_MS) written(true, true, `coded upkeep work took ${Math.round(took / 1000)} s and had nothing to report`);
+        if (took > TRIP_MS) written(true, true, `coded upkeep work, ${Math.round(took / 1000)} s: ${d.upkeep.did?.() || 'looks only'}`);
         return undefined;
       }
       if (r.quiet) { written(r.ran, r.ok, r.line); return undefined; }

@@ -84,19 +84,24 @@ function towards(block: Pos, points: Seen[]): Pos | undefined {
 
 /** The direction from the block to the side to stand on: away from the latest attack, else from the strays, the nest, else to the base. */
 async function safeDirection(h: Hands, block: Pos): Promise<Pos | undefined> {
-  const now = { tick: 0, wall: Date.now() };
-  const side = h.looks.memory.recall<Side>(KIND, 'me', now)?.value;
-  const nests = h.looks.memory.recall<{ nests?: Pos[] }>('threats', 'me', now)?.value.nests ?? [];
+  const from = enemySide(h.looks.memory, block, h.looks.memory.recall<{ nests?: Pos[] }>('threats', 'me', { tick: 0, wall: Date.now() })?.value.nests ?? []);
+  if (from === 'all round') return undefined; // no side is safer
+  if (from) return { x: -from.x, y: -from.y };
+  const base = await h.nearby(40, { center: block, types: BASE, resources: false, limit: 200 });
+  return base.length && dist(mean(base.map((e) => e.position)), block) > 1 ? unit(block, mean(base.map((e) => e.position))) : undefined;
+}
+
+/** The direction (length 1) the enemy is in from a place: where attacks were seen, else strays, else the nearest of the nests. Attacked from opposite sides alike: all round. */
+export function enemySide(memory: Memory, block: Pos, nests: Pos[], wall = Date.now()): Pos | 'all round' | undefined {
+  const now = { tick: 0, wall };
+  const side = memory.recall<Side>(KIND, 'me', now)?.value;
   const nest = [...nests].sort((a, b) => dist(a, block) - dist(b, block))[0];
   const known = (list: Seen[] = []) => list.filter((p) => now.wall - p.at <= SIDE_MS && tells(block, p));
   const attacks = known(side?.attacks);
   const newest = Math.max(...attacks.map((p) => p.at));
   const seen = attacks.length ? towards(block, attacks.filter((p) => newest - p.at <= TOGETHER_MS)) : towards(block, known(side?.strays));
-  if (attacks.length && !seen) return undefined; // attacked from all round or two opposite sides alike: no side is safer
-  const from = seen ?? (nest && unit(block, nest));
-  if (from) return { x: -from.x, y: -from.y };
-  const base = await h.nearby(40, { center: block, types: BASE, resources: false, limit: 200 });
-  return base.length && dist(mean(base.map((e) => e.position)), block) > 1 ? unit(block, mean(base.map((e) => e.position))) : undefined;
+  if (attacks.length && !seen) return 'all round';
+  return seen ?? (nest && unit(block, nest));
 }
 
 /** Toward the latest group, while another attack from the opposite side is fresh too; else undefined. */

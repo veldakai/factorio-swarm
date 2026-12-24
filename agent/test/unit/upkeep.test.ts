@@ -422,6 +422,25 @@ test('loop: a slow beforeStep hook is aborted at its limit and awaited; no model
   assert.deepEqual(events.slice(0, 2), ['hook start', 'hook end (model calls 0, hand calls 0)']);
 });
 
+test('loop: time that is not counted (a flight) does not end the hook; its limit goes on afterwards', async () => {
+  const st = { from: 0, flown: 0, cut: false, late: 0 };
+  const out = await runTask({
+    agent: 'a1', goal: 'g', system: 'S', model: new ScriptedModel([say('done')]), tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }),
+    tracer: createTracer({ sink: () => {} }), maxSteps: 5, timeoutMs: 5000, hookTimeoutMs: 40, hookGraceMs: 2000, uncounted: () => st.flown + (st.from && Date.now() - st.from),
+    beforeStep: async (signal) => {
+      st.from = Date.now();
+      await new Promise((r) => setTimeout(r, 200));
+      st.cut = signal.aborted; st.flown = Date.now() - st.from; st.from = 0;
+      const landed = Date.now();
+      await new Promise<void>((r) => signal.addEventListener('abort', () => r(), { once: true }));
+      st.late = Date.now() - landed;
+      return undefined;
+    },
+  });
+  assert.equal(out.kind, 'done');
+  assert.ok(!st.cut && st.late > 0 && st.late < 1000, JSON.stringify(st));
+});
+
 test('loop: a hook that never settles after its abort ends the task without a model call', async () => {
   const model = new ScriptedModel([say('x')]);
   const out = await runTask({
@@ -733,6 +752,12 @@ test('fuel-keep: a machine unreachable twice in a row is skipped for 10 game min
   assert.equal(r.st.calls.length, calls0);
   r.st.tick += 1; // 10 minutes: tried again
   assert.ok((await r.up.step())?.ran);
+});
+
+test('fuel-keep: a machine not walked to for an attack near it is not taken for unreachable: tried again soon, each time', async () => {
+  const r = rig({ carried: 500, round: (): RefuelResult => ({ ok: true, item: 'coal', target: 25, reserve: 0, carried: 500, left: 400, machines: [], unreachable: [{ name: 'burner-mining-drill', x: 10, y: 10, reason: 'walk: not walked to 10, 10: an attack 5 tiles from it, at 15, 10, 3 s ago' }], seconds: 1, routine: 'refuel_round', version: 2 }) });
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
+  for (let i = 0; i < 3; i++) { const u = await r.up.step(); assert.ok(u?.ran && !/free a way/.test(u.line), `${i} ${u?.line}`); r.st.tick += QUICK_GAP_TICKS; }
 });
 
 test('fuel-keep: a later look at a skipped machine lifts the skip', async () => {

@@ -147,6 +147,14 @@ test('a round of the ammunition duty is one log line: turrets changed, rounds us
   assert.deepEqual(logsOf(f.sent).map((l) => l.body.stringValue), ['turret_ammo changed=12 refilled=1 rounds=120 plain=10 left_alone=2 seconds=24']);
 });
 
+test('the turns of the coded duties are one log line, a warning when one had none; so is the error of a duty', async () => {
+  const f = fakeFetch(), tele = new Telemetry({ agent: 'a1', run: 'r1', fetch: f.fetch, flushMs: 0 }), t = createTracer({ sink: tele.onSpan });
+  t.startSpan('duty_turns', { attributes: { 'swarm.agent': 'a1', 'swarm.duty_minutes': 10, 'swarm.duty_line': 'fuel 1 of 40, 6 s; no turn: belts', 'swarm.duty_missed': 'belts' } }).end();
+  t.startSpan('duty_error', { attributes: { 'swarm.agent': 'a1', 'swarm.duty': 'gear', 'swarm.duty_error': 'there is no character' } }).end();
+  await tele.close();
+  assert.deepEqual(logsOf(f.sent).map((l) => [l.severityText, l.body.stringValue]), [['WARN', 'duties in 10 min: fuel 1 of 40, 6 s; no turn: belts'], ['WARN', 'duty gear failed: there is no character']]);
+});
+
 test('goal results become a gauge by charter and state and one log line per change; a budget stop counts a pause', () => {
   const tele = new Telemetry({ agent: 'a1', run: 'r1', charter: 'burner-city', fetch: fakeFetch().fetch, flushMs: 0 });
   tele.onSpan(span('evaluate', 1, { 'swarm.goal.g1': 'done: ok', 'swarm.goal.g2': 'not_done: no furnace' }));

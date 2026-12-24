@@ -10,8 +10,9 @@ import type { Combat } from '../../rig/src/combat.ts';
 import { spare, takeStock, MAGAZINES, type ArmHands } from '../../rig/src/routines/arm.ts';
 import { emptiedByInserter } from '../../rig/src/fed.ts';
 import { recentTrouble } from './self-defence.ts';
+import { HELD_BACK } from './trips.ts';
 import { ATTACK_TILES, WALK_TILES_PER_S, type Board, type StockBook } from './board.ts';
-import type { Upkeep, UpkeepReport } from './upkeep.ts';
+import type { UpkeepReport } from './upkeep.ts';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 
 export { MAGAZINES };
@@ -216,6 +217,8 @@ export type ArmOptions = {
   interrupt?: () => Promise<boolean>;
   /** What lets a walk under way be ended. */
   stop?: StopHands;
+  /** An error the duty does not pass on (duties.ts tells it). */
+  failed?: (e: unknown) => void;
 };
 
 /** A chest this far off the way to a fight is still fetched from. */
@@ -257,7 +260,7 @@ export function armer(o: ArmOptions) {
       await stocks.sync([{ ...stockOf(s.name, s, r.contents ?? [], tick, r.emptied), ...gave }]);
     }
     // a full bag is no fault of the stock, nor is a walk that was ended
-    if (!r.taken && !r.ok && !gone && !cut && !p.signal?.aborted && !/bag has no room|nothing to take/.test(r.reason ?? '')) await stocks.fail(s.key);
+    if (!r.taken && !r.ok && !gone && !cut && !p.signal?.aborted && !/bag has no room|nothing to take/.test(r.reason ?? '') && !HELD_BACK.test(r.reason ?? '')) await stocks.fail(s.key);
     return { ...r, cut };
   };
 
@@ -292,7 +295,7 @@ export function armer(o: ArmOptions) {
 
   return {
     fetch,
-    /** The duty at the upkeep boundary. */
+    /** The duty between model steps (duties.ts). */
     async duty(signal?: AbortSignal): Promise<UpkeepReport | undefined> {
       if (signal?.aborted || recentTrouble()) return undefined;
       try {
@@ -326,8 +329,9 @@ export function armer(o: ArmOptions) {
         if (r.ok) failures = 0;
         else if (!signal?.aborted && /bag has no room/.test(r.reason ?? '')) failures++;
         return report(r.ok ? `took ${r.taken} ${item} from the ${stock.name} at ${stock.x},${stock.y} (you carried ${carried(c)}).` : `could not take ${item} at ${stock.x},${stock.y}: ${r.reason}.`, r.taken > 0, r.ok);
-      } catch {
-        return undefined; // no character, or a sense that fails: a later boundary tries again
+      } catch (e) {
+        o.failed?.(e);
+        return undefined; // no character, or a sense that fails: a later step tries again
       }
     },
     /** Before a fight or on a call to one: under URGENT_BELOW magazines and a safe stock near, fetch first. */
@@ -345,7 +349,8 @@ export function armer(o: ArmOptions) {
         const r = await fetch(found.stock, found.item, (n) => share(n, need), { have: carried(c), ms: Math.max(URGENT_MS, dist(c.position, found.stock) / WALK_TILES_PER_S * 1000 + 10_000), ...(signal ? { signal } : {}) });
         if (r && !r.taken && !r.cut) urgentAfter = stocks.now() + URGENT_GAP_MS;
         return r?.taken ? `Done for you first: you fetched ${r.taken} ${found.item} at ${found.stock.x},${found.stock.y}.` : undefined;
-      } catch {
+      } catch (e) {
+        o.failed?.(e);
         return undefined;
       }
     },
@@ -368,7 +373,8 @@ export function armer(o: ArmOptions) {
           if (r?.taken) got.push(`${r.taken} ${found.item}`);
         }
         return got.length ? `Fetched for this job from the team's stocks (done for you): ${got.join(', ')}. Craft only what is still missing.` : undefined;
-      } catch {
+      } catch (e) {
+        o.failed?.(e);
         return undefined;
       }
     },
@@ -388,9 +394,3 @@ export function armTalk(o: { urgent: (signal?: AbortSignal, attack?: Pos) => Pro
     return [got, await o.line()].filter(Boolean).join('\n') || undefined;
   };
 }
-
-/** Upkeep with arming behind it: it runs when a boundary step had nothing else to do. */
-export const withArm = (upkeep: Upkeep, arm: (signal?: AbortSignal) => Promise<UpkeepReport | undefined>): Upkeep => ({
-  ...upkeep,
-  step: async (s) => (await upkeep.step(s)) ?? (s?.boundary === false ? undefined : arm(s?.signal)),
-});

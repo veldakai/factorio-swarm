@@ -301,6 +301,12 @@ test('nobody unfit is sent: under half health, under 20 magazines, or back from 
   });
 });
 
+test('a pistol is not sent to a far attack, only to one near by; a submachine gun is sent far too', async () => {
+  for (const [gun, x, call] of [['pistol', FAR_TILES, true], ['pistol', FAR_TILES + 1, false], ['submachine-gun', FAR_TILES + 1, true]] as const) await place(0, async ({ hit }) => {
+    assert.equal((await hit(0, FALLEN, juno(x, { gun, magazines: 110 }))).call, call, `${gun} at ${x}`);
+  });
+});
+
 test('a far way past enemies seen lately is not walked, unless loaded turrets cover it there', async () => {
   const cases: [string, number, { x: number; y: number; ago?: number; n?: number }, boolean, boolean][] = [
     ['on the way', FAR_TILES + 50, { x: 100, y: WAY_TILES - 1 }, false, false],

@@ -1366,12 +1366,13 @@ export class Board {
     return (this.onIt(s, a).includes(n) && !a.died?.includes(n)) || this.fitToGo(s, a, n);
   }
 
-  /** What ready asks of one who is not called: a gun, FIT_HEALTH, FIT_MAGAZINES, FIT_BACK_MS since a death, and the way. */
+  /** What ready asks of one who is not called: a gun (far off more than a pistol), FIT_HEALTH, FIT_MAGAZINES, FIT_BACK_MS since a death, and the way. */
   private fitToGo(s: State, a: Attack, n: string): boolean {
     const w = s.where![n]!, now = this.now();
     if (w.armed === false) return false;
     if ((w.health ?? 1) < FIT_HEALTH || (w.magazines ?? FIT_MAGAZINES) < FIT_MAGAZINES || (w.backAt !== undefined && now - w.backAt < FIT_BACK_MS)) return false;
     if (near(w, a) <= FAR_TILES) return true;
+    if (w.gun === 'pistol') return false; // far off, with a gun that kills nothing
     const groups = [...(s.attacks ?? []).filter((b) => (b.foes ?? 0) >= GROUP_FOES && now - (b.seenAt ?? 0) < HELD_PAUSE_MS), ...Object.values(s.where!).filter((o) => (o.enemies ?? 0) >= GROUP_FOES && now - o.at < HELD_PAUSE_MS).flatMap((o): Pos[] => (o.foesAt?.length ? o.foesAt : [o]))]
       .filter((g) => near(g, a) > ATTACK_TILES).map(({ x, y }) => ({ x, y, tiles: WAY_TILES }));
     return covered(w, a, groups, [{ x: Infinity, y: 0 }, ...(s.turrets ?? []).filter((t) => !t.dead && this.ammoLeft(s, a, t) >= ALONE_AMMO)]);

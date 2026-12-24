@@ -627,6 +627,7 @@ within 9 tiles and goes 8 tiles toward a further one (`rig/src/routines/aim.ts`)
 
 | When | It does |
 | --- | --- |
+| The tool, for a place at or before the outermost loaded turrets of a group (3 or more in all), one of them within 40 tiles of it | fights from 5 tiles behind the turret nearest to the place and closes in on nothing from there. Quiet there, but the place was not on the screen, or no enemy was seen and shots or damage within 40 tiles of it go on: it walks on to the place and fights there. Not for a place within 18 tiles of a known nest: it goes there at once (`agent/src/fight-tool.ts`; unit-tested only) |
 | Enemy further than 13 tiles | walks closer, round buildings on screen, never into a worm's reach; worms are not walked up to or counted as targets |
 | Not moved and no enemy hurt for 3 s | tries the east, south, west, north side of the enemy in turn; the result's `blocked` says what was in the way |
 | The walk to the place does not move | goes the long way over the map, dropped as soon as an enemy shows |
@@ -1021,6 +1022,71 @@ Big worms, modular armour, no armour and other mixes are not measured.
 
 3 medium worms and big worms are refused.
 
+## The coded duties
+
+Work an agent does between model steps with no model call. `agent/src/duties.ts` says which one runs
+when. Unit-tested with a simulated hour (`agent/test/unit/duty-chain.test.ts`).
+Live with one agent (`agent/test/live/duty-chain.test.ts`; 2.1.25, peaceful, order open, one task of twelve minutes, background
+profile), seen with an earlier version that gave them one minute in ten instead of two: a wall and a turret were mended, 3 plain
+turrets changed, every duty had its turn. Not seen live: a flight, a vehicle, an attack, several agents, spent time.
+Repair sees only what is on the screen: about 13 tiles to each side in the background profile.
+
+| Order | Duty | Where |
+| --- | --- | --- |
+| 1 | power: the look at the power, the boilers | [refuel_round](#refuel_round) |
+| 2 | gun and armour. While one is lacking or after a death: at every step, without the limits below | [Rearming](#rearming-after-a-death-the-gun-and-armour-come-first), [Armour duty](#armour-duty-nobody-goes-about-bare) |
+| 3 | fuel: machines, watch round | [refuel_round](#refuel_round) |
+| 4 | arms: own magazines | [Arming](#arming-from-the-teams-stocks) |
+| 5 | gear, repair, belts, turret ammunition in turns: the one that waited longest goes first | [gear_up](#gear_up-submachine-gun-armour-and-its-equipment-grid), [repair_area](#repair_area), [team.md](team.md), [Better rounds](#better-rounds-for-the-turrets) |
+
+| Question | Rule |
+| --- | --- |
+| How often | boilers and fuel before every model step, the look at the power between tasks only. The others at a task's first step, at every step of a wait, and once a minute inside a task |
+| In a vehicle | only row 1 goes on, within 100 tiles of a loaded turret of the team: a walk leaves the vehicle behind, and only power is worth that. Farther out none begins |
+| How many in one step | asked in order until one had work: it did something, or took 5 s. The next goes on at the next step. A notice (no coal, a machine that waits) is no work: it holds nobody back and is kept in the line for the model |
+| Under an order of the lead | at most 2 minutes of work in ten for rows 2 to 5 together. A duty is stopped in time for that. Those of row 5 leave 10 s of it to the others. When the time is spent only row 1 runs, until time is given back |
+| Power and boilers | never wait and do not count |
+| A turn that finds nothing | does not count. One of a second or more with nothing to say rests: the same agent makes it again after 2 minutes, after the third in a row that found nothing after 4, then 8. Not for rows 1 and 3 |
+| A flight from a crowd | always comes to its end: the time limits of the duty and of the step (90 s) stand still, and an order, a chat line or a call to a far attack waits for it. An attack on the body ends it |
+| Moved more than 5 tiles | the model reads in one line where it stands now and what changed in its bag, also after a walk that was stopped, failed or had nothing to say |
+| An attack, a new order, a chat line | ends the running duty at once (not a flight); no other begins. An URGENT or POWER order holds all of them back |
+| An error in a duty | span `duty_error` with the duty and the text, and a warning in the log; once per kind in ten minutes. The other duties go on |
+| What ran | span `duty_turns` and one log line per agent in ten minutes: `duties in 10 min: fuel 1 of 40, 5 s; ... no turn: belts`. "1 of 40": asked 40 times, had work once. It is written at the first step after the ten minutes |
+
+Turns, the time spent and the counts live in the process: a restart starts them anew.
+
+## Coded trips: records and where they may go
+
+A coded trip is a walk made with no model call: a duty of the table above, arming before a fight, parts for a
+rebuild, the line mender, the final supply. `agent/src/trips.ts` records it and decides whether it may go. Unit-tested,
+also with the real Player and the run's wiring (`agent/test/unit/trips.test.ts`, `duty-chain.test.ts`). Seen live
+(`agent/test/live/rearm.test.ts`): the records of arming and of an ammunition round for three turrets (8 s), and a fuel trip held
+back 13 tiles from an attack. Not seen live: the rule beyond the turrets, a trip turned back or ended by an order.
+
+| Span | When | Attributes (`swarm.`) |
+| --- | --- | --- |
+| `coded_trip_start` | its first walk begins | `trip` (kind), `trip_reason`, `trip_from`, `trip_target` |
+| `coded_trip` | it is over, also when it failed or the body died | the same (`trip_target` is the last), `trip_targets`, `trip_seconds`, `trip_ended`, `trip_result` |
+
+| Question | Rule |
+| --- | --- |
+| Attack at the target or on the way | no walk whose straight way comes within 60 tiles of a place where an attack runs or ran in the last minute, whatever is carried. Known from the own alerts (a firing turret too), three or more enemies on the screen, and the team's board |
+| Beyond the turrets | a walk that ends more than 6 tiles beyond the loaded turrets, or crosses such land from one group of them to another, needs all of: a gun, 60 magazines beside those it brings to turrets, heavy armour or better, and no attack, death or enemy seen within 40 tiles of the way in the last 10 minutes (own screen and alerts; of the team attacks and deaths). A place more than 60 tiles from every loaded turret is beyond them too, wherever it lies, and so is a way through such a place. Not covered: a place within 60 tiles of a loaded turret inside a group. On the base it was measured on, 102, 48 (4 tiles from a turret) and -193, 159 (33 tiles) are such places: there only the attack row above helps. Turrets up to 110 tiles apart are one group. Asked only with 3 loaded turrets or more and a nest known within 150 tiles of the way. The refusal names what is missing |
+| Magazines for a fight | fetched before a fight or on a call to one: recorded, held back by none of these rules. [Arming](#arming-from-the-teams-stocks) chooses the chest |
+| Arming after a death or with a pistol | the same: [Rearming](#rearming-after-a-death-the-gun-and-armour-come-first) keeps off biters by its own rules. A new order ends the walk, and it goes on at the next step |
+| Always allowed | a walk that leads away from the attack, or back towards the turrets (from beyond them home also when the way first leads up to 40 tiles farther beyond them); a flight; walks the model asked for; vehicles (their own rules) |
+| An attack begins at the target or on the rest of the way | the trip ends there. The same kind of trip to within 40 tiles of that target then rests 2 minutes, after the second in a row 4, then 8 each time; an arrival there ends it, a restart forgets it. Not for a boiler that has waited its minute, with all power out, nor for magazines for a fight |
+| A new or changed order | ends the trip within a second when no attack was within 60 tiles of the body in the last minute and it is not outside the turrets near a nest; no other duty begins. Else it goes on until that is so |
+| A place not gone to | is not marked unreachable or its chest failed: tried again later. One `coded_trip` a minute says why |
+
+A machine within 60 tiles of a turret that fires waits for its fuel until a minute after the last shot. A boiler waits
+one minute at most, then the trip goes there whatever these rules say (`trip_reason`: `a boiler has waited a minute for
+an attack`); the wait uses up no try and begins anew after a restart. When all power is out boilers do not wait: the
+trip goes there, and to the coal, as if
+there were no rule (`trip_reason`: `all power is out`). All power is out when a pole's window or icon shows none, a
+machine shows `no_power`, or every known boiler is reckoned empty, unless a pole clicked since (for empty boilers: in
+the last 2 minutes) shows good power.
+
 ## Arming from the team's stocks
 
 A duty with no model call (`agent/src/stocks.ts`; taking: `rig/src/routines/arm.ts`). Live
@@ -1074,19 +1140,21 @@ medium biter within 40 tiles. Not tested during an attack or with several agents
 
 | Question | Rule |
 | --- | --- |
-| When | last of all upkeep duties, at a task's start or while waiting; at most every 2 game minutes, up to 8 after rounds that failed (a full bag, no way). Not while an attack, a loss or an urgent order calls this agent, with a fight within 60 tiles of it, a chat line waiting or an open window; nor under half health, without a gun, or with fewer than 10 magazines in the gun and the bag. A fight elsewhere stops nothing |
+| When | in turn with gear, repair and belts ([The coded duties](#the-coded-duties)); at most every 2 game minutes, up to 8 after rounds that failed (a full bag, no way). Not while an attack, a loss or an urgent order calls this agent, with a fight within 60 tiles of it, a chat line waiting or an open window; nor under half health, without a gun, or with fewer than 10 magazines in the gun and the bag. A fight elsewhere stops nothing |
 | Which turrets | those within 40 tiles of a place where a turret was lost or an attack seen in the last 3 hours, the most and latest attacked first (an attack counts half after an hour), then those nearest to a known nest; up to 20 within 40 tiles of the first one. None within 60 tiles of a fight |
-| How far | 80 tiles over any land; up to 400 where a loaded turret of the team stands within 40 tiles of the straight way all along, the way to the chest too (poles, belts, chests, empty or destroyed turrets do not count); 60 for an agent with an order of its own; a round that has changed something ends after a minute, any other after 4, and before the next turret when something calls the agent. No more rounds are fetched than there is time for |
+| How far | 80 tiles over any land; up to 400 where a loaded turret of the team stands within 40 tiles of the straight way all along, the way to the chest too (poles, belts, chests, empty or destroyed turrets do not count), or over open land when nothing is missing for it by [the rule for land beyond the turrets](#coded-trips-records-and-where-they-may-go), nest or no nest: so an outpost gets its rounds. The span `turret_ammo_wait` names what is missing; 60 for an agent with an order of its own; a round that has changed something ends after a minute, any other after 4, and before the next turret when something calls the agent. No more rounds are fetched than there is time for |
 | How many rounds | 10 each |
 | From where | the bag or a stock that holds at least 50 piercing rounds. 100 stay in the known stocks and the bag together for the agents' own guns: 200 in one chest are enough for 10 turrets. A chest nobody has looked into for 5 game minutes is walked to and counted there, whatever was known of it; while it does not fill, after 10, 20 and then 40 minutes (kept in the process: a restart begins at 5). A chest an inserter empties gives its quarter only |
 | Enemy near | a turret with an enemy or a nest within 40 tiles is not touched. Looked for before each walk and again at the turret; after one walk that ends near an enemy the other turrets wait for a later round. At a turret 40 to 46 tiles from a known nest the agent stands behind it, so that the look does not take the nest for an enemy near |
 | Worms | the place to stand and the straight way there keep 4 tiles more than each known worm reaches; one of an unknown kind counts as a big one (38 tiles). Else the turret is left alone |
-| Enemies on the way | more than 5 that move on the screen, or on the minimap within 60 tiles, or one big one on the screen end the walk, and the round. The agent runs away from the nearest of them, behind the nearest loaded turrets that are not on their side and that it reaches before a medium biter would (at most 80 tiles off). It keeps looking: when the crowd is nearer than those turrets, it chooses again. With no turrets to reach it runs away, 40 tiles at a time, until none is near or 30 s are over; what attacks it is self-defence's. For 10 minutes no way within 60 tiles of that place is taken |
+| Enemies on the way | more than 5 that move on the screen, or on the minimap within 60 tiles, or one big one on the screen end the walk, and the round. The agent runs away from the nearest of them, behind the nearest loaded turrets that are not on their side and that it reaches before a medium biter would (at most 80 tiles off). It keeps looking: when the crowd is nearer than those turrets, it chooses again. With no turrets to reach it runs away, 40 tiles at a time, until none is near or 30 s are over; a run to turrets goes on until it is there. What attacks it is self-defence's. The line for the model names the place where the body stands at the end. For 10 minutes no way within 60 tiles of that place is taken |
+| Nearly empty turrets behind open land nobody may cross | the team gets one message per place and hour, whatever kind of rounds they held: how many, where, how many were empty at the last look, and what the writer lacks (armour, magazines, quiet minutes). A place is what stands within 40 tiles of each other. A restart does not say it again |
 | Turret gone | its place seen empty: taken off the team's notes |
+| Where the body stands | 4 tiles behind the turret, seen from where attacks came (the last ones this agent saw), else from the nearest nest known, however far. With neither, or attacked from opposite sides: the short way |
 | Nearly empty turrets | under 3 magazines: 10 piercing rounds under the same conditions, else plain ones. A quiet one gets the plain rounds that came out of others. Left alone while a teammate has the job of loading turrets |
 | Unknown rounds | the hover at the turret shows them; the board then keeps the kind |
 
-Each round is a span `turret_ammo` with the place, the rounds known, and why turrets were left alone; when
+Each round is a span `turret_ammo` with the place, the rounds known, why turrets were left alone and one left out for open land (`open_land`); when
 no round starts, `turret_ammo_wait` says why, once per reason and 5 minutes. In a simulated hour with an attack
 in the west every 5 minutes (`turret-ammo-hour.test.ts`) 30 of 35 turrets there are changed within 20
 minutes. Live tested on a lab server (Factorio 2.1.25, background profile, one agent): 10 turrets, one of
@@ -1611,7 +1679,7 @@ out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/sr
 | Sitting in a tank | it stays (2000 health): it leaves when it loses health, or when more than 30 come |
 | On foot with the own car or tank within 20 tiles | also while a tool works there (`gather`, `insert_into`) or it fights there: when more than 5 enemies come over the map or are on the screen, or a big or behemoth one is on the screen, the tool or the fight ends, it gets in and drives away, whatever its magazines. With no magazine at all it does so for any. 5 or fewer it fights beside the vehicle. Not with a loaded turret on the screen. With loaded turrets of the team within 40 tiles it fights towards them, and drives only from more than it can shoot |
 | The enemies are at the vehicle first | then it counts as not there. Reckoned from the places on the map, the speed of the fastest kind this agent has seen (none yet: a medium biter) and the body's own; enemies within 5 tiles of the body do not count, nor does the race within 2.6 tiles of the vehicle |
-| Coded upkeep between steps | rests while the player sits in a car more than 100 tiles from every loaded turret of the team: it would get out |
+| Coded upkeep between steps | rests while the player sits in the car: it would get out. Only power and boilers go on, within 100 tiles of a loaded turret of the team ([the coded duties](#the-coded-duties)) |
 | A walk that starts in the car | gets out first. With an enemy within 25 tiles it stays in the car and fails, and the reason names `drive_to`; so do the legs of a fight and every tool that walks. It gets out among enemies when the car has under 25 % of its health, or `drive_to` failed within 5 tiles of there in the last 2 minutes (forgotten at a restart), and says so |
 | The car is destroyed | the answer says where and what the trunk held; the player is on foot |
 
@@ -1656,7 +1724,7 @@ drills, poles, the rest.
 
 Duty: between model steps and while waiting, an agent within 30 tiles of a turret below 60 percent health repairs it and
 what is damaged within 8 tiles of it. At most once in 3 game minutes, not within 30 s of a fight, one agent per turret.
-It also runs after a step that only had a reminder to say (both lines are kept).
+Its turn: [The coded duties](#the-coded-duties).
 
 | Duty only | Behaviour |
 |---|---|
@@ -1925,8 +1993,9 @@ attempt then), 60 s wall, awaited before the model step, at most `ceil(window / 
 machine not working restarts the count), 3 times that per goal, 30 per run. If a fuel round is due too, one tour does both (the
 machines are fuelled as well). The driver samples the window at once and the line to the model says when the check now reads done.
 
-**How far coded work goes** (unit-tested, not seen live). Each trip leaves a span: `upkeep` (a look included; any step over 2 s,
-with or without a report), `coded_trip` (arming before a fight, rebuild parts), `job_waits` (a job outside the loaded turrets left to an armed teammate), `line_mended` (a broken belt, pipe or pole, see
+**How far coded work goes** (unit-tested, not seen live). Every coded trip leaves two spans (next section). Beside them: `upkeep` (a
+look included; any step over 2 s; one with no line for the model names each duty and what it looked at or walked to),
+`job_waits` (a job outside the loaded turrets left to an armed teammate), `line_mended` (a broken belt, pipe or pole, see
 [team.md](team.md)), `turret_ammo` (a round of better rounds for the turrets) or `filler`.
 
 | Duty | Limit |
@@ -2172,7 +2241,7 @@ Equipment in the bag goes in whatever `armour` says; only the two names make it.
 "call gear_up again". Equipment in armour that is taken off stays in that armour. Power armour with its full
 grid from the bag took 5 s; making it and its equipment is unit tested only.
 
-The gun part also runs without the model (`agent/src/gear.ts`; unit tested only): on an upkeep boundary with nothing else to do, at
+The gun part also runs without the model (`agent/src/gear.ts`; unit tested only): when its turn comes ([The coded duties](#the-coded-duties)), at
 most once per 3 game minutes. Its lines are reminders: they leave the low fuel notice in place and wake nobody.
 
 | The gear duty by itself | Rule |
@@ -2183,13 +2252,46 @@ most once per 3 game minutes. Its lines are reminders: they leave the low fuel n
 | After a failure | waits 3, 6, 12, 24, then 30 game minutes; a stop, a craft still running and a missing character do not count |
 | Missing material | said once per run |
 
+## Rearming: after a death the gun and armour come first
+
+Working: seen live with one agent (`agent/test/live/rearm.test.ts`, below), else unit tested. `agent/src/rearm.ts`, no model call. An agent that came back from a death, or has only a
+pistol or less than heavy armour, arms itself before anything else: a submachine gun, 100 magazines of the best kind to be had,
+then the best armour. In a replay of a real morning (pistol, no gun or armour in stock, plates only in chests that feed machines)
+the fake clock shows 45 s for one walk of three legs past four chests, crafting included.
+
+| Part | Rule |
+|---|---|
+| When | first of [the coded duties](#the-coded-duties) after power, so right after a respawn; at every step while something is lacking, also inside a task and when the two minutes under an order are spent |
+| From where | ready in a team chest, else made from the plates of the chests the team has looked into, however old the look (a look over 30 minutes old counts as 40 tiles farther) |
+| The walk | one for everything, the shortest that brings it all; the crafting starts on the way; after each chest the rest is planned anew. It goes to 6 chests at most: when the plates for the armour lie in more, it leaves the armour out, then the plates for the gun, fetches the rest, and the line says so |
+| A chest that feeds a machine | gives a quarter at most, all visits of the last 10 game minutes together (counted per agent in the process: forgotten at a restart or on another surface); one in `kept-chests.json` gives nothing |
+| Teammates | every item is claimed on the board before the walk (`rearm:ITEM@CHEST#SHARE`, 3 minutes); what is claimed is left to them |
+| Never | past biters seen in the last minute, more than 150 tiles, or beyond the outermost loaded turrets (3 or more make the line) |
+| Waits | while an enemy moves within 20 tiles, a window is open or the hand is full; for 30 s after a fight, but not after the one that killed the agent |
+| Gives way | to an `URGENT` or `POWER` order, to an enemy at the body, and to a call to an attack in reach of a loaded turret. A call to another far place waits. An ordinary new order or a chat line ends the walk, which goes on at the next step |
+| Gives up | after 3 minutes of work or two chests that gave nothing; the line says what is missing, and the next try is 10 minutes later, or at once when the material is in the bag or after another death. A restart of the agent tries at once |
+| Works in parts | of 75 s, because a step's hooks are stopped after 90 s |
+| The line | `Arming: after your death done for you: ... You have submachine-gun with 100 piercing-rounds-magazine, heavy-armor.` |
+| In the trace | `coded_trip`: `arming after a respawn`, `arming` or `a spare gun and armour`. The [rules for coded trips](#coded-trips-records-and-where-they-may-go) about attacks hold only for the spare set |
+
+| Measured (2.1.28, one agent, peaceful, background profile, chests 36 to 45 tiles from the spawn) | From the death, 10 s of it the respawn |
+|---|---|
+| Gun, armour and plain magazines in one chest | 21 to 24 s: submachine gun, 100 magazines in it (10 of the new body, 90 from the chest), heavy armour |
+| Plates in two chests, piercing magazines in a third | 46 s: gun and armour made, 100 piercing magazines in the gun |
+
+Not seen live: a chest that feeds a machine, two agents, an attack during the walk, the spare set.
+
+A spare set: when no chest of the team holds a submachine gun or heavy armour, an armed agent with no open order and no attack
+about makes what is lacking and puts it into the chest that holds the other part, else into the free chest with the most
+magazines. One agent at a time, at most every 10 minutes, and only when the chests hold all of the material.
+
 ## Armour duty: nobody goes about bare
 
 Working (live, 2.1.25: after a respawn, before a trip, at the corpse). `agent/src/armour.ts`, no model call.
 
 | Part | Rule |
 |---|---|
-| When | first at every upkeep boundary, so also right after a respawn; before a tool aimed more than 100 tiles away (not `fight`, `clear_nest` or a look); after `mine` emptied a `character-corpse` |
+| When | with rearming (above) the first of [the coded duties](#the-coded-duties), so also right after a respawn; not while rearming still lacks something; before a tool aimed more than 100 tiles away (not `fight`, `clear_nest` or a look); after `mine` emptied a `character-corpse` |
 | Does | wears the best armour in the bag; puts equipment from the bag into the grid; with less than heavy armour worn makes heavy armour, all of the bag's material if need be |
 | Fetches | the copper and steel it lacks from chests the team saw inside in the last 30 minutes, within 150 tiles, not one that feeds a machine, nor past biters; only when all of it is known to lie somewhere |
 | Waits | while a moving enemy is on the screen, a window is open or the hand is full |

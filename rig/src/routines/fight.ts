@@ -43,6 +43,8 @@ const CHASED_TILES = 8;
 /** Worms and nests nearer than this keep the fight going; further ones are left alone. */
 export const NEST_TILES = 18;
 const HOP_MS = 1500;
+/** At its post: this near to it. */
+const POST_TILES = 3;
 /** Not moved and nothing hurt for this long with an enemy there: another side of it is tried. */
 export const STALL_MS = 3000;
 /** A walk long enough for the walker to get stuck (1.5 s) and plan a way round what is in the way. */
@@ -123,6 +125,8 @@ export type FightOptions = {
   known?: (Pos & { tick: number })[];
   /** Only enemies within this many tiles of where the fight began count: self-defence does not chase. */
   leash?: number;
+  /** Where to fight from (behind loaded turrets): it goes there and closes in on nothing from it. */
+  post?: Pos;
   read?: () => Promise<Combat>; now?: () => number; sleep?: (ms: number) => Promise<void>;
   /** Every read of the screen, with the acid seen: for what is told of a death. */
   onLook?: (c: Combat, acid: Pos[]) => void;
@@ -667,6 +671,9 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           if (hurt < retreatBelow(crowd)) {
             const to = retreat(near.nearest);
             if (to) await h.walkTo(to, 1, HOP_MS, 4, false); else await sleep(250);
+          } else if (o.post) {
+            if (near.distance > CLOSE_TILES && dist(c.position, o.post) > POST_TILES) await walk(o.post, POST_TILES, end, POST_TILES - 1, ROUND_MS, false, (x) => (foesOf(x)[0]?.distance ?? 0) <= CLOSE_TILES || outweighed(x));
+            else await sleep(250);
           } else if (now() - stall.since >= STALL_MS && !into) {
             // Nothing happens from here: go to another side of it, by a way round if there is one.
             const side = SIDES[sides++ % SIDES.length];

@@ -5,7 +5,7 @@ import { repairArea, repairHandsOf, underAttack, packsNeeded, shortReserve, FULL
 import type { Player } from '../../rig/src/player.ts';
 import { powerHands } from './hands-guard.ts';
 import { recentTrouble } from './self-defence.ts';
-import type { Upkeep, UpkeepReport } from './upkeep.ts';
+import type { UpkeepReport } from './upkeep.ts';
 import type { Tool, ToolResult } from './tools.ts';
 
 export const REPAIR_GAP_TICKS = 3 * 3600;
@@ -52,6 +52,8 @@ export type DutyOptions = {
   /** Takes a turret for this agent (false: a teammate has it). Absent: this agent alone. */
   claim?: (d: Damaged) => Promise<boolean>;
   trouble?: () => boolean;
+  /** An error the duty does not pass on (duties.ts tells it). */
+  failed?: (e: unknown) => void;
 };
 
 /** No pack in the bag and not the parts to spare for n. */
@@ -116,19 +118,9 @@ export function repairDuty(o: DutyOptions): (signal?: AbortSignal) => Promise<Up
       }
       const line = `Repair (done for you): ${r.repaired.length} repaired${r.still_damaged.length ? `, ${r.still_damaged.length} still damaged` : ''}${r.reason ? ` (${r.reason}${r.missing ? `: ${r.missing}` : ''})` : ''}.`;
       return report(line, r.repaired.length > 0, r.ok);
-    } catch {
-      return undefined; // no character, or the screen cannot be read: a later boundary tries again
+    } catch (e) {
+      o.failed?.(e);
+      return undefined; // no character, or the screen cannot be read: a later step tries again
     }
   };
 }
-
-/** Upkeep with the repair duty behind it: it runs when a boundary step had nothing to do but perhaps a reminder, which is kept. */
-export const withRepair = (upkeep: Upkeep, repair: (signal?: AbortSignal) => Promise<UpkeepReport | undefined>): Upkeep => ({
-  ...upkeep,
-  step: async (s) => {
-    const first = await upkeep.step(s);
-    if ((first && !('reminder' in first)) || s?.boundary === false || s?.watch) return first;
-    const mended = await repair(s?.signal);
-    return first && mended ? { ...mended, ran: first.ran || mended.ran, line: `${first.line} ${mended.line}` } : mended ?? first;
-  },
-});

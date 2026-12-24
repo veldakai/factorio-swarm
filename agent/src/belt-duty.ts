@@ -79,6 +79,8 @@ export type BeltDutyOptions = {
   /** Default CLEARS. */
   clears?: boolean;
   trouble?: () => boolean;
+  /** An error the duty does not pass on (duties.ts tells it). */
+  failed?: (e: unknown) => void;
   now?: () => number;
 };
 
@@ -307,6 +309,7 @@ export function beltDuty(o: BeltDutyOptions): (signal?: AbortSignal) => Promise<
       if (o.hands.stow && r.gained && Object.keys(r.gained).length) put = await o.hands.stow(r.gained, jam.sources, async (p) => !o.board || (await o.board.check(o.agent, [{ x1: p.x, y1: p.y, x2: p.x, y2: p.y }], 'stash_into', { probe: true })).ok).catch((e) => `kept in the bag (${(e as Error).message.slice(0, 80)})`);
       return report(put ? `${line} Then ${put}.` : line, true, true);
     } catch (e) {
+      o.failed?.(e);
       return report(`Belt: the belt ends could not be checked (${(e as Error).message.slice(0, 120)}).`, false, false);
     }
   };

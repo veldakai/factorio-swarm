@@ -1,7 +1,9 @@
 // The armour duty (agent/src/armour.ts) against a fake body and fake chests: after a respawn, before a trip, after the corpse.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { armourDuty, withArmour, FETCH_TILES, RETRY_TICKS, TRIP_TILES, type ArmourOptions } from '../../src/armour.ts';
+import { armourDuty, FETCH_TILES, RETRY_TICKS, TRIP_TILES, type ArmourOptions } from '../../src/armour.ts';
+import { DutyBook, dutyChain } from '../../src/duties.ts';
+import { createTracer } from '../../src/trace.ts';
 import type { Chest } from '../../src/chests.ts';
 import { ToolRegistry, defaultTools, validateInput, type Hands, type Tool } from '../../src/tools.ts';
 import type { ArmHands } from '../../../rig/src/routines/arm.ts';
@@ -209,11 +211,10 @@ test('insert_into on a nearly empty turret says where the magazines it needs lie
   assert.match(r.lies_at[0]!, /^9 piercing-rounds-magazine: 200 piercing-rounds-magazine in the wooden-chest at -20.5, 39.5/);
 });
 
-test('withArmour: it comes before a fuel notice, which is kept; not between two steps of a task', async () => {
+test('in the chain of the duties it comes before a fuel notice, which is kept', async () => {
   const w = world();
-  const up = withArmour({ step: async () => ({ line: 'Fuel upkeep: no coal.', ran: false, ok: false }) } as never, w.duty);
-  assert.equal((await up.step({ boundary: false }))!.line, 'Fuel upkeep: no coal.');
-  assert.equal(w.g.armor, null);
+  const up = dutyChain({ book: new DutyBook({ agent: 'a1', tracer: createTracer({ sink: () => {} }) }), first: { name: 'armour', run: (s) => w.duty.step(s) }, turns: [], ordered: async () => false,
+    fuel: { step: async () => ({ line: 'Fuel upkeep: no coal.', ran: false, ok: false }) } as never });
   const r = await up.step({ boundary: true });
   assert.equal(w.g.armor, 'heavy-armor');
   assert.match(r!.line, /^Armour: .* Fuel upkeep: no coal\.$/);

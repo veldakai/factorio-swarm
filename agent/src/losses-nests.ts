@@ -90,8 +90,8 @@ export class TeamNests {
     fs.renameSync(tmp, this.file);
   }
   /** The places where one of the team was killed within the last hour, as something a way keeps clear of. */
-  deaths(now = Date.now()): Danger[] {
-    return (this.read().deaths ?? []).filter((d) => deathTiles(now - d.at) > 0).map((d) => ({ x: d.x, y: d.y, tiles: deathTiles(now - d.at), died: `${d.by} was killed by biters ${Math.round((now - d.at) / 60_000)} min ago` }));
+  deaths(now = Date.now()): (Danger & { at: number })[] {
+    return (this.read().deaths ?? []).filter((d) => deathTiles(now - d.at) > 0).map((d) => ({ x: d.x, y: d.y, at: d.at, tiles: deathTiles(now - d.at), died: `${d.by} was killed by biters ${Math.round((now - d.at) / 60_000)} min ago` }));
   }
   private death(memory: Memory): DeathFact | undefined {
     const f = memory.recall<DeathFact>(DEATH_KIND, 'me', { tick: 0, wall: 0 })?.value;

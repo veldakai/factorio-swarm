@@ -7,6 +7,7 @@
 // State lives in this object: a new process starts with fresh caps.
 import { Memory } from '../../rig/src/memory.ts';
 import { withThreatsReminder } from './threats-tool.ts';
+import { HELD_BACK } from './trips.ts';
 import type { Board, FuelFact, Removal, ShortageBox } from './board.ts';
 import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { Cancelled } from '../../rig/src/cancel.ts';
@@ -131,6 +132,13 @@ export const POWER_SHORT = 0.98;
 /** A network with nothing producing and less demand than this is a stray piece of line, not the plant. */
 const STRAY_WATTS = 5e4;
 export const powerShort = (w: PowerWindow): boolean => (w.max > 0 || w.demand >= STRAY_WATTS) && w.demand > 0 && (w.satisfaction < POWER_SHORT || (w.output >= 0.99 * w.max && w.demand > 1.01 * w.max));
+/** Satisfaction at or under this is no power at all. */
+const NO_POWER = 0.01;
+/** This near to a boiler nobody walks to it (REACH of refuel_round). */
+const AT_BOILER = 6;
+/** An attack holds a trip to a boiler back this long; asked again later than HELD_KEEP_MS it is another wait. */
+export const HELD_MS = 60_000;
+const HELD_KEEP_MS = 5 * 60_000;
 /** A coal drill (the source of all fuel) is visited while it has under this many seconds, and triggers at twice the floor. */
 export const FEEDER_VISIT_SECONDS = 900;
 export const MAX_ROUNDS = 20;
@@ -388,6 +396,10 @@ export type UpkeepOptions = {
   finalSeconds?: number;
   watchGapTicks?: number;
   maxWatch?: number;
+  /** An error of the look at the power, which stops nothing. */
+  failed?: (e: unknown) => void;
+  /** Whether a walk to a boiler has to wait for an attack there, and how to go all the same (trips.ts): with no power at all nothing waits, else HELD_MS at most. */
+  trips?: { waits(to: Pos): Promise<boolean>; anyway<T>(work: () => Promise<T>, why?: string): Promise<T> };
   now?: () => number;
 };
 /** What a watch round should look at: the machines a sustained working goal names, from Memory. */
@@ -397,7 +409,15 @@ export type UpkeepReport = { line: string; ran: boolean; ok: boolean; /** For th
 export type Upkeep = {
   /** boundary: the model is between tasks or at the first step of one. Mid-task a round waits unless a machine is estimated empty. Default true. */
   /** idle: there is nothing else to do, so far hand-fed machines are walked to as well. */
-  step(o?: { boundary?: boolean; idle?: boolean; signal?: AbortSignal; watch?: WatchSpec }): Promise<UpkeepReport | undefined>; rounds(): number; notes(): number; watches(): number;
+  /** vital false: the caller has just run vital(). */
+  step(o?: { boundary?: boolean; idle?: boolean; signal?: AbortSignal; watch?: WatchSpec; vital?: boolean }): Promise<UpkeepReport | undefined>;
+  /** The part that never waits (duties.ts): the look at the power (between tasks only), and the boilers. */
+  vital?(o?: { boundary?: boolean; signal?: AbortSignal }): Promise<UpkeepReport | undefined>;
+  /** The body flees: a chat line or an order does not end the step now (turn.ts). */
+  fleeing?(): boolean;
+  /** What the last step looked at or walked to, duty by duty (duties.ts). */
+  did?(): string;
+  rounds(): number; notes(): number; watches(): number;
   /** The final sequence's supply: coal from a remembered chest if the bag is short, then a round over every remembered burner machine (or a look-only tour with no coal). */
   supply(o?: { signal?: AbortSignal; skip?: Pos[] }): Promise<UpkeepReport>;
 };
@@ -648,6 +668,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const nets = (await shortage((box) => Object.values(box.power ?? {}).map((p) => ({ ...(p as { out?: boolean; read?: number }) })))) ?? [];
     const healthy = !nets.some((p) => p.out) && nets.some((p) => p.read !== undefined && Math.abs(tick - p.read) <= DARK_LOOK_TICKS);
     const dark = facts.filter((f) => f.ageTicks <= DARK_LOOK_TICKS && /^(no|low)_power$/.test(f.value.status ?? '') && !lostPole(f));
+    for (const f of dark) if (f.value.status === 'no_power') darkAt = Math.max(darkAt ?? -Infinity, f.tick);
     const lone = dark.length === 1 && healthy && dark[0]!.value.status === 'no_power' && /inserter$/.test(dark[0]!.value.name) ? dark[0] : undefined;
     let saw: (typeof facts)[number] | undefined;
     for (const f of dark) if (f !== lone && (!saw || f.tick > saw.tick)) saw = f;
@@ -671,6 +692,29 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     if (r.began && saw) await o.boilerTeam?.say?.(`low-power: the ${saw.value.name} at ${saw.value.position!.x}, ${saw.value.position!.y} shows ${saw.value.status!.replace('_', ' ')}`, saw.tick, true).catch(() => {});
     return r.since;
   };
+  let outAt: number | undefined, darkAt: number | undefined; // ticks: a pole's window or icon showed no power at all; a machine had none
+  /** All power is out: by one of these two signs of the last minutes, or by the one given, and no network of the team was seen good after it. */
+  const allOut = async (tick: number, sign = false): Promise<boolean> => {
+    const lately = (t: number | undefined, plus = 0) => (t !== undefined && Math.abs(tick - t) <= SHORTAGE_END_TICKS ? [t + plus] : []);
+    const signs = [...lately(outAt, 1), ...lately(darkAt), ...(sign ? [tick - DARK_LOOK_TICKS] : [])];
+    if (!signs.length) return false;
+    const nets = (await shortage((box) => Object.values(box.power ?? {}).map((p: { out?: boolean; read?: number }) => ({ out: p.out, read: p.read })))) ?? [];
+    const good = Math.max(-Infinity, ...nets.map((p) => p.read ?? -Infinity));
+    return nets.some((p) => p.out) || signs.some((t) => good < t);
+  };
+  const heldBack = new Map<string, { since: number; last: number }>(); // boiler place -> since when a trip there has had to wait
+  /** How to do work that walks to a boiler: undefined when an attack makes it wait, HELD_MS at most. Asked before the job is taken, so that waiting uses up no try and no gap. due: the other boilers that wait for a trip, their time runs too. */
+  const wayTo = async (p: Pos, tick: number, sign = false, due: Pos[] = []): Promise<(<T>(work: () => Promise<T>) => Promise<T>) | undefined> => {
+    if (!o.trips || dist(await o.hands.position(), p) <= AT_BOILER) return (work) => work();
+    if (await allOut(tick, sign)) return (work) => o.trips!.anyway(work);
+    if (!(await o.trips.waits(p))) { heldBack.delete(at(p)); return (work) => work(); }
+    const now = now_();
+    for (const k of new Set([p, ...due].map(at))) {
+      const h = heldBack.get(k);
+      heldBack.set(k, { since: h && now - h.last <= HELD_KEEP_MS ? h.since : now, last: now });
+    }
+    return now - heldBack.get(at(p))!.since < HELD_MS ? undefined : (work) => o.trips!.anyway(work, 'a boiler has waited a minute for an attack');
+  };
   let shortageFailedAt: number | undefined; // this agent's own look that did not see every boiler
   /** The one look of an episode, at all boilers (nothing is put in): the board decides who goes, and again only after SHORTAGE_LOOK_TICKS, or sooner when it gets worse after all were found fuelled. */
   const shortageLook = async (boilers: BoilerFact[], episode: number, tick: number, s: { signal?: AbortSignal }): Promise<UpkeepReport | undefined> => {
@@ -679,6 +723,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const me = await o.hands.position(), team = await teamPlaces();
     const order = [...boilers].sort((x, y) => dist(me, x.m.position) - dist(me, y.m.position));
     if (leaveIt(`shortage@${episode}`, order[0].m.position, me, team, tick)) return undefined;
+    const way = await wayTo(order[0].m.position, tick);
+    if (!way) return undefined;
     const mine = await shortage((box) => {
       const c = box.shortage as Episode | undefined;
       if (!c) return false;
@@ -693,7 +739,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     if (!mine) return undefined;
     let complete = false;
     try {
-      const r = await o.hands.round({ machines: order.map((b) => b.m), target, maxSeconds: o.maxSeconds ?? MAX_SECONDS, lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) });
+      const r = await way(() => o.hands.round({ machines: order.map((b) => b.m), target, maxSeconds: o.maxSeconds ?? MAX_SECONDS, lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) }));
       const facts = boilerFacts({ tick: await o.tick(), wall: 0 });
       const seen = order.map((b) => facts.find((x) => dist(x.m.position, b.m.position) < 0.5 && x.lookTick > b.lookTick));
       for (const x of seen) if (x) await o.boilerTeam?.looked?.(x.m, x.items, x.lookTick).catch(() => {});
@@ -757,6 +803,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       // One claim for all of them (the same boiler for every agent): a visit sees its neighbours, so one walker is enough.
       const lead = [...belted].sort((x, y) => keyOf(x.m).localeCompare(keyOf(y.m))).find((x) => dist(x.m.position, b.m.position) <= BELT_VISIT_TILES)!;
       if (tick - (failedAt.get(keyOf(lead.m)) ?? -Infinity) < FAILED_LOOK_TICKS) continue;
+      const way = await wayTo(b.m.position, tick);
+      if (!way) continue;
       if (o.boilerTeam && !(await o.boilerTeam.claim(lead.m, { runsDryInSeconds: secsOf(lead), chest: true }))) continue;
       if (hourly && (await o.boilerTeam?.takeHourly?.(tick).catch(() => true)) === false) {
         await o.boilerTeam?.release?.(lead.m).catch(() => {});
@@ -766,7 +814,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       for (const x of group) beltLookAt.set(keyOf(x.m), tick);
       let saw = 0;
       try {
-        const r = await o.hands.round({ machines: group.map((x) => x.m), target, maxSeconds: o.maxSeconds ?? MAX_SECONDS, lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) });
+        const r = await way(() => o.hands.round({ machines: group.map((x) => x.m), target, maxSeconds: o.maxSeconds ?? MAX_SECONDS, lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) }));
         const facts = boilerFacts({ tick: await o.tick(), wall: 0 });
         const seen = group.flatMap((x) => facts.filter((f) => dist(f.m.position, x.m.position) < 0.5 && f.lookTick > x.lookTick));
         for (const x of seen) await o.boilerTeam?.looked?.(x.m, x.items, x.lookTick).catch(() => {});
@@ -892,7 +940,10 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const me = team.length ? await o.hands.position() : undefined;
     const b = me ? jobs.find((x) => !leaveIt(keyOf(x.m), x.m.position, me, team, tick)) : jobs[0];
     if (!b) return undefined;
-    if (!hand.length) return chestTrip(b, feeds.get(b)!, tick, now, s, secsOf(b));
+    // every boiler reckoned empty is a sign too; one that a belt feeds and that was seen with coal is not empty
+    const way = await wayTo(b.m.position, tick, watered.every((x) => !belted.has(x) && secsOf(x) <= 0), jobs.map((x) => x.m.position));
+    if (!way) return undefined;
+    if (!hand.length) return way(() => chestTrip(b, feeds.get(b)!, tick, now, s, secsOf(b)));
     const dry = secsOf(b), feed = feeds.get(b), belt = beltFeedOf(b);
     if (o.boilerTeam && !(await o.boilerTeam.claim(b.m, { runsDryInSeconds: dry }))) return undefined; // a teammate goes, or fuelled it and it lasts
     boilerTries++;
@@ -910,7 +961,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const advise = !feed && !belt && lastsSeconds(goal, rate) < ADVICE_SLOT_SECONDS && (adviceAt === undefined || tick - adviceAt >= ADVICE_MODEL_TICKS) ? advice : '';
       if (advise) { adviceAt = tick; await o.boilerTeam?.advise?.(b.m, advise).catch(() => {}); }
       if (cannot) boilerNextAt = tick + FEED_GAP_TICKS;
-      const { carried, took } = await takeCoal(now, need, left, s.signal, feed ? [feed.chest.position] : [], need, dry < BOILER_DRY_SECONDS ? need : 0);
+      const { carried, took } = await way(() => takeCoal(now, need, left, s.signal, feed ? [feed.chest.position] : [], need, dry < BOILER_DRY_SECONDS ? need : 0));
       const said = dry <= 0 ? `the boiler at ${where} is dry: power is down` : `the boiler at ${where} runs dry in about ${mins(dry)}: power will drop`;
       if (carried <= 0) {
         boilerNextAt = tick + (cannot ? FEED_GAP_TICKS : QUICK_GAP_TICKS);
@@ -924,7 +975,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       if (fillTicks.length > 20) fillTicks.shift();
       let r: RefuelResult;
       try {
-        r = await o.hands.round({ machines: [b.m], priority: [b.m], target: goal, maxSeconds: Math.max(3, left() / 1000), ...(s.signal ? { signal: s.signal } : {}) });
+        r = await way(() => o.hands.round({ machines: [b.m], priority: [b.m], target: goal, maxSeconds: Math.max(3, left() / 1000), ...(s.signal ? { signal: s.signal } : {}) }));
       } catch (e) {
         o.hands.changed('inventory'); o.hands.changed('at');
         boilerNextAt = tick + (cannot ? FEED_GAP_TICKS : QUICK_GAP_TICKS);
@@ -1205,12 +1256,14 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const pole = await o.hands.pole();
     if (!pole) {
       const icon = await o.hands.powerIcon?.();
+      if (icon?.dead) outAt = tick;
       if (icon && (await team.powerDue(icon.network, tick))) await team.powerSeen(icon.network, true, await boilerPlaces(now), tick, icon.dead ? 0 : undefined);
       return;
     }
     const net = pole.network ?? 0;
     if (!(await team.powerDue(net, tick))) return;
     const seen = await o.hands.powerLook(pole);
+    if (seen) outAt = seen.satisfaction <= NO_POWER ? tick : undefined;
     if (seen) await team.powerSeen(net, powerShort(seen), await boilerPlaces(now), tick, seen.satisfaction);
   };
   /** Every boiler this agent or the team knows of. */
@@ -1227,9 +1280,11 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     if (!places.length) return undefined;
     const me = await o.hands.position(), coal = ((await o.hands.carried('coal')) ?? 0) > 0;
     places.sort((a, b) => dist(me, a) - dist(me, b));
+    const way = await wayTo(places[0]!, tick, alarm.satisfaction !== undefined && alarm.satisfaction <= NO_POWER);
+    if (!way) return undefined; // the alarm stays open
     if (!(await team.powerTake(o.boilerTeam!.name ?? '', alarm.net, { coal, dist: dist(me, places[0]!) }, tick))) return undefined;
     try {
-      const r = await o.hands.round({ machines: places.map((position) => ({ name: BOILER, position })), target, maxSeconds: o.maxSeconds ?? MAX_SECONDS, lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) });
+      const r = await way(() => o.hands.round({ machines: places.map((position) => ({ name: BOILER, position })), target, maxSeconds: o.maxSeconds ?? MAX_SECONDS, lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) }));
       const at1 = await o.tick();
       const facts = boilerFacts({ tick: at1, wall: 0 }).filter((b) => b.lookTick >= tick && places.some((p) => dist(p, b.m.position) < 0.5));
       for (const b of facts) await o.boilerTeam!.looked?.(b.m, b.items, b.lookTick);
@@ -1263,6 +1318,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       await powerGlance(tick, now);
       return await powerCheck(tick, now, s);
     } catch (e) {
+      o.failed?.(e);
       // No report: it would end the step, and hand fuelling must go on.
       if (!powerWarned) console.warn(`the look at the power failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
       powerWarned = true;
@@ -1270,7 +1326,14 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     }
   };
 
-  const rungs = async (s: { boundary?: boolean; idle?: boolean; signal?: AbortSignal; watch?: WatchSpec } = {}): Promise<UpkeepReport | undefined> => {
+  /** Power, then the boilers. */
+  const plant = async (s: { boundary?: boolean; signal?: AbortSignal } = {}): Promise<UpkeepReport | undefined> => {
+    const tick = await o.tick(), now = { tick, wall: 0 };
+    tickNow = tick;
+    await dropRemoved();
+    return (await powerStep(tick, now, s)) ?? (await boilerStep(tick, now, s));
+  };
+  const rungs = async (s: { boundary?: boolean; idle?: boolean; signal?: AbortSignal; watch?: WatchSpec; vital?: boolean } = {}): Promise<UpkeepReport | undefined> => {
     if (rounds >= maxRounds && !told) {
       told = true;
       return { ran: false, ok: false, line: `Fuel upkeep has stopped: its limit of ${maxRounds} rounds for this run is reached. Refuelling is your job from now on (refuel_round).` };
@@ -1278,11 +1341,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const tick = await o.tick();
     const now = { tick, wall: 0 };
     tickNow = tick;
-    await dropRemoved();
-    const power = await powerStep(tick, now, s);
-    if (power) return power;
-    const boilerReport = await boilerStep(tick, now, s);
-    if (boilerReport) return boilerReport;
+    const first = s.vital === false ? undefined : await plant(s);
+    if (first) return first;
     const fed = await fedStep(now, s);
     if (fed) return fed;
     const tidy = tidyBoilers(now);
@@ -1406,6 +1466,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       for (const u of r.unreachable) {
         if (u.reason === GONE) { forget({ name: u.name, position: { x: u.x, y: u.y } }); continue; } // no second trip, no retry
         if (s.signal?.aborted) continue; // a round stopped on the way says nothing about reaching it
+        if (HELD_BACK.test(u.reason)) { freshLoss = true; continue; } // an attack near it: nothing is in the way, tried again soon
         const k = keyOf({ name: u.name, position: { x: u.x, y: u.y } });
         const l = lost.get(k) ?? { count: 0 };
         l.count++;
@@ -1446,10 +1507,10 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   };
 
   /** One step. One that an urgent order stopped has used none of the gaps and caps: the next step does the work. */
-  const step: typeof rungs = async (s = {}) => {
+  const whole = <S extends { signal?: AbortSignal }>(run: (s: S) => Promise<UpkeepReport | undefined>) => async (s: S = {} as S): Promise<UpkeepReport | undefined> => {
     const was = { rounds, nextAt, quick, quickDue, idleWait, shortSince, stockLookAt, sourceTryAt, sourceTries, missingSaid, lastWatch, watchRuns, boilerTries, boilerNextAt }, looked = new Map(beltLookAt);
     try {
-      return await rungs(s);
+      return await run(s);
     } finally {
       if (s.signal?.reason === ORDER_STOP) {
         ({ rounds, nextAt, quick, quickDue, idleWait, shortSince, stockLookAt, sourceTryAt, sourceTries, missingSaid, lastWatch, watchRuns, boilerTries, boilerNextAt } = was);
@@ -1492,5 +1553,5 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const bits = [...took, ...(carried > 0 ? [`added ${added} coal to ${r.machines.filter((m) => m.added > 0).length} machines`, ...after(r)] : ['carried no coal, so it only looked']), ...collected(r), ...unreach(r), ...(r.feeds ?? [])];
     return { ran: true, ok: r.ok, line: `Final supply${r.ok ? '' : ` failed: ${r.reason}`}: ${bits.join('; ')}`, detail: { took, added, carried, machines: r.machines.length, unreachable: r.unreachable.length }, ...(refused.length ? { refused } : {}) };
   };
-  return { step: withThreatsReminder(step, o.memory, o.tick), supply, rounds: () => rounds, notes: () => notes, watches: () => watchRuns };
+  return { step: withThreatsReminder(whole(rungs), o.memory, o.tick), vital: whole(plant), supply, rounds: () => rounds, notes: () => notes, watches: () => watchRuns };
 }

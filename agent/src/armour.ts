@@ -1,6 +1,6 @@
 // The armour duty: an agent never goes about without armour while the team has the material. With no model call it puts on the best
 // armour in the bag, puts equipment from the bag into the grid of the worn armour, and, wearing less than heavy armour, fetches the
-// copper and steel from the team's chests and makes heavy armour. It runs first at every upkeep boundary (so right after a respawn),
+// copper and steel from the team's chests and makes heavy armour. It is the first of the coded duties (duties.ts), so it runs right after a respawn,
 // before a tool that goes further than TRIP_TILES, and after the own corpse was emptied. Dearer armour is made only by gear_up on the
 // model's word. State lives here: a new process starts fresh.
 import { ARMOR, betterArmour, forGrid, gearUp, missingLine, shortOf, wantsArmor, type GearHands, type Stack } from '../../rig/src/routines/gear-up.ts';
@@ -9,7 +9,7 @@ import { loadGameData, type Recipe } from '../../rig/src/gamedata.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { CHEST_TICKS, chestsWith, type Chest } from './chests.ts';
 import { ToolRegistry, type Tool, type ToolResult } from './tools.ts';
-import type { Upkeep, UpkeepReport } from './upkeep.ts';
+import type { UpkeepReport } from './upkeep.ts';
 
 /** A tool aimed further away than this is a trip. */
 export const TRIP_TILES = 100;
@@ -39,6 +39,8 @@ export type ArmourOptions = {
   /** Looks at a chest again after a take, for what the team knows of it. */
   look?: (chest: { name: string; position: Pos }) => Promise<unknown>;
   recipes?: Record<string, Recipe>; now?: () => number;
+  /** An error the duty does not pass on (duties.ts tells it). */
+  failed?: (e: unknown) => void;
   /** Wraps the work outside upkeep, for the trace. */
   trip?: (what: string, work: () => Promise<string | undefined>) => Promise<string | undefined>;
 };
@@ -113,8 +115,9 @@ export function armourDuty(o: ArmourOptions) {
         hadPlates = Object.keys(shortOf(ARMOR, (await o.hands.self()).inventory, recipes())).length === 0;
       }
       return r.did.length || !r.ok ? report(`${r.did.join(', ') || 'nothing done'}: ${r.line}`, r.did.length > 0, r.ok) : undefined;
-    } catch {
-      return undefined; // no character, or the screen cannot be read: the next boundary tries again
+    } catch (e) {
+      o.failed?.(e);
+      return undefined; // no character, or the screen cannot be read: a later step tries again
     } finally { busy = false; }
   };
 
@@ -159,14 +162,4 @@ export function armourDuty(o: ArmourOptions) {
 
   return { step, /** The tools as the model gets them. */ tools: (reg: ToolRegistry): ToolRegistry => new ToolRegistry().add(...reg.specs().map((s) => wrap(reg.get(s.name)!))) };
 }
-export type ArmourDuty = ReturnType<typeof armourDuty>;
-
-/** Upkeep with the armour duty before it: a standing notice (no coal for a furnace) must not keep an agent bare. */
-export const withArmour = (upkeep: Upkeep, armour: Pick<ArmourDuty, 'step'>): Upkeep => ({
-  ...upkeep,
-  step: async (s) => {
-    const first = s?.boundary === false ? undefined : await armour.step(s?.signal);
-    const then = s?.signal?.aborted ? undefined : await upkeep.step(s);
-    return first && then ? { ...then, ran: first.ran || then.ran, line: `${first.line} ${then.line}` } : then ?? first;
-  },
-});
+export type ArmourDuty = ReturnType<typeof armourDuty> & { /** Something is lacking or under way (rearm.ts): asked at every step. */ going?: () => boolean };

@@ -159,6 +159,10 @@ export class Telemetry {
     } else if (r.name === 'turret_ammo') { // one round of the ammunition duty (turret-ammo.ts)
       const n = (k: string) => num(a[`swarm.ammo_${k}`]);
       this.log(r, 'INFO', `turret_ammo changed=${n('changed')} refilled=${n('refilled')} rounds=${n('rounds')} plain=${n('plain')} left_alone=${n('left_alone')} seconds=${n('seconds')}`, { 'swarm.kind': 'turret_ammo' });
+    } else if (r.name === 'duty_turns') { // the coded duties of ten minutes (duties.ts)
+      this.log(r, a['swarm.duty_missed'] ? 'WARN' : 'INFO', `duties in ${num(a['swarm.duty_minutes'])} min: ${str(a['swarm.duty_line'])}`, { 'swarm.kind': 'duty_turns' });
+    } else if (r.name === 'duty_error') {
+      this.log(r, 'WARN', `duty ${str(a['swarm.duty'])} failed: ${cut(str(a['swarm.duty_error']), 300)}`, { 'swarm.kind': 'duty_error' });
     } else if (r.name === 'flow') { // the run's idle share and longest stall, the same numbers swarm flow prints
       const charter = this.o.charter ?? '';
       this.gauge('swarm.agent.idle_share', { agent, charter }, num(a['swarm.idle_share']));

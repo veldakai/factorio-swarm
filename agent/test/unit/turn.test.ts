@@ -90,6 +90,12 @@ test('upkeep runs before a step in every kind of turn; its span begins when the 
   }
 });
 
+test('coded work of over two seconds with no line for the model: the span names what was looked at or walked to', async () => {
+  const s = setup({ run: async (h) => { await h.beforeStep!(); return DONE; }, upkeep: { did: () => 'fuel 0 s, looked only; repair 2 s, walked to 98, 46 (done)', step: async () => { await new Promise((r) => setTimeout(r, 2100)); return undefined; } } as any });
+  await s.turns.modelTurn('work', 'go');
+  assert.equal(s.spans.find((x) => x.name === 'upkeep')!.attributes['swarm.upkeep_line'], 'coded upkeep work, 2 s: fuel 0 s, looked only; repair 2 s, walked to 98, 46 (done)');
+});
+
 test('the filler has the goal of the turn as its focus, and none in a turn without a goal', async () => {
   const set: boolean[] = [], goal: TurnGoal = { holds: async () => false, watch: async () => undefined, checks: () => [] };
   const s = setup({ filler: { setFocus: (f) => { set.push(!!f); } } });

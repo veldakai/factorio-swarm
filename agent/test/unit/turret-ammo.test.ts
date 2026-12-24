@@ -1,5 +1,5 @@
 // The ammunition duty of the turrets (agent/src/turret-ammo.ts), with fake hands over fake turrets and one chest, on a real board.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,9 +9,12 @@ import type { Combat } from '../../../rig/src/combat.ts';
 import type { AmmoHands } from '../../../rig/src/routines/turret-ammo.ts';
 import { ABSENT_MS, Board } from '../../src/board.ts';
 import { Stocks, stockOf, type Stock } from '../../src/stocks.ts';
-import { withRepair } from '../../src/repair.ts';
+import { DutyBook, dutyChain } from '../../src/duties.ts';
+import { createTracer } from '../../src/trace.ts';
+import { Trips } from '../../src/trips.ts';
 import { inputStop } from '../../../rig/src/cancel.ts';
-import { ALONE_TILES, CLAIM_KEY, CROWD_TILES, ENEMY_TILES, FIGHT_TILES, GAP_TICKS, GUARD_TILES, HANDFUL, HOT_MS, idleMachine, KEPT_FILE, keptChests, LOOK_TICKS, ORDER_TILES, PIERCING as P, PLAIN as F, RESERVE, ROUND_MS, SAY_MS, SOURCE_MIN, tooMany, turretAmmoDuty, WORM_CLEAR, type KnownNest, type Round, type TurretAmmoOptions } from '../../src/turret-ammo.ts';
+import { noteAttackSide } from '../../src/safe-side.ts';
+import { ALONE_TILES, CLAIM_KEY, CROWD_TILES, ENEMY_TILES, FIGHT_TILES, GAP_TICKS, GUARD_TILES, HANDFUL, HOT_MS, idleMachine, KEPT_FILE, keptChests, LOOK_TICKS, ORDER_TILES, PIERCING as P, PLAIN as F, RESERVE, ROUND_MS, SAY_MS, SOURCE_MIN, squaresOf, tooMany, turretAmmoDuty, WORM_CLEAR, type KnownNest, type Round, type TurretAmmoOptions } from '../../src/turret-ammo.ts';
 
 type T = { x: number; y: number; kind?: string; n: number };
 const CHEST = { x: 5, y: 20 };
@@ -330,13 +333,21 @@ test('a chest that has given its share: no turret, no line for the model, one in
   assert.deepEqual([w.st.visited, w.log.map((r) => r.changed)], [[], [0]]);
 });
 
-test('it runs behind the other duties, at the boundary only', async () => {
+test('in the chain of the duties it waits while fuel is brought, and inside a task until its minute is over', async () => {
   const w = world({ turrets: row(1), chest: 500 });
   await w.note();
-  const busy = { step: async () => ({ line: 'fuelled.', ran: true, ok: true }) } as never;
-  assert.equal((await withRepair(busy, w.duty).step({ boundary: true }))!.line, 'fuelled.');
-  await withRepair({ step: async () => undefined } as never, w.duty).step({ boundary: false });
+  let fuelled: object | undefined = { line: 'fuelled.', ran: true, ok: true };
+  const book = new DutyBook({ agent: 'a', tracer: createTracer({ sink: () => {} }), now: () => w.st.ms });
+  const up = dutyChain({ book, fuel: { step: async () => fuelled } as never, turns: [{ name: 'turret ammunition', run: w.duty }], ordered: async () => false });
+  assert.equal((await up.step({ boundary: true }))!.line, 'fuelled.');
   assert.deepEqual(w.st.visited, []);
+  book.pass();
+  fuelled = undefined;
+  await up.step({ boundary: false });
+  assert.deepEqual(w.st.visited, []);
+  w.st.ms += 60_000;
+  await up.step({ boundary: false });
+  assert.deepEqual(w.st.visited, ['0 P']);
 });
 
 test('a chest known to hold 92, last looked into 5 minutes ago, is counted again: it holds 412 by now', async () => {
@@ -479,6 +490,27 @@ test('a turret is left alone when the way to it lies in reach of a worm; one of 
   }
 });
 
+test('the body stands behind the turret, seen from where attacks came, else from the nearest nest, however far; with neither it goes the short way', async () => {
+  const stand = async (o: { attack?: { x: number; y: number }; nest?: { x: number; y: number }; from?: { x: number; y: number } }) => {
+    const w = world({ turrets: [{ x: 0, y: 0, kind: F, n: 10 }], bag: { [P]: 300 } });
+    await w.note();
+    if (o.attack) noteAttackSide(w.memory, { tick: w.st.tick, enemies: [], alerts: [{ type: 'entity_under_attack', name: 'gun-turret', ...o.attack, tick: w.st.tick }] });
+    // the memory of attacks goes by the real clock
+    w.st.ms = Date.now();
+    await w.note();
+    w.st.nests = o.nest ? [o.nest] : []; w.st.pos = o.from ?? { x: 0, y: 20 };
+    await w.duty();
+    assert.equal(w.turrets[0]!.kind, P);
+    return { x: Math.round(w.st.pos.x), y: Math.round(w.st.pos.y) };
+  };
+  assert.deepEqual(await stand({ attack: { x: 40, y: 0 } }), { x: -4, y: 0 });
+  assert.deepEqual(await stand({ nest: { x: 0, y: 200 } }), { x: 0, y: -4 });
+  assert.deepEqual(await stand({ attack: { x: 40, y: 0 }, nest: { x: 0, y: 200 } }), { x: -4, y: 0 }, 'what was seen counts more');
+  assert.deepEqual(await stand({ attack: { x: 40, y: 0 }, from: { x: 5, y: 0 } }), { x: -4, y: 0 }, 'near enough, but on the wrong side');
+  assert.deepEqual(await stand({ attack: { x: 40, y: 0 }, from: { x: -5, y: 0 } }), { x: -5, y: 0 }, 'behind it already');
+  assert.deepEqual(await stand({}), { x: 0, y: 0 });
+});
+
 test('no rounds are fetched for a turret in reach of a worm from every side', async () => {
   const w = world({ turrets: [{ x: 0, y: 0, kind: F, n: 10 }], chest: 500 });
   await w.note();
@@ -537,6 +569,77 @@ test('380 tiles over land where nothing of the team stands: no round starts, for
   c.st.pos = JUNO;
   await c.duty();
   assert.deepEqual([c.st.walks, c.fetches], [0, []]);
+});
+
+test('an outpost 150 tiles beyond the line gets its rounds over open land, by an agent with 60 magazines of its own, good armour and ten quiet minutes; else it is said what is missing', async () => {
+  const LINE = [0, 12, 24, 36], out = Array.from({ length: 49 }, (_, i): T => ({ x: 190 + (i % 7) * 4, y: Math.floor(i / 7) * 4, kind: F, n: 10 }));
+  const run = async (o: { armour?: string; own?: number; enemy?: boolean }) => {
+    const w = world({ turrets: out.map((t) => ({ ...t })), bag: { [P]: 300, [F]: (o.own ?? 60) - 20 } }), waits: string[] = [], combat = w.opts.hands.combat;
+    w.opts.hands.combat = async () => ({ ...await combat(), tick: w.st.tick, armour: o.armour ?? null }) as unknown as Combat;
+    await w.note();
+    await w.board.turretLooks('b', LINE.flatMap((x) => [0, 20].map((y) => ({ x, y, ammo: 10, kind: P, tick: 1 }))));
+    const loaded = async () => (await w.board.turretWork('a', HOT_MS)).turrets.filter((t) => t.ammo > 0).map(({ x, y }) => ({ x, y }));
+    const trips = new Trips({ agent: 'a', tracer: createTracer({ sink: () => {} }), hands: {}, now: () => w.st.ms, read: w.opts.hands.combat, turrets: loaded, nests: () => [{ x: 100, y: 120 }] });
+    if (o.enemy) { trips.note({ tick: 1, alerts: [], enemies: [{ name: 'small-biter', kind: 'unit', count: 1, nearest: { x: 110, y: 20 } }] } as never); w.st.ms += 9 * 60_000; }
+    trips.guard(w.opts.hands);
+    await trips.run('turret ammunition', turretAmmoDuty({ ...w.opts, crossing: () => trips.crossing(), delivers: (n) => trips.delivers(n), waits: (why) => waits.push(why) }));
+    return { changed: w.turrets.filter((t) => t.kind === P).length, walks: w.st.walks, waits };
+  };
+  const good = await run({ armour: 'heavy-armor' });
+  assert.ok(good.changed >= 10, JSON.stringify(good));
+  // of the 300 piercing in the bag 200 at most are for the turrets: 100 stay its own
+  for (const [o, lacks] of [[{ armour: 'light-armor' }, /missing for the way: heavy armour or better \(you wear light-armor\)$/], [{ armour: 'heavy-armor', enemy: true }, /missing for the way: ten quiet minutes on the way \(enemies at 110, 20 9 min ago\)$/]] as const) {
+    const bad = await run(o);
+    assert.deepEqual([bad.changed, bad.walks], [0, 0]);
+    assert.match(bad.waits.at(-1)!, lacks);
+  }
+});
+
+/** Four agents without armour, 12 turrets with n magazines 350 tiles off, and near ones they can serve; every minute each has its turn. */
+async function outpost(o: { kind: string; n?: number; near?: number; minutes: number; restart?: boolean; loader?: boolean }) {
+  const far12 = Array.from({ length: 12 }, (_, i): T => ({ x: 350 + (i % 4) * 9, y: Math.floor(i / 4) * 9, kind: o.kind, n: o.n ?? 0 }));
+  const w = world({ turrets: [...far12, ...Array.from({ length: o.near ?? 0 }, (_, i): T => ({ x: (i % 20) * 3, y: 10 + Math.floor(i / 20) * 3, kind: F, n: 10 }))], bag: { [P]: 2600, [F]: 20 } });
+  const names = ['a', 'b', 'c', 'd'], waits: string[] = [], details: Record<string, string | number>[] = [], lines: string[] = [], combat = w.opts.hands.combat;
+  w.opts.hands.combat = async () => ({ ...await combat(), tick: w.st.tick, armour: null }) as unknown as Combat;
+  const make = (agent: string, memory: Memory) => {
+    const loaded = async () => (await w.board.turretWork(agent, HOT_MS)).turrets.filter((t) => t.ammo > 0).map(({ x, y }) => ({ x, y }));
+    const trips = new Trips({ agent, tracer: createTracer({ sink: () => {} }), hands: {}, now: () => w.st.ms, read: w.opts.hands.combat, turrets: loaded, nests: () => [{ x: 200, y: 120 }] });
+    return { memory, duty: turretAmmoDuty({ ...w.opts, agent, memory, stocks: new Stocks({ agent, memory, tick: w.opts.tick, now: () => w.st.ms, board: w.board }), crossing: () => trips.crossing(), delivers: (n) => trips.delivers(n), waits: (why) => waits.push(why), log: (_, d) => details.push(d) }) };
+  };
+  await w.note();
+  let agents = names.map((n) => make(n, new Memory()));
+  for (let m = 0; m < o.minutes; m++) {
+    if (o.restart && m === 30) agents = names.map((n, i) => { const memory = new Memory(); memory.restore(agents[i]!.memory.snapshot()); return make(n, memory); });
+    for (const [i, a] of agents.entries()) { w.st.pos = { x: i * 8, y: 5 }; const r = await a.duty(); if (r) lines.push(r.line); }
+    const s = w.st.ms; w.st.ms = Math.max(s, 1_800_000_000_000 + (m + 1) * 60_000); w.st.tick = 1_000_000 + Math.round((w.st.ms - 1_800_000_000_000) * 0.06);
+  }
+  const messages = (JSON.parse(fs.readFileSync(path.join(w.dir, 'board.json'), 'utf8')).messages as { from: string; to: string; text: string; quiet?: boolean }[]).filter((m) => /open land/.test(m.text));
+  return { messages, waits, details, lines, served: w.turrets.slice(12).filter((t) => t.kind === P).length };
+}
+
+test('12 empty turrets 350 tiles off and four agents without armour, 4 hours: the team is told once an hour, whatever rounds they held, also when others are served', async () => {
+  for (const kind of [F, P]) for (const near of [0, 200]) {
+    const r = await outpost({ kind, near, minutes: 240 }), what = `${kind}, ${near} near`;
+    assert.ok(r.messages.length >= 1 && r.messages.length <= 4, `${what}: ${r.messages.length}`);
+    const m = r.messages[0]!;
+    assert.deepEqual([m.to, m.quiet], ['all', true]);
+    assert.match(m.text, /^12 gun turrets near 350, 0 have few or no magazines left \(12 empty when last looked at\)\. I cannot bring any over the open land there; missing: heavy armour or better \(I wear none\)\.$/, what);
+    assert.ok(r.lines.some((l) => l.includes(m.text)), 'its own model reads it too');
+    if (near) assert.ok(r.lines.some((l) => /turrets changed to/.test(l) && l.includes(m.text)), 'told by the very round that served the others');
+    if (near) assert.ok(r.served >= 150 && r.details.some((d) => /^open land to 350, 0, missing for the way: heavy armour/.test(String(d.open_land))), `${what}: ${r.served}`);
+    else assert.match(r.waits.at(-1)!, /^open land to 350, 0, missing for the way: heavy armour/, what);
+  }
+});
+
+test('turrets with 2 magazines behind open land are told of, with 3 not; a restart within the hour says nothing again', async () => {
+  assert.match((await outpost({ kind: P, n: 2, minutes: 3 })).messages[0]!.text, /\(0 empty when last looked at\)/);
+  assert.equal((await outpost({ kind: P, n: 3, minutes: 3 })).messages.length, 0);
+  assert.equal((await outpost({ kind: P, minutes: 59, restart: true })).messages.length, 1);
+});
+
+test('two turrets of one place share a square of it, two places never do', () => {
+  const shares = (a: { x: number; y: number }, b: { x: number; y: number }) => squaresOf([a]).some((s) => squaresOf([b]).includes(s));
+  for (let x = -100; x <= 100; x += 7) for (const [dx, dy, yes] of [[40, 0, true], [28, 28, true], [81, 0, false], [0, 81, false]] as const) assert.equal(shares({ x, y: x / 3 }, { x: x + dx, y: x / 3 + dy }), yes, `${x} ${dx},${dy}`);
 });
 
 test('how far a body goes by itself: 80 tiles anywhere, farther only with a loaded turret of the team within 40 tiles all along', async () => {
@@ -623,6 +726,30 @@ test('no loaded turret to reach: it runs away as long as the crowd is near, then
     else assert.ok(n <= 14, `${ends} ${n}`);
     assert.deepEqual(w.st.visited, []);
   }
+});
+
+test('under an order the time of the duties runs out in the middle of a flight: it still ends at its place, and the line says where the body stands', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  let on = true;
+  void (async () => { while (on) { await new Promise((r) => setImmediate(r)); if (on) mock.timers.tick(200); } })(); // a step of the body: 200 ms
+  try {
+    for (const [cut, stop] of [['time', false], ['stop', true]] as const) {
+      const w = world({ turrets: [{ x: 70, y: 0, kind: F, n: 10 }], bag: { [P]: 300 } }), ctl = new AbortController(), book = new DutyBook({ agent: 'a', tracer: createTracer({ sink: () => {} }), now: () => w.st.ms });
+      let seen = 0, held = false;
+      group(w, undefined, 60, (p, body) => { held ||= book.held(); if (p && stop && ++seen === 5) ctl.abort(); return p ?? (body.x >= 30 ? { x: 70, y: 0 } : undefined); });
+      w.opts.flight = () => book.hold();
+      await w.note();
+      await w.board.turretLooks('b', [{ x: 0, y: 0, ammo: 10, kind: P, tick: 1 }]);
+      book.count('earlier', w.st.ms - 39_000, true, true); // 5 s are left: 3 for the way there, more than 3 for the way back
+      const from = w.st.ms, r = await dutyChain({ book, fuel: { step: async () => undefined } as never, turns: [{ name: 'turret ammunition', run: w.duty }], ordered: async () => true }).step({ signal: ctl.signal });
+      const at = w.st.pos, line = r?.line ?? '';
+      assert.ok(held && !book.held(), cut);
+      if (stop) { assert.ok(at.x > 5, JSON.stringify(at)); assert.match(line, new RegExp(`the way back was broken off at ${Math.round(at.x)}, ${Math.round(at.y)}\\b`)); continue; }
+      assert.ok(w.st.ms - from > 5000, String(w.st.ms - from));
+      assert.ok(far(at, { x: 0, y: 0 }) <= 11, JSON.stringify(at));
+      assert.match(line, new RegExp(`went back to ${Math.round(at.x)}, ${Math.round(at.y)}\\b`));
+    }
+  } finally { on = false; mock.timers.reset(); }
 });
 
 test('a crowd on the way ends the walk; the round and the next ones leave that way', async () => {

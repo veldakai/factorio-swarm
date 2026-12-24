@@ -5,7 +5,7 @@
 import type { Alert, Combat } from '../../rig/src/combat.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { REFUGE_TILES } from '../../rig/src/refuge.ts';
-import { APPROACH_MS, fight, FIGHT, MAX_FIGHT_SECONDS, STILL_LOSING_MS, threatening, type FightHands, type FightResult } from '../../rig/src/routines/fight.ts';
+import { APPROACH_MS, ARRIVE_TILES, fight, FIGHT, MAX_FIGHT_SECONDS, NEST_TILES, STILL_LOSING_MS, threatening, type FightHands, type FightResult } from '../../rig/src/routines/fight.ts';
 import { fallBackText, weigh, crowdLimit } from '../../rig/src/refuge.ts';
 import { wormText } from '../../rig/src/danger.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
@@ -15,6 +15,8 @@ import { ATTACK_TILES, FIT_MAGAZINES, LONE_TILES, OVER_MS, STILL_HIT_MS, TURRET_
 import { powerHands } from './hands-guard.ts';
 import { FOES_KIND } from './death.ts';
 import { noteAttackSide } from './safe-side.ts';
+import { behindLine } from './turret-line.ts';
+import { nestsFor, turrets as teamTurrets } from './walk-nests.ts';
 import { hasDied, type Tool, type ToolResult } from './tools.ts';
 
 /** An alert older than this is not news. */
@@ -27,6 +29,8 @@ const READ_EVERY_MS = 3000;
 export const FAR_CALL_TILES = 60;
 /** The longest the notice waits for the board; then as one alone. */
 const BOARD_WAIT_MS = 2000;
+/** A loaded turret this near to the attacked place is fought from. */
+const POST_WITHIN = 40;
 const OVER_POLL_MS = 1000;
 /** Damage going on in this moment: a hit this fresh. An older one counts by its own time, or the 5 s without a hit would begin 5 s late. */
 const STILL_TICKS = 60;
@@ -333,18 +337,37 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
       if (said === 'quiet') return `the map shows no enemy at ${Math.round(target.x)}, ${Math.round(target.y)} any more: not walked there`;
       return said && `the turrets at ${Math.round(target.x)}, ${Math.round(target.y)} hold it (${seen.loaded.length} loaded, ${seen.enemies} enemies on the map): not walked there`;
     };
-    let r: FightResult;
+    let r: FightResult, spared = false; // spared: the map or the board said that nobody is needed there
     // turrets seen before this process started count too
     let known: SeenTurret[] = [];
     try { if (h.looks?.memory) known = knownTurrets(h.looks.memory, (await h.self()).tick); } catch { /* only notes */ }
-    try {
-      r = await fight(powerHands(h) as unknown as FightHands, { target, maxSeconds: Math.max(Number(i.max_seconds) || 60, 10), signal,
-        known, needless, mayLook: () => worth && !blind, onLook: (c, acid) => {
+    // A place at the team's outermost loaded turrets or before them is fought for from behind the turret nearest to it; a nest is gone to.
+    let post: { x: number; y: number } | undefined;
+    const off = (p: { x: number; y: number }) => Math.hypot(p.x - target.x, p.y - target.y);
+    try { if (h.looks?.memory && !nestsFor(h as unknown as Parameters<typeof nestsFor>[0]).some((n) => off(n) <= NEST_TILES)) post = behindLine(target, [...await teamTurrets(h.looks.memory), ...known], POST_WITHIN); } catch { /* a busy board: as without turrets */ }
+    const seconds = Math.max(Number(i.max_seconds) || 60, 10), begun = Date.now();
+    let shown = false, runs = false; // the place was on the screen; by the alerts the attack there goes on
+    const go = (from: { x: number; y: number } | undefined, maxSeconds: number) => fight(powerHands(h) as unknown as FightHands, { target: from ?? target, ...(from ? { post: from } : {}), maxSeconds, signal,
+        known, needless: async () => { const why = await needless(); spared ||= !!why; return why; }, mayLook: () => worth && !blind, onLook: (c, acid) => {
+          shown ||= c.half ? Math.abs(c.position.x - target.x) <= c.half.x && Math.abs(c.position.y - target.y) <= c.half.y : off(c.position) <= ARRIVE_TILES;
+          runs = c.alerts.some((a) => off(a) <= SAME_TILES && c.tick - a.tick < HIT_TICKS);
           foes = threatening(c.enemies).length > 0;
           if (health !== null && c.health !== null && c.health < health - 0.5) hurtAt = Date.now();
           health = c.health;
           noteFoes(h.looks.memory, c, acid); noteTurrets(h.looks?.memory, c);
         } });
+    try {
+      r = await go(post, seconds);
+      // Quiet at the post says nothing of a place it does not show, nor of an attack that goes on: on to the place itself.
+      if (post && r.ok && !spared && !r.fell_back && !signal.aborted && (!shown || (runs && !Object.keys(r.enemies_seen).length))) {
+        const first = r;
+        post = undefined;
+        r = await go(undefined, Math.max(10, seconds - (Date.now() - begun) / 1000));
+        const most = { ...first.enemies_seen };
+        for (const [name, n] of Object.entries(r.enemies_seen)) most[name] = Math.max(most[name] ?? 0, n);
+        const given = (first.magazines_given ?? 0) + (r.magazines_given ?? 0);
+        r = { ...r, enemies_seen: most, ...(given ? { magazines_given: given } : {}) };
+      }
     } finally { if (poll) clearInterval(poll); }
     // the first stop counts: a chat line or a death before it keeps its own reason
     const stopped = ended.signal.aborted && signal.reason === ended.signal.reason && r.health !== null && r.reason.startsWith(`stopped: ${OVER}`);
@@ -359,7 +382,7 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
       for (const k of ['around', 'at', 'inventory']) h.looks.changed(k);
       if (done || (r.ok && !r.fell_back)) tell(h.looks.memory, target.x, target.y, (await h.self()).tick);
     } catch { /* only notes */ }
-    const advice = [ended.signal.aborted && signal.reason === ended.signal.reason && !r.enemies_left ? `The attack there is over: ${r.destroyed.length ? ROUND : 'turn back to your work'}.` : '', r.turned_back && !done ? 'You turned back hurt. Do not go there alone again: take gun turrets, or a teammate.' : '', r.fell_back && !done ? fallBackText(r.fell_back) : '', r.worm ? wormText(r.worm) : ''].filter(Boolean).join(' ');
+    const advice = [ended.signal.aborted && signal.reason === ended.signal.reason && !r.enemies_left ? `The attack there is over: ${r.destroyed.length ? ROUND : 'turn back to your work'}.` : '', r.turned_back && !done ? 'You turned back hurt. Do not go there alone again: take gun turrets, or a teammate.' : '', r.fell_back && !done ? fallBackText(r.fell_back) : '', post && !done && !r.fell_back ? `Fought from behind the loaded turret near ${Math.round(post.x)}, ${Math.round(post.y)}, not before it.` : '', r.worm ? wormText(r.worm) : ''].filter(Boolean).join(' ');
     return { ...r, ...(advice ? { advice } : {}) } as unknown as ToolResult;
   },
 });
