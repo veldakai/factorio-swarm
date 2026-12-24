@@ -63,9 +63,9 @@ Status: unit tests with fakes (`stream-play.test.ts`). Not verified: `--stream` 
 
 | Scene | Shows |
 | --- | --- |
-| Overview | Your game large, the agents as a column of tiles beside it. With no owner feed the agents share the canvas evenly |
-| Focus | One feed full screen; the others as a small strip along the bottom (`strip off` hides it) |
-| Grid | The agents and pages as equal tiles, without your game (its sound stays on). Your game is shown here only when there is no other feed |
+| Overview | Your game large, the agents as a column of tiles beside it, a page (see `pages`) in the strip below your game. With no owner feed it is the Grid |
+| Focus | One game full screen; the other games as a small strip along the bottom (`strip off` hides it) |
+| Grid | The agents as equal tiles, without your game (its sound stays on) and without pages |
 | Board | The Grafana live dashboard full screen with the focused game as an inset |
 | Code | The VS Code window that has this repository open, full screen (bars at the sides when its shape differs), the agents as a small strip along the bottom (`strip off` hides it). See [VS Code on stream](#vs-code-on-stream-what-is-shown-and-what-is-not) |
 | Starting soon, Be right back | Plain cards |
@@ -75,7 +75,7 @@ Layer order in every scene, bottom to top: the board page (Code: its card, then 
 Every tile has a name label (`human-OWNER` from the play session's owner, `computer-NAME` for an agent; the words are `labelPrefix.human` and `labelPrefix.computer` in the layout file, empty for none, followed live) and one status line (the agent's state and current goal); `labels off` hides them. A feed whose window is gone
 (a restarted client, a game not running) shows a card with its name, and rebinds by itself when the window returns. All sizes are computed
 from the canvas of the OBS profile, so they follow the resolution. A browser **page** (for example the narrow stream dashboard) can be a tile
-in Overview and Grid: see `pages` below. Labels and cards are one local browser source (the control server's `/overlay`), not OBS text sources:
+in Overview: see `pages` below. Labels and cards are one local browser source (the control server's `/overlay`), not OBS text sources:
 one page draws every tile's label from the live state, so a label change or a new goal costs no OBS request and cannot flicker.
 
 ## Commands

@@ -132,8 +132,9 @@ export function feedsOf(l: Layout, sessionAgents: string[]): Feed[] {
 /** The feed to focus: the wanted one, else the first. undefined with no feeds. */
 export const focusFeed = (feeds: Feed[], want: string): Feed | undefined => feeds.find((f) => f.name === want) ?? feeds[0];
 
-/** The next or previous feed after `from` (wraps around). */
-export function stepFocus(feeds: Feed[], from: string, dir: 1 | -1): string | undefined {
+/** The next or previous game after `from` (wraps around); pages are passed over. */
+export function stepFocus(all: Feed[], from: string, dir: 1 | -1): string | undefined {
+  const feeds = all.filter((f) => f.kind !== 'browser');
   if (!feeds.length) return undefined;
   const i = feeds.findIndex((f) => f.name === from);
   return feeds[(((i < 0 ? (dir === 1 ? -1 : 0) : i) + dir) % feeds.length + feeds.length) % feeds.length].name;
@@ -168,38 +169,42 @@ export function evenTiles(k: number, c: Canvas): Rect[] {
   return out;
 }
 
-/** Owner large on the left, the agents as a column on the right. With no owner the agents share the canvas evenly. */
+/** Owner large on the left, the agents as a column on the right; pages share the strip below the owner, who then sits at the top edge.
+ *  With no owner it is the Grid: the agents share the canvas evenly. */
 function overviewTiles(feeds: Feed[], c: Canvas): Tile[] {
   const owner = feeds.find((f) => f.kind === 'owner');
-  const agents = feeds.filter((f) => f.kind !== 'owner'); // agents, then pages
-  if (!owner) return evenTiles(agents.length, c).map((rect, i) => ({ feed: agents[i].name, rect }));
-  if (!agents.length) return [{ feed: owner.name, rect: fit({ x: 0, y: 0, w: c.w, h: c.h }) }];
+  const agents = feeds.filter((f) => f.kind === 'agent'), pages = feeds.filter((f) => f.kind === 'browser');
+  if (!owner) return gridTiles(feeds, c);
+  if (!agents.length) return feeds.map((f) => ({ feed: f.name, rect: f === owner ? fit({ x: 0, y: 0, w: c.w, h: c.h }) : null }));
   const m = margin(c), n = agents.length;
   const tw = Math.floor(Math.min(c.w * 0.26, ((c.h - (n + 1) * m) / n) * RATIO));
   const th = Math.floor(tw / RATIO);
   const top = Math.floor((c.h - (n * th + (n - 1) * m)) / 2);
+  const ow = c.w - tw - 3 * m, oh = Math.floor(ow / RATIO), k = pages.length;
+  const pw = Math.floor((ow - (k - 1) * m) / Math.max(1, k));
   return [
-    { feed: owner.name, rect: fit({ x: m, y: m, w: c.w - tw - 3 * m, h: c.h - 2 * m }) },
+    { feed: owner.name, rect: k ? { x: m, y: m, w: ow, h: oh } : fit({ x: m, y: m, w: ow, h: c.h - 2 * m }) },
     ...agents.map((a, i) => ({ feed: a.name, rect: { x: c.w - m - tw, y: top + i * (th + m), w: tw, h: th } })),
+    ...pages.map((p, i) => ({ feed: p.name, rect: { x: m + i * (pw + m), y: oh + 2 * m, w: pw, h: c.h - oh - 3 * m } })),
   ];
 }
 
-/** The agents and pages as equal tiles. The owner's game is not drawn here (Focus and Overview show it), unless it is the only feed. */
+/** The agents as equal tiles. The owner's game and the pages are not drawn here (Overview shows them), unless there is no agent. */
 function gridTiles(feeds: Feed[], c: Canvas): Tile[] {
-  const others = feeds.filter((f) => f.kind !== 'owner');
-  const shown = others.length ? others : feeds;
+  const agents = feeds.filter((f) => f.kind === 'agent');
+  const shown = agents.length ? agents : feeds;
   const rects = evenTiles(shown.length, c);
   return feeds.map((f) => ({ feed: f.name, rect: rects[shown.indexOf(f)] ?? null }));
 }
 
-/** One feed fills the canvas; the others are a small strip along the bottom edge (right to left), or hidden. */
+/** One feed fills the canvas; the other games are a small strip along the bottom edge (right to left), or hidden. Pages are not in the strip: unreadable there. */
 function focusTiles(feeds: Feed[], c: Canvas, focus: string, strip: boolean): Tile[] {
   const main = focusFeed(feeds, focus);
   const m = margin(c), sw = Math.round(c.w * 0.16), sh = Math.round(sw / RATIO);
   let k = 0;
   return feeds.map((f) => {
     if (f === main) return { feed: f.name, rect: fit({ x: 0, y: 0, w: c.w, h: c.h }) };
-    if (!strip) return { feed: f.name, rect: null };
+    if (!strip || f.kind === 'browser') return { feed: f.name, rect: null };
     const i = k++;
     return { feed: f.name, rect: { x: c.w - m - (i + 1) * sw - i * m, y: c.h - m - sh, w: sw, h: sh } };
   });

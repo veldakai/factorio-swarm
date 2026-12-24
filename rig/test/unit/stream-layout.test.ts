@@ -58,6 +58,22 @@ test('exact rectangles: owner and two agents at 1920x1080, three equal agent til
   ]);
 });
 
+test('a page: the strip below the owner in Overview, no overlap with the games; not in Grid, Focus or the way of next and prev', () => {
+  const page: Feed = { name: 'why', kind: 'browser', label: '', url: 'http://127.0.0.1:3032/why', w: 1430, h: 237 };
+  for (const c of CANVASES) for (let n = 1; n <= 4; n++) {
+    const f = [...feeds(true, n), page];
+    const t = drawn(tilesFor('Overview', f, c, { focus: 'owner', strip: true }));
+    assert.equal(t.length, n + 2);
+    const o = t[0].rect, p = t[t.length - 1].rect;
+    assert.ok(p.y > o.y + o.h && p.y + p.h < c.h && p.x === o.x && p.w === o.w && p.h > c.h * 0.15, JSON.stringify([o, p]));
+    for (let i = 0; i < t.length; i++) for (let j = i + 1; j < t.length; j++) assert.ok(!overlap(t[i].rect, t[j].rect), t[i].feed + ' overlaps ' + t[j].feed);
+    assert.deepEqual(drawn(tilesFor('Grid', f, c, { focus: 'owner', strip: true })).map((x) => x.feed), f.slice(1, -1).map((x) => x.name));
+    assert.ok(!drawn(tilesFor('Focus', f, c, { focus: 'owner', strip: true })).some((x) => x.feed === 'why'));
+    assert.equal(stepFocus(f, f[n].name, 1), 'owner');
+  }
+  assert.deepEqual(tilesFor('Overview', [...feeds(true, 4), page], CANVASES[0], { focus: 'owner', strip: true }).at(-1)!.rect, { x: 13, y: 830, w: 1430, h: 237 });
+});
+
 test('four agents and an owner: the column fits the canvas height at both sizes', () => {
   for (const c of CANVASES) {
     const t = drawn(tilesFor('Overview', feeds(true, 4), c, { focus: 'owner', strip: true })).slice(1);
