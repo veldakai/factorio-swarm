@@ -1585,14 +1585,16 @@
           "title": "drive_to turns away from nests nobody had seen, on charted land too",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "new nests looked for on every drive, turn away the way it came"
+          "note": "review done, verdict in the reply",
+          "loadable": true,
+          "loadableAt": "05cd458dabf21210d248942a9c87af8b667bb9e7"
         },
         {
           "id": "alarm-economy",
           "title": "Answer to base attacks: turrets that hold need nobody, one agent answers",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "cheaper answer to base attacks: rule, one answerer, look before walking, replay"
+          "note": "reviewing alarm economy: held turrets, one answerer, look before walking"
         },
         {
           "id": "turret-ammo-duty-2",
@@ -1620,6 +1622,61 @@
           "note": "openList reads again before clicking; ship arrivals no longer reset all orders",
           "loadable": true,
           "loadableAt": "cd70a86fb0acb8df5f648e21308312a7d62aee39"
+        },
+        {
+          "id": "drive-tool-5",
+          "title": "drive_to: findings of the review of nests seen on the way",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "Fixing five review findings: nests that come in sight on the drive",
+          "loadable": true,
+          "loadableAt": "05cd458dabf21210d248942a9c87af8b667bb9e7"
+        },
+        {
+          "id": "alarm-economy-2",
+          "title": "Alarm economy: pulses, losses far away, no automatic repeat",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "fixing: attacks in pulses, losses far from everybody, second agent's distance, automatic repeat taken out"
+        },
+        {
+          "id": "bag-full",
+          "title": "Tools say when a full bag is the reason",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "review of f59d082e",
+          "loadable": true,
+          "loadableAt": "05cd458dabf21210d248942a9c87af8b667bb9e7"
+        },
+        {
+          "id": "fuel-ghost-guards",
+          "title": "Fuel rounds wait when there is no fuel; build_ghosts leaves out ghosts near nests and death places",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "guards for fuel rounds without fuel and ghosts at dangerous places"
+        },
+        {
+          "id": "demolisher-rock",
+          "title": "demolisher-areas rock test failed once: find cause",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reproducing the rock test failure"
+        },
+        {
+          "id": "bag-full-2",
+          "title": "Full bag is blamed only when it is the cause",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "fixing bag-full review findings in player.ts",
+          "loadable": true,
+          "loadableAt": "05cd458dabf21210d248942a9c87af8b667bb9e7"
+        },
+        {
+          "id": "turret-ammo-duty-3",
+          "title": "Turret ammo duty: why so few turrets are changed, and the fix",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reading the records for what stops the duty"
         }
       ]
     },

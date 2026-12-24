@@ -1371,3 +1371,15 @@
 {"at":"2026-12-24T01:28:50.623Z","item":"demolisher-aware-2","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"closing three review findings on demolisher areas"}
 {"at":"2026-12-24T01:28:55.681Z","item":"demolisher-aware-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"closing three review findings on demolisher areas (the line before named a wrong agent type)"}
 {"at":"2026-12-24T01:30:57.922Z","item":"platform-wait-2","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"openList reads again before clicking; ship arrivals no longer reset all orders"}
+{"at":"2026-12-24T01:48:05.522Z","item":"alarm-economy","phase":"review","note":"built, not landed: d11512d9; not tried in a game"}
+{"at":"2026-12-24T01:48:31.875Z","item":"alarm-economy","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing alarm economy: held turrets, one answerer, look before walking"}
+{"at":"2026-12-24T01:53:05.666Z","item":"drive-tool-4","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing drive-tool-4 at d01226f2"}
+{"at":"2026-12-24T01:55:01.461Z","item":"drive-tool-4","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review done, verdict in the reply"}
+{"at":"2026-12-24T01:55:33.152Z","item":"drive-tool-5","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"Fixing five review findings: nests that come in sight on the drive"}
+{"at":"2026-12-24T01:57:22.645Z","item":"alarm-economy-2","phase":"fix","agent":"ts-builder","model":"claude-opus-5-6","note":"fixing: attacks in pulses, losses far from everybody, second agent's distance, automatic repeat taken out"}
+{"at":"2026-12-24T02:04:01.220Z","item":"bag-full","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"name the full bag in pick_up_entity and related tools"}
+{"at":"2026-12-24T02:04:05.901Z","item":"fuel-ghost-guards","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"guards for fuel rounds without fuel and ghosts at dangerous places"}
+{"at":"2026-12-24T02:04:22.714Z","item":"demolisher-rock","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"reproducing the rock test failure"}
+{"at":"2026-12-24T02:06:22.874Z","item":"bag-full","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of f59d082e"}
+{"at":"2026-12-24T02:07:26.792Z","item":"bag-full-2","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fixing bag-full review findings in player.ts"}
+{"at":"2026-12-24T02:11:45.900Z","item":"turret-ammo-duty-3","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"reading the records for what stops the duty"}
