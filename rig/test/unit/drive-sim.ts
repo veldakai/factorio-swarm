@@ -7,7 +7,7 @@ import { Player } from '../../src/player.ts';
 export type World = { solid: (x: number, y: number) => boolean; uncharted?: (x: number, y: number) => boolean; water?: (x: number, y: number) => boolean; nests?: () => { x: number; y: number }[]; /** Nests under fog that nobody saw: they show 2 chunks round the car, and are remembered. */ fogged?: { x: number; y: number }[]; /** Moving enemies in sight. */ units?: (car: SimCar) => { x: number; y: number }[]; /** Enemies within 10 tiles of the car. */ mob?: (x: number) => boolean; /** Other people, at this tick. */ people?: (tick: number) => { x: number; y: number }[]; /** Who used the standing car last. */ user?: 'you' | 'other'; /** What the trunk holds. */ trunk?: { name: string; count: number }[]; /** The bag: 50 coal when not given. */ bag?: { name: string; count: number }[]; /** The engine uses fuel up: MJ a tick with the gas held (a tank 0.01, a car 0.0025). */ burn?: number; lag?: number; /** What the brake takes a tick. */ brake?: number; rot?: number; name?: string; /** Where the player stands while on foot; at the car when not given. */ foot?: { x: number; y: number } };
 /** Tiles/s, as in the game: the body, and the kinds of enemies. */
 const FOOT = 9, SPEEDS: Record<string, number> = { 'small-biter': 12, 'medium-biter': 14.4, 'big-biter': 13.8, 'behemoth-biter': 18 };
-const GAS2 = 0.00095, FRICTION = 0.003, BRAKE = 0.0075;
+const GAS2 = 0.00095, FRICTION = 0.003, BRAKE = 0.0075, TANK_BRAKE = 5.4 / 3600; // the tank: 5.4 tiles/s2
 
 export class SimCar {
   tick = 1000; x: number; y: number; heading: number; v = 0; health = 450; seated = true; hits = 0; drops = 0;
@@ -35,7 +35,7 @@ export class SimCar {
     if (pressed && ((this.v > 0 && s) || (this.v < 0 && w))) this.latched = true;
     this.gas = !w && !s ? 0 : this.latched ? 2 : w ? 1 : 3;
     this.wheel = this.shown.has('A') === this.shown.has('D') ? 1 : this.shown.has('A') ? 0 : 2;
-    if (this.gas === 2) this.v = Math.sign(this.v) * Math.max(0, Math.abs(this.v) - (this.world.brake ?? BRAKE));
+    if (this.gas === 2) this.v = Math.sign(this.v) * Math.max(0, Math.abs(this.v) - (this.world.brake ?? (this.world.name === 'tank' ? TANK_BRAKE : BRAKE)));
     else if (this.gas && this.engine()) this.v = (this.gas === 1 ? 1 : -1) * Math.sqrt(this.v * this.v + GAS2 * (this.gas === 1 ? 1 : 0.6));
     this.v *= 1 - FRICTION;
     if (this.v && this.wheel !== 1) this.heading += (this.wheel - 1) * (this.world.rot ?? 0.015) * 2 * Math.PI * Math.sign(this.v);
@@ -100,7 +100,7 @@ export class SimCar {
       if (r.code.includes('table.concat(cell)')) return json({ cells: car.cells(a) });
       const chunk = (n: number) => Math.floor(n / 32), sees = (p: { x: number; y: number }) => Math.abs(chunk(p.x) - chunk(car.x)) <= 2 && Math.abs(chunk(p.y) - chunk(car.y)) <= 2;
       const shown = (car.world.fogged ?? []).filter(sees).map((n) => ({ ...n, worm: false }));
-      if (r.code.includes('units = units')) return json({ tick: car.tick, nests: [...(car.world.nests?.() ?? []), ...shown], units: car.world.units?.(car) ?? {} });
+      if (r.code.includes('units = units')) return json({ tick: car.tick, at: { x: car.x, y: car.y }, nests: [...(car.world.nests?.() ?? []), ...shown], units: car.world.units?.(car) ?? {} });
       return json({ nests: [...(car.world.nests?.() ?? []), ...shown, ...(a.known ?? []).filter((k: { x: number; y: number }) => !shown.some((n) => n.x === k.x && n.y === k.y))], own: {}, polluted: {}, turrets: {} });
     };
     const seq = async (steps: Step[]) => { car.sent.push(...steps); for (const s of steps) car.press(s); };

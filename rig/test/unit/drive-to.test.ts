@@ -2,10 +2,11 @@
 import './skip-waits.ts';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { chasing, CHASE_NEAR, CHASE_SPEED, driveTo, LEAST_TILES, OUT_TILES } from '../../src/routines/drive-to.ts';
+import { CAR_CHOICE, chasing, CHASE_NEAR, CHASE_SPEED, driveTo, groupAhead, LEAST_TILES, OUT_TILES } from '../../src/routines/drive-to.ts';
 import { Cancelled, endingSoon, stoppable } from '../../src/cancel.ts';
-import { noteWorms } from '../../src/refuge.ts';
-import { useKnown } from '../../src/threats.ts';
+import { noteMobs, noteWorms, seenMobs } from '../../src/refuge.ts';
+import { readCombat } from '../../src/combat.ts';
+import { enemiesInSight, useKnown } from '../../src/threats.ts';
 import type { Danger } from '../../src/safe-route.ts';
 import { SimCar, type World } from './drive-sim.ts';
 
@@ -370,10 +371,11 @@ test('a known worm is passed no nearer than its reach and 4 tiles, one of unknow
     car.onTick = () => { near = Math.min(near, Math.hypot(car.x - danger.x, car.y - danger.y)); };
     return { r: await driveTo(h, TO) as any, near };
   };
-  const spawner = await go({ ...at, worm: false });
+  const tank = { ...gate, ...TANKLIKE };
+  const spawner = await go({ ...at, worm: false }, tank);
   assert.equal(spawner.r.ok, true, JSON.stringify(spawner.r));
   assert.match(spawner.r.note, /the way passes 28 tiles from a nest/);
-  const small = await go({ ...at, worm: true, name: 'small-worm-turret' });
+  const small = await go({ ...at, worm: true, name: 'small-worm-turret' }, tank);
   assert.equal(small.r.ok, true, JSON.stringify(small.r));
   assert.match(small.r.note, /the way passes 29 tiles from a nest/);
   assert.match((await go({ ...at, worm: true, name: 'big-worm-turret' })).r.reason, /no way for a car keeps 42 tiles from the known nests/);
@@ -429,7 +431,7 @@ test('a new nest beside the place itself, or in the only lane: the drive ends fa
   assert.match(at.r.reason, /turned away: a new nest at 203,1 \(2 spawners\) is less than 45 tiles from the place at/);
   assert.match(at.r.next, /tell the team; drive_to a place more than 45 tiles from 2\d\d,-?\d, or clear the nest first \(clear_nest with x 2/);
   assert.ok(at.near > 42, String(at.near));
-  assert.equal(car.seated, true, 'a nest within 100 tiles: no place to get out after a failure');
+  assert.ok(Math.hypot(car.x - 203, car.y - 1) > 100, `${car.x},${car.y}: it ends only where no nest is within 100 tiles`);
   const lane = await intoFog({ solid: (_x, y) => Math.abs(y) > 8 });
   assert.match(lane.r.reason, /turned away from a new nest at 203,1 \(2 spawners\), and no way for a car keeps 42 tiles from the known nests/);
   assert.ok(lane.near > 38, String(lane.near));
@@ -510,17 +512,17 @@ test('chasers are the enemies within 40 tiles and those that come closer, not an
 });
 
 test('after a crowd an idle biter far off does not send it back to the start; one that comes after it does', async () => {
-  const ring = Array.from({ length: 12 }, (_, i) => ({ x: 200 + (i % 4), y: i / 4 - 2 }));
+  const ring = Array.from({ length: 30 }, (_, i) => ({ x: 200 + (i % 4), y: i / 4 - 2 }));
   const back = async (extra: (c: SimCar) => { x: number; y: number }[]) => {
     let turned = false, least = Infinity;
-    const { r, logs } = await intoFog({ fogged: [], units: (c) => [...(Math.abs(c.x - 200) < 80 ? ring : []), ...extra(c)] }, TO, () => { turned ||= car.x > 110; if (turned) least = Math.min(least, car.x); });
-    assert.match(logs[0]!, /^12 enemies stand on the way/);
+    const { r, logs } = await intoFog({ ...TANKLIKE, fogged: [], units: (c) => [...(Math.abs(c.x - 200) < 80 ? ring : []), ...extra(c)] }, TO, () => { turned ||= car.x > 110; if (turned) least = Math.min(least, car.x); });
+    assert.match(logs[0]!, /^30 enemies stand on the way/);
     return { least, r };
   };
   const none = await back(() => []), idle = await back(() => [{ x: 100, y: 101 }]);
   assert.ok(idle.r.ok, JSON.stringify(idle.r));
   assert.ok(Math.abs(idle.least - none.least) < 5, `${idle.least} ${none.least}`);
-  const biter = { x: 115, y: 90, tick: 0 };
+  const biter = { x: 115, y: 150, tick: 0 };
   const comes = await back((c) => { // 12 tiles/s towards the car, once that is near the crowd
     if (c.x < 115 && !biter.tick) return [];
     const run = biter.tick ? (c.tick - biter.tick) / 5 : 0, d = Math.hypot(c.x - biter.x, c.y - biter.y);
@@ -538,24 +540,92 @@ test('the car destroyed beside a new nest: the answer names the nest and the way
   assert.equal(near.r.car, undefined);
 });
 
-test('a crowd on the way ahead: it turns away; one behind it does not; hurt with a few ahead it turns, hurt with the way clear it drives on', async () => {
+test('a crowd on the way ahead of a tank: it turns away; one behind it does not; hurt with a few ahead it turns, hurt with the way clear it drives on', async () => {
   const ring = (x: number, n: number) => Array.from({ length: n }, (_, i) => ({ x: x + (i % 4), y: i / 4 - 2 }));
   let near = Infinity;
-  const crowd = await intoFog({ fogged: [], units: (c) => (Math.abs(c.x - 200) < 80 ? ring(200, 12) : []) }, TO, () => { near = Math.min(near, Math.hypot(car.x - 200, car.y)); });
+  const crowd = await intoFog({ ...TANKLIKE, fogged: [], units: (c) => (Math.abs(c.x - 200) < 80 ? ring(200, 30) : []) }, TO, () => { near = Math.min(near, Math.hypot(car.x - 200, car.y)); });
   assert.ok(crowd.r.ok, JSON.stringify(crowd.r));
   assert.ok(near > 35, String(near));
-  assert.match(crowd.r.note, /turned away from 12 enemies at 20\d,/);
-  const few = await intoFog({ fogged: [], units: (c) => (Math.abs(c.x - 200) < 80 ? ring(200, 11) : []) });
-  assert.deepEqual(few.logs, [], 'eleven are no crowd');
-  const slow = await intoFog({ fogged: [], units: (c) => (c.x > 60 && c.x < 90 ? ring(c.x + 30, 4) : []) }, TO, () => { if (car.x > 60 && car.x < 80) car.v = Math.max(0.1, car.v * 0.97); });
-  assert.match(slow.logs[0] ?? '', /^4 enemies stand on the way/, 'four are a crowd for a car that still rolls slowly');
-  const behind = await intoFog({ fogged: [], units: (c) => ring(c.x - 12, 30) }, TO, () => { if (car.x > 100 && car.health === 450) car.health = 380; });
+  assert.match(crowd.r.note, /turned away from 30 enemies at 20\d,/);
+  const few = await intoFog({ ...TANKLIKE, fogged: [], units: (c) => (Math.abs(c.x - 200) < 80 ? ring(200, 29) : []) });
+  assert.deepEqual(few.logs, [], '29 are no crowd');
+  const behind = await intoFog({ ...TANKLIKE, fogged: [], units: (c) => ring(c.x - 12, 3) }, TO, () => { if (car.x > 100 && car.health === 450) car.health = 380; });
   assert.deepEqual(behind.logs, []);
   assert.ok(behind.r.ok);
-  const hurt = await intoFog({ fogged: [], units: (c) => (c.x > 100 ? ring(170, 4) : []) }, TO, () => { if (car.x > 110 && car.health === 450) car.health = 380; });
+  const hurt = await intoFog({ ...TANKLIKE, fogged: [], units: (c) => (c.x > 100 ? ring(170, 4) : []) }, TO, () => { if (car.x > 110 && car.health === 450) car.health = 380; });
   assert.match(hurt.logs[0]!, /^it was hurt, with enemies on the way ahead/);
-  const alone = await intoFog({ fogged: [] }, TO, () => { if (car.x > 110 && car.health === 450) car.health = 380; });
+  const alone = await intoFog({ ...TANKLIKE, fogged: [] }, TO, () => { if (car.x > 110 && car.health === 450) car.health = 380; });
   assert.deepEqual(alone.logs, []);
+});
+
+// ----- where a car does not drive
+
+test('a car does not start on a way that passes within 40 tiles of a nest or a worm: refused before a key, in a dry run too, with the choice; a tank drives', async () => {
+  const lane: World = { solid: (x, y) => x > 100 && x < 200 && Math.abs(y) > 4 };
+  for (const worm of [false, true]) for (const dryRun of [false, true]) for (const tank of [false, true]) {
+    parked(tank ? { ...lane, ...TANKLIKE } : lane);
+    const h = car.hands();
+    useKnown(h.bridge, { dangers: async () => [{ x: 150, y: 35, worm, ...(worm ? { name: 'small-worm-turret' } : {}) }], turrets: async () => [], allows: async () => undefined, noClearing: async () => false });
+    const r = await driveTo(h, TO, { dryRun }) as any;
+    assert.equal(r.ok, tank, JSON.stringify(r));
+    if (tank) continue;
+    assert.match(r.reason, new RegExp(`^a car does not drive there: the way passes 3\\d tiles from the ${worm ? 'worm' : 'nest'} at 150,35$`));
+    assert.equal(r.next, CAR_CHOICE);
+    assert.match(CAR_CHOICE, /^take the tank .* or walk there behind gun turrets/);
+    assert.equal(car.sent.length, 0);
+  }
+});
+
+test('nor past more than 3 enemies the agent saw in the last 10 minutes; in the open it drives round them; what stands round the start does not hold it', async () => {
+  const lane: World = { solid: (x, y) => x > 100 && x < 200 && Math.abs(y) > 4 }, seen = async (world: World, n: number, ago: number, at = { x: 150, y: 30 }) => {
+    parked(world);
+    const h = car.hands();
+    let near = Infinity;
+    noteMobs(h.bridge, car.tick - ago, Array.from({ length: n }, (_, i) => ({ x: at.x + i, y: at.y })), () => false);
+    car.onTick = () => { near = Math.min(near, Math.hypot(car.x - at.x, car.y - at.y)); };
+    return { r: await driveTo(h, TO) as any, near };
+  };
+  const nine = await seen(lane, 9, 7200);
+  assert.match(nine.r.reason, /^a car does not drive there: the way passes \d+ tiles from 9 enemies you saw at 154,30 2 min ago$/);
+  assert.equal(nine.r.next, CAR_CHOICE);
+  assert.equal(car.sent.length, 0);
+  assert.equal((await seen(lane, 3, 60)).r.ok, true, 'three');
+  assert.equal((await seen(lane, 4, 36_000)).r.ok, false, '10 minutes ago');
+  assert.equal((await seen(lane, 4, 36_001)).r.ok, true, 'longer ago');
+  const round = await seen(open, 9, 60, { x: 150, y: 0 });
+  assert.ok(round.r.ok && round.near > 40, `${round.near} ${JSON.stringify(round.r)}`);
+  assert.equal((await seen(open, 9, 60, { x: -20, y: 0 })).r.ok, true, 'behind it at the start');
+  assert.equal((await seen({ ...lane, ...TANKLIKE }, 9, 60)).r.ok, true, 'a tank');
+});
+
+test('ahead of a car: more than 3 within 40 tiles of the way, not those behind it nor 3', () => {
+  const way = Array.from({ length: 200 }, (_, x) => ({ x, y: 0 })), group = (n: number, x: number, y: number) => Array.from({ length: n }, () => ({ x, y }));
+  assert.deepEqual(groupAhead(group(4, 100, 40), way, 50), { x: 100, y: 40, units: 4 });
+  assert.equal(groupAhead(group(4, 100, 40.1), way, 50), undefined);
+  assert.equal(groupAhead(group(3, 100, 0), way, 50), undefined);
+  assert.equal(groupAhead(group(9, 30, 0), way, 50), undefined, 'behind');
+  assert.equal(groupAhead([...group(9, 160, 5), ...group(5, 90, 5)], way, 50)?.x, 90, 'the first one');
+  assert.equal(groupAhead([...group(3, 90, 5), ...group(3, 150, 5)], way, 50), undefined, 'two threes apart');
+});
+
+test('what a look showed of enemies is remembered until a look shows the place without them, on the map as on the screen', async () => {
+  let sight: object = {}, combat: object = {};
+  const b = { raw: async (r: { code: string }) => ({ ok: true, result: JSON.stringify(r.code.includes('units = units') ? sight : combat) }) } as any, xs = (tick: number) => seenMobs(b, tick).map((u) => u.x).sort((p, q) => p - q);
+  sight = { tick: 100, at: { x: 0, y: 0 }, nests: {}, units: [{ x: 90, y: 0 }, { x: 10, y: 0 }] };
+  await enemiesInSight(b, 't');
+  sight = { tick: 200, at: { x: 200, y: 0 }, nests: {}, units: {} }; // 90 is 4 chunks off, out of sight now
+  await enemiesInSight(b, 't');
+  assert.deepEqual(xs(200), [10, 90]);
+  sight = { tick: 300, at: { x: 40, y: 0 }, nests: {}, units: [{ x: 12, y: 0 }] };
+  await enemiesInSight(b, 't');
+  assert.deepEqual(xs(300), [12], 'one moved, one gone');
+  combat = { tick: 400, position: { x: 0, y: 0 }, half: { x: 20, y: 11 }, turrets: {}, friends: {}, alerts: {}, enemies: [{ name: 'medium-biter', kind: 'unit', count: 4, distance: 15, nearest: { x: 15, y: 0 }, groups: [{ x: 15, y: 0, count: 4 }] }, { name: 'biter-spawner', kind: 'unit-spawner', count: 1, distance: 15, nearest: { x: 15, y: 5 }, groups: [{ x: 15, y: 5, count: 1 }] }] };
+  await readCombat(b, 't');
+  assert.deepEqual(xs(400), [15, 15, 15, 15]);
+  combat = { ...combat, tick: 500, half: undefined, enemies: {} }; // the map is open
+  await readCombat(b, 't');
+  assert.equal(xs(500).length, 4);
+  assert.deepEqual([xs(36_400).length, xs(36_401).length], [4, 0], '10 minutes');
 });
 
 test('a look for enemies that fails is said in the answer', async () => {

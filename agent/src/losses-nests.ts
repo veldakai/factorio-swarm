@@ -470,8 +470,9 @@ export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: N
 // ----- ghosts -----
 
 /** The team an agent's tools ask about ghosts: set where the tools get their hands (run.ts). */
-const teams = new WeakMap<Memory, { board: Pick<Board, 'dir' | 'losses'> & { surface?: string }; agent: string }>();
-export const useNests = (memory: Memory, board: Pick<Board, 'dir' | 'losses'> & { surface?: string }, agent: string): void => { teams.set(memory, { board, agent }); };
+type TeamBoard = Pick<Board, 'dir' | 'losses'> & Partial<Pick<Board, 'turretLooks'>> & { surface?: string };
+const teams = new WeakMap<Memory, { board: TeamBoard; agent: string }>();
+export const useNests = (memory: Memory, board: TeamBoard, agent: string): void => { teams.set(memory, { board, agent }); };
 export const nestTeam = (memory: Memory) => teams.get(memory);
 
 /** Why a ghost is left alone. One that a loss of the list left goes by all the rules, any other by the nests alone. */

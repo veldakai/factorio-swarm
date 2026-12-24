@@ -65,7 +65,7 @@ import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, t
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
 import { TeamNests, useNests } from './losses-nests.ts';
-import { nestsFor, turrets as teamTurrets, useWalkNests } from './walk-nests.ts';
+import { nestsFor, turrets as teamTurrets, turretsSeen, useWalkNests } from './walk-nests.ts';
 import { PAST_MS, Trips } from './trips.ts';
 import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
 import { researchGlance } from '../../rig/src/research.ts';
@@ -73,10 +73,11 @@ import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf, type Upkeep, type UpkeepReport } from './upkeep.ts';
 import { enemiesInSight } from '../../rig/src/threats.ts';
 import { driveOff, ownCarBeside, sitsOutside } from './drive-tool.ts';
+import { tankShoots } from './tank-nest-tool.ts';
 import { urgentOrder } from './order-watch.ts';
 import { askedBeforeFinish } from './order-pace.ts';
 import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
-import { attacker, flightStep, LEASH_TILES, recentTrouble, selfDefence } from './self-defence.ts';
+import { attacker, flightStep, LEASH_TILES, recentTrouble, selfDefence, TANK_SHOOT_MS } from './self-defence.ts';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { farLook, fight, type FightHands } from '../../rig/src/routines/fight.ts';
 import { isMedium, mediumSeen, readScreen } from '../../rig/src/routines/clear-nest.ts';
@@ -279,9 +280,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       finally { clearInterval(beat); }
     },
     stepAway: (to) => coded(() => flightStep(hands)(to)),
-    turrets: () => teamTurrets(conn.memory!),
+    turrets: () => teamTurrets(conn.memory!), turretsSeen: (c) => turretsSeen(conn.memory!, c),
     seated: async () => (await readVehicle(powerHands(hands).bridge, powerHands(hands).name)) ?? false,
-    driveAway: () => coded(() => driveOff(hands)), carBeside: () => ownCarBeside(hands), sight: () => enemiesInSight(powerHands(hands).bridge, powerHands(hands).name),
+    driveAway: () => coded(() => driveOff(hands)), tankShoot: (_signal, over) => coded(() => tankShoots(hands, TANK_SHOOT_MS, over)), carBeside: () => ownCarBeside(hands), sight: () => enemiesInSight(powerHands(hands).bridge, powerHands(hands).name),
     loadGun: (item) => coded(async () => { const h = powerHands(hands) as unknown as FightHands; await h.closeMap(); await h.closeGui(); return h.loadGun?.(item); }),
     farLook: () => coded(() => farLook(powerHands(hands) as unknown as FightHands, combat)),
     screen: () => readScreen(powerHands(hands).bridge, powerHands(hands).name), owner: () => powerHands(hands).bridge,

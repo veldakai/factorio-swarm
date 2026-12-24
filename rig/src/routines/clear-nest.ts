@@ -683,6 +683,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
       if (was && ((failed || dist(me, was) < STIRRED) && ++fails >= TRIES || timeUp()) || wave() || quit()) return false;
       was = me;
       failed = false;
+      if ((await h.view()).driving) { standWhy = 'you sit in a car or tank: get out first'; return false; } // the movement keys below would drive it
       if (dist(me, stand) > 4) { const r = await h.walkTo(stand, 2, 8000, 4, false); failed = !r.ok; if (failed) standWhy = r.reason; continue; }
       for (const [d, key] of [[stand.x - me.x, stand.x > me.x ? 'move-right' : 'move-left'], [stand.y - me.y, stand.y > me.y ? 'move-down' : 'move-up']] as const) {
         if (Math.abs(d) > 0.2) await h.tap(key, Math.max(30, Math.round(Math.abs(d) / SPEED * 1000)));

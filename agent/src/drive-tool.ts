@@ -1,7 +1,7 @@
 // The drive_to tool: far places by car or tank (rig/src/routines/drive-to.ts). It takes only a car this agent put down or
 // parked, and records where it leaves it. An attack does not cut the drive: the car outruns it. On foot, on the way to the
 // car, an enemy close by ends the call.
-import { driveTo, DRIVE_SECONDS, DRIVE_TO, LATE_MS, SAFE_NEST_TILES, type DriveToHands, type DriveToOptions } from '../../rig/src/routines/drive-to.ts';
+import { driveTo, DRIVE_SECONDS, DRIVE_TO, LATE_MS, RUN_MS, SAFE_NEST_TILES, type DriveToHands, type DriveToOptions } from '../../rig/src/routines/drive-to.ts';
 import { carBeside, driveAway, type DriveAwayResult } from '../../rig/src/routines/drive-away.ts';
 import { readVehicle } from '../../rig/src/drive.ts';
 import { ENEMY_CLOSE } from '../../rig/src/player.ts';
@@ -52,7 +52,8 @@ export const sitsOutside = async (h: Hands): Promise<boolean> => {
 export const driveTool = (watch: NonNullable<Tool['watch']>, drive: typeof driveTo = driveTo): Tool => ({
   name: 'drive_to',
   description:
-    'Drive to a far place by car or tank over open land, three times as fast as walking, with 80 stacks in its trunk: take it for every way of 250 tiles or more (through a base walking is faster). Gets into your own car within 50 tiles or puts down the one in your bag, fuels it (needs coal, wood or solid-fuel in your bag or its trunk: it reckons what the way takes, and says what is missing instead of starting), drives round people, water, trees, buildings and nests, gets out there; with enemies within 25 tiles it stays in the car. A new order or the time limit ends it only at a safe place, and you stay in the car: the same call goes on. ' +
+    'Drive to a far place by car or tank over open land, three times as fast as walking, with 80 stacks in its trunk: take it for every way of 250 tiles or more (through a base walking is faster). Gets into your own car within 50 tiles or puts down the one in your bag, fuels it (needs coal, wood or solid-fuel in your bag or its trunk: it reckons what the way takes, and says what is missing instead of starting), drives round people, water, trees, buildings and nests, gets out there; with enemies within 25 tiles it stays in the car. A new order or the time limit ends it only at a safe place, and you stay in the car: the same call goes on. A car does not drive within 40 tiles of a nest, a worm or more than 3 enemies you saw in the last 10 minutes: where no other way is left it refuses, take the tank then or walk there behind gun turrets; it turns home at once when more than 3 stand ahead. A tank drives past them. With more than 15 enemies after a car or 40 after a tank, or a nest at the place, it turns and drives to your loaded turrets or back by itself. ' +
+    'Make one long drive to the place itself instead of several legs: the way keeps off known nests by itself, and biters that follow catch up while you stand and think. When the answer says that some follow you, go on at once. ' +
     'Cargo: insert_into and take_from with the car\'s name and place, before and after. pick_up_entity takes the car along (its cargo comes into your bag).',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'dry_run'],
@@ -74,7 +75,7 @@ export const driveTool = (watch: NonNullable<Tool['watch']>, drive: typeof drive
     const rest = watch(h);
     return async () => (await rest()) ?? (await alarm?.());
   },
-  deadlineSeconds: () => DRIVE_SECONDS + LATE_MS / 1000 + MARGIN_SECONDS,
+  deadlineSeconds: () => DRIVE_SECONDS + (LATE_MS + RUN_MS) / 1000 + MARGIN_SECONDS,
   async run(h: Hands, i) {
     try {
       const book = recorded(h), r = await drive(driveHands(h) as unknown as DriveToHands, { x: i.x as number, y: i.y as number }, {

@@ -21,20 +21,20 @@ const known = (h: { bridge: object }, dangers: Danger[] = [], turrets: Pos[] = [
 const chunk = (n: number) => Math.floor(n / 32), sees = (p: Pos) => Math.abs(chunk(p.x) - chunk(car.x)) <= 2 && Math.abs(chunk(p.y) - chunk(car.y)) <= 2;
 /** Dark where dark() says, until the car has come within 2 chunks. */
 const darkness = (dark: (x: number, y: number) => boolean) => { const seen = new Set<string>(); return (x: number, y: number) => { if (!dark(x, y)) return false; const k = `${chunk(x)},${chunk(y)}`; if (sees({ x, y })) seen.add(k); return !seen.has(k); }; };
-/** n biters that wait and run at the car (14 tiles/s, medium ones) once it is near; bite: health a tick they take from it, each. */
-function pack(at: Pos, n: number, wake: number, bite = 0.3) {
+/** n biters that come out of the land beside the way and run at the car (14 tiles/s, medium ones) once it is so many tiles past them; bite: health a tick they take from it, each. */
+function pack(at: Pos, n: number, past: number, bite = 0.3) {
   let units = Array.from({ length: n }, (_, i) => ({ x: at.x + i, y: at.y })), awake = false, bitten = 0;
   return {
     step() {
-      awake ||= dist(at, car) < wake;
+      awake ||= car.x > at.x + past;
       if (awake) units = units.map((u) => { const d = dist(u, car); if (d < 2) { car.health -= bite; bitten++; return u; } return { x: u.x + ((car.x - u.x) / d) * 14.4 / 60, y: u.y + ((car.y - u.y) / d) * 14.4 / 60 }; });
     },
-    world: { units: () => units.filter(sees), mob: () => units.some((u) => sees(u) && dist(u, car) <= 25) } as Partial<World>, get awake() { return awake; }, get bitten() { return bitten; }, closest: () => Math.min(...units.map((u) => dist(u, car))),
+    world: { units: () => (awake ? units.filter(sees) : []), mob: () => awake && units.some((u) => sees(u) && dist(u, car) <= 25) } as Partial<World>, get awake() { return awake; }, get bitten() { return bitten; }, closest: () => Math.min(...units.map((u) => dist(u, car))),
   };
 }
 
 test('kit, 2026-12-24: 6 enemies come after the car on its way into the dark, too few for a crowd: it turns back and ends safe on its way home', async () => {
-  const p = pack({ x: 160, y: -30 }, 6, 45);
+  const p = pack({ x: 160, y: -30 }, 6, 10);
   car = new SimCar({ solid: () => false, uncharted: darkness((x) => x > 130), ...p.world }, { x: 0.5, y: 0.5 }, Math.PI / 2);
   const h = car.hands(), logs: string[] = [];
   let most = 0;
@@ -81,7 +81,7 @@ test('turned back after the time of the call was over and chased all the way: th
   const { r, seconds } = await chased([{ x: -1300, y: 0 }], 10, 1, 0.15, Array.from({ length: 36 }, (_, i) => ({ x: i * 60 - 1300, y: 70, worm: false }))); // no safe place beside the nests
   assert.match(r.reason, /^turned back from 4 enemies/, JSON.stringify(r));
   assert.equal(r.ended, true);
-  assert.match(r.note, /no safe place came in 90 s/);
+  assert.match(r.note, /no safe place came in 120 s/);
   assert.equal(car.seated, true);
   assert.equal(car.down.size, 0);
   assert.ok(seconds > 1 + LATE_MS / 1000 + 3, `${seconds}: the seconds for a safe place count from the turn`);
@@ -94,7 +94,7 @@ test('turned back: to the nearest loaded turrets of the team; those over 1500 ti
 });
 
 test('over known land it does not turn back: it is faster than they are', async () => {
-  const p = pack({ x: 160, y: -40 }, 6, 60);
+  const p = pack({ x: 160, y: -40 }, 6, 10);
   car = new SimCar({ solid: () => false, ...p.world }, { x: 0.5, y: 0.5 }, Math.PI / 2);
   const h = car.hands();
   known(h);

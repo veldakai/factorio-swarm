@@ -71,6 +71,11 @@ export const readTrunk = (b: Bridge, player: string): Promise<{ name: string; co
 
 export const parkedNear = (b: Bridge, player: string, radius: number): Promise<Parked[]> => query(b, PARKED, { player, radius });
 
+/** A tank the player sits in, one that stands empty within so many tiles, or one in the bag. */
+export async function tankAtHand(b: Bridge, player: string, bag: { name: string }[], tiles: number): Promise<boolean> {
+  return bag.some((i) => i.name === 'tank') || (await readVehicle(b, player))?.name === 'tank' || (await parkedNear(b, player, tiles)).some((c) => c.name === 'tank');
+}
+
 // ---------- the pure driver ----------
 
 /** One press sent: the wheel to side for ticks, from game tick at on. */
@@ -79,6 +84,7 @@ export type Plan = { /** Wheel: ticks to hold it, to the right positive. */ turn
 /** The longest single press (ticks): between presses the driver looks again. */
 export const PRESS_TICKS = 5;
 const FAST_LOOK = 0.32, LEAST_LOOK = 2.5, MOST_LOOK = 9; // seconds and tiles the driver looks ahead
+const LAST = 12; // points of the way (about a tile each) from its end on which it may count as there
 const CREEP = 3; // tiles/s: the least while it is not there yet
 
 /** Where the vehicle will be when a key pressed now takes effect: lag ticks on, with the presses still on their way. */
@@ -106,7 +112,7 @@ export function steer(v: Vehicle, way: Way[], from: number, presses: Press[], la
   const aim = way[k]!;
   const error = wrap(Math.atan2(aim.x - at.position.x, -(aim.y - at.position.y)) - at.heading);
   const per = turnTick(v.name);
-  const end = index >= way.length - 2 || d(way.at(-1)!) < 1.5;
+  const end = index >= way.length - 2 || (index >= way.length - LAST && d(way.at(-1)!) < 1.5); // a loop ends where it began: near its end only late on it
   const turn = end ? 0 : Math.sign(error) * Math.min(PRESS_TICKS, Math.round(Math.abs(error) / per)) || 0;
   let want = end ? 0 : Math.min(most, Math.max(CREEP, way[index]!.v));
   // Beside the way or facing away from it: slowly, so that it turns within a tile or two.
@@ -161,7 +167,7 @@ const nearestTo = (way: Pos[], p: Pos, from: number, to: number): { d: number; a
   return { d, at };
 };
 
-export type Menace = { why: 'nest' | 'crowd' | 'hurt' | 'followed'; at: Pos; /** Enemies on the way ahead. */ units: number };
+export type Menace = { why: 'nest' | 'crowd' | 'hurt' | 'followed' | 'many'; at: Pos; /** Enemies on the way ahead. */ units: number };
 /** What the vehicle turns away from: a nest by the way that the way was not made for, a crowd on it, or health lost with enemies on it or a nest in reach.
  *  More enemies behind it than ahead: it drives on. lost: health lost in the last seconds. */
 export function menace(v: Pick<Vehicle, 'name' | 'position' | 'maxHealth' | 'speed'>, way: Way[], index: number, s: { fresh: Pos[]; nests: Pos[]; units: Pos[] }, lost: number): Menace | undefined {
@@ -179,9 +185,9 @@ export function menace(v: Pick<Vehicle, 'name' | 'position' | 'maxHealth' | 'spe
 }
 
 const WHEEL_SHARE = 0.7; // of the time the wheel is really down between two looks
-const ROUND_SPEED = 5;
+export const ROUND_SPEED = 5;
 /** Slowing down in a turn counted on (tiles/s2), a little under what was measured. */
-const ROUND_BRAKE: Record<string, number> = { car: 13, tank: 5 };
+export const ROUND_BRAKE: Record<string, number> = { car: 13, tank: 5 };
 /** The curve in which the vehicle turns round to one side while it slows down, as steer() drives it. */
 export function turnRound(v: Pick<Vehicle, 'name' | 'speed'>, at: { position: Pos; heading: number }, side: 1 | -1): Pos[] {
   const per = turnTick(v.name) * WHEEL_SHARE, slower = (ROUND_BRAKE[v.name] ?? ROUND_BRAKE.car!) / 60, out: Pos[] = [{ ...at.position }];
@@ -294,8 +300,9 @@ async function halt(h: DriveHands, ms: number): Promise<void> {
   const v = await readVehicle(h.bridge, h.name);
   if (!v || Math.abs(v.speed) < 0.3) return;
   const key = v.speed > 0 ? KEYS['move-down'] : KEYS['move-up'];
+  const needs = (1200 * Math.abs(v.speed)) / bodyOf(v.name).brake; // a tank at full speed: over 3 s
   await h.key(key, true);
-  try { await h.until(() => readVehicle(h.bridge, h.name), (x) => !x || Math.abs(x.speed) < 0.3 || Math.sign(x.speed) !== Math.sign(v.speed), ms, 20); } finally { await h.key(key, false); }
+  try { await h.until(() => readVehicle(h.bridge, h.name), (x) => !x || Math.abs(x.speed) < 0.3 || Math.sign(x.speed) !== Math.sign(v.speed), Math.max(ms, needs), 20); } finally { await h.key(key, false); }
 }
 
 /** Rolls back some 5 tiles after it ran into something. */
@@ -339,16 +346,18 @@ export async function turnRoundBackwards(h: DriveHands, way: Pos[], open: (x: nu
 export const standStill = (h: DriveHands): Promise<void> => halt(h, STOP_MS);
 
 /** Drives along the way and stops at its end. The player sits in the vehicle before and after (unless it was destroyed). A stopped call brakes first. */
-export async function driveWay(h: DriveHands, way: Way[], o: { maxMs: number; read?: ReadBlock; /** Asked every SIGHT_TICKS, whatever the land: why it must turn away from what lies ahead. */ danger?: (v: Vehicle, way: Way[], index: number) => Promise<string | undefined>;
+export async function driveWay(h: DriveHands, first: Way[], o: { maxMs: number; read?: ReadBlock; /** Asked every SIGHT_TICKS, whatever the land: why it must turn away from what lies ahead. */ danger?: (v: Vehicle, way: Way[], index: number) => Promise<string | undefined>;
   /** Then: the way back, from where the vehicle will be when a key shows. None yet: it brakes on and asks again. */ away?: (v: Vehicle, at: { position: Pos; heading: number }, people: Pos[]) => Promise<Way[] | undefined>;
   /** Ticks until a key shows, from the drive before. */ lag?: number;
   /** Enemies close by: then it pushes on where it would take a jolt for a crash. */ enemy?: () => Promise<boolean>;
   /** Where people are: it slows down beside them and brakes to a stand before one on the way. */ people?: () => Promise<Pos[]>;
-  /** Asked twice a second: once it holds, the vehicle brakes to a stand (ended). */ until?: () => Promise<boolean>;
+  /** Asked five times a second: once it holds, the vehicle brakes to a stand (ended). */ until?: () => Promise<boolean>;
   /** Told of every look at the vehicle. */ seen?: (v: Vehicle) => void;
+  /** Asked at every look: another way to follow from here on, without a stop between. It begins where the vehicle is about to be. */ next?: () => Way[] | undefined;
   /** A second decision at every look (the turret): its steps go out behind those of the driving. */ also?: (v: Vehicle) => Step[];
   /** Test seam: the pause between two looks. */ pause?: (ms: number) => Promise<unknown> }): Promise<Drove> {
   const t0 = Date.now();
+  let way = first;
   let v = await readVehicle(h.bridge, h.name), gas: 0 | 1 | -1 = 0, index = 0, tiles = 0, lag = o.lag ?? LAG_TICKS;
   if (!v) return { ok: false, reason: 'not in a vehicle', position: way[0] ?? { x: 0, y: 0 }, seconds: 0, tiles: 0, crashes: 0, health: 0, maxHealth: 0 };
   const presses: Press[] = [];
@@ -411,12 +420,14 @@ export async function driveWay(h: DriveHands, way: Way[], o: { maxMs: number; re
     const shows = v.wheel !== 1 ? presses.findLast((p) => p.at <= v!.tick && (p.side > 0) === (v!.wheel === 2)) : undefined;
     if (shows && was.wheel === 1) shown(v.tick - shows.at);
     else if (gas === 1 && v.gas === 1 && was.gas === 0) shown(v.tick - gasAt);
+    const other = stopping ? undefined : o.next?.();
+    if (other?.length) { way = other; index = 0; blocked = ''; }
     const round = heed(v, way, index, people);
     const p = steer(v, way, index, presses, Math.round(lag), round.most);
     index = p.index;
     if (stopping && Math.abs(v.speed) < 0.5) return done(true);
     const here = way[index]!, last = way.at(-1)!;
-    if (!stopping && Math.abs(v.speed) < 0.5 && (index >= way.length - 2 || Math.hypot(v.position.x - last.x, v.position.y - last.y) < 2)) return done(true);
+    if (!stopping && Math.abs(v.speed) < 0.5 && (index >= way.length - 2 || (index >= way.length - LAST && Math.hypot(v.position.x - last.x, v.position.y - last.y) < 2))) return done(true);
     if (!stopping && round.on) { stand = { reason: 'somebody stands on the way', again: true, person: round.on }; return undefined; }
     // A brake let go goes on for the lag: what the game shows counts, not the key.
     if (!stopping && gas !== -1 && was.gas !== BRAKING && v.gas !== BRAKING && was.speed - v.speed > CRASH_DROP && !(await mob())) return done(false, 'ran into something', { again: true, crashes: 1 });
@@ -429,7 +440,7 @@ export async function driveWay(h: DriveHands, way: Way[], o: { maxMs: number; re
       watching = true; watched = v.tick;
       void o.people().then((n) => { people = n; }).catch((error: unknown) => { failed ??= { error }; }).finally(() => { watching = false; });
     }
-    if (o.until && !stopping && !wishing && v.tick - wished >= 30) {
+    if (o.until && !stopping && !wishing && v.tick - wished >= 12) {
       wishing = true; wished = v.tick;
       void o.until().then((yes) => { if (yes) stand ??= { reason: 'ended early', ended: true }; }).catch((error: unknown) => { failed ??= { error }; }).finally(() => { wishing = false; });
     }

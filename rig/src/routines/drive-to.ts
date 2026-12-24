@@ -1,15 +1,19 @@
 // drive_to: get into the own car (or put one down from the bag), fuel it, drive to a place over the known map, get out.
 // The way is drive-path.ts, the driving drive.ts. Fuel for the way is reckoned first and filled up from the bag and the trunk. An
 // attack on the way does not stop it: a car outruns biters. A call ends with the player beside the car, or still in it when enemies are
-// close by or, after a failure, the place is not safe. Teammates are driven round, never at. An order or the time limit ends a drive
-// only at a safe place (safeHere), and out there the player stays in the car.
+// close by or, after a failure, the place is not safe. Teammates are driven round, never at. No drive ends among enemies or beside a nest,
+// whatever the reason: it goes on to a safe place first (run), without a stop. Out there the player stays in the car.
 import { ENEMY_CLOSE, noteFailedDrive, OUT_TILES, type Player, type Result } from '../player.ts';
 import { Cancelled, cleanup, endWanted, endWish, inputStop, type EndWish, type StopReason } from '../cancel.ts';
-import { backOff, besides, bodyOf, driveWay, enter, leave, menace, parkedNear, peopleNear, readTrunk, readVehicle, restingPlace, standStill, turnBack, turnRound, turnRoundBackwards, VEHICLES, type Menace, type Parked, type Track, type Vehicle } from '../drive.ts';
-import { FARTHEST, KEEP, planDrive, readGround, speeds, type Drive, type Foe, type Way } from '../drive-path.ts';
-import { noteWorms } from '../refuge.ts';
+import { ahead, backOff, besides, bodyOf, driveWay, enter, leave, menace, parkedNear, peopleNear, readTrunk, readVehicle, restingPlace, standStill, turnBack, turnRoundBackwards, VEHICLES, type Menace, type Parked, type Track, type Vehicle } from '../drive.ts';
+import { FARTHEST, KEEP, planDrive, readGround, speeds, wrap, type Drive, type Foe, type Way } from '../drive-path.ts';
+import { quickWay } from '../escape.ts';
+import { KEYS } from '../keys.ts';
+import { aimNear, type AimHands } from './aim.ts';
+import { noteWorms, seenMobs } from '../refuge.ts';
 import { wormRange } from './clear-nest.ts';
 import { routeArea, TURRET_TILES, type Danger } from '../safe-route.ts';
+import type { Step } from '../bridge.ts';
 import { query, type Pos } from '../senses.ts';
 import { enemiesInSight, knownTo, LINK_TILES, readThreats, seenSoFar, type InSight, type Nested } from '../threats.ts';
 import { BLOCK } from '../wayfind.ts';
@@ -53,6 +57,42 @@ const CLEAR_TILES = 35, CLEAR_MS = 20_000; // away from enemies after a failure:
 const SAFE_TILES = 80;
 const GROUP_TILES = 20; // enemies nearer to one another are one crowd
 const FLEE_MS = 30_000; // the way back at the most
+/** The drive to a safe place, without a stop, takes at most so long. */
+export const RUN_MS = 120_000;
+/** Nobody comes after it any more: none seen that does for so many ticks. */
+const CALM_TICKS = 300, LOST_TICKS = 900; // the second: when more than it may stand with came after it
+/** With no more than so many after it a vehicle stands at a place without turrets. Measured on 2.1.28: 5 medium biters destroyed a car with 267 health before it was off again, 3 took 170 of its 450; a big one takes 6 of the 2000 of a tank with a bite. */
+export const STANDS_WITH: Record<string, number> = { car: 3, tank: 5 };
+const JOIN_AHEAD = 45; // tiles: the way home joins its way so far ahead, more when it was planned too slowly
+/** With followers near, no turn onto the way home is slower than this (tiles/s): slower, they are upon it and hold it. */
+export const JOIN_SPEED = 9;
+const JOIN_NEAR = 20; // tiles: so near they count for that
+const JOIN_SHARE = [1, 0.8, 0.6]; // of full speed, in the turns tried
+const JOIN_LOOK = 150, JOIN_TURN = 80; // tiles of the way home a turn may meet it on; tiles from the join in which it may not be slow
+const JOIN_BEND = 0.6; // rad between the end of the turn and the way home there
+const JOIN_HURT = 0.05, HURT_A_SECOND = 15, MOST_PATIENCE = 4; // of its health the followers may take in the turn, reckoned for each second one is at it; more with every refusal for that, up to so many times
+const JOIN_AGAIN = 60; // ticks to the next try after a turn that is not taken
+const MEETS: Record<string, number> = { car: 1.5, tank: 0 }; // measured on 2.1.28: a car that met 3 medium biters stood for 6 s and lost 170 health, one that met 8 was destroyed
+const FOLLOWER_SPEED = 14, FOLLOWER_REACH = 4, PICK_UP = 5; // tiles/s, tiles, tiles/s2
+const PASS_TILES = 35; // tiles before the end of the way home it goes on past the turrets when a crowd comes after it: later it would have slowed down for the end
+const TO_THE_END = 150; // tiles of the way to turrets it drives on, though it is safe already
+const END_TILES = 12; // before the end of the way home: not safe there, it goes on
+const PASS_AGAIN = 60, MOST_PASSES = 4; // tiles from the turrets after which it comes past them again, with followers left, and how often
+const MOST_HELD = 4; // times held up by more than STANDS_WITH on the way out: then it goes to safety
+const MOST_TRIES = 25; // new starts on that drive
+const GUN_TILES = 20; // the machine gun of a tank reaches so far
+/** With more than so many after it nothing is reached any more: it turns home. Measured on 2.1.28, drives with so many sent after it: a car with 15 came home with 412 and 450 of 450 health, a tank with 40 with 1994 of 2000. */
+export const MOST_FOLLOWERS: Record<string, number> = { car: 15, tank: 40 };
+const MANY_TICKS = 60; // for so long
+/** A car drives no way that comes so near to a nest, a worm or a group of more than STANDS_WITH.car enemies it knows of, and turns home when such a group comes in sight that near to its way.
+ *  Measured on 2.1.28: a car that came past 9 medium biters was lost. A tank has rules of its own (menace, MOST_FOLLOWERS). */
+export const CAR_KEEP = 40;
+const CAR_NEARER = 5; // tiles: what stands within CAR_KEEP of the start counts only when the way comes so much nearer to it
+const CAR_AHEAD = 140; // tiles of the way ahead: all it sees
+/** What to do where a car does not drive. */
+export const CAR_CHOICE = 'take the tank (drive_to with a tank within 50 tiles or in your bag), or walk there behind gun turrets: put them down loaded, go on from their cover, pick them up and put them down again';
+const STOP_SECONDS = 1; // more than the way takes at its speed now
+const ARRIVING = 80; // tiles left of the way: with more than FOLLOWED behind it, or more than STANDS_WITH upon it there, it does not go and stand there
 const CHASE_CLEAR = 15; // tiles an enemy stands before the nests, seen from the car: it comes after it
 /** An enemy in sight this near is one that comes after it; one farther off when it came so much nearer (tiles/s) since a look some ticks ago. Biters run 9 to 18 tiles/s. */
 export const CHASE_NEAR = 40, CHASE_SPEED = 4;
@@ -65,6 +105,12 @@ const MOST_TURNS = 5; // away from enemies in one call
 const HURT_TICKS = 240; // health lost within so long counts
 /** A car (450 health) that goes on into land nobody has seen turns back when an enemy hurts it, or when so many come after it for so long (ticks). */
 export const FOLLOWERS = 4, FOLLOW_TICKS = 180;
+/** More enemies than this that ran after it within FOLLOW_TILES are told at the end of a drive: they catch up with whoever stands there. */
+export const FOLLOWED = 5, FOLLOW_TILES = 100;
+const WANDER = 3; // tiles an idle one moves between two looks
+const FOLLOW_KEEP = 3600; // ticks: those seen longer ago have given up or are far behind
+/** The dry run says how much of the land so near to the place nobody has seen. */
+const UNSEEN_TILES = 100;
 /** Nests this near to the way are named in the answer. */
 const NEST_TOLD = 100;
 const PEOPLE_PLAN = 200, PEOPLE_DRIVE = 60; // tiles in which people are looked for: for a new way, and under way
@@ -74,7 +120,7 @@ const ENTER_TILES = 4; // entering worked from 4 tiles and failed from 5
 const LONGER = 1.5;
 const WALK_SPEED = 8.9; // tiles/s, for the comparison in a dry run
 
-export type DriveToHands = Pick<Player, 'bridge' | 'name' | 'seq' | 'key' | 'tap' | 'releaseAll' | 'until' | 'self' | 'walkTo' | 'place' | 'putInSlot' | 'pickFromSlot' | 'clearCursor' | 'closeGui' | 'closeMap' | 'nearby'>;
+export type DriveToHands = Pick<Player, 'bridge' | 'name' | 'seq' | 'key' | 'tap' | 'releaseAll' | 'until' | 'self' | 'walkTo' | 'place' | 'putInSlot' | 'pickFromSlot' | 'clearCursor' | 'closeGui' | 'closeMap' | 'nearby'> & Partial<AimHands>;
 export type DriveToOptions = {
   dryRun?: boolean; maxSeconds?: number;
   /** Whether this standing car may be taken. Default: any. */ mine?: (c: Parked & CarUser) => boolean;
@@ -99,7 +145,7 @@ const place = (p: Pos) => `${Math.round(p.x)},${Math.round(p.y)}`;
 const carAt = (name: string, p: Pos): Car => ({ name, x: r1(p.x), y: r1(p.y) });
 
 /** A free spot of 5 x 5 tiles without belts to put a car down, near but not under the player. It is put down facing north: a spot with room ahead first. */
-async function spotsFor(h: DriveToHands, at: Pos): Promise<Pos[]> {
+export async function spotsFor(h: DriveToHands, at: Pos): Promise<Pos[]> {
   const read = readGround(h.bridge, h.name), blocks = new Map<string, string>();
   const cell = async (x: number, y: number) => {
     const bx = Math.floor(x / BLOCK), by = Math.floor(y / BLOCK), k = `${bx},${by}`;
@@ -254,6 +300,79 @@ export function chasing(units: Pos[], at: Pos, was: Pos[] = [], seconds = 0, nea
   });
 }
 
+/** How many of these enemies run after a vehicle at this place. One as fast as they are they never get nearer to, so it counts that they ran towards it; those that stand or wander at a nest do not. In a dense column some are taken for standing: it is the least there are. */
+export const running = (units: Pos[], at: Pos, was: Pos[], seconds: number): number => runs(units, at, was, seconds).length;
+function runs(units: Pos[], at: Pos, was: Pos[], seconds: number): Pos[] {
+  if (!seconds) return [];
+  return units.filter((u) => dist(u, at) <= FOLLOW_TILES && !was.some((w) => dist(w, u) < WANDER) && was.some((w) => {
+    const d = dist(w, u);
+    return d >= CHASE_SPEED * seconds && d <= CHASE_FASTEST * seconds + 1 && (u.x - w.x) * (at.x - u.x) + (u.y - w.y) * (at.y - u.y) >= 0.7 * d * dist(u, at);
+  }));
+}
+
+/** What followers do to a vehicle on this way, from its point join on, when all of them run at it: the seconds they are at it, each counted, and its least speed with one near.
+ *  meets: the seconds one costs that it meets before its nose: a car is held by them, a tank pushes them aside. */
+export function followersOn(way: Way[], speed: number, units: Pos[], join = 0, meets = 0): { at: number; least: number } {
+  const near = units.filter((u) => dist(u, way[0]!) <= FOLLOW_TILES).map((u) => ({ ...u, met: false }));
+  let v = Math.max(1, Math.abs(speed)), at = 0, least = Infinity;
+  for (let i = 1; i < Math.min(way.length - 5, 2 * JOIN_LOOK); i++) {
+    const o = way[i - 1]!, p = way[i]!, dt = dist(o, p) / v;
+    v = Math.max(1, Math.min(p.v, v + PICK_UP * dt));
+    for (const u of near) {
+      const d = dist(u, p), go = Math.min(FOLLOWER_SPEED * dt, Math.max(0, d - 1.5));
+      if (d > 0) { u.x += ((p.x - u.x) / d) * go; u.y += ((p.y - u.y) / d) * go; }
+      if (i <= join) continue;
+      if (d - go <= FOLLOWER_REACH) at += dt;
+      if (!u.met && d <= FOLLOWER_REACH && (u.x - p.x) * (p.x - o.x) + (u.y - p.y) * (p.y - o.y) > 0) { u.met = true; at += meets; }
+      if (i <= join + JOIN_TURN && d - go <= JOIN_NEAR) least = Math.min(least, p.v);
+    }
+  }
+  return { at, least };
+}
+
+/** Turns at speed from a place on the way it drives onto the way home, the shortest first: an arc to either side, straight on, and into the way home, the shortest of each kind that is free. Each is the whole way from there. */
+export async function turnsOnto(name: string, at: { position: Pos; heading: number }, home: Pos[], free: (p: Pos) => Promise<boolean>): Promise<Pos[][]> {
+  const body = bodyOf(name), found: { line: Pos[]; tiles: number }[] = [], looked = new Map<string, Promise<boolean>>();
+  const bearing = (a: Pos, b: Pos) => Math.atan2(b.x - a.x, -(b.y - a.y));
+  const clear = (p: Pos) => { const k = `${Math.floor(p.x)},${Math.floor(p.y)}`; let r = looked.get(k); if (!r) looked.set(k, (r = free(p))); return r; };
+  await Promise.all(JOIN_SHARE.flatMap((share) => [1, -1].map(async (side) => {
+    const radius = (1.1 * body.top * share) / body.turn, arc: Pos[] = [{ ...at.position }], ways: { i: number; k: number; tiles: number }[] = [];
+    for (let i = 0, heading = at.heading; i / radius < 1.5 * Math.PI; i++) {
+      const a = arc.at(-1)!;
+      if (i && !(await clear(a))) break;
+      for (let k = 6; k < Math.min(home.length - 4, JOIN_LOOK); k += 3) {
+        const w = home[k]!, straight = dist(a, w);
+        if (straight >= 4 && Math.abs(wrap(bearing(a, w) - heading)) <= 2 / straight && Math.abs(wrap(bearing(w, home[k + 4]!) - heading)) <= JOIN_BEND) ways.push({ i, k, tiles: i + straight + home.length - k });
+      }
+      heading += side / radius;
+      arc.push({ x: a.x + Math.sin(heading), y: a.y - Math.cos(heading) });
+    }
+    for (const { i, k, tiles } of ways.sort((a, b) => a.tiles - b.tiles)) {
+      const a = arc[i]!, w = home[k]!, n = Math.round(dist(a, w)), line = [...arc.slice(0, i + 1), ...Array.from({ length: n - 1 }, (_, t) => ({ x: a.x + ((w.x - a.x) * (t + 1)) / n, y: a.y + ((w.y - a.y) * (t + 1)) / n }))], meet = line.length;
+      let open = true;
+      for (let j = i + 1; j < meet && open; j++) open = await clear(line[j]!);
+      if (!open) continue;
+      line.push(...home.slice(k).map(({ x, y }) => ({ x, y })));
+      const to = Math.min(line.length - 1, meet + 12);
+      for (let round = 0; round < 30; round++) for (let j = Math.max(1, meet - 12); j < to; j++) line[j] = { x: line[j]!.x / 2 + (line[j - 1]!.x + line[j + 1]!.x) / 4, y: line[j]!.y / 2 + (line[j - 1]!.y + line[j + 1]!.y) / 4 };
+      for (let j = Math.max(1, meet - 12); j < to && open; j++) open = await clear(line[j]!);
+      if (open) { found.push({ line, tiles }); break; }
+    }
+  })));
+  return found.sort((a, b) => a.tiles - b.tiles).map((f) => f.line);
+}
+
+/** The first group of more than a car stands with on the way ahead of it or beside it; those behind it are followers. */
+export function groupAhead(units: Pos[], way: Pos[], index: number): (Pos & { units: number }) | undefined {
+  const on = units.flatMap((u) => {
+    let d = Infinity, at = index;
+    for (let i = index; i < Math.min(way.length, index + CAR_AHEAD); i++) { const e = dist(way[i]!, u); if (e < d) { d = e; at = i; } }
+    return d <= CAR_KEEP && at > index + 3 ? [{ x: u.x, y: u.y, at }] : [];
+  });
+  const first = crowdsOf(on).filter((g) => g.units > STANDS_WITH.car!).map((g) => ({ g, at: Math.min(...on.filter((u) => dist(u, g) <= GROUP_TILES).map((u) => u.at)) })).sort((a, b) => a.at - b.at)[0];
+  return first && { x: first.g.x, y: first.g.y, units: first.g.units };
+}
+
 export async function driveTo(h: DriveToHands, target: Pos, o: DriveToOptions = {}): Promise<DriveToResult> {
   const could = { drive: false }, r = await driveThere(h, target, o, could);
   if (r.ok || o.dryRun || could.drive || r.interrupted || r.ended) return r;
@@ -351,17 +470,19 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
         return { x: n.x, y: n.y, ...(least ? { least } : {}) };
       });
     };
-    /** What the way keeps off, as a walk does (player.ts foes): nests and worms on the map, those only the team knows, and the places where one of the team died. */
-    const nests = async (from: Pos): Promise<Danger[]> => {
-      const a = routeArea(from, goal);
+    /** The nests and the places of a death that the team knows. */
+    const readTeam = async (): Promise<Danger[]> => {
       let told: Danger[] = [];
       unread = '';
-      try { told = (await knownTo(h.bridge)?.dangers()) ?? []; } catch (e) {
+      try { told = (await knownTo(h.bridge)?.dangers()) ?? []; teamNests = told.filter((n) => !n.died); } catch (e) {
         if (e instanceof Cancelled) throw e;
         unread = `what the team knows of nests could not be read (${(e as Error).message})`;
       }
-      const died = told.filter((n) => n.died);
-      if (!unread) teamNests = told.filter((n) => !n.died);
+      return told;
+    };
+    /** What the way keeps off, as a walk does (player.ts foes): nests and worms on the map, those only the team knows, and the places where one of the team died. */
+    const nests = async (from: Pos): Promise<Danger[]> => {
+      const a = routeArea(from, goal), told = await readTeam(), died = told.filter((n) => n.died);
       noteSizes([...told, ...noteWorms(h.bridge, [])]);
       try { return known = [...(await readThreats(h.bridge, h.name, { left_top: { x: a.x0, y: a.y0 }, right_bottom: { x: a.x1, y: a.y1 } }, told.filter((n) => !n.died))).nests, ...noteWorms(h.bridge, []), ...died]; } catch (e) {
         if (e instanceof Cancelled) throw e;
@@ -381,13 +502,30 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
       if (past.ok) deaths = 'no way keeps off the places where one of the team died: it may pass one';
       return past.ok || past.person ? past : d;
     };
-    if (o.away) { // the way leads round those it leaves
-      const s = await enemiesInSight(h.bridge, h.name).catch((e) => { if (e instanceof Cancelled) throw e; return undefined; }), u = s?.units.filter((p) => dist(p, start) <= SCREEN_TILES) ?? [];
-      if (u.length) coming = [{ x: u.reduce((n, p) => n + p.x, 0) / u.length, y: u.reduce((n, p) => n + p.y, 0) / u.length, worm: false }];
+    // ----- where a car does not drive
+    const timid = name === 'car' && !o.away;
+    let packs: (Danger & { units: number; tick: number })[] = [], tick0 = 0;
+    /** The groups of more than a car stands with that this player saw in the last 10 minutes, where it last saw them. */
+    const readMobs = (): void => { const seen = seenMobs(h.bridge, tick0); packs = crowdsOf(seen).filter((g) => g.units > STANDS_WITH.car!).map((g) => ({ ...g, tick: Math.max(...seen.filter((u) => dist(u, g) <= GROUP_TILES).map((u) => u.tick)) })); };
+    if (timid) {
+      try { tick0 = (await enemiesInSight(h.bridge, h.name)).tick; readMobs(); } catch (e) { if (e instanceof Cancelled) throw e; unread = `enemies in sight could not be read (${(e as Error).message})`; }
     }
-    let drive = await plan(start);
+    /** Why a car does not drive this way from there: a nest, a worm or a group within CAR_KEEP of it. */
+    const carOff = (way: Pos[], from: Pos): string | undefined => {
+      if (!timid) return undefined;
+      const near = (p: Pos): number => way.reduce((d, q) => Math.min(d, dist(p, q)), Infinity), meets = (p: Pos, d = near(p)): boolean => d <= CAR_KEEP && (dist(p, from) > CAR_KEEP || d < dist(p, from) - CAR_NEARER);
+      const nest = known.filter((n) => !n.died && meets(n)).sort((a, b) => near(a) - near(b))[0], mob = packs.find((g) => meets(g));
+      return mob ? `a car does not drive there: the way passes ${Math.round(near(mob))} tiles from ${mob.units} enemies you saw at ${place(mob)} ${mob.tick >= tick0 - 60 ? 'just now' : `${Math.max(1, Math.round((tick0 - mob.tick) / 3600))} min ago`}`
+        : nest ? `a car does not drive there: the way passes ${Math.round(near(nest))} tiles from the ${nest.worm ? 'worm' : 'nest'} at ${place(nest)}` : undefined;
+    };
+    // Away from enemies nothing is planned from a stand: run() does it on the way.
+    crowds.push(...packs.filter((g) => dist(g, start) > CAR_KEEP).map(({ x, y, worm }) => ({ x, y, worm }))); // round them, where there is a way
+    let drive: Drive = o.away ? { ok: true, way: [], tiles: 0, gap: 0 } : await plan(start);
+    if (!drive.ok && !drive.person && crowds.length) { crowds.length = 0; drive = await plan(start); }
     const noWay = (d: Extract<Drive, { ok: false }>) => fail(d.reason, { next: d.person ? ASK : 'walk_to' });
     if (!drive.ok) return noWay(drive);
+    const off = carOff(drive.way, start);
+    if (off) return fail(off, { next: CAR_CHOICE });
     /** How far the way leads through the dark, and past which nests at what distance. */
     const leads = (d: Drive): string[] => {
       if (!d.ok || !d.way.length) return [];
@@ -398,6 +536,19 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
         groups.length ? `it passes nests: ${groups.slice(0, 4).map((g) => `${place(g.at)} at ${Math.round(g.off)} tiles`).join(', ')}` : ''].filter(Boolean);
     };
     const planned = leads(drive);
+    /** How much of the land round the place nobody has seen: a drive there may end before a nest that no map shows. */
+    const unseenThere = async (): Promise<string> => {
+      const read = readGround(h.bridge, h.name), blocks = new Map<string, Promise<string>>();
+      let all = 0, dark = 0;
+      for (let dy = -96; dy <= 96; dy += 16) for (let dx = -96; dx <= 96; dx += 16) if (Math.hypot(dx, dy) <= UNSEEN_TILES) {
+        const x = Math.floor(target.x + dx), y = Math.floor(target.y + dy), bx = Math.floor(x / BLOCK), by = Math.floor(y / BLOCK), k = `${bx},${by}`;
+        if (!blocks.has(k)) blocks.set(k, read(bx, by));
+        all++;
+        if ((await blocks.get(k)!)[(y - by * BLOCK) * BLOCK + x - bx * BLOCK] === '?') dark++;
+      }
+      const share = dark / all;
+      return share < 0.1 ? '' : `nobody has seen ${share > 0.9 ? 'the land' : `${Math.round(share * 100)} % of the land`} within ${UNSEEN_TILES} tiles of the place: a nest there is likely as far out as this`;
+    };
     const reckon = (d: Drive): number => (d.ok ? o.away ? Math.min((ENGINE[name] ?? ENGINE.tank!) * AWAY_SECONDS, fuelIn + stocked) : fuelFor(name, d.way) : 0);
     let need = reckon(drive); // MJ
     const short = (has: number): string => `the fuel does not reach: ${Math.round(drive.ok ? drive.tiles : far)} tiles take ${inCoal(need)} coal, half of it more than reckoned to be safe, and the ${name}, its trunk and your bag hold as much as ${Math.floor(has / worth('coal'))}: ${inCoal(need - has)} coal are missing (a solid-fuel counts as 3, two wood as 1)`;
@@ -405,7 +556,7 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
     const notes = () => [...planned, drive.ok && drive.keeps ? `the way passes ${drive.keeps} tiles from a nest` : '', drive.ok && drive.narrow ? 'the way is narrow in places' : '', deaths, unread].filter(Boolean);
     if (o.dryRun) {
       const note = [v ? `you sit in the ${name}` : parked ? `takes your ${name} at ${place(parked.position)}` : `puts down the ${name} from your bag`,
-        fuelIn + stocked < need ? short(fuelIn + stocked) : fuelIn < need ? `puts in fuel first: the way takes ${inCoal(need)} coal` : '', drive.gap > 12 ? `the car comes no nearer than ${Math.round(drive.gap)} tiles` : '', `on foot about ${Math.round(far / WALK_SPEED)} s`, ...notes()].filter(Boolean).join('; ');
+        fuelIn + stocked < need ? short(fuelIn + stocked) : fuelIn < need ? `puts in fuel first: the way takes ${inCoal(need)} coal` : '', drive.gap > 12 ? `the car comes no nearer than ${Math.round(drive.gap)} tiles` : '', `on foot about ${Math.round(far / WALK_SPEED)} s`, await unseenThere(), ...notes()].filter(Boolean).join('; ');
       return { ok: true, position: me.position, from_target: r1(drive.gap), tiles: Math.round(drive.tiles), seconds: Math.round(secondsFor(drive.way)), car: { ...carAt(name, start), health: v ? `${Math.round(v.health)}/${v.maxHealth}` : '' }, note };
     }
     if (fuelIn + stocked < need) return fail(short(fuelIn + stocked), { next: SHORT_NEXT });
@@ -481,6 +632,7 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
     const track: Track[] = [{ ...stood, v: 6 }]; // where it drove, for the way back
     const healths: { tick: number; health: number }[] = [];
     const sights: { tick: number; units: Pos[] }[] = [];
+    let trail = { count: 0, tick: -Infinity }; // the most that ran after it, and when
     let last = v!, threat: Menace | undefined, turns = 0, detour = 0, // detour: tiles driven away from enemies, and on again
        telling: Promise<unknown> = Promise.resolve(), sight = '';
     const ground = readGround(h.bridge, h.name, start), blocks = new Map<string, { at: number; cells: Promise<string> }>();
@@ -506,13 +658,14 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
       }
       while (sights[0] && sights[0].tick < s.tick - CHASE_TICKS[1]) sights.shift();
       sights.push({ tick: s.tick, units: s.units });
+      const then = sights[0]!, n = s.tick - then.tick >= CHASE_TICKS[0] ? running(s.units, last.position, then.units, (s.tick - then.tick) / 60) : 0;
+      if (n >= trail.count || s.tick - trail.tick > FOLLOW_KEEP) trail = { count: n, tick: s.tick };
       const news = s.nests.filter((n) => !fresh.has(spotKey(n)) && !known.some((k) => dist(k, n) < 1));
       for (const n of news) fresh.set(spotKey(n), n);
       if (news.length) telling = Promise.allSettled([telling, Promise.resolve(knownTo(h.bridge)?.saw?.(news, s.tick)).catch((e) => { sight = `the team could not be told of the nest (${(e as Error).message})`; })]);
       return s;
     };
     let since: number | undefined; // the tick from which a crowd came after it
-    let behind: Danger[] = []; // where those stand that followed it
     let pressed = false; // it turned away once and some came after it: a second crowd does not turn it round again, or it would go to and fro between them
     /** For a car whose way leads on into the dark: hurt with enemies about, or a crowd behind it for some seconds. Over known land it drives on: there it is faster than they are. */
     const followed = (x: Vehicle, way: Way[], index: number, s: InSight): Menace | undefined => {
@@ -521,40 +674,75 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
       if (name !== 'car' || o.away || turnedFrom || !after.length || !way.slice(index).some((p) => p.dark)) return undefined;
       const lost = Math.max(...healths.map((q) => q.health), 0) - x.health;
       if (lost < 1 && !(since !== undefined && s.tick - since >= FOLLOW_TICKS)) return undefined;
-      behind = crowdsOf(after);
       return { why: 'followed', at: { x: after.reduce((n, u) => n + u.x, 0) / after.length, y: after.reduce((n, u) => n + u.y, 0) / after.length }, units: after.length };
     };
     /** Why it turns away from what lies ahead. What the way was made for (known) is a reason only when it does harm. */
     const danger = async (x: Vehicle, way: Way[], index: number): Promise<string | undefined> => {
       const s = await look();
       if (!s) return undefined;
-      threat = menace(x, way, index, { fresh: s.nests.filter((n) => !known.some((k) => dist(k, n) < 1)), nests: s.nests, units: s.units }, Math.max(...healths.map((q) => q.health), 0) - x.health);
-      threat ??= followed(x, way, index, s);
-      if (threat && threat.why !== 'nest' && (pressed || turnedFrom)) return undefined;
-      if (threat && threat.why !== 'nest' && track.length < CHASE_TRACK) return undefined; // nowhere to go back to: standing would be worse
-      return threat && (threat.why === 'nest' ? 'a nest nobody had seen came in sight by the way' : threat.why === 'followed' ? `${threat.units} enemies come after it, on the way into land nobody has seen` : threat.why === 'crowd' ? `${threat.units} enemies stand on the way` : 'it was hurt, with enemies on the way ahead');
-    };
-    const away = async (x: Vehicle, at: { position: Pos; heading: number }, near: Pos[]): Promise<Way[] | undefined> => {
-      if (threat?.why === 'followed') { // they are on the track behind it: home round them
-        const off = (side: 1 | -1) => { const end = turnRound(x, at, side).at(-1)!; return Math.min(...behind.map((b) => dist(b, end))); };
-        for (const side of off(1) >= off(-1) ? [1, -1] as const : [-1, 1] as const) {
-          const turn = turnRound(x, at, side), end = turn.at(-1)!;
-          let free = true;
-          for (const p of turn) for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) free &&= await open(Math.floor(p.x + dx), Math.floor(p.y + dy));
-          if (!free) continue;
-          const d = await planDrive(ground, end, stood, bodyOf(name), keptOff([...known, ...fresh.values(), ...behind]), undefined, near);
-          if (d.ok && d.way.length) { const v = new Map<Pos, Way>(d.way.map((p) => [p, p])); return speeds([...turn, ...d.way], bodyOf(name), (p) => { const w = v.get(p); return w ? { v: w.v, ...(w.unknown ? { unknown: true } : {}) } : { v: 13 }; }); }
-        }
+      const group = timid ? groupAhead(s.units, way, index) : undefined;
+      if (group) { // at once, whatever else is there: beside them it is held and lost
+        threat = { why: 'crowd', at: { x: group.x, y: group.y }, units: group.units };
+        homeFor = `turned home: ${group.units} enemies ahead at ${place(group)}, more than a car gets past;`; choice = true;
+        return `${group.units} enemies stand ahead of a car`;
       }
-      return turnBack(x, at, track, threat?.at ?? x.position, open, near);
+      threat = menace(x, way, index, { fresh: s.nests.filter((n) => !known.some((k) => dist(k, n) < 1)), nests: s.nests, units: s.units }, Math.max(...healths.map((q) => q.health), 0) - x.health);
+      const n = runners(s), at = [...fresh.values()].find((q) => dist(q, goal) < KEEP[0]!), guarded = (await turrets()).some((t) => dist(t, goal) <= CHASE_NEAR);
+      if (at) threat = { why: 'nest', at: { x: at.x, y: at.y }, units: 0 }; // the place itself fell away: seen is enough, however far off it is
+      threat ??= followed(x, way, index, s);
+      const many = n > most, rest = way.length - index, arriving = rest <= ARRIVING && (n > FOLLOWED || upon(s, x, way, rest) > few);
+      manyFrom = many ? manyFrom ?? s.tick : undefined;
+      if (!threat && !guarded && track.length >= CHASE_TRACK && (arriving || (manyFrom !== undefined && s.tick - manyFrom >= MANY_TICKS))) threat = { why: 'many', at: middle(s.units, x.position), units: Math.max(n, arriving ? upon(s, x, way, rest) : 0) };
+      if (threat && threat.why !== 'nest' && threat.why !== 'many' && (pressed || turnedFrom)) return undefined;
+      if (threat && threat.why !== 'nest' && track.length < CHASE_TRACK) return undefined; // nowhere to go back to: standing would be worse
+      if (!threat) return undefined;
+      homeFor = at ? `turned away: ${menaceText(threat)} is less than ${KEEP[0]} tiles from the place`
+        : threat.why === 'nest' && n > FOLLOWED ? `turned away from ${menaceText(threat)} by the way, with ${n} enemies behind it`
+        : threat.why === 'followed' ? `turned back from ${menaceText(threat)}: the way on leads through land nobody has seen;`
+        : threat.why !== 'many' ? undefined : many ? `turned home: ${n} enemies come after it, more than ${name === 'car' ? 'a car' : 'a tank'} stands where it stops;`
+        : `turned home before the place: ${threat.units} enemies come after it and no loaded turret stands there;`;
+      return threat.why === 'nest' ? 'a nest nobody had seen came in sight by the way' : threat.why === 'followed' || threat.why === 'many' ? `${threat.units} enemies come after it` : threat.why === 'crowd' ? `${threat.units} enemies stand on the way` : 'it was hurt, with enemies on the way ahead';
     };
+    const middle = (units: Pos[], x: Pos): Pos => { const u = units.filter((q) => dist(q, x) <= FOLLOW_TILES); return { x: u.reduce((k, q) => k + q.x, 0) / (u.length || 1), y: u.reduce((k, q) => k + q.y, 0) / (u.length || 1) }; };
+    const few = STANDS_WITH[name] ?? STANDS_WITH.car!;
+    const most = MOST_FOLLOWERS[name] ?? MOST_FOLLOWERS.car!;
+    let choice = false; // ended where a car does not drive
+    let homeless = false; // it was there, and they came after it: only away from them now
+    let homeFor: string | undefined, manyFrom: number | undefined; // homeFor: why it gives the place up and drives to a safe one without a stop
+    /** How many come after it by this look. */
+    const followers = (s: { tick: number; units: Pos[] } | undefined = sights.at(-1)): number => {
+      if (!s) return 0;
+      const was = sights.findLast((l) => l.tick <= s.tick - CHASE_TICKS[0]), sec = was ? (s.tick - was.tick) / 60 : 0;
+      return Math.max(chasing(s.units, last.position, was?.units, sec).length, was ? running(s.units, last.position, was.units, sec) : 0);
+    };
+    /** How many run after it: not those that stand about, also near by. */
+    const runners = (s: { tick: number; units: Pos[] }): number => {
+      const was = sights[0]!, n = s.tick - was.tick >= MANY_TICKS ? running(s.units, last.position, was.units, (s.tick - was.tick) / 60) : 0;
+      if (n > few) followedAt = s.tick;
+      return n;
+    };
+    /** How many of those after it are upon it when it stands at the end of this way. */
+    const upon = (s: { tick: number; units: Pos[] }, x: Vehicle, way: Way[], rest: number): number => {
+      const takes = rest / Math.max(8, 0.8 * Math.abs(x.speed)) + STOP_SECONDS;
+      // Against the oldest look and against a late one: a group that has just set off shows in the late one only.
+      return Math.max(...[sights[0], sights.findLast((l) => l.tick <= s.tick - CHASE_TICKS[0])].map((was) => (was ? runs(s.units, x.position, was.units, (s.tick - was.tick) / 60).filter((u) => dist(u, way.at(-1)!) - FOLLOWER_SPEED * takes <= OUT_TILES).length : 0)));
+    };
+    let followedAt = -Infinity; // the tick at which more than it may stand with ran after it
+    const nestsKnown = (): Danger[] => [...known, ...teamNests, ...fresh.values(), ...seenSoFar(h.bridge)].filter((n) => !(n as Danger).died);
+    /** At once, from the ground round it: the way on which the fewest of them reach it. A car keeps off a group that would hold it as off a nest: straight through is short, but it does not get through. */
+    const quick = async (x: Vehicle, at: { position: Pos; heading: number }, near: Pos[], straight = false): Promise<Way[] | undefined> =>
+      quickWay(x, at, { open, units: sights.at(-1)?.units ?? [], nests: [...nestsKnown().filter((n) => dist(n, x.position) <= FOLLOW_TILES * 2), ...(name === 'car' ? crowdsOf(sights.at(-1)?.units ?? []).filter((g) => g.units > few) : [])], ...(homeless ? {} : { home: await haven() }), people: near }, straight);
+    /** Where nothing comes after it: the nearest loaded turrets of the team, else where the call began. */
+    const haven = async (): Promise<Pos> => (o.away ? target : (await turrets()).filter((t) => dist(t, last.position) <= FARTHEST).sort((a, b) => dist(a, last.position) - dist(b, last.position))[0] ?? stood);
+    const away = async (x: Vehicle, at: { position: Pos; heading: number }, near: Pos[]): Promise<Way[] | undefined> =>
+      (homeFor ? await quick(x, at, near) : undefined) ?? turnBack(x, at, track, threat?.at ?? x.position, open, near);
     /** The new nest at this place with all that came in sight beside it. */
     const nestText = (p: Pos): string => {
       const group = [...fresh.values()].filter((n) => dist(n, p) <= LINK_TILES), worms = group.filter((n) => n.worm).length, spawners = group.length - worms;
       const c = group.length ? { x: group.reduce((n, q) => n + q.x, 0) / group.length, y: group.reduce((n, q) => n + q.y, 0) / group.length } : p;
       return `a new nest at ${place(c)} (${[spawners ? `${spawners} spawner${spawners > 1 ? 's' : ''}` : '', worms ? `${worms} worm${worms > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ') || 'seen from far'})`;
     };
-    const menaceText = (m: Menace): string => (m.why === 'nest' || [...fresh.values()].some((n) => dist(n, m.at) <= LINK_TILES) ? nestText(m.at) : m.why === 'followed' ? `${m.units} enemies that came after it at ${place(m.at)}` : m.why === 'crowd' ? `${m.units} enemies at ${place(m.at)}` : `the enemies at ${place(m.at)}`);
+    const menaceText = (m: Menace): string => (m.why === 'nest' || [...fresh.values()].some((n) => dist(n, m.at) <= LINK_TILES) ? nestText(m.at) : m.why === 'followed' || m.why === 'many' ? `${m.units} enemies that came after it at ${place(m.at)}` : m.why === 'crowd' ? `${m.units} enemies at ${place(m.at)}` : `the enemies at ${place(m.at)}`);
     /** Enemies in sight that come after it: nearer than the nests, and close by or coming closer. */
     const chasers = async (): Promise<Pos[]> => {
       const s = await look();
@@ -588,7 +776,7 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
       return !s.units.some((u) => dist(u, at) <= SCREEN_TILES) && !chasing(s.units, at, was?.units, was && (s.tick - was.tick) / 60).length;
     };
     /** Where the player may get out after a failure: under loaded turrets, or no nest near and no enemy at all in sight. */
-    safeOnFoot = async () => await covered() || (await safeHere() && !sights.at(-1)?.units.length);
+    safeOnFoot = async () => await safeHere() && !(await look())?.units.some((u) => dist(u, last.position) <= SCREEN_TILES) && (await covered() || !sights.at(-1)?.units.length);
     /** For an urgent order not at a safe place: the nearest loaded turrets of the team, once, unless the drive goes there anyway or enemies are too close to stop for a new way. */
     const homewards = async (): Promise<Pos | undefined> => {
       if (homeward || wish() !== 'urgent' || await enemyNear(h, CHASE_NEAR)) return undefined;
@@ -625,12 +813,150 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
       // The way out to here is what is left of the way back. The excursion is no part of it: a second turn would lead over it, to the enemies.
       if (home) track.splice(0, track.length, ...home.slice(nearestOf(home, last.position)).reverse().map(({ x, y, v }) => ({ x, y, v })));
     };
-    let blind = 0, mobs = 0, yields = 0, waits = 0, ended = false, outOfTime = false, on: Way[] | undefined, from: Menace | undefined; // from: the last thing it turned away from
+    let ran: 'safe' | 'not' | undefined, turnedAt: Pos | undefined; // whether the drive to a safe place came to one, and where it began
+    /** Nothing ends here: enemies come after it, or a nest is near. */
+    const unsafe = async (): Promise<boolean> => {
+      if (await enemyNear(h, OUT_TILES)) return true;
+      await look();
+      if (followers() > few) return true;
+      return !(await covered()) && nestsKnown().some((n) => dist(n, last.position) <= SAFE_TILES);
+    };
+    /** To a safe place without a stop: at once over the ground round it, away from them; on the way the way to loaded turrets, or to where the call began, is planned
+     *  and taken in motion. Held up it tries another way at once. A tank shoots at what is near. way: the one it rolls on already. */
+    const run = async (way?: Way[], lag?: number): Promise<void> => {
+      const from = Date.now(), over = from + (o.away ? LATE_MS : RUN_MS);
+      let current: Way[] = [], next: Way[] | undefined, leads = false, planning = false, there = false, fails = 0, slow = 0, tries = 0, met = -Infinity, fire = false;
+      let refused = 0, planAt = -Infinity, passes = 0, crowdAt = followers() > FOLLOWED ? last.tick : -Infinity; // turns onto the way home that were not taken; the tick from which it plans again; times past the turrets; the tick at which more than FOLLOWED came after it
+      ran = 'not'; turnedAt = last.position;
+      if (o.away && !known.length) await readTeam(); // before the first way: a nest only the team knows is no way out
+      if (followers()) met = last.tick;
+      if (name === 'tank' && h.view && h.toScreen && h.moveMouse) await aimNear(h as AimHands).catch((e) => { if (e instanceof Cancelled) throw e; }); // the key shoots what is nearest to the mouse
+      let mapped = false;
+      /** The way it drives, up to the join, and the way home from there: with the turn between in which followers get least at it. None: every one is too slow for those near it, or leads among them. */
+      const joined = async (before: Way[], home: Way[]): Promise<Way[] | undefined> => {
+        const body = bodyOf(name), at = before.at(-1)!, back = before[Math.max(0, before.length - 4)]!, units = sights.at(-1)?.units ?? [], near = await people(PEOPLE_DRIVE);
+        const of = new Map<string, Way>(home.map((p) => [spotKey(p), p])), off = nestsKnown().filter((n) => dist(n, at) <= FOLLOW_TILES * 2 && dist(n, at) > NEW_NEST_KEEP);
+        const heading = before.length > 1 ? Math.atan2(at.x - back.x, -(at.y - back.y)) : last.heading;
+        const free = async (p: Pos): Promise<boolean> => {
+          if (near.some((q) => dist(p, q) < 3.5) || off.some((n) => dist(n, p) < NEW_NEST_KEEP)) return false;
+          for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) if (!(await open(Math.floor(p.x + dx), Math.floor(p.y + dy)))) return false;
+          return true;
+        };
+        const lines: Pos[][] = [home, ...await turnsOnto(name, { position: at, heading }, home, free)];
+        let best: { way: Way[]; at: number } | undefined;
+        for (const line of lines) {
+          const way = speeds([...before.slice(0, -1), ...line], body, (p) => { const w = of.get(spotKey(p)); return w ? { v: w.v, ...(w.unknown ? { unknown: true } : {}) } : { v: body.top }; });
+          const does = followersOn(way, last.speed, units, before.length - 1, MEETS[name]);
+          if (does.least >= JOIN_SPEED && !(best && does.at >= best.at)) best = { way, at: does.at };
+        }
+        if (best && best.at * HURT_A_SECOND <= JOIN_HURT * end.maxHealth * Math.min(MOST_PATIENCE, 1 + refused)) return best.way;
+        if (best) refused++;
+        o.log?.(`no turn homewards yet: ${best ? `${Math.round(best.at)} seconds of enemies at it` : `${lines.length - 1} turns have room, all too slow`}`);
+        return undefined;
+      };
+      const planHome = async (): Promise<void> => {
+        const mine = current, to = await haven();
+        if (o.away && !mapped) { mapped = true; await nests(last.position); }
+        const i = nearestOf(mine, last.position), j = Math.min(mine.length - 1, i + JOIN_AHEAD * (1 + slow)), join = mine[j]!;
+        if (dist(join, to) < TURRET_TILES) { there = homeless = true; return; }
+        // Those behind it are some way nearer to the join by then; a crowd before it stays one to be driven round, and with many after it every small group.
+        const least = followers() > few ? 1 : FOLLOWERS;
+        const groups = crowdsOf(sights.at(-1)?.units ?? []).filter((g) => g.units >= least && dist(g, join) > GROUP_TILES).map(({ x, y, worm }) => ({ x, y, worm }));
+        const d = await planDrive(ground, join, to, bodyOf(name), keptOff([...known, ...fresh.values(), ...(fails ? [] : groups)]), undefined, await people(PEOPLE_PLAN));
+        if (!d.ok || !d.way.length) { fails++; return; }
+        if (current !== mine) return;
+        const k = nearestOf(mine, last.position);
+        if (k >= j - 3) { slow++; return; }
+        const way = await joined(mine.slice(k, j + 1), d.way);
+        if (current !== mine) return;
+        if (!way) { planAt = last.tick + JOIN_AGAIN; return; }
+        next = current = way.slice(nearestOf(way.slice(0, j - k), last.position));
+        leads = true; refused = 0;
+        o.log?.(`home in motion: ${Math.round(d.tiles)} tiles to ${place(to)}`);
+      };
+      const arrived = async (): Promise<boolean> => {
+        const s = await look();
+        if (!s) return false;
+        if (followers(s)) met = s.tick;
+        if (followers(s) > few) followedAt = s.tick;
+        if (followers(s) > FOLLOWED) crowdAt = s.tick;
+        if (homeless && dist(last.position, stood) <= TURRET_TILES && followers(s) <= FOLLOWED && s.tick - crowdAt >= CALM_TICKS && !(await enemyNear(h, OUT_TILES))) return true; // home, with a few after it
+        // Turrets are a safe place only when no crowd arrives there with it: standing among one it is lost, turrets or not.
+        // Out of sight for less than CALM_TICKS it is seconds behind; shot by the turrets or left behind it does not show again.
+        if (await covered()) {
+          if (s.units.filter((u) => dist(u, last.position) <= SCREEN_TILES).length > FOLLOWED) crowdAt = s.tick; // in a dense column some are taken for standing
+          return s.tick - crowdAt >= CALM_TICKS && await safeHere();
+        }
+        if ((there || passes) && passes < MOST_PASSES && (await turrets()).length) return false; // past the turrets with a crowd: back to them, not to a stand beside them
+        // More than it may stand with that came after it are still on their way, also out of sight.
+        // Turned round before a group it goes home, not only out of its sight.
+        if (choice && !there && fails < 3 && dist(last.position, await haven()) > TURRET_TILES) return false;
+        return s.tick - met >= CALM_TICKS && (o.away || s.tick - followedAt >= LOST_TICKS) && await safeHere();
+      };
+      const think = async (): Promise<boolean> => {
+        const i = nearestOf(current, last.position), rest = current.length - i;
+        // Safe already on the last tiles of the way home: to its end, among the turrets. Braking here it would stand before or behind them.
+        if (await arrived()) return !(leads && rest > 3 && rest < TO_THE_END && (await turrets()).some((t) => dist(t, current.at(-1)!) <= TURRET_TILES));
+        const s = sights.at(-1)!;
+        const bad = menace(last, current, i, { fresh: [...fresh.values()].filter((n) => !leads || !known.includes(n)), nests: [], units: s.units }, 0);
+        if (leads && (rest < END_TILES || (rest < PASS_TILES && (followers(s) > FOLLOWED || await enemyNear(h, OUT_TILES))))) there = homeless = true;
+        else if (there && passes < MOST_PASSES && (await turrets()).length && dist(last.position, await haven()) > PASS_AGAIN) { passes++; there = homeless = false; } // past the turrets again, for them to shoot at what is left
+        // Those it left behind out of sight come towards it on the way home: a car does not drive into them.
+        const into = leads && name === 'car' && followersOn(current.slice(i), last.speed, s.units, 0, MEETS.car).at * HURT_A_SECOND > JOIN_HURT * MOST_PATIENCE * end.maxHealth;
+        if ((bad && (leads || bad.why === 'nest')) || into || (rest < JOIN_AHEAD && (!leads || homeless))) {
+          const w = await quick(last, ahead(last, [], 8), await people(PEOPLE_DRIVE));
+          if (w) { next = current = w; leads = false; }
+        }
+        if (!leads && !there && !planning && fails < 3 && s.tick >= planAt) { planning = true; void planHome().catch(() => { fails++; }).finally(() => { planning = false; }); }
+        return false;
+      };
+      const gun = (x: Vehicle): Step[] => {
+        const near = name === 'tank' && (sights.at(-1)?.units.some((u) => dist(u, x.position) <= GUN_TILES) ?? false);
+        if (near === fire) return [];
+        fire = near;
+        return [{ op: 'key', key: KEYS['shoot-enemy'], down: near }];
+      };
+      while (!lost && !interrupted && Date.now() < over && tries <= MOST_TRIES) {
+        if (!way) {
+          let now = await readVehicle(h.bridge, h.name);
+          if (!now) { lost = true; break; }
+          last = now;
+          if (await arrived()) { ran = 'safe'; break; }
+          if (!now.fuel) {
+            const f = refuels++ < MOST_REFUELS ? await fillUp(h, fuelFor(name, track), 1) : { has: 0 };
+            if (!f.has) { dry = true; break; }
+          }
+          const near = await people(PEOPLE_DRIVE);
+          if (Math.abs(now.speed) < 1) { // from a stand: turned on the spot or backwards, then off
+            const w = await quick(now, now, near, true);
+            if (w && !besides(now, near).behind) await turnRoundBackwards(h, w, open);
+            now = await readVehicle(h.bridge, h.name);
+            if (!now) { lost = true; break; }
+            last = now;
+          }
+          way = besides(now, near).front ? undefined : await quick(now, ahead(now, [], 5), near);
+          if (!way) { tries++; const c = inputStop(); if (c) { interrupted = c.why; break; } await back5(600); continue; }
+        }
+        current = way; leads = false; next = undefined; fire = false;
+        const r = await driveWay(h, way, { ...looks, maxMs: over - Date.now(), ...(lag === undefined ? {} : { lag }), next: () => { const n = next; next = undefined; return n; }, also: gun, until: think });
+        way = undefined; lag = undefined;
+        tiles += r.tiles; crashes += r.crashes; interrupted = r.interrupted; lost = !!r.lost;
+        end = { ...end, position: r.position, health: r.health };
+        o.log?.(`on the way to safety: ${r.reason ?? 'at the end of the way'} at ${place(r.position)}, health ${Math.round(r.health)}`);
+        if (r.ended) { ran = 'safe'; break; }
+        if (r.mob || r.crashes) { tries++; if (!lost && !interrupted) await back5(tries % 2 ? 350 : 900); } else if (r.ok || r.again) tries++;
+      }
+      if (!lost) { const now = await readVehicle(h.bridge, h.name); if (now) { last = now; end = now; } }
+    };
+    let blind = 0, mobs = 0, yields = 0, waits = 0, ended = false, outOfTime = false, chased = false, on: Way[] | undefined, from: Menace | undefined; // from: the last thing it turned away from
     /** Backwards only where nobody stands. */
     const back5 = async (ms?: number) => { const now = await readVehicle(h.bridge, h.name); if (now && !besides(now, await people(PEOPLE_DRIVE)).behind) await backOff(h, ms); };
     const looks = { read: readGround(h.bridge, h.name), people: () => people(PEOPLE_DRIVE), enemy: () => enemyNear(h), seen: follow };
-    if (o.away && !besides(v!, await people(PEOPLE_DRIVE)).behind) await turnRoundBackwards(h, drive.way, open);
-    for (let leg = 0; ; leg++) {
+    if (o.away) {
+      await run();
+      if (!interrupted) { why = lost ? 'the vehicle was destroyed' : ran === 'safe' ? WISHES.away : dry ? 'the fuel ran out' : 'it did not get away from the enemies'; ended = ran === 'safe'; }
+      else why = inputStop()?.message ?? 'stopped';
+    } else for (let leg = 0; ; leg++) {
       if (on) drive = { ...drive, way: on } as typeof drive;
       else if (leg) {
         await standStill(h);
@@ -639,6 +965,7 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
         end = now;
         last = now;
         await look(); // a nest that shows only now counts as one that came in sight, also for this way
+        if (timid) { tick0 = last.tick; readMobs(); }
         const t1 = Date.now();
         drive = await plan(end.position);
         o.log?.(`new way of ${drive.ok ? Math.round(drive.tiles) : 0} tiles in ${Date.now() - t1} ms`);
@@ -654,6 +981,8 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
         if (!drive.ok && turnedFrom && goal !== stood) { goal = stood; continue; }
         if (!drive.ok && !turnedFrom && goal !== target) { goal = target; continue; } // no way home: on to the place
         if (!drive.ok) { why = from ? `turned away from ${menaceText(from)}, and ${drive.reason}` : drive.reason; asks = !!drive.person; break; }
+        const off = goal === target ? carOff(drive.way, end.position) : undefined;
+        if (off) { why = `${off};`; choice = true; break; }
         // Past a nest in its reach a second time it would be hurt the same way.
         if (from?.why === 'hurt' && drive.keeps) { why = `hurt by ${menaceText(from)}, and the only other way passes ${drive.keeps} tiles from a nest`; break; }
         if (tiles - detour + drive.tiles > LONGER * first + 150) { why = from ? `turned away from ${menaceText(from)}, and the way round it grows too long (${Math.round(drive.tiles)} tiles more)` : `the way through land not on the map grows too long (${Math.round(drive.tiles)} tiles more)`; back = true; break; }
@@ -694,15 +1023,16 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
       if (r.reason === 'out of time') { why = WISHES[wish() ?? 'time']; ended = true; outOfTime = true; break; } // the last limit, before a safe place came
       if (r.danger && !r.lost && threat) {
         const m = threat;
+        if (homeFor) {
+          why = homeFor; from = m.why === 'nest' ? m : undefined; chased = m.why === 'many';
+          if (m.why === 'followed') { turnedFrom = menaceText(m); ended = true; }
+          o.log?.(why);
+          await run(r.away, r.away && r.lag);
+          break;
+        }
         await retreat(r.away, r.away && r.lag);
         if (lost) { why = 'the vehicle was destroyed'; break; }
         if (interrupted) { why = inputStop()?.message ?? 'stopped'; break; }
-        if (m.why === 'followed') { // home, else to where it came from: to the first safe place
-          turnedFrom = menaceText(m); goal = (await turrets()).filter((t) => dist(t, last.position) <= FARTHEST).sort((a, b) => dist(a, last.position) - dist(b, last.position))[0] ?? stood; first = Infinity; wishedAt = undefined; threat = undefined; since = undefined; coming = await roundThem();
-          o.log?.(`turned back from ${turnedFrom}`);
-          if (late() || await safeHere()) { why = WISHES.turned; ended = true; break; }
-          continue;
-        }
         // What it turned away from and the way round it: the end of the drive when the place itself lies there, or it goes on for too long.
         if (m.why !== 'nest') crowds.push({ ...m.at, worm: false });
         const close = [...fresh.values(), ...crowds].find((n) => dist(n, goal) < KEEP[0]!);
@@ -728,29 +1058,30 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
       const c = inputStop();
       if (c) { interrupted = c.why; why = c.message; break; }
       if (leg >= 40) { why = 'too many new starts'; break; }
+      if (r.mob && mobs >= MOST_HELD && !(await covered()) && followers() > few) { why = `held up by ${followers()} enemies again and again`; await run(); break; }
+      // No standing and planning with so many behind it: they are upon it before the new way is there.
+      if (!r.mob && !r.person && !(await covered()) && followers() > most / 2) { why = `${r.reason} with ${followers()} enemies behind it`; await run(); break; }
     }
     if (!why && !lost && goal !== target) { why = WISHES[wish() ?? 'urgent']; ended = true; } // at the turrets, not at the place
-    if (turnedFrom && ended) why = `turned back from ${turnedFrom}: the way on leads through land nobody has seen;`;
+    // It came there after all with a crowd behind it.
+    if (!why && !lost && !interrupted && goal === target && last.tick - followedAt <= 10 * MANY_TICKS && !(await covered()) && (await look(), followers()) > few) { why = `came to the place, but ${followers()} enemies came after it and no loaded turret stands there;`; chased = true; }
+    let fled = '';
+    // No end among enemies or beside a nest, whatever the reason was: on to a safe place first.
+    if (why && !ran && !lost && !interrupted && !dry && (dist(end.position, stood) > LEAST_TILES || followers() > few) && await unsafe()) {
+      if (crashes) await back5();
+      await run();
+    }
+    const failedAt = turnedAt ?? end.position;
+    if (lost && ran && !o.away) why = `${why} at ${place(failedAt)}, and the vehicle was destroyed on the way to safety`;
     if (lost) { seated = false; car = undefined; o.gone?.(name, took.from); }
     const killer = lost ? [...fresh.values()].find((n) => dist(n, end.position) <= SAFE_TILES) : undefined;
     if (killer) why = `${why ?? 'the vehicle was destroyed'}, near ${nestText(killer)},`;
-    const failedAt = end.position;
-    let fled = '';
-    // Its own failure among enemies: back over the land it came on until none is near. Where no safe place comes it stays in the car.
-    if (why && !lost && !interrupted && !ended && dist(end.position, stood) > LEAST_TILES && await enemyNear(h, OUT_TILES)) {
-      if (crashes) await back5();
-      await standStill(h);
-      const now = await readVehicle(h.bridge, h.name), d = now && now.fuel ? await planDrive(readGround(h.bridge, h.name, now.position), now.position, stood, bodyOf(name), keptOff([...known, ...fresh.values()]), undefined, await people(PEOPLE_PLAN)) : undefined;
-      if (now && d?.ok && d.way.length && !besides(now, await people(PEOPLE_DRIVE)).front) {
-        const r = await driveWay(h, d.way, { ...looks, maxMs: CLEAR_MS, until: async () => !(await enemyNear(h, CLEAR_TILES)) });
-        tiles += r.tiles; crashes += r.crashes; interrupted = r.interrupted; lost = !!r.lost;
-        end = { ...end, position: r.position, health: r.health };
-        if (lost) { seated = false; car = undefined; o.gone?.(name, took.from); }
-        else fled = `drove back from the enemies there, to ${place(end.position)}`;
-      }
+    if (ran && !lost && !o.away) {
+      could.drive = true; // it says nothing against the car
+      fled = ran === 'safe' ? `drove ${dist(end.position, stood) > dist(turnedAt ?? end.position, stood) ? 'on' : 'back'} from the enemies there, to ${place(end.position)}` : `no safe place came in ${RUN_MS / 1000} s: enemies or a nest may be near`;
     }
     // Out there the agent thinks about what came sitting in the car: on foot biters that nobody saw yet are upon it in seconds.
-    const seat = ended || (!why && endWish()) ? async () => !(await covered()) : interrupted ? async () => !(await safeHere()) : why ? async () => !(await safeOnFoot()) : undefined;
+    const seat = ended || (!why && endWish()) ? async () => !(await covered() && (!ran || await safeOnFoot())) : interrupted ? async () => !(await safeHere()) : why ? async () => !(await safeOnFoot()) : undefined;
     const out = lost || await (interrupted ? cleanup(() => getOut(end.position, seat), LEAVE_MS) : getOut(end.position, seat)); // a stopped call may still get out
     await cleanup(() => Promise.race([telling, pause(LEAVE_MS)])); // the team knows before the answer
     const me2 = lost ? end.position : (await h.self()).position;
@@ -760,14 +1091,15 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
       const f = await readFuel(h.bridge, h.name, seated ? undefined : car), has = holds(f) + energyOf(f?.trunk ?? []);
       if (f && !thin && has < thereNeed) fuelLeft = `fuel for some ${Math.floor((thereTiles * has) / thereNeed)} tiles is left in it and its trunk: load more before the way back`;
     } catch (e) { if (e instanceof Cancelled) throw e; fuelLeft = `its fuel could not be read (${(e as Error).message})`; }
-    const note = [fled, fuelLeft, hurt > 0 ? `the ${name} took ${hurt} damage` : '', ...(end.health < end.maxHealth * 0.4 && !lost ? ['repair it with repair_area'] : []), out ? '' : stays || sits || 'you still sit in it', ...(ended && (late() || outOfTime) ? [`no safe place came in ${LATE_MS / 1000} s: enemies or a nest may be near`] : []), ...(!why && endWish() ? [`${WISHES[endWish()!]}: it waits`] : []), cargo && lost ? cargo.replace('holds', 'held') : cargo, ...(from && !why ? [`turned away from ${menaceText(from)} and drove round`] : []), sight, ...notes()].filter(Boolean).join('; ');
+    const trailed = !lost && !o.away && ran !== 'safe' && trail.count > FOLLOWED && last.tick - trail.tick <= FOLLOW_KEEP && !(await covered()) ? `${trail.count} follow you: go on at once, or stop only beside loaded turrets` : '';
+    const note = [trailed, fled, fuelLeft, hurt > 0 ? `the ${name} took ${hurt} damage` : '', ...(end.health < end.maxHealth * 0.4 && !lost ? ['repair it with repair_area'] : []), out ? '' : stays || sits || 'you still sit in it', ...(ended && !ran && (late() || outOfTime) ? [`no safe place came in ${LATE_MS / 1000} s: enemies or a nest may be near`] : []), ...(!why && endWish() ? [`${WISHES[endWish()!]}: it waits`] : []), cargo && lost ? cargo.replace('holds', 'held') : cargo, ...(from && !why ? [`turned away from ${menaceText(from)} and drove round`] : []), sight, ...notes()].filter(Boolean).join('; ');
     if (why) {
       const clear = !lost && from && [...fresh.values()].some((n) => dist(n, from!.at) <= LINK_TILES) && !(await knownTo(h.bridge)?.noClearing().catch(() => true));
-      const next = killer ? `walk_to a place away from the nest at ${place(killer)}, and tell the team` : lost ? 'walk_to' : stays && ended ? `${WAITS[wish() ?? 'order']}the same call goes on from here, away from the enemies: a walk does not get out among them` : stays ? (interrupted ? AWAY : AWAY_ON_FOOT) : dry ? `${seated ? 'walk_to gets out; ' : ''}mine coal or bring some, put it into the ${name} or your bag, then drive_to again` : thin ? `drive_to a nearer place where there is coal, or back (it began at ${place(stood)}, ${Math.round(dist(end.position, stood))} tiles off); then drive_to again` : asks ? ASK : from && /turned away|hurt by/.test(why) ? `tell the team; drive_to a place more than ${KEEP[0]} tiles from ${place(from.at)}${clear ? `, or clear the nest first (clear_nest with x ${Math.round(from.at.x)}, y ${Math.round(from.at.y)}, dry_run true says what it takes)` : ''}` : turnedFrom && ended ? 'tell the team; go on over known land, place by place, or take a tank (2000 health, a car has 450)' : ended ? `${WAITS[wish() ?? 'order']}the same call goes on from here` : interrupted ? 'the same call goes on from here' : back ? `drive_to ${place(stood)} goes back over known land; or drive_to a nearer place` : `look_around, then drive_to again or walk_to${seated ? ', which gets out' : ''} (${Math.round(gap)} tiles left)`;
+      const next = killer ? `walk_to a place away from the nest at ${place(killer)}, and tell the team` : lost ? 'walk_to' : choice && !stays ? CAR_CHOICE : chased && ran === 'safe' ? 'stay among loaded turrets until those that followed are dead; then another way, or fewer enemies first: more turrets on that side, or clear a nest by the way' : stays && ended ? `${WAITS[wish() ?? 'order']}the same call goes on from here, away from the enemies: a walk does not get out among them` : stays ? (interrupted ? AWAY : AWAY_ON_FOOT) : dry ? `${seated ? 'walk_to gets out; ' : ''}mine coal or bring some, put it into the ${name} or your bag, then drive_to again` : thin ? `drive_to a nearer place where there is coal, or back (it began at ${place(stood)}, ${Math.round(dist(end.position, stood))} tiles off); then drive_to again` : asks ? ASK : from && /turned away|hurt by/.test(why) ? `tell the team; drive_to a place more than ${KEEP[0]} tiles from ${place(from.at)}${clear ? `, or clear the nest first (clear_nest with x ${Math.round(from.at.x)}, y ${Math.round(from.at.y)}, dry_run true says what it takes)` : ''}` : turnedFrom && ended ? 'tell the team; go on over known land, place by place, or take a tank (2000 health, a car has 450)' : ended ? `${WAITS[wish() ?? 'order']}the same call goes on from here` : interrupted ? 'the same call goes on from here' : back ? `drive_to ${place(stood)} goes back over known land; or drive_to a nearer place` : `look_around, then drive_to again or walk_to${seated ? ', which gets out' : ''} (${Math.round(gap)} tiles left)`;
       return fail(`${why} at ${place(failedAt)}`, { position: me2, from_target: r1(gap), ...(interrupted ? { interrupted } : {}), ...(ended ? { ended } : {}), ...(note ? { note } : {}), next });
     }
     return { ok: true, position: { x: r1(me2.x), y: r1(me2.y) }, from_target: r1(gap), tiles: Math.round(tiles), seconds: seconds(), car: { ...car!, health: `${Math.round(end.health)}/${end.maxHealth}` },
-      ...(crashes ? { crashes } : {}), ...(note ? { note } : {}), ...(stays ? { next: AWAY } : gap > 12 ? { next: `the car comes no nearer: walk_to ${place(target)}, ${Math.round(gap)} tiles` } : {}) };
+      ...(crashes ? { crashes } : {}), ...(note ? { note } : {}), ...(stays ? { next: AWAY } : trailed ? { next: 'drive_to on at once, in one drive to a place beside loaded turrets or far off' } : gap > 12 ? { next: `the car comes no nearer: walk_to ${place(target)}, ${Math.round(gap)} tiles` } : {}) };
   } catch (e) {
     // Stopped, or a read or key that failed: out of the car where that is known to be safe.
     if (seated) await cleanup(async () => { await h.releaseAll(); await getOut(undefined, async () => !(await safeOnFoot().catch(() => false))); }, LEAVE_MS).catch(() => {});

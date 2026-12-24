@@ -30,6 +30,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `platform_go` | 1 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 3 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
+| `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
 | `fix_power` | 2 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
@@ -1640,23 +1641,60 @@ out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/sr
 |---|---|
 | Car | the nearest of its own that stands within 50 tiles, else the one in the bag, put down on free ground beside the player. Somebody else's is named, never taken. With none near, the refusal names where its own car stands |
 | Fuel | reckoned for the planned way before every drive: the engine (tank 600 kW, car 150 kW) for the seconds the way takes, and half more (coal 4 MJ, solid-fuel 12, rocket-fuel 100, wood 2). With less it does not start: `reason` says how much the way takes, what the vehicle, its trunk and the bag hold together and how much is missing; the dry run says the same in `note`. It gets in first and fills up in the vehicle's window, from the trunk, then the bag, up to twice what the way takes (there and back) when there is as much and no enemy is within 40 tiles. A new way under way is reckoned again, and a dry tank is filled from trunk and bag up to 3 times in one call. With none to add and too little for the longer way it stops while some is left (not with an enemy within 40 tiles). When less is left at the end than the same way takes, `note` says for how many tiles |
-| Way | the least driving time over the known map, where land nobody has seen counts three times: a way over known land up to nearly twice as long is preferred to one through the dark. The answer and the dry run say in `note` how many tiles lead through the dark and which nests within 100 tiles of the way it passes, and how far off. Water, cliffs, trees, rocks and buildings stand in the way, belts do not. 45 tiles kept from known nests, also those only the team knows, and from the places where one of the team died; 28 when there is no other way. Never nearer to a worm than its reach and 4 tiles where its kind is known (small 29, medium 34, big 42, behemoth 52), 42 where it is not, and 42 to any nest that came in sight in this call; where the car or the place itself lies nearer, no nearer than that. Where nothing else is left it passes a place of a death, never a nest, and `note` says so. Slanted cliffs count with their true shape |
+| Way | the least driving time over the known map, where land nobody has seen counts three times: a way over known land up to nearly twice as long is preferred to one through the dark. The dry run says when nobody has seen the land within 100 tiles of the place, or how much of it (from 10 %): a nest there is likely. The answer and the dry run say in `note` how many tiles lead through the dark and which nests within 100 tiles of the way it passes, and how far off. Water, cliffs, trees, rocks and buildings stand in the way, belts do not. 45 tiles kept from known nests, also those only the team knows, and from the places where one of the team died; 28 when there is no other way. Never nearer to a worm than its reach and 4 tiles where its kind is known (small 29, medium 34, big 42, behemoth 52), 42 where it is not, and 42 to any nest that came in sight in this call; where the car or the place itself lies nearer, no nearer than that. Where nothing else is left it passes a place of a death, never a nest, and `note` says so. Slanted cliffs count with their true shape |
+| Where a car does not drive | within 40 tiles of a nest or a worm, or of a group of more than 3 enemies this agent has seen in the last 10 minutes (on the map or the screen; a look that shows the place without them corrects it, a restart forgets it). It drives round them where the land allows; else it refuses before it starts, in the dry run too: `reason` names what stands there and `next` the choice, the tank or walking behind gun turrets. What stands within 40 tiles of the start counts only where the way comes nearer to it. Asked again at every new way. A tank keeps to the row above. Decided because a car past 9 medium biters was lost |
 | People | those within 200 tiles (on foot or in a vehicle, in sight) are driven round, some 4 tiles off. Under way it looks for them ten times a second: past somebody within 10 tiles of the way at 7 tiles/s; somebody on the next 40 tiles of it: it brakes to a stand and makes a new way. It never rolls back into anybody. Nobody makes room for 5 s, or 13 stops: it ends, and `next` says to ask them |
 | Driving | as fast as the room beside the way and the next curve allow. Land not charted before is driven at 12 tiles/s, slower than a medium biter runs (14.4); once it shows and is free, at the speed of open land |
-| Enemies in sight | looked for every 10 ticks on any land: nests spread, also where the map was charted long ago. It sees only what the map shows round the player, never what lies under fog. A nest or worm the way was not made for, within 40 tiles of the way ahead: it turns away. So it does before a crowd on the next 90 tiles (12 enemies for a car, 4 within 40 tiles while it is slower than 10 tiles/s, 30 for a tank), and when it lost 8 % of its health in 4 s with 4 enemies or a nest in reach ahead. More enemies behind it than ahead: it drives on |
+| Enemies in sight | looked for every 10 ticks on any land: nests spread, also where the map was charted long ago. It sees only what the map shows round the player, never what lies under fog. A nest or worm the way was not made for, within 40 tiles of the way ahead: it turns away. So does a tank before a crowd of 30 on the next 90 tiles (a car goes home, next rows), and when it lost 8 % of its health in 4 s with 4 enemies or a nest in reach ahead. More enemies behind it than ahead: it drives on |
 | Turning away | it turns round while it brakes, to the side that has room, and goes back along its own track until the nest is 80 tiles off, no enemy is within 35 and none in sight comes after it: within 40 tiles, or closer by 4 tiles/s or more (at most 30 s). There it makes a new way, round those that still come. No room to turn: it brakes along the way until there is. Each crowd that comes after it, and every other of 4 or more in sight, is a place of its own the new way leads round. Once some came after it, a second crowd does not turn it round again: it drives on, or it would go to and fro between the two. A new nest still does |
-| Turning back | a car (not a tank) whose way leads on into land nobody has seen: as soon as it loses health with enemies that come after it, or 4 or more come after it for 3 s. It goes round them, on the side where none are, towards the nearest loaded turrets of the team, else to where the call began, ends at the first safe place (below), and `next` says to go on over known land or by tank. Over known land it drives on: there it is faster than they are |
+| Turning home | a car with a group of more than 3 within 40 tiles of the way ahead: at once, without a stop, `reason` "turned home: 4 enemies ahead at 442,20, more than a car gets past". A car whose way leads on into land nobody has seen, when it loses health with enemies that come after it, or 4 or more come after it for 3 s. Any car with more than 15 that run after it, a tank with more than 40, for 1 s; on the last 80 tiles to a place without loaded turrets, either with more than 5, and a car when more than 3 would be upon it once it stands. Not when loaded turrets stand within 40 tiles of the place: there it brings them. It drives [to a safe place](#where-a-drive-ends) |
 | What it saw | is on the team's nest list at once, so every walk and drive of the team keeps off it |
 | It ends because of them | the nest is less than 45 tiles from the place, no other way is left, or it turned away 5 times. `reason` names the nest with its place, spawners and worms seen; `next` says how far to keep off, and `clear_nest` where that is still possible |
 | Unknown land | when the way grows to more than 1.5 times its first length (plus 150 tiles) it stops there, and `next` names the way back |
 | After a crash | backs off some 5 tiles and makes a new way from a stand; the same place three times, or 8 crashes: it gives up |
 | End | within 7 tiles of the place, not on a belt; where the car comes no nearer, up to 45 tiles off, and `next` says how far to walk |
 | Out | the player gets out and stands beside the car. With an enemy within 25 tiles it stays in the car, however the call ends, and `note` says so |
-| A new order, the time limit | the drive goes on and ends at the first safe place: no enemy within 25 tiles, and either a loaded turret of the team within 18, or no known nest within 100 and on the map no enemy within 64 or coming closer. For an urgent order (URGENT, POWER) it turns towards the nearest loaded turrets of the team, when no enemy is within 40. After 90 s it ends in any case, seated, and `note` says so. `ended` is true, `next` says that the order waits and that the same call goes on. Away from turrets the player stays in the car. A chat line does not end a drive |
+| A new order, the time limit | the drive goes on and ends at the first safe place: no enemy within 25 tiles, and either a loaded turret of the team within 18, or no known nest within 100 and on the map no enemy within 64 or coming closer. For an urgent order (URGENT, POWER) it turns towards the nearest loaded turrets of the team, when no enemy is within 40. After 90 s it leaves its way and drives [to a safe place](#where-a-drive-ends). `ended` is true, `next` says that the order waits and that the same call goes on. Away from turrets the player stays in the car. A chat line does not end a drive |
 | A stop of the process or of the task, a read that fails | ends it at once; the player stays in the car unless the place is known to be safe. While it is fuelled only loaded turrets of the team within 18 tiles say so |
-| Its own failure (stuck, no way, no fuel) | among enemies it drives back over the land it came on, up to 20 s, until none is within 35 tiles. It gets out only under loaded turrets of the team, or where no known nest is within 100 tiles and no enemy at all in sight; else it stays in the car, `note` says so, also that there is no fuel, and `next` says that `walk_to` gets out |
+| Its own failure (stuck, no way) | see [where a drive ends](#where-a-drive-ends). It gets out only under loaded turrets of the team, or where no known nest is within 100 tiles and no enemy at all in sight; else it stays in the car, `note` says so, also that there is no fuel, and `next` says that `walk_to` gets out |
 | Whose car | the record of what the agent owns names the place once the car stands (it waits up to 1 s). Under way the record follows once a second with the speed, so a killed process finds its car again: no farther than it can have rolled since (40 to 120 tiles), and only when the game names this player as the car's last user. In doubt it is not the agent's: it is not taken, and the record stays |
 | A car that is gone | found missing by a call or a dry run, or driven more than 1 tile away by a teammate: every agent's record of it at that place goes at once (`cars-gone.json` beside the board, one file per surface), so nobody is sent there. One put down there later counts again. Not gone: an empty car of that name stands within 5 tiles of the place (it was pushed), or somebody is within 2 tiles of it (sits in it). Then every record stays, `reason` says which of the two, and `next` says to ask in chat |
+
+### Where a drive ends
+
+No call ends while more than 5 enemies (3 for a car) come after the vehicle, one is within 25 tiles, or a known nest is
+within 80 and no loaded turrets of the team stand within 18. It drives to a safe place first (`run` in `drive-to.ts`,
+`rig/src/escape.ts`): the nearest loaded turrets of the team up to 1500 tiles off, else where the call began. It ends
+earlier where no nest is within 100 tiles and nobody has come after it for 5 s (15 s after more than 5 did, 3 for a car:
+they run on out of sight). Turrets are a safe place only with no enemy within 25 tiles and no crowd (more than 5, whether
+they seem to follow or not) in sight for 5 s. Safe within 150 tiles of the turrets it drives to: it still drives on to them.
+
+| Off | How |
+|---|---|
+| At once | of some 25 ways over the open ground round it (a turn to either side, then up to 120 tiles straight) the one on which the fewest enemies reach it, off the nests. No search of the map, no stop |
+| Home | the way there is planned while it drives and taken in motion, with a turn onto it that is free, off the nests, not slower than 9 tiles/s with a follower within 20 tiles, and in which they take at most 5 % of its health (reckoned; up to 20 % after refusals). No such turn: it drives on away from them and plans again a second later. With more than 5 after it (3 for a car) the way keeps off every enemy in sight, else off groups of 4 or more. A car also plans again when its way home leads into those it left behind: 8 medium biters it met head-on destroyed it |
+| At the turrets with a crowd | past them at speed, 60 tiles on, and back, up to 4 times, for them to shoot at what follows; then on, away from the crowd |
+| Held up by enemies | backs a little and takes the best way from there, 25 times at the most |
+| The gun of a tank | fires (Space) while an enemy is within 20 tiles. Its magazines must be in the tank already: the drive loads none |
+| At the most | 120 s, then it ends where it is, seated, and `note` says that no safe place came |
+
+| End | Before | Now |
+|---|---|---|
+| At the place, 5 or fewer behind it (3 upon a car) | gets out, seated with one within 25 tiles | the same |
+| At the place, more behind it, no loaded turrets there | stopped there | turns 80 tiles before it, to a safe place |
+| A new nest less than 45 tiles from the place | turned back along its own track, through those that followed, and stood 80 tiles off | turns when the nest comes in sight, to a safe place |
+| A new nest by the way | back along its track, then round it | the same with 5 or fewer behind it; with more: to a safe place |
+| More than 15 (car), 40 (tank) behind it | drove on | to a safe place |
+| A car hurt or followed on the way into the dark | planned the way home from a stand | plans it in motion |
+| No way any more, the way grows too long, turned away 5 times, too many new starts | stood there; with an enemy within 25 tiles back along its track for up to 20 s, given up when held once | to a safe place |
+| Stuck, or crashed again and again | the same | to a safe place |
+| A group of more than 3 ahead of a car | turned away at 12, drove past fewer | turns round at once and drives home; the same call is refused while it remembers them |
+| Crashed or shut off with more than 7 (car), 20 (tank) behind it; held up 5 times by more than 5 | planned from a stand, or pushed on up to 40 times | to a safe place |
+| A new order, the time limit | first safe place on its way; after 90 s where it was | the same; after 90 s to a safe place |
+| Somebody stands in the way | stood there | to a safe place when it is not one |
+| No fuel any more | stands, seated | the same: it cannot drive |
+| The process or the task is stopped, a read fails | brakes, seated unless it is safe | the same |
+| Destroyed | says where | the same, also when it happened on the way to safety |
 
 | Answer | Meaning |
 |---|---|
@@ -1664,6 +1702,7 @@ out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/sr
 | `tiles`, `seconds` | driven, and the time of the whole call |
 | `car` | name, place and health; for `insert_into`, `take_from` and `pick_up_entity` |
 | `crashes`, `note`, `next` | what went wrong, damage, what the trunk holds, the next step |
+| `note`: "36 follow you: go on at once, or stop only beside loaded turrets" | more than 5 enemies within 100 tiles ran after it in the last minute of the drive (the most seen at one look), and no loaded turret of the team is within 18 tiles of the end |
 
 | Trunk | |
 |---|---|
@@ -1673,10 +1712,10 @@ out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/sr
 
 | Attack | |
 |---|---|
-| In the car | drives on, near or far; but turns away from a crowd or a new nest ahead; held up by a few biters it backs a little and goes on along the same way, 12 times at the most; neither the alarm nor a broken belt line cuts the call |
+| In the car | drives on, near or far; but turns away from a crowd or a new nest ahead, a car home from more than 3; held up by a few biters it backs a little and goes on along the same way, 12 times at the most; neither the alarm nor a broken belt line cuts the call |
 | On foot on the way to the car | hurt and an enemy within 15 tiles: the call ends |
-| Sitting in the car after a call | while the model thinks, self-defence looks at the map every 0.6 s: an enemy within 40 tiles or one that comes closer (within 2 chunks, 64 to 96 tiles), and it drives away (`rig/src/routines/drive-away.ts`; an empty tank is fuelled from trunk or bag first), towards the nearest loaded turrets of the team, else 250 tiles away from them, to the first safe place. The model is told in one line. Not with a loaded turret within 18 tiles, unless the car or the player is hurt. A running tool is not cut for it: then the model is told, as before. A drive that failed (no fuel, no way) is tried again after 10 s |
-| Sitting in a tank | it stays (2000 health): it leaves when it loses health, or when more than 30 come |
+| Sitting in the car after a call | while the model thinks, self-defence looks at the map every 0.6 s: an enemy within 40 tiles or one that comes closer (within 2 chunks, 64 to 96 tiles), and it drives away (`rig/src/routines/drive-away.ts`; an empty tank is fuelled from trunk or bag first), at once over the open ground round it, then towards the nearest loaded turrets of the team (none that this agent has seen empty or gone since they were loaded; the note on the board is corrected), else 250 tiles away from them, to the first safe place; a tank shoots meanwhile. The model is told in one line. Not with a loaded turret within 18 tiles, unless the car or the player is hurt. A running tool is not cut for it: then the model is told, as before. A drive that failed (no fuel, no way) is tried again after 10 s |
+| Sitting in a tank | it stays (2000 health): it leaves when it loses health, or when more than 30 come. Health lost between two looks more than 3 s apart (a long tool ran) does not count. With loaded turrets within 20 tiles a bitten tank stays and shoots, 15 s at a time, and the model is told. Of turrets on the screen only their ammunition counts; a note of the team counts only for a place off the screen. When none is loaded any more, the tank is under 40 % of its health, or its gun does not fire or is empty, it stops shooting and drives away at the next look (0.6 s) |
 | On foot with the own car or tank within 20 tiles | also while a tool works there (`gather`, `insert_into`) or it fights there: when more than 5 enemies come over the map or are on the screen, or a big or behemoth one is on the screen, the tool or the fight ends, it gets in and drives away, whatever its magazines. With no magazine at all it does so for any. 5 or fewer it fights beside the vehicle. Not with a loaded turret on the screen. With loaded turrets of the team within 40 tiles it fights towards them, and drives only from more than it can shoot |
 | The enemies are at the vehicle first | then it counts as not there. Reckoned from the places on the map, the speed of the fastest kind this agent has seen (none yet: a medium biter) and the body's own; enemies within 5 tiles of the body do not count, nor does the race within 2.6 tiles of the vehicle |
 | Coded upkeep between steps | rests while the player sits in the car: it would get out. Only power and boilers go on, within 100 tiles of a loaded turret of the team ([the coded duties](#the-coded-duties)) |
@@ -1690,6 +1729,7 @@ out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/sr
 | Pedals | W and S changed in the same frame, or a pedal held until the car stands: it goes on braking until both are up. The driver leaves 3 ticks between them |
 | Reversing | A and D turn it the other way round. Away from enemies that come from ahead it turns round backwards, where the ground beside it is open |
 | What a car survives | 15 medium biters round a standing car: 450 health in about 2 s. It gets away when it rolls before they are there: it needs some 40 tiles. In the open it does 20 to 26 tiles/s, medium and big biters 14, big spitters 9 |
+| What a tank does not survive | live, evolution 0.6: 40 medium and big biters and spitters came after it 360 tiles out in land nobody had seen. The way out it took ended after some 45 tiles, no turn onto the way home had room, it came to a stand among them and 2000 health were gone in 10 s. In the simulation with patches of wood it is lost in 10 of 24 such drives, over open ground it comes home. Not solved: bring followers to turrets before they are that many, or keep to open land |
 | 600 tiles off through forest, lakes and cliffs, three seeds | 35 to 59 s (623 to 1066 tiles driven), on foot 70 to 120 s; no damage |
 | Through a base of 4697 belts, poles, pipes and machines | nothing hit, but 58 s for 420 tiles: on foot 41 s |
 | The look for enemies in sight | 0.8 ms with none, 4 ms (95 %: 6.5 ms) with 500 biters on the screen, every 10 ticks |
@@ -1707,6 +1747,98 @@ Does the vehicle turn away outside the reach of a new nest that comes in sight a
 A big worm reaches 38 tiles and biters notice from 30, so full speed is safe on land not seen for long. A behemoth
 worm reaches 48: it may hit the vehicle in the turn. Braking to a stand instead would leave a car 30 tiles and a tank 29.
 The game shows a player nothing about when a charted place was last seen, so `dry_run` cannot say it.
+
+## Fighting from a tank
+
+The hands in `rig/src/tank.ts`, working (live tested, 2.1.28, flat ground). They are no tool; [tank_nest](#tank_nest) uses them.
+
+| Function | What it does |
+|---|---|
+| `loadTank` | beside the tank or in it: shells, piercing magazines and fuel (one kind, or one for each slot) from the bag into their slots, spares into the trunk, read back from the window. `unpack` takes out of the trunk first what the bag lacks. Counts are at least so many: it moves whole and half stacks |
+| `readTank` | health, speed, the chosen gun, rounds in every slot, fuel, trunk: seated, with the tank's window open, or of the own tank at a given place (this last not yet read in a client) |
+| `chooseGun` | cannon or machine gun with C, the game's next-weapon key, read back. The game never changes to an empty gun, so that is refused |
+| `shootFrom` | shoots from where the tank stands until the target is dead or nothing is in reach. A gun that is to fire and does not, or is empty, ends it with the reason and `mute` |
+| `circle`, `shuttle` | an arc round a point, or a short way to a place, shooting on the way or not (`shoot: false`). Everything solid is driven round, own turrets too, and nothing is nearer to the circle's point than 5 tiles inside it |
+| `shootWhileDriving` | the gun in the same steps that steer, for a way of one's own |
+| `unstick` | what a tank does that has not moved for about a second: one thing a second, back, forward by another heading, a shell at the tree or biter before it (never with anything own within 20 tiles ahead), forward to the other side. None is done twice at a place before all were tried; the machine gun fires meanwhile |
+| `repairTank` | gets out, repairs with packs from the bag, gets in. Refused with an enemy within 25 tiles; one that comes sends it back in |
+
+| Rule of the gun | |
+|---|---|
+| 3 or more biters within 24 tiles | machine gun (Space), 20 tiles |
+| Else a spawner or worm within 35 tiles | cannon (Shift and Space): the shell flies to the mouse. Not with an own building within 1.5 tiles of its line or a teammate within 8, nor when the line was not looked at (the lines to all in reach are): then the next target, or the reason says what stands there |
+| A silent gun | an enemy in reach and no round gone for a second (the cannon 2.5 s; time the gun still turns does not count): every key up, the right gun chosen, pressed again. After two such tries it is given up. While driving it goes on trying |
+| Which biter first | the one the gun points at, not the nearest: the gun needs 1.4 s for half a turn, and among biters round the tank it would only turn |
+| The view | zoomed out until 35 tiles show on every side, and back at the end. A client just started can follow the wheel a second late or not at all: it is turned again until the view is wide |
+
+| Measured (2.1.28, no damage research) | |
+|---|---|
+| Cannon | a shell every 1.5 s; two kill a spawner of 1400 health; turrets 6 tiles behind it were not hit |
+| Machine gun | 15 rounds a second standing |
+| Ten medium biters chasing it round a circle of 27 tiles | four runs: all dead after 16 to 27 s, one or two turns, 200 to 235 rounds where counted, 3 to 8 damage taken |
+| 148 tiles straight on, with and without shooting | 14.4 s both; 0.4 and 0.2 tiles sideways |
+| Brakes | 5.4 tiles/s²: 27 tiles and over 3 s from full speed. Every way of a tank is planned with 5, also by `drive_to`: it slows down earlier before people, curves, crashes and the end |
+| Turns | on the spot 1.3 radians a second, with A or D alone; a car cannot |
+| Placing, loading and picking up turrets | works from the seat, up to 8.3 tiles away |
+| Held at a shore, 4 biters and spitters beside it | two runs: off after 4 s, at its goal after 10 s, 413 and 425 of 2000 health lost |
+
+**Spitter acid.** Never stand in it: a puddle stays about 30 s, and each size of spitter or worm has its own acid that slows by
+itself. What a tank does in it (puddles put down by script, 2.1.28):
+
+| Acid of | Tank standing, coal | solid-fuel | rocket-fuel | Rolling at 6 to 10 tiles/s, coal |
+|---|---|---|---|---|
+| one size | starts, about 1 s later than on clean ground | - | - | keeps 10 |
+| medium and small | starts, 7 tiles/s after 3 s (10.5 on clean ground) | - | - | - |
+| big and medium | **does not move at all**, only turns | starts, 7.6 after 3 s | starts, 11.6 after 3 s | slows to 5 to 6, comes through |
+| big, medium and small | **does not move at all** | does not move | starts, 9 after 3 s | slows to about 4, comes through |
+
+Standing among 6 to 15 spitters of mixed sizes it loses 130 to 160 health a second. When they are dead the puddles go on: 100 a second, after 12 s still 50.
+
+## tank_nest
+
+`tankNest` (`rig/src/routines/tank-nest.ts`, tool `tank_nest`) clears a nest of up to 8 spawners and worms from inside a tank, with
+20 gun turrets behind it. The model names the nest and starts it; the rest is code, about five decisions a second. Measured
+runs: [nests.md](nests.md#measured-in-a-client).
+
+| Input | Meaning |
+|---|---|
+| `x`, `y` | the nest; everything linked to it by gaps of up to 40 tiles counts |
+| `dry_run` | what stands there as far as the team has seen it (`sight` says how old that is), `bring`, `lacking`, the place of the block, the way; `advice` names what is lacking before a `drive_to` to a far nest, or says about how long it takes: the way, 4 s for each turret to put down, 160 s for the rest |
+
+| Needs | up to 6 together | 7 or 8 |
+|---|---|---|
+| cannon-shell | 20 | 50 |
+| piercing-rounds-magazine | 500 | 800 |
+| gun-turret, repair-pack | 20, 15 | 20, 30 |
+| Also | tank within 50 tiles or in the bag, 60 coal (or 20 solid-fuel, 3 rocket-fuel): the tank burns a coal in 6.7 s; kinds may be mixed. What the tank holds counts, parked too, and the shells and magazines in its trunk: they are taken out for the call. Heavy-armor or better | the same |
+
+Refused: more than 8 together, a behemoth worm, and a nest with no side where a tank has room (below): the answer (`nearest`) names the
+side that came nearest, how wide its lane is and where. Nothing is loaded or moved then. When a block of an earlier call still stands
+there, its turrets are fetched first, or named in `left_standing` when the nest has grown up to them. The need for up to 6 is the use of the lab runs with room to spare.
+
+| Step | What it does |
+|---|---|
+| Side | a place for the block, 58 tiles from every known nest and 17 outside every worm's reach, from which a free lane 18 tiles wide leads to 32 tiles from every spawner and worm, with no water, cliff, tree or building in it. What one side does not reach must have a lane from a second one. When no place keeps off the other nests, the answer names the nest that has to go first |
+| Way | at most 250 tiles by itself; for a longer one the answer says `drive_to` and where. 10 biters at the tank before the turrets stand: back to where it came from |
+| Building | drives there (up to three times when it comes to a stand beside the place), puts 20 turrets down from the seat, each loaded before the next (a call that ends here leaves none empty), a lane 6 tiles wide between them |
+| Pass | out between the turrets, along one side of the lane, round at its end some 28 tiles from the target and home on the other side, shooting, never standing out there and never outside the lane |
+| Back | 6 biters within 24 tiles, 3 spitters within 20, or health under 70 %: it turns round in the lane at once, or goes on when it is past the turn |
+| Waiting | between its turrets, so that what spits at it stands in their reach. When acid shows on the tank it rolls 4.5 tiles on, twice at most |
+| Loading | between the turrets, when the machine gun holds under 5 magazines and the bag or trunk has some. Back at a block that stands, it reads which of its turrets are empty and fills those, or picks them up when no magazines are left |
+| Repair | under 85 % health, only with no enemy within 25 tiles, also before the first drive. At most 60 s, and never longer than the call has left. Under 40 % and not repaired: `next` says why and names `repair_area` |
+| Block moves | next target farther than 82 tiles, or (once) when what is left has no lane from this side |
+| Cleared | picks the turrets up, looks at the map again; kills and what is left go to the team's nest records. On tight ground a turret 8 tiles from the lane can stay behind: `left_standing` names it, also one left at an earlier place of the block |
+
+| Ends early | Then |
+|---|---|
+| 420 s, a new order, a chat line, health under 40 %, no shells, under 8 turrets left | drives between the turrets and stays in the tank. The block stays; the same call goes on from it; `next` names what to bring when something is used up. For an hour a turret of it that falls is not listed for rebuilding |
+| No magazines anywhere (`the magazines are used up`) | the same: the block stays, `next` says how many to bring |
+| The cannon stays silent with shells in it | ends with that reason, not with trees, cliffs or water; the block stays and the same call goes on |
+| Under 12 turrets could be put down, or they could not be loaded | picks them up; `next` says what to bring for the same call |
+| The screen cannot be read four times in a row, the map does not open three times, or another failure under way | drives between the turrets and ends with the reason |
+| 480 s | the way home is over too: the tank stands where it came to, and `next` says where |
+| A stop of the process | at once, keys released, still in the tank |
+| Tank destroyed | runs on foot to the middle of the block. It does not get out before: see [nests.md](nests.md#measured-in-a-client) |
 
 ## repair_area
 

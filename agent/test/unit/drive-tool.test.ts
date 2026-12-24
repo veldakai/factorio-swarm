@@ -260,5 +260,5 @@ test('the deadline of the tool leaves the drive its 90 s to a safe place', () =>
 
 test('the tool says where it drives, what fuel it needs and when it stays in the car', () => {
   const d = defaultTools().get('drive_to')!.description;
-  for (const s of ['over open land', 'needs coal, wood or solid-fuel in your bag', 'with enemies within 25 tiles it stays in the car']) assert.ok(d.includes(s), s);
+  for (const s of ['over open land', 'needs coal, wood or solid-fuel in your bag', 'with enemies within 25 tiles it stays in the car', 'one long drive to the place itself instead of several legs', 'keeps off known nests by itself']) assert.ok(d.includes(s), s);
 });

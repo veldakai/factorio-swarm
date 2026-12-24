@@ -301,6 +301,18 @@ const chatWhen = async (when: (w: ReturnType<typeof world>) => boolean) => {
   return { w, r, at: at! };
 };
 
+test('sitting in a car it presses no movement key to get to its stand, which would drive', async () => {
+  for (const driving of [undefined, true] as const) {
+    const w = world([worm(100, 0, 'small-worm-turret')]), taps: string[] = [];
+    // Walks end 1.5 tiles too far: the last steps are taps of the movement keys.
+    w.h.walkTo = async (to) => { const d = Math.hypot(to.x - w.me.x, to.y - w.me.y) || 1, k = (d + 1.5) / d; w.me.x += (to.x - w.me.x) * k; w.me.y += (to.y - w.me.y) * k; return { ok: true }; };
+    w.h.tap = async (k) => { taps.push(k); };
+    w.h.view = async () => ({ position: { x: 0, y: 0 }, zoom: 1, render_mode: 'game', density: 1, ...(driving ? { driving } : {}) });
+    await w.run();
+    assert.equal(taps.some((k) => k.startsWith('move-')), !driving, `driving ${driving}: ${taps}`);
+  }
+});
+
 test('a chat line in the fight: it steps back behind its turrets and out of worm reach, shooting, and says what stands where', async () => {
   const { w, r } = await chatWhen((w) => w.placed.length >= 4 && w.me.x > 60);
   assert.equal(r.interrupted, 'chat');

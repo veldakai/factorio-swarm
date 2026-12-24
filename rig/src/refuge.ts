@@ -183,3 +183,15 @@ export function fallBackText(f: FellBack): string {
   if (f.toward === 'turrets') return `${head}: you ${f.reached ? 'fell back behind' : 'were falling back to'} ${f.turrets} loaded gun turret${f.turrets === 1 ? '' : 's'} at ${to}. Put more gun turrets with ammunition there and call the team in chat.`;
   return `${head}, and no loaded gun turret is known within ${REFUGE_TILES} tiles: you ${f.toward === 'teammate' ? `ran towards a teammate at ${to}` : 'stayed out of their reach and did not go in'}. Missing: ${f.need ? `about ${f.need} gun turrets` : 'gun turrets'} with 10 magazines each between you and them, or a second agent with magazines. Do not walk into them: build the turrets well back from them, or call the team in chat.`;
 }
+
+/** Enemies that move, where this client last saw them, per bridge and surface: a place counts once per enemy. In memory only: a restart forgets them. */
+const mobs = new WeakMap<object, (Pos & { tick: number })[]>();
+/** So long a sighting is kept: 10 minutes. */
+export const MOB_TICKS = 10 * 60 * 60;
+/** What a look showed of them. covers: whether the look showed this place: who is not there any more has gone. */
+export function noteMobs(owner: object, tick: number, units: Pos[], covers: (p: Pos) => boolean): void {
+  const key = placeKey(owner);
+  mobs.set(key, [...(mobs.get(key) ?? []).filter((u) => u.tick >= tick - MOB_TICKS && u.tick <= tick && !covers(u)), ...units.map((u) => ({ x: u.x, y: u.y, tick }))]);
+}
+/** Those seen at most MOB_TICKS before this tick. */
+export const seenMobs = (owner: object, tick: number): (Pos & { tick: number })[] => (mobs.get(placeKey(owner)) ?? []).filter((u) => u.tick >= tick - MOB_TICKS);

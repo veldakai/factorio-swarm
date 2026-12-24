@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 16
+version: 17
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -50,8 +50,9 @@ lines of 7 were overrun.
 ## Clearing a small nest (`clear_nest`)
 Only while the biters are small: once a big biter, a medium spitter or a big spitter has been seen it refuses every nest, and at
 the first sight of one it turns back. Do not go in another way then: hold the base with the blocks above, piercing rounds,
-flamethrower turrets and damage research. For the nest itself a tank is what clears it (small ones, with 20 gun turrets:
-[nests](../docs/nests.md)); on foot only some lab runs did, and large nests are not solved.
+flamethrower turrets and damage research. For the nest itself use `tank_nest` (a tank and 20 gun turrets, up to 8 spawners
+and worms together): call it with `dry_run` first, bring what `lacking` names, call it again when it ends early. If it names a nest
+that has to go first, take that one first. On foot only some lab runs did it, and large nests are not solved.
 
 | Nest, counted whole | Bring (all with a submachine gun but the first) |
 | --- | --- |

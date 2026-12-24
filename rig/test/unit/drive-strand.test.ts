@@ -1,7 +1,7 @@
 // No drive strands the agent: fuel for the whole way before it starts, the last time limit and a failure end it seated, and the way home leads round those that follow.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { crowdsOf, driveTo, fuelFor, FUEL_MARGIN, LATE_MS } from '../../src/routines/drive-to.ts';
+import { crowdsOf, driveTo, FOLLOW_TILES, fuelFor, FUEL_MARGIN, LATE_MS, running } from '../../src/routines/drive-to.ts';
 import { driveAway } from '../../src/routines/drive-away.ts';
 import { useKnown } from '../../src/threats.ts';
 import type { Danger } from '../../src/safe-route.ts';
@@ -105,7 +105,7 @@ test('away from enemies with an empty tank and coal in the trunk: fuelled and go
   assert.ok(car.x > 5 && car.fuel > 0, `${car.x}, ${car.fuel} coal`);
 });
 
-test('the last time limit comes before a safe place: it ends seated, says so, and the same call goes on', async () => {
+test('the last time limit comes before a safe place: it leaves the way for one, ends seated, says so, and the same call goes on', async () => {
   car = new SimCar({ solid: () => false }, { x: 0.5, y: 0.5 }, Math.PI / 2);
   const h = car.hands();
   known(h, Array.from({ length: 40 }, (_, i) => ({ x: i * 60, y: 70, worm: false })));
@@ -114,10 +114,10 @@ test('the last time limit comes before a safe place: it ends seated, says so, an
   const from = car.tick, r = await driveTo(h, { x: 1400.5, y: 0.5 }, { maxSeconds: 6 }) as any;
   assert.equal(r.ended, true, JSON.stringify(r));
   assert.match(r.reason, /^the time for this call ran out at/);
-  assert.match(r.note, /you still sit in the car.*no safe place came in 90 s/);
+  assert.match(r.note, /drove back from the enemies there, to .*you still sit in the car/);
   assert.match(r.next, /the same call goes on from here/);
   assert.equal(car.seated, true);
-  assert.ok((car.tick - from) / 60 < 6 + LATE_MS / 1000 + 10, String((car.tick - from) / 60));
+  assert.ok((car.tick - from) / 60 < 6 + LATE_MS / 1000 + 30, String((car.tick - from) / 60));
   slow = false;
   const on = await driveTo(h, { x: 1400.5, y: 0.5 }) as any;
   assert.ok(on.ok, JSON.stringify(on));
@@ -176,4 +176,29 @@ test('a tank followed by one crowd, a second one before it: it goes on home roun
   assert.ok(r.ok, JSON.stringify([r, logs]));
   assert.equal(turns, 2, JSON.stringify(logs)); // away from the first and on again
   assert.ok(car.health > 1300, `${car.health} after ${bites} bites`);
+});
+
+test('biters that ran after it on the way are told at its end: more than 5 of them, not those that stand at a nest, not beside loaded turrets', async () => {
+  const run = async (n: number, o: { stand?: boolean; turrets?: Pos[] } = {}) => {
+    let units = Array.from({ length: n }, (_, i) => ({ x: 60 + (i % 6) * 1.5, y: 45 + Math.floor(i / 6) * 1.5 }));
+    car = new SimCar({ solid: () => false, name: 'tank', rot: 0.0035, units: () => units.filter((u) => dist(u, car) <= 96) }, { x: 0.5, y: 0.5 }, Math.PI / 2);
+    const h = car.hands();
+    known(h, [], o.turrets);
+    car.onTick = () => { if (!o.stand && car.x > 90) units = units.map((u) => { const d = dist(u, car); return d < 2 ? u : { x: u.x + ((car.x - u.x) / d) * 0.2, y: u.y + ((car.y - u.y) / d) * 0.2 }; }); }; // 12 tiles/s
+    const r = await driveTo(h, { x: 600.5, y: 0.5 }) as any;
+    assert.ok(r.ok, JSON.stringify(r));
+    return r;
+  };
+  const r = await run(36), n = Number(/^(\d+) follow you: go on at once, or stop only beside loaded turrets/.exec(r.note ?? '')?.[1]);
+  assert.ok(n > 25 && n <= 36, JSON.stringify(r));
+  assert.match(r.next, /drive_to on at once/);
+  for (const [k, o] of [[5, {}], [36, { stand: true }], [36, { turrets: [{ x: 600, y: 5 }] }]] as const) assert.doesNotMatch(JSON.stringify(await run(k, o as never)), /follow you/, JSON.stringify([k, o]));
+});
+
+test('who runs after it: a crowd as fast as the tank counts, one farther than 100 tiles or running elsewhere does not', () => {
+  const was = [{ x: -40, y: 0 }, { x: -44, y: 0 }], ran = (dx: number, dy: number) => was.map((u) => ({ x: u.x + dx, y: u.y + dy }));
+  assert.equal(running(ran(14, 0), { x: 14, y: 0 }, was, 1), 2);
+  assert.equal(running(ran(0, 14), { x: 14, y: 0 }, was, 1), 0);
+  assert.equal(running(ran(2, 0), { x: 14, y: 0 }, was, 1), 0, 'they wander');
+  assert.equal(running(ran(14, 0), { x: -29.5 + FOLLOW_TILES, y: 0 }, was, 1), 1, 'the nearer at 96.5, the other at 100.5');
 });

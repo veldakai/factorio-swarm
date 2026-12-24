@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { carBeside, driveAway } from '../../src/routines/drive-away.ts';
 import { noteKinds } from '../../src/refuge.ts';
 import type { Pos } from '../../src/senses.ts';
+import { useKnown } from '../../src/threats.ts';
 import { SimCar } from './drive-sim.ts';
 
 let car: SimCar;
@@ -55,4 +56,38 @@ test('away on foot: it runs to the tank it reaches first and drives; where the e
   assert.equal(none.seated, false);
   assert.match(none.reason, /that you reach before the enemies/);
   assert.deepEqual([car.world.foot, car.sent.length], [{ x: 15, y: 0 }, 0]);
+});
+
+test('flight, and the turrets it stood at were dry with an old note that says loaded: the next flight goes to other turrets, or just away', async () => {
+  const DRY = { x: 0, y: 0 };
+  for (const other of [{ x: 0, y: 400 }, undefined]) for (const gone of [false, true]) {
+    const noted = [DRY, ...(other ? [other] : [])], spent = new Set<Pos>();
+    let foes: Pos[] = west(40), told = 0;
+    car = new SimCar({ solid: () => false, name: 'tank', units: () => foes }, { x: 6, y: 0 }, Math.PI / 2);
+    const h = car.hands(), raw = h.bridge.raw;
+    h.bridge.raw = async (r: { op: string; code: string }) => (r.code.includes('maxAlerts') ? { ok: true, result: JSON.stringify({ tick: car.tick, position: { x: car.x, y: car.y }, half: { x: 20, y: 11 }, health: 250, enemies: {}, alerts: {}, turrets: !gone && Math.abs(car.x) < 20 && Math.abs(car.y) < 11 ? [{ ...DRY, loaded: false }] : {} }) } : raw(r));
+    useKnown(h.bridge, { dangers: async () => [], turrets: async () => noted.filter((t) => !spent.has(t)), allows: async () => undefined, noClearing: async () => false,
+      turretsSeen: async (c) => { told++; if (Math.abs(c.position.x) < 19 && Math.abs(c.position.y) < 10 && !c.turrets.some((t) => t.loaded)) spent.add(DRY); } });
+    const first = await driveAway(h) as any;
+    assert.equal(first.ok, true, JSON.stringify(first));
+    assert.equal(first.toward, other ? 'turrets' : 'away');
+    const from = { x: car.x, y: car.y };
+    const off = () => Math.hypot(car.x - foes[0]!.x, car.y - foes[0]!.y);
+    assert.ok(off() > 60, `it does not take the dry ones for cover: ${JSON.stringify(from)}`);
+    foes = Array.from({ length: 15 }, () => ({ x: from.x + 30, y: from.y })); // now from the other side: the dry ones are the nearest on the way
+    const second = await driveAway(h) as any;
+    assert.equal(second.ok, true, JSON.stringify(second));
+    assert.equal(second.toward, other ? 'turrets' : 'away');
+    assert.ok(off() > 60, `${car.x}, ${car.y}`);
+    if (other) assert.ok(Math.hypot(car.x - other.x, car.y - other.y) < Math.hypot(from.x - other.x, from.y - other.y), 'towards the others');
+    assert.equal(told, 2);
+  }
+});
+
+test('a look at the own turrets that fails does not stop the flight', async () => {
+  const said: string[] = [], h = scene(2, west(60)), raw = h.bridge.raw;
+  h.bridge.raw = async (r: { op: string; code: string }) => { if (r.code.includes('maxAlerts')) throw new Error('no answer'); return raw(r); };
+  useKnown(h.bridge, { dangers: async () => [], turrets: async () => [], allows: async () => undefined, noClearing: async () => false, turretsSeen: async () => {} });
+  assert.equal((await driveAway(h, { log: (l) => said.push(l) }) as any).ok, true);
+  assert.equal(said[0], 'own turrets on the screen: no answer');
 });

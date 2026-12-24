@@ -8,7 +8,8 @@ import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { Player } from '../../rig/src/player.ts';
 import { clearNest, bring, inSight, noteSight, sightAge, mediumSeen, instead, LIMIT_KIT, OLD_SIGHT_MS, ROUND, lacking, linkedBase, mergeNests, readScreen, tooBig, tooStrong, biters, CLEAR_NEST, PIERCING, MEDIUM_SPAWNERS, MEDIUM_SMALL, MEDIUM_WORMS, MEDIUM_NEST, MEDIUM_TURRETS, MEDIUM_AMMO, MEDIUM_PIERCING, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, HOME_MAX_MS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
 import { LINK_TILES } from '../../rig/src/threats.ts';
-import { dropNests, recallNests } from './threats-tool.ts';
+import { dropNests, hasTank, recallNests, tankStep } from './threats-tool.ts';
+import { MOST } from '../../rig/src/routines/tank-nest.ts';
 import { keepKinds } from './losses-nests.ts';
 import { ownChests } from './chests.ts';
 import { powerHands } from './hands-guard.ts';
@@ -93,6 +94,10 @@ async function charted(h: Hands, x: number, y: number): Promise<Charted> {
   }
 }
 
+/** The next step after a refusal for size or strength: tank_nest, with a tank at hand and a nest it takes. */
+const tankNext = async (h: Hands, target: { x: number; y: number }, base: Nest[], why: string | undefined): Promise<{ next?: string }> =>
+  (/too (strong|big): /.test(why ?? '') && base.length <= MOST && await hasTank(h) ? { next: tankStep(target) } : {});
+
 /** Nests a call began on and did not clear, per player: the next call there goes on with less. Lost with the process. */
 export const begun = new WeakMap<object, { at: { x: number; y: number }; left: { x: number; y: number }[] }>();
 const goingOn = (key: object, base: Nest[], standing: Charted['standing']) => {
@@ -157,6 +162,7 @@ export const nestTool = (interrupted?: () => Promise<boolean>, note?: (line: str
           bring: mediums ? { ...want, piercing: Math.max(want.piercing ?? 0, MEDIUM_PIERCING) } : want, lacking: lack, ...(tip ?? armour ? { armour: tip ?? armour } : {}),
           advice: big ? `do not: ${big}` : old ? `${lack.length ? `get what is lacking first${instead(lack)}` : 'go: it is counted again on the way'}. The parts are for the biggest nest this takes, as the sight of it is old; to know what it needs now, go to 50 tiles from it and call dry_run again`
             : lack.length ? `get what is lacking first${instead(lack)}` : 'go: it is counted again on the way, and worm sizes are checked on arrival',
+          ...await tankNext(h, target, base, big),
         };
       } catch (e) { return { ok: false, reason: (e as Error).message }; }
     }
@@ -171,6 +177,6 @@ export const nestTool = (interrupted?: () => Promise<boolean>, note?: (line: str
     if (r.cleared) { begun.delete(key); dropNests(h.looks, (n) => base.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5)); }
     else if (r.turrets_back + r.turrets_lost + r.left_standing.length) begun.set(key, { at: target, left: r.left_standing });
     try { for (const k of ['around', 'at', 'inventory', 'map', 'threats']) h.looks.changed(k); h.looks.memory.invalidate('threats', 'me'); } catch { /* only notes */ }
-    return r as unknown as ToolResult;
+    return { ...r, ...await tankNext(h, target, base, r.reason) } as unknown as ToolResult;
   },
 });

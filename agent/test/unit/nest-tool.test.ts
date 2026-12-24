@@ -150,6 +150,11 @@ test('dry run: a big biter, a medium or a big spitter on screen is named and the
   enemies.length = 0;
   assert.match((await dry(h, 30)).advice, /^do not: too strong: medium-spitter/);
   assert.match((await nestTool().run(h, { x: 30, y: 0, max_seconds: 240, dry_run: false }) as any).reason, /^not started: too strong: medium-spitter/);
+  assert.equal((await dry(h, 30)).next, undefined, 'no tank at hand');
+  const armed = hands([{ x: 30, y: 0, worm: false }], [], [], { enemies: [{ name: 'medium-spitter', kind: 'unit', count: 2, nearest: { x: 30, y: 0 }, distance: 30 }], inventory: [{ name: 'tank', count: 1 }] });
+  Object.assign(armed, { closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), looks: { ...(armed as any).looks, changed() {}, memory: { invalidate() {}, recall() {} } } });
+  assert.match((await dry(armed, 30)).next, /^your tank is at hand: call tank_nest at 30, 0 with dry_run true/);
+  assert.match((await nestTool().run(armed, { x: 30, y: 0, max_seconds: 240, dry_run: false }) as any).next, /call tank_nest at 30, 0/);
   enemies.push({ name: 'medium-biter', kind: 'unit', count: 2, nearest: { x: 30, y: 0 }, distance: 30 });
   const other = await dry(hands([{ x: 30, y: 0, worm: false }], [], [], { enemies }), 30); // another client has seen no spitter
   assert.deepEqual([other.advice, other.bring.piercing], ['get what is lacking first. Until you have them leave this nest: hold the side that faces it with loaded gun turrets and have the rounds made or fetched (playbook defence)', 400]);

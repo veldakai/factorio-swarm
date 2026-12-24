@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { LossRead, Lost } from '../../../rig/src/losses.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { ALERT_MS, Board } from '../../src/board.ts';
-import { boardTools, withBoard } from '../../src/board-tools.ts';
+import { BLOCK_KEPT_MS, boardTools, withBoard } from '../../src/board-tools.ts';
 import { lossTracker, LONE_TILES, QUIET_MS } from '../../src/losses.ts';
 import { ToolRegistry, validateInput } from '../../src/tools.ts';
 import { noBoardHands, powerHands } from '../../src/hands-guard.ts';
@@ -146,6 +146,32 @@ test('clear_nest forgets the spot of a turret it picks up, and the others once t
   assert.deepEqual(await spots(), [20]);
   s.clock.t += 1;
   assert.deepEqual(await spots(), []);
+  s.end();
+});
+
+test('tank_nest: the block left for the next call is protected until it is picked up or an hour is over, a turret that fell for its alert only', async () => {
+  const s = setup([], [furnace]);
+  const hands = { place: async (_item: string, at: { x: number; y: number }) => ({ ok: true, entity: { position: at } }), pickUpEntity: async () => ({ ok: true }) };
+  const spots = () => s.board.losses('kit', (b) => b.assault.map((t) => t.x));
+  const call = (run: (p: { place(i: string, at: unknown): Promise<unknown>; pickUpEntity(e: unknown): Promise<unknown> }) => Promise<unknown>) => {
+    const reg = new ToolRegistry();
+    reg.add({ name: 'tank_nest', description: '', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, effect: 'global', async run(h) { return await run(powerHands(h) as never) as never; } });
+    return withBoard(reg, s.board, 'kit').tools.get('tank_nest')!.run(noBoardHands(hands as never), {});
+  };
+  await call(async (p) => { for (const x of [10, 20, 30]) await p.place('gun-turret', { x, y: 0 }); return { ok: false, left_standing: [{ x: 10, y: 0 }, { x: 20, y: 0 }] }; });
+  assert.deepEqual(await spots(), [10, 20, 30]);
+  s.clock.t += ALERT_MS + 1;
+  assert.deepEqual(await spots(), [10, 20]);
+  s.clock.t += BLOCK_KEPT_MS / 2;
+  await call(async (p) => { await p.pickUpEntity({ name: 'gun-turret', position: { x: 10, y: 0 } }); return { ok: false, left_standing: [{ x: 20, y: 0 }] }; });
+  assert.deepEqual(await spots(), [20]);
+  s.clock.t += BLOCK_KEPT_MS;
+  assert.deepEqual(await spots(), [20], 'the next call set the hour anew');
+  s.clock.t += 1;
+  assert.deepEqual(await spots(), []);
+  await assert.rejects(async () => call(async (p) => { await p.place('gun-turret', { x: 40, y: 0 }); await p.place('gun-turret', { x: 50, y: 0 }); await p.pickUpEntity({ name: 'gun-turret', position: { x: 50, y: 0 } }); throw new Error('broke off'); }), /broke off/);
+  s.clock.t += ALERT_MS + 1;
+  assert.deepEqual(await spots(), [40]);
   s.end();
 });
 

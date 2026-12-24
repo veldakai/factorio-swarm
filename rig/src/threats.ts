@@ -2,8 +2,9 @@
 // map shows at that moment), charted chunks only; assess() groups the nests into bases and says whether pollution is on them.
 // Nests are those in chunks visible now, and under fog those this process saw earlier.
 import type { Bridge } from './bridge.ts';
+import type { Combat } from './combat.ts';
 import { placeKey } from './place.ts';
-import { noteWorms } from './refuge.ts';
+import { noteMobs, noteWorms } from './refuge.ts';
 import type { Danger } from './safe-route.ts';
 import { CHARTED, query, type Box, type Pos } from './senses.ts';
 
@@ -77,6 +78,8 @@ export function seedNests(b: Bridge, nests: ThreatRead['nests']): void {
 export type Known = { dangers(): Promise<Danger[]>; turrets(): Promise<Pos[]>; allows(to: Pos): Promise<string | undefined>;
   /** clear_nest refuses every nest now: it is not advised. */
   noClearing(): Promise<boolean>;
+  /** Told of a look at the screen: a turret noted as loaded that shows empty there, or does not stand there any more, is not among turrets() until somebody loads it after that look. */
+  turretsSeen?(c: Pick<Combat, 'tick' | 'position' | 'half' | 'turrets'>): Promise<void>;
   /** Told at once of nests and worms that just came in sight, for the whole team. tick: of the look. */
   saw?(nests: Nested[], tick: number): Promise<void> };
 const sources = new WeakMap<object, Known>();
@@ -104,12 +107,13 @@ for _, e in ipairs(surf.find_entities_filtered{position = o, radius = A.radius, 
     elseif #nests < A.max then nests[#nests+1] = {x = p.x, y = p.y, worm = e.type == 'turret'} end
   end
 end
-return helpers.table_to_json{tick = game.tick, nests = nests, units = units}`;
+return helpers.table_to_json{tick = game.tick, at = {x = o.x, y = o.y}, nests = nests, units = units}`;
 export type Nested = Pos & { worm: boolean };
 /** Enemies on the map round the player in the land it sees at this moment: nests and worms, and the red dots that move. */
 export type InSight = { tick: number; nests: Nested[]; units: Pos[] };
 /** Tiles round a player in which land is in sight: 2 chunks beyond its own (measured on 2.1.28), over the corner. */
 export const SIGHT_TILES = 136;
+const SIGHT_CHUNKS = 2;
 /** What the map shows of enemies round the player now, never what lies under fog. The nests are remembered by this client. */
 export async function enemiesInSight(b: Bridge, player: string, radius = SIGHT_TILES): Promise<InSight> {
   const r = await query(b, IN_SIGHT, { player, radius, max: MAX_NESTS });
@@ -118,7 +122,9 @@ export async function enemiesInSight(b: Bridge, player: string, radius = SIGHT_T
   let memo = seenNests.get(on);
   if (!memo) seenNests.set(on, (memo = new Map()));
   for (const n of nests) { const k = `${n.x},${n.y}`; if (!memo.has(k)) memo.set(k, n); goneNests.get(on)?.delete(k); }
-  return { tick: r.tick, nests, units: list<Pos>(r.units) };
+  const units = list<Pos>(r.units), chunk = (n: number) => Math.floor(n / 32), at = r.at as Pos | undefined;
+  noteMobs(b, r.tick, units, (p) => !at || (Math.abs(chunk(p.x) - chunk(at.x)) <= SIGHT_CHUNKS && Math.abs(chunk(p.y) - chunk(at.y)) <= SIGHT_CHUNKS));
+  return { tick: r.tick, nests, units };
 }
 
 /** What the map shows of nests and pollution inside `box`. Call it with the map open on that box. told: nests a teammate saw, for the ground under fog. */

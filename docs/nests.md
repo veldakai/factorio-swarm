@@ -2,7 +2,8 @@
 
 What one player can clear a nest with, compared by script on lab servers (Factorio Space Age 2.1.28).
 **A tank with a block of turrets behind it cleared every small nest without a loss. Large nests
-are not solved.** No routine exists yet; the figures are a script's, not an agent's.
+are not solved.** The routine for small ones is `tank_nest` ([routines.md](routines.md#tank_nest)); its runs in a real client
+are [below](#measured-in-a-client), all other figures are a script's.
 
 | | Small nest | Large nest |
 | --- | --- | --- |
@@ -70,7 +71,10 @@ Where it was logged, nearly all damage to the turrets beside a tank came from th
 | Medium and big biters run at 0.23 to 0.24 tiles a tick, a player at 0.15 | nobody on foot gets away; the turrets have to be near before the first shot |
 | A tank has 2000 health and takes 30 % of acid | it can lure the biters into the turrets and come back |
 
-## The routine to write: tank and block
+## The plan of the script: tank and block
+
+`tank_nest` differs from it: it goes only where a side of the nest has room, never stops near the nest (step 5) but turns in a free
+lane, waits between its turrets and not before them (steps 4 and 7), and repairs only with no enemy within 25 tiles.
 
 1. Look at the nest on the map; count spawners and worms. Over the small size: refuse.
 2. Drive to a place 58 tiles from the nearest spawner or worm, and at least 17 outside every worm's reach.
@@ -86,8 +90,8 @@ Where it was logged, nearly all damage to the turrets beside a tank came from th
 
 | Needs | State |
 | --- | --- |
-| Get in and out, steer with the movement keys, change the gun, fuel and load the tank | no primitive in the rig today |
-| Steering that never crosses the block | the script failed at this; plan the way round own turrets |
+| Get in and out, steer, change the gun, fuel and load the tank | `rig/src/tank.ts`, `rig/src/drive.ts` |
+| Steering that never crosses the block | the tank turns on the spot between its turrets, then keeps to one lane out and back (`rig/src/routines/tank-room.ts`) |
 | Decisions | 5 a second in code. At one every 2 s the tank standing still still cleared 3/3 at 0.6, 0/2 at 0.8 |
 | The model | only chooses the nest and starts the routine |
 
@@ -102,6 +106,66 @@ Where it was logged, nearly all damage to the turrets beside a tank came from th
 
 This needs only one new thing, choosing the gun, but one run in six on small nests ended in a death.
 
+## Measured in a client
+
+`tank_nest` with a real client, keyboard and mouse: natural ground with trees and water, evolution 0.65, damage 5, shooting speed 4,
+50 shells, 800 magazines, 20 turrets, 30 packs, heavy armour. Seconds are the whole call, from getting in to the last turret in the bag.
+The player was unhurt in every run of the first table.
+
+The version in the repository, but for its last small fixes; each run on a new server and a client just started unless the row says more:
+
+| Nest | Seed, place | Cleared | Seconds | Shells | Rounds | Turrets lost | Lowest tank health |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 5 spawners, 2 small and 1 medium worm, 37 % water round it | 424242, -779 -153 | yes | 221 | 8 | 523 | 0 | 81 % |
+| The same nest once more, client in use for 3 minutes | 424242, -779 -153 | yes | 242 | 8 | 569 | 0 | 85 % |
+| 5 spawners, 2 small worms; 40 shells and 500 magazines in the trunk | 77001, -444 -79 | yes | 205 | 8 | 351 | 0 | 88 % |
+| 3 spawners, 2 small worms; second call, the first was ended while it placed turrets | 424242, -618 -174 | yes | 72 | 5 | not noted | 0 | 94 % |
+| 5 spawners, 3 small worms; flat ground laid by the test, evolution 0.4, shooting speed 4, damage 4 | new server, 120 tiles east of the start | yes | 327 | 10 | 645 | 0 | 97 % |
+| 5 spawners, 2 medium worms | 77001, -939 -3 | yes | 320 | 7 | 273 | 0, 1 left standing | 97 % |
+| The same nest, 3 spawners left by the test, tank made to stop beside its place | 77001, -939 -3 | in two calls, `drive_to` between them | 179 + 133 | 3 | 179 | 0 | 97 % |
+
+Putting down and loading the 20 turrets took 58 to 69 s of these calls, some 3 s each. `dry_run` says 248 s for the first nest: 8 s for
+the way, 4 s a turret, 160 s for the rest. A nest for which the block has to move takes longer than it says.
+
+In the last row the first call named a place 460 tiles round. `drive_to` stopped 126 tiles short of it, at nests on the way; the second call
+found another place by itself, 215 tiles off. An answer that names `drive_to` is a good next step, no promise that the place is reached.
+
+| Fault of the versions just before it | What was done |
+| --- | --- |
+| Last spawner of the nest at 77001, -939 -3 out of reach: 440 tiles round to another side, past nests nobody had seen, tank lost to some 100 biters | drives at most 250 tiles by itself, and turns back at 10 biters while no turrets stand |
+| 4 of 11 first runs on a new server ended after 40 s with 3 to 10 turrets down, "out of reach" | the client followed the wheel late, the view stayed close and the turrets were off the screen: `wideView` waits and turns again |
+| Nest at the shore, seed 77001, 786 186, where two tanks had been lost | refused: no side has room. Nothing was moved |
+
+Earlier versions, which did not look for room:
+
+| Nest | Earlier version | Cleared | Seconds | Shells | Rounds | Turrets lost | Lowest tank health |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 3 spawners, 1 small worm | C | yes | 172 | 4 | 187 | 0, 1 left standing | 84 % |
+| 5 spawners, 2 medium worms | C | yes | 266 | 8 | 793 | 0 | 87 % |
+| 3 spawners, 1 small and 4 medium worms | D | yes | 294 | 8 | 513 | 0 | 69 % |
+| 3 spawners, 1 small and 4 medium worms | C | yes | 208 | 8 | 317 | 0 | 81 % |
+| 3 spawners, 1 small worm | before C | yes | 140 | 4 | 191 | 1, 1 left standing | 96 % |
+| 3 spawners, 3 small worms | before C | yes | 186 | 6 | 391 | 1 | 88 % |
+| 5 spawners, 2 small worms | before C | yes | 198 | 7 | 499 | 0 | 85 % |
+| 5 spawners, 2 small and 1 medium worm | before C | yes | 275 | 10 | 1267 | 5, 15 left standing | 59 % |
+
+| Failed with an earlier version | What it showed |
+| --- | --- |
+| 3 spawners, 3 small worms: tank down to 28 %, destroyed in the next call, player alive | it stopped to shoot; standing among biters it lost some 160 health a second. It never stands near a nest now |
+| 5 spawners, 2 medium worms: one spawner left after 278 s, and in another run after 430 s | trees and water left no free arc there; the ways past it did not come in reach |
+| 3 spawners, 1 small and 4 medium worms: nothing hit in 176 s | where its way turns back the tank cuts up to 5 tiles off: single places are nearer now |
+
+| Tank about to be lost (400 health, 10 biters round it, 25 tiles from the turrets, flat ground) | Runs | Player |
+| --- | --- | --- |
+| Stays in until it is destroyed (some 6 s), then runs to the block | 5 | alive, 244 to 250 of 250 health; no biter left |
+| Gets out at once and runs | 5 | alive, unhurt; the biters had orders for the tank and stayed there, so this is no fair comparison |
+
+So the routine stays in: it did no harm, the tank still shoots, and it may get back.
+
+Two of four runs of version C and later lost the tank at the shore nest: it ran against the shore on the first pass and was held there
+among spitters. That is why a side needs room now, and why the tank waits between its turrets: standing in the acid of big and medium
+spitters it does not start again on coal ([table](routines.md#fighting-from-a-tank)).
+
 ## How it was measured, and what was simplified
 
 Three seeds a cell. A kit whose script was corrected ran a seed again, and all its finished runs are counted,
@@ -113,7 +177,7 @@ so some cells have more than three; some cells have fewer because time ran out.
 | Research | all red, green, blue and space technologies, damage 5, shooting speed 4, and what the kit needs |
 | Ground | flat and empty: no trees, water, cliffs, other nests or attack waves |
 | Placing by hand | within 10 tiles; one gun turret with 20 magazines in 1.2 s, 0.7 s in the kit with 40; laser turret 1 s |
-| Turrets placed from inside the tank | assumed possible, not tried in a client |
+| Turrets placed from inside the tank | assumed possible; in a client it works, up to 8.3 tiles away |
 | Oil and power | always there for a placed turret; the pipe and the power line were not built |
 | Rocket times | some of the first rocket runs stood still for a minute or more until a fault was mended; their seconds are too long |
 | Repair | 120 health a second after 3 s, no packs counted, by a player who stayed in the tank; turrets beside it too |

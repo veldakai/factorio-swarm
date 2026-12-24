@@ -42,10 +42,10 @@ const drivingWorld = (p: { shown(): Pos[] }, over: Partial<World> = {}): World =
 
 test('juno, 2026-12-24: an order at 545,-9 with a nest near and a group from 120 tiles behind: the drive goes on and ends far from both', async () => {
   const p = pack({ x: 665, y: -9 }, 24);
-  car = new SimCar(drivingWorld(p), { x: 700.5, y: 0.5 }, -Math.PI / 2);
+  let ordered = 0; // they come out of the land it left behind, not from beside its way
+  car = new SimCar(drivingWorld({ shown: () => (ordered ? p.shown() : []) }), { x: 700.5, y: 0.5 }, -Math.PI / 2);
   const h = car.hands(), nests = [nest(560, 85), nest(470, -90)];
   known(h, { dangers: nests });
-  let ordered = 0;
   const speeds: number[] = [];
   car.onTick = () => { if (!ordered && car.x < 545) ordered = car.tick; if (ordered) { p.step(); if (car.tick < ordered + 300) speeds.push(car.v * 60); } };
   const r = await endingSoon(() => ordered > 0, () => driveTo(h, { x: 40.5, y: 120.5 })) as any;
@@ -78,7 +78,7 @@ test('safe means: no known nest within 100 tiles, by the exact tile, unless load
   assert.equal(guarded.seated, false, 'under the turrets it gets out');
 });
 
-test('no safe place comes: it ends after 90 s, in the car, and says so', async () => {
+test('no safe place comes in 90 s on the way: it leaves the way for one, ends there, in the car, and says so', async () => {
   car = new SimCar({ ...open }, { x: 0.5, y: 0.5 }, Math.PI / 2);
   const h = car.hands();
   known(h, { dangers: Array.from({ length: 30 }, (_, i) => nest(i * 60, 70)) });
@@ -87,8 +87,9 @@ test('no safe place comes: it ends after 90 s, in the car, and says so', async (
   const r = await endingSoon(() => ordered > 0, () => driveTo(h, { x: 1400.5, y: 0.5 })) as any;
   const late = (car.tick - ordered) / 60;
   assert.equal(r.ended, true, JSON.stringify(r));
-  assert.match(r.note, /no safe place came in 90 s: enemies or a nest may be near/);
-  assert.ok(late >= LATE_MS / 1000 && late <= LATE_MS / 1000 + 5, String(late));
+  assert.match(r.note, /drove back from the enemies there, to/);
+  for (let i = 0; i < 30; i++) assert.ok(dist(nest(i * 60, 70), car) > SAFE_NEST_TILES, `${car.x},${car.y}`);
+  assert.ok(late >= LATE_MS / 1000 && late <= LATE_MS / 1000 + 30, String(late));
   assert.equal(car.seated, true);
 });
 

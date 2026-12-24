@@ -253,3 +253,34 @@ test('until: it brakes to a stand once it holds; also: a second decision goes ou
   assert.ok(car.sent.some((s) => s.key === 'Space'));
   assert.equal(car.down.size, 0);
 });
+
+/** The tank's brake as measured on 2.1.28: 5.4 tiles/s2 from full speed to a stand, 1.3 of it the friction. */
+const TANK_WORLD: World = { solid: () => false, name: 'tank', rot: 0.0035, brake: 0.00114 };
+test('a tank at full speed stands before somebody it sees 40 tiles ahead, and at the end of its way; standStill waits until it stands', async () => {
+  const car = new SimCar({ ...TANK_WORLD }, { x: 0.5, y: 0.5 }, Math.PI / 2), d = await plan(car, { x: 300.5, y: 0.5 }, TANK);
+  let top = 0;
+  car.onTick = () => { top = Math.max(top, car.v * 60); };
+  car.world.people = () => [{ x: 150.5, y: 0.5 }];
+  const r = await driveWay(car.hands(), d.way, { maxMs: 60_000, pause: car.pause, people: async () => (car.x > 105 ? car.world.people!(car.tick) : []) });
+  assert.ok(top > 14, String(top));
+  assert.deepEqual(r.person, { x: 150.5, y: 0.5 });
+  assert.equal(car.ran.ticks, 0, `touched at ${car.ran.speed} tiles/s`);
+  assert.ok(Math.abs(car.v) < 0.01, String(car.v));
+  const end = new SimCar({ ...TANK_WORLD }, { x: 0.5, y: 0.5 }, Math.PI / 2), way = await plan(end, { x: 200.5, y: 0.5 }, TANK);
+  const e = await driveWay(end.hands(), way.way, { maxMs: 60_000, pause: end.pause });
+  assert.ok(e.ok && Math.abs(end.x - way.way.at(-1)!.x) < 2.5, `${end.x} for ${way.way.at(-1)!.x}`);
+});
+
+test('a way that ends where it begins is driven once round; another way given on the drive is followed with no stop between', async () => {
+  const ring = Array.from({ length: 160 }, (_, i) => ({ x: 25 - 25 * Math.cos(i * Math.PI / 80), y: -25 * Math.sin(i * Math.PI / 80), v: i === 159 ? 0 : 6 }));
+  const car = new SimCar(open, { x: 0, y: 0 }, 0);
+  const r = await driveWay(car.hands(), ring, { maxMs: 60_000, pause: car.pause });
+  assert.ok(r.ok && r.tiles > 130, JSON.stringify(r));
+  const two = new SimCar(open, { x: 0.5, y: 0.5 }, Math.PI / 2), d = await plan(two, { x: 300.5, y: 0.5 });
+  let least = Infinity, given = false;
+  two.onTick = () => { if (two.x > 100 && two.y < 100) least = Math.min(least, two.v * 60); };
+  const turnAt = Array.from({ length: 200 }, (_, i) => ({ x: i < 40 ? 120 + i : 160, y: i < 40 ? 0.5 : i - 39, v: i === 199 ? 0 : 10 }));
+  const s = await driveWay(two.hands(), turnAt.length ? d.way : [], { maxMs: 60_000, pause: two.pause, next: () => { if (given || two.x < 119) return undefined; given = true; return turnAt; } });
+  assert.ok(s.ok && given && Math.abs(two.x - 160) < 2 && Math.abs(two.y - 160) < 3, `${two.x},${two.y} ${s.reason}`);
+  assert.ok(least > 4, String(least));
+});

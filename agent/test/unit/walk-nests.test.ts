@@ -255,3 +255,50 @@ test('a nest a drive has just seen is on the team\'s list at once, also where on
   assert.ok((await knownTo(bridge)!.dangers()).some((n) => n.x === 445 && n.y === -235));
   w.end();
 });
+
+test('turrets seen empty or gone are no loaded turrets any more, here and on the board, until somebody loads them after that look', async () => {
+  const w = world(), look = (tick: number, turrets: { x: number; y: number; loaded?: boolean }[], half: P | undefined = { x: 20, y: 11 }) => w.known.turretsSeen!({ tick, position: { x: 0, y: 0 }, turrets, ...(half ? { half } : {}) });
+  const xs = async () => (await w.known.turrets()).map((t) => t.x).sort((a, b) => a - b), mate = (x: number, ammo: number, tick: number, filled = false) => w.board.turretLooks('teo', [{ x, y: 0, ammo, tick, ...(filled ? { filled } : {}) }]);
+  for (const x of [2, 4, 6, 19, 19.5, 40]) await mate(x, 10, 100);
+  await w.known.turretsSeen!({ tick: 200, position: { x: 0, y: 0 }, turrets: [] }); // the map is open
+  assert.deepEqual(await xs(), [2, 4, 6, 19, 19.5, 40]);
+  await look(200, [{ x: 2, y: 0, loaded: false }, { x: 4, y: 0, loaded: true }, { x: 8, y: 0, loaded: false }]);
+  assert.deepEqual(await xs(), [4, 19.5, 40], '2 is empty, 6 and 19 are gone; at the edge and off the screen nothing is known');
+  const notes = await w.board.losses('teo', (b: LossBook) => b.turrets.map((t) => [t.x, t.ammo, !!t.dead]));
+  assert.deepEqual(notes.filter(([x]) => [2, 6, 8].includes(x as number)), [[2, 0, false], [6, 0, true]], 'the whole team sees it; one nobody had noted is not added');
+  await mate(2, 10, 150);
+  assert.deepEqual(await xs(), [4, 19.5, 40], 'a look from before');
+  await mate(2, 10, 201, true); await mate(6, 10, 201, true);
+  assert.deepEqual(await xs(), [2, 4, 6, 19.5, 40], 'loaded since');
+  await look(200, [{ x: 4, y: 0, loaded: true }]);
+  assert.deepEqual(await xs(), [2, 4, 6, 19.5, 40], 'an older look does not undo it');
+  w.end();
+});
+
+test('a look that lists 24 turrets says nothing of one that is not in it; a turret loaded after the look stays loaded', async () => {
+  const w = world(), xs = async () => (await w.known.turrets()).map((t) => t.x).sort((a, b) => a - b);
+  const listed = (n: number) => Array.from({ length: n }, (_, i) => ({ x: -10 + (i % 12), y: 5 + Math.floor(i / 12), loaded: true })), look = (tick: number, turrets: { x: number; y: number; loaded?: boolean }[]) => w.known.turretsSeen!({ tick, position: { x: 0, y: 0 }, half: { x: 20, y: 11 }, turrets });
+  await w.board.turretLooks('teo', [{ x: 2, y: 0, ammo: 10, tick: 100 }, { x: 4, y: 0, ammo: 10, tick: 300 }]);
+  await look(200, listed(24));
+  assert.deepEqual(await xs(), [2, 4], 'the list is full');
+  await look(200, listed(23));
+  assert.deepEqual(await xs(), [4], 'with 23 listed the one at 2 is gone; the one at 4 was loaded after the look');
+  await look(299, [{ x: 4, y: 0, loaded: false }]);
+  assert.deepEqual(await xs(), [4], 'empty in a look from before it was loaded');
+  await look(300, [{ x: 4, y: 0, loaded: false }]);
+  assert.deepEqual(await xs(), []);
+  w.end();
+});
+
+test('the note on the board is not corrected (it fails): the agent itself still does not take the turret for loaded', async () => {
+  const w = world();
+  await w.board.turretLooks('teo', [{ x: 2, y: 0, ammo: 10, tick: 100 }]);
+  const real = w.board.turretLooks.bind(w.board);
+  w.board.turretLooks = async () => { throw new Error('locked'); };
+  await assert.rejects(w.known.turretsSeen!({ tick: 200, position: { x: 0, y: 0 }, half: { x: 20, y: 11 }, turrets: [{ x: 2, y: 0, loaded: false }] }), /locked/);
+  assert.deepEqual(await w.known.turrets(), []);
+  w.board.turretLooks = real;
+  await w.board.turretLooks('teo', [{ x: 2, y: 0, ammo: 10, tick: 200 }]);
+  assert.deepEqual(await w.known.turrets(), [], 'a note of the same tick');
+  w.end();
+});

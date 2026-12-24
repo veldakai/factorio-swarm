@@ -1,7 +1,8 @@
 // Away from enemies by car, for an agent that sits in one or stands beside one while nobody drives (agent/src/self-defence.ts): in if
-// need be, then towards the nearest loaded turrets of the team, else to open land away from the enemies, until the place is safe
+// need be, then towards the nearest loaded turrets of the team (none it has seen empty since they were loaded), else to open land away from the enemies, until the place is safe
 // (drive-to.ts, away). The player stays in the car. No model call, and nothing is put down first; an empty tank is fuelled from trunk or bag.
 import { Cancelled } from '../cancel.ts';
+import { readCombat } from '../combat.ts';
 import { enter, parkedNear, readVehicle, type Parked } from '../drive.ts';
 import { FARTHEST } from '../drive-path.ts';
 import { placeNow } from '../place.ts';
@@ -75,7 +76,10 @@ export async function driveAway(h: DriveAwayHands, o: DriveToOptions = {}): Prom
     if (!v.fuel && !(await anyFuel(h))) return fail(`the ${v.name} has no fuel`);
     const from = v.position;
     const units = await enemiesInSight(h.bridge, h.name).then((s) => s.units.filter((u) => dist(u, from) <= SCREEN_TILES), (e) => { if (e instanceof Cancelled) throw e; return [] as Pos[]; });
-    const guns = await Promise.resolve(knownTo(h.bridge)?.turrets()).catch(() => undefined) ?? [];
+    // Turrets this screen shows empty or gone are no refuge, for this flight and the next ones, whatever the team's notes say.
+    const known = knownTo(h.bridge);
+    if (known?.turretsSeen) try { await known.turretsSeen(await readCombat(h.bridge, h.name)); } catch (e) { if (e instanceof Cancelled) throw e; o.log?.(`own turrets on the screen: ${(e as Error).message}`); }
+    const guns = await Promise.resolve(known?.turrets()).catch(() => undefined) ?? [];
     const gun = guns.filter((t) => dist(t, from) > TURRET_TILES && dist(t, from) <= FARTHEST).sort((a, b) => dist(a, from) - dist(b, from))[0];
     const mid = { x: units.reduce((n, u) => n + u.x, 0) / (units.length || 1), y: units.reduce((n, u) => n + u.y, 0) / (units.length || 1) };
     const off = units.length ? Math.atan2(from.y - mid.y, from.x - mid.x) : v.heading - Math.PI / 2; // nothing seen: straight ahead

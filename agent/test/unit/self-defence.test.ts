@@ -1,7 +1,7 @@
 // Unit: an agent that is attacked shoots back at once, whatever it is doing, and is told afterwards.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attacker, selfDefence, type DefenceOptions } from '../../src/self-defence.ts';
+import { attacker, CAR_LOOK_MS, DRIVE_AGAIN_MS, selfDefence, TANK_HOME, TANK_LEAST, type DefenceOptions } from '../../src/self-defence.ts';
 import { callTool } from '../../src/loop.ts';
 import type { Combat, Enemy } from '../../../rig/src/combat.ts';
 import type { FightResult } from '../../../rig/src/routines/fight.ts';
@@ -385,6 +385,137 @@ test('seated in a tank: one small biter does not move it; a bite does, and so do
   assert.equal((await run(30)).drives, 0);
   assert.equal((await run(31)).drives > 0, true);
   assert.equal((await run(1, 1990, [biter(3, 1)])).drives, 1);
+});
+
+/** Two looks at a tank in which its health goes from 2000 to 1400, so long apart, with one small biter at this distance. */
+const bitten = async (apart: number, o: { biter?: number; screen?: Combat['turrets']; team?: { x: number; y: number }[]; rounds?: number } = {}) => {
+  let drives = 0, shoots = 0, health = 2000;
+  const { st, d, later } = body({ seated: async () => ({ name: 'tank', health }), driveAway: async () => { drives++; return got; }, sight: async () => ({ tick: 1, units: [] }), turrets: async () => o.team ?? [],
+    tankShoot: async () => { shoots++; return { ok: true, rounds: { cannon: 0, 'machine gun': o.rounds ?? 40 }, health, maxHealth: 2000 }; } });
+  st.c = combat({ enemies: [biter(o.biter ?? 3, 1)], turrets: o.screen ?? [] });
+  await d.defend();
+  later(apart); health = 1400;
+  await d.defend();
+  return { drives, shoots, fights: st.fights, line: d.lines(), alarm: await d.alarm() };
+};
+
+test('seated in a tank: health lost during a long tool is no bite now, up to 3 s between two looks it is', async () => {
+  assert.deepEqual(await bitten(120_000, { biter: 25 }), { drives: 0, shoots: 0, fights: 0, line: undefined, alarm: false });
+  assert.equal((await bitten(CAR_LOOK_MS + 1)).drives, 0);
+  assert.equal((await bitten(CAR_LOOK_MS)).drives, 1);
+});
+
+test('a bitten tank within 20 tiles of loaded own turrets stays and shoots, on the screen or known to the team; farther off or beside empty ones it leaves', async () => {
+  const at = (x: number, loaded = true) => [{ x, y: 0, loaded }] as Combat['turrets'];
+  for (const o of [{ screen: at(4) }, { screen: at(TANK_HOME) }, { team: [{ x: 0, y: TANK_HOME }] }]) {
+    const r = await bitten(1000, o);
+    assert.deepEqual([r.drives, r.shoots, r.fights, r.alarm], [0, 1, 0, false], JSON.stringify([o, r]));
+    assert.match(r.line!, /^Your tank was bitten at 0, 0 beside your loaded turrets: it stayed there and shot back, 40 rounds \(done for you\); tank health 1400 of 2000\. Stay between the turrets until nothing is near\.$/);
+  }
+  for (const o of [{ screen: at(TANK_HOME + 0.1) }, { screen: at(4, false) }]) assert.deepEqual([(await bitten(1000, o)).drives, (await bitten(1000, o)).shoots], [1, 0], JSON.stringify(o));
+  const silent = await bitten(1000, { screen: at(4), rounds: 0 });
+  assert.equal(silent.drives, 0);
+  assert.match(silent.line!, /it stayed there and did not shoot/);
+});
+
+/** A tank that was looked at once, unhurt; what it, the screen and the notes say is changed from there. look: one look, so long after the last. */
+const inTank = async (o: { turrets?: Combat['turrets']; team?: { x: number; y: number }[]; shoot?: (over: (s: { health: number; maxHealth: number }) => boolean) => Promise<number> } = {}) => {
+  const w = { health: 2000, body: 250, turrets: o.turrets ?? [], enemies: [biter(3, 1)], far: [] as { x: number; y: number }[], drives: 0, shoots: 0 };
+  const { d, later } = body({ read: async () => combat({ health: w.body, enemies: w.enemies, turrets: w.turrets, half: { x: 20, y: 11 } }), seated: async () => ({ name: 'tank', health: w.health, maxHealth: 2000 }),
+    driveAway: async () => { w.drives++; return got; }, sight: async () => ({ tick: 1, units: w.far }), turrets: async () => o.team ?? [],
+    tankShoot: async (_s, over) => { w.shoots++; const n = await (o.shoot?.(over) ?? 40); return { ok: true, rounds: { cannon: 0, 'machine gun': n }, health: w.health, maxHealth: 2000 }; } });
+  const look = async (ms = 1000) => { later(ms); await d.defend(); return [w.drives, w.shoots]; };
+  await look();
+  return { w, d, look };
+};
+const gun = (x: number, y = 0, loaded = true) => ({ x, y, loaded });
+
+test('a bitten tank: of turrets on the screen only their ammunition counts, a note only for a place off the screen', async () => {
+  const run = async (turrets: Combat['turrets'], team: { x: number; y: number }[]) => { const t = await inTank({ turrets, team }); t.w.health = 1400; return t.look(); };
+  assert.deepEqual(await run([gun(4, 0, false)], [{ x: 4, y: 0 }]), [1, 0], 'dry on the screen, noted as loaded');
+  assert.deepEqual(await run([gun(4, 0, false)], [{ x: 0, y: 15 }]), [1, 0], 'dry on the screen, another noted off it');
+  assert.deepEqual(await run([], [{ x: 4, y: 0 }]), [1, 0], 'gone from the screen, still noted');
+  assert.deepEqual(await run([], [{ x: 0, y: 11 }]), [1, 0], 'gone at the edge of the screen');
+  assert.deepEqual(await run([], [{ x: 0, y: 11.1 }]), [0, 1], 'noted just off the screen');
+  assert.deepEqual(await run([gun(4, 0, false), gun(-4)], []), [0, 1], 'one of them is loaded');
+});
+
+test('a bitten tank stays at 40 percent of its health and drives away just under it, also from what is off the screen', async () => {
+  const run = async (health: number, far = false) => {
+    const t = await inTank({ turrets: [gun(4)], team: [{ x: 4, y: 0 }] });
+    t.w.health = health;
+    if (far) { t.w.enemies = []; t.w.far = [{ x: 0, y: 14 }]; }
+    return t.look();
+  };
+  assert.deepEqual(await run(2000 * TANK_LEAST), [0, 1]);
+  assert.deepEqual(await run(2000 * TANK_LEAST - 1), [1, 0]);
+  assert.deepEqual(await run(2000 * TANK_LEAST - 1, true), [1, 0]);
+});
+
+test('the turrets run dry, or the health falls under 40 percent, during a bout: it ends, and the next look drives, bitten again or not', async () => {
+  for (const how of ['dry', 'dry, seen only with the wide screen', 'health'] as const) for (const rounds of [0, 40]) {
+    const wide = how === 'dry, seen only with the wide screen';
+    const t = await inTank({ turrets: wide ? [] : [gun(4)], team: wide ? [{ x: 0, y: 15 }] : [], shoot: async (over) => {
+      assert.equal(over({ health: 2000 * TANK_LEAST, maxHealth: 2000 }), false);
+      if (how === 'health') t.w.health = 2000 * TANK_LEAST - 1; else t.w.turrets = [gun(wide ? 0 : 4, wide ? 15 : 0, false)];
+      const from = Date.now();
+      while (!over({ health: t.w.health, maxHealth: 2000 })) { assert.ok(Date.now() - from < 3000, `${how}: the bout goes on`); await rest(10); }
+      if (wide) t.w.turrets = []; // the zoom is back
+      return rounds;
+    } });
+    t.w.health = 1400;
+    assert.deepEqual(await t.look(), [0, 1], how);
+    assert.match(t.d.lines()!, how === 'health' ? /Under 40 percent of its health it does not stay\.$/ : /No turret there has ammunition any more: do not stay there\.$/);
+    assert.deepEqual(await t.look(600), [1, 1], `${how}, ${rounds} rounds`);
+  }
+});
+
+test('a tank: health the body lost during a long tool is no bite now, up to 3 s between two looks it is', async () => {
+  const run = async (apart: number) => { const t = await inTank({ turrets: [gun(4)] }); t.w.body = 200; return t.look(apart); };
+  assert.deepEqual(await run(CAR_LOOK_MS + 1), [0, 0]);
+  assert.deepEqual(await run(CAR_LOOK_MS), [0, 1]);
+});
+
+test('the gun of the tank does not fire: the bout says so and the next look drives away, bitten again or not', async () => {
+  for (const rounds of [0, 40]) {
+    let drives = 0, shoots = 0, health = 2000;
+    const { d, later } = body({ read: async () => combat({ enemies: [biter(3, 1)], turrets: [gun(4)] }), seated: async () => ({ name: 'tank', health, maxHealth: 2000 }), driveAway: async () => { drives++; return got; }, sight: async () => ({ tick: 1, units: [] }),
+      tankShoot: async () => { shoots++; return { ok: false, mute: true, reason: 'the machine gun does not fire', rounds: { 'machine gun': rounds }, health, maxHealth: 2000 }; } });
+    await d.defend(); later(1000); health = 1400; await d.defend();
+    assert.deepEqual([drives, shoots], [0, 1]);
+    assert.match(d.lines()!, rounds ? /shot back, 40 rounds .*Its gun does not fire any more \(the machine gun does not fire\): it does not stay\.$/ : /did not shoot \(the machine gun does not fire\).*Its gun does not fire: it does not stay\.$/);
+    later(600); await d.defend();
+    assert.deepEqual([drives, shoots], [1, 1], String(rounds));
+  }
+});
+
+test('turrets that run dry during a bout are told once with the look that showed it', async () => {
+  const told: Combat['turrets'][] = [];
+  let turrets = [gun(4)], health = 2000;
+  const { d, later } = body({ read: async () => combat({ enemies: [biter(3, 1)], turrets, half: { x: 20, y: 11 } }), seated: async () => ({ name: 'tank', health, maxHealth: 2000 }), driveAway: async () => got, sight: async () => ({ tick: 1, units: [] }), turretsSeen: async (c) => { told.push(c.turrets); throw new Error('the board is busy'); },
+    tankShoot: async (_s, over) => { turrets = [gun(4, 0, false)]; while (!over({ health, maxHealth: 2000 })) await rest(10); return { ok: true, rounds: { 'machine gun': 5 }, health, maxHealth: 2000 }; } });
+  await d.defend(); later(1000); health = 1400; await d.defend();
+  assert.deepEqual(told, [[gun(4, 0, false)]]);
+});
+
+test('a bout without a shot is not begun again for 10 s, one with shots at the next bite', async () => {
+  for (const rounds of [0, 40]) {
+    const t = await inTank({ turrets: [gun(4)], shoot: async () => rounds });
+    const bite = (ms: number) => { t.w.health -= 50; return t.look(ms); };
+    assert.deepEqual(await bite(1000), [0, 1]);
+    assert.deepEqual(await bite(1000), [0, rounds ? 2 : 1]);
+    for (let ms = 3000; ms <= DRIVE_AGAIN_MS - 1000; ms += 2000) await bite(2000);
+    if (!rounds) { assert.deepEqual([t.w.drives, t.w.shoots], [0, 1]); await bite(1000); assert.deepEqual([t.w.drives, t.w.shoots], [0, 2]); }
+  }
+});
+
+test('health lost during a bout is no new bite after it; what is lost from then on is', async () => {
+  const t = await inTank({ turrets: [gun(4)], shoot: async () => { t.w.health = 1300; return 40; } });
+  t.w.health = 1400;
+  assert.deepEqual(await t.look(), [0, 1]);
+  assert.deepEqual(await t.look(), [0, 1]);
+  t.w.health = 1290;
+  assert.deepEqual(await t.look(), [0, 2]);
 });
 
 test('at work beside the own vehicle: more than 5 that come, or a big one, end the tool and it gets in and off, whatever its magazines; 5 are fought there', async () => {

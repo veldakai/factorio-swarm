@@ -9,7 +9,8 @@ import { BLOCK, type ReadBlock } from './wayfind.ts';
 /** What the way has to suit. least: tiles between the middle of a cell it drives over and of a blocked one, the first that has a way. */
 export type Body = { least: number[]; /** Full speed on open ground (tiles/s). */ top: number; /** Turning used in a curve (rad/s). */ turn: number; /** Slowing down counted on (tiles/s2). */ brake: number };
 export const CAR: Body = { least: [2, 1.4], top: 26, turn: 2, brake: 16 };
-export const TANK: Body = { least: [2.2, 2], top: 17, turn: 0.8, brake: 14 };
+/** The tank brakes with 5.4 (measured on 2.1.28, coal): from full speed it needs 27 tiles and over 3 s. */
+export const TANK: Body = { least: [2.2, 2], top: 17, turn: 0.8, brake: 5 };
 
 /** v: the speed to have here (tiles/s). unknown: on land that is not charted, as far as was looked. dark: it was not when the way was made; stays when the land shows. */
 export type Way = Pos & { v: number; unknown?: boolean; dark?: boolean };
@@ -302,7 +303,7 @@ function pull(path: Pos[], room: (p: Pos) => number, dark: (p: Pos) => boolean):
 }
 
 /** The line in steps of about 1 tile with its corners rounded where there is room. */
-function smooth(corners: Pos[], room: (p: Pos) => number): Pos[] {
+export function smooth(corners: Pos[], room: (p: Pos) => number): Pos[] {
   const line = [corners[0]!, ...corners.slice(1).flatMap((b, i) => {
     const a = corners[i]!, n = Math.max(1, Math.round(dist(a, b)));
     return Array.from({ length: n }, (_, t) => ({ x: a.x + ((b.x - a.x) * (t + 1)) / n, y: a.y + ((b.y - a.y) * (t + 1)) / n }));

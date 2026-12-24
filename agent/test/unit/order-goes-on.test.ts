@@ -380,6 +380,8 @@ test('a gather, craft or build that failed counts by what it got all the same', 
   assert.deepEqual([failed('setup_power', { placed: [{ name: 'boiler' }] }), failed('setup_power', { placed: [], standing: [{ name: 'boiler' }] }), failed('lay_belt', { placed: 4 })], [true, false, true]);
   assert.deepEqual([failed('place', { reason: 'placed facing north, turning it to east failed: x', entity: { name: 'inserter' } }), failed('place', { reason: 'occupied by an existing inserter', entity: { name: 'inserter' } })], [true, false]);
   assert.equal(failed('build_plan', { placed: { pipe: 2 } }, { dry_run: true }), false);
+  assert.deepEqual([failed('tank_nest', { shells_used: 3 }), failed('tank_nest', { shells_used: 0 }), failed('tank_nest', { shells_used: 3 }, { dry_run: true })], [true, false, false]);
+  assert.deepEqual([gotSomethingDone(did(['tank_nest', { dry_run: false }, { ok: true, shells_used: 9 }])), gotSomethingDone(did(['tank_nest', { dry_run: true }, { ok: true, dry_run: true }]))], [true, false]);
   assert.equal(madeAChange(did(['gather', {}, { ok: false, reason: 'timeout', gathered: 12 }])), false, 'free play counts as before');
 });
 

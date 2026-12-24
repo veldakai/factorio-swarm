@@ -50,6 +50,7 @@ import { parkedNear, peopleNear, readTrunk, readVehicle } from './drive.ts';
 import { readGround } from './drive-path.ts';
 import { carUsers, readFuel } from './routines/drive-to.ts';
 import { readSpeeds } from './routines/drive-away.ts';
+import { aheadOf, readSight, readTank } from './tank.ts';
 
 export const CALL_MS = 10_000;
 const READ_MS = 30_000;
@@ -138,6 +139,9 @@ export const READS: SenseRead[] = [
     if (!(r.foot > 0 && r.speeds['medium-biter']! > 0)) throw new Error(`readSpeeds gave ${JSON.stringify(r)}`);
     return r;
   }),
+  read('tank.ts', 'readTank', async (s) => (await readTank(s.b, s.player, s.pos)) ?? 'on foot', () => 'sitting in a car or tank only'),
+  read('tank.ts', 'aheadOf', (s) => aheadOf(s.b, s.player, 20), () => 'sitting in a car or tank only'),
+  read('tank.ts', 'readSight', async (s) => (await readSight(s.b, s.player, { x: s.pos.x + 20, y: s.pos.y })) ?? 'on foot', () => 'sitting in a car or tank only'),
   read('drive-path.ts', 'readGround', (s) => readGround(s.b, s.player)(Math.floor(s.pos.x / BLOCK), Math.floor(s.pos.y / BLOCK))),
   read('player.ts', 'Player.view', (s) => Player.prototype.view.call(hands(s))),
   read('player.ts', 'AIM', (s) => lua(s, AIM)),
@@ -257,6 +261,11 @@ export const EXCEPTIONS: Record<string, string> = {
   'routines/armour-grid.ts:gridHandsOf': 'sends input; its reads are GRID, SLOTS and MAIN_SIZE',
   'routines/assembler-row.ts:buildAssemblers': 'builds; its read is RECIPE',
   'routines/drive-to.ts:enemyNear': 'its read is ENEMY_CLOSE',
+  'routines/tank-nest.ts:movesOf': 'the hands of tank_nest; its read is ENEMY_CLOSE',
+  'routines/tank-nest.ts:sweep': 'drives and shoots; its read is ENEMY_CLOSE',
+  'tank.ts:loadTank': 'its reads are SLOTS and MAIN_SIZE',
+  'tank.ts:ride': 'its read is ENEMY_CLOSE',
+  'tank.ts:repairTank': 'its read is ENEMY_CLOSE',
   'routines/belt-route.ts:lookGround': 'moves the map; its read is GROUND',
   'routines/mine.ts:buildMine': 'builds; its reads are MINE_LOOK and MINE_DRILLS',
   'routines/belt-route.ts:layRoute': 'builds; its read is JOINED',

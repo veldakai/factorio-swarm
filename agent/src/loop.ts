@@ -371,7 +371,7 @@ export function toolLimitMs(o: Pick<RunTaskOptions, 'tools'>, call: Pick<ToolUse
 }
 
 /** Tools that fight: the run's meanwhile is called during them (nothing else reads the screen then). */
-const FIGHTS = new Set(['fight', 'clear_nest']);
+const FIGHTS = new Set(['fight', 'clear_nest', 'tank_nest']);
 /** An attack does not end these: the fight itself, one short line, and a claim that moves nothing. */
 const NOT_INTERRUPTED = new Set(['fight', 'clear_nest', 'chat', FINISH_TOOL]);
 /** Tools that end by themselves within seconds: a call to a place far away waits for that, at most FAR_WAIT_MS. */
@@ -379,7 +379,7 @@ const SHORT = new Set(['place', 'take_from', 'insert_into', 'craft', 'rotate', '
 export const FAR_WAIT_MS = 10_000;
 /** Tools that place things: a change of orders does not cut them, it asks them to end at their next safe point (rig/src/cancel.ts endWanted). */
 const PLACES = new Set(['place', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'upgrade', 'setup_power', 'fix_power', 'rotate', 'pick_up_entity', 'base_layout',
-  'drive_to']); // it ends where it is safe
+  'drive_to', 'tank_nest']); // they end where it is safe
 
 /** Tools whose same call goes on where it was cut and does nothing twice. The model is told so and makes it itself: code never repeats a call, which may ask to be confirmed. */
 const GOES_ON = new Set(['walk_to', 'look_at', 'look_around', 'look_inventory', 'look_by_hand', 'look_production', 'look_map', 'glance', 'open_entity', 'wait_until', 'rebuild_losses', 'build_ghosts', 'build_plan', 'repair_area']);

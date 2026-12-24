@@ -1,11 +1,12 @@
 // What every walk of an agent keeps clear of, wherever it is called from: the nests its team and its own looks know, and the places where
 // one of the team was killed (losses-nests.ts holds both, safe-route.ts the distances, player.ts walks). A walk past a nest is made only
 // when an order names the place or the agent calls again. What was refused is kept in this process: after a restart it is said once more.
+import type { Combat } from '../../rig/src/combat.ts';
 import { noteWorms } from '../../rig/src/refuge.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { tick, type Pos } from '../../rig/src/senses.ts';
 import { useKnown } from '../../rig/src/threats.ts';
-import type { LossBook } from './board.ts';
+import type { LossBook, TurretFact } from './board.ts';
 import { COVER_TILES, knownNests, label, nestNear, nestTeam, noClearing, TeamNests, type Nest } from './losses-nests.ts';
 
 /** The same place within this time and this near is asked for again. */
@@ -25,15 +26,39 @@ export async function allowed(memory: Memory, to: Pos): Promise<string | undefin
   return team && (await team.board.losses(team.agent, (b) => !!b.ordered?.(team.agent, to))) ? 'an order names the place' : undefined;
 }
 
-const loaded = (b: LossBook): Pos[] => b.turrets.filter((t) => !t.dead && t.ammo > 0).map(({ x, y }) => ({ x, y }));
-/** The team's loaded gun turrets, by the board. */
-export const turrets = async (memory: Memory): Promise<Pos[]> => { const team = nestTeam(memory); return team ? team.board.losses(team.agent, loaded) : []; };
+/** Turrets this agent saw empty or gone, by surface and place, and the game tick of that look. Of this process: the note on the board is corrected too, which a restart leaves. */
+const spent = new WeakMap<object, Map<string, number>>();
+const spentKey = (surface: string | undefined, t: Pos) => `${surface ?? ''} ${t.x},${t.y}`;
+/** Notes of loaded turrets; one from before this agent saw the turret empty or gone does not count. */
+const loadedNotes = (memory: Memory, surface: string | undefined) => (b: LossBook) => b.turrets.filter((t) => !t.dead && t.ammo > 0 && t.tick > (spent.get(memory)?.get(spentKey(surface, t)) ?? -Infinity)).map(({ x, y, tick }) => ({ x, y, tick }));
+/** The team's loaded gun turrets, by the board and what this agent has seen since. */
+export const turrets = async (memory: Memory): Promise<Pos[]> => { const team = nestTeam(memory); return team ? (await team.board.losses(team.agent, loadedNotes(memory, team.board.surface))).map(({ x, y }) => ({ x, y })) : []; };
+
+const LISTED = 24; // turrets a look lists at the most (combat.ts): a full list says nothing of one that is not in it
+const EDGE = 1; // tiles from the edge of the screen: nearer to it a missing one says nothing
+/** Turrets noted as loaded that this look shows empty, or not at all where they stood: no refuge from now on, here and on the board. */
+export async function turretsSeen(memory: Memory, c: Pick<Combat, 'tick' | 'position' | 'half' | 'turrets'>): Promise<void> {
+  const team = nestTeam(memory), half = c.half;
+  if (!team || !half) return; // the map is open: nothing round the body is on the screen
+  const surface = team.board.surface, facts: TurretFact[] = [];
+  for (const t of await team.board.losses(team.agent, loadedNotes(memory, surface))) {
+    if (t.tick > c.tick) continue; // loaded after the look
+    const there = c.turrets.find((q) => dist(q, t) < 0.5), shows = Math.abs(t.x - c.position.x) <= half.x - EDGE && Math.abs(t.y - c.position.y) <= half.y - EDGE;
+    if (there ? there.loaded !== false : !shows || c.turrets.length >= LISTED) continue;
+    let mine = spent.get(memory);
+    if (!mine) spent.set(memory, (mine = new Map()));
+    mine.set(spentKey(surface, t), c.tick);
+    facts.push({ x: t.x, y: t.y, ammo: 0, tick: c.tick, ...(there ? {} : { dead: true }) });
+  }
+  if (facts.length) await team.board.turretLooks?.(team.agent, facts);
+}
 
 /** From here on the walks of this client know what the agent and its team know. */
 export function useWalkNests(bridge: object, memory: Memory): void {
   useKnown(bridge, {
     dangers: async () => { const team = nestTeam(memory); return [...knownNests(memory), ...(team ? new TeamNests(team.board.dir, team.board.surface).deaths() : [])]; },
     turrets: () => turrets(memory),
+    turretsSeen: (c) => turretsSeen(memory, c),
     allows: (to) => allowed(memory, to),
     noClearing: async () => noClearing(memory, await tick(bridge as Parameters<typeof tick>[0]).catch(() => Infinity)),
     saw: async (nests, at) => { const team = nestTeam(memory); if (team) await team.board.losses(team.agent, () => new TeamNests(team.board.dir, team.board.surface).saw(nests, at)); },

@@ -546,15 +546,30 @@ function followsOrders(reg: ToolRegistry, board: Board, agent: string): ToolRegi
 
 /** Machines of which the base needs one or few at this stage: two agents that each make one have wasted a minute. */
 const FEW = new Set(['lab', 'offshore-pump', 'boiler', 'steam-engine', 'electric-mining-drill', 'assembling-machine-1', 'assembling-machine-2']);
+/** So long the turrets of a block that tank_nest left for its next call count as put down for an assault. */
+export const BLOCK_KEPT_MS = 60 * 60_000;
 /** How far back a starting run hears what teammates made. */
 const NEWS_MS = 3 * 60_000;
+
+type Spot = { x: number; y: number };
+/** These turrets still stand where an assault put them: none of them is a loss for the next hour, unless it is picked up before. add: also those the board does not know any more. */
+async function keepBlock(board: Board, agent: string, standing: Spot[], add: boolean): Promise<void> {
+  if (!standing.length) return;
+  await board.losses(agent, (book) => {
+    for (const q of standing) {
+      const until = book.now + BLOCK_KEPT_MS, known = book.assault.filter((t) => Math.hypot(t.x - q.x, t.y - q.y) < 0.5);
+      for (const t of known) t.until = until;
+      if (!known.length && add) book.assault.push({ x: q.x, y: q.y, until });
+    }
+  });
+}
 
 /** The same tools, but a craft or a placement of such a machine is noted on the board, so teammates hear of it before their next step and not only at their next task. */
 function tellsMachines(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {
   const out = new ToolRegistry();
   for (const spec of reg.specs()) {
     const tool = reg.get(spec.name)!;
-    if (tool.name === 'clear_nest') {
+    if (tool.name === 'clear_nest' || tool.name === 'tank_nest') {
       // the turrets it puts down are written on the board as they go: one may fall before the call ends
       out.add({ ...tool, async run(h, i, ...rest) {
         const spots: { x: number; y: number }[] = [];
@@ -563,8 +578,13 @@ function tellsMachines(reg: ToolRegistry, board: Board, agent: string): ToolRegi
           spots.push(at);
           await board.assaultTurret(agent, at).catch(() => undefined);
         }, async (e) => { if (e.name === 'gun-turret') await board.assaultPickedUp(agent, e.position).catch(() => undefined); });
-        try { return await (tool.run as (...a: unknown[]) => Promise<ToolResult>)(watched, i, ...rest); }
-        finally { await board.assaultOver(agent, spots).catch(() => undefined); }
+        let r: ToolResult | undefined;
+        try { return r = await (tool.run as (...a: unknown[]) => Promise<ToolResult>)(watched, i, ...rest); }
+        finally {
+          await board.assaultOver(agent, spots).catch(() => undefined);
+          // The block of tank_nest stands on for the next call; a call that broke off without an answer left what it had not picked up.
+          if (tool.name === 'tank_nest') await keepBlock(board, agent, r ? (r.left_standing as Spot[] | undefined) ?? [] : spots, !!r).catch(() => undefined);
+        }
       } });
       continue;
     }

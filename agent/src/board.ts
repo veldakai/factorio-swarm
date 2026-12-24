@@ -2302,7 +2302,7 @@ export class Board {
     }));
   }
 
-  /** A turret an assault put down (clear_nest): it is no loss when it falls. */
+  /** A turret an assault put down (clear_nest, tank_nest): it is no loss when it falls. */
   async assaultTurret(agent: string, p: { x: number; y: number }): Promise<void> {
     await this.withLock((s) => {
       this.touch(s, agent);
