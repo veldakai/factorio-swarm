@@ -1,7 +1,7 @@
 // Unit: one look at an attacked place on the map: what counts as an enemy there, a weak turret, and ground out of sight; the map is closed again.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lookAtAttack, NEAR_TILES, WEAK_BELOW, weakTurrets, type AttackLookHands } from '../../src/attack-look.ts';
+import { LISTED_TURRETS, lookAtAttack, NEAR_TILES, WEAK_BELOW, weakTurrets, type AttackLookHands } from '../../src/attack-look.ts';
 import type { Combat } from '../../src/combat.ts';
 
 const PLACE = { x: 100, y: 50 };
@@ -44,6 +44,12 @@ test('enemies that move within NEAR_TILES count, nests do not; larger ones are w
   assert.equal(seen.enemies, 3);
   const big = (await lookAtAttack(hands({ enemies: [biters(3, PLACE.x, 'big-biter')] }).h, PLACE))!;
   assert.ok(big.worth > big.enemies);
+});
+
+test('the look tells every turret the map listed, also one far from the place, and whether the list was full', async () => {
+  const many = Array.from({ length: LISTED_TURRETS }, (_, i) => ({ x: PLACE.x + NEAR_TILES + 1 + i, y: PLACE.y, loaded: true, health: 1 }));
+  const all = (await lookAtAttack(hands({ turrets: many }).h, PLACE))!, less = (await lookAtAttack(hands({ turrets: many.slice(1) }).h, PLACE))!;
+  assert.deepEqual([all.loaded.length, all.listed!.length, all.full, less.listed!.length, less.full], [0, LISTED_TURRETS, true, LISTED_TURRETS - 1, undefined]);
 });
 
 test('a turret is weak below WEAK_BELOW of its health or with the icon of an empty one, and is no loaded one then', async () => {

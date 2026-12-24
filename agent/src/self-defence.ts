@@ -6,7 +6,7 @@ import type { Combat, Enemy } from '../../rig/src/combat.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { rest, stoppable, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
 import { acidAt, cover, reaching, wayOut, wormText, type Worm } from '../../rig/src/danger.ts';
-import { capacity, fallBackText, isWorm, noteSeen, noteWorms, weigh } from '../../rig/src/refuge.ts';
+import { capacity, fallBackText, isWorm, noteSeen, noteWorms, spot, weigh } from '../../rig/src/refuge.ts';
 import type { Screen } from '../../rig/src/routines/clear-nest.ts';
 import type { DriveAwayResult } from '../../rig/src/routines/drive-away.ts';
 import { CHASE_NEAR, CHASE_TICKS, chasing, LATE_MS } from '../../rig/src/routines/drive-to.ts';
@@ -85,7 +85,7 @@ export type DefenceOptions = {
   /** Fills the gun in hand from the bag (Player.loadGun): for an attack found with an empty gun. */
   loadGun?: (item?: string) => Promise<unknown>;
   /** The team's loaded gun turrets: where to go from a crowd, also after a restart, when this process has seen none. */
-  turrets?: () => Promise<Pos[]>;
+  turrets?: () => Promise<(Pos & { /** ms since somebody saw it loaded */ age?: number })[]>;
   /** One look with the screen zoomed out (fight.ts farLook), for damage from something off the screen. */
   farLook?: () => Promise<Combat>;
   now?: () => number;
@@ -183,8 +183,10 @@ export function selfDefence(o: DefenceOptions): Defence {
   /** A group too strong, ahead on the walk and not at the body yet. */
   let ahead: Enemy | undefined, aheadAt = -Infinity;
   const learnTurrets = async (c: Combat) => {
-    const known = await Promise.race([o.turrets?.().catch(() => []) ?? [], rest(TURRETS_WAIT_MS).then((): Pos[] => [])]);
-    if (known.length) noteSeen(o.owner?.() ?? own, { tick: c.tick, turrets: known.map((t) => ({ ...t, loaded: true })), friends: [] });
+    const known: (Pos & { age?: number })[] = await Promise.race([o.turrets?.().catch(() => []) ?? [], rest(TURRETS_WAIT_MS).then((): Pos[] => [])]);
+    if (!known.length) return;
+    const m = noteSeen(o.owner?.() ?? own, { tick: c.tick, turrets: [], friends: [] }).turrets;
+    for (const t of known) { const tick = c.tick - Math.round((t.age ?? 0) * 0.06); if ((m.get(spot(t))?.tick ?? -Infinity) < tick) m.set(spot(t), { x: t.x, y: t.y, tick }); } // seen then, not now
   };
   let lostAt = -Infinity, lossAt = -Infinity, lookedAt = -Infinity, fruitless = 0, steps = 0;
   /** Hurt a moment ago, nothing on the screen, and no far look for a while. */

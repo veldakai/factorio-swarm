@@ -1,4 +1,5 @@
 // Unit: an agent that is attacked shoots back at once, whatever it is doing, and is told afterwards.
+import { noteSeen } from '../../../rig/src/refuge.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { attacker, CAR_LOOK_MS, DRIVE_AGAIN_MS, selfDefence, TANK_HOME, TANK_LEAST, type DefenceOptions } from '../../src/self-defence.ts';
@@ -198,6 +199,15 @@ test('a step that fails is not claimed', async () => {
   const said = d.lines()!;
   assert.match(said, /a step away from there failed/);
   assert.doesNotMatch(said, /you stepped/);
+});
+
+test('turrets the team saw loaded ten minutes ago are remembered from then, not from now; a later look of the own screen stays', async () => {
+  const owner = {}, tick = 1_000_000;
+  noteSeen(owner, { tick: tick - 100, turrets: [{ x: 9, y: 0, loaded: true }], friends: [] });
+  const { st, d } = body({ owner: () => owner, turrets: async () => [{ x: -30, y: 0, age: 600_000 }, { x: 9, y: 0, age: 600_000 }] });
+  st.c = combat({ tick, enemies: [{ ...biter(5), count: 60, near: 60 }] });
+  await d.alarm(); await d.defend();
+  assert.deepEqual([...noteSeen(owner, { tick, turrets: [], friends: [] }).turrets.values()].map((t) => [t.x, t.tick]), [[9, tick - 100], [-30, tick - 36_000]]);
 });
 
 test('an unseen source that goes on: the second time the body leaves towards its nearest own turrets', async () => {

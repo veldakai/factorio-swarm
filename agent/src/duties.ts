@@ -179,6 +179,7 @@ export function dutyChain(o: ChainOptions): Upkeep {
         halted ||= t.order;
         cut ||= t.order;
         went = t.went ?? '';
+        if (t.left) said.push({ line: t.left, ran: false, ok: true, reminder: true } as UpkeepReport);
         return t.value;
       };
       try {

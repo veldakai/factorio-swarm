@@ -11,6 +11,7 @@ import type { Combat } from '../../rig/src/combat.ts';
 import { offWay } from '../../rig/src/refuge.ts';
 import { ARMOUR } from '../../rig/src/routines/clear-nest.ts';
 import type { Pos } from '../../rig/src/senses.ts';
+import { STANDS_MS } from './board.ts';
 import { GROUP } from './safe-side.ts';
 import type { Tracer } from './trace.ts';
 import { beyondLine, beyondOnWay } from './turret-line.ts';
@@ -34,6 +35,9 @@ export const REST_MS = 2 * 60_000, AGAIN_TILES = 40;
 const MAX_REST_DOUBLINGS = 2;
 /** The board is read at most this often. */
 const BOARD_MS = 2000;
+/** A trip over open land ends at most this far from a gun turret that was seen loaded lately (board.ts STANDS_MS), whatever is carried; farther places are the model's, told once in FAR_SAY_MS. */
+export const BEYOND_TILES = 60, FAR_SAY_MS = 3600_000;
+const FAR_OFF = /: no coded trip goes there, /;
 /** A trip that may not go is told once per kind and place in this time. */
 const TOLD_MS = 60_000;
 const LIMIT_MS = 60 * 60_000;
@@ -57,7 +61,7 @@ type Seen = Pos & { at: number };
 /** What makes open land unsafe. what: in words. */
 export type Past = Seen & { what: string };
 /** anyway: work under way that no attack holds back; pressed: why there was such work; delivers: magazines in the bag that are for others. */
-type Trip = { kind: string; anyway?: boolean; pressed?: string; delivers: number; from: number; start?: Pos; targets: Pos[]; walking?: Pos; orders?: Set<string>; stopped?: string; /** Where it was going when an attack turned it back. */ turned?: Pos; order: boolean; barred?: string; over: boolean };
+type Trip = { kind: string; anyway?: boolean; pressed?: string; delivers: number; from: number; start?: Pos; targets: Pos[]; walking?: Pos; orders?: Set<string>; stopped?: string; /** Where it was going when an attack turned it back. */ turned?: Pos; order: boolean; barred?: string; /** a place no coded trip goes to, and why */ far?: Pos & { why: string }; over: boolean };
 export type TripOptions = {
   agent: string; tracer: Tracer; hands: StopHands; now?: () => number;
   /** The own combat read. */
@@ -66,6 +70,8 @@ export type TripOptions = {
   attacks?: () => Promise<Seen[]>;
   /** The team's loaded gun turrets. */
   turrets?: () => Promise<Pos[]>;
+  /** Those of them seen loaded in the last STANDS_MS. Without it no trip is held back by BEYOND_TILES. */
+  fresh?: () => Promise<Pos[]>;
   nests?: () => Pos[];
   /** Attacks and deaths of the last PAST_MS the team noted. */
   past?: () => Promise<Past[]>;
@@ -75,7 +81,7 @@ export type TripOptions = {
   held?: () => boolean;
 };
 /** order: a new order ended it. went: where it walked and how it ended, in words. */
-export type TripEnd<T> = { value?: T; order: boolean; went?: string };
+export type TripEnd<T> = { value?: T; order: boolean; went?: string; /** A place left to the model, in words: once in FAR_SAY_MS. */ left?: string };
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const at = (p: Pos) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
@@ -87,7 +93,9 @@ export class Trips {
   private readonly here = new AsyncLocalStorage<Trip>();
   private seen: Seen[] = [];
   private past = new Map<string, Past>(); // by square and kind, the last PAST_MS
-  private board: { at: number; attacks: Seen[]; turrets: Pos[] } = { at: -Infinity, attacks: [], turrets: [] };
+  private board: { at: number; attacks: Seen[]; turrets: Pos[]; fresh?: Pos[] } = { at: -Infinity, attacks: [], turrets: [] };
+  /** Places left to the model that it was told of. */
+  private left: Seen[] = [];
   /** The board's answer to what makes open land unsafe. */
   private pastBoard: { at: number; past: Past[] } = { at: -Infinity, past: [] };
   /** Targets a kind of trip was turned back from by attacks, since it last arrived there: how often, and until when it rests. */
@@ -110,12 +118,12 @@ export class Trips {
     this.seen = [...by.values()].slice(-200);
   }
   /** Another surface: what was seen lies elsewhere. */
-  moved(): void { this.seen = []; this.past.clear(); this.board = { at: -Infinity, attacks: [], turrets: [] }; this.pastBoard = { at: -Infinity, past: [] }; this.turns = []; }
+  moved(): void { this.seen = []; this.past.clear(); this.board = { at: -Infinity, attacks: [], turrets: [] }; this.pastBoard = { at: -Infinity, past: [] }; this.turns = []; this.left = []; }
 
   private async team(): Promise<{ attacks: Seen[]; turrets: Pos[] }> {
     if (this.now() - this.board.at >= BOARD_MS) {
-      const [attacks, turrets] = await Promise.all([this.o.attacks?.().catch(() => undefined), this.o.turrets?.().catch(() => undefined)]);
-      this.board = { at: this.now(), attacks: attacks ?? this.board.attacks, turrets: turrets ?? this.board.turrets }; // a busy board: what was known serves
+      const [attacks, turrets, fresh] = await Promise.all([this.o.attacks, this.o.turrets, this.o.fresh].map((f) => f?.().catch(() => undefined))) as [Seen[]?, Pos[]?, Pos[]?];
+      this.board = { at: this.now(), attacks: attacks ?? this.board.attacks, turrets: turrets ?? this.board.turrets, ...(this.o.fresh ? { fresh: fresh ?? this.board.fresh ?? [] } : {}) }; // a busy board: what was known serves
     }
     return this.board;
   }
@@ -160,7 +168,11 @@ export class Trips {
     const out = beyondOnWay(me, to, turrets);
     if (out === undefined) return undefined;
     const from = beyondLine(me, turrets)!, end = beyondLine(to, turrets)!, home = from > BESIDE && end <= BESIDE;
-    if (out <= Math.max(BESIDE, from) + (home ? HOME_RISE : 0) || !(this.o.nests?.() ?? []).some((n) => offWay(me, to, n) <= NEST_TILES)) return undefined;
+    if (out <= Math.max(BESIDE, from) + (home ? HOME_RISE : 0)) return undefined;
+    // the ground beyond the noted turrets: only as far as turrets that surely stand
+    const fresh = this.board.fresh, off = fresh && end > BESIDE ? Math.min(Infinity, ...fresh.map((t) => dist(t, to))) : 0;
+    if (off > BEYOND_TILES) return `not walked to ${at(to)}: no coded trip goes there, ${Number.isFinite(off) ? `it lies ${Math.round(off)} tiles from the nearest gun turret seen loaded in the last ${STANDS_MS / 60_000} minutes (${BEYOND_TILES} at most)` : `no gun turret was seen loaded in the last ${STANDS_MS / 60_000} minutes`}`;
+    if (!(this.o.nests?.() ?? []).some((n) => offWay(me, to, n) <= NEST_TILES)) return undefined;
     const lacks = this.lacks(c, me, to, this.here.getStore()?.delivers ?? 0, await this.allPast());
     return lacks ? `not walked to ${at(to)}: ${end > BESIDE ? `it lies ${Math.round(end)} tiles beyond the outermost loaded turrets` : `the way there leads ${Math.round(out)} tiles beyond the loaded turrets`}; missing for that: ${lacks}` : undefined;
   }
@@ -179,10 +191,23 @@ export class Trips {
     return left > 0 && !this.o.held?.() ? `not walked to ${at(to)}: an attack turned the last such trip back, the next one goes in ${Math.ceil(left / 1000)} s` : this.barred(to);
   }
 
+  private refused(t: Trip, to: Pos, why: string): void {
+    t.barred = why;
+    if (FAR_OFF.test(why)) t.far ??= { x: to.x, y: to.y, why };
+  }
+  /** One line for the model on a place left to it; each place once in FAR_SAY_MS. */
+  private leftLine(far: Pos & { why: string }): string | undefined {
+    const now = this.now();
+    this.left = this.left.filter((p) => now - p.at < FAR_SAY_MS);
+    if (this.left.some((p) => dist(p, far) <= AGAIN_TILES)) return undefined;
+    this.left.push({ x: far.x, y: far.y, at: now });
+    return `Left to you, ${far.why.replace(/^not walked to ([^:]*): no coded trip goes there, /, 'the place $1: no coded trip goes there, ')}. Go yourself if something there needs it.`;
+  }
+
   /** Asked by work before it takes a job: a walk there has to wait. Outside a trip nothing has to. */
   async waits(to: Pos): Promise<boolean> {
     const t = this.here.getStore(), no = t && !t.anyway ? await this.heldBack(t, to) : undefined;
-    if (no) t!.barred = no;
+    if (no) this.refused(t!, to, no);
     return !!no;
   }
   /** Runs work of a trip that no attack holds back or ends. why: for the record. */
@@ -215,7 +240,7 @@ export class Trips {
       t.walking = to;
       try {
         const no = t.anyway ? undefined : await this.heldBack(t, to);
-        if (no) { t.barred = no; return { ok: false, reason: no }; }
+        if (no) { this.refused(t, to, no); return { ok: false, reason: no }; }
         await this.start(t, to);
         const r = await plain.call(h, to, ...rest);
         if ((r as { ok?: boolean } | undefined)?.ok) { this.arrived(t.kind, to); t.turned = undefined; }
@@ -267,6 +292,7 @@ export class Trips {
     }
     if (c.error !== undefined && !(own && c.error instanceof Cancelled)) throw c.error;
     const went = t.targets.length ? `walked to ${t.targets.slice(0, 4).map(at).join('; ')}${t.targets.length > 4 ? ` and ${t.targets.length - 4} more` : ''} (${ended})` : t.barred;
-    return { ...(c.value === undefined ? {} : { value: c.value }), order: t.order, ...(went ? { went } : {}) };
+    const left = t.far && !alone ? this.leftLine(t.far) : undefined;
+    return { ...(c.value === undefined ? {} : { value: c.value }), order: t.order, ...(went ? { went } : {}), ...(left ? { left } : {}) };
   }
 }

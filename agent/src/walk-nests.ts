@@ -2,11 +2,12 @@
 // one of the team was killed (losses-nests.ts holds both, safe-route.ts the distances, player.ts walks). A walk past a nest is made only
 // when an order names the place or the agent calls again. What was refused is kept in this process: after a restart it is said once more.
 import type { Combat } from '../../rig/src/combat.ts';
-import { noteWorms } from '../../rig/src/refuge.ts';
+import { noteWorms, spot } from '../../rig/src/refuge.ts';
 import type { Memory } from '../../rig/src/memory.ts';
+import { HOME } from '../../rig/src/place.ts';
 import { tick, type Pos } from '../../rig/src/senses.ts';
 import { useKnown } from '../../rig/src/threats.ts';
-import type { LossBook, TurretFact } from './board.ts';
+import { lastSeen, standsLoaded, type LossBook, type TurretFact } from './board.ts';
 import { COVER_TILES, knownNests, label, nestNear, nestTeam, noClearing, TeamNests, type Nest } from './losses-nests.ts';
 
 /** The same place within this time and this near is asked for again. */
@@ -33,6 +34,22 @@ const spentKey = (surface: string | undefined, t: Pos) => `${surface ?? ''} ${t.
 const loadedNotes = (memory: Memory, surface: string | undefined) => (b: LossBook) => b.turrets.filter((t) => !t.dead && t.ammo > 0 && t.tick > (spent.get(memory)?.get(spentKey(surface, t)) ?? -Infinity)).map(({ x, y, tick }) => ({ x, y, tick }));
 /** The team's loaded gun turrets, by the board and what this agent has seen since. */
 export const turrets = async (memory: Memory): Promise<Pos[]> => { const team = nestTeam(memory); return team ? (await team.board.losses(team.agent, loadedNotes(memory, team.board.surface))).map(({ x, y }) => ({ x, y })) : []; };
+/** Those of them that somebody saw loaded in the last STANDS_MS (board.ts): the only ones a trip or a fight falls back to. */
+export const freshTurrets = async (memory: Memory): Promise<(Pos & { /** ms since then */ age: number })[]> => {
+  const team = nestTeam(memory), surface = team?.board.surface;
+  if (!team) return [];
+  return team.board.losses(team.agent, (b) => {
+    const loaded = new Set(loadedNotes(memory, surface)(b).map(spot));
+    return b.turrets.filter((t) => loaded.has(spot(t)) && standsLoaded(t, b.now)).map((t) => ({ x: t.x, y: t.y, age: b.now - lastSeen(t) }));
+  });
+};
+
+/** Those of them that somebody saw in the last OUTLINE_MS: the line a coded trip starts from. Older notes may be of turrets that fell unseen. */
+export const OUTLINE_MS = 3 * 3600_000;
+export const outlineTurrets = async (memory: Memory): Promise<Pos[]> => {
+  const team = nestTeam(memory), surface = team?.board.surface;
+  return team ? team.board.losses(team.agent, (b) => { const loaded = new Set(loadedNotes(memory, surface)(b).map(spot)); return b.turrets.filter((t) => loaded.has(spot(t)) && b.now - lastSeen(t) <= OUTLINE_MS).map(({ x, y }) => ({ x, y })); }) : [];
+};
 
 const LISTED = 24; // turrets a look lists at the most (combat.ts): a full list says nothing of one that is not in it
 const EDGE = 1; // tiles from the edge of the screen: nearer to it a missing one says nothing
@@ -51,6 +68,19 @@ export async function turretsSeen(memory: Memory, c: Pick<Combat, 'tick' | 'posi
     facts.push({ x: t.x, y: t.y, ammo: 0, tick: c.tick, ...(there ? {} : { dead: true }) });
   }
   if (facts.length) await team.board.turretLooks?.(team.agent, facts);
+}
+
+/** The screens on the way keep the notes true: at most one look in this time is told. */
+export const SHOWN_EVERY_MS = 10_000;
+const shownAt = new WeakMap<object, number>();
+/** What any look at the screen says of the noted turrets: gone or empty as above, and those it shows loaded were seen now. */
+export async function turretsShown(memory: Memory, c: Pick<Combat, 'tick' | 'surface' | 'position' | 'half' | 'turrets'>, now = Date.now()): Promise<void> {
+  const team = nestTeam(memory);
+  if (!team || !c.half || (c.surface !== undefined && c.surface !== (team.board.surface ?? HOME)) || now - (shownAt.get(memory) ?? -Infinity) < SHOWN_EVERY_MS) return;
+  shownAt.set(memory, now);
+  await turretsSeen(memory, c);
+  const loaded = c.turrets.filter((t) => t.loaded);
+  if (loaded.length) await team.board.turretLooks?.(team.agent, loaded.map(({ x, y }) => ({ x, y, ammo: 0, tick: c.tick, shown: true })));
 }
 
 /** From here on the walks of this client know what the agent and its team know. */

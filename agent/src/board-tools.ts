@@ -483,7 +483,7 @@ function notesTurrets(reg: ToolRegistry, board: Board, agent: string): ToolRegis
       // a look taken after the filling says what is in it; a stale one is from before
       if (sent.get(key) === sig || (f.stale && facts.has(at({ x, y })))) continue;
       const kind = f.value.ammo?.[0]?.name;
-      facts.set(at({ x, y }), { x, y, ammo, tick: f.tick, ...(kind ? { kind } : {}) });
+      facts.set(at({ x, y }), { x, y, ammo, tick: f.tick, ...(f.wall ? { at: f.wall } : {}), ...(kind ? { kind } : {}) });
       seen.push([key, sig]);
     }
     if (!facts.size) return;

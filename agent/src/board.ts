@@ -57,12 +57,16 @@ const REMOVING_ACTS = ['pick_up_entity', 'mine'];
 export type FuelFact = { key: string; name: string; x: number; y: number; fuel: number; status: string; tick: number };
 type FuelNote = FuelFact & { by: string };
 /** One gun turret as last looked at: magazines in it, the game tick of the look and when the board got it (ms). */
-export type TurretFact = { x: number; y: number; ammo: number; tick: number; /** ammo is what was just put in, not what a look showed */ filled?: boolean; /** The magazine in it; absent when not known. */ kind?: string };
-export type TurretNote = TurretFact & { at: number; /** destroyed: kept so that an older look cannot bring it back; no turret to anyone who asks */ dead?: boolean; /** an empty or destroyed one had magazines in an earlier note */ loaded?: boolean };
+export type TurretFact = { x: number; y: number; ammo: number; tick: number; /** ammo is what was just put in, not what a look showed */ filled?: boolean; /** The magazine in it; absent when not known. */ kind?: string; /** When the look was, when that is not now: a look kept in a memory file tells nothing new. */ at?: number; /** A look at the screen or the map that showed it standing and loaded, not with how much. */ shown?: boolean; /** no turret stands there any more */ dead?: boolean };
+export type TurretNote = Omit<TurretFact, 'at' | 'shown'> & { at: number; /** Last shown standing and loaded after that. */ seen?: number; /** destroyed: kept so that an older look cannot bring it back; no turret to anyone who asks */ dead?: boolean; /** an empty or destroyed one had magazines in an earlier note */ loaded?: boolean };
 /** What the ammunition duty (turret-ammo.ts) chooses by. hot: where a turret was lost or an attack seen lately, and when; urgent: something calls this agent; fights: attacks and losses that do not; ordered: this agent has an open order; loader: a teammate has the job of loading turrets. */
 export type TurretWork = { turrets: TurretNote[]; hot: (Pos & { times: number[] })[]; fights: Pos[]; urgent: boolean; ordered: boolean; loader: boolean };
 /** A wide base has several hundred: a place whose notes were dropped looks like one with no turrets. */
 export const MAX_TURRET_NOTES = 600;
+/** A noted turret counts as one to fall back to, or to go on from, this long after it was seen loaded (looked into, filled, on a screen or the map). */
+export const STANDS_MS = 15 * 60_000;
+export const lastSeen = (t: { at?: number; seen?: number }): number => Math.max(t.at ?? 0, t.seen ?? 0);
+export const standsLoaded = (t: { ammo?: number; dead?: boolean; at?: number; seen?: number }, now: number): boolean => !t.dead && (t.ammo ?? 0) > 0 && now - lastSeen(t) <= STANDS_MS;
 export const MAX_FUEL_FACTS = 200;
 /** An attack alerts stand for is one place for this far around it, and one agent answers it (the answer is kept ATTACK_TTL_MS). */
 export const ATTACK_TILES = 40;
@@ -320,7 +324,7 @@ const dropWork = (works: Record<string, number> | undefined, at: Pos) => { for (
 type Damage = Pos & { from: number; last: number; held?: boolean };
 /** n: how often damage began after a pause of HELD_PAUSE_MS; times: the last MAX_RAID_TIMES of them. */
 type RaidPlace = Pos & { n: number; times?: number[] };
-type State = Surfaces & { sentBack?: SentBack[]; /** Where damage was lately: since when without a long pause, the last, and whether a turret block held there since. */ damage?: Damage[]; /** The order (plan id) each agent's running task is for. */ orderNow?: Record<string, string>; /** "name@x,y" of working things any agent reported: when last (ms, board clock). */ works?: Record<string, number>; where?: Record<string, Standing & { at: number; fightingAt?: number; /** where that was */ fought?: Pos; fightFrom?: number; /** last time it said that it lives */ aliveAt?: number; /** where it mostly is: a slow mean of its notes, some minutes long */ usual?: Pos; /** when it came back from its last death */ backAt?: number }>; /** Who looks after which area: set by the owner, computed for the agents of roster. */ zones?: { /** The owner switched them on; without it none of the rest counts. */ on?: boolean; set?: Zone[]; auto?: Zone[]; roster?: string; at?: number; checked?: number; /** The agents are others than roster, since when. */ other?: { roster: string; since: number } }; /** How often places were attacked. */ raids?: RaidPlace[]; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** With zones: the agents that load the turrets of their own. */ zoneTurretJobs?: string[]; /** Places already said to be written off; bare: nothing there works. */ writtenOff?: (Pos & { bare?: boolean })[]; /** When a place was last said to be written off (ms, board clock). */ said?: (Pos & { at: number })[]; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number }>; /** The last look at a pole's window and the open power alarm (upkeep.ts). */ power?: Record<string, PowerNet> };
+type State = Surfaces & { /** Where gun turrets were destroyed or seen gone, and the game tick of it. */ fallen?: (Pos & { tick: number })[]; sentBack?: SentBack[]; /** Where damage was lately: since when without a long pause, the last, and whether a turret block held there since. */ damage?: Damage[]; /** The order (plan id) each agent's running task is for. */ orderNow?: Record<string, string>; /** "name@x,y" of working things any agent reported: when last (ms, board clock). */ works?: Record<string, number>; where?: Record<string, Standing & { at: number; fightingAt?: number; /** where that was */ fought?: Pos; fightFrom?: number; /** last time it said that it lives */ aliveAt?: number; /** where it mostly is: a slow mean of its notes, some minutes long */ usual?: Pos; /** when it came back from its last death */ backAt?: number }>; /** Who looks after which area: set by the owner, computed for the agents of roster. */ zones?: { /** The owner switched them on; without it none of the rest counts. */ on?: boolean; set?: Zone[]; auto?: Zone[]; roster?: string; at?: number; checked?: number; /** The agents are others than roster, since when. */ other?: { roster: string; since: number } }; /** How often places were attacked. */ raids?: RaidPlace[]; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** With zones: the agents that load the turrets of their own. */ zoneTurretJobs?: string[]; /** Places already said to be written off; bare: nothing there works. */ writtenOff?: (Pos & { bare?: boolean })[]; /** When a place was last said to be written off (ms, board clock). */ said?: (Pos & { at: number })[]; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number }>; /** The last look at a pole's window and the open power alarm (upkeep.ts). */ power?: Record<string, PowerNet> };
 export type StockBook = { list: Stock[]; hot: { x: number; y: number; at: number }[] };
 const MAX_ASSAULT = 300;
 /** until: the call that put it down has ended; kept that long for the alert of a turret lost in it. */
@@ -1085,6 +1089,7 @@ export class Board {
       const x = Math.round(place.x), y = Math.round(place.y), key = `${place.type} ${place.name} ${x},${y} ${place.tick}`;
       const twice = written.get(key);
       if (twice) { found.push(twice); continue; }
+      if (place.type === 'entity_destroyed' && place.name === 'gun-turret') this.fell(s, place, place.tick ?? 0); // also when nobody can answer
       let a = s.attacks.find((b) => near(b, place) <= ATTACK_TILES);
       if (!a) {
         if (!armed) { found.push(undefined); continue; }
@@ -1145,13 +1150,17 @@ export class Board {
     return d;
   }
 
+  /** No turret stands there since this tick: noted or not, an older look that an agent still holds in its memory file does not bring it back. */
+  private fell(s: State, p: Pos, tick: number) {
+    s.fallen = [...(s.fallen ?? []).filter((f) => near(f, p) >= 0.5 || f.tick > tick), { x: p.x, y: p.y, tick }].slice(-MAX_TURRET_NOTES);
+  }
+
   /** The note of a destroyed turret no longer counts. A look after the destruction (a rebuilt one) is left. Returns what was noted of it; undefined: nothing. */
   private turretGone(s: State, at: AttackPlace, now: number): 'loaded' | 'bare' | undefined {
     const tick = at.tick ?? 0;
     let noted: 'loaded' | 'bare' | undefined;
     for (const [i, t] of (s.turrets ?? []).entries()) {
-      if (near(t, at) >= 1) continue;
-      if (!t.dead && t.tick > tick) continue;
+      if (near(t, at) >= 1) continue;      if (!t.dead && t.tick > tick) continue;
       const had = !!t.loaded || t.ammo > 0;
       noted = had || noted === 'loaded' ? 'loaded' : 'bare';
       if (t.tick <= tick) s.turrets![i] = { x: t.x, y: t.y, ammo: 0, tick, at: now, dead: true, ...(had ? { loaded: had } : {}) };
@@ -1828,13 +1837,15 @@ export class Board {
       const all = s.turrets ?? [];
       for (const f of facts) {
         const i = all.findIndex((o) => Math.hypot(o.x - f.x, o.y - f.y) < 0.5);
-        const was = i < 0 ? undefined : all[i]!, { filled, ...fact } = f;
+        const was = i < 0 ? undefined : all[i]!, { filled, at: looked, shown, ...fact } = f, at = Math.min(this.now(), looked ?? Infinity);
+        if (shown) { if (was && !was.dead && f.tick >= was.tick) was.seen = Math.max(was.seen ?? 0, at); continue; }
         // put in on top of what was lately seen there; with no such look only what went in is known
         if (filled && was && this.now() - was.at <= SEEN_MS) fact.ammo += was.ammo;
         if (filled && was?.kind) fact.kind ??= was.kind; // nothing came out: the kind is the same
-        if (!was) all.push({ ...fact, at: this.now() });
+        if (f.dead) this.fell(s, f, f.tick);
+        if (!was) { if (f.dead || !s.fallen?.some((p) => near(p, f) < 0.5 && p.tick >= f.tick)) all.push({ ...fact, at }); }
         // run dry is not the same as never loaded
-        else if (f.tick > was.tick || (filled && f.tick === was.tick && !was.dead)) all[i] = { ...fact, at: this.now(), ...(!fact.ammo && !was.dead && (was.ammo > 0 || was.loaded) ? { loaded: true } : {}) };
+        else if (f.tick > was.tick || (filled && f.tick === was.tick && !was.dead)) all[i] = { ...fact, at, ...(!fact.ammo && !was.dead && (was.ammo > 0 || was.loaded) ? { loaded: true } : {}) };
       }
       s.turrets = all.slice(-MAX_TURRET_NOTES);
       return s.turrets.filter((t) => !t.dead && (this.zoneOf(s, t) ?? agent) === agent);

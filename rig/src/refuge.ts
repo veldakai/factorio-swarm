@@ -17,7 +17,7 @@ const GROUP_TILES = 8;
 const TURRET_COVERS = 18;
 /** Stand this far behind the group, seen from the enemy: still well inside the turrets' 18 tiles. */
 const BEHIND = 8;
-const TURRET_TICKS = 30 * 60 * 60, FRIEND_TICKS = 60 * 60;
+const TURRET_TICKS = 15 * 60 * 60, FRIEND_TICKS = 60 * 60;
 /** A negative age is a memory of another game. */
 const fresh = (age: number, most: number) => age >= 0 && age <= most;
 

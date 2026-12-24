@@ -470,7 +470,7 @@ export class Team {
     return m.keys('at').flatMap((k) => {
       const f = m.recall<{ name?: string; position?: Pos; ammo?: { name: string; count: number }[] }>('at', k, ZERO);
       if (f?.value.name !== 'gun-turret' || !f.value.position) return [];
-      return [{ x: f.value.position.x, y: f.value.position.y, ammo: (f.value.ammo ?? []).reduce((s, i) => s + i.count, 0), tick: f.tick, ...(f.value.ammo?.[0]?.name ? { kind: f.value.ammo[0].name } : {}) }];
+      return [{ x: f.value.position.x, y: f.value.position.y, ammo: (f.value.ammo ?? []).reduce((s, i) => s + i.count, 0), tick: f.tick, ...(f.wall ? { at: f.wall } : {}), ...(f.value.ammo?.[0]?.name ? { kind: f.value.ammo[0].name } : {}) }];
     });
   }
 

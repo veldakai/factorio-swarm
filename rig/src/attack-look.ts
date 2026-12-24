@@ -11,7 +11,9 @@ export const NEAR_TILES = 40;
 /** A turret under this share of its health may fall next. */
 export const WEAK_BELOW = 0.5;
 
-export type AttackLook = { enemies: number; /** in small biters */ worth: number; /** own turrets with ammunition, at WEAK_BELOW or more */ loaded: Pos[]; /** own turrets below it, or with the icon of an empty one */ weak: Pos[] };
+export type AttackLook = { enemies: number; /** in small biters */ worth: number; /** own turrets with ammunition, at WEAK_BELOW or more */ loaded: Pos[]; /** own turrets below it, or with the icon of an empty one */ weak: Pos[]; /** every own turret the map listed, also farther from the place */ listed?: Pos[]; /** the list was full: one that is not in it may stand all the same */ full?: boolean };
+/** So many turrets a look lists at the most (combat.ts). */
+export const LISTED_TURRETS = 24;
 export type AttackLookHands = { looks: Pick<Looks, 'map' | 'combat'>; closeMap(): Promise<unknown> };
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -30,7 +32,7 @@ export async function lookAtAttack(h: AttackLookHands, place: Pos): Promise<Atta
     const { worth, count } = weigh({ position: place, enemies: here }, place);
     if (!c.sight && !count) return undefined; // fog: nothing is known
     const weak = weakTurrets(c), at = c.turrets.filter((t) => dist(t, place) <= NEAR_TILES);
-    return { enemies: count, worth, loaded: at.filter((t) => t.loaded && !weak.some((w) => dist(w, t) < 1)).map((t) => ({ x: t.x, y: t.y })), weak: weak.filter((t) => dist(t, place) <= NEAR_TILES) };
+    return { enemies: count, worth, loaded: at.filter((t) => t.loaded && !weak.some((w) => dist(w, t) < 1)).map((t) => ({ x: t.x, y: t.y })), weak: weak.filter((t) => dist(t, place) <= NEAR_TILES), ...(c.turrets.length ? { listed: c.turrets.map(({ x, y }) => ({ x, y })) } : {}), ...(c.turrets.length >= LISTED_TURRETS ? { full: true } : {}) };
   } finally {
     await h.closeMap();
   }

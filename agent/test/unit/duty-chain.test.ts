@@ -416,6 +416,13 @@ test('a run in a team under an order: inside one long task each duty is asked, a
   for (const d of ['gear', 'repair', 'belts']) assert.equal(errors.filter((l) => l.startsWith(`${d}: `)).length, 2, errors.join('\n')); // twelve minutes: twice, not at each of the turns
 });
 
+test('a run: a noted turret that a screen shows loaded counts as seen then', async () => {
+  const shown: object[] = [];
+  await teamRun({ steps: 3, board: (b) => { const real = b.turretLooks.bind(b); b.turretLooks = (agent, facts) => { shown.push(...facts.filter((f) => f.shown)); return real(agent, facts); }; },
+    conn: { combat: async () => ({ tick: 5000, surface: 'nauvis', half: { x: 20, y: 11 }, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'pistol', ammo: PLAIN, magazines: 80, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, enemies: [], turrets: [{ x: 2, y: 0, loaded: true }], alerts: [] }) } });
+  assert.deepEqual(shown[0], { x: 2, y: 0, ammo: 0, tick: 5000, shown: true });
+});
+
 test('a run away from Nauvis: no belts and no turrets of the base at home among the duties', async () => {
   const { line, errors } = await teamRun({ steps: 24, conn: { place: async () => ({ surface: 'vulcanus' }) } });
   assert.match(line, /gear \d+ of [1-9].*repair \d+ of [1-9]/);

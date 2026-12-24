@@ -65,7 +65,7 @@ import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, t
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
 import { TeamNests, useNests } from './losses-nests.ts';
-import { nestsFor, turrets as teamTurrets, turretsSeen, useWalkNests } from './walk-nests.ts';
+import { freshTurrets, nestsFor, outlineTurrets, turrets as teamTurrets, turretsSeen, turretsShown, useWalkNests } from './walk-nests.ts';
 import { PAST_MS, Trips } from './trips.ts';
 import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
 import { researchGlance } from '../../rig/src/research.ts';
@@ -248,7 +248,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // Every coded walk is recorded, keeps away from attacks and ends for a new order (trips.ts). The hands and orders are made below.
   const trips = new Trips({ agent: a.agent, tracer, held: () => duty.held(), orders: async () => (await orders?.()) ?? [], nests: () => nestsFor(powerHands(hands) as unknown as Parameters<typeof nestsFor>[0]), ...(read ? { read } : {}),
     hands: { get stopSignal() { return (hands as StopHands).stopSignal; }, releaseAll: () => (hands as StopHands).releaseAll?.() ?? Promise.resolve(), neutral: (ms) => (hands as StopHands).neutral?.(ms) ?? Promise.resolve({ ok: true, open: [] }) },
-    ...(d.board ? { attacks: () => d.board!.stocks(a.agent, (b) => b.hot.map((h) => ({ ...h }))) } : {}), ...(conn.memory ? { turrets: () => teamTurrets(conn.memory!) } : {}),
+    ...(d.board ? { attacks: () => d.board!.stocks(a.agent, (b) => b.hot.map((h) => ({ ...h }))) } : {}), ...(conn.memory ? { turrets: () => outlineTurrets(conn.memory!), fresh: () => freshTurrets(conn.memory!) } : {}),
     ...(d.board ? { past: async () => [...(await d.board!.turretWork(a.agent, PAST_MS)).hot.flatMap((p) => p.times.map((at) => ({ x: p.x, y: p.y, at, what: 'an attack' }))), ...new TeamNests(d.board!.dir, d.board!.surface).deaths().map((p) => ({ x: p.x, y: p.y, at: p.at, what: 'a death' }))] } : {}) });
   trips.guardRun(conn);
   moves.push(() => trips.moved());
@@ -263,7 +263,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     ...(read ? { arms: jobArms } : {}), waits: jobWaits,
     failed: (kind, error) => { tracer.startSpan('losses_failed', { attributes: { 'swarm.agent': a.agent, 'swarm.losses_kind': kind, 'swarm.losses_error': error } }).end(); } }) : undefined);
   let losses = makeLosses();
-  const combat = read ? async () => { if (team) void losses?.scan(); const c = await read(); if (team) note(c, false); noteAttackSide(conn.memory, c); trips.note(c); return c; } : read;
+  const combat = read ? async () => { if (team) void losses?.scan(); const c = await read(); if (team) note(c, false); noteAttackSide(conn.memory, c); trips.note(c); if (team && conn.memory) void turretsShown(conn.memory, c).catch(() => undefined); return c; } : read;
   // During a fight (the tool or self-defence) nothing else reads the screen: say where this agent is and that it fights.
   const duringFight = read && team ? () => {
     if (Date.now() - fightReadAt < NOTE_POSITION_MS) return;
@@ -280,7 +280,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       finally { clearInterval(beat); }
     },
     stepAway: (to) => coded(() => flightStep(hands)(to)),
-    turrets: () => teamTurrets(conn.memory!), turretsSeen: (c) => turretsSeen(conn.memory!, c),
+    turrets: () => freshTurrets(conn.memory!), turretsSeen: (c) => turretsSeen(conn.memory!, c),
     seated: async () => (await readVehicle(powerHands(hands).bridge, powerHands(hands).name)) ?? false,
     driveAway: () => coded(() => driveOff(hands)), tankShoot: (_signal, over) => coded(() => tankShoots(hands, TANK_SHOOT_MS, over)), carBeside: () => ownCarBeside(hands), sight: () => enemiesInSight(powerHands(hands).bridge, powerHands(hands).name),
     loadGun: (item) => coded(async () => { const h = powerHands(hands) as unknown as FightHands; await h.closeMap(); await h.closeGui(); return h.loadGun?.(item); }),
@@ -545,7 +545,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       if (where.home && team_ && nests && stock && arming) turns.push({ name: 'turret ammunition', run: turretAmmoDuty({
         agent: a.agent, failed: duty.failed('turret ammunition'), hands: ammoHandsOf(powerHands(hands) as unknown as Player), memory, tick, stocks: stock, fetch: arming.fetch, board: team_, nests: () => nests.list(), kept: () => keptChests(team_.dir),
         medium: async () => mediumSeen(powerHands(hands).bridge, team_.surface) || Object.keys(nests.kinds(await tick())).some(isMedium),
-        ingredients: () => loadGameData().recipes[PIERCING]?.ingredients ?? [], interrupt: newsWaits, stop: hands as StopHands, flight: () => duty.hold(), crossing: () => trips.crossing(), delivers: (n) => trips.delivers(n),
+        ingredients: () => loadGameData().recipes[PIERCING]?.ingredients ?? [], interrupt: newsWaits, stop: hands as StopHands, flight: () => duty.hold(), look: (place) => lookAtAttack(hands as unknown as AttackLookHands, place), crossing: () => trips.crossing(), delivers: (n) => trips.delivers(n),
         waits: (why) => tracer.startSpan('turret_ammo_wait', { attributes: { 'swarm.agent': a.agent, 'swarm.ammo_reason': why } }).end(),
         log: (r, detail) => tracer.startSpan('turret_ammo', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries({ ...r, ...detail }).map(([k, v]) => [`swarm.ammo_${k}`, v])) } }).end(),
       }) });
