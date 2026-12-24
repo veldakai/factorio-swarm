@@ -38,8 +38,8 @@ const methodsOf = (o: object) => {
 const ent = { name: 'stone-furnace', position: { x: 1, y: 1 } };
 const ARGS: any[][] = [[ent, 'coal', 1]]; // one argument list (an entity, an item, a count): methods ignore what they do not use
 
-/** JSON replacer that drops wall-clock fields (looks.clock returns Date.now(); two calls a millisecond apart must still compare equal). */
-const noWall = (k: string, v: unknown) => (k === 'wall' ? undefined : v);
+/** JSON replacer that drops wall-clock fields (looks.clock returns Date.now(); two calls a millisecond apart must still compare equal) and zeroes measured milliseconds. */
+const noWall = (k: string, v: unknown) => (k === 'wall' ? undefined : k.endsWith('_ms') && typeof v === 'number' ? 0 : v);
 
 /** What one method call did: its result, or the error text. Methods that wait are cut short by the Player's own 150 ms timeouts. */
 async function outcome(fn: () => Promise<unknown>): Promise<string> {
@@ -88,7 +88,7 @@ test('takeFromAmmoSlot is not part of the hands: the motor type does not list it
 });
 
 /** The measured time differs from run to run on a busy machine. */
-const untimed = (s: string): string => s.replace(/"seconds":[\d.]+/g, '"seconds":0');
+const untimed = (s: string): string => s.replace(/"seconds":[\d.]+/g, '"seconds":0').replace(/_ms":[\d.]+/g, '_ms":0');
 
 test('every tool gives the same result on the real Player behind the guard as on the bare one', { timeout: 120_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-'));
