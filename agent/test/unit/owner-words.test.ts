@@ -476,6 +476,61 @@ test('a stop that stands for 10 minutes: one agent reminds the owner once, not b
   assert.equal(r.g.said.length, 2);
 });
 
+test('"kit, wait" and "hold on, kit": at 10 minutes, not before, kit alone says once that it waits, also over restarts; none after a release; a chat that fails is said later', async (t) => {
+  const mine = 'kit: I still wait since you told me to, hana. Say "go on" and I go on.';
+  for (const text of ['kit, wait', 'hold on, kit']) {
+    const g = game(t, fake({})), kit = g.start('kit'), juno = g.start('juno');
+    g.lines.push(line(100, text));
+    await Promise.all([kit.ears.poll(), juno.ears.poll()]);
+    kit.ears.handled(false);
+    assert.deepEqual([kit.ears.stopped(), juno.ears.stopped()], [true, false], text);
+    const said = g.said.length;
+    g.clock.t += 10 * 60_000 - 1;
+    const again = g.start('kit'); // a restart in between does not start the time anew
+    await again.ears.poll(); await juno.ears.poll();
+    assert.deepEqual([g.said.length, await again.ears.waiting()], [said, false], text);
+    g.clock.t += 1;
+    assert.equal(await again.ears.waiting(), true, 'it does not sleep through it');
+    g.mute('kit');
+    await again.ears.poll();
+    assert.deepEqual([g.said.length, await again.ears.waiting()], [said, false], 'not typed, and no busy loop');
+    g.mute();
+    await juno.ears.poll(); await again.ears.poll(); await again.ears.poll();
+    assert.deepEqual(g.said.slice(said), [mine], text);
+    g.clock.t += 20 * 60_000;
+    const later = g.start('kit');
+    await later.ears.poll();
+    assert.deepEqual([g.said.length, later.ears.stopped(), await later.ears.waiting()], [said + 1, true, false], 'none again after a restart');
+  }
+  const r = game(t, fake({})), kit = r.start('kit');
+  r.lines.push(line(100, 'kit, wait')); await kit.ears.poll();
+  r.clock.t += 20 * 60_000;
+  r.lines.push(line(2000, 'kit, go on')); await kit.ears.poll(); await kit.ears.poll();
+  assert.deepEqual([kit.ears.stopped(), r.said.length, r.said.includes(mine)], [false, 2, false], 'released in the same poll');
+  const both = await stopped(t, {}, 'kit, wait'), n = both.g.said.length; // and then all: one reminder, not two
+  both.g.lines.push(line(2000, 'stop')); await both.poll();
+  both.g.clock.t += 10 * 60_000;
+  await both.poll(); await both.poll();
+  assert.deepEqual(both.g.said.slice(n + 1).map((x) => x.replace(/^\w+: /, '')), ['We all still wait since you said stop, hana. Say "go on" and everybody goes on.']);
+});
+
+test('"move on", "unstop" and "everyone go back to your stuff" release a full stop; without one they are sorted as any line', async (t) => {
+  for (const back of ['move on', 'unstop', 'everyone go back to your stuff']) {
+    const s = await stopped(t, { [back]: [{ kind: 'chatter' }] });
+    assert.deepEqual(s.held(), ALL, back);
+    s.g.lines.push(line(2000, back));
+    await s.poll();
+    assert.deepEqual([s.held(), s.model.calls, s.g.said.length], [NONE, [], 2], back);
+    s.g.lines.push(line(3000, back));
+    await s.poll();
+    assert.deepEqual([s.model.calls[0], s.g.said.length], ['chat-line', 2], back);
+  }
+  const s = await stopped(t);
+  s.g.lines.push(line(2000, "don't move on yet"));
+  await s.poll();
+  assert.deepEqual(s.held(), ALL);
+});
+
 test('"wait, get out of there" reaches every agent; "wait, get me 50 belts" is one agent\'s work', async (t) => {
   for (const [text, each] of [['wait, get out of there', true], ['hold on, move away from the nest', true], ['wait, get back!', true], ['wait, get me 50 belts', false], ['wait, get back the belts', false]] as const) {
     const g = game(t, fake({ [text]: [{ kind: 'instruction' }] })), kit = g.start('kit'), juno = g.start('juno');

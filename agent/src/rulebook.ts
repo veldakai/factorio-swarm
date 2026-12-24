@@ -17,6 +17,9 @@ export type Rule = {
   state: RuleState;
   /** The record on the board (owner-words.ts) this rule for all comes from: it goes when that one goes. */
   word?: string;
+  /** A stop of all work put to this agent alone: when it was heard (wall clock ms), and whether the owner was reminded of it. Kept over a restart. */
+  since?: number;
+  reminded?: boolean;
 };
 /** Where the agent is now. A phase or role rule with a value applies only on a match; with no value it applies in every phase or role. */
 export type Scope = { phase?: string; role?: string };
@@ -112,6 +115,13 @@ export class Rulebook {
     const r = this.data.rules.find((x) => x.id === id);
     if (!r) throw new Error(`no rule ${id}`);
     r.state = state;
+    this.save();
+  }
+
+  setReminded(id: string, on: boolean): void {
+    const r = this.data.rules.find((x) => x.id === id);
+    if (!r) throw new Error(`no rule ${id}`);
+    if (on) r.reminded = true; else delete r.reminded;
     this.save();
   }
 

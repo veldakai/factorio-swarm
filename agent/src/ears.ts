@@ -16,7 +16,7 @@
 // answers in chat (a coded line, and one when it is done), a standing wish becomes a rule in every agent's rulebook in the owner's own words.
 // A line that starts with stop, wait, halt, freeze, pause or hold on, also after "everyone" and the like, is for each agent, every time it is said.
 // While a full stop of an owner holds, a line that says go on ends it in every rulebook; what it asks for beside that is heard as in any line. Which came
-// first is told by the records on the board, not by game ticks. A stop that stands for 10 minutes is brought to the owner's mind once.
+// first is told by the records on the board, not by game ticks. A stop that stands for 10 minutes is brought to the owner's mind once, one for this agent alone ("kit, wait") by this agent.
 // The pending list lives in the process. At the first poll after a start, an owner line of the last 2 minutes that no line of this agent followed within 30 s is heard again (now()).
 import type { ConsoleLine, Ping } from '../../rig/src/senses.ts';
 import { ask, loadReflex, type AskDeps, type Asked, type ReflexDef, type ReflexProvider } from './reflex.ts';
@@ -24,7 +24,7 @@ import type { Rule, Rulebook, ScopeKind } from './rulebook.ts';
 import { quote } from './rulebook.ts';
 import { clipChat, withoutTags } from '../../rig/src/chat-text.ts';
 import { plainWords, wordCut } from './chat-words.ts';
-import { ANSWER_DUE_MS, ANSWER_OVER_MS, ASK_MS, fullStop, goesOn, goneUpTo, isBefore, isGone, isStop, saysAgain, type OwnerWord, type OwnerWords, type Sorted, type WordKind } from './owner-words.ts';
+import { ANSWER_DUE_MS, ANSWER_OVER_MS, ASK_MS, fullStop, goesOn, goneUpTo, isBefore, isGone, isStop, saysAgain, STOP_REMIND_MS, type OwnerWord, type OwnerWords, type Sorted, type WordKind } from './owner-words.ts';
 
 export type EarsDeps = {
   /** Console lines after a tick, oldest first: the real one is Player.heard. */
@@ -231,6 +231,7 @@ export class Ears {
       take(this.d.words && this.owners.has(speaker) ? await this.ownerLine({ from: speaker, text, tick: l.tick, recent, pings: l.pings ?? [] }) : await this.handle(speaker, text, l.tick, recent, l.pings ?? []), l.tick, speaker, text);
     }
     for (const x of await this.team()) take(x.h, x.w.tick, x.w.from, x.w.text);
+    await this.remindOwn();
     const ready = this.pending.filter((p) => p.due <= this.ms());
     if (took || ready.some((p) => !p.shown)) this.lastTurnAt = this.ms(); // one chat-triggered turn per BURST_MS: waiting() holds the next lines until it has passed
     const teammates = this.teammateLines();
@@ -545,7 +546,7 @@ export class Ears {
     const stop = halt || (!!known?.sorted!.each && isStop(text)), after = !stop || !this.halts(text) ? undefined : known ? known.id : await this.recordBefore(tick);
     if (known && stop && fullStop(text) && this.d.words!.releasedSince(from, known.id)) return { did: `${did}: released since` };
     if (stop) for (const r of this.d.book.active()) if (r.kind === 'instruction' && r.speaker === from && saysAgain(text, r.words)) this.d.book.setState(r.id, 'done'); // said again: one line in the rulebook, the newest
-    const rule = this.d.book.add({ words: text, speaker: from, tick, kind: kind as 'instruction' | 'pattern', rule: filed && text.length <= OWN_WORDS ? oneLine(filed.rule) : oneLine(text), scope: { kind: scope, value: filed ? oneLine(filed.scope_value) : '' }, ...(after ? { word: after } : {}) });
+    const rule = this.d.book.add({ words: text, speaker: from, tick, kind: kind as 'instruction' | 'pattern', rule: filed && text.length <= OWN_WORDS ? oneLine(filed.rule) : oneLine(text), scope: { kind: scope, value: filed ? oneLine(filed.scope_value) : '' }, ...(after ? { word: after } : {}), ...(owner && !known && this.halts(text) ? { since: this.ms() } : {}) });
     const where = scope === 'permanent' || !rule.scope.value ? '' : ` (${scope}${rule.scope.value ? ': ' + rule.scope.value : ''})`;
     if (filed) await this.reply(`Understood, ${from}: ${rule.rule}${where}`);
     const made = `new rule [${rule.id}] from owner ${from}: ${rule.rule}${where}${named}`;
@@ -726,6 +727,7 @@ export class Ears {
   }
   private anyDue(): boolean {
     const words = this.d.words;
+    if (this.ownLongStops().length) return true;
     try { return !!words && (words.all().some((w) => this.due(w, words.now())) || (this.stopped() && words.longStops().some((w) => this.owners.has(w.from)))); } catch { return false; } // the next poll says why
   }
 
@@ -746,6 +748,23 @@ export class Ears {
       if (await this.reply(`We all still wait since you said stop, ${w.from}. Say "go on" and everybody goes on.`)) continue;
       this.untyped = this.ms();
       await words.unreminded(w.id);
+    }
+  }
+
+  /** Stops of this agent alone ("kit, wait") that have stood for STOP_REMIND_MS: each owner's newest. While a stop for all holds here too, its reminder is enough. */
+  private ownLongStops(): Rule[] {
+    return [...this.owners].flatMap((from) => {
+      const held = this.stops(from), last = held.at(-1);
+      return last?.since !== undefined && !last.reminded && held.every((r) => r.since !== undefined) && this.ms() - last.since >= STOP_REMIND_MS ? [last] : [];
+    });
+  }
+  /** The board knows nothing of such a stop: this agent says it, once, also over a restart. */
+  private async remindOwn(): Promise<void> {
+    for (const r of this.ownLongStops()) {
+      this.d.book.setReminded(r.id, true);
+      if (await this.reply(`I still wait since you told me to, ${r.speaker}. Say "go on" and I go on.`)) continue;
+      this.untyped = this.ms();
+      this.d.book.setReminded(r.id, false); // it could not be typed: due again
     }
   }
 

@@ -72,7 +72,7 @@ const ROUND = new Set(("ok okay alright right fine good great thanks thank hey n
 const LEAD_IN = new Set("ok okay alright right fine good great perfect thanks thank hey now please just yes yep well so and then you you're can could would will may should all all's both of two everyone everybody team guys agents bots folks the again everything everything's is are it it's that that's there done fixed ready clear let's lets".split(' '));
 const DOING = '(?:work|build|play|mov|runn?|min|craft)(?:e|ing)?';
 /** Words that end a stop. They count only while one holds. */
-const GO_ON = "go on|go ahead|carry on|keep (?:on|going|it up|working|building|playing|moving)|continue|resume|proceed|unpause|unfreeze|as you were|(?:(?:get|go|be) )?back (?:to|at) (?:work|it|business|your (?:work|jobs?|tasks?|goals?))"
+const GO_ON = "go on|move on|go ahead|carry on|keep (?:on|going|it up|working|building|playing|moving)|continue|resume|proceed|unpause|unstop|unfreeze|as you were|(?:(?:get|go|be) )?back (?:to|at) (?:work|it|business|your (?:work|jobs?|tasks?|goals?|stuff|things?))"
   + "|(?:re)?start(?:ing)? (?:(?:to )?" + DOING + " )?(?:again|over)|start (?:working|building|playing|moving)|(?:" + DOING + "|begin|go) again|stop (?:waiting|idling|standing (?:around|still|there))|(?:don'?t|do not) wait(?! for)|no (?:need|reason) to wait|(?:don'?t|do not) (?:have|need) to wait"
   + "|(?:stop|pause|break|wait) is over|you(?:'re| are) (?:free|released)(?: to (?:go|" + DOING + "))?";
 const GOING = new RegExp("\\b(?:" + GO_ON + ")\\b", 'g');

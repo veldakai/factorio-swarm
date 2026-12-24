@@ -12,6 +12,8 @@ import { assess } from '../../../rig/src/threats.ts';
 import { Board, type CombatRole } from '../../src/board.ts';
 import { Ears } from '../../src/ears.ts';
 import { Rulebook } from '../../src/rulebook.ts';
+import { callTool } from '../../src/loop.ts';
+import type { Tool } from '../../src/tools.ts';
 import { tankNestTool } from '../../src/tank-nest-tool.ts';
 import { fakeHands } from './helpers.ts';
 
@@ -323,6 +325,24 @@ test('a whole kit in a tank parked far off: code walks there, with no model call
   w.deps.walk = async (p) => { walked.push(p); there = true; return { ok: true }; };
   assert.deepEqual([await w.loop.step(), await w.loop.step()], ['acted', 'acted']);
   assert.deepEqual([walked, w.log.tank.map((t) => t.dry_run)], [[{ x: 100, y: 50 }], [true, true, false]]);
+});
+
+test('a full stop during the walk to the tank ends that walk, and it is no failed try: after the release it walks again', async () => {
+  const h = hears(), w = world({ dry: () => FIRST_WALK }), ends: unknown[] = [];
+  w.deps.halted = () => h.ears.halted();
+  const tool = { name: 'walk_to', description: '', input_schema: { type: 'object', properties: {} }, run: (_h: unknown, _i: unknown, o: { signal: AbortSignal }) => new Promise((done) => {
+    const late = setTimeout(() => done({ ok: false, reason: 'walked on' }), 3000);
+    o.signal.addEventListener('abort', () => { clearTimeout(late); done({ ok: false, reason: 'on the way' }); }, { once: true });
+    setTimeout(() => h.type('stop'), 50);
+  }) } as unknown as Tool;
+  w.deps.walk = async (p, ordered) => { const c = await callTool(tool, fakeHands().hands, p, { limitMs: 10_000, ...(ordered ? { ordered } : {}) }); ends.push(c.why); return c.result; };
+  for (let i = 1; i <= 4; i++) { // more often than the tries it has
+    assert.equal(await w.loop.step(), 'acted');
+    assert.equal(ends.length, i);
+    assert.equal(await w.loop.step(), 'idle');
+    h.type('go on'); await h.ears.poll();
+  }
+  assert.deepEqual(ends, ['takeover', 'takeover', 'takeover', 'takeover']);
 });
 
 test('three walks that do not get to the tank: the model gets the way as its job, not a fourth walk', async () => {

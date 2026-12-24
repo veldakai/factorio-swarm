@@ -292,9 +292,12 @@ export class CombatLoop {
     if (await this.d.halted?.()) return 'idle'; // said during the look
     this.walks++;
     await this.d.note({ phase: 'prepare', target: target.at });
-    const r = await this.d.walk({ x: tank.x, y: tank.y }, ordered).catch((e: unknown) => ({ ok: false, reason: e instanceof Error ? e.message : String(e) })); // where it stands now shows in the next dry run
-    this.noWay = r.ok === true ? '' : String(r.reason ?? 'no reason given').slice(0, 200);
+    let stopped = false;
+    const ends: Ordered = async () => ((stopped ||= !!(await this.d.halted?.())) ? 'the owner said stop' : ordered?.()); // asked while it walks
+    const r = await this.d.walk({ x: tank.x, y: tank.y }, ends).catch((e: unknown) => ({ ok: false, reason: e instanceof Error ? e.message : String(e) })); // where it stands now shows in the next dry run
     this.notBefore = this.d.now();
+    if (stopped && r.ok !== true) { this.walks--; return 'acted'; } // the way itself did not fail
+    this.noWay = r.ok === true ? '' : String(r.reason ?? 'no reason given').slice(0, 200);
     return 'acted';
   }
 
