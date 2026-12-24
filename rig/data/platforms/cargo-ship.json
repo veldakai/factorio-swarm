@@ -7,7 +7,7 @@
   "hub": {},
   "depart": 800,
   "proven": ["nauvis", "vulcanus"],
-  "spares": {"thruster":1,"storage-tank":1,"pipe":2,"space-platform-foundation":5,"gun-turret":3,"fast-inserter":3,"inserter":2,"solar-panel":1,"repair-pack":10},
+  "spares": {"thruster":1,"storage-tank":1,"pipe":2,"space-platform-foundation":5,"gun-turret":6,"fast-inserter":3,"inserter":2,"solar-panel":1,"repair-pack":10},
   "groups": [
     {"name": "foundation", "rows": [
       {"name":"space-platform-foundation","x":-4,"y":5,"w":8,"h":10},

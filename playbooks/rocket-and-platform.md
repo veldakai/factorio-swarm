@@ -1,7 +1,7 @@
 ---
 name: rocket-and-platform
-version: 15
-description: Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket and platform_build, the ship to Vulcanus as a ready layout, and what comes after.
+version: 16
+description: Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket and platform_build, the two ships to Vulcanus as ready layouts, and what comes after.
 applies: starter-base-60, builder
 ---
 # From the silo to the first platform (2.1.28, no modules)
@@ -58,9 +58,9 @@ Makes space science packs about 2 minutes after it stands (tested over Nauvis). 
 | solar-panel | -5.5 | 1.5 | |
 
 The science packs lie in the hub. `place` a cargo-landing-pad (25 steel-plate, 10 processing-unit, 200 concrete) and call `pad_request` once: item space-science-pack, count 200. From then on the platform sends them down by itself; inserters take them out of the pad, onto a belt to the labs. `orbital_drop` is for other goods, or without a pad. Ore, carbon and ice pile up in the hub too. Thrusters need 500 each of red, green, blue and space science. The map is won at the solar system edge: Nauvis, Gleba or Fulgora (15000 km), Aquilo (30000 km), then 100000 km; its technology takes every science pack but promethium.
-## The ship to Vulcanus
-A platform of its own, never one that makes packs (the tool refuses that and names what is in the way). `platform_build` with `layout` "vulcanus-ship" and `entities` [] knows every row, recipe and filter; you type none.
-1. One starter pack, `launch_rocket` target "new". Then `dry_run` true: `make` is all to make on the ground (about 330 foundation, 300 firearm-magazine, spares), `loads` the 13 rockets in their order. Start the foundation early, it is 6600 steel-plate.
+## A ship to Vulcanus
+Two ready layouts. cargo-ship: 5 rockets after the starter pack and a sixth with the spares; take it for the first ship, when rockets are dear and one load (1000 coal or packs) at a time is enough; it waits over an hour over nauvis between trips to make its 800 magazines. vulcanus-ship: 13 rockets; it waits less than an hour. Both fly nauvis to vulcanus only; `platform_go` refuses a first flight elsewhere. The ship is a platform of its own, never one that makes packs (the tool refuses that and names what is in the way). `platform_build` with `layout` and `entities` [] knows every row, recipe and filter; you type none.
+1. One starter pack, `launch_rocket` target "new". Then `dry_run` true: `make` is all to make on the ground, `loads` the rockets in their order. Start the foundation early: cargo-ship 167 (3340 steel-plate), vulcanus-ship 332 (6640).
 2. `dry_run` false, again while `next` says so (3 calls of up to 45 s): all of it as ghosts, inserters with their filters. Do this before the first load.
-3. Send `loads` in order: each `cargo` goes into `launch_rocket` as it is. The hub builds by itself; after a load do what `next` says (the collectors want one more call once the floor stands).
+3. Send `loads` in order: each `cargo` goes into `launch_rocket` as it is. cargo-ship: three of 50 space-platform-foundation, then two with the machines, belts and inserters, last the spares with a second thruster. Do not fly without the spares: in the lab a hit cost a turret in every fifth round trip or so, and the hub rebuilds only what it holds. Bring up again what was used. The hub builds by itself; after a load do what `next` says (the collectors want one more call once the floor stands).
 4. `line` says "finished" and `next` names no load: `platform_go`, playbook ship-flight. To travel yourself: the same playbook, section Travel yourself.

@@ -1,11 +1,12 @@
-# The Vulcanus ship
+# The ships to Vulcanus
 
-A space platform that flies Nauvis to Vulcanus and back with nobody on board, makes its own fuel and most of its
-magazines, and repairs itself.
+Space platforms that fly Nauvis to Vulcanus and back with nobody on board, make their own fuel and most of their
+magazines, and repair themselves. There are two: `vulcanus-ship`, described first, and the smaller
+[`cargo-ship`](#the-small-ship-cargo-ship), whose section says when to take which.
 
 **Status:** proven on a lab server (game 2.1.28, bullet damage 5, shooting speed 3). The hub built all of it from ghosts,
 also when `platform_build` placed them through a real client (stock put into the hub by script). It flew five round trips
-from empty tanks with nothing lost. Not yet built by an agent.
+from empty tanks with nothing lost.
 
 The rows are in [vulcanus-ship.json](../rig/data/platforms/vulcanus-ship.json), as `platform_build` takes them.
 
@@ -93,7 +94,7 @@ north, south, east or west. That is why 32 tiles carry nothing. Without them 16 
 | **Ship** | | **8775** | **21** |
 | starter pack (lays 100 tiles, brings 10) | 1 | 1000 | 1 |
 | firearm-magazine | 300 | 3000 | 3 |
-| spares: 13 foundation, 20 repair-pack, 10 belts, 2 gun-turret, 2 fast-inserter, 2 inserter, 1 collector, 1 solar-panel | | 800 | 1 (repair-pack; the others fit beside their own kind) |
+| spares: 1 thruster, 1 storage-tank, 2 pipe, 13 foundation, 20 repair-pack, 10 belts, 2 gun-turret, 2 fast-inserter, 2 inserter, 1 collector, 1 solar-panel | | 1030 | 1 (repair-pack; the others fit beside their own kind) |
 
 429 tiles in all: 100 laid by the starter pack, 10 it brings, 319 made. With the spares 332 foundation are made: 6640 steel.
 Rockets: 26 with one kind each, 14 with mixed cargo.
@@ -111,7 +112,7 @@ At most 1,000 kg each, in the order in which the parts are needed. The sums are 
 | 10 | 2 chemical-plant, 1 thruster, 6 fast-inserter, 10 inserter, 4 long-handed-inserter, 20 firearm-magazine | 1000 |
 | 11, 12 | 100 firearm-magazine each | 1000 each |
 | 13 | 80 firearm-magazine, 20 repair-pack | 1000 |
-| 14 | spares: 13 space-platform-foundation, 10 transport-belt, 2 gun-turret, 2 fast-inserter, 2 inserter, 1 asteroid-collector, 1 solar-panel | 600 |
+| 14 | spares: 1 thruster, 1 storage-tank, 2 pipe, 13 space-platform-foundation, 10 transport-belt, 2 gun-turret, 2 fast-inserter, 2 inserter, 1 asteroid-collector, 1 solar-panel | 830 |
 
 Rocket 8 carries the inserters that need a filter: their ghosts must have the filters before it arrives.
 
@@ -140,7 +141,8 @@ Long-handed inserters come with `automation`, chemical plants with `oil-processi
 | Hub | 900 magazines | with belt and turrets that is about 1070; a round trip took at most 753, at least 185 were left in the hub |
 | Belt and turrets | full: about 110 on the belt, 10 in each turret | an earlier layout that left with an empty belt was lost on its first trip |
 | Tanks | 22,000 fuel and 22,000 oxidizer, full is 25,000 | a round trip at full speed uses up to 21,600 of each. With less it flies slower; the earlier, lighter floor still arrived (5,000 oxidizer at the start: top speed 98 km/s, 206 s) |
-| Hub | the spares | the hub repairs and rebuilds by itself, but only with what it holds |
+| Hub | the spares, above all thruster, foundation, pipe and tank; `platform_go` names those that are missing | the hub repairs and rebuilds by itself, but only with what it holds. A ship that lost its only thruster and has no spare is stranded, no rocket reaches it |
+| Planet | Nauvis and Vulcanus only | not flown elsewhere in the lab. One sent to Fulgora lost its thruster; `platform_go` refuses such a first flight unless `go_anyway` is true |
 
 The first departure came 66 minutes after the build, with 300 magazines sent up (61 minutes in a run of the earlier floor). Hold it back until the hub shows 900.
 
@@ -191,9 +193,93 @@ Five round trips of the ship as it is above (429 tiles, built by the hub from gh
 What did not work: four front turrets instead of six (lost on the first way back); ordinary inserters at the turrets or
 one at the hub (turrets ran dry at 150 km/s); an underground belt across empty space (it does not connect).
 
+## The small ship: cargo-ship
+
+[cargo-ship.json](../rig/data/platforms/cargo-ship.json), the smallest ship found that flies there and back by itself: own fuel, own
+magazines, 1000 coal or packs in the hub. **Status:** flown on a lab server, three round trips from empty tanks without a loss, but it needs its spares (below).
+Not yet built by an agent, and not yet placed by `platform_build` through a real client.
+
+| | vulcanus-ship | cargo-ship |
+|---|---|---|
+| Tiles | 429 | 272 |
+| Rockets after the starter pack | 13 | 5, and a sixth with the spares |
+| Magazines in the hub before departure | 900 | 800 |
+| Wait over Nauvis between trips | 46 to 62 min | 72 to 79 min |
+| First departure after the build | 66 min, 300 magazines sent up | 113 min, none sent up |
+| Take it when | rockets are cheap, trips shall follow each other | the first ship, rockets are dear |
+
+x -8 to 7, y -7 to 16, letters as above. The turrets take their magazines straight from the hub, the tanks stand
+between plant and thruster without a pipe.
+
+```
+  -7      TTTTTTTT
+  -6      TTTTTTTT
+  -5   TT.j.j.j.j..TT
+  -4   TTjHHHHHHHHjTT
+  -3   sssHHHHHHHHsss
+  -2   sssHHHHHHHHsss
+  -1   sssHHHHHHHHsss
+   0   sssHHHHHHHH.
+   1   sssHHHHHHHH.AAA
+   2   sssHHHHHHHHiAAA
+   3  CCC.HHHHHHHH.AAA
+   4  CCCi========i
+   5  CCC.ii.ii.ii   l
+   6     XXXXXXXXX fff
+   7     XXXXXXXXXifff
+   8      ippipppi.fff
+   9     cccccc.ccc
+  10     cccccc.ccc
+  11     cccccc.ccc
+  12     tttVVVVttt
+  13     tttVVVVttt
+  14     tttVVVVttt
+  15        VVVV
+  16        VVVV
+```
+
+| Load | Cargo | kg |
+|---|---|---|
+| 1 to 3 | 50 space-platform-foundation each | 1000 each |
+| 4 | 12 space-platform-foundation, 6 fast-inserter, 1 thruster, 1 asteroid-collector, 3 chemical-plant, 1 assembling-machine-2, 1 electric-furnace | 1000 |
+| 5 | 3 crusher, 6 gun-turret, 3 solar-panel, 3 storage-tank, 8 transport-belt, 6 pipe, 13 inserter, 1 long-handed-inserter, 3 space-platform-foundation, 1 repair-pack | 1000 |
+| 6, spares | 1 thruster, 2 space-platform-foundation, 6 gun-turret, 3 fast-inserter, 2 inserter, 1 solar-panel, 9 repair-pack, 1 pipe | 575 |
+
+The magazines are made on board. Bringing them up costs a rocket per 100, which saves about 13 minutes of waiting.
+
+Three round trips from empty tanks, 1000 coal aboard, 10 s over Vulcanus (bullet damage 5, shooting speed 3):
+
+| Trip | Way | Seconds | Top km/s | Fuel, oxidizer each | Magazines used | Asteroids shot | Left in the hub | Damage |
+|---|---|---|---|---|---|---|---|---|
+| 1 | out | 95 | 173 | 10946 | 294 | 233 | 517 | 0 |
+| 1 | back | 101 | 160 | 8134 | 329 | 264 | 170 | 0 |
+| 2 | out | 95 | 173 | 10919 | 223 | 175 | 587 | 0 |
+| 2 | back | 100 | 162 | 8254 | 320 | 253 | 253 | 0 |
+| 3 | out | 95 | 173 | 10926 | 239 | 185 | 571 | 0 |
+| 3 | back | 100 | 162 | 8229 | 400 | 318 | 163 | 203 |
+
+Nothing was lost in these three. It is not safe from hits: over 54 flights with six turrets and three panels it lost 4
+turrets, all on the way out, and came home every time because the hub rebuilt them.
+
+| Flights in a row, tanks and magazines filled up by script over Nauvis | Lost |
+|---|---|
+| 20, third panel beside the fuel plant instead of beside the hub | nothing |
+| 21, the ship as it is | 4 turrets on 3 of 11 ways out, damage 3325 |
+| 10 legs with ten minutes over Vulcanus, 850 magazines at the start | nothing; 90 to 232 magazines left at home |
+
+So: never without the sixth load, look at `platform_go` after each trip, bring up turrets and fast inserters that were used,
+and leave Vulcanus within ten minutes (up to 228 magazines are shot there in that time).
+
+| Smaller still, and not good enough | Result |
+|---|---|
+| 4 turrets, 3 panels | a turret and a panel lost on the first trips; wrecked on flight 9 of a row at full speed |
+| 5 turrets, 3 panels | one panel lost in 20 flights |
+| 6 turrets, 2 panels (5 rockets with a spare thruster) | nothing in 20 flights in a row, but three turrets lost on the way out of trip 3 from empty tanks; it came home |
+| Chunks through the hub, an inserter that throws out the rest | that inserter takes every chunk, the crushers get none |
+
 ## Checks
 
 | Check | Command |
 |---|---|
 | Overlaps, foundation, inserters, belts, pipes, parts | `node --test rig/test/unit/ship-layout.test.ts` |
-| Build from ghosts and five trips on a server of its own, 9 to 20 minutes | `FSWARM_LIVE=1 FSWARM_SHIP=1 node --test rig/test/live/ship-vulcanus.test.ts` |
+| Build from ghosts and round trips on a server of its own, 8 to 20 minutes; `FSWARM_SHIP` is the layout, `vulcanus-ship` (five trips) or `cargo-ship` (three) | `FSWARM_LIVE=1 FSWARM_SHIP=cargo-ship node --test rig/test/live/ship-vulcanus.test.ts` |

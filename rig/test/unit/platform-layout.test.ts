@@ -69,7 +69,7 @@ test('the cargo ship from nothing: 5 rockets for the ship, foundation first, and
   assert.deepEqual(holes([...PACK_TILES, ...p.tiles]), []);
   assert.deepEqual(inTheWay(p, surface()), []);
   const items = missing(cargo, all, needs(p, surface(), protos), (n) => n, { [FOUNDATION]: 10 }, surface(), grams), list = rockets(items, grams);
-  assert.deepEqual(list.map((r) => [r.rockets, r.kg]), [[3, 1000], [1, 1000], [1, 1000], [1, 515]]);
+  assert.deepEqual(list.map((r) => [r.rockets, r.kg]), [[3, 1000], [1, 1000], [1, 1000], [1, 575]]);
   assert.deepEqual(list[0].cargo, [{ item: FOUNDATION, count: 50 }]);
   assert.equal(list.at(-1)!.cargo.find((c) => c.item === 'thruster')!.count, 1);
   assert.deepEqual([counts(items).thruster, counts(items)[FOUNDATION], counts(items)['firearm-magazine']], [2, 167, undefined]);
