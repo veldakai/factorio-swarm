@@ -58,5 +58,8 @@ Parts come out of the block's chests; circuits, carbide and refined concrete are
 ## Demolishers
 - Never build in the area of a living demolisher, not one pole or belt tile: it comes within minutes and destroys the whole group, also what stands outside. `look_map` names the areas in its picture (demolisher_areas). All build tools refuse a place in one and name the nearest free ground; `route_belt` and `route_pipe` go round.
 - `walk_to` may cross an area and keeps 25 tiles off the demolisher itself. Refused because one is near: wait a minute, it moves on.
-- They stay in their area while nobody shoots at them. Do not shoot at one with a few turrets: it heals 2400 a second. One small demolisher took 100 turrets side by side with 8 piercing magazines each, and bullet damage 5.
+- They stay in their area while nobody shoots at them. Do not shoot at one with a few turrets: it heals 2400 a second.
+- You want its land free (tungsten ore in the ground, a line that has to cross): `kill_demolisher` with x, y there and dry_run true says the size, the turrets and rounds and what your bag lacks. With 100 gun turrets and 800 piercing magazines, after damage 5 and shooting speed 4, dry_run false does it all.
+- Stopped by an order or a chat line, or its time over: you stand about 50 tiles off the block. When the result says a bait lies in the area, go no nearer, and come back to it soon: the same call goes on. Turrets left after a kill are picked up by the same call too.
+- It fights small ones only, one area for each call. Do nothing else beside that area meanwhile, keep teammates 100 tiles off, repair and make the lost turrets (up to a third) again before the next one.
 - No biters live here; turrets are for that fight only.

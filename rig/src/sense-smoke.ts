@@ -39,6 +39,7 @@ import { readSpace } from './routines/arm.ts';
 import { crowd, enemyAt } from './routines/turret-ammo.ts';
 import { readLand, readMakes, readRuns } from './routines/base-layout.ts';
 import { demolisherAreas, readDemolishers } from './demolishers.ts';
+import { readField, readPower } from './routines/kill-demolisher.ts';
 import { readItems } from './item-filter.ts';
 import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
@@ -196,6 +197,8 @@ export const READS: SenseRead[] = [
   }),
   read('demolishers.ts', 'demolisherAreas', async (s) => { await readPlace(s.b, s.player); return demolisherAreas(s.b, s.player, { maxAgeMs: 0 }); }, () => 'asks only where demolishers can live (Vulcanus)'),
   read('demolishers.ts', 'readDemolishers', (s) => readDemolishers(s.b, s.player)),
+  read('routines/kill-demolisher.ts', 'readPower', (s) => readPower(hands(s))),
+  read('routines/kill-demolisher.ts', 'readField', (s) => readField(hands(s), s.box), () => 'a demolisher only where one is in sight'),
   read('routines/base-layout.ts', 'readLand', (s) => readLand(hands<Parameters<typeof readLand>[0]>(s), s.box)),
   read('routines/base-layout.ts', 'readRuns', (s) => readRuns(hands<Parameters<typeof readRuns>[0]>(s), [sample(s, s.machine, 'assembling-machine-1'), sample(s, s.drill, 'electric-mining-drill')]), no('machine')),
   read('routines/base-layout.ts', 'readMakes', (s) => readMakes(hands(s), ['iron-gear-wheel', 'no-such-item'])),

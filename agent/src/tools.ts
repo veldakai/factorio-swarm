@@ -62,6 +62,7 @@ import { padTool } from './pad-tool.ts';
 import { goTool } from './go-tool.ts';
 import { driveTool } from './drive-tool.ts';
 import { tankNestTool } from './tank-nest-tool.ts';
+import { demolisherTool } from './demolisher-tool.ts';
 import { repairTool } from './repair.ts';
 import { upgrade, MAX_UPGRADES, type UpgradeHands } from '../../rig/src/routines/upgrade.ts';
 import { actWith, buildHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
@@ -140,7 +141,7 @@ export type Tool = {
    */
   run(hands: Hands, input: Record<string, unknown>, ctx?: ToolContext): Promise<ToolResult>;
 };
-export type ToolContext = { signal: AbortSignal; /** For board_platform and drop_to_planet, set by withBoard. */ journey?: Journey };
+export type ToolContext = { signal: AbortSignal; /** For kill_demolisher, set by withBoard: the turrets it puts down and takes up, which are no losses. */ assault?: { put(at: { x: number; y: number }): Promise<void>; took(at: { x: number; y: number }): Promise<void> }; /** For board_platform and drop_to_planet, set by withBoard. */ journey?: Journey };
 
 /** Numeric bounds are not allowed in a strict schema: they are kept here, stated in the description, and checked by validateInput. */
 const bounds = new WeakMap<Prop, { min: number; max: number }>();
@@ -2401,6 +2402,6 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(fromSafeSide(insertInto), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds), finishTask,
     lookShore, lookThreats, fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)),
-    driveTool(chatOrDeath()), tankNestTool(opts.interrupted), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),
+    driveTool(chatOrDeath()), tankNestTool(opts.interrupted), demolisherTool(opts.interrupted), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),
   ].map(nearTarget).map(told));
 }

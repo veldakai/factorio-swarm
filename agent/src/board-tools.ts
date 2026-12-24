@@ -588,6 +588,16 @@ function tellsMachines(reg: ToolRegistry, board: Board, agent: string): ToolRegi
       } });
       continue;
     }
+    if (tool.name === 'kill_demolisher') {
+      // the same for its block, which goes down by many clicks at once and not by place
+      out.add({ ...tool, async run(h, i, ctx) {
+        const spots: { x: number; y: number }[] = [];
+        const assault = { put: async (at: { x: number; y: number }) => { spots.push(at); await board.assaultTurret(agent, at).catch(() => undefined); }, took: async (at: { x: number; y: number }) => { await board.assaultPickedUp(agent, at).catch(() => undefined); } };
+        try { return await tool.run(h, i, { ...ctx, assault } as ToolContext); }
+        finally { await board.assaultOver(agent, spots).catch(() => undefined); }
+      } });
+      continue;
+    }
     if (!['craft', 'place', 'setup_power'].includes(tool.name)) { out.add(tool); continue; }
     out.add({
       ...tool,

@@ -31,6 +31,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `base_layout` | 3 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
+| `kill_demolisher` | 1 | working against a small demolisher with 100 gun turrets, damage 5 and shooting speed 4 (live tested, 2.1.28); medium and big ones are refused; see [kill_demolisher](#kill_demolisher) |
 | `fix_power` | 2 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
@@ -721,6 +722,49 @@ on Nauvis or aboard a platform, and only once on a planet without demolishers.
 
 Fights walk their own way. `drive_to` and `upgrade` do not know the areas. A turret is a building too, so `clear_nest`
 places none in an area. Proven live on Vulcanus with an area laid beside the start (`agent/test/live/demolisher-areas.test.ts`).
+
+## kill_demolisher
+
+Frees the area of a small demolisher on Vulcanus. `rig/src/routines/kill-demolisher.ts` (hands and eyes),
+`demolisher-plan.ts` (reckoning, place, ends); tool in `agent/src/demolisher-tool.ts`. Measured fights:
+[vulcanus.md](vulcanus.md#demolishers).
+
+| Parameter | Meaning |
+|---|---|
+| `x`, `y` | a place in the striped land that has to become free |
+| `dry_run` | true: size if seen, place of the block, and with the present research what is needed at least and what is wished for. `missing` lists what the bag lacks for the wish: turrets, magazines (also for turrets that stand empty) and a bait when none can be spared. With enough for the least it starts, and says so |
+
+| Step | What happens |
+|---|---|
+| Reckoning | damage of one turret on the head from prototypes and the force's bonuses; at least so many that it dies in 1.85 s of full fire, a quarter more as the number asked for. More than 120: research first |
+| Place | free ground outside the area, nearest to its border, all turrets within 25 tiles of the bait, 42 tiles from every other area, no lava, cliff, rock, ore or uncharted land beside it |
+| Start | refused only when the turrets that stand full and those the bag can fill are fewer than the least |
+| Search | walks through the area until the demolisher is seen (it ignores a person), up to 150 s and more than once round, because it moves; a medium or big one is refused before anything is built |
+| Building | five clicks in one gesture from few stands, each turret loaded and its ammunition checked. Only turrets with all their magazines count as ready, also when no magazine is left in the bag. Those an earlier call of this process saw full count without a new look, as long as all of them stand and nobody shot. The others that stand are looked at from one place behind the block: the view is zoomed out, the cursor goes over each, and what is not full is filled. It looks for the demolisher before every five turrets that go down and before each that is loaded, and the body backs off while it is within 45 tiles of the block or the body. That wait is no standstill; after 60 s of it the least number of loaded turrets is enough |
+| Hurt | below 70 % health it takes no step into the area and no turret, magazine or bait goes down: the body goes back to where it waits, rests until 90 % and goes on, within the time of the call. Before anything is built it rests where it is, when that is outside every area. Walks into the area and to the turrets are cut into legs of at most 10 tiles over the land that was read, with a look at the health before each; when that land shows no way, the walk finds its own in one piece |
+| No progress | nothing put down or loaded for 30 s: with enough loaded turrets, or none left to put down, it goes on with what is loaded; else the body walks back and the reason names the last obstacle (`walk`, `click` or `hand`) |
+| Bait | wooden-chest, iron-chest, pipe, furnace, belt or pole from the bag: one in each chunk of the area round the block. With none in the bag one turret is kept back for it; when that leaves too few, the call is refused and `missing` names a bait. The land is read again just before: a bait of an earlier call that still lies there is enough, also after a restart; other people's things do not count. None goes in while the demolisher is within 45 tiles: the body steps back and tries again until the time of the call is over, then the demolisher is named as the reason. A bait that does not go down is tried 3 times |
+| Fight | whether the area still lives is asked every 5 s, so a kill that nobody saw counts too; the body waits about 48 tiles behind the bait and walks off when hurt or when the demolisher comes near it. Every bait eaten and it is not near: new ones go in. It was shot at, went off and healed: the block is looked at, filled up and baited again. A fight is seen by a turret that falls or by the health bar, and that shows only while the head is in sight; before that the health is not known |
+| Long waits | while it waits for the demolisher or rests, one line a minute says so and why (`note`, never the chat). The tool of the agents does not pass `note` on yet, so their trace does not have these lines |
+| Picking up | after a kill and 15 s for ash and cracks: the turrets, and of the baits only those the routine put down. A body below 70 % health goes back to where it waits, rests until 90 % and goes on. Each is taken up only when the cursor is seen on it. Three in a row that do not come up end it: `next` says that the bag is full, or names the turret. What is left then, or when the time is over, is picked up by the next call, also in another process: then gun turrets on the map within 150 tiles of x, y and 30 tiles off every living area |
+| End | the body walks out of the area and off the block to where it waits (`you_stand_at`), whatever ended the call; only a cut (death, deadline, shutdown) leaves it where it is. Lost (none stands, or half gone and its health over half): walks 95 tiles off and says so. When a bait of its own still lies there, `next` says to stay 100 tiles off and to pick up no turrets; with none left, to pick them up only while the demolisher is not within 45 tiles. A call refused for too few turrets says the same. Not come in time: the block stays loaded, and the answer says how near the demolisher is when it is within 45 tiles of the body |
+
+The same call again goes on where the last one ended:
+
+| Phase | What ends the call there | What the next call does |
+|---|---|---|
+| Search | 150 s without seeing it, six blocked ways | searches on, from where the body is |
+| Turrets, loading | 30 s without progress, the time, a chat line, an order | counts what stands, looks only at turrets it does not know, puts down and loads the rest |
+| Bait | the demolisher near until the time is over, no bait left, three misses | with enough full turrets straight to the bait; a bait of its own that lies there counts |
+| Waiting | the time, a chat line, an order | does not go to the block again while a bait lies and enough are full; more baits when the bag has some, then it waits on |
+| Fight | killed, lost, dead | killed: picks up. Lost: needs the least number of turrets again |
+| Picking up | the time, no way to the last turrets, death | picks up the rest |
+
+What was seen full is lost with the process: then every turret that stands is looked at. Which baits are its own is kept in
+the agent's memory, with the block and the area, until all is picked up. A chat line or a new order ends searching, building, resting before the fight and waiting; not
+baiting, the fight or picking up. The result says when a bait lies in the area, because then the demolisher comes. All
+turrets of the block, also those of an earlier call, are told to the board like those of `clear_nest`, so fallen ones are
+no losses to rebuild. Unit tested against a fake world (`rig/test/unit/kill-demolisher-run.test.ts`).
 
 ## Long walks
 

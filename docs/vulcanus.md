@@ -309,7 +309,7 @@ What a rocket silo and one rocket take:
 |---|---|
 | Do they leave their area? | not by themselves: 70 minutes with all of them awake on one seed, 13 on another, nothing lost or damaged. Shot at from outside, one came out and destroyed all 40 turrets |
 | What if one tile is inside? | on one seed the edge of the mine lay in the neighbour's area: it destroyed the whole mine, also the drills outside. Later a pole and a belt were enough |
-| How long until it comes? | 15 s to 8 minutes after the first building; it sleeps while no player is near |
+| How long until it comes? | 15 s to 8 minutes after the first building, once over 8; it sleeps while no player is near |
 | How does a player see the areas? | on the map, red with stripes |
 | Other damage | no biters (only demolishers on four seeds); the planet's data names no eruption or meteor, and nothing was damaged in the same 70 minutes |
 
@@ -323,6 +323,52 @@ shooting speed 3:
 | 64 | 25 piercing | one killed, one survived with 1,075 |
 | 100 | 15 piercing | killed, 2 of 2; 18 and 25 turrets lost |
 | 100 | 8 piercing | killed, 2 of 2; 20 and 24 turrets lost |
+
+Shooting speed 4 (233 damage a second for each turret on its head), 8 magazines each unless said, by script, a bait inside:
+
+| Turrets | Killed | Turrets lost |
+|---|---|---|
+| 100 | 17 of 17 | 9 to 48 |
+| 100 with 6 magazines; with 4 | 2 of 2; 0 of 1, it ran dry | 40, 50; all |
+| 80 | 13 of 13 | 11 to 39 |
+| 64 with 10 magazines | 5 of 5 | 19 to 32 |
+| 30 | 0 of 6 | all |
+| 100, 160, 220 with 12, against a **medium** one | 0 of 3, 0 of 3, 2 of 3 | nearly all |
+
+**What draws it.** A building in its area, nothing else that is safe: it takes no notice of a person 20 tiles off while it
+patrols, and a block outside the border was met only by chance, once after 750 s. It looks into the chunks of its area one after another,
+by chance, and comes straight to a building it finds (2.2 tiles a second):
+
+| Bait | Seconds until it sets out (15 to 18 tries each) |
+|---|---|
+| one chest | 26 to 490, mean 185 |
+| ten chests in one chunk | 8 to 624, mean 230 |
+| one chest in each of 4 chunks | 2 to 244, mean 100 |
+| one chest in each of 10 chunks | 2 to 276, mean 40 |
+
+It attacks from 32 to 35 tiles off, and once hit it shoots 64 tiles far, the nearest first. A body 45 to 85 tiles behind the
+bait stayed whole in 35 of 36 fights. After the kill its cracks and ash go on for some seconds.
+
+The tool `kill_demolisher` does all this ([routines.md](routines.md#kill_demolisher)). Its runs with a client, by keyboard
+and mouse, 900 magazines in the bag:
+
+| Place | Turrets | Building, s | It came after, s | Killed | Turrets lost | Magazines used | Body's health at the lowest |
+|---|---|---|---|---|---|---|---|
+| open, one bait | 99 | 92 | 456 | yes | 32 | 461 | 100 % |
+| open, one bait; not come after 490 s, second call with 5 baits | 100 | 223 | 37 | yes | 17 | not counted | 100 % |
+| open, 3 baits | 100 | 119 | 230 | yes | 22 | 393 | 35 %: it walked into the ash 2 s after the kill; since then the tool waits 15 s |
+| open, 3 baits | 100 | 120 | 51 | yes | 32 | 477 | 100 % |
+| little ground: strips of lava laid all along the border, 4 baits | 93 | 250 | 140 | yes | 39 | 505 | 100 % |
+| open, through the agent's tool | 100 | 129 | 367 | yes | 17 | 365 | 100 % |
+| open, through the agent's tool, 7 baits, machine overloaded (load 30 to 80); one order in the building, one in the baiting, killed in the third call | 99 | 66, 93, 51 | 636 | yes | 16 | not known: 37 turrets still stood when the time was over | 100 % |
+| lava before the block, 4 baits, load 10 to 19; 208 s and 316 s in two calls, the bait went in at once in the second | 98 | 114 | 139 | yes | 13 | 352 | 100 %, though it stood beside the bait: no way led out. Since then the tool goes back in short legs |
+| open, 4 baits, load 10 to 21; one call of 652 s, 70 s of them waiting for the demolisher to leave | 99 | 157 | 320 | yes | 16 | 373 | 100 % |
+| small area of 12 chunks, 3 baits, load 25 to 60; the process ended after the building, another one looked at the turrets and went on (199 s and 289 s) | 99 | 193, 23 | 77 | yes | 35 | 452 | 100 % |
+| through the agent's tool, area of 32 chunks, load 10 to 41, one call of 681 s | 88 of 100 | 178 | 285 | yes | 23 | 439 | 100 % |
+| through the agent's tool, server and client started a moment ago, load 16 to 42; the first call gave up after 33 s because the first clicks came late, the second did the rest: 501 s | 100 | 147 | 116 | yes | 21 | 396 | 100 % |
+| 30 turrets on purpose, 24 found a place | 24 | 160 | in the second call | no, it kept 76 % | 24 | all | 100 %, it walked off |
+
+Building takes longer when the demolisher passes: the body steps back until it is gone.
 
 The fight takes 4 seconds. 100 turrets and 800 piercing magazines are 5,200 iron plates, 1,800 copper plates, 1,000 gears and
 400 steel: 23 minutes of the block. It leaves about 40 pieces of 5 to 16 tungsten ore each and nobody takes over its area. Every
@@ -382,6 +428,6 @@ The small ones of stage B stand among the engines and are fed by hand.
 | Stage D by an agent | one agent built all groups alone (24 Dec 2026), two of them one tile off, two lines short of their ends and the far groups without poles; `base_layout` now prevents or names each, checked by a replay in a unit test only. In the lab the calls were typed by a script; nobody took the parts out of the block's chests. Stage C was put there by script with lava from a script's pipe |
 | `silo-feed` | checked by the unit test of the layout only; no silo was fed by it |
 | A second geyser for stage D | its pipe found no way on one seed: the end lay between a steam engine and the first line |
-| Other research | shooting speed 4 instead of 3 should make the fight easier, not tried |
+| Other research for the fight | fought at bullet damage 5 with shooting speed 3 and 4 only; for the rest `kill_demolisher` reckons |
 | The place where the cargo lands | the script starts with trip 1 in the bag at the landing point and fetches trip 2 there |
-| Medium and big demolishers | not fought |
+| Medium and big demolishers | medium ones with up to 220 turrets, by script, not sure; big ones not fought. The tool refuses both |
