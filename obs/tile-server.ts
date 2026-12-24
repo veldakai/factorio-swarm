@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { RUNTIME } from '../rig/src/paths.ts';
 import { buildTile, loadCharter, parseLoki, parseOrders, roleIndex, titlesById, type Ev, type OrderEv, type Progress } from './tile.ts';
 import { PAGE } from './tile-page.ts';
+import { claudeAsk, Narrator } from './why-model.ts';
+import { WHY_PAGE } from './why-page.ts';
 
 export const TILE_PORT = 3031;
 const LOKI = 'http://127.0.0.1:3100';
@@ -82,6 +84,18 @@ export async function stateJson(at?: number): Promise<string> {
   return body;
 }
 
+const WHY_TICK_MS = 5000;
+let narrator: Narrator | undefined;
+/** The narrator of /why starts with the first request for it, so a server only used for the tile never asks a model. */
+function why(): Narrator {
+  if (narrator) return narrator;
+  const n = (narrator = new Narrator({ ask: claudeAsk(), nowFile: path.join(RUNTIME, 'stream', 'now.json'), log: (l) => console.log(`${new Date().toISOString()} why ${l}`) }));
+  const run = () => void n.tick().catch((e) => console.log(`why: ${(e as Error).message}`));
+  setInterval(run, WHY_TICK_MS);
+  run();
+  return n;
+}
+
 export function serve(port = TILE_PORT): http.Server {
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -90,7 +104,9 @@ export function serve(port = TILE_PORT): http.Server {
         const at = u.searchParams.get('at');
         const body = await stateJson(at ? Date.parse(at) : undefined); // before the headers: when a store does not answer, the 503 below must still be possible
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body);
-      } else if (u.pathname === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(PAGE);
+      } else if (u.pathname === '/why') { why(); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(WHY_PAGE); }
+      else if (u.pathname === '/why.json') res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ ...why().state(), stats: why().stats }));
+      else if (u.pathname === '/') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(PAGE);
       else res.writeHead(404).end('not found');
     } catch (e) {
       res.writeHead(503, { 'content-type': 'text/plain' }).end(`tile data unavailable: ${e instanceof Error ? e.message : String(e)}`);

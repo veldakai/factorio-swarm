@@ -63,8 +63,19 @@ export function agentLine(s: Session | undefined, agent: string, goal: string | 
   return g ? `${state}: ${g.length > 70 ? g.slice(0, 69) + '…' : g}` : state;
 }
 
+/** What the agent is doing according to the why strip (obs/why-model.ts writes now.json); undefined when that is older than 4 minutes. */
+export function doingNow(agent: string, now = Date.now(), file = path.join(streamDir(), 'now.json')): string | undefined {
+  try {
+    const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { at: number; agents: Record<string, { doing: string; at: number }> };
+    const a = j.agents[agent];
+    return a && now - j.at < 4 * 60_000 && now - a.at < 4 * 60_000 ? a.doing : undefined;
+  } catch { return undefined; }
+}
+
 /** Goal text of an agent with a cache by trace mtime is left to the caller; this reads the tail of its newest model log. */
 export function goalOf(agent: string, sinceMs: number): string | undefined {
+  const doing = doingNow(agent);
+  if (doing) return doing;
   try { return currentGoal(agent, sinceMs); } catch { return undefined; }
 }
 

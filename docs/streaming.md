@@ -120,57 +120,31 @@ A mistake is reported in `status` and the last good layout stays. The commands a
 The live dashboard in a tile: `"pages":[{"name":"dash","label":"Live","url":"http://127.0.0.1:3030/d/swarm-stream-team/x?orgId=1&kiosk&_dash.hideTimePicker=true&_dash.hideVariables=true&_dash.hideLinks=true","w":640,"h":360}]`
 (readable at 640 x 360 in a Grid tile: checked on a screenshot of the scene). The existing wide pages are made for 1920 x 300 and 640 x 1080 ([observability.md](observability.md#stream)).
 
-### The team tile
+### The why strip
 
-A page of our own that tells a viewer what each agent is doing and why, in words, without numbers. It is made for 640 x 360 (and
-scales: readable at 307 x 173, and full screen in the Board scene at 1920 x 1080 or 2560 x 1440). It does not use Grafana.
+A page of our own, 1430 x 237, for the strip below your game in Overview: the agents side by side, each with its place and role, **what
+it is doing**, **why**, and for 5 minutes **what changed** and its cause. Working on a live session (headless Chrome shot); not verified:
+the OBS browser source itself.
 
-```
-mira  coal supply                    14/35     role: the charter group of the goal, or the subject of the order
-Aim the coal drill so its output     ======    Now: the goal, the order or the team job the agent is on
-lands in the chest
-walking to the coal patch                      activity: the latest tool, in a few words
-kit finished: Place 2 stone furnaces           footer: the latest team event
+```sh
+node obs/tile-server.ts --port 3031     # the page is /why
 ```
 
-| Line | Comes from | Pace |
-| --- | --- | --- |
-| Name, role | the charter group of the shown goal (`ROLE_OF_GROUP` in `obs/tile.ts`); `helper` for a help task | follows Now |
-| Now | what the agent is on, see the next table | changes only after a goal held 10 s and 10 s after the last change; a goal that flips back sooner is not shown |
-| Activity | the latest tool or routine through one table (`activityOf`), for example `gather` becomes hand-mining coal | at most every 6 s; tools that say nothing new (closing a window) keep the text |
-| Progress | goals done of total, from the `swarm_agent_goals` gauge | as the agent evaluates |
-| Footer | a goal finished, a request met, help given to a partner | each stays 20 s, then the latest waiting; gone after 2 minutes |
-| Quiet card | stopped (run finished, or no event for 150 s), starting up (first 30 s without a goal) | dimmed |
+`"pages":[{"name":"why","label":"Agents","url":"http://127.0.0.1:3031/why","w":1430,"h":237}]`
 
-What Now says, the first that applies:
-
-| The agent | Now |
+| Part | How |
 | --- | --- |
-| used its fight tool in the last minute and has not gone back to work | Fighting off biters |
-| named its task (`swarm_job` on the `task` log line) | the goal title; the phrase for an order; for a team job a fixed line: Rebuilding what the biters destroyed, Loading the turrets, Helping a teammate, Keeping the machines running, and so on |
-| ended a task and began none for 20 s | Waiting for the next job |
-| did not name a task (code from before `swarm_job`) | its oldest open order on the team board; else what its tools show; else Working on the base |
+| Facts | per agent: its open `NOW name:` order, last 12 meaningful actions with reason and failure, chat, reports, attacks, deaths, from the trace tail and the team board (read only) |
+| Words | `claude-haiku-5-5` through the installed `claude` program on your subscription, no tools. Asked when the facts changed, at most once a minute per agent, one call at a time, 25 s timeout. Stops at the plan limit of `claude-plan.json` (read only) |
+| No answer | a line made by code from the order and the last reason. A model line is dropped after 4 minutes unless still true; a silent agent shows *No news for a while* |
+| Privacy | email addresses, paths, your login name, ship and person names, places in numbers and order ids are removed from what is sent and from what is shown |
+| Name labels | the lines are written to `runtime/stream/now.json`; the stream tool's labels use them while younger than 4 minutes, else the goal as before |
 
-**Orders** are free text of the lead, so a viewer never sees them as written (`orderPhrase` in `obs/tile-jobs.ts`). The tile takes the first
-clause that begins with a kind of work (build, repair, keep, take ...) and drops numbers, places and names; at most 60 characters. Every
-word must be on a fixed list of game words. A path, the name of a person or of a ship is on no list, so the clause is passed over. When no clause passes, a general
-phrase stands for the order, such as Strengthening the defence or Working on a special order. A good first clause shows best:
-`keep the northern turrets at 10 rounds` becomes "Keep the northern turrets loaded".
+The calls start with the first request for `/why` or `/why.json` and go on while the server runs (about 2000 input and 450 output
+tokens each; about 200 calls an hour for four busy agents, 240 at most). `/why.json` also counts calls and tokens.
 
-Measured on the recorded play of kit and mira (14:06 to 14:16) and of s1 and s2 (a 10 minute window, 2026-12-20): Now changed 0.1 to 0.2 times a
-minute (a goal lasts minutes), the activity 2.2 to 3.9 times a minute (against 7 to 10 tool calls a minute), the footer 0.2 to 0.6. Chat text, model
-words, costs, tokens and step counts are never on the tile; text is set with `textContent`, so game text cannot inject markup.
-On orders and team jobs (juno, kit, mira and otto, 2026-12-24 08:20Z to 08:45Z): Now changed 0.1 to 0.3 times a minute, the activity 1.8 to 2.8, the footer 1.0.
-
-`obs/tile-server.ts` serves it on `127.0.0.1:3031` (`/` the page, `/state.json` the data, `/state.json?at=ISO_TIME` the tile as it was then, also for the page: `/?at=...`).
-It keeps no state: each request replays the last 30 minutes of the agents' log lines from Loki, the gauge from Prometheus and the orders in the team board's
-`runtime/games/SERVER/events.jsonl` (read only), so a restart changes
-nothing a viewer sees. `swarm obs up` starts it (`swarm obs status` lists it, `obs down` stops it), and a session with the stream option
-starts it again within half a minute when it is gone. To show it, put it in the layout file as a page:
-`"pages":[{"name":"team","label":"Team","url":"http://127.0.0.1:3031/","w":640,"h":360}]`.
-
-Status: working on recorded runs (headless Chrome shots at 640 x 360, 307 x 173 and 1920 x 1080). Not verified: the OBS browser source itself, the `starting` card, and
-`swarm_job` from a live agent (unit tests only; the recorded runs are from before it).
+The older **team tile** (`/`, `/state.json`) is still served. It is not reliable: it shows the kind of the last task or the oldest
+open order in place of what the agent does.
 
 ## VS Code on stream: what is shown and what is not
 
