@@ -151,6 +151,9 @@ export class Telemetry {
       const secs = (Number(BigInt(r.endTimeUnixNano) - BigInt(r.startTimeUnixNano)) / 1e9) || 0;
       this.count('swarm.agent.filler_steps', { agent, kind, ok: a['swarm.filler_ok'] !== false });
       this.count('swarm.agent.filler_seconds', { agent, kind, visible: a['swarm.visible'] === true }, secs);
+    } else if (r.name === 'turret_ammo') { // one round of the ammunition duty (turret-ammo.ts)
+      const n = (k: string) => num(a[`swarm.ammo_${k}`]);
+      this.log(r, 'INFO', `turret_ammo changed=${n('changed')} refilled=${n('refilled')} rounds=${n('rounds')} plain=${n('plain')} left_alone=${n('left_alone')} seconds=${n('seconds')}`, { 'swarm.kind': 'turret_ammo' });
     } else if (r.name === 'flow') { // the run's idle share and longest stall, the same numbers swarm flow prints
       const charter = this.o.charter ?? '';
       this.gauge('swarm.agent.idle_share', { agent, charter }, num(a['swarm.idle_share']));

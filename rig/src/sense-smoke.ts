@@ -36,6 +36,7 @@ import { readGrid } from './routines/armour-grid.ts';
 import { lanesAt } from './routines/smelter.ts';
 import { readDamaged, readRoom } from './routines/repair-area.ts';
 import { readSpace } from './routines/arm.ts';
+import { enemyAt } from './routines/turret-ammo.ts';
 import { readLand, readMakes } from './routines/base-layout.ts';
 import { readItems } from './item-filter.ts';
 import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
@@ -183,6 +184,7 @@ export const READS: SenseRead[] = [
   read('routines/base-layout.ts', 'readLand', (s) => readLand(hands<Parameters<typeof readLand>[0]>(s), s.box)),
   read('routines/base-layout.ts', 'readMakes', (s) => readMakes(hands(s), ['iron-gear-wheel', 'no-such-item'])),
   read('routines/arm.ts', 'readSpace', (s) => readSpace(hands(s), 'firearm-magazine')),
+  read('routines/turret-ammo.ts', 'enemyAt', (s) => enemyAt(hands(s), { x: 0, y: 0 }, 40)),
   read('routines/platform-look.ts', 'readScreen', (s) => platformLook.readScreen(hands(s))),
   read('routines/platform-look.ts', 'readSurfaceName', (s) => platformLook.readSurfaceName(hands(s), 1)),
   read('routines/platform-look.ts', 'readSurface', (s) => platformLook.readSurface(hands(s))),

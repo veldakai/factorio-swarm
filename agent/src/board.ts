@@ -9,6 +9,7 @@ import { goalIn, researchGoal, type Switch } from './research-duty.ts';
 import path from 'node:path';
 import { takeLock } from '../../rig/src/lock.ts';
 import { lapse, type Crew, type Loss, type Worker } from './losses.ts';
+import type { Marked } from './losses-nests.ts';
 import { REFUGE_TILES } from '../../rig/src/refuge.ts';
 import type { Stock } from './stocks.ts';
 import type { Chest } from './chests.ts';
@@ -53,8 +54,10 @@ const REMOVING_ACTS = ['pick_up_entity', 'mine'];
 export type FuelFact = { key: string; name: string; x: number; y: number; fuel: number; status: string; tick: number };
 type FuelNote = FuelFact & { by: string };
 /** One gun turret as last looked at: magazines in it, the game tick of the look and when the board got it (ms). */
-export type TurretFact = { x: number; y: number; ammo: number; tick: number; /** ammo is what was just put in, not what a look showed */ filled?: boolean };
+export type TurretFact = { x: number; y: number; ammo: number; tick: number; /** ammo is what was just put in, not what a look showed */ filled?: boolean; /** The magazine in it; absent when not known. */ kind?: string };
 export type TurretNote = TurretFact & { at: number; /** destroyed: kept so that an older look cannot bring it back; no turret to anyone who asks */ dead?: boolean; /** an empty or destroyed one had magazines in an earlier note */ loaded?: boolean };
+/** What the ammunition duty (turret-ammo.ts) chooses by. hot: where a turret was lost or an attack seen lately; urgent: something comes first; ordered: this agent has an open order; loader: a teammate has the job of loading turrets. */
+export type TurretWork = { turrets: TurretNote[]; hot: Pos[]; urgent: boolean; ordered: boolean; loader: boolean };
 /** A wide base has several hundred: a place whose notes were dropped looks like one with no turrets. */
 export const MAX_TURRET_NOTES = 600;
 export const MAX_FUEL_FACTS = 200;
@@ -1696,12 +1699,31 @@ export class Board {
         const was = i < 0 ? undefined : all[i]!, { filled, ...fact } = f;
         // put in on top of what was lately seen there; with no such look only what went in is known
         if (filled && was && this.now() - was.at <= SEEN_MS) fact.ammo += was.ammo;
+        if (filled && was?.kind) fact.kind ??= was.kind; // nothing came out: the kind is the same
         if (!was) all.push({ ...fact, at: this.now() });
         // run dry is not the same as never loaded
         else if (f.tick > was.tick || (filled && f.tick === was.tick && !was.dead)) all[i] = { ...fact, at: this.now(), ...(!fact.ammo && !was.dead && (was.ammo > 0 || was.loaded) ? { loaded: true } : {}) };
       }
       s.turrets = all.slice(-MAX_TURRET_NOTES);
       return s.turrets.filter((t) => !t.dead && (this.zoneOf(s, t) ?? agent) === agent);
+    });
+  }
+
+  /** The turrets of this agent and what a round for their ammunition has to know. hotMs: how long a loss or an attack counts. */
+  async turretWork(agent: string, hotMs: number): Promise<TurretWork> {
+    return this.withLock((s) => {
+      this.touch(s, agent);
+      const now = this.now(), fresh = (at: number) => now - at <= hotMs, spot = ({ x, y }: Pos) => ({ x, y });
+      const loader = this.zoned(s, agent) ? undefined : s.turretJob;
+      // a loss this agent could be given now; one that waits for something else holds nothing up
+      const waits = (l: Marked) => !l.done && !l.left && !l.lone && !l.leave && (l.restUntil ?? 0) <= now && (!l.by || l.by === agent) && !l.tried?.includes(agent);
+      return {
+        turrets: (s.turrets ?? []).filter((t) => !t.dead && (this.zoneOf(s, t) ?? agent) === agent),
+        hot: [...(s.turrets ?? []).filter((t) => t.dead && fresh(t.at)), ...(s.losses ?? []).filter((l) => /turret$/.test(l.name) && fresh(l.at)), ...(s.raids ?? []).filter((r) => r.times?.some(fresh))].map(spot),
+        urgent: (s.attacks ?? []).some((a) => !isOver(a, now)) || (s.losses ?? []).some(waits) || this.workers(s).some((w) => w.name === agent && (w.urgent || w.fighting || !!w.busy)),
+        ordered: (s.plans ?? []).some(orderFor(agent)),
+        loader: !!loader && loader !== agent && !isAbsent(s.seen?.[loader], now),
+      };
     });
   }
 

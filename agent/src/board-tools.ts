@@ -451,12 +451,13 @@ function notesTurrets(reg: ToolRegistry, board: Board, agent: string): ToolRegis
     }
     const seen: [string, string][] = [];
     for (const key of h.looks?.memory?.keys('at') ?? []) {
-      const f = h.looks.memory.recall<{ name?: string; position?: { x: number; y: number }; ammo?: { count: number }[] }>('at', key, { tick: 0, wall: 0 });
+      const f = h.looks.memory.recall<{ name?: string; position?: { x: number; y: number }; ammo?: { name: string; count: number }[] }>('at', key, { tick: 0, wall: 0 });
       if (f?.value.name !== 'gun-turret' || !f.value.position) continue;
       const { x, y } = f.value.position, ammo = (f.value.ammo ?? []).reduce((n, a) => n + a.count, 0), sig = `${f.tick}:${ammo}`;
       // a look taken after the filling says what is in it; a stale one is from before
       if (sent.get(key) === sig || (f.stale && facts.has(at({ x, y })))) continue;
-      facts.set(at({ x, y }), { x, y, ammo, tick: f.tick });
+      const kind = f.value.ammo?.[0]?.name;
+      facts.set(at({ x, y }), { x, y, ammo, tick: f.tick, ...(kind ? { kind } : {}) });
       seen.push([key, sig]);
     }
     if (!facts.size) return;

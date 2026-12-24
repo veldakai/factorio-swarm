@@ -2101,7 +2101,7 @@ export class Player {
    * the hand and Ctrl+left-clicks the entity (fuel goes to fuel, ingredients to input, anything into a chest), stack by stack.
    * Verified by the player's item total (inventory + hand).
    */
-  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Turrets only: further ones of the same kind, loaded in the same call. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean; /** Gun turrets and magazines only: count is what each holds afterwards, not what is added. */ level?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }>> {
+  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Turrets only: further ones of the same kind, loaded in the same call. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean; /** Gun turrets and magazines only: count is what each holds afterwards, not what is added. */ level?: boolean; /** Turrets only: this kind and no better one that is carried. */ asked?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }>> {
     let before: number | undefined;
     try {
       before = await this.have(item);
@@ -2111,7 +2111,7 @@ export class Player {
         const lies = r.ok ? await this.turretAmmo(r.entity) : undefined;
         if (lies && lies.name !== item) return { ...await this.loadTurrets(e.name, [e.position], item, DROP_MAX, false), requested: null };
       }
-      if (/turret$/.test(e.name) && count !== undefined) return await this.loadTurrets(e.name, [e.position, ...(opts.also ?? [])], item, count, !!opts.exact, !!opts.level && e.name === 'gun-turret' && MAGAZINES.includes(item));
+      if (/turret$/.test(e.name) && count !== undefined) return await this.loadTurrets(e.name, [e.position, ...(opts.also ?? [])], item, count, !!opts.exact, !!opts.level && e.name === 'gun-turret' && MAGAZINES.includes(item), !!opts.asked);
       if (opts.also?.length) return { ok: false, reason: 'also is for gun turrets, with a count: call once for each other machine', moved: 0 };
       const put: Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }> = await this.insertItems(e, item, count);
       if (e.name !== 'gun-turret' || !put.moved) return put;
@@ -2136,7 +2136,7 @@ export class Player {
    * A gun turret is hovered first: with a worse kind in it, that comes out and the better one goes in on the same visit (kindFor), and
    * a call stopped between the two still fills the turret in hand. A turret holding a better kind than asked is left alone.
    */
-  private async loadTurrets(name: string, spots: Pos[], item: string, count: number, exact: boolean, level = false): Promise<Result<{ moved: number; requested: number; kept?: string; why?: string; came_back?: Record<string, number>; turrets?: { x: number; y: number; moved: number }[] }>> {
+  private async loadTurrets(name: string, spots: Pos[], item: string, count: number, exact: boolean, level = false, asked = false): Promise<Result<{ moved: number; requested: number; kept?: string; why?: string; came_back?: Record<string, number>; turrets?: { x: number; y: number; moved: number }[] }>> {
     const each = Math.min(count, DROP_MAX);
     const got = spots.map(() => 0);
     const notes = new Set<string>();
@@ -2215,7 +2215,7 @@ export class Player {
           if (missing) handed ??= await this.handOut(item, spots.length === 1 ? missing : each, spots.length - failed.size);
           let old: { name: string; count: number } | undefined;
           if (kinds[i] === undefined) {
-            const d = name === 'gun-turret' && MAGAZINES.includes(item) ? await this.kindFor(r.entity, item, looked.has(i), back) : { kind: item };
+            const d = name === 'gun-turret' && MAGAZINES.includes(item) ? await this.kindFor(r.entity, item, looked.has(i), back, asked) : { kind: item };
             if ('skip' in d) {
               first ||= d.skip;
               failed.add(i);
@@ -2350,9 +2350,9 @@ export class Player {
    * Which magazine this turret gets when item was asked, and what has to come out of it first. The hover is skipped when nothing carried
    * could make an exchange (the worst kind asked, too few of a better one), unless look says the turret refused it.
    */
-  private async kindFor(e: Entity, item: string, look = false, came: Record<string, number> = {}): Promise<{ kind: string; old?: { name: string; count: number } } | { skip: string }> {
+  private async kindFor(e: Entity, item: string, look = false, came: Record<string, number> = {}, asked = false): Promise<{ kind: string; old?: { name: string; count: number } } | { skip: string }> {
     let upgrade: string | undefined;
-    for (const kind of MAGAZINES) {
+    for (const kind of asked ? [] : MAGAZINES) {
       if (betterAmmo(kind, item) && (await this.held(kind)) >= UPGRADE_MIN) { upgrade = kind; break; }
     }
     if (!look && !upgrade && !MAGAZINES.some((k) => betterAmmo(item, k))) return { kind: item };

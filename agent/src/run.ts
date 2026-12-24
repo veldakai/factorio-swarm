@@ -53,11 +53,13 @@ import { armourDuty, withArmour, type ArmourDuty } from './armour.ts';
 import { armer, armTalk, Stocks, withArm } from './stocks.ts';
 import { armHandsOf } from '../../rig/src/routines/arm.ts';
 import { repairDuty, withRepair, repairKey, CLAIM_MS } from './repair.ts';
+import { keptChests, PIERCING, turretAmmoDuty } from './turret-ammo.ts';
+import { ammoHandsOf } from '../../rig/src/routines/turret-ammo.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, type Switch } from './research-duty.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
-import { useNests } from './losses-nests.ts';
+import { TeamNests, useNests } from './losses-nests.ts';
 import { turrets as teamTurrets, useWalkNests } from './walk-nests.ts';
 import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
 import { researchGlance } from '../../rig/src/research.ts';
@@ -68,7 +70,7 @@ import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type Guard
 import { attacker, flightStep, LEASH_TILES, recentTrouble, selfDefence } from './self-defence.ts';
 import { stoppable, type StopHands } from '../../rig/src/cancel.ts';
 import { farLook, fight, type FightHands } from '../../rig/src/routines/fight.ts';
-import { readScreen } from '../../rig/src/routines/clear-nest.ts';
+import { isMedium, mediumSeen, readScreen } from '../../rig/src/routines/clear-nest.ts';
 import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts';
 import { orderFrom, Whereabouts } from './whereabouts.ts';
 import { onPlace, readPlace, type Place } from '../../rig/src/place.ts';
@@ -295,14 +297,15 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const notice = chatNotice({ say: (t) => hands.chat(t), online: conn.online, isAgent: (n) => n === a.agent || (d.agentNames ?? []).includes(n) });
   const hands: GuardedHands = d.board && own ? guardHands(conn.hands, { board: d.board, agent: a.agent, own, mode, say: notice, agentNames: d.agentNames ?? [], ...(conn.tick ? { tick: conn.tick } : {}) }) : noBoardHands(conn.hands);
   if (conn.memory) (hands as PlacedHands).places = ownPlaces({ agent: a.agent, memory: conn.memory, ...(conn.tick ? { tick: conn.tick } : {}), ...(d.board && a.team ? { board: d.board } : {}), ...(own ? { own } : {}) });
+  // a line of the owner or a new order waits: no coded walk starts, and one under way ends (ears and ordersTold are set before anything here can run)
+  const newsWaits = async () => !!(await ears?.waiting()) || !!(ordersTold && (await orders?.())?.some((t) => !ordersTold!.has(t)));
   if (combat && conn.memory && conn.tick) {
     const memory = conn.memory, tick = conn.tick, look = combat;
     const arms = () => {
     stocks = new Stocks({ agent: a.agent, memory, tick, opened: () => hands.opened(), ...(d.board && a.team ? { board: d.board } : {}) });
     armed = armer({ stocks, hands: armHandsOf(powerHands(hands) as unknown as Player), combat: look, tick, agent: a.agent, memory, ...(d.board && a.team ? { board: d.board } : {}),
       look: (chest) => hands.looks.at(chest, { refresh: true }), stop: hands as StopHands,
-      // ears and ordersTold are set before anything here can run
-      interrupt: async () => !!(await ears?.waiting()) || !!(ordersTold && (await orders?.())?.some((t) => !ordersTold!.has(t))) });
+      interrupt: newsWaits });
     };
     arms(); moves.push(arms);
   }
@@ -504,8 +507,15 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const geared2 = withGear(stocked, gearDuty({ hands: gearHandsOf(powerHands(hands) as unknown as Player), tick }));
       const mended = withRepair(geared2, repairDuty({ hands: repairHandsOf(powerHands(hands) as unknown as Player), tick,
         ...(team_ ? { claim: async (x) => (await team_.claimFuel(a.agent, [repairKey(x)], CLAIM_MS)).length > 0 } : {}) }));
-      // belts blocked by foreign items come after fuel, arms, gear and repair
-      return withArmour(!where.home ? mended : withRepair(mended, beltDuty({ agent: a.agent, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]), tick, ...(team_ ? { board: team_ } : {}) })), armoured!); // armour before everything else
+      const nests = team_ && new TeamNests(team_.dir, team_.surface), stock = stocks, arming = armed;
+      const withTurretAmmo = (u: Upkeep): Upkeep => (!team_ || !nests || !stock || !arming ? u : withRepair(u, turretAmmoDuty({
+        agent: a.agent, hands: ammoHandsOf(powerHands(hands) as unknown as Player), memory, tick, stocks: stock, fetch: arming.fetch, board: team_, nests: () => nests.list(), kept: () => keptChests(team_.dir),
+        medium: async () => mediumSeen(powerHands(hands).bridge, team_.surface) || Object.keys(nests.kinds(await tick())).some(isMedium),
+        ingredients: () => loadGameData().recipes[PIERCING]?.ingredients ?? [], interrupt: newsWaits,
+        log: (r) => tracer.startSpan('turret_ammo', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(r).map(([k, v]) => [`swarm.ammo_${k}`, v])) } }).end(),
+      })));
+      // belts blocked by foreign items come after fuel, arms, gear and repair, better rounds for the turrets after all of them
+      return withArmour(!where.home ? mended : withTurretAmmo(withRepair(mended, beltDuty({ agent: a.agent, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]), tick, ...(team_ ? { board: team_ } : {}) }))), armoured!); // armour before everything else
       };
       let unjammed = duties();
       moves.push(() => { unjammed = duties(); });

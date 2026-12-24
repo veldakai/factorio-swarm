@@ -228,7 +228,8 @@ export const tooStrongKinds = (names: string[]): string[] => names.filter((name)
 export const instead = (lack: string[]): string => (lack.some((l) => /magazine/.test(l)) ? `. Until you have them leave this nest: hold the side that faces it with loaded gun turrets and have the rounds made or fetched (playbook defence)` : '');
 /** Once one of these was seen, a trip starts only with MEDIUM_PIERCING piercing rounds: a rule of this routine, not a measured figure. */
 const MEDIUMS = /^(medium|big|behemoth)-(biter|spitter)$/;
-export const mediumSeen = (owner: object, surface?: string): boolean => seenKinds(owner, surface).some((name) => MEDIUMS.test(name));
+export const isMedium = (name: string): boolean => MEDIUMS.test(name);
+export const mediumSeen = (owner: object, surface?: string): boolean => seenKinds(owner, surface).some(isMedium);
 
 /** Why no nest is gone at any more, once such an enemy was seen: the kinds do not get weaker again. */
 export function tooStrong(owner: object, surface?: string): string | undefined {

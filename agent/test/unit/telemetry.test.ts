@@ -8,7 +8,7 @@ import { Budget } from '../../src/budget.ts';
 import { runTask } from '../../src/loop.ts';
 import { calls, ScriptedModel, say, reply } from '../../src/model.ts';
 import { defaultTools } from '../../src/tools.ts';
-import { fileTracer, type SpanRecord } from '../../src/trace.ts';
+import { createTracer, fileTracer, type SpanRecord } from '../../src/trace.ts';
 import { Telemetry, telemetryModel, type Fetch } from '../../src/telemetry.ts';
 import { executeRun } from '../../src/run.ts';
 import { fakeHands } from './helpers.ts';
@@ -138,6 +138,13 @@ test('logs: one line per tool call and model call, the model text, and the outco
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a round of the ammunition duty is one log line: turrets changed, rounds used, seconds', async () => {
+  const f = fakeFetch(), tele = new Telemetry({ agent: 'a1', run: 'r1', fetch: f.fetch, flushMs: 0 });
+  createTracer({ sink: tele.onSpan }).startSpan('turret_ammo', { attributes: { 'swarm.agent': 'a1', 'swarm.ammo_changed': 12, 'swarm.ammo_refilled': 1, 'swarm.ammo_rounds': 120, 'swarm.ammo_plain': 10, 'swarm.ammo_left_alone': 2, 'swarm.ammo_seconds': 24 } }).end();
+  await tele.close();
+  assert.deepEqual(logsOf(f.sent).map((l) => l.body.stringValue), ['turret_ammo changed=12 refilled=1 rounds=120 plain=10 left_alone=2 seconds=24']);
 });
 
 test('goal results become a gauge by charter and state and one log line per change; a budget stop counts a pause', () => {

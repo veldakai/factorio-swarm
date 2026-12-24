@@ -1018,6 +1018,41 @@ The inserter rule is tested with fakes only (`agent/test/unit/stocks.test.ts`).
 
 Turret feeding by the model is only asked to take from stocks first.
 
+## Better rounds for the turrets
+
+A duty with no model call (`agent/src/turret-ammo.ts`; hands: `rig/src/routines/turret-ammo.ts`).
+Once the team has seen a medium, big or behemoth biter or spitter, one agent at a time walks
+a round and changes firearm-magazine in gun turrets for piercing-rounds-magazine. A gun turret
+has one ammunition slot: Ctrl+click takes the old rounds into the bag, the drop-item key puts
+the new ones in on the same visit. Live tested on a lab server (Factorio 2.1.25, background
+profile): 12 turrets changed in 25 s, none empty for more than 0.8 s, none touched with a
+medium biter within 40 tiles. Not tested during an attack or with several agents in a game.
+
+| Question | Rule |
+| --- | --- |
+| When | last of all upkeep duties, at a task's start or while waiting; at most every 2 game minutes, longer after rounds that changed nothing (finding turrets full does not count as nothing). Not with a live attack, a loss this agent could rebuild, an urgent order, a chat line waiting or an open window |
+| Which turrets | those within 40 tiles of a place where a turret was lost or an attack seen in the last 3 hours, then those nearest to a known nest; up to 20 within 40 tiles of the first one |
+| How far | 400 tiles; 60 for an agent with an order of its own; a round ends after 4 minutes, and before the next turret when an attack or a loss to rebuild comes up |
+| How many rounds | 10 each |
+| From where | the bag or a stock that holds at least 50 piercing rounds. 100 stay in the known stocks and the bag together for the agents' own guns: 200 in one chest are enough for 10 turrets. A chest an inserter empties gives its quarter only |
+| Enemy near | a turret with an enemy or a nest within 40 tiles is not touched. Looked for before each walk and again at the turret; after one walk that ends near an enemy the other turrets wait for a later round |
+| Turret gone | its place seen empty: taken off the team's notes |
+| Nearly empty turrets | under 3 magazines: 10 piercing rounds under the same conditions, else plain ones. A quiet one gets the plain rounds that came out of others. Left alone while a teammate has the job of loading turrets |
+| Unknown rounds | the hover at the turret shows them; the board then keeps the kind |
+
+Under 100 known piercing rounds, with a machine for them seen in the last 30 minutes that does
+not work, the model gets one line: how many are left, where the machine is and what it lacks.
+Once in 10 minutes for the team.
+
+No order or reservation says that a chest is kept for a kit. Such chests are listed by hand in
+`kept-chests.json` in the game's board directory (`runtime/games/SERVER/`), as
+`["34.5,101.5"]`. The duty takes nothing from them and does not count them. No file means
+none; the file is read at every round, and one that cannot be read stops the duty with a line
+that says so. Arming does not read it.
+
+Each round leaves a span `turret_ammo` and a log line: `turret_ammo changed=12 refilled=0
+rounds=120 plain=0 left_alone=0 seconds=24`.
+
 ## launch_rocket
 
 `launchRocket` (`rig/src/routines/launch-rocket.ts`, tool `launch_rocket`) takes a standing silo to a launched rocket.
@@ -1791,7 +1826,7 @@ machines are fuelled as well). The driver samples the window at once and the lin
 
 **How far coded work goes** (unit-tested, not seen live). Each trip leaves a span: `upkeep` (a look included; any step over 2 s,
 with or without a report), `coded_trip` (arming before a fight, rebuild parts), `line_mended` (a broken belt, pipe or pole, see
-[team.md](team.md)) or `filler`.
+[team.md](team.md)), `turret_ammo` (a round of better rounds for the turrets) or `filler`.
 
 | Duty | Limit |
 |---|---|
@@ -1800,6 +1835,7 @@ with or without a report), `coded_trip` (arming before a fight, rebuild parts), 
 | Arming and rebuild parts from stocks | chests within 150 tiles (before a fight: 80) |
 | Walk inside `wait_until` to known work | 250 tiles; a machine the condition names: any distance |
 | Turret repair | 30 tiles, one agent per turret |
+| Better rounds for the turrets | 400 tiles, with an order of its own 60; one agent at a time |
 | Final supply, coal fetch from a chest | no limit |
 
 **Final supply** (`upkeep.supply`). The coded final sequence uses the same code as upkeep: coal from a remembered chest first

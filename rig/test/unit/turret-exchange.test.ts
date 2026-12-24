@@ -72,6 +72,12 @@ test('a refill with plain ones changes to piercing when 20 are carried, not with
   assert.deepEqual(few.turrets[0], { name: F, count: 30 });
 });
 
+test('asked: a refill with plain ones stays plain, whatever is carried', async () => {
+  const f = fake({ [F]: 30, [P]: 200 });
+  const r = await f.p.insertInto({ name: 'gun-turret', position: spots[0] }, F, 20, { asked: true });
+  assert.deepEqual([r.ok, f.turrets[0], f.bag[P]], [true, { name: F, count: 30 }, 200]);
+});
+
 test('stopped between out and in: the turret in hand is filled before the call ends', async () => {
   const f = fake({ [P]: 60 });
   const drop = f.p.dropItems;
