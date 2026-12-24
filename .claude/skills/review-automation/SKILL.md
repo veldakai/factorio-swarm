@@ -5,16 +5,16 @@ description: The owner's automation rule (automate everything, scale up, keep th
 
 # The automation rule
 
-The owner, 2026-12-24: automate everything. Work done by hand is slow play; the agents are there to progress the game, make new and better builds and scale up. They keep the base clean, take down old and unused builds, and do not hoard in bags or chests.
+The owner, 2026-12-24 (wording and exceptions agreed the same evening): automate everything. Work done by hand is slow play; the agents are there to progress the game, make new and better builds and scale up. They keep the base clean, take down old and unused builds, and do not hoard in bags or chests.
 
 | # | Rule | Broken when |
 | --- | --- | --- |
-| 1 | A thing is done when it runs with nobody carrying | an input, fuel, ammunition, pack or rocket part arrives by hand |
-| 2 | The second carry of one item to one kind of machine is a missing machine | the same pair is seen again and no build job exists for it |
+| 1 | A thing is done when it kept its rate for 10 minutes without a hand load | an input, fuel, ammunition, pack or rocket part arrives by hand; "cannot be told" is not hand-fed, look again |
+| 2 | The same carry again within an hour is a missing machine | the same item goes to the same kind of machine again and no build job exists for it |
 | 3 | Remove the need before you automate the carry | ammunition lines are planned where laser turrets or a cleared nest end the need |
-| 4 | New technology is used as soon as it is researched | a researched machine, module, robot or upgrade is used nowhere |
+| 4 | New technology is used as soon as it is researched, first where it relieves the present bottleneck | a researched machine, module, robot or upgrade is used nowhere, or takes the scarce item away from what needs it more |
 | 5 | Idle time goes to progress: the bottleneck, scale, better builds | an idle agent refuels, gathers, waits or looks around |
-| 6 | Stock is a buffer, not a goal | a chest without a limit, a bag full of plates, thousands of packs nobody uses |
+| 6 | Stock is a buffer, not a goal: a chest is limited to what its users take in about 30 minutes, reserves for a fight exempt | a chest without a limit, one so tight that it blocks a machine, a bag full of plates, thousands of packs nobody uses |
 | 7 | What is dead goes | drills on empty ore, machines without recipe, belts to nowhere stay |
 
 ## The rule is not a dogma
