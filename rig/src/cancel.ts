@@ -51,9 +51,12 @@ export function inputStop(own?: AbortSignal): Cancelled | undefined {
 }
 
 /** A wish, not a stop: the code that runs in fn may ask endWanted() and end at its next safe point (a build between two entries). Input still passes. */
-const soon = new AsyncLocalStorage<() => boolean>();
-export const endingSoon = <T>(wanted: () => boolean, fn: () => T): T => soon.run(wanted, fn);
-export const endWanted = (): boolean => soon.getStore()?.() ?? false;
+const soon = new AsyncLocalStorage<() => boolean | EndWish>();
+/** What the call is asked to end for: an order (new, changed or withdrawn), or an urgent one. */
+export type EndWish = 'order' | 'urgent';
+export const endingSoon = <T>(wanted: () => boolean | EndWish, fn: () => T): T => soon.run(wanted, fn);
+export const endWish = (): EndWish | undefined => { const w = soon.getStore()?.(); return w === true ? 'order' : w || undefined; };
+export const endWanted = (): boolean => endWish() !== undefined;
 
 /** Waits ms, or until the signal is aborted. */
 export function rest(ms: number, signal?: AbortSignal): Promise<void> {

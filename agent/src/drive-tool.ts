@@ -1,10 +1,12 @@
 // The drive_to tool: far places by car or tank (rig/src/routines/drive-to.ts). It takes only a car this agent put down or
 // parked, and records where it leaves it. An attack does not cut the drive: the car outruns it. On foot, on the way to the
 // car, an enemy close by ends the call.
-import { driveTo, DRIVE_SECONDS, DRIVE_TO, type DriveToHands } from '../../rig/src/routines/drive-to.ts';
+import { driveTo, DRIVE_SECONDS, DRIVE_TO, LATE_MS, SAFE_NEST_TILES, type DriveToHands, type DriveToOptions } from '../../rig/src/routines/drive-to.ts';
+import { carBeside, driveAway, type DriveAwayResult } from '../../rig/src/routines/drive-away.ts';
 import { readVehicle } from '../../rig/src/drive.ts';
 import { ENEMY_CLOSE } from '../../rig/src/player.ts';
 import { query } from '../../rig/src/senses.ts';
+import { knownTo } from '../../rig/src/threats.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { carBook, driveHands } from './hands-guard.ts';
 import type { Hands, Tool, ToolResult } from './tools.ts';
@@ -27,10 +29,25 @@ export function onFootAlarm(look: () => Promise<{ seated: boolean; health: numbe
   };
 }
 
+/** Whose car it is and where it is written down. */
+const recorded = (h: Hands): DriveToOptions => { const book = carBook(h); return book ? { mine: (c) => book.owns(c.name, c.position, c), moved: book.moved, underWay: book.underWay, where: book.where, gone: book.gone } : {}; };
+const moved = (h: Hands) => { for (const k of ['inventory', 'around', 'at']) h.looks.changed(k); };
+/** For self-defence (self-defence.ts): the car takes the agent away from enemies while nobody drives it. */
+export const driveOff = async (h: Hands): Promise<DriveAwayResult> => { try { return await driveAway(driveHands(h) as unknown as DriveToHands, recorded(h)); } finally { moved(h); } };
+/** An own car with fuel in it stands beside the agent. */
+export const ownCarBeside = async (h: Hands): Promise<boolean> => (await carBeside(driveHands(h) as unknown as DriveToHands, recorded(h).mine)) !== undefined;
+/** Sits in a car with no loaded turret of the team within SAFE_NEST_TILES: coded upkeep waits, its walks would get out there. */
+export const sitsOutside = async (h: Hands): Promise<boolean> => {
+  const p = driveHands(h), v = await readVehicle(p.bridge, p.name);
+  if (!v) return false;
+  const guns = (await knownTo(p.bridge)?.turrets()) ?? [];
+  return guns.length > 0 && !guns.some((t) => Math.hypot(t.x - v.position.x, t.y - v.position.y) <= SAFE_NEST_TILES);
+};
+
 export const driveTool = (watch: NonNullable<Tool['watch']>, drive: typeof driveTo = driveTo): Tool => ({
   name: 'drive_to',
   description:
-    'Drive to a far place by car or tank over open land, three times as fast as walking, with 80 stacks in its trunk: take it for every way of 250 tiles or more (through a base walking is faster). Gets into your own car within 50 tiles or puts down the one in your bag, fuels it (needs coal, wood or solid-fuel in your bag), drives round people, water, trees, buildings and nests, gets out there; with enemies within 25 tiles it stays in the car. ' +
+    'Drive to a far place by car or tank over open land, three times as fast as walking, with 80 stacks in its trunk: take it for every way of 250 tiles or more (through a base walking is faster). Gets into your own car within 50 tiles or puts down the one in your bag, fuels it (needs coal, wood or solid-fuel in your bag or its trunk: it reckons what the way takes, and says what is missing instead of starting), drives round people, water, trees, buildings and nests, gets out there; with enemies within 25 tiles it stays in the car. A new order or the time limit ends it only at a safe place, and you stay in the car: the same call goes on. ' +
     'Cargo: insert_into and take_from with the car\'s name and place, before and after. pick_up_entity takes the car along (its cargo comes into your bag).',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'dry_run'],
@@ -52,15 +69,14 @@ export const driveTool = (watch: NonNullable<Tool['watch']>, drive: typeof drive
     const rest = watch(h);
     return async () => (await rest()) ?? (await alarm?.());
   },
-  deadlineSeconds: () => DRIVE_SECONDS + MARGIN_SECONDS,
+  deadlineSeconds: () => DRIVE_SECONDS + LATE_MS / 1000 + MARGIN_SECONDS,
   async run(h: Hands, i) {
-    const book = carBook(h);
     try {
       return await drive(driveHands(h) as unknown as DriveToHands, { x: i.x as number, y: i.y as number }, {
-        dryRun: i.dry_run === true, ...(book ? { mine: (c) => book.owns(c.name, c.position, c), moved: book.moved, underWay: book.underWay, where: book.where, gone: book.gone } : {}),
+        dryRun: i.dry_run === true, ...recorded(h),
       }) as unknown as ToolResult;
     } finally {
-      for (const k of i.dry_run === true ? [] : ['inventory', 'around', 'at']) h.looks.changed(k);
+      if (i.dry_run !== true) moved(h);
     }
   },
 });

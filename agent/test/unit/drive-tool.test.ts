@@ -11,8 +11,9 @@ import { driveTool, onFootAlarm } from '../../src/drive-tool.ts';
 import { callTool } from '../../src/loop.ts';
 import { defaultTools, validateInput } from '../../src/tools.ts';
 import { loadPlaybook } from '../../src/playbooks.ts';
-import type { DriveToOptions } from '../../../rig/src/routines/drive-to.ts';
-import { endWanted } from '../../../rig/src/cancel.ts';
+import { DRIVE_SECONDS, LATE_MS, type DriveToOptions } from '../../../rig/src/routines/drive-to.ts';
+import { KnownOrders, orderWatch } from '../../src/order-watch.ts';
+import { endWanted, endWish } from '../../../rig/src/cancel.ts';
 import { SimCar } from '../../../rig/test/unit/drive-sim.ts';
 import { fakeHands } from './helpers.ts';
 
@@ -202,6 +203,20 @@ test('a new order asks a drive to end where it is safe and does not cut it; othe
   assert.equal(r.why, undefined, JSON.stringify(r));
   assert.equal(r.result.ended, true);
   assert.equal((await callTool({ ...t, name: 'walk_to' }, noBoardHands(f.hands), IN, { limitMs: 10_000, ordered } as never)).why, 'takeover');
+});
+
+test('a drive hears whether the order is urgent, from the very line of the order watch', async () => {
+  for (const [text, own, wish] of [['NOW juno: URGENT come home', undefined, 'urgent'], ['NOW juno: URGENT come home', 'p1: NOW juno: find coal', 'urgent'], ['NOW juno: gather coal', undefined, 'order']] as const) {
+    let seen: unknown;
+    const slow = (async () => { for (let i = 0; i < 40 && !endWanted(); i++) await new Promise((r) => setTimeout(r, 50)); seen = endWish(); return { ok: false, reason: 'ended', ended: true }; }) as never;
+    const ordered = orderWatch({ posted: async () => [...(own ? [own] : []), `p2: ${text}`], known: new KnownOrders(), ...(own ? { own } : {}) });
+    await callTool({ ...driveTool(() => async () => undefined, slow), watch: undefined }, noBoardHands(fakeHands().hands), IN, { limitMs: 10_000, ordered } as never);
+    assert.equal(seen, wish, text);
+  }
+});
+
+test('the deadline of the tool leaves the drive its 90 s to a safe place', () => {
+  assert.ok(driveTool(() => async () => undefined).deadlineSeconds!(IN) >= DRIVE_SECONDS + LATE_MS / 1000 + 30);
 });
 
 test('the tool says where it drives, what fuel it needs and when it stays in the car', () => {

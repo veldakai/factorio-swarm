@@ -4,7 +4,7 @@
 import type { Player } from './player.ts';
 import type { Bridge, Step } from './bridge.ts';
 import { Cancelled, cleanup, inputStop, type StopReason } from './cancel.ts';
-import { CAR, speeds, TANK, wrap, type Body, type Way } from './drive-path.ts';
+import { CAR, speedFor, speeds, TANK, wrap, type Body, type Way } from './drive-path.ts';
 import { KEYS } from './keys.ts';
 import { CHARTED, query, type Pos } from './senses.ts';
 import { BLOCK, type ReadBlock } from './wayfind.ts';
@@ -161,7 +161,7 @@ const nearestTo = (way: Pos[], p: Pos, from: number, to: number): { d: number; a
   return { d, at };
 };
 
-export type Menace = { why: 'nest' | 'crowd' | 'hurt'; at: Pos; /** Enemies on the way ahead. */ units: number };
+export type Menace = { why: 'nest' | 'crowd' | 'hurt' | 'followed'; at: Pos; /** Enemies on the way ahead. */ units: number };
 /** What the vehicle turns away from: a nest by the way that the way was not made for, a crowd on it, or health lost with enemies on it or a nest in reach.
  *  More enemies behind it than ahead: it drives on. lost: health lost in the last seconds. */
 export function menace(v: Pick<Vehicle, 'name' | 'position' | 'maxHealth' | 'speed'>, way: Way[], index: number, s: { fresh: Pos[]; nests: Pos[]; units: Pos[] }, lost: number): Menace | undefined {
@@ -253,6 +253,7 @@ const STOP_MS = 1500;
 const BRAKING = 2; // riding_state.acceleration
 const PEDAL_TICKS = 3;
 const PEOPLE_TICKS = 6; // between two looks for people
+const ROOM = 5; // tiles beside the way that count for its speed
 const LOOK_AHEAD = 90; // tiles of the way looked at again while it leads over land that was not charted
 /** Game ticks between two looks for enemies in sight. With it, the lag and the turn the vehicle keeps some 45 tiles from a nest that comes in sight 64 tiles ahead (docs/routines.md, drive_to). */
 export const SIGHT_TICKS = 10;
@@ -306,6 +307,34 @@ export async function backOff(h: DriveHands, ms = 700): Promise<void> {
   await halt(h, 800);
 }
 
+const PIVOT_FROM = 1.2; // rad between the vehicle and its way: less is steered on the way
+const PIVOT_MS = 1500;
+/** From a stand with the way behind it: rolls backwards with the wheel held until the rest of the turn can be steered forwards, in some 3 tiles.
+ *  Forwards it would drive a loop at walking speed, towards what it leaves, and into what stands before it. Only where the ground it sweeps is open. */
+export async function turnRoundBackwards(h: DriveHands, way: Pos[], open: (x: number, y: number) => Promise<boolean>): Promise<void> {
+  const v = await readVehicle(h.bridge, h.name), to = way[Math.min(way.length - 1, 8)];
+  if (!v || !to) return;
+  const wish = Math.atan2(to.x - v.position.x, -(to.y - v.position.y)), first = wrap(wish - v.heading), f = { x: Math.sin(v.heading), y: -Math.cos(v.heading) };
+  if (Math.abs(first) < PIVOT_FROM) return;
+  const free = async (side: 1 | -1) => { // it swings out to the side of the wheel
+    for (let a = -3; a <= 1; a++) for (let b = -1; b <= 4; b++) if (!(await open(Math.floor(v.position.x + f.x * a - f.y * b * side), Math.floor(v.position.y + f.y * a + f.x * b * side)))) return false;
+    return true;
+  };
+  // Backwards the wheel turns it the other way round. With nearly half a turn to make, either side will do.
+  const near = first > 0 ? -1 : 1, side = await free(near) ? near : Math.abs(first) > 2 && await free(near === 1 ? -1 : 1) ? (near === 1 ? -1 : 1) : undefined;
+  if (!side) return;
+  const left = (x: Vehicle) => (((wish - x.heading) * -side) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI), start = left(v), lead = turnTick(v.name) * LAG_TICKS;
+  const wheel = side === 1 ? KEYS['move-right'] : KEYS['move-left'];
+  let rolled = false;
+  const over = (x: Vehicle | null) => { if (x && x.speed < -2) rolled = true; return !x || left(x) <= PIVOT_FROM + lead || left(x) > start + 0.5 || (rolled && x.speed > -0.5); }; // the last: it ran into something
+  await h.key(KEYS['move-down'], true);
+  try {
+    await h.key(wheel, true);
+    try { await h.until(() => readVehicle(h.bridge, h.name), over, PIVOT_MS, 15); } finally { await h.key(wheel, false); }
+  } finally { await h.key(KEYS['move-down'], false); }
+  await rest(PEDAL_TICKS * TICK_MS); // both pedals up, or it goes on braking
+}
+
 /** Brakes to a stand: a new way is made from where the vehicle will be, not from where it was. */
 export const standStill = (h: DriveHands): Promise<void> => halt(h, STOP_MS);
 
@@ -340,24 +369,34 @@ export async function driveWay(h: DriveHands, way: Way[], o: { maxMs: number; re
     gasAt = v!.tick;
     return [...up, ...down];
   };
-  /** The next part of the way over land that was not charted before: charted by now, and free? */
+  /** The next part of the way over land that was not charted before: charted by now, and free? Then it is driven at the speed its room allows: feeling its way a car is slower than a medium biter. */
   const lookOn = async (read: ReadBlock) => {
-    const part = way.slice(index, index + LOOK_AHEAD).filter((p) => p.unknown);
-    const cells = new Map<string, string>();
-    const cell = async (x: number, y: number) => {
-      const bx = Math.floor(x / BLOCK), by = Math.floor(y / BLOCK), k = `${bx},${by}`;
-      if (!cells.has(k)) cells.set(k, await read(bx, by));
-      return cells.get(k)![(Math.floor(y) - by * BLOCK) * BLOCK + Math.floor(x) - bx * BLOCK];
-    };
+    const part = way.slice(index, index + LOOK_AHEAD).filter((p) => p.unknown), blocks = new Map<string, string>();
+    const key = (x: number, y: number) => `${Math.floor(x / BLOCK)},${Math.floor(y / BLOCK)}`;
+    for (const p of part) for (const dx of [-ROOM, ROOM]) for (const dy of [-ROOM, ROOM]) {
+      const k = key(p.x + dx, p.y + dy);
+      if (!blocks.has(k)) blocks.set(k, await read(Math.floor((p.x + dx) / BLOCK), Math.floor((p.y + dy) / BLOCK)));
+    }
+    const cell = (x: number, y: number) => blocks.get(key(x, y))![(Math.floor(y) - Math.floor(y / BLOCK) * BLOCK) * BLOCK + Math.floor(x) - Math.floor(x / BLOCK) * BLOCK]!;
+    const seen: Way[] = [];
     for (const p of part) {
       let open = true;
       for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) {
-        const c = await cell(p.x + dx, p.y + dy);
+        const c = cell(p.x + dx, p.y + dy);
         if (c === '1' || c === 'w') { blocked = 'something stands on the way'; return; }
         if (c === '?') open = false;
       }
-      if (open) delete p.unknown;
+      if (open) seen.push(p);
     }
+    if (!seen.length) return;
+    for (const p of seen) {
+      let room = ROOM + 1;
+      for (let dy = -ROOM; dy <= ROOM; dy++) for (let dx = -ROOM; dx <= ROOM; dx++) if ('1w'.includes(cell(p.x + dx, p.y + dy))) room = Math.min(room, Math.hypot(dx, dy));
+      delete p.unknown;
+      p.v = speedFor(room, bodyOf(v!.name).top);
+    }
+    const on = way.slice(index);
+    speeds(on, bodyOf(v!.name), (p) => ({ v: (p as Way).v })).forEach((p, i) => { on[i]!.v = p.v; });
   };
   /** One look and the keys for it. stopping: brake along the way until it stands. */
   const step = async (stopping: boolean): Promise<Drove | undefined> => {

@@ -11,8 +11,8 @@ export type Body = { least: number[]; /** Full speed on open ground (tiles/s). *
 export const CAR: Body = { least: [2, 1.4], top: 26, turn: 2, brake: 16 };
 export const TANK: Body = { least: [2.2, 2], top: 17, turn: 0.8, brake: 14 };
 
-/** v: the speed to have here (tiles/s). unknown: on land that was not charted when the way was made. */
-export type Way = Pos & { v: number; unknown?: boolean };
+/** v: the speed to have here (tiles/s). unknown: on land that is not charted, as far as was looked. dark: it was not when the way was made; stays when the land shows. */
+export type Way = Pos & { v: number; unknown?: boolean; dark?: boolean };
 export type Drive =
   /** gap: tiles from the end of the way to the target; narrow: it squeezes through; keeps: tiles kept from nests when less than wanted. */
   | { ok: true; way: Way[]; tiles: number; gap: number; narrow?: boolean; keeps?: number }
@@ -34,6 +34,8 @@ const FAR = 6; // clearance is counted up to this many tiles
 const WALK_COST = 0.4; // seconds a tile on foot at the end counts
 const ACROSS_COST = 60; // seconds more when water or a cliff lies between the end of the way and the target
 const DANGER = 4; // time counts so many times inside a nest circle that holds the start or the target
+/** Driving time counts so many times over land nobody has seen: a way over known land is taken although it is longer. */
+const DARK = 3;
 const UNKNOWN_SPEED = 12, START_SPEED = 2, START_TILES = 5;
 /** Tiles round a person that count as solid: with the room a car needs beside it the way keeps some 4 tiles off. */
 const PERSON = 2;
@@ -261,7 +263,7 @@ async function search(read: ReadBlock, from: Pos, target: Pos, body: Body, least
       const near = dist(at(n), from) <= START_TILES;
       if (clear[n]! < least && !(near && clear[n]! >= 1)) continue;
       const v = clear[n]! < least ? START_SPEED : cells[n] === UNKNOWN ? Math.min(UNKNOWN_SPEED, speedFor(clear[n]!, body.top)) : speedFor(clear[n]!, body.top);
-      const c = g[k]! + ((di && dj ? Math.SQRT2 : 1) / v) * (zone[n] ? DANGER : 1);
+      const c = g[k]! + ((di && dj ? Math.SQRT2 : 1) / v) * (zone[n] ? DANGER : 1) * (cells[n] === UNKNOWN ? DARK : 1);
       if (c < g[n]!) { g[n] = c; prev[n] = k; push(c + h0(n), n); }
     }
   }
@@ -270,26 +272,27 @@ async function search(read: ReadBlock, from: Pos, target: Pos, body: Body, least
   const path: number[] = [];
   for (let k = best; k >= 0; k = prev[k]!) path.unshift(k);
   const room = (p: Pos) => { const k = cellOf(p); return solid(k) || zone[k]! > SLOW ? 0 : clear[k]!; };
-  const line = smooth(pull([from, ...path.slice(1).map(at)], room), room);
+  const line = smooth(pull([from, ...path.slice(1).map(at)], room, (p) => cells[cellOf(p)] === UNKNOWN), room);
   const way = speeds(line, body, (p) => {
     const k = cellOf(p), v = clear[k]! < least ? START_SPEED * 2 : speedFor(clear[k]!, body.top);
-    return cells[k] === UNKNOWN ? { v: Math.min(v, UNKNOWN_SPEED), unknown: true } : { v };
+    return cells[k] === UNKNOWN ? { v: Math.min(v, UNKNOWN_SPEED), unknown: true, dark: true } : { v };
   });
   return { way, tiles: length(line), gap: dist(line.at(-1)!, target), banned, there: false };
 }
 
 const length = (l: Pos[]) => l.reduce((s, p, i) => s + (i ? dist(l[i - 1]!, p) : 0), 0);
 
-/** Straight pieces where the cut has as much room as what it replaces (more than 5 tiles are not asked for). */
-function pull(path: Pos[], room: (p: Pos) => number): Pos[] {
+/** Straight pieces where the cut has as much room as what it replaces (more than 5 tiles are not asked for), and leads through the dark only where that did. */
+function pull(path: Pos[], room: (p: Pos) => number, dark: (p: Pos) => boolean): Pos[] {
   const out = [path[0]!];
   for (let n = 0; n < path.length - 1;) {
-    let next = n + 1, need = 5;
+    let next = n + 1, need = 5, blind = false;
     for (let m = n + 1; m <= Math.min(path.length - 1, n + 90); m++) {
       need = Math.min(need, room(path[m]!));
+      blind ||= dark(path[m]!);
       const a = path[n]!, b = path[m]!, steps = Math.ceil(dist(a, b) * 2);
       let free = true;
-      for (let t = 1; t < steps && free; t++) free = room({ x: a.x + ((b.x - a.x) * t) / steps, y: a.y + ((b.y - a.y) * t) / steps }) >= need;
+      for (let t = 1; t < steps && free; t++) { const p = { x: a.x + ((b.x - a.x) * t) / steps, y: a.y + ((b.y - a.y) * t) / steps }; free = room(p) >= need && (blind || !dark(p)); }
       if (free) next = m;
     }
     out.push(path[next]!);

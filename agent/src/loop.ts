@@ -4,8 +4,9 @@
 import { costUsd, type Budget } from './budget.ts';
 import { textOf, toolUses, toModelError, type Block, type Message, type Model, type ModelErrorKind, type ModelResponse, type ToolUseBlock } from './model.ts';
 import { FINISH_TOOL, validateInput, type Hands, type Tool, type ToolRegistry, type ToolResult } from './tools.ts';
-import { Cancelled, STOP_WORDS, endingSoon, runningSignal, stopReason, stoppable, type StopClock, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
+import { Cancelled, STOP_WORDS, endingSoon, runningSignal, stopReason, stoppable, type EndWish, type StopClock, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
 import { requestHash, type Span, type Tracer } from './trace.ts';
+import { saysUrgent } from './order-watch.ts';
 import type { Defence } from './self-defence.ts';
 
 /**
@@ -372,7 +373,7 @@ const SHORT = new Set(['place', 'take_from', 'insert_into', 'craft', 'rotate', '
 export const FAR_WAIT_MS = 10_000;
 /** Tools that place things: a change of orders does not cut them, it asks them to end at their next safe point (rig/src/cancel.ts endWanted). */
 const PLACES = new Set(['place', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'upgrade', 'setup_power', 'fix_power', 'rotate', 'pick_up_entity', 'base_layout',
-  'drive_to']); // it gets out where no enemy is near
+  'drive_to']); // it ends where it is safe
 
 export type ToolCall = {
   result: ToolResult;
@@ -391,7 +392,7 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
   const close = tool.nearOnly ? near?.() : undefined, alarm = close ?? (guard ? () => guard.alarm() : undefined);
   const order = NOT_INTERRUPTED.has(tool.name) ? undefined : ordered;
   const urgent = tool.name === 'fight' ? ordered : undefined; // a new attack does not end a fight, an URGENT order does
-  let endSoon = false, farAt: number | undefined, cutFor: string | undefined;
+  let endSoon: false | EndWish = false, farAt: number | undefined, cutFor: string | undefined;
   const watch = own || alarm || during || order || urgent ? async (): Promise<StopReason | undefined> => {
     during?.();
     let why = await own?.();
@@ -402,9 +403,10 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
       if (!why && farAt !== undefined && Date.now() - farAt >= farWaitMs) why = 'alarm';
     }
     if (!why && (cutFor = await urgent?.(true))) return 'takeover';
-    if (why || !(await order?.())) return why;
+    const news = why ? undefined : await order?.();
+    if (!news) return why;
     if (!PLACES.has(tool.name)) return 'takeover';
-    endSoon = true;
+    endSoon = saysUrgent(news) ? 'urgent' : 'order';
     return undefined;
   } : undefined;
   const c = await stoppable((signal) => endingSoon(() => endSoon, () => tool.run(hands, input, { signal })), { ...rest, hands: hands as StopHands, ...(watch ? { watch } : {}) });

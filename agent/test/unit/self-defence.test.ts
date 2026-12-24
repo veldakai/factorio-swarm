@@ -253,3 +253,208 @@ test('in a vehicle there is no fight, which would get out among them: the model 
   await d.defend();
   assert.equal(st.fights, 1);
 });
+
+// ----- by car
+
+const got = { ok: true as const, from: { x: 0, y: 0 }, position: { x: 200, y: 0 }, tiles: 200, toward: 'turrets' as const };
+test('seated idle, enemies come within 40 tiles: the car drives away at once, no fight, and one line tells it', async () => {
+  let drives = 0;
+  const { st, d, later } = body({ seated: async () => true, driveAway: async () => { drives++; st.c = combat({ position: { x: 200, y: 0 } }); return got; } });
+  st.c = combat({ enemies: [biter(40.1, 15)] });
+  await d.defend();
+  assert.equal(drives, 0);
+  later();
+  st.c = combat({ enemies: [biter(40, 15)] });
+  const calm = d.whileIdle(); // as while the model thinks
+  await rest(50);
+  await calm();
+  assert.deepEqual([drives, st.fights], [1, 0]);
+  assert.match(d.lines()!, /^15 enemies came near your car at 0, 0: you drove 200 tiles towards your turrets, to 200, 0 \(done for you\)\. You sit in the car: drive_to goes on from there\.$/);
+  later();
+  await d.defend();
+  assert.equal(drives, 1, 'nothing near any more');
+});
+
+test('biters off the screen that come over the map are left in time; idle ones and those that go away are not, nor any with turrets of the team close by', async () => {
+  const run = async (from: number, to: number, o: { turrets?: { x: number; y: number }[]; ticks?: number } = {}) => {
+    let drives = 0, tick = 0, x = from;
+    const { d, later } = body({ seated: async () => true, driveAway: async () => { drives++; return got; }, sight: async () => { const s = { tick, units: [{ x, y: 0 }] }; tick += o.ticks ?? 36; x += to - from; return s; }, turrets: async () => o.turrets ?? [] });
+    await d.defend(); // two looks: it does not wait for the next round
+    return drives;
+  };
+  assert.equal(await run(85, 77), 1);
+  assert.equal(await run(85, 85), 0, 'idle');
+  assert.equal(await run(77, 85), 0, 'goes away');
+  assert.equal(await run(85, 77, { turrets: [{ x: 0, y: 40 }] }), 0);
+  assert.equal(await run(85, 77, { turrets: [{ x: 0, y: 40.1 }] }), 1);
+  assert.equal(await run(85, 77, { ticks: 121 }), 0, 'too long ago to say that it comes');
+  assert.equal(await run(40, 40), 1, 'as near as a chaser');
+});
+
+test('on foot without a magazine and the car beside: away as soon as they come over the map', async () => {
+  let drives = 0, tick = 0, comes = false, x = 80;
+  const { st, d, later } = body({ seated: async () => false, carBeside: async () => true, driveAway: async () => { drives++; return got; }, sight: async () => ({ tick: (tick += 30), units: [{ x: comes ? (x -= 6) : x, y: 0 }] }) });
+  st.c = combat({ magazines: 0, ammo: null, loadedSlot: null });
+  await d.defend();
+  assert.equal(drives, 0);
+  comes = true; later();
+  await d.defend();
+  assert.equal(drives, 1);
+});
+
+test('seated: a running tool is not cut for it; under loaded turrets nothing is driven unless the body is hurt; an enemy in a turret\'s reach is the turret\'s', async () => {
+  let drives = 0;
+  const { st, d, later } = body({ seated: async () => true, driveAway: async () => { drives++; return got; } });
+  st.c = combat({ enemies: [biter(10)] });
+  assert.equal(await d.alarm(), false);
+  later();
+  st.c = combat({ enemies: [biter(10)], turrets: [{ x: 5, y: 0, loaded: true }] });
+  await d.defend();
+  assert.equal(drives, 0);
+  later();
+  st.c = combat({ health: 200, enemies: [biter(10)], turrets: [{ x: 5, y: 0, loaded: true }] });
+  await d.defend();
+  assert.equal(drives, 1);
+});
+
+test('under loaded turrets that do not hold them: the car is bitten, so it leaves', async () => {
+  let drives = 0, health = 450;
+  const { st, d, later } = body({ seated: async () => health, driveAway: async () => { drives++; return got; } });
+  st.c = combat({ enemies: [biter(3)], turrets: [{ x: 5, y: 0, loaded: true }] });
+  await d.defend(); later();
+  health = 449; await d.defend(); later();
+  assert.equal(drives, 0);
+  health = 430; await d.defend();
+  assert.equal(drives, 1);
+});
+
+test('the car cannot drive: said with the reason, tried again only after 10 s', async () => {
+  let drives = 0;
+  const { st, d, later } = body({ seated: async () => true, driveAway: async () => { drives++; return { ok: false as const, reason: 'the car has no fuel', seated: true }; } });
+  st.c = combat({ enemies: [biter(20)] });
+  await d.defend();
+  assert.match(d.lines()!, /came near your car at 0, 0, and the car did not take you away: the car has no fuel\./);
+  later(9999); await d.defend();
+  assert.equal(drives, 1);
+  later(1); await d.defend();
+  assert.equal(drives, 2);
+  assert.equal(st.fights, 0);
+});
+
+test('on foot with a car beside: without a magazine, or against more than it can shoot, it gets in and away; else it fights, and so it does without a car', async () => {
+  const run = async (c: Partial<Combat>, beside = true, ok = true) => {
+    let drives = 0;
+    const { st, d } = body({ seated: async () => false, carBeside: async () => beside, driveAway: async () => { drives++; return ok ? got : { ok: false as const, reason: 'could not get into the car', seated: false }; } });
+    st.c = combat(c);
+    await d.defend();
+    return { drives, fights: st.fights, line: d.lines() ?? '' };
+  };
+  const none = { magazines: 0, ammo: null, loadedSlot: null, spare: 0 };
+  // juno at 545,-9: 10 magazines in a submachine gun, heavy armour, 31 enemies.
+  const juno = { gun: 'submachine-gun', magazines: 10, armour: 'heavy-armor', enemies: [{ ...biter(10, 11) }, { name: 'medium-biter', kind: 'unit', count: 8, nearest: { x: 11, y: 0 }, distance: 11 }] };
+  const empty = await run({ ...none, enemies: [biter(8)] });
+  assert.deepEqual([empty.drives, empty.fights], [1, 0]);
+  assert.match(empty.line, /with your car beside you at 0, 0: you got in and drove 200 tiles/);
+  const crowd = await run(juno);
+  assert.deepEqual([crowd.drives, crowd.fights], [1, 0]);
+  const few = await run({ enemies: [biter(8)] });
+  assert.deepEqual([few.drives, few.fights], [0, 1]);
+  const turret = await run({ ...juno, turrets: [{ x: -20, y: 0, loaded: true }] });
+  assert.deepEqual([turret.drives, turret.fights], [0, 1], 'a loaded turret on the screen: the fight goes behind it');
+  const alone = await run(juno, false);
+  assert.deepEqual([alone.drives, alone.fights], [0, 1]);
+  const failed = await run(juno, true, false);
+  assert.deepEqual([failed.drives, failed.fights], [1, 1]);
+});
+
+// ----- a tank, and work beside the own vehicle
+
+test('seated in a tank: one small biter does not move it; a bite does, and so do more than 30 that come', async () => {
+  const run = async (n: number, health = 2000, enemies: Enemy[] = []) => {
+    let drives = 0, tick = 0, x = 85, now = 2000;
+    const { st, d, later } = body({ seated: async () => ({ name: 'tank', health: now }), driveAway: async () => { drives++; return got; }, sight: async () => ({ tick: (tick += 36), units: ((x -= 8), Array.from({ length: n }, () => ({ x, y: 0 }))) }) });
+    st.c = combat({ enemies });
+    await d.defend(); later();
+    now = health;
+    await d.defend(); later();
+    assert.equal(await d.alarm(), false);
+    return { drives, fights: st.fights, line: d.lines() };
+  };
+  assert.deepEqual(await run(1, 2000, [biter(39, 1)]), { drives: 0, fights: 0, line: undefined });
+  assert.deepEqual(await run(1, 2000, [biter(3, 1)]), { drives: 0, fights: 0, line: undefined }); // near and nothing lost
+  assert.equal((await run(30)).drives, 0);
+  assert.equal((await run(31)).drives > 0, true);
+  assert.equal((await run(1, 1990, [biter(3, 1)])).drives, 1);
+});
+
+test('at work beside the own vehicle: more than 5 that come, or a big one, end the tool and it gets in and off, whatever its magazines; 5 are fought there', async () => {
+  const run = async (n: number, o: { beside?: boolean; enemies?: Enemy[]; turrets?: Combat['turrets'] } = {}) => {
+    let drives = 0, tick = 0, x = 85;
+    const { st, d, later } = body({ seated: async () => false, carBeside: async () => o.beside ?? true, driveAway: async () => { drives++; return got; }, sight: async () => { x -= 8; return { tick: (tick += 36), units: Array.from({ length: n }, () => ({ x, y: 0 })) }; } });
+    st.c = combat({ gun: 'submachine-gun', magazines: 10, spare: 100, armour: 'heavy-armor', enemies: o.enemies ?? [], turrets: o.turrets ?? [] });
+    const gather: Tool = { name: 'gather', description: '', input_schema: { type: 'object', properties: {} }, run: async (_h: Hands, _i: unknown, c?: { signal?: AbortSignal }) => { for (let i = 0; i < 12 && !c?.signal?.aborted; i++) { await rest(50); later(700); } return { ok: true, count: 300 }; } } as unknown as Tool;
+    const r = await callTool(gather, {} as Hands, {}, { limitMs: 5000, defence: d });
+    if (r.why === 'alarm') await d.defend();
+    return { why: r.why, drives, fights: st.fights };
+  };
+  assert.deepEqual(await run(6), { why: 'alarm', drives: 1, fights: 0 });
+  assert.deepEqual(await run(5), { why: undefined, drives: 0, fights: 0 }, 'they are not here yet');
+  assert.deepEqual(await run(5, { enemies: [biter(10, 5)] }), { why: 'alarm', drives: 0, fights: 1 });
+  assert.deepEqual(await run(0, { enemies: [{ ...biter(18, 1), name: 'big-biter' }] }), { why: 'alarm', drives: 1, fights: 0 });
+  assert.deepEqual(await run(6, { beside: false }), { why: undefined, drives: 0, fights: 0 });
+  assert.deepEqual(await run(6, { turrets: [{ x: 5, y: 0, loaded: true }] as Combat['turrets'] }), { why: undefined, drives: 0, fights: 0 });
+});
+
+test('3 biters fought beside the vehicle, then 15 more: the fight ends at once and it drives off; with no vehicle beside it is fought out', async () => {
+  const run = async (beside: () => boolean, turrets: { x: number; y: number }[] = []) => {
+    let drives = 0, cut = 0;
+    const { st, d } = body({
+      seated: async () => false, carBeside: async () => beside(), turrets: async () => turrets,
+      driveAway: async () => { drives++; st.c = combat({ position: { x: 200, y: 0 } }); return got; },
+      fight: async (_t, _s, signal) => { st.fights++; await rest(200, signal); st.c = combat({ enemies: [biter(6, 18)] }); await rest(1500, signal); if (signal.aborted) cut++; else st.c = combat(); return won; },
+    });
+    st.c = combat({ enemies: [biter(6, 3)] });
+    const from = Date.now();
+    await d.defend();
+    return { drives, cut, fights: st.fights, ms: Date.now() - from, line: d.lines() ?? '' };
+  };
+  const off = await run(() => true);
+  assert.deepEqual([off.drives, off.cut, off.fights], [1, 1, 1]);
+  assert.ok(off.ms < 1300, String(off.ms));
+  assert.match(off.line, /^18 enemies came near you, with your car beside you at 0, 0: you got in and drove 200 tiles/);
+  assert.doesNotMatch(off.line, /shot back/);
+  const alone = await run(() => false);
+  assert.deepEqual([alone.drives, alone.cut, alone.fights], [0, 0, 1]);
+  const home = await run(() => true, [{ x: 30, y: 0 }]);
+  assert.deepEqual([home.drives, home.cut, home.fights], [0, 0, 1], 'towards the turrets');
+  let n = 0; // beside it during the fight, not any more when it is to get in: three times, then it is fought out
+  const flips = await run(() => n++ % 2 === 0);
+  assert.deepEqual([flips.drives, flips.cut, flips.fights], [0, 3, 4]);
+});
+
+test('at home, a loaded turret of the team within 40 tiles: 6 small biters are fought beside the car, more than it can shoot are left', async () => {
+  const run = async (enemies: Enemy[], turret: number) => {
+    let drives = 0;
+    const { st, d } = body({ seated: async () => false, carBeside: async () => true, driveAway: async () => { drives++; return got; }, turrets: async () => [{ x: turret, y: 0 }] });
+    st.c = combat({ gun: 'submachine-gun', magazines: 10, spare: 100, armour: 'heavy-armor', enemies });
+    await d.defend();
+    return [drives, st.fights];
+  };
+  assert.deepEqual(await run([biter(8, 6)], 30), [0, 1]);
+  assert.deepEqual(await run([biter(8, 6)], 40), [0, 1]);
+  assert.deepEqual(await run([biter(8, 6)], 40.1), [1, 0]);
+  assert.deepEqual(await run([biter(10, 40)], 30), [1, 0]);
+});
+
+test('a group comes, but at the look for the vehicle it was none: nothing is fought before it is there', async () => {
+  let looks = 0, tick = 0, x = 85;
+  const { d, st, later } = body({ seated: async () => false, carBeside: async () => true, driveAway: async () => got, sight: async () => { x -= 8; return { tick: (tick += 36), units: Array.from({ length: ++looks === 3 ? 5 : 6 }, () => ({ x, y: 0 })) }; } });
+  st.c = combat({ magazines: 10, spare: 100 });
+  assert.equal(await d.alarm(), false); // the first look says only where they are
+  later();
+  assert.equal(await d.alarm(), true);
+  later();
+  await d.defend();
+  assert.deepEqual([looks, st.fights], [4, 0]);
+  assert.equal(d.lines(), undefined);
+});

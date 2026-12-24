@@ -9,6 +9,9 @@ export const idOf = (order: string): string => order.slice(0, order.indexOf(':')
 /** An order whose own text starts with URGENT or POWER also stops the task of another order. */
 export const urgentOrder = (order: string): boolean => /^NOW(?: +[\w-]+)? *: *(URGENT|POWER)\b/.test(textOf(order));
 
+/** Whether a line of orderWatch tells of such an order. */
+export const saysUrgent = (line: string): boolean => /^An urgent order\b/.test(line) || /^A new order [^"]*"(?:[^":]+: )?NOW(?: +[\w-]+)? *: *(URGENT|POWER)\b/.test(line);
+
 const URGENT = /^NOW(?: +[\w-]+)? *: *URGENT\b/;
 
 /** The open orders this run has already put before the model or stopped a task for, by text. */

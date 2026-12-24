@@ -49,13 +49,12 @@ test("somebody else's car is not taken; one in the bag is put down and fuelled",
   const bag = [{ name: 'car', count: 1 }, { name: 'coal', count: 7 }, { name: 'solid-fuel', count: 30 }];
   const h = car.hands({
     self: async () => ({ position: { x: car.x, y: car.y }, reach: {}, inventory: bag, health: 250 }),
-    place: async (item: string, p: { x: number; y: number }) => { did.push(['place', item]); car.x = p.x; car.y = p.y; return { ok: true, entity: { name: item, position: p } }; },
-    nearby: async () => [{ name: 'car', position: { x: car.x, y: car.y } }],
-    putInSlot: async (_e: unknown, role: string, slot: number, o: unknown) => { did.push([role, slot, o]); return { ok: true }; },
+    place: async (item: string, p: { x: number; y: number }) => { did.push(['place', item]); car.x = p.x; car.y = p.y; car.fuel = 0; return { ok: true, entity: { name: item, position: p } }; },
+    putInSlot: async (_e: unknown, role: string, slot: number, o: unknown) => { did.push([role, slot, o]); car.fuel = 30; return { ok: true }; },
   });
   const r = await driveTo(h, TO, { mine: () => false });
   assert.ok(r.ok, JSON.stringify(r));
-  assert.deepEqual(did, [['place', 'car'], ['fuel', 1, { item: 'solid-fuel', n: 10 }]]);
+  assert.deepEqual(did, [['place', 'car'], ['fuel', 1, { item: 'solid-fuel', n: 30, min: 1 }]]);
 });
 
 test('the car is put down where it has room ahead; without such a spot on any free 5 x 5 tiles', async () => {
@@ -235,17 +234,19 @@ test('teammates right before and beside the car at the start are not touched; sh
 
 // ----- enemies close by
 
-test('a new order among biters: it drives on and gets out where none is near', async () => {
+test('a new order among biters: it drives on, ends where none is near and stays in the car out there', async () => {
   parked();
   car.world.mob = (x) => x > 60 && x < 180;
   let wanted = false, out: number | undefined;
-  car.onTick = () => { if (car.x > 80) wanted = true; if (car.x > 80 && !car.seated) out ??= car.x; };
+  car.onTick = () => { if (car.x > 80) wanted = true; if (car.x > 80 && Math.abs(car.v) < 0.005) out ??= car.x; };
   const r = await endingSoon(() => wanted, () => driveTo(car.hands(), TO)) as any;
   assert.equal(r.ok, false);
   assert.equal(r.ended, true);
   assert.match(r.reason, /a new order came at/);
+  assert.match(r.next, /the new order waits; the same call goes on from here/);
+  assert.match(r.note, /you still sit in the car, safer than on foot out here/);
   assert.equal(r.interrupted, undefined);
-  assert.equal(car.seated, false);
+  assert.equal(car.seated, true);
   assert.ok(out! >= 180 && out! < 270, String(out));
   assert.equal(car.down.size, 0);
 });
@@ -428,7 +429,7 @@ test('a new nest beside the place itself, or in the only lane: the drive ends fa
   assert.match(at.r.reason, /turned away: a new nest at 203,1 \(2 spawners\) is less than 45 tiles from the place at/);
   assert.match(at.r.next, /tell the team; drive_to a place more than 45 tiles from 2\d\d,-?\d, or clear the nest first \(clear_nest with x 2/);
   assert.ok(at.near > 42, String(at.near));
-  assert.equal(car.seated, false);
+  assert.equal(car.seated, true, 'a nest within 100 tiles: no place to get out after a failure');
   const lane = await intoFog({ solid: (_x, y) => Math.abs(y) > 8 });
   assert.match(lane.r.reason, /turned away from a new nest at 203,1 \(2 spawners\), and no way for a car keeps 42 tiles from the known nests/);
   assert.ok(lane.near > 38, String(lane.near));

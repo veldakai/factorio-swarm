@@ -1,11 +1,14 @@
 // Self-defence: plain code, no model call. Whatever the agent is doing (a tool, a fuel round, waiting for the model), biters that come close or
-// bite end it and the body shoots back at once. The model is told afterwards in one line, before its next step.
+// bite end it and the body shoots back at once. The model is told afterwards in one line, before its next step. In a car, or beside one when
+// a group comes, it drives away instead; a tank stays until it is bitten or a crowd comes.
 import type { Combat, Enemy } from '../../rig/src/combat.ts';
 import type { Pos } from '../../rig/src/senses.ts';
-import { rest, stoppable, type StopHands } from '../../rig/src/cancel.ts';
+import { rest, stoppable, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
 import { acidAt, cover, reaching, wayOut, wormText, type Worm } from '../../rig/src/danger.ts';
 import { capacity, fallBackText, isWorm, noteSeen, noteWorms, weigh } from '../../rig/src/refuge.ts';
 import type { Screen } from '../../rig/src/routines/clear-nest.ts';
+import type { DriveAwayResult } from '../../rig/src/routines/drive-away.ts';
+import { CHASE_NEAR, CHASE_TICKS, chasing, LATE_MS } from '../../rig/src/routines/drive-to.ts';
 import { TURRET_TILES } from '../../rig/src/safe-route.ts';
 import { unarmed, type FightResult } from '../../rig/src/routines/fight.ts';
 
@@ -31,6 +34,19 @@ export const LOW_MAGAZINES = 5;
 /** In peace the model hears that ammunition is low this often. */
 const LOW_SAID_MS = 600_000;
 
+/** A drive away takes at most the time a drive has for a safe place, and what getting in and braking take. */
+const DRIVE_OFF_MS = LATE_MS + 30_000;
+const SECOND_LOOK_MS = 400;
+const BESIDE_MS = 2000; // between two looks whether the own vehicle stands beside the body
+/** So often one alarm ends a fight for the vehicle: after that it is fought out. */
+const MOST_BREAKS = 3;
+/** After one that failed (no fuel, no way, the car gone) none is tried for this long. */
+export const DRIVE_AGAIN_MS = 10_000;
+
+/** On foot beside the own vehicle: more than so many that come, or a big one, are left by driving; fewer are fought there. */
+export const GROUP = 5;
+/** Seated in a tank (2000 health): more than so many that come are left, or what bites it. */
+export const TANK_CROWD = 30;
 /** For this long after an enemy that moves was within LEASH_TILES, or a fight, nothing optional is started (the gear duty). */
 export const QUIET_MS = 30_000;
 let troubleAt = -Infinity; // of the process, which plays one agent
@@ -69,7 +85,14 @@ export type DefenceOptions = {
   /** Whose memory of worms and turrets (the bridge); default: its own. */
   owner?: () => object;
   /** Sits in a vehicle: a fight would get out of it among the enemies, so there is none and the model is told. */
-  seated?: () => Promise<boolean>;
+  /** A number is the health of the vehicle: what bites a seated body bites that. Its name too: a tank stays where a car leaves. */
+  seated?: () => Promise<boolean | number | { name: string; health: number }>;
+  /** Drives away from the enemies: in the car it sits in, or else the own one beside it. Without it a seated body does nothing. */
+  driveAway?: (signal: AbortSignal) => Promise<DriveAwayResult>;
+  /** The red dots on the map in the land in sight (threats.ts enemiesInSight): the screen shows 20 by 11 tiles, which a biter runs in a second. */
+  sight?: () => Promise<{ tick: number; units: Pos[] }>;
+  /** An own car with fuel stands beside the body. */
+  carBeside?: () => Promise<boolean>;
   /** Fetches ammunition first when the fight can wait (stocks.ts decides: low, near, not at close range). The line says what was done. */
   rearm?: (signal: AbortSignal) => Promise<string | undefined>;
   /** For the trace. */
@@ -122,9 +145,24 @@ export function groupAhead(before: Combat | undefined, c: Combat): Enemy | undef
   return e;
 }
 
+const isTank = (v: unknown): boolean => typeof v === 'object' && v !== null && (v as { name?: string }).name === 'tank';
+const underTurret = (c: Combat): boolean => c.turrets.some((t) => t.loaded && away(t, c.position) <= TURRET_TILES);
+/** What a standing car leaves, seen on the screen: an enemy that moves within CHASE_NEAR and is not some turret's to shoot, or whatever attacks. Under loaded turrets only what hurts. */
+export function nearCar(c: Combat, hurt: boolean): Enemy | undefined {
+  if (c.health === null) return undefined;
+  return (underTurret(c) ? undefined : uncovered(c).find((e) => e.distance <= CHASE_NEAR)) ?? (hurt || !underTurret(c) ? attacker(c, hurt) : undefined);
+}
+/** On foot this body has nothing to shoot with. */
+const helpless = (c: Combat): boolean => c.spare === 0 && !!unarmed(c);
+/** Enemies on the screen to get into the own vehicle for: more than GROUP that move, or a big one. */
+export function groupHere(c: Combat): Enemy | undefined {
+  const here = uncovered(c);
+  return here.find((e) => /^(big|behemoth)-/.test(e.name)) ?? (here.reduce((n, e) => n + e.count, 0) > GROUP ? here[0] : undefined);
+}
+
 export function selfDefence(o: DefenceOptions): Defence {
   const now = o.now ?? Date.now;
-  let readAt = -Infinity, last: Combat | undefined, hurt = false, notBefore = -Infinity, busy = false, lowSaid = -Infinity, seatedSaid = -Infinity;
+  let readAt = -Infinity, last: Combat | undefined, hurt = false, notBefore = -Infinity, busy = false, lowSaid = -Infinity, seatedSaid = -Infinity, driveFrom = -Infinity;
   const said: string[] = [];
   /** Where to step when acid or a worm hurts and nothing is there to shoot. */
   let out: { to: Pos; worm?: Worm } | undefined;
@@ -174,16 +212,95 @@ export function selfDefence(o: DefenceOptions): Defence {
   const alarm = async (): Promise<boolean> => {
     if (busy || now() < notBefore) return false;
     await look();
-    if (!last || !(attacker(last, hurt) || ahead || out || unseen())) return false;
-    if (!(await o.seated?.().catch(() => false))) return true; // asked every time: the body may have left the car since the last look
+    if (!last) return false;
+    if (!(attacker(last, hurt) || ahead || out || unseen())) return groupComes(last); // work beside the own vehicle ends in time to get in
+    const car = await o.seated?.().catch(() => false) ?? false;
+    if (car === false) return true; // asked every time: the body may have left the car since the last look
+    if (isTank(car) && !hurt) return false; // it need not leave: byCar sees to it when it is bitten
     if (now() - seatedSaid >= UNARMED_MS) {
       seatedSaid = now();
       said.push(`Enemies are at your car at ${at(last.position)} and you sit in it, which is safer than on foot: drive_to a place away from them. A walk stays in the car while they are near; when drive_to fails there, walk_to gets out.`);
     }
     return false;
   };
-  const defend = async (): Promise<void> => {
-    if (!(await alarm())) return;
+  /** Loaded turrets of the team stand within CHASE_NEAR, also off the screen: the body fights towards them. */
+  const atHome = async (c: Combat): Promise<boolean> => (await Promise.race([o.turrets?.().catch(() => []) ?? [], rest(TURRETS_WAIT_MS).then((): Pos[] => [])])).some((t) => away(t, c.position) <= CHASE_NEAR);
+  /** Enemies on the map that are nearer than this or come nearer; none with loaded turrets of the team as near as CHASE_NEAR: those shoot them. */
+  let carHealth: number | undefined; // at the last look; undefined on foot
+  let dots: { tick: number; units: Pos[] } | undefined;
+  const comes = async (c: Combat, near: number, twice = true): Promise<Enemy | undefined> => {
+    let s = await o.sight?.().catch(() => undefined), was = dots;
+    if (twice && s?.units.length && !(was && s.tick - was.tick >= CHASE_TICKS[0] && s.tick - was.tick <= CHASE_TICKS[1])) { // whether they come shows in two looks: the second at once
+      was = s;
+      await rest(SECOND_LOOK_MS);
+      s = await o.sight!().catch(() => undefined);
+    }
+    dots = s;
+    if (!s) return undefined;
+    const ticks = was ? s.tick - was.tick : 0, on = ticks >= CHASE_TICKS[0] && ticks <= CHASE_TICKS[1];
+    const units = chasing(s.units, c.position, on ? was!.units : [], ticks / 60, near);
+    if (!units.length) return undefined;
+    if (await atHome(c)) return undefined;
+    const first = units.reduce((a, u) => (away(u, c.position) < away(a, c.position) ? u : a));
+    return { name: 'enemies on the map', kind: 'unit', count: units.length, nearest: first, distance: away(first, c.position) };
+  };
+  let besideAt = -Infinity, beside = false, groupAt = -Infinity;
+  /** While a tool works on foot beside the own vehicle, or the body fights there (fights: looked at anew each time): a group comes, over the map or on the screen. */
+  const groupComes = async (c: Combat, fights = false): Promise<boolean> => {
+    if (!o.driveAway || !o.carBeside || c.health === null || now() < driveFrom || (!fights && now() - groupAt < ASK_EVERY_MS)) return false;
+    groupAt = now();
+    if (fights || now() - besideAt >= BESIDE_MS) { besideAt = now(); beside = await o.carBeside().catch(() => false); }
+    if (!beside || (await o.seated?.().catch(() => false) ?? false) !== false || c.turrets.some((t) => t.loaded)) return false;
+    return (!!groupHere(c) && !(await atHome(c))) || ((await comes(c, 0, false))?.count ?? 0) > (helpless(c) ? 0 : GROUP);
+  };
+  /** True: the car took the body away. */
+  const driveOff = async (c: Combat, foe: Enemy, sits: boolean): Promise<boolean> => {
+    busy = true;
+    trouble();
+    try {
+      const count = Math.max(foe.count, c.enemies.filter(moves).reduce((n, e) => n + e.count, 0)), r = await stoppable((signal) => o.driveAway!(signal), { hands: o.hands, limitMs: DRIVE_OFF_MS });
+      const v = r.value, reason = v?.ok ? 'drove away' : v?.reason ?? (r.error as Error | undefined)?.message ?? 'it did not settle';
+      const came = `${count} enemies came near ${sits ? 'your car' : 'you, with your car beside you'} at ${at(c.position)}`;
+      if (v?.ok) said.push(`${came}: you ${sits ? '' : 'got in and '}drove ${v.tiles} tiles${v.toward === 'turrets' ? ' towards your turrets' : ''}, to ${at(v.position)} (done for you). You sit in the car: drive_to goes on from there.`);
+      else {
+        driveFrom = now() + DRIVE_AGAIN_MS;
+        said.push(`${came}, and the car did not take you away: ${reason}.`);
+      }
+      o.onFight?.({ ok: !!v?.ok, reason, enemy: foe.name, left: count, seated: sits, ...(v?.ok ? { drove: v.tiles } : {}) });
+      return !!v?.ok;
+    } finally {
+      trouble();
+      busy = false; readAt = -Infinity; last = undefined; hurt = false; ahead = undefined; aheadAt = -Infinity; lostAt = -Infinity; dots = undefined; carHealth = undefined;
+    }
+  };
+  /** By car, before anything else is thought of: in the car, or on foot with one beside and a group against it, or nothing to shoot with. A tank stays until it is bitten or a crowd comes. */
+  const byCar = async (): Promise<boolean> => {
+    if (!o.driveAway || busy || now() < driveFrom) return false;
+    await look();
+    const c = last;
+    if (!c || c.health === null) return false;
+    const car = await o.seated?.().catch(() => false) ?? false, sits = car !== false;
+    const health = typeof car === 'object' ? car.health : typeof car === 'number' ? car : undefined, bitten = health !== undefined && carHealth !== undefined && health < carHealth - 1;
+    carHealth = health;
+    let foe: Enemy | undefined;
+    if (sits) {
+      const stays = isTank(car) && !hurt && !bitten;
+      foe = (stays ? undefined : nearCar(c, hurt || bitten)) ?? (underTurret(c) ? undefined : await comes(c, CHASE_NEAR));
+      if (stays && foe && foe.count <= TANK_CROWD) foe = undefined;
+    } else if (helpless(c)) foe = attacker(c, hurt) ?? ahead ?? await comes(c, 0);
+    else if (!c.turrets.some((t) => t.loaded)) {
+      const here = groupHere(c), strong = tooStrong(c);
+      if ((here || strong) && await atHome(c)) foe = strong ? attacker(c, hurt) ?? ahead : undefined; // up to what it can shoot it fights
+      else foe = here;
+      if (!foe && await o.carBeside?.().catch(() => false)) { const on = await comes(c, 0); if (on && on.count > GROUP) foe = on; }
+    }
+    if (!foe) return false;
+    if (!sits && !(await o.carBeside?.().catch(() => false))) { beside = false; besideAt = now(); return false; }
+    return driveOff(c, foe, sits);
+  };
+  const defend = async (breaks = 0): Promise<void> => {
+    if (await byCar() || !(await alarm())) return; // where the car did not help: on foot as before, or seated and told
+    if (!ahead && !out && !attacker(last!, hurt) && !unseen()) return; // a group comes and the vehicle is no way out: nothing to fight yet
     if (out && !ahead && !attacker(last!, hurt)) {
       const { to, worm } = out;
       busy = true;
@@ -233,9 +350,9 @@ export function selfDefence(o: DefenceOptions): Defence {
       } finally { busy = false; }
       if (!(await alarm())) return;
       // No attacker in sight any more (only unseen damage, or acid): the ways above, never a fight.
-      if (!ahead && !attacker(last!, hurt)) return defend();
+      if (!ahead && !attacker(last!, hurt)) return defend(breaks);
     }
-    let c = last!;
+    let c = last!, more = false;
     const foe = attacker(c, hurt) ?? ahead!, count = c.enemies.filter(moves).reduce((n, e) => n + e.count, 0);
     busy = true;
     try {
@@ -260,8 +377,15 @@ export function selfDefence(o: DefenceOptions): Defence {
       }
       // Against a crowd the fight goes back behind turrets while it shoots: also those only the team knows (this process forgets its own on a restart).
       if (tooStrong(c)) await learnTurrets(c);
-      const f = await stoppable((signal) => o.fight(foe.nearest, FIGHT_SECONDS, signal), { hands: o.hands, limitMs: (FIGHT_SECONDS + 15) * 1000 });
+      // More that come while it shoots: into the vehicle beside it at once, not when the fight is over.
+      const watch = async (): Promise<StopReason | undefined> => (await groupComes(await o.read(), true) ? 'takeover' : undefined);
+      const f = await stoppable((signal) => o.fight(foe.nearest, FIGHT_SECONDS, signal), { hands: o.hands, limitMs: (FIGHT_SECONDS + 15) * 1000, ...(breaks < MOST_BREAKS ? { watch } : {}) });
       const r = f.value;
+      if (f.why === 'takeover') {
+        more = true;
+        o.onFight?.({ ok: false, reason: 'more came: to the vehicle beside it', enemy: foe.name, health: r?.health ?? -1 });
+        return;
+      }
       if (!r || /time is over/.test(r.reason)) notBefore = now() + PAUSE_MS; // still not over after all that time: the model gets a turn. Otherwise the next bite is answered at once
       const seen = Object.entries(r?.enemies_seen ?? {}).map(([n, k]) => `${k} ${n}`).join(', ') || `${count} ${foe.name}`;
       const ammo = r && r.magazines_left < LOW_MAGAZINES ? `; only ${r.magazines_left} magazines left: craft 10 firearm-magazine (4 iron plates each; piercing-rounds-magazine is better)` : '';
@@ -276,10 +400,11 @@ export function selfDefence(o: DefenceOptions): Defence {
       busy = false; readAt = -Infinity;
       lostAt = -Infinity;
       last = undefined; hurt = false; ahead = undefined; aheadAt = -Infinity; // the next look starts afresh: health lost in the fight is no new bite
+      if (more) await defend(breaks + 1);
     }
   };
   return {
-    alarm, defend,
+    alarm, defend: () => defend(),
     whileIdle() {
       const over = new AbortController();
       const run = (async () => { while (!over.signal.aborted) { await defend().catch(() => {}); await rest(ASK_EVERY_MS, over.signal); } })();

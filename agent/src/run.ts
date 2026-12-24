@@ -65,6 +65,8 @@ import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
 import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf, type Upkeep } from './upkeep.ts';
+import { enemiesInSight } from '../../rig/src/threats.ts';
+import { driveOff, ownCarBeside, sitsOutside } from './drive-tool.ts';
 import { urgentOrder } from './order-watch.ts';
 import { askedBeforeFinish } from './order-pace.ts';
 import { chatNotice, guardHands, noBoardHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
@@ -264,7 +266,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     },
     stepAway: (to) => coded(() => flightStep(hands)(to)),
     turrets: () => teamTurrets(conn.memory!),
-    seated: async () => (await readVehicle(powerHands(hands).bridge, powerHands(hands).name)) !== null,
+    seated: async () => (await readVehicle(powerHands(hands).bridge, powerHands(hands).name)) ?? false,
+    driveAway: () => coded(() => driveOff(hands)), carBeside: () => ownCarBeside(hands), sight: () => enemiesInSight(powerHands(hands).bridge, powerHands(hands).name),
     loadGun: (item) => coded(async () => { const h = powerHands(hands) as unknown as FightHands; await h.closeMap(); await h.closeGui(); return h.loadGun?.(item); }),
     farLook: () => coded(() => farLook(powerHands(hands) as unknown as FightHands, combat)),
     screen: () => readScreen(powerHands(hands).bridge, powerHands(hands).name), owner: () => powerHands(hands).bridge,
@@ -537,6 +540,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         if (where.aboard) return undefined;
         if (!defence) return unjammed.step(s);
         await defence.defend();
+        if (await sitsOutside(hands).catch(() => false)) return undefined; // a round of fuel or repair would get out of the car in the wild
         const c = await stoppable((signal) => unjammed.step({ ...s, signal }), { hands: hands as StopHands, limitMs: 600_000, ...(s?.signal ? { signals: [s.signal] } : {}), watch: async () => ((await guard!.alarm()) ? 'alarm' : undefined) });
         if (c.why === 'alarm') { await defence.defend(); return c.value ?? { ran: true, ok: false, line: mender?.called() ? 'Fuel upkeep was stopped: a broken line comes first.' : 'Fuel upkeep was stopped by an attack.' }; }
         if (c.error !== undefined) throw c.error;
