@@ -30,10 +30,10 @@ export function stopRows(v: unknown): { stops: Stop[] } | { error: string } {
 export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo): Tool => ({
   name: 'platform_go',
   description:
-    'Fly your space platform from the ground: set its flight plan and let it depart or pause it. Says where it is, speed, plan, fuel, magazines, damage and what is missing; it does not depart unready. ' +
+    'Fly your space platform from the ground: set its flight plan and let it depart or pause it. Says where it is, speed, plan, fuel, magazines, damage and what is missing; it does not depart unready, nor to a planet its layout was never flown to. ' +
     'dry_run true or no stops: only look. New stops replace the old plan; repeated for ever in their order. Steps: playbook ship-flight.',
   input_schema: {
-    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'dry_run'],
+    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'go_anyway', 'dry_run'],
     properties: {
       platform: { type: 'string', description: 'Empty when there is one.' },
       stops: loose({
@@ -50,7 +50,8 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
         },
       }),
       start: loose({ type: 'boolean', description: 'true: fly by the plan. false: paused.' }),
-      min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart. 0: the usual ${HUB_MAGAZINES}.` }),
+      min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart. 0: what its layout needs, else ${HUB_MAGAZINES}.` }),
+      go_anyway: loose({ type: 'boolean', description: 'true: depart whatever is missing, also to a planet this ship was not proven for.' }),
       dry_run: loose({ type: 'boolean', description: 'true: only look.' }),
     },
   },
@@ -65,7 +66,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
     if (min !== undefined && !(Number.isInteger(min) && min >= 0)) return { ok: false, reason: '"min_magazines" must be a whole number; nothing was changed' };
     try {
       return await go(powerHands(h) as unknown as GoHands, {
-        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }),
+        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}),
       }) as unknown as ToolResult;
     } finally {
       for (const k of ['at', 'map']) h.looks.changed(k);

@@ -17,7 +17,7 @@ const tool = defaultTools({}).get('platform_go')!;
 const MAG = 'firearm-magazine';
 const NAUVIS = { planet: 'nauvis', wait_seconds: 30 }, VULCANUS = { planet: 'vulcanus', wait_seconds: 30 };
 const call = async (input: Record<string, unknown>, signals?: AbortSignal[]) => {
-  const t0 = Date.now(), r = (await callTool(tool, hands, { platform: '', stops: [], start: false, min_magazines: 0, dry_run: false, ...input }, { limitMs: 130_000, ...(signals ? { signals } : {}) })).result as any;
+  const t0 = Date.now(), r = (await callTool(tool, hands, { platform: '', stops: [], start: false, min_magazines: 0, go_anyway: false, dry_run: false, ...input }, { limitMs: 130_000, ...(signals ? { signals } : {}) })).result as any;
   console.log(`${((Date.now() - t0) / 1000).toFixed(1)} s`, JSON.stringify(r));
   return r;
 };

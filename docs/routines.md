@@ -1438,7 +1438,7 @@ An underground belt with empty space between its two ends is refused: it does no
 
 ### Layouts
 
-`layout: "vulcanus-ship"` builds [the Vulcanus ship](ship.md) group by group (`rig/src/routines/platform-layout.ts`). Every call compares
+`layout: "vulcanus-ship"` or `"cargo-ship"` builds [a ship to Vulcanus](ship.md) group by group (`rig/src/routines/platform-layout.ts`). Every call compares
 the file with what stands and what is a ghost, does the next part for at most 42 s, and says how far it is; call it until `finished`.
 Nothing is remembered between calls, so a stop loses nothing.
 
@@ -1657,7 +1657,8 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `stops` | 1 to 8 stops, flown in order and then again from the first; they replace the old plan. Empty: only look |
 | stop | `planet`; `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied. All it names must hold. Nothing named: 30 s, or it stays there when it is the only stop |
 | `start` | true: automatic. false: paused thrust |
-| `min_magazines` | what the hub must hold to depart; 0: the usual 900 |
+| `min_magazines` | what the hub must hold to depart; 0: `depart` of the ship's layout file (vulcanus-ship 900, cargo-ship 800), 900 for any other ship |
+| `go_anyway` | true: departs whatever the table below holds back, also to a planet the ship was not proven for. Only without a thruster it does not |
 | `dry_run` | only look |
 
 | Result | Seen where |
@@ -1667,7 +1668,8 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `hub_magazines`, `plan`, `stops` | hub window |
 | `damaged` | health bars, cracked foundation |
 | `not_ready` | what is missing or broken: the table below, and the number of damaged foundation tiles |
-| `note` | what is short although it flies; low fuel |
+| `layout` | the ready layout this ship is, known by the places of its thrusters |
+| `note` | what is short although it flies; low fuel; critical spares the hub has none of; a planet without a measured flight |
 | `next` | a step that can be done where the platform is |
 
 | Missing | Over Nauvis | Over another planet | Under way |
@@ -1679,6 +1681,13 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | departs, `note`: none can be brought there | flies on, `note` |
 | Too little of a fluid in tanks and thrusters for the measured leg | under 12000: departs, `note` | under 9000: departs, `note` | under 9000: flies on, `note` |
 | Damaged foundation | departs, `note` | departs, `note` | flies on, `note` |
+| No spare `thruster`, `space-platform-foundation`, `pipe` or `storage-tank` in the hub | departs, `note`; a look says it in `next` too | the same | not said |
+| A first flight of a ready layout to a planet not in `proven` of its file | refused, nothing is changed | the same | the same |
+| The same with a ship that is no ready layout | departs, `note` | the same | flies on, `note` |
+
+A first flight is one to a planet that is neither in the plan the platform has nor where it stands. Once `go_anyway` has let such a
+plan through, the same plan needs it no more, also after a restart: the plan in the hub window is the memory. The way home is never
+held. Reason for the rule: a vulcanus-ship sent to Fulgora lost its only thruster to the asteroids, without a spare.
 
 A new plan is read back before the switch goes to automatic; when it reads differently, the platform stays paused.
 

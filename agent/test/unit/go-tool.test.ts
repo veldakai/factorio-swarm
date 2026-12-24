@@ -20,7 +20,7 @@ test('the arguments reach the routine; the remembered looks of the map go stale;
   const got: unknown[] = [], stale: string[] = [];
   const t = goTool(undefined, (async (_h: unknown, o: unknown) => { got.push(o); return { ok: true }; }) as never);
   const hands = { looks: { changed: (k: string) => stale.push(k) } } as never;
-  for (const input of [{ platform: '', stops: [{ planet: 'nauvis' }], start: true, min_magazines: 0, dry_run: false }, { platform: ' Pelican ', stops: '[]', start: 'false', dry_run: 'true', min_magazines: '50' }]) {
+  for (const input of [{ platform: '', stops: [{ planet: 'nauvis' }], start: true, min_magazines: 0, go_anyway: false, dry_run: false }, { platform: ' Pelican ', stops: '[]', start: 'false', dry_run: 'true', go_anyway: 'false', min_magazines: '50' }]) {
     assert.equal(validateInput(t.input_schema, input), null);
     await t.run(hands, input);
   }
@@ -29,6 +29,17 @@ test('the arguments reach the routine; the remembered looks of the map go stale;
   assert.match(String((await t.run(hands, { stops: 'vulcanus' })).reason), /list of stops/);
   assert.match(String((await t.run(hands, { stops: [], min_magazines: 'few' })).reason), /whole number/);
   assert.equal(got.length, 2);
+});
+
+test('go_anyway is handed on only when it is true, as text too', async () => {
+  const got: { goAnyway?: boolean }[] = [];
+  const t = goTool(undefined, (async (_h: unknown, o: { goAnyway?: boolean }) => { got.push(o); return { ok: true }; }) as never);
+  for (const go_anyway of [true, 'true', false, '']) {
+    const input = { platform: '', stops: [{ planet: 'fulgora' }], start: true, min_magazines: 0, dry_run: false, go_anyway };
+    assert.equal(validateInput(t.input_schema, input), null);
+    await t.run({ looks: { changed: () => {} } } as never, input);
+  }
+  assert.deepEqual(got.map((o) => o.goAnyway), [true, true, undefined, undefined]);
 });
 
 test('the playbook is short, names only fields the tool has, and the starter charter lets agents load it', () => {

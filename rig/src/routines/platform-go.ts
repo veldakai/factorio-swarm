@@ -7,7 +7,8 @@ import { guessCell, inOrder, readItems } from '../item-filter.ts';
 import { MOUSE } from '../keys.ts';
 import { shownName } from '../shown-names.ts';
 import { readHub, totals } from './orbital-drop.ts';
-import { fitZoom } from './platform-build.ts';
+import { fitZoom, FOUNDATION } from './platform-build.ts';
+import { layoutNames, readLayout, shipOf, type Layout } from './platform-layout.ts';
 import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import type { Player } from '../player.ts';
 
@@ -17,6 +18,8 @@ export const GO_SECONDS = 110;
 export const TURRET_MAGAZINES = 10;
 /** Magazines the hub must hold for a departure, unless the call says otherwise: a round trip of the measured Vulcanus ship used up to 744. */
 export const HUB_MAGAZINES = 900;
+/** Parts without which a hit under way strands the ship: one of each at least belongs in the hub, which rebuilds only from what it holds. */
+export const CRITICAL_SPARES = ['thruster', FOUNDATION, 'pipe', 'storage-tank'] as const;
 /** What one leg of the measured Vulcanus ship used at most of each fluid, rounded: away from Nauvis, and back. With less on board the answer says so. */
 export const LEG_FLUID = { out: 12_000, back: 9_000 } as const;
 /** The one place launch_rocket brings cargo up from: only there does a lack of magazines or of parts hold the platform back. */
@@ -55,10 +58,11 @@ export type Ready = { thrusters: { x: number; y: number; fuel: number; oxidizer:
 
 type Eyes = Pick<Player, 'bridge' | 'name'>;
 export type GoHands = ViewHands & Pick<Player, 'type' | 'zoom' | 'wheel'>;
-export type GoOptions = { platform?: string; stops?: Stop[]; start?: boolean; dryRun?: boolean; minMagazines?: number };
+export type GoOptions = { platform?: string; stops?: Stop[]; start?: boolean; dryRun?: boolean; minMagazines?: number; /** Depart whatever is missing, also to a planet the ship was not proven for. */ goAnyway?: boolean };
 export type GoResult = ViewResult & {
   line?: string; state?: string; at?: string; speed_km_s?: number; km_to_go?: number; plan?: string; stops?: Shown[]; started?: boolean;
   fuel?: number; oxidizer?: number; thrusters?: Ready['thrusters']; turrets?: Ready['turrets']; hub_magazines?: number;
+  /** The ready layout this ship is, when it is one. */ layout?: string;
   damaged?: string[]; /** What is missing or broken; line, note and reason say whether it holds the platform. */ not_ready?: string[]; note?: string;
 };
 
@@ -200,6 +204,18 @@ export function lowFuel(fuel: number, oxidizer: number, at: string | null, hold:
   return `low fuel: ${fuel} ${FUEL} and ${oxidizer} ${OXIDIZER} in tanks and thrusters, the measured ship used about ${leg} of each on the way ${at === HOME ? `from ${HOME}` : `back to ${HOME}`}. Fill the tanks first${hold === 'here' ? ': the same stops with start false hold it here' : hold ? ': over the next planet the same stops with start false hold it' : ''}`;
 }
 
+/** The critical spares the hub has none of, in words, or ''. at: the planet it leaves; under way (null) nothing can be done about it. */
+export function lowSpares(hub: Record<string, number>, at: string | null): string {
+  if (at === null) return '';
+  const none = CRITICAL_SPARES.filter((n) => !hub[n]);
+  return none.length ? `no spare ${none.join(', ')} in the hub: when asteroids break one under way, the hub cannot rebuild it and the ship may be stranded${at === HOME ? '; launch_rocket brings them up before it departs' : `; they come up only over ${HOME}`}` : '';
+}
+/** The planets of a new plan that would be a first flight into the unknown: not proven for this ship, not in the plan it has (that was let through once), and it does not stand there. Of a ship that is no ready layout: what no layout is proven for. */
+export function firstFlights(stops: Stop[], ship: Layout | null, plan: Shown[], at: string | null): string[] {
+  const proven = ship?.proven ?? layoutNames().flatMap((n) => (readLayout(n) as Layout).proven ?? []);
+  return [...new Set(stops.map((s) => s.planet))].filter((p) => p !== at && !proven.includes(p) && !plan.some((s) => s.planet === p));
+}
+
 /** The stops of a call as they will be set, or what is wrong with them. places: the known planets. */
 export function checkStops(given: Stop[], places: string[]): { stops: Stop[] } | { fault: string } {
   if (given.length > MAX_STOPS) return { fault: `at most ${MAX_STOPS} stops` };
@@ -243,7 +259,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   const res: GoResult = { ok: false };
   const remote = platformView(h, res);
   const { refuse, tree, guard, until, pointOf } = remote;
-  const min = o.minMagazines ?? HUB_MAGAZINES;
+  let min = o.minMagazines ?? HUB_MAGAZINES;
   const again = 'Next: call again; when it stays so, tell a person';
   /** Whether the platform was paused for a new plan that is not complete. */
   let half = false;
@@ -427,7 +443,9 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const ready = await lookAround(hub);
     await h.click(await pointOf(hub));
     if (!(await until(() => readHub(h), (x) => x !== null, 2000)).held) refuse(`the hub window did not open. ${again}`);
-    ready.hub_magazines = res.hub_magazines = sum(totals((await readHub(h))?.stacks ?? []), MAGAZINES);
+    const stock = totals((await readHub(h))?.stacks ?? []), ship = shipOf(ready.thrusters, hub);
+    ready.hub_magazines = res.hub_magazines = sum(stock, MAGAZINES);
+    if (ship) { res.layout = ship.name; min = o.minMagazines ?? ship.depart ?? HUB_MAGAZINES; }
     const flies = ready.thrusters.length > 0, planned = !flies && !!ready.ghosts?.[THRUSTER];
     const lacks = flies ? notReady(ready, min) : planned ? ['the thruster is still a ghost: it cannot fly yet', ...unbuilt(ready)] : ['no thruster: it cannot fly'];
     const finish = 'finish the platform with platform_build, or wait until the hub has built the thruster';
@@ -437,33 +455,37 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     tell(now, s);
     const low = (from: string | null, hold: 'here' | 'next' | ''): string => (flies ? lowFuel(res.fuel!, res.oxidizer!, from, hold) : '');
     const say = (...parts: string[]): string => parts.filter(Boolean).join('. ');
+    const spares = flies ? lowSpares(stock, now.at) : '', first = flies ? firstFlights(stops, ship, s.stops, now.at) : [];
+    const unknown = !first.length ? '' : ship ? `${ship.name} was flown only between ${ship.proven!.join(' and ')}, never to ${first.join(', ')}: the asteroids there may break it` : `no ship was measured on a flight to ${first.join(', ')}: the asteroids there may break it`;
+    const anyway = 'go_anyway true lets it fly all the same';
     if (o.dryRun || !stops.length) {
       const leaves = s.automatic && now.at !== null && s.stops.some((x) => x.planet !== now.at), little = low(now.at, leaves ? 'here' : s.automatic && now.at === null ? 'next' : '');
-      if (little) res.note = little;
-      res.next = planned ? finish : !flies ? 'this platform cannot fly: name another platform' : say(advice(now.at, leaves, s.automatic, ready, !!little), little);
+      if (little || spares || unknown) res.note = say(unknown, spares, little);
+      res.next = planned ? finish : !flies ? 'this platform cannot fly: name another platform' : say(unknown && ship ? `${unknown}; ${anyway}` : '', advice(now.at, leaves, s.automatic, ready, !!little), spares, little);
       res.ok = true;
       return;
     }
     if (planned) refuse(`the thruster of this platform is still a ghost, it cannot fly yet; nothing was changed. Next: ${finish}`);
     if (!flies) refuse('this platform has no thruster and cannot fly; nothing was changed. Next: name another platform');
+    if (unknown && ship && !o.goAnyway) refuse(`${unknown}; nothing was changed. Next: stops among ${ship.proven!.join(', ')}, or the same call again: ${anyway}`);
     const known = samePlan(stops, s.stops);
     if (!known) {
       await setPlan(stops, places);
       s = await plan();
       if (!samePlan(stops, s.stops)) refuse(`the plan reads: ${planText(s.stops)}; the platform stays paused. ${again}`);
     }
-    const over = (await flight()).at, held = holds(ready, over, min), go = o.start === true && !held.length;
+    const over = (await flight()).at, held = holds(ready, over, min), go = o.start === true && (!held.length || o.goAnyway === true);
     s = await setSwitch(go);
     if (go) await until(flight, (f) => !f.paused && f.state !== 'paused', 1000);
     const f = await flight();
     tell(f, s);
     res.line = `${known ? 'the plan was set already' : 'plan set'}${go ? ', automatic' : ', paused'}. ${res.line}`;
     const little = low(over, !go ? '' : f.at === null ? 'next' : 'here'); // it may have left within this call
-    const note = say(go && lacks.length ? `it flies ${over === null ? 'on ' : ''}although: ${lacks.join('; ')}` : '', little);
+    const note = say(go && lacks.length ? `it flies ${over === null ? 'on ' : ''}although: ${lacks.join('; ')}` : '', unknown, spares, little);
     if (note) res.note = note;
     if (o.start && !go) {
       const fewer = over === HOME && ready.hub_magazines < min ? '; min_magazines (1 or more) sets how many the hub must hold' : '';
-      refuse(`not started: ${held.join('; ')}${fewer}. The plan is set and the platform stays paused. Next: ${remedy(over)}, then call again with the same stops`);
+      refuse(`not started: ${held.join('; ')}${fewer}. The plan is set and the platform stays paused. Next: ${remedy(over)}, then call again with the same stops; ${anyway}${spares ? `. ${spares}` : ''}`);
     }
     if (go && ['no_path', 'no_schedule'].includes(f.state)) refuse(`the platform does not leave: the game says ${f.state.replaceAll('_', ' ')}. Next: call with other stops`);
     res.next = say(go ? 'call platform_go with dry_run true to see where it is' : 'call again with the same stops and start true to let it fly', little);

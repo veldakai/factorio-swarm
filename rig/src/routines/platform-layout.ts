@@ -8,14 +8,24 @@ import { covered, filtersShown, FOUNDATION, key, sameSpot, type Entry, type Plac
 import { howMany, LIFT } from './launch-rocket.ts';
 import type { Surface, Thing } from './platform-look.ts';
 
-/** groups: in building order, foundation first. hub: what the hub holds before the ship can live from its own work. spares: for repairs on the way. */
-export type Layout = { name: string; hub: Record<string, number>; spares: Record<string, number>; groups: { name: string; rows: Entry[] }[] };
+/** groups: in building order, foundation first. hub: what the hub holds before the ship can live from its own work. spares: for repairs on the way.
+ *  A ship also has depart, the magazines in the hub for a round trip, and proven, the planets it was flown between in the lab without a loss. */
+export type Layout = { name: string; depart?: number; proven?: string[]; hub: Record<string, number>; spares: Record<string, number>; groups: { name: string; rows: Entry[] }[] };
 export const LAYOUT_DIR = fileURLToPath(new URL('../../data/platforms/', import.meta.url));
 export const layoutNames = (dir = LAYOUT_DIR): string[] => fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
 export function readLayout(name: string, dir = LAYOUT_DIR): Layout | { error: string } {
   const known = layoutNames(dir);
   if (!known.includes(name)) return { error: `no layout is called "${name}"; there is: ${known.join(', ')}. Nothing was placed` };
   return JSON.parse(fs.readFileSync(path.join(dir, name + '.json'), 'utf8')) as Layout;
+}
+
+/** The ship these thrusters belong to: the layout that has just them, in these places (tiles from the hub's middle). */
+export function shipOf(thrusters: { x: number; y: number }[], hub = { x: 0, y: 0 }, dir = LAYOUT_DIR): Layout | null {
+  for (const name of layoutNames(dir)) {
+    const l = readLayout(name, dir) as Layout, own = l.proven ? l.groups.flatMap((g) => g.rows).filter((r) => r.name === 'thruster') : [];
+    if (own.length && own.length === thrusters.length && own.every((r) => thrusters.some((t) => t.x - hub.x === r.x && t.y - hub.y === r.y))) return l;
+  }
+  return null;
 }
 
 const HUB = 'space-platform-hub';

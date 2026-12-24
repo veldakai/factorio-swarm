@@ -5,7 +5,9 @@
   "tiles": 429,
   "parts": {"assembling-machine-2":{"count":1,"kg":20,"rockets":1},"asteroid-collector":{"count":2,"kg":200,"rockets":1},"chemical-plant":{"count":3,"kg":300,"rockets":1},"crusher":{"count":3,"kg":300,"rockets":1},"electric-furnace":{"count":2,"kg":40,"rockets":1},"fast-inserter":{"count":8,"kg":160,"rockets":1},"gun-turret":{"count":6,"kg":120,"rockets":1},"inserter":{"count":13,"kg":260,"rockets":1},"long-handed-inserter":{"count":4,"kg":80,"rockets":1},"pipe":{"count":9,"kg":45,"rockets":1},"solar-panel":{"count":8,"kg":160,"rockets":1},"space-platform-foundation":{"count":319,"kg":6380,"rockets":7},"storage-tank":{"count":2,"kg":40,"rockets":1},"thruster":{"count":1,"kg":200,"rockets":1},"transport-belt":{"count":47,"kg":470,"rockets":1}},
   "hub": {"firearm-magazine":300},
-  "spares": {"space-platform-foundation":13,"repair-pack":20,"gun-turret":2,"asteroid-collector":1,"transport-belt":10,"fast-inserter":2,"inserter":2,"solar-panel":1},
+  "depart": 900,
+  "proven": ["nauvis", "vulcanus"],
+  "spares": {"thruster":1,"storage-tank":1,"pipe":2,"space-platform-foundation":13,"repair-pack":20,"gun-turret":2,"asteroid-collector":1,"transport-belt":10,"fast-inserter":2,"inserter":2,"solar-panel":1},
   "groups": [
     {"name": "foundation", "rows": [
       {"name":"space-platform-foundation","x":-6,"y":-5,"w":1,"h":9},
