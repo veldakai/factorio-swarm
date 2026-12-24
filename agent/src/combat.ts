@@ -101,6 +101,9 @@ const gapSize = (lacking: string[]): number => Object.values(lackingItems(lackin
 const at = (p: Pos): string => `${Math.round(p.x)}, ${Math.round(p.y)}`;
 const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`;
 
+/** What ends a tank_nest that runs: an owner's stop of all work, for the holder of the role else only a line that names it, for others any chat line. The routine drives back between its turrets first. */
+export const endsAssault = (ears: { halted(): Promise<boolean>; named(): Promise<boolean>; waiting(): Promise<boolean> }, held: () => boolean) => async (): Promise<boolean> => await ears.halted() || (held() ? ears.named() : ears.waiting());
+
 export type CombatDeps = {
   agent: string;
   /** The role as the board holds it. */
@@ -119,6 +122,8 @@ export type CombatDeps = {
   /** Where what is lacking, or what it is crafted of, was seen; "" when no place is known. */
   chests(lacking: Record<string, number>): Promise<string>;
   say(line: string): Promise<unknown>;
+  /** An owner's stop of all work holds: no attack, no way to one, no kit. */
+  halted?(): Promise<boolean>;
   event(kind: string, fields: Record<string, unknown>): Promise<unknown>;
   /** Milliseconds of the board's clock (rests are kept in it). */
   now(): number;
@@ -204,7 +209,7 @@ export class CombatLoop {
   async step(forAttack?: () => Promise<Ordered | undefined>): Promise<'idle' | 'acted' | CombatJob> {
     this.turn = false; // also when the last one threw
     const role = this.d.role();
-    if (role?.by !== this.d.agent || this.d.now() < this.notBefore) return 'idle';
+    if (role?.by !== this.d.agent || this.d.now() < this.notBefore || await this.d.halted?.()) return 'idle';
     this.notBefore = this.d.now() + CHECK_MS; // whatever fails below is not tried again at once
     // Turrets of an earlier attack still stand out there: that place comes next, unless it rests.
     const kept = role.left && !resting({ at: role.left } as Target, role.rests, this.d.now()) ? role.left : undefined;
@@ -284,6 +289,7 @@ export class CombatLoop {
   /** To the own tank on foot; the next step looks again. The model finds the way when code did not get there. */
   private async walk(target: Target, tank: Stands, ordered?: Ordered): Promise<'idle' | 'acted' | CombatJob> {
     if (!this.d.walk || this.walks >= WALKS) return this.orStalled(await this.job(target, `walk:${at(tank)}`, 1, `${tankLine(tank)} The kit is whole: go there, then the attack starts.${this.noWay ? ` ${counted(this.walks, 'walk')} there failed, the last one: ${this.noWay}. Find another way round.` : ''}`));
+    if (await this.d.halted?.()) return 'idle'; // said during the look
     this.walks++;
     await this.d.note({ phase: 'prepare', target: target.at });
     const r = await this.d.walk({ x: tank.x, y: tank.y }, ordered).catch((e: unknown) => ({ ok: false, reason: e instanceof Error ? e.message : String(e) })); // where it stands now shows in the next dry run
@@ -342,6 +348,7 @@ export class CombatLoop {
   }
 
   private async attack(target: Target, place: Pos, ordered?: Ordered): Promise<'idle' | 'acted' | CombatJob> {
+    if (await this.d.halted?.()) return 'idle'; // said during the look
     await this.d.note({ phase: 'attack', target: place });
     let r: Record<string, unknown>;
     try { r = await this.d.tank({ x: place.x, y: place.y, dry_run: false }, ordered); }

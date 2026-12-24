@@ -31,7 +31,7 @@ import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { warmSeen } from '../../rig/src/seen.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import { assess } from '../../rig/src/threats.ts';
-import { CombatLoop, LONGEST_WAIT_S } from './combat.ts';
+import { CombatLoop, endsAssault, LONGEST_WAIT_S } from './combat.ts';
 import { kitPlaces } from './kit-places.ts';
 import { kitNow } from './own-tank.ts';
 import { Details } from './details.ts';
@@ -477,7 +477,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are. It works on every machine this agent has looked at, whoever built it.
     const focus: { f?: () => Promise<Focus | undefined>; jobs?: () => Promise<Job[]> } = {};
     const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: () => focus.jobs?.() ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
-    const toolset = () => defaultTools({ clearingBook: () => (fighter?.held() ? 'combat' : 'defence'), rateGoals: () => charter ? rateChecks(charter) : [], longestWait: () => (fighter?.preparing() ? LONGEST_WAIT_S : undefined), ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting(), answered: () => ears.answered(), assaultInterrupted: () => (fighter?.held() ? ears.named() : ears.waiting()) } : {}) });
+    const toolset = () => defaultTools({ clearingBook: () => (fighter?.held() ? 'combat' : 'defence'), rateGoals: () => charter ? rateChecks(charter) : [], longestWait: () => (fighter?.preparing() ? LONGEST_WAIT_S : undefined), ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting(), answered: () => ears.answered(), assaultInterrupted: endsAssault(ears, () => !!fighter?.held()) } : {}) });
     let toolNames: Set<string> | undefined;
     hasTool = (t) => (toolNames ??= new Set(toolset().specs().map((s) => s.name))).has(t);
     const doing = currentOrder(async () => (await d.board?.orders(a.agent)) ?? []);
@@ -520,6 +520,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
           const tick = await tickNow(), shared = await allTeamChests(team_, a.agent, memory, tick).catch(() => []), me = await hands.self(), machines = new Details(team_.dir, undefined, undefined, where.place.surface);
           return kitPlaces({ lacking: items, bag: me.inventory, recipes: loadGameData().recipes, chests: mergeChests(shared, ownChests(memory, true), tick, Infinity), memory, from: me.position, tick, making: (r) => machines.making(r) });
         },
+        ...(ears ? { halted: () => ears.halted() } : {}),
         say: (t) => hands.chat(t), event: (kind, fields) => team_.noted(a.agent, kind, fields),
       });
       await fighter.start(); // before any turn

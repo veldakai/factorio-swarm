@@ -1,7 +1,7 @@
 // The combat role: how targets are ranked, the loop (kit, attack, rests), and its bound on model calls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CombatLoop, lackingItems, rankTargets, resting, CALLS_AN_HOUR, CHECK_MS, SHORT_LOOK_MS, STALL_MS, kitBag, DEATH_REST_MS, FAIL_REST_MS, type CombatDeps, type CombatJob, type Scouted } from '../../src/combat.ts';
+import { CombatLoop, endsAssault, lackingItems, rankTargets, resting, CALLS_AN_HOUR, CHECK_MS, SHORT_LOOK_MS, STALL_MS, kitBag, DEATH_REST_MS, FAIL_REST_MS, type CombatDeps, type CombatJob, type Scouted } from '../../src/combat.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +10,10 @@ import { STAY_NEAR_BASE, stayNearBase } from '../../src/team.ts';
 import { threatLines } from '../../src/threats-tool.ts';
 import { assess } from '../../../rig/src/threats.ts';
 import { Board, type CombatRole } from '../../src/board.ts';
+import { Ears } from '../../src/ears.ts';
+import { Rulebook } from '../../src/rulebook.ts';
+import { tankNestTool } from '../../src/tank-nest-tool.ts';
+import { fakeHands } from './helpers.ts';
 
 const spawner = (x: number, y = 0) => ({ x, y, worm: false });
 const cloud = (...xs: number[]) => xs.map((x) => ({ cx: Math.floor(x / 32), cy: 0, p: 5 }));
@@ -70,6 +74,54 @@ test('a word that ends the attack is not the nest\'s fault, and the next step wa
   const w = world({ go: () => ({ ok: false, cleared: false, reason: 'somebody waits for you: a new order or a chat line' }) });
   for (let i = 0; i < 3; i++) { assert.equal(await w.loop.step(), 'acted'); assert.equal(await w.loop.step(), 'idle'); w.clock.ms += 60_000; }
   assert.deepEqual(w.log.rests, []);
+});
+
+/** The ears of the fighter, with the owner's lines as they are typed. */
+function hears() {
+  const lines: { tick: number; kind: 'chat'; from: string; text: string; pings: [] }[] = [];
+  const ears = new Ears({ heard: async (s) => lines.filter((l) => l.tick > s), say: async () => ({ ok: true }), book: new Rulebook(), me: 'a1', owners: ['hana'], agentNames: ['a1', 'a2'], isAgent: (n) => n === 'a2',
+    ask: { provider: { id: 'x', complete: async () => { throw new Error('no model here'); } } }, minGapMs: 0 });
+  return { ears, type: (text: string, from = 'hana') => { lines.push({ tick: 100 * (lines.length + 1), kind: 'chat', from, text, pings: [] }); } };
+}
+
+test('a full stop of the owner, to all or to the fighter, ends its tank_nest at the next safe point; other lines do not', async () => {
+  for (const [text, from, ends] of [['stop', 'hana', true], ['everyone, stop', 'hana', true], ['a1, stop', 'hana', true], ['a2, stop', 'hana', false], ['stop', 'pax', false], ['nice shot', 'hana', false]] as const) {
+    const h = hears(), asked: boolean[] = [];
+    const tool = tankNestTool(endsAssault(h.ears, () => true), undefined, (async (_p: unknown, o: { ask?: () => Promise<boolean> }) => {
+      asked.push(await o.ask!()); // the routine asks at each safe point and goes back between its turrets on a yes
+      h.type(text, from);
+      asked.push(await o.ask!());
+      return { ok: false, cleared: false, killed: [], left: [] };
+    }) as never);
+    await tool.run(fakeHands().hands, { x: 1, y: 1, dry_run: false }, {} as never).catch((e: Error) => { if (asked.length < 2) throw e; });
+    assert.deepEqual(asked, [false, ends], text);
+  }
+  const h = hears(); // heard already, or let go in the same breath
+  h.type('stop'); await h.ears.poll();
+  assert.equal(await endsAssault(h.ears, () => true)(), true);
+  h.type('go on');
+  assert.equal(await endsAssault(h.ears, () => true)(), false);
+  const n = hears(); // clear_nest asks waiting(), and walks out of reach first (rig/test/unit/clear-nest.test.ts)
+  n.type('stop');
+  assert.equal(await n.ears.waiting(), true);
+});
+
+test('while a full stop holds no attack, no walk to the tank and no look begins, also when it is said during the look; after the release it goes', async () => {
+  const w = world(), h = hears();
+  w.deps.halted = () => h.ears.halted();
+  h.type('stop');
+  assert.equal(await w.loop.step(), 'idle'); // not polled yet
+  await h.ears.poll();
+  for (let i = 0; i < 3; i++) { w.clock.ms += 60_000; assert.equal(await w.loop.step(), 'idle'); }
+  assert.deepEqual([w.log.tank, w.log.looks], [[], 0]);
+  h.type('go on building'); await h.ears.poll();
+  assert.equal(await w.loop.step(), 'acted');
+  assert.deepEqual(w.log.tank.map((t) => t.dry_run), [true, false]);
+  const during = hears(), m = world({ dry: () => { during.type('stop'); return {}; } });
+  m.deps.halted = () => during.ears.halted();
+  assert.equal(await m.loop.step(), 'idle');
+  assert.deepEqual(m.log.tank.map((t) => t.dry_run), [true]);
+  assert.equal(m.role.phase, 'scout');
 });
 
 test('a missing kit gives one turn that names the role, the items and the chests', async () => {
