@@ -1,18 +1,18 @@
 // Routine fix_power (plain code, no model): finds out why a machine has no power and mends it, as a player would. It hovers the
 // machine, opens the map over the ground between machine and steam engine, follows the pole line there (senses.powerLines: poles,
-// engines and boilers on the map just shown), names the break and repairs it: poles across a gap or to an uncovered machine (made by
-// hand when the bag holds wood and copper), coal into an empty boiler. Then it hovers the machine again; one more cause found then is
+// engines and boilers on the map just shown), names the break and repairs it: poles across a gap or to an uncovered machine (small ones,
+// made by hand when the bag holds wood and copper; else medium or big ones from the bag), coal into an empty boiler. Then it hovers the machine again; one more cause found then is
 // mended in the same call. Not mended, only said: a boiler without water, a missing engine, more machines than the engines feed.
 // Expected situations come back as a result, never a throw; keys and the hand are released on every exit.
 import type { Player } from '../player.ts';
 import type { Box, Hovered, Pos, PowerLines } from '../senses.ts';
 import * as senses from '../senses.ts';
 import { Cancelled, rest, runningSignal, stopReason, type StopReason } from '../cancel.ts';
-import { canPlace, protos } from '../build.ts';
+import { canPlace, protos, snap } from '../build.ts';
 import { boxGap, covers, reservedTiles } from '../pole-geometry.ts';
 import { polePath } from './power.ts';
 
-export const FIX_POWER = { name: 'fix_power', version: 1 } as const;
+export const FIX_POWER = { name: 'fix_power', version: 2 } as const;
 export const FIX_POWER_SECONDS = 150;
 
 export type FixHands = Pick<Player, 'self' | 'nearby' | 'place' | 'insertInto' | 'select' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'walkTo' | 'bridge' | 'name' | 'craft'>;
@@ -29,7 +29,9 @@ export type FixOptions = {
 type Summary = { /** Why the machine had no power, in the order found. */ cause: string; /** What this call did about it. */ did: string[]; status: string | null; placed: { name: string; position: Pos }[]; missing?: Record<string, number>; seconds: number };
 export type FixResult = ({ ok: true } & Summary) | ({ ok: false; reason: string; interrupted?: StopReason } & Summary);
 
-const POLE = 'small-electric-pole';
+const POLE = 'small-electric-pole', LARGER = ['medium-electric-pole', 'big-electric-pole'];
+/** The one planet with wood for small poles everywhere. */
+const WOODED = 'nauvis';
 /** Tiles kept below the wire's reach. */
 const SLACK = 0.1;
 /** Causes one call mends one after another (a gap, a second gap, an empty boiler). */
@@ -77,6 +79,8 @@ export function hasPower(v: Hovered): boolean {
   return !!e && e.connected && !(e.charge === 0 && v.status !== 'working');
 }
 
+/** A kind of pole a call may set. slack: tiles kept below its reach; on: where it stands when it is put on a tile. */
+type Pole = { name: string; have: number; supply: number; wire: number; slack: number; on: (p: Pos) => Pos };
 type PolePos = { position: Pos };
 /** The nearest pair, one pole of each list. */
 export function nearestPair<T extends PolePos>(a: T[], b: T[]): { a: T; b: T; gap: number } | null {
@@ -89,16 +93,17 @@ export function nearestPair<T extends PolePos>(a: T[], b: T[]): { a: T; b: T; ga
  * New poles that join two standing ones: as few as the wire allows, spread evenly over the gap, each on the free tile nearest its place.
  * When no even spread fits, the greedy path of setup_power (polePath). null: no way.
  */
-export async function bridgeGap(a: Pos, b: Pos, wire: number, free: (tiles: Pos[]) => Promise<boolean[]>): Promise<Pos[] | null> {
-  const need = Math.max(1, Math.ceil(dist(a, b) / wire) - 1);
+export async function bridgeGap(a: Pos, b: Pos, wire: number, free: (tiles: Pos[]) => Promise<boolean[]>, /** How far a wire from a and from b reaches, when less than between two new ones. */ ends: [number, number] = [wire, wire]): Promise<Pos[] | null> {
+  const need = Math.max(1, Math.ceil((dist(a, b) - ends[0] - ends[1]) / wire) + 1);
   for (let n = need; n <= Math.min(need + 1, MAX_NEW_POLES); n++) {
-    const chain: Pos[] = [];
+    const chain: Pos[] = [], all = ends[0] + ends[1] + (n - 1) * wire;
     for (let i = 1, prev = a; i <= n; i++) {
-      const ideal = { x: a.x + ((b.x - a.x) * i) / (n + 1), y: a.y + ((b.y - a.y) * i) / (n + 1) };
+      const reach = i === 1 ? ends[0] : wire, rest = ends[1] + (n - i) * wire, part = (ends[0] + (i - 1) * wire) / all;
+      const ideal = { x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part };
       const cands: Pos[] = [];
       for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) {
         const p = { x: Math.floor(ideal.x) + dx + 0.5, y: Math.floor(ideal.y) + dy + 0.5 };
-        if (dist(prev, p) <= wire && dist(p, b) <= wire * (n - i + 1)) cands.push(p);
+        if (dist(prev, p) <= reach && dist(p, b) <= rest) cands.push(p);
       }
       cands.sort((p, q) => dist(p, ideal) - dist(q, ideal));
       const ok = cands.length ? await free(cands) : [];
@@ -109,7 +114,7 @@ export async function bridgeGap(a: Pos, b: Pos, wire: number, free: (tiles: Pos[
     if (chain.length === n) return chain;
   }
   // a last pole within 5 tiles on each axis is within 7.1 in a straight line: inside every pole's wire
-  return polePath({ engines: [dot(a)], consumer: dot(b), keepOut: [], supply: 5, wire, max: MAX_NEW_POLES, existing: [a] }, free);
+  return polePath({ engines: [dot(a)], consumer: dot(b), keepOut: [], supply: 5, wire: Math.min(wire, ...ends), max: MAX_NEW_POLES, existing: [a] }, free);
 }
 
 export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
@@ -163,10 +168,16 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
     }
   };
 
-  /** Poles in the bag for this many spots, made by hand when short; the sentence about what lacks otherwise. */
-  const stock = async (n: number): Promise<string | null> => {
-    const have = async () => { const s = await h.self(); return s.inventory.concat(s.cursor ?? []).filter((i) => i.name === POLE).reduce((a, i) => a + i.count, 0); };
+  const inBag = async (name: string): Promise<number> => { const s = await h.self(); return s.inventory.concat(s.cursor ?? []).filter((i) => i.name === name).reduce((a, i) => a + i.count, 0); };
+  /** Poles in the bag for this many spots, small ones made by hand when short; the sentence about what lacks otherwise. */
+  const stock = async (pole: string, n: number): Promise<string | null> => {
+    const have = () => inBag(pole);
     let got = await have(), why = '';
+    if (pole !== POLE) {
+      if (got >= n) return null;
+      missing = { [pole]: n - got };
+      return `missing ${plural(n - got, pole)} (small poles would need wood)`;
+    }
     for (let k = 0; k < 2 && got < n; k++) { // one craft gives two poles; the second try covers a recipe that gives one
       left();
       const c = await h.craft(POLE, Math.ceil((n - got) / 2));
@@ -184,17 +195,17 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
 
   const refused = new Set<string>(); // tiles where the game did not let a pole stand
   /** Puts the poles down in order. undefined: all stand, or one spot was refused and another way is to be planned. */
-  const placeAll = async (spots: Pos[]): Promise<string | undefined> => {
-    const lack = await stock(spots.length);
+  const placeAll = async (pole: string, spots: Pos[]): Promise<string | undefined> => {
+    const lack = await stock(pole, spots.length);
     if (lack) return lack;
     for (const p of spots) {
       const w = await walkNear(p, 7);
       if (w) return w;
       left();
-      const r = await h.place(POLE, p);
-      if (r.ok) { placed.push({ name: POLE, position: r.entity.position }); did.push(`placed a ${POLE} at ${at(r.entity.position)}`); continue; }
+      const r = await h.place(pole, p);
+      if (r.ok) { placed.push({ name: pole, position: r.entity.position }); did.push(`placed a ${pole} at ${at(r.entity.position)}`); continue; }
       refused.add(tile(p));
-      if ((r as { refused?: boolean }).refused || refused.size >= MAX_FAILED_PLACES) return `could not place a ${POLE} at ${at(p)}: ${r.reason}`;
+      if ((r as { refused?: boolean }).refused || refused.size >= MAX_FAILED_PLACES) return `could not place a ${pole} at ${at(p)}: ${r.reason}`;
       return undefined;
     }
     return undefined;
@@ -232,15 +243,39 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
       return fail(`no steam engine on the map within ${MAP_HALVES[MAP_HALVES.length - 1]} tiles of ${who}: call setup_power for this machine`);
     }
 
-    const kinds = await protos(h.bridge, [...new Set([POLE, ...net.poles.map((p) => p.name)])]);
+    const kinds = await protos(h.bridge, [...new Set([POLE, ...LARGER, ...net.poles.map((p) => p.name)])]);
     const supply = kinds[POLE]?.supplyArea ?? 2.5, wire = kinds[POLE]?.wireReach ?? 7.5;
+    /** The kinds this call may set, the one to take first: small ones where wood is or the bag has some, else what the bag has. */
+    const wooded = ((await h.self()).surface ?? WOODED) === WOODED, choices: Pole[] = [];
+    for (const name of [POLE, ...LARGER]) {
+      const have = await inBag(name) + (name === POLE ? 2 * await inBag('wood') : 0), k = kinds[name];
+      if (name !== POLE && !k) continue;
+      // An even one stands on a corner, half a tile off the tile it is asked on.
+      const even = (k?.tileWidth ?? 1) % 2 === 0;
+      if (have || (name === POLE) === wooded) choices.push({ name, have, supply: (k?.supplyArea ?? supply) - (even ? 0.5 : 0), wire: k?.wireReach ?? wire, slack: SLACK + (even ? 0.75 : 0), on: (p) => (k && even ? snap(k, 'north', p) : p) });
+    }
+    if (!choices.length) choices.push({ name: POLE, have: 0, supply, wire, slack: SLACK, on: (p) => p });
+    /** The first kind of which the bag has enough for its way; else the one that lacks least, small ones first where wood is. */
+    const choose = async (plan: (p: Pole) => Promise<Pos[] | null>): Promise<{ pole: Pole; spots: Pos[] } | null> => {
+      let short: { pole: Pole; spots: Pos[]; lacks: number } | undefined;
+      for (const pole of choices) {
+        const way = await plan(pole);
+        if (!way) continue;
+        const spots = way.map(pole.on), lacks = spots.length - pole.have;
+        if (lacks <= 0) return { pole, spots };
+        if (pole.name === POLE && !wooded && choices.length > 1) continue; // nobody can make the rest
+        if (!short || (!wooded && lacks < short.lacks)) short = { pole, spots, lacks };
+      }
+      return short ?? null;
+    };
     /** Which of these tiles take a pole: green for the game, not in front of a drill or inserter, not refused before. */
-    const freeNear = async (c: Pos, r: number) => {
+    const freeNear = async (pole: Pole, c: Pos, r: number) => {
       const kept = new Set(reservedTiles(await h.nearby(r, { center: c, types: ['inserter', 'mining-drill'], limit: 300, resources: false })).map(tile));
       return async (tiles: Pos[]) => {
         left();
-        const ok = await canPlace(h.bridge, h.name, tiles.map((t) => ({ name: POLE, position: t, direction: 'north' as const })));
-        return tiles.map((t, i) => ok[i].ok && !kept.has(tile(t)) && !refused.has(tile(t)));
+        const spots = tiles.map(pole.on), ok = await canPlace(h.bridge, h.name, spots.map((position) => ({ name: pole.name, position, direction: 'north' as const })));
+        const under = (p: Pos) => (Number.isInteger(p.x) ? [-1, 0].flatMap((dx) => [-1, 0].map((dy) => ({ x: p.x + dx, y: p.y + dy }))) : [p]); // the tiles it takes
+        return spots.map((p, i) => ok[i].ok && !under(p).some((t) => kept.has(tile(t))) && !refused.has(tile(p)));
       };
     };
 
@@ -255,7 +290,7 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
       const live = liveOf(steaming).size ? liveOf(steaming) : liveOf(engines);
       const mine = engines.filter((e) => e.network !== undefined && lines.has(e.network));
       const livePoles = poles.filter((p) => live.has(p.network));
-      let spots: Pos[] | null, wait = SETTLE_MS;
+      let plan: Awaited<ReturnType<typeof choose>> | undefined, wait = SETTLE_MS;
 
       if (!lines.size) {
         // (a) no pole covers it: from the nearest pole that has power, or from a nearer one whose own gap is then mended in the next round
@@ -267,25 +302,29 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
           if (boxGap(any.position, box) + detour < boxGap(hot.position, box)) from = any;
         }
         because(`no pole reaches ${who}${from ? `: the nearest is at ${at(from.position)}, ${r1(boxGap(from.position, box))} tiles from it, and powers only ${kinds[from.name]?.supplyArea ?? supply} tiles around itself` : ''}`);
-        const free = await freeNear(m.position, 16);
-        spots = from
-          ? await polePath({ engines: [dot(from.position)], consumer: box, keepOut: [], supply, wire: Math.min(wire, kinds[from.name]?.wireReach ?? wire) - SLACK, max: MAX_NEW_POLES, existing: [from.position] }, free)
-          : await polePath({ engines: engines.map((e) => e.box), consumer: box, keepOut: engines.map((e) => e.box), supply, wire: wire - SLACK, max: MAX_NEW_POLES }, free);
+        plan = await choose(async (p) => {
+          const free = await freeNear(p, m.position, 16);
+          return from
+            ? polePath({ engines: [dot(from.position)], consumer: box, keepOut: [], supply: p.supply, wire: Math.min(p.wire, kinds[from.name]?.wireReach ?? p.wire) - p.slack, max: MAX_NEW_POLES, existing: [from.position] }, free)
+            : polePath({ engines: engines.map((e) => e.box), consumer: box, keepOut: engines.map((e) => e.box), supply: p.supply, wire: p.wire - p.slack, max: MAX_NEW_POLES }, free);
+        });
       } else if (!mine.length) {
         // (b) its line holds no engine: an island
         const island = poles.filter((p) => lines.has(p.network));
         if (!island.length) return fail(`${who} is on a line whose poles are not on the map shown`);
         const pair = nearestPair(livePoles, island);
         if (pair) {
-          because(`the pole line is broken: the poles at ${at(pair.a.position)} and ${at(pair.b.position)} are ${Math.round(pair.gap * 100) / 100} tiles apart and a small pole's wire reaches ${wire}`);
+          because(`the pole line is broken: the poles at ${at(pair.a.position)} and ${at(pair.b.position)} are ${Math.round(pair.gap * 100) / 100} tiles apart and a ${choices[0]!.name.split('-')[0]} pole's wire reaches ${choices[0]!.wire}`);
           const mid = { x: (pair.a.position.x + pair.b.position.x) / 2, y: (pair.a.position.y + pair.b.position.y) / 2 };
-          const reach = Math.min(wire, kinds[pair.a.name]?.wireReach ?? wire, kinds[pair.b.name]?.wireReach ?? wire) - SLACK;
-          spots = await bridgeGap(pair.a.position, pair.b.position, reach, await freeNear(mid, pair.gap / 2 + 8));
+          plan = await choose(async (p) => {
+            const reach = (q: { name: string }) => Math.min(p.wire, kinds[q.name]?.wireReach ?? p.wire) - p.slack;
+            return bridgeGap(pair.a.position, pair.b.position, p.wire - p.slack, await freeNear(p, mid, pair.gap / 2 + 8), [reach(pair.a), reach(pair.b)]);
+          });
         } else {
           const e = engines[0];
           const to = [...island].sort((p, q) => dist(p.position, e.position) - dist(q.position, e.position))[0];
           because(`the ${e.name} at ${at(e.position)} is not joined to any pole; the line's nearest pole is at ${at(to.position)}`);
-          spots = await polePath({ engines: [e.box], consumer: dot(to.position), keepOut: engines.map((x) => x.box), supply, wire: wire - SLACK, max: MAX_NEW_POLES }, await freeNear(e.position, dist(e.position, to.position) + 8));
+          plan = await choose(async (p) => polePath({ engines: [e.box], consumer: dot(to.position), keepOut: engines.map((x) => x.box), supply: p.supply, wire: Math.min(p.wire, kinds[to.name]?.wireReach ?? p.wire) - p.slack, max: MAX_NEW_POLES }, await freeNear(p, e.position, dist(e.position, to.position) + 8)));
         }
       } else if (mine.every((e) => NO_STEAM.test(e.status ?? ''))) {
         // (c) an engine without steam: its boiler
@@ -314,7 +353,6 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
           because(dry ?? `the ${e.name} at ${at(e.position)} gets no steam although the boiler beside it has fuel: it is not joined to it`);
           return fail(dry ? 'the boiler needs water from an offshore pump: call setup_power for this machine' : 'the steam engine is not joined to the boiler: call setup_power for this machine');
         }
-        spots = [];
         wait = WARM_MS;
       } else {
         // (d) the line is whole and the engine has steam
@@ -322,9 +360,9 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
         return fail('too little power: build one more boiler and steam engine, or take machines off the line');
       }
 
-      if (!spots) return fail(`${causes[causes.length - 1]}: no free way for poles across it (trees, water or buildings): clear the way or place poles by hand, at most ${wire} tiles apart`);
-      if (spots.length) { const why = await placeAll(spots); if (why) return fail(why); }
-      if (spots.length && !steaming.length) continue; // the line is mended but its engine has no steam: that next, before the walk back
+      if (plan === null) return fail(`${causes[causes.length - 1]}: no free way for poles across it (trees, water or buildings): clear the way or place poles by hand, at most ${choices[0]!.wire} tiles apart`);
+      if (plan?.spots.length) { const why = await placeAll(plan.pole.name, plan.spots); if (why) return fail(why); }
+      if (plan?.spots.length && !steaming.length) continue; // the line is mended but its engine has no steam: that next, before the walk back
       seen = await lookUntil(machine, wait);
       if ('why' in seen) return fail(seen.why);
       status = seen.v.status ?? null;

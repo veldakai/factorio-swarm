@@ -379,7 +379,7 @@ The small ones of stage B stand among the engines and are fed by hand.
 | Trip 3 | the amounts follow from the recipes; no run with exactly these items |
 | Efficiency modules in our game | the lab had them researched; not read from the live game. Without them stage C needs 13 to 16 MW |
 | Stage F with our research | the machines in the block ran on engines and modules; the mine, its lines and the fight ran only with everything researched and turbines, and the drills were not made from trip 2 |
-| Stage D by an agent | the calls were typed by a script, with the places of the big poles read from the server; nobody took the parts out of the block's chests. Stage C was put there by script with lava from a script's pipe |
+| Stage D by an agent | one agent built all groups alone (24 Dec 2026), two of them one tile off, two lines short of their ends and the far groups without poles; `base_layout` now prevents or names each, checked by a replay in a unit test only. In the lab the calls were typed by a script; nobody took the parts out of the block's chests. Stage C was put there by script with lava from a script's pipe |
 | `silo-feed` | checked by the unit test of the layout only; no silo was fed by it |
 | A second geyser for stage D | its pipe found no way on one seed: the end lay between a steam engine and the first line |
 | Other research | shooting speed 4 instead of 3 should make the fight easier, not tried |

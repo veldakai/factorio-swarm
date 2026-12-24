@@ -10,9 +10,10 @@ import { centre, DIR_NUM, NOT_CHARTED, protos, tileOf } from '../build.ts';
 import { CHARTED, query, type Pos } from '../senses.ts';
 import { billOf, boxAround, buildParts, cellAt, copyGround, intoArea, lacking, lookGround, leftOut, opensPair, parts, routeBelt, said, showBox, MARGINS, PIPE, PIPE_UNDER, UNKNOWN, type Built, type Ground, type Route, type RouteHands } from './belt-route.ts';
 import { crossesSaid, reservedGround, tellCrossing, TOLD } from './reserved.ts';
+import { besideSaid, endsBeside, KIND } from './base-plan.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
 
-export const ROUTE_PIPE = { name: 'route_pipe', version: 3 } as const;
+export const ROUTE_PIPE = { name: 'route_pipe', version: 4 } as const;
 export const PIPE_MAX_SECONDS = 240;
 /** Longest run asked for, as tiles straight across and down. */
 export const PIPE_MAX_RUN = 600;
@@ -151,10 +152,12 @@ async function lookPipes(h: RouteHands, box: { left_top: Pos; right_bottom: Pos 
   if (!s.ok) throw new Error(s.reason);
   const { left_top: a, right_bottom: b } = s.box;
   for (const [key, p] of into) if (p.x0 >= a.x && p.x1 < b.x && p.y0 >= a.y && p.y1 < b.y) into.delete(key);
-  for (const p of listOf<Piece>(await query(h.bridge, PIPES, { player: h.name, x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y }))) {
-    p.conns = listOf(p.conns);
-    into.set(k(home(p)), p);
-  }
+  for (const p of await piecesIn(h, s.box)) into.set(k(home(p)), p);
+}
+/** Everything with a fluid box in a box of tiles. Ask only for what was just shown. */
+export async function piecesIn(h: Pick<RouteHands, 'bridge' | 'name'>, box: { left_top: Pos; right_bottom: Pos }): Promise<Piece[]> {
+  const { left_top: a, right_bottom: b } = box;
+  return listOf<Piece>(await query(h.bridge, PIPES, { player: h.name, x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y })).map((p) => ({ ...p, conns: listOf(p.conns) }));
 }
 
 const stands = (w: Pieces, e: PlanEntry): Piece | undefined => {
@@ -318,6 +321,7 @@ type PipeSummary = {
   /** The piece of the standing line the way goes on from, when no remembered path gave it: not always the tile asked for. */ began_at?: Pos;
   tiles?: number; turns?: number; pairs?: number; needs?: Record<string, number>; missing?: Record<string, number>;
   /** It lies on ground that a group of a ready base still needs. */ crosses?: string;
+  /** An end lies beside an open end of a line of a ready base: the right tile. */ beside?: string;
   /** Ends of pairs that could not be finished, taken up again. */ taken_up?: Pos[];
   /** Iron plates for everything needed, and for what the bag lacks. */ iron_plates?: { all: number; missing: number };
   from_end?: PipeEnd; to_end?: PipeEnd;
@@ -329,6 +333,13 @@ export type PipeResult = ({ ok: true; interrupted?: StopReason; next?: string } 
 /** Lone ends of its own line one call takes up before it plans on. */
 const LONE_TRIED = 3;
 
+/** Ends of a pipe that lie beside an open end of a line of a ready base and join nothing, with the right tile. */
+async function pipeBeside(h: RouteHands, ends: Pos[], route: Route, w: Pieces, line: Map<string, Piece>): Promise<string | undefined> {
+  const at = (key: string) => h.looks.memory.recall<Pos>(KIND, key, { tick: 0, wall: 0 })?.value;
+  const loose = ends.filter((t) => ![...w].some(([key, p]) => !line.has(key) && connAt(p, t)));
+  return endsBeside(at, (await h.self()).surface, loose, false).filter((e) => !pieceAt(w, e.right) && !route.entities.some((x) => k(tileOf(x)) === k(e.right))).map(besideSaid).join('; ') || undefined;
+}
+
 export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult> {
   const now = o.now ?? Date.now, t0 = now(), deadline = t0 + (o.maxSeconds ?? PIPE_MAX_SECONDS) * 1000;
   const b: Built = { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
@@ -336,10 +347,10 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
   let ends: { from_end: PipeEnd; to_end: PipeEnd } | undefined;
   /** How many entries of the route stand, counted from the start. */
   let done = 0;
-  let began: Pos | undefined, crosses: string | undefined;
+  let began: Pos | undefined, crosses: string | undefined, beside: string | undefined;
   const takenUp: Pos[] = [];
   const summary = (): PipeSummary => ({
-    ...(began ? { began_at: began } : {}), ...(crosses ? { crosses } : {}), ...(takenUp.length ? { taken_up: takenUp } : {}),
+    ...(began ? { began_at: began } : {}), ...(crosses ? { crosses } : {}), ...(beside ? { beside } : {}), ...(takenUp.length ? { taken_up: takenUp } : {}),
     ...(route ? { tiles: route.length, turns: route.turns, pairs: route.undergrounds, needs: route.bill, surface_tiles: surface, longest_wall: longestWall(route.entities) } : {}),
     ...(Object.keys(missing).length ? { missing } : {}), ...(iron ? { iron_plates: iron } : {}), ...ends,
     placed: b.placed, already: b.already, cleared: b.cleared, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10,
@@ -450,6 +461,7 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
     if (why) return fail(why);
     const count = () => { let n = 0; while (n < route!.entities.length && stands(world, route!.entities[n]) && (n < built || line.has(k(tileOf(route!.entities[n]))))) n++; return n; };
     done = count();
+    beside = await pipeBeside(h, [A, B], route!, world, line);
     const rest = route!.entities.filter((e) => !line.has(k(tileOf(e))));
     surface = rest.length;
     const todo = billOf(rest);

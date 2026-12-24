@@ -11,9 +11,10 @@ import { CHARTED, query, type Box, type Pos } from '../senses.ts';
 import { beltsAt, centre, DIR_NUM, DIRS, dirOf, laneIn, NOT_CHARTED, opposite, protos, tileOf, vec, type BeltAt, type Dir } from '../build.ts';
 import type { Mend } from './belt-guard.ts';
 import { crossesSaid, reservedGround, tellCrossing, TOLD } from './reserved.ts';
+import { besideSaid, endsBeside, KIND } from './base-plan.ts';
 import { buildPlan, IDLE_MS, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
 
-export const ROUTE_BELT = { name: 'route_belt', version: 6 } as const;
+export const ROUTE_BELT = { name: 'route_belt', version: 7 } as const;
 export const BELT = 'transport-belt', UNDER = 'underground-belt';
 
 // ---------- the grid ----------
@@ -483,7 +484,7 @@ export type LayOptions = {
   now?: () => number;
 };
 type LaySummary = Mend & { tiles?: number; turns?: number; undergrounds?: number; needs?: Record<string, number>; missing?: Record<string, number>; end?: Pos; endDirection?: Dir;
-  joined?: Joined; /** It lies on ground that a group of a ready base still needs. */ crosses?: string; placed: Record<string, number>; already: number; cleared: Record<string, number>; failed: Problem[]; seconds: number };
+  joined?: Joined; /** It lies on ground that a group of a ready base still needs. */ crosses?: string; /** An end lies beside an open end of a line of a ready base: the right tile. */ beside?: string; placed: Record<string, number>; already: number; cleared: Record<string, number>; failed: Problem[]; seconds: number };
 /** The standing belt a run feeds: what it is, its tile, and the side it is fed from. */
 export type Joined = { name: string; x: number; y: number; from: 'behind' | 'side' };
 export const JOINED = `local P = game.get_player(A.player)
@@ -503,14 +504,25 @@ export async function intoArea(h: Pick<RouteHands, 'bridge' | 'name'>, todo: Pla
   return e && `not started: ${tileOf(e).x},${tileOf(e).y} on the way lies in ${areaWords(areas, e)}. Lay it to another end, or in stretches round the area`;
 }
 
+/** Ends of a belt that lie beside an open end of a line of a ready base and join nothing, with the right tile. */
+async function beltBeside(h: RouteHands, A: Pos, B: Pos, route: Route, joined: boolean): Promise<string | undefined> {
+  const same = (a: Pos, b: Pos) => a.x === b.x && a.y === b.y, at = (key: string) => h.looks.memory.recall<Pos>(KIND, key, { tick: 0, wall: 0 })?.value;
+  const near = endsBeside(at, (await h.self()).surface, joined ? [A] : [A, B], true).filter((e) => !route.entities.some((x) => same(tileOf(x), e.right)));
+  if (!near.length) return undefined;
+  const round = DIRS.map((d) => ({ x: A.x + vec(d).x, y: A.y + vec(d).y }));
+  const belts = await beltsAt(h.bridge, h.name, [...near.map((e) => e.right), ...round]);
+  const fed = belts.some((b) => b.end !== 'input' && same(A, { x: Math.floor(b.x) + vec(b.direction).x, y: Math.floor(b.y) + vec(b.direction).y }));
+  return near.filter((e) => !(fed && same(e.tile, A)) && !belts.some((b) => same(tileOf(b), e.right))).map(besideSaid).join('; ') || undefined;
+}
+
 export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult> {
   const now = o.now ?? Date.now, t0 = now(), deadline = t0 + (o.maxSeconds ?? ROUTE_MAX_SECONDS) * 1000;
   const b: Built = { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
-  let crosses: string | undefined;
+  let crosses: string | undefined, beside: string | undefined;
   let route: Route | undefined, joined: Joined | undefined, missing: Record<string, number> = {};
   const summary = (): LaySummary => ({
     ...(route ? { tiles: route.length, turns: route.turns, undergrounds: route.undergrounds, needs: route.bill, end: tileOf(route.entities[route.entities.length - 1]), endDirection: route.entities[route.entities.length - 1].direction } : {}),
-    ...(joined ? { joined } : {}), ...(crosses ? { crosses } : {}),
+    ...(joined ? { joined } : {}), ...(crosses ? { crosses } : {}), ...(beside ? { beside } : {}),
     ...(Object.keys(missing).length ? { missing } : {}), placed: b.placed, already: b.already, cleared: b.cleared, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10,
     ...(b.belts_repaired ? { belts_repaired: b.belts_repaired } : {}), ...(b.belts_broken ? { belts_broken: b.belts_broken } : {}),
   });
@@ -570,6 +582,7 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
         joined = { name: e.name, x, y, from: e.direction === DIR_NUM[direction] ? 'behind' : 'side' };
       }
     }
+    beside = await beltBeside(h, A, B, route, !!joined);
     missing = await lacking(h, billOf(route.entities.filter((_, i) => !stands[i])));
     const barred = await intoArea(h, route.entities.filter((_, i) => !stands[i]));
     if (barred) return fail(barred);

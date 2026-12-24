@@ -11,25 +11,29 @@ const box = (p: XY, hx: number, hy = hx) => ({ left_top: P(p.x - hx, p.y - hy), 
 const dist = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
 const WEST = [[-13.5, -57.5], [-13.5, -54.5], [-7.5, -51.5], [-1.5, -48.5], [4.5, -45.5]];
 const EAST = [[11.5, -42.5], [17.5, -39.5], [23.5, -36.5], [29.5, -33.5], [35.5, -30.5], [41.5, -27.5], [47.5, -24.5], [53.5, -21.5], [59.5, -18.5], [65.5, -15.5], [71.5, -12.5], [77.5, -14.5], [76.5, -13.5], [81.5, -14.5]];
+/** Wire and half the side of the powered square of the larger poles. */
+const KIND: Record<string, [wire: number, supply: number, half: number]> = { 'small-electric-pole': [7.5, 2.5, 0.15], 'medium-electric-pole': [9, 3.5, 0.15], 'big-electric-pole': [32, 2, 0.65] };
+type Pole = XY & { name?: string };
+const kindOf = (p: Pole) => KIND[p.name ?? 'small-electric-pole']!;
 const DRILL = { name: 'electric-mining-drill', position: P(79.5, -12.5) };
 
-function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boolean; bag?: Record<string, number>; engine?: boolean; low?: boolean; blocked?: (p: XY) => boolean; claimed?: boolean; /** The engine is not joined to the boiler. */ loose?: boolean; boiler?: boolean; over?: Record<string, unknown> } = {}) {
-  const st = { pos: P(70, -10), poles: (o.poles ?? [...WEST, ...EAST]).map(([x, y]) => P(x, y)), coal: o.coal ?? 5, bag: { 'small-electric-pole': 5, ...(o.bag ?? {}) } as Record<string, number>,
+function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boolean; bag?: Record<string, number>; engine?: boolean; low?: boolean; blocked?: (p: XY) => boolean; claimed?: boolean; /** The engine is not joined to the boiler. */ loose?: boolean; boiler?: boolean; over?: Record<string, unknown>; surface?: string; /** Poles of other kinds beside those of poles. */ large?: Pole[] } = {}) {
+  const st = { pos: P(70, -10), poles: [...(o.poles ?? [...WEST, ...EAST]).map(([x, y]) => P(x, y)), ...(o.large ?? [])] as Pole[], coal: o.coal ?? 5, bag: { 'small-electric-pole': 5, ...(o.bag ?? {}) } as Record<string, number>,
     selected: null as null | { name: string; position: XY }, log: [] as string[], maps: [] as any[], boxes: [] as any[], releases: 0 };
   const drill = { ...DRILL, position: o.drill ?? DRILL.position };
   const engine = { name: 'steam-engine', position: P(-16.5, -61.5) }, boiler = { name: 'boiler', position: P(-16.5, -58) };
   const lineOf = (): number[] => { // equal numbers: one line
     const id = st.poles.map((_, i) => i + 1);
-    for (let again = true; again;) { again = false; st.poles.forEach((p, i) => st.poles.forEach((q, j) => { if (id[i] < id[j] && dist(p, q) <= 7.5) { id[j] = id[i]; again = true; } })); }
+    for (let again = true; again;) { again = false; st.poles.forEach((p, i) => st.poles.forEach((q, j) => { if (id[i] < id[j] && dist(p, q) <= Math.min(kindOf(p)[0], kindOf(q)[0])) { id[j] = id[i]; again = true; } })); }
     return id;
   };
-  const netOf = (p: XY, hx: number, hy = hx) => { const ids = lineOf(); const k = st.poles.findIndex((q) => Math.abs(q.x - p.x) < 2.5 + hx && Math.abs(q.y - p.y) < 2.5 + hy); return k < 0 ? undefined : ids[k]; };
+  const netOf = (p: XY, hx: number, hy = hx) => { const ids = lineOf(); const k = st.poles.findIndex((q) => Math.abs(q.x - p.x) < kindOf(q)[1] + hx && Math.abs(q.y - p.y) < kindOf(q)[1] + hy); return k < 0 ? undefined : ids[k]; };
   const steam = () => st.coal > 0 && o.water !== false && !o.loose;
   const status = () => { const n = netOf(drill.position, 1.4); return n !== undefined && o.engine !== false && n === netOf(engine.position, 1.25, 2.35) && steam() ? (o.low ? 'low_power' : 'working') : 'no_power'; };
   const inside = (p: XY, b: any) => p.x >= b.left_top.x && p.x <= b.right_bottom.x && p.y >= b.left_top.y && p.y <= b.right_bottom.y;
   const answer = (code: string): unknown => {
     const A = JSON.parse(code.match(/\[==\[(.*)\]==\]/s)![1]);
-    if (code.includes('fluidbox_prototypes')) return { 'small-electric-pole': { name: 'small-electric-pole', item: 'small-electric-pole', supports_direction: false, box: box(P(0, 0), 0.15), fluidboxes: [], supply_area: 2.5, wire: 7.5 } };
+    if (code.includes('fluidbox_prototypes')) return Object.fromEntries(Object.entries(KIND).map(([name, [wire, supply_area, half]]) => [name, { name, item: name, supports_direction: false, box: box(P(0, 0), half), tile_width: half > 0.5 ? 2 : 1, tile_height: half > 0.5 ? 2 : 1, fluidboxes: [], supply_area, wire }]));
     if (code.includes('can_place_entity')) return A.list.map((c: any) => [!(o.blocked?.(c.position) || st.poles.some((p) => dist(p, c.position) < 0.5) || inside(c.position, box(drill.position, 1.5))), false]);
     if (code.includes('local e = P.selected')) {
       if (!st.selected) return {};
@@ -40,7 +44,7 @@ function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boole
     if (code.includes("'electric-pole', 'generator', 'boiler'")) {
       st.boxes.push(A.box);
       const ids = lineOf();
-      const poles = st.poles.map((p, i) => ({ name: 'small-electric-pole', position: p, network: ids[i] })).filter((p) => inside(p.position, A.box));
+      const poles = st.poles.map((p, i) => ({ name: p.name ?? 'small-electric-pole', position: P(p.x, p.y), network: ids[i] })).filter((p) => inside(p.position, A.box));
       const seesPlant = o.engine !== false && inside(engine.position, A.box);
       return { poles: poles.length ? poles : {}, engines: seesPlant ? [{ ...engine, box: box(engine.position, 1.25, 2.35), network: netOf(engine.position, 1.25, 2.35), status: steam() ? 'working' : 'no_input_fluid' }] : {},
         boilers: seesPlant && o.boiler !== false ? [boiler] : {}, machine: { box: box(drill.position, 1.4), network: netOf(drill.position, 1.4) } };
@@ -49,7 +53,7 @@ function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boole
   };
   const hands: any = {
     name: 'a1', bridge: { raw: async (r: any) => ({ ok: true, result: JSON.stringify(answer(r.code)) }) },
-    self: async () => ({ position: st.pos, reach: { build: 10, reach: 10, resource: 2.7 }, inventory: Object.entries(st.bag).map(([name, count]) => ({ name, count })), cursor: null, crafting: [] }),
+    self: async () => ({ ...(o.surface ? { surface: o.surface } : {}), position: st.pos, reach: { build: 10, reach: 10, resource: 2.7 }, inventory: Object.entries(st.bag).map(([name, count]) => ({ name, count })), cursor: null, crafting: [] }),
     nearby: async (_r: number, q: any) => (q.names?.includes(drill.name) && dist(q.center, drill.position) <= 1.5 ? [{ ...drill, type: 'mining-drill', box: box(drill.position, 1.4), direction: 8, minable: true, dist: 0 }]
       : q.types ? [{ ...drill, type: 'mining-drill', box: box(drill.position, 1.5), direction: 8, minable: true, dist: 0 }] : []),
     walkTo: async (p: XY) => { st.log.push('walk'); st.pos = p; return { ok: true, position: p }; },
@@ -59,7 +63,7 @@ function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boole
     place: async (item: string, p: XY) => {
       if (o.claimed) return { ok: false, reason: 'refused: claimed by kit', refused: true };
       if (!st.bag[item]) return { ok: false, reason: 'not in inventory' };
-      st.bag[item]--; st.poles.push(p); st.log.push('place');
+      st.bag[item]--; st.poles.push({ ...p, name: item }); st.log.push('place');
       return { ok: true, entity: { name: item, position: p } };
     },
     insertInto: async (e: any, item: string, n: number) => { st.log.push(`insert ${e.name} ${n}`); st.bag[item] -= n; st.coal += n; return { ok: true, moved: n, requested: n }; },
@@ -203,4 +207,41 @@ test('a map area centred a few tiles beside the character is centred on it and s
   assert.deepEqual(aroundMe(a, P(3, -2)), { left_top: P(-64, -68), right_bottom: P(70, 64) });
   assert.deepEqual(aroundMe(a, P(10, 0)), { left_top: P(-64, -64), right_bottom: P(84, 64) });
   assert.equal(aroundMe(a, P(10.1, 0)), a);
+});
+
+// Vulcanus: the plant in the west and a far group on medium poles, joined by nothing.
+const PLANT = [{ ...P(-14, -59), name: 'big-electric-pole' }], FAR = [{ ...P(79.5, -15.5), name: 'medium-electric-pole' }];
+const gapOf = (more: Parameters<typeof world>[0] = {}) => world({ poles: [], large: [...PLANT, ...FAR], surface: 'vulcanus', bag: { 'small-electric-pole': 0 }, ...more });
+
+test('no wood on the planet: a gap of 102 tiles is closed with big poles from the bag, never with small ones', async () => {
+  const w = gapOf({ bag: { 'small-electric-pole': 0, 'medium-electric-pole': 2, 'big-electric-pole': 6 } }), r = await w.go();
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([[...new Set(r.placed.map((p) => p.name))], r.placed.length, w.st.log.some((l) => l.startsWith('craft'))], [['big-electric-pole'], 4, false]);
+  assert.ok(r.placed.every((p) => Number.isInteger(p.position.x) && Number.isInteger(p.position.y)));
+});
+
+test('no wood and no poles: the answer asks for the larger kind that lacks least; one small pole in the bag changes nothing', async () => {
+  for (const small of [0, 1]) {
+    const r = await gapOf({ bag: { 'small-electric-pole': small } }).go();
+    assert.deepEqual([r.ok, (r as any).missing], [false, { 'big-electric-pole': 4 }], JSON.stringify(r));
+    assert.doesNotMatch(JSON.stringify(r), /1 wood/);
+  }
+});
+
+test('a short gap between a big and a medium pole takes one medium pole, and asks for one when the small ones do not do', async () => {
+  const near = [...PLANT, { ...P(63, -14), name: 'big-electric-pole' }, ...[[13, -46], [40, -30]].map(([x, y]) => ({ ...P(x!, y!), name: 'big-electric-pole' }))];
+  const w = gapOf({ large: [...near, ...FAR], bag: { 'small-electric-pole': 0, 'medium-electric-pole': 1, 'big-electric-pole': 1 } }), r = await w.go();
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(r.placed.map((p) => p.name), ['medium-electric-pole']);
+  const lacks = await gapOf({ large: [...near, ...FAR], bag: { 'small-electric-pole': 1 } }).go();
+  assert.deepEqual((lacks as any).missing, { 'medium-electric-pole': 1 }, JSON.stringify(lacks));
+});
+
+test('on Nauvis small poles stay the first choice, and what the answer asks for when all kinds lack', async () => {
+  const w = world({ surface: 'nauvis', bag: { 'small-electric-pole': 1, 'medium-electric-pole': 5 } }), r = await w.go();
+  assert.deepEqual([r.ok, r.placed.map((p) => p.name)], [true, ['small-electric-pole']], JSON.stringify(r));
+  const none = await world({ surface: 'nauvis', bag: { 'small-electric-pole': 0 } }).go();
+  assert.deepEqual((none as any).missing, { 'small-electric-pole': 1 });
+  const medium = await world({ surface: 'nauvis', bag: { 'small-electric-pole': 0, 'medium-electric-pole': 5 } }).go();
+  assert.deepEqual(medium.placed.map((p) => p.name), ['medium-electric-pole'], JSON.stringify(medium));
 });

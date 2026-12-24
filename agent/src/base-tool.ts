@@ -21,8 +21,8 @@ export const baseTool = (watch: Tool['watch'], build: typeof baseLayout = baseLa
     type: 'object', additionalProperties: false, required: ['layout', 'stage', 'group', 'x', 'y', 'find', 'dry_run'], // required: the registry has no optional parameters left
     properties: {
       layout: { type: 'string', description: `Name of the base: ${baseNames().join(', ')}. Empty when there is one.` },
-      stage: { type: 'string', description: 'Stage letter, e.g. A. Empty: all (list), or the one that has the group.' },
-      group: { type: 'string', description: 'Group name as listed. Empty: only list.' },
+      stage: { type: 'string', description: 'Stage letter, e.g. A. Empty: all (list), or the one that has the group. With an empty group it checks that stage once a group of it has a place.' },
+      group: { type: 'string', description: 'Group name as listed. Empty: the list; with a stage of which a group has a place: the check of that stage (what stands, power, lines, idle machines, what to do next).' },
       x: { type: 'number', description: 'World x of the anchor (find: of the point to search near). x 0 and y 0: the place this anchor has already; find: where you stand.' },
       y: { type: 'number', description: 'World y of it.' },
       find: { type: 'boolean', description: 'true: only propose places.' },

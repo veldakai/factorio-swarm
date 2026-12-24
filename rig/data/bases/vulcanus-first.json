@@ -438,7 +438,7 @@
         {
           "name": "chem-power",
           "anchor": "chem",
-          "first": "build plastic, and rocket-fuel if it is wanted, before any line is laid: a line that finds free ground goes across theirs, and acid in a wrong pipe has to be flushed. The plant needs power to start: join the pole at -3.5,-11.5 to the network of stage A. Coal comes in from the west and calcite from the east, each on its own side of the belt: never let one of them onto the other end. route_belt warns once that the belt carries the other: that is meant here, make the same call again",
+          "first": "build plastic, and rocket-fuel if it is wanted, before any line is laid: a line that finds free ground goes across theirs, and acid in a wrong pipe has to be flushed. Coal comes in from the west and calcite from the east, each on its own side of the belt: never let one of them onto the other end. route_belt warns once that the belt carries the other: that is meant here, make the same call again",
           "rows": [
           {"name":"chemical-plant","x":6,"y":-12,"direction":"south","recipe":"acid-neutralisation"},
           {"name":"pipe","x":0,"y":-8},

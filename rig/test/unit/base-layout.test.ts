@@ -24,7 +24,7 @@ type Ent = { name: string; x: number; y: number; dir: number; recipe?: string; e
 /** type, half side, machine front (Site.front) */
 const TYPES: Record<string, [string, number, ('always' | 'late')?]> = {
   plant: ['assembling-machine', 1.2, 'always'], foundry: ['assembling-machine', 2.2, 'late'], chest: ['container', 0.35], 'electric-mining-drill': ['mining-drill', 1.2],
-  rock: ['simple-entity', 0.8], cliff: ['cliff', 1], 'transport-belt': ['transport-belt', 0.4],
+  rock: ['simple-entity', 0.8], cliff: ['cliff', 1], 'transport-belt': ['transport-belt', 0.4], 'underground-belt': ['underground-belt', 0.4],
 };
 const box = (e: { name: string; x: number; y: number }) => { const h = TYPES[e.name]![1]; return { left_top: P(e.x - h, e.y - h), right_bottom: P(e.x + h, e.y + h) }; };
 const cut = (a: any, b: any) => a.left_top.x < b.right_bottom.x && b.left_top.x < a.right_bottom.x && a.left_top.y < b.right_bottom.y && b.left_top.y < a.right_bottom.y;

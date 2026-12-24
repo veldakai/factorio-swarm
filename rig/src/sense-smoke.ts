@@ -37,7 +37,7 @@ import { lanesAt } from './routines/smelter.ts';
 import { readDamaged, readRoom } from './routines/repair-area.ts';
 import { readSpace } from './routines/arm.ts';
 import { crowd, enemyAt } from './routines/turret-ammo.ts';
-import { readLand, readMakes } from './routines/base-layout.ts';
+import { readLand, readMakes, readRuns } from './routines/base-layout.ts';
 import { demolisherAreas, readDemolishers } from './demolishers.ts';
 import { readItems } from './item-filter.ts';
 import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
@@ -193,6 +193,7 @@ export const READS: SenseRead[] = [
   read('demolishers.ts', 'demolisherAreas', async (s) => { await readPlace(s.b, s.player); return demolisherAreas(s.b, s.player, { maxAgeMs: 0 }); }, () => 'asks only where demolishers can live (Vulcanus)'),
   read('demolishers.ts', 'readDemolishers', (s) => readDemolishers(s.b, s.player)),
   read('routines/base-layout.ts', 'readLand', (s) => readLand(hands<Parameters<typeof readLand>[0]>(s), s.box)),
+  read('routines/base-layout.ts', 'readRuns', (s) => readRuns(hands<Parameters<typeof readRuns>[0]>(s), [sample(s, s.machine, 'assembling-machine-1'), sample(s, s.drill, 'electric-mining-drill')]), no('machine')),
   read('routines/base-layout.ts', 'readMakes', (s) => readMakes(hands(s), ['iron-gear-wheel', 'no-such-item'])),
   read('routines/arm.ts', 'readSpace', (s) => readSpace(hands(s), 'firearm-magazine')),
   read('routines/turret-ammo.ts', 'enemyAt', (s) => enemyAt(hands(s), { x: 0, y: 0 }, 40)),
@@ -260,7 +261,7 @@ export const EXCEPTIONS: Record<string, string> = {
   'routines/mine.ts:buildMine': 'builds; its reads are MINE_LOOK and MINE_DRILLS',
   'routines/belt-route.ts:layRoute': 'builds; its read is JOINED',
   'routines/pipe-route.ts:layPipe': 'builds; its reads are IRON, PIPES and pipeEnd',
-  'routines/pipe-route.ts:lookPipes': 'its read is PIPES',
+  'routines/pipe-route.ts:piecesIn': 'its read is PIPES',
   'routines/coal-feed.ts:onScreenBelts': 'needs a looked-at screen; its read is ON_BELT',
 };
 

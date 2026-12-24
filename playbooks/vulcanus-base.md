@@ -1,6 +1,6 @@
 ---
 name: vulcanus-base
-version: 8
+version: 9
 description: Load when you stand on Vulcanus, or pack for it: the order of the first base there with base_layout, what is done by hand, plastic, structures and rocket fuel from Vulcanus coal, where not to build (demolishers, lava), and where the cargo lists are.
 applies: starter-base-60, builder
 ---
@@ -12,7 +12,7 @@ applies: starter-base-60, builder
 2. `board_claim_area` round the place before you build, so that no teammate builds there: tiles from the anchor, x -12 to 12, y -23 to 9 at the geyser (stages A and B), x -17 to 26, y -20 to 10 at the block, x -2 to 8, y -2 to 7 at a mine, x -6 to 16, y -19 to 12 at the chemistry. A claim ends after 5 minutes without work in it: claim again when you come back from gathering.
 3. The same group at that place, `dry_run` true: what is in the way, what is missing.
 4. `dry_run` false: it builds what the bag has parts for. Do what `next` says, then the same call again; x 0, y 0 is the place it has, also after a restart in the middle of a call.
-5. Do the hand work that `next` names. Join its `lines` with `route_belt` and `route_pipe`.
+5. Do the hand work that `next` names. Lay its `lines` with `route_belt` and `route_pipe`, the ends exactly as given. Carry a big pole for every 25 tiles: with them it joins a group to the network. `stage` with `group` "" checks the whole stage: do its `next` until it is finished.
 
 ## Hand work: rocks, ash trees, calcite
 - `gather` collects them in bulk: resource "calcite", "rock" (volcanic rocks: tungsten ore, iron and copper ore, stone) or "ash-tree" (2 carbon each). Call it again until the bag has the carbon and ore of the table below.
@@ -39,14 +39,14 @@ No packs are needed; each act opens the next. Big or huge rock mined: carbon, tu
 - A machine takes only part of a big load (86 of 200 ore): load in parts. One with full output is no lack: take plates and stone out and craft what is missing. Until the block's belts run, a fast-inserter and a chest at the output of each foundry do it.
 
 ## Stage D: 30 plastic and 9 structures a minute, when stage C runs by itself
-Parts come out of the block's chests; circuits, carbide and refined concrete are scarce. Go on only when the last column is true. An answer that is not finished or names parts not built: the same call again. For the place of step 2 call `find` true for `chem-power` with x, y on the west side of the block, near it; its three groups stand before any line. Lay each belt with `undergrounds` true, `join` true (it ends on a standing belt) and the `end_direction` named here as "end". The route tools keep off the ground of groups at places you have used; when there is no other way, the first answer names the group and nothing is built: the same call again lays it there.
+Parts come out of the block's chests; circuits, carbide and refined concrete are scarce. Go on only when the last column is true. For the place of step 2 call `find` true for `chem-power` with x, y on the west side of the block, near it; its three groups stand before any line. Lay each belt with `undergrounds` true, and `join` and `end_direction` as its line says. The route tools keep off the ground of groups at places you have used; when there is no other way, the first answer names the group and nothing is built: the same call again lays it there.
 | | Group | Take along | Look at, before you go on |
 | --- | --- | --- | --- |
 | 1 | `calcite-more` at the mine of stage C; `calcite-tap`, `structures` at the block | 4 electric drills, 1 foundry, 17 pipes, 6 pipe-to-ground, 2 inserters, 1 fast, 11 belts, 3 poles, 1 steel chest | molten iron and copper in the foundry; 5 plastic by hand make one structure |
-| 2 | `chem-power`, `plastic`, for rockets `rocket-fuel`: one place, towards the coal; big poles from the network to its own at -3.5,-11.5 | 2 refineries, 6 chemical plants, 4 steam engines, 1 assembler, 49 pipes, 12 pipe-to-ground, 30 belts, 4 inserters, 3 fast, 7 poles, 1 steel chest; a big pole for every 25 tiles, with `build_plan` | all parts of all three stand, the plants have power |
-| 3 | belts: calcite block 1,-12 to chemistry 5,-16, end west; plastic chemistry -3,12 to block -14,8, end east | 150 belts, 4 underground | calcite on the east side of the chemistry's belt |
-| 4 | `coal-mine`, big poles; belt 13,2 to chemistry 1,-16, end east | 8 electric drills, 2 poles, 200 belts, 10 underground | `route_belt` warns that this belt carries calcite: here that is meant, the same call again. Coal lies on the west side: never swap the two |
-| 5 | `acid` at a geyser, big poles; pipe 1,-2 to chemistry -6,-8. One of 335 % is enough, 279 % gave 26 plastic; for more a second one (x, y of another place), its pipe to beside a straight pipe or corner of the first | 1 pumpjack, 1 pole, 20 pipes, 40 pipe-to-ground | acid in the first plant, then steam, then both refineries work |
+| 2 | `chem-power`, `plastic`, for rockets `rocket-fuel`: one place, towards the coal | 2 refineries, 6 chemical plants, 4 steam engines, 1 assembler, 49 pipes, 12 pipe-to-ground, 30 belts, 4 inserters, 3 fast, 7 poles, 1 steel chest | all three are finished |
+| 3 | the lines for calcite and plastic | 150 belts, 4 underground | calcite on the east side of the chemistry's belt |
+| 4 | `coal-mine`, then the line for coal | 8 electric drills, 2 poles, 200 belts, 10 underground | `route_belt` warns that this belt carries calcite: here that is meant, the same call again. Coal lies on the west side: never swap the two |
+| 5 | `acid` at a geyser, then its pipe. One of 335 % is enough, 279 % gave 26 plastic; for more a second one (x, y of another place), its pipe to beside a straight pipe or corner of the first | 1 pumpjack, 1 pole, 20 pipes, 40 pipe-to-ground | acid in the first plant, then steam, then both refineries work |
 | 6 | `silo-feed` at the silo of stage E | 3 steel chests, 3 inserters, 1 pole | one kind in each chest; carry structures (chest at the foundry) and rocket fuel (chest east of its assembler) there |
 - Power lost: stop building and mend it first (`fix_power`). Acid or another fluid in a wrong pipe: `mine` that pipe and everything it filled, then build them again; it does not leave by itself.
 

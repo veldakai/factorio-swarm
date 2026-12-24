@@ -5,16 +5,18 @@
 // situations come back as a result, never a throw; keys, buttons and the hand are released on every exit.
 import type { Player } from '../player.ts';
 import type { Looks } from '../looks.ts';
-import { CHARTED, FILTER_ICONS, query, type Box, type Pos } from '../senses.ts';
+import { CHARTED, FILTER_ICONS, powerLines, query, type Box, type Pos, type PowerLines } from '../senses.ts';
 import { Cancelled, endWanted, runningSignal, STOP_WORDS, stopReason, type StopReason } from '../cancel.ts';
 import { boxAt, canPlace, overlaps, protos, snap, type Proto } from '../build.ts';
 import { LIVING } from '../demolishers.ts';
 import { setItemFilter, type FilterHands } from '../item-filter.ts';
-import { boxAround, buildParts, showBox, type Built, type RouteHands } from './belt-route.ts';
-import { mismatch, readSite, settleFront, type Item, type Site } from './build-plan.ts';
-import { anchorAt, entryOf, findPlaces, inWorld, keyOf, KIND, L_LAVA, L_BLOCKED, L_GUARDED, L_OUTSIDE, L_UNKNOWN, landAt, linesOf, markClaims, ownRows, pickGroup, place, rivalOf, tilesIn, words, type Base, type Found, type Group, type Land, type Line, type Rock, type Row, type Stage } from './base-plan.ts';
+import { boxAround, buildParts, cellAt, lookGround, mark, MARGINS, NATURAL, ORE, showBox, TAKEN, type Built, type RouteHands } from './belt-route.ts';
+import { piecesIn } from './pipe-route.ts';
+import { reservedGround } from './reserved.ts';
+import { mismatch, readSite, settleFront, type Item, type PlanEntry, type Site } from './build-plan.ts';
+import { anchorAt, beltState, BIG_POLE, entryOf, findPlaces, inWorld, keyOf, KIND, lineNext, pipeState, polesBetween, realPlace, runsOf, SAME_PLACE, samePlace, standsOff, L_LAVA, L_BLOCKED, L_GUARDED, L_OUTSIDE, L_UNKNOWN, landAt, linesOf, markClaims, ownRows, pickGroup, place, rivalOf, tilesIn, words, type Base, type Found, type Group, type Land, type Line, type LineRun, type LineState, type PoleAt, type Rock, type Row, type Stage, type Thing } from './base-plan.ts';
 
-export const BASE_LAYOUT = { name: 'base_layout', version: 2 } as const;
+export const BASE_LAYOUT = { name: 'base_layout', version: 3 } as const;
 /** One call's time for building; a call before that ends at a safe point and the next one goes on. */
 export const BASE_SECONDS = 200;
 /** Half side of the land the search looks at, round the point given. */
@@ -44,9 +46,14 @@ export type BaseResult = {
   stages?: object[]; /** What the ship brings, a line a rocket. */ cargo?: string[]; places?: Found[]; anchor?: string; at?: Pos;
   finished?: boolean; stands?: string; placed?: Record<string, number>; cleared?: Record<string, number>; to_clear?: Record<string, number>;
   /** Parts still open that the bag lacks. */ missing?: Record<string, number>;
+  /** Whether the poles of the group hang on the network of the base; else the two nearest poles and the big poles between them, as build_plan takes them. */
+  power?: string | { joined: false; from: string; to: string; poles?: PlanEntry[] };
+  /** Of a stage: each group with what stands, its power and the machines that stand still. */ check?: GroupCheck[];
   /** What cannot go where it is meant to, and what failed. */ problems?: string[]; notes?: string[];
   lines?: Line[]; interrupted?: StopReason; seconds: number;
 };
+
+export type GroupCheck = { group: string; at?: string; stands: string; power?: string; /** It stands beside the place of its anchor. */ off?: string; /** Machines that do not work: status and what they lack. */ still?: string[]; /** Machines out of sight, of which nothing is known. */ not_in_sight?: string };
 
 // What the map shows of a piece of land, one base-32 digit a tile (the bits L_ of base-plan.ts), "?" where it is not charted: lava, other
 // liquid and tiles a cliff blocks, things, rocks and trees, the areas of living demolishers (the map draws them); ore by kind; wells with
@@ -129,6 +136,33 @@ local o = {}
 for _, n in ipairs(A.names) do local r = P.force.recipes[n] if r and r.enabled then o[#o + 1] = n end end
 return helpers.table_to_json(o)`;
 export const readMakes = async (h: Pick<Player, 'bridge' | 'name'>, names: string[]): Promise<string[]> => listOf<string>(await query(h.bridge, MAKES, { player: h.name, names }));
+
+// What the hover shows of each of these machines: its status, and which ingredients of its recipe it has too few of. Under the fog of the map
+// nothing shows them: hidden.
+export const RUNS = `local P = game.get_player(A.player)
+${CHARTED}local out, names = {}, {}
+for k, v in pairs(defines.entity_status) do names[v] = k end
+for i, c in ipairs(A.list) do
+  local e = P.surface.find_entities_filtered{name = c.name, position = {c.x, c.y}, radius = 0.3, force = P.force}[1]
+  local o = {}
+  local machine = e and shown(e) and (e.type == 'assembling-machine' or e.type == 'mining-drill' or e.type == 'generator')
+  if machine and not P.force.is_chunk_visible(P.surface, chunk(e.position.x, e.position.y)) then o.hidden = true
+  elseif machine then
+    o.status = e.status and names[e.status] or nil
+    local r = e.type == 'assembling-machine' and e.get_recipe()
+    local lacks = {}
+    for _, x in ipairs(r and r.ingredients or {}) do
+      if (x.type == 'fluid' and e.get_fluid_count(x.name) or e.get_item_count(x.name)) < x.amount then lacks[#lacks + 1] = x.name end
+    end
+    if #lacks > 0 then o.lacks = lacks end
+  end
+  out[i] = o
+end
+return helpers.table_to_json(out)`;
+export type Run = { status?: string; lacks?: string[]; /** Not in sight now: nothing is said of it. */ hidden?: true };
+/** Ask only for machines on land that was just shown. */
+export const readRuns = async (h: Pick<Player, 'bridge' | 'name'>, list: { name: string; position: Pos }[]): Promise<Run[]> =>
+  (list.length ? listOf<Run>(await query(h.bridge, RUNS, { player: h.name, list: list.map((i) => ({ name: i.name, x: i.position.x, y: i.position.y })) })) : []);
 
 const listOf = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []); // an empty Lua table arrives as {}
 /** The land in a box of tiles. Ask only for what was just shown. own: the names of own things to list, or all. */
@@ -251,6 +285,105 @@ const NO_WAY = /could not walk|no path|enclosed|walled in|stuck|cannot be reache
 const CLAIM = /claimed by (\S+) for|inside a claim/;
 const askOwner = (owner?: string): string => `ask ${owner ?? 'the owner of that claim'} on the board (board_message) to give the area back, or take a place outside it`;
 
+const GROUP_DONE = 'this group is done: the next one';
+const isPole = (name: string): boolean => /electric-pole$/.test(name);
+const near = (a: Pos, b: Pos): boolean => Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1;
+const dist = (a: Pos, b: Pos): number => Math.hypot(a.x - b.x, a.y - b.y);
+/** Tiles round the places of a base that the look for its power lines shows, and half the side of the wider second look. */
+const NET_MARGIN = 24, NET_HALF = 130;
+/** Tiles round the end of a line that no big pole takes. */
+const END_FREE = 3;
+/** Times big poles are planned anew round places the game refuses. */
+const POLE_TRIES = 4;
+/** The anchor where the power of the base comes from: its groups are the network. */
+const plantOf = (base: Base): string => base.stages[0]!.groups[0]!.anchor;
+/** The power lines of a group: on the network of the base, apart from it (the poles of both lines), or not seen. */
+type Link = { on: true } | { on: false; from: PoleAt[]; to: PoleAt[] } | { unseen: string; next: string };
+
+/** Shows the land with these poles and the places of the base and reads the lines there, wider when no engine outside `own` is on it. */
+async function lookNet(h: BaseHands, spots: Pos[], places: Record<string, Pos>, own: (e: { name: string; position: Pos }) => boolean): Promise<PowerLines> {
+  let net: PowerLines = { poles: [], engines: [], boilers: [] };
+  for (const box of [boxAround([...spots, ...Object.values(places)], NET_MARGIN), boxAround(spots, NET_HALF)]) {
+    const s = await showBox(h, box);
+    if (!s.ok) throw new Error(s.reason);
+    net = await powerLines(h.bridge, h.name, s.box);
+    if (net.engines.some((e) => e.network !== undefined && !own(e))) break;
+  }
+  return net;
+}
+/** All groups at an anchor, of all stages. */
+const groupsAt = (base: Base, anchor: string): Group[] => base.stages.flatMap((s) => s.groups).filter((g) => g.anchor === anchor);
+/** Whether something is a row of the groups of an anchor: engines of its own do not make a group part of the base. */
+const rowOf = (base: Base, anchor: string, at: Pos, known: Record<string, Proto>) => {
+  const all = groupsAt(base, anchor).flatMap((g) => g.rows).filter((r) => known[r.name]).map((r) => ({ name: r.name, position: snap(known[r.name]!, r.direction ?? 'north', { x: at.x + r.x, y: at.y + r.y }) }));
+  return (e: { name: string; position: Pos }): boolean => all.some((r) => r.name === e.name && near(r.position, e.position));
+};
+/** The network of the base is the one with the most engines outside this group's own place. */
+async function linkOf(h: BaseHands, net: PowerLines, poles: Item[], own: ReturnType<typeof rowOf>, /** Of the group. */ name: string): Promise<Link> {
+  const mine = poles.map((p) => net.poles.find((q) => q.name === p.name && near(q.position, p.position)));
+  if (mine.some((p) => !p)) return { unseen: 'its poles were not on the map looked at', next: `walk to ${place(poles[0]!.position)}, then the same call again: it looks at the power of ${name}` };
+  const count = new Map<number, number>();
+  for (const e of net.engines) if (e.network !== undefined && !own(e)) count.set(e.network, (count.get(e.network) ?? 0) + 1);
+  const home = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (home === undefined) return { unseen: 'no steam engine of the base was on the map looked at', next: `look_at a machine of ${name} near ${place(poles[0]!.position)}: when it has power that is well, else fix_power there` };
+  const off = mine.find((p) => p!.network !== home);
+  if (!off) return { on: true };
+  const known = await protos(h.bridge, [...new Set([BIG_POLE, ...net.poles.map((p) => p.name)])]);
+  const line = (n: number): PoleAt[] => net.poles.filter((p) => p.network === n).map((p) => ({ name: p.name, ...p.position, wire: known[p.name]?.wireReach ?? 0 }));
+  return { on: false, from: line(home), to: line(off.network) };
+}
+const pairOf = (l: { from: PoleAt[]; to: PoleAt[] }): [PoleAt, PoleAt] => {
+  let best: [PoleAt, PoleAt] = [l.from[0]!, l.to[0]!];
+  for (const a of l.from) for (const b of l.to) if (dist(a, b) < dist(...best)) best = [a, b];
+  return best;
+};
+/** Big poles that join two lines: off lava, cliffs, things, demolisher areas, the ground of groups still to be built and claims of others. */
+async function planPoles(h: BaseHands, l: { from: PoleAt[]; to: PoleAt[] }, closed: Box[], signal?: AbortSignal): Promise<PlanEntry[] | undefined> {
+  const pair = pairOf(l), wire = (await protos(h.bridge, [BIG_POLE]))[BIG_POLE]?.wireReach ?? 0, kept = await reservedGround(h, []);
+  const pause = async () => { await new Promise<void>((r) => { setImmediate(r); }); const why = stopReason(signal); if (why) throw new Cancelled(why); };
+  // A big pole's own wire is the limit where the standing pole reaches farther.
+  const cap = (list: PoleAt[]) => list.map((p) => ({ ...p, wire: Math.min(p.wire, wire) }));
+  for (const grow of MARGINS) {
+    const look = await lookGround(h, boxAround(pair, grow));
+    if (!look.ok) throw new Error(look.reason);
+    const g = kept ? kept.on(look.ground) : look.ground, box = { left_top: { x: g.x, y: g.y }, right_bottom: { x: g.x + g.w, y: g.y + g.h } };
+    for (const { left_top: a, right_bottom: b } of closed) for (let y = Math.max(g.y, Math.floor(a.y) - 1); y < Math.min(g.y + g.h, b.y + 1); y++) for (let x = Math.max(g.x, Math.floor(a.x) - 1); x < Math.min(g.x + g.w, b.x + 1); x++) mark(g, { x, y }, TAKEN);
+    for (let n = 0; n < POLE_TRIES; n++) {
+      const way = await polesBetween(cap(l.from), cap(l.to), box, (t) => { const c = cellAt(g, t); return c & TAKEN ? Infinity : (c & NATURAL ? 5 : 0) + (c & ORE ? 5 : 0); }, pause);
+      if (!way) break;
+      const tiles = (p: Pos) => [-1, 0].flatMap((dx) => [-1, 0].map((dy) => ({ x: p.x + dx, y: p.y + dy })));
+      const fits = await canPlace(h.bridge, h.name, way.map((position) => ({ name: BIG_POLE, position, direction: 'north' as const })));
+      const bad = way.filter((p, i) => !fits[i]!.ok && !tiles(p).some((t) => cellAt(g, t) & NATURAL)); // trees and rocks are cleared by the hands
+      if (!bad.length) return way.map((p) => ({ name: BIG_POLE, ...p }));
+      for (const t of bad.flatMap(tiles)) mark(g, t, TAKEN);
+    }
+  }
+  return undefined;
+}
+
+const BELT_NAMES = ['', 'fast-', 'express-', 'turbo-'].flatMap((k) => ['transport-belt', 'underground-belt', 'splitter'].map((n) => k + n));
+/** Tiles round the ends of a line that are looked at, and more when it runs out of that. */
+const LINE_MARGINS = [24, 64];
+/** Looks along each line of a stage: laid or not, and whether it joins at both ends. */
+async function lookLines(h: BaseHands, base: Base, stage: Stage, places: Record<string, Pos>): Promise<{ run: LineRun; state: LineState }[]> {
+  const out: { run: LineRun; state: LineState }[] = [], reach = (await protos(h.bridge, ['underground-belt']))['underground-belt']?.maxUnderground ?? 5;
+  for (const run of runsOf(base, stage, places).filter((r) => r.belt || r.pipe)) {
+    const ends = [run.from.at, run.to.at].filter((p): p is Pos => !!p);
+    let state: LineState = { ok: false, said: 'not looked at: its places are not known yet' };
+    if (run.from.at) for (const grow of LINE_MARGINS) {
+      const s = await showBox(h, boxAround(ends, grow));
+      if (!s.ok) throw new Error(s.reason);
+      const { left_top: a, right_bottom: b } = s.box;
+      if (ends.some((p) => p.x < a.x || p.y < a.y || p.x >= b.x || p.y >= b.y)) { state = { ok: false, said: 'not looked at: the map did not show both ends' }; break; }
+      state = run.belt ? beltState(base, run, places, (await readLand(h, s.box, BELT_NAMES)).own ?? [], reach) : pipeState(base, run, places, await piecesIn(h, s.box));
+      const l = state.last;
+      if (!l || !(l.x < a.x + 2 || l.y < a.y + 2 || l.x >= b.x - 2 || l.y >= b.y - 2)) break;
+    }
+    out.push({ run, state });
+  }
+  return out;
+}
+
 export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResult> {
   const now = o.now ?? Date.now, t0 = now(), deadline = t0 + (o.maxSeconds ?? BASE_SECONDS) * 1000;
   const signal = o.signal ?? runningSignal(), base = o.base;
@@ -280,7 +413,7 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
     })), next: surface !== base.planet ? `you are on ${surface}: it can be built only on ${base.planet}` : 'find true with a group and a point near which to search, then the same group at the place with dry_run true' });
   };
 
-  const build = async (stage: Stage, group: Group, at: Pos, known: Record<string, Proto>, note?: string): Promise<void> => {
+  const build = async (stage: Stage, group: Group, at: Pos, known: Record<string, Proto>, told: string[], /** Where the anchors are. */ places: Record<string, Pos>): Promise<void> => {
     const site = boxAround(tilesOfGroup(group, at, known), 3), shown = await showBox(h, site);
     if (!shown.ok) return done({ reason: shown.reason });
     if (shown.box.left_top.x > site.left_top.x || shown.box.left_top.y > site.left_top.y || shown.box.right_bottom.x < Math.floor(site.right_bottom.x) || shown.box.right_bottom.y < Math.floor(site.right_bottom.y)) return done({ reason: 'the map did not show the whole site: walk nearer' });
@@ -293,7 +426,6 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
       if (theirs > await stands(group, ownRows(group, rival))) return done({ reason: `${rival.name} stands there (${theirs} of ${all} parts) and ${group.name} is for the same place: only one of the two is built`, next: `go on with ${rival.name}; to change over, pick its parts up first` });
     }
     const total = group.rows.length, again = `the same call again${o.dryRun ? ' with dry_run false' : ''}`;
-    const places = { ...anchorsOf(h, base), [group.anchor]: at };
     // The place as it was known before this call, by an earlier group or an earlier call that was cut off.
     const m = h.looks.memory, before = [keyOf(base, group.anchor), ...(rival ? [builtKey(base, rival), builtKey(base, group)] : [])].map((key) => ({ key, was: m?.recall<Pos>(KIND, key, { tick: 0, wall: 0 }) }));
     const unremember = () => { for (const { key, was } of before) if (was) m?.remember(KIND, key, was.value, { tick: was.tick, wall: was.wall }); else m?.forget(KIND, key); };
@@ -316,17 +448,69 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
       if (problems.length) res.problems = cut(problems);
       const waits = [...new Set(c.waits.map((i) => i.recipe!))].map((r) => `${base.unlock?.[r] ? `${base.unlock[r]}, which unlocks the recipe ${r}` : `the recipe ${r} has to be unlocked`}`);
       for (const i of c.waits) c.notes.push(`${i.name} at ${place(i.position)} ${c.stands.includes(i) ? 'stands' : 'is placed'} without its recipe ${i.recipe}, which is not unlocked yet`);
-      if (note || c.notes.length) res.notes = [...(note ? [note] : []), ...c.notes];
+      if (told.length || c.notes.length) res.notes = [...told, ...c.notes];
       const lines = linesOf(base, stage, group.anchor, places);
       if (lines.length && (!c.blocked.length || c.stands.length)) res.lines = lines;
       const hand = group.first ? `${/by hand/.test(group.first) ? '' : 'by hand: '}${inWorld(group.first, at)}` : '';
       const after = [hand, lines.length ? 'then the lines' : ''].filter(Boolean).join('; ');
       const claim = failed.map((f) => CLAIM.exec(f)).find(Boolean);
       const first = [...(claim ? [askOwner(claim[1])] : []), ...(walk ? [`walk to ${place(walk)} from another side`] : []), ...(Object.keys(missing).length ? [`get ${said(missing)}`] : [])];
-      res.next = res.finished ? after || 'this group is done: the next one'
+      res.next = res.finished ? after || GROUP_DONE
         : first.length ? `${first.join('; ')}, then ${again}${c.stands.length || claim || walk ? '' : ' (it builds at once what the bag has)'}`
         : c.waits.length && c.stands.length === total ? `${[hand, ...waits].filter(Boolean).join('; then ')}; then ${again}: it sets the recipe`
         : c.blocked.length && !c.open.length && !c.fix.length ? (opening(c.blocked) ? `${opening(c.blocked)}, then ${again}` : 'clear what problems names, or leave it out') : again;
+    };
+
+    /** Looks whether the poles of the group, which stand, hang on the network of the base; make: big poles from the bag join them. */
+    const power = async (make: boolean): Promise<StopReason | undefined> => {
+      const poles = c.items.filter((i) => isPole(i.name));
+      if (!poles.length || group.anchor === plantOf(base) || !poles.every((p) => c.stands.includes(p))) return undefined;
+      const own = rowOf(base, group.anchor, at, known), read = async () => linkOf(h, await lookNet(h, poles.map((p) => p.position), places, own), poles, own, group.name);
+      const l = await read();
+      if ('unseen' in l) { Object.assign(res, { finished: false, power: `not seen: ${l.unseen}`, next: res.next === GROUP_DONE ? l.next : `${res.next}; then ${l.next}` }); return undefined; }
+      if (l.on) { res.power = 'its poles are in the network of the base'; return undefined; }
+      const was = !!res.finished, rest = res.next, [a, b] = pairOf(l), from = `${a.name} at ${place(a)}`, to = `${b.name} at ${place(b)}`;
+      // The ends of the lines stay free: a belt or pipe has to get in and out there.
+      const ends = runsOf(base, stage, places).flatMap((r) => [r.from.at, r.to.at]).filter((p): p is Pos => !!p).map((p) => boxAround([p], END_FREE - 1)); // of a closed area one tile more is kept free
+      const way = await planPoles(h, l, [...await o.closed?.() ?? [], ...ends], signal), n = way?.length ?? 0, short = n - ((await bagOf(h)).get(BIG_POLE) ?? 0);
+      const not = (why: string, next: string) => {
+        res.finished = false;
+        res.power = { joined: false, from, to, ...(way ? { poles: way } : {}) };
+        res.problems = [...(res.problems ?? []), why];
+        res.next = was ? next : `${rest}; ${next}`;
+      };
+      const why = `no power from the base: its ${to} is not in the network of the ${from}, ${Math.round(dist(a, b))} tiles away`;
+      if (!way) { not(`${why}, and no places for big poles between them were found`, 'join the two with poles (build_plan), then the same call again'); return undefined; }
+      if (short > 0) { res.missing = { ...res.missing, [BIG_POLE]: short }; not(why, `get ${short} ${BIG_POLE}, then ${again}: it builds the ${n} of power.poles`); return undefined; }
+      if (!make) { not(why, `the same call with dry_run false: it builds the ${n} ${BIG_POLE} of power.poles`); return undefined; }
+      const proto = (await protos(h.bridge, [BIG_POLE]))[BIG_POLE]!, held = await o.claimed?.(way.map((p) => ({ name: p.name, position: { x: p.x, y: p.y }, box: boxAt(proto, p, 'north') })));
+      if (held) { if (held.owner) res.owner = held.owner; not(`${why}; big poles refused: ${held.reason}`, `${askOwner(held.owner)}, then ${again}`); return undefined; }
+      const built = await buildParts(h, way, { deadline, now, leaveOut: true, ...(signal ? { signal } : {}) });
+      res.placed = { ...res.placed };
+      for (const [k, m] of Object.entries(built.placed)) res.placed[k] = (res.placed[k] ?? 0) + m;
+      const then = await read();
+      if ('on' in then && then.on) { res.power = `joined to the network of the base by ${n} ${BIG_POLE}`; return built.stop?.interrupted; }
+      not([why, ...built.failed.map((f) => `${f.name} at ${place(f.position)}: ${f.reason}`), ...(built.stop ? [built.stop.reason] : [])].join('; '), again);
+      return built.stop?.interrupted;
+    };
+    /** A look after the building that fails does not make the building fail: it is said, and the group is not called finished. */
+    const look = async <T>(what: string, f: () => Promise<T>): Promise<T | undefined> => {
+      try { return await f(); } catch (e) {
+        if (e instanceof Cancelled || signal?.aborted) throw e;
+        Object.assign(res, { finished: false, notes: [...(res.notes ?? []), `${what} could not be looked at: ${(e as Error).message}`], next: `${again}: it looks at ${what}` });
+        return undefined;
+      }
+    };
+    /** With the last group of an anchor: every line of the stage, laid or open. */
+    const stageLines = async (): Promise<void> => {
+      if (c.stands.length < total || !(stage.runs ?? []).length) return;
+      const others = stage.groups.filter((g) => g.anchor === group.anchor && g !== group && !g.when && g !== rival), items = others.map((g) => partsAt(g, at, known));
+      if (items.length) {
+        const all = await showBox(h, boxAround(items.flat().flatMap((i) => [i.box.left_top, i.box.right_bottom]), 1));
+        if (!all.ok) throw new Error(all.reason);
+        for (const l of items) if ((await readSite(h, l)).some((s) => !s.there)) return;
+      }
+      res.lines = (await lookLines(h, base, stage, places)).map((x) => ({ ...x.run.line, state: x.state.said }));
     };
 
     // Asked for the whole group first: the hands would refuse part by part, with the rest already built.
@@ -342,6 +526,8 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
         return done({ reason: o.dryRun ? why : `nothing was built, ${why}`, ...(c.stands.length ? {} : { next: opens ? `${opens}, then ${again}` : 'another place: find true names some' }) });
       }
       if (held) return done({ reason: o.dryRun ? held.reason : `nothing was built, ${held.reason}` });
+      await look('its power', () => power(false));
+      await look('the lines', stageLines);
       return;
     }
 
@@ -392,6 +578,8 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
     if (c.stands.length || c.fix.length) await remember();
     else unremember();
     await report(failed, walk);
+    if (!stopped && !late) { stopped = await look('its power', () => power(true)); if (!stopped && !halt()) await look('the lines', stageLines); }
+    else if (late && res.finished) Object.assign(res, { finished: false, next: `${again}: whether it has power was not looked at yet` });
     for (const k of ['placed', 'cleared'] as const) if (!Object.keys(res[k]!).length) delete res[k];
     if (stopped) return done({ ok: true, interrupted: stopped, next: `${STOP_WORDS[stopped]}: then the same call again, it goes on` });
     if (late && !res.finished) return done({ ok: true, next: `time is up: ${res.next}` });
@@ -400,44 +588,142 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
     else if (res.missing) res.line += `, missing ${said(res.missing)}`;
   };
 
+  const protosOfAll = () => protos(h.bridge, [...new Set(base.stages.flatMap((s) => s.groups).flatMap((g) => g.rows).map((r) => r.name))]);
+  /** Shows the land round a place of an anchor and reads off it where its groups stand: what was typed or remembered may be a tile off. */
+  const standsAt = async (anchor: string, given: Pos, had: Pos | undefined, known: Record<string, Proto>): Promise<{ at: Pos; left: Thing[]; land: Land }> => {
+    const land = await landRound(anchor, given, known);
+    return { ...realPlace(land, groupsAt(base, anchor).map((g) => g.rows), known, given, had, base.anchors[anchor]?.find?.on), land };
+  };
+  const landRound = async (anchor: string, at: Pos, known: Record<string, Proto>): Promise<Land> => {
+    const s = await showBox(h, boxAround(groupsAt(base, anchor).flatMap((g) => tilesOfGroup(g, at, known)), SAME_PLACE + 2));
+    if (!s.ok) throw new Error(s.reason);
+    return readLand(h, s.box, 'all');
+  };
+  const movedSaid = (anchor: string, had: Pos, at: Pos): string => `the ${anchor} was remembered at ${place(had)}, but its groups stand at ${place(at)}: all here is for ${place(at)}`;
+
+  /** The whole stage as it stands: its groups, their power, its lines, and what stands still. */
+  const inspect = async (stage: Stage): Promise<void> => {
+    const places = anchorsOf(h, base), ends = runsOf(base, stage, places).filter((r) => r.belt || r.pipe).flatMap((r) => [r.from.anchor, r.to.anchor]), bag = await bagOf(h), leave: string[] = [], go = () => { const why = stopReason(signal); if (why) throw new Cancelled(why); };
+    for (const g of stage.groups) { const c = await chooseOf(h, base, g, bag); if (c && c.take !== g) leave.push(g.name); }
+    const groups = stage.groups.filter((g) => !leave.includes(g.name)), known = await protosOfAll(), moved: string[] = [], hidden: { g: Group; n: number; at: Pos }[] = [];
+    const rows = new Map<Group, GroupCheck>(groups.map((g) => [g, { group: g.name, stands: places[g.anchor] ? '' : `0 of ${g.rows.length}: ${g.anchor} has no place yet` }])), full = new Set<Group>(), poles = new Map<Group, Item[]>(), next: string[] = [];
+    const call = (g: Group) => `base_layout with stage ${stage.id}, group ${g.name}, x 0, y 0, dry_run false`;
+    for (const anchor of new Set([...groups.map((g) => g.anchor), ...ends.filter((a) => a !== undefined && places[a])] as string[])) {
+      const had = places[anchor], here = groups.filter((g) => g.anchor === anchor);
+      if (!had) { next.push(...here.filter((g) => !g.when).map((g) => `base_layout with group ${g.name} and find true`)); continue; }
+      go();
+      const seen = await standsAt(anchor, had, had, known), at = seen.at, land = near(at, had) ? seen.land : await landRound(anchor, at, known);
+      if (!near(at, had)) { places[anchor] = at; moved.push(movedSaid(anchor, had, at)); }
+      for (const g of here) {
+        const c = await check(h, base, g, at, known, land), r = rows.get(g)!, off = c.stands.length < g.rows.length ? standsOff(land, g.rows, groupsAt(base, anchor).flatMap((x) => x.rows), known, at) : undefined;
+        Object.assign(r, { at: place(at), stands: `${c.stands.length} of ${g.rows.length}` });
+        if (off) {
+          r.off = `${off.n} of its parts stand at ${place(off.at)}, beside the place of ${anchor} at ${place(at)}: its pipes and belts do not meet those of the other groups there`;
+          next.push(`take up ${g.name} at ${place(off.at)} and build it again at ${place(at)}`);
+        } else if (c.stands.length < g.rows.length) { if (!g.when || c.stands.length) next.push(call(g)); }
+        else full.add(g);
+        if (c.stands.length) poles.set(g, c.stands.filter((i) => isPole(i.name)));
+        const machines = c.stands.filter((i) => !isPole(i.name)), runs = await readRuns(h, machines), idle = new Map<string, Item[]>();
+        machines.forEach((m, i) => { const { status, lacks } = runs[i] ?? {}; if (!status || /^(working|normal)$/.test(status)) return; const lack = lacks?.length ? `lacks ${lacks.join(', ')}` : '', k = lack && /ingredient_shortage$/.test(status) ? lack : [status, lack].filter(Boolean).join(', '); idle.set(`${m.name}|${k}`, [...(idle.get(`${m.name}|${k}`) ?? []), m]); });
+        const dark = machines.filter((_, i) => runs[i]?.hidden);
+        if (dark.length) { r.not_in_sight = `${dark.length} machines: whether they work is not known`; hidden.push({ g, n: dark.length, at: dark[0]!.position }); }
+        if (idle.size) r.still = [...idle].map(([k, l]) => `${l.length > 1 ? `${l.length} ` : ''}${l[0]!.name} at ${l.slice(0, 2).map((m) => place(m.position)).join(' and ')}${l.length > 2 ? ' and more' : ''}: ${k.split('|')[1]}`);
+      }
+    }
+    go();
+    const wired = [...poles].filter(([g, l]) => l.length && g.anchor !== plantOf(base));
+    let dark = 0, unseen = 0;
+    if (wired.length) {
+      const owns = new Map(wired.map(([g]) => [g.anchor, rowOf(base, g.anchor, places[g.anchor]!, known)]));
+      // Every group is judged by the engines outside its own place, so the look needs one that lies outside the place of each.
+      const net = await lookNet(h, wired.flatMap(([, l]) => l.map((p) => p.position)), places, (e) => [...owns.values()].some((own) => own(e)));
+      for (const [g, l] of wired) {
+        const link = await linkOf(h, net, l, owns.get(g.anchor)!, g.name), r = rows.get(g)!;
+        if ('unseen' in link) { r.power = `not seen: ${link.unseen}`; unseen++; next.push(link.next); } else if (link.on) r.power = 'yes';
+        else { const [a, b] = pairOf(link); r.power = `no: its ${b.name} at ${place(b)} is not in the network of the ${a.name} at ${place(a)}`; dark++; next.push(`${call(g)}: it joins its poles to the network`); }
+      }
+    }
+    go();
+    const lines = await lookLines(h, base, stage, places), joined = lines.filter((x) => x.state.ok).length;
+    res.lines = lines.map((x) => ({ ...x.run.line, state: x.state.said }));
+    const todo = lines.filter((x) => !x.state.ok && x.run.from.at && x.run.to.at), open = todo.filter((x) => x.state.open);
+    next.push(...todo.filter((x) => !x.state.open).map((x) => lineNext(x.run, x.state)), ...(open.length ? [`lay the open lines as lines says, undergrounds true for the belts: ${open.map((x) => x.run.line.why.split(';')[0]).join(', ')}`] : []));
+    if (moved.length) res.notes = moved;
+    const must = groups.filter((g) => !g.when), still = [...rows.values()].filter((r) => r.still).length;
+    res.ok = true;
+    res.check = [...rows.values()];
+    res.finished = must.every((g) => full.has(g)) && !dark && !unseen && joined === lines.length;
+    res.line = `stage ${stage.id}: ${full.size} of ${groups.length} groups stand, ${dark} without power${unseen ? `, ${unseen} not seen` : ''}, ${joined} of ${lines.length} lines joined, machines stand still in ${still} groups${hidden.length ? `, those of ${hidden.length} groups are not in sight` : ''}`;
+    const looks = [...(still ? ['look at what check names under still'] : []), ...(hidden.length ? [`walk to ${hidden.map((x) => `${place(x.at)} (${x.g.name})`).join(', ')} and check again: whether the machines there work was not in sight`] : [])];
+    res.next = next.length ? cut([...new Set(next)]).join('; then ') : looks.length ? looks.join('; ') : 'this stage is done';
+  };
+
   const run = async (): Promise<void> => {
     const me = await h.self();
     if (!me.reach) return done({ reason: 'no character' });
-    if (!o.group) {
+    if (!/[^\s"']/.test(o.group ?? '')) { // a model writes an empty text as two quote marks too
       if (o.find) return done({ reason: 'find needs a group: its anchor says what kind of place it is' });
       const s = o.stage ? base.stages.find((x) => [x.id, x.name].some((n) => n.toLowerCase() === o.stage!.toLowerCase())) : undefined;
       if (o.stage && !s) return done({ reason: `no stage "${o.stage}"; there is: ${base.stages.map((x) => `${x.id} (${x.name})`).join(', ')}` });
+      // The check stands alone: what the groups are for and their parts are in the list of all stages.
+      if (s && me.surface === base.planet && s.groups.some((g) => anchorsOf(h, base)[g.anchor])) return inspect(s);
       return list(me.surface, s);
     }
     if (me.surface !== base.planet) return done({ reason: `${base.name} is a base for ${base.planet} and you are on ${me.surface}: nothing was looked for or built`, next: `travel to ${base.planet} first; from here only the list works (no group)` });
-    const picked = pickGroup(base, o.stage ?? '', o.group);
+    const picked = pickGroup(base, o.stage ?? '', o.group!);
     if ('error' in picked) return done({ reason: picked.error });
     const { stage, group } = picked, rule = base.anchors[group.anchor];
-    const beside = base.stages.flatMap((s) => s.groups).filter((g) => g.anchor === group.anchor); // the search says which of them fit too
-    const known = await protos(h.bridge, [...new Set([group, ...beside].flatMap((g) => g.rows).map((r) => r.name))]);
+    const beside = groupsAt(base, group.anchor), known = await protosOfAll(); // the search says which of them fit too
     const strange = group.rows.find((r) => !known[r.name]?.item);
     if (strange) return done({ reason: `${strange.name} cannot be built in this game` });
     res.anchor = `${group.anchor}: ${rule ? `${rule.is}; ${rule.choose}` : 'free ground'}`;
     const c = await chooseOf(h, base, group, await bagOf(h)), other = c && c.take !== group ? c : undefined;
     if (other?.only) return done({ reason: `${group.name} and ${other.take.name} are for the same place and only one is built: ${other.take.name}, because ${other.why}`, next: `the same call with group ${other.take.name}` });
-    const note = other ? `${other.take.name} is for the same place and the better choice now: ${other.why}` : undefined;
+    const told = other ? [`${other.take.name} is for the same place and the better choice now: ${other.why}`] : [], places = anchorsOf(h, base), had = places[group.anchor];
+    /** Looks where the groups of these anchors stand, as far as they have a place; a call that builds keeps what it saw. */
+    const settle = async (anchors: string[]): Promise<void> => {
+      for (const a of new Set(anchors)) {
+        const was = places[a];
+        if (!was) continue;
+        try {
+          const { at } = await standsAt(a, was, was, known);
+          if (near(at, was)) continue;
+          places[a] = at; told.push(movedSaid(a, was, at));
+          if (!o.dryRun && !o.find) h.looks.memory?.remember(KIND, keyOf(base, a), at, { tick: me.tick, wall: Date.now() });
+        } catch (e) {
+          if (e instanceof Cancelled || signal?.aborted) throw e;
+          told.push(`where the groups of the ${a} stand could not be looked at (${(e as Error).message}): ${place(was)} is what was remembered`);
+        }
+      }
+    };
+    const facts = (): void => { const lines = linesOf(base, stage, group.anchor, places); if (places[group.anchor]) res.at = places[group.anchor]!; if (lines.length) res.lines = lines; };
     if (o.find) {
+      if (had) { await settle([group.anchor]); facts(); }
       const from = o.at ?? me.position;
       const s = await showBox(h, boxAround([from], FIND_RADIUS));
       if (!s.ok) return done({ reason: s.reason });
-      const land = await readLand(h, s.box, [...new Set([group, ...beside].flatMap((g) => g.rows).map((r) => r.name))]), leave: string[] = [];
+      const land = await readLand(h, s.box, [...new Set(beside.flatMap((g) => g.rows).map((r) => r.name))]), leave: string[] = [];
       markClaims(land, await o.closed?.() ?? []);
       const bag = await bagOf(h);
       for (const g of beside) { const x = g === group || g.name === c?.leave.name || g.name === c?.take.name ? undefined : await chooseOf(h, base, g, bag); if (x) leave.push(x.leave.name); }
       if (c) leave.push(c.take === group ? c.leave.name : c.take.name);
       const f = findPlaces(base, group, from, land, known, leave);
       if (f.none) return done({ reason: f.none });
-      return done({ ok: true, places: f.places, ...(f.note || note ? { notes: [note, f.note].filter((n): n is string => !!n) } : {}), line: `${f.places.length} places for ${group.name}, the best first`, next: 'the same group at one of them, find false, dry_run true' });
+      return done({ ok: true, places: f.places, ...(f.note || told.length ? { notes: [...told, ...(f.note ? [f.note] : [])] } : {}), line: `${f.places.length} places for ${group.name}, the best first`, next: 'the same group at one of them, find false, dry_run true' });
     }
-    const at = o.at ? anchorAt(o.at) : anchorsOf(h, base)[group.anchor];
+    const given = o.at && anchorAt(o.at);
+    if (given) {
+      const s = await standsAt(group.anchor, given, had, known), at = places[group.anchor] = s.at;
+      if (!near(at, given)) told.push(`x ${o.at!.x}, y ${o.at!.y} is beside the ${group.anchor}: its groups stand at ${place(at)}. This group belongs exactly there, and at, lines and what is built are for ${place(at)}`);
+      else if (had && !near(at, had)) told.push(s.left.length ? `the ${group.anchor} had its place at ${place(had)}, but only ${s.left.length} of its parts are left there: ${cut(s.left.map((t) => `${t.name} at ${place(t)}`)).join(', ')}. This is for ${place(at)}; pick them up when nothing needs them`
+        : samePlace(at, had) ? `the ${group.anchor} was remembered at ${place(had)}, a few tiles off: all here is for ${place(at)}`
+        : `the ${group.anchor} had its place at ${place(had)} (x 0, y 0 means that one); this is for ${place(at)}, apart from the groups there`);
+    } else await settle([group.anchor]);
+    const at = places[group.anchor];
     if (!at) return done({ reason: `where? x, y is the ${group.anchor} (${rule?.is ?? 'free ground'}); find true proposes places` });
-    res.at = at;
-    return build(stage, group, at, known, note);
+    await settle(runsOf(base, stage, places).filter((r) => r.from.anchor === group.anchor || r.to.anchor === group.anchor).flatMap((r) => [r.from.anchor, r.to.anchor]).filter((a): a is string => !!a && a !== group.anchor));
+    facts();
+    return build(stage, group, at, known, told, places);
   };
 
   try { await run(); } catch (e) {
@@ -455,6 +741,8 @@ const partsAt = (g: Group, at: Pos, known: Record<string, Proto>): Item[] => g.r
   return { ...e, index, proto, position, box: boxAt(proto, position, r.direction ?? 'north'), turns: proto.supportsDirection };
 });
 const tilesOfGroup = (g: Group, at: Pos, known: Record<string, Proto>): Pos[] => g.rows.flatMap((r) => {
-  const p = known[r.name]!, d = r.direction ?? 'north', b = boxAt(p, snap(p, d, { x: at.x + r.x, y: at.y + r.y }), d);
+  const p = known[r.name], d = r.direction ?? 'north';
+  if (!p) return [];
+  const b = boxAt(p, snap(p, d, { x: at.x + r.x, y: at.y + r.y }), d);
   return [b.left_top, b.right_bottom];
 });

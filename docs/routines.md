@@ -12,8 +12,8 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `gather` | 7 | working; calcite, rocks and ash trees live tested on Vulcanus (see below); the older live tests pass on a peaceful map with version 6, except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 4 | working; live tests pass (see below); the warning about poles is unit tested only |
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
-| `route_belt` | 6 | working; unit and live tests pass (see below) |
-| `route_pipe` | 3 | working; unit and live tests pass (see below) |
+| `route_belt` | 7 | working; unit and live tests pass (see below) |
+| `route_pipe` | 4 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
 | `build_mine` | 1 | working; unit and one live test pass (see below) |
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
@@ -28,9 +28,9 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
 | `platform_build` | 4 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 1 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
-| `base_layout` | 2 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
+| `base_layout` | 3 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
-| `fix_power` | 1 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
+| `fix_power` | 2 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
 
 ## gather
 
@@ -210,7 +210,8 @@ Working: a gap in the pole line and an empty boiler, live. Unit tested only: eve
 | No water, no boiler, no engine, or the engine is not joined | says so and names `setup_power` |
 | More machines than the engines feed | says so |
 
-Poles missing in the bag are made by hand first. They are never put in front of a drill or inserter. Returns `cause`,
+Which poles: small ones where the bag has them or wood, missing ones are made by hand. Else medium, then big ones, from the bag only. Off
+Nauvis an answer never asks for small poles. (Larger kinds: unit tested only.) They are never put in front of a drill or inserter. Returns `cause`,
 `did`, `placed`, `status`, and `missing` when an item lacks. A chat line, death or the time limit stops it with what was
 done; the same call goes on from there. Poles and coal go through the guarded hands, so a teammate's claim holds.
 
@@ -327,6 +328,7 @@ short straight runs. The pure part, `routeBelt(from, to, ground, options)`, is u
 
 | Rule | Why |
 |---|---|
+| An end within 2 tiles of the open end of a line of `base_layout`, not on it: `beside` names the right tile (`route_pipe` too) | One tile off joins nothing |
 | Both end tiles must be free | Nothing is built on what stands there |
 | The last belt does not face a standing belt, unless `join` is true | It would feed it. With `join` it may, from the side or from behind; `joined` in the result names the belt |
 | It never uses a tile twice, and no underground sits between the ends of another of its pairs on that axis | It would overwrite itself or pair wrongly. After 12 new searches it gives up with a reason |
@@ -1175,10 +1177,11 @@ memory is saved every 5 s: after a kill within that time of the first part the p
 
 | Call | Answer |
 |---|---|
-| no `group` | The cargo of each trip; stages and groups: what for, the rule for the place, parts, what the bag lacks, and as `choice` which of two groups that replace each other to build and why |
+| no `group`, no `stage` (or a stage of which no group has a place) | The cargo of each trip; stages and groups: what for, the rule for the place, parts, what the bag lacks, and as `choice` which of two groups that replace each other to build and why |
 | `find` true | Up to 3 places within 110 tiles of x, y, at least 12 apart, outside the claims of others, each with why; or why there is none. When no place fits all groups of the anchor a note says where to search on |
 | a group at x, y | What is in the way, what is mined first, what is missing, the ends of the lines to other groups |
 | the same, `dry_run` false | Mines rocks and trees, builds what the bag has with the machinery of `build_plan`, sets filters |
+| `stage` without a `group`, once a group of it has a place | Instead of the list `check`: each group with what stands, whether it has power, whether it stands beside its anchor's place, which machines stand still and lack what, and how many are not in sight; each line laid, open or joined; `next` is what to do first |
 | the same again | Goes on with what is open. x 0, y 0 is the place this anchor has already; it is remembered before the first part is placed, so also after a call that was cut off |
 
 | Rule | Why |
@@ -1190,6 +1193,15 @@ memory is saved every 5 s: after a kill within that time of the first part the p
 | Of a group and the one it replaces (`instead_of`) one is built: the one whose parts are in the bag, else the newer one once it is researched. The other is refused when it cannot be built, or when parts of the first stand at the place | Both are for the same tiles |
 | A machine whose recipe is not unlocked stops the whole group, with what unlocks it (`unlock` in the file). A row marked `later` is placed without its recipe; the same call sets it once it is unlocked | On Vulcanus the base itself unlocks its recipes |
 | Before it places anything it opens the map and waits, up to 75 s, until the map shows within 0.5 s of the key | See "Late input" below |
+| The place of an anchor is where most parts of its groups stand, within 6 tiles of x, y or of the place remembered; the answer says when that differs, and a call that builds saves it. The check, the lines and `next` go by it, for the anchors at the other ends of the lines too | Groups of one anchor join tile on tile: one built a tile off gets nothing. A remembered place can be a tile off |
+| Parts say where a place is from three of two kinds on, or when a group too small for that stands whole. Fewer, left at the place remembered, are named in a note and x, y counts | One pole left behind would hold the new mine at the old place |
+| While groups stand at two places near each other, the one remembered stays when it has at least half as many parts as the other | The groups built later are the ones a tile off |
+| Another well right under x, y is a place of its own | Two geysers can lie close together |
+| Every answer gives the ends of the anchor's lines in world coordinates; with its last group those of the whole stage, laid or open | They are not worked out by the caller |
+| A group with poles is finished only when they hang on the network with the most engines outside the group. Else big poles from the bag are built between the two nearest poles, at most 28 tiles apart, off lava, demolisher areas, reserved ground and 3 tiles off line ends. Short, or a dry run: their places are in `power.poles`, as `build_plan` takes them | Far groups stood without power and the answer said finished |
+| Without an engine of the base on the map looked at the power is `not seen`: neither the group nor the stage is finished, and `next` names a machine to look at | Not seen is not the same as powered |
+| Whether a machine works is told only where its chunk is in sight, as the hover shows it; else `not_in_sight` | The player cannot know it from the map |
+| The search for big poles pauses about every 20 ms of work | On wide land it takes seconds, and the agent has to go on hearing and seeing |
 | Land that is not charted is never proposed | The player cannot know it |
 | No place in the area of a living demolisher | It destroys the whole group. Read only for charted chunks and only for areas the game draws on the map: red with stripes |
 | Parts of the anchor's groups that stand as planned do not block their place in a search. From three parts of two kinds on it counts as begun and comes first | A base that was begun goes on there, also for an agent that remembers nothing |
@@ -1212,6 +1224,10 @@ The `find` field of an anchor in the file says what the search looks for:
 | `ways` | Shortest sum of the ways to `lava` or an ore, each from a tile of the group |
 | none | The nearest ground where the rows fit |
 
+Version 3: the place, the power link, the line states and the check of a stage are unit tested (`rig/test/unit/base-layout-stage-d.test.ts`).
+Seen live on stage D set up by script on flattened land (2.1.28): the check with the chemistry remembered a tile off and a coal mine
+94 tiles from the network and out of sight, and the join of that mine. Lines laid by hand and joined were not checked live.
+
 Not handled: moving or turning a layout, fetching items, the lines themselves. In a corner between two slanting cliffs the walk can
 end with `enclosed`, though there is a way out; the same call from another side goes on.
 
@@ -1226,7 +1242,9 @@ Measured (2.1.28, background client, stage A and B on one map, the rest on anoth
 | the older `power` with turbines | 21, 10 rocks and chimneys mined | 74 s |
 | `iron` | 56 | 109 s |
 | `calcite-mine` | 11 | 39 s |
-| a call when all stands; `find` | | 1 to 3 s |
+| a call when all stands; `find` | | 1 to 3 s; 12 s for `plastic`, with its power, the places at the other ends of its lines and all lines of the stage |
+| the check of stage D, 8 groups standing | | 12 to 20 s |
+| `coal-mine` stands, joined by 4 big poles | | 32 to 38 s |
 
 ## platform_build
 
