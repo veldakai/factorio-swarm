@@ -279,13 +279,28 @@ export function hubSlots(t: Tree, size: number): Map<number, { rect: Rect; shown
   const table = win && descendants(t, win.i).find((w) => w.cls === 'agui::Table' && ancestry(t, w.i).includes('InventoryWithBarGui'));
   const cells = table ? t.children[table.i].map((k) => t.widgets[k]).filter((w) => w.cls === 'InventoryGuiSlot') : [];
   // The last cell of the table is the button that limits the inventory.
-  if (!table || !cells.length || Math.round(table.rect.h / cells[0].rect.h) !== Math.ceil((size + 1) / HUB_COLUMNS)) return null;
+  return table ? rowsInSight(table, cells, size + 1) : null;
+}
+/** Cells of a scrolled table of ten columns by slot number: the tree holds only the rows in sight, the table's height tells all of them. */
+function rowsInSight(table: Widget, cells: Widget[], count: number): Map<number, { rect: Rect; shown: boolean }> | null {
+  if (!cells.length || Math.round(table.rect.h / cells[0].rect.h) !== Math.ceil(count / HUB_COLUMNS)) return null;
   const out = new Map<number, { rect: Rect; shown: boolean }>();
   for (const w of cells) {
     const column = Math.round((w.rect.x - table.rect.x) / w.rect.w), row = Math.round((w.rect.y - table.rect.y) / w.rect.h);
     out.set(row * HUB_COLUMNS + column + 1, { rect: w.rect, shown: shown(w) });
   }
   return out;
+}
+
+/**
+ * The slots of a dead player's body (size of them) in its open window, by slot number, each with whether a player can see it. The
+ * window is a chest's; over about 18 rows it scrolls. Null when it is not open or its table has another number of rows.
+ */
+export function bodySlots(t: Tree, size: number): Map<number, { rect: Rect; shown: boolean }> | null {
+  const win = dialog(t, (c) => c === 'ContainerGui');
+  const tables = win ? descendants(t, win.i).filter((w) => w.cls === 'agui::Table' && ancestry(t, w.i).includes('InventoryGui') && t.children[w.i].some((k) => t.widgets[k].cls === 'InventoryGuiSlot')) : [];
+  const table = tables[1]; // the first is the player's own bag
+  return table ? rowsInSight(table, t.children[table.i].map((k) => t.widgets[k]).filter((w) => w.cls === 'InventoryGuiSlot'), size) : null;
 }
 
 /** Whether a tip button of the game lies over the middle of a widget: it floats over windows and takes the click. */

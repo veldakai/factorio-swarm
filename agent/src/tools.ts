@@ -9,7 +9,7 @@ import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
 import type { Box, Hovered, InserterEnd, Item } from '../../rig/src/senses.ts';
 import { groupLines, slotsText } from '../../rig/src/module-slots.ts';
 import { areasIn, demolisherAreas } from '../../rig/src/demolishers.ts';
-import type { Opened } from '../../rig/src/machines.ts';
+import { BODY, bodyHolds, type Opened } from '../../rig/src/machines.ts';
 import { GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
 import { power as powerRoutine, POWER, rememberedPlant } from '../../rig/src/routines/power.ts';
 import { refuelRound, burnOf, BURNERS as FUEL_BURNERS, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, coalChests, coalPairs, coalPatches, refillChests, refillNote, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
@@ -70,7 +70,7 @@ import { repairTool } from './repair.ts';
 import { upgrade, MAX_UPGRADES, type UpgradeHands } from '../../rig/src/routines/upgrade.ts';
 import { actWith, buildHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
 import { seenLying, SEEN_MS } from './seen-lying.ts';
-import { unclaimedShown } from './unclaimed.ts';
+import { bodiesShown, unclaimedShown } from './unclaimed.ts';
 import { beltLine, beltStakes, lineText, stakesText, type BeltChange, type BeltLine } from '../../rig/src/belt-line.ts';
 import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
@@ -316,13 +316,13 @@ export const lookAround: Tool = {
   description:
     'Look at the game screen: the entities (trees, rocks, buildings, ore tiles) and ore patches inside the visible area around you, nearest first. ' +
     'Prefer it to find what to mine, walk to or build next to. Returns counts of everything seen by name, the nearest `limit` entities with positions, ' +
-    'what a player marked for deconstruction (the red cross), unclaimed items to take, machines with empty module slots (module_slots, one line for each kind, once modules can be made), and the age of the answer; things move, so refresh after a while.',
+    'what a player marked for deconstruction (the red cross), unclaimed items to take, bodies of dead players and what they hold, machines with empty module slots (module_slots, one line for each kind, once modules can be made), and the age of the answer; things move, so refresh after a while.',
   input_schema: schema({ limit: bounded({ type: 'integer', description: 'Most entities to list, nearest first. Default 20.' }, 1, 50), refresh }, []),
   async run(h, i) {
     const limit = (i.limit as number | undefined) ?? 20;
     const tick = await h.self().then((s) => s.tick, () => 0);
     const look = await h.looks.around({ refresh: i.refresh as boolean | undefined });
-    const areas = await areasShown(h, () => (look.ok ? look.value.rect : undefined)), unclaimed = look.ok ? await unclaimedShown(h) : {};
+    const areas = await areasShown(h, () => (look.ok ? look.value.rect : undefined)), unclaimed = look.ok ? await unclaimedShown(h) : {}, bodies = look.ok ? await bodiesShown(h, look.value.entities) : {};
     return seen(look, (v: Around) => {
       const sorted = [...v.entities].sort((a, b) => a.dist - b.dist);
       const list = first(sorted, limit);
@@ -334,7 +334,7 @@ export const lookAround: Tool = {
       return {
         ...(ghosts.length ? { ghosts: { ...countBy(ghosts, (e) => e.ghost!).counts, nearest: pos(ghosts[0]!.position), farthest: pos(ghosts.at(-1)!.position), note: 'planned by a player; build_ghosts builds them as drawn' } } : {}),
         ...(crossed.length ? { marked_for_deconstruction: crossed.map((e) => ({ name: e.name, position: pos(e.position) })) } : {}),
-        area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, ...areas, ...unclaimed,
+        area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, ...areas, ...unclaimed, ...bodies,
         found: v.entities.length, ...countBy(v.entities, (e) => e.name), ...(slots.length ? { module_slots: slots } : {}),
         entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), ...facing(e.type, e.direction), distance: round(e.dist) })), entities_omitted: list.omitted,
         patches: patches.list.map((p) => ({ resource: p.resource, tiles: p.tiles, centroid: pos(p.centroid) })), patches_omitted: patches.omitted,
@@ -407,6 +407,7 @@ function hoveredOut(v: Hovered): Record<string, unknown> {
     const l = v[k];
     if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }
   }
+  if (v.type === BODY) { delete out.contents; delete out.contents_omitted; Object.assign(out, bodyHolds(v.contents ?? [], v.slots ?? 0)); }
   if (v.modules) out.module_slots = slotsText(v.modules);
   if (v.ends) out.ends = endsText(v);
   if (v.fluid) out.fluid = v.fluid;
@@ -1840,7 +1841,7 @@ export const insertInto: Tool = changing({
 export const takeFrom: Tool = changing({
   name: 'take_from',
   description:
-    'Take the output or contents of a chest or machine into your inventory with the fast clicks (walks within reach first when it is farther, up to 250 tiles; no need to walk_to before). Needs an empty hand. Returns what you gained. ' +
+    'Take the output or contents of a chest, machine or body of a dead player (character-corpse: count 0 and no item takes all of it at once) into your inventory with the fast clicks (walks within reach first when it is farther, up to 250 tiles; no need to walk_to before). Needs an empty hand. Returns what you gained. ' +
     'count says about how many you want, asked once for the whole number; 0 takes all of it. A stack or half a stack is one click; an odd number may come out up to 20 percent less or half a stack more, and the answer says so; exact true gives just that many and is slower, only when it matters (counts below 10, modules and robots are exact anyway). Prefer it to collect furnace or assembler output or empty a chest.' + REACH_NOTE,
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item wanted; omit to take whatever is there (with a count: only when it holds one kind of item).' }, count: bounded({ type: 'integer', description: 'About how many to take; 0 for all.' }, 0, 100000), exact: { type: 'boolean', description: 'false mostly; true: just that many, slower.' } }, ['name', 'x', 'y', 'count', 'exact']),
   async run(h, i) {
@@ -1850,6 +1851,7 @@ export const takeFrom: Tool = changing({
     const r = n ? await h.takeFrom(e, i.item as string | undefined, { count: n, ...(about ? { about } : {}) }) : await h.takeFrom(e, i.item as string | undefined);
     if (e.name === 'tank') await lookOwnTank(h).catch(() => {});
     if (!r.ok) return r;
+    if (e.name === BODY && i.item === undefined && !r.left) forgetEntity(h.looks.memory, e.name, e.position); // the game took the empty body away
     const got = Object.values((r.taken ?? {}) as Record<string, number>).reduce((s, c) => s + c, 0);
     const round = about && r.why === undefined && got >= aboutRange(n!, 0).lo;
     return n && (got < n || (round && got > n)) ? { ...r, note: [`took ${got} of ${n} asked${round ? `: ${ROUND}` : ''}`, r.why].filter(Boolean).join('; ') } : r;
@@ -2119,10 +2121,11 @@ export function freshAfterAct(tool: Tool, how: 'hover' | 'window'): Tool {
       const seenBefore = how === 'hover' ? rememberedCounts(h, i) : undefined, before = seenBefore?.value; // what the last look showed, to tell a read that is too early
       const r = await tool.run(h, i, ctx), moved = expectedMoves(tool.name, i, r);
       if (!r.ok) { movedByHand(h, tool.name, seenBefore, moved); return r; }
+      if (i.name === BODY && i.item === undefined) return r; // it is gone, or left says what stays
       try {
         const a = how === 'hover' ? await hoverAfter(h, i, before, moved) : { out: await windowAfter(h, i) };
         const v = a.out;
-        if (v) return { ...r, now_in_it: { status: v.status, ...(v.fuel ? { fuel: v.fuel } : {}), ...(v.contents ? { contents: v.contents } : {}), ...(v.module_slots ? { module_slots: v.module_slots } : {}), ...(a.note ? { note: a.note } : {}) } };
+        if (v) return { ...r, now_in_it: { status: v.status, ...(v.fuel ? { fuel: v.fuel } : {}), ...(v.contents ? { contents: v.contents } : {}), ...(v.holds ? { holds: v.holds, slots: v.slots } : {}), ...(v.module_slots ? { module_slots: v.module_slots } : {}), ...(a.note ? { note: a.note } : {}) } };
       } catch { /* the change was made; the fact stays stale */ }
       movedByHand(h, tool.name, seenBefore, moved);
       return r;

@@ -41,6 +41,7 @@ const ROLES = `local ROLES = {
   roboport = {[defines.inventory.roboport_robot] = 'robots', [defines.inventory.roboport_material] = 'repair'}, -- the robot slots, then the repair pack slots
   beacon = {[defines.inventory.beacon_modules] = 'modules'},
   boiler = {[1] = 'fuel', [6] = 'burnt'}, inserter = {[1] = 'fuel', [6] = 'burnt'},
+  ['character-corpse'] = {[1] = 'contents'}, -- a dead player's body: as many slots as its things took
   car = {[1] = 'fuel', [2] = 'contents', [3] = 'ammo', [4] = 'trash', [6] = 'burnt'}, -- the tank too; contents is the trunk
 }`;
 
@@ -181,6 +182,17 @@ export async function findSlot(p: { bridge: Bridge; name: string; window: { pxPe
   const f = choose(w, table);
   if (f && f.method === 'table') { f.fallback = t ? `${opened.name} ${role} not found on screen` : lastTreeError() || 'no gui op'; noteFallback('slot', f.fallback); }
   return f;
+}
+
+/** The entity (and type) name of a dead player's body. */
+export const BODY = 'character-corpse';
+/** What a body holds, short: used slots, the five largest amounts, and how many kinds are not named. */
+export type BodyHolds = { slots: number; holds: Record<string, number>; more_kinds?: number };
+export function bodyHolds(items: { name: string; count: number }[], slots: number): BodyHolds {
+  const by = new Map<string, number>();
+  for (const i of items) by.set(i.name, (by.get(i.name) ?? 0) + i.count);
+  const all = [...by].sort((a, b) => b[1] - a[1]);
+  return { slots, holds: Object.fromEntries(all.slice(0, 5)), ...(all.length > 5 ? { more_kinds: all.length - 5 } : {}) };
 }
 
 /** Item totals of one inventory of the opened entity. */

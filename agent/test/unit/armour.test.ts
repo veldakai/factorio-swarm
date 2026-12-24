@@ -186,6 +186,9 @@ test('back at the corpse: the armour it held is worn again as soon as it is empt
   assert.equal(w.g.armor, 'modular-armor');
   assert.match(String((r as { armour?: string }).armour), /put on modular-armor/);
   assert.equal(w.grids['modular-armor'].length, 1);
+  const w2 = world({ armor: 'heavy-armor' }); // the same by the quick way
+  const r2 = await call(w2, tool('take_from', async () => { w2.inv.push(stack('modular-armor')); return { ok: true }; }), { name: 'character-corpse', x: 5, y: 5 });
+  assert.match(String((r2 as { armour?: string }).armour), /put on modular-armor/);
   assert.deepEqual(await call(world({ armor: null }), tool('mine'), { name: 'tree-01', x: 5, y: 5 }), { ok: true }, 'a tree is no corpse');
 });
 

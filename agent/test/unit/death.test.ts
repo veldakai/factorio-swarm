@@ -118,7 +118,7 @@ test('the line names the facts, the tool call for the corpse and the danger, and
   assert.match(l, /died at 21, -59 at tick 600/);
   assert.match(l, /small-biter x4/);
   assert.match(l, /bag was lost/);
-  assert.match(l, /mine with name "character-corpse", x 23\.2, y -59\.4/);
+  assert.match(l, /take_from there with name "character-corpse", x 23\.2, y -59\.4, count 0, exact false, no item/);
   assert.match(l, /Your last look near that place showed enemies \(probably killed by small-biter x4 \(seen 10 s before\)\).*10 s have passed/);
   assert.equal(deathLine(f, 600 + DEATH_LINE_TICKS), l.replace('10 s have passed', '1800 s have passed'));
   assert.equal(deathLine(f, 600 + DEATH_LINE_TICKS + 1), '');
@@ -131,7 +131,7 @@ test('the line does not send an agent on foot to a corpse on another surface', (
   const l = deathLine(f, 1200, 'nauvis');
   assert.match(l, /died at 21, -59 on vulcanus .*corpse with your items lies at 23, -59 on vulcanus, and you are on nauvis now: it cannot be reached on foot/);
   assert.doesNotMatch(l, /walk there|call mine/);
-  assert.match(deathLine(f, 1200, 'vulcanus'), /walk there and call mine/);
+  assert.match(deathLine(f, 1200, 'vulcanus'), /call take_from there/);
   assert.equal(deathLine(f, 1200, 'vulcanus'), deathLine(f, 1200));
   assert.doesNotMatch(deathLine({ ...f, surface: undefined }, 1200, 'vulcanus'), /walk there/, 'a death at home, told on Vulcanus');
 });

@@ -8,6 +8,7 @@ import type { Player } from '../../rig/src/player.ts';
 import { viewRect } from '../../rig/src/looks.ts';
 import type { Box, Hovered, Item, Pos } from '../../rig/src/senses.ts';
 import { readUnclaimed, type Ground, type Pod } from '../../rig/src/unclaimed.ts';
+import { BODY } from '../../rig/src/machines.ts';
 import type { Hands } from './tools.ts';
 
 /** Pods or items this near to each other are one line. */
@@ -56,6 +57,32 @@ function remembered(memory: Memory | undefined, pod: Pod): Item[] | undefined {
   return undefined;
 }
 
+/** Pointing at a thing closes an open window and takes the mouse from the gun: only when nothing is under way and no enemy is in sight. */
+async function free(h: Hands, p: Player): Promise<boolean> {
+  const s = await h.self();
+  if (s.render_mode !== 'game' || s.opened !== 'none' || s.cursor || s.walking.walking || s.mining.mining) return false;
+  const c = await readCombat(p.bridge, p.name).catch(() => undefined);
+  return !!c && !c.enemies.length && !underAttack(c); // not read: not calm
+}
+
+/** Bodies named in one look, nearest first. */
+export const BODIES = 3;
+/** The bodies of dead players among the entities of a look around, each with what its hover panel shows (remembered after the first time). */
+export async function bodiesShown(h: Hands, entities: { name: string; position: Pos; dist: number }[]): Promise<{ bodies?: string[] }> {
+  const list = entities.filter((e) => e.name === BODY).sort((a, b) => a.dist - b.dist), p = (h.looks as unknown as { p?: Player } | undefined)?.p;
+  if (!list.length || !p?.bridge) return {};
+  try {
+    const may = await free(h, p), out: string[] = [];
+    for (const e of list.slice(0, BODIES)) {
+      const r = may ? await h.looks.at({ name: BODY, position: e.position }) : undefined;
+      const holds = r?.ok ? `${r.value.slots ?? 0} slots, ${r.value.contents?.length ? itemsText(r.value.contents) : 'nothing'}` : 'not looked at yet: look_at it';
+      out.push(`${BODY} at ${at(e.position)}: ${holds}; take_from it (no item, count 0) empties it`);
+    }
+    if (list.length > BODIES) out.push(`and ${list.length - BODIES} more`);
+    return { bodies: out };
+  } catch (e) { return { bodies: [`not read: ${(e instanceof Error ? e.message : String(e)).slice(0, 80)}`] }; }
+}
+
 /**
  * The field a look adds: {} when there is nothing. on: the part of the map a map look showed (there only the pods the game has an alert
  * for are drawn); without it the screen as it is now.
@@ -71,10 +98,7 @@ export async function unclaimedShown(h: Hands, on?: Box): Promise<{ unclaimed?: 
     const pods: SeenPod[] = near(seen.pods).map((q) => { const holds = remembered(memory, q); return holds ? { ...q, holds } : { ...q }; });
     const dark = pods.filter((q) => q.onScreen && !q.holds).slice(0, HOVERS);
     if (dark.length) {
-      const s = await h.self();
-      // pointing at a thing closes an open window: only when nothing is under way
-      const calm = async () => { const c = await readCombat(p.bridge, p.name).catch(() => undefined); return !!c && !c.enemies.length && !underAttack(c); }; // the mouse is needed for the gun; not read: not calm
-      if (s.render_mode === 'game' && s.opened === 'none' && !s.cursor && !s.walking.walking && !s.mining.mining && await calm()) {
+      if (await free(h, p)) {
         for (const q of dark) { const r = await h.looks.at({ name: q.name, position: { x: q.x, y: q.y } }); if (r.ok && r.value.contents) q.holds = r.value.contents; }
       }
     }

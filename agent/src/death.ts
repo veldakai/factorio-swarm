@@ -71,7 +71,7 @@ export function deathLine(f: DeathFact | undefined, nowTick: number, here: strin
   const items = f.corpse && here !== there
     ? ` The corpse with your items lies at ${at(f.corpse)} on ${there}, and you are on ${here} now: it cannot be reached on foot. Leave it unless you travel to ${there} anyway, and get new equipment here.`
     : f.corpse
-    ? ` The corpse with your items lies at ${at(f.corpse)}: walk there and call mine with name "character-corpse", x ${f.corpse.x}, y ${f.corpse.y} and a reason ("recover my own items") to take them back. ${Object.keys(f.enemies).length ? `Your last look near that place showed enemies (${causeOf(f.enemies, f.enemiesAgeS)}); they may still be there, ${ago} s have passed since the death` : `You do not know what killed you, ${ago} s have passed since the death`}: decide if it is safe.`
+    ? ` The corpse with your items lies at ${at(f.corpse)}: call take_from there with name "character-corpse", x ${f.corpse.x}, y ${f.corpse.y}, count 0, exact false, no item and a reason ("recover my own items") to take everything back at once. ${Object.keys(f.enemies).length ? `Your last look near that place showed enemies (${causeOf(f.enemies, f.enemiesAgeS)}); they may still be there, ${ago} s have passed since the death` : `You do not know what killed you, ${ago} s have passed since the death`}: decide if it is safe.`
     : ' No corpse was seen.';
   return `You died at ${at(f.at)}${f.surface ? ` on ${f.surface}` : ''} at tick ${f.tick} (${causeOf(f.enemies, f.enemiesAgeS)}) and came back after ${f.respawnS ?? '?'} s at the spawn point. Your bag was lost: you carry only what the respawn gave. What you remembered of your bag is void; look at your inventory.${items}`;
 }

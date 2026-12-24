@@ -154,7 +154,7 @@ export function armourDuty(o: ArmourOptions) {
         const first = far ? await outside('armour before a trip', ctx?.signal, true) : undefined;
         const done = await tool.run(h, i, ctx), r = tool.name === 'insert_into' ? await saying(done) : done;
         // the corpse gives the armour back with what is in its grid
-        const again = r.ok && tool.name === 'mine' && i.name === 'character-corpse' ? await outside('armour from the corpse', ctx?.signal) : undefined;
+        const again = r.ok && (tool.name === 'mine' || tool.name === 'take_from') && i.name === 'character-corpse' ? await outside('armour from the corpse', ctx?.signal) : undefined;
         if (first || again) h.looks?.changed?.('inventory');
         return first || again ? { ...r, armour: [first, again].filter(Boolean).join(' ') } as ToolResult : r;
       } };

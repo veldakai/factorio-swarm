@@ -18,7 +18,7 @@ import { KEYS, MOUSE, type Control } from './keys.ts';
 import { SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
 import * as machines from './machines.ts';
 import { chestFeeds, chestNote, chestRefusal, mayGoIn } from './feed-chest.ts';
-import { readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
+import { bodySlots, readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf, queuedOf } from './craft-why.ts';
 import { queuedNote, queuedReport, wanted } from './craft-queue.ts';
@@ -203,6 +203,7 @@ const stayed = (name: string, free: number, what: 'is still there' | 'not tried'
   : `${name} ${what}: only ${free} free slot${free === 1 ? '' : 's'} in your bag, what it holds may not fit; ${MAKE_ROOM}`;
 const GHOSTS = ['entity-ghost', 'tile-ghost']; // mining one gives nothing
 const BAG_FULL = 'your bag is full: put something away first (insert_into a chest), then call again';
+const BODY_LEFT = 'your bag is full and left says what stays in the body: put something away (insert_into a chest), then call again';
 const STACK_CLICKS = 5; // stack clicks sent in one go, about half a second: a stopped call ends between two
 const SHORT_ROUNDS = 3; // looks that show less moved than clicked before a transfer ends
 const GUN_RESERVE = 10; // magazines the slot of the gun in hand keeps, always, when magazines are handed out
@@ -1266,7 +1267,7 @@ export class Player {
    * with a larger want one hold mines the same tile again and again). The position may be off by up
    * to half a tile (a rounded coordinate): the nearest entity of that name there is mined.
    */
-  async mine(target: { name: string; position: Pos }, timeoutMs = 15000, want = 1): Promise<Result<{ gained: Record<string, number> }>> {
+  async mine(target: { name: string; position: Pos }, timeoutMs = 15000, want = 1): Promise<Result<{ gained: Record<string, number>; /** A body the bag had no room for all of. */ left?: machines.BodyHolds; why?: string }>> {
     if (target.name === 'gun-turret') this.seenTurrets?.clear();
     const me = await this.self();
     if (!me.reach) return { ok: false, reason: await this.noCharacter() };
@@ -1294,6 +1295,10 @@ export class Player {
     if (!natural) { const st = await this.standForClick(e.position, me.reach.reach); if (!st.ok) return st; }
     const sel = await this.select(e);
     if (!sel.ok) return sel;
+    if (e.name === machines.BODY) { // held down on a full bag it would only wait out the timeout
+      const full = await this.noRoomToMine(e);
+      if (full) return { ok: false, reason: full, ...(await this.bodyLeft()) };
+    }
     const before = sum((await this.self()).inventory);
     const total = (inv: { name: string; count: number }[]) => Object.values(gained(inv)).reduce((a, n) => a + n, 0);
     const gained = (inv: { name: string; count: number }[]) => {
@@ -1325,13 +1330,18 @@ export class Player {
         timeoutMs,
         want > 1 ? 250 : 100,
       );
-      if (!r.held) return { ok: false, reason: (await this.noRoomToMine(e)) ?? 'timeout', gained: gained(r.value.inv) };
+      if (!r.held) return { ok: false, reason: (await this.noRoomToMine(e)) ?? 'timeout', gained: gained(r.value.inv), ...(e.name === machines.BODY ? await this.bodyLeft() : {}) };
       if (!r.value.gone && total(r.value.inv) < want && !r.value.mining) {
         const full = await this.noRoomToMine(e);
+        if (e.name === machines.BODY) return { ok: false, reason: full ?? 'the body was not emptied: use take_from on it with count 0 and no item', gained: gained(r.value.inv), ...(await this.bodyLeft()) };
         return { ok: false, reason: full ?? 'not mining: the tile is out of reach, blocked or used up; walk closer or pick another tile', gained: gained(r.value.inv) };
       }
       // The entity can vanish a tick before its products land in the inventory.
       const after = await this.until(async () => (await this.self()).inventory, (i) => Object.keys(gained(i)).length > 0, 500);
+      if (e.name === machines.BODY && !r.value.gone) {
+        const left = await this.bodyLeft();
+        if ('left' in left) return { ok: true, gained: gained(after.value), ...left, why: BODY_LEFT };
+      }
       return { ok: true, gained: gained(after.value) };
     } catch (e) {
       if (!(e instanceof Cancelled)) throw e;
@@ -1865,9 +1875,16 @@ export class Player {
    */
   private async roomForYield(e: { name: string; type?: string }): Promise<boolean> {
     if (GHOSTS.includes(e.name)) return true;
-    const items = e.type === 'tree' ? ['wood'] : e.type === 'simple-entity' ? ['stone', 'coal'] : [e.name];
+    const body = e.name === machines.BODY ? await senses.hovered(this.bridge, this.name) : null; // the cursor is on it
+    const items = body?.name === machines.BODY ? [...new Set((body.contents ?? []).map((i) => i.name))] : e.type === 'tree' ? ['wood'] : e.type === 'simple-entity' ? ['stone', 'coal'] : [e.name];
     for (const item of items) if ((await this.roomInBag(item)) > 0) return true;
     return false;
+  }
+
+  /** What the body under the cursor still holds, as its hover panel shows it; {} when none is there any more. */
+  private async bodyLeft(): Promise<{ left?: machines.BodyHolds }> {
+    const h = await senses.hovered(this.bridge, this.name).catch(() => null);
+    return h?.name === machines.BODY && h.contents?.length ? { left: machines.bodyHolds(h.contents, h.slots ?? 0) } : {};
   }
 
   /** The reason a mine got nowhere when it is the bag: no slot free and no stack with room for what it gives. Undefined otherwise. */
@@ -2970,7 +2987,7 @@ export class Player {
    * output (furnace, assembler) or the whole contents (chest). Verified by the inventory growing.
    * Returns what was gained.
    */
-  async takeFrom(e: { name: string; position: Pos }, item?: string, opts: { /** With item: click only a slot of the output, never the input or fuel. */ outputOnly?: boolean; /** Exactly this many; 0 or omitted: all. */ count?: number; /** An easy number near count will do. */ about?: boolean } = {}): Promise<Result<{ taken: Record<string, number>; requested?: number; why?: string }>> {
+  async takeFrom(e: { name: string; position: Pos }, item?: string, opts: { /** With item: click only a slot of the output, never the input or fuel. */ outputOnly?: boolean; /** Exactly this many; 0 or omitted: all. */ count?: number; /** An easy number near count will do. */ about?: boolean } = {}): Promise<Result<{ taken: Record<string, number>; requested?: number; /** What stays in a body taken as a whole. */ left?: machines.BodyHolds; why?: string }>> {
     const bagged = async (): Promise<Map<string, number>> => sum(await this.carried());
     const inSlots = async () => sum((await this.ammoSlots()).map(([, name, count]) => ({ name, count })));
     let before: Map<string, number> | undefined;
@@ -3035,6 +3052,7 @@ export class Player {
       return out;
     };
     const wait = () => this.until(async () => gain(await this.carried()), (x) => Object.keys(x).length > 0, 800);
+    if (item === undefined && e.name === machines.BODY) return this.emptyBody(e);
     if (item === undefined) {
       const g = await this.closeGui();
       if (!g.ok) return g;
@@ -3052,21 +3070,61 @@ export class Player {
     const o = await this.openEntity(e);
     if (!o.ok) return o;
     try {
-      const spots: Pos[] = [];
-      for (const [role, s] of Object.entries(o.opened.inventories)) {
-        if (role === 'trash' || (opts.outputOnly && role !== 'output')) continue;
-        for (const it of s.items) {
-          if (it.name !== item) continue;
-          const at = await this.guiSlot(o.opened, role, it.slot);
-          if (!at.ok) return at;
-          spots.push(at.at);
-        }
-      }
+      const spots = Object.entries(o.opened.inventories).filter(([role]) => role !== 'trash' && (!opts.outputOnly || role === 'output'))
+        .flatMap(([role, s]) => s.items.filter((it) => it.name === item).map((it) => ({ role, slot: it.slot })));
       if (!spots.length) return { ok: false, reason: `item not in the entity: ${holds(o.opened.inventories)}` };
-      await this.ctrlClick(spots[0]); // measured: one Ctrl+click moves every stack of that item
+      const at = await this.guiSlot(o.opened, spots[0].role, spots[0].slot);
+      if (!at.ok) return at;
+      await this.ctrlClick(at.at); // measured: one Ctrl+click moves every stack of that item
       const t = await wait();
       if (!t.held) return { ok: false, reason: (await this.roomInBag(item)) === 0 ? BAG_FULL : 'nothing taken' };
       return { ok: true, taken: t.value };
+    } finally {
+      await this.closeGui().catch(() => {});
+    }
+  }
+
+  /**
+   * Everything out of a dead player's body (measured, 2.1.28): Ctrl+click on the body itself does nothing and mining it takes 4 s, but
+   * in its window one Ctrl+click empties the slots of one kind and a second one on a slot now empty moves all the rest. What does not
+   * fit stays, and left says what. The game takes the body away, and its window, when nothing is left in it.
+   */
+  private async emptyBody(e: { name: string; position: Pos }): Promise<Result<{ taken: Record<string, number>; left?: machines.BodyHolds; why?: string }>> {
+    const o = await this.openEntity(e);
+    if (!o.ok) return o;
+    try {
+      const had = o.opened.inventories.contents?.items ?? [];
+      if (!had.length) return { ok: false, reason: 'the body is empty' };
+      const kinds = [...new Set(had.map((i) => i.name))].map((n) => had.filter((i) => i.name === n)).sort((a, b) => a.length - b.length);
+      const now = async () => { const w = await this.opened(); return w?.name === machines.BODY ? w.inventories.contents?.items ?? [] : null; };
+      const total = (l: { count: number }[] | null) => (l ?? []).reduce((s, i) => s + i.count, 0);
+      let stays: machines.Slots['items'] | null = had;
+      /** One Ctrl+click on a slot; whether anything moved. */
+      const click = async (slot: number): Promise<boolean> => {
+        const at = await this.guiSlot(o.opened, 'contents', slot);
+        if (!at.ok) return false;
+        const was = total(stays);
+        await this.ctrlClick(at.at);
+        const r = await this.until(now, (l) => l === null || total(l) < was, 800);
+        stays = r.value;
+        return r.held;
+      };
+      if ((await this.freeSlots()) > 0) {
+        const first = kinds[0]!;
+        await click(first[0]!.slot); // the kind with the fewest stacks: a slot of it is empty then
+        const gap = first.find((i) => stays && !stays.some((s) => s.slot === i.slot));
+        if (stays?.length && gap) await click(gap.slot);
+      } else { // no slot free: only what joins a part stack in the bag
+        for (const k of kinds) if (stays?.length && (await this.roomInBag(k[0]!.name)) > 0) await click(k[0]!.slot);
+      }
+      if (stays === null && (await this.nearby(0.1, { center: o.opened.position, names: [e.name], limit: 1 })).length) return { ok: false, reason: 'the window of the body closed before it was empty: call again' };
+      const rest: machines.Slots['items'] = stays ?? [];
+      const taken: Record<string, number> = {};
+      for (const [n, c] of sum(had)) { const got = c - (sum(rest).get(n) ?? 0); if (got > 0) taken[n] = got; }
+      const left = rest.length ? { left: machines.bodyHolds(rest, rest.length) } : {};
+      const free = await this.freeSlots();
+      if (!Object.keys(taken).length) return { ok: false, reason: free === 0 ? BAG_FULL : 'nothing taken: call again', ...left };
+      return { ok: true, taken, ...left, ...(rest.length ? { why: free === 0 ? BODY_LEFT : 'not all came out: call again' } : {}) };
     } finally {
       await this.closeGui().catch(() => {});
     }
@@ -3106,12 +3164,31 @@ export class Player {
   }
 
   /** Where the slots of the open window and of the bag beside it are, from one read of the screen; a reason when it cannot be read. */
-  private async slotFinder(opened: machines.Opened): Promise<((role: string, slot: number) => Pos | null) | string> {
+  private async slotFinder(opened: machines.Opened, scrollTo: number[] = []): Promise<((role: string, slot: number) => Pos | null) | string> {
+    if (opened.name === machines.BODY && scrollTo.length) await this.scrollBody(opened, scrollTo);
     const t = await readTree(this.bridge, this.window.pxPerPt);
     if (!t) return `cannot read the ${opened.name} window (${lastTreeError() || 'no gui op'}): clicked nothing`;
     const main = Number(await senses.query(this.bridge, MAIN_SIZE, { player: this.name }));
     const sizes: Record<string, number> = { ...Object.fromEntries(Object.entries(opened.inventories).map(([r, s]) => [r, s.size])), character: main };
-    return (role, slot) => (role === 'character' ? characterSlot(t, main, slot) : entitySlot(t, sizes, role, slot))?.at ?? null;
+    const body = opened.name === machines.BODY ? bodySlots(t, opened.inventories.contents?.size ?? 0) : null;
+    return (role, slot) => {
+      if (body && role === 'contents') { const w = body.get(slot); return w?.shown ? centre(w.rect) : null; }
+      return (role === 'character' ? characterSlot(t, main, slot) : entitySlot(t, sizes, role, slot))?.at ?? null;
+    };
+  }
+
+  /** Turns the wheel over the open window of a body until these slots are in sight; one notch is one row (measured, 2.1.28). */
+  private async scrollBody(opened: machines.Opened, slots: number[]): Promise<void> {
+    for (let i = 0; i < 10; i++) {
+      const t = await readTree(this.bridge, this.window.pxPerPt), seen = t && bodySlots(t, opened.inventories.contents?.size ?? 0);
+      if (!seen || slots.every((s) => seen.get(s)?.shown)) return;
+      const inSight = [...seen].filter(([, w]) => w.shown).map(([n]) => n), first = Math.min(...inSight), last = Math.max(...inSight);
+      if (!inSight.length) return;
+      const lo = Math.min(...slots), hi = Math.max(...slots), up = lo < first;
+      await this.moveMouse(centre(seen.get(first)!.rect));
+      await this.wheel((up ? 1 : -1) * Math.max(1, Math.ceil((up ? first - lo : hi - last) / 10)));
+      await new Promise((r) => setTimeout(r, 120));
+    }
   }
 
   /** One modifier held over a few clicks: Left Shift moves the stack under the cursor (right button: half of it), Left Ctrl every stack of its item. */
@@ -3184,7 +3261,7 @@ export class Player {
    */
   private async moveStacks(o: machines.Opened, roles: string[], item: string, want: number, dir: 'in' | 'out', about = false): Promise<{ moved: number; why?: string }> {
     const stack = await this.stackSize(item);
-    const at = await this.slotFinder(o);
+    let at = await this.slotFinder(o);
     const start = await this.have(item);
     const moved = async () => ((await this.have(item)) - start) * (dir === 'in' ? -1 : 1);
     if (typeof at === 'string') return { moved: 0, why: at };
@@ -3214,13 +3291,19 @@ export class Player {
         break;
       }
       const batch = firstBatch(plan.acts, dir === 'in' ? inBag : inIt, dir === 'in' ? inIt : inBag, { from: dir === 'in', to: dir === 'out' });
-      const points = [...batch.clicks.map((c) => c.at), ...(batch.hand ? [batch.hand.at] : [])].map((s) => at(s.role, s.slot));
+      const clicked = [...batch.clicks.map((c) => c.at), ...(batch.hand ? [batch.hand.at] : [])];
+      if (o.name === machines.BODY) { // a big one scrolls
+        const f = await this.slotFinder(o, clicked.filter((s) => s.role === 'contents').map((s) => s.slot));
+        if (typeof f === 'string') { why = f; break; }
+        at = f;
+      }
+      const find = at, points = clicked.map((s) => find(s.role, s.slot));
       if (points.some((p) => !p)) { why = `cannot find the slot in the ${o.name} window: clicked nothing more`; break; }
       if (batch.hand) {
         const out = (dir === 'out') !== batch.back; // out of the entity
         const slotFor = (role: string) => async () => {
           const q = await this.slotWithRoom(role, item, stack);
-          return q === null ? null : at(role, q);
+          return q === null ? null : find(role, q);
         };
         await this.splitByHand(points[0]!, batch.hand.at.count, batch.hand.n, out, slotFor(out ? 'character' : roles[0]), out ? async () => points[0]! : slotFor('character'));
       } else {
@@ -3392,11 +3475,14 @@ export class Player {
    */
   private async guiSlot(opened: machines.Opened | null, role: string, slot: number): Promise<Result<{ at: Pos; rect: Rect; off?: number }>> {
     const where = opened ? `${opened.name} window` : 'character window';
+    const body = opened?.name === machines.BODY && role === 'contents';
+    if (body) await this.scrollBody(opened, [slot]);
     const t = await readTree(this.bridge, this.window.pxPerPt);
     if (!t) return { ok: false, reason: `cannot read the ${where} (${lastTreeError() || 'no gui op'}): clicked nothing` };
     const main = Number(await senses.query(this.bridge, MAIN_SIZE, { player: this.name }));
     let w: { at: Pos; rect: Rect } | null;
     if (role === 'character') w = characterSlot(t, main, slot);
+    else if (body) { const s = bodySlots(t, opened.inventories.contents?.size ?? 0)?.get(slot); w = s?.shown ? { at: centre(s.rect), rect: s.rect } : null; }
     else if (opened) {
       const sizes: Record<string, number> = Object.fromEntries(Object.entries(opened.inventories).map(([r, s]) => [r, s.size]));
       sizes.character = main;

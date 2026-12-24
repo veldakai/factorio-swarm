@@ -202,7 +202,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
     const p = e?.position;
     if (!e || typeof e.name !== 'string' || !p || !isNum(p.x) || !isNum(p.y)) return { stop: { ok: false, refused: true, reason: 'refused: ' + verb + ' needs the entity and a finite position' } };
     // A dead player's bag is nobody's building: a claim laid over it is no reason to lose it.
-    if (verb === 'mine' && e.name === 'character-corpse') return {};
+    if ((verb === 'mine' || TAKES.has(verb)) && e.name === 'character-corpse') return {};
     const stop = await early(e.name, p);
     if (stop) return { stop };
     // What this agent placed itself is never refused: a claim laid over my own chest is no reason to lose it.
