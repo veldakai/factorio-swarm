@@ -18,20 +18,22 @@ const replaced = new Map(groups.filter((g) => g.instead_of).map((g) => [g.instea
 /** Tiles wide and high, facing north, on 2.1.28 (read from the game's prototypes in the lab). */
 const SIZES: Record<string, [number, number]> = {
   'assembling-machine-2': [3, 3], 'big-electric-pole': [2, 2], 'big-mining-drill': [5, 5], 'bulk-inserter': [1, 1], 'chemical-plant': [3, 3], 'electric-furnace': [3, 3],
-  'electric-mining-drill': [3, 3], 'fast-inserter': [1, 1], foundry: [5, 5], inserter: [1, 1], 'iron-chest': [1, 1], 'medium-electric-pole': [1, 1], pipe: [1, 1],
+  'electric-mining-drill': [3, 3], 'fast-inserter': [1, 1], foundry: [5, 5], 'oil-refinery': [5, 5], inserter: [1, 1], 'iron-chest': [1, 1], 'medium-electric-pole': [1, 1], pipe: [1, 1],
   'pipe-to-ground': [1, 1], pumpjack: [3, 3], 'rocket-silo': [9, 9], 'solar-panel': [3, 3], 'steam-engine': [3, 5], 'steam-turbine': [3, 5], 'steel-chest': [1, 1],
   'transport-belt': [1, 1], 'underground-belt': [1, 1],
 };
 const POLES: Record<string, { supply: number; wire: number }> = { 'medium-electric-pole': { supply: 3.5, wire: 9 }, 'big-electric-pole': { supply: 2, wire: 32 } };
 const UNPOWERED = new Set(['big-electric-pole', 'iron-chest', 'medium-electric-pole', 'pipe', 'pipe-to-ground', 'steel-chest', 'transport-belt', 'underground-belt']);
-/** Machine, fluid in, fluid out of every recipe that a row names (recipe prototypes of 2.1.28). */
-const RECIPES: Record<string, [machines: string[], into?: string, out?: string]> = {
+/** Machine, fluid in, fluid out of every recipe that a row names (recipe prototypes of 2.1.28). Two fluids in: the first at the machine's first port, the second at its second (read from the lab). */
+const RECIPES: Record<string, [machines: string[], into?: string | [string, string], out?: string]> = {
   'acid-neutralisation': [['chemical-plant'], 'sulfuric-acid', 'steam'], 'steam-condensation': [['chemical-plant'], 'steam', 'water'], carbon: [['chemical-plant'], 'sulfuric-acid'],
   'tungsten-carbide': [['assembling-machine-2'], 'sulfuric-acid'], 'empty-lubricant-barrel': [['assembling-machine-2'], undefined, 'lubricant'], concrete: [['assembling-machine-2'], 'water'],
   foundry: [['assembling-machine-2', 'foundry'], 'lubricant'], 'transport-belt': [['assembling-machine-2', 'foundry']], 'tungsten-plate': [['foundry'], 'molten-iron'],
   'molten-iron-from-lava': [['foundry'], 'lava', 'molten-iron'], 'molten-copper-from-lava': [['foundry'], 'lava', 'molten-copper'], 'casting-iron': [['foundry'], 'molten-iron'],
   'casting-steel': [['foundry'], 'molten-iron'], 'casting-iron-gear-wheel': [['foundry'], 'molten-iron'], 'casting-copper': [['foundry'], 'molten-copper'],
-  'metallurgic-science-pack': [['foundry'], 'molten-copper'],
+  'metallurgic-science-pack': [['foundry'], 'molten-copper'], 'simple-coal-liquefaction': [['oil-refinery'], 'sulfuric-acid', 'heavy-oil'],
+  'heavy-oil-cracking': [['chemical-plant'], ['water', 'heavy-oil'], 'light-oil'], 'light-oil-cracking': [['chemical-plant'], ['water', 'light-oil'], 'petroleum-gas'], 'plastic-bar': [['chemical-plant'], 'petroleum-gas'],
+  'casting-low-density-structure': [['foundry'], ['molten-iron', 'molten-copper']], 'solid-fuel-from-light-oil': [['chemical-plant'], 'light-oil'], 'rocket-fuel': [['assembling-machine-2'], 'light-oil'],
 };
 /** kg of one, on 2.1.28. */
 const KG: Record<string, number> = {
@@ -79,8 +81,8 @@ test('nothing stands on anything else at the same anchor', () => {
 test('every machine is inside the supply area of a pole, and the poles of an anchor are one network', () => {
   for (const s of sites) {
     const poles = s.rows.filter((r) => POLES[r.name]);
-    // The pump jack of geyser2 and the silo are joined to the nearest pole by hand.
-    if (!poles.length) { assert.ok(s.rows.every((r) => ['pumpjack', 'pipe', 'rocket-silo'].includes(r.name)), s.what); continue; }
+    // The silo is joined to the nearest pole by hand.
+    if (!poles.length) { assert.ok(s.rows.every((r) => r.name === 'rocket-silo'), s.what); continue; }
     for (const r of s.rows.filter((x) => !UNPOWERED.has(x.name))) {
       const [w, h] = size(r);
       assert.ok(poles.some((p) => { const d = POLES[p.name].supply; return Math.abs(p.x - r.x) < d + w / 2 && Math.abs(p.y - r.y) < d + h / 2; }), s.what + ': no pole reaches ' + say(r));
@@ -109,7 +111,7 @@ test('every inserter takes from something and gives to something, and inserters 
 /** Tiles just outside a machine where its fluids go in and out, facing north (fluid boxes of 2.1.28). */
 const PORTS: Record<string, { into: [number, number][]; out: [number, number][] }> = {
   'chemical-plant': { into: [[-1, -2], [1, -2]], out: [[-1, 2], [1, 2]] }, 'assembling-machine-2': { into: [[0, -2]], out: [[0, 2]] },
-  foundry: { into: [[-1, 3], [1, 3]], out: [[-1, -3], [1, -3]] },
+  foundry: { into: [[-1, 3], [1, 3]], out: [[-1, -3], [1, -3]] }, 'oil-refinery': { into: [[-1, 3], [1, 3]], out: [[-2, -3]] }, // the refinery's other outputs are shut with simple-coal-liquefaction
 };
 const rotate = ([x, y]: [number, number], d: Row['direction']): [number, number] => (d === 'east' ? [-y, x] : d === 'south' ? [-x, -y] : d === 'west' ? [y, -x] : [x, y]);
 function ports(r: Row): { fluid: string; tiles: string[] }[] {
@@ -117,19 +119,19 @@ function ports(r: Row): { fluid: string; tiles: string[] }[] {
   if (r.name === 'pumpjack') return [{ fluid: 'sulfuric-acid', tiles: at([[1, -2]]) }];
   if (/^steam-/.test(r.name)) return [{ fluid: 'steam', tiles: at([[0, -3], [0, 3]]) }];
   const [, into, out] = RECIPES[r.recipe ?? ''] ?? [[]], p = PORTS[r.name];
-  return [...(into ? [{ fluid: into, tiles: at(p.into) }] : []), ...(out ? [{ fluid: out, tiles: at(p.out) }] : [])];
+  return [...(Array.isArray(into) ? into.map((fluid, i) => ({ fluid, tiles: at([p.into[i]!]) })) : into ? [{ fluid: into, tiles: at(p.into) }] : []), ...(out ? [{ fluid: out, tiles: at(p.out) }] : [])];
 }
 
 test('no pipe carries two fluids, and every machine that needs a fluid has a pipe at its port', () => {
   for (const s of sites) {
     const pipes = s.rows.filter((r) => r.name === 'pipe' || r.name === 'pipe-to-ground'), at = new Map(pipes.map((p) => [key(p.x, p.y), p])), ends = runEnds(s.anchor);
-    // A pipe-to-ground opens to the side it faces and runs under the ground to the other side (up to 10 tiles between).
+    // A pipe-to-ground opens to the side it faces and runs under the ground to the other side (10 tiles from end to end).
     const next = (p: Row): Row[] => {
       const sides = p.name === 'pipe' ? Object.values(STEP) : [STEP[p.direction!]];
       const out = sides.map(([dx, dy]) => at.get(key(p.x + dx, p.y + dy))).filter((q): q is Row => !!q && (q.name === 'pipe' || (q.x + STEP[q.direction!][0] === p.x && q.y + STEP[q.direction!][1] === p.y)));
       if (p.name === 'pipe-to-ground') {
         const [dx, dy] = STEP[p.direction!];
-        for (let i = 1; i <= 11; i++) { const q = at.get(key(p.x - dx * i, p.y - dy * i)); if (q?.name === 'pipe-to-ground' && STEP[q.direction!][0] === -dx && STEP[q.direction!][1] === -dy) { out.push(q); break; } }
+        for (let i = 1; i <= 10; i++) { const q = at.get(key(p.x - dx * i, p.y - dy * i)); if (q?.name === 'pipe-to-ground' && STEP[q.direction!][0] === -dx && STEP[q.direction!][1] === -dy) { out.push(q); break; } }
       }
       return out;
     };
@@ -144,6 +146,34 @@ test('no pipe carries two fluids, and every machine that needs a fluid has a pip
     }
     for (const [i, c] of carries.entries()) assert.ok(c.size <= 1, s.what + ': ' + [...c].join(' and ') + ' in one pipe, at ' + [...net].filter(([, n]) => n === i).slice(0, 4).map(([p]) => say(p)).join('; '));
   }
+});
+
+test('every pipe-to-ground has its other end within reach: 10 tiles from end to end', () => {
+  for (const s of sites) {
+    const ends = s.rows.filter((r) => r.name === 'pipe-to-ground'), at = new Map(ends.map((r) => [key(r.x, r.y), r]));
+    const other = (r: Row): Row | undefined => { const [dx, dy] = STEP[r.direction!]; for (let i = 1; i <= 10; i++) { const q = at.get(key(r.x - dx * i, r.y - dy * i)); if (q && STEP[q.direction!][0] === -dx && STEP[q.direction!][1] === -dy) return q; } return undefined; };
+    for (const r of ends) { const q = other(r); assert.ok(q && other(q) === r, s.what + ': ' + say(r) + ' ends nowhere'); }
+  }
+});
+
+test('a line begins and ends on a tile that no part of its anchor takes: route_belt and route_pipe want it free', () => {
+  for (const r of runs) for (const [end, text] of [['from', r.from], ['to', r.to]] as const) {
+    const m = /^(\S+) (-?[\d.]+),(-?[\d.]+)$/.exec(text);
+    if (!m || r.what === 'big-electric-pole') continue;
+    assert.ok(m[1]! in base.anchors, text);
+    for (const other of [false, true]) assert.ok(!site(m[1]!, other).some((x) => tiles(x).includes(key(Number(m[2]), Number(m[3])))), r.what + ' ' + end + ' ' + text + ' is taken');
+  }
+});
+
+test('chemistry: coal and calcite come in from both sides of the first belt, so each keeps its own lane', () => {
+  const rows = site('chem', false), belt = (x: number, y: number) => rows.find((r) => r.name === 'transport-belt' && r.x === x && r.y === y)?.direction;
+  assert.deepEqual([belt(2, -16), belt(3, -16), belt(4, -16), belt(3, -17)], ['east', 'south', 'west', undefined]); // a belt behind the first would make two more side feeds of these
+  const into = (why: string) => base.stages.find((s) => s.id === 'D')!.runs!.find((r) => (r as { why?: string }).why === why)!.to;
+  assert.deepEqual([into('coal'), into('calcite')], ['chem 1,-16', 'chem 5,-16']);
+});
+
+test('stage D stands without what is not researched yet: no turbine, no big drill, no recipe of tungsten', () => {
+  for (const g of base.stages.find((s) => s.id === 'D')!.groups) for (const r of g.rows) assert.ok(!/turbine|big-mining-drill/.test(r.name) && !/tungsten|metallurgic|^coal-liquefaction/.test(r.recipe ?? ''), g.name + ': ' + say(r));
 });
 
 test('no rocket is heavier than allowed and the kilograms add up', () => {

@@ -12,7 +12,7 @@ import { LIVING } from '../demolishers.ts';
 import { setItemFilter, type FilterHands } from '../item-filter.ts';
 import { boxAround, buildParts, showBox, type Built, type RouteHands } from './belt-route.ts';
 import { mismatch, readSite, settleFront, type Item, type Site } from './build-plan.ts';
-import { anchorAt, entryOf, findPlaces, inWorld, L_LAVA, L_BLOCKED, L_GUARDED, L_OUTSIDE, L_UNKNOWN, landAt, linesOf, markClaims, ownRows, pickGroup, place, rivalOf, tilesIn, words, type Base, type Found, type Group, type Land, type Line, type Rock, type Row, type Stage } from './base-plan.ts';
+import { anchorAt, entryOf, findPlaces, inWorld, keyOf, KIND, L_LAVA, L_BLOCKED, L_GUARDED, L_OUTSIDE, L_UNKNOWN, landAt, linesOf, markClaims, ownRows, pickGroup, place, rivalOf, tilesIn, words, type Base, type Found, type Group, type Land, type Line, type Rock, type Row, type Stage } from './base-plan.ts';
 
 export const BASE_LAYOUT = { name: 'base_layout', version: 2 } as const;
 /** One call's time for building; a call before that ends at a safe point and the next one goes on. */
@@ -155,9 +155,7 @@ async function bagOf(h: BaseHands): Promise<Map<string, number>> {
   return bag;
 }
 
-/** Where the anchors of this base are, as far as this agent placed groups there. The key has the planet: nothing is placed or remembered on another surface. */
-const KIND = 'base';
-const keyOf = (base: Base, anchor: string): string => `${base.planet}|${base.name}|${anchor}`;
+/** Where the anchors of this base are, as far as this agent placed groups there. */
 function anchorsOf(h: BaseHands, base: Base): Record<string, Pos> {
   const out: Record<string, Pos> = {};
   for (const a of Object.keys(base.anchors)) { const p = h.looks.memory?.recall<Pos>(KIND, keyOf(base, a), { tick: 0, wall: 0 })?.value; if (p) out[a] = p; }

@@ -6,6 +6,10 @@ import { layPipe, longestWall, PIPES } from '../../src/routines/pipe-route.ts';
 import type { RouteHands } from '../../src/routines/belt-route.ts';
 import { Memory } from '../../src/memory.ts';
 import { DIR_NUM, tileOf } from '../../src/build.ts';
+import { notePlace } from '../../src/place.ts';
+import { keyOf, readBase, type Base } from '../../src/routines/base-plan.ts';
+import { reservedGround } from '../../src/routines/reserved.ts';
+import { protosOf } from './base-protos.ts';
 
 type T = { x: number; y: number };
 const P = (x: number, y: number): T => ({ x, y });
@@ -13,7 +17,7 @@ const key = (t: T) => `${t.x},${t.y}`;
 const STEP: Record<number, T> = { 0: P(0, -1), 4: P(1, 0), 8: P(0, 1), 12: P(-1, 0) };
 const add = (a: T, b: T, n = 1) => P(a.x + b.x * n, a.y + b.y * n);
 
-type Thing = { name: 'pipe' | 'pipe-to-ground'; d: number; fluid?: string };
+type Thing = { name: 'pipe' | 'pipe-to-ground'; d: number; fluid?: string; /** The teammate that placed it; else the player did. */ by?: string };
 type Machine = { name: string; x0: number; y0: number; x1: number; y1: number; fluid?: string; conns: { at: T; fluid: string }[] };
 /** A world of pipes. Pipes join their neighbours, a pipe-to-ground its mouth and its pair. */
 function world(uncharted: (t: T) => boolean = () => false) {
@@ -35,7 +39,7 @@ function world(uncharted: (t: T) => boolean = () => false) {
     const [px, py] = k.split(',').map(Number), t = P(px, py);
     if (px < a.x || py < a.y || px >= a.x + a.w || py >= a.y + a.h) return [];
     const under = x.name === 'pipe-to-ground', u = under ? pair(t, x) : undefined;
-    return [{ name: x.name, type: x.name, d: x.d, x0: px, y0: py, x1: px, y1: py, fluid: x.fluid,
+    return [{ name: x.name, type: x.name, d: x.d, x0: px, y0: py, x1: px, y1: py, fluid: x.fluid, ...(under && !x.by ? { mine: true } : {}),
       conns: [...sides(t, x).map((s) => ({ at: s, ...(meets(t, s) || machines.some((m) => covers(m, s) && m.conns.some((c) => key(c.at) === key(t))) ? { to: s } : {}) })), ...(under ? [{ at: u ?? add(t, STEP[x.d], -10), under: true, ...(u ? { to: u } : {}) }] : [])] }];
   })];
   const ground = (a: any) => Array.from({ length: a.h }, (_, j) => Array.from({ length: a.w }, (_, i) => {
@@ -44,9 +48,13 @@ function world(uncharted: (t: T) => boolean = () => false) {
     if (at.has(key(t)) || walls.has(key(t)) || machines.some((m) => covers(m, t)) || (!end && port(t))) return '1';
     return !end && [0, 4, 8, 12].some((d) => { const u = add(t, STEP[d]); return at.has(key(u)) && !own.has(key(u)); }) ? '1' : '0';
   }).join(''));
+  let mapOpen = false;
   const h = {
-    name: 'a1', looks: { memory: new Memory(), map: async (box: any) => ({ ok: true, value: { rect: box } }) },
+    name: 'a1', looks: { memory: new Memory(), map: async (box: any) => { mapOpen = true; return { ok: true, value: { rect: box } }; } },
     window: { w: 1280, h: 720, pxPerPt: 2 },
+    closeMap: async () => { mapOpen = false; return { ok: true }; },
+    // as in the game: with the map open nothing in the world is under the mouse
+    mine: async (e: { position: T }) => (mapOpen ? { ok: false, reason: 'off screen' } : at.delete(key(tileOf(e.position))) ? { ok: true, gained: {} } : { ok: false, reason: 'not found' }),
     closeGui: async () => ({ ok: true }), releaseAll: async () => {}, clearCursor: async () => ({ ok: true }),
     self: async () => ({ tick: 1, render_mode: 'chart', inventory: [{ name: 'pipe', count: 500 }, { name: 'pipe-to-ground', count: 500 }] }),
     view: async () => ({ position: P(0, 0), zoom: 1, render_mode: 'chart', density: 2 }),
@@ -133,10 +141,95 @@ for (const limit of [3, 10, 11]) {
     const had = w.at.size;
     lost(w);
     const r = await layPipe(w.h, { ...RUN, build: w.builder(999) });
-    if (!r.ok) { assert.match(r.reason, /pipe-to-ground without its pair at \d+,0: pick it up/); return; }
-    assert.ok(!r.next && w.at.size > had && w.at.has('120,0'), JSON.stringify(r));
+    assert.ok(r.ok && !r.next && w.at.size > had && w.at.has('120,0'), JSON.stringify(r));
   });
 }
+
+/** The pipe-to-ground pieces that join nothing under the ground. */
+const lone = (w: ReturnType<typeof world>) => [...w.at].filter(([, x]) => x.name === 'pipe-to-ground').filter(([k, x]) => {
+  const [px, py] = k.split(',').map(Number);
+  return !Array.from({ length: 10 }, (_, n) => w.at.get(key(add(P(px, py), STEP[x.d], -n - 1)))).some((y) => y?.name === 'pipe-to-ground' && y.d === (x.d + 8) % 16);
+}).map(([k]) => k);
+
+test('a call that ends early at any piece leaves no end of a pair without the other one', async () => {
+  for (let limit = 1; limit < 24; limit++) {
+    const w = world(), r = await layPipe(w.h, { ...RUN, build: w.builder(limit) });
+    assert.deepEqual(lone(w), [], `${limit} pieces: ${JSON.stringify(r)}`);
+    const more = await layPipe(w.h, { ...RUN, build: w.builder(999) });
+    assert.ok(more.ok && !more.next && w.at.has('120,0'), `${limit}: ${JSON.stringify(more)}`);
+  }
+});
+
+test('a lone end left by a call that was cut off is taken up and the line goes on; a dry run touches nothing', async () => {
+  const w = world();
+  w.pipes('water', P(0, 0), P(1, 0));
+  w.at.set('2,0', { name: 'pipe-to-ground', d: 12, fluid: 'water' });
+  const dry = await layPipe(w.h, { ...RUN, dryRun: true });
+  assert.ok(w.at.has('2,0'), JSON.stringify(dry));
+  const r = await layPipe(w.h, { ...RUN, build: w.builder(999) });
+  assert.ok(r.ok && !r.next, JSON.stringify(r));
+  assert.deepEqual([r.taken_up, lone(w)], [[P(2, 0)], []]);
+});
+
+test('a lone end that a teammate placed on the joined line stays: it is named, not taken up', async () => {
+  const w = world(), theirs: Thing = { name: 'pipe-to-ground', d: 12, fluid: 'water', by: 'b1' };
+  w.pipes('water', P(0, 0), P(1, 0));
+  w.at.set('2,0', theirs);
+  for (const t of ['-1,0', '0,-1', '0,1', '1,-1', '1,1']) w.walls.add(t); // no other open end of the line has a way out
+  const r = await layPipe(w.h, { ...RUN, build: w.builder(999) });
+  assert.deepEqual([w.at.get('2,0'), w.at.size, r.taken_up], [theirs, 3, undefined], JSON.stringify(r));
+  assert.ok(!r.ok && /pipe-to-ground without its pair at 2,0: pick it up, then call again/.test(r.reason), JSON.stringify(r));
+});
+
+test('a call that ends early leaves a teammate\'s end on its way standing', async () => {
+  const w = world();
+  await layPipe(w.h, { ...RUN, build: w.builder(1) });
+  const way = (w.h.looks.memory as Memory).recall<{ entities: { x: number; y: number; name: string; direction: 'west' }[] }>('route', 'pipe:0,0>120,0', { tick: 0, wall: 0 })!.value.entities;
+  assert.equal(way[1]!.name, 'pipe-to-ground');
+  const at = key(tileOf(way[1]!));
+  w.at.set(at, { name: 'pipe-to-ground', d: DIR_NUM[way[1]!.direction], by: 'b1' });
+  const r = await layPipe(w.h, { ...RUN, build: w.builder(0) });
+  assert.ok(!r.ok && w.at.has(at) && !r.taken_up, JSON.stringify(r));
+});
+
+/** The world on Vulcanus, with the chemistry of the ready base remembered round 0,0. */
+function chemistry(open: (t: T) => boolean = () => true) {
+  const w = world((t) => !open(t)), h = w.h as any, raw = h.bridge.raw, self = h.self;
+  h.self = async () => ({ ...(await self()), surface: 'vulcanus' });
+  h.bridge.raw = async (r: any) => {
+    const names: string[] | undefined = r.code.includes('fluidbox_prototypes') ? JSON.parse(r.code.match(/\[==\[(.*)\]==\]/s)![1]).names : undefined;
+    return names && names.join() !== 'pipe-to-ground' ? { ok: true, result: JSON.stringify(protosOf(names)) } : raw(r);
+  };
+  h.looks.memory.remember('base', keyOf(readBase('vulcanus-first') as Base, 'chem'), P(0.5, 0.5), { tick: 1, wall: 1 });
+  return w;
+}
+const ACROSS = { from: P(-20, 0), to: P(30, 0) };
+
+test('a pipe keeps off the ground of the groups of a remembered place', async () => {
+  const w = chemistry(), r = await layPipe(w.h, { ...ACROSS, build: w.builder(999) });
+  assert.ok(r.ok && !r.next && !r.crosses && w.at.has('30,0'), JSON.stringify(r));
+  const kept = (await reservedGround(w.h as any, [ACROSS.from, ACROSS.to], { reach: 10 }))!;
+  assert.deepEqual(kept.under([...w.at.keys()].map((t) => { const [x, y] = t.split(',').map(Number); return P(x!, y!); })), []);
+});
+
+test('no way round that ground: the first call names the groups and builds nothing, the same call again builds', async () => {
+  const run = { from: P(-20, -5), to: P(30, -5) }; // through both refineries: wider than a pair reaches
+  const w = chemistry((t) => t.y === -5), r = await layPipe(w.h, { ...run, build: w.builder(999) });
+  assert.ok(!r.ok && /^nothing built yet: no way keeps off the ground of .*plastic.*same call again/.test(r.reason), JSON.stringify(r));
+  assert.equal(w.at.size, 0);
+  const again = await layPipe(w.h, { ...run, build: w.builder(999) });
+  assert.ok(again.ok && /plastic/.test(again.crosses!) && w.at.has('30,-5'), JSON.stringify(again));
+});
+
+test('a remembered way that leads into the area of a demolisher known since is not gone on with', async () => {
+  const w = world(), first = await layPipe(w.h, { ...RUN, build: w.builder(4) }), had = w.at.size, h = w.h as any, raw = h.bridge.raw;
+  assert.ok(!first.ok && had > 0);
+  h.bridge.raw = async (r: any) => (r.code.includes('get_territories') ? { ok: true, result: JSON.stringify({ surface: 'vulcanus', areas: [[[2, 0]]], dark: {} }) } : raw(r));
+  notePlace(h.bridge, { surface: 'vulcanus' });
+  const r = await layPipe(w.h, { ...RUN, build: w.builder(999) });
+  assert.ok(!r.ok && /^not started: \d+,0 on the way lies in the area of a living demolisher/.test(r.reason), JSON.stringify(r));
+  assert.equal(w.at.size, had);
+});
 
 test('uncharted land in the middle is said, with the tile', async () => {
   const w = world((t) => t.x >= 50 && t.x < 70), r = await layPipe(w.h, { ...RUN, dryRun: true });

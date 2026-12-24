@@ -149,6 +149,9 @@ for i, c in ipairs(A.list) do
       end
     end
   end
+  -- The own body blocks a spot it only touches with its edge, which the area above leaves out.
+  local q = P.character and P.character.bounding_box
+  if q and not o.person and q.left_top.x < b.right_bottom.x and q.right_bottom.x > b.left_top.x and q.left_top.y < b.right_bottom.y and q.right_bottom.y > b.left_top.y then o.person = 'you' end
   for _, t in ipairs(P.surface.find_tiles_filtered{area = area, collision_mask = 'player', limit = 1}) do
     if charted(t.position.x, t.position.y) then o.water = true end
   end

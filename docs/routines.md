@@ -12,8 +12,8 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `gather` | 7 | working; calcite, rocks and ash trees live tested on Vulcanus (see below); the older live tests pass on a peaceful map with version 6, except two whose expectations are older than the up-front refusal and the early end without trees |
 | `build_plan` | 4 | working; live tests pass (see below); the warning about poles is unit tested only |
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
-| `route_belt` | 5 | working; unit and live tests pass (see below) |
-| `route_pipe` | 2 | working; unit and live tests pass (see below) |
+| `route_belt` | 6 | working; unit and live tests pass (see below) |
+| `route_pipe` | 3 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
 | `build_mine` | 1 | working; unit and one live test pass (see below) |
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
@@ -353,6 +353,9 @@ Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 | Pipe-to-ground pairs at their full reach (10 tiles end to end, read from the prototype); single pipes at both ends and at corners | Few pieces, and one can walk over it |
 | A tile off everything with a fluid box, except at the two ends | Pipes join every neighbour by themselves |
 | Never under a standing pipe-to-ground on the same axis | It would pair with the wrong end |
+| A pair is built whole: an end whose other end could not be built is taken up again (`taken_up`). After a call that was cut off the next call does it. Only one this player placed (last user in the tooltip); a teammate's stays and is named when there is no other way | Nothing goes on from a lone end |
+| Not begun when a part still to be built lies in the area of a living demolisher (`route_belt` too), also on a remembered path | Half a line up to its edge helps nobody |
+| Off the ground that groups of a ready base still need (`route_belt` too): all groups at the anchors that `base_layout` remembers on this surface, and the ends of their other lines (`rig/src/routines/reserved.ts`). When there is no other way the first call (or a dry run) names the groups in `crosses` and builds nothing; the same call again goes across. That it was told is kept with the memory, over a restart too | A line used to take the ground of the next group |
 | Belts are passed underground; water, cliffs and buildings are gone round or under | |
 
 ### Building and the result (route_pipe and route_belt)

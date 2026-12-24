@@ -1275,6 +1275,8 @@ export class Player {
       if (!e) return { ok: false, reason: 'not found' };
     }
     if (!e.reachable) return { ok: false, reason: 'out of reach' };
+    // The reach (10 tiles) is longer than half the screen is high: in reach can still be off the screen.
+    if (!natural) { const st = await this.standForClick(e.position, me.reach.reach); if (!st.ok) return st; }
     const sel = await this.select(e);
     if (!sel.ok) return sel;
     const before = sum((await this.self()).inventory);
@@ -1710,7 +1712,8 @@ export class Player {
     let placed = r.value[0];
     if (want) {
       const got = facingName(placed.direction);
-      if (got) this.hand = { item, dir: placed.direction }; // what the cursor really held
+      // What the cursor really held; a pipe-to-ground in the hand turns round for the other end of the pair (measured, 2.1.28).
+      if (got) this.hand = { item, dir: (placed.direction + (info.type === 'pipe-to-ground' ? 8 : 0)) % 16 };
       if (!(got && facingAccepted(entity, got, want))) {
         // Turning a placed entity needs an empty hand (R would turn the held item): a kept hand is not touched.
         if (opts.keepCursor) return { ok: false, reason: `placed facing ${got ?? placed.direction}, not ${want}; not turned because the hand is kept (use rotateEntity)`, entity: placed };

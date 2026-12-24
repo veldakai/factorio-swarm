@@ -11,7 +11,8 @@ sends them home.
 |---|---|---|---|
 | Landing to ten packs, then stage C running alone | our game's: no turbine, the six Vulcanus technologies still open | exactly trips 1 and 2 | 11 and 2024 |
 | Landing to the first foundry in its shop, groups by calls of `base_layout` through a client, hand work by input from a script | our game's | exactly trip 1 | 555123 |
-| Stages A to E | everything, with turbines | no limit | 4; the concrete works and the silo of E on one, the silo with parts put in by script |
+| Stages A to C, E and F | everything, with turbines | no limit | 4; the concrete works and the silo of E on one, the silo with parts put in by script |
+| Stage D: groups, pole lines, belts and the acid pipe by the tools through a client, in the order below | as in our game, without bonuses for drills and inserters | stage C, its lava and the big power poles of the block set by script; all parts in the bag | surface seeds 3143066402 (the pipe tool was mended before the last call) and 31337 |
 
 | Stage | What stands | Output, measured |
 |---|---|---|
@@ -19,8 +20,9 @@ sends them home.
 | B first foundry | three assemblers beside the pumpjack, concrete works | the first foundry after 13 to 14 minutes, four after 18 |
 | C first packs | four foundries, fed by hand | the first pack after 21 minutes, ten after 22 |
 | C metal from lava | six foundries with efficiency modules, eight drills on calcite | alone after 43 to 44 minutes, a minute: 135 iron plates, 225 copper plates, 112 steel, 191 gears, 180 belts |
-| D science | two more foundries, six big mining drills, coal, acid | 22 packs a minute on all four seeds, with turbines; 1,524 packs in 70 minutes. The same with engines and modules on one seed, fed by script |
+| D plastic and structures | twelve drills, two pumpjacks, two refineries, six chemical plants, one foundry, four steam engines | a minute, over 20 minutes: 37 plastic, 11 structures, 3 rocket fuel; without the rocket fuel 30 plastic |
 | E way home | concrete works, rocket silo | a rocket from 41 of each part, 220 s after they are in; it carried 1000 packs to a platform |
+| F science | two more foundries, six big mining drills, coal, acid | 22 packs a minute on all four seeds, with turbines; 1,524 packs in 70 minutes. The same with engines and modules on one seed, fed by script |
 
 The minutes are the script's: it walks straight lines with a fifth added, mines and crafts at the game's speed, and moves
 items in half a second, with the steel axe researched. An agent will need longer.
@@ -59,7 +61,7 @@ Distances from the landing point (0, 0), four seeds.
 | Anchor | Rule |
 |---|---|
 | Geyser | the rows of A and B fit: one geyser each on seeds 11 and 2024 (206 % and 336 %). 100 % gives 10 acid a second, enough for three engines |
-| Block (stages C, D) | x -14 to 25, y -19 to 8 free of cliffs, lava and calcite, with the shortest way to lava and calcite together. Found on all four seeds, 11 to 38 tiles from the calcite and 18 to 33 from the lava |
+| Block (stages C, D, F) | x -14 to 25, y -19 to 8 free of cliffs, lava and calcite, with the shortest way to lava and calcite together. Found on all four seeds, 11 to 38 tiles from the calcite and 18 to 33 from the lava |
 | Everything | no tile in the area of a living demolisher, poles and belts included |
 
 `base_layout` with `find` applies these rules to the charted map.
@@ -115,7 +117,7 @@ p pipe, s solar panel, # chest, i inserter, j fast inserter, o medium pole, O bi
 
 **The geyser is the limit, not the engines:** one engine for every 30 % of yield. Stage C took 13 to 16 MW without modules
 and 2.7 to 4.5 MW with three efficiency modules in each foundry (ten minutes on each of two seeds); that is why trip 2
-brings their parts. Seven engines at full load burn 12 calcite a minute. The block of C and D made 22 packs a minute on seven
+brings their parts. Seven engines at full load burn 12 calcite a minute. The block of C and F made 22 packs a minute on seven
 engines, which then ran at their limit (one seed, ore, coal and acid put in by script, 2.2 MW of load in place of the drills
 outside): add an eighth and a ninth, for a geyser of 270 %, or a second pumpjack. The turbines stand in the file as the
 group `power-turbines`, which replaces `power-engines`.
@@ -141,7 +143,7 @@ That is why the carbide and the foundry shop have a chest behind them. A foundry
 Eight foundries: one craft in the assembler, five in the foundry shop. That is 600 ore from 100 to 104 rocks within 66 to 85
 tiles. Six big mining drills take 160 more.
 
-## Stage C and D: the block
+## Stage C and F: the block
 
 x -14 to 24 from the middle of the iron foundry.
 
@@ -188,7 +190,7 @@ x -14 to 24 from the middle of the iron foundry.
 |---|---|
 | calcite to the block, lava, stone | 11 to 38, 18 to 33, 21 to 37 |
 | calcite to the power plant | 112 to 175 |
-| coal, acid | 139 to 241, 51 to 226 |
+| coal, acid (stage F) | 139 to 241, 51 to 226 |
 | tungsten ore | 366 to 596 |
 
 **First packs** (group `first-packs`, four foundries that stay where they are):
@@ -203,6 +205,103 @@ x -14 to 24 from the middle of the iron foundry.
 Then the block: change those two to iron and copper plates, calcite drills and belt first, 20 calcite by hand until it runs,
 trip 2, stage C, then the block's own belts for all lines. 180 belts a minute make the longest line in four minutes.
 A pipe that touches another joins it: on one seed the acid line ran beside the copper pipes and stopped the science.
+
+## Stage D: coal, plastic, structures
+
+For when there is no coal on Nauvis: plastic and low density structures from Vulcanus. It needs simple coal liquefaction and the
+casting of structures, both open once Vulcanus is reached; no turbine, no cliff explosives, no tungsten in the ground.
+
+| Group, in this order | Parts | Iron plates, steel | Circuits | A minute |
+|---|---|---|---|---|
+| `calcite-more` | 4 electric drills, 1 pole, 8 belts | 94, 2 | 12 | 80 calcite, with the mine of stage C 160 |
+| `calcite-tap` | 1 fast inserter, 1 pole, 1 belt | 9, 2 | 3 | |
+| `structures` | 1 foundry, 2 inserters, 1 pole, 24 pipe pieces, 2 belts, 1 chest | 74, 60 | 32 | 9 to 11 structures |
+| `chem-power` | 1 chemical plant, 4 steam engines, 28 belts, 1 inserter, 4 poles, 20 pipe pieces | 240, 16 | 6 | 3.6 MW |
+| `plastic` | 1 refinery, 4 chemical plants, 3 inserters, 3 poles, 25 pipe pieces, 2 belts | 161, 41 | 35 | 30 plastic |
+| `rocket-fuel`, if wanted | 1 refinery, 1 chemical plant, 1 assembler, 3 inserters, 1 pole, 16 pipe pieces, 1 chest | 131, 32 | 28 | 3 rocket fuel, and up to 37 plastic |
+| `coal-mine` | 8 electric drills, 2 poles, 13 belts | 184, 4 | 24 | 240 coal |
+| `acid` at one geyser of 335 % or two poorer ones | 1 pumpjack, 1 pole each | 32, 7 | 5 | 6 acid for each percent of a geyser |
+| `silo-feed`, last, beside the silo of stage E | 3 steel chests, 3 inserters, 1 pole | 11, 26 | 3 | passes structures, rocket fuel and processing units into the silo, one kind in each chest |
+
+Together 150 circuits (75 kg), 20 stone bricks for the refineries, 50 tungsten carbide and 20 refined concrete for the foundry.
+**Only the circuits come by ship**: everything else is made from the plates of the block, rocks and steam.
+
+The lines of the lab took about 320 belts, 6 underground belts, 15 pipes, 32 pipe-to-ground and 11 big poles: 830 iron plates and 55 steel.
+With the groups that is 1,800 iron plates and 230 steel.
+
+| Raw goods a minute | Without `rocket-fuel` | With it |
+|---|---|---|
+| coal | 135 | 240 to 258: the mine gives 240, after the first 20 minutes plastic went from 37 to 34 |
+| calcite, stage C included | 58 | 91 |
+| acid, stage A included (stage D alone, calculated) | 2,200 (2,000) | 3,400 (2,900); with one geyser, measured over 20 minutes: 335 % gave 32 plastic, 9.6 structures, 3 rocket fuel; 279 % gave 26, 7.8 and 2.6 |
+| molten iron and copper for structures | 480 and 1,500 | 590 and 1,830 |
+| Power | about 2.5 MW | about 3.8 MW: its own 3.6 and a little from stage A |
+
+**Coal travels, not plastic.** The refinery wants calcite and acid too. At the coal field the plastic would need the same long
+belt, and calcite and acid would need long lines of their own. So one belt of coal goes to the block, where calcite passes already.
+
+```
+ -19 ..............SSS.SSS
+ -18 ..............SSS.SSS
+ -17 ..............SSS.SSS
+ -16 .......>v<....SSS.SSS
+ -15 ........v.....SSS.SSS
+ -14 ......+wve++++++++++.
+ -13 ....CCC.v.CCCPSSSPSSS
+ -12 .BB.CCC.viCCC.SSS.SSS
+ -11 .BB.CCCPv.CCC.SSS.SSS
+ -10 .++++...v.+...SSS.SSS
+  -9 .n......v.+...SSS.SSS
+  -8 w.e+++w.ve++.........
+  -7 ..OOOOO.v.OOOOO......
+  -6 ..OOOOO.v.OOOOO......
+  -5 ..OOOOOfvfOOOOO......
+  -4 ..OOOOO.v.OOOOO......
+  -3 .sOOOOOPv.OOOOO......
+  -2 .++++.+wve+++++......
+  -1 ...+CCC.v............
+   0 ...+CCC.v............
+   1 ...+CCC.v............
+   2 ...+..+.v............
+   3 ...+..+wve++++++.....
+   4 ...++.+.v.CCC.AAA....
+   5 ....CCC.v.CCCfAAAiC..
+   6 ....CCCPv.CCC.AAA....
+   7 ....CCC.v.....P......
+   8 ...P..+.v............
+   9 ....CCCiv............
+  10 ..viCCC..............
+  11 ..v.CCC..............
+```
+
+O big: refineries, C chemical plants and chests, S steam engines, A assembler, B big pole, P pole, i f inserters, + pipe, n e s w pipe-to-ground,
+arrows belts. The middle (0, 0) is the plant that cracks heavy oil.
+
+| Line | From, to | Tiles in the lab |
+|---|---|---|
+| acid | geyser 1, -2 to chemistry -6, -8; a second geyser ends beside a straight pipe or corner of the first line | 155 to 193 |
+| coal | mine 13, 2 to chemistry 1, -16 | 180 |
+| calcite | block 1, -12 to chemistry 5, -16 | 75 |
+| plastic | chemistry -3, 12 to block -14, 8 | 80 |
+| big poles | network to the mine, the geysers and the chemistry | 11 poles |
+
+| Rule | Why |
+|---|---|
+| All groups of the chemistry first, then the belts, the acid pipe last | The route tools keep off the ground of groups only at places that `base_layout` knows already. Before that rule coal and acid ran right across it, and the acid got into the water pipes, which had to be flushed |
+| The calcite leaves the block at y -12, to the west | Further up (1, -17) stands a radar in the base of our game |
+| Coal and calcite each keep their side of one belt | Coal comes in from the west, calcite from the east. Either alone on the other side would stop the refinery |
+| Nothing is left over | Simple liquefaction gives heavy oil only, which is cracked to light oil, then gas. Measured: plastic blocked for 5 minutes, rocket fuel went on at 3; both blocked, everything stood still full; both opened, both ran again at once |
+| The foundry for structures stands at the block | Molten iron and copper of stage C are piped 20 tiles instead of a second pair of lava foundries with lava and stone lines |
+
+What a rocket silo and one rocket take:
+
+| Goods | Where from |
+|---|---|
+| 1000 steel, 100 pipes | the block |
+| 1000 concrete | group `concrete` of stage E |
+| 200 processing units, 200 electric engine units | the ship, 1,167 kg |
+| 50 structures, 50 rocket fuel | stage D: 5 minutes, 17 minutes; carried from their chests to those of `silo-feed` |
+| 50 processing units | the ship, 167 kg |
 
 ## Demolishers
 
@@ -264,9 +363,9 @@ things built, 18 recipes set, 250 loads put in, 160 taken out, 1,800 to 2,300 ti
 |---|---|---|
 | 1000 steel, 100 pipes | | the block, 9 minutes |
 | 1000 concrete | | concrete works at the geyser, about 40 a minute (measured): 1000 stone, 100 iron ore from the rocks, water from steam |
-| 200 processing units, 200 electric engine units | 1,167 kg | needs plastic and lubricant, not built here |
+| 200 processing units, 200 electric engine units | 1,167 kg | needs circuits and lubricant, not built here |
 | Landing pad, not built here | 1,000 kg | 200 concrete, 25 steel, 10 processing units |
-| 41 processing units, 41 low density structures, 41 rocket fuel | 752 kg for each rocket | structures: in a foundry two crafts give three (measured), with 140 plastic (70 kg) instead of 205 kg |
+| 41 processing units, 41 low density structures, 41 rocket fuel | 752 kg for each rocket | structures and rocket fuel: stage D |
 
 41 of each instead of 50 with four productivity-module-2 in the silo. One such rocket carries 1000 packs.
 The concrete works of stage E fit beside the power plant on two of four seeds; elsewhere they need another place with steam.
@@ -279,7 +378,10 @@ The small ones of stage B stand among the engines and are fed by hand.
 | An agent building this | it was done by script or by calls of `base_layout` typed by hand |
 | Trip 3 | the amounts follow from the recipes; no run with exactly these items |
 | Efficiency modules in our game | the lab had them researched; not read from the live game. Without them stage C needs 13 to 16 MW |
-| Stage D with our research | the machines in the block ran on engines and modules; the mine, its lines and the fight ran only with everything researched and turbines, and the drills were not made from trip 2 |
+| Stage F with our research | the machines in the block ran on engines and modules; the mine, its lines and the fight ran only with everything researched and turbines, and the drills were not made from trip 2 |
+| Stage D by an agent | the calls were typed by a script, with the places of the big poles read from the server; nobody took the parts out of the block's chests. Stage C was put there by script with lava from a script's pipe |
+| `silo-feed` | checked by the unit test of the layout only; no silo was fed by it |
+| A second geyser for stage D | its pipe found no way on one seed: the end lay between a steam engine and the first line |
 | Other research | shooting speed 4 instead of 3 should make the fight easier, not tried |
 | The place where the cargo lands | the script starts with trip 1 in the bag at the landing point and fetches trip 2 there |
 | Medium and big demolishers | not fought |

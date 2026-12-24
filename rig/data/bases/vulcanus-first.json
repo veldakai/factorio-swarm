@@ -19,7 +19,7 @@
     "metallurgic-science-pack": "make one tungsten plate"
   },
   "game": "2.1.28",
-  "tested": "stages A to C with the live game's research (no steam-turbine, the six Vulcanus technologies open) and exactly the cargo of trips 1 and 2: seeds 11 and 2024. Stages A to E with turbines and everything researched: seeds 11, 2024, 777001 and 4242, bullet damage 5, shooting speed 3. Server script, default map settings",
+  "tested": "stages A to C with the live game's research (no steam-turbine, the six Vulcanus technologies open) and exactly the cargo of trips 1 and 2: seeds 11 and 2024. Stage D without silo-feed: surface seeds 3143066402 and 31337, groups and lines by the tools through a client, stage C and its lava by script. Stages A to C, E and F with turbines and everything researched: seeds 11, 2024, 777001 and 4242, bullet damage 5, shooting speed 3. Server script, default map settings",
   "runs_note": "tiles and pieces: measured on the four seeds in that order; from and to name an anchor and a place relative to it",
   "anchors": {
     "geyser": {
@@ -37,15 +37,24 @@
       "choose": "x -14 to 25, y -19 to 8 free of cliffs, lava and calcite; shortest sum of the ways to lava and to calcite",
       "find": {"free":[-14,-19,25,8],"no_ore":["calcite"],"ways":[{"to":"lava","from":[-1,8]},{"to":"calcite","from":[4,-18]}]}
     },
+    "chem": {
+      "is": "middle of the plant that cracks heavy oil",
+      "choose": "x -6 to 16, y -19 to 12 free of cliffs, lava and ore; near the block, on the side of the coal",
+      "find": {"free":[-6,-19,16,12],"no_ore":["calcite","coal"]}
+    },
     "geyser2": {
       "is": "middle of another geyser",
       "choose": "nearest to the block",
       "find": {"on":"sulfuric-acid-geyser"}
     },
     "coal": {
-      "is": "top left drill of four on coal",
+      "is": "top left drill of eight on coal",
       "choose": "nearest to the block",
       "find": {"ore":"coal","share":0.88}
+    },
+    "silo": {
+      "is": "middle of the rocket silo",
+      "choose": "9 x 9 tiles near a pole of the block, x 5 to 6 beside it free too; where a silo stands, its own middle"
     },
     "tungsten": {
       "is": "top left big drill of six on tungsten ore",
@@ -366,6 +375,346 @@
     },
     {
       "id": "D",
+      "name": "coal, plastic and structures",
+      "groups": [
+        {
+          "name": "coal-mine",
+          "anchor": "coal",
+          "rows": [
+          {"name":"electric-mining-drill","x":0,"y":0,"direction":"south"},
+          {"name":"electric-mining-drill","x":4,"y":0,"direction":"south"},
+          {"name":"electric-mining-drill","x":7,"y":0,"direction":"south"},
+          {"name":"electric-mining-drill","x":11,"y":0,"direction":"south"},
+          {"name":"electric-mining-drill","x":0,"y":4,"direction":"north"},
+          {"name":"electric-mining-drill","x":4,"y":4,"direction":"north"},
+          {"name":"electric-mining-drill","x":7,"y":4,"direction":"north"},
+          {"name":"electric-mining-drill","x":11,"y":4,"direction":"north"},
+          {"name":"medium-electric-pole","x":2,"y":1},
+          {"name":"medium-electric-pole","x":9,"y":1},
+          {"name":"transport-belt","x":0,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":1,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":2,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":3,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":4,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":5,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":6,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":7,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":8,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":9,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":10,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":11,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":12,"y":2,"direction":"east"}
+        ]
+        },
+        {
+          "name": "calcite-more",
+          "anchor": "mine",
+          "first": "four more drills on the same belt: stage C takes 30 calcite a minute and stage D 60, four drills give 80. Where there is no calcite west of the mine, build calcite-mine again at another place and join its belt",
+          "rows": [
+          {"name":"electric-mining-drill","x":-4,"y":0,"direction":"south"},
+          {"name":"electric-mining-drill","x":-8,"y":0,"direction":"south"},
+          {"name":"electric-mining-drill","x":-4,"y":4,"direction":"north"},
+          {"name":"electric-mining-drill","x":-8,"y":4,"direction":"north"},
+          {"name":"medium-electric-pole","x":-6,"y":1},
+          {"name":"transport-belt","x":-8,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":-7,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":-6,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":-5,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":-4,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":-3,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":-2,"y":2,"direction":"east"},
+          {"name":"transport-belt","x":-1,"y":2,"direction":"east"}
+        ]
+        },
+        {
+          "name": "acid",
+          "anchor": "geyser2",
+          "first": "a geyser gives 6 acid a minute for each percent. One of 335 % was enough for 32 plastic and 3 rocket fuel a minute. From a poorer one build the same group again at a second geyser (x, y of another place of the search); its pipe, from 1,-2 of that geyser, ends beside a straight pipe or a corner of the first line, not between an engine and a pipe-to-ground",
+          "rows": [
+          {"name":"pumpjack","x":0,"y":0,"direction":"north"},
+          {"name":"medium-electric-pole","x":2,"y":-1}
+        ]
+        },
+        {
+          "name": "chem-power",
+          "anchor": "chem",
+          "first": "build plastic, and rocket-fuel if it is wanted, before any line is laid: a line that finds free ground goes across theirs, and acid in a wrong pipe has to be flushed. The plant needs power to start: join the pole at -3.5,-11.5 to the network of stage A. Coal comes in from the west and calcite from the east, each on its own side of the belt: never let one of them onto the other end. route_belt warns once that the belt carries the other: that is meant here, make the same call again",
+          "rows": [
+          {"name":"chemical-plant","x":6,"y":-12,"direction":"south","recipe":"acid-neutralisation"},
+          {"name":"pipe","x":0,"y":-8},
+          {"name":"pipe","x":-1,"y":-8},
+          {"name":"pipe","x":-2,"y":-8},
+          {"name":"pipe-to-ground","x":-3,"y":-8,"direction":"east"},
+          {"name":"pipe-to-ground","x":-5,"y":-8,"direction":"west"},
+          {"name":"pipe-to-ground","x":1,"y":-8,"direction":"west"},
+          {"name":"pipe-to-ground","x":4,"y":-8,"direction":"east"},
+          {"name":"pipe","x":5,"y":-8},
+          {"name":"pipe","x":5,"y":-9},
+          {"name":"pipe","x":5,"y":-10},
+          {"name":"pipe","x":5,"y":-14},
+          {"name":"pipe","x":6,"y":-14},
+          {"name":"pipe","x":7,"y":-14},
+          {"name":"pipe","x":8,"y":-14},
+          {"name":"pipe","x":9,"y":-14},
+          {"name":"pipe","x":10,"y":-14},
+          {"name":"pipe","x":11,"y":-14},
+          {"name":"pipe","x":12,"y":-14},
+          {"name":"pipe","x":13,"y":-14},
+          {"name":"pipe","x":14,"y":-14},
+          {"name":"steam-engine","x":10,"y":-17,"direction":"north"},
+          {"name":"steam-engine","x":14,"y":-17,"direction":"north"},
+          {"name":"steam-engine","x":10,"y":-11,"direction":"north"},
+          {"name":"steam-engine","x":14,"y":-11,"direction":"north"},
+          {"name":"medium-electric-pole","x":2,"y":-11},
+          {"name":"medium-electric-pole","x":8,"y":-13},
+          {"name":"medium-electric-pole","x":12,"y":-13},
+          {"name":"big-electric-pole","x":-3.5,"y":-11.5},
+          {"name":"transport-belt","x":2,"y":-16,"direction":"east"},
+          {"name":"transport-belt","x":4,"y":-16,"direction":"west"},
+          {"name":"transport-belt","x":3,"y":-16,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-15,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-14,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-13,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-12,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-11,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-10,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-9,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-8,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-7,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-6,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-5,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-4,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-3,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-2,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":-1,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":0,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":1,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":2,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":3,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":4,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":5,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":6,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":7,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":8,"direction":"south"},
+          {"name":"transport-belt","x":3,"y":9,"direction":"south"},
+          {"name":"inserter","x":4,"y":-12,"direction":"west"}
+        ]
+        },
+        {
+          "name": "calcite-tap",
+          "anchor": "block",
+          "first": "takes calcite off the belt of the block; the belt to the chemistry begins at 1,-12",
+          "rows": [
+          {"name":"transport-belt","x":2,"y":-12,"direction":"west"},
+          {"name":"medium-electric-pole","x":1,"y":-14},
+          {"name":"fast-inserter","x":3,"y":-12,"direction":"east"}
+        ]
+        },
+        {
+          "name": "plastic",
+          "anchor": "chem",
+          "first": "heavy oil, light oil and gas are one chain with nothing left over: when the plastic is not taken everything waits, and goes on by itself",
+          "rows": [
+          {"name":"oil-refinery","x":-1,"y":-5,"direction":"south","recipe":"simple-coal-liquefaction"},
+          {"name":"chemical-plant","x":0,"y":-12,"direction":"north","recipe":"steam-condensation"},
+          {"name":"chemical-plant","x":0,"y":0,"direction":"north","recipe":"heavy-oil-cracking"},
+          {"name":"chemical-plant","x":0,"y":6,"direction":"north","recipe":"light-oil-cracking"},
+          {"name":"chemical-plant","x":0,"y":10,"direction":"north","recipe":"plastic-bar"},
+          {"name":"pipe","x":1,"y":-14},
+          {"name":"pipe-to-ground","x":2,"y":-14,"direction":"west"},
+          {"name":"pipe-to-ground","x":4,"y":-14,"direction":"east"},
+          {"name":"pipe","x":-1,"y":-10},
+          {"name":"pipe","x":-2,"y":-10},
+          {"name":"pipe","x":-3,"y":-10},
+          {"name":"pipe","x":-4,"y":-10},
+          {"name":"pipe-to-ground","x":-4,"y":-9,"direction":"north"},
+          {"name":"pipe-to-ground","x":-4,"y":-3,"direction":"south"},
+          {"name":"pipe","x":-4,"y":-2},
+          {"name":"pipe","x":-3,"y":-2},
+          {"name":"pipe","x":-2,"y":-2},
+          {"name":"pipe","x":-1,"y":-2},
+          {"name":"pipe","x":-2,"y":-1},
+          {"name":"pipe","x":-2,"y":0},
+          {"name":"pipe","x":-2,"y":1},
+          {"name":"pipe","x":-2,"y":2},
+          {"name":"pipe","x":-2,"y":3},
+          {"name":"pipe","x":-2,"y":4},
+          {"name":"pipe","x":-1,"y":4},
+          {"name":"pipe","x":1,"y":-2},
+          {"name":"pipe","x":1,"y":2},
+          {"name":"pipe","x":1,"y":3},
+          {"name":"pipe","x":1,"y":4},
+          {"name":"pipe","x":1,"y":8},
+          {"name":"medium-electric-pole","x":2,"y":-3},
+          {"name":"medium-electric-pole","x":2,"y":6},
+          {"name":"medium-electric-pole","x":-2,"y":8},
+          {"name":"transport-belt","x":-3,"y":10,"direction":"south"},
+          {"name":"transport-belt","x":-3,"y":11,"direction":"south"},
+          {"name":"fast-inserter","x":2,"y":-5,"direction":"east"},
+          {"name":"inserter","x":2,"y":9,"direction":"east"},
+          {"name":"inserter","x":-2,"y":10,"direction":"east"}
+        ]
+        },
+        {
+          "name": "structures",
+          "anchor": "block",
+          "first": "molten iron and copper come from the two lava foundries of stage C; five plastic by hand show whether it works before the plastic belt runs",
+          "rows": [
+          {"name":"foundry","x":-12,"y":4,"direction":"south","recipe":"casting-low-density-structure"},
+          {"name":"pipe","x":-13,"y":-2},
+          {"name":"pipe","x":-12,"y":-2},
+          {"name":"pipe","x":-11,"y":-2},
+          {"name":"pipe","x":-11,"y":-1},
+          {"name":"pipe","x":-11,"y":0},
+          {"name":"pipe","x":-11,"y":1},
+          {"name":"pipe","x":6,"y":-3},
+          {"name":"pipe","x":5,"y":-3},
+          {"name":"pipe","x":5,"y":-2},
+          {"name":"pipe-to-ground","x":5,"y":-1,"direction":"north"},
+          {"name":"pipe-to-ground","x":5,"y":3,"direction":"south"},
+          {"name":"pipe","x":5,"y":4},
+          {"name":"pipe","x":4,"y":4},
+          {"name":"pipe-to-ground","x":3,"y":4,"direction":"east"},
+          {"name":"pipe-to-ground","x":-7,"y":4,"direction":"west"},
+          {"name":"pipe","x":-8,"y":4},
+          {"name":"pipe","x":-8,"y":3},
+          {"name":"pipe","x":-8,"y":2},
+          {"name":"pipe","x":-8,"y":1},
+          {"name":"pipe","x":-9,"y":1},
+          {"name":"pipe-to-ground","x":-10,"y":1,"direction":"east"},
+          {"name":"pipe-to-ground","x":-12,"y":1,"direction":"west"},
+          {"name":"pipe","x":-13,"y":1},
+          {"name":"medium-electric-pole","x":-9,"y":7},
+          {"name":"steel-chest","x":-8,"y":5},
+          {"name":"transport-belt","x":-13,"y":8,"direction":"east"},
+          {"name":"transport-belt","x":-12,"y":8,"direction":"east"},
+          {"name":"inserter","x":-12,"y":7,"direction":"south"},
+          {"name":"inserter","x":-9,"y":5,"direction":"west"}
+        ]
+        },
+        {
+          "name": "rocket-fuel",
+          "anchor": "chem",
+          "when": "for the rocket home; plastic and structures run without it",
+          "first": "a second refinery on the same belt and pipes, so that the plastic does not get less",
+          "rows": [
+          {"name":"oil-refinery","x":7,"y":-5,"direction":"south","recipe":"simple-coal-liquefaction"},
+          {"name":"chemical-plant","x":6,"y":5,"direction":"north","recipe":"solid-fuel-from-light-oil"},
+          {"name":"assembling-machine-2","x":10,"y":5,"direction":"north","recipe":"rocket-fuel"},
+          {"name":"pipe","x":6,"y":-8},
+          {"name":"pipe","x":5,"y":-2},
+          {"name":"pipe","x":6,"y":-2},
+          {"name":"pipe","x":7,"y":-2},
+          {"name":"pipe","x":8,"y":-2},
+          {"name":"pipe","x":9,"y":-2},
+          {"name":"pipe-to-ground","x":4,"y":-2,"direction":"east"},
+          {"name":"pipe-to-ground","x":2,"y":-2,"direction":"west"},
+          {"name":"pipe-to-ground","x":2,"y":3,"direction":"west"},
+          {"name":"pipe-to-ground","x":4,"y":3,"direction":"east"},
+          {"name":"pipe","x":5,"y":3},
+          {"name":"pipe","x":6,"y":3},
+          {"name":"pipe","x":7,"y":3},
+          {"name":"pipe","x":8,"y":3},
+          {"name":"pipe","x":9,"y":3},
+          {"name":"pipe","x":10,"y":3},
+          {"name":"medium-electric-pole","x":9,"y":7},
+          {"name":"steel-chest","x":13,"y":5},
+          {"name":"fast-inserter","x":4,"y":-5,"direction":"west"},
+          {"name":"fast-inserter","x":8,"y":5,"direction":"west"},
+          {"name":"inserter","x":12,"y":5,"direction":"west"}
+        ]
+        },
+        {
+          "name": "silo-feed",
+          "anchor": "silo",
+          "when": "a rocket silo stands (stage E)",
+          "first": "by hand, one kind in each chest: low density structures into the one at 6,-2, rocket fuel into the one at 6,0, processing units into the one at 6,2",
+          "rows": [
+          {"name":"medium-electric-pole","x":5,"y":1},
+          {"name":"steel-chest","x":6,"y":-2},
+          {"name":"steel-chest","x":6,"y":0},
+          {"name":"steel-chest","x":6,"y":2},
+          {"name":"inserter","x":5,"y":-2,"direction":"east"},
+          {"name":"inserter","x":5,"y":0,"direction":"east"},
+          {"name":"inserter","x":5,"y":2,"direction":"east"}
+        ]
+        }
+      ],
+      "runs": [
+        {
+          "what": "transport-belt",
+          "from": "coal 13,2",
+          "to": "chem 1,-16",
+          "why": "coal"
+        },
+        {
+          "what": "transport-belt",
+          "from": "block 1,-12",
+          "to": "chem 5,-16",
+          "why": "calcite"
+        },
+        {
+          "what": "pipe, straight parts as pipe-to-ground",
+          "from": "geyser2 1,-2",
+          "to": "chem -6,-8",
+          "why": "sulfuric acid; a second geyser joins this pipe"
+        },
+        {
+          "what": "transport-belt",
+          "from": "chem -3,12",
+          "to": "block -14,8",
+          "why": "plastic"
+        },
+        {
+          "what": "big-electric-pole",
+          "from": "nearest big pole of the network",
+          "to": "coal 2,1, geyser2 2,-1 and chem -3.5,-11.5"
+        }
+      ],
+      "before": "stage C runs by itself: its lava foundries give the molten metal, its calcite mine the calcite",
+      "makes": "measured a minute over 20 minutes: 37 plastic, 11 structures, 3 rocket fuel, 34 plastic when the coal belt has run down to the 240 of its drills; without rocket-fuel 30 plastic. About 3.8 MW, of which its four engines give 3.6; without rocket-fuel 2.5"
+    },
+    {
+      "id": "E",
+      "name": "way home",
+      "groups": [
+        {
+          "name": "concrete",
+          "anchor": "geyser",
+          "first": "stone into the chest at 17,0, iron ore into the chest at 20,-7",
+          "rows": [
+          {"name":"pipe","x":9,"y":-7},
+          {"name":"pipe","x":10,"y":-7},
+          {"name":"chemical-plant","x":12,"y":-6,"direction":"west","recipe":"steam-condensation"},
+          {"name":"pipe","x":14,"y":-7},
+          {"name":"pipe","x":15,"y":-7},
+          {"name":"assembling-machine-2","x":17,"y":-7,"direction":"west","recipe":"concrete"},
+          {"name":"electric-furnace","x":17,"y":-3},
+          {"name":"steel-chest","x":17,"y":0},
+          {"name":"steel-chest","x":17,"y":-10},
+          {"name":"steel-chest","x":20,"y":-7},
+          {"name":"medium-electric-pole","x":9,"y":-5},
+          {"name":"medium-electric-pole","x":15,"y":-5},
+          {"name":"medium-electric-pole","x":19,"y":-1},
+          {"name":"medium-electric-pole","x":19,"y":-9},
+          {"name":"inserter","x":17,"y":-5,"direction":"south"},
+          {"name":"inserter","x":17,"y":-1,"direction":"south"},
+          {"name":"inserter","x":17,"y":-9,"direction":"south"},
+          {"name":"inserter","x":19,"y":-7,"direction":"east"}
+        ]
+        },
+        {
+          "name": "silo",
+          "anchor": "silo",
+          "rows": [
+          {"name":"rocket-silo","x":0,"y":0}
+        ]
+        }
+      ],
+      "makes": "a rocket from 41 of each part with 4 productivity-module-2 in the silo; 1000 packs a rocket"
+    },
+    {
+      "id": "F",
       "name": "metallurgic science",
       "groups": [
         {
@@ -395,31 +744,6 @@
           {"name":"transport-belt","x":12,"y":3,"direction":"east"},
           {"name":"transport-belt","x":13,"y":3,"direction":"east"},
           {"name":"transport-belt","x":14,"y":3,"direction":"east"}
-        ]
-        },
-        {
-          "name": "coal-mine",
-          "anchor": "coal",
-          "rows": [
-          {"name":"electric-mining-drill","x":0,"y":0,"direction":"south"},
-          {"name":"electric-mining-drill","x":4,"y":0,"direction":"south"},
-          {"name":"electric-mining-drill","x":0,"y":4,"direction":"north"},
-          {"name":"electric-mining-drill","x":4,"y":4,"direction":"north"},
-          {"name":"medium-electric-pole","x":2,"y":1},
-          {"name":"transport-belt","x":0,"y":2,"direction":"east"},
-          {"name":"transport-belt","x":1,"y":2,"direction":"east"},
-          {"name":"transport-belt","x":2,"y":2,"direction":"east"},
-          {"name":"transport-belt","x":3,"y":2,"direction":"east"},
-          {"name":"transport-belt","x":4,"y":2,"direction":"east"},
-          {"name":"transport-belt","x":5,"y":2,"direction":"east"}
-        ]
-        },
-        {
-          "name": "acid",
-          "anchor": "geyser2",
-          "rows": [
-          {"name":"pumpjack","x":0,"y":0,"direction":"north"},
-          {"name":"pipe","x":1,"y":-2}
         ]
         },
         {
@@ -490,7 +814,7 @@
         },
         {
           "what": "transport-belt",
-          "from": "coal 6,2",
+          "from": "a second coal mine, or a branch of the belt of stage D",
           "to": "block 23,-16",
           "tiles": [139,215,241,201],
           "why": "coal"
@@ -505,51 +829,12 @@
         {
           "what": "big-electric-pole",
           "from": "nearest pole",
-          "to": "tungsten 3,2 and coal 2,1",
+          "to": "tungsten 3,2",
           "pieces": [12,14,14,11]
         }
       ],
       "makes": "22 packs a minute; with engines and efficiency modules at the limit of 6.3 MW (one seed, fed by script)",
       "before": "kill the demolisher of every area that the ore, the mine, the ore belt or a pole touches: 100 gun turrets side by side (10 x 10) inside its area near the edge, 8 piercing magazines in each"
-    },
-    {
-      "id": "E",
-      "name": "way home",
-      "groups": [
-        {
-          "name": "concrete",
-          "anchor": "geyser",
-          "first": "stone into the chest at 17,0, iron ore into the chest at 20,-7",
-          "rows": [
-          {"name":"pipe","x":9,"y":-7},
-          {"name":"pipe","x":10,"y":-7},
-          {"name":"chemical-plant","x":12,"y":-6,"direction":"west","recipe":"steam-condensation"},
-          {"name":"pipe","x":14,"y":-7},
-          {"name":"pipe","x":15,"y":-7},
-          {"name":"assembling-machine-2","x":17,"y":-7,"direction":"west","recipe":"concrete"},
-          {"name":"electric-furnace","x":17,"y":-3},
-          {"name":"steel-chest","x":17,"y":0},
-          {"name":"steel-chest","x":17,"y":-10},
-          {"name":"steel-chest","x":20,"y":-7},
-          {"name":"medium-electric-pole","x":9,"y":-5},
-          {"name":"medium-electric-pole","x":15,"y":-5},
-          {"name":"medium-electric-pole","x":19,"y":-1},
-          {"name":"medium-electric-pole","x":19,"y":-9},
-          {"name":"inserter","x":17,"y":-5,"direction":"south"},
-          {"name":"inserter","x":17,"y":-1,"direction":"south"},
-          {"name":"inserter","x":17,"y":-9,"direction":"south"},
-          {"name":"inserter","x":19,"y":-7,"direction":"east"}
-        ]
-        },
-        {
-          "name": "silo",
-          "anchor": "near a pole of the block",
-          "rows": [
-          {"name":"rocket-silo","x":0,"y":0}
-        ]
-        }
-      ],
-      "makes": "a rocket from 41 of each part with 4 productivity-module-2 in the silo; 1000 packs a rocket"
     }
   ],
   "cargo": {

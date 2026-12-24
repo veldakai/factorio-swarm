@@ -6,12 +6,13 @@
 // with a connection into it, is never joined. The path is planned anew from the last own tile, or the call stops and names the tile.
 // Without a remembered path (a reload, another agent) the standing line is followed from the start tile by its pipe connections.
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
-import { DIR_NUM, NOT_CHARTED, opposite, protos, tileOf } from '../build.ts';
+import { centre, DIR_NUM, NOT_CHARTED, protos, tileOf } from '../build.ts';
 import { CHARTED, query, type Pos } from '../senses.ts';
-import { billOf, boxAround, buildParts, cellAt, copyGround, lacking, lookGround, leftOut, parts, routeBelt, said, showBox, MARGINS, PIPE, PIPE_UNDER, UNKNOWN, type Built, type Ground, type Route, type RouteHands } from './belt-route.ts';
+import { billOf, boxAround, buildParts, cellAt, copyGround, intoArea, lacking, lookGround, leftOut, opensPair, parts, routeBelt, said, showBox, MARGINS, PIPE, PIPE_UNDER, UNKNOWN, type Built, type Ground, type Route, type RouteHands } from './belt-route.ts';
+import { crossesSaid, reservedGround, tellCrossing, TOLD } from './reserved.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
 
-export const ROUTE_PIPE = { name: 'route_pipe', version: 2 } as const;
+export const ROUTE_PIPE = { name: 'route_pipe', version: 3 } as const;
 export const PIPE_MAX_SECONDS = 240;
 /** Longest run asked for, as tiles straight across and down. */
 export const PIPE_MAX_RUN = 600;
@@ -106,6 +107,8 @@ for _, e in ipairs(P.surface.find_entities_filtered{area = {{A.x, A.y}, {A.x + A
     local b = e.bounding_box
     local p = {name = e.name, type = e.type, d = e.direction, x0 = math.floor(b.left_top.x + 0.1), y0 = math.floor(b.left_top.y + 0.1),
       x1 = math.ceil(b.right_bottom.x - 0.1) - 1, y1 = math.ceil(b.right_bottom.y - 0.1) - 1, conns = {}}
+    -- whose it is, as its tooltip says (last user)
+    if e.type == 'pipe-to-ground' and e.last_user and e.last_user.name == A.player then p.mine = true end
     for i = 1, e.fluids_count do
       local f = e.get_fluid(i)
       if f and not p.fluid then p.fluid = f.name end
@@ -119,7 +122,7 @@ for _, e in ipairs(P.surface.find_entities_filtered{area = {{A.x, A.y}, {A.x + A
   end
 end
 return helpers.table_to_json(out)`;
-export type Piece = { name: string; type: string; d: number; x0: number; y0: number; x1: number; y1: number; fluid?: string; conns: { at: Pos; under?: boolean; to?: Pos; /** Of this very connection's fluid box. */ fluid?: string }[] };
+export type Piece = { name: string; type: string; d: number; x0: number; y0: number; x1: number; y1: number; fluid?: string; /** A pipe-to-ground this player placed. */ mine?: boolean; conns: { at: Pos; under?: boolean; to?: Pos; /** Of this very connection's fluid box. */ fluid?: string }[] };
 type Pieces = Map<string, Piece>;
 const k = (t: Pos) => `${t.x},${t.y}`;
 const covers = (p: Piece, t: Pos) => t.x >= p.x0 && t.x <= p.x1 && t.y >= p.y0 && t.y <= p.y1;
@@ -128,6 +131,14 @@ const home = (p: Piece): Pos => ({ x: p.x0, y: p.y0 });
 const isPipe = (p: Piece) => p.type === 'pipe' || p.type === 'pipe-to-ground';
 const gap = (a: Pos, b: Pos) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 const listOf = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []);
+
+/** Takes a piece up. The look before it leaves the map open, and on the map nothing can be mined. */
+async function takeUp(h: RouteHands, name: string, position: Pos): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const m = await h.closeMap();
+  if (!m.ok) return { ok: false, reason: m.reason };
+  const r = await h.mine({ name, position });
+  return r.ok ? { ok: true } : { ok: false, reason: r.reason };
+}
 
 /** Narrowest land asked of the map, in tiles across. */
 const MIN_LOOK = 96;
@@ -225,10 +236,10 @@ async function followLine(h: RouteHands, w: Pieces, start: Pos, fluid: string | 
 const ENDS_TRIED = 6;
 
 /** Where the line can go on, nearest the goal first: the open piece, and the first tile of what is added. */
-function openEnds(w: Pieces, line: Map<string, Piece>, goal: Pos): { ends: { tail: Pos; start: Pos }[]; reason: string } {
+function openEnds(w: Pieces, line: Map<string, Piece>, goal: Pos): { ends: { tail: Pos; start: Pos }[]; reason: string; /** A pipe-to-ground without its pair. */ lone?: Piece } {
   const open = [...line.values()].filter((p) => p.conns.some((c) => !c.to)).sort((a, b) => gap(home(a), goal) - gap(home(b), goal));
   const ends: { tail: Pos; start: Pos }[] = [];
-  let reason = '';
+  let reason = '', lone: Piece | undefined;
   for (const p of open) {
     const tail = home(p);
     if (p.type === 'pipe') {
@@ -237,29 +248,42 @@ function openEnds(w: Pieces, line: Map<string, Piece>, goal: Pos): { ends: { tai
     } else {
       const mouth = p.conns.find((c) => !c.under && !c.to);
       if (mouth && p.conns.some((c) => c.under && c.to)) ends.push({ tail, start: mouth.at });
-      else reason ||= `the line ends in a pipe-to-ground without its pair at ${tail.x},${tail.y}: pick it up, then call again`;
+      else if (!p.conns.some((c) => c.under && c.to)) lone ??= p;
+      if (lone === p) reason ||= `the line ends in a pipe-to-ground without its pair at ${tail.x},${tail.y}: pick it up, then call again`;
     }
     if (ends.length >= ENDS_TRIED) break;
   }
-  return { ends, reason: reason || 'the standing line has no open end to go on from' };
+  return { ends, reason: reason || 'the standing line has no open end to go on from', ...(lone ? { lone } : {}) };
 }
 
 // ---------- the way ----------
 
-/** Plans from a tile to the other end over land looked at now. own: the standing piece the new way goes on from. */
-async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, own?: Pos): Promise<{ ok: true; route: Route } | { ok: false; reason: string }> {
+/** Plans from a tile to the other end over land looked at now. own: the standing piece the new way goes on from. crosses: the groups of a
+ *  ready base that still need ground it lies on, when no way keeps off it. */
+async function plan(h: RouteHands, A: Pos, B: Pos, reach: number, own?: Pos): Promise<{ ok: true; route: Route; crosses: string[] } | { ok: false; reason: string }> {
   let why = '';
-  for (const grow of MARGINS) {
-    const g = await lookGround(h, boxAround([A, B], grow), undefined, { ends: [A, B], reach, ...(own ? { own: [own] } : {}) });
-    if (!g.ok) return g;
-    if (own && k(own) === k(A)) g.ground.cells[(A.y - g.ground.y) * g.ground.w + A.x - g.ground.x] = 0;
-    const o = { pipe: true, underground: reach ? reach - 1 : 0 };
-    const r = routeBelt(A, B, g.ground, o);
-    if (r.ok) return { ok: true, route: r };
-    why = uncharted(g.ground, A, B, o) ?? r.reason.replace('a belt', 'a pipe').replace(': allow undergrounds', '');
-    if (r.at && !why.includes(NOT_CHARTED)) break; // an end that is taken stays taken
+  const kept = await reservedGround(h, [A, B], { reach }), looked: Ground[] = [];
+  for (const keep of kept ? [kept, undefined] : [undefined]) {
+    for (const [n, grow] of MARGINS.entries()) {
+      if (!looked[n]) {
+        const g = await lookGround(h, boxAround([A, B], grow), undefined, { ends: [A, B], reach, ...(own ? { own: [own] } : {}) });
+        if (!g.ok) return g;
+        if (own && k(own) === k(A)) g.ground.cells[(A.y - g.ground.y) * g.ground.w + A.x - g.ground.x] = 0;
+        looked[n] = g.ground;
+      }
+      const ground = keep ? keep.on(looked[n]!) : looked[n]!, o = { pipe: true, underground: reach ? reach - 1 : 0 };
+      const r = routeBelt(A, B, ground, o);
+      if (r.ok) return { ok: true, route: r, crosses: kept?.under(r.entities) ?? [] };
+      why = uncharted(ground, A, B, o) ?? r.reason.replace('a belt', 'a pipe').replace(': allow undergrounds', '');
+      if (r.at && !why.includes(NOT_CHARTED)) return { ok: false, reason: why }; // an end that is taken stays taken
+    }
   }
   return { ok: false, reason: why };
+}
+
+/** The pipe-to-ground pieces of a path that stand without the other end of their pair, by index. */
+export function loneEnds(l: PlanEntry[], up: (e: PlanEntry) => boolean): number[] {
+  return l.flatMap((_, i) => (opensPair(l, i) && up(l[i]) !== up(l[i + 1]) ? [up(l[i]) ? i : i + 1] : []));
 }
 
 /** When a way would be there were the unknown land free: where it first enters that land. */
@@ -293,12 +317,17 @@ type Kept = Route & { built?: number; fluid?: string; began?: Pos };
 type PipeSummary = {
   /** The piece of the standing line the way goes on from, when no remembered path gave it: not always the tile asked for. */ began_at?: Pos;
   tiles?: number; turns?: number; pairs?: number; needs?: Record<string, number>; missing?: Record<string, number>;
+  /** It lies on ground that a group of a ready base still needs. */ crosses?: string;
+  /** Ends of pairs that could not be finished, taken up again. */ taken_up?: Pos[];
   /** Iron plates for everything needed, and for what the bag lacks. */ iron_plates?: { all: number; missing: number };
   from_end?: PipeEnd; to_end?: PipeEnd;
   /** Tiles still to get a piece (those passed underground are free), and the longest unbroken stretch of pieces. */ surface_tiles?: number; longest_wall?: number;
   placed: Record<string, number>; already: number; cleared: Record<string, number>; failed: Problem[]; seconds: number;
 };
 export type PipeResult = ({ ok: true; interrupted?: StopReason; next?: string } & PipeSummary) | ({ ok: false; reason: string; next?: string } & PipeSummary);
+
+/** Lone ends of its own line one call takes up before it plans on. */
+const LONE_TRIED = 3;
 
 export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult> {
   const now = o.now ?? Date.now, t0 = now(), deadline = t0 + (o.maxSeconds ?? PIPE_MAX_SECONDS) * 1000;
@@ -307,9 +336,10 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
   let ends: { from_end: PipeEnd; to_end: PipeEnd } | undefined;
   /** How many entries of the route stand, counted from the start. */
   let done = 0;
-  let began: Pos | undefined;
+  let began: Pos | undefined, crosses: string | undefined;
+  const takenUp: Pos[] = [];
   const summary = (): PipeSummary => ({
-    ...(began ? { began_at: began } : {}),
+    ...(began ? { began_at: began } : {}), ...(crosses ? { crosses } : {}), ...(takenUp.length ? { taken_up: takenUp } : {}),
     ...(route ? { tiles: route.length, turns: route.turns, pairs: route.undergrounds, needs: route.bill, surface_tiles: surface, longest_wall: longestWall(route.entities) } : {}),
     ...(Object.keys(missing).length ? { missing } : {}), ...(iron ? { iron_plates: iron } : {}), ...ends,
     placed: b.placed, already: b.already, cleared: b.cleared, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10,
@@ -370,7 +400,7 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
       if (!line.size) {
         const p = await plan(h, A, B, reach);
         if (!p.ok) return p.reason;
-        route = p.route; built = 0;
+        route = p.route; built = 0; crosses = p.crosses.length ? crossesSaid(p.crosses) : undefined;
         return undefined;
       }
       // go on from the standing line: a remembered path keeps its standing start, else the line's open end
@@ -378,8 +408,21 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
       for (const e of kept ?? []) { if (!line.has(k(tileOf(e)))) break; stood.push(e); }
       const goal = pieceAt(world, B);
       if (goal && line.has(k(home(goal)))) { route = { ok: true, entities: [{ name: goal.name, x: B.x + 0.5, y: B.y + 0.5 }], length: 1, turns: 0, undergrounds: 0, bill: {}, cost: 0 }; return undefined; }
-      const from = stood.length ? new Map([[k(tileOf(stood.at(-1)!)), line.get(k(tileOf(stood.at(-1)!)))!]]) : line;
-      const open = openEnds(world, from, B);
+      const ends = () => openEnds(world, stood.length ? new Map([[k(tileOf(stood.at(-1)!)), line.get(k(tileOf(stood.at(-1)!)))!]]) : line, B);
+      let open = ends();
+      // An end of a pair without the other one is no way on: an own one is taken up, and the way goes on from the piece before it. One that
+      // a teammate placed stays: it may be half of a pair still being laid.
+      for (let n = 0; open.lone?.mine && (!open.ends.length || gap(home(open.lone), B) < gap(open.ends[0]!.tail, B)) && !o.dryRun && n < LONE_TRIED; n++) {
+        const t = home(open.lone), r = await takeUp(h, open.lone.name, centre(t));
+        if (!r.ok) return `${open.reason} (it could not be picked up: ${r.reason})`;
+        takenUp.push(t);
+        line.delete(k(t)); world.delete(k(t));
+        if (stood.length) stood.pop();
+        await lookPipes(h, boxAround([t], 16), world);
+        for (const key of [...line.keys()]) { const p = world.get(key); if (p) line.set(key, p); else line.delete(key); }
+        if (!line.size) { built = 0; return survey(undefined); }
+        open = ends();
+      }
       let end = open.ends[0], p: Awaited<ReturnType<typeof plan>> = { ok: false, reason: open.reason };
       let first = '';
       for (const next of open.ends) {
@@ -389,10 +432,12 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
         first ||= p.reason;
       }
       if (!p.ok) {
-        const why = open.ends.length > 1 ? `${first} (tried ${open.ends.length} open ends of the line)` : first || p.reason;
+        const theirs = open.ends.length && open.lone && !open.lone.mine ? `; ${open.reason}` : '';
+        const why = (open.ends.length > 1 ? `${first} (tried ${open.ends.length} open ends of the line)` : first || p.reason) + theirs;
         const hit = kept ? trouble(world, kept, line, 0, kept.length) : undefined;
         return hit ? `${named(hit)} is across the way and there is none round it: ${why}` : why;
       }
+      crosses = p.crosses.length ? crossesSaid(p.crosses) : undefined;
       if (!stood.length) began = end.tail;
       // without a kept start, the piece the new way goes on from is its first entry
       route = joinRoute(stood, p.route, end.tail);
@@ -412,8 +457,13 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
     const [pipe, under] = await query(h.bridge, IRON, {}) as [number, number];
     const plates = (l: Record<string, number>) => Math.ceil((l[PIPE] ?? 0) * pipe + (l[PIPE_UNDER] ?? 0) * under);
     iron = { all: plates(todo), missing: plates(missing) };
-    if (o.dryRun) return { ok: true, ...summary() };
+    const barred = await intoArea(h, rest);
+    if (barred) return fail(barred);
+    if (o.dryRun) { await tellCrossing(h, key, crosses, now()); return { ok: true, ...summary() }; }
     if (Object.keys(missing).length) return fail(`not started: the bag is short of ${said(missing)}`);
+    const told = await tellCrossing(h, key, crosses, now());
+    if (told) return fail(told);
+    h.looks.memory.forget(TOLD, key);
     await remember();
     let replans = 0;
     for (let i = 0; i < route!.entities.length;) {
@@ -433,6 +483,8 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
         const more = billOf(route!.entities.filter((e) => !line.has(k(tileOf(e)))));
         const short = await lacking(h, more);
         if (Object.keys(short).length) { missing = short; return fail(`a new way round ${named(hit)} needs more: the bag is short of ${said(short)}`); }
+        const across = await intoArea(h, route!.entities.filter((e) => !line.has(k(tileOf(e))))) ?? await tellCrossing(h, key, crosses, now());
+        if (across) return fail(across);
         await remember();
         i = 0;
         continue;
@@ -455,6 +507,16 @@ export async function layPipe(h: RouteHands, o: PipeOptions): Promise<PipeResult
       i += part.length;
     }
     if (b.stop?.interrupted) return stopped(b.stop.interrupted);
+    // A pair is built whole or not at all: an end whose other end could not be built is taken up again.
+    if (b.stop || b.failed.length) {
+      await lookAlong(route!.entities);
+      for (const i of loneEnds(route!.entities, (e) => !!stands(world, e))) {
+        if (!stands(world, route!.entities[i]!)?.mine) continue; // a teammate's
+        const e = route!.entities[i]!, r = await takeUp(h, e.name, { x: e.x, y: e.y });
+        if (r.ok) { takenUp.push(tileOf(e)); line.delete(k(tileOf(e))); done = Math.min(done, i); built = Math.min(built, i); }
+      }
+      await remember().catch(() => {});
+    }
     // What counts is what stands: the whole path is looked at again.
     await lookAlong(route!.entities);
     const gone = route!.entities.filter((e) => !stands(world, e));

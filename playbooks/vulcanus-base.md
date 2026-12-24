@@ -1,7 +1,7 @@
 ---
 name: vulcanus-base
-version: 5
-description: Load when you stand on Vulcanus, or pack for it: the order of the first base there with base_layout, what is done by hand, where not to build (demolishers, lava), and where the cargo lists are.
+version: 8
+description: Load when you stand on Vulcanus, or pack for it: the order of the first base there with base_layout, what is done by hand, plastic, structures and rocket fuel from Vulcanus coal, where not to build (demolishers, lava), and where the cargo lists are.
 applies: starter-base-60, builder
 ---
 # The first base on Vulcanus (2.1.28)
@@ -9,7 +9,7 @@ applies: starter-base-60, builder
 
 ## One group
 1. `find` true near where you want it: up to three places, outside the claims of others, with the reason. Take one where all groups of that anchor fit; a note says where to search on.
-2. `board_claim_area` round the place before you build, so that no teammate builds there: tiles from the anchor, x -12 to 12, y -23 to 9 at the geyser (stages A and B), x -17 to 26, y -20 to 10 at the block, x -2 to 8, y -2 to 7 at a mine. A claim ends after 5 minutes without work in it: claim again when you come back from gathering.
+2. `board_claim_area` round the place before you build, so that no teammate builds there: tiles from the anchor, x -12 to 12, y -23 to 9 at the geyser (stages A and B), x -17 to 26, y -20 to 10 at the block, x -2 to 8, y -2 to 7 at a mine, x -6 to 16, y -19 to 12 at the chemistry. A claim ends after 5 minutes without work in it: claim again when you come back from gathering.
 3. The same group at that place, `dry_run` true: what is in the way, what is missing.
 4. `dry_run` false: it builds what the bag has parts for. Do what `next` says, then the same call again; x 0, y 0 is the place it has, also after a restart in the middle of a call.
 5. Do the hand work that `next` names. Join its `lines` with `route_belt` and `route_pipe`.
@@ -17,8 +17,7 @@ applies: starter-base-60, builder
 ## Hand work: rocks, ash trees, calcite
 - `gather` collects them in bulk: resource "calcite", "rock" (volcanic rocks: tungsten ore, iron and copper ore, stone) or "ash-tree" (2 carbon each). Call it again until the bag has the carbon and ore of the table below.
 - It finds rocks and ash trees on the screen and on the charted map. When it finds none: walk on 100 tiles over free land, which charts more, then `gather` again there.
-- Never `mine` an ashland-lichen-tree-flaming: it leaves a fire that spreads and kills. `gather` leaves them out. When something burns near you, walk away from it first.
-- Gather before you build, `gather` keeps out of the demolisher areas by itself (10 tiles off); rocks inside the place of a group are mined by `base_layout` itself.
+- Never `mine` an ashland-lichen-tree-flaming: it leaves a fire that spreads and kills. `gather` leaves them out. When something burns near you, walk away from it first. Gather before you build, `gather` keeps out of the demolisher areas by itself (10 tiles off); rocks inside the place of a group are mined by `base_layout` itself.
 
 ## What unlocks what
 No packs are needed; each act opens the next. Big or huge rock mined: carbon, tungsten carbide. Calcite mined: steam from acid, so **mine one calcite before `power`**. One tungsten carbide made: the foundry and all lava and casting recipes. One foundry: the big mining drill. One big drill, made in a foundry: tungsten plates. One tungsten plate: metallurgic science.
@@ -31,13 +30,25 @@ No packs are needed; each act opens the next. Big or huge rock mined: carbon, tu
 | B foundries | `workshop`, `concrete-by-hand`, `foundry-shop`, same geyser | ore, carbon and one lubricant barrel in; after the first carbide call `workshop` again: it sets the recipe foundry. Bricks and iron ore make concrete, then refined concrete. The first foundry goes into the shop and makes the others |
 | C first packs | `first-packs` at the block | 5 calcite into each lava foundry, take their stone out; one big drill, then plates, then packs |
 | C metal | `calcite-mine` on calcite; `iron`, then `copper`; trip 2 | 20 calcite until its belt runs; three efficiency modules in each foundry |
-| D science | as listed | needs tungsten ore from demolisher land |
+| D plastic, structures | see below, `silo-feed` last | 150 circuits from the ship or Nauvis; the rest from the block |
 | E way home | as listed | a rocket silo, trip 3 |
+| F science | as listed | needs tungsten ore from demolisher land |
 
-- A machine takes only part of a big load (86 of 200 ore): load in parts.
 - Take up the assembler that made the first foundry before the second barrel goes in: it swallows the lubricant of the shop.
 - Three lines keep C alive: calcite in, lava in, **stone out into the lava**. When the stone stands still, both lava foundries stop.
-- A machine with full output is no lack: take plates and stone out and craft what is missing. Until the block's belts run, a fast-inserter and a chest at the output of each foundry do it.
+- A machine takes only part of a big load (86 of 200 ore): load in parts. One with full output is no lack: take plates and stone out and craft what is missing. Until the block's belts run, a fast-inserter and a chest at the output of each foundry do it.
+
+## Stage D: 30 plastic and 9 structures a minute, when stage C runs by itself
+Parts come out of the block's chests; circuits, carbide and refined concrete are scarce. Go on only when the last column is true. An answer that is not finished or names parts not built: the same call again. For the place of step 2 call `find` true for `chem-power` with x, y on the west side of the block, near it; its three groups stand before any line. Lay each belt with `undergrounds` true, `join` true (it ends on a standing belt) and the `end_direction` named here as "end". The route tools keep off the ground of groups at places you have used; when there is no other way, the first answer names the group and nothing is built: the same call again lays it there.
+| | Group | Take along | Look at, before you go on |
+| --- | --- | --- | --- |
+| 1 | `calcite-more` at the mine of stage C; `calcite-tap`, `structures` at the block | 4 electric drills, 1 foundry, 17 pipes, 6 pipe-to-ground, 2 inserters, 1 fast, 11 belts, 3 poles, 1 steel chest | molten iron and copper in the foundry; 5 plastic by hand make one structure |
+| 2 | `chem-power`, `plastic`, for rockets `rocket-fuel`: one place, towards the coal; big poles from the network to its own at -3.5,-11.5 | 2 refineries, 6 chemical plants, 4 steam engines, 1 assembler, 49 pipes, 12 pipe-to-ground, 30 belts, 4 inserters, 3 fast, 7 poles, 1 steel chest; a big pole for every 25 tiles, with `build_plan` | all parts of all three stand, the plants have power |
+| 3 | belts: calcite block 1,-12 to chemistry 5,-16, end west; plastic chemistry -3,12 to block -14,8, end east | 150 belts, 4 underground | calcite on the east side of the chemistry's belt |
+| 4 | `coal-mine`, big poles; belt 13,2 to chemistry 1,-16, end east | 8 electric drills, 2 poles, 200 belts, 10 underground | `route_belt` warns that this belt carries calcite: here that is meant, the same call again. Coal lies on the west side: never swap the two |
+| 5 | `acid` at a geyser, big poles; pipe 1,-2 to chemistry -6,-8. One of 335 % is enough, 279 % gave 26 plastic; for more a second one (x, y of another place), its pipe to beside a straight pipe or corner of the first | 1 pumpjack, 1 pole, 20 pipes, 40 pipe-to-ground | acid in the first plant, then steam, then both refineries work |
+| 6 | `silo-feed` at the silo of stage E | 3 steel chests, 3 inserters, 1 pole | one kind in each chest; carry structures (chest at the foundry) and rocket fuel (chest east of its assembler) there |
+- Power lost: stop building and mend it first (`fix_power`). Acid or another fluid in a wrong pipe: `mine` that pipe and everything it filled, then build them again; it does not leave by itself.
 
 ## The land
 - Nothing goes under lava: an underground belt or pipe across it stays unconnected, without a message. The route tools go round.

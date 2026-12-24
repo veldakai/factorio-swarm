@@ -51,9 +51,12 @@ export const anchorAt = (p: Pos): Pos => ({ x: Math.floor(p.x) + 0.5, y: Math.fl
 export const entryOf = (r: Row, at: Pos): PlanEntry => ({
   name: r.name, x: at.x + r.x, y: at.y + r.y, ...(r.direction ? { direction: r.direction } : {}), ...(r.recipe ? { recipe: r.recipe } : {}), ...(r.type ? { underground: r.type } : {}),
 });
+/** Where the anchors of a base are is remembered under this kind and key. The key has the planet: nothing is placed or remembered on another surface. */
+export const KIND = 'base';
+export const keyOf = (base: Pick<Base, 'planet' | 'name'>, anchor: string): string => `${base.planet}|${base.name}|${anchor}`;
 export const place = (p: Pos): string => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
 /** The words of a group with every place "at x,y" (or "at x,y and x,y") as world coordinates. */
-export const inWorld = (text: string, at: Pos): string => text.replace(/\bat (-?\d+(?:\.\d+)?), ?(-?\d+(?:\.\d+)?)/g, (_, x, y) => `at ${place({ x: at.x + Number(x), y: at.y + Number(y) })}`);
+export const inWorld = (text: string, at: Pos): string => text.replace(/\b(at|At|and) (-?\d+(?:\.\d+)?), ?(-?\d+(?:\.\d+)?)/g, (_, w, x, y) => `${w} ${place({ x: at.x + Number(x), y: at.y + Number(y) })}`);
 
 // ---------- the land ----------
 

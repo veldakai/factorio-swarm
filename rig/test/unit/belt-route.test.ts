@@ -5,6 +5,9 @@ import { BELTS, ORE, cellAt, groundOf, layRoute, mark, NATURAL, parts, routeBelt
 import { Cancelled, STOP_WORDS, type StopReason } from '../../src/cancel.ts';
 import { dirBetween, opposite, vec, type Dir } from '../../src/build.ts';
 import { Memory } from '../../src/memory.ts';
+import { notePlace } from '../../src/place.ts';
+import { keyOf, readBase, type Base } from '../../src/routines/base-plan.ts';
+import { protosOf } from './base-protos.ts';
 import type { PlanEntry } from '../../src/routines/build-plan.ts';
 
 const P = (x: number, y: number) => ({ x, y });
@@ -265,6 +268,38 @@ test('layRoute: a run that was begun is remembered through a restart, and gone o
   assert.deepEqual(looked, [], 'no new way is looked for');
 });
 
+/** hands() on Vulcanus with a full bag, the chemistry of the ready base remembered round 0,0. */
+function chemistry(rows?: (a: any) => string[], memory = new Memory()) {
+  const t = hands({ bag: { 'transport-belt': 200, 'underground-belt': 20 }, rows }), h = t.h as any, raw = h.bridge.raw, self = h.self;
+  h.self = async () => ({ ...(await self()), surface: 'vulcanus' });
+  h.bridge.raw = async (r: any) => (r.code.includes('fluidbox_prototypes') ? { ok: true, result: JSON.stringify(protosOf(JSON.parse(r.code.match(/\[==\[(.*)\]==\]/s)![1]).names)) } : raw(r));
+  h.looks.memory = memory;
+  memory.remember('base', keyOf(readBase('vulcanus-first') as Base, 'chem'), P(0.5, 0.5), { tick: 1, wall: 1 });
+  return { ...t, begun: () => !!memory.recall('route', '-20,0>30,0>>under', { tick: 0, wall: 0 }) };
+}
+const ACROSS = { from: P(-20, 0), to: P(30, 0), underground: true };
+/** Only the row y 0 is free land: it leads across the chemistry. */
+const corridor = (a: any) => Array.from({ length: a.h }, (_, y) => (a.y + y === 0 ? '0' : '1').repeat(a.w));
+
+test('layRoute keeps off the ground of the groups of a remembered place', async () => {
+  const r = await layRoute(chemistry().h, { ...ACROSS, dryRun: true });
+  assert.ok(r.ok && !r.crosses && r.turns! > 0 && r.tiles! > 51, JSON.stringify(r));
+});
+
+test('layRoute with no way round that ground: the first call names the groups and builds nothing, the same call again builds, also after a restart', async () => {
+  const one = chemistry(corridor), r = await layRoute(one.h, ACROSS);
+  assert.ok(!r.ok && /^nothing built yet: no way keeps off the ground of .*plastic.*same call again/.test(r.reason), JSON.stringify(r));
+  assert.ok(/plastic/.test(r.crosses!) && !one.begun() && one.st.placed.length === 0);
+  const memory = new Memory();
+  memory.restore(JSON.parse(JSON.stringify((one.h.looks.memory as Memory).snapshot())));
+  const two = chemistry(corridor, memory), again = await layRoute(two.h, ACROSS);
+  assert.ok(two.begun() && !/nothing built yet/.test((again as { reason?: string }).reason ?? ''), JSON.stringify(again));
+  const dry = chemistry(corridor), look = await layRoute(dry.h, { ...ACROSS, dryRun: true }); // a dry run has told it too
+  assert.ok(look.ok && /plastic/.test(look.crosses!));
+  await layRoute(dry.h, ACROSS);
+  assert.ok(dry.begun());
+});
+
 test('layRoute: a sense that throws ends as a reason with the keys released', async () => {
   const { h, st } = hands({ over: { closeGui: async () => { throw new Error('senses: character is nil'); } } });
   const r = await layRoute(h, { from: P(0, 0), to: P(9, 0), underground: false });
@@ -351,6 +386,18 @@ for (const why of ['chat', 'timeout', 'died'] as StopReason[]) for (const during
     assert.deepEqual([rest.already, rest.placed, w.stands.size], [3, { 'transport-belt': 5 }, 8]);
   });
 }
+
+test('layRoute: a remembered run that leads into the area of a demolisher known since is not gone on with', async () => {
+  const w = building(), ctl = new AbortController(), h = w.h as any, place = h.place, raw = h.bridge.raw;
+  h.place = async (...a: any[]) => { const r = await place(...a); if (w.stands.size === 3) ctl.abort(new Cancelled('chat')); return r; };
+  await layRoute(w.h, { ...RUN, signal: ctl.signal });
+  assert.equal(w.stands.size, 3);
+  h.bridge.raw = async (r: any) => (r.code.includes('get_territories') ? { ok: true, result: JSON.stringify({ surface: 'vulcanus', areas: [[[0, 0]]], dark: {} }) } : raw(r));
+  notePlace(h.bridge, { surface: 'vulcanus' });
+  const before = w.places(), r = await layRoute(w.h, RUN);
+  assert.ok(!r.ok && /^not started: \d,0 on the way lies in the area of a living demolisher/.test(r.reason), JSON.stringify(r));
+  assert.equal(w.places(), before);
+});
 
 test('layRoute: a stop by time names the first tile that is not built', async () => {
   const w = building();

@@ -67,9 +67,13 @@ test('registered with every field required, the reason too, and a deadline above
 
 test('the playbook is short, names groups and fields that exist, and the starter charter lets agents load it', () => {
   const p = loadPlaybook('vulcanus-base'), b = readBase('vulcanus-first') as Base;
-  assert.ok(p.body.split('\n').length + 6 <= 55);
+  assert.ok(p.body.split('\n').length + 6 <= 62); // stage D has a checklist, one row for each step
   const named = [...p.body.matchAll(/`([a-z][a-z0-9_-]*)`/g)].map((m) => m[1]!), reg = defaultTools();
-  const known = new Set([...b.stages.flatMap((s) => s.groups.map((g) => g.name)), ...reg.specs().map((s) => s.name), ...BOARD_TOOLS, ...Object.keys(baseTool(undefined).input_schema.properties), 'next', 'lines', 'choice', 'cargo']);
+  const known = new Set([...b.stages.flatMap((s) => s.groups.map((g) => g.name)), ...reg.specs().map((s) => s.name), ...BOARD_TOOLS, ...Object.keys(baseTool(undefined).input_schema.properties), ...Object.keys(reg.get('route_belt')!.input_schema.properties), 'next', 'lines', 'choice', 'cargo']);
   assert.deepEqual(named.filter((n) => !known.has(n)), []);
+  // Stage D: how its belts are laid, where its place is looked for, what to do about lost power and a wrong fluid.
+  for (const n of ['join', 'undergrounds', 'end_direction', 'fix_power']) assert.ok(named.includes(n), n);
+  assert.match(p.body, /`chem-power` with x, y on the west side of the block/);
+  assert.match(p.body, /in a wrong pipe: `mine` that pipe and everything it filled/);
   assert.ok(loadCharter('starter-base-60').playbooks!.includes('vulcanus-base'));
 });

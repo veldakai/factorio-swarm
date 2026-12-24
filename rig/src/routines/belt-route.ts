@@ -10,9 +10,10 @@ import { areaWords, AREAS_BUILD_MS, demolisherAreas, inAreas, type Areas } from 
 import { CHARTED, query, type Box, type Pos } from '../senses.ts';
 import { beltsAt, centre, DIR_NUM, DIRS, dirOf, laneIn, NOT_CHARTED, opposite, protos, tileOf, vec, type BeltAt, type Dir } from '../build.ts';
 import type { Mend } from './belt-guard.ts';
+import { crossesSaid, reservedGround, tellCrossing, TOLD } from './reserved.ts';
 import { buildPlan, IDLE_MS, MAX_ENTRIES, type PlanEntry, type PlanHands, type PlanResult, type Problem } from './build-plan.ts';
 
-export const ROUTE_BELT = { name: 'route_belt', version: 5 } as const;
+export const ROUTE_BELT = { name: 'route_belt', version: 6 } as const;
 export const BELT = 'transport-belt', UNDER = 'underground-belt';
 
 // ---------- the grid ----------
@@ -390,12 +391,19 @@ export const MARGINS = [16, 60];
 
 // ---------- building it ----------
 
+/** Whether an entry is the pipe-to-ground that begins a pair with the next one: that one lies behind it. */
+export function opensPair(list: PlanEntry[], i: number): boolean {
+  const a = list[i], b = list[i + 1];
+  if (a?.name !== PIPE_UNDER || b?.name !== PIPE_UNDER || !a.direction || b.direction !== opposite(a.direction)) return false;
+  const v = vec(a.direction);
+  return (b.x - a.x) * v.x + (b.y - a.y) * v.y < 0;
+}
 /** Splits a list into calls buildPlan takes; an underground pair stays together. */
 export function parts(list: PlanEntry[], size = MAX_ENTRIES): PlanEntry[][] {
   const out: PlanEntry[][] = [];
   for (let i = 0; i < list.length;) {
     let n = Math.min(size, list.length - i);
-    if (i + n < list.length && list[i + n - 1].underground === 'input') n--;
+    if (n > 1 && i + n < list.length && (list[i + n - 1].underground === 'input' || opensPair(list, i + n - 1))) n--;
     out.push(list.slice(i, i + n));
     i += n;
   }
@@ -475,7 +483,7 @@ export type LayOptions = {
   now?: () => number;
 };
 type LaySummary = Mend & { tiles?: number; turns?: number; undergrounds?: number; needs?: Record<string, number>; missing?: Record<string, number>; end?: Pos; endDirection?: Dir;
-  joined?: Joined; placed: Record<string, number>; already: number; cleared: Record<string, number>; failed: Problem[]; seconds: number };
+  joined?: Joined; /** It lies on ground that a group of a ready base still needs. */ crosses?: string; placed: Record<string, number>; already: number; cleared: Record<string, number>; failed: Problem[]; seconds: number };
 /** The standing belt a run feeds: what it is, its tile, and the side it is fed from. */
 export type Joined = { name: string; x: number; y: number; from: 'behind' | 'side' };
 export const JOINED = `local P = game.get_player(A.player)
@@ -488,13 +496,21 @@ export const ROUTE_MAX_SECONDS = 240;
 /** Longest run asked for, as tiles straight across and down. */
 export const MAX_RUN = 300;
 
+/** Why a way is not begun: a part still to be built lies in the area of a living demolisher. A new way goes round them; one remembered from
+ *  before the area was known may lead into it, and half a line up to its edge helps nobody. */
+export async function intoArea(h: Pick<RouteHands, 'bridge' | 'name'>, todo: PlanEntry[]): Promise<string | undefined> {
+  const areas = await demolisherAreas(h.bridge, h.name, { maxAgeMs: AREAS_BUILD_MS }), e = todo.find((x) => inAreas(areas, x));
+  return e && `not started: ${tileOf(e).x},${tileOf(e).y} on the way lies in ${areaWords(areas, e)}. Lay it to another end, or in stretches round the area`;
+}
+
 export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult> {
   const now = o.now ?? Date.now, t0 = now(), deadline = t0 + (o.maxSeconds ?? ROUTE_MAX_SECONDS) * 1000;
   const b: Built = { placed: {}, already: 0, turned: 0, failed: [], cleared: {}, stop: null };
+  let crosses: string | undefined;
   let route: Route | undefined, joined: Joined | undefined, missing: Record<string, number> = {};
   const summary = (): LaySummary => ({
     ...(route ? { tiles: route.length, turns: route.turns, undergrounds: route.undergrounds, needs: route.bill, end: tileOf(route.entities[route.entities.length - 1]), endDirection: route.entities[route.entities.length - 1].direction } : {}),
-    ...(joined ? { joined } : {}),
+    ...(joined ? { joined } : {}), ...(crosses ? { crosses } : {}),
     ...(Object.keys(missing).length ? { missing } : {}), placed: b.placed, already: b.already, cleared: b.cleared, failed: b.failed, seconds: Math.round((now() - t0) / 100) / 10,
     ...(b.belts_repaired ? { belts_repaired: b.belts_repaired } : {}), ...(b.belts_broken ? { belts_broken: b.belts_broken } : {}),
   });
@@ -522,18 +538,27 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
       if (stands.some(Boolean)) route = old;
     }
     if (!route) {
-      let why = '';
-      for (const grow of MARGINS) {
-        const box = boxAround([A, B], grow);
-        const g = await lookGround(h, box, A);
-        if (!g.ok) return fail(g.reason);
-        // A read that fails leaves the run as it was judged without it.
-        if (o.join) g.ground.unders = (await beltsAt(h.bridge, h.name, DIRS.map((d) => ({ x: B.x + vec(d).x, y: B.y + vec(d).y }))).catch(() => [])).filter((u) => u.end);
-        const r = routeBelt(A, B, g.ground, { underground: max ? max - 1 : 0, endDirection: o.endDirection, join: o.join });
-        if (r.ok) { route = r; break; }
-        why = r.reason;
-        if (r.at) break; // an end that is taken stays taken
+      let why = '', taken = false;
+      const kept = await reservedGround(h, [A, B]), looked: Ground[] = [];
+      // First round the ground that groups still to be built need, then without that.
+      for (const keep of kept ? [kept, undefined] : [undefined]) {
+        for (const [n, grow] of MARGINS.entries()) {
+          if (!looked[n]) {
+            const g = await lookGround(h, boxAround([A, B], grow), A);
+            if (!g.ok) return fail(g.reason);
+            // A read that fails leaves the run as it was judged without it.
+            if (o.join) g.ground.unders = (await beltsAt(h.bridge, h.name, DIRS.map((d) => ({ x: B.x + vec(d).x, y: B.y + vec(d).y }))).catch(() => [])).filter((u) => u.end);
+            looked[n] = g.ground;
+          }
+          const r = routeBelt(A, B, keep ? keep.on(looked[n]!) : looked[n]!, { underground: max ? max - 1 : 0, endDirection: o.endDirection, join: o.join });
+          if (r.ok) { route = r; break; }
+          why = r.reason;
+          if ((taken = !!r.at)) break; // an end that is taken stays taken
+        }
+        if (route || taken) break;
       }
+      const on = route && kept ? kept.under(route.entities) : [];
+      if (on.length) crosses = crossesSaid(on);
       if (!route) return fail(why);
       stands = [];
     }
@@ -546,11 +571,14 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
       }
     }
     missing = await lacking(h, billOf(route.entities.filter((_, i) => !stands[i])));
-    if (o.dryRun) return { ok: true, ...summary() };
+    const barred = await intoArea(h, route.entities.filter((_, i) => !stands[i]));
+    if (barred) return fail(barred);
+    if (o.dryRun) { await tellCrossing(h, key, crosses, now()); return { ok: true, ...summary() }; }
     if (Object.keys(missing).length) return fail(`not started: the bag is short of ${said(missing)}`);
-    // A run begun before was asked about then.
-    const held = !stands.some(Boolean) && await o.holds?.(route.entities);
+    // A run begun before was asked about then. Both reasons in one answer: the same call again goes on.
+    const held = [await tellCrossing(h, key, crosses, now()), !stands.some(Boolean) && await o.holds?.(route.entities)].filter(Boolean).join('; ');
     if (held) return fail(held);
+    h.looks.memory.forget(TOLD, key);
     h.looks.memory.remember('route', key, route, { tick: (await h.self()).tick, wall: now() });
     await buildParts(h, route.entities, { deadline, now, signal, into: b, leaveOut: true });
     if (b.belts_broken) return { ok: false, reason: b.stop?.reason ?? 'a standing belt is broken', ...summary() }; // a stop does not make this ok
