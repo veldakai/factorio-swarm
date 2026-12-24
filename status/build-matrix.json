@@ -2616,7 +2616,7 @@
           "changed": "2026-12-24",
           "note": "reviewing 7dd25839",
           "loadable": true,
-          "loadableAt": "078bb7c566fafc3aed8a62e2e147f22411ae3f40"
+          "loadableAt": "8a58580717475c666fc0730c2998134ec1cef52a"
         },
         {
           "id": "automation-rule",
@@ -3065,19 +3065,51 @@
           "title": "Items are moved with the fewest actions: all, stack, half, single combined",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "review of exact counts, ledger per machine, rounding"
+          "note": "review of exact counts, ledger per machine, rounding",
+          "loadable": true,
+          "loadableAt": "8a58580717475c666fc0730c2998134ec1cef52a"
         },
         {
           "id": "module-slots",
           "title": "Agents see empty module slots and fill them where the bottleneck is",
-          "state": "todo",
-          "changed": "2026-12-24"
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "review of 8340ea21 and 58b0adda"
         },
         {
           "id": "unclaimed-items",
           "title": "Unclaimed cargo pods show in looks and are emptied",
-          "state": "todo",
-          "changed": "2026-12-24"
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "review and live lab findings: feeding chests, offered share, unreachable pods, gun slots, take retry"
+        },
+        {
+          "id": "turret-stacks",
+          "title": "Turrets are loaded by stacks and halves, not one magazine at a time",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reviewing turret loading by stacks"
+        },
+        {
+          "id": "feeder-chests",
+          "title": "No stray items in a chest that feeds a line, and the blocking item is named",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "last round: bring onto evening-44, own item of a chest is let in, live check"
+        },
+        {
+          "id": "cargo-ship",
+          "title": "Small cargo ship in at most 6 rockets, with a spare thruster",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "smallest ship to Vulcanus and back: layout and lab flights"
+        },
+        {
+          "id": "tank-nest-parts",
+          "title": "Nests above 30 are cleared in parts",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "lab first: does a nest of 35 and 50 fall whole or in parts"
         }
       ]
     },
@@ -3311,7 +3343,9 @@
           "title": "Stream: a scene and its overlay change in the same frame",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "fourth round: review of ff79df08 only"
+          "note": "fourth round: review of ff79df08 only",
+          "loadable": true,
+          "loadableAt": "8a58580717475c666fc0730c2998134ec1cef52a"
         },
         {
           "id": "scene-composition",

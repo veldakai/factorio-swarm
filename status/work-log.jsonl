@@ -1572,3 +1572,19 @@
 {"at":"2026-12-24T21:05:39.203Z","item":"scene-overlays","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review 2d1e8a18: feeds kept over restart, Code covered until first reconcile"}
 {"at":"2026-12-24T21:14:31.217Z","item":"transfer-actions","phase":"review","agent":"reviewer","model":"opus","note":"review of exact counts, ledger per machine, rounding"}
 {"at":"2026-12-24T21:19:17.658Z","item":"scene-overlays","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"fourth round: review of ff79df08 only"}
+{"at":"2026-12-24T21:54:10.398Z","item":"module-slots","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"machine looks show module slots, modules go in by tool, know-how and goal"}
+{"at":"2026-12-24T21:54:10.707Z","item":"turret-stacks","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"turret loads by whole and half stacks; no silent fifth short for silo parts"}
+{"at":"2026-12-24T21:56:41.343Z","item":"unclaimed-items","phase":"build","agent":"ts-builder","model":"claude-opus-5-6","note":"Unclaimed containers: shown in looks, emptied by a coded duty"}
+{"at":"2026-12-24T21:59:48.484Z","item":"feeder-chests","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"refuse a foreign item in a chest that feeds a line; name what holds up a standing machine"}
+{"at":"2026-12-24T22:02:46.840Z","item":"module-slots","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing module slots: diff, sense cost, live lab"}
+{"at":"2026-12-24T22:05:34.081Z","item":"cargo-ship","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"smallest ship to Vulcanus and back: layout and lab flights"}
+{"at":"2026-12-24T22:05:41.102Z","item":"unclaimed-items","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of 4 commits, then one live duty trip in a throwaway lab"}
+{"at":"2026-12-24T22:06:29.093Z","item":"feeder-chests","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing feeder chest refusal and feed looks, then a lab check"}
+{"at":"2026-12-24T22:08:23.484Z","item":"module-slots","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"saved progress survives the charter edit; true reasons in giveModules"}
+{"at":"2026-12-24T22:11:25.806Z","item":"unclaimed-items","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"review and live lab findings: feeding chests, offered share, unreachable pods, gun slots, take retry"}
+{"at":"2026-12-24T22:11:31.665Z","item":"tank-nest-parts","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"lab first: does a nest of 35 and 50 fall whole or in parts"}
+{"at":"2026-12-24T22:11:58.908Z","item":"module-slots","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 8340ea21 and 58b0adda"}
+{"at":"2026-12-24T22:15:33.474Z","item":"turret-stacks","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing turret loading by stacks"}
+{"at":"2026-12-24T22:24:54.096Z","item":"feeder-chests","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"can_insert out of the client's Lua, a test against such calls, stray items, put-backs, belt-junk"}
+{"at":"2026-12-24T22:33:55.816Z","item":"feeder-chests","phase":"review","agent":"review-work","model":"claude-opus-5-6","note":"second round: scan test, allow list, live lab"}
+{"at":"2026-12-24T22:51:01.560Z","item":"feeder-chests","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"last round: bring onto evening-44, own item of a chest is let in, live check"}
