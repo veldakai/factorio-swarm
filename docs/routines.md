@@ -1039,8 +1039,22 @@ wins; an emptied chest goes off. Machines' own inventories are not stocks.
 | Call to an attack or self-defence, under 20 | fetches first if a stock is within 80 tiles, at most 15 s; not with a biter within 8 tiles or while being bitten; no stock toward or beyond the attack; 2 minutes' wait after a fetch that got nothing |
 | Biters seen, an alert or a loss in the last minute | no walk to a stock at them or with them on the way |
 | No stock known | hovers up to 3 chests it knows, those beside assembling machines first; a search that finds nothing doubles its wait |
-| Rebuilding turrets | fetches the job's turrets and 10 magazines each before the model gets the job |
+| Rebuilding turrets | fetches the job's turrets and 10 magazines each before the model gets the job; for a job outside the loaded turrets 40 more for the agent itself (below) |
 | Every model step | one line: own magazines, stocks with place and count |
+
+**A job outside the loaded turrets** (`agent/src/arms-first.ts`) is a rebuild or a gap whose straight way has more than 60 tiles in a row with
+no loaded turret within 18. It is for an agent with a gun other than the pistol and 40 magazines beyond what the job loads into turrets.
+
+| Case | What happens |
+| --- | --- |
+| Rounds missing | a rebuild: fetched first, once. A gap: no walk of its own, the arming above refills |
+| Still short, or a pistol (no stock holds guns) | the job rests 5 minutes for this agent, a teammate may take it; the next job is looked at. Span `job_waits` with the reason |
+| No teammate is armed for it, or only one with an urgent order or a rocket | taken as it is |
+| Nobody came in 15 minutes | taken as it is |
+| An order that names the place, a call to a fight, a broken line | never held up |
+
+Armour is put on before any far walk, by its own rule. Unit-tested only. It lowers the risk and does not remove it: agents with a submachine gun
+have died on such ways too.
 
 The inserter rule is tested with fakes only (`agent/test/unit/stocks.test.ts`).
 
@@ -1556,6 +1570,7 @@ out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/sr
 | A stop of the process or of the task, a read that fails | ends it at once; the player stays in the car unless the place is known to be safe. While it is fuelled only loaded turrets of the team within 18 tiles say so |
 | Its own failure (stuck, no way, no fuel) | among enemies it drives back over the land it came on, up to 20 s, until none is within 35 tiles. It gets out only under loaded turrets of the team, or where no known nest is within 100 tiles and no enemy at all in sight; else it stays in the car, `note` says so, also that there is no fuel, and `next` says that `walk_to` gets out |
 | Whose car | the record of what the agent owns names the place once the car stands (it waits up to 1 s). Under way the record follows once a second with the speed, so a killed process finds its car again: no farther than it can have rolled since (40 to 120 tiles), and only when the game names this player as the car's last user. In doubt it is not the agent's: it is not taken, and the record stays |
+| A car that is gone | found missing by a call or a dry run, or driven more than 1 tile away by a teammate: every agent's record of it at that place goes at once (`cars-gone.json` beside the board, one file per surface), so nobody is sent there. One put down there later counts again. Not gone: an empty car of that name stands within 5 tiles of the place (it was pushed), or somebody is within 2 tiles of it (sits in it). Then every record stays, `reason` says which of the two, and `next` says to ask in chat |
 
 | Answer | Meaning |
 |---|---|
@@ -1893,7 +1908,7 @@ machine not working restarts the count), 3 times that per goal, 30 per run. If a
 machines are fuelled as well). The driver samples the window at once and the line to the model says when the check now reads done.
 
 **How far coded work goes** (unit-tested, not seen live). Each trip leaves a span: `upkeep` (a look included; any step over 2 s,
-with or without a report), `coded_trip` (arming before a fight, rebuild parts), `line_mended` (a broken belt, pipe or pole, see
+with or without a report), `coded_trip` (arming before a fight, rebuild parts), `job_waits` (a job outside the loaded turrets left to an armed teammate), `line_mended` (a broken belt, pipe or pole, see
 [team.md](team.md)), `turret_ammo` (a round of better rounds for the turrets) or `filler`.
 
 | Duty | Limit |

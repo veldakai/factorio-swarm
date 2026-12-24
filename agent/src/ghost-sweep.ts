@@ -14,6 +14,7 @@ import type { Box, Pos } from '../../rig/src/senses.ts';
 import type { Player } from '../../rig/src/player.ts';
 import type { Looks } from '../../rig/src/looks.ts';
 import type { Memory } from '../../rig/src/memory.ts';
+import { armedFor, armedMate, ArmsRest, leadsOutside, loadedTurrets, OWN_ROUNDS, type Arms } from './arms-first.ts';
 import type { Board } from './board.ts';
 import { seenAnchors } from './losses.ts';
 import { nestInWay, sortGhosts, TeamNests } from './losses-nests.ts';
@@ -193,6 +194,10 @@ export type SweepOptions = {
   recipes?: () => Record<string, Recipe>;
   trouble?: () => boolean;
   now?: () => number;
+  /** This agent's gun and magazines: a job outside the loaded turrets needs them (arms-first.ts). */
+  arms?: () => Promise<Arms | undefined>;
+  /** Told when a gap outside the loaded turrets is left to an armed teammate. */
+  waits?: (why: string) => void;
 };
 
 const same = (a: string[], b: string[]) => a.some((p) => b.includes(p));
@@ -210,6 +215,7 @@ export function baseBox(places: Pos[], me: Pos): Box {
 }
 
 export function ghostSweep(o: SweepOptions) {
+  const armless = new ArmsRest(); // the gaps outside the turrets that this agent leaves to an armed teammate
   const now = o.now ?? Date.now, trouble = o.trouble ?? recentTrouble;
   const recipes = o.recipes ?? (() => loadGameData().recipes);
   const file = path.join(o.board.dir, 'ghost-sweep.json');
@@ -281,6 +287,19 @@ export function ghostSweep(o: SweepOptions) {
       const book = await o.board.losses(o.agent, (b) => ({ ...b, ordered: () => false }));
       const off = new Set(sortGhosts(book, o.agent, ghosts, nests, o.memory).off.map((x) => x.g.gap));
       open = open.filter((g) => !off.has(g) && !nestInWay(me.position, g, nests));
+    }
+    // a job outside the loaded turrets is an armed teammate's when this agent is not armed (its arming duty fetches rounds at the next quiet boundary)
+    const arms = asJob && open.length ? await o.arms?.().catch(() => undefined) : undefined;
+    if (arms && !armedFor(arms)) {
+      const { turrets, mate } = await o.board.losses(o.agent, (b) => ({ turrets: loadedTurrets(b).map(({ x, y }) => ({ x, y })), mate: armedMate(b, o.agent) }));
+      open = open.filter((g) => {
+        const key = `${g.x},${g.y}`;
+        if (!mate || !leadsOutside(me.position, g, turrets)) return true;
+        if (armless.on(key, now())) return false;
+        if (!armless.add(key, now())) return true;
+        o.waits?.(`${parts(g)} at ${key} lies outside the loaded turrets: ${arms.gun ?? 'no gun'}, ${arms.magazines} magazines of ${OWN_ROUNDS}; left to an armed teammate`);
+        return false;
+      });
     }
     if (!open.length) return undefined;
     const all = recipes(), pick = (bag: Record<string, number>) => open.find((g) => canMake(g.need, bag, all));

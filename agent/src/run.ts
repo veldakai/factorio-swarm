@@ -246,8 +246,12 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   // Arming from the team's stocks (stocks.ts); built below, once the hands are.
   let armed: ReturnType<typeof armer> | undefined, stocks: Stocks | undefined, armoured: ArmourDuty | undefined;
   // Each such read also notes what was destroyed: the alerts do not stay for ever.
+  // A job outside the loaded turrets that this agent is not armed for (arms-first.ts).
+  const jobArms = async () => { const c = await read?.(); return !c || c.health === null ? undefined : { gun: c.gun, magazines: c.magazines + c.spare }; };
+  const jobWaits = (why: string) => { tracer.startSpan('job_waits', { attributes: { 'swarm.agent': a.agent, 'swarm.waits_why': why } }).end(); };
   let mender: LineMender | undefined; // a broken belt, pipe or pole is mended at once (losses-line.ts); built below, once the hands are
   const makeLosses = () => (!where.aboard && team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses, judge: (book) => mender?.judge(book), supply: (need) => trip('parts for a rebuild', async () => armed?.supply(need)),
+    ...(read ? { arms: jobArms } : {}), waits: jobWaits,
     failed: (kind, error) => { tracer.startSpan('losses_failed', { attributes: { 'swarm.agent': a.agent, 'swarm.losses_kind': kind, 'swarm.losses_error': error } }).end(); } }) : undefined);
   let losses = makeLosses();
   const combat = read ? async () => { if (team) void losses?.scan(); const c = await read(); if (team) note(c, false); noteAttackSide(conn.memory, c); return c; } : read;
@@ -530,7 +534,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const jamLook = team_ ? { agent: a.agent, board: team_, tick: conn.tick, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]) } : undefined;
       const jam = jamLook ? beltJob(jamLook) : undefined;
       // under an order it is no job: one line before a step
-      const sweep = team_ ? ghostSweep({ agent: a.agent, board: team_, memory: conn.memory, hands: sweepHandsOf(powerHands(hands) as unknown as SweepPlayer) }) : undefined;
+      const sweep = team_ ? ghostSweep({ agent: a.agent, board: team_, memory: conn.memory, hands: sweepHandsOf(powerHands(hands) as unknown as SweepPlayer), arms: jobArms, waits: jobWaits }) : undefined;
       // a gap close by comes first, then the jam
       const jamOffer = jamLook ? beltOffer(jamLook) : undefined;
       jamLine = jamOffer ? async () => (await sweep?.offer().catch(() => undefined)) ?? jamOffer() : undefined;

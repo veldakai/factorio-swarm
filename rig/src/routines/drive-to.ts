@@ -17,6 +17,8 @@ import { BLOCK } from '../wayfind.ts';
 export const DRIVE_TO = { name: 'drive_to', version: 1 } as const;
 /** A parked car this near is fetched. */
 export const FETCH_TILES = 50;
+/** An own car not found at its place is not lost with an empty one of its name this near to there (it was pushed), or somebody this near (one who sits in it). */
+const NUDGE_TILES = 5, IN_CAR_TILES = 2;
 /** Nearer than this one walks. */
 export const LEAST_TILES = 40;
 export const DRIVE_SECONDS = 240;
@@ -309,14 +311,20 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
       parked = near.find((c, i) => o.mine?.({ ...c, ...users[i] }) ?? true);
       item = parked ? undefined : VEHICLES.find((n) => me.inventory.some((i) => i.name === n));
       if (!parked && !item) {
-        const other = near[0] ? `. The ${near[0].name} at ${place(near[0].position)} is somebody else's: ask for it` : '';
         const own = (o.where?.() ?? []).sort((a, b) => dist(a.position, me.position) - dist(b.position, me.position));
-        const lost = own.filter((c) => dist(c.position, me.position) + (c.within ?? 0) < FETCH_TILES), stands = own.find((c) => !lost.includes(c));
+        const missed = own.filter((c) => dist(c.position, me.position) + (c.within ?? 0) < FETCH_TILES), stands = own.find((c) => !missed.includes(c));
+        // Missed is not lost: near names only empty, standing cars, and the record takes one only at its exact place.
+        const beside = missed.length ? await parkedNear(h.bridge, h.name, FETCH_TILES + NUDGE_TILES) : [], who = missed.length ? await peopleNear(h.bridge, h.name, FETCH_TILES + IN_CAR_TILES) : [];
+        const nudged = (c: { name: string; position: Pos }) => beside.find((n) => n.name === c.name && dist(n.position, c.position) <= NUDGE_TILES);
+        const lost = missed.filter((c) => !nudged(c) && !who.some((p) => dist(p, c.position) <= IN_CAR_TILES)), kept = missed.find((c) => !lost.includes(c)), at = kept && nudged(kept);
+        const theirs = near.find((n) => !missed.some((c) => c.name === n.name && dist(n.position, c.position) <= NUDGE_TILES));
+        const other = theirs ? `. The ${theirs.name} at ${place(theirs.position)} is somebody else's: ask for it` : '';
         if (!o.dryRun) for (const c of lost) o.gone?.(c.name, c.position);
-        const mine = [...(lost[0] ? [`Your ${lost[0].name} is not at ${place(lost[0].position)} any more: destroyed, or somebody took it`] : []),
+        const mine = [...(kept ? [at ? `The ${at.name} at ${place(at.position)} may be yours, moved a little: your record has it at ${place(kept.position)}` : `Somebody sits in your ${kept.name} at ${place(kept.position)}, or stands beside it`] : []),
+          ...(lost[0] ? [`Your ${lost[0].name} is not at ${place(lost[0].position)} any more: destroyed, or somebody took it`] : []),
           ...(stands ? [stands.within ? `Your ${stands.name} was last seen rolling at ${place(stands.position)}: it stands within ${Math.ceil(stands.within)} tiles of there`
             : `Your ${stands.name} stands at ${place(stands.position)}, ${Math.round(dist(stands.position, me.position))} tiles from you`] : [])].map((s) => `. ${s}`).join('');
-        return fail(`no car: none of yours stands within ${FETCH_TILES} tiles and none is in your bag${mine}${other}`, { next: stands ? `walk_to ${place(stands.position)}, then drive_to again; or craft a car` : 'craft a car, or walk_to' });
+        return fail(`no car: none of yours stands within ${FETCH_TILES} tiles and none is in your bag${mine}${other}`, { next: stands ? `walk_to ${place(stands.position)}, then drive_to again; or craft a car` : kept ? `ask in chat about the car at ${place(at?.position ?? kept.position)}; or craft a car, or walk_to` : 'craft a car, or walk_to' });
       }
       if (item && !(spots = await spotsFor(h, me.position)).length) return fail(`no free ground of 5 x 5 tiles beside you to put the ${item} down`, { next: 'walk_to open ground, then drive_to again' });
     }

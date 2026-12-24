@@ -372,7 +372,7 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
       moved: (name, from, to, loose, seen) => o.own.move(name, from, to, loose, seen),
       underWay: (name, from, to, seen) => { stepped(); o.own.move(name, from, to, true, seen); },
       where: () => { stepped(); return o.own.placesOf(VEHICLES); },
-      gone: (name, at) => o.own.forget(name, at),
+      gone: (name, at) => o.own.carGone(name, at),
     };
     return wrapObj(raw, wrappers, (k) => (k === 'looks' ? looks : k === 'limitChest' ? limit : k === 'setItemFilter' ? filter : k === 'cars' ? cars : undefined));
   };

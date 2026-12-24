@@ -6,6 +6,7 @@ import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
 import { Details, factsOf, wreck, WRECK, type Detail } from './details.ts';
+import { armedFor, armedMate, ArmsRest, ARMS_REST_MS, hasGun, leadsOutside, loadedTurrets, OWN_ROUNDS, type Arms } from './arms-first.ts';
 import { barred, feeding, fellAgain, judgePlaces, leftLines, newlyLeft, noteFeeds, TeamNests, wayBarred, type Marked, type Nest } from './losses-nests.ts';
 
 /** A loss farther than this from everything the noting agent knows of the base does not count. */
@@ -477,7 +478,7 @@ function rank(book: LossBook, l: Loss): number {
 }
 
 /** The group this agent rebuilds now, claimed for it; undefined when there is none it may take. */
-export function claimGroup(book: LossBook, agent: string, from: Pos, nests: Nest[] = []): Loss[] | undefined {
+export function claimGroup(book: LossBook, agent: string, from: Pos, nests: Nest[] = [], /** Not for this agent now. */ rests: (l: Loss) => boolean = () => false): Loss[] | undefined {
   const now = book.now;
   const free = (l: Loss) => !l.by || l.by === agent || book.absent(l.by);
   const all = groups(book.list.filter((l) => isListed(l) && !tired(l, now) && !barred(book, agent, l) && !paused(l, now)));
@@ -490,7 +491,7 @@ export function claimGroup(book: LossBook, agent: string, from: Pos, nests: Nest
   }
   // another agent's zone: left to it for ZONE_WAIT_MS, unless this agent has the group or an order for the place
   const foreign = (g: Loss[]) => !!book.foreign && g.every((l) => book.foreign!(agent, l)) && !g.some((l) => l.by === agent || book.ordered?.(agent, l)) && now - Math.min(...g.map((l) => l.at)) < ZONE_WAIT_MS;
-  const ready = all.filter((g) => !foreign(g) && g.every((l) => free(l) && (l.restUntil ?? 0) <= now)
+  const ready = all.filter((g) => !foreign(g) && !g.some(rests) && g.every((l) => free(l) && (l.restUntil ?? 0) <= now)
     && !g.some((l) => now - l.at < QUIET_MS || book.hot.some((h) => now - h.at < QUIET_MS && dist(h, l) <= HOT_TILES)));
   const near = (g: Loss[]) => Math.min(...g.map((l) => dist(l, from)));
   const best = (g: Loss[]) => Math.min(...g.map((l) => rank(book, l)));
@@ -565,11 +566,16 @@ export function rebuildText(group: Loss[], still?: string): string {
 }
 
 /** An agent as the board knows it now. fighting: in the last seconds; urgent: an urgent order runs or waits; attacks: the live ones it is called to. */
-export type Worker = Pos & { name: string; fighting: boolean; urgent: boolean; /** Flies a rocket or builds a platform. */ busy?: boolean; attacks: Pos[] };
+export type Worker = Pos & { name: string; fighting: boolean; urgent: boolean; /** Flies a rocket or builds a platform. */ busy?: boolean; arms?: Arms; attacks: Pos[] };
 export type Crew = { who?: Worker[] };
 
 export type LossFailure = 'read' | 'board' | 'job';
-export type LossTrackerOptions = { board: Board; agent: string; memory: Memory; read: (places: Loss[]) => Promise<LossRead>; now?: () => number; /** Told once for each kind of failure. */ failed?: (kind: LossFailure, error: string) => void; /** Fetches a job's turrets and magazines from the team's stocks before the model sees it (stocks.ts). */ supply?: (need: { turrets: number; magazines: number }) => Promise<string | undefined>; /** Judges the list under the board's lock after every read: who mends a broken line now (losses-line.ts). */ judge?: (book: LossBook & Crew) => void; beatMs?: number };
+export type LossTrackerOptions = { board: Board; agent: string; memory: Memory; read: (places: Loss[]) => Promise<LossRead>; now?: () => number; /** Told once for each kind of failure. */ failed?: (kind: LossFailure, error: string) => void; /** Fetches a job's turrets and magazines from the team's stocks before the model sees it (stocks.ts). */ supply?: (need: { turrets: number; magazines: number }) => Promise<string | undefined>; /** This agent's gun and magazines: a job outside the loaded turrets needs them (arms-first.ts). */ arms?: () => Promise<Arms | undefined>; /** Told when a job rests for want of them. */ waits?: (why: string) => void; /** Judges the list under the board's lock after every read: who mends a broken line now (losses-line.ts). */ judge?: (book: LossBook & Crew) => void; beatMs?: number };
+
+/** What the agent is short of for a job outside the turrets; fetch: the stocks may have it, else the job rests for it. */
+type Short = { fetch: boolean; turrets: number; magazines: number };
+/** Groups looked at for one job when the first ones are not for this agent. */
+const MAX_LOOKS = 5;
 
 /** One agent's end of the list: scan() notes what its alerts and screen say; job() is the rebuild job when it is this agent's turn. */
 export function lossTracker(o: LossTrackerOptions) {
@@ -581,6 +587,8 @@ export function lossTracker(o: LossTrackerOptions) {
   const details = new Details(o.board.dir, undefined, undefined, surface), nests = new TeamNests(o.board.dir, surface);
   let harvested = -1;
   let unnamed: Loss[] = []; // to be named in the next attack line
+  const armless = new ArmsRest(); // the losses outside the turrets that this agent leaves to an armed teammate
+  const spotOf = (l: Loss) => `${l.name}@${l.x},${l.y}`;
   const told = new Set<LossFailure>();
   const fail = (kind: LossFailure, e: unknown): undefined => {
     if (!told.has(kind)) { told.add(kind); o.failed?.(kind, String((e as Error)?.message ?? e).slice(0, 300)); }
@@ -624,14 +632,39 @@ export function lossTracker(o: LossTrackerOptions) {
     }
     return scanning ?? Promise.resolve();
   };
+  /** The walk to the stocks and back can take minutes: what this agent holds stays its own. */
+  const fetchParts = async ({ turrets, magazines }: Omit<Short, 'fetch'>): Promise<string | undefined> => {
+    const beat = () => void o.board.losses(o.agent, (book) => prepared(book.list, o.agent, book.now)).catch(() => {});
+    beat();
+    const timer = setInterval(beat, o.beatMs ?? 10_000);
+    try { return await o.supply!({ turrets, magazines }).catch(() => undefined); }
+    finally { clearInterval(timer); beat(); }
+  };
   const next = async (): Promise<string | undefined> => {
       if (!scanning) scannedAt = -Infinity; // a job is given on what is there now
       await scan();
       let left: string | undefined; // a group given up after its one try
-      let turrets = 0;
-      const text = await o.board.losses(o.agent, (book) => {
-        const g = claimGroup(book, o.agent, position, nests.list());
+      let turrets = 0, own = 0, arms = await o.arms?.().catch(() => undefined), fetched = false, short: Short | undefined;
+      const claim = () => o.board.losses(o.agent, (book) => {
+        short = undefined; turrets = own = 0;
+        const g = claimGroup(book, o.agent, position, nests.list(), (l) => armless.on(spotOf(l), book.now));
         if (!g) return undefined;
+        const guns = g.slice(0, MAX_JOB).filter((l) => l.kind === 'ammo-turret').length;
+        if (arms && leadsOutside(position, g[0]!, loadedTurrets(book)) && !g.some((l) => book.ordered?.(o.agent, l))) {
+          own = OWN_ROUNDS;
+          const load = 10 * guns, mate = armedMate(book, o.agent, load), gun = hasGun(arms);
+          if (!armedFor(arms, load)) {
+            // rounds can be fetched, a gun lies in no stock: without one the walk for rounds is made only when nobody else can go
+            const fetch = !fetched && !!o.supply && arms.magazines < own + load && (gun || !mate);
+            if (fetch) { short = { fetch, turrets: guns, magazines: own + load }; return undefined; }
+            if (mate && g.map((l) => armless.add(spotOf(l), book.now)).every(Boolean)) {
+              for (const l of g) release(l);
+              short = { fetch, turrets: guns, magazines: own + load };
+              o.waits?.(`${summary(g).what} round ${summary(g).centre} lies outside the loaded turrets: ${arms.gun ?? 'no gun'}, ${arms.magazines} magazines of ${own + load}; left to an armed teammate for ${ARMS_REST_MS / 60_000} minutes`);
+              return undefined;
+            }
+          }
+        }
         // the group is known by its members: progress (fewer of them) gives the turns back
         const key = g.map((l) => `${l.x},${l.y}`);
         const again = key.some((k) => held.key.split(';').includes(k));
@@ -652,19 +685,19 @@ export function lossTracker(o: LossTrackerOptions) {
           return undefined;
         }
         held.turns++;
-        turrets = g.slice(0, MAX_JOB).filter((l) => l.kind === 'ammo-turret').length;
+        turrets = guns;
         return rebuildText(g, standsStill(g, o.memory));
       });
-      if (left) await o.board.message(o.agent, 'lead', left);
-      let got: string | undefined;
-      if (text && turrets && o.supply) { // the walk to the stocks and back can take minutes
-        const beat = () => void o.board.losses(o.agent, (book) => prepared(book.list, o.agent, book.now)).catch(() => {});
-        beat();
-        const timer = setInterval(beat, o.beatMs ?? 10_000);
-        try { got = await o.supply({ turrets, magazines: 10 * turrets }).catch(() => undefined); }
-        finally { clearInterval(timer); beat(); }
+      let text = await claim(), got: string | undefined;
+      // each round either fetches, once, or lets a group rest: the next one is looked at, a few at most
+      for (let i = 0; short && i < MAX_LOOKS; i++) {
+        const s: Short = short;
+        if (s.fetch) { fetched = true; got = await fetchParts(s); arms = await o.arms!().catch(() => undefined) ?? arms; }
+        text = await claim();
       }
-      return got ? `${text}\n${got}` : text;
+      if (left) await o.board.message(o.agent, 'lead', left);
+      if (text && turrets && o.supply) got = [got, await fetchParts({ turrets, magazines: 10 * turrets + own })].filter(Boolean).join('\n');
+      return got && text ? `${text}\n${got}` : text;
   };
   return {
     scan,

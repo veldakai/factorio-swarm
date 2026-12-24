@@ -132,6 +132,45 @@ test('killed at speed, started again, walk_to gets out, drive_to takes the same 
   }
 });
 
+test('a car driven off by a real drive: a teammate forgets the old place, the driver names the new one; also when it is killed at speed', async (c) => {
+  const real = globalThis.setTimeout;
+  let car!: SimCar;
+  (globalThis as any).setTimeout = (f: () => void, ms?: number, ...a: unknown[]) => { if ((ms ?? 0) <= 700) { car?.run(ms ?? 0); return real(f, 0, ...a); } return real(f, ms, ...a); };
+  c.after(() => { globalThis.setTimeout = real; });
+  for (const killed of [true, false]) {
+    const { dir } = guarded(), from = { x: 0.5, y: 0.5 }, mate = new Ownership(dir, 'b1');
+    car = new SimCar({ solid: () => false }, from);
+    car.seated = false;
+    const { raw } = car.hands().bridge, { seq } = car.hands();
+    for (const o of [new Ownership(dir, 'a1'), mate]) o.record('car', from, 77);
+    let dead = false;
+    const alive = () => { dead ||= killed && car.x > 150; if (dead) throw new Error('killed'); };
+    const r = await drive(process_(dir, car, { bridge: { raw: async (q: unknown) => { alive(); return raw(q); } }, seq: async (s: unknown) => { alive(); return seq(s); }, releaseAll: async () => alive() }).hands, 300.5);
+    assert.equal(r.ok, !killed, JSON.stringify(r));
+    assert.deepEqual(mate.placesOf(['car']), []);
+    assert.deepEqual(new Ownership(dir, 'b1').placesOf(['car']), []);
+    const own = new Ownership(dir, 'a1'), [at, ...more] = own.placesOf(['car']);
+    assert.deepEqual(more, []);
+    assert.equal(own.hasLoose('car'), killed);
+    assert.ok(Math.hypot(at!.position.x - car.x, at!.position.y - car.y) < (killed ? 40 : 0.5), JSON.stringify([at, car.x, car.y]));
+  }
+});
+
+test('the place a car was parked at is kept while it rolls within a tile of it, also over a restart, and given up beyond that', () => {
+  const { dir, own } = guarded(), mate = new Ownership(dir, 'b1');
+  for (const o of [own, mate]) o.record('car', { x: 0, y: 0 }, 5);
+  own.move('car', { x: 0, y: 0 }, { x: 0, y: 0 }, true, { speed: 0, tick: 1000 });
+  own.move('car', { x: 0, y: 0 }, { x: 1, y: 0 }, true, { speed: 5, tick: 1060 });
+  assert.equal(mate.placesOf(['car']).length, 1);
+  const later = new Ownership(dir, 'a1');
+  later.move('car', { x: 1, y: 0 }, { x: 1.01, y: 0 }, true, { speed: 5, tick: 1061 });
+  assert.deepEqual(mate.placesOf(['car']), []);
+  const list = () => JSON.parse(fs.readFileSync(path.join(dir, 'cars-gone.json'), 'utf8'));
+  assert.deepEqual(list().map((g: { x: number }) => g.x), [0]);
+  later.move('car', { x: 1.01, y: 0 }, { x: 30, y: 0 }, true, { speed: 9, tick: 1120 });
+  assert.equal(list().length, 1, 'told once');
+});
+
 test('a loose car is found where it can have rolled when the game names this player as its last user, never a car on another agent\'s record, and also after a restart; a parked one only at its place', () => {
   const { dir, own } = guarded(), you = { by: 'you' } as const;
   own.record('car', { x: 0, y: 0 }, 5);

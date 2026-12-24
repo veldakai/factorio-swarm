@@ -193,7 +193,7 @@ const URGENT_RE = /^NOW(?: +[\w-]+)? *: *URGENT\b/;
 export const POSITION_FRESH_MS = 60_000;
 export type AlertKind = 'turret_fire' | 'entity_under_attack' | 'entity_destroyed';
 /** armed: a gun with ammunition; foes: enemies on its screen; fighting: in a fight now. Unknown when not given. */
-export type Standing = Pos & { alive: boolean; armed?: boolean; foes?: boolean; fighting?: boolean; /** It flies a rocket or builds a platform: no broken line calls it (losses-line.ts). */ busy?: boolean; /** share of it left */ health?: number; /** in the gun and the bag */ magazines?: number; /** biters and the like on its screen, how many */ enemies?: number; /** the same in small biters (weigh in rig/src/refuge.ts) */ worth?: number; /** own turrets on its screen under half health or empty */ weak?: Pos[]; /** where the lots of enemies on its screen stand */ foesAt?: Pos[] };
+export type Standing = Pos & { alive: boolean; armed?: boolean; foes?: boolean; fighting?: boolean; /** It flies a rocket or builds a platform: no broken line calls it (losses-line.ts). */ busy?: boolean; /** share of it left */ health?: number; /** in the gun and the bag */ magazines?: number; /** The gun in hand; null: none. */ gun?: string | null; /** biters and the like on its screen, how many */ enemies?: number; /** the same in small biters (weigh in rig/src/refuge.ts) */ worth?: number; /** own turrets on its screen under half health or empty */ weak?: Pos[]; /** where the lots of enemies on its screen stand */ foesAt?: Pos[] };
 /** What the map showed of an attacked place (rig/src/attack-look.ts): the enemies there and own turrets, all of it in sight. */
 export type PlaceSeen = { enemies: number; worth: number; /** own turrets with ammunition, at half health or more */ loaded: Pos[]; /** under half health or empty */ weak: Pos[] };
 /** Why a second agent is called: the first died or asked for help, did not get there in time, or the harm goes on although it is there. */
@@ -832,7 +832,7 @@ export class Board {
     const old = was?.usual ?? me, usual = me.alive ? { x: old.x + (me.x - old.x) * USUAL_SHARE, y: old.y + (me.y - old.y) * USUAL_SHARE } : old;
     const backAt = me.alive && was && !was.alive ? this.now() : was?.backAt;
     const fightFrom = me.fighting && (was?.fightingAt === undefined || this.now() - was.fightingAt >= ANSWERED_MS) ? this.now() : was?.fightFrom;
-    (s.where ??= {})[agent] = { ...(fightingAt === undefined ? {} : { fightingAt }), ...(fought ? { fought } : {}), ...(fightFrom === undefined ? {} : { fightFrom }), x: me.x, y: me.y, usual: { x: usual.x, y: usual.y }, alive: me.alive, ...(me.armed === undefined ? {} : { armed: me.armed }), ...(me.enemies ? { enemies: me.enemies } : {}), ...(me.worth ? { worth: me.worth } : {}), ...(me.foesAt?.length ? { foesAt: me.foesAt } : {}), ...(me.health === undefined ? {} : { health: me.health }), ...(me.magazines === undefined ? {} : { magazines: me.magazines }), ...(backAt === undefined ? {} : { backAt }), ...(me.busy ? { busy: true } : {}), at: this.now(), ...(me.alive ? { aliveAt: this.now() } : was?.aliveAt === undefined ? {} : { aliveAt: was.aliveAt }) };
+    (s.where ??= {})[agent] = { ...(fightingAt === undefined ? {} : { fightingAt }), ...(fought ? { fought } : {}), ...(fightFrom === undefined ? {} : { fightFrom }), x: me.x, y: me.y, usual: { x: usual.x, y: usual.y }, alive: me.alive, ...(me.armed === undefined ? {} : { armed: me.armed }), ...(me.enemies ? { enemies: me.enemies } : {}), ...(me.worth ? { worth: me.worth } : {}), ...(me.foesAt?.length ? { foesAt: me.foesAt } : {}), ...(me.health === undefined ? {} : { health: me.health }), ...(me.magazines === undefined ? {} : { magazines: me.magazines }), ...(me.gun === undefined ? {} : { gun: me.gun }), ...(backAt === undefined ? {} : { backAt }), ...(me.busy ? { busy: true } : {}), at: this.now(), ...(me.alive ? { aliveAt: this.now() } : was?.aliveAt === undefined ? {} : { aliveAt: was.aliveAt }) };
     // there: the body, or what a body farther off sees standing there
     for (const a of s.attacks ?? []) if ((me.enemies || me.foes) && (near(a, me) <= ATTACK_TILES || me.foesAt?.some((p) => near(a, p) <= ATTACK_TILES))) {
       a.seenAt = Math.max(a.seenAt ?? 0, this.now()); this.stillOn(s, a);
@@ -2292,6 +2292,7 @@ export class Board {
     const now = this.now();
     return Object.entries(s.where ?? {}).filter(([n, w]) => w.alive && now - w.at <= POSITION_FRESH_MS && !isAbsent(s.seen?.[n], now)).map(([name, w]) => ({
       name, x: w.x, y: w.y, busy: !!w.busy, fighting: w.fightingAt !== undefined && now - w.fightingAt < ANSWERED_MS,
+      ...(w.gun === undefined || w.magazines === undefined ? {} : { arms: { gun: w.gun, magazines: w.magazines } }),
       urgent: (s.plans ?? []).some((p) => orderFor(name)(p) && urgentOrder(`${p.id}: ${p.text}`) && (p.began?.[name] === undefined || (s.orderNow?.[name] === p.id && now - p.began[name]! < URGENT_HOLD_MS))),
       attacks: (s.attacks ?? []).filter((a) => (a.by === name || a.helper === name) && !isOver(a, now) && now - (a.hitLast ?? a.at) < LIVE_MS).map((a) => ({ x: a.x, y: a.y })),
     }));

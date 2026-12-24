@@ -4,6 +4,7 @@
 // The records say whose a thing is, for the log and for this agent's own upkeep; they never forbid touching it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { VEHICLES } from '../../rig/src/drive.ts';
 import { HOME, surfaceFile } from '../../rig/src/place.ts';
 
 /** open: touches of others' builds are recorded. norm (the default): also the teammate norm in the prompts, and one chat line when a build is changed. */
@@ -12,7 +13,12 @@ export type OwnershipMode = (typeof OWNERSHIP_MODES)[number];
 export const DEFAULT_OWNERSHIP: OwnershipMode = 'norm';
 
 export type Pos = { x: number; y: number };
-type Row = { name: string; x: number; y: number; /** The game tick it was placed at (absent in records written before ticks were kept). */ tick?: number; /** A car last seen here rolling or driven: it may stand elsewhere. */ loose?: true; /** Of a loose car: its tiles/s then, and the game tick. */ speed?: number; seen?: number };
+type Row = { name: string; x: number; y: number; /** The game tick it was placed at (absent in records written before ticks were kept). */ tick?: number; /** A car last seen here rolling or driven: it may stand elsewhere. */ loose?: true; /** Of a loose car: its tiles/s then, and the game tick. */ speed?: number; seen?: number; /** Of a loose car: where it stood, until it is more than SAME_CAR away from there. */ parked?: Pos; /** A car: when it was written down here (wall ms). */ at?: number };
+/** A car that stands here no more: an agent looked, or drove it away. at: wall ms. */
+type Gone = Pos & { name: string; at: number };
+/** Two agents' records of one car agree to well under this many tiles. */
+const SAME_CAR = 1;
+const KEEP_GONE = 50;
 type Saved = { placed: Row[]; shared: Pos[] };
 
 /** Ore, trees, rocks, fish, cliffs and the wreckage of the crash site: nobody's. */
@@ -51,6 +57,8 @@ export class Ownership {
   private file: string;
   private surface = HOME;
   private s: Saved;
+  /** The list of cars that are gone, as last read: its file and that file's time. */
+  private goneSeen = '';
 
   /** dir is the board folder of the game: every agent's record lives there as owned-NAME.json (another surface than Nauvis: owned-NAME@SURFACE.json). */
   constructor(dir: string, me: string) {
@@ -76,8 +84,10 @@ export class Ownership {
 
   /** This agent placed an entity of this name here. */
   record(name: string, p: Pos, tick?: number): void {
-    if (!num(p?.x) || !num(p?.y) || this.owns(name, p)) return;
-    this.s.placed.push({ name, x: p.x, y: p.y, ...(num(tick) ? { tick } : {}) });
+    if (!num(p?.x) || !num(p?.y)) return;
+    this.dropGone();
+    if (this.owns(name, p)) return;
+    this.s.placed.push({ name, x: p.x, y: p.y, ...(num(tick) ? { tick } : {}), ...(VEHICLES.includes(name) ? { at: Date.now() } : {}) });
     this.save();
   }
   /**
@@ -110,6 +120,28 @@ export class Ownership {
     this.s.shared = this.s.shared.filter((q) => !near(q, p));
     if (this.s.placed.length !== n) this.save();
   }
+  private goneFile(): string { return path.join(this.dir, surfaceFile('cars-gone.json', this.surface)); }
+  /** No such car stands here any more: every agent's record of it goes, also those of other processes (dropGone). */
+  carGone(name: string, p: Pos): void {
+    this.forget(name, p);
+    if (!num(p?.x) || !num(p?.y)) return;
+    const file = this.goneFile(), tmp = `${file}.${process.pid}.tmp`;
+    fs.mkdirSync(this.dir, { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify([...this.gone(), { name, x: p.x, y: p.y, at: Date.now() }].slice(-KEEP_GONE)));
+    fs.renameSync(tmp, file);
+  }
+  private gone(): Gone[] { try { return JSON.parse(fs.readFileSync(this.goneFile(), 'utf8')) as Gone[]; } catch { return []; } }
+  /** Drops the cars of this record that a teammate found gone, or drove away, after they were written down. */
+  private dropGone(): void {
+    const file = this.goneFile();
+    let seen: string;
+    try { const f = fs.statSync(file); seen = `${file} ${f.mtimeMs} ${f.ino}`; } catch { return; }
+    if (seen === this.goneSeen) return;
+    this.goneSeen = seen;
+    const gone = this.gone(), n = this.s.placed.length;
+    this.s.placed = this.s.placed.filter((r) => !VEHICLES.includes(r.name) || !gone.some((g) => g.name === r.name && g.at >= (r.at ?? 0) && Math.hypot(g.x - r.x, g.y - r.y) <= SAME_CAR));
+    if (this.s.placed.length !== n) this.save();
+  }
   owns(name: string, p: Pos): boolean { return this.s.placed.some((r) => r.name === name && near(r, p)); }
   /** A car of this agent recorded at `from` is at `to` now (loose: rolling, seen so fast at that tick). Not on record there: it is its loose
    *  car when that can have rolled so far; else it is somebody else's, and nothing is written down. */
@@ -117,8 +149,11 @@ export class Ownership {
     if (!num(to?.x) || !num(to?.y)) return;
     const old = this.s.placed.find((r) => r.name === name && near(r, from)) ?? this.loose(name, to);
     if (!old) return;
+    // Once it has left the place where it stood, a teammate's record of it there is out of date. A drive first tells of it at that very place.
+    let parked = old.loose ? old.parked : { x: old.x, y: old.y };
+    if (parked && Math.hypot(parked.x - to.x, parked.y - to.y) > SAME_CAR) { this.carGone(name, parked); parked = undefined; }
     this.s.placed = this.s.placed.filter((r) => r !== old && !(r.name === name && near(r, to)));
-    this.s.placed.push({ name, x: to.x, y: to.y, ...(num(old.tick) ? { tick: old.tick } : {}), ...(loose ? { loose: true, ...(num(seen?.speed) ? { speed: seen.speed } : {}), ...(num(seen?.tick) ? { seen: seen.tick } : {}) } : {}) });
+    this.s.placed.push({ name, x: to.x, y: to.y, ...(num(old.tick) ? { tick: old.tick } : {}), at: Date.now(), ...(loose ? { loose: true, ...(num(seen?.speed) ? { speed: seen.speed } : {}), ...(num(seen?.tick) ? { seen: seen.tick } : {}), ...(parked ? { parked } : {}) } : {}) });
     this.save();
   }
   /** The loose car of that name that can have rolled to p, the nearest. */
@@ -130,6 +165,7 @@ export class Ownership {
    *  only that such a car stands somewhere about, and a human's may too: the game must name this player as its last user, and it must be
    *  no farther than the car can have rolled. Not named: only at the very place where it was last seen. */
   ownsCar(name: string, p: Pos, user: { by?: 'you' | 'other'; tick?: number } = {}): boolean {
+    this.dropGone();
     if (this.s.placed.some((r) => r.name === name && !r.loose && near(r, p))) return true;
     const r = this.loose(name, p, user.tick);
     if (!r || user.by === 'other' || (user.by !== 'you' && !near(r, p)) || this.ownerOf(name, p)) return false;
@@ -137,10 +173,11 @@ export class Ownership {
     return true;
   }
   /** Whether a car of that name is under way or was last seen rolling. */
-  hasLoose(name: string): boolean { return this.s.placed.some((r) => r.name === name && r.loose); }
+  hasLoose(name: string): boolean { this.dropGone(); return this.s.placed.some((r) => r.name === name && r.loose); }
   /** Where the things of these names stand by the record. */
   /** within: a loose car, which stands at most so many tiles from there. */
   placesOf(names: string[]): { name: string; position: Pos; within?: number }[] {
+    this.dropGone();
     return this.s.placed.filter((r) => names.includes(r.name)).map((r) => ({ name: r.name, position: { x: r.x, y: r.y }, ...(r.loose ? { within: reach(r) } : {}) }));
   }
   count(): number { return this.s.placed.length; }

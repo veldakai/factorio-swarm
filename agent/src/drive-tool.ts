@@ -31,6 +31,11 @@ export function onFootAlarm(look: () => Promise<{ seated: boolean; health: numbe
 
 /** Whose car it is and where it is written down. */
 const recorded = (h: Hands): DriveToOptions => { const book = carBook(h); return book ? { mine: (c) => book.owns(c.name, c.position, c), moved: book.moved, underWay: book.underWay, where: book.where, gone: book.gone } : {}; };
+/** A dry run forgets no car itself, but it looked as well: one it found gone is written off for the whole team, as after a real call. */
+function forgetGone(r: ToolResult, book: DriveToOptions): void {
+  const [, name, x, y] = /Your (car|tank) is not at (-?\d+),(-?\d+) any more/.exec(r.ok ? '' : r.reason ?? '') ?? [];
+  for (const c of name ? book.where?.() ?? [] : []) if (c.name === name && Math.round(c.position.x) === Number(x) && Math.round(c.position.y) === Number(y)) book.gone?.(c.name, c.position);
+}
 const moved = (h: Hands) => { for (const k of ['inventory', 'around', 'at']) h.looks.changed(k); };
 /** For self-defence (self-defence.ts): the car takes the agent away from enemies while nobody drives it. */
 export const driveOff = async (h: Hands): Promise<DriveAwayResult> => { try { return await driveAway(driveHands(h) as unknown as DriveToHands, recorded(h)); } finally { moved(h); } };
@@ -72,9 +77,11 @@ export const driveTool = (watch: NonNullable<Tool['watch']>, drive: typeof drive
   deadlineSeconds: () => DRIVE_SECONDS + LATE_MS / 1000 + MARGIN_SECONDS,
   async run(h: Hands, i) {
     try {
-      return await drive(driveHands(h) as unknown as DriveToHands, { x: i.x as number, y: i.y as number }, {
-        dryRun: i.dry_run === true, ...recorded(h),
+      const book = recorded(h), r = await drive(driveHands(h) as unknown as DriveToHands, { x: i.x as number, y: i.y as number }, {
+        dryRun: i.dry_run === true, ...book,
       }) as unknown as ToolResult;
+      if (i.dry_run === true) forgetGone(r, book);
+      return r;
     } finally {
       if (i.dry_run !== true) moved(h);
     }
