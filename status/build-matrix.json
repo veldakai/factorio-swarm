@@ -2161,6 +2161,21 @@
           "note": "reviewing turret-ghosts-1",
           "loadable": true,
           "loadableAt": "be816fe766f9e9953d5eb599156b9fa25f93bcdc"
+        },
+        {
+          "id": "robots-1",
+          "title": "Robot networks: look, load roboports and chests, requests, leave work to robots",
+          "state": "done",
+          "changed": "2026-12-24",
+          "note": "review of robot network commits",
+          "loadable": true,
+          "loadableAt": "f46d06e588fc977de04e78b759bf71a904102067"
+        },
+        {
+          "id": "combat-role",
+          "title": "Combat role: one agent clears nests in the pollution by itself",
+          "state": "doing",
+          "changed": "2026-12-24"
         }
       ]
     },
@@ -2440,6 +2455,14 @@
           "state": "done",
           "changed": "2026-12-20",
           "note": "Lead-checked, not reviewed: idle share, stall, team, Jev shadow panels; eval filters by map and seed set"
+        },
+        {
+          "id": "stream-why",
+          "title": "Stream: what each agent does, why and what changed",
+          "state": "done",
+          "changed": "2026-12-24",
+          "loadable": true,
+          "loadableAt": "f46d06e588fc977de04e78b759bf71a904102067"
         }
       ]
     },
