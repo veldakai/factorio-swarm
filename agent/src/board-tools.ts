@@ -485,7 +485,8 @@ function notesCarries(reg: ToolRegistry, board: Board, agent: string): ToolRegis
     return all;
   };
   const note = async (h: Hands, tool: string, i: Record<string, unknown>, r: ToolResult, ms: number) => {
-    const rows = tool === 'insert_into' && Array.isArray(r.turrets) ? (r.turrets as Filled[]).map((s) => ({ name: String(i.name), item: String(i.item), x: s.x, y: s.y, count: s.moved }))
+    const several = tool === 'insert_into' ? (r.turrets ?? r.machines) as Filled[] | undefined : undefined;
+    const rows = Array.isArray(several) ? several.map((s) => ({ name: String(i.name), item: String(i.item), x: s.x, y: s.y, count: s.moved }))
       : tool === 'insert_into' || tool === 'feed_lab' ? [{ name: String(i.name), item: String(tool === 'feed_lab' ? i.pack : i.item), x: Number(i.x), y: Number(i.y), count: Number(r.moved) || 0 }]
         : tool === 'refuel_round' && Array.isArray(r.machines) ? (r.machines as { name: string; x: number; y: number; added?: number }[]).map((m) => ({ name: m.name, item: String(r.item ?? 'coal'), x: m.x, y: m.y, count: m.added ?? 0 })) : [];
     const loads = loadsOf(rows, (way + ms) / 1000, board.time());

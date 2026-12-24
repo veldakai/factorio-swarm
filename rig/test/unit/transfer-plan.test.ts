@@ -159,6 +159,6 @@ test('from the hand into a machine: all, half, half of the rest, single items on
 });
 
 test('counts met exactly without asking: small ones, modules, robots, magazines and packs on the way in', () => {
-  for (const [item, n, into] of [['stone-furnace', 9, 'iron-chest'], ['speed-module-2', 20, 'beacon'], ['productivity-module', 12, undefined], ['construction-robot', 18, 'roboport'], ['firearm-magazine', 60, 'iron-chest'], ['automation-science-pack', 40, 'lab']] as const) assert.ok(exactByNature(item, n, into), item);
-  for (const [item, n, into] of [['stone-furnace', 10, 'iron-chest'], ['iron-plate', 200, undefined], ['firearm-magazine', 60, undefined], ['automation-science-pack', 40, 'iron-chest']] as const) assert.ok(!exactByNature(item, n, into), item);
+  for (const [item, n, into] of [['stone-furnace', 9, 'iron-chest'], ['speed-module-2', 20, 'beacon'], ['productivity-module', 12, undefined], ['construction-robot', 18, 'roboport'], ['firearm-magazine', 60, 'iron-chest'], ['automation-science-pack', 40, 'lab'], ['uranium-235', 40, 'centrifuge'], ['low-density-structure', 50, 'rocket-silo']] as const) assert.ok(exactByNature(item, n, into), item);
+  for (const [item, n, into] of [['stone-furnace', 10, 'iron-chest'], ['iron-plate', 200, undefined], ['firearm-magazine', 60, undefined], ['automation-science-pack', 40, 'iron-chest'], ['uranium-235', 40, 'steel-chest'], ['uranium-235', 40, undefined], ['iron-plate', 40, 'assembling-machine-2']] as const) assert.ok(!exactByNature(item, n, into), item);
 });

@@ -35,10 +35,11 @@ export const aboutRange = (n: number, stack: number): { lo: number; hi: number }
 
 /**
  * Whether a count is met exactly although nobody said so: small numbers (buildings are asked for by the piece), modules, robots, and
- * on the way in magazines (the own gun keeps its reserve) and whatever goes into a lab.
+ * on the way in magazines (the own gun keeps its reserve) and whatever goes into a lab, a rocket silo or a centrifuge (40 uranium-235
+ * start the enrichment, 35 do not).
  */
 export const exactByNature = (item: string, count: number, into?: string): boolean =>
-  count < 10 || /-module(-\d)?$|-robot$/.test(item) || (into !== undefined && (/magazine$/.test(item) || /lab$/.test(into)));
+  count < 10 || /-module(-\d)?$|-robot$/.test(item) || (into !== undefined && (/magazine$/.test(item) || /lab$|^rocket-silo$|^centrifuge$/.test(into)));
 
 /**
  * How to get items from a bag stack into a slot: take all or half of it, put `back` items back, then one left click, or `singles`

@@ -210,6 +210,18 @@ test('through the tools: insert_into and feed_lab are noted with the way there; 
   s.end();
 });
 
+test('through the tools: one insert_into over two machines books each of them, not the whole at the first', async () => {
+  const s = setup();
+  const machines = [{ x: 100, y: 50, moved: 20 }, { x: 400, y: 50, moved: 12 }];
+  const t = toolsOf(s.board, s.clock, { insert_into: () => ({ ok: true, moved: 32, requested: 40, machines }) });
+  await t.call('insert_into', { name: 'stone-furnace', x: 100, y: 50, item: 'iron-ore', also: [{ x: 400, y: 50 }] });
+  s.clock.t += CARRY_WRITE_MS;
+  await s.board.carried('a1', []);
+  const cells = JSON.parse(fs.readFileSync(path.join(s.dir, 'board.json'), 'utf8')).carry.cells as { x: number; rows: number[][] }[];
+  assert.deepEqual(cells.map((c) => [c.x, c.rows.map((r) => r[2])]), [[100, [20]], [400, [12]]]);
+  s.end();
+});
+
 test('through the tools: machines that build_plan or place just put down are new, so their first loads are none', async () => {
   const s = setup(), memory = new Memory();
   const t = toolsOf(s.board, s.clock, { build_plan: () => ({ ok: true }), insert_into: () => ({ ok: true, moved: 10 }) }, memory);
