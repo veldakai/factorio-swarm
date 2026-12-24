@@ -111,6 +111,9 @@ export const FUEL_COAL = 60, FUEL_LOW = 12;
 const MJ: Record<string, number> = { wood: 2, coal: 4, 'solid-fuel': 12, 'rocket-fuel': 100 }, FILL: Record<string, number> = { wood: 100, coal: 50, 'solid-fuel': 25, 'rocket-fuel': 5 };
 export const asCoal = (items: Item[]): number => items.reduce((s, i) => s + (i.count * (MJ[i.name] ?? 0)) / 4, 0);
 const FUEL_SLOTS = 2;
+/** Of the shells asked for so much is enough to go: the lab cleared large nests with 11 to 35, 50 are asked (docs/nests.md). */
+export const SHELLS_ENOUGH = 0.8;
+export const enoughShells = (wish: number): number => Math.ceil(wish * SHELLS_ENOUGH);
 /** What is to lie in the fuel slots of the tank, one entry a slot: of what the bag and the tank hold the stacks that drive longest, until they last for a call. */
 export function fuelPlan(bag: Item[], lies: Item[], want = FUEL_COAL): FuelItem[] {
   const stacks = FUELS.flatMap(([name]) => {
@@ -124,23 +127,34 @@ export function fuelPlan(bag: Item[], lies: Item[], want = FUEL_COAL): FuelItem[
 /** Magazines, of whatever kind, in the machine gun; undefined: the tank shows no such gun. */
 const inMachineGun = (t: TankState | null): number | undefined => t?.guns.find((g) => g.gun === GUN_NAMES['machine gun'])?.count;
 const inGun = (t: TankState | null, item: string): number => t?.guns.find((g) => g.ammo === item)?.count ?? 0;
-/** What is to be loaded of what the bag and the tank with its trunk have. spare: magazines that stay in the bag, for the turrets. */
-export function loadOf(bag: Item[], t: TankState | null, most: { shells: number; magazines: number; spare: number }): { shells: number; magazines: number; fuel: FuelItem[]; unpack: Record<string, number> } {
+/** What is to be loaded of what the bag and the tank with its trunk have. spare: magazines that stay in the bag, for the turrets.
+ *  turrets, packs: so many are to be in the bag, out of the trunk as far as they lie there. */
+export function loadOf(bag: Item[], t: TankState | null, most: { shells: number; magazines: number; spare: number; turrets?: number; packs?: number }): { shells: number; magazines: number; fuel: FuelItem[]; unpack: Record<string, number> } {
   const all = (item: string) => count(bag, item) + inGun(t, item) + count(t?.trunk ?? [], item);
   const shells = Math.min(most.shells, all(SHELL)), magazines = Math.max(20, Math.min(most.magazines, all(MAGAZINE) - most.spare));
-  return { shells, magazines, fuel: fuelPlan(bag, t?.fuel ?? []), unpack: { [SHELL]: shells - inGun(t, SHELL), [MAGAZINE]: magazines - inGun(t, MAGAZINE) + most.spare } };
+  const trunk = t?.trunk ?? [], fuel = fuelPlan([...bag, ...trunk], t?.fuel ?? []), unpack: Record<string, number> = { [SHELL]: shells - inGun(t, SHELL), [MAGAZINE]: magazines - inGun(t, MAGAZINE) + most.spare };
+  for (const [item, n] of [[TURRET, most.turrets ?? 0], [PACK, most.packs ?? 0], ...FUELS.map(([f]) => [f, count(fuel, f) - count(t?.fuel ?? [], f)] as const)] as const) if (n > 0 && count(trunk, item)) unpack[item] = n;
+  return { shells, magazines, fuel, unpack };
 }
-export type Kit = { inventory: Item[]; armour: string | null; tank: { where: 'seat' | 'parked' | 'bag'; fuel: number; shells?: number; magazines?: number } | null; /** Own turrets of an earlier call that stand there. */ standing?: number; /** Those of them known to be empty. */ empty?: number };
-/** What is missing, in words; empty: go. going: a call that goes on, so less of what is used up is asked for. */
+/** The own tank and what it holds, gun and trunk together. away: parked farther off than this call fetches it from. */
+export type KitTank = { where: 'seat' | 'parked' | 'away' | 'bag'; fuel: number; shells?: number; magazines?: number; turrets?: number; packs?: number };
+/** What a tank with this in it has for the kit. */
+export const kitOf = (where: KitTank['where'], t: Pick<TankState, 'guns' | 'fuel' | 'trunk'> | null | undefined): KitTank => {
+  const all = (item: string) => (t?.guns.find((g) => g.ammo === item)?.count ?? 0) + count(t?.trunk ?? [], item);
+  return { where, fuel: asCoal([...(t?.fuel ?? []), ...(t?.trunk ?? [])]), shells: all(SHELL), magazines: all(MAGAZINE), turrets: count(t?.trunk ?? [], TURRET), packs: count(t?.trunk ?? [], PACK) };
+};
+export type Kit = { inventory: Item[]; armour: string | null; tank: KitTank | null; /** Own turrets of an earlier call that stand there. */ standing?: number; /** Those of them known to be empty. */ empty?: number };
+/** What is missing, in words; empty: go. What the tank holds is at hand, wherever it stands. The shells are a wish: enoughShells of them do. going: a call that goes on, so less of what is used up is asked for. */
 export function lacking(n: Needs, k: Kit, going = false): string[] {
   const out: string[] = [], has = (name: string) => count(k.inventory, name);
-  const shells = has(SHELL) + (k.tank?.shells ?? 0), turrets = has(TURRET) + (k.standing ?? 0), magazines = has(MAGAZINE) + (k.tank?.magazines ?? 0) + ((k.standing ?? 0) - (k.empty ?? 0)) * PER_TURRET;
+  const shells = has(SHELL) + (k.tank?.shells ?? 0), turrets = has(TURRET) + (k.tank?.turrets ?? 0) + (k.standing ?? 0), packs = has(PACK) + (k.tank?.packs ?? 0), magazines = has(MAGAZINE) + (k.tank?.magazines ?? 0) + ((k.standing ?? 0) - (k.empty ?? 0)) * PER_TURRET;
   const want = going ? { shells: 10, magazines: 100, turrets: n.turrets > TURRETS ? n.turrets / 2 : FEWEST + 2, packs: 5 } : n;
   if (!k.tank) out.push(`a tank within ${FETCH_TILES} tiles or in your bag`);
-  if (shells < want.shells) out.push(`${want.shells - shells} more ${SHELL} (you have ${shells}, need ${want.shells})`);
+  const enough = going ? want.shells : enoughShells(want.shells);
+  if (shells < enough) out.push(`${want.shells - shells} more ${SHELL} (you have ${shells}, need ${want.shells}${going ? '' : `; ${enough} are enough to go`})`);
   if (turrets < want.turrets) out.push(`${want.turrets - turrets} more ${TURRET} (you have ${turrets}, need ${want.turrets})`);
   if (magazines < want.magazines) out.push(`${want.magazines - magazines} more ${MAGAZINE} (you have ${magazines}, need ${want.magazines}: ${PER_TURRET} a turret, the rest for the tank)`);
-  if (has(PACK) < want.packs) out.push(`${want.packs - has(PACK)} more ${PACK} (you have ${has(PACK)}, need ${want.packs})`);
+  if (packs < want.packs) out.push(`${want.packs - packs} more ${PACK} (you have ${packs}, need ${want.packs})`);
   const fuel = going ? 25 : FUEL_COAL;
   if ((k.tank?.fuel ?? 0) + asCoal(k.inventory) < fuel) out.push(`fuel for the tank: ${fuel} coal, ${Math.ceil(fuel / 3)} solid-fuel or ${Math.ceil(fuel / 25)} rocket-fuel in all`);
   if (!ARMOUR.includes(k.armour ?? '')) out.push(`heavy-armor or better worn (you wear ${k.armour ?? 'none'})`);
@@ -352,14 +366,17 @@ export type TankNestOptions = {
   /** The block of an earlier call that broke off. */ again?: Block;
   /** Somebody waits (an order, a chat line): the tank goes back behind its turrets, then the call ends. */ ask?: () => Promise<boolean>;
   /** Whether this standing tank may be taken. Default: any. */ mine?: (c: Parked & CarUser) => boolean;
+  /** Where the own tank was left, farther off than it is fetched from, and what it held when it was last seen (absent: nobody looked in). */ away?: AwayTank;
   /** Told where the tank stood that it got into. */ boarded?: (from: Pos) => void;
   note?: (line: string) => void;
 };
+export type AwayTank = { position: Pos; holds?: Pick<TankState, 'guns' | 'fuel' | 'trunk'> };
 export type TankNestResult = {
   ok: boolean; reason?: string; cleared: boolean; nest?: string; left: Nest[];
   seconds?: number; shells_used?: number; rounds_used?: number; turrets_lost?: number; tank_health?: string; lowest_health?: string;
   /** Own turrets still standing out there, and their block for the next call. */ left_standing?: Pos[]; standing?: Block; seated?: boolean; next?: string; interrupted?: StopReason;
   /** Given up for good: the tank drove home and left its turrets. */ broke_off?: boolean;
+  /** Dry run: the own tank that stands somewhere, away when it has to be walked to first, and what it holds. */ tank?: { where: 'parked' | 'away'; x: number; y: number; tiles: number; holds?: Record<string, number> };
   dry_run?: boolean; bring?: Needs; lacking?: string[]; block?: { x: number; y: number; from_nest: number }; way?: { tiles: number; seconds: number }; first?: Pos; /** No side has room: the one that came nearest. */ nearest?: Side; advice?: string;
   /** Nests killed by this call, for the team's records. */ killed: Nest[];
 };
@@ -471,10 +488,10 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
     if (kitClass(size) <= checked) return false;
     const big = refuses(nest);
     if (big) return big;
-    const me = await m.me(), t = await m.tank(), inTank = (item: string) => inGun(t, item) + count(t?.trunk ?? [], item);
-    const lack = lacking(needs(nest, size), { inventory: me.inventory, armour: me.armour, standing: mine.length, tank: t ? { where: 'seat', fuel: asCoal(t.fuel), shells: inTank(SHELL), magazines: inTank(MAGAZINE) } : null });
+    const me = await m.me(), t = await m.tank(), bring = needs(nest, size);
+    const lack = lacking(bring, { inventory: me.inventory, armour: me.armour, standing: mine.length, tank: t ? kitOf('seat', t) : null });
     if (lack.length) { after = 'bring what is lacking, then the same call'; return `lacking: ${lack.join('; ')}`; }
-    const l = await m.load(loadOf(me.inventory, t, { shells: 100, magazines: tankMagazines(size), spare: Math.max(0, turretsFor(size) - mine.length) * PER_TURRET }));
+    const l = await m.load(loadOf(me.inventory, t, { shells: 100, magazines: tankMagazines(size), spare: Math.max(0, turretsFor(size) - mine.length) * PER_TURRET, turrets: Math.max(0, turretsFor(size) - mine.length), packs: bring.packs }));
     if (!l.ok) return `the tank could not be loaded: ${l.reason}`;
     checked = kitClass(size);
     note(`the nest is larger than it showed: ${size} together`);
@@ -701,23 +718,27 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
     checked = kitClass(size);
     maxMs = Math.min(o.maxSeconds ?? secondsFor(size), secondsFor(size)) * 1000;
     const me = await m.me(), now0 = await m.tank(), t = now0?.seated && now0.name === 'tank' ? now0 : null, parked = t ? undefined : (await m.parked())[0];
-    const held = t ?? (parked ? await m.holds(parked.position) : null), inTank = (item: string) => inGun(held, item) + count(held?.trunk ?? [], item);
+    const held = t ?? (parked ? await m.holds(parked.position) : null), away = !t && !parked && !count(me.inventory, 'tank') ? o.away : undefined;
     if (parked && !held) note('what the parked tank holds could not be read: only its fuel counts');
-    const tank: Kit['tank'] = t ? { where: 'seat', fuel: asCoal(t.fuel), shells: inTank(SHELL), magazines: inTank(MAGAZINE) }
-      : parked ? { where: 'parked', fuel: held ? asCoal(held.fuel) : parked.fuel, shells: inTank(SHELL), magazines: inTank(MAGAZINE) } : count(me.inventory, 'tank') ? { where: 'bag', fuel: 0 } : null;
-    const bring = needs(nest, size), lack = lacking(bring, { inventory: me.inventory, armour: me.armour, tank, standing, empty }, standing > 0);
-    const from = t ? t.position : parked?.position ?? me.position;
+    const tank: Kit['tank'] = t ? kitOf('seat', t) : parked ? { ...kitOf('parked', held), ...(held ? {} : { fuel: parked.fuel }) } : away ? kitOf('away', away.holds) : count(me.inventory, 'tank') ? { where: 'bag', fuel: 0 } : null;
+    // A tank nobody has looked into: what it lacks shows only there.
+    const bring = needs(nest, size), lack = away && !away.holds ? [] : lacking(bring, { inventory: me.inventory, armour: me.armour, tank, standing, empty }, standing > 0);
+    const from = t ? t.position : parked?.position ?? away?.position ?? me.position;
+    const own = parked?.position ?? away?.position, inside = parked ? held : away?.holds, walk = away && `walk to your tank, it stands at ${at(away.position)}, ${Math.round(dist(away.position, me.position))} tiles from you`;
     home = (standing ? again!.home : undefined) ?? from;
     if (o.dryRun) {
       const site = nest.length && !big ? await findSite(m.ground, from, nest, known, { people: await m.people(), size }) : undefined;
       const seconds = site?.ok ? Math.round(5 + site.way.way.reduce((s, q, i, w) => s + (i ? dist(w[i - 1]!, q) / Math.max(4, q.v) : 0), 0)) : 0;
-      return { ok: true, dry_run: true, cleared: false, killed, left: nest, nest: what, bring, lacking: lack, ...(standing ? { left_standing: again!.spots, standing: again! } : {}),
+      const holds = inside && Object.fromEntries([...inside.guns.flatMap((g) => (g.ammo ? [{ name: g.ammo, count: g.count }] : [])), ...inside.fuel, ...inside.trunk].reduce((s, i) => s.set(i.name, (s.get(i.name) ?? 0) + i.count), new Map<string, number>()));
+      return { ok: true, dry_run: true, cleared: false, killed, left: nest, nest: what, bring, lacking: lack, ...(own ? { tank: { where: away ? 'away' as const : 'parked' as const, x: own.x, y: own.y, tiles: Math.round(dist(own, me.position)), ...(holds ? { holds } : {}) } } : {}), ...(standing ? { left_standing: again!.spots, standing: again! } : {}),
         ...(site?.ok ? { block: { ...site.block.centre, from_nest: Math.round(site.off) }, way: { tiles: Math.round(site.way.tiles), seconds } } : {}), ...(site && !site.ok && site.first ? { first: site.first } : {}), ...(site && !site.ok && site.nearest ? { nearest: site.nearest } : {}),
         advice: big ? `do not: ${big}${standing ? `; your ${standing} turrets still stand at ${at(again!.centre)}: the same call without dry_run picks them up` : ''}` : site && !site.ok && lack.length && site.next?.startsWith('drive_to') ? `get what is lacking first: ${lack.join('; ')}. Then ${site.next} (${site.reason})`
+          : walk && !lack.length && (!site || site.ok || site.next?.startsWith('drive_to')) ? `first ${walk}; then the same call`
           : site && !site.ok ? `not now: ${site.reason}${site.next ? `: ${site.next}` : ''}` : lack.length ? `get what is lacking first: ${lack.join('; ')}` : `go: about ${seconds + (turrets > TURRETS ? LARGE_REST_SECONDS : REST_SECONDS) + Math.max(0, turrets - standing) * PLACE_SECONDS} seconds` };
     }
     const named = standing ? { left_standing: again!.spots, standing: again! } : {};
     if (big && !standing) return cannot(big);
+    if (walk && (big || !nest.length || !lack.length)) return cannot(`your tank is not here: ${walk}`, { ...named, next: `walk_to ${at(away!.position)}, then the same call` });
     if (big && slack(again!.centre, known) < -OFF_REACH) return cannot(`${big}; it has grown up to the ${standing} turrets of your block (left_standing)`, { ...named, next: 'leave those turrets, or pick them up when nothing is near' });
     if (lack.length && nest.length && !big) return cannot(`lacking: ${lack.join('; ')}`, { lacking: lack, bring, ...named });
     if (nest.length && !standing) { // before anything is loaded or moved: is there a side with room?
@@ -734,7 +755,7 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
       mine = [...again.spots]; placed = mine.length;
     }
     const sat = await m.tank();
-    const loaded = await m.load(loadOf(me.inventory, sat, { shells: 100, magazines: tankMagazines(size), spare: (Math.max(0, turrets - standing) + empty + unseen) * PER_TURRET })); // those off the screen may be empty
+    const loaded = await m.load(loadOf(me.inventory, sat, { shells: 100, magazines: tankMagazines(size), spare: (Math.max(0, turrets - standing) + empty + unseen) * PER_TURRET, turrets: Math.max(0, turrets - standing), packs: bring.packs })); // those off the screen may be empty
     note(`loaded ${JSON.stringify(loaded.ok ? loaded.gave : loaded)}`);
     if (!loaded.ok) return answer(false, `the tank could not be loaded: ${loaded.reason}`);
     await widen();
@@ -946,14 +967,14 @@ async function sweep(p: Player, ground: ReadBlock, loop: Way[], home: Pos, o: Pa
   }
 }
 
-export function movesOf(p: Player, o: Pick<TankNestOptions, 'mine'>): Moves {
+export function movesOf(p: Player, o: Pick<TankNestOptions, 'mine' | 'away'>): Moves {
   const drive = (r: Ride) => ({ shoot: r.shoot ?? false as const, ...(r.until ? { until: r.until } : {}), maxMs: r.maxMs ?? 60_000 });
   const near = async () => {
     const l = (await parkedNear(p.bridge, p.name, FETCH_TILES)).filter((c) => c.name === 'tank'), users = o.mine ? await carUsers(p.bridge, p.name, l.map((c) => c.position)) : [];
     return l.filter((c, i) => o.mine?.({ ...c, ...users[i] }) ?? true);
   };
   // The own tank is not in its own way, neither with the player in it nor standing beside.
-  const wrapGround: ReadBlock = async (x, y) => readGround(p.bridge, p.name, (await readVehicle(p.bridge, p.name))?.position ?? (await near())[0]?.position)(x, y);
+  const wrapGround: ReadBlock = async (x, y) => readGround(p.bridge, p.name, (await readVehicle(p.bridge, p.name))?.position ?? (await near())[0]?.position ?? o.away?.position)(x, y);
   return {
     now: Date.now,
     me: async () => { const [s, c] = await Promise.all([p.self(), readCombat(p.bridge, p.name)]); noteKinds(p.bridge, c); return { position: s.position, inventory: s.inventory, armour: c.armour, health: c.health }; },

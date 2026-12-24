@@ -18,7 +18,7 @@ import type { Tool } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
 import { fakeHands } from './helpers.ts';
 
-type Run = { kitAfterTurn: boolean; stopAfterMs: number; steps: number; during?: ((board: Board) => Promise<unknown>)[]; /** The timed wake is always due, science always has a job. */ pressed?: boolean; /** A chat line waits after this long. */ chatAfterMs?: number };
+type Run = { kitAfterTurn: boolean; stopAfterMs: number; steps: number; during?: ((board: Board) => Promise<unknown>)[]; /** The timed wake is always due, science always has a job. */ pressed?: boolean; /** A chat line waits after this long. */ chatAfterMs?: number; /** A teammate brings the kit after this long. */ kitAfterMs?: number };
 
 async function run(c: TestContext, o: Run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'combat-join-'));
@@ -33,12 +33,15 @@ async function run(c: TestContext, o: Run) {
   assert.ok((await board.postHuman('human:lead', 'kit', ['wave once'])).ok);
   const held = async () => (await board.allTasks('kit')).filter((t) => t.agent === 'kit' && t.state === 'claimed').length;
 
-  const log = { turns: [] as string[], said: [] as string[], tank: [] as { dry: boolean; endAsked: boolean; x: number }[], heldAtTurns: [] as number[], calls: 0, texts: [] as string[], science: 0 };
+  const log = { turns: [] as string[], said: [] as string[], tank: [] as { dry: boolean; endAsked: boolean; x: number }[], heldAtTurns: [] as number[], heldAtTank: [] as number[], waits: [] as number[], scienceAt: [] as number[], calls: 0, texts: [] as string[], science: 0 };
   let kit = false, cleared = 0;
+  const began = now, whole = () => (kit ||= now - began >= (o.kitAfterMs ?? Infinity));
   const nests = [{ x: 100, y: 0, worm: false }, { x: 400, y: 0, worm: false }];
   const tankNest: Tool = {
     name: 'tank_nest', description: 'fake', input_schema: { type: 'object', additionalProperties: false, properties: {}, required: [] },
     async run(_h, input) {
+      whole();
+      log.heldAtTank.push(await held());
       if (input.dry_run) { log.tank.push({ dry: true, endAsked: false, x: Number(input.x) }); return { ok: true, lacking: kit ? [] : ['30 more cannon-shell (you have 0, need 30)'], advice: kit ? 'go: about 300 seconds' : 'get what is lacking first' }; }
       await o.during?.[cleared]?.(board);
       const until = Date.now() + 1500; // the order watch looks every 500 ms
@@ -50,7 +53,7 @@ async function run(c: TestContext, o: Run) {
   };
   const hands = fakeHands().hands;
   const loop = new CombatLoop({
-    agent: 'kit', role: () => board.combat(), note: (p) => board.noteCombat('kit', p), now: () => board.time(), alone: async () => false,
+    agent: 'kit', role: () => board.combat(), note: (p) => board.noteCombat('kit', p), now: () => board.time(), alone: async () => !board.combatAside('kit'), bag: async () => String(whole()),
     look: async (): Promise<Scouted> => { const left = nests.slice(cleared); return { nests: left, own: [{ x: 0, y: 0, n: 3 }], polluted: left.map((n) => ({ cx: Math.floor(n.x / 32), cy: 0, p: 5 })), turrets: [], from: { x: 0, y: 0 } }; },
     tank: async (input, ordered) => (await callTool(tankNest, hands, input, { limitMs: 10_000, ...(ordered ? { ordered } : {}) })).result,
     chests: async () => '', say: async (t) => { log.said.push(t); }, event: (kind, fields) => board.noted('kit', kind, fields),
@@ -61,8 +64,8 @@ async function run(c: TestContext, o: Run) {
   await runCharter({
     agent: 'kit', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => (tick += 10) }, signal: ac.signal,
     team, combat: loop, stay: { chatWaiting: async () => !chatAnswered && now >= chatFrom, helpEveryMs: o.pressed ? 0 : 1e12, waitMs: 5000 },
-    ...(o.pressed ? { science: async () => { log.science++; return { text: 'science job: feed the labs', done: async () => {} }; } } : {}),
-    sleep: async (ms) => { now += Math.max(ms, 1000); await board.heartbeat('mira'); if (now >= end) ac.abort(new Error('over')); },
+    ...(o.pressed ? { science: async () => { log.science++; log.scienceAt.push(now - began); return { text: 'science job: feed the labs', done: async () => {} }; } } : {}),
+    sleep: async (ms) => { log.waits.push(ms); now += Math.max(ms, 1000); await board.heartbeat('mira'); if (now >= end) ac.abort(new Error('over')); },
     orders: async () => (await board.orders('kit')).map((p) => `${p.id}: ${p.text}`),
     posted: async () => (await board.posted('kit')).map((p) => `${p.id}: ${p.text}`),
     orderEnded: async (id, claim, text) => { await board.orderTaskEnded(id, 'kit', claim, text); },
@@ -96,13 +99,22 @@ test('an hour in which the kit never gets complete: at most 30 model calls of th
   assert.ok(r.log.tank.every((t) => t.dry));
 });
 
-test('an hour of the holder with the timed wake always due and a science job waiting: neither is taken up, chat is answered', async (c) => {
-  const r = await run(c, { kitAfterTurn: false, stopAfterMs: 60 * 60_000, steps: 3, pressed: true, chatAfterMs: 30 * 60_000 });
+test('the first 3 minutes of a short kit with the timed wake always due and a science job waiting: neither is taken up, chat is answered', async (c) => {
+  const r = await run(c, { kitAfterTurn: false, stopAfterMs: 3 * 60_000 - 1000, steps: 3, pressed: true, chatAfterMs: 60_000 });
   assert.equal(r.log.science, 0);
   const others = r.log.texts.filter((t) => !t.startsWith('Combat role, yours alone') && !t.includes('wave once'));
   assert.equal(others.length, 1, others.map((t) => t.slice(0, 200)).join(' | '));
   assert.match(others[0]!, /A player said something in chat/);
   assert.doesNotMatch(r.log.texts.join('\n'), /fuel the machines|do one useful thing|make the base better|build defence|science job/);
+});
+
+test('a kit nobody can get: after 3 minutes the holder works for the team, no wait is over 60 s; when the kit is brought its unit goes back and the attack starts', async (c) => {
+  const r = await run(c, { kitAfterTurn: false, stopAfterMs: 20 * 60_000, steps: 3, kitAfterMs: 12 * 60_000 });
+  const team = r.log.turns.findIndex((t) => t.startsWith('other'));
+  assert.ok(team > 0 && r.log.heldAtTurns[team] === 1, JSON.stringify(r.log.turns.slice(0, 6)));
+  assert.ok(Math.max(...r.log.waits) <= 60_000, `${Math.max(...r.log.waits)}`);
+  const go = r.log.tank.findIndex((t) => !t.dry);
+  assert.ok(go > 0 && r.log.heldAtTank[go] === 0, 'no unit is held while it attacks');
 });
 
 test('only a human line that names the holder counts as named', async () => {

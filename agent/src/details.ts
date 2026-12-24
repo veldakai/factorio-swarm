@@ -129,6 +129,13 @@ export class Details {
     } finally { release(); }
   }
 
+  /** The machines the team saw with this recipe set. */
+  making(recipe: string): (Pos & { name: string })[] {
+    const store = this.read();
+    merge(store, this.pending);
+    return [...store].flatMap(([k, d]) => { const [x, y] = k.split(',').map(Number); return d.recipe === recipe ? [{ name: d.name, x: x!, y: y! }] : []; });
+  }
+
   /** What is known of the thing of this name at this place. */
   lookup(): (name: string, p: Pos) => Detail | undefined {
     let store: Map<string, Detail> | undefined; // read when the first loss asks: mostly there is none

@@ -9,6 +9,7 @@ import { query } from '../../rig/src/senses.ts';
 import { knownTo } from '../../rig/src/threats.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { carBook, driveHands } from './hands-guard.ts';
+import { lookOwnTank } from './own-tank.ts';
 import type { Hands, Tool, ToolResult } from './tools.ts';
 
 const MARGIN_SECONDS = 40;
@@ -38,7 +39,7 @@ function forgetGone(r: ToolResult, book: DriveToOptions): void {
 }
 const moved = (h: Hands) => { for (const k of ['inventory', 'around', 'at']) h.looks.changed(k); };
 /** For self-defence (self-defence.ts): the car takes the agent away from enemies while nobody drives it. */
-export const driveOff = async (h: Hands): Promise<DriveAwayResult> => { try { return await driveAway(driveHands(h) as unknown as DriveToHands, recorded(h)); } finally { moved(h); } };
+export const driveOff = async (h: Hands): Promise<DriveAwayResult> => { try { return await driveAway(driveHands(h) as unknown as DriveToHands, recorded(h)); } finally { moved(h); await lookOwnTank(h).catch(() => {}); } };
 /** An own car with fuel in it stands beside the agent. */
 export const ownCarBeside = async (h: Hands): Promise<boolean> => (await carBeside(driveHands(h) as unknown as DriveToHands, recorded(h).mine)) !== undefined;
 /** Sits in a car with no loaded turret of the team within SAFE_NEST_TILES: coded upkeep waits, its walks would get out there. */
@@ -84,7 +85,7 @@ export const driveTool = (watch: NonNullable<Tool['watch']>, drive: typeof drive
       if (i.dry_run === true) forgetGone(r, book);
       return r;
     } finally {
-      if (i.dry_run !== true) moved(h);
+      if (i.dry_run !== true) { moved(h); await lookOwnTank(h).catch(() => {}); } // what a tank it left here holds is known from afar
     }
   },
 });

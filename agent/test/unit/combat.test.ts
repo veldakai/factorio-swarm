@@ -1,7 +1,7 @@
 // The combat role: how targets are ranked, the loop (kit, attack, rests), and its bound on model calls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CombatLoop, lackingItems, rankTargets, resting, CALLS_AN_HOUR, CHECK_MS, SHORT_LOOK_MS, DEATH_REST_MS, FAIL_REST_MS, type CombatDeps, type CombatJob, type Scouted } from '../../src/combat.ts';
+import { CombatLoop, lackingItems, rankTargets, resting, CALLS_AN_HOUR, CHECK_MS, SHORT_LOOK_MS, STALL_MS, kitBag, DEATH_REST_MS, FAIL_REST_MS, type CombatDeps, type CombatJob, type Scouted } from '../../src/combat.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,7 +44,7 @@ function world(o: { nests?: Scouted['nests']; dry?: () => Answer; go?: () => Ans
   const clock = { ms: 0 };
   const deps: CombatDeps = {
     agent: 'a1', role: () => role, now: () => clock.ms,
-    note: async (p) => { if (p.phase) role.phase = p.phase; if (p.target === null) delete role.target; else if (p.target) role.target = p.target; if (p.left === null) delete role.left; else if (p.left) role.left = p.left; if (p.rest) { log.rests.push({ ms: p.rest.ms, why: p.rest.why }); role.rests.push({ x: p.rest.x, y: p.rest.y, until: clock.ms + p.rest.ms, why: p.rest.why }); } },
+    note: async (p) => { if (p.phase) role.phase = p.phase; if (p.target === null) delete role.target; else if (p.target) role.target = p.target; if (p.left === null) delete role.left; else if (p.left) role.left = p.left; if (p.free === false) delete role.free; else if (p.free) role.free = true; if (p.rest) { log.rests.push({ ms: p.rest.ms, why: p.rest.why }); role.rests.push({ x: p.rest.x, y: p.rest.y, until: clock.ms + p.rest.ms, why: p.rest.why }); } },
     alone: async () => !!o.alone,
     look: async () => { log.looks++; const nests = o.nests ?? [spawner(100)]; return read(nests, cloud(...nests.map((n) => n.x))); },
     // the shape of tank_nest as the tool returns it
@@ -260,4 +260,131 @@ test('a cleared nest that leaves turrets standing twice rests; the note goes whe
   w.clock.ms += FAIL_REST_MS;
   await w.loop.step();
   assert.equal(w.role.left, undefined);
+});
+
+const AWAY = { where: 'away' as const, x: 100, y: 50, tiles: 100, holds: { 'cannon-shell': 42, 'gun-turret': 29, 'piercing-rounds-magazine': 1910, stone: 3 }, seen: '12 min ago' };
+const FIRST_WALK = { tank: AWAY, lacking: [], advice: 'first walk to your tank, it stands at 100, 50, 100 tiles from you; then the same call' };
+
+test('a whole kit in a tank parked far off: code walks there, with no model call, and attacks', async () => {
+  let there = false;
+  const w = world({ dry: () => (there ? {} : FIRST_WALK) }), walked: unknown[] = [];
+  w.deps.walk = async (p) => { walked.push(p); there = true; return { ok: true }; };
+  assert.deepEqual([await w.loop.step(), await w.loop.step()], ['acted', 'acted']);
+  assert.deepEqual([walked, w.log.tank.map((t) => t.dry_run)], [[{ x: 100, y: 50 }], [true, true, false]]);
+});
+
+test('three walks that do not get to the tank: the model gets the way as its job, not a fourth walk', async () => {
+  let walks = 0;
+  const w = world({ dry: () => FIRST_WALK });
+  w.deps.walk = async () => { walks++; throw new Error('stuck'); };
+  for (let i = 0; i < 3; i++) assert.equal(await w.loop.step(), 'acted');
+  const job = await w.loop.step() as CombatJob;
+  assert.match(job.text, /Your tank stands at 100, 50, 100 tiles from you[^]*3 walks there failed, the last one: stuck\. Find another way round/);
+  assert.equal(walks, 3);
+  job.done(2);
+  for (w.clock.ms = CHECK_MS; w.clock.ms <= STALL_MS + CHECK_MS; w.clock.ms += CHECK_MS) assert.equal(await w.loop.step(), 'idle');
+  assert.equal(w.role.free, true, 'it does not stand still for a tank it cannot reach');
+  assert.ok(w.log.tank.length <= 6, `the map is not opened every minute for it: ${w.log.tank.length}`);
+});
+
+test('a tank it could not walk to and that comes in sight later: looked at in the next minute, the team\'s work goes back, the attack starts', async () => {
+  let near = false;
+  const w = world({ dry: () => (near ? {} : FIRST_WALK) });
+  w.deps.bag = async () => String(near);
+  w.deps.walk = async () => ({ ok: false, reason: 'water all round' });
+  for (let i = 0; i < 3; i++) await w.loop.step();
+  (await w.loop.step() as CombatJob).done(2);
+  for (w.clock.ms = CHECK_MS; w.clock.ms <= STALL_MS + CHECK_MS; w.clock.ms += CHECK_MS) await w.loop.step();
+  assert.equal(w.role.free, true);
+  assert.match(w.loop.besides()!, /still lacks the way to your tank/);
+  near = true;
+  assert.deepEqual([await w.loop.step(), w.role.free, await w.loop.step()], ['acted', undefined, 'acted']);
+  assert.equal(w.log.tank.at(-1)!.dry_run, false);
+});
+
+test('the prepare text says where the tank stands, what it held, what is really missing, and to wait no longer than a minute', async () => {
+  const w = world({ dry: () => ({ ...SHORT, tank: AWAY }) });
+  const { text } = await w.loop.step() as CombatJob;
+  assert.match(text, /Your tank stands at 100, 50, 100 tiles from you, and held 42 cannon-shell, 1910 piercing-rounds-magazine, 29 gun-turret \(seen 12 min ago\)\. That is counted already: do not ask for a tank/);
+  assert.match(text, /Get exactly this, nothing more: 30 more cannon-shell[^]*Known places: iron-chest at 1, 2[^]*clear_belt[^]*no wait is longer than 60 seconds/);
+  assert.equal(w.loop.preparing(), true);
+});
+
+test('the kit text names the health of the tank in percent, and nothing when it is not known', async () => {
+  const text = async (tank: Answer) => (await world({ dry: () => ({ ...SHORT, tank }) }).loop.step() as CombatJob).text;
+  assert.match(await text({ ...AWAY, health: 1210, max_health: 2000 }), /\(seen 12 min ago\); its health was 60 %\. That is counted already/);
+  assert.match(await text({ ...AWAY, where: 'parked', seen: undefined, health: 2000, max_health: 2000 }), /29 gun-turret; its health is 100 %\./);
+  assert.doesNotMatch(await text(AWAY), /health/);
+});
+
+test('a kit that comes no nearer for 3 minutes frees the holder for the team\'s work, close to its tank; a whole kit takes it back before the attack', async () => {
+  let short = true;
+  const w = world({ dry: () => (short ? { ...SHORT, tank: AWAY } : {}) });
+  w.deps.bag = async () => String(short);
+  (await w.loop.step() as CombatJob).done(3);
+  w.clock.ms = STALL_MS - 1;
+  assert.equal(await w.loop.step(), 'idle');
+  assert.deepEqual([w.role.free, w.loop.besides()], [undefined, undefined]);
+  w.clock.ms = STALL_MS + CHECK_MS;
+  assert.equal(await w.loop.step(), 'idle');
+  assert.equal(w.role.free, true);
+  assert.match(w.loop.besides()!, /still lacks 30 more cannon-shell[^]*within 200 tiles of your tank at 100, 50/);
+  short = false; w.clock.ms += CHECK_MS;
+  assert.equal(await w.loop.step(), 'acted');
+  assert.deepEqual([w.role.free, w.log.tank.every((t) => t.dry_run)], [undefined, true], 'the units go back first');
+  assert.equal(await w.loop.step(), 'acted');
+  assert.equal(w.log.tank.at(-1)!.dry_run, false);
+});
+
+test('the short waits hold while it prepares and in its own turns, not in the team\'s work of a free holder', async () => {
+  let need = 30;
+  const w = world({ dry: () => ({ lacking: [`${need} more cannon-shell (x)`] }) });
+  w.deps.bag = async () => String(need);
+  (await w.loop.step() as CombatJob).done(1);
+  assert.equal(w.loop.preparing(), true, 'not free: also between its turns');
+  w.clock.ms = STALL_MS + CHECK_MS;
+  assert.equal(await w.loop.step(), 'idle');
+  assert.deepEqual([w.role.free, w.role.phase, w.loop.preparing()], [true, 'prepare', false], 'the team\'s work: its waits are not cut');
+  need = 20; w.clock.ms += CHECK_MS;
+  const job = await w.loop.step() as CombatJob;
+  assert.deepEqual([w.role.free, w.loop.preparing()], [true, true], 'its own turn');
+  job.done(1);
+  assert.equal(w.loop.preparing(), false);
+  need = 10; w.clock.ms += CHECK_MS;
+  assert.equal(typeof await w.loop.step(), 'object');
+  w.clock.ms += CHECK_MS; // that turn threw: done was never told
+  assert.equal(await w.loop.step(), 'idle');
+  assert.equal(w.loop.preparing(), false);
+});
+
+test('progress puts the 3 minutes off, a gap that sways does not; a restart ends the free time', async () => {
+  let need = 30;
+  const w = world({ dry: () => ({ lacking: [`${need} more cannon-shell (x)`] }) });
+  w.deps.bag = async () => String(need);
+  const at = async (ms: number, n: number) => { need = n; w.clock.ms = ms; const r = await w.loop.step(); if (typeof r === 'object') r.done(1); return w.role.free; };
+  await at(0, 30);
+  assert.equal(await at(170_000, 20), undefined);
+  assert.equal(await at(240_000, 25), undefined, '70 s after the last progress');
+  assert.equal(await at(330_000, 21), undefined);
+  assert.equal(await at(170_000 + STALL_MS + CHECK_MS, 24), true);
+  await new CombatLoop(w.deps).start();
+  assert.equal(w.role.free, undefined);
+});
+
+test('only the kit in the bag and the tank count as a change', () => {
+  const kit = [{ name: 'cannon-shell', count: 8 }, { name: 'tank', count: 1 }];
+  assert.equal(kitBag([...kit, { name: 'iron-plate', count: 5 }]), kitBag([{ name: 'stone', count: 50 }, ...kit]));
+  assert.notEqual(kitBag(kit), kitBag(kit.slice(1)));
+  assert.notEqual(kitBag(kit, [42]), kitBag(kit, [40]));
+});
+
+test('fuel counts as a change only when it becomes enough or too little, with what the tank holds', () => {
+  const coal = (count: number) => [{ name: 'cannon-shell', count: 8 }, { name: 'coal', count }];
+  assert.equal(kitBag(coal(70)), kitBag(coal(65)));
+  assert.notEqual(kitBag(coal(70)), kitBag(coal(50)));
+  assert.deepEqual([kitBag(coal(60)) === kitBag(coal(70)), kitBag(coal(59)) === kitBag(coal(60))], [true, false], '60 are enough');
+  assert.equal(kitBag([{ name: 'cannon-shell', count: 8 }, { name: 'solid-fuel', count: 20 }]), kitBag(coal(70)), 'of whatever kind');
+  const tank = [{ name: 'coal', count: 45 }];
+  assert.notEqual(kitBag(coal(10), undefined, tank), kitBag(coal(15), undefined, tank));
+  assert.equal(kitBag(coal(15), undefined, tank), kitBag(coal(40), undefined, tank));
 });

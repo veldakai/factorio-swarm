@@ -4,13 +4,25 @@
 import type { Pos } from '../../rig/src/senses.ts';
 import { assess, type ThreatRead } from '../../rig/src/threats.ts';
 import { linkedBase, type Nest } from '../../rig/src/routines/clear-nest.ts';
-import { basesOf, refuses } from '../../rig/src/routines/tank-nest.ts';
+import { asCoal, basesOf, FUEL_COAL, refuses } from '../../rig/src/routines/tank-nest.ts';
+import { TURRET } from '../../rig/src/routines/clear-nest.ts';
+import { FUELS } from '../../rig/src/routines/drive-to.ts';
+import { PACK } from '../../rig/src/routines/repair-area.ts';
+import { MAGAZINE, SHELL } from '../../rig/src/tank.ts';
 import type { CombatRole } from './board.ts';
 
 /** The list of targets is looked at again after this long, and after every attack. */
 export const SCOUT_MS = 10 * 60_000;
 /** What tank_nest says is lacking is asked again after this long while nothing else happens. */
 export const CHECK_MS = 60_000;
+/** The kit came no nearer for this long: until it is whole the holder does the team's work beside its own. */
+export const STALL_MS = 3 * 60_000;
+/** A wait of the holder while it gets the kit together lasts at most this long. */
+export const LONGEST_WAIT_S = 60;
+/** Tries to walk to the own tank before the model has to find the way. */
+const WALKS = 3;
+/** The team's work it takes meanwhile is to lie this near to its tank. */
+const CLOSE_BY = 200;
 export const DEATH_REST_MS = 20 * 60_000, FAIL_REST_MS = 60 * 60_000;
 /** A target with no side for the tank, or gone. */
 export const NO_WAY_REST_MS = 60 * 60_000;
@@ -21,6 +33,8 @@ export const CALLS_AN_HOUR = 30;
 /** While the kit is short the dry run (it opens the map, which viewers see) comes this often, or when the bag changed. */
 export const SHORT_LOOK_MS = 4 * 60_000;
 const HOUR = 60 * 60_000;
+/** What a kit is made of: a change of these in the bag or the tank is worth a new dry run. */
+const KIT = [SHELL, MAGAZINE, TURRET, PACK, ...FUELS.map(([f]) => f)];
 /** A rest covers the nests this near its place. */
 const REST_NEAR = 40;
 
@@ -67,6 +81,23 @@ export function lackingItems(lacking: string[]): Record<string, number> {
   return out;
 }
 
+type Items = { name: string; count: number }[];
+const isFuel = (name: string): boolean => FUELS.some(([f]) => f === name);
+/** The kit in the bag and in the own tank as one comparable string: other goods come and go with other work. Fuel is burnt and picked up all the time:
+ *  only whether it is enough counts, with what the tank holds (inTank). */
+export const kitBag = (bag: Items, tank?: unknown, inTank: Items = []): string => JSON.stringify([bag.filter((i) => (KIT.includes(i.name) && !isFuel(i.name)) || i.name === 'tank' || /armor/.test(i.name)).map((i) => `${i.name} ${i.count}`).sort(),
+  asCoal([...bag, ...inTank]) >= FUEL_COAL ? 'fuel' : 'no fuel', tank ?? null]);
+
+/** The own tank as the dry run tells of it. */
+export type Stands = { where: 'parked' | 'away'; x: number; y: number; tiles: number; holds?: Record<string, number>; seen?: string; health?: number; max_health?: number };
+export function tankLine(t: Stands): string {
+  const has = KIT.filter((i) => t.holds?.[i]).map((i) => `${t.holds![i]} ${i}`).join(', ');
+  const health = t.max_health ? `; its health ${t.where === 'away' ? 'was' : 'is'} ${Math.floor((100 * (t.health ?? 0)) / t.max_health)} %` : '';
+  return `Your tank stands at ${at(t)}, ${t.tiles} tiles from you, ${!t.holds ? 'what it holds is not known' : `and ${t.where === 'away' ? 'held' : 'holds'} ${has || 'nothing of the kit'}${t.seen ? ` (seen ${t.seen})` : ''}`}${health}. That is counted already: do not ask for a tank or for what lies in it.`;
+}
+
+/** How much is lacking, in pieces. */
+const gapSize = (lacking: string[]): number => Object.values(lackingItems(lacking)).reduce((a, b) => a + b, 0) || lacking.length;
 const at = (p: Pos): string => `${Math.round(p.x)}, ${Math.round(p.y)}`;
 const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`;
 
@@ -74,7 +105,7 @@ export type CombatDeps = {
   agent: string;
   /** The role as the board holds it. */
   role(): CombatRole | undefined;
-  note(patch: { phase?: CombatRole['phase']; target?: Pos | null; left?: Pos | null; rest?: { x: number; y: number; ms: number; why: string } }): Promise<unknown>;
+  note(patch: { phase?: CombatRole['phase']; target?: Pos | null; left?: Pos | null; free?: boolean; rest?: { x: number; y: number; ms: number; why: string } }): Promise<unknown>;
   /** No other agent is in the game: nobody else would do the duties. */
   alone(): Promise<boolean>;
   /** The map window over the base and the cloud; undefined: it could not be looked at. */
@@ -83,7 +114,9 @@ export type CombatDeps = {
   bag?(): Promise<string>;
   /** tank_nest, through the normal tool path. */
   tank(input: { x: number; y: number; dry_run: boolean }, ordered?: Ordered): Promise<Record<string, unknown>>;
-  /** Where the chests are that hold what is lacking; "" when none is known. */
+  /** Walks to the own tank, through the normal tool path. */
+  walk?(to: Pos, ordered?: Ordered): Promise<Record<string, unknown>>;
+  /** Where what is lacking, or what it is crafted of, was seen; "" when no place is known. */
   chests(lacking: Record<string, number>): Promise<string>;
   say(line: string): Promise<unknown>;
   event(kind: string, fields: Record<string, unknown>): Promise<unknown>;
@@ -109,6 +142,13 @@ export class CombatLoop {
   private readonly tries = new Map<string, number>();
   private gap: { key: string; best: number; idle: number; last: number } | undefined;
   private calls: { at: number; n: number }[] = [];
+  /** The smallest gap the kit had so far and since when; what is lacking now, in words, and the tank. */
+  private need: { size: number; since: number; lacking: string[]; tank?: Stands } | undefined;
+  private walks = 0;
+  /** Why the last walk to the tank ended short of it. */
+  private noWay = '';
+  /** A model turn of the role runs. */
+  private turn = false;
   private aloneSeen: { is: boolean; at: number } | undefined;
   /** The last dry run that found the kit short. */
   private short: { key: string; bag: string; at: number } | undefined;
@@ -124,7 +164,32 @@ export class CombatLoop {
   async start(): Promise<void> {
     const role = this.d.role();
     if (role?.by !== this.d.agent) return;
-    await this.d.note({ phase: 'scout', target: null, ...(role.phase === 'attack' && role.target ? { left: role.target } : {}) });
+    await this.d.note({ phase: 'scout', target: null, free: false, ...(role.phase === 'attack' && role.target ? { left: role.target } : {}) });
+  }
+
+  /** It gets the kit together: nothing it waits for is worth a long wait. The team's work a free holder does meanwhile may wait as ever. */
+  preparing(): boolean { const role = this.d.role(); return this.held() && role!.phase === 'prepare' && (!role!.free || this.turn); }
+
+  /** For the prompt of other work the holder does while its kit waits. */
+  besides(): string | undefined {
+    if (!this.held() || !this.d.role()!.free || !this.need) return undefined;
+    const tank = this.need.tank;
+    return `You hold the combat role; its kit still lacks ${this.need.lacking.join('; ')}. Until it is there you do this work${tank ? `: keep within ${CLOSE_BY} tiles of your tank at ${at(tank)}` : ', close by'}, in short steps, and pick up what the kit lacks where you pass it. The attack starts by itself when all is there.`;
+  }
+
+  /** The kit came no nearer for STALL_MS: the holder is free for the team's work. */
+  private async stalled(): Promise<'idle'> {
+    if (this.need && !this.d.role()?.free && this.d.now() - this.need.since >= STALL_MS) { await this.d.note({ free: true }); this.aloneSeen = undefined; }
+    return 'idle';
+  }
+
+  /** Before it goes: the team's work it took meanwhile is given back in the round that comes first. True: there was such a time. */
+  private async backToRole(): Promise<boolean> {
+    if (!this.d.role()?.free) return false;
+    await this.d.note({ free: false });
+    this.aloneSeen = this.short = undefined;
+    this.notBefore = this.d.now();
+    return true;
   }
 
   /** Whether the duties of the base are left to the others. */
@@ -137,6 +202,7 @@ export class CombatLoop {
 
   /** One step of the loop: idle (nothing to do now), acted (an attack was made), or a job for the model. */
   async step(forAttack?: () => Promise<Ordered | undefined>): Promise<'idle' | 'acted' | CombatJob> {
+    this.turn = false; // also when the last one threw
     const role = this.d.role();
     if (role?.by !== this.d.agent || this.d.now() < this.notBefore) return 'idle';
     this.notBefore = this.d.now() + CHECK_MS; // whatever fails below is not tried again at once
@@ -165,7 +231,7 @@ export class CombatLoop {
     }
     const place = !kept && !stocking && this.first ? this.first : target.at;
     const bag = (await this.d.bag?.().catch(() => '')) ?? '', short = this.short;
-    if (short && short.key === at(place) && short.bag === bag && this.d.now() - short.at < SHORT_LOOK_MS) return 'idle';
+    if (short && short.key === at(place) && short.bag === bag && this.d.now() - short.at < SHORT_LOOK_MS) return this.stalled();
     const dry = await this.d.tank({ x: place.x, y: place.y, dry_run: true });
     if (dry.ok !== true) {
       if (/^no worm or spawner is known/.test(String(dry.reason))) { this.first = undefined; this.list = undefined; if (kept) await this.d.note({ left: null }); await this.rest(place, NO_WAY_REST_MS, 'gone'); }
@@ -173,7 +239,16 @@ export class CombatLoop {
     }
     const lacking = (dry.lacking as string[] | undefined) ?? [], advice = String(dry.advice ?? '');
     const stands = (dry.left_standing as Pos[] | undefined)?.length ?? 0;
-    this.short = lacking.length ? { key: at(place), bag, at: this.d.now() } : undefined;
+    const tank = dry.tank as Stands | undefined, away = tank?.where === 'away' ? tank : undefined;
+    if (!away) { this.walks = 0; this.noWay = ''; }
+    // A tank code could not walk to is lacking too: the holder does not stand still for it.
+    const wants = lacking.length || !away || this.walks < WALKS ? lacking : ['the way to your tank'];
+    this.short = wants.length ? { key: at(place), bag, at: this.d.now() } : undefined;
+    if (!wants.length) this.need = undefined;
+    else {
+      const size = gapSize(wants), was = this.need;
+      this.need = { size: Math.min(size, was?.size ?? size), since: !was || size < was.size ? this.d.now() : was.since, lacking: wants, ...(tank ? { tank } : {}) };
+    }
     if (!stands) {
       this.tries.delete(at(place));
       if (kept) await this.d.note({ left: null }); // none of them stands any more
@@ -181,13 +256,18 @@ export class CombatLoop {
       if (!kept) await this.d.note({ left: place });
       if (await this.giveUp(place)) return 'idle';
       // A dead nest, or one too big by now: the call without dry_run only picks the turrets up, whatever the kit.
-      if ((dry.spawners_left === 0 && dry.worms_left === 0) || advice.startsWith('do not')) return this.attack(target, place, await forAttack?.());
+      if ((dry.spawners_left === 0 && dry.worms_left === 0) || advice.startsWith('do not')) {
+        if (!wants.length && await this.backToRole()) return 'acted';
+        return away ? this.walk(target, away, await forAttack?.()) : this.attack(target, place, await forAttack?.());
+      }
       // Advised against otherwise: tank_nest would refuse, so the model fetches them.
-      if (lacking.length || (advice.startsWith('not now') && !/drive_to/.test(advice) && !dry.first)) return this.fetch(target, place, dry.left_standing as Pos[]);
+      if (lacking.length || (advice.startsWith('not now') && !/drive_to/.test(advice) && !dry.first)) return this.orStalled(await this.fetch(target, place, dry.left_standing as Pos[]));
     }
-    if (lacking.length) return this.prepare(target, lacking);
-    this.gap = undefined;
+    if (lacking.length) return this.orStalled(await this.prepare(target, lacking, tank));
+    if (!wants.length) this.gap = undefined;
     if (stocking) return 'idle';
+    if (!wants.length && await this.backToRole()) return 'acted';
+    if (away && advice.startsWith('first walk')) return this.walk(target, away, await forAttack?.());
     if (advice.startsWith('go')) return this.attack(target, place, await forAttack?.());
     const first = dry.first as Pos | undefined;
     if (first && (!this.first || !near(first, this.first))) { this.first = first; this.notBefore = 0; return 'idle'; }
@@ -199,12 +279,26 @@ export class CombatLoop {
 
   private async rest(p: Pos, ms: number, why: string): Promise<void> { await this.d.note({ rest: { x: p.x, y: p.y, ms, why } }); }
 
-  private async prepare(target: Target, lacking: string[]): Promise<'idle' | CombatJob> {
-    const items = lackingItems(lacking), size = Object.values(items).reduce((a, b) => a + b, 0) || lacking.length;
+  private orStalled(r: 'idle' | CombatJob): 'idle' | CombatJob | Promise<'idle'> { return r === 'idle' ? this.stalled() : r; }
+
+  /** To the own tank on foot; the next step looks again. The model finds the way when code did not get there. */
+  private async walk(target: Target, tank: Stands, ordered?: Ordered): Promise<'idle' | 'acted' | CombatJob> {
+    if (!this.d.walk || this.walks >= WALKS) return this.orStalled(await this.job(target, `walk:${at(tank)}`, 1, `${tankLine(tank)} The kit is whole: go there, then the attack starts.${this.noWay ? ` ${counted(this.walks, 'walk')} there failed, the last one: ${this.noWay}. Find another way round.` : ''}`));
+    this.walks++;
+    await this.d.note({ phase: 'prepare', target: target.at });
+    const r = await this.d.walk({ x: tank.x, y: tank.y }, ordered).catch((e: unknown) => ({ ok: false, reason: e instanceof Error ? e.message : String(e) })); // where it stands now shows in the next dry run
+    this.noWay = r.ok === true ? '' : String(r.reason ?? 'no reason given').slice(0, 200);
+    this.notBefore = this.d.now();
+    return 'acted';
+  }
+
+  private async prepare(target: Target, lacking: string[], tank?: Stands): Promise<'idle' | CombatJob> {
+    const items = lackingItems(lacking), size = gapSize(lacking);
     const where = await this.d.chests(items).catch(() => '');
     return this.job(target, at(target.at), size,
-      `Get exactly this, nothing more: ${lacking.join('; ')}.${where ? ` Chests that held some: ${where}.` : ''}\n` +
-      'Order: take it from chests, then from machine outputs, then craft it. What you cannot have, ask the team for once with board_request, with the amounts (not again while your request is open).');
+      `${tank ? `${tankLine(tank)}\n` : ''}Get exactly this, nothing more: ${lacking.join('; ')}.${where ? `\nKnown places: ${where}` : ''}\n` +
+      'Order: take it from chests, then from machine outputs, then craft it. An ingredient that lies on a belt comes off with clear_belt over the few tiles you need. What you cannot have, ask the team for once with board_request, with the amounts (not again while your request is open).\n' +
+      `Do not stand and wait: while a craft runs fetch the next thing, and no wait is longer than ${LONGEST_WAIT_S} seconds.`);
   }
 
   /** Turrets still stand there after two tries: the place rests as after a failure, so that it is not gone at every minute. */
@@ -239,10 +333,11 @@ export class CombatLoop {
     this.calls = this.calls.filter((c) => now - c.at < HOUR);
     if (now - gap.last < wait || this.calls.reduce((n, c) => n + c.n, 0) >= CALLS_AN_HOUR) return 'idle';
     await this.d.note({ phase: 'prepare', target: target.at });
+    this.turn = true;
     return {
       text: whole ?? `Combat role, yours alone: you attack the biter nests for the team (playbook combat). The next target is at ${at(target.at)} (${target.nests.length ? `${counted(target.spawners, 'spawner')}, ${counted(target.worms, 'worm')}` : 'your turrets still stand there'}).\n${todo}\n` +
         'The attack starts by itself when all is there. Then call finish_task with status done, or blocked and what is missing.',
-      done: (steps) => { gap.last = this.d.now(); gap.idle++; this.calls.push({ at: this.d.now(), n: steps }); this.notBefore = this.d.now(); },
+      done: (steps) => { this.turn = false; gap.last = this.d.now(); gap.idle++; this.calls.push({ at: this.d.now(), n: steps }); this.notBefore = this.d.now(); },
     };
   }
 

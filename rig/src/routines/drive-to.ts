@@ -373,6 +373,13 @@ export function groupAhead(units: Pos[], way: Pos[], index: number): (Pos & { un
   return first && { x: first.g.x, y: first.g.y, units: first.g.units };
 }
 
+/** Which of these cars, all within reach of a look, are gone from where the record has them: none of the name stands empty near there (nudged: the one that does), and nobody sits in one there. */
+export async function lostCars<C extends { name: string; position: Pos }>(h: Pick<DriveToHands, 'bridge' | 'name'>, missed: C[]): Promise<{ lost: C[]; nudged: (c: C) => Parked | undefined }> {
+  const beside = missed.length ? await parkedNear(h.bridge, h.name, FETCH_TILES + NUDGE_TILES) : [], who = missed.length ? await peopleNear(h.bridge, h.name, FETCH_TILES + IN_CAR_TILES) : [];
+  const nudged = (c: C) => beside.find((n) => n.name === c.name && dist(n.position, c.position) <= NUDGE_TILES);
+  return { lost: missed.filter((c) => !nudged(c) && !who.some((p) => dist(p, c.position) <= IN_CAR_TILES)), nudged };
+}
+
 export async function driveTo(h: DriveToHands, target: Pos, o: DriveToOptions = {}): Promise<DriveToResult> {
   const could = { drive: false }, r = await driveThere(h, target, o, could);
   if (r.ok || o.dryRun || could.drive || r.interrupted || r.ended) return r;
@@ -433,9 +440,7 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
         const own = (o.where?.() ?? []).sort((a, b) => dist(a.position, me.position) - dist(b.position, me.position));
         const missed = own.filter((c) => dist(c.position, me.position) + (c.within ?? 0) < FETCH_TILES), stands = own.find((c) => !missed.includes(c));
         // Missed is not lost: near names only empty, standing cars, and the record takes one only at its exact place.
-        const beside = missed.length ? await parkedNear(h.bridge, h.name, FETCH_TILES + NUDGE_TILES) : [], who = missed.length ? await peopleNear(h.bridge, h.name, FETCH_TILES + IN_CAR_TILES) : [];
-        const nudged = (c: { name: string; position: Pos }) => beside.find((n) => n.name === c.name && dist(n.position, c.position) <= NUDGE_TILES);
-        const lost = missed.filter((c) => !nudged(c) && !who.some((p) => dist(p, c.position) <= IN_CAR_TILES)), kept = missed.find((c) => !lost.includes(c)), at = kept && nudged(kept);
+        const { lost, nudged } = await lostCars(h, missed), kept = missed.find((c) => !lost.includes(c)), at = kept && nudged(kept);
         const theirs = near.find((n) => !missed.some((c) => c.name === n.name && dist(n.position, c.position) <= NUDGE_TILES));
         const other = theirs ? `. The ${theirs.name} at ${place(theirs.position)} is somebody else's: ask for it` : '';
         if (!o.dryRun) for (const c of lost) o.gone?.(c.name, c.position);

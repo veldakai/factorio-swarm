@@ -125,6 +125,10 @@ test('the holder gives back its units and gets none; alone on the map it keeps t
   assert.equal((await s.w.b.myClaims('kit')).length, 0);
   assert.equal((await a.waitTurn('x', new Map())).kind, 'idle');
   assert.deepEqual(await a.retryFailed(unitsOf(charter).map((u) => u.id), false), []);
+  await s.w.b.noteCombat('kit', { free: true });
+  assert.equal((await a.assign(new Map())).kind, 'work', 'its kit waits: it works for the team meanwhile');
+  await s.w.b.noteCombat('kit', { free: false });
+  assert.deepEqual(await a.assign(new Map()), { kind: 'wait', reason: 'I hold the combat role' });
   await s.w.b.setCombat(null);
   assert.equal((await a.assign(new Map())).kind, 'work', 'without the role it takes units again');
 });

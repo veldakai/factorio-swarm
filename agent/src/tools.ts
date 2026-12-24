@@ -61,6 +61,7 @@ import { boardTool, dropTool, type Journey } from './passenger-tool.ts';
 import { padTool } from './pad-tool.ts';
 import { goTool } from './go-tool.ts';
 import { driveTool } from './drive-tool.ts';
+import { lookOwnTank } from './own-tank.ts';
 import { tankNestTool } from './tank-nest-tool.ts';
 import { demolisherTool } from './demolisher-tool.ts';
 import { repairTool } from './repair.ts';
@@ -1805,6 +1806,7 @@ export const insertInto: Tool = changing({
     const opts = { ...(also.length ? { also: also.map((s) => s!) } : {}), ...(e.name === 'gun-turret' && i.count !== undefined && MAGAZINES.includes(i.item as string) ? { level: true } : {}) };
     let r: ToolResult = await (Object.keys(opts).length ? h.insertInto(e, i.item as string, i.count as number | undefined, opts) : h.insertInto(e, i.item as string, i.count as number | undefined));
     if (e.name === 'gun-turret' && MAGAZINES.includes(i.item as string)) r = await topUp(h, [e.position, ...also.map((s) => s!)], i.item as string, Math.min((i.count as number | undefined) ?? 10, 50), r);
+    if (e.name === 'tank') await lookOwnTank(h).catch(() => {}); // what it holds is known from afar
     return movedNote(await withBagReason(h, i.item as string, r), i.item as string);
   },
 }, ['inventory', 'at']);
@@ -1819,6 +1821,7 @@ export const takeFrom: Tool = changing({
     const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
     const n = i.count as number | undefined;
     const r = n ? await h.takeFrom(e, i.item as string | undefined, { count: n }) : await h.takeFrom(e, i.item as string | undefined);
+    if (e.name === 'tank') await lookOwnTank(h).catch(() => {});
     if (!r.ok) return r;
     const got = Object.values((r.taken ?? {}) as Record<string, number>).reduce((s, c) => s + c, 0);
     return n && got < n ? { ...r, note: [`took ${got} of ${n} asked`, r.why].filter(Boolean).join('; ') } : r;
@@ -1911,7 +1914,7 @@ export const feedLab: Tool = changing({
 const DELIVERY_WAIT_S = 8;
 const CRAFT_WAIT_S = 10;
 const CRAFT_WAIT_AGAIN_S = 25;
-export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boolean>): Tool {
+export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boolean>, longest?: () => number | undefined): Tool {
   let craftWait: { item: string; at: number } | undefined; // the last wait for an own craft that was cut short
   return {
     name: 'wait_until',
@@ -1938,7 +1941,8 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
     effect: 'global', // it walks, mines and crafts as the filler does
     watch: chatOrDeath(interrupted),
     deadlineSeconds: (i) => (i.until === 'platform' ? PLATFORM_WAIT_SECONDS : (i.max_seconds as number | undefined) ?? MAX_WAIT_SECONDS) + 2 * DEADLINE_MARGIN_SECONDS, // a filler step in progress ends after the wait's own limit
-    async run(h, i, ctx) {
+    async run(h, input, ctx) {
+      const most = input.until === 'platform' ? undefined : longest?.(), i = most === undefined ? input : { ...input, max_seconds: Math.min(most, input.max_seconds as number) };
       const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: Math.min(i.count as number, 10_000) });
       if (!p.ok) return { ok: false, reason: p.reason };
       const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h), h), tick: async () => (await h.self()).tick }); // no focus: it only looks
@@ -2393,7 +2397,7 @@ export const gearUpTool: Tool = changing({
   },
 }, ['inventory', 'weapons']);
 
-export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean>; /** A teammate has answered: ends wait_until only. */ answered?: () => Promise<boolean>; /** What ends tank_nest instead of interrupted (the combat role: only a line that names it). */ assaultInterrupted?: () => Promise<boolean>; /** The playbook look_threats names for clearing a nest. */ clearingBook?: () => string } = {}): ToolRegistry {
+export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Waiter; interrupted?: () => Promise<boolean>; /** A teammate has answered: ends wait_until only. */ answered?: () => Promise<boolean>; /** What ends tank_nest instead of interrupted (the combat role: only a line that names it). */ assaultInterrupted?: () => Promise<boolean>; /** The most seconds a wait may take now; undefined: as asked. */ longestWait?: () => number | undefined; /** The playbook look_threats names for clearing a nest. */ clearingBook?: () => string } = {}): ToolRegistry {
   const waitEnds = opts.answered ? async () => !!(await opts.interrupted?.()) || await opts.answered!() : opts.interrupted;
   // Every tool that does more than look tells the waiter: a wait after it starts short again (filler.ts).
   const told = (t: Tool): Tool => (!opts.waiter?.acted || ONLY_LOOKS.test(t.name) ? t : { ...t, run: (h, i, ctx) => { opts.waiter!.acted!(); return t.run(h, i, ctx); } });
@@ -2403,7 +2407,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(fromSafeSide(buildGhostsTool(buildPlanTool(opts.interrupted)))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), robotsTool(),
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(fromSafeSide(insertInto), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
-    lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds), finishTask,
+    lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
     lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)),
     driveTool(chatOrDeath()), tankNestTool(opts.assaultInterrupted ?? opts.interrupted), demolisherTool(opts.interrupted), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),
   ].map(nearTarget).map(told));

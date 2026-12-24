@@ -426,8 +426,8 @@ One agent can be told to clear nests: `./swarm play role --name S a2 combat`, `a
 It is kept on the board, also over a reload; giving it to another agent moves it. The holder
 attacks without an order of the lead: code picks the nest and starts `tank_nest`, and the model
 gets a turn only to fetch what is lacking (`agent/src/combat.ts`, playbook `combat`). Unit tested
-with fakes, not tried in a game. Failure counts and the pause between kit turns are lost at a
-restart; rested nests are kept.
+with fakes, not tried in a game. Failure counts, the pause between kit turns and the time the kit
+has been short are lost at a restart; rested nests, the place of its tank and what it held are kept.
 
 | Matter | While an agent holds the role |
 | --- | --- |
@@ -440,7 +440,9 @@ restart; rested nests are kept.
 | Chat | While it attacks, only a human's line that names it ends the attack; other lines are answered after it |
 | Base work | No science job, no timed wake or free-play turn; a chat line is still answered |
 | Turrets left out | An attack that left turrets standing goes back there next, also after a restart |
-| Short kit | The dry run opens the map every 4 minutes, or at once when the bag changed |
+| Short kit | The dry run opens the map every 4 minutes, or at once when the kit in the bag or the tank changed (of fuel only: enough or not). The kit turn names the chests, machines and belts that were seen with what is lacking or with its ingredients |
+| Own tank | Where it was left and what it held is remembered (`agent/src/own-tank.ts`) and counts for the kit; the kit text names its health. The minute check only sees whether it still stands there; what it holds is read after `drive_to`, `insert_into` and `take_from` on it, and by `tank_nest`. Kit whole and the tank far off: code walks there; after three walks that fail the model gets the way as its job, and after 3 minutes the team's work beside it. Forgotten once its place is seen empty |
+| Kit no nearer for 3 minutes | The holder takes units and duties like the others, told to stay within 200 tiles of its tank, until the kit is whole. Then it gives them back and attacks. A wait in a kit turn lasts at most 60 s, one in the team's work as long as ever |
 | Alone on its planet | Nothing is dropped, and it is called to everything |
 
 ## Zones on a wide base

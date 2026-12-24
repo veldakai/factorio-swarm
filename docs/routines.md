@@ -1863,7 +1863,11 @@ runs: [nests.md](nests.md#measured-in-a-client).
 | Seconds of one call, the way home on top (60) | 420 | 420 | 420 | 840 |
 
 Also a tank within 50 tiles or in the bag, 60 coal (or 20 solid-fuel, 3 rocket-fuel: the tank burns a coal in 6.7 s; kinds may be
-mixed) and heavy-armor or better. What the tank holds counts, parked too, with the shells and magazines in its trunk.
+mixed) and heavy-armor or better. The shells are a wish: with 80 % of them it goes. What the tank holds counts, parked too, with
+the shells, magazines, turrets, packs and fuel in its trunk; what the call needs in the bag is taken out at the start.
+
+The own tank parked farther off counts with what it held when this agent last saw into it: the dry run says where it stands
+(`tank`) and `advice` says to walk there. The call without `dry_run` refuses until the agent is within 50 tiles of it.
 
 | Above 8 together | |
 |---|---|

@@ -1,6 +1,6 @@
 ---
 name: combat
-version: 1
+version: 2
 description: Load when you hold the combat role or are to clear a biter nest (tank_nest, clear_nest).
 applies: starter-base-60, builder
 ---
@@ -21,11 +21,17 @@ Counted by spawners and worms together. `dry_run` names what is lacking.
 | gun-turret | 20 | 20 | 40 | 10 iron-gear-wheel, 10 iron-plate, 10 copper-plate |
 | repair-pack | 30 | 40 | 50 | 2 electronic-circuit, 2 iron-gear-wheel |
 
-Also a tank (in the bag or within 50 tiles), 20 solid-fuel (or 60 coal, 3 rocket-fuel) and heavy-armor or better
-worn (`gear_up`). Up to 6 together 20 shells, 500 magazines and 15 packs are enough.
+Also a tank, 20 solid-fuel (or 60 coal, 3 rocket-fuel) and heavy-armor or better worn (`gear_up`). Up to 6 together
+20 shells, 500 magazines and 15 packs are enough. Of the shells 80 % are enough to go (40 of 50).
+
+What lies in your tank counts, also where you parked it far off: `dry_run` says where it stands and what it held. Do not
+ask the team for a tank or for goods that lie in it. Walk to it.
 
 ## How
 - Take from chests first, then machine outputs, then craft. What you cannot have: one `board_request` with amounts.
+- An ingredient that runs on a belt comes off with `clear_belt` over a few tiles: 16 plastic-bar are 8 shells.
+- Do not stand and wait: while a craft runs fetch the next thing; no wait is longer than 60 seconds. When the kit comes
+  no nearer for 3 minutes you get the team's work as well: do it close to your tank, the attack starts by itself.
 - `tank_nest` with `dry_run` says what stands there and what is lacking. When it ends early the same call goes on.
 - If it names a nest that has to go first, that one first. It takes up to 30 together; a call for over 14 takes up to 15 minutes.
 - Above 8, with half the turrets gone or the tank under 40 % and not repairable, it gives the nest up and drives back.

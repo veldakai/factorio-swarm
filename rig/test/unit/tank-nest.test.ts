@@ -427,7 +427,7 @@ test('the call ends in the middle of putting turrets down (time, somebody waits,
 test('the trunk: its shells and magazines count for the need, parked or seated, come out for the call and are the last reserve', async () => {
   const state = (seated: boolean, shells: number, trunk: Record<string, number>): TankState => ({ tick: 1, name: 'tank', position: { x: -200, y: 0 }, seated, speed: 0, health: 2000, maxHealth: 2000, gun: 'cannon', fuel: [{ name: 'coal', count: 50 }], trunk: Object.entries(trunk).map(([name, count]) => ({ name, count })), guns: [{ slot: 1, gun: 'tank-cannon', ammo: SHELL, count: shells, rounds: shells }] });
   const bag = { 'gun-turret': 20, 'repair-pack': 15, coal: 20 }, full = { [SHELL]: 15, [MAGAZINE]: 500 };
-  for (const seated of [true, false]) for (const [trunk, lack] of [[full, 0], [{ ...full, [SHELL]: 14 }, 1], [{ ...full, [MAGAZINE]: 499 }, 1]] as const) {
+  for (const seated of [true, false]) for (const [trunk, lack] of [[full, 0], [{ ...full, [SHELL]: 11 }, 0], [{ ...full, [SHELL]: 10 }, 1], [{ ...full, [MAGAZINE]: 499 }, 1]] as const) {
     const s = state(seated, 5, trunk), r = await world({ bag }, () => ({ tank: async () => (seated ? s : null), holds: async () => s })).go({ dryRun: true });
     assert.equal(r.lacking!.length, lack, JSON.stringify(r.lacking));
   }
@@ -714,4 +714,43 @@ test('a large call ended early leaves the tank behind its turrets, and the same 
   assert.ok(second.ok && second.cleared, JSON.stringify(second));
   assert.equal(c.w.log.filter((l) => l === 'fill 1').length, 0, 'no second block');
   assert.equal(c.w.turrets.length, 0);
+});
+
+const READY = { armour: 'heavy-armor', inventory: [{ name: MAGAZINE, count: 800 }, { name: 'gun-turret', count: 20 }, { name: 'repair-pack', count: 30 }] };
+test('the shells are a wish: 42 and 40 of 50 go, 39 and 30 do not and the rest up to 50 is named', () => {
+  const lack = (shells: number, going = false) => lacking(needs(nestAt(0, 0, 8)), { ...READY, tank: { where: 'parked', fuel: 60, shells } }, going);
+  assert.deepEqual([lack(42), lack(40)], [[], []]);
+  assert.deepEqual(lack(39), ['11 more cannon-shell (you have 39, need 50; 40 are enough to go)']);
+  assert.match(lack(30).join(), /^20 more cannon-shell/);
+  assert.match(lack(9, true).join(), /^1 more cannon-shell/, 'a call that goes on keeps its own least');
+});
+
+const FAR_TANK = { position: { x: -200, y: 100 }, holds: { fuel: [{ name: 'solid-fuel', count: 25 }], trunk: [{ name: 'gun-turret', count: 29 }, { name: MAGAZINE, count: 1910 }, { name: 'repair-pack', count: 30 }], guns: [{ slot: 1, gun: 'tank-cannon', ammo: SHELL, count: 42, rounds: 42 }] } };
+const afoot = (bag: Record<string, number>, nests = nestAt(0, 0, 8)) => world({ bag, nests }, () => ({ tank: async () => null, parked: async () => [] }));
+
+test('the own tank parked 100 tiles away: what it held is at hand, and the dry run says walk to it', async () => {
+  const r = await afoot({}).go({ dryRun: true, away: FAR_TANK });
+  assert.deepEqual(r.lacking, [], JSON.stringify(r));
+  assert.deepEqual(r.tank, { where: 'away', x: -200, y: 100, tiles: 100, holds: { [SHELL]: 42, 'solid-fuel': 25, 'gun-turret': 29, [MAGAZINE]: 1910, 'repair-pack': 30 } });
+  assert.match(r.advice!, /^first walk to your tank, it stands at -200, 100, 100 tiles from you; then the same call$/);
+  const less = { ...FAR_TANK, holds: { ...FAR_TANK.holds, guns: [{ ...FAR_TANK.holds.guns[0]!, count: 30 }] } };
+  const short = await afoot({}).go({ dryRun: true, away: less });
+  assert.deepEqual(short.lacking, ['20 more cannon-shell (you have 30, need 50; 40 are enough to go)']);
+  assert.match(short.advice!, /^get what is lacking first: 20 more/);
+  assert.deepEqual((await afoot({ [SHELL]: 10 }).go({ dryRun: true, away: less })).lacking, [], 'bag and tank together');
+});
+
+test('the tank away: a call without dry_run moves nothing and says where to walk; one nobody looked into is walked to first; without any the tank is lacking', async () => {
+  const c = afoot({}), r = await c.go({ away: FAR_TANK });
+  assert.deepEqual([r.ok, r.next, c.w.log], [false, 'walk_to -200, 100, then the same call', []]);
+  const blind = await afoot({}).go({ dryRun: true, away: { position: FAR_TANK.position } });
+  assert.deepEqual([blind.lacking, /^first walk to your tank/.test(blind.advice!), blind.tank!.holds], [[], true, undefined]);
+  assert.match((await afoot({}).go({ dryRun: true })).lacking!.join(), /^a tank within 50 tiles or in your bag/);
+});
+
+test('turrets, packs and fuel out of the trunk come into the bag for the call', () => {
+  const t = { ...FAR_TANK.holds, fuel: [], trunk: [...FAR_TANK.holds.trunk, { name: 'coal', count: 50 }] } as unknown as TankState;
+  const l = loadOf([], t, { shells: 100, magazines: 400, spare: 400, turrets: 20, packs: 30 });
+  assert.deepEqual([l.unpack['gun-turret'], l.unpack['repair-pack'], l.unpack.coal, l.fuel], [20, 30, 50, [{ name: 'coal', count: 50 }]]);
+  assert.equal(loadOf([], t, { shells: 100, magazines: 400, spare: 0, turrets: 0, packs: 0 }).unpack['gun-turret'], undefined);
 });

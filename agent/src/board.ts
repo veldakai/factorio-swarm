@@ -393,7 +393,7 @@ const asks = (text: string, item: string) => {
 };
 /** The standing combat role (swarm play role; agent/src/combat.ts has the loop): who holds it and where its loop is. since: the phase's start, ms of the board's clock. */
 export type CombatPhase = 'scout' | 'prepare' | 'attack' | 'rest';
-export type CombatRole = { by: string; phase: CombatPhase; since: number; target?: { x: number; y: number }; /** Turrets of an attack still stand here: it is the next target. */ left?: { x: number; y: number }; rests: { x: number; y: number; until: number; why: string }[] };
+export type CombatRole = { by: string; phase: CombatPhase; since: number; target?: { x: number; y: number }; /** Turrets of an attack still stand here: it is the next target. */ left?: { x: number; y: number }; /** Its kit waits for what it cannot get now: until it is whole the holder takes the team's work like the others. */ free?: true; rests: { x: number; y: number; until: number; why: string }[] };
 export type BoardEvent = { kind: string; at: number; agent?: string; [k: string]: unknown };
 export type Res<T = object> = ({ ok: true } & T) | { ok: false; reason: string; [k: string]: unknown };
 
@@ -630,13 +630,15 @@ export class Board {
   }
 
   /** The holder's loop writes down where it is. Ignored when 'by' does not hold the role. */
-  async noteCombat(by: string, patch: { phase?: CombatPhase; target?: { x: number; y: number } | null; left?: { x: number; y: number } | null; rest?: { x: number; y: number; ms: number; why: string } }): Promise<void> {
+  async noteCombat(by: string, patch: { phase?: CombatPhase; target?: { x: number; y: number } | null; left?: { x: number; y: number } | null; free?: boolean; rest?: { x: number; y: number; ms: number; why: string } }): Promise<void> {
     await this.withLock((s, emit) => {
       const c = s.combat, now = this.now();
       if (c?.by !== by) return;
       this.touch(s, by);
       c.rests = c.rests.filter((r) => r.until > now);
       if (patch.phase && patch.phase !== c.phase) { c.phase = patch.phase; c.since = now; emit({ kind: 'combat_phase', agent: by, phase: c.phase }); }
+      if (patch.free === false) delete c.free;
+      else if (patch.free) c.free = true;
       if (patch.target === null) delete c.target;
       else if (patch.target) c.target = { x: patch.target.x, y: patch.target.y };
       if (patch.left === null) delete c.left;
@@ -650,13 +652,13 @@ export class Board {
 
   /**
    * The agent holds the combat role and a teammate on Nauvis, or wherever it is itself, plays: the team's units are the others' then.
-   * Alone on the map it is false, and nothing is dropped.
+   * Alone on the map, or while its kit waits (free), it is false, and nothing is dropped.
    */
   combatAside(agent: string): boolean { return this.aside(this.peeking(), agent); }
 
   private aside(s: Partial<State>, n: string): boolean {
     const now = this.now();
-    return s.combat?.by === n && (s.agents ?? []).some((m) => m !== n && m !== 'operator' && m !== 'lead' && s.seen?.[m] !== undefined && !isAbsent(s.seen[m], now) && s.away?.[m] === s.away?.[n]);
+    return s.combat?.by === n && !s.combat.free && (s.agents ?? []).some((m) => m !== n && m !== 'operator' && m !== 'lead' && s.seen?.[m] !== undefined && !isAbsent(s.seen[m], now) && s.away?.[m] === s.away?.[n]);
   }
 
   /** The agent holds the combat role and another agent lives on this page: for alarms and broken lines it comes after the others. */
