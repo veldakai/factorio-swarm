@@ -87,6 +87,9 @@ test('takeFromAmmoSlot is not part of the hands: the motor type does not list it
   for (const f of fs.readdirSync(new URL('../../src/', import.meta.url)).filter((n) => n.endsWith('.ts'))) assert.ok(!src(f).includes('takeFromAmmoSlot'), f + ' must reach the ammo slot only through insert_into');
 });
 
+/** The measured time differs from run to run on a busy machine. */
+const untimed = (s: string): string => s.replace(/"seconds":[\d.]+/g, '"seconds":0');
+
 test('every tool gives the same result on the real Player behind the guard as on the bare one', { timeout: 120_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-'));
   try {
@@ -100,7 +103,7 @@ test('every tool gives the same result on the real Player behind the guard as on
       for (const [k, p] of Object.entries<any>((tool.input_schema as any).properties)) input[k] = p.enum ? p.enum[0] : p.type === 'string' ? (k === 'reason' ? '' : 'iron-plate') : 1;
       const a = await outcome(() => tool.run(bare as any, input));
       const g = await outcome(() => tool.run(guarded, input));
-      if (!/SLOW/.test(a + g) && a !== g) bad.push(s.name + ': ' + g + ' vs ' + a);
+      if (!/SLOW/.test(a + g) && untimed(a) !== untimed(g)) bad.push(s.name + ': ' + g + ' vs ' + a);
       else if (LOST.test(g) && !LOST.test(a)) bad.push(s.name + ': ' + g);
     }
     assert.deepEqual(bad, []);
