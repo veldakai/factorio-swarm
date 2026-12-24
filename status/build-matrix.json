@@ -1757,7 +1757,7 @@
           "title": "Answer attacks in a simple, safe form: one agent, no staying, no refill trips",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "last review: answering attacks"
+          "note": "review of 3 to 5 merged with main"
         },
         {
           "id": "long-belt",
@@ -1787,14 +1787,14 @@
           "title": "Alarms: dead answerer, lone agent's one round, one clock per update",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "three alarm gaps fixed, live check next"
+          "note": "review of 3 to 5 merged with main"
         },
         {
           "id": "tank-nest-4",
           "title": "Tank attack on nests: the live-proven lanes joined with the nine review findings",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "joining tank-nest-2 and tank-nest-3, then three open points (agent type in the line before was wrong)"
+          "note": "reviewing the joined tank_nest tool"
         },
         {
           "id": "vulcanus-stage-d",
@@ -1808,21 +1808,21 @@
           "title": "kill_demolisher: a small demolisher is killed with a block of gun turrets",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "reading, then lab: what draws a small demolisher and how long it takes"
+          "note": "reviewing 74c58dfa: life, rounds, size, place, resume"
         },
         {
           "id": "duty-chain-2",
           "title": "Coded duties: power and boilers never wait, looks rest, flights end at their place",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "findings closed on the branch, unit tests pass; the combined live test has not passed as a whole, needs one more run"
+          "note": "reviewing 64f63197: merge with main, live test failure, six points"
         },
         {
           "id": "alarm-economy-5",
           "title": "Alarm rules work in the live game, proven by a live test",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "finding why alarm rules pass unit tests and fail in the game"
+          "note": "review of 3 to 5 merged with main"
         },
         {
           "id": "order-goes-on",
@@ -1850,6 +1850,155 @@
           "note": "requests get a turn between two tasks of a long order",
           "loadable": true,
           "loadableAt": "27a06bee4c429646f19ebe7c123c02c9abd3c717"
+        },
+        {
+          "id": "order-goes-on-3",
+          "title": "Impossible orders wait, met rates rest, failures name own chests",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reviewing dry-run/wait/goal/chest-hint change",
+          "loadable": true,
+          "loadableAt": "7a1c0a27cb0e581ee5c9c435d49baf8ca2242802"
+        },
+        {
+          "id": "vulcanus-stage-d-2",
+          "title": "Vulcanus stage D: clean one-pass build of plastic and structures",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reviewing stage D: shared tools, playbook, dry run against the real base",
+          "loadable": true,
+          "loadableAt": "7a1c0a27cb0e581ee5c9c435d49baf8ca2242802"
+        },
+        {
+          "id": "demolisher-kill-2",
+          "title": "kill_demolisher: no stop and no blind stretch endangers the body",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "re-review of 74c58dfa..e8391807"
+        },
+        {
+          "id": "alarm-economy-6",
+          "title": "Alarm rules: last review findings (crowd after a death, alert list, turret strain)",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "re-review of 3374fc15 against 2430f7df",
+          "loadable": true,
+          "loadableAt": "7a1c0a27cb0e581ee5c9c435d49baf8ca2242802"
+        },
+        {
+          "id": "duty-chain-3",
+          "title": "Duty chain: a boiler dry again is filled, flights end at their place, belt-fed boilers rest",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "re-review of the follow-up 64f63197..f6a76304"
+        },
+        {
+          "id": "tank-nest-5",
+          "title": "Tank attack: the last review findings",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "re-review of fe0f7ec1: tank stays among its turrets; live lab tnr",
+          "loadable": false
+        },
+        {
+          "id": "order-goes-on-4",
+          "title": "An order goes on: no false met, no missed news (review findings)",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "re-review of follow-up fixes",
+          "loadable": true,
+          "loadableAt": "7a1c0a27cb0e581ee5c9c435d49baf8ca2242802"
+        },
+        {
+          "id": "drive-tool-9",
+          "title": "A drive never ends among its followers: every end brings the vehicle to a safe place",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "Reviewing drive ends in motion, limits, escape; live lab rdv",
+          "loadable": false
+        },
+        {
+          "id": "walk-stop-1",
+          "title": "Every end of a walk releases the keys and proves the body stands",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reviewing walk end, release check and cost against main"
+        },
+        {
+          "id": "order-goes-on-5",
+          "title": "Open orders: last gaps in what counts as work and done",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "corrects the line before, which named a wrong agent type (rig-dev); same work",
+          "loadable": true,
+          "loadableAt": "7a1c0a27cb0e581ee5c9c435d49baf8ca2242802"
+        },
+        {
+          "id": "demolisher-kill-3",
+          "title": "kill_demolisher: review findings closed (health, full block, dry run)",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "re-review of the seven fixes and the additions"
+        },
+        {
+          "id": "walk-stop-2",
+          "title": "A walk stays cheap, keeps moving on a slow client and claims only what it prevents",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "re-review of 22c6cfb7: timed last steps, live walks"
+        },
+        {
+          "id": "alarm-economy-7",
+          "title": "Alarm rules: a second attacked place is never hidden, unarmed agents are not called",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "closing the last review findings of the alarm rules",
+          "loadable": true,
+          "loadableAt": "7a1c0a27cb0e581ee5c9c435d49baf8ca2242802"
+        },
+        {
+          "id": "demolisher-kill-4",
+          "title": "kill_demolisher: the body leaves in time, only real own baits count",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "closing 7 review findings: health on walks, own baits only, killed before a fight was seen"
+        },
+        {
+          "id": "coded-trips-1",
+          "title": "Coded trips: recorded, kept away from attacks, ended by a new order",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "finding the coded trip that led kit into an attack"
+        },
+        {
+          "id": "vulcanus-stage-d-3",
+          "title": "Vulcanus stage D: close review findings",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "tests for keep-off, playbook on wrong pipe and power, crosses told first, own pipe ends only",
+          "loadable": true,
+          "loadableAt": "7a1c0a27cb0e581ee5c9c435d49baf8ca2242802"
+        },
+        {
+          "id": "duty-chain-4",
+          "title": "Upkeep chain: a fault nobody can repair costs one boiler round per 10 minutes and lifts no order",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "decision review 8e6fb6a8: land, subset or drop"
+        },
+        {
+          "id": "duty-chain-5",
+          "title": "Coded upkeep: vital steps late in a task, coded trips kept out of attacks",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "carving the vital chain out of duty-chain-4 and the safe trips out of coded-trips-1"
+        },
+        {
+          "id": "drive-tool-10",
+          "title": "Drive home from a crowd: joins without a stop, does not stand under turrets",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "review findings: join of the way home, safety under turrets, team nests, small groups"
         }
       ]
     },

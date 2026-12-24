@@ -1420,3 +1420,45 @@
 {"at":"2026-12-24T04:47:07.101Z","item":"drive-tool-8","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"fight drives off on reinforcements, vehicle reach race, stay seated on unknown, turret at home"}
 {"at":"2026-12-24T04:47:36.286Z","item":"order-goes-on-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"requests get a turn between two tasks of a long order"}
 {"at":"2026-12-24T04:50:39.738Z","item":"duty-chain-2","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"findings closed on the branch, unit tests pass; the combined live test has not passed as a whole, needs one more run"}
+{"at":"2026-12-24T06:13:35.917Z","item":"demolisher-kill","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 74c58dfa: life, rounds, size, place, resume"}
+{"at":"2026-12-24T06:13:36.182Z","item":"tank-nest-4","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing the joined tank_nest tool"}
+{"at":"2026-12-24T06:13:37.166Z","item":"alarm-economy-3","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of 3 to 5 merged with main"}
+{"at":"2026-12-24T06:13:37.259Z","item":"alarm-economy-4","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of 3 to 5 merged with main"}
+{"at":"2026-12-24T06:13:37.358Z","item":"alarm-economy-5","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of 3 to 5 merged with main"}
+{"at":"2026-12-24T06:13:37.932Z","item":"order-goes-on-3","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"order wait, rate goals not needed, failures name chests"}
+{"at":"2026-12-24T06:13:37.995Z","item":"duty-chain-2","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 64f63197: merge with main, live test failure, six points"}
+{"at":"2026-12-24T06:13:38.528Z","item":"vulcanus-stage-d-2","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"stage D of the Vulcanus base: two clean lab passes"}
+{"at":"2026-12-24T06:18:05.364Z","item":"demolisher-kill-2","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"closing the review findings of kill_demolisher"}
+{"at":"2026-12-24T06:18:45.915Z","item":"alarm-economy-6","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"closing the last four review findings of the alarm rules"}
+{"at":"2026-12-24T06:20:45.092Z","item":"duty-chain-3","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"closing six review findings of the duty chain"}
+{"at":"2026-12-24T06:23:09.440Z","item":"tank-nest-5","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"closing the last review findings of the tank attack"}
+{"at":"2026-12-24T06:23:16.753Z","item":"order-goes-on-3","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing dry-run/wait/goal/chest-hint change"}
+{"at":"2026-12-24T06:23:17.615Z","item":"tank-nest-5","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"closing the last review findings of the tank attack (the line before named the wrong agent type)"}
+{"at":"2026-12-24T06:26:21.854Z","item":"order-goes-on-4","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"closing six review findings on goals, chest hint and order pace"}
+{"at":"2026-12-24T06:30:05.707Z","item":"drive-tool-9","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"finding why juno's tank was lost at 992,242 and repairing the ends of drive_to"}
+{"at":"2026-12-24T06:39:33.425Z","item":"walk-stop-1","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"reading the records of the walk that left the base, then the walk code"}
+{"at":"2026-12-24T06:41:26.031Z","item":"order-goes-on-4","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of follow-up fixes"}
+{"at":"2026-12-24T06:43:55.551Z","item":"order-goes-on-5","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"work list of tools, chest look age, starved consumers, partial gains, missing tests"}
+{"at":"2026-12-24T06:44:05.414Z","item":"order-goes-on-5","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"corrects the line before, which named a wrong agent type (rig-dev); same work"}
+{"at":"2026-12-24T06:46:12.434Z","item":"demolisher-kill-2","phase":"review","agent":"review-work","model":"claude-opus-5-6","note":"re-review of 74c58dfa..e8391807"}
+{"at":"2026-12-24T06:53:31.753Z","item":"demolisher-kill-3","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"closing seven review findings of kill_demolisher"}
+{"at":"2026-12-24T06:55:46.748Z","item":"alarm-economy-6","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review of 3374fc15 against 2430f7df"}
+{"at":"2026-12-24T06:59:23.204Z","item":"walk-stop-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing walk end, release check and cost against main"}
+{"at":"2026-12-24T07:04:18.106Z","item":"walk-stop-2","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"closing the review findings of the walk change"}
+{"at":"2026-12-24T07:06:46.157Z","item":"demolisher-kill-3","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review of the seven fixes and the additions"}
+{"at":"2026-12-24T07:09:23.711Z","item":"alarm-economy-7","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"closing the last review findings of the alarm rules"}
+{"at":"2026-12-24T07:14:13.232Z","item":"walk-stop-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"findings closed on branch walk-stop-2, not landed; the earlier build line named the agent type wrongly (rig-builder)"}
+{"at":"2026-12-24T07:14:49.165Z","item":"walk-stop-2","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review of 22c6cfb7: timed last steps, live walks"}
+{"at":"2026-12-24T07:16:18.622Z","item":"demolisher-kill-4","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"closing 7 review findings: health on walks, own baits only, killed before a fight was seen"}
+{"at":"2026-12-24T07:24:30.995Z","item":"tank-nest-5","phase":"review","agent":"review-work","model":"claude-opus-5-6","note":"re-review of fe0f7ec1: tank stays among its turrets; live lab tnr"}
+{"at":"2026-12-24T07:34:09.165Z","item":"duty-chain-3","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review of the follow-up 64f63197..f6a76304"}
+{"at":"2026-12-24T07:34:20.011Z","item":"coded-trips-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"finding the coded trip that led kit into an attack"}
+{"at":"2026-12-24T07:34:51.299Z","item":"vulcanus-stage-d-2","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing stage D: shared tools, playbook, dry run against the real base"}
+{"at":"2026-12-24T07:36:44.172Z","item":"drive-tool-9","phase":"blocked","note":"code, unit tests and docs done on branch drive-tool-9; the live runs wait for a lab turn (40 minutes without one)"}
+{"at":"2026-12-24T07:37:30.918Z","item":"drive-tool-9","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"Reviewing drive ends in motion, limits, escape; live lab rdv"}
+{"at":"2026-12-24T07:47:13.901Z","item":"vulcanus-stage-d-3","phase":"fix","agent":"rig-developer","model":"claude-opus-5-6","note":"tests for keep-off, playbook on wrong pipe and power, crosses told first, own pipe ends only"}
+{"at":"2026-12-24T07:52:32.569Z","item":"duty-chain-4","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"closing review findings: repeated boiler rounds for a fault nobody can repair"}
+{"at":"2026-12-24T07:58:57.160Z","item":"duty-chain-4","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"decision review 8e6fb6a8: land, subset or drop"}
+{"at":"2026-12-24T08:05:41.024Z","item":"duty-chain-5","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"carving the vital chain out of duty-chain-4 and the safe trips out of coded-trips-1"}
+{"at":"2026-12-24T08:05:45.936Z","item":"duty-chain-5","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"carving the vital chain out of duty-chain-4 and the safe trips out of coded-trips-1"}
+{"at":"2026-12-24T08:15:30.394Z","item":"drive-tool-10","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings: join of the way home, safety under turrets, team nests, small groups"}
