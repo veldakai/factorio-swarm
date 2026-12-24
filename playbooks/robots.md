@@ -38,14 +38,28 @@ First set: 1 roboport, 10 construction robots, 2 passive provider chests, 1 stor
 4. Turrets still need magazines by belt: robots do not load them.
 5. Deconstruction and ghost planning are a human's tools; you still build what has no ghost.
 
-## Then the mall by logistic chests
+## Then the mall by logistic chests: the owner's cell
 
-- Every mall machine puts its product into a passive provider chest, limited to a stack or two.
-- A machine that needs parts gets a requester chest with an inserter from it into the machine: chest_request with the item and about two crafts' worth times 5.
-- Storage chest: chest_request sets its filter, so returned things pile up in one place.
-- Buffer chests only where a request must be met far from the source.
-- Requester and buffer chests need the research logistic-system (automation, logistic, chemical and space science). Until a game has it, inserters and belts do that work.
-- Your own needs: take_from a provider chest; personal requests are not set by any tool yet.
+One cell per item, all inside one roboport's 50 x 50. Offsets from the middle of the machine; copy it exactly:
+
+| Part | At | Setting |
+| --- | --- | --- |
+| assembling machine | 0, 0 | recipe of the item |
+| requester chest | -1, +3 | each ingredient of one craft plus a tenth (laser turret: 22 steel, 13 battery, 22 circuit); "request from buffer chests" on |
+| inserter chest to machine | -1, +2 | red wire to the buffer chest; works only while item < target (50, or one stack) |
+| buffer chest | +1, +3 | requests its own item, a full chest of it (48 stacks); contents readable on the wire |
+| inserter machine to buffer chest | +1, +2 | none |
+
+Why it is so:
+- The inserter's condition is what limits production, not the chest: never limit_chest on such a buffer chest, never lower its request.
+- The full request pulls every loose, dismantled or left-over piece back to where it is made: the base stays clean, and what came back is not made again.
+- Requesters may take from buffer chests, so a cell's product is the ingredient of the next cell.
+
+- An item drawn as ghosts by a human is built as drawn: build_ghosts keeps all settings.
+- Raw supplies come in by belt: inserter into a passive provider chest at the edge of the area, limited to 4 slots.
+- Storage chest: chest_request sets its filter; one without a filter takes what has no cell yet.
+- Requester and buffer chests need the research logistic-system (space science; our team has it). Until a game has it, inserters and belts do that work.
+- Your own needs: take_from the buffer chest; personal requests are not set by any tool yet.
 - Logistic robots cost power and are slow over distance: bulk goes by belt. Never feed smelting, ore, coal or plates for science by robots.
 
 ## Check
