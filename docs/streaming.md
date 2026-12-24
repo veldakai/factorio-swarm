@@ -75,8 +75,18 @@ Layer order in every scene, bottom to top: the board page (Code: its card, then 
 In Grid every agent has a card at the bottom left of its picture: name, place and role, and what it is doing (the first rows of the strip in Overview). The other scenes show the agents' games bare; without the owner's game or the strip, Overview then has no names. The owner's tile has a name label (`human-OWNER` from the play session's owner, `computer-NAME` for an agent; the words are `labelPrefix.human` and `labelPrefix.computer` in the layout file, empty for none, followed live) and one status line (the agent's state and current goal); `labels off` hides them. A feed whose window is gone
 (a restarted client, a game not running) shows a card with its name, and rebinds by itself when the window returns. All sizes are computed
 from the canvas of the OBS profile, so they follow the resolution. A browser **page** (for example the narrow stream dashboard) can be a tile
-in Overview: see `pages` below. Labels and cards are one local browser source (the control server's `/overlay`), not OBS text sources:
-one page draws every tile's label from the live state, so a label change or a new goal costs no OBS request and cannot flicker.
+in Overview: see `pages` below. Labels and cards are browser sources, not OBS text sources, so a label change or a new goal costs no OBS request.
+
+**One overlay page per scene.** Each scene that shows games has its own input, `swarm-overlay-SCENE` (address `/overlay?scene=SCENE`), which always draws that
+scene, whatever is on air. A scene switch is one OBS request, and picture and labels change in the same cut.
+
+| Part | How |
+| --- | --- |
+| What a scene's overlay draws | The table `SCENE_OVERLAYS` in `rig/src/stream/layout.ts`: agents with a card or bare, and whether the page guards a desktop window |
+| Current in the first frame | OBS stops painting a page that is in no scene on air and then shows its last painting first ([obs-browser](https://github.com/obsproject/obs-browser/blob/ea04212e4bbadd077f9e6038758c4e4779c24fa3/obs-browser-source.cpp), `SetShowing`). So every page is an item in all our scenes, the cards too: full size on top in its own, parked just outside the canvas in the others. After a scene of your own was on air, the first frames can still show the last painting |
+| State | Pushed (`/events?scene=SCENE`): a page hears only changes of its own scene. While the stream is broken it asks `/state?scene=SCENE` every 0.7 s |
+| Coming from the one shared overlay | The old input `swarm-overlay` stays under the new pages until each of them has run for a second, then it is removed |
+| Limit | A browser opens at most six connections to one address, and the five pages hold five. A sixth scene with a page needs another way (one connection for several pages) |
 
 ## Commands
 
@@ -157,7 +167,7 @@ The Code scene shows one real desktop window, so the tool decides by the window'
 | Hidden when unknown | An empty title, another folder in the same window, a changed VS Code title format (`window.title`), or OBS not answering the window list within 1 s |
 | What viewers see then | A card, *Code, back in a moment*. The scene stays on air. The window returns by itself about 1.4 s after its title is fine again |
 | Off air | VS Code is captured only while Code is on air and its title is fine; each time a new capture is made (an old one would show its last picture for one frame). A scene chosen by hand in OBS shows the card first |
-| The control server stops | It hides the window before it leaves. If it is killed or loses OBS, the label page covers the whole scene after about 2 s |
+| The control server stops | It hides the window before it leaves. If it is killed, the overlay page of the scene covers everything after two failed requests (1 to 2 s); if it hangs, after 2 to 3 s of silence (the server repeats its state to this page every 0.7 s); if it loses OBS, at once. The page also starts covered, and decides all this off air as well |
 | Sound | The capture is muted at creation and again at every showing: nothing from VS Code is heard |
 
 **How long a wrong title stays on air.** Titles are read every 250 ms while Code is on air. Measured with OBS 32.1.2 and a test window that changed its title 30 times:
@@ -252,7 +262,7 @@ on a Retina display, so a full-screen Focus at 1440p is 1:1 and sharp; at 1080p 
 - **A feed that stays black** is healed by default (`autoHeal`): after 8 s black the engine makes a fresh input with the next generation in the name
   (`feed:NAME@WINDOW.1`, `.2`, ...) and removes the old one; at most 5 per window, 10 s apart (logged on stderr). `swarm stream rebind NAME` does the same on request.
   `swarm stream check` shows "capture restarted N times". `remove` of a feed OBS no longer has is done, not an error.
-- The overlay page reads `/state` by polling and its address changes with every start of the control server, so OBS loads it again after a restart.
+- The addresses of the overlay pages change with every start of the control server, so OBS loads them again after a restart: labels are gone for a moment then.
 - OBS Studio Mode is not handled: scene switches go to the program output directly.
 - The Stream Deck profile import and the plugin install are by double-click and were not run here (the Stream Deck app is yours). The plugin runs in the
   Node 20 that the app installs and was run there for its keys module; its socket protocol is tested against a fake Stream Deck.
