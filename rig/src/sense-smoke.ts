@@ -9,6 +9,7 @@ import { lookUpgrade } from './routines/upgrade.ts';
 import { REPLACEABLE } from './build.ts';
 import { beltLine, beltStakes } from './belt-line.ts';
 import { beltEnds } from './belt-junk.ts';
+import { chestFeeds, feedBack } from './feed-chest.ts';
 import { ghostGaps } from './ghost-gaps.ts';
 import { readByHand } from './by-hand.ts';
 import { readCombat } from './combat.ts';
@@ -120,6 +121,11 @@ export const READS: SenseRead[] = [
   read('belt-line.ts', 'beltLine', (s) => beltLine(s.b, s.player, spot(s)), noBelt),
   read('belt-line.ts', 'beltStakes', (s) => beltStakes(s.b, s.player, [{ ...spot(s), dir: null }, { ...spot(s), dir: 'north' }]), noBelt),
   read('belt-junk.ts', 'beltEnds', (s) => beltEnds(s.b, s.player)),
+  read('feed-chest.ts', 'chestFeeds', async (s) => {
+    const c = (await senses.nearby(s.b, s.player, 10, { types: ['container'], limit: 1 }))[0];
+    return (await chestFeeds(s.b, s.player, c?.position ?? s.pos, 'firearm-magazine', hands(s).window)) ?? 'nothing speaks against it';
+  }, () => 'only beside a chest that holds things and that an inserter empties'),
+  read('feed-chest.ts', 'feedBack', (s) => feedBack(s.b, s.player, { box: s.box }), () => 'the waiting machines near, if any'),
   read('ghost-gaps.ts', 'ghostGaps', (s) => ghostGaps(s.b, s.player, s.box)),
   read('by-hand.ts', 'readByHand', (s) => readByHand(s.b, s.player, s.box)),
   read('combat.ts', 'readCombat', (s) => readCombat(s.b, s.player)),

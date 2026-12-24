@@ -1,0 +1,254 @@
+// Unit: a foreign item in a chest that feeds a line is refused, and one that blocks a feed is named (rig/src/feed-chest.ts). The reads' own
+// Lua runs here, in a local lua on a made-up world; a member the world does not know is an error, as in the game.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chestFeeds, chestRefusal, feedBack, heldUpLines, type HeldUp } from '../../src/feed-chest.ts';
+import { Player } from '../../src/player.ts';
+
+const skip = spawnSync('lua', ['-v'], { timeout: 5000 }).status === 0 ? false : 'no lua on this machine';
+type At = [number, number];
+type Filter = { mode: 'whitelist' | 'blacklist'; items: string[] };
+type E = {
+  type: string; name?: string; x: number; y: number; /** Side in tiles. */ size?: number; /** Belts: 0 north, 4 east, 8 south, 12 west. */ d?: number;
+  on?: Record<string, number>; from?: At; to?: At; hand?: [string, number]; filter?: Filter; status?: string;
+  holds?: Record<string, number>; needs?: string[]; burner?: boolean; unseen?: boolean; full?: boolean; /** Loader that empties the chest there. */ of?: At;
+};
+const lit = (v: unknown): string => Array.isArray(v) ? '{' + v.map(lit).join(',') + '}' : v && typeof v === 'object'
+  ? '{' + Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => '[' + JSON.stringify(k) + ']=' + lit(x)).join(',') + '}' : JSON.stringify(v);
+
+const WORLD = `
+local F = {is_chunk_charted = function() return true end, is_chunk_visible = function() return true end,
+  current_research = {research_unit_ingredients = {{name = 'automation-science-pack'}, {name = 'chemical-science-pack'}}}}
+local HID = {} -- another force's: the player is shown nothing of it
+local all, grid = {}, {}
+local function k(x, y) return math.floor(x) .. ',' .. math.floor(y) end
+local V = {[0] = {0, -1}, [4] = {1, 0}, [8] = {0, 1}, [12] = {-1, 0}}
+local MAYBE_NIL = {drop_target = 1, pickup_target = 1, previous_recipe = 1, underground_belt_neighbour = 1, loader_filter_mode = 1, inserter_filter_mode = 1, loader_container = 1}
+local STATUS = {'working', 'missing_science_packs', 'item_ingredient_shortage', 'waiting_for_space_in_destination', 'no_fuel'}
+defines = {entity_status = {}, inventory = {chest = 1, lab_input = 2, crafter_input = 3}}
+for i, n in ipairs(STATUS) do defines.entity_status[n] = i end
+local function stock(holds, full)
+  return {get_contents = function() local o = {} for n, c in pairs(holds or {}) do o[#o + 1] = {name = n, count = c} end return o end,
+    get_item_count = function(n) return holds and holds[n] or 0 end, can_insert = function() return not full end}
+end
+for n, p in ipairs(PARTS) do
+  local h = (p.size or 1) / 2
+  local e = {unit_number = n, type = p.type, name = p.name or p.type, force = p.unseen and HID or F, position = {x = p.x, y = p.y},
+    status = defines.entity_status[p.status or 'working'], bounding_box = {left_top = {x = p.x - h + 0.1, y = p.y - h + 0.1}, right_bottom = {x = p.x + h - 0.1, y = p.y + h - 0.1}},
+    prototype = {burner_prototype = p.burner and {fuel_categories = {chemical = true}} or nil, lab_inputs = p.type == 'lab' and {'automation-science-pack', 'chemical-science-pack'} or nil}}
+  if p.d then
+    e.direction, e.belt_neighbours = p.d, {inputs = {}, outputs = {}}
+    e.get_max_transport_line_index = function() return 1 end
+    e.get_transport_line = function() return stock(p.on) end
+  end
+  if p.from then
+    e.pickup_position, e.drop_position = {x = p.from[1], y = p.from[2]}, {x = p.to[1], y = p.to[2]}
+    e.held_stack = p.hand and {valid_for_read = true, name = p.hand[1], count = p.hand[2]} or {valid_for_read = false}
+    e.use_filters = p.filter ~= nil
+    e.filter_slot_count = 5
+    if p.filter then e.inserter_filter_mode = p.filter.mode e.get_filter = function(i) return p.filter.items[i] and {name = p.filter.items[i]} or nil end end
+  end
+  if p.of then e.loader_type = 'output' e.loader_filter_mode = 'none' end
+  e.of = p.of
+  if p.type == 'container' or p.type == 'logistic-container' or p.type == 'lab' or p.needs then e.get_inventory = function() return stock(p.holds, p.full) end end
+  if p.type == 'assembling-machine' or p.type == 'furnace' then e.get_recipe = function()
+    if not p.needs then return nil end
+    local o = {} for _, i in ipairs(p.needs) do o[#o + 1] = {type = 'item', name = i, amount = 1} end return {ingredients = o} end end
+  for x = math.floor(p.x - h + 0.1), math.ceil(p.x + h - 0.1) - 1 do for y = math.floor(p.y - h + 0.1), math.ceil(p.y + h - 0.1) - 1 do grid[k(x, y)] = e end end
+  all[n] = e
+end
+for _, e in ipairs(all) do
+  if e.direction then
+    local u = grid[k(e.position.x + V[e.direction][1], e.position.y + V[e.direction][2])]
+    if u and u.direction and math.abs(u.direction - e.direction) ~= 8 then table.insert(e.belt_neighbours.outputs, u) table.insert(u.belt_neighbours.inputs, e) end
+  end
+  if e.of then e.loader_container = grid[k(e.of[1], e.of[2])] end
+end
+for _, e in ipairs(all) do setmetatable(e, {__index = function(_, key)
+  if MAYBE_NIL[key] then return nil end
+  error(e.type .. ' has no member ' .. key)
+end}) end
+local finds = 0
+local function typed(e, t) if not t then return true end if type(t) == 'string' then return e.type == t end for _, x in ipairs(t) do if e.type == x then return true end end end
+local surface = {find_entities_filtered = function(q)
+  finds = finds + 1
+  local out = {}
+  if q.position then local e = grid[k(q.position.x or q.position[1], q.position.y or q.position[2])] return {e and typed(e, q.type) and e or nil} end
+  for _, e in ipairs(all) do
+    local b = e.bounding_box
+    if b.right_bottom.x >= q.area[1][1] and b.left_top.x <= q.area[2][1] and b.right_bottom.y >= q.area[1][2] and b.left_top.y <= q.area[2][2] and typed(e, q.type) then out[#out + 1] = e end
+  end
+  return out
+end}
+prototypes = {recipe = {}, item = setmetatable({}, {__index = function(_, n) return {type = n:find('magazine') and 'ammo' or 'item', fuel_categories = n == 'coal' and {'chemical'} or nil} end})}
+game = {get_player = function() return {force = F, surface = surface, position = {x = ME[1], y = ME[2]}, zoom = 1, display_density_scale = 1,
+  can_reach_entity = function(e) return math.abs(e.position.x - ME[1]) + math.abs(e.position.y - ME[2]) <= 10 end} end}
+local function json(v)
+  if type(v) == 'table' then
+    local out = {}
+    if #v > 0 then for _, x in ipairs(v) do out[#out + 1] = json(x) end return '[' .. table.concat(out, ',') .. ']' end
+    for key, x in pairs(v) do out[#out + 1] = '"' .. key .. '":' .. json(x) end
+    return '{' .. table.concat(out, ',') .. '}'
+  end
+  if type(v) == 'string' then return string.format('%q', v) end
+  if type(v) == 'number' and v == math.floor(v) then return string.format('%d', v) end
+  return tostring(v)
+end
+helpers = {table_to_json = json}
+`;
+
+const SCREEN = { w: 1280, h: 720, pxPerPt: 1 };
+let ms = 0;
+const bridgeOf = (parts: E[], me: At = [27, 117]) => ({ raw: async (r: { code: string }) => {
+  const args = JSON.parse(r.code.match(/\[==\[(.*)\]==\]/s)![1]!), chunk = r.code.slice(r.code.indexOf('\n') + 1);
+  const run = spawnSync('lua', ['-'], { input: ['local PARTS = ' + lit(parts), 'local ME = ' + lit(me), WORLD, 'local A = ' + lit(args), 'local t0 = os.clock()', 'local out = (function()', chunk, 'end)()', 'io.stderr:write((os.clock() - t0) * 1000)', 'io.write(out)'].join('\n'), encoding: 'utf8', timeout: 20_000 });
+  assert.equal(run.status, 0, run.stderr);
+  ms = Number(run.stderr);
+  return { ok: true, result: run.stdout };
+} }) as any;
+const ask = (parts: E[], item = 'firearm-magazine', me?: At) => chestFeeds(bridgeOf(parts, me), 'a1', { x: 29.5, y: 114.5 }, item, SCREEN);
+
+const MAG = 'firearm-magazine', BLUE = 'chemical-science-pack';
+const chest = (holds: Record<string, number>, over: Partial<E> = {}): E => ({ type: 'container', name: 'steel-chest', x: 29.5, y: 114.5, holds, ...over });
+const feeder = (over: Partial<E> = {}): E => ({ type: 'inserter', x: 28.5, y: 114.5, from: [29.5, 114.5], to: [27.3, 114.5], ...over });
+const belt = (x: number, on?: Record<string, number>, y = 114.5, d = 12): E => ({ type: 'transport-belt', x, y, d, on });
+const lab = (x: number, y: number, over: Partial<E> = {}): E => ({ type: 'lab', x, y, size: 3, status: 'missing_science_packs', holds: { 'automation-science-pack': 3 }, ...over });
+/** The case of 2026-12-24: a chest of packs, its inserter, a belt of three tiles going west, a lab above it and one behind that lab. */
+const line = (on: Record<string, number>[] = [], hand?: [string, number]): E[] => [
+  feeder(hand ? { hand, status: 'waiting_for_space_in_destination' } : {}), belt(27.5, on[2]), belt(26.5, on[1]), belt(25.5, on[0]),
+  { type: 'inserter', x: 25.5, y: 113.5, from: [25.5, 114.5], to: [25.5, 112.3] }, lab(25.5, 111.5),
+  { type: 'inserter', x: 23.5, y: 111.5, from: [24.5, 111.5], to: [22.3, 111.5] }, lab(21.5, 111.5)];
+const packs = chest({ [BLUE]: 3000 });
+
+test('magazines into the chest that feeds the lab belt: refused, with what it feeds and where to put them', { skip }, async () => {
+  const r = await ask([packs, ...line()]);
+  assert.deepEqual(r!.feeds, [{ name: 'lab', count: 2 }]);
+  assert.equal(chestRefusal(r!, MAG), 'the steel-chest at 29.5,114.5 feeds 2 labs (the inserter at 28.5,114.5 takes from it), and nothing there uses firearm-magazine: it would block the feed. ' +
+    'Put it into a chest nothing takes from, or place a new one (mixed true only for a mixed feed on purpose)');
+  const beside: E[] = [{ type: 'container', name: 'iron-chest', x: 33.5, y: 118.5, holds: { wood: 1 } }, { type: 'container', name: 'wooden-chest', x: 35.5, y: 118.5, holds: { [MAG]: 9 } }];
+  assert.deepEqual((await ask([packs, ...line(), ...beside]))!.free, { name: 'wooden-chest', x: 35.5, y: 118.5 }, 'one that holds the item goes before a nearer one');
+  assert.deepEqual((await ask([packs, ...line(), beside[0]!, { ...beside[1]!, full: true }]))!.free, { name: 'iron-chest', x: 33.5, y: 118.5 }, 'a full one is no place');
+  const taken: E = { type: 'inserter', x: 34.5, y: 118.5, from: [33.5, 118.5], to: [36.3, 118.5] };
+  assert.equal((await ask([packs, ...line(), beside[0]!, taken]))!.free, undefined, 'one an inserter empties is no place');
+});
+
+test('what goes in: an item the line uses, one the chest holds already, an empty chest, a chest out of reach', { skip }, async () => {
+  assert.equal(await ask([packs, ...line()], 'automation-science-pack'), undefined);
+  assert.equal(await ask([chest({ [BLUE]: 5, [MAG]: 1 }), ...line()]), undefined);
+  assert.equal(await ask([chest({}), ...line()]), undefined);
+  assert.equal(await ask([packs]), undefined, 'nothing takes from it');
+  assert.equal(await ask([packs, ...line()], MAG, [60, 114.5]), undefined);
+});
+
+test('filters: one that leaves the item alone lets it in, one that takes it does not', { skip }, async () => {
+  const by = (filter: Filter) => ask([packs, feeder({ filter }), ...line().slice(1)]);
+  assert.equal(await by({ mode: 'whitelist', items: [BLUE] }), undefined);
+  assert.equal(await by({ mode: 'blacklist', items: [MAG] }), undefined);
+  assert.ok(await by({ mode: 'blacklist', items: ['wood'] }));
+  assert.ok(await by({ mode: 'whitelist', items: [BLUE, MAG] }));
+});
+
+test('a logistic chest is left alone; a loader empties a chest too', { skip }, async () => {
+  assert.equal(await ask([{ ...packs, type: 'logistic-container', name: 'requester-chest' }, ...line()]), undefined);
+  assert.ok(await ask([packs, { type: 'loader-1x1', x: 28.5, y: 114.5, d: 12, of: [29.5, 114.5] }, ...line().slice(1)]));
+});
+
+test('what is behind it: a machine takes its ingredients and fuel only, a turret on the belt takes magazines, a store takes all', { skip }, async () => {
+  const into = (m: E) => [chest({ 'iron-plate': 50 }), feeder({ to: [27.3, 114.5] }), { size: 3, ...m, x: 26.5, y: 114.5 } as E];
+  const gears: E = { type: 'assembling-machine', x: 0, y: 0, needs: ['iron-plate'] };
+  const at = into;
+  assert.ok(await ask(at(gears), 'copper-plate'));
+  assert.ok(await ask(at(gears), 'coal'));
+  assert.equal(await ask(at({ ...gears, burner: true }), 'coal'), undefined, 'fuel');
+  assert.equal(await ask(at({ ...gears, needs: undefined }), 'copper-plate'), undefined, 'no recipe: it cannot be told');
+  assert.equal(await ask(at({ type: 'container', x: 0, y: 0, holds: {} }), 'copper-plate'), undefined);
+  assert.equal(await ask([packs, ...line(), { type: 'inserter', x: 26.5, y: 115.5, from: [26.5, 114.5], to: [26.5, 116.7] }, { type: 'ammo-turret', x: 26.5, y: 117.5, size: 2 }]), undefined);
+});
+
+test('a line that leaves the screen: refused, and said so', { skip }, async () => {
+  const r = await ask([packs, feeder(), ...Array.from({ length: 40 }, (_, i) => belt(27.5 - i))]);
+  assert.equal(r!.open, true);
+  assert.match(chestRefusal(r!, MAG), /feeds a belt \(.*nothing there on screen uses/);
+});
+
+const back = (parts: E[], at: Parameters<typeof feedBack>[2] = { at: { x: 25.5, y: 111.5 }, screen: SCREEN }) => feedBack(bridgeOf(parts), 'a1', at);
+const BOX = { box: { left_top: { x: -100, y: 0 }, right_bottom: { x: 200, y: 200 } } };
+const JAM = [{ [MAG]: 4 }, { [MAG]: 4 }, { [MAG]: 2 }];
+
+test('the case: the inserter that brings the packs holds a magazine and ten more lie on the belt', { skip }, async () => {
+  const want = '; the inserter 28.5,114.5 that brings it holds a firearm-magazine, 10 more lie on 25.5..27.5,114.5. Take it out of the steel-chest at 29.5,114.5, set_filter on that inserter, then clear_belt there';
+  assert.deepEqual(heldUpLines(await back([chest({ [BLUE]: 3000, [MAG]: 90 }), ...line(JAM, [MAG, 1])])), ['the lab at 25.5,111.5 waits for chemical-science-pack' + want]);
+  assert.deepEqual(heldUpLines(await back([chest({ [BLUE]: 3000 }), ...line(JAM, [MAG, 1])], { at: { x: 21.5, y: 111.5 }, screen: SCREEN })), ['the lab at 21.5,111.5 waits for chemical-science-pack' + want], 'also behind another lab');
+  assert.deepEqual(heldUpLines(await back([chest({ [BLUE]: 3000 }), ...line(JAM, [MAG, 1])], BOX)), ['2 labs (25.5,111.5 21.5,111.5) wait for chemical-science-pack' + want], 'one row for the feed');
+});
+
+test('nothing to say: packs lie on the belt, a passing foreign item, a machine that works, an item a turret there takes', { skip }, async () => {
+  const quiet = async (parts: E[]) => assert.deepEqual(heldUpLines(await back(parts, BOX)), []);
+  await quiet([packs, ...line([{ [BLUE]: 4 }, {}, {}], [BLUE, 1])]);
+  await quiet([packs, ...line([{ [BLUE]: 4 }], [MAG, 1]).map((p) => (p.hand ? { ...p, status: 'working' } : p))]);
+  await quiet([packs, ...line(JAM, [MAG, 1]).map((p) => (p.type === 'lab' ? { ...p, status: 'working' } : p))]);
+  await quiet([packs, ...line(JAM, [MAG, 1]), { type: 'inserter', x: 26.5, y: 115.5, from: [26.5, 114.5], to: [26.5, 116.7] }, { type: 'ammo-turret', x: 26.5, y: 117.5, size: 2 }]);
+  await quiet([packs, ...line([], [MAG, 1]).map((p) => (p.hand ? { ...p, status: 'working' } : p)), belt(24.5), belt(23.5)]);
+});
+
+test('no hand on it: the belt is named; a hand at the machine itself is named with its remedy', { skip }, async () => {
+  assert.match(heldUpLines(await back([packs, ...line([{ wood: 1 }, {}, {}])]))[0]!, /waits for chemical-science-pack; a wood lies on 25\.5,114\.5, where the belt ends, and nothing there takes it\. Stop what puts it there, then clear_belt$/);
+  const direct: E[] = [chest({ [BLUE]: 9 }), feeder({ hand: ['wood', 1] }), lab(26.5, 114.5)];
+  assert.match(heldUpLines(await back(direct, { at: { x: 26.5, y: 114.5 }, screen: SCREEN }))[0]!, /^the lab at 26\.5,114\.5 waits for chemical-science-pack; the inserter 28\.5,114\.5 that feeds it holds a wood, which cannot go in: /);
+});
+
+test('a machine that is not known or not seen says nothing, and 27 labs behind one long belt stay cheap', { skip }, async (t) => {
+  assert.deepEqual((await back(line(JAM, [MAG, 1]).map((p) => (p.type === 'lab' ? { ...p, unseen: true } : p)), BOX)).machines, []);
+  const many: E[] = [chest({ [BLUE]: 3000 }), feeder({ hand: [MAG, 1], status: 'waiting_for_space_in_destination' }), ...Array.from({ length: 90 }, (_, i) => belt(27.5 - i, i > 60 ? { [MAG]: 8 } : {})),
+    ...Array.from({ length: 27 }, (_, i) => [{ type: 'inserter', x: 26.5 - i * 3, y: 113.5, from: [26.5 - i * 3, 114.5], to: [26.5 - i * 3, 112.3] } as E, lab(26.5 - i * 3, 111.5)]).flat()];
+  const h = await back(many, BOX);
+  assert.equal(h.machines.length, 27);
+  t.diagnostic('27 labs, 90 belts: ' + ms.toFixed(1) + ' ms in the test Lua');
+  assert.ok(ms < 250, 'took ' + ms + ' ms');
+  assert.match(heldUpLines(h)[0]!, /^27 labs \(/);
+  await ask(many);
+  t.diagnostic('the check of a put on that line: ' + ms.toFixed(1) + ' ms');
+});
+
+test('a bare answer is an error, not a clean feed', async () => {
+  await assert.rejects(feedBack({ raw: async () => ({ ok: true, result: '[]' }) } as any, 'a1', BOX), /gave nothing/);
+});
+
+// ---------- the real Player ----------
+/** A Player whose reads answer the chest check with the case and whose hands only note what they were asked. */
+function hands(read: () => any) {
+  const did: string[] = [], p: any = Object.create(Player.prototype);
+  Object.assign(p, { name: 'a1', window: SCREEN, bridge: { raw: async () => read() }, startCost() {}, endCost() {}, returnBorrowed: async () => {}, have: async () => 5,
+    self: async () => ({ cursor: { name: MAG, count: 5 } }), opened: async () => null,
+    insertItems: async () => { did.push('insert'); return { ok: true, moved: 5, requested: null }; }, clearCursor: async () => { did.push('stash'); return { ok: false, reason: 'stop' }; },
+    slotOf: async () => { did.push('slot'); return { ok: false, reason: 'stop' }; } });
+  return { p: p as Player, did };
+}
+const CHEST = { name: 'steel-chest', position: { x: 29.5, y: 114.5 } };
+const FEEDS = { chest: { name: 'steel-chest', x: 29.5, y: 114.5 }, via: { name: 'inserter', x: 28.5, y: 114.5 }, feeds: [{ name: 'lab', count: 27 }] };
+const says = (v: unknown) => () => ({ ok: true, result: JSON.stringify(v) });
+
+test('the Player refuses it in insertInto, stashInto and putInSlot before it touches anything; mixed gets through', async () => {
+  const { p, did } = hands(says(FEEDS));
+  for (const r of [await p.insertInto(CHEST, MAG), await p.stashInto(CHEST, MAG, 5), await p.putInSlot(CHEST, 'contents', 1, { item: MAG })]) {
+    assert.equal(r.ok, false);
+    assert.match((r as any).reason, /feeds 27 labs .* nothing there uses firearm-magazine/);
+  }
+  assert.deepEqual(did, []);
+  assert.equal((await p.insertInto(CHEST, MAG, undefined, { mixed: true })).ok, true);
+  await p.putInSlot(CHEST, 'contents', 1, { item: MAG, mixed: true });
+  await p.insertInto({ name: 'lab', position: CHEST.position }, MAG);
+  assert.deepEqual(did, ['insert', 'slot', 'insert']);
+});
+
+test('nothing against it, or a check that fails: the item goes in, and the failure is said', async (t) => {
+  const said: string[] = [];
+  t.mock.method(console, 'warn', (m: string) => { said.push(m); });
+  const a = hands(says({}));
+  assert.equal((await a.p.insertInto(CHEST, MAG)).ok, true);
+  assert.deepEqual(said, []);
+  const b = hands(() => ({ ok: false, error: 'no such field' }));
+  assert.equal((await b.p.insertInto(CHEST, MAG)).ok, true);
+  assert.match(said[0]!, /steel-chest at 29\.5,114\.5 feeds could not be read: .*no such field/);
+});
