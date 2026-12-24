@@ -24,9 +24,11 @@ export type Ask = (digest: string) => Promise<{ text: string; input: number; out
 
 export function claudeAsk(): Ask {
   const login = new ClaudeLogin({ configDir: path.join(os.tmpdir(), 'swarm-why-claude') });
-  const plan = new PlanLimit();
-  const limit = { hold: plan.hold, note: () => {}, paceMs: () => 0, answered: () => {} };
+  // The lines belong to the play session, so its share of the plan holds for them too; it may change with a reload.
+  let plan: PlanLimit | undefined, share: number | undefined;
+  const limitNow = (): PlanLimit => { const m = session()?.maxShare; if (!plan || m !== share) { share = m; plan = new PlanLimit(m === undefined ? {} : { maxShare: m }); } return plan; };
   return async (user) => {
+    const limit = { hold: limitNow().hold, note: () => {}, paceMs: () => 0, answered: () => {} };
     const r = await askJson({ model: MODEL, login, limit, agent: 'why', effort: 'low', think: false, maxTokens: 1000, timeoutMs: 25_000 }, { system: SYSTEM, user, schema: SCHEMA }, AbortSignal.timeout(25_000));
     return { text: r.text, input: r.usage.input + r.usage.cacheRead + r.usage.cacheWrite, output: r.usage.output };
   };

@@ -55,6 +55,7 @@ export type AgentFacts = {
   /** The newest sign of life in its trace or on the board. */
   lastAt: number;
   fighting: boolean; alive: boolean;
+  /** Holds the team's combat role. */ combat?: boolean;
 };
 export type Shown = { doing: string; why: string; at: number; by: 'model' | 'code' };
 
@@ -129,7 +130,7 @@ export const QUIET = 'No news for a while';
 
 /** What the strip says about one agent now. */
 export function card(f: AgentFacts, h: Held, now: number, banned: string[] = []): Card {
-  const base = { agent: f.agent, place: f.place, role: roleOfOrder(f.order?.text, f.place) };
+  const base = { agent: f.agent, place: f.place, role: f.combat ? 'fighter' : roleOfOrder(f.order?.text, f.place) };
   if (now - f.lastAt >= STALE_MS) return { ...base, doing: QUIET, why: '', changed: '', at: f.lastAt, by: 'none' };
   // A model line holds as long as it was made or confirmed within the last four minutes.
   const line = h.line && now - h.line.at < STALE_MS ? h.line : fallback(f, now, banned);

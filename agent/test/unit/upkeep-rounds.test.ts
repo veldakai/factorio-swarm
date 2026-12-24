@@ -126,3 +126,24 @@ test('no board, or a board that fails: the round goes as without a team', async 
     game.tick += QUICK_GAP_TICKS;
   }
 });
+
+test('a fuel round is in the ledger of what is carried by hand; the third one posts the build job', async () => {
+  const board = newBoard(), was = clock.ms;
+  let ms = 0;
+  const memory = new Memory(), hands = agent('x').up && ({
+    guiOpen: async () => false, cursor: async () => null, position: async () => ({ x: 0, y: 0 }), carried: async () => 100, walkTo: async () => ({ ok: true }), takeFrom: async () => ({ ok: false, reason: 'no' }), changed: () => {},
+    round: async (r: { machines: { name: string; position: Pos }[]; target: number }) => { ms += 30_000; return { ok: true, item: 'coal', target: r.target, reserve: 0, carried: 100, left: 50, unreachable: [], seconds: 30, routine: 'refuel', version: 1, machines: r.machines.map((m) => ({ name: m.name, x: m.position.x, y: m.position.y, had: 0, added: 25, now: 25, status: 'working' })) }; },
+  } as unknown as UpkeepHands);
+  const up = makeUpkeep({ memory, tick: async () => game.tick, hands, burn, now: () => ms, roundTeam: boardRoundTeam(board, 'a') });
+  const jobs = async () => (await board.allTasks('a')).filter((t) => t.goal.startsWith('End the carrying of coal'));
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await jobs()).length, 0);
+    game.tick = 100_000 * (i + 1); clock.ms += 10 * 60_000;
+    see(memory, P, 1, game.tick); see(memory, Q, 1, game.tick);
+    assert.equal((await up.step())?.ran, true);
+  }
+  clock.ms = was;
+  const [job, ...more] = await jobs();
+  assert.equal(more.length, 0);
+  assert.match(job!.goal, /coal to burner-mining-drill .*3 loads by hand in the last hour, 150 items, 90 s.*1\. electric-mining-drill/);
+});

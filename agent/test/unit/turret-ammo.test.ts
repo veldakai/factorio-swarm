@@ -840,3 +840,27 @@ test('the looks at a chest start again at 5 minutes when it had filled, when a t
   const fresh = await start();
   assert.ok((await idle(fresh, 60, [turretAmmoDuty(fresh.opts)]))[0]! <= 7);
 });
+
+test('a trip that loaded turrets is one load in the ledger of the team', async () => {
+  const w = world({ turrets: row(3), chest: 300 });
+  await w.note();
+  await w.duty();
+  const { cells } = JSON.parse(fs.readFileSync(path.join(w.dir, 'board.json'), 'utf8')).carry as { cells: { item: string; to: string; rows: number[][] }[] };
+  assert.deepEqual(cells.map((c) => [c.item, c.to, c.rows[0]!.slice(1)]), [[P, 'gun-turret', [1, 30, 6]]]);
+});
+
+test('a turret that refused the rounds is shared: no agent walks to it again before it may have fired', async () => {
+  const w = world({ turrets: [{ x: 0, y: 0, kind: F, n: 1 }], chestPlain: 300, bag: { [F]: 60 }, medium: false });
+  await w.note();
+  w.opts.hands.load = (async () => { w.st.visited.push('0'); return { ok: false, reason: 'nothing moved (full, or it does not take this item)', moved: 0 }; }) as unknown as AmmoHands['load'];
+  await turretAmmoDuty(w.opts)();
+  assert.equal(w.st.visited.length, 1);
+  w.st.tick += 10 * GAP_TICKS;
+  await turretAmmoDuty({ ...w.opts, agent: 'b' })(); // another agent, a process of its own
+  assert.equal(w.st.visited.length, 1);
+  await w.board.attackLook('b', [{ x: 5, y: 0, name: 'gun-turret', type: 'turret_fire', tick: w.st.tick }], { x: 200, y: 0, alive: true, armed: true });
+  w.st.ms += HOT_MS / 10; w.st.tick += 10 * GAP_TICKS;
+  await w.board.turretLooks('b', [{ x: 0, y: 0, ammo: 1, kind: F, tick: w.st.tick }]);
+  await turretAmmoDuty({ ...w.opts, agent: 'c' })();
+  assert.equal(w.st.visited.length, 2);
+});

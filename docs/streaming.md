@@ -135,7 +135,7 @@ node obs/tile-server.ts --port 3031     # the page is /why
 | Part | How |
 | --- | --- |
 | Facts | per agent: its open `NOW name:` order, last 12 meaningful actions with reason and failure, chat, reports, attacks, deaths, from the trace tail and the team board (read only) |
-| Words | `claude-haiku-5-5` through the installed `claude` program on your subscription, no tools. Asked when the facts changed, at most once a minute per agent, one call at a time, 25 s timeout. Stops at the plan limit of `claude-plan.json` (read only) |
+| Words | `claude-haiku-5-5` through the installed `claude` program on your subscription, no tools. Asked when the facts changed, at most once a minute per agent, one call at a time, 25 s timeout. Stops at the share of the plan the running session may use (`--max-share`), read from `claude-plan.json` (read only) |
 | No answer | a line made by code from the order and the last reason. A model line is dropped after 4 minutes unless still true; a silent agent shows *No news for a while* |
 | Privacy | email addresses, paths, your login name, ship and person names, places in numbers and order ids are removed from what is sent and from what is shown |
 | Name labels | the lines are written to `runtime/stream/now.json`; the agent cards in Grid use them (place, role, job) while younger than 4 minutes, else the job is the goal as before and place and role are left out |

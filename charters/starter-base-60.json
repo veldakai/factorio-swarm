@@ -1,6 +1,7 @@
 {
   "name": "starter-base-60",
   "version": 16,
+  "next": "automated-base-1",
   "playbooks": [
     "road-to-the-edge",
     "smelting-array",

@@ -29,6 +29,8 @@ export function plainWords(text: string, known: Map<string, string> = new Map())
 }
 
 export const stageDoneLine = (name: string, next: string): string => `Stage done: ${charterTitle(name)}. Next: ${charterTitle(next)}.`;
+/** The base is past what this stage asks for. */
+export const stageSkipLine = (next: string): string => `This base is past its first goals. Next: ${charterTitle(next)}.`;
 /** The stage moves on with blocked goals left open: which one by title (and how many more). */
 export const stageOpenLine = (name: string, next: string, titles: string[]): string => `Moving on to ${charterTitle(next)}. Still open from ${charterTitle(name)}: ${wordCut(titles[0] ?? 'some work', 100)}${titles.length > 1 ? ` and ${titles.length - 1} more` : ''}; I keep an eye on it.`;
 export const ALL_DONE_LINE = 'All planned work is done: I keep improving the base; tell me if you want something else.';

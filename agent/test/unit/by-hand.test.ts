@@ -172,6 +172,68 @@ test('runs_itself: validation, verdicts and latch', () => {
   assert.equal(run(20).status, 'unknown');
 });
 
+test('a smelter looked at with a small radius: ore and coal seen on the belt that runs in count; what is not on it cannot be told, and that is not by hand', () => {
+  const edge = (o: Partial<Part>) => part('transport-belt', 'transport-belt', { more: true, ...o });
+  const furnace = () => part('furnace', 'stone-furnace', { burner: true, needs: ['iron-ore'], makes: ['iron-plate'] });
+  const fed = edge({ brings: ['iron-ore', 'coal'] }), next = part('transport-belt', 'transport-belt', { inputs: [fed.id] }), a = furnace();
+  assert.deepEqual(missing([fed, next, a, ins(next, a)], a), []);
+  const bare = edge({}), b = furnace(), hand = furnace();
+  const all = assess(read([bare, b, ins(bare, b), hand, fed, next, a, ins(next, a)]));
+  assert.equal(all.find((m) => m.x === b.x)!.unknown, true);
+  assert.equal(all.find((m) => m.x === hand.x)!.unknown, undefined);
+  assert.match(report(all).total, /^1 of 3 machines run by themselves, 1 depend on hands, 1 cannot be told \(that is not by hand/);
+  const half = edge({ brings: ['iron-ore'] }), c = furnace(), chest = part('container', 'iron-chest'), ore = edge({});
+  assert.deepEqual(missing([half, c, ins(half, c)], c).map((l) => l.split(',')[0]), ['fuel: unknown']);
+  assert.equal(assess(read([ore, c, chest, ins(chest, c)])).find((m) => m.x === c.x)!.unknown, undefined, 'one input by hand is by hand');
+});
+
+test('a requester chest robots serve, a landing pad and a stock of packs supply by themselves', () => {
+  const box = part('logistic-container', 'requester-chest', { brings: ['iron-plate'] }), a = gear();
+  assert.deepEqual(missing([box, a, ins(box, a)], a), []);
+  const pad = part('cargo-landing-pad', 'cargo-landing-pad', { brings: ['space-science-pack'] }), stock = part('container', 'steel-chest', { brings: ['automation-science-pack'] }), belt = part('transport-belt'), lab = part('lab');
+  const got = (packs: string[]) => assess(read([pad, stock, belt, lab, ins(pad, belt), ins(stock, belt), ins(belt, lab)], packs)).find((m) => m.x === lab.x)!.missing;
+  assert.deepEqual(got(['space-science-pack', 'automation-science-pack']), []);
+  assert.equal(got(['logistic-science-pack']).length, 1);
+  assert.match(assess(read([pad, lab, ins(pad, lab)], ['utility-science-pack'])).find((m) => m.x === lab.x)!.missing[0]!, /a landing pad that holds none of it/);
+});
+
+test('runs_itself: machines whose supply cannot be told make it unknown, not hand-fed; one fed by hand too many makes it not done', () => {
+  const m = new Memory(), check: Check = { kind: 'state', is: 'runs_itself', entity: 'stone-furnace', count: 2 };
+  const run = () => evaluate({ name: 'c', version: 1, text: '', profile: {}, goals: [{ id: 'a', title: 'a', kind: 'task', check }] }, { memory: m, events: [], tick: 20 }).get('a')!;
+  const see = (key: string, miss: string[]) => m.remember('byhand', key, { name: 'stone-furnace', makes: ['iron-plate'], missing: miss }, { tick: 10, wall: 0 });
+  const far = 'iron-ore: unknown, a belt runs in from outside the area looked at (look with a larger radius)';
+  see('a', []); see('b', [far]);
+  assert.equal(run().status, 'unknown');
+  assert.match(run().reason, /1 of 2 .* of 1 it cannot be told/);
+  assert.match(run().look!, /larger radius/);
+  const robots = 'iron-ore: unknown, a chest that asks robots for it, but their network has no robots or holds none';
+  see('b', [robots]);
+  assert.equal(run().status, 'unknown');
+  assert.equal(run().look, 'look_by_hand', 'a larger radius does not fill a network');
+  assert.match(run().reason, /it cannot be told: iron-ore: a chest that asks robots for it, but their network has no robots or holds none$/);
+  see('b', [robots, far.replace('iron-ore', 'coal')]);
+  assert.match(run().look!, /larger radius/);
+  assert.match(run().reason, /outside the area looked at; iron-ore: a chest that asks robots/);
+  see('b', [far, 'fuel: no inserter puts it in, only hands bring it']);
+  assert.equal(run().status, 'not_done');
+  assert.match(run().reason, /only hands bring it/);
+});
+
+test('look_by_hand says what it could not read', async () => {
+  const f = fake([]), r = await byHandTool(async () => ({ ...read([]), unread: 'no such member' })).run(f.hands, { x: 0, y: 0, radius: 20 });
+  assert.match(String(r.not_read), /no such member/);
+});
+
+test('look_by_hand: a read cut at its cap forgets nothing that it did not read', async () => {
+  const known = (cut: boolean) => {
+    const f = fake([]);
+    f.memory.remember('byhand', 'electric-mining-drill@1,1', { name: 'electric-mining-drill', position: { x: 1, y: 1 }, makes: [], missing: [], output: 'mines nothing: no ore left under it' }, { tick: 1, wall: 0 });
+    return byHandTool(async () => ({ ...read([gear({ x: 5, y: 5 })]), ...(cut ? { cut } : {}) })).run(f.hands, { x: 0, y: 0, radius: 20 }).then(() => f.memory.keys('byhand').sort());
+  };
+  assert.deepEqual(await known(true), ['assembling-machine-1@5,5', 'electric-mining-drill@1,1']);
+  assert.deepEqual(await known(false), ['assembling-machine-1@5,5']);
+});
+
 test('look_by_hand shows the map, reads, closes it and replaces what it knew of the area', async () => {
   const a = gear({ x: 5, y: 5 });
   const f = fake([a]);

@@ -1,7 +1,7 @@
 // Unit tests: the rate check (from the production look in Memory), its sustained form, and the production tools.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHEST_TICKS } from '../../src/chests.ts';
+import { CHEST_TICKS, type Chest } from '../../src/chests.ts';
 import { rememberByHand } from '../../src/by-hand-tool.ts';
 import { evaluate, latchOf, rateFrames, WANTED_TICKS, type Charter, type Goal } from '../../src/goals.ts';
 import { defaultTools, gapReportTool, validateInput } from '../../src/tools.ts';
@@ -130,7 +130,7 @@ test('rate: a goal that must hold is met by full furnaces only while what uses t
   const gears = (status: string) => ({ name: 'assembling-machine-1', status, makes: ['iron-gear-wheel'] });
   assert.deepEqual([go([]), go([gears('working'), gears('full_output')]), go([gears('working'), gears('item_ingredient_shortage')])], ['not_done', 'done', 'not_done']);
   assert.equal(go([{ name: 'assembling-machine-1', status: 'item_ingredient_shortage', makes: ['copper-cable'] }]), 'not_done', 'it uses no iron');
-  assert.deepEqual([go([], 6000), go([], 6001)], ['not_done', 'done'], 'more than an hour of it in chests');
+  assert.deepEqual([go([], 3000), go([], 3001)], ['not_done', 'done'], 'more than 30 minutes of it in chests');
 });
 
 test('rate: full furnaces do not meet a goal while a machine they feed is seen waiting for the plates; one that has them, or no power, does not speak against it', () => {
@@ -169,16 +169,49 @@ test('rate: a chest look that a tool marked stale since does not count as store'
   assert.equal(verdict(rate(30), m, 0).status, 'not_done');
 });
 
-test('rate: 19,000 red packs in store and 30 a minute wanted: not needed; exactly an hour of it, or an old look, does not do', () => {
+test('rate: 19,000 red packs in store and 30 a minute wanted: not needed; exactly 30 minutes of it, or an old look, does not do', () => {
   const m = new Memory(), red: Goal = { ...rate(30, 1), check: { kind: 'rate', item: 'automation-science-pack', perMinute: 30, windowMinutes: 1 } };
   const chest = (x: number, count: number) => m.remember('at', `steel-chest@${x},0`, { name: 'steel-chest', type: 'container', position: { x, y: 0 }, contents: [{ name: 'automation-science-pack', count }] }, clock(0));
   seeP(m, '1m', { 'automation-science-pack': 4 }, 0);
-  chest(1, 1800);
+  chest(1, 900);
   assert.equal(verdict(red, m, 0).status, 'not_done');
-  chest(2, 17_200);
-  assert.match(verdict(red, m, 0).reason, /^not needed: 19000 automation-science-pack in chests, more than an hour of the goal; 4 of 30 /);
+  chest(2, 18_100);
+  assert.match(verdict(red, m, 0).reason, /^not needed: 19000 automation-science-pack in the team's chests, more than 30 minutes of its use; 4 of 30 /);
   assert.equal(verdict(red, m, CHEST_TICKS).status, 'done');
   assert.notEqual(verdict(red, m, CHEST_TICKS + 1).status, 'done');
+});
+
+test('a teammate looked into a chest with 5,000 red packs: the rate goal and a stock goal of this agent are not needed; 30 minutes of what is really used is the line', () => {
+  const RED = 'automation-science-pack', m = new Memory(), red: Goal = { ...rate(60, 10), check: { kind: 'rate', item: RED, perMinute: 60, windowMinutes: 10 } };
+  const stock: Goal = { ...rate(1), check: { kind: 'state', is: 'holds_item', entity: ['iron-chest', 'steel-chest'], item: RED, min: 1000, count: 2 } };
+  const mate = (count: number, tick = 0) => [{ name: 'steel-chest', x: 50, y: 9, items: { [RED]: count }, tick }];
+  const read = (g: Goal, chests: ReturnType<typeof mate> | undefined, tick = 0) => evaluate(charter(g), { memory: m, events: [], tick, ...(chests ? { chests } : {}) }).get('r')!;
+  assert.equal(read(red, undefined).status, 'unknown', 'nobody has looked');
+  assert.match(read(red, mate(5000)).reason, /^not needed: 5000 automation-science-pack in the team's chests/);
+  assert.equal(read(red, mate(5000)).status, 'done');
+  assert.deepEqual([read(red, mate(1800)).status, read(red, mate(1801)).status], ['unknown', 'done'], 'exactly 30 minutes is not more');
+  assert.notEqual(read(red, mate(5000), CHEST_TICKS + 1).status, 'done', 'an old look');
+  assert.equal(read(stock, mate(5000)).status, 'unknown', 'how much of it is used was never seen');
+  m.remember('production_1h', 'me', { frame: '1h', rows: [{ item: RED, produced: 10, consumed: 20 }] }, clock(0));
+  assert.deepEqual([read(stock, mate(1999)).status, read(stock, mate(2000)).status], ['unknown', 'done'], 'the amount the goal asks for lies there, in whatever chest');
+  m.remember('production_10m', 'me', { frame: '10m', rows: [{ item: RED, produced: 10, consumed: 200 }] }, clock(0));
+  assert.deepEqual([read(red, mate(6000)).status, read(red, mate(6001)).status], ['not_done', 'done'], 'the labs use 200 a minute');
+  assert.equal(read(stock, mate(5000)).status, 'unknown', 'it lasts 25 minutes');
+  const gun: Goal = { ...rate(1), check: { kind: 'state', is: 'holds_item', entity: 'gun-turret', item: RED, min: 1, count: 1 } };
+  assert.notEqual(read(gun, mate(9000)).status, 'done', 'a goal about a machine is not a stock goal');
+});
+
+test('a stock shrinks by its use since the look, chest by chest; a chest that feeds a machine is no stock, but packs are', () => {
+  const RED = 'automation-science-pack', m = new Memory(), min = 3600;
+  const read = (item: string, chests: Chest[]) => evaluate(charter({ ...rate(60, 10), check: { kind: 'rate', item, perMinute: 60, windowMinutes: 10 } }), { memory: m, events: [], tick: 100 * min, chests }).get('r')!;
+  const chest = (item: string, count: number, minutes: number, x = 1, feeds = false): Chest => ({ name: 'steel-chest', x, y: 9, items: { [item]: count }, tick: (100 - minutes) * min, ...(feeds ? { feeds: true as const } : {}) });
+  assert.equal(read(RED, [chest(RED, 1801, 0)]).status, 'done');
+  assert.notEqual(read(RED, [chest(RED, 1801, 15)]).status, 'done', '900 of them are used by now');
+  assert.deepEqual([2700, 2701].map((n) => read(RED, [chest(RED, n, 15)]).status), ['unknown', 'done']);
+  assert.match(read(RED, [chest(RED, 2701, 15)]).reason, /^not needed: 2701 automation-science-pack in the team's chests when looked at, about 1801 now, more than 30 minutes of its use$/);
+  assert.equal(read(RED, [chest(RED, 1801, 0), chest(RED, 100, 15, 2)]).status, 'done', 'an empty chest takes nothing from another');
+  assert.deepEqual([false, true].map((f) => read('coal', [chest('coal', 5000, 0, 1, f)]).status), ['done', 'unknown'], 'coal that feeds a machine');
+  assert.equal(read(RED, [chest(RED, 5000, 0, 1, true)]).status, 'done', 'packs that feed the labs');
 });
 
 test('rate: an item the window does not list was not made: not done, with zero', () => {

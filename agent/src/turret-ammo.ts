@@ -21,6 +21,7 @@ import type { AttackLook } from '../../rig/src/attack-look.ts';
 import { lastSeen, standsLoaded, STANDS_MS, WALK_TILES_PER_S, type TurretFact, type TurretWork } from './board.ts';
 import { BEYOND_TILES } from './trips.ts';
 import { recentTrouble } from './self-defence.ts';
+import { loadsOf, type CarryLoad } from './carry.ts';
 import { enemySide, OWN_MAGAZINES } from './safe-side.ts';
 import type { Stock, Stocks } from './stocks.ts';
 import type { UpkeepReport } from './upkeep.ts';
@@ -129,6 +130,8 @@ export type TurretAmmoOptions = {
     /** dead: no turret stands there any more; the board keeps the mark, so that an older look does not bring it back. */
     turretLooks(agent: string, facts: TurretFact[]): Promise<unknown>;
     claimFuel(agent: string, keys: string[], forMs: number): Promise<string[]>;
+    /** The ledger of what is carried by hand (carry.ts). */
+    carried?(agent: string, loads: CarryLoad[]): Promise<unknown>;
     message(from: string, to: string, text: string, tick?: number | null, quiet?: boolean): Promise<unknown>;
   };
   /** The team has seen medium, big or behemoth biters or spitters here. */
@@ -329,7 +332,7 @@ export function turretAmmoDuty(o: TurretAmmoOptions): (signal?: AbortSignal) => 
     };
     /** An enemy so near the body that it is within ENEMY_TILES of t too, whichever side it is on: the look goes round the body and gives no place. */
     const surelyNear = async (here: Pos, t: Pos) => dist(here, t) < ENEMY_TILES && (await o.hands.enemyAt(here, ENEMY_TILES - dist(here, t)));
-    const known: (Pos & { ammo?: number; kind?: string; at?: number; seen?: number })[] = [...work.turrets], onScreen = await o.hands.turrets();
+    const known: (Pos & { ammo?: number; kind?: string; at?: number; seen?: number; refused?: string })[] = [...work.turrets], onScreen = await o.hands.turrets();
     for (const t of onScreen) if (nearestTo(t, known) >= 0.5) known.push(t);
     /** Loaded turrets the map showed in this round. */
     const mapped: Pos[] = [];
@@ -421,12 +424,13 @@ export function turretAmmoDuty(o: TurretAmmoOptions): (signal?: AbortSignal) => 
         return out;
       } finally { landed?.(); }
     };
-    const targets: Target[] = known.filter((t) => (skip.get(key(t)) ?? -Infinity) <= now() && dist(t, me.position) <= reach && nearestTo(t, nests) > ENEMY_TILES && nearestTo(t, fights) > FIGHT_TILES
+    // one that refused rounds since it last fired is left alone, whoever was there; full of plain ones it can still be changed
+    const targets: Target[] = known.filter((t) => (!t.refused || (t.refused !== PIERCING && t.kind === PLAIN)) && (skip.get(key(t)) ?? -Infinity) <= now() && dist(t, me.position) <= reach && nearestTo(t, nests) > ENEMY_TILES && nearestTo(t, fights) > FIGHT_TILES
       && !worms.some((w) => dist(w, t) + BEHIND <= keepOff(w)) // not even from behind it
       && walkable(t))
       .map((t) => ({ ...t, heat: heatOf(t, work.hot, now()) }))
       .map((t) => ({ x: t.x, y: t.y, ...(t.ammo === undefined ? {} : { ammo: t.ammo }), ...(t.kind ? { kind: t.kind } : {}), old: !!lastSeen(t) && now() - lastSeen(t) > OLD_MS,
-        low: !work.loader && t.ammo !== undefined && t.ammo < LOW && now() - (t.at ?? 0) < LOW_MS, hot: t.heat > 0, heat: t.heat, nest: nearestTo(t, nests) }))
+        low: !work.loader && !t.refused && t.ammo !== undefined && t.ammo < LOW && now() - (t.at ?? 0) < LOW_MS, hot: t.heat > 0, heat: t.heat, nest: nearestTo(t, nests) }))
       .sort((a, b) => Number(b.hot) - Number(a.hot) || Number(b.low) - Number(a.low) || b.heat - a.heat || (a.nest === b.nest ? 0 : a.nest - b.nest) || dist(a, me.position) - dist(b, me.position));
     /** The first and those near it. */
     const cluster = (l: Target[], n: number) => l.filter((t) => dist(t, l[0]!) <= ROUND_TILES).slice(0, Math.max(0, n));
@@ -496,6 +500,7 @@ export function turretAmmoDuty(o: TurretAmmoOptions): (signal?: AbortSignal) => 
       }
     };
     /** Goes from turret to turret, the nearest next. rounds: how many may go in at most. */
+    const handed: { name: string; x: number; y: number; item: string; count: number }[] = [];
     const visit = async (todo: Target[], item: string, rounds: () => Promise<number>): Promise<void> => {
       const left = [...todo];
       while (left.length && !(await over())) {
@@ -542,6 +547,7 @@ export function turretAmmoDuty(o: TurretAmmoOptions): (signal?: AbortSignal) => 
         }
         const put = await o.hands.load(t, item, EACH), moved = put.moved ?? 0;
         if (moved) {
+          handed.push({ name: 'gun-turret', x: t.x, y: t.y, item, count: moved });
           if (item === PIERCING) { r.rounds += moved; r[t.low ? 'refilled' : 'changed']++; } else { r.plain += moved; r.refilled++; }
           const s = put.turrets?.[0];
           await o.board.turretLooks(o.agent, [{ x: s?.x ?? t.x, y: s?.y ?? t.y, ammo: s?.holds ?? moved, kind: item, tick: await o.tick() }]);
@@ -550,6 +556,7 @@ export function turretAmmoDuty(o: TurretAmmoOptions): (signal?: AbortSignal) => 
           await o.board.turretLooks(o.agent, [{ x: t.x, y: t.y, ammo: put.turrets?.[0]?.holds ?? EACH, kind: item, tick: await o.tick() }]);
         } else {
           skip.set(key(t), now() + SKIP_MS);
+          if (/full, or it does not take|left alone$/.test(put.reason ?? '')) await o.board.turretLooks(o.agent, [{ x: t.x, y: t.y, ammo: put.turrets?.[0]?.holds ?? 0, tick: await o.tick(), refused: item }]);
           if (/left alone$/.test(put.reason ?? '')) { r.full = (r.full ?? 0) + 1; continue; } // it holds a better kind
           fail(put.reason);
           // the body stands beside the place: neither the hands nor the screen find a turret there
@@ -595,6 +602,7 @@ export function turretAmmoDuty(o: TurretAmmoOptions): (signal?: AbortSignal) => 
       await visit(low, PLAIN, plainSpare);
     }
     r.seconds = Math.round((now() - from) / 1000);
+    if (handed.length) await o.board.carried?.(o.agent, loadsOf(handed, (now() - from) / 1000, now())).catch(() => {});
     if (why.length) detail.left_why = why.join('; ').slice(0, 300);
     if (done.size || low.length || detail.place || r.no_trip) return { r, failed, detail };
     return !targets.length && !shut ? 'no turret to change in reach' : shutDry.length ? shut! : !medium ? 'no medium enemy seen' : most && shut ? shut : `${counted} piercing rounds known, ${RESERVE} stay`;

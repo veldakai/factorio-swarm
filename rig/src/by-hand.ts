@@ -16,14 +16,30 @@ export type Part = {
   fluid?: boolean;
   /** Where an inserter takes from, and where an inserter or drill puts: a part id, BEYOND (outside the area), nothing for an empty tile. */
   pick?: number; drop?: number;
-  /** Belt pieces that run into this one; more: one of them is outside the area. */
+  /** Belt pieces that run into this one, also by a way round outside the area; more: one of them is outside the area. */
   inputs?: number[]; more?: boolean;
+  /**
+   * Items that come here by themselves from where the read does not list the parts: seen on a belt that runs in from outside the area and put on
+   * it there by a drill or out of a machine, asked for by a requester or buffer chest whose robot network holds them (in buffer chests only for a
+   * requester chest set to request from those), asked for by a cargo landing
+   * pad that holds them, or a stock of science packs that lasts for hours (PACK_STOCK).
+   */
+  brings?: string[];
+  /** Items a chest or landing pad may get by itself, but it cannot be told: asked for and not to be had now, or in the pad without a request. */
+  maybe?: string[];
+  /** Modules in its slots. */
+  modules?: number;
 };
 export const BEYOND = -1;
-export type HandRead = { parts: Part[]; fuels: string[]; ammo: string[]; packs: string[]; cut?: boolean; /** Belts that meet an underground from the side, with what their lanes carry. */ sides?: SideFeed[] };
+export type HandRead = { parts: Part[]; fuels: string[]; ammo: string[]; packs: string[]; cut?: boolean; /** Belts that meet an underground from the side, with what their lanes carry. */ sides?: SideFeed[]; /** Why Part.brings or modules could not be read somewhere. */ unread?: string };
 
-const MAX_PARTS = 6000;
-const TYPES = "{'assembling-machine','lab','furnace','boiler','mining-drill','inserter','ammo-turret','container','logistic-container','transport-belt','underground-belt','splitter'}";
+/** One look reads at most so many machines, inserters, belts and chests. */
+export const MAX_PARTS = 6000;
+/** A chest with this many of one science pack supplies the labs for hours, however the packs came. */
+export const PACK_STOCK = 1000;
+/** Outside the area the read follows a belt for at most so many pieces, all belts together for so many, and looks at so many drills and inserters. */
+export const WALK = 1000, WALK_ALL = 3000, WALK_FEEDERS = 4000;
+const TYPES = "{'assembling-machine','rocket-silo','lab','furnace','boiler','mining-drill','inserter','ammo-turret','container','logistic-container','cargo-landing-pad','transport-belt','underground-belt','splitter'}";
 
 const HAND = `local P = game.get_player(A.player)
 ` + CHARTED + SIDE_FEED + `
@@ -55,6 +71,123 @@ local sides = {}
 for _, e in ipairs(ents) do
   if e.type == 'transport-belt' or e.type == 'underground-belt' then sides[#sides + 1] = sideFeed(surf, e) end
 end
+local function iname(v) if type(v) == 'string' or v == nil then return v end local n = v.name if type(n) == 'string' or n == nil then return n end return n.name end
+local unread
+local function recipeOf(e)
+  local ok, r = pcall(function() return e.get_recipe() end)
+  if not ok then unread, r = tostring(r), nil end
+  if not r and e.type == 'furnace' then
+    local pr = e.previous_recipe
+    if pr then r = type(pr.name) == 'string' and prototypes.recipe[pr.name] or pr.name end
+  end
+  return r
+end
+local function minedBy(e) local m = e.mining_target return m and m.prototype.mineable_properties.products or {} end
+-- the belt pieces that run into this one
+local function before(e, each)
+  for _, b in ipairs(e.belt_neighbours.inputs) do each(b) end
+  if e.type == 'underground-belt' and e.belt_to_ground_type == 'output' and e.underground_belt_neighbour then each(e.underground_belt_neighbour) end
+end
+-- drills and inserters by the tile they put on, read one chunk at a time as a walk gets there
+local feeders, chunks, looked, walked = {}, {}, 0, 0
+local function tile(x, y) return math.floor(x) .. ',' .. math.floor(y) end
+local function feedersOf(b)
+  local p = b.position
+  local cx, cy = math.floor(p.x / 32), math.floor(p.y / 32)
+  if not chunks[cx .. ',' .. cy] then
+    if looked >= A.walk_feeders then return {} end
+    chunks[cx .. ',' .. cy] = true
+    local found = surf.find_entities_filtered{area = {{cx * 32 - 4, cy * 32 - 4}, {cx * 32 + 36, cy * 32 + 36}}, force = f, type = {'inserter', 'mining-drill'}, limit = A.walk_feeders - looked}
+    looked = looked + #found
+    if looked >= A.walk_feeders then unread = 'too many drills and inserters stand along the belts outside the area to look at them all' end
+    for _, e in ipairs(found) do
+      local d = e.drop_position
+      local k = tile(d.x, d.y)
+      feeders[k] = feeders[k] or {}
+      feeders[k][e.unit_number] = e
+    end
+  end
+  if b.type ~= 'splitter' then return {feeders[tile(p.x, p.y)]} end
+  local dx, dy = 0.5, 0
+  if b.direction % 8 ~= 0 then dx, dy = 0, 0.5 end
+  local out = {}
+  for _, s in ipairs({-1, 1}) do out[#out + 1] = feeders[tile(p.x + s * dx, p.y + s * dy)] end
+  return out
+end
+-- which of the items seen on the edge piece e a drill, or an inserter out of a machine, puts on its line outside the area
+local function upstream(e, o, seen)
+  local out, open, todo, met = {}, 0, {}, {[e.unit_number] = true}
+  for _ in pairs(seen) do open = open + 1 end
+  local function add(b)
+    if met[b.unit_number] then return end
+    met[b.unit_number] = true
+    local id = ids[b.unit_number]
+    if id then -- the line comes from inside the area: judged there
+      o.inputs = o.inputs or {}
+      o.inputs[#o.inputs + 1] = id
+    else todo[#todo + 1] = b end
+  end
+  local function made(products)
+    for _, i in ipairs(products) do if i.type == 'item' and seen[i.name] and not out[i.name] then out[i.name], open = true, open - 1 end end
+  end
+  before(e, function(b) if not ids[b.unit_number] then add(b) end end)
+  for i = 1, A.walk do
+    local b = todo[i]
+    if open == 0 or not b then break end
+    if walked >= A.walk_all then unread = 'too many belts run in from outside the area to follow them all' break end
+    walked = walked + 1
+    if b.force == f and charted(b.position.x, b.position.y) then
+      for _, set in pairs(feedersOf(b)) do for _, x in pairs(set) do
+        if x.type == 'mining-drill' then made(minedBy(x))
+        else
+          local m = x.pickup_target or at(x.pickup_position, x)
+          local r = m and (m.type == 'assembling-machine' or m.type == 'furnace') and recipeOf(m)
+          if r then made(r.products) end
+        end
+      end end
+      before(b, add)
+    end
+  end
+  return out
+end
+-- what comes to a part from where this read does not list the parts (Part.brings), and what may (Part.maybe)
+local function brings(e, o)
+  local t, out, maybe = e.type, {}, {}
+  if t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' then
+    local seen = {}
+    for l = 1, e.get_max_transport_line_index() do for _, c in ipairs(e.get_transport_line(l).get_contents()) do seen[item(c.name)] = true end end
+    out = upstream(e, o, seen)
+  elseif t == 'cargo-landing-pad' then
+    for _, c in ipairs(e.get_inventory(defines.inventory.cargo_landing_pad_main).get_contents()) do maybe[item(c.name)] = true end
+  elseif t == 'container' or t == 'logistic-container' then
+    for _, c in ipairs(e.get_inventory(defines.inventory.chest).get_contents()) do
+      if c.count >= A.pack_stock and c.name:find('-science-pack', 1, true) then out[c.name] = true end
+    end
+  end
+  local mode = t == 'logistic-container' and e.prototype.logistic_mode
+  if t == 'cargo-landing-pad' or mode == 'requester' or mode == 'buffer' then
+    local net = mode and f.find_logistic_network_by_position(e.position, surf)
+    if net and net.all_logistic_robots == 0 then net = nil end
+    local buffers = mode == 'requester' and e.request_from_buffers -- never for a buffer chest: the stock may be its own, filled by hand
+    local function comes(n)
+      if not mode then return maybe[n] end -- a landing pad: asked for and in it
+      if not net then return false end
+      local c = net.get_supply_counts(n)
+      return c.storage + c['passive-provider'] + c['active-provider'] + (buffers and c.buffer or 0) > 0
+    end
+    local s = e.get_logistic_sections()
+    for _, x in ipairs(s and s.sections or {}) do
+      for i = 1, x.active and x.filters_count or 0 do
+        local n = iname(x.get_slot(i).value)
+        if n and prototypes.item[n] then
+          if comes(n) then out[item(n)] = true else maybe[item(n)] = true end
+        end
+      end
+    end
+  end
+  for n in pairs(out) do maybe[n] = nil end
+  o.brings, o.maybe = keys(out), keys(maybe)
+end
 local status = {}
 for k, v in pairs(defines.entity_status) do status[v] = k end
 local research = f.current_research
@@ -64,22 +197,17 @@ for n, e in ipairs(ents) do
   o.status = e.status and status[e.status] or nil
   if e.burner then o.burner = true end
   local makes, needs = {}, {}
-  if t == 'assembling-machine' or t == 'furnace' then
-    local r = e.get_recipe()
-    if not r and t == 'furnace' then
-      local pr = e.previous_recipe
-      if pr then r = type(pr.name) == 'string' and prototypes.recipe[pr.name] or pr.name end
-    end
+  if t == 'assembling-machine' or t == 'furnace' or t == 'rocket-silo' then
+    local r = recipeOf(e)
     if r then
       o.recipe = r.name
       for _, i in ipairs(r.ingredients) do if i.type == 'item' then needs[item(i.name)] = true end end
       for _, i in ipairs(r.products) do if i.type == 'item' then makes[item(i.name)] = true end end
     end
   elseif t == 'mining-drill' then
-    local m = e.mining_target
-    if m then for _, i in ipairs(m.prototype.mineable_properties.products or {}) do
+    for _, i in ipairs(minedBy(e)) do
       if i.type == 'item' then makes[item(i.name)] = true elseif i.type == 'fluid' then o.fluid = true end
-    end end
+    end
     local d = e.drop_target or (e.drop_position and at(e.drop_position, e))
     o.drop = idOf(d)
   elseif t == 'inserter' then
@@ -87,25 +215,32 @@ for n, e in ipairs(ents) do
     o.drop = idOf(e.drop_target or at(e.drop_position, e))
   elseif t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' then
     local inputs = {}
-    local function into(b) local id = idOf(b); if id == -1 then o.more = true elseif id then inputs[#inputs + 1] = id end end
-    for _, b in ipairs(e.belt_neighbours.inputs) do into(b) end
-    if t == 'underground-belt' and e.belt_to_ground_type == 'output' then into(e.underground_belt_neighbour) end
+    before(e, function(b) local id = idOf(b); if id == -1 then o.more = true else inputs[#inputs + 1] = id end end)
     if #inputs > 0 then o.inputs = inputs end
   end
   o.makes, o.needs = keys(makes), keys(needs)
+  local ok, why = pcall(function()
+    if o.more or t == 'container' or t == 'logistic-container' or t == 'cargo-landing-pad' then brings(e, o) end
+    if t == 'assembling-machine' or t == 'furnace' or t == 'lab' or t == 'mining-drill' then
+      local m = e.get_module_inventory()
+      local n = m and m.get_item_count() or 0
+      if n > 0 then o.modules = n end
+    end
+  end)
+  if not ok then unread = tostring(why) end
 end
-return helpers.table_to_json({parts = parts, fuels = keys(fuels) or {}, ammo = keys(ammo) or {}, packs = packs, cut = cut, sides = sides})`;
+return helpers.table_to_json({parts = parts, fuels = keys(fuels) or {}, ammo = keys(ammo) or {}, packs = packs, cut = cut, sides = sides, unread = unread})`;
 
 /** The machines, inserters, belts and chests inside `box`. Call it with the map open on that box. */
 export async function readByHand(b: Bridge, player: string, box: Box): Promise<HandRead> {
-  const r = await query(b, HAND, { player, box, max: MAX_PARTS });
+  const r = await query(b, HAND, { player, box, max: MAX_PARTS, pack_stock: PACK_STOCK, walk: WALK, walk_all: WALK_ALL, walk_feeders: WALK_FEEDERS });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
-  return { parts: list(r.parts), fuels: list(r.fuels), ammo: list(r.ammo), packs: list(r.packs), sides: list(r.sides), ...(r.cut ? { cut: true } : {}) };
+  return { parts: list(r.parts), fuels: list(r.fuels), ammo: list(r.ammo), packs: list(r.packs), sides: list(r.sides), ...(r.cut ? { cut: true } : {}), ...(typeof r.unread === 'string' ? { unread: r.unread } : {}) };
 }
 
 // ---------- what arrives by itself ----------
 // Nothing counts for lying on a belt or in a chest: an item arrives by itself only when a drill or a working machine puts it out and
-// belts and inserters carry it there. A drill or machine works by itself only when each of its own inputs arrives that way. So all
+// belts and inserters carry it there. The exception is Part.brings: what comes from where the read does not list the parts. A drill or machine works by itself only when each of its own inputs arrives that way. So all
 // are first taken to work, and those that lack an input are struck out until nothing changes (two coal drills that fuel each other
 // stay). Items only start at a drill or machine, so a ring of chests or belts carries nothing.
 
@@ -117,17 +252,19 @@ export type MachineState = {
   missing: string[];
   /** Where the missing links are. */
   breaks?: string[];
-  /** Set when a missing input cannot be told from what was read. */
+  /** Set when none of the missing inputs can be told from what was read: it is not known to be fed by hand. */
   unknown?: boolean;
+  /** Modules in its slots. */
+  modules?: number;
   /** Set when it puts something out that nothing takes away, or mines nothing. */
   output?: string;
 };
 
 const BELTS = ['transport-belt', 'underground-belt', 'splitter'];
-const CHESTS = ['container', 'logistic-container'];
+const CHESTS = ['container', 'logistic-container', 'cargo-landing-pad'];
 /** These pass items on: what arrives in them is what an inserter can take out. */
 const PASS = [...CHESTS, 'lab', 'ammo-turret'];
-const LISTED = ['assembling-machine', 'furnace', 'lab', 'boiler', 'mining-drill', 'inserter', 'ammo-turret'];
+const LISTED = ['assembling-machine', 'rocket-silo', 'furnace', 'lab', 'boiler', 'mining-drill', 'inserter', 'ammo-turret'];
 const a = (name: string) => `${/^[aeiou]/.test(name) ? 'an' : 'a'} ${name}`;
 const HAND_ONLY = 'no inserter puts it in, only hands bring it';
 const NOTHING = 'nothing that arrives by itself carries it';
@@ -153,7 +290,7 @@ export function assess(r: HandRead): MachineState[] {
   const needsOf = (m: Part): Need[] => {
     const item = (n: string): Need => ({ label: n, wanted: (i) => i === n });
     const out: Need[] = m.burner ? [{ label: 'fuel', wanted: (i) => r.fuels.includes(i) }] : [];
-    if (m.type === 'assembling-machine' || m.type === 'furnace') {
+    if (['assembling-machine', 'furnace', 'rocket-silo'].includes(m.type)) {
       out.push(...(m.needs ?? []).map(item));
       if (m.type === 'furnace' && !m.needs) out.push({ label: 'ore', wanted: (i) => !r.fuels.includes(i) });
     }
@@ -171,7 +308,10 @@ export function assess(r: HandRead): MachineState[] {
     const send = (from: Part, item: string) => {
       for (const t of takers.get(from.id) ?? []) if (t.by === undefined || works.has(t.by)) todo.push([t.to, item]);
     };
-    for (const p of r.parts) if (!BELTS.includes(p.type) && !PASS.includes(p.type)) for (const i of offers(p)) send(p, i);
+    for (const p of r.parts) {
+      if (BELTS.includes(p.type) || PASS.includes(p.type)) for (const i of p.brings ?? []) todo.push([p.id, i]);
+      else for (const i of offers(p)) send(p, i);
+    }
     while (todo.length) {
       const [id, item] = todo.pop()!;
       const p = byId.get(id);
@@ -221,8 +361,10 @@ export function assess(r: HandRead): MachineState[] {
         const out = line.find((b) => b.more);
         if (out) ends.push({ why: 'a belt runs in from outside the area looked at (look with a larger radius)', at: out, unknown: true });
         const from = line.flatMap((b) => into.get(b.id) ?? []);
-        if (!from.length && !out) {
-          ends.push({ why: BELTS.includes(p.type) ? 'a belt that nothing feeds' : `${a(CHESTS.includes(p.type) ? 'chest' : p.name)} that only hands fill`, at: line[line.length - 1] });
+        const maybe = p.maybe?.some(need.wanted);
+        if (maybe) ends.push({ why: p.type === 'cargo-landing-pad' ? 'a landing pad that asks for it and holds none, or holds it without a request' : 'a chest that asks robots for it, but their network has no robots or holds none', at: p, unknown: true });
+        if (!from.length && !out && !maybe) {
+          ends.push({ why: BELTS.includes(p.type) ? 'a belt that nothing feeds' : p.type === 'cargo-landing-pad' ? 'a landing pad that holds none of it and has no request for it' : `${a(CHESTS.includes(p.type) ? 'chest' : p.name)} that only hands fill`, at: line[line.length - 1] });
         }
         queue.push(...from.map((f) => ({ p: f, feeder: true })));
       } else if (p.type === 'mining-drill') {
@@ -241,15 +383,15 @@ export function assess(r: HandRead): MachineState[] {
   const out: MachineState[] = [];
   for (const m of r.parts) {
     if (!LISTED.includes(m.type) || (m.type === 'inserter' && !m.burner)) continue;
-    if (m.type === 'assembling-machine' && !m.needs && !m.makes) continue; // no recipe set
+    if ((m.type === 'assembling-machine' && !m.needs && !m.makes) || (m.type === 'rocket-silo' && !m.needs)) continue; // no recipe set
     const missing: string[] = [], breaks: string[] = [];
-    let unknown = false;
+    let hands = 0;
     for (const need of lacks(m)) {
       const e = broken(m, need);
       const lead = e.unknown ? 'unknown, ' : e.why === HAND_ONLY || e.why === NOTHING ? '' : 'comes from ';
       missing.push(`${need.label}: ${lead}${e.why}`);
       if (e.at && !breaks.includes(at(e.at))) breaks.push(at(e.at));
-      unknown ||= e.unknown === true;
+      if (!e.unknown) hands++;
     }
     let output: string | undefined;
     if ((m.type === 'assembling-machine' || m.type === 'furnace') && m.makes && !r.parts.some((p) => p.type === 'inserter' && p.pick === m.id)) {
@@ -258,7 +400,7 @@ export function assess(r: HandRead): MachineState[] {
     if (m.type === 'mining-drill' && m.status === 'no_minable_resources') output = 'mines nothing: no ore left under it';
     else if (m.type === 'mining-drill' && m.drop === undefined && m.makes && !m.fluid) output = 'output: drops on the ground, nothing takes it away';
     out.push({ name: m.name, x: m.x, y: m.y, ...(m.status ? { status: m.status } : {}), makes: m.makes ?? [], inputs: needsOf(m).length, missing,
-      ...(breaks.length ? { breaks } : {}), ...(unknown ? { unknown } : {}), ...(output ? { output } : {}) });
+      ...(breaks.length ? { breaks } : {}), ...(missing.length && !hands ? { unknown: true } : {}), ...(m.modules ? { modules: m.modules } : {}), ...(output ? { output } : {}) });
   }
   return out;
 }
@@ -272,7 +414,7 @@ const MAX_PLACES = 3;
 export function report(machines: MachineState[], cut = false, /** HandRead.sides: said first, they starve whole lines. */ sides?: SideFeed[]): { total: string; rows: string[] } {
   const counted = machines.filter((m) => m.inputs > 0);
   const byItself = counted.filter((m) => !m.missing.length).length;
-  const unknown = counted.filter((m) => m.unknown).length;
+  const unknown = counted.filter((m) => m.unknown).length, byHand = counted.length - byItself - unknown;
   const groups = new Map<string, { name: string; why: string; all: MachineState[]; standing: MachineState[] }>();
   for (const m of machines) {
     const why = [...m.missing, ...(m.output ? [m.output] : [])].join('; ');
@@ -292,7 +434,7 @@ export function report(machines: MachineState[], cut = false, /** HandRead.sides
     return `${g.all.length} ${g.name} at ${places}${stand}. ${g.why}${links.length ? `. Broken at ${some(links)}` : ''}`;
   });
   if (sorted.length > MAX_ROWS) rows.push(`${sorted.length - MAX_ROWS} more groups: look with a smaller radius`);
-  const total = `${byItself} of ${counted.length} machines run by themselves${unknown ? `, ${unknown} cannot be told` : ''}` +
+  const total = `${byItself} of ${counted.length} machines run by themselves${unknown ? `, ${byHand} depend on hands, ${unknown} cannot be told (that is not by hand: the rows say what could not be followed)` : ''}` +
     (cut ? `; only ${MAX_PARTS} machines and belts were read, the rest of the area was not: look with a smaller radius` : '');
   return { total, rows: [...shutSaid(sides).slice(0, MAX_PLACES), ...rows] };
 }

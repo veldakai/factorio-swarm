@@ -9,7 +9,8 @@ import { contradicted, knownLines, knownNames, knownSignature, knownThings, stal
 import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import type { ScienceJob } from './science.ts';
 import { frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
-import { entityNames, evaluate, rateFrames, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
+import type { Chest } from './chests.ts';
+import { DRILLS_SEEN, DRILLS_TICKS, entityNames, evaluate, rateFrames, STOCK_MINUTES, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import { ghostsLine } from './ghosts-tool.ts';
 import type { CombatLoop } from './combat.ts';
 import type { AttackWatch } from './fight-tool.ts';
@@ -30,7 +31,7 @@ import type { Focus, Job } from './filler.ts';
 export { MAX_ORDER_TURNS, ORDER_REST_TICKS } from './order-pace.ts';
 export { charterSig, latchMatches, type LatchEntry, type LatchState } from './beliefs.ts';
 export { BUDGET_WAIT_MS, MODEL_BACKOFF_MS, MODEL_DOWN_MAX_MS, REFUSAL_WAIT_MS, type RunOne, type TaskHooks } from './turn.ts';
-import { ALL_DONE_LINE, plainWords, stageDoneLine, stageOpenLine, stuckLine } from './chat-words.ts';
+import { ALL_DONE_LINE, plainWords, stageDoneLine, stageOpenLine, stageSkipLine, stuckLine } from './chat-words.ts';
 
 /** Longest a team member waits in one run for a unit to become claimable (partner busy, earlier units open). */
 export const MAX_TEAM_WAIT_MS = 10 * 60_000;
@@ -45,6 +46,8 @@ export const STAGE_BOUND_MS = 6 * 60_000;
 export const STAND_BY_MS = 5 * 60_000;
 /** Stay mode: a blocked goal is tried again this many game ticks after its last failure (2, 5, then every 10 minutes), and after a quarter of that when something relevant changed. Never given up. */
 export const RETRY_TICKS = [2, 5, 10].map((min) => min * 3600);
+/** A goal whose fresh looks could not tell it when its task ended (Verdict.untold) is not handed out again for this many game ticks (30 minutes): more looks do not tell more. Kept for this process only. */
+export const UNTOLD_TICKS = 30 * 3600;
 /** Stay mode, the charter has a next stage: a goal blocked for this long (5 game minutes) no longer holds the stage; it moves on as an open duty. */
 export const STAGE_HOLD_TICKS = 5 * 3600;
 /** Running research whose progress reads the same in two looks this far apart is starved: it waits for packs, not for time. */
@@ -58,6 +61,8 @@ export const MAX_LOOK_REFUNDS = 8;
 export const MAX_ATTEMPTS = 3;
 /** Look turns per run for a team unit that has no open goal but is not done (a goal of it is unknown). */
 export const MAX_LOOK_TURNS = 4;
+/** The team's chests are read again for the goal checks after this many game ticks (30 s). */
+export const CHESTS_EVERY_TICKS = 1800;
 /** Blocked claims refused for contradicting Memory, per run. */
 export const MAX_REFUSALS = 3;
 /** Model attempts at the final check, each after the coded sequence (refuel round, production look, evaluate). */
@@ -80,6 +85,8 @@ export type DriverOptions = {
   limits?: { maxAttempts?: number; maxFinalAttempts?: number };
   /** Where the body stands, for the nearest-first order of the known list. Without it the list is not ordered by distance. */
   where?: () => Promise<Pos | undefined>;
+  /** What the whole team saw in chests (chests.ts allTeamChests): a product they hold plenty of needs no more making. */
+  chests?: () => Promise<Chest[]>;
   /** The refuel round (tops up every remembered burner machine and hovers it). Run by the final sequence when a final check is open and there is no upkeep (with upkeep, upkeep.supply is the one code path); its result goes on the span. */
   refuelRound?: () => Promise<unknown>;
   /** The fuel upkeep rung (agent/src/upkeep.ts): run between model steps, one line to the model when it acted. Without it nothing is refuelled unasked. */
@@ -134,6 +141,8 @@ export type DriverOptions = {
   seed?: LatchState;
   /** Death and respawn (agent/src/death.ts): after each tool a cheap read tells if the character died; the task then ends at once, the respawn is awaited without a model call, and the unit is released with the reason. */
   death?: DeathWatch;
+  /** Whether the base is past this stage (run.ts: a later stage begins in a base like this, or a teammate plays it). Stay mode, a charter with a next only. */
+  outgrown?: () => Promise<boolean>;
   /** Waits in team mode, milliseconds; a test replaces them. */
   sleep?: (ms: number) => Promise<void>;
   /**
@@ -183,13 +192,16 @@ function howCheck(g: Goal): string {
     const where = Object.entries(c.where ?? {}).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(', ');
     return `when the game records the event "${c.name}"${where ? ` (${where})` : ''}`;
   }
-  if (c.kind === 'rate') return `when the production window (look_production, time frame ${frameFor(c.windowMinutes) ?? 'none: at most 60 minutes'}) shows ${c.item} made at ${c.perMinute} per minute or more, or when nobody needs more: machines that could make that much were seen and over half of all that make it stand on full output (look_by_hand, at most 10 minutes ago)${g.sustainMinutes === undefined ? '' : ', with the machines that use it seen supplied'}, or the chests you looked into hold more than an hour of it`;
+  if (c.kind === 'rate') return `when the production window (look_production, time frame ${frameFor(c.windowMinutes) ?? 'none: at most 60 minutes'}) shows ${c.item} made at ${c.perMinute} per minute or more, or when nobody needs more: machines that could make that much were seen and over half of all that make it stand on full output (look_by_hand, at most 10 minutes ago)${g.sustainMinutes === undefined ? '' : ', with the machines that use it seen supplied'}, or the chests your team looked into hold more than ${STOCK_MINUTES} minutes of it`;
   if (c.is === 'output_into') return `when you have looked at ${c.count} ${c.entity} (hover each)${c.on ? ` that mines ${c.on} and` : ''} whose output arrow points into a ${c.into.join(' or ')}`;
   if (c.is === 'on_resource') return `when you have looked at ${c.count} ${c.entity} (hover each) and it is mining ${c.resource}`;
   if (c.is === 'has_fuel') return `when you have looked at ${c.count} ${c.entity} (hover each) and each holds ${(c.min ?? 1) > 1 ? `at least ${c.min}` : 'some'} fuel`;
   if (c.is === 'holds_item') return `when you have looked at ${c.count} ${entityNames(c).join(' or ')} (hover each) and each holds at least ${c.min} ${c.item}`;
   if (c.is === 'working_count') return `when you have looked at ${c.count} ${c.entity} (hover each) and its status is working`;
-  if (c.is === 'runs_itself') return `when look_by_hand shows ${c.count} ${c.entity}${c.item ? ` making ${c.item}` : ''} ${c.packs ? `whose ${c.packs.join(' and ')} arrive by themselves (none carried or filled by hand; other packs do not count here)` : 'whose inputs all arrive by themselves (none carried or filled by hand)'}`;
+  if (c.is === 'has_modules') return `when look_by_hand has seen ${c.count} ${entityNames(c).join(' or ')}${c.item ? ` making ${c.item}` : ''} with a module inside`;
+  if (c.is === 'limited') return `when you have looked at ${c.count} ${entityNames(c).join(' or ')} (hover each) with a limit on their slots`;
+  if (c.is === 'dead_at_most') return `when look_by_hand has seen at least ${DRILLS_SEEN} drills in the last ${DRILLS_TICKS / 3600} minutes (several looks of radius 60 side by side: a large base is more than one look reads) and at most ${c.count} of them stand without ore (look again where you took them down)`;
+  if (c.is === 'runs_itself') return `when look_by_hand shows ${c.count} ${entityNames(c).join(' or ')}${c.item ? ` making ${c.item}` : ''} ${c.packs ? `whose ${c.packs.join(' and ')} arrive by themselves (none carried or filled by hand; other packs do not count here)` : 'whose inputs all arrive by themselves (none carried or filled by hand)'}`;
   if (c.is === 'research') return c.state === 'done' ? `when the research screen (look_technologies) shows ${c.tech} researched` : `when ${c.tech} is being researched or queued (look_technologies or look_research)`;
   if (c.is === 'inventory_at_least') return `when you have looked at your inventory and it holds at least ${c.count} ${c.item}`;
   if (c.is === 'seen_at_least') return `when you have looked around and seen at least ${c.count} ${entityNames(c).join(' or ')}`;
@@ -284,11 +296,13 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     ...(o.signal ? { signal: o.signal } : {}), ...(o.upkeep ? { upkeep: o.upkeep } : {}), ...(o.filler ? { filler: o.filler } : {}), ...(o.death ? { death: o.death } : {}), ...(chatWaiting ? { chat: chatWaiting } : {}),
   });
 
+  let chestsAt: number | undefined, teamsChests: Chest[] | undefined; // read from the board at most every CHESTS_EVERY_TICKS: a check follows every tool
   /** Evaluates the goals from Memory, squares them with the teammates' words on the board, saves the state and, unless quiet, writes the evaluate span. */
   const check = async (quiet = false, final = false): Promise<void> => {
     if (off() && !final) return; // what is seen elsewhere says nothing of the goals at home
     const tick = await o.clock.tick();
-    b.evaluate(tick, final);
+    if (o.chests && (chestsAt === undefined || tick - chestsAt >= CHESTS_EVERY_TICKS || tick < chestsAt)) { chestsAt = tick; teamsChests = await o.chests().catch(() => teamsChests); }
+    b.evaluate(tick, final, teamsChests);
     if (o.team) {
       // This agent's own later look at an entity of a told unit that reads not_done wins: the unit stops being told and is re-opened on the board with the reason (once).
       for (const { g } of b.nodes) {
@@ -522,6 +536,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       await modelTurn('stand_by', await answerOnly(chat));
       return;
     }
+    if (!out && !attacked && !ordered && await carryTurn()) return;
     if (!out && (chat || attacked || ordered || fp.ready(o.stay?.helpEveryMs))) {
       const free = { state: waits.length ? 'blocked' : 'after_done', changed: news, streak: fp.streak };
       fp.begin(); news = false;
@@ -567,6 +582,15 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** tries of a goal a person spoke about: due at once, with a full set of attempts. */
   const ASKED = -1;
   const blocked = new Map<string, Blocked>();
+  const untold = new Map<string, number>(); // goal id to the tick until which it rests (UNTOLD_TICKS)
+  const rests = (id: string): boolean => (untold.get(id) ?? -Infinity) > b.tick;
+  /** After a task that ended by itself: a goal nobody can tell rests, as if its attempts were used up. An unknown for want of a fresh look does not: building made the look old. */
+  const restUntold = (g: Goal): void => {
+    if (!o.stay) return;
+    if (!b.standing(g.id).untold) { untold.delete(g.id); return; }
+    untold.set(g.id, b.tick + UNTOLD_TICKS);
+    attempts.set(g.id, maxAttempts);
+  };
   const setAside = (): Blocked[] => [...blocked.values()].filter((x) => !x.trying);
   const onResearch = (x: Pick<Blocked, 'goals'>): boolean => [...x.goals.values()].some((f) => f.at(-1)!.startsWith(RESEARCH_WAIT));
   const held = { since: new Map<string, number>(), looks: new Map<string, LookSample[]>() };
@@ -596,7 +620,16 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const shown = (x: string): string => (x === next || headline(x) === x ? JSON.stringify(x) : JSON.stringify(headline(x)) + ' (read the whole order with board_list before you do it)');
     return texts.map((x) => `Your FIRST job, before your goal, from the owner's side: ${shown(x)}.${placeNote(x)} Do it now, whatever else is open, and look that it works. When it is done (also if it stood already) or cannot be done, say so once in chat and report it with board_done (its plan id): do it only once.`);
   };
-  const openDuties = async (withFirst = true): Promise<string[]> => { const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
+  /**
+   * The team's build job for what is carried by hand again and again (carry.ts), for an agent without an order it could work now: it takes the
+   * job by being told. With one it lets go of the job it had. unit: it has a part of its own (Board.carryJob). Not aboard a platform.
+   */
+  const carryJob = async (unit = false): Promise<{ id: string; line: string } | undefined> => {
+    if (!o.stay || !o.team || killed) return undefined;
+    try { return await o.team.carryJob(!(await awake(await orderTexts())).length && !off()?.aboard && (unit ? 'unit' : true)); } catch { return undefined; } // the board is busy: the next turn has it
+  };
+  /** withFirst: the orders too. carry: the build job as well, for an agent with nothing of its own to do. */
+  const openDuties = async (withFirst = true, carry = withFirst): Promise<string[]> => { const job = carry ? await carryJob() : undefined; const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(job ? [job.line] : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
     const tech = own<{ current: { name: string } | null; researched?: string[] }>('technologies'), hud = own<{ name: string } | null>('research');
@@ -667,6 +700,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const dueBlocks = async (): Promise<{ key: string; x: Blocked; why: string; byClock: boolean }[]> => {
     const t = await gameTick(), due = [];
     for (const [key, x] of [...blocked].filter(([, x]) => !x.trying).sort(([, x], [, y]) => x.at - y.at)) {
+      if (x.tries === ASKED) for (const id of x.goals.keys()) untold.delete(id);
+      else if (x.goals.size && [...x.goals.keys()].every(rests)) continue;
       const wait = RETRY_TICKS[Math.min(x.tries, RETRY_TICKS.length - 1)] ?? 0, age = t - x.at, byClock = age >= wait && x.tries !== ASKED;
       const why = x.tries === ASKED ? 'a player asked' : byClock ? `${wait / 3600} minutes passed` : age >= wait / 4 && await changedFor(x) ? 'the research, the bag or the board changed' : '';
       if (why) due.push({ key, x, why, byClock });
@@ -801,7 +836,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const call = out && calledOut ? await o.attack?.line() : undefined;
     calledOut = false;
     if (killed || (!chat && !call && (out || !wakeDue()))) return false;
-    await modelTurn('wake', out ? [await answerOnly(chat), ...(call ? [call] : [])].join('\n') : [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : 'Look at the base and the board.'} You have no part of your own to take now: if nothing is asked, fuel the machines that run dry, whoever placed them, and do one useful thing for your partner. Then call finish_task with status done and a short reason.`, ...await openDuties()].join('\n'),
+    await modelTurn('wake', out ? [await answerOnly(chat), ...(call ? [call] : [])].join('\n') : [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : 'Look at the base and the board.'} You have no part of your own to take now: if nothing is asked, build what is missing (a job below, a belt or inserter where something is still carried by hand); only when nothing can be built now, fuel the machines that run dry, whoever placed them, or do one useful thing for your partner. Then call finish_task with status done and a short reason.`, ...await openDuties()].join('\n'),
       { attributes: { 'swarm.team_wake_where': where, 'swarm.team_wake_reason': chat ? 'chat' : call ? 'attack' : 'timer' } });
     if (!killed) await check();
     return true;
@@ -844,7 +879,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     await running(id);
     workingOrder = text;
     let refused = false; // once per task
-    const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}.${placeNote(text)}${doubt}${goOnText(notesOf(text), several)} When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for: it stays open.${several ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false)].join('\n'),
+    const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}.${placeNote(text)}${doubt}${goOnText(notesOf(text), several)} When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for: it stays open.${several ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false, true)].join('\n'),
       { attributes: { 'swarm.order': id }, order: text, finish: (claim, step, maxSteps) => { const no = refused ? undefined : refuseBlocked(text, claim, step, maxSteps); refused ||= !!no; return no; } }).finally(() => { workingOrder = undefined; return running(); });
     if (r.kind === 'ordered' || r.kind === 'died' || r.kind === 'model_down') { if (!killed) await check(); return true; } // ended by the orders, a death or an outage: no try
     taskEnded = false;
@@ -866,9 +901,22 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const r = await modelTurn(kind, [...await firstJobs(), job.text, ...await openDuties(false)].join('\n'), { // the owner's order stands first
       attributes: { ...attributes, 'swarm.team_help_job': job.job, 'swarm.team_help_turn': ++helpTurns },
       ...(job.free ? { free: { state: kind === 'help' ? 'idle' : 'waiting', ...job.free } } : {}) });
-    if (ranItsCourse(r)) try { await job.done?.({ messages: r.messages }); } catch { /* the mark lapses by itself */ }
+    const died = r.kind === 'died' && job.job === 'carry'; // a try of that job, which would else come back for ever
+    if (ranItsCourse(r) || died) try { await job.done?.({ messages: r.messages, ...(died ? { died: r.why } : {}) }); } catch { /* the mark lapses by itself */ }
     if (!killed) await check();
     return r;
+  };
+
+  let goalNext = false; // the last turn went to the carry job: with a unit the next one is the goal's
+  /** The build job that ends a repeated carry gets a turn of its own, before fuel rounds and filler work; with a unit, one between two goal turns. A chat line comes first. */
+  const carryTurn = async (unit = false): Promise<boolean> => {
+    if (!o.team || !o.stay || killed || await chatWaiting?.().catch(() => false)) return false;
+    if (await dropped()) { await o.team.carryJob(false).catch(() => undefined); return false; }
+    const job = await carryJob(unit);
+    if (!job) return false;
+    goalNext = true;
+    await assist('help', await o.team.carryTurn(job, unit), { 'swarm.team_carry': job.id });
+    return true;
   };
 
   /** What biters destroyed is built again before anything else (losses.ts). */
@@ -1002,18 +1050,22 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       let looking = false; // a turn for a goal that is unknown: a look must settle it
       try { await closeHeld(); } catch { /* the next turn tries again */ }
       if (await orderOrMend()) continue; // above team work and the goals; attacks and the own weapon are guards within every turn
-      if (off()) { await awaySlice(); continue; }
+      if (o.stay && charter.next && await o.outgrown?.().catch(() => false)) { // whatever is open in this stage: the next one asks for what the base needs now
+        await sayDone(stageSkipLine(charter.next));
+        return { ...end('partial', `${b.countDone(b.report())} of ${b.nodes.length} goals done; the base is past this stage; next stage ${charter.next}`), advance: charter.next };
+      }
+      if (off()) { if (!await carryTurn()) await awaySlice(); continue; }
       if (o.team) {
         let turn: Awaited<ReturnType<Team['assign']>>;
         try { turn = await o.team.assign(b.reached(), b.standings()); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
         if (turn.kind === 'work' && turn.tookOver) o.tracer.startSpan('team_takeover', { parent: span, attributes: { 'swarm.team_takeover': turn.tookOver.slice(0, 300), 'swarm.team_takeover_unit': turn.unit.id } }).end();
         if (turn.kind !== 'work' || turn.unit.id !== idle.unit) idle.n = 0; // in a row only: a unit that comes back later starts anew
-        if (turn.kind === 'turrets') { await assist('help', turn.job, { 'swarm.team_turrets': true }); continue; }
+        if (turn.kind === 'turrets') { await o.team.carryJob(false).catch(() => undefined); await assist('help', turn.job, { 'swarm.team_turrets': true }); continue; }
         if ((turn.kind === 'wait' || turn.kind === 'help') && await retryNext()) continue; // a blocked goal that is due comes before helping and waiting, after open work
         if (turn.kind === 'wait') {
           if (await newOrder()) { await playOn(); continue; }
           if (await wakeTurn('wait')) continue;
-          if (await scienceTurn()) continue;
+          if (await scienceTurn() || await carryTurn()) continue;
           // Stay mode: the unit needs time. After WAIT_WORK_AFTER_MS of standing a teammate's request, then a free-play turn (state waiting), takes the time.
           const early = WAIT_WORK_AFTER_MS - waiter.stood;
           const job = o.stay && early <= 0 ? await o.team.waitTurn(turn.reason, b.standings(), MAX_HELP_TURNS, turns.low) : undefined;
@@ -1031,7 +1083,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         if (turn.kind === 'help') {
           const known = blocked.get(turn.unit.id);
           if (known) { known.at = await gameTick(); await playOn(); continue; } // a teammate tries a blocked unit again: that is this round's try, and no help job
-          if (await scienceTurn()) continue;
+          if (await scienceTurn() || await carryTurn()) continue;
           const ht = await o.team.helpTurn(turn.unit, turn.partner, b.standings(), MAX_HELP_TURNS, await o.clock.tick(), turns.low);
           for (const n of o.team.takeNotices()) o.tracer.startSpan('team_note', { parent: span, attributes: { 'swarm.team_note': n.slice(0, 500) } }).end();
           if (ht.kind === 'model') { await assist('help', ht, { 'swarm.team_help_unit': turn.unit.id }); continue; }
@@ -1043,10 +1095,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         }
         if (turn.kind === 'work') {
           unit = turn.unit;
+          if (!goalNext && await carryTurn(true)) continue; // the unit stays its own meanwhile
           const set = blocked.get(unit.id);
           if (set) set.trying = true; // open again on the board, by whoever
           const open = b.open(unit.goal, !!o.stay);
-          const spent = (g: Goal) => !!o.stay && (attempts.get(g.id) ?? 0) >= maxAttempts; // the unit's other goals come first
+          const spent = (g: Goal) => !!o.stay && ((attempts.get(g.id) ?? 0) >= maxAttempts || rests(g.id)); // the unit's other goals come first
           // A goal that only waits for research is left, without a model call, and taken back when the research changes (the blocked goals' retry).
           const parked = new Map<string, string>();
           if (o.stay) for (const g of open) { const tech = await waitsOnResearch(g); if (tech) parked.set(g.id, tech); }
@@ -1059,7 +1112,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           if (!goal) {
             // No goal left to try but the unit is not done: a goal of it is unknown (its look is stale or missing). Look, as the unknown goal names.
             const unk = b.unknown(unit.goal).filter((g) => !open.includes(g));
-            const fresh = unk.find((g) => (lookTurns.get(g.id) ?? 0) < MAX_LOOK_TURNS);
+            const fresh = unk.find((g) => !rests(g.id) && (lookTurns.get(g.id) ?? 0) < MAX_LOOK_TURNS);
             if (fresh) { lookTurns.set(fresh.id, (lookTurns.get(fresh.id) ?? 0) + 1); goal = fresh; looking = true; idle.n = 0; }
             else if (!open.length && !unk.length && ++idle.n <= 3) { // just taken and it holds already: the next round reports it done
               idle.unit = unit.id;
@@ -1158,6 +1211,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         },
         ...(from && !final ? { lost: () => o.team!.lostTo(from) } : {}) });
       inHand = undefined;
+      goalNext = false;
       if (killed) continue;
       if (r.kind === 'lost' || r.kind === 'died' || r.kind === 'model_down' || r.kind === 'ordered') { // no attempt, no verdict for the goal
         if (looking) lookTurns.set(goal.id, Math.max(0, (lookTurns.get(goal.id) ?? 1) - 1));
@@ -1211,13 +1265,16 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
           blockedBy.set(goal.id, claim.reason);
           reports.set(goal.id, `you declared this blocked: ${claim.reason.slice(0, REPORT_CHARS)}`);
           if (goal.id !== FINAL && await replan('task_blocked', goal.id)) continue;
+          restUntold(goal);
           if (o.stay && unit) attempts.set(goal.id, maxAttempts); // no more attempts in this round: the unit's other goals, then other work; tried again when due
           continue;
         }
+        restUntold(goal);
         reports.set(goal.id, v.status === 'done' ? claim.reason.slice(0, REPORT_CHARS)
           : `you declared this done, but the check says ${v.status}: ${v.reason}${v.look ? ` (${v.look} would settle it)` : ''}`);
         continue;
       }
+      restUntold(goal);
       reports.set(goal.id, said.slice(0, REPORT_CHARS));
     }
   } catch (e) {

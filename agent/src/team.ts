@@ -27,6 +27,7 @@
 //  10. The holder of the combat role (swarm play role) takes no unit and no turret job, gives back the units it holds, and shared units and
 //      stage ends do not wait for it. Not when it is the only one playing.
 import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, REQUEST_TTL_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Msg, type Request, type Task, type TurretFact } from './board.ts';
+import { jobLine, KEEP_GUNS, LASER, LASER_PARTS } from './carry.ts';
 import type { Message } from './model.ts';
 import { RequestPace } from './order-pace.ts';
 import { contradictsWord } from './beliefs.ts';
@@ -451,6 +452,7 @@ export class Team {
       return unit ? [{ task, unit }] : [];
     });
     await this.giveBack(mine, undefined, why);
+    await this.carryJob(false);
     this.working = undefined;
   }
 
@@ -486,6 +488,30 @@ export class Team {
     }
   }
 
+  /** Whether the research screen, as this agent last saw it, showed laser turrets researched. */
+  private laser(): boolean {
+    return !!this.memory?.recall<{ researched?: string[] }>('technologies', 'me', ZERO)?.value.researched?.includes(LASER);
+  }
+
+  /**
+   * The build job that ends a repeated carry (carry.ts), as one line: this agent has it, or takes it now (Board.carryJob says when).
+   * free: false with an open order, 'unit' with a part of its own. The holder of the combat role takes none. Stay mode only.
+   */
+  async carryJob(free: boolean | 'unit'): Promise<{ id: string; line: string } | undefined> {
+    if (!this.idleWork) return undefined;
+    const job = await this.board.carryJob(this.agent, this.board.combatAside(this.agent) ? false : free);
+    return job && { id: job.id, line: jobLine(job.id, job.goal, this.laser()) };
+  }
+
+  /** A turn on that job. unit: the agent has a part of its own, which waits for this one turn. A turn that ends with the job open, or in a death, counts as a try. */
+  async carryTurn(job: { id: string; line: string }, unit: boolean): Promise<Extract<HelpTurn, { kind: 'model' }>> {
+    return { kind: 'model', job: 'carry', text: [await this.identityLine(), `${unit ? 'Your own part stays yours and goes on in your next turn; this turn is for the job below, which is yours alone.' : 'You have no part of your own to take now: the job below is yours alone.'} Claim the area you build in, take the parts from the team's chests or make them, build it, and say in chat in one short line what you build.`, job.line].join('\n'),
+      done: async (r) => {
+        const last = toolCalls(r?.messages ?? []).filter((c) => c.name === 'finish_task').at(-1);
+        await this.board.carryTried(this.agent, job.id, r?.died ?? String(last?.input.reason ?? 'no word of it'));
+      } };
+  }
+
   /** The gun turrets this agent has looked at, with the magazines each held. */
   private turretFacts(): TurretFact[] {
     const m = this.memory;
@@ -505,7 +531,7 @@ export class Team {
    */
   private async turretTurn(results: Results): Promise<{ turn?: Turn; taken: boolean; over?: boolean }> {
     const notes = await this.board.turretLooks(this.agent, this.turretFacts());
-    const low = notes.filter((t) => t.ammo < LOW_TURRET && this.now() - t.at < TURRET_FACT_MS).sort((a, b) => a.ammo - b.ammo);
+    const low = notes.filter((t) => t.ammo < LOW_TURRET && !t.refused && this.now() - t.at < TURRET_FACT_MS).sort((a, b) => a.ammo - b.ammo);
     const feed = this.units.flatMap(turretGoals).filter((g) => g.check?.kind === 'state' && g.check.is === 'runs_itself' && results.get(g.id)?.status !== 'done');
     let holder = await this.board.turretHolder(this.agent);
     const fresh = () => ({ turns: 0, was: [] as string[], round: 0, off: 0, restUntil: this.turretRun.restUntil, feeds: 0, feedRest: 0 });
@@ -551,10 +577,11 @@ export class Team {
       if (++run.round >= ROUND_TURNS) { run.off = FEED_TURNS; run.round = 0; }
     }
     const places = sent.map((t) => `[gps=${Math.round(t.x)},${Math.round(t.y)}] has ${t.ammo}`).join('; ');
-    const feedLine = `Make them load with nobody carrying: a machine that makes magazines from a plate belt, a belt along the turrets and an inserter into each.${feed.length ? ` Not there yet: ${feed.map((g) => g.title).join('; ')}.` : ''}`;
+    const laser = this.laser() ? `Laser turrets are researched and need no ammunition: put them in place of the gun turrets, the most used ones first (${LASER_PARTS}); ${KEEP_GUNS}.` : '';
+    const feedLine = `${laser ? `${laser} Only where that cannot be done now: make` : 'Make'} them load with nobody carrying: a machine that makes magazines from a plate belt, a belt along the turrets and an inserter into each.${feed.length ? ` Not there yet: ${feed.map((g) => g.title).join('; ')}.` : ''}`;
     const text = [await this.identityLine(),
       ...(load
-        ? [`Turrets come first: ${low.length} gun turrets are empty or nearly empty: ${places}. You alone have this job. Craft ${mags} magazines (${mags * 4} iron plates) before you set out, or take them from a team stock if one holds them (stocks first), fill each listed one with ${each}, and look_at each one after loading it. Leave the others. If plates are short, take some from a furnace or chest; still short, craft what you can and put 5 into each, emptiest first. Do not wait for plates.`]
+        ? [`Turrets come first: ${low.length} gun turrets are empty or nearly empty: ${places}. You alone have this job. Craft ${mags} magazines (${mags * 4} iron plates) before you set out, or take them from a team stock if one holds them (stocks first), fill each listed one with ${each}, and look_at each one after loading it. Leave the others. If plates are short, take some from a furnace or chest; still short, craft what you can and put 5 into each, emptiest first. Do not wait for plates.`, ...(laser ? [`${laser} With enough of them in the bag or the team's chests, do that first and load only the turrets you leave.`] : [])]
         : ['You have the turret job. Do not carry magazines to turrets in this turn: work on their feed.', feedLine]),
       'Say in chat in one short line what you are doing, then call finish_task with status done and a short reason.'].join('\n');
     return { turn: { kind: 'turrets', job: { kind: 'model', job: 'turrets', text } }, taken: false };
@@ -808,7 +835,7 @@ export class Team {
       said ? `Recent board lines from teammates: ${said}. If a teammate said it is short of something, bring it.` : '',
       low ? `Low now: ${low.slice(0, 300)}.` : '',
       stayNearBase(this.board.combat()?.by === this.agent),
-      'Pick the most useful other thing for the team: a teammate who is short of something (wood, coal, plates), the materials the next unit needs, fuel and the coal chest, poles toward where work will be. ' + HELP_ANYONE + ' Then say on the board in one line what you did (board_message to all).',
+      'Pick the most useful other thing for the team: first build what is missing (a belt or inserter where something is still carried by hand, the machines the next unit needs, poles toward where work will be), then a teammate who is short of something. Fuel and gather by hand only when nothing can be built now. ' + HELP_ANYONE + ' Then say on the board in one line what you did (board_message to all).',
       ending].filter(Boolean).join('\n');
     return { kind: 'model', job: 'generic', text, free: { changed, streak: streakBefore, state: 'waiting' }, done: async (r) => { if (r) this.free.record(r.messages); } };
   }
@@ -875,7 +902,7 @@ export class Team {
     const open = this.units.flatMap((u) => tasksOf(u.goal)).filter((g) => !g.later && fresh.get(g.id)?.status !== 'done').map((g) => g.title);
     if (open.length && this.jobTurns.filler < 3) {
       this.jobTurns.filler++;
-      return { kind: 'model', job: 'filler', text: [...head, `Do a fuel round (refuel_round) on the machines that run dry, then gather by hand the resource the open goals need most (open: ${open.slice(0, 4).join('; ')}) and keep it for a delivery. Then call finish_task with status done.`, ending].join('\n') };
+      return { kind: 'model', job: 'filler', text: [...head, `Build what is missing for the open goals first (open: ${open.slice(0, 4).join('; ')}): the machine, belt, inserter or pole that is lacking, or the parts for it. Only when nothing of that can be built now, do a fuel round (refuel_round) on the machines that run dry and gather by hand what that build needs. Then call finish_task with status done.`, ending].join('\n') };
     }
     // 4. goals the charter marked later
     const later = this.charter ? laterGoals(this.charter.goals) : [];
@@ -905,7 +932,7 @@ export class Team {
       `Work ahead: no unit is open for you now and ${partner} holds "${unit.id}". Team now: ${teamNow || 'nothing open'}.${next ? ` Next units, not yet claimable by you: ${next}.` : ''} Charter: ${this.charter.text.replace(/\s+/g, ' ').slice(0, 300)}`,
       reqs.length ? `Open requests to the team (data): ${reqs.map((r) => `${r.id} from ${r.from}: ${JSON.stringify(r.text)}`).join('; ')}.` : '',
       low ? `Low now: ${low.slice(0, 300)}.` : '',
-      `Do something that helps the team without doing ${partner}'s unit a second time: lend ${partner} a hand where it is short of something, prepare the materials the next unit needs, gather and smelt ahead, top up fuel and the coal chest, tidy up (pick up a wreck or a useless duplicate), extend poles toward where the next unit will be. ${HELP_ANYONE} Then say on the board in one line what you did (board_message to all), and call finish_task with status done.`,
+      `Do something that helps the team without doing ${partner}'s unit a second time. Building comes first: a belt or inserter where something is still carried by hand, the machines the next unit needs, more of what is short, poles toward where the next unit will be. Then lend ${partner} a hand where it is short of something, or tidy up (pick up a wreck or a useless duplicate). Fuel and gather by hand only when nothing can be built now. ${HELP_ANYONE} Then say on the board in one line what you did (board_message to all), and call finish_task with status done.`,
       ending].filter(Boolean).join('\n');
     return { kind: 'model', job: 'generic', text, free: { changed, streak: streakBefore }, done: async (r) => { if (r) this.free.record(r.messages); } };
   }
@@ -1001,7 +1028,7 @@ export function toolCalls(messages: Message[]): ToolCall[] {
   return all;
 }
 /** reason: why the agent stands by (it goes on the wait span). done gets the model turn's messages. */
-export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic' | 'turrets'; text: string; /** Set on a free-play turn: whether the board changed since the last one, and the no-effect turns in a row before it. */ free?: { changed: boolean; streak: number; state?: 'idle' | 'waiting' }; done?: (r?: { messages: Message[] }) => Promise<void> } | { kind: 'idle'; reason?: string };
+export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic' | 'turrets' | 'carry'; text: string; /** Set on a free-play turn: whether the board changed since the last one, and the no-effect turns in a row before it. */ free?: { changed: boolean; streak: number; state?: 'idle' | 'waiting' }; done?: (r?: { messages: Message[]; /** The turn ended in this death: told for a carry job only. */ died?: string }) => Promise<void> } | { kind: 'idle'; reason?: string };
 const laterGoals = (gs: Goal[]): Goal[] => gs.flatMap((g) => (g.later ? tasksOf(g) : g.children ? laterGoals(g.children) : []));
 
 /** Whether an entity at this place is one this agent placed. */

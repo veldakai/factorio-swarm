@@ -441,6 +441,18 @@ export function clientKeeper(s: Session, d: ClientKeeperDeps) {
   };
 }
 
+/** Failed looks at the server process in a row after which a session takes its server for gone while the process is still there. */
+export const SERVER_MISSES = 6;
+/**
+ * One look of the watch at the server: the new count of failed looks in a row, and whether the session ends. A good look resets the
+ * count. One failed or slow ps on a busy machine also reads as "not running", so the session ends at once only when the process is
+ * gone (pidAlive false: no pid, or ESRCH), else after SERVER_MISSES failed looks in a row.
+ */
+export function serverLook(misses: number, running: boolean, pidAlive: boolean): { misses: number; end: boolean } {
+  if (running) return { misses: 0, end: false };
+  return { misses: misses + 1, end: !pidAlive || misses + 1 >= SERVER_MISSES };
+}
+
 export const RESTART_MAX_PER_HOUR = 5;
 export const RESTART_BASE_MS = 5000;
 /** After the fast restarts are used up an agent that exits is tried again this often, for as long as the session runs. */

@@ -6,7 +6,7 @@ import test from 'node:test';
 import { doingNow, whereNow } from '../../src/stream/feeds.ts';
 import { Narrator } from '../../../obs/why-model.ts';
 import { WHY_PAGE } from '../../../obs/why-page.ts';
-import { fromBoard, fromTrace } from '../../../obs/why-sources.ts';
+import { fromBoard, fromTrace, gather, session } from '../../../obs/why-sources.ts';
 import { card, causeSince, clean, digestText, due, fallback, MIN_GAP_MS, parseAnswer, PER_HOUR, QUIET, scrub, signature, STALE_MS, type AgentFacts } from '../../../obs/why.ts';
 
 const now = 10_000_000;
@@ -70,6 +70,23 @@ test('the board gives the newest open order; the trace gives actions with failur
   assert.equal(b.orders.get('kit')!.text, 'new');
   const t = fromTrace([{ name: 'tool craft', endTimeUnixNano: '5000000', attributes: { 'swarm.tool.arguments': '{"recipe":"x"}', 'swarm.tool.ok': false, 'swarm.tool.reason': 'no plates' } }]);
   assert.deepEqual(t.actions, [{ t: 5, tool: 'craft', args: { recipe: 'x' }, ok: false, why: 'no plates' }]);
+});
+
+test('one long attack: the board says fighting while the trace is silent; the holder of the combat role is the fighter; the share is the session\'s', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'why-'));
+  try {
+    const put = (f: string, v: unknown) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), JSON.stringify(v) + '\n'); };
+    put('play/s/session.json', { startedAt: '2026-01-01', server: { name: 's' }, agents: [{ name: 'kit' }, { name: 'otto' }], opts: { maxShare: 98 } });
+    for (const a of ['kit', 'otto']) put(`traces/1/${a}.jsonl`, { name: 'tool look_at', endTimeUnixNano: `${now - STALE_MS - 1000}000000`, attributes: {} });
+    put('games/s/events.jsonl', { kind: 'plan_posted', plan: 'p1', agent: 'human:lead', text: 'NOW kit: coal for the plastic plants', at: 1 });
+    put('games/s/board.json', { where: { kit: { alive: true, fightingAt: now - 1000 } }, combat: { by: 'kit' } });
+    const s = session(dir)!;
+    assert.equal(s.maxShare, 98);
+    const [kit, otto] = gather(s, now, dir).map((f) => card(f, {}, now));
+    assert.deepEqual([kit.role, kit.doing], ['fighter', 'Fighting off biters']);
+    assert.notEqual(otto.role, 'fighter');
+    assert.equal(otto.doing, QUIET);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('narrator: asks, writes now.json, falls back when the model fails', async () => {

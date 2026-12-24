@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { TRUST, type Memory, type Clock } from '../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import type { Around } from '../../rig/src/looks.ts';
-import { CHEST_TICKS, ownChests } from './chests.ts';
+import { CHEST_TICKS, ownChests, type Chest } from './chests.ts';
 import { plan, type Options as CalcOptions, type Plan } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { screensOf } from '../../rig/src/seen.ts';
@@ -36,7 +36,13 @@ export type StateCheck =
   /** At least count looked-at entities with status working. */
   | { kind: 'state'; is: 'working_count'; entity: string; count: number }
   /** At least count machines of the entity (that make item, when given) whose inputs all arrive by themselves, as look_by_hand saw them. */
-  | { kind: 'state'; is: 'runs_itself'; entity: string; count: number; item?: string; /** Labs: judged on these science packs only, whatever else the research needs. */ packs?: string[] }
+  | { kind: 'state'; is: 'runs_itself'; entity: string | string[]; count: number; item?: string; /** Labs: judged on these science packs only, whatever else the research needs. */ packs?: string[] }
+  /** At least count machines of the entity (that make item, when given) with a module in them, as look_by_hand saw them. */
+  | { kind: 'state'; is: 'has_modules'; entity: string | string[]; count: number; item?: string }
+  /** At least count chests with a limit set (the red X on their slots). */
+  | { kind: 'state'; is: 'limited'; entity: string | string[]; count: number }
+  /** At most count drills that mine nothing any more still stand, by at least DRILLS_SEEN drills look_by_hand saw lately. */
+  | { kind: 'state'; is: 'dead_at_most'; count: number }
   /** A technology is started (current, queued or finished) or finished. */
   | { kind: 'state'; is: 'research'; tech: string; state: 'started' | 'done' };
 export type GameEvent = { tick: number; name: string; data?: Record<string, unknown> };
@@ -57,14 +63,17 @@ export type Goal = { id: string; title: string; kind: 'milestone' | 'task'; chec
   duty?: boolean };
 export type Charter = { name: string; version: number; text: string; profile: Record<string, unknown>; goals: Goal[]; /** Player names whose chat may become rules. */ owners?: string[];
   /** The charter that follows this one in a play session (--stay): moved to when this one is complete. A chain, never a cycle. */ next?: string;
-  /** Playbooks of this stage, loaded in addition to the session's. */ playbooks?: string[] };
+  /** Playbooks of this stage, loaded in addition to the session's. */ playbooks?: string[];
+  /** A base where one of these holds is this far already: play starts in this stage, or moves to it, whatever earlier stages leave open. */ entry?: StateCheck[] };
 
 export type Status = 'done' | 'not_done' | 'unknown' | 'late';
-/** look names the look tool that would settle an unknown. */
-export type Verdict = { status: Status; reason: string; look?: string; /** Set when the verdict is a teammate's word (beliefs.ts), not this agent's own look. */ source?: 'told' };
+/** look names the look tool that would settle an unknown. untold: fresh looks do not tell it, and more of the same will not (runsItself). */
+export type Verdict = { status: Status; reason: string; look?: string; untold?: true; /** Set when the verdict is a teammate's word (beliefs.ts), not this agent's own look. */ source?: 'told' };
 export type Results = Map<string, Verdict>;
 /** since: goal id to the tick from which its check held at every evaluation; the caller keeps it between evaluations (sustainMinutes goals). */
 export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number; since?: Map<string, number>; looks?: Map<string, LookSample[]>;
+  /** The chests the whole team looked into (chests.ts); without them only this agent's own looks count. */
+  chests?: Chest[];
   /** The final check: reckoned fuel counts only with a margin of FINAL_FUEL_MARGIN items, else it asks for a look. */
   final?: boolean };
 
@@ -72,7 +81,7 @@ export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number; sin
 export type LookSample = { tick: number; status: string };
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
-const STATES = ['inventory_at_least', 'seen_at_least', 'machine_status', 'output_into', 'on_resource', 'has_fuel', 'holds_item', 'working_count', 'runs_itself', 'research'];
+const STATES = ['inventory_at_least', 'seen_at_least', 'machine_status', 'output_into', 'on_resource', 'has_fuel', 'holds_item', 'working_count', 'runs_itself', 'has_modules', 'limited', 'dead_at_most', 'research'];
 
 // ---------- loading ----------
 
@@ -98,6 +107,10 @@ export function loadCharter(name: string, dir: string = CHARTERS_DIR, chain: str
     if (j.next === name || chain.includes(j.next)) throw bad(`next "${j.next}" makes a cycle (${[...chain, name, j.next].join(' -> ')})`);
     try { loadCharter(j.next, dir, [...chain, name]); } catch (e) { throw bad(`next "${j.next}" cannot be loaded: ${(e as Error).message}`); }
   }
+  if (j.entry !== undefined) {
+    if (!Array.isArray(j.entry) || !j.entry.length) throw bad('entry must be a non-empty list of state checks');
+    for (const c of j.entry) { if (c?.kind !== 'state') throw bad('entry must be a non-empty list of state checks'); checkOk(c, 'entry', bad); }
+  }
   const ids = new Set<string>();
   const node = (g: any, where: string): void => {
     if (!g || typeof g !== 'object') throw bad(`${where} is not an object`);
@@ -117,7 +130,12 @@ export function loadCharter(name: string, dir: string = CHARTERS_DIR, chain: str
     for (const c of kids ?? []) node(c, `child of "${g.id}"`);
   };
   for (const g of j.goals) node(g, 'a top-level goal');
-  return { name, version: j.version, text: j.text, profile: j.profile ?? {}, goals: j.goals, ...(j.owners ? { owners: j.owners } : {}), ...(j.next ? { next: j.next } : {}), ...(j.playbooks ? { playbooks: [...new Set<string>(j.playbooks)] } : {}) };
+  return { name, version: j.version, text: j.text, profile: j.profile ?? {}, goals: j.goals, ...(j.owners ? { owners: j.owners } : {}), ...(j.next ? { next: j.next } : {}), ...(j.playbooks ? { playbooks: [...new Set<string>(j.playbooks)] } : {}), ...(j.entry ? { entry: j.entry } : {}) };
+}
+
+/** The furthest stage of the chain this base has reached by what the agent saw (Charter.entry); 0 when no entry holds. */
+export function stageOfBase(chain: Charter[], memory: Memory, tick: number): number {
+  return Math.max(0, chain.findLastIndex((c) => c.entry?.some((e) => runCheck(e, { memory, events: [], tick }).status === 'done')));
 }
 
 /** The charters of a chain, first to last: the named one, then its next, and so on. Every one passed loadCharter, so the chain has no unknown name and no cycle. */
@@ -143,7 +161,10 @@ function checkOk(c: any, id: string, bad: (why: string) => Error): void {
     else if (c.is === 'has_fuel') { str(c.entity, 'entity'); pos(c.count, 'count'); if (c.min !== undefined) pos(c.min, 'min'); }
     else if (c.is === 'holds_item') { names(c.entity); str(c.item, 'item'); pos(c.min, 'min'); pos(c.count, 'count'); }
     else if (c.is === 'working_count') { str(c.entity, 'entity'); pos(c.count, 'count'); }
-    else if (c.is === 'runs_itself') { str(c.entity, 'entity'); pos(c.count, 'count'); if (c.item !== undefined) str(c.item, 'item');
+    else if (c.is === 'dead_at_most') pos(c.count, 'count');
+    else if (c.is === 'limited') { names(c.entity); pos(c.count, 'count'); }
+    else if (c.is === 'has_modules') { names(c.entity); pos(c.count, 'count'); if (c.item !== undefined) str(c.item, 'item'); }
+    else if (c.is === 'runs_itself') { names(c.entity); pos(c.count, 'count'); if (c.item !== undefined) str(c.item, 'item');
       if (c.packs !== undefined && (c.entity !== 'lab' || !Array.isArray(c.packs) || !c.packs.length || c.packs.some((n: unknown) => typeof n !== 'string' || !n))) throw bad(`goal "${id}": packs is a list of science packs, for labs only`); }
     else if (c.is === 'research') {
       str(c.tech, 'tech');
@@ -163,12 +184,12 @@ function checkOk(c: any, id: string, bad: (why: string) => Error): void {
 /**
  * How a check kind is kept. latched: the first read that shows it done counts for the run (a placed entity, ore under a drill, a plate count
  * that later work spends, an event). final: true now, so the driver reads it again with fresh looks before it calls the charter complete
- * (fuel, working, where the output goes, what a chest holds, research queued: a queue entry can be removed). Sustained goals are final too.
+ * (fuel, working, where the output goes, what a chest holds, drills on empty ore: more run dry; research queued: a queue entry can be removed). Sustained goals are final too.
  */
 export function latchOf(c: Check): 'latched' | 'final' {
   if (c.kind === 'rate') return 'final'; // a line can stop: a rate that was met once is not met later
   if (c.kind !== 'state') return 'latched';
-  if (['has_fuel', 'holds_item', 'working_count', 'output_into', 'machine_status', 'runs_itself'].includes(c.is)) return 'final';
+  if (['has_fuel', 'holds_item', 'working_count', 'output_into', 'machine_status', 'runs_itself', 'dead_at_most'].includes(c.is)) return 'final';
   return 'latched';
 }
 
@@ -196,7 +217,7 @@ export function evaluate(charter: Charter, input: EvalInput): Results {
   const visit = (g: Goal): Verdict => {
     const kids = (g.children ?? []).map(visit);
     let v = g.check ? runCheck(g.check, input) : rollUp(g, kids, input.tick);
-    if (g.check?.kind === 'rate' && g.sustainMinutes !== undefined) v = rateSustained(g, g.check, input.memory, { tick: input.tick, wall: 0 });
+    if (g.check?.kind === 'rate' && g.sustainMinutes !== undefined) v = rateSustained(g, g.check, input.memory, { tick: input.tick, wall: 0 }, input.chests);
     else if (g.check?.kind === 'state' && g.check.is === 'working_count' && g.sustainMinutes !== undefined) v = windowed(g, g.check, input);
     else if (g.check && g.sustainMinutes !== undefined) v = sustained(g, v, input);
     if (g.check) v = dated(g, v, input.tick);
@@ -324,11 +345,11 @@ export function next(charter: Charter, results: Results): Goal | undefined {
 const zeroTarget = (c: Check): boolean => c.kind === 'state' && 'count' in c && !(c.count > 0);
 const zeroVerdict = (c: Check): Verdict => ({ status: 'unknown', reason: `the target count is ${(c as { count: number }).count}, which proves nothing (a count of 0 is met by looking at no machine)`, look: 'look_at' });
 
-function runCheck(c: Check, { memory, events, tick, final }: EvalInput): Verdict {
+function runCheck(c: Check, { memory, events, tick, final, chests }: EvalInput): Verdict {
   const now = { tick, wall: 0 };
   switch (c.kind) {
     case 'rate':
-      return rateCheck(memory, now, c);
+      return rateCheck(memory, now, c, false, chests);
     case 'event': {
       const hit = events.find((e) => e.name === c.name && Object.entries(c.where ?? {}).every(([k, v]) => e.data?.[k] === v));
       return hit ? { status: 'done', reason: `${c.name} happened at tick ${hit.tick}` } : { status: 'not_done', reason: `no ${c.name} recorded yet` };
@@ -348,9 +369,34 @@ function runCheck(c: Check, { memory, events, tick, final }: EvalInput): Verdict
   if (c.is === 'output_into') return entityCount(memory, now, c, (h) => !!h.drop_target && c.into.includes(h.drop_target.name) && (!c.on || h.mining_target?.name === c.on), `${c.on ? `on ${c.on} with its ` : ''}output into a ${c.into.join(' or ')}`, 'static');
   if (c.is === 'on_resource') return entityCount(memory, now, c, (h) => h.mining_target?.name === c.resource, `standing on ${c.resource}`, 'static');
   if (c.is === 'has_fuel') { const min = c.min ?? 1; return entityCount(memory, now, c, (h) => fuelCount(h) >= min, min > 1 ? `with ${min} or more fuel` : 'with fuel', 'fuel', { min, final }); }
-  if (c.is === 'holds_item') return entityCount(memory, now, c, (h) => [...(h.contents ?? []), ...(h.fuel ?? []), ...(h.ammo ?? [])].filter((i) => i.name === c.item).reduce((s, i) => s + i.count, 0) >= c.min, `holding ${c.min} or more ${c.item}`, 'status');
+  if (c.is === 'holds_item') {
+    const v = entityCount(memory, now, c, (h) => [...(h.contents ?? []), ...(h.fuel ?? []), ...(h.ammo ?? [])].filter((i) => i.name === c.item).reduce((s, i) => s + i.count, 0) >= c.min, `holding ${c.min} or more ${c.item}`, 'status');
+    const idle = v.status === 'done' || !entityNames(c).every((n) => /chest$/.test(n)) ? undefined : stockLasts(memory, now, c.item, 0, c.min * c.count, chests);
+    return idle ? { status: 'done', reason: `${idle}; ${v.reason}` } : v;
+  }
   if (c.is === 'working_count') return entityCount(memory, now, c, (h) => h.status === 'working', 'working', 'status');
   if (c.is === 'runs_itself') return runsItself(memory, now, c);
+  if (c.is === 'limited') { // a limit stays until somebody takes it away: the newest look at each chest counts, however old, also one a tool marked stale
+    const of = memory.keys('at').flatMap((k) => { const f = memory.recall<Hovered>('at', k, now); return f && entityNames(c).includes(f.value.name) && !seenGone(memory, now, f.value.name, f.value.position, f.tick) ? [f.value] : []; });
+    const have = of.filter((h) => h.limit !== undefined).length;
+    if (!of.length) return unknown('no chest looked at', 'look_at');
+    return { status: have >= c.count ? 'done' : 'not_done', reason: `${have} of ${c.count} chests with a limit (${of.length} looked at)`, look: 'look_at' };
+  }
+  if (c.is === 'has_modules' || c.is === 'dead_at_most') {
+    // Modules do not change by themselves and ore does not come back: a look of any age counts until a later one shows the machine gone. That a drill still has ore is good for DRILLS_TICKS.
+    const seen = memory.keys('byhand').flatMap((k) => { const f = memory.recall<ByHand & { modules?: number }>('byhand', k, now); return f && !seenGone(memory, now, f.value.name, f.value.position, f.tick) ? [{ ...f.value, ageTicks: f.ageTicks }] : []; });
+    if (c.is === 'has_modules') {
+      const of = seen.filter((m) => entityNames(c).includes(m.name) && (c.item === undefined || m.makes.includes(c.item))), have = of.filter((m) => m.modules).length;
+      const what = `${entityNames(c).join(' or ')}${c.item ? ` making ${c.item}` : ''}`;
+      if (!of.length) return unknown(`no ${what} seen by look_by_hand`, 'look_by_hand');
+      return { status: have >= c.count ? 'done' : 'not_done', reason: `${have} of ${c.count} ${what} with modules`, look: 'look_by_hand' };
+    }
+    const all = seen.filter((m) => m.name in game().drills), drills = all.filter((m) => m.ageTicks <= DRILLS_TICKS), dead = all.filter((m) => m.output?.startsWith('mines nothing'));
+    // Too many dead ones are too many, however few were seen; "few are dead" needs a look at most of the base.
+    if (dead.length <= c.count && drills.length < DRILLS_SEEN) return unknown(`${drills.length} drills seen by look_by_hand in the last ${DRILLS_TICKS / 3600} minutes, ${dead.length} known without ore: at least ${DRILLS_SEEN} must be seen`, 'look_by_hand, several looks of radius 60 side by side');
+    return { status: dead.length <= c.count ? 'done' : 'not_done', look: 'look_by_hand',
+      reason: `${dead.length} drills without ore stand, ${c.count} at most${dead.length > c.count ? `: ${dead.slice(0, 3).map((m) => `${m.name} at ${m.position.x}, ${m.position.y}`).join('; ')}` : ''}` };
+  }
   if (c.is === 'research') return researchCheck(memory, now, c);
   // The other two read what was seen on screen or hovered; the freshest looks that are still fresh count.
   // Existence: what the agent placed or hovered is there until a later look around shows its spot empty (or a tool took it); what it only saw in a look around is there for 10 game minutes.
@@ -387,39 +433,56 @@ function runCheck(c: Check, { memory, events, tick, final }: EvalInput): Verdict
   return { status: 'not_done', reason: `${c.entity} seen ${last ?? 'with no status'}, not ${c.status}` };
 }
 
+/** dead_at_most is done only by this many drills seen in the last DRILLS_TICKS (30 minutes). Dead ones count at any age until a look shows them gone. */
+export const DRILLS_SEEN = 60;
+export const DRILLS_TICKS = 30 * 3600;
+
 /** A look_by_hand fact is good for this many ticks (2 minutes), and no longer once a tool changed the world. */
 export const BY_HAND_TICKS = 7200;
 
+/** A line of look_by_hand about an input that may come from where the look did not reach: that is not fed by hand. */
+const UNTOLD = /^[^:]+: unknown,/;
+/** Of these the ones a larger radius can tell: a belt or an inserter takes from beyond the edge of the look. */
+const FROM_OUTSIDE = /outside the area looked at/;
+
 /** Machines of the entity whose inputs all arrive by themselves, from the facts look_by_hand remembered. */
-function runsItself(memory: Memory, now: Clock, c: { entity: string; count: number; item?: string; packs?: string[] }): Verdict {
+function runsItself(memory: Memory, now: Clock, c: { entity: string | string[]; count: number; item?: string; packs?: string[] }): Verdict {
   // A goal that names packs ignores what a lab lacks of other packs. "science packs" is the line when no research names any.
   const counts = (line: string) => !c.packs || [...c.packs, 'science packs'].some((p) => line.startsWith(`${p}:`));
-  let total = 0, fresh = 0, ok = 0;
-  let missing: string | undefined;
+  let total = 0, fresh = 0, ok = 0, untold = 0;
+  let missing: string | undefined, outside = false, other: string | undefined;
   for (const key of memory.keys('byhand')) {
     const f = memory.recall<{ name: string; makes: string[]; missing: string[] }>('byhand', key, now);
-    if (!f || f.value.name !== c.entity || (c.item !== undefined && !f.value.makes.includes(c.item))) continue;
+    if (!f || !entityNames(c).includes(f.value.name) || (c.item !== undefined && !f.value.makes.includes(c.item))) continue;
     total++;
     if (f.invalid || f.ageTicks > BY_HAND_TICKS) continue;
     fresh++;
-    const lacks = f.value.missing.find(counts);
-    if (lacks) missing ??= `one still has ${lacks}`; else ok++;
+    const lacks = f.value.missing.filter(counts), known = lacks.find((l) => !UNTOLD.test(l));
+    if (known) { missing ??= `one still has ${known}`; continue; }
+    if (!lacks.length) { ok++; continue; }
+    untold++;
+    outside ||= lacks.some((l) => FROM_OUTSIDE.test(l));
+    other ??= lacks.find((l) => !FROM_OUTSIDE.test(l))?.replace(': unknown,', ':');
   }
-  const what = c.item ? `${c.entity} making ${c.item}` : c.entity;
+  const names = entityNames(c).join(' or '), what = c.item ? `${names} making ${c.item}` : names;
   const text = `${ok} of ${c.count} ${what} run by themselves`;
   if (ok >= c.count) return { status: 'done', reason: text };
   if (!total) return { status: 'unknown', reason: `no ${what} seen by look_by_hand`, look: 'look_by_hand' };
   if (!fresh || ok + total - fresh >= c.count) return { status: 'unknown', reason: `${text}; the look is old or something was changed since`, look: 'look_by_hand' };
+  if (ok + total - fresh + untold >= c.count) {
+    const why = [...(outside ? ['a supply comes from outside the area looked at'] : []), ...(other ? [other] : [])].join('; ');
+    return { status: 'unknown', reason: `${text}; of ${untold} it cannot be told: ${why}`, look: outside ? 'look_by_hand with a larger radius' : 'look_by_hand', untold: true };
+  }
   return { status: 'not_done', reason: missing ? `${text}; ${missing}` : text, look: 'look_by_hand' };
 }
 
 /** Seconds since the newest look a state check reads (the fact's age), or undefined when it reads none. For a verdict that is unknown: how old the look is. */
 export function lookAgeSeconds(memory: Memory, now: Clock, c: Check): number | undefined {
   const ages: number[] = [];
-  if (c.kind === 'state' && c.is === 'runs_itself') {
+  if (c.kind === 'state' && (c.is === 'runs_itself' || c.is === 'has_modules' || c.is === 'dead_at_most')) {
     for (const key of memory.keys('byhand')) {
       const f = memory.recall<{ name: string }>('byhand', key, now);
-      if (f && f.value.name === c.entity) ages.push(f.ageTicks);
+      if (f && (c.is === 'dead_at_most' ? f.value.name in game().drills : entityNames(c).includes(f.value.name))) ages.push(f.ageTicks);
     }
   } else if (c.kind === 'state' && 'entity' in c) {
     for (const key of memory.keys('at')) {
@@ -516,13 +579,12 @@ function usersOf(seen: SeenMachine[], item: string): { supplied: boolean; starve
 }
 
 /**
- * Why nobody needs more of a rate goal's item, by what the agent saw. Either its chests hold more than an hour of the goal (a look a tool
- * marked stale does not count). Or more than half of all machines that make it stand on full output, and those that ever made it could make
+ * Why nobody needs more of a rate goal's item, by what the agent saw. Either the team's chests hold enough of it (stockLasts). Or more than half of all machines that make it stand on full output, and those that ever made it could make
  * the rate. Full counts only when look_by_hand saw something take the output away: one without an inserter is full because the line is not
  * finished; a furnace that never smelted counts as not full. No machine that uses the item may be seen waiting for it; for a rate that must
  * hold (sustained), and for drills (they drop onto a belt that may end nowhere), such machines must be seen supplied.
  */
-function notNeeded(memory: Memory, now: Clock, c: RateCheck, sustained: boolean): string | undefined {
+function notNeeded(memory: Memory, now: Clock, c: RateCheck, sustained: boolean, chests?: Chest[]): string | undefined {
   const seen = machinesSeen(memory, now), ran = seen.filter((m) => m.makes.includes(c.item));
   const makers = [...ran, ...seen.filter((m) => !m.makes.length && recipesOf(m).some((r) => r.results.some((x) => x.name === c.item)))];
   const users = usersOf(seen, c.item);
@@ -530,8 +592,23 @@ function notNeeded(memory: Memory, now: Clock, c: RateCheck, sustained: boolean)
   if (full.length * 2 > makers.length && could >= c.perMinute && (users.supplied || (!users.starved && !sustained && !full.every((m) => m.name in game().drills)))) {
     return `not needed: ${full.length} of ${makers.length} ${makers.every((m) => /furnace$/.test(m.name)) ? 'furnace' : 'machine'}${makers.length === 1 ? '' : 's'} on full output`;
   }
-  const stock = ownChests(memory).filter((x) => now.tick - x.tick <= CHEST_TICKS).reduce((n, x) => n + (x.items[c.item] ?? 0), 0);
-  return stock > c.perMinute * 60 ? `not needed: ${stock} ${c.item} in chests, more than an hour of the goal` : undefined;
+  return stockLasts(memory, now, c.item, c.perMinute, 0, chests);
+}
+
+/** A stock that lasts longer than this many minutes ends a rate or stock goal. */
+export const STOCK_MINUTES = 30;
+/**
+ * Why the chests hold enough of an item: more than STOCK_MINUTES of its use, and least at least. Its use is what the goal makes a minute, or
+ * what the newest production looks showed used, when that is more; of a stock goal only the latter is known, and without it nothing is said. From each chest goes what was
+ * used since it was seen. A chest that feeds a machine or turret is no stock, unless it holds science packs: those are there for the labs.
+ * Looks older than CHEST_TICKS do not count, nor do own looks a tool marked stale (without the team's list).
+ */
+function stockLasts(memory: Memory, now: Clock, item: string, perMinute: number, least: number, chests: Chest[] = ownChests(memory)): string | undefined {
+  const used = (['10m', '1h'] as const).map((f) => memory.recall<ProductionView>(`production_${f}`, 'me', now)).filter((f) => f && !f.stale).map((f) => f!.value.rows.find((r) => r.item === item)?.consumed ?? 0);
+  const use = Math.max(perMinute, ...used);
+  const of = chests.filter((x) => now.tick - x.tick <= CHEST_TICKS && (!x.feeds || item.endsWith('-science-pack'))).map((x) => ({ n: x.items[item] ?? 0, minutes: Math.max(0, now.tick - x.tick) / 3600 }));
+  const seen = of.reduce((n, x) => n + x.n, 0), stock = Math.floor(of.reduce((n, x) => n + Math.max(0, x.n - use * x.minutes), 0));
+  return use > 0 && stock >= least && stock > STOCK_MINUTES * use ? `not needed: ${seen} ${item} in the team's chests${stock < seen ? ` when looked at, about ${stock} now` : ''}, more than ${STOCK_MINUTES} minutes of its use` : undefined;
 }
 
 /**
@@ -540,8 +617,8 @@ function notNeeded(memory: Memory, now: Clock, c: RateCheck, sustained: boolean)
  * must hold for a while, give the goal sustainMinutes: the same check is then evaluated at every evaluation and counted.
  * Below the rate, or without a look, it is done all the same while nobody needs more (notNeeded).
  */
-function rateCheck(memory: Memory, now: Clock, c: RateCheck, sustained = false): Verdict {
-  const v = rateSeen(memory, now, c), idle = v.status === 'done' ? undefined : notNeeded(memory, now, c, sustained);
+function rateCheck(memory: Memory, now: Clock, c: RateCheck, sustained = false, chests?: Chest[]): Verdict {
+  const v = rateSeen(memory, now, c), idle = v.status === 'done' ? undefined : notNeeded(memory, now, c, sustained, chests);
   return idle ? { status: 'done', reason: v.status === 'not_done' ? `${idle}; ${v.reason}` : idle } : v;
 }
 
@@ -575,10 +652,10 @@ function dilution(memory: Memory, now: Clock, item: string, frame: Frame): strin
  * a frame apart or closer, all on target, the newest one fresh; the time they cover is the first look minus a frame up to the last.
  * Below target restarts it; stale or missing looks give unknown. The reason says how long to wait before the next look.
  */
-function rateSustained(g: Goal, c: RateCheck, memory: Memory, now: Clock): Verdict {
-  const v = rateCheck(memory, now, c, true);
+function rateSustained(g: Goal, c: RateCheck, memory: Memory, now: Clock, chests?: Chest[]): Verdict {
+  const v = rateCheck(memory, now, c, true, chests);
   if (v.status === 'unknown' || v.status === 'not_done') return v;
-  const idle = notNeeded(memory, now, c, true);
+  const idle = notNeeded(memory, now, c, true, chests);
   if (idle) return { status: 'done', reason: idle }; // it holds for as long as nobody needs more
   const frame = frameFor(c.windowMinutes)!;
   const history = memory.recall<ProductionSample[]>(`production_${frame}`, 'history', now)?.value ?? [];

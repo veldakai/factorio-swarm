@@ -9,6 +9,7 @@ import { Memory } from '../../rig/src/memory.ts';
 import { withThreatsReminder } from './threats-tool.ts';
 import { HELD_BACK } from './trips.ts';
 import type { Board, FuelFact, Removal, ShortageBox } from './board.ts';
+import { loadsOf } from './carry.ts';
 import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { Cancelled } from '../../rig/src/cancel.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
@@ -360,11 +361,13 @@ export type RoundTeam = {
   facts(tick: number): Promise<FuelFact[]>;
   /** Machines teammates took down. */
   removals?(): Promise<Removal[]>;
+  /** The ledger of what is carried by hand (carry.ts). */
+  carried?(loads: { name: string; x: number; y: number; item: string; count: number }[], seconds: number): Promise<void>;
 };
 /** A claim outlasts the round it is for by this much; then it lapses (a dead or stuck agent). */
 export const CLAIM_SLACK_SECONDS = 30;
 const spot = (name: string, p: Pos) => `${name}@${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10}`;
-export function boardRoundTeam(board: Pick<Board, 'claimFuel' | 'endFuel' | 'teamFuel' | 'removals'>, agent: string): RoundTeam {
+export function boardRoundTeam(board: Pick<Board, 'claimFuel' | 'endFuel' | 'teamFuel' | 'removals'> & Partial<Pick<Board, 'carried' | 'time'>>, agent: string): RoundTeam {
   return {
     claim: async (machines, seconds) => {
       const mine = new Set(await board.claimFuel(agent, machines.map((m) => spot(m.name, m.position)), (seconds + CLAIM_SLACK_SECONDS) * 1000));
@@ -373,6 +376,7 @@ export function boardRoundTeam(board: Pick<Board, 'claimFuel' | 'endFuel' | 'tea
     done: (rows, tick) => board.endFuel(agent, rows.map((r) => ({ key: spot(r.name, r.position), name: r.name, x: r.position.x, y: r.position.y, fuel: r.fuel, status: r.status, tick }))),
     facts: (tick) => board.teamFuel(agent, tick),
     removals: () => board.removals(agent),
+    carried: async (rows, seconds) => { await board.carried?.(agent, loadsOf(rows, seconds, board.time?.() ?? Date.now())); },
   };
 }
 export type UpkeepOptions = {
@@ -997,6 +1001,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         await report({ short: { need, runsDryInSeconds: dry } });
         return { ran: true, ok: false, line: `${said}; fuelling it failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}. Fuel it yourself (refuel_round).` };
       }
+      await byHand(r, deadline - (o.maxSeconds ?? MAX_SECONDS) * 1000);
       samples.delete(keyOf(b.m)); // the count changed by our hand: the next two looks measure
       if (feed) await o.hands.look?.({ name: feed.inserter.name, position: feed.inserter.position }).catch(() => {}); // the hover: is the inserter at the boiler waiting for room?
       const row = r.machines.find((m) => m.name === BOILER);
@@ -1254,6 +1259,11 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const own = machines.filter((m) => m.name !== BOILER);
     return o.roundTeam ? await o.roundTeam.claim(own, seconds).catch(() => own) : own;
   };
+  /** What this trip put into machines goes into the team's ledger, with the seconds since it began (the way to the coal too). */
+  const byHand = async (r: RefuelResult, from: number): Promise<void> => {
+    const rows = r.machines.filter((m) => m.added > 0).map((m) => ({ name: m.name, x: m.x, y: m.y, item: r.item, count: m.added }));
+    if (rows.length) await o.roundTeam?.carried?.(rows, (now_() - from) / 1000).catch(() => {});
+  };
   /** Ends a round on the board: what each visited machine holds now; with no result it only lets the claims go. */
   const endRound = async (r?: RefuelResult): Promise<void> => {
     if (!o.roundTeam) return;
@@ -1472,6 +1482,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         return { ran: true, ok: false, watch: watch.length > 0, line: `${label} failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}. Check ${fuelDue ? names(low) : 'the machines'} yourself.` };
       }
       await endRound(r); claimed = false;
+      await byHand(r, deadline - (o.maxSeconds ?? MAX_SECONDS) * 1000);
       const added = r.machines.reduce((s, m) => s + m.added, 0);
       const fuelled = r.machines.filter((m) => m.added > 0).length;
       // A machine reported unreachable twice in a row is skipped for 10 game minutes (or until a later look at it) and no longer brings a short retry.
@@ -1564,6 +1575,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       return { ran: true, ok: false, line: `Final supply failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, detail: { took }, ...(refused.length ? { refused } : {}) };
     }
     await endRound(r);
+    await byHand(r, deadline - (o.finalSeconds ?? FINAL_SECONDS) * 1000);
     const added = r.machines.reduce((s, m) => s + m.added, 0);
     const bits = [...took, ...(carried > 0 ? [`added ${added} coal to ${r.machines.filter((m) => m.added > 0).length} machines`, ...after(r)] : ['carried no coal, so it only looked']), ...collected(r), ...unreach(r), ...(r.feeds ?? [])];
     return { ran: true, ok: r.ok, line: `Final supply${r.ok ? '' : ` failed: ${r.reason}`}: ${bits.join('; ')}`, detail: { took, added, carried, machines: r.machines.length, unreachable: r.unreachable.length }, ...(refused.length ? { refused } : {}) };

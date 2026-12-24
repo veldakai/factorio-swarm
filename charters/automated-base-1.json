@@ -1,0 +1,312 @@
+{
+  "name": "automated-base-1",
+  "version": 1,
+  "entry": [
+    {
+      "kind": "state",
+      "is": "seen_at_least",
+      "entity": "rocket-silo",
+      "count": 1
+    },
+    {
+      "kind": "state",
+      "is": "research",
+      "tech": "planet-discovery-vulcanus",
+      "state": "done"
+    }
+  ],
+  "playbooks": [
+    "road-to-the-edge",
+    "robots",
+    "defence",
+    "mall",
+    "oil-and-blue-science",
+    "rocket-and-platform",
+    "ship-flight",
+    "vulcanus-base",
+    "smelting-array"
+  ],
+  "text": "The automated base: a base with a rocket silo, robots and a foothold on Vulcanus that runs with nobody carrying, and then grows towards the edge of the solar system. The red and green packs of the starter base are made in plenty: make no more of what lies in the chests, use it. A thing is done when it runs with nobody carrying: inputs by belt, inserter or logistic robot, output taken away (look_by_hand lists what still depends on hands, and says apart what it cannot tell). Carrying is a bridge for one trip or an emergency; the second trip with the same goods to the same machine is a machine that is missing, and building that is the next job. Remove a need before you automate the carrying: laser turrets need no ammunition, a cleared nest sends no attack. Work on what is scarce: gap_report and look_production show which item holds the others back, now it is plastic; when that is made in plenty, the next scarce item takes its place, and a line that is not short is left alone. What is researched is used at once: robots, modules, lasers, better machines. Keep the base clean: a limit on every chest a machine fills (never on the buffer chest of a robot mall cell: there the inserter's condition is the limit), no drill on empty ore, no machine without a recipe, no belt to nowhere; take such things down and use the parts, but ask in chat before you remove more than 10 things, and never remove what a human built without their yes; leave what only waits (a full output, a machine short of one item, a reserve for a fight). Labs come first because the packs lie ready: the landing pad gives the packs from space and Vulcanus, the stock chests give the red and green ones, a belt or inserters take both to the labs. Lasers and robots need power: look at the power before you add a group, and build more first when it is short. New blocks get their power by substations, one for each 18 x 18 tiles, not by small poles. The goals say what must be true, not how to build it: agree on places on the board and with the human in chat, build one unit, look at it, then copy it. The human's word on what comes next wins.",
+  "profile": {
+    "speed": "steady",
+    "scale": "large",
+    "preferences": [
+      "machines, belts and robots instead of carrying",
+      "use the stock before making more",
+      "the scarcest item first",
+      "research never stops"
+    ],
+    "acceptableDebt": "hand-fed for at most one trip or in an emergency, while the machine that replaces it is built next"
+  },
+  "goals": [
+    {
+      "id": "labs-supplied",
+      "title": "The labs get every pack in use by themselves, from the landing pad and the stock chests",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "labs-all-packs",
+          "title": "20 labs get every science pack the research uses by belt or inserter: those from space and Vulcanus from the landing pad, red and green from the chests where thousands lie; nobody puts packs into a lab",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "runs_itself",
+            "entity": "lab",
+            "count": 20
+          }
+        }
+      ]
+    },
+    {
+      "id": "scarce-item",
+      "title": "The scarcest intermediate is made in plenty: plastic",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "plastic-plants",
+          "title": "2 chemical plants make plastic with their coal by belt (robots do not carry coal)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "runs_itself",
+            "entity": "chemical-plant",
+            "count": 2,
+            "item": "plastic-bar"
+          }
+        },
+        {
+          "id": "plastic-rate-120",
+          "title": "120 plastic bars a minute are made over 10 minutes (one plant at full speed makes 120, less with productivity modules, so two leave room; look first whether coal or petroleum gas is short)",
+          "kind": "task",
+          "check": {
+            "kind": "rate",
+            "item": "plastic-bar",
+            "perMinute": 120,
+            "windowMinutes": 10
+          }
+        },
+        {
+          "id": "plastic-modules",
+          "title": "The 2 chemical plants that make plastic have modules in them: productivity where the raw goods are short, speed where the machine is",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "has_modules",
+            "entity": "chemical-plant",
+            "count": 2,
+            "item": "plastic-bar"
+          }
+        }
+      ]
+    },
+    {
+      "id": "laser-defence",
+      "title": "Laser turrets hold the sides that are raided, so that nobody carries ammunition there",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "laser-known",
+          "title": "Laser turrets are researched",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "laser-turret",
+            "state": "done"
+          }
+        },
+        {
+          "id": "laser-machine",
+          "title": "A machine makes laser turrets with every ingredient by belt, inserter or logistic robot",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "runs_itself",
+            "entity": [
+              "assembling-machine-1",
+              "assembling-machine-2",
+              "assembling-machine-3"
+            ],
+            "count": 1,
+            "item": "laser-turret"
+          }
+        },
+        {
+          "id": "lasers-20",
+          "title": "20 laser turrets with power stand on the sides where attacks come (look_threats), in the place of the gun turrets that are loaded by hand; the gun turrets on a magazine belt stay",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "laser-turret",
+            "count": 20
+          }
+        }
+      ]
+    },
+    {
+      "id": "robot-supply",
+      "title": "Logistic robots supply the silo and the mall",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "silo-supplied",
+          "title": "The rocket silo gets low density structures, rocket fuel and processing units by themselves: a requester chest that robots fill, or a belt, and an inserter into the silo",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "runs_itself",
+            "entity": "rocket-silo",
+            "count": 1
+          }
+        },
+        {
+          "id": "mall-cells-6",
+          "title": "6 mall machines each stand in a cell as the human builds them (playbook robots); the cells the human built count too. The next cells come in the order of that playbook: laser turret, substation, roboport and robots, modules, then belts, inserters and assembling machines. A cell stands in the range of a roboport: a requester chest and a buffer chest below the machine; the inserter from the requester chest works only while the buffer chest holds less than the target, and that condition limits production; the buffer chest requests a full chest of its own item, so that loose pieces come back to it, and gets no limit",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "seen_at_least",
+            "entity": "buffer-chest",
+            "count": 6
+          }
+        }
+      ]
+    },
+    {
+      "id": "clean-base",
+      "title": "Chests have a limit and dead builds are gone",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "chests-limited",
+          "title": "40 chests that a machine fills have a limit on their slots: such a chest is a buffer for some minutes, not a store. Never limit the buffer chest of a robot mall cell: its full request brings loose pieces back, and the inserter's condition limits production there",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "limited",
+            "entity": [
+              "wooden-chest",
+              "iron-chest",
+              "steel-chest"
+            ],
+            "count": 40
+          }
+        },
+        {
+          "id": "dead-drills-gone",
+          "title": "At most 5 drills stand on empty ore: the others are taken down with their belts and poles, and their parts are used again; machines without a recipe and belts to nowhere go too. Ask in chat before you take down more than 10 things, and never take down what a human built without their yes",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "dead_at_most",
+            "count": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "late-science",
+      "title": "Yellow and purple science by machine",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "yellow-machines",
+          "title": "2 machines make utility science packs with every ingredient by belt, inserter or robot",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "runs_itself",
+            "entity": [
+              "assembling-machine-1",
+              "assembling-machine-2",
+              "assembling-machine-3"
+            ],
+            "count": 2,
+            "item": "utility-science-pack"
+          }
+        },
+        {
+          "id": "yellow-rate-10",
+          "title": "10 utility science packs a minute over 10 minutes",
+          "kind": "task",
+          "check": {
+            "kind": "rate",
+            "item": "utility-science-pack",
+            "perMinute": 10,
+            "windowMinutes": 10
+          }
+        },
+        {
+          "id": "purple-machines",
+          "title": "2 machines make production science packs with every ingredient by belt, inserter or robot",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "runs_itself",
+            "entity": [
+              "assembling-machine-1",
+              "assembling-machine-2",
+              "assembling-machine-3"
+            ],
+            "count": 2,
+            "item": "production-science-pack"
+          }
+        },
+        {
+          "id": "purple-rate-10",
+          "title": "10 production science packs a minute over 10 minutes",
+          "kind": "task",
+          "check": {
+            "kind": "rate",
+            "item": "production-science-pack",
+            "perMinute": 10,
+            "windowMinutes": 10
+          }
+        }
+      ]
+    },
+    {
+      "id": "to-the-edge",
+      "title": "The ship goes on towards the edge of the solar system",
+      "kind": "milestone",
+      "children": [
+        {
+          "id": "next-planet",
+          "title": "The ship has carried the team on to Fulgora, and electromagnetic science is unlocked there (Gleba is the other planet in reach; say in chat which comes first)",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "electromagnetic-science-pack",
+            "state": "done"
+          }
+        },
+        {
+          "id": "aquilo-known",
+          "title": "The way to Aquilo is researched",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "planet-discovery-aquilo",
+            "state": "done"
+          },
+          "later": "it needs the science packs of Fulgora and Gleba"
+        },
+        {
+          "id": "edge-known",
+          "title": "The way to the edge of the solar system is researched",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "research",
+            "tech": "stellar-discovery-solar-system-edge",
+            "state": "done"
+          },
+          "later": "it needs the science packs of Aquilo too"
+        }
+      ]
+    }
+  ]
+}

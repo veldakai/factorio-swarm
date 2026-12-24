@@ -1,6 +1,6 @@
 // The tool look_by_hand: which machines still depend on hands. The map is opened on the area and the sense (rig/src/by-hand.ts) reads
 // what it shows. What was seen of each machine is remembered (kind 'byhand'): the runs_itself goal check reads those facts.
-import { assess, readByHand, report, type HandRead, type MachineState } from '../../rig/src/by-hand.ts';
+import { assess, MAX_PARTS, readByHand, report, WALK, type HandRead, type MachineState } from '../../rig/src/by-hand.ts';
 import { clipBox } from '../../rig/src/shore.ts';
 import type { Looks } from '../../rig/src/looks.ts';
 import type { Clock, Memory } from '../../rig/src/memory.ts';
@@ -29,15 +29,16 @@ export function knownBox(memory: Memory, me: Pos): Box {
   return { left_top: { x: Math.min(...xs) - MARGIN, y: Math.min(...ys) - MARGIN }, right_bottom: { x: Math.max(...xs) + MARGIN, y: Math.max(...ys) + MARGIN } };
 }
 
-/** What the map showed replaces what was known inside it: a machine no longer there is dropped. */
-export function rememberByHand(memory: Memory, box: Box, machines: MachineState[], now: Clock): void {
+/** What the map showed replaces what was known inside it: a machine no longer there is dropped. After a read cut at its cap only what stands in the place of a machine that was read is: the others may stand unread. */
+export function rememberByHand(memory: Memory, box: Box, machines: MachineState[], now: Clock, cut = false): void {
+  const read = new Set(machines.map((m) => `${m.x},${m.y}`));
   const inside = (p: Pos) => p.x >= box.left_top.x && p.x <= box.right_bottom.x && p.y >= box.left_top.y && p.y <= box.right_bottom.y;
   for (const k of memory.keys('byhand')) {
     const p = memory.recall<{ position: Pos }>('byhand', k, ZERO)!.value.position;
-    if (inside(p)) memory.forget('byhand', k);
+    if (inside(p) && (!cut || read.has(`${p.x},${p.y}`))) memory.forget('byhand', k);
   }
   for (const m of machines) {
-    memory.remember('byhand', `${m.name}@${m.x},${m.y}`, { name: m.name, position: { x: m.x, y: m.y }, makes: m.makes, missing: m.missing, ...(m.status ? { status: m.status } : {}), ...(m.output ? { output: m.output } : {}) }, now);
+    memory.remember('byhand', `${m.name}@${m.x},${m.y}`, { name: m.name, position: { x: m.x, y: m.y }, makes: m.makes, missing: m.missing, ...(m.status ? { status: m.status } : {}), ...(m.output ? { output: m.output } : {}), ...(m.modules ? { modules: m.modules } : {}) }, now);
   }
 }
 
@@ -45,9 +46,9 @@ export const byHandTool = (read: typeof readByHand = readByHand): Tool => ({
   name: 'look_by_hand',
   description:
     'Which standing machines still depend on hands? Opens the map on an area and checks every assembling machine with a recipe, lab, furnace, boiler, burner drill, burner inserter and gun turret: ' +
-    'do its ingredients, science packs, fuel and ammunition arrive by themselves (by inserter from a fed belt, a machine, or a chest that an inserter or drill fills), and does something take its output away. ' +
-    'Answers "N of M machines run by themselves" and rows, worst first, with positions and the missing link: each row is work to finish (add the inserter, belt or drill). ' +
-    'radius: tiles round x, y; radius 0 means the whole base you know (x and y are then ignored). Power and fluids are not checked. Only charted land.',
+    'do its ingredients, science packs, fuel and ammunition arrive by themselves (by inserter from a fed belt, a machine, a chest that an inserter, drill or logistic robots fill, a landing pad, or a stock chest of 1000 packs), and does something take its output away. ' +
+    `Answers "N of M machines run by themselves, how many depend on hands, and how many cannot be told" (a belt from outside the area counts when a drill or machine within ${WALK} pieces feeds it; look with a larger radius only when a row says that a belt or inserter takes from outside: for a chest that asks robots or a landing pad, see that the network or the pad holds the item) and rows, worst first, with positions and the missing link: each row is work to finish (add the inserter, belt or drill). ` +
+    `radius: tiles round x, y; radius 0 means the whole base you know (x and y are then ignored). One look reads at most ${MAX_PARTS} machines and belts: a large base needs several looks of radius 60, larger ones are often cut short. Power and fluids are not checked. Only charted land.`,
   input_schema: { type: 'object', properties: {
     x: { type: 'number', description: 'Centre of the area.' }, y: { type: 'number', description: 'Centre of the area.' },
     radius: { type: 'number', description: `Tiles round the centre, at most ${MAX_RADIUS}; 0 for the whole base you know.` },
@@ -69,11 +70,12 @@ export const byHandTool = (read: typeof readByHand = readByHand): Tool => ({
         if (!part) { why = 'the map shows none of that area'; break; }
         const data: HandRead = await read(looks.p.bridge, looks.p.name, part);
         const machines = assess(data);
-        rememberByHand(looks.memory, part, machines, { tick: await tick(looks.p.bridge), wall: Date.now() });
+        rememberByHand(looks.memory, part, machines, { tick: await tick(looks.p.bridge), wall: Date.now() }, data.cut);
         const r = report(machines, data.cut, data.sides);
         const r1 = (v: number) => Math.round(v);
         return { ok: true, total: r.total, rows: r.rows, area: `${r1(part.left_top.x)},${r1(part.left_top.y)} to ${r1(part.right_bottom.x)},${r1(part.right_bottom.y)}`,
-          ...(n ? { note: 'the whole area did not fit the map: only the area named was checked' } : {}) };
+          ...(n ? { note: 'the whole area did not fit the map: only the area named was checked' } : {}),
+          ...(data.unread ? { not_read: `what belts from outside, robots and the landing pad bring, and modules, could not be read everywhere: ${data.unread.slice(0, 200)}` } : {}) };
       }
       return { ok: false, reason: `could not look: ${why}` };
     } catch (e) {

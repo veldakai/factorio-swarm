@@ -14,6 +14,7 @@ import type { Memory } from '../../rig/src/memory.ts';
 import { isListed, lossLines, prepared } from './losses.ts';
 import { rebuildTool } from './rebuild.ts';
 import { watchPlace } from './hands-guard.ts';
+import { isLoadable, loadsOf, NEW_MACHINE_MS, type NewMachine } from './carry.ts';
 import { ago, seenLying, SEEN_MS } from './seen-lying.ts';
 import { chestsWith, ownChests, teamChests } from './chests.ts';
 import { journeyOf } from './passenger-tool.ts';
@@ -421,7 +422,7 @@ export const BOARD_PROMPT = boardPrompt('norm');
 
 /** Everything one agent needs to use the board: the guarded registry with the board tools, and a hook for the prompt. */
 export function withBoard(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>, own?: Ownership): { tools: ToolRegistry; beforeStep: () => Promise<string | undefined> } {
-  const tools = guardTools(notesTurrets(sharesChests(refusingIdleWait(followsOrders(tellsMachines(travelsOnOrder(reg, board, agent), board, agent), board, agent), board, agent, gameTick), board, agent, gameTick), board, agent), board, agent);
+  const tools = guardTools(notesCarries(notesTurrets(sharesChests(refusingIdleWait(followsOrders(tellsMachines(travelsOnOrder(reg, board, agent), board, agent), board, agent), board, agent, gameTick), board, agent, gameTick), board, agent), board, agent), board, agent);
   const rebuild = guardTools(new ToolRegistry().add(withReason(rebuildTool(board, agent))), board, agent).get('rebuild_losses')!; // it builds, so it is guarded too
   tools.add(rebuild, ...boardTools(board, agent, gameTick, own));
   let lastSummary = '', lastMessage = 0, lastMade = Date.now() - NEWS_MS;
@@ -454,7 +455,54 @@ function travelsOnOrder(reg: ToolRegistry, board: Board, agent: string): ToolReg
   return out;
 }
 
-type Filled = { x: number; y: number; moved: number };
+type Filled = { x: number; y: number; moved: number; holds?: number };
+
+/** What the turret's hands say when it is full, or holds as good or better magazines (rig/src/player.ts). */
+const REFUSED = /full, or it does not take|left alone|or more already/;
+/** The turrets of this call that took nothing for that reason. One among several is only named when its count shows it. */
+function refusedBy(i: Record<string, unknown>, r: ToolResult): Filled[] {
+  if (r.interrupted || r.refused || !REFUSED.test([r.reason, r.why].join(' '))) return [];
+  const none = ((r.turrets as Filled[] | undefined) ?? (Array.isArray(i.also) && i.also.length ? [] : [{ x: Number(i.x), y: Number(i.y), moved: Number(r.moved) || 0 }])).filter((s) => !s.moved);
+  return none.filter((s) => (s.holds === undefined ? none.length === 1 : s.holds >= 3));
+}
+
+/** The way to a load: its time counts to the load. A call that looks changes nothing, any other begins anew. */
+const ON_THE_WAY = /^(walk_to|drive_to|take_from|pick_from_slot)$/, LOOKS = /^(look_|board_|glance|read_opened|open_|close_|chat$)/;
+
+/** The same tools; what went into machines by hand, and the machines just placed, go into the team's ledger (carry.ts). */
+function notesCarries(reg: ToolRegistry, board: Board, agent: string): ToolRegistry {
+  const out = new ToolRegistry();
+  let way = 0, placedSeen = Date.now() - NEW_MACHINE_MS;
+  const newMachines = (h: Hands): NewMachine[] => {
+    const memory = h.looks?.memory as Memory | undefined, from = placedSeen, all: NewMachine[] = [];
+    // 'placed': by place and the build tools; 'built': by build_plan and what builds through it
+    for (const kind of ['placed', 'built']) for (const key of memory?.keys(kind) ?? []) {
+      const f = memory!.recall<{ name?: string; position?: { x: number; y: number } }>(kind, key, { tick: 0, wall: 0 });
+      if (!f?.value.name || !f.value.position || f.wall <= from) continue;
+      placedSeen = Math.max(placedSeen, f.wall);
+      if (isLoadable(f.value.name)) all.push({ name: f.value.name, x: f.value.position.x, y: f.value.position.y, at: board.time() - Math.max(0, Date.now() - f.wall) });
+    }
+    return all;
+  };
+  const note = async (h: Hands, tool: string, i: Record<string, unknown>, r: ToolResult, ms: number) => {
+    const rows = tool === 'insert_into' && Array.isArray(r.turrets) ? (r.turrets as Filled[]).map((s) => ({ name: String(i.name), item: String(i.item), x: s.x, y: s.y, count: s.moved }))
+      : tool === 'insert_into' || tool === 'feed_lab' ? [{ name: String(i.name), item: String(tool === 'feed_lab' ? i.pack : i.item), x: Number(i.x), y: Number(i.y), count: Number(r.moved) || 0 }]
+        : tool === 'refuel_round' && Array.isArray(r.machines) ? (r.machines as { name: string; x: number; y: number; added?: number }[]).map((m) => ({ name: m.name, item: String(r.item ?? 'coal'), x: m.x, y: m.y, count: m.added ?? 0 })) : [];
+    const loads = loadsOf(rows, (way + ms) / 1000, board.time());
+    if (ON_THE_WAY.test(tool)) way += ms;
+    else if (!LOOKS.test(tool)) way = 0;
+    await board.carried(agent, loads, newMachines(h));
+  };
+  for (const spec of reg.specs()) {
+    const tool = reg.get(spec.name)!;
+    out.add({ ...tool, async run(h, i, ...rest) {
+      const from = board.time(), r = await (tool.run as (...a: unknown[]) => Promise<ToolResult>)(h, i, ...rest);
+      await note(h, tool.name, i, r, board.time() - from).catch(() => undefined); // the ledger is a courtesy: the call stands
+      return r;
+    } });
+  }
+  return out;
+}
 
 /**
  * The same tools; after each, the gun turrets the call filled or the agent has looked at anew go on the team's board, all in one
@@ -464,10 +512,12 @@ function notesTurrets(reg: ToolRegistry, board: Board, agent: string): ToolRegis
   const out = new ToolRegistry();
   const sent = new Map<string, string>();
   const note = async (h: Hands, tool: string, i: Record<string, unknown>, r: ToolResult | undefined) => {
+    const refused: TurretFact[] = [];
     const facts = new Map<string, TurretFact>(), at = (p: { x: number; y: number }) => `${p.x},${p.y}`;
     if (tool === 'insert_into' && r && i.name === 'gun-turret' && /magazine$/.test(String(i.item))) {
       const spots = (r.turrets as Filled[] | undefined) ?? [{ x: i.x as number, y: i.y as number, moved: Number(r.moved) || 0 }];
-      const went = spots.filter((s) => s.moved > 0);
+      const went = spots.filter((s) => s.moved > 0), full = refusedBy(i, r);
+      if (full.length) { const tick = (await h.self()).tick; for (const s of full) refused.push({ x: s.x, y: s.y, ammo: s.holds ?? 0, tick, refused: String(i.item) }); }
       if (went.length) {
         const tick = (await h.self()).tick;
         // magazines that came out again (a better kind went in) are not added to
@@ -486,8 +536,8 @@ function notesTurrets(reg: ToolRegistry, board: Board, agent: string): ToolRegis
       facts.set(at({ x, y }), { x, y, ammo, tick: f.tick, ...(f.wall ? { at: f.wall } : {}), ...(kind ? { kind } : {}) });
       seen.push([key, sig]);
     }
-    if (!facts.size) return;
-    await board.turretLooks(agent, [...facts.values()]);
+    if (!facts.size && !refused.length) return;
+    await board.turretLooks(agent, [...facts.values(), ...refused]);
     for (const [key, sig] of seen) sent.set(key, sig);
   };
   for (const spec of reg.specs()) {

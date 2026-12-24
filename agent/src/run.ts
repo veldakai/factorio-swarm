@@ -37,7 +37,7 @@ import { readVehicle } from '../../rig/src/drive.ts';
 import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
 import { takeLock } from './lock.ts';
-import { charterChain, loadCharter, rateChecks, type Charter } from './goals.ts';
+import { charterChain, loadCharter, rateChecks, stageOfBase, type Charter } from './goals.ts';
 import { describeCharter, runCharter, type CharterResult, type LatchState, type TaskHooks } from './driver.ts';
 import { AnthropicPlanModel, loadIntent, Planner, PLANNER_CAP_USD_PER_HOUR, type PlanModel } from './planner.ts';
 import type { Memory } from '../../rig/src/memory.ts';
@@ -88,7 +88,7 @@ import { DEFAULT_OWNERSHIP, Ownership, type OwnershipMode } from './ownership.ts
 import { orderFrom, Whereabouts } from './whereabouts.ts';
 import { onPlace, readPlace, type Place } from '../../rig/src/place.ts';
 import { ownPlaces } from './own-places.ts';
-import { placedByMe, Team } from './team.ts';
+import { placedByMe, Team, unitsOf, unitText } from './team.ts';
 import { fillerHandsOf, makeWaiter, type Focus, type Job } from './filler.ts';
 import { emitFlow } from './flow.ts';
 import { readResume, resumeLine, stageFrom, teamStage, writeStage, ResumeKeeper, RESUME_FILE, EARS_FILE, readEarsState, writeEarsState } from './resume.ts';
@@ -390,6 +390,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       if (got) await warmSeen(conn.memory);
       if (got?.saved.latch) { seed = got.saved.latch; if (a.stay) stage = stageFrom(got.saved.latch, chain); } // a new game has no file: stage 1
       if (a.stay && a.team) stage = Math.max(stage, teamStage(d.agentDir, (d.agentNames ?? []).filter((n) => n !== a.agent), id, chain)); // the team is further: join it there
+      if (a.stay) stage = Math.max(stage, stageOfBase(chain, conn.memory, await conn.tick())); // the base has grown past the stage that was saved
       charter = chain[stage] ?? charter;
       if (got) resumeNote = resumeLine(got, charter);
       keeper = new ResumeKeeper({ file, identity: id, memory: conn.memory, tick: conn.tick, warn: warnLine, ...(d.saveEveryMs ? { everyMs: d.saveEveryMs } : {}), ...(got?.saved.doing ? { doing: got.saved.doing } : {}), ...(got?.saved.latch ? { latch: got.saved.latch } : {}) });
@@ -625,10 +626,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       let r: CharterResult, cur = charter, stageSeed = seed, stageStarted = Date.now();
       for (;;) {
       const team = makeTeam(cur);
+      // Entered now or resumed in it: what the earlier stages left open is nobody's work any more.
+      if (stage > 0 && team) await d.board!.closePast(a.agent, chain.slice(stage).flatMap(unitsOf).map(unitText), 'the team plays a later stage').catch((e) => warnLine(`the tasks of earlier stages stay open (${(e as Error).message.slice(0, 80)})`));
       writeStage(d.agentDir, { stage: stage + 1, of: chain.length, charter: cur.name, ...(gameId ? { game: gameId } : {}) });
       r = await runCharter({ agent: a.agent, charter: cur, memory: conn.memory, events: [], runOne: one, ...(a.resume ? { ...(stageSeed ? { seed: stageSeed } : {}), onLatch: (s: LatchState) => keeper?.setLatch(s) } : {}), clock: { tick: conn.tick }, tracer, upkeep, filler: { setFocus: (f) => { focus.f = f; }, setJobs: (f) => { focus.jobs = f; } },
         lookProduction: coldLook,
         where: async () => (await hands.self()).position,
+        outgrown: async () => Math.max(stageOfBase(chain, memory, await tick()), d.agentDir && gameId && a.team ? teamStage(d.agentDir, (d.agentNames ?? []).filter((n) => n !== a.agent), gameId, chain) : 0) > stage,
+        ...(team_ ? { chests: async () => allTeamChests(team_, a.agent, memory, await tick()) } : {}),
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: bodyHands(conn.lifeHands), memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),

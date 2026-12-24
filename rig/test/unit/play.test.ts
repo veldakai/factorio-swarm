@@ -13,7 +13,7 @@ import {
   HANDLES, JEV_KEY_VARS, PLAY_MODEL, STARTUP_GRACE_MS, EMPTY_BEFORE_PAUSE_MS, agentArgs, agentEnv, buildAgents, currentGoal, describeAgent, formatChecks, joinLines,
   jevVarIn, newWatch, restartDecision, RESTART_MAX_PER_HOUR, RESTART_SLOW_MS, parsePlayers, resolvePassword, parseAgents, parseBind, parsePlayStart, runChecks, scrub, secretValues, lastHourSpend, sessionSpend, statusLines, teardown, watchStep,
   type CheckDeps, type PlayOpts, type Session, type StopDeps,
-  parseCaps, withCaps,
+  parseCaps, withCaps, serverLook, SERVER_MISSES,
 } from '../../src/play.ts';
 import { JEV_KEY_VARS as AGENT_JEV_VARS } from '../../../agent/src/jev.ts';
 import { PRICES } from '../../../agent/src/budget.ts';
@@ -490,4 +490,12 @@ test('ownership open: no standing teammate rule, and one left by a saved session
   seedAgents({ agents: ['a1'], ownership: 'open' }, false, dir);
   assert.deepEqual(active(), []);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the server is looked at: a good look resets the count, a dead process ends at once, the fifth miss goes on, the sixth ends', () => {
+  assert.equal(SERVER_MISSES, 6);
+  assert.deepEqual(serverLook(5, true, true), { misses: 0, end: false });
+  assert.deepEqual(serverLook(0, false, false), { misses: 1, end: true });
+  assert.deepEqual(serverLook(4, false, true), { misses: 5, end: false });
+  assert.deepEqual(serverLook(5, false, true), { misses: 6, end: true });
 });

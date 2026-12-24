@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
+import type { Chest } from './chests.ts';
 import { brokenIn, drains, entityNames, evaluate, goalLatch, lookAgeSeconds, next, rollUp, tasksOf, unknownIn, type Charter, type GameEvent, type Goal, type LookSample, type Results, type Verdict } from './goals.ts';
 
 /** One goal as this agent's own looks show it: the verdict at the last evaluation, when and why it was first done, and the age in seconds of the newest look behind it. */
@@ -29,11 +30,14 @@ const flatten = (gs: Goal[], depth = 0, later = false): Node[] => gs.flatMap((g)
 const spanAge = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
 const NOT_YET: Verdict = { status: 'unknown', reason: 'not evaluated' };
 
+/** Whether a condition that held once and does not read done now is left to upkeep when the stage moves on: it drains by normal play, or it is a runs_itself goal no look can tell. */
+const leaves = (g: Goal, now: Verdict): boolean => drains(g) || (now.status === 'unknown' && g.check?.kind === 'state' && g.check.is === 'runs_itself');
+
 export type BeliefOptions = {
   charter: Charter; memory: Memory;
   /** Recorded game events; a goal done for the first time appends goal_done. */
   events: GameEvent[];
-  /** The stage can move on (stay mode, the charter has a next): a draining condition that held once then stands, left to upkeep. */
+  /** The stage can move on (stay mode, the charter has a next): a condition that held once and drains, or cannot be told now, then stands, left to upkeep. */
   moving?: boolean;
   /** A teammate's word on a goal (Team.toldGoal). */
   word?: (id: string) => Word | undefined;
@@ -56,11 +60,11 @@ export class Beliefs {
   /** The planner replaced the tree: the records of the goals it kept stay. */
   setCharter(c: Charter): void { this.charter = c; this.nodes = flatten(c.goals); }
 
-  /** Reads Memory once and writes every record. final: a final check (reckoned fuel keeps its margin). */
-  evaluate(tick: number, final = false): void {
+  /** Reads Memory once and writes every record. final: a final check (reckoned fuel keeps its margin). chests: what the team saw in chests. */
+  evaluate(tick: number, final = false, chests?: Chest[]): void {
     const { memory, events } = this.o;
     this.tick = tick;
-    const read = evaluate(this.charter, { memory, events, tick, since: this.since, looks: this.looks, final });
+    const read = evaluate(this.charter, { memory, events, tick, since: this.since, looks: this.looks, final, ...(chests ? { chests } : {}) });
     const visit = (g: Goal): boolean => {
       const kids = (g.children ?? []).map(visit), now = read.get(g.id)!, age = g.check && lookAgeSeconds(memory, { tick, wall: 0 }, g.check);
       const b: Belief = { ...this.records.get(g.id), now, age };
@@ -103,7 +107,7 @@ export class Beliefs {
         if (v.status === 'done') v = once ?? (kids.some((k) => k.source) ? { ...v, reason: `${v.reason} (told)`, source: 'told' } : v);
       }
       if (v.status !== 'done') v = this.told(g.id) ?? v;
-      if (kind === 'standing' && this.o.moving && once && v.status !== 'done' && drains(g)) v = { status: 'done', reason: `held earlier, left to upkeep (now: ${v.reason})` };
+      if (kind === 'standing' && this.o.moving && once && v.status !== 'done' && leaves(g, v)) v = { status: 'done', reason: `held earlier, left to upkeep (now: ${v.reason})` };
       out.set(g.id, v);
       return v;
     };
@@ -134,8 +138,8 @@ export class Beliefs {
   unknown(part: Goal): Goal[] { return unknownIn(part, this.standings()); }
   /** The conditions that do not hold by this agent's own looks: what a final check is about. In a team those of the units this agent held. */
   failing(): Goal[] { return this.nodes.filter(({ g, later }) => !later && g.check && goalLatch(g) === 'final' && (this.o.owns?.(g.id) ?? true) && this.now(g.id).status !== 'done').map((n) => n.g); }
-  /** Those of failing() that held earlier and drain by normal play, when the stage can move on: the fuel upkeep and the next stage carry them. */
-  leftToUpkeep(): Goal[] { return this.o.moving ? this.failing().filter((g) => drains(g) && this.everDone(g.id)) : []; }
+  /** Those of failing() that held earlier and drain by normal play or cannot be told now, when the stage can move on: the fuel upkeep and the next stage carry them. */
+  leftToUpkeep(): Goal[] { return this.o.moving ? this.failing().filter((g) => leaves(g, this.now(g.id)) && this.everDone(g.id)) : []; }
 
   // ---------- trace and saved state ----------
 

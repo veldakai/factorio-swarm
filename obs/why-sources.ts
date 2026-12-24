@@ -21,15 +21,15 @@ export function tail(file: string, bytes: number): string[] {
 }
 const parsed = (lines: string[]): Record<string, any>[] => lines.flatMap((l) => { try { return l ? [JSON.parse(l)] : []; } catch { return []; } });
 
-export type Session = { server: string; agents: string[] };
+export type Session = { server: string; agents: string[]; /** The share of the Claude plan this session may use (--max-share). */ maxShare?: number };
 /** The play session that runs now, the last begun. */
 export function session(runtime = RUNTIME): Session | undefined {
   const dir = path.join(runtime, 'play');
   const all = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).flatMap((n) => {
-    const s = json<{ startedAt: string; ended?: string; server: { name: string }; agents: { name: string }[] }>(path.join(dir, n, 'session.json'));
+    const s = json<{ startedAt: string; ended?: string; server: { name: string }; agents: { name: string }[]; opts?: { maxShare?: number } }>(path.join(dir, n, 'session.json'));
     return s && !s.ended ? [s] : [];
   }).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-  return all[0] && { server: path.basename(all[0].server.name), agents: all[0].agents.map((a) => a.name).slice(0, 4) };
+  return all[0] && { server: path.basename(all[0].server.name), agents: all[0].agents.map((a) => a.name).slice(0, 4), ...(all[0].opts?.maxShare !== undefined ? { maxShare: all[0].opts.maxShare } : {}) };
 }
 
 export function traceOf(agent: string, runtime = RUNTIME): string | undefined {
@@ -85,7 +85,7 @@ export function fromBoard(events: Record<string, any>[]): BoardFacts {
 }
 
 const PLANET = (s: string) => (/^platform/.test(s) ? 'aboard a ship' : s.charAt(0).toUpperCase() + s.slice(1));
-type BoardFile = { where?: Record<string, { alive?: boolean; fightingAt?: number }>; away?: Record<string, string> };
+type BoardFile = { where?: Record<string, { alive?: boolean; fightingAt?: number }>; away?: Record<string, string>; combat?: { by?: string } };
 
 export function gather(s: Session, now: number, runtime = RUNTIME): AgentFacts[] {
   const dir = path.join(runtime, 'games', s.server);
@@ -96,7 +96,9 @@ export function gather(s: Session, now: number, runtime = RUNTIME): AgentFacts[]
     const where = state.where?.[agent];
     const notes = [...trace.notes, ...(board.notes.get(agent) ?? [])].filter((n) => n.t <= now).sort((a, b) => a.t - b.t);
     const order = board.orders.get(agent);
-    return { agent, place: PLANET(state.away?.[agent] ?? 'nauvis'), ...(order ? { order } : {}), actions: trace.actions, notes, lastAt: trace.lastAt,
+    return { agent, place: PLANET(state.away?.[agent] ?? 'nauvis'), ...(order ? { order } : {}), actions: trace.actions, notes,
+      lastAt: Math.max(trace.lastAt, where?.fightingAt ?? 0), // one long attack is one tool call: the trace is silent for minutes, the board is not
+      ...(state.combat?.by === agent ? { combat: true } : {}),
       fighting: !!where?.fightingAt && now - where.fightingAt < 20_000, alive: where?.alive !== false };
   });
 }
