@@ -65,7 +65,7 @@ async function halfHour(seed: string, apart: boolean) {
         if (T.now % 3 === a.i % 3) {
           const line = await a.watch.line(), m = line && /at (-?\d+), (-?\d+)/.exec(line);
           if (m && elsewhere(Number(m[1]), on)) count.wrong++; // also one that only tells
-          else if (m && !/ is over/.test(line) && a.watch.place?.()) {
+          else if (m && !/ is over:/.test(line) && a.watch.place?.()) {
             count[on === 'nauvis' ? 'home' : 'vulcanus']++;
             a.me.task = raids.find((x) => x.surface === on && x.from <= T.now && dist(x, { x: Number(m[1]), y: Number(m[2]) }) < 1 && T.now < x.until);
           }
