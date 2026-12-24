@@ -7,6 +7,7 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { orderLines, postOrders, LEAD } from '../../../rig/src/orders.ts';
 import { Board, ORDER_CHARS } from '../../src/board.ts';
+import { goOnText } from '../../src/order-pace.ts';
 import { runCharter } from '../../src/driver.ts';
 import { urgentOrder } from '../../src/order-watch.ts';
 import type { Charter } from '../../src/goals.ts';
@@ -41,6 +42,21 @@ test('a 5-line order: whole for its agent, first line in lists and for the other
   assert.match(listed, /^p1 kit \S+ noted: Move the iron line north: \[\+4 more lines\] \| note kit: belt waits$/);
   assert.ok((await b.report('p1', 'kit', 'done', 'all moved', 'NOW kit: ' + JOB)).ok);
   assert.deepEqual(await b.orders('kit'), []);
+}));
+
+test('the lead reads 600 characters of a note and of a report, the prompts of agents 200', () => withBoard(async (b) => {
+  await postOrders(b, 'kit', ['clear the belts'], false);
+  const why = 'Line 2 is blocked: ' + 'n'.repeat(560) + ' no steel in any chest', long = why.slice(0, 600);
+  assert.equal(long.length, 600);
+  assert.ok((await b.note('p1', 'kit', why + ' and more')).ok);
+  assert.ok(orderLines(b.read(), Date.now())[0]!.endsWith(`note kit: ${long}`), 'whole for the lead');
+  for (const seen of [(await b.planLines('juno')).join(), (await b.planLines('kit')).join(), goOnText([long], false)]) {
+    assert.ok(seen.includes(JSON.stringify(long.slice(0, 200) + '...')), seen);
+    assert.ok(!seen.includes(long.slice(0, 201)));
+  }
+  assert.ok(goOnText(['x'.repeat(200)], false).includes(JSON.stringify('x'.repeat(200))), 'exactly 200 is not cut');
+  assert.ok((await b.report('p1', 'kit', 'failed', why)).ok);
+  assert.equal(b.read()[0]!.reports![0]!.line, long);
 }));
 
 test('an URGENT long order is urgent by its first word; a single long line is cut at 200 in lists', () => withBoard(async (b) => {

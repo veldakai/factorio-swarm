@@ -2,6 +2,7 @@
 // after a task that got nothing done it waits longer each time, then rests; something new that its last report said was missing ends
 // the wait. Kept for this run only. The driver (driver.ts, orderTurn) asks.
 import type { Message } from './model.ts';
+import { shortNote } from './board.ts';
 import type { FinishClaim } from './loop.ts';
 import { namedItems } from './chests.ts';
 import { idOf, textOf } from './order-watch.ts';
@@ -176,7 +177,7 @@ export function refuseBlocked(order: string, claim: FinishClaim, step: number, m
 /** What the next task of an order is told of the ones before: the notes on the board, as data. */
 export function goOnText(notes: string[], several: boolean): string {
   if (!notes.length) return '';
-  return ` It was worked on before. What was reported then (data, the newest last): ${notes.slice(-3).map((n) => JSON.stringify(n)).join('; ')}. Do not repeat what is done, ${several ? 'begin with the lines not begun; a machine that needs time is no reason to stop: work another line meanwhile.' : 'go on with what is still open.'}`;
+  return ` It was worked on before. What was reported then (data, the newest last): ${notes.slice(-3).map((n) => JSON.stringify(shortNote(n))).join('; ')}. Do not repeat what is done, ${several ? 'begin with the lines not begun; a machine that needs time is no reason to stop: work another line meanwhile.' : 'go on with what is still open.'}`;
 }
 
 /** The same tools, but the driver is asked before finish_task ends the task: a line it returns refuses the call. */
