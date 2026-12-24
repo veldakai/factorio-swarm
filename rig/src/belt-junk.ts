@@ -225,6 +225,15 @@ while belts[at] and work < A.budget do
     end
     work = work + #reach
     for _, x in ipairs(reach) do contents(x, all) end
+    -- who puts onto the line; what a chest among them holds may be just what a machine here waits for
+    local upon, sources = tileSet(up), {}
+    for _, i in ipairs(s.find_entities_filtered{type = 'inserter', area = box(up)}) do
+      local m = seen(i) and upon[key(i.drop_position)] and i.pickup_target
+      if m and shown(m) then
+        sources[#sources + 1] = {name = i.name, x = i.position.x, y = i.position.y, from = m.name, to = {x = i.drop_position.x, y = i.drop_position.y}, items = names(products(m, {}))}
+        if m.type == 'container' or m.type == 'logistic-container' then products(m, all) end
+      end
+    end
     local items = names(all)
     local on, takers = tileSet(reach), {}
     for _, i in ipairs(s.find_entities_filtered{type = 'inserter', area = box(reach)}) do
@@ -246,11 +255,6 @@ while belts[at] and work < A.budget do
       end
     end
     if #takers > 0 then
-      local upon, sources = tileSet(up), {}
-      for _, i in ipairs(s.find_entities_filtered{type = 'inserter', area = box(up)}) do
-        local m = seen(i) and upon[key(i.drop_position)] and i.pickup_target
-        if m and shown(m) then sources[#sources + 1] = {name = i.name, x = i.position.x, y = i.position.y, from = m.name, to = {x = i.drop_position.x, y = i.drop_position.y}, items = names(products(m, {}))} end
-      end
       for _, d in ipairs(s.find_entities_filtered{type = 'mining-drill', area = box(up)}) do
         if seen(d) and d.mining_target and upon[key(d.drop_position)] then sources[#sources + 1] = {name = d.name, x = d.position.x, y = d.position.y, items = {d.mining_target.name}} end
       end
