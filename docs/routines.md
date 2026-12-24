@@ -29,7 +29,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `chest_request` | 1 | unit tested, not tried in a client: requests of requester and buffer chests, the filter of a storage chest; see [Robots](#robots) |
 | `mall_cell` | 1 | unit tested, not tried in a client: one cell of the robot-fed mall by an imported blueprint string; see [mall_cell](#mall_cell) |
 | `platform_build` | 5 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
-| `platform_go` | 1 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
+| `platform_go` | 2 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 3 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
@@ -1658,7 +1658,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 |---|---|
 | `platform` | its name; empty when there is one |
 | `stops` | 1 to 8 stops, flown in order and then again from the first; they replace the old plan. Empty: only look |
-| stop | `planet`; `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied. All it names must hold. Nothing named: 30 s, or it stays there when it is the only stop |
+| stop | `planet`; `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied. All it names must hold. Nothing named: 30 s, or it stays there when it is the only stop. A stop over Nauvis in a round trip gets more, see [Round trips](#round-trips) |
 | `start` | true: automatic. false: paused thrust |
 | `min_magazines` | what the hub must hold to depart; 0: `depart` of the ship's layout file (vulcanus-ship 900, cargo-ship 800), 900 for any other ship |
 | `go_anyway` | true: departs whatever the table below holds back, also to a planet the ship was not proven for. Only without a thruster it does not |
@@ -1682,7 +1682,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | A thruster without fuel or oxidizer, no `gun-turret` | plan set, stays paused | plan set, stays paused | flies on, `note` |
 | Parts or foundation that are only ghosts (named) | plan set, stays paused | departs, `note`: the hub may lack the part there | flies on, `note` |
 | A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | departs, `note`: none can be brought there | flies on, `note` |
-| Too little of a fluid in tanks and thrusters for the measured leg | under 12000: departs, `note` | under 9000: departs, `note` | under 9000: flies on, `note` |
+| Too little fuel or oxidizer in tanks and thrusters | under `depart_fluid` of the layout file (22000), 12000 for any other ship: plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 5000: plan set, stays paused. Else under 9000: departs, `note` | under 9000: flies on, `note` |
 | Damaged foundation | departs, `note` | departs, `note` | flies on, `note` |
 | No spare `thruster`, `space-platform-foundation`, `pipe` or `storage-tank` in the hub | departs, `note`; a look says it in `next` too | the same | not said |
 | A first flight of a ready layout to a planet not in `proven` of its file | refused, nothing is changed | the same | the same |
@@ -1692,12 +1692,30 @@ A first flight is one to a planet that is neither in the plan the platform has n
 plan through, the same plan needs it no more, also after a restart: the plan in the hub window is the memory. The way home is never
 held. Reason for the rule: a vulcanus-ship sent to Fulgora lost its only thruster to the asteroids, without a spare.
 
+When it is held for fluids or magazines, `reason` says in one sentence how much is missing and in about how many minutes the ship makes
+it, at the rate in `per_minute` of its layout file; for any other ship at that of the slower measured ship. Numbers: [ship.md](ship.md#fuel-how-long-it-takes-and-how-little-is-too-little).
+
+### Round trips
+
+After the first start the ship flies by itself, so the plan itself must be safe. With two stops or more, without `go_anyway`:
+
+| Set by the tool at each stop over Nauvis | Value |
+|---|---|
+| Item count, firearm-magazine | at least `min_magazines`; beside another item to wait for as a condition of its own |
+| Time passed | at least as long as empty tanks take to fill: cargo-ship 55 min, vulcanus-ship 63 min, any other ship 35 min |
+
+| Case | Behaviour |
+|---|---|
+| The ship stands over Nauvis and that stop is the first | it goes to the end of the plan, because the time would start anew: once checked, the ship leaves at once. Not when the stop waits for cargo or requests: then it waits the whole time too |
+| It waits over Nauvis by such a plan | a look says so. `start` true lets it leave at once when it is ready, else it waits on |
+| It is under way with an older plan, or one set with `go_anyway` | left as it is, `note` says that it does not wait |
+
 A new plan is read back before the switch goes to automatic; when it reads differently, the platform stays paused.
 
 | Measured (2.1.28, 1280 x 720 window) | Fact |
 |---|---|
 | Stops offered | the planets discovered, in the game's order |
-| Wait conditions offered | 12: all requests satisfied, any request not satisfied, any request zero, circuit, damage taken, inactivity, item count, passenger not present, passenger present, request not satisfied, request satisfied, time passed. No fluid count |
+| Wait conditions offered | 12: all requests satisfied, any request not satisfied, any request zero, circuit, damage taken, inactivity, item count, passenger not present, passenger present, request not satisfied, request satisfied, time passed. No fluid count: only a wired circuit condition could see the tanks |
 | Not used by the tool | the other nine conditions, OR, interrupts, unload box, the arrow that sends it to a stop at once |
 | Pause on the way | slows from 126 to 12 km/s in 6 s, then drifts on at 10 km/s |
 | New plan on the way | taken at once, it turns round |

@@ -24,8 +24,8 @@ export const CRITICAL_SPARES = ['thruster', FOUNDATION, 'pipe', 'storage-tank'] 
 export const LEG_FLUID = { out: 12_000, back: 9_000 } as const;
 /** Of each fluid, before a ship that makes its own leaves another planet: with 5000 it came home, with less it may hang there and burn what it makes (docs/ship.md). */
 export const BACK_LEAST = 5_000;
-/** What the slower measured ship makes a minute over Nauvis: for a ship without a layout. */
-const RATE: Rate = { fluid: 400, magazines: 7 };
+/** The slower of what the two measured ships make a minute over Nauvis: for a ship without a layout. */
+const RATE: Rate = { fluid: 350, magazines: 7 };
 /** The one place launch_rocket brings cargo up from: only there does a lack of magazines or of parts hold the platform back. */
 const HOME = 'nauvis';
 /** What a stop waits when several are given and one names no condition: without any the platform would not stop there. */
@@ -524,8 +524,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     // go_anyway takes the stops as they are. Elsewhere the plan is known in either order and, under way, as asked: set anew it could turn the ship round.
     const wanted = stops, home = now.at === HOME, set = (here: boolean): Stop[] => (o.goAnyway ? wanted : safeStops(wanted, need, here));
     stops = set(home);
-    // Paused at its stop over Nauvis it would wait that stop from the start again.
-    const anew = home && o.start === true && !s.automatic && stops[0].planet !== HOME && s.stops[s.current - 1]?.planet === HOME;
+    // Waiting at its stop over Nauvis a ready ship would sit out the hour, a paused one from the start again: set anew it leaves.
+    const anew = home && o.start === true && (!s.automatic || !holds(ready, HOME, need).length) && stops[0].planet !== HOME && s.stops[s.current - 1]?.planet === HOME;
     const known = !anew && (samePlan(stops, s.stops) || (!home && samePlan(set(true), s.stops)) || (now.at === null && samePlan(wanted, s.stops)));
     if (!known) {
       await setPlan(stops, places);

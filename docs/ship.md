@@ -145,25 +145,26 @@ Long-handed inserters come with `automation`, chemical plants with `oil-processi
 |---|---|---|
 | Hub | 900 magazines | with belt and turrets that is about 1070; a round trip took at most 753, at least 185 were left in the hub |
 | Belt and turrets | full: about 110 on the belt, 10 in each turret | an earlier layout that left with an empty belt was lost on its first trip |
-| Tanks | 22,000 fuel and 22,000 oxidizer, full is 25,000 | a round trip at full speed uses up to 21,600 of each. With less it flies slower; the earlier, lighter floor still arrived (5,000 oxidizer at the start: top speed 98 km/s, 206 s) |
+| Tanks | 22,000 fuel and 22,000 oxidizer, full is 25,000 | a round trip at full speed uses up to 21,600 of each. With less it flies slower; the earlier, lighter floor still arrived (5,000 oxidizer at the start: top speed 98 km/s, 206 s). `platform_go` holds the ship until both are there, see [Fuel](#fuel-how-long-it-takes-and-how-little-is-too-little) |
 | Hub | the spares, above all thruster, foundation, pipe and tank; `platform_go` names those that are missing | the hub repairs and rebuilds by itself, but only with what it holds. A ship that lost its only thruster and has no spare is stranded, no rocket reaches it |
 | Planet | Nauvis and Vulcanus only | not flown elsewhere in the lab. One sent to Fulgora lost its thruster; `platform_go` refuses such a first flight unless `go_anyway` is true |
 
-The first departure came 66 minutes after the build, with 300 magazines sent up (61 minutes in a run of the earlier floor). Hold it back until the hub shows 900.
+The first departure came 66 minutes after the build, with 300 magazines sent up (61 minutes in a run of the earlier floor). `platform_go` holds it back until the hub has 900.
 
 ## Schedule
 
 | Setting | Value |
 |---|---|
 | Stops | `nauvis`, then `vulcanus`; it goes round by itself |
-| Wait at Nauvis | Item count: firearm-magazine > 900 (counts the hub only, not belt or turrets) |
+| Wait at Nauvis | Item count: firearm-magazine ≥ 900 (cargo-ship 800; counts the hub only, not belt or turrets), and time passed: 63 min (cargo-ship 55 min), in which empty tanks fill to 22,000. `platform_go` sets both in every round trip |
 | Wait at Vulcanus | Time passed: 10 s to 10 min |
 | Mode | Automatic, not "Paused thrust". A new platform is paused |
 
 | Note | |
 |---|---|
-| "Fluid count" does not see the tanks | with 25,000 in each tank the condition "thruster-fuel > 40,000" (two tanks a side) never came true |
-| Magazines from rockets | they meet the condition before the tanks are full: check the tanks first, or add "Time passed" (this pair is not tested) |
+| No condition sees the tanks without a wire | the window offers a platform no fluid count. Set by script it does not count tanks: with 25,000 in each tank the condition "thruster-fuel > 40,000" (two tanks a side) never came true |
+| Magazines from rockets | they meet the item count before the tanks are full; the time is what guards the fuel then |
+| "Time passed" starts with the plan or the switch to automatic | a ship that stood paused over Nauvis for hours would wait the whole time again. So `platform_go`, called over Nauvis, puts that stop last: once checked, the ship leaves at once |
 | Paused for hours | the assembler goes on, about 13 magazines a minute, until the hub is full |
 
 ## Measured
@@ -254,7 +255,7 @@ between plant and thruster without a pipe.
 
 The magazines are made on board, 7.6 a minute; they decide the first departure. 42 fit into load 6 at no cost. Each further
 rocket of 100 saves about 13 minutes: with four of them the ship leaves after about 60 minutes instead of 113. More does not
-help, then the fuel decides. Start only with 22,000 of fuel and of oxidizer: a low tank is only a warning.
+help, then the fuel decides: `platform_go` lets it start with 22,000 of fuel and of oxidizer, not with less.
 
 Three round trips from empty tanks, 1000 coal aboard, 10 s over Vulcanus (bullet damage 5, shooting speed 3):
 
@@ -266,6 +267,9 @@ Three round trips from empty tanks, 1000 coal aboard, 10 s over Vulcanus (bullet
 | 2 | back | 100 | 162 | 8254 | 320 | 253 | 253 | 0 |
 | 3 | out | 95 | 173 | 10926 | 239 | 185 | 571 | 0 |
 | 3 | back | 100 | 162 | 8229 | 400 | 318 | 163 | 203 |
+
+At all three departures from Nauvis, after 113, 79 and 72 minutes, tanks and thruster were full: 26,000 of each. It came back
+with 11,600 to 12,300.
 
 Nothing was lost in these three. It is not safe from hits: over 54 flights with six turrets and three panels it lost 4
 turrets, all on the way out, and came home every time because the hub rebuilt them.
@@ -309,6 +313,32 @@ damage 5, shooting speed 3; one run each):
 
 vulcanus-ship is not one to build there: its guns hang on a belt round the ship and need two loads. In the same test (guns first, 12 rockets) it lost 81
 tiles, 9 turrets, 6 belts and an inserter, and shot little before the ninth load; its old order was not measured.
+
+## Fuel: how long it takes, and how little is too little
+
+Measured on lab servers with nobody on board, both ships as above. A paused ship fills its tanks; one on automatic with
+almost nothing burns what it makes and does not get away.
+
+| Filling from empty tanks | cargo-ship | vulcanus-ship |
+|---|---|---|
+| 22,000 of both over Nauvis, three runs each | 39 to 49 min | 45 to 62 min |
+| Rate used for waits and answers (`per_minute` in the layout file) | 400 a minute | 350 a minute |
+| Magazines meanwhile, the same | 7 a minute | 10 a minute |
+| Over Vulcanus, one run each | 4,300 after 4 min, 4,800 after 12 | 4,600 after 5 min, 6,600 after 12 |
+
+| Leaves with, of each | Way | Result |
+|---|---|---|
+| 5,000 to 9,000 | Vulcanus to Nauvis, 12 flights, both ships | all arrived, 132 to 246 s, nothing lost, 256 to 396 magazines |
+| 2,000 to 4,000 | the same, cargo-ship, 6 flights | 2 arrived; 4 hung over Vulcanus for 16 to 36 min, until the run ended |
+| 674 | Nauvis to Vulcanus, cargo-ship, once | arrived after 631 s instead of 95 |
+| 0 | the same | still over Nauvis after 22 min |
+
+| `platform_go` lets a ship leave | with, of each fluid | Why |
+|---|---|---|
+| Nauvis, a ready layout | `depart_fluid` of its file: 22,000 | the way out and back |
+| Nauvis, any other ship | 12,000 | the most one way out took |
+| Vulcanus, a ready layout | 5,000 | it makes its own there, and below that it may hang there. Not the 9,000 of a fast way back: over Vulcanus the tanks fill ever slower, and the turrets shoot up to 23 magazines a minute |
+| Any other planet, or a ship that is no ready layout | anything, with a warning | nobody has seen it make fuel there: held, it could be locked in |
 
 ## Checks
 

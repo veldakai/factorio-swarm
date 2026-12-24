@@ -1,6 +1,6 @@
 ---
 name: ship-flight
-version: 5
+version: 6
 description: Load when a space platform with a thruster shall fly to another planet, or one is on its way: what it needs before it departs, how platform_go sets its plan, what to do when something goes wrong, and how you travel yourself with board_platform and drop_to_planet.
 applies: starter-base-60, builder
 ---
@@ -8,14 +8,14 @@ applies: starter-base-60, builder
 You fly it from the ground with `platform_go`. A platform that makes your space science stops doing so while it is away: fly another one.
 
 ## Before the first flight
-1. `platform_go` with `dry_run` true: place, plan, fuel, magazines, damage. `not_ready` names what is missing. Over a planet no fuel and no turret keep it there; ghosts and too few magazines do so only over Nauvis. It also says which spare the hub lacks (thruster, foundation, pipe, storage-tank): bring it first, a ship without one that loses its thruster is stranded. Ghosts: finish them with `platform_build`, also when the thruster is one. Neither a thruster nor its ghost: it cannot fly, name another platform.
-2. Fuel and oxidizer: each thruster needs both. A measured ship with one thruster used up to 12000 of each from Nauvis to Vulcanus (15000 km) and 9000 back, 105 to 146 s a leg. Yours may use more: look before and after the first leg, and let it leave again only with more than that in the tanks. Under 12000 over Nauvis, or 9000 elsewhere, the answer warns, but the platform departs: hold it with `start` false until the tanks are filled.
+1. `platform_go` with `dry_run` true: place, plan, fuel, magazines, damage. `not_ready` names what is missing. Over a planet an empty thruster and no turret keep it there; ghosts, too few magazines and half empty tanks do so over Nauvis. It also says which spare the hub lacks (thruster, foundation, pipe, storage-tank): bring it first, a ship without one that loses its thruster is stranded. Ghosts: finish them with `platform_build`, also when the thruster is one. Neither a thruster nor its ghost: it cannot fly, name another platform.
+2. Fuel and oxidizer: each thruster needs both. A measured ship with one thruster used up to 12000 of each from Nauvis to Vulcanus (15000 km) and 9000 back, 105 to 146 s a leg. It leaves Nauvis only with 22000 of each on board (a ship that is no ready layout: 12000), and a ready layout leaves Vulcanus only with 5000. When it is held, the answer says what is missing and in how many minutes the ship makes it, about an hour from empty: do other work that long, then call again. Elsewhere under 9000 is only a warning.
 3. Turrets: 10 magazines in each `gun-turret`, 900 in the hub (cargo-ship 800; the tool knows). `launch_rocket` brings them, 100 firearm-magazine a rocket; an assembler on board makes more. The measured ship used up to 744 on a round trip to Vulcanus, so with a lower `min_magazines` the turrets may run dry.
 4. A planet must be discovered by research before it can be a stop. vulcanus-ship and cargo-ship are proven for nauvis and vulcanus only: a first flight elsewhere is refused, and one to Fulgora cost us a ship. `go_anyway` true flies all the same, when losing the ship is worth it.
 5. The first flight carries nothing you would miss.
 
 ## The plan
-Stops are flown to in their order, then again from the first, for ever. Over a planet it waits for everything its stop names. The first stop is the planet it stands over when it shall wait there first.
+Stops are flown to in their order, then again from the first, for ever. Over a planet it waits for everything its stop names. In a round trip the tool makes each stop over Nauvis wait for the magazines too and about an hour for the tanks, so the later trips need nobody. Load the cargo before you start: over Nauvis a ready ship then leaves at once, that stop goes last. Only a stop there with an item (not magazines) or `until` waits first, the whole hour too.
 ```
 {"planet": "nauvis", "wait_seconds": 60, "item": "firearm-magazine", "count": 900}
 {"planet": "vulcanus", "wait_seconds": 60}
@@ -25,7 +25,7 @@ Stops are flown to in their order, then again from the first, for ever. Over a p
 | Depart | `stops` as above, `start` true. The answer reads the plan back |
 | One way | a single stop: it flies there and stays |
 | Hold it back (on automatic it departs by itself, ready or not) | the same `stops`, `start` false. Do it over a planet: between planets it drifts on at 10 km/s among asteroids |
-| Turn back on the way | new `stops` with the planet you want first, `start` true |
+| Turn back on the way | that planet as the only stop, `start` true |
 
 Conditions of one stop: `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied (the hub has all it requests).
 
