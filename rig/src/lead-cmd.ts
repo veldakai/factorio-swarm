@@ -1,4 +1,4 @@
-// The lead engineer's commands on a running play session: swarm play order, orders, unorder, zone and candidate.
+// The lead engineer's commands on a running play session: swarm play order, orders, unorder, zone, role and candidate.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Board, rectOf, type Rect } from '../../agent/src/board.ts';
@@ -15,6 +15,7 @@ import { parseArgs, flag } from './proc.ts';
 const USAGE = `usage: swarm play order [--name play] AGENT TEXT [TEXT ...] [--add] [--alarms "X1,Y1,X2,Y2[;X1,Y1,X2,Y2]"] | order [--name play] --draw TEXT [TEXT ...]
        swarm play orders [--name play] | unorder [--name play] ID
        swarm play zone [--name play] [on | off | AGENT "x -150..-40, y > 100" | AGENT off]  (nothing: show the switch and the zones)
+       swarm play role [--name play] [AGENT combat|off]  (nothing: show who holds the combat role)
        swarm play candidate [--name play] [--without ITEM ...] [--allow BRANCH ...]
 An order TEXT holds up to 900 characters and may have line breaks; lists show its first line.
 An order TEXT that begins with URGENT keeps its agent from attacks more than 40 tiles away (6 minutes at most).
@@ -25,6 +26,26 @@ export const candidatePath = (name: string): string => path.join(sessionDir(name
 
 /** One line per agent with a zone (swarm play zone, swarm play status). */
 export const zoneLines = (board: Board): string[] => board.zones().map((z) => `${z.agent}: ${zoneText(z.rect)} (${z.set ? 'set' : 'computed'})`);
+
+/** Who holds the combat role, and what its loop does (swarm play role, swarm play status). */
+export function roleLines(board: Board): string[] {
+  const c = board.combat();
+  if (!c) return [];
+  return [`${c.by}: combat, ${c.phase}${c.target ? ` ${Math.round(c.target.x)}, ${Math.round(c.target.y)}` : ''}${board.combatAside(c.by) ? '' : ' (nobody else plays: it keeps the work at home)'}`];
+}
+
+/** swarm play role: gives the combat role to one agent or takes it back; returns the lines to show. `AGENT off` also for a holder that has left the session. */
+export async function roleCommand(board: Board, session: { name: string; agents: string[] }, [agent, word, ...more]: string[]): Promise<string[]> {
+  if (agent !== undefined) {
+    if ((word !== 'combat' && word !== 'off') || more.length) throw new Error(`not a role: "${[word, ...more].join(' ').trim()}" (combat or off); nothing was changed\n${USAGE}`);
+    const holder = board.combat()?.by;
+    if (!session.agents.includes(agent) && !(word === 'off' && holder === agent)) throw new Error(`no agent ${agent} in session ${session.name} (${session.agents.join(', ')}); nothing was changed`);
+    if (word === 'off' && holder !== agent) throw new Error(`${agent} does not hold the combat role (${holder ?? 'nobody'} does); nothing was changed`);
+    await board.setCombat(word === 'off' ? null : agent);
+  }
+  const lines = roleLines(board);
+  return lines.length ? lines : ['combat role: nobody'];
+}
 
 /** "X1,Y1,X2,Y2;X1,Y1,X2,Y2" of --alarms. */
 export function parseAreas(text: string): Rect[] {
@@ -58,7 +79,7 @@ export function treeOf(s: Session): string {
   return sessionTree(s.root, ps.ok ? ps.out : undefined);
 }
 
-export async function leadCommand(sub: 'order' | 'orders' | 'unorder' | 'zone' | 'candidate', rest: string[]): Promise<void> {
+export async function leadCommand(sub: 'order' | 'orders' | 'unorder' | 'zone' | 'role' | 'candidate', rest: string[]): Promise<void> {
   // --without and --allow take every name after them, so they are taken out before the flags are read
   const without: string[] = [], allow: string[] = [], argv: string[] = [];
   let taking: string[] | undefined;
@@ -98,6 +119,8 @@ export async function leadCommand(sub: 'order' | 'orders' | 'unorder' | 'zone' |
     console.log(lines.length ? lines.join('\n') : 'no open orders');
   } else if (sub === 'zone') {
     (await zoneCommand(board, { name, agents: s.agents.map((x) => x.name) }, a.pos)).forEach((l) => console.log(l));
+  } else if (sub === 'role') {
+    (await roleCommand(board, { name, agents: s.agents.map((x) => x.name) }, a.pos)).forEach((l) => console.log(l));
   } else if (sub === 'unorder') {
     if (a.pos.length !== 1) throw new Error(USAGE);
     const r = await board.removePlan(LEAD, a.pos[0]);

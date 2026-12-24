@@ -353,6 +353,14 @@ export class Ears {
     } catch { return false; }
   }
 
+  /** A human's line that names this agent is waiting: what ends the attack of the combat role; every other line waits until it is over. Never throws. */
+  async named(): Promise<boolean> {
+    const me = new RegExp(`\\b${re(this.d.me)}\\b`, 'i');
+    try {
+      return (await this.d.heard(this.d.book.heardUntil)).some((l) => l.kind === 'chat' && oneLine(l.from) !== this.d.me && !this.isAgent(oneLine(l.from)) && me.test(oneLine(l.text)));
+    } catch { return false; }
+  }
+
   private isAgent(name: string): boolean { return !!this.d.isAgent?.(name); }
 
   /** One span per heard line: what was done with it. Never throws. */

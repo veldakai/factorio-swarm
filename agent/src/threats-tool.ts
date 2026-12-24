@@ -10,7 +10,7 @@ import { mediumSeen, tooStrong, tooStrongKinds, MEDIUM_PIERCING, PIERCING } from
 import { tankAtHand } from '../../rig/src/drive.ts';
 import { FETCH_TILES } from '../../rig/src/routines/drive-to.ts';
 import { keepKinds } from './losses-nests.ts';
-import { assess, direction, forgetNests, readThreats, seedNests, COMPASS, type NestBase, type Threats } from '../../rig/src/threats.ts';
+import { assess, direction, forgetNests, knownTo, readThreats, seedNests, COMPASS, type NestBase, type ThreatRead, type Threats } from '../../rig/src/threats.ts';
 import { MOST } from '../../rig/src/routines/tank-nest.ts';
 import type { Hands, Tool } from './tools.ts';
 import type { Upkeep, UpkeepReport } from './upkeep.ts';
@@ -42,7 +42,7 @@ export function turretSpot(b: NestBase): { x: number; y: number } {
   return { x: Math.round(b.nearestMachine.x + (dx / d) * step), y: Math.round(b.nearestMachine.y + (dy / d) * step) };
 }
 
-export function threatLines(t: Threats, radius: number): string[] {
+export function threatLines(t: Threats, radius: number, book = 'defence'): string[] {
   const lines: string[] = [];
   const reach = COMPASS.filter((d) => t.reach[d] !== undefined).map((d) => `${d} ${t.reach[d]}`);
   lines.push(reach.length ? `Pollution reaches from the base (tiles): ${reach.join(', ')}.` : 'No pollution on the map yet.');
@@ -65,7 +65,7 @@ export function threatLines(t: Threats, radius: number): string[] {
   }
   if (!threat.length) lines.push(t.bases.length ? 'No attack expected from these yet.' : `Nothing near: no nest charted within about ${radius} tiles.`);
   const small = t.bases.filter((b) => b.spawners <= SMALL.spawners && b.worms <= SMALL.worms && b.distance <= SMALL.distance).sort((a, b) => a.distance - b.distance)[0];
-  if (small) lines.push(`The small nest at ${at(small.center)} (${nestName(small)}) is near enough to clear: turret creep with 4 or more turrets, spare magazines, and a teammate or the human told in chat (playbook defence).`);
+  if (small) lines.push(`The small nest at ${at(small.center)} (${nestName(small)}) is near enough to clear: turret creep with 4 or more turrets, spare magazines, and a teammate or the human told in chat (playbook ${book}).`);
   lines.push('Places outside your view are as the map shows them.');
   return lines;
 }
@@ -111,7 +111,24 @@ export function dropNests(looks: unknown, gone: (n: { x: number; y: number }) =>
   l!.memory!.invalidate('threats', 'me'); // its lines still name them
 }
 
-export const lookThreats: Tool = {
+/** For the combat role: the map opened over the base and the cloud (around `from`), and what it shows, the team's nests among them. */
+export async function lookTargets(h: Pick<Hands, 'looks' | 'closeMap'>, from: { x: number; y: number }): Promise<(ThreatRead & { from: { x: number; y: number } }) | undefined> {
+  const looks = h.looks as unknown as Looks;
+  recallNests(looks);
+  for (const radius of RADII) {
+    try {
+      const shown = await looks.map({ left_top: { x: from.x - radius, y: from.y - radius }, right_bottom: { x: from.x + radius, y: from.y + radius } }, { refresh: true, keepOpen: true });
+      if (!shown.ok) { if (/fit/.test(shown.reason)) continue; return undefined; }
+      const told = ((await knownTo(looks.p.bridge)?.dangers().catch(() => [])) ?? []).filter((n) => !n.died);
+      return { ...await readThreats(looks.p.bridge, looks.p.name, shown.value.rect, told), from };
+    } finally {
+      await h.closeMap().catch(() => {});
+    }
+  }
+  return undefined;
+}
+
+export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => ({
   name: 'look_threats',
   description:
     'Open the map round you and check the biter threat: how far pollution reaches, the charted nests with their direction and distance, whether pollution is on them (attacks come), ' +
@@ -133,7 +150,7 @@ export const lookThreats: Tool = {
         const shown = await looks.map({ left_top: { x: from.x - radius, y: from.y - radius }, right_bottom: { x: from.x + radius, y: from.y + radius } }, { refresh: true, keepOpen: true });
         if (!shown.ok) { why = shown.reason; await h.closeMap(); if (/fit/.test(why)) continue; break; }
         const read = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
-        const lines = threatLines(assess(read, from), radius);
+        const lines = threatLines(assess(read, from), radius, book());
         const { left_top: a, right_bottom: z } = shown.value.rect;
         const beyond = (old?.value.nests ?? []).filter((n) => n.x < a.x || n.x >= z.x || n.y < a.y || n.y >= z.y);
         looks.memory.remember('threats', 'me', { lines, radius, nests: [...beyond, ...read.nests] }, now); // the nests survive a restart here
@@ -147,7 +164,8 @@ export const lookThreats: Tool = {
     }
     return { ok: false, reason: `could not look for threats: ${why}` };
   },
-};
+});
+export const lookThreats: Tool = lookThreatsTool();
 
 /** The burner machines Memory knows, belt-fed ones too: they make pollution like the others. */
 function knownBurners(memory: Memory, now: Clock): number {

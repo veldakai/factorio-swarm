@@ -46,7 +46,7 @@ const realStopDeps = (graceMs = 30_000): StopDeps => ({
 export async function playCommand(sub: string | undefined, rest: string[]): Promise<void> {
   if (sub === 'start') return startSession(parsePlayStart(rest));
   if (sub === 'map') { const m = await import('./play-map.ts'); return m.mapCommand(m.parseMapArgs(rest)); }
-  if (sub === 'order' || sub === 'orders' || sub === 'unorder' || sub === 'zone' || sub === 'candidate') return (await import('./lead-cmd.ts')).leadCommand(sub, rest);
+  if (sub === 'order' || sub === 'orders' || sub === 'unorder' || sub === 'zone' || sub === 'role' || sub === 'candidate') return (await import('./lead-cmd.ts')).leadCommand(sub, rest);
   const a = parseArgs(rest, RELOAD_BOOLS);
   const name = flag(a, 'name') ?? 'play';
   const stream = parseStreamFlag(rest);
@@ -666,8 +666,9 @@ async function statusCommand(name: string): Promise<void> {
   const since = Date.parse(s.startedAt);
   const grafana = await fetch(GRAFANA + '/api/health', { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
   const lines = statusLines(s, { plan: readPlan(), online, grafana, spent: sessionSpend(spendAgents(s), since, s.spendSeed), lastHour: lastHourSpend(spendAgents(s), since), goals: Object.fromEntries(s.agents.map((a) => [a.name, currentGoal(a.name, since)])), stages: Object.fromEntries(s.agents.map((a) => [a.name, currentStage(a.name, since)])), alive: (a) => !!a.pid && isRunning(a.pid, `agent run ${a.name}`) });
-  const [{ zoneLines }, { Board }] = await Promise.all([import('./lead-cmd.ts'), import('../../agent/src/board.ts')]);
-  lines.push(...zoneLines(Board.forServer(MAIN_ROOT, s.server.name)).map((z) => 'zone      ' + z));
+  const [{ zoneLines, roleLines }, { Board }] = await Promise.all([import('./lead-cmd.ts'), import('../../agent/src/board.ts')]);
+  const board = Board.forServer(MAIN_ROOT, s.server.name);
+  lines.push(...zoneLines(board).map((z) => 'zone      ' + z), ...roleLines(board).map((r) => 'role      ' + r));
   const secrets = secretValues(process.env);
   lines.forEach((l) => console.log(scrub(l, secrets)));
   if (s.closed?.length) s.closed.forEach((l) => console.log('closed    ' + l));

@@ -97,6 +97,17 @@ test('a new order ends a task that is no order task, asks a build to end at a sa
   assert.equal(await fought(), undefined);
 });
 
+test('urgentOnly: a plain order waits and is still new afterwards, an URGENT one ends the task', async () => {
+  let posted = ['p1: NOW a1: a bit of power', 'p2: NOW a1: POWER is out'];
+  const known = new KnownOrders(), attack = orderWatch({ posted: async () => posted, known, urgentOnly: true });
+  assert.equal(await attack(), undefined);
+  assert.match((await orderWatch({ posted: async () => posted.slice(0, 1), known: new KnownOrders() })())!, /^A new order/, 'without the option it ends the task');
+  assert.equal(known.has(posted[0]!), false);
+  posted = [...posted, 'p3: NOW a1: URGENT come home'];
+  assert.match((await attack())!, /URGENT come home/);
+  assert.equal(known.has(posted[0]!), false, 'the plain one is still to be taken');
+});
+
 test('an URGENT order ends a running fight with the reason, also when an enemy is close; POWER and other orders do not', async () => {
   for (const [word, cut] of [['URGENT', true], ['POWER', false], ['fuel', false]] as const) {
     const board = { orders: [] as string[] }, seen: { aborted?: boolean } = {};

@@ -10,7 +10,7 @@ import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
 import { parseRunArgs, type RunArgs } from './args.ts';
 import { Budget, costUsd, type BudgetHold } from './budget.ts';
-import { runTask, type Outcome, type RunTaskOptions } from './loop.ts';
+import { callTool, runTask, type Outcome, type RunTaskOptions } from './loop.ts';
 import type { Model } from './model.ts';
 import { claudeFor, type Claude } from './billing.ts';
 import { TwoModels } from './two-models.ts';
@@ -25,11 +25,14 @@ import { lookAtAttack, type AttackLookHands } from '../../rig/src/attack-look.ts
 import { lossTracker } from './losses.ts';
 import { lineMender, type LineMender } from './losses-line.ts';
 import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
-import { allTeamChests, CHEST_TICKS, ownChests, teamChests } from './chests.ts';
-import { namesChests } from './chest-hint.ts';
+import { allTeamChests, CHEST_TICKS, mergeChests, ownChests, teamChests } from './chests.ts';
+import { chestsHolding, namesChests } from './chest-hint.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { warmSeen } from '../../rig/src/seen.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
+import { assess } from '../../rig/src/threats.ts';
+import { CombatLoop } from './combat.ts';
+import { lookTargets } from './threats-tool.ts';
 import { readVehicle } from '../../rig/src/drive.ts';
 import { fileTracer, type Tracer } from './trace.ts';
 import { Telemetry, telemetryModel } from './telemetry.ts';
@@ -192,9 +195,14 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   if (a.shadowJev && !jevConfigured(d.shadowEnv ?? process.env)) throw new Error(`--shadow-jev needs a Jev key: set one of ${JEV_KEY_VARS.join(', ')}`); // before anything is touched
   if (d.agentDir) hideStoredSeeds(d.agentDir); // before the rulebook reads its file
   const book = d.agentDir && d.reflexProvider ? new Rulebook(path.join(d.agentDir, 'rulebook.json')) : undefined; // before anything is touched
-  const available = () => listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`));
+  // The combat role (combat.ts): its playbook is in the prompt of the holder only.
+  let fighter: CombatLoop | undefined;
+  // Playbook combat is in the catalogue of the combat role's holder only.
+  const available = () => listPlaybooks(dir, (m) => (d.warn ?? ((l) => console.error(l)))(`warning: ${m} (skipped in the catalogue)`)).filter((p) => p.name !== 'combat' || !!fighter?.held());
   const mode: OwnershipMode = a.ownership ?? DEFAULT_OWNERSHIP;
-  const systemNow = () => { const w = `You are ${a.agent}, one of the players on this team.\n\n${book ? withRules(base, book) : base}`; return d.board ? `${w}\n\n${boardPrompt(mode)}` : w; }; // rules learned from chat show in the next task's prompt
+  const combatBook = () => (fighter?.held() && !loaded.some((p) => p.name === 'combat') ? loadPlaybook('combat', dir) : undefined);
+  const baseNow = () => { const extra = combatBook(); return extra ? composeSystem(OPERATOR_PROMPT, [...loaded, extra], available()) : base; };
+  const systemNow = () => { const own = baseNow(), w = `You are ${a.agent}, one of the players on this team.\n\n${book ? withRules(own, book) : own}`; return d.board ? `${w}\n\n${boardPrompt(mode)}` : w; }; // rules learned from chat show in the next task's prompt
   // A charter may name a next one (a chain, followed in --stay only): the whole chain and its playbooks load now, so a bad name fails before anything is touched.
   const first = a.charter ? (a.planner ? loadIntent(a.charter, d.chartersDir) : loadCharter(a.charter, d.chartersDir)) : undefined;
   const chain: Charter[] = first && !a.planner ? charterChain(first as Charter, d.chartersDir) : first ? [first as Charter] : [];
@@ -464,7 +472,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are. It works on every machine this agent has looked at, whoever built it.
     const focus: { f?: () => Promise<Focus | undefined>; jobs?: () => Promise<Job[]> } = {};
     const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: () => focus.jobs?.() ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
-    const toolset = () => defaultTools({ rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting(), answered: () => ears.answered() } : {}) });
+    const toolset = () => defaultTools({ clearingBook: () => (fighter?.held() ? 'combat' : 'defence'), rateGoals: () => charter ? rateChecks(charter) : [], ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting(), answered: () => ears.answered(), assaultInterrupted: () => (fighter?.held() ? ears.named() : ears.waiting()) } : {}) });
     let toolNames: Set<string> | undefined;
     hasTool = (t) => (toolNames ??= new Set(toolset().specs().map((s) => s.name))).has(t);
     const doing = currentOrder(async () => (await d.board?.orders(a.agent)) ?? []);
@@ -474,6 +482,35 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const body = conn.memory && (powerHands(hands).bridge as object | undefined);
     if (body) useWalkNests(body, conn.memory!); // and every walk keeps clear of the nests (walk-nests.ts)
     const wired = d.board ? withBoard(withResearchHold(toolset(), d.board), d.board, a.agent, conn.tick, own) : undefined;
+    if (d.board && a.team && a.stay && conn.memory && conn.tick) {
+      const team_ = d.board, memory = conn.memory, tickNow = conn.tick;
+      let baseAt: { x: number; y: number } | undefined;
+      fighter = new CombatLoop({
+        agent: a.agent, role: () => team_.combat(), note: (patch) => team_.noteCombat(a.agent, patch), now: () => team_.time(),
+        alone: async () => !team_.combatAside(a.agent), // only a playing teammate on the same planet takes the duties
+        bag: async () => JSON.stringify((await hands.self()).inventory),
+        look: async () => {
+          const read = await coded(async () => lookTargets(hands, baseAt ?? (await hands.self()).position));
+          if (read) baseAt = assess(read, read.from).base;
+          return read;
+        },
+        tank: async (input, ordered) => {
+          const tool = (wired ? wired.tools : toolset()).get('tank_nest')!;
+          const span = tracer.startSpan('tool tank_nest', { attributes: { 'swarm.agent': a.agent, 'swarm.combat_dry_run': input.dry_run } });
+          try {
+            const call = await callTool(tool, hands, input, { limitMs: (tool.deadlineSeconds?.(input) ?? 60) * 1000, ...(d.signal ? { signals: [d.signal] } : {}), ...(ordered ? { ordered } : {}) });
+            span.setAttributes({ 'swarm.tool_ok': call.result.ok, 'swarm.tool_reason': String(call.result.reason ?? call.result.advice ?? '').slice(0, 300) });
+            return call.result;
+          } finally { span.end(); }
+        },
+        chests: async (items) => {
+          const tick = await tickNow(), shared = await allTeamChests(team_, a.agent, memory, tick).catch(() => []);
+          return chestsHolding(mergeChests(shared, ownChests(memory, true), tick, Infinity), items, (await hands.self()).position, tick);
+        },
+        say: (t) => hands.chat(t), event: (kind, fields) => team_.noted(a.agent, kind, fields),
+      });
+      await fighter.start(); // before any turn
+    }
     const one = async (goal: string, t: Tracer, hooks?: TaskHooks): Promise<Outcome> => {
       const first = resumeNote; resumeNote = undefined; // the first prompt after a resume says so, once
       keeper?.setDoing({ goal: goal.split('\n')[0], finished: false });
@@ -485,7 +522,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let title: string | undefined;
     let jamLine: (() => Promise<string | undefined>) | undefined; // beltOffer, made with a charter's duties below
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
-      agent: a.agent, goal, system: systemNow(), playbooks: loaded.map(playbookId).sort(), model,
+      agent: a.agent, goal, system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), model,
       tools: askedBeforeFinish(namesChests(((t) => (where.aboard ? t : armoured?.tools(t) ?? t))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
       ...(hooks ? { afterTool: hooks.afterTool } : {}), ...(hooks?.ordered ? { ordered: hooks.ordered } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
@@ -494,7 +531,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         const call = await attack?.line(), fresh = await newOrders(), order = hooks?.ordered ? undefined : fresh, board = await wired?.beforeStep(), heard = await ears?.poll();
         if (call) await mender?.drop(); // an attack goes first (as does an urgent order, which the board knows): the next nearest mends the line
         const mended = await mendLine(signal);
-        return [where.news(), call, mended, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || fresh || heard || !where.home ? undefined : await research?.job(), call || !where.home ? undefined : await jamLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        return [where.news(), call, mended, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await research?.job(), call || !where.home || await fighter?.drops() ? undefined : await jamLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
@@ -541,16 +578,19 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
           ...(team_ ? { claim: async (x) => (await team_.claimFuel(a.agent, [repairKey(x)], CLAIM_MS)).length > 0 } : {}) }) },
       ];
       const nests = team_ && new TeamNests(team_.dir, team_.surface), stock = stocks, arming = armed;
-      if (where.home) turns.push({ name: 'belts', run: beltDuty({ agent: a.agent, failed: duty.failed('belts'), hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]), tick, ...(team_ ? { board: team_ } : {}) }) });
-      if (where.home && team_ && nests && stock && arming) turns.push({ name: 'turret ammunition', run: turretAmmoDuty({
+      /** A duty the holder of the combat role leaves to the others. */
+      const others = <A extends unknown[], R>(run: (...x: A) => Promise<R>) => async (...x: A): Promise<R | undefined> => ((await fighter?.drops()) ? undefined : run(...x));
+      if (where.home) turns.push({ name: 'belts', run: others(beltDuty({ agent: a.agent, failed: duty.failed('belts'), hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]), tick, ...(team_ ? { board: team_ } : {}) })) });
+      if (where.home && team_ && nests && stock && arming) turns.push({ name: 'turret ammunition', run: others(turretAmmoDuty({
         agent: a.agent, failed: duty.failed('turret ammunition'), hands: ammoHandsOf(powerHands(hands) as unknown as Player), memory, tick, stocks: stock, fetch: arming.fetch, board: team_, nests: () => nests.list(), kept: () => keptChests(team_.dir),
         medium: async () => mediumSeen(powerHands(hands).bridge, team_.surface) || Object.keys(nests.kinds(await tick())).some(isMedium),
         ingredients: () => loadGameData().recipes[PIERCING]?.ingredients ?? [], interrupt: newsWaits, stop: hands as StopHands, flight: () => duty.hold(), look: (place) => lookAtAttack(hands as unknown as AttackLookHands, place), crossing: () => trips.crossing(), delivers: (n) => trips.delivers(n),
         waits: (why) => tracer.startSpan('turret_ammo_wait', { attributes: { 'swarm.agent': a.agent, 'swarm.ammo_reason': why } }).end(),
         log: (r, detail) => tracer.startSpan('turret_ammo', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries({ ...r, ...detail }).map(([k, v]) => [`swarm.ammo_${k}`, v])) } }).end(),
-      }) });
+      })) });
       return dutyChain({ book: duty, trip: (kind, work, signal) => trips.run(kind, work, signal), first: { name: 'armour', run: (signal) => armoured!.step(signal), pressing: () => armoured!.going?.() ?? false }, fuel, ...(armed ? { arms: { name: 'arms', run: (signal) => armed!.duty(signal) } } : {}), turns, stop: hands as StopHands,
         ordered: async () => !!(await d.board?.orders(a.agent))?.length,
+        noFuel: async () => !!(await fighter?.drops()),
         ...(combat ? { seated: async () => (await readVehicle(powerHands(hands).bridge, powerHands(hands).name)) !== null } : {}) });
       };
       let unjammed = duties();
@@ -594,6 +634,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(d.signal ? { signal: d.signal } : {}),
         ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(sweep ? { gaps: async () => (where.home ? sweep.job() : undefined) } : {}),
         away: () => where.away(),
+        ...(fighter ? { combat: fighter } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
         ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent(), served: () => ears.ownerServed } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });

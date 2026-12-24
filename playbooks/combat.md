@@ -1,0 +1,51 @@
+---
+name: combat
+version: 1
+description: Load when you hold the combat role or are to clear a biter nest (tank_nest, clear_nest).
+applies: starter-base-60, builder
+---
+# Combat
+
+The holder of the combat role attacks the nests in and beside the pollution cloud. Code picks the nest and starts
+`tank_nest`; you get the kit together and solve what it cannot. Alone on the map you still do your other work.
+
+For you this playbook replaces the section "Clearing a small nest" of playbook defence.
+
+## The kit for `tank_nest`
+| What | Amount | How |
+| --- | --- | --- |
+| tank | 1 | in your bag or within 50 tiles |
+| cannon-shell | 50 | 2 steel-plate, 2 plastic-bar, 1 explosives each |
+| piercing-rounds-magazine | 800 | from a machine or a chest; craft only the rest |
+| gun-turret | 20 | 10 iron-gear-wheel, 10 iron-plate, 10 copper-plate |
+| repair-pack | 30 | 2 electronic-circuit, 2 iron-gear-wheel |
+| solid-fuel | 20 | or 60 coal, or 3 rocket-fuel |
+| heavy-armor or better | worn | `gear_up` |
+
+Up to 6 spawners and worms together 20 shells, 500 magazines and 15 packs are enough.
+
+## How
+- Take from chests first, then machine outputs, then craft. What you cannot have: one `board_request` with amounts.
+- `tank_nest` with `dry_run` says what stands there and what is lacking. When it ends early the same call goes on.
+- If it names a nest that has to go first, that one first. It takes up to 8 spawners and worms together.
+- A death, or two tries that destroy nothing: that nest rests and the next one is taken.
+- A chat line stops the run only once nothing is in reach. An attack on the base does not end it.
+
+## Small nests on foot (`clear_nest`)
+Only while the biters are small: after a big biter, a medium or a big spitter was seen it refuses every nest. Hold the
+base then with loaded turret blocks, piercing rounds, flamethrower turrets and damage research.
+
+| Nest, counted whole | Bring (all with a submachine gun but the first) |
+| --- | --- |
+| up to 2 spawners and 3 small worms | 4 turrets, 80 magazines (6 and 120 are better) |
+| up to 5 spawners and 5 small worms, 8 together | 8 to 12 turrets, 300 to 400 magazines |
+| up to 4 spawners and 6 small worms, 10 together | 20 turrets, 1100 magazines |
+| up to 5 spawners, 4 small and 2 medium worms, 11 together | 20 turrets, 900 magazines (400 piercing), heavy armour |
+
+## What not to do
+- Once medium biters or spitters were seen, no trip starts without 400 piercing rounds: plain ones hardly hurt big biters.
+- Bigger nests and any big worm: not at all. Whole means all nests within 40 tiles and linked by gaps up to 40.
+- Do not go in by hand. Small worms reach 25 tiles, turrets 18: build nothing inside worm range.
+- Never run back over open ground without turrets near: biters are faster than you.
+- More than 45 biters at the nest: 14 turrets and 500 magazines, a turret group stands first.
+- Do not go with more than 1 spawner without armour. Tell the others in chat before you go on foot.

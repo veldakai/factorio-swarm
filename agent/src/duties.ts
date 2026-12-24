@@ -121,6 +121,8 @@ export type ChainOptions = {
   ordered: () => Promise<boolean>;
   /** The body is in a vehicle, which a walk would leave behind: only power and boilers are worth that. */
   seated?: () => Promise<boolean>;
+  /** Power, boilers and fuel are left to others (the combat role). */
+  noFuel?: () => Promise<boolean>;
   stop?: StopHands;
   /** Runs a turn as a recorded trip (trips.ts). A new order that ended it ends the step too. */
   trip?: Trips['run'];
@@ -207,12 +209,13 @@ export function dutyChain(o: ChainOptions): Upkeep {
     };
     try {
       const seated = await o.seated?.().catch((e: unknown) => { book.failed('vehicle')(e); return false; });
-      if (vital) await turn({ name: 'power', run: (x) => vital({ ...s, ...(x ? { signal: x } : {}) }) }, 0, true);
+      const noFuel = !!await o.noFuel?.().catch(() => false);
+      if (vital && !noFuel) await turn({ name: 'power', run: (x) => vital({ ...s, ...(x ? { signal: x } : {}) }) }, 0, true);
       if (seated) return merged(said);
       const busy = worked;
       const pressing = o.first?.pressing?.() ?? false;
       if (o.first && (due || pressing) && !busy) await turn(o.first, 0, false, pressing);
-      if (!busy) await turn({ name: 'fuel', run: (x) => o.fuel.step({ ...s, ...(x ? { signal: x } : {}), ...(vital ? { vital: false } : {}) }) });
+      if (!busy && !noFuel) await turn({ name: 'fuel', run: (x) => o.fuel.step({ ...s, ...(x ? { signal: x } : {}), ...(vital ? { vital: false } : {}) }) });
       if (due && !worked && !halted && !signal?.aborted) {
         book.pass();
         if (o.arms) await turn(o.arms);

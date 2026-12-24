@@ -84,6 +84,19 @@ test('a rejected first request stops with one line naming the problem, no trace 
   }
 });
 
+test('without the combat role the prompt does not name playbook combat', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    const model = new ScriptedModel([say('all done')]);
+    await executeRun(args, deps(dir, model).d);
+    const seen = JSON.stringify(model.requests[0]!.system);
+    assert.match(seen, /- defence:/);
+    assert.doesNotMatch(seen, /- combat:|playbook combat/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a normal run returns the outcome lines, writes the trace and keeps the spend for the next run', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
   try {

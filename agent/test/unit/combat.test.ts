@@ -1,0 +1,217 @@
+// The combat role: how targets are ranked, the loop (kit, attack, rests), and its bound on model calls.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CombatLoop, lackingItems, rankTargets, resting, CALLS_AN_HOUR, CHECK_MS, SHORT_LOOK_MS, DEATH_REST_MS, FAIL_REST_MS, type CombatDeps, type CombatJob, type Scouted } from '../../src/combat.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { loadPlaybook } from '../../src/playbooks.ts';
+import { STAY_NEAR_BASE, stayNearBase } from '../../src/team.ts';
+import { threatLines } from '../../src/threats-tool.ts';
+import { assess } from '../../../rig/src/threats.ts';
+import { Board, type CombatRole } from '../../src/board.ts';
+
+const spawner = (x: number, y = 0) => ({ x, y, worm: false });
+const cloud = (...xs: number[]) => xs.map((x) => ({ cx: Math.floor(x / 32), cy: 0, p: 5 }));
+const read = (nests: Scouted['nests'], polluted: Scouted['polluted']): Scouted => ({ nests, own: [{ x: 0, y: 0, n: 3 }], polluted, turrets: [], from: { x: 0, y: 0 } });
+
+test('ranking: on the cloud by distance, then near it, none far from it; the place is a real nest, not the centre', () => {
+  const wide = [spawner(300), spawner(330), spawner(360)];
+  const t = rankTargets(read([spawner(600), spawner(-200), spawner(-1000), ...wide], cloud(300, 600)));
+  assert.deepEqual(t.map((x) => [x.at.x, x.pollution]), [[300, 'on'], [600, 'on']]);
+  assert.equal(t[0]!.spawners, 3);
+  const n = rankTargets(read([spawner(-200), spawner(600)], cloud(600, -130)));
+  assert.deepEqual(n.map((x) => [x.at.x, x.pollution]), [[600, 'on'], [-200, 'near']]);
+});
+
+test('a nest too big for tank_nest says so', () => {
+  const t = rankTargets(read(Array.from({ length: 9 }, (_, i) => spawner(100 + i * 5)), cloud(100)));
+  assert.match(t[0]!.big!, /^too big/);
+});
+
+test('a rest covers its place until it is over; the lacking lines become items', () => {
+  const t = rankTargets(read([spawner(100)], cloud(100)))[0]!;
+  assert.equal(resting(t, [{ x: 110, y: 0, until: 5, why: '' }], 4), true);
+  assert.equal(resting(t, [{ x: 110, y: 0, until: 5, why: '' }], 5), false);
+  assert.deepEqual(lackingItems(['30 more cannon-shell (you have 20, need 50)', 'fuel for the tank: 60 coal, 20 solid-fuel or 3 rocket-fuel in all', 'heavy-armor or better worn (you wear none)', 'a tank within 50 tiles or in your bag']),
+    { 'cannon-shell': 30, 'solid-fuel': 20, 'heavy-armor': 1, tank: 1 });
+});
+
+type Answer = Record<string, unknown>;
+function world(o: { nests?: Scouted['nests']; dry?: () => Answer; go?: () => Answer; alone?: boolean } = {}) {
+  const role: CombatRole = { by: 'a1', phase: 'scout', since: 0, rests: [] };
+  const log = { said: [] as string[], events: [] as Answer[], tank: [] as { x: number; dry_run: boolean }[], looks: 0, rests: [] as { ms: number; why: string }[] };
+  const clock = { ms: 0 };
+  const deps: CombatDeps = {
+    agent: 'a1', role: () => role, now: () => clock.ms,
+    note: async (p) => { if (p.phase) role.phase = p.phase; if (p.target === null) delete role.target; else if (p.target) role.target = p.target; if (p.left === null) delete role.left; else if (p.left) role.left = p.left; if (p.rest) { log.rests.push({ ms: p.rest.ms, why: p.rest.why }); role.rests.push({ x: p.rest.x, y: p.rest.y, until: clock.ms + p.rest.ms, why: p.rest.why }); } },
+    alone: async () => !!o.alone,
+    look: async () => { log.looks++; const nests = o.nests ?? [spawner(100)]; return read(nests, cloud(...nests.map((n) => n.x))); },
+    tank: async (i) => { log.tank.push({ x: i.x, dry_run: i.dry_run }); return i.dry_run ? o.dry?.() ?? { ok: true, lacking: [], advice: 'go: about 300 seconds' } : o.go?.() ?? { ok: true, cleared: true, killed: '1 spawners, 0 worms', shells_used: 4 }; },
+    chests: async () => 'iron-chest at 1, 2: 40 cannon-shell (seen 2 minutes ago)',
+    say: async (t) => { log.said.push(t); }, event: async (_, f) => { log.events.push(f); },
+  };
+  return { loop: new CombatLoop(deps), deps, role, log, clock };
+}
+
+test('a whole kit: the attack starts with no model call, and is told and recorded', async () => {
+  const w = world();
+  assert.equal(await w.loop.step(), 'acted');
+  assert.deepEqual(w.log.tank.map((t) => t.dry_run), [true, false]);
+  assert.deepEqual(w.log.said, ['Cleared the nest at 100, 0: 1 spawners, 0 worms destroyed, 4 shells.']);
+  assert.equal(w.log.events[0]!.cleared, true);
+  assert.equal(await w.loop.step(), 'idle'); // not again at once
+});
+
+test('a word that ends the attack is not the nest\'s fault, and the next step waits a minute', async () => {
+  const w = world({ go: () => ({ ok: false, cleared: false, reason: 'somebody waits for you: a new order or a chat line' }) });
+  for (let i = 0; i < 3; i++) { assert.equal(await w.loop.step(), 'acted'); assert.equal(await w.loop.step(), 'idle'); w.clock.ms += 60_000; }
+  assert.deepEqual(w.log.rests, []);
+});
+
+test('a missing kit gives one turn that names the role, the items and the chests', async () => {
+  const w = world({ dry: () => ({ ok: true, lacking: ['30 more cannon-shell (you have 20, need 50)'], advice: 'get what is lacking first' }) });
+  const job = await w.loop.step() as CombatJob;
+  assert.match(job.text, /^Combat role, yours alone/);
+  assert.match(job.text, /30 more cannon-shell/);
+  assert.match(job.text, /iron-chest at 1, 2/);
+  assert.equal(w.log.tank.length, 1);
+});
+
+test('only the holder acts, and it drops its duties unless it is alone', async () => {
+  const w = world();
+  assert.equal(await w.loop.drops(), true);
+  w.role.by = 'a2';
+  assert.equal(await w.loop.step(), 'idle');
+  assert.equal(await w.loop.drops(), false);
+  assert.equal(await world({ alone: true }).loop.drops(), false);
+});
+
+test('a death rests the target; two failures without a kill rest it longer, and the next one is taken', async () => {
+  const dead = world({ go: () => ({ ok: false, cleared: false, interrupted: 'died' }) });
+  await dead.loop.step();
+  assert.equal(dead.log.rests[0]!.ms, DEATH_REST_MS);
+  const w = world({ nests: [spawner(100), spawner(300)], go: () => ({ ok: false, cleared: false, reason: 'the tank did not get there', next: 'another nest' }) });
+  for (let i = 0; i < 3; i++) { await w.loop.step(); w.clock.ms += 60_000; }
+  assert.deepEqual(w.log.rests.map((r) => r.ms), [FAIL_REST_MS]);
+  assert.deepEqual(w.log.tank.filter((t) => !t.dry_run).map((t) => t.x), [100, 100, 300]);
+});
+
+test('an attack ended by an order is no failure', async () => {
+  const w = world({ go: () => ({ ok: false, cleared: false, interrupted: 'takeover' }) });
+  for (let i = 0; i < 4; i++) { await w.loop.step(); w.clock.ms += 60_000; }
+  assert.equal(w.log.rests.length, 0);
+});
+
+test('nothing fits: said once, and the kit is stocked for the largest; a whole kit starts no attack', async () => {
+  const big = Array.from({ length: 10 }, (_, i) => spawner(100 + i * 5));
+  const w = world({ nests: big, dry: () => ({ ok: true, lacking: [], advice: 'do not: too big' }) });
+  for (let i = 0; i < 3; i++) { assert.equal(await w.loop.step(), 'idle'); w.clock.ms += 60_000; }
+  assert.equal(w.log.said.length, 1);
+  assert.ok(w.log.tank.every((t) => t.dry_run));
+});
+
+/** A game hour of steps every 5 s, each turn taking `steps` model calls. */
+async function hour(w: ReturnType<typeof world>, steps: number): Promise<number> {
+  let calls = 0;
+  for (; w.clock.ms < 60 * 60_000; w.clock.ms += 5000) {
+    const r = await w.loop.step();
+    if (typeof r === 'object') { calls += steps; r.done(steps); }
+  }
+  return calls;
+}
+
+test('an hour with no target that fits and a kit that never gets complete: at most 30 model calls', async (t) => {
+  const big = Array.from({ length: 10 }, (_, i) => spawner(100 + i * 5));
+  const lacking = () => ({ ok: true, lacking: ['50 more cannon-shell (you have 0, need 50)'], advice: 'do not: too big' });
+  for (const steps of [3, 10, 40]) {
+    const calls = await hour(world({ nests: big, dry: lacking }), steps);
+    t.diagnostic(`${steps} calls a turn: ${calls} in the hour`);
+    assert.ok(calls <= Math.max(steps, CALLS_AN_HOUR), `${calls}`);
+  }
+  // a gap that goes back and forth is no progress
+  let n = 0;
+  const swaying = () => ({ ok: true, lacking: [`${n++ % 2 ? 50 : 49} more cannon-shell (x)`] });
+  const calls = await hour(world({ nests: big, dry: swaying }), 10);
+  assert.ok(calls <= CALLS_AN_HOUR + 10, `${calls}`);
+});
+
+test('a gap that gets smaller is gone on with after a minute', async () => {
+  let need = 50;
+  const w = world({ dry: () => ({ ok: true, lacking: [`${need} more cannon-shell (x)`] }) });
+  w.deps.bag = async () => String(need); // shells fetched show in the bag
+  (await w.loop.step() as CombatJob).done(10);
+  need = 30; w.clock.ms += 60_000;
+  assert.equal(typeof await w.loop.step(), 'object');
+});
+
+const POS = { x: 100, y: 0 };
+
+test('an interrupted attack that left turrets out there goes back to the same target, also after a new loop', async () => {
+  let goes = 0;
+  const w = world({ nests: [spawner(100), spawner(400)], dry: () => ({ ok: true, lacking: [], advice: 'go: about 300 seconds', ...(goes === 1 ? { left_standing: [{ x: 80, y: 0 }] } : {}) }),
+    go: () => (++goes === 1 ? { ok: false, cleared: false, interrupted: 'order', reason: 'somebody waits for you', left_standing: [{ x: 80, y: 0 }] } : { ok: true, cleared: true, killed: '1 spawners, 0 worms' }) });
+  assert.equal(await w.loop.step(), 'acted');
+  assert.deepEqual(w.role.left, POS);
+  w.clock.ms += 2 * 60_000;
+  const again = new CombatLoop(w.deps); // a restart: only the board is left
+  assert.equal(await again.step(), 'acted');
+  assert.deepEqual(w.log.tank.filter((t) => !t.dry_run).map((t) => t.x), [100, 100]);
+  assert.equal(w.log.looks, 1, 'the kept place needs no new look');
+  assert.equal(w.role.left, undefined);
+});
+
+test('turrets picked up meanwhile: the note goes', async () => {
+  const w = world();
+  w.role.left = POS;
+  await w.loop.step();
+  assert.equal(w.role.left, undefined);
+});
+
+test('a phase of a crashed attack is cleared when the run begins, its target kept for the turrets', async () => {
+  const w = world();
+  w.role.phase = 'attack';
+  w.role.target = POS;
+  await w.loop.start();
+  assert.deepEqual([w.role.phase, w.role.target, w.role.left], ['scout', undefined, POS]);
+});
+
+test('a short kit: the dry run comes every 4 minutes, at once when the bag changed', async () => {
+  let bag = 'a';
+  const w = world({ dry: () => ({ ok: true, lacking: ['30 more cannon-shell (you have 0, need 30)'], advice: 'get what is lacking first' }) });
+  w.deps.bag = async () => bag;
+  const step = async (ms: number) => { w.clock.ms = ms; await w.loop.step(); return w.log.tank.length; };
+  assert.equal(await step(0), 1);
+  assert.equal(await step(60_000), 1);
+  assert.equal(await step(SHORT_LOOK_MS - 1), 1);
+  assert.equal(await step(SHORT_LOOK_MS + CHECK_MS), 2);
+  bag = 'b';
+  assert.equal(await step(SHORT_LOOK_MS + 2 * CHECK_MS), 3);
+});
+
+test('a teammate that is away does not take the duties: the holder drops none; one at home does', async (c) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'combat-alone-'));
+  c.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [surface, drops] of [['vulcanus', false], ['nauvis', true]] as const) {
+    const board = new Board(path.join(dir, surface));
+    await board.heartbeat('kit');
+    await board.heartbeat('mira');
+    board.surface = surface;
+    await board.moved('mira');
+    board.surface = 'nauvis';
+    await board.setCombat('kit');
+    const w = world();
+    const loop = new CombatLoop({ ...w.deps, agent: 'kit', role: () => board.combat(), alone: async () => !board.combatAside('kit') });
+    assert.equal(await loop.drops(), drops, surface);
+  }
+});
+
+test('with no holder the prompt texts are those of main', async () => {
+  assert.equal(loadPlaybook('defence').hash, 'ebf76ccb');
+  assert.match(STAY_NEAR_BASE, /\(playbook defence\)/);
+  assert.equal(stayNearBase(false), STAY_NEAR_BASE);
+  assert.match(stayNearBase(true), /\(playbook combat\)/);
+  const t = assess(read([spawner(100)], cloud(100)), { x: 0, y: 0 });
+  assert.match(threatLines(t, 320).join('\n'), /\(playbook defence\)/);
+  assert.match(threatLines(t, 320, 'combat').join('\n'), /\(playbook combat\)/);
+});

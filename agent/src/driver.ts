@@ -11,6 +11,7 @@ import type { ScienceJob } from './science.ts';
 import { frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import { entityNames, evaluate, rateFrames, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import { ghostsLine } from './ghosts-tool.ts';
+import type { CombatLoop } from './combat.ts';
 import type { AttackWatch } from './fight-tool.ts';
 import type { FinishClaim, StopCause } from './loop.ts';
 import type { Attrs, Tracer } from './trace.ts';
@@ -97,6 +98,8 @@ export type DriverOptions = {
   science?: () => Promise<ScienceJob | undefined>;
   /** The job of filling the research queue (agent/src/research-duty.ts), when it is this agent's turn. Stay mode only. */
   research?: () => Promise<string | undefined>;
+  /** The standing combat role (agent/src/combat.ts). Stay mode only. */
+  combat?: Pick<CombatLoop, 'drops' | 'step'> & Partial<Pick<CombatLoop, 'held'>>;
   /** New attack alerts (agent/src/fight-tool.ts): one line in the next prompt, and it ends a wait. */
   attack?: AttackWatch;
   /** What a human put first for this agent on the board (Board.orders), as text. */
@@ -486,6 +489,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   /** One wait (wait.ts): up to 30 s, ended by a chat line, a change of the board or the goals, a blocked goal that is due, or what the caller names. An evaluation run waits for its partner's work on the board alone. */
   const rest = (reason: string, w: Partial<WaitOptions> = {}): Promise<Waited> => waiter.waitFor({ reason, maxMs: MAX_WAIT_MS, wakeOn: o.stay ? ['chat', 'board', 'world'] : ['board'], ...w, due: async () => !!o.lineCalled?.() || !!await o.attack?.wake() || !!await w.due?.() || await newOrder() || await orderDue() || (await dueBlocks()).length > 0 });
   const identity = async (): Promise<string> => (o.team ? `${await o.team.identityLine()}\n` : '');
+  /** The combat role with a teammate playing: no timed turn, no science, nothing of the base's work is asked. Chat is answered. */
+  const dropped = async (): Promise<boolean> => !!o.stay && !!await o.combat?.drops();
+  const answerOnly = async (chat: unknown): Promise<string> => `${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : 'Look at what is in this prompt and at the board, and answer what calls for you.'} You hold the combat role: the work of the base is the others'. Then call finish_task with status done and a short reason.`;
   /**
    * Stay mode, no goal can be worked (all hold, the rest is blocked, or a teammate's word is awaited: awaiting says whose): one slice of play, then the
    * caller looks at the goals again. A chat line is answered at once; a free-play turn comes at most every helpEveryMs (default FREE_PLAY_EVERY_MS), at the
@@ -497,10 +503,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (fp.lastAt === undefined) fp.begin(); // the first turn is due one cadence after the work ran out
     await sayBlocked();
     const chat = await chatWaiting?.().catch(() => false);
+    const out = await dropped();
     const sig = JSON.stringify([o.team ? await o.team.changeSig(false).catch(() => '') : '', turns.low]);
     if (chat || (playSig !== undefined && sig !== playSig)) { fp.reset(); news = true; }
     playSig = sig;
-    if (chat && waits.length) {
+    if (chat && waits.length && !out) {
       const r = await modelTurn('stuck_chat', [`${await identity()}You are stuck on part of the charter. A player said something in chat (it is in this prompt): answer it, and do what it asks if you can. Then call finish_task with status done and a short reason.`, ...await openDuties()].join('\n'));
       if (r.steps > 1) for (const x of waits) x.tries = ASKED; // it did something besides answering (a step beyond finish_task): the blocked goals get a fresh start
       return;
@@ -508,17 +515,21 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const attacked = !!await o.attack?.pending(); // the line itself is in openDuties
     const ordered = await newOrder();
     if (ordered) { fp.reset(); news = true; }
-    if (chat || attacked || ordered || fp.ready(o.stay?.helpEveryMs)) {
+    if (out && (chat || attacked || ordered)) {
+      await modelTurn('stand_by', await answerOnly(chat));
+      return;
+    }
+    if (!out && (chat || attacked || ordered || fp.ready(o.stay?.helpEveryMs))) {
       const free = { state: waits.length ? 'blocked' : 'after_done', changed: news, streak: fp.streak };
       fp.begin(); news = false;
-      const text = afterDonePrompt({ goalsDone: b.countDone(b.report()), goalsTotal: b.nodes.length, blocked: waits.flatMap((x) => [...x.goals].map(([id, f]) => `- ${titleOf(id)}: ${f.at(-1)}`)), standing: [...await known(), ...await openDuties()], ...(turns.low ? { low: turns.low } : {}), research: researchLine(memory), board: o.team ? await o.team.boardLine().catch(() => 'the board could not be read.') : 'you play alone; what humans said in chat is in this prompt.' });
+      const text = afterDonePrompt({ goalsDone: b.countDone(b.report()), goalsTotal: b.nodes.length, blocked: waits.flatMap((x) => [...x.goals].map(([id, f]) => `- ${titleOf(id)}: ${f.at(-1)}`)), standing: [...await known(), ...await openDuties()], ...(turns.low ? { low: turns.low } : {}), research: researchLine(memory), combat: !!o.combat?.held?.(), board: o.team ? await o.team.boardLine().catch(() => 'the board could not be read.') : 'you play alone; what humans said in chat is in this prompt.' });
       const r = await modelTurn('stand_by', `${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it first, and do what it asks if you can.\n' : ''}${text}`, { free });
       if (ranItsCourse(r)) fp.record(r.messages); // a turn that was cut off is no turn without effect
       return;
     }
     const spent = fp.exhausted() ? `; free-play turns exhausted (${fp.streak} in a row changed nothing); one slow turn every ${FREE_PLAY_SLOW_MS / 60_000} min` : '';
     await rest(`${waits.length ? `waiting, nothing else to do:${waitNote().slice(1)}` : awaiting ?? 'all goals done'}${spent}`, {
-      due: () => fp.ready(o.stay?.helpEveryMs), ...(awaiting ? { wakeOn: ['chat'] } : {}), ...(waits.length ? { blocked: waits.flatMap((x) => [...x.goals.keys()]) } : {}) });
+      due: () => !out && fp.ready(o.stay?.helpEveryMs), ...(awaiting ? { wakeOn: ['chat'] } : {}), ...(waits.length ? { blocked: waits.flatMap((x) => [...x.goals.keys()]) } : {}) });
   };
   /** Stay mode, every goal holds: the agent plays on. Returns when a final goal stops holding (the run takes it up) or the run is killed. */
   const standBy = async (): Promise<void> => {
@@ -782,8 +793,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const wakeDue = (): boolean => !!o.stay && Date.now() - turns.lastAt >= (o.stay.helpEveryMs ?? STAND_BY_MS);
   const wakeTurn = async (where: string): Promise<boolean> => {
     const chat = o.stay && await chatWaiting?.().catch(() => false);
-    if (killed || (!chat && !wakeDue())) return false;
-    await modelTurn('wake', [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : 'Look at the base and the board.'} You have no part of your own to take now: if nothing is asked, fuel the machines that run dry, whoever placed them, and do one useful thing for your partner. Then call finish_task with status done and a short reason.`, ...await openDuties()].join('\n'),
+    const out = await dropped();
+    if (killed || (!chat && (out || !wakeDue()))) return false;
+    await modelTurn('wake', out ? await answerOnly(chat) : [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : 'Look at the base and the board.'} You have no part of your own to take now: if nothing is asked, fuel the machines that run dry, whoever placed them, and do one useful thing for your partner. Then call finish_task with status done and a short reason.`, ...await openDuties()].join('\n'),
       { attributes: { 'swarm.team_wake_where': where, 'swarm.team_wake_reason': chat ? 'chat' : 'timer' } });
     if (!killed) await check();
     return true;
@@ -867,9 +879,41 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return !!research;
   };
 
+  /** Only a new URGENT order ends the role's attack; a plain one waits until it is over and is then done first. */
+  const attackOrders = async () => {
+    const posted = o.posted ?? o.orders;
+    if (!posted) return undefined;
+    const known = new KnownOrders();
+    try { for (const x of await posted()) known.add(x); } catch { /* unreadable now: what stands already is weighed as new */ }
+    const watch = orderWatch({ posted, ...(o.orders ? { open: o.orders } : {}), known, urgentOnly: true });
+    return () => watch();
+  };
+
+  /** Taking the combat role with a teammate playing: the team units held are given back, once. */
+  let roleTaken = false;
+  const takeRole = async (): Promise<void> => {
+    const on = !!o.combat && !!o.stay && !off() && await o.combat.drops();
+    roleTaken = on && (roleTaken || !o.team || await o.team.leaveUnits().then(() => true, () => false));
+  };
+
+  /** The combat role's step: after the orders, before everything else. */
+  const combatTurn = async (): Promise<boolean> => {
+    if (!o.combat || !o.stay || killed || off()) return false;
+    const job = await o.combat.step(attackOrders).catch((e: unknown) => { o.tracer.startSpan('combat_failed', { parent: span, attributes: { 'swarm.combat_reason': (e instanceof Error ? e.message : String(e)).slice(0, 300) } }).end(); return 'idle' as const; });
+    if (job === 'idle') return false;
+    if (job !== 'acted') {
+      const call = await o.attack?.line();
+      job.done((await modelTurn('help', [job.text, ...(call ? [call] : [])].join('\n'), { attributes: { 'swarm.team_combat': true } })).steps);
+    }
+    if (!killed) await check();
+    return true;
+  };
+
   /** Orders first, then what cannot wait (a broken line, lost buildings, low turrets), then what teammates ask for, then an order on which work goes forward: these get their turn between two tasks of a long order, and nothing else does. */
   const orderOrMend = async (): Promise<boolean> => {
-    if (await orderTurn() || await mendTurn()) return true;
+    await takeRole();
+    if (await orderTurn() || await combatTurn()) return true;
+    if (!await o.combat?.drops() && await mendTurn()) return true;
     if (!await orderDue()) return false;
     const job = o.team && !off() ? await o.team.turretsFirst(b.standings()).catch(() => undefined) : undefined;
     if (job) { await assist('help', job, { 'swarm.team_turrets': true }); return true; }
@@ -910,7 +954,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
 
   /** One agent at a time works on what holds science back (science.ts); asked only in a quiet moment. */
   const scienceTurn = async (): Promise<boolean> => {
-    const job = o.stay && !killed ? await o.science?.().catch(() => undefined) : undefined;
+    const job = o.stay && !killed && !await dropped() ? await o.science?.().catch(() => undefined) : undefined;
     if (!job) return false;
     try { await assist('help', { kind: 'model', job: 'generic', text: job.text }, { 'swarm.team_science': true }); } finally { await job.done().catch(() => {}); }
     return true;
@@ -930,7 +974,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const standInTeam = async (reason: string, why: string, early = 0): Promise<CharterResult | undefined> => {
     await sayBlocked();
     if (waiter.stood >= MAX_TEAM_WAIT_MS && !o.stay) return end('stuck', `team: nothing to take for ${Math.round(MAX_TEAM_WAIT_MS / 60000)} minutes (${why})`);
-    await rest(`${reason}${waitNote()}`, early > 0 ? { maxMs: early } : { due: () => wakeDue() || (!!o.stay && fp.ready()) });
+    const out = await dropped();
+    await rest(`${reason}${waitNote()}`, early > 0 ? { maxMs: early } : { due: () => !out && (wakeDue() || (!!o.stay && fp.ready())) });
   };
 
   const stopBeat = o.team ? o.team.startHeartbeat() : () => {}; // a sign of life every 45 s from an unref'd timer: no long awaited tool can starve it

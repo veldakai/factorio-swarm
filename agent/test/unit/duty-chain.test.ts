@@ -366,7 +366,7 @@ test('every ten minutes one line: which duty ran how often and how long, and whi
 });
 
 /** A run of one agent in a team under an order, one task of up to `steps` model steps 31 s apart; what it traced and what the model read. */
-async function teamRun(o: { steps: number; hands?: object; conn?: object; pump?: boolean; board?: (b: Board) => void }) {
+async function teamRun(o: { steps: number; hands?: object; conn?: object; pump?: boolean; board?: (b: Board) => unknown }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'duty-run-'));
   mock.timers.enable({ apis: o.pump ? ['Date', 'setTimeout', 'setInterval'] : ['Date'], now: 1_800_000_000_000 });
   let on = !!o.pump;
@@ -374,7 +374,7 @@ async function teamRun(o: { steps: number; hands?: object; conn?: object; pump?:
   try {
     const board = new Board(path.join(dir, 'board'));
     await board.addPlan('human:pat', 'NOW a1: build the wall');
-    o.board?.(board);
+    await o.board?.(board);
     fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 200 } }] }));
     const ctl = new AbortController(), scripted = new ScriptedModel([...Array.from({ length: o.steps }, () => calls([['glance', {}]])), say('ok')]);
     let n = 0, read = '';
@@ -383,11 +383,22 @@ async function teamRun(o: { steps: number; hands?: object; conn?: object; pump?:
     let tick = 100;
     await executeRun({ agent: 'a1', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 100, maxSteps: 40 }, {
       model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board,
-      connect: async () => ({ hands: Object.assign(fakeHands().hands, o.hands), close: () => {}, memory: new Memory(), tick: async () => (tick += 1000), combat, ...o.conn }) });
+      agentNames: ['a1', 'a2'], connect: async () => ({ hands: Object.assign(fakeHands().hands, o.hands), close: () => {}, memory: new Memory(), tick: async () => (tick += 1000), combat, ...o.conn }) });
     const spans = fs.readFileSync(path.join(dir, 'traces', 'r1', 'a1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as SpanRecord);
     return { spans, read, line: String(spans.find((s) => s.name === 'duty_turns')?.attributes['swarm.duty_line']), errors: spans.filter((s) => s.name === 'duty_error').map((s) => `${s.attributes['swarm.duty']}: ${s.attributes['swarm.duty_error']}`) };
   } finally { on = false; mock.timers.reset(); fs.rmSync(dir, { recursive: true, force: true }); }
 }
+
+test('the combat role in a run: its playbook is in the holder\'s prompt only, and with another agent in the game fuel is left to it', async () => {
+  const look = { conn: { online: async () => ['a1', 'a2'] } };
+  const holder = await teamRun({ steps: 2, ...look, board: async (b) => { await b.heartbeat('a2'); await b.setCombat('a1'); } });
+  const other = await teamRun({ steps: 2, ...look, board: async (b) => { await b.heartbeat('a2'); await b.setCombat('a2'); } });
+  assert.match(holder.read, /# Playbook: combat/);
+  assert.doesNotMatch(other.read, /# Playbook: combat/);
+  const power = (r: { errors: string[] }) => r.errors.filter((e) => e.startsWith('power')).length; // the fake hands cannot look at power
+  assert.equal(power(holder), 0);
+  assert.ok(power(other) > 0);
+});
 
 test('a chat line ends a coded walk within a second, a flight only once it is over', async () => {
   mock.timers.enable({ apis: ['setInterval'] });

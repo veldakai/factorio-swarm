@@ -307,6 +307,24 @@ test('stay mode: an order comes before mending, a second one does not wait for t
   assert.equal(texts[0], 'p1 NOW a1: first');
 });
 
+test('stay mode: the combat step comes after the orders; its job gets a model turn, and the holder mends nothing', async () => {
+  const run = async (drops: boolean) => {
+    const prompts: string[] = [], ac = new AbortController(), done: number[] = [];
+    let given = false;
+    await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 + prompts.length * 3600 }, signal: ac.signal,
+      stay: {}, mend: async () => 'Build the turret again.', orders: async () => (prompts.length ? [] : ['p1: NOW a1: first']),
+      combat: { drops: async () => drops, step: async () => (given ? 'idle' : (given = true, { text: 'Combat role, yours alone: get 5 cannon-shell.', done: (n: number) => { done.push(n); } })) },
+      runOne: async (goal) => { if (prompts.push(goal) === 3) ac.abort(new Error('over')); return { kind: 'done', steps: 7, costUsd: 0, text: 'ok' } as any; } });
+    return { prompts, done };
+  };
+  const holder = await run(true), other = await run(false);
+  assert.match(holder.prompts[0]!, /this order[^\n]*first/);
+  assert.match(holder.prompts[1]!, /^Combat role, yours alone/);
+  assert.deepEqual(holder.done, [7]);
+  assert.ok(!holder.prompts.some((p) => p.includes('Build the turret again.')));
+  assert.ok(other.prompts.some((p) => p.includes('Build the turret again.')));
+});
+
 test('a new attack puts its line into the next prompt', async () => {
   const prompts: string[] = [], ac = new AbortController();
   let said = false;

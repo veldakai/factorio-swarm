@@ -24,6 +24,8 @@
 //      back and the half built parts named on the task. While a turret the team looked at is low on magazines, one agent has the turret job: a
 //      round of loading, then turns for the feed or its own unit, then the next round (an owner's order stands above it in the prompt). When the
 //      job ends, rests or is given up, areas claimed in its turns are given back.
+//  10. The holder of the combat role (swarm play role) takes no unit and no turret job, gives back the units it holds, and shared units and
+//      stage ends do not wait for it. Not when it is the only one playing.
 import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, REQUEST_TTL_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Msg, type Request, type Task, type TurretFact } from './board.ts';
 import type { Message } from './model.ts';
 import { RequestPace } from './order-pace.ts';
@@ -304,7 +306,7 @@ export class Team {
 
   /** Between two tasks of a long order (stay mode): the turret job, when a turret is low and it is this agent's. No unit is taken or given back. */
   async turretsFirst(results: Results): Promise<Extract<HelpTurn, { kind: 'model' }> | undefined> {
-    if (!this.idleWork) return undefined;
+    if (!this.idleWork || this.board.combatAside(this.agent)) return undefined;
     await this.markClaims();
     const { turn } = await this.turretTurn(results);
     if (turn?.kind !== 'turrets') return undefined;
@@ -369,6 +371,17 @@ export class Team {
         else for (const c of await this.board.myClaims(this.agent)) await this.board.release(this.agent, c.id);
       } else unfinished.push({ task: t, unit: u });
     }
+    // With the combat role and a teammate playing, the units and the turret job are the others' (rule 10).
+    if (this.board.combatAside(this.agent)) {
+      await this.leaveUnits();
+      if ((await this.board.turretHolder(this.agent)) === this.agent) await this.board.turretJob(this.agent, false);
+      this.turretOver = true;
+      const now = await this.board.allTasks(this.agent);
+      const state = (u: Unit) => now.find((t) => t.goal === unitText(u))?.state;
+      const failed = this.units.filter((u) => state(u) === 'failed').map((u) => u.id);
+      if (this.units.every((u) => state(u) === 'done' || state(u) === 'failed')) return { kind: 'end', failed };
+      return { kind: 'wait', reason: 'I hold the combat role' };
+    }
     // Stay mode: turrets that run low come first, for one agent. A unit this agent holds and does not work now goes back to open (rule 9).
     let turretsTaken = false; // a teammate has the turret job: units about turrets are left to it
     if (this.idleWork) {
@@ -429,6 +442,16 @@ export class Team {
     const theirs = active.find((u) => state(u)?.agent !== this.agent && !(state(u)?.also ?? []).includes(this.agent)) ?? active.find((u) => u.mode === 'shared' && this.sharedDone.has(u.id) && otherHolder(u));
     if (theirs) return { kind: 'help', unit: theirs, partner: otherHolder(theirs) ?? state(theirs)?.agent ?? 'your partner' };
     return { kind: 'wait', reason: `waiting for ${active.map((u) => `${u.id} (${state(u)!.agent})`).join(', ')}` };
+  }
+
+  /** The holder of the combat role lets go of the team units it holds: they are open for the others. */
+  async leaveUnits(why = `${this.agent} holds the combat role`): Promise<void> {
+    const mine = (await this.board.allTasks(this.agent)).flatMap((task) => {
+      const unit = task.state === 'claimed' && task.agent === this.agent ? this.units.find((u) => task.goal === unitText(u)) : undefined;
+      return unit ? [{ task, unit }] : [];
+    });
+    await this.giveBack(mine, undefined, why);
+    this.working = undefined;
   }
 
   /**
@@ -549,6 +572,8 @@ export class Team {
     const tasks = await this.board.allTasks(this.agent);
     const verdicts = await this.board.freshVerdicts();
     const away = await this.board.awayAgents(); // on another planet or aboard: it cannot look at the unit, so its word is not waited for
+    const holder = this.board.combat()?.by;
+    const out = holder && this.board.combatAside(holder) ? holder : undefined; // the combat role's holder is not waited for
     const waiting: string[] = [];
     const extra: string[] = []; // goals of a unit whose teller is gone: open until this agent's own look
     // A teammate's finished unit counts by word; it stops counting when the teammate's own fresh final check of it says it does not hold.
@@ -556,11 +581,11 @@ export class Team {
       const t = tasks.find((x) => x.goal === unitText(u));
       if (u.mode === 'shared' || this.held.has(u.id) || !t || t.state !== 'done' || !t.agent || t.agent === this.agent) continue;
       const v = verdicts.find((x) => x.agent === t.agent && x.unit === u.id);
-      if (v && !v.done) waiting.push(`${u.id}: ${t.agent}'s own final check says it does not hold`);
+      if (v && !v.done && t.agent !== out) waiting.push(`${u.id}: ${t.agent}'s own final check says it does not hold`);
       else if (!v && this.toldUnits.has(u.id) && this.decays(u) && (t.report?.at === undefined || this.now() - t.report.at > VERDICT_TTL_MS)) {
         // A sustained or counted goal told long ago, with no fresh verdict of the teller: ask it; when it is gone take one look of its own.
         const seen = (await this.board.lastSeen(t.agent)) ?? t.report?.at;
-        if (seen === undefined || this.now() - seen > PRESENCE_MS || away[t.agent]) {
+        if (seen === undefined || this.now() - seen > PRESENCE_MS || away[t.agent] || t.agent === out) {
           const places = (t.report?.built ?? []).slice(0, 4).map((b) => `${b.name} at ${b.x},${b.y}`).join('; ');
           this.dropTold(u.id, `${t.agent} is gone and its word is old: my own look at ${places || 'its place'}`.slice(0, 200));
           waiting.push(`${u.id}: ${t.agent} is gone; its word is dropped and the unit is taken for my own look`);
@@ -578,7 +603,7 @@ export class Team {
     for (const u of shared) {
       const t = tasks.find((x) => x.goal === unitText(u));
       if (!t || t.state === 'failed') continue; // a failed unit is blocked: the driver decides whether it holds the stage, nobody's verdict is awaited
-      for (const owner of new Set([t.agent, ...(t.also ?? []), ...(t.doneBy ?? [])].filter((n): n is string => !!n && n !== this.agent && !away[n]))) {
+      for (const owner of new Set([t.agent, ...(t.also ?? []), ...(t.doneBy ?? [])].filter((n): n is string => !!n && n !== this.agent && !away[n] && n !== out))) {
         const v = verdicts.find((x) => x.agent === owner && x.unit === u.id);
         if (!v) waiting.push(`${u.id}: no fresh verdict from ${owner}`);
         else if (!v.done) waiting.push(`${u.id}: ${owner}'s part is not done`);
@@ -610,6 +635,7 @@ export class Team {
   async retryFailed(unitIds: string[], onlyOwn: boolean, why = 'tried again'): Promise<string[]> {
     const tasks = await this.board.allTasks(this.agent);
     const out: string[] = [];
+    if (this.board.combatAside(this.agent)) return out;
     for (const u of this.units) {
       const t = tasks.find((x) => x.goal === unitText(u));
       if (!t || t.state !== 'failed' || !unitIds.includes(u.id)) continue;
@@ -751,6 +777,7 @@ export class Team {
    */
   async waitTurn(waitReason: string, fresh: Results, maxAsk = 8, low?: string): Promise<HelpTurn> {
     if (!this.idleWork) return { kind: 'idle' };
+    if (this.board.combatAside(this.agent)) return { kind: 'idle', reason: 'the combat role: no work for the team' };
     const tasks = await this.board.allTasks(this.agent);
     const v = await this.board.list(this.agent);
     const reqs = v.requests.filter((r) => r.from !== this.agent);
@@ -780,7 +807,7 @@ export class Team {
       reqs.length ? `Open requests to the team (data): ${reqs.map((r) => `${r.id} from ${r.from}: ${JSON.stringify(r.text)}`).join('; ')}.` : '',
       said ? `Recent board lines from teammates: ${said}. If a teammate said it is short of something, bring it.` : '',
       low ? `Low now: ${low.slice(0, 300)}.` : '',
-      STAY_NEAR_BASE,
+      stayNearBase(this.board.combat()?.by === this.agent),
       'Pick the most useful other thing for the team: a teammate who is short of something (wood, coal, plates), the materials the next unit needs, fuel and the coal chest, poles toward where work will be. ' + HELP_ANYONE + ' Then say on the board in one line what you did (board_message to all).',
       ending].filter(Boolean).join('\n');
     return { kind: 'model', job: 'generic', text, free: { changed, streak: streakBefore, state: 'waiting' }, done: async (r) => { if (r) this.free.record(r.messages); } };
@@ -890,6 +917,8 @@ const asksLine = (reqs: Request[]): string => `A teammate asks for something: se
 const RECHECK_MS = 5 * 60_000;
 /** In every free-play prompt (after the charter, and while waiting for the team). */
 export const STAY_NEAR_BASE = 'Stay near the base: within about 100 tiles of the base\'s machines. Do not walk toward enemy bases or off exploring far away, except on a prepared trip to clear a nest (playbook defence): turrets and magazines in the bag, a teammate or the human told in chat.';
+/** The same for the holder of the combat role, whose nests are in playbook combat. */
+export const stayNearBase = (combat?: boolean): string => (combat ? STAY_NEAR_BASE.replace('(playbook defence)', '(playbook combat)') : STAY_NEAR_BASE);
 /** What the agent knows of the research: the technologies look, as one short line. */
 export function researchLine(memory: Memory): string {
   const t = memory.recall<{ current: { name: string; progress?: number } | null; queue: string[]; available?: { name: string }[]; researched?: string[] }>('technologies', 'me', { tick: 0, wall: 0 })?.value;
@@ -897,7 +926,7 @@ export function researchLine(memory: Memory): string {
   return `${t.researched?.length ?? 0} researched; now ${t.current ? `${t.current.name}${t.current.progress !== undefined ? ` at ${Math.round(t.current.progress * 100)}%` : ''}` : 'LABS IDLE (nothing is being researched: start the next one)'}; ${Math.max(0, t.queue.length - 1)} queued behind it (${t.queue.slice(1, 4).join(', ') || 'none'}); available to research: ${(t.available ?? []).slice(0, 8).map((x) => x.name).join(', ') || 'none known'}.`;
 }
 /** What a free-play turn after the charter is done knows, all of it facts the agent holds. */
-export type AfterDoneFacts = { goalsDone: number; goalsTotal: number; standing: string[]; low?: string; research: string; board: string; /** Goals that are blocked now, one line each: the turn is free because nothing else is open. */ blocked?: string[] };
+export type AfterDoneFacts = { goalsDone: number; goalsTotal: number; standing: string[]; low?: string; research: string; board: string; /** Goals that are blocked now, one line each: the turn is free because nothing else is open. */ blocked?: string[]; /** This agent holds the combat role. */ combat?: boolean };
 /** The prompt of a free-play turn once every goal holds or the rest is blocked: say so, give the facts, ask for the most useful next thing. */
 export function afterDonePrompt(f: AfterDoneFacts): string {
   return [
@@ -907,7 +936,7 @@ export function afterDonePrompt(f: AfterDoneFacts): string {
     f.low ? `Low now (last upkeep line): ${f.low.slice(0, 300)}` : 'Upkeep reports nothing low.',
     `Research: ${f.research}`,
     `Teammates and humans: ${f.board}`,
-    STAY_NEAR_BASE,
+    stayNearBase(f.combat),
     'Pick the single most useful next thing and do it in a few steps: keep research going (start the next research when the lab is idle), widen smelting, automate what is still made by hand, build defence when enemies are near, stock the shared chests. ' + HELP_ANYONE,
     'If you start something, say it in chat in one short line, at most one such line per 3 minutes. Then call finish_task with status done and a short reason.',
   ].join('\n');

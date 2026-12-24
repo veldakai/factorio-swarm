@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Board, MAX_HUMAN_PLANS } from '../../../agent/src/board.ts';
-import { parseAreas, zoneCommand } from '../../src/lead-cmd.ts';
+import { parseAreas, roleCommand, roleLines, zoneCommand } from '../../src/lead-cmd.ts';
 import { LEAD, orderLines, postOrders } from '../../src/orders.ts';
 import { buildCandidate, candidateLines, itemOf, loadableLine, moveSession, recordCandidate, treeRestorer } from '../../src/candidate.ts';
 import { handover, type HandoverDeps } from '../../src/play.ts';
@@ -61,6 +61,19 @@ test('zone AGENT off also takes back the set zone of an agent that has left the 
   assert.deepEqual(b.zones(), []);
   await assert.rejects(zoneCommand(b, s, ['juno', 'off']), /no agent juno in session first \(kit, mira\) and no set zone of that name; nothing was changed/);
   assert.deepEqual(await zoneCommand(b, s, ['kit', 'x < -150']), ['zones: on', 'kit: x < -150 (set)']);
+});
+
+test('role AGENT combat|off: an unknown agent or word changes nothing; the holder and its phase are shown', async () => {
+  const b = board(), s = { name: 'first', agents: ['kit', 'mira'] };
+  assert.deepEqual(await roleCommand(b, s, []), ['combat role: nobody']);
+  await assert.rejects(roleCommand(b, s, ['juno', 'combat']), /no agent juno in session first \(kit, mira\); nothing was changed/);
+  await assert.rejects(roleCommand(b, s, ['kit', 'fighter']), /not a role: "fighter" \(combat or off\); nothing was changed/);
+  await assert.rejects(roleCommand(b, s, ['kit']), /not a role/);
+  await assert.rejects(roleCommand(b, s, ['kit', 'off']), /kit does not hold the combat role \(nobody does\)/);
+  assert.deepEqual(await roleCommand(b, s, ['kit', 'combat']), ['kit: combat, scout (nobody else plays: it keeps the work at home)']);
+  await b.noteCombat('kit', { phase: 'attack', target: { x: 10.4, y: -3 } });
+  assert.deepEqual(roleLines(new Board(b.dir)), ['kit: combat, attack 10, -3 (nobody else plays: it keeps the work at home)']);
+  assert.deepEqual(await roleCommand(b, { name: 'first', agents: ['mira'] }, ['kit', 'off']), ['combat role: nobody'], 'also for one that has left');
 });
 
 test('zone on|off switches; without an agent the switch is shown; while off no zone is set or taken back', async () => {

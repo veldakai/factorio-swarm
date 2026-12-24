@@ -272,6 +272,7 @@ after logging in again: `./swarm play stop`, then `./swarm play start` with the 
 | `./swarm play unorder --name S ID` | Removes one |
 | `./swarm play zone --name S on\|off` | Switches zones on or off: each agent looks after its own area of a wide base ([team.md](team.md#zones-on-a-wide-base)). Off by default |
 | `./swarm play zone --name S [AGENT "x -150..-40, y > 100" \| AGENT off]` | Sets or takes back the area of one agent, only while zones are on; without an agent, shows the switch and the zones |
+| `./swarm play role --name S [AGENT combat\|off]` | Gives one agent the combat role or takes it back; without an agent, shows the holder and its phase, as `swarm play status` does ([team.md](team.md#the-combat-role)) |
 | `./swarm work loadable ITEM yes\|no` | The reviewer's mark. It covers what main holds at that time, not later fixes |
 | `./swarm play candidate --name S [--without ITEM ...] [--allow BRANCH ...]` | Builds main minus the uncleared items, runs `tsc` and the unit tests, prints what is new, what was left out and the hash. A failed run leaves no hash to load |
 | `./swarm play reload --name S --to HASH` | Moves the session's worktree to that candidate and reloads. Only the hash the last `candidate` passed. A failed reload puts the worktree back before agents restart |

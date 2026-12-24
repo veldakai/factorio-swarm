@@ -404,6 +404,29 @@ way with the `fight` tool for one that fights elsewhere:
 The 84 places in need that lie in nobody's area were all cleared, with a total wait of 2212 s
 before and 2224 s now. The scripted agents do not die, so the table says nothing about deaths.
 
+## The combat role
+
+One agent can be told to clear nests: `./swarm play role --name S a2 combat`, `a2 off` takes it back.
+It is kept on the board, also over a reload; giving it to another agent moves it. The holder
+attacks without an order of the lead: code picks the nest and starts `tank_nest`, and the model
+gets a turn only to fetch what is lacking (`agent/src/combat.ts`, playbook `combat`). Unit tested
+with fakes, not tried in a game. Failure counts and the pause between kit turns are lost at a
+restart; rested nests are kept.
+
+| Matter | While an agent holds the role |
+| --- | --- |
+| Phases | `scout`, `prepare`, `attack`, `rest`; `swarm play status` shows the holder and the phase |
+| Alarms, attacking | Not called, as under an `URGENT` order, unless no other agent on that planet can go |
+| Alarms, other phases | The last to be called, unless it stands at the place |
+| Broken lines | Mended by the others |
+| Team units, turret job | Given none; gives back what it holds as soon as it has the role. Shared units and stage ends do not wait for it |
+| Orders | By name as ever. While it attacks, only an `URGENT` order ends the attack; a plain one is done right after it |
+| Chat | While it attacks, only a human's line that names it ends the attack; other lines are answered after it |
+| Base work | No science job, no timed wake or free-play turn; a chat line is still answered |
+| Turrets left out | An attack that left turrets standing goes back there next, also after a restart |
+| Short kit | The dry run opens the map every 4 minutes, or at once when the bag changed |
+| Alone on its planet | Nothing is dropped, and it is called to everything |
+
 ## Zones on a wide base
 
 Off by default: `./swarm play zone --name S on` switches zones on, `off` switches them off, and the
