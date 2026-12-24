@@ -16,6 +16,8 @@ const hands = noBoardHands(Object.assign(p, { looks: new Looks(p) }) as any);
 const tool = defaultTools({}).get('platform_go')!;
 const MAG = 'firearm-magazine';
 const NAUVIS = { planet: 'nauvis', wait_seconds: 30 }, VULCANUS = { planet: 'vulcanus', wait_seconds: 30 };
+/** The stop over Nauvis as the tool sets it for a ship without a layout: 30 minutes and 900 magazines. */
+const HOME = `nauvis: time 108000, item_count ${MAG}≥900`;
 const call = async (input: Record<string, unknown>, signals?: AbortSignal[]) => {
   const t0 = Date.now(), r = (await callTool(tool, hands, { platform: '', stops: [], start: false, min_magazines: 0, go_anyway: false, dry_run: false, ...input }, { limitMs: 130_000, ...(signals ? { signals } : {}) })).result as any;
   console.log(`${((Date.now() - t0) / 1000).toFixed(1)} s`, JSON.stringify(r));
@@ -89,12 +91,16 @@ test('not ready: no fuel, no oxidizer, a turret short of magazines, a hub short 
   await supply({ fuel: 0, turrets: [20, 9], hub: 899 });
   const r = await call({ stops: [NAUVIS, VULCANUS], start: true });
   assert.equal(r.ok, false);
-  assert.match(r.reason, /no thruster-fuel; the gun-turret at .* has 9 magazines, 10 are needed; the hub has 899 magazines, 900 are needed/);
+  assert.match(r.reason, /no thruster-fuel; the gun-turret at .* has 9 magazines, 10 are needed; the hub has 899 magazines, 900 are needed; 0 thruster-fuel and \d+ thruster-oxidizer are on board, 12000 of each are needed.*Next: .*wait about \d+ minutes/);
   const s = await server();
-  assert.deepEqual([s.plan, s.paused, s.at], [['nauvis: time 1800', 'vulcanus: time 1800'], true, 'nauvis']);
+  assert.deepEqual([s.plan, s.paused, s.at], [['vulcanus: time 1800', HOME], true, 'nauvis']);
   await plain();
   await supply({ oxidizer: 0, turrets: [10, 10], hub: 50 });
-  assert.match((await call({ stops: [NAUVIS, VULCANUS], start: true, min_magazines: 50 })).reason, /^not started: the thruster at 0, 8.5 has no thruster-oxidizer\. /);
+  assert.match((await call({ stops: [NAUVIS, VULCANUS], start: true, min_magazines: 50 })).reason, /^not started: the thruster at 0, 8.5 has no thruster-oxidizer; \d+ thruster-fuel and 0 thruster-oxidizer are on board, 12000 of each are needed\. /);
+  await supply({ fuel: 10_000 }); // the thruster burns: it has some, the leg needs more
+  const low = await call({ stops: [NAUVIS, VULCANUS], start: true });
+  assert.match(low.reason, /^not started: \d+ thruster-fuel and \d+ thruster-oxidizer are on board, 12000 of each are needed\. .*Next: wait about \d minutes: /);
+  assert.equal((await server()).paused, true);
 });
 
 test('no thruster: it cannot fly; a ghost of one: platform_build is the next step', { timeout: 200_000 }, async () => {
@@ -152,15 +158,22 @@ test('another plan on the way, with an item to wait for and the requests of the 
   const r = await call({ stops: plan, start: true });
   assert.equal(r.ok, true, r.reason);
   const s = await server();
-  assert.deepEqual([s.plan, s.paused, s.current], [[`nauvis: time 2700, item_count ${MAG}≥1000`, 'vulcanus: all_requests_satisfied '], false, 1]);
+  assert.deepEqual([s.plan, s.paused, s.current], [[`nauvis: time 108000, item_count ${MAG}≥1000`, 'vulcanus: all_requests_satisfied '], false, 1]);
   await until((x) => x.at === 'nauvis', 90_000);
   await plain();
+});
+
+test('cargo to wait for beside the magazines: two item conditions in one stop', { timeout: 200_000 }, async () => {
+  const r = await call({ stops: [{ planet: 'nauvis', item: 'coal', count: 1000 }, VULCANUS] });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual((await server()).plan, [`nauvis: time 108000, item_count coal≥1000, item_count ${MAG}≥900`, 'vulcanus: time 1800']);
+  assert.equal((await call({ stops: [{ planet: 'nauvis', item: 'coal', count: 1000 }, VULCANUS] })).line.startsWith('the plan was set already'), true);
 });
 
 test('more stops than the window shows: scrolled, then replaced by one', { timeout: 300_000 }, async () => {
   const plan = [NAUVIS, VULCANUS, { planet: 'nauvis', wait_seconds: 7 }, { planet: 'vulcanus', wait_seconds: 8 }, { planet: 'nauvis', wait_seconds: 9 }, { planet: 'vulcanus', wait_seconds: 10 }];
   assert.equal((await call({ stops: plan })).ok, true);
-  assert.deepEqual((await server()).plan, ['nauvis: time 1800', 'vulcanus: time 1800', 'nauvis: time 420', 'vulcanus: time 480', 'nauvis: time 540', 'vulcanus: time 600']);
+  assert.deepEqual((await server()).plan, [HOME, 'vulcanus: time 1800', HOME, 'vulcanus: time 480', HOME, 'vulcanus: time 600']);
   const one = await call({ stops: [{ planet: 'nauvis' }] });
   assert.equal(one.ok, true, one.reason);
   assert.deepEqual([(await server()).plan, (await server()).paused], [['nauvis: '], true]);
