@@ -1491,8 +1491,10 @@
           "id": "drive-tool-2",
           "title": "drive_to: spares teammates, stays seated among enemies, keeps its own car",
           "state": "doing",
-          "changed": "2026-12-23",
-          "note": "review findings 1 to 5 on drive_to, rebased on main"
+          "changed": "2026-12-24",
+          "note": "second review of the drive tool after fixes",
+          "loadable": true,
+          "loadableAt": "b27c5505853eef3e436d1fb8fdd347a99cb78458"
         },
         {
           "id": "nest-refuse-3",
@@ -1529,6 +1531,15 @@
           "note": "resume after a stop, find at a half-built place, next step of refusals, playbook",
           "loadable": true,
           "loadableAt": "9dd30bee0b668fa13706d0bdd6a5fb3cc7755b30"
+        },
+        {
+          "id": "drive-tool-3",
+          "title": "drive_to: four safety gaps (out among enemies, mute, team dangers, loose record)",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "four safety gaps of drive_to: out among enemies, mute on foot, team dangers, loose record",
+          "loadable": true,
+          "loadableAt": "b27c5505853eef3e436d1fb8fdd347a99cb78458"
         }
       ]
     },
