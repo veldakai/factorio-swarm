@@ -13,12 +13,12 @@ const inv = (n: number, items: number, other = 0): Inv => Array.from({ length: n
 const count = (v: Inv) => v.reduce<number>((s, x) => s + (typeof x === 'number' ? x : 0), 0);
 const listed = (v: Inv) => v.flatMap((x, i) => (x === 0 ? [] : [[i + 1, typeof x === 'number' ? ITEM : x, typeof x === 'number' ? x : 1] as const]));
 
-function fake(o: { bag?: number; chest?: number; bagSize?: number; chestSize?: number; bagOther?: number; chestOther?: number; stopAt?: number } = {}) {
+function fake(o: { bag?: number; chest?: number; bagSize?: number; chestSize?: number; bagOther?: number; chestOther?: number; stopAt?: number; halves?: false; limit?: number } = {}) {
   const bag = inv(o.bagSize ?? 80, o.bag ?? 0, o.bagOther ?? 0), chest = inv(o.chestSize ?? 40, o.chest ?? 0, o.chestOther ?? 0);
   const w = { bag, chest, hand: 0, clicks: 0, released: 0 };
   const inOf = (p: { x: number; y: number }) => (p.x ? chest : bag);
   const give = (dest: Inv, n: number) => { // the game's stacking: partial stacks first, then empty slots; returns what did not fit
-    for (const empty of [false, true]) for (let i = 0; i < dest.length && n; i++) {
+    for (const empty of [false, true]) for (let i = 0; i < (dest === chest ? o.limit ?? dest.length : dest.length) && n; i++) {
       const x = dest[i];
       if (typeof x !== 'number' || (x === 0) !== empty) continue;
       const k = Math.min(n, STACK - x); dest[i] = x + k; n -= k;
@@ -37,7 +37,7 @@ function fake(o: { bag?: number; chest?: number; bagSize?: number; chestSize?: n
     else { const k = Math.min(w.hand, STACK - x); side[i] = x + k; w.hand -= k; }
   };
   const view = (v: Inv) => ({ size: v.length, items: listed(v).map(([slot, name, c]) => ({ slot, name, count: c })) });
-  const opened = () => ({ name: 'iron-chest', type: 'container', position: { x: 0, y: 0 }, inventories: { contents: view(chest) } });
+  const opened = () => ({ name: 'iron-chest', type: 'container', position: { x: 0, y: 0 }, ...(o.limit ? { limit: o.limit } : {}), inventories: { contents: view(chest) } });
   const p: any = Object.create(Player.prototype);
   Object.assign(p, {
     bridge: { raw: async (op: { code: string }) => ({ ok: true, result:
@@ -54,7 +54,7 @@ function fake(o: { bag?: number; chest?: number; bagSize?: number; chestSize?: n
       for (const q of points) {
         tick();
         const side = inOf(q), x = side[q.y] as number;
-        if (key === 'Left Ctrl') side.forEach((v, i) => { if (typeof v === 'number') move(side, i, v); });
+        if (key === 'Left Ctrl') { if (o.halves !== false || button !== MOUSE.right) side.forEach((v, i) => { if (typeof v === 'number' && v) move(side, i, button === MOUSE.right ? Math.ceil(v / 2) : v); }); }
         else move(side, q.y, button === MOUSE.right ? Math.ceil(x / 2) : x);
       }
     },
@@ -67,8 +67,8 @@ function fake(o: { bag?: number; chest?: number; bagSize?: number; chestSize?: n
 }
 
 const COUNTS = [1, 49, 50, 51, 1100, 3000];
-/** One click per whole stack, and the rest by half a stack and at most 50 single clicks. */
-const most = (n: number) => Math.floor(n / STACK) + 55;
+/** Exactly these, whatever way: 1 and 49 by half a stack and what the hand counts, 1100 by half of all and stacks back. */
+const most = (n: number) => ({ 1: 4, 49: 6, 50: 1, 51: 5, 1100: 7, 3000: 3 })[n]!;
 
 for (const n of COUNTS) {
   test(`${n} into a chest: exactly that many, few clicks, hand empty`, async () => {
@@ -105,7 +105,8 @@ test('stopped at any click: stops there, hand empty, the true number, nothing lo
         const moved = count(dir === 'in' ? f.w.chest : f.w.bag);
         assert.equal(r.interrupted, 'chat');
         assert.equal(dir === 'in' ? r.moved : r.taken[ITEM] ?? 0, moved, `${dir} ${n}, click ${at}`);
-        assert.ok(moved <= n && f.w.hand === 0 && f.w.released > 0);
+        // Half of everything may go first and the surplus back: a stop between the two leaves more moved, and says how many.
+        assert.ok((n === 1100 || moved <= n) && f.w.hand === 0 && f.w.released > 0, `${moved} moved`);
         assert.equal(count(f.w.bag) + count(f.w.chest), 3200);
       }
     }
@@ -140,4 +141,46 @@ test('a count without an item leaves fuel, ingredients and modules of a machine 
     inventories: { fuel: slot('coal'), input: slot('iron-ore'), modules: slot('speed-module'), output: { size: 1, items: [] } } } });
   assert.deepEqual(await f.p.takeFrom(f.e, undefined, { count: 5 }), { ok: false, reason: 'nothing taken (empty, or no output)' });
   assert.equal(f.w.clicks, 0);
+});
+
+test('a chest limited with the red X that holds what it may: no click, and it says why (measured in play: 80 looks, 84 s)', async () => {
+  const f = fake({ bag: 1000, chest: 200, limit: 2 });
+  const r: any = await f.insert(1000);
+  assert.deepEqual([r.ok, r.moved, f.w.clicks], [false, 0, 0]);
+  assert.match(r.reason, /is full \(its slots are limited to 2\)/);
+});
+
+test('a chest that is emptied while it is filled ends after three short looks with the true number', async () => {
+  const f = fake({ bag: 1000, chest: 198, chestSize: 2 });
+  const { modClicks } = f.p;
+  f.p.modClicks = async (...a: unknown[]) => { await modClicks(...a); f.w.chest[1] = (f.w.chest[1] as number) - 2; };
+  f.p.opened = async () => ({ name: 'iron-chest', position: { x: 0, y: 0 }, inventories: { contents: { size: 40, items: [] } } }); // looks empty all the time
+  const r: any = await f.insert(1000);
+  assert.equal(r.moved, 1000 - count(f.w.bag));
+  assert.ok(f.w.clicks <= 8 && /nothing more moved after 3 tries/.test(r.why), JSON.stringify([f.w.clicks, r]));
+});
+
+test('a way that does something else than its text is used once, named, and the count is right all the same', async () => {
+  const f = fake({ bag: 3200, halves: false });
+  const { modClicks } = f.p;
+  let halves = 0;
+  f.p.modClicks = async (...a: any[]) => { if (a[0] === 'Left Ctrl' && a[2] === MOUSE.right) halves++; await modClicks(...a); };
+  assert.deepEqual(await f.insert(1100), { ok: true, moved: 1100, requested: 1100 });
+  assert.equal(halves, 1);
+  assert.equal(f.p.transferCost().failed_ways, 'halves');
+});
+
+test('about: an easy number near it when the exact one needs many single items, whole numbers as asked', async () => {
+  const f = fake({ bag: 3200 });
+  const r: any = await f.p.insertInto(f.e, ITEM, 40, { about: true });
+  assert.deepEqual([r.moved, r.requested, f.w.hand], [50, 40, 0]);
+  assert.equal(f.w.clicks, 1);
+  const g = fake({ chest: 250 });
+  assert.deepEqual((await g.p.takeFrom(g.e, ITEM, { count: 200, about: true })).taken, { [ITEM]: 200 });
+});
+
+test('no count: everything the bag holds', async () => {
+  const f = fake({ bag: 730 });
+  assert.deepEqual(await f.insert(), { ok: true, moved: 730, requested: null });
+  assert.equal(f.w.clicks, 1);
 });

@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Player } from '../../src/player.ts';
+import { MOUSE } from '../../src/keys.ts';
 
 type World = { held: number; cursor: boolean; inGun: number; inside: number; room: number; presses: number; stacks: number; selected: boolean; offAt?: number; selectFails?: boolean };
 const lab = { name: 'lab', type: 'lab', position: { x: 1.5, y: 2.5 } };
@@ -33,7 +34,10 @@ function fake(e: typeof lab, over: Partial<World>) {
       if (++w.presses === w.offAt) w.selected = false;
     },
     aim: async () => ({ ok: true, screen: { x: 0, y: 0 } }),
-    ctrlClick: async () => { w.stacks++; w.inside += w.held; w.held = 0; w.cursor = false; },
+    ctrlClick: async (_at: unknown, button: number = MOUSE.left) => { // half of the hand by the right button, as far as there is room
+      const k = Math.min(w.room - w.inside, button === MOUSE.right ? Math.ceil(w.held / 2) : w.held);
+      w.stacks++; w.inside += k; w.held -= k; if (!w.held) w.cursor = false;
+    },
     until: async (read: () => Promise<any>, ok: (v: any) => boolean) => { const value = await read(); return { held: ok(value), value }; },
   });
   return { w, run: (count?: number) => p.insertInto(e, 'x', count) };
@@ -62,7 +66,7 @@ test('a full machine stops the presses and reports what went in', async () => {
 test('dead presses: ok false with a reason, no whole stack', async () => {
   const f = fake(turret, { held: 0, inGun: 20, room: 0 });
   assert.deepEqual(await f.run(5), { ok: false, reason: 'nothing moved (full, or it does not take this item)', moved: 0 });
-  assert.deepEqual([f.w.presses, f.w.stacks, f.w.inside, f.w.cursor], [2, 0, 0, false]);
+  assert.deepEqual([f.w.presses, f.w.stacks, f.w.inside, f.w.cursor], [2, 1, 0, false]); // half of the hand is tried first
 });
 
 test('a failed select: ok false with a reason, no press, no whole stack', async () => {
