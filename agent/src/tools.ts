@@ -1915,7 +1915,7 @@ export const feedLab: Tool = changing({
   description:
     'Put science packs from your inventory into a lab (Ctrl+click; walks within reach first when it is farther, up to 250 tiles; with count never more than count goes in, at most 50 per call) and read the lab: its status ' +
     '(for example "working", "no_power", "no_research_in_progress", "missing_science_packs") and the packs inside. Returns how many moved.' + REACH_NOTE,
-  input_schema: schema({ ...target, pack: { type: 'string', description: 'Science pack item, for example "automation-science-pack".' }, count: bounded({ type: 'integer', description: 'Never more than this many (at most 50 per call); omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'pack']),
+  input_schema: schema({ ...target, pack: { type: 'string', description: 'Science pack item, for example "automation-science-pack".' }, count: bounded({ type: 'integer', description: 'Never more than this many (at most 50 per call); omit for all that fits.' }, 1, 10000) }, ['name', 'x', 'y', 'pack']),
   async run(h, i) {
     const r = await h.looks.feedLab({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.pack as string, i.count as number | undefined) as ToolResult;
     return movedNote(await withBagReason(h, i.pack as string, r));
