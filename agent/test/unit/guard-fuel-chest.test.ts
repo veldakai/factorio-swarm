@@ -67,6 +67,15 @@ test('the upkeep adapter returns several stacks in one call through the guarded 
   assert.equal(typeof hands.clearCursor, 'function');
 });
 
+test('coal that came out of a mixed chest goes back without the check of what the chest feeds; a fill keeps the check', async () => {
+  const r = rig(undefined, async (_e, _i, n) => ({ ok: true, moved: n })), hands = upkeepHandsOf(r.h);
+  await hands.putStacks!(CHEST, 'coal', 250, true);
+  await hands.putStacks!(CHEST, 'coal', 50);
+  await hands.putBack!(CHEST, 'coal', 7);
+  assert.deepEqual(r.f.calls.filter((c) => c[0] === 'stashInto').map((c) => c[4]), [{ mixed: true }, undefined]);
+  assert.deepEqual(r.f.calls.filter((c) => c[0] === 'putInSlot').map((c) => c.slice(1)), [[CHEST, 'contents', 1, { item: 'coal', n: 7, mixed: true }]]);
+});
+
 test('a human\'s chest (on nobody\'s record): the coded take goes through and is recorded, no board line', async () => {
   const r = rig();
   assert.equal((await r.coded.takeFrom(CHEST, 'coal')).ok, true);

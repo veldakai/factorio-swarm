@@ -500,6 +500,15 @@ test('a chest with other items in its first slot: the coal still goes back, by s
   assert.ok(r.fetch?.some((l) => /250 went back/.test(l)), String(r.fetch));
 });
 
+test('coal taken out goes back marked as a put-back', async () => {
+  const w = world([drill(10, 0, 10)], { coal: 0 });
+  seen(w);
+  chestAt(w, 15, 300);
+  const f = fetchHands(w, { held: 300 }), marks: unknown[] = [];
+  await refuelRound(w.hands, { reserve: 0, fetch: { hands: { ...f, putStacks: async (e, item, n, back) => { marks.push(back); return f.putStacks!(e, item, n); } } } });
+  assert.deepEqual(marks, [true]);
+});
+
 test('a full chest: the stacks stay in the bag, the line says how many, the cursor is cleared', async () => {
   const w = world([drill(10, 0, 10)], { coal: 0 });
   seen(w);

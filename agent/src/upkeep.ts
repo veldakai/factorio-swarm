@@ -181,7 +181,7 @@ export type UpkeepHands = {
   /** Puts n items back into slot 1 of a chest (what its goal keeps). */
   putBack?(e: Machine, item: string, n: number): Promise<Result>;
   /** Gives whole bag stacks back to a chest, up to n in all (Ctrl+click in the bag with the chest window open). */
-  putStacks?(e: Machine, item: string, n: number): Promise<Result<{ moved: number }>>;
+  putStacks?(e: Machine, item: string, n: number, /** It came out of this chest a moment ago: it goes back whatever the chest feeds. */ back?: boolean): Promise<Result<{ moved: number }>>;
   /** Empties the hand. */
   clearCursor?(): Promise<unknown>;
   /** Hovers an entity again (a chest just taken from), so its fact is fresh and not stale. */
@@ -213,8 +213,8 @@ export function upkeepHandsOf(hIn: GuardedHands): UpkeepHands {
     takeFrom: async (e, item) => (offLimits(h, e.position) ? { ok: false as const, reason: 'off limits to you (refused before): skipped' } : h.takeFrom(e, item)),
     // putInSlot with an item takes the whole stack into the hand and puts n: the rest goes back to the bag with the hand cleared.
     // a coal drill keeps its coal in the fuel slot
-    putBack: async (e, item, n) => { const r = await h.putInSlot(e, /drill$/.test(e.name) ? 'fuel' : 'contents', 1, { item, n }); await h.clearCursor().catch(() => {}); return r; },
-    putStacks: (e, item, n) => h.stashInto(e, item, n),
+    putBack: async (e, item, n) => { const r = await h.putInSlot(e, /drill$/.test(e.name) ? 'fuel' : 'contents', 1, { item, n, mixed: true }); await h.clearCursor().catch(() => {}); return r; },
+    putStacks: (e, item, n, back) => (back ? h.stashInto(e, item, n, { mixed: true }) : h.stashInto(e, item, n)),
     clearCursor: () => h.clearCursor(),
     round: (r) => refuelRound(h as unknown as RefuelHands, { reserve: 0, ...r, machines: r.machines.filter((m) => !offLimits(h, m.position)) }),
     look: async (e) => { await h.looks.at({ name: e.name, position: e.position }, { refresh: true }); },

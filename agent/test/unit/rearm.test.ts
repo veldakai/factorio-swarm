@@ -359,6 +359,21 @@ test('a spare set: no gun or armour in any chest, and a quiet time: one is made 
   assert.deepEqual(w.stashed.slice(2), ['heavy-armor 40.5,101.5'], 'only what is lacking, beside the gun');
 });
 
+test('a chest that refuses the spare gun for what it feeds: said once, that chest is left alone, the gun goes to the next one', async () => {
+  const asked: string[] = [], why = 'the iron-chest at 40.5,101.5 feeds 2 labs';
+  const w = world({ gear: ARMED, chests: [...MORNING(), chest(60.5, 101.5, { 'firearm-magazine': 50 })],
+    over: { stash: async (c) => { asked.push(`${c.position.x}`); return c.position.x === 40.5 ? { ok: false, reason: why, moved: 0, foreign: true } : { ok: true, moved: 1 }; } } });
+  const r = await w.duty.spareSet();
+  assert.deepEqual(asked, ['40.5']);
+  assert.match(r!.line, /a spare submachine-gun made, it is in your bag: the iron-chest at 40\.5,101\.5 feeds 2 labs\. That chest is not tried again\./);
+  w.wait(AGAIN_TICKS);
+  assert.match((await w.duty.spareSet())!.line, /put into the iron-chest at 60\.5, 101\.5/);
+  assert.ok(!asked.slice(1).includes('40.5'), String(asked));
+  const only = world({ gear: ARMED, chests: MORNING(), over: { stash: async () => ({ ok: false, reason: why, moved: 0, foreign: true }) } });
+  assert.ok(await only.duty.spareSet());
+  for (let i = 0; i < 3; i++) { only.wait(AGAIN_TICKS); assert.equal(await only.duty.spareSet(), undefined, 'no other chest: nothing more is said'); }
+});
+
 test('no spare set: with an order open, with too little material, while a teammate makes it, or while the agent itself lacks something', async () => {
   const none = async (o: Parameters<typeof world>[0], before?: (w: ReturnType<typeof world>) => unknown) => { const w = world({ gear: ARMED, chests: MORNING(), ...o }); await before?.(w); assert.equal(await w.duty.spareSet(), undefined); assert.deepEqual(w.walks, []); assert.deepEqual(w.stashed, []); };
   await none({ over: { quiet: async () => false } });

@@ -63,7 +63,7 @@ export type RearmOptions = {
   /** Looks at a chest again after a take, for what the team knows of it. */
   look?: (chest: { name: string; position: Pos }) => Promise<unknown>;
   /** Puts n of an item from the bag into a chest (Player.stashInto). */
-  stash?: (chest: { name: string; position: Pos }, item: string, n: number) => Promise<{ ok: boolean; reason?: string; moved?: number }>;
+  stash?: (chest: { name: string; position: Pos }, item: string, n: number) => Promise<{ ok: boolean; reason?: string; moved?: number; /** The chest feeds what cannot use it. */ foreign?: unknown }>;
   /** The one place where a walk of this duty is written to the trace. */
   record?: (what: string, work: (signal?: AbortSignal) => Promise<UpkeepReport | undefined>, signal?: AbortSignal) => Promise<UpkeepReport | undefined>;
   recipes?: Record<string, Recipe>; now?: () => number;
@@ -127,6 +127,7 @@ export function rearmDuty(o: RearmOptions) {
   let own: Chest[] = []; // what this duty saw in the chests it opened, newer than what the team knows
   let took: { item: string; chest: string; n: number; tick: number }[] = []; // by this duty in the last AGAIN_TICKS: a feeding chest gives a quarter of what it held before
   const gave = (c: Chest, item: string) => took.reduce((n, t) => n + (t.item === item && t.chest === keyOf(c) ? t.n : 0), 0);
+  const noSpares = new Set<string>(); // chests that refused a spare gun or armour, for what they feed: until a restart or another surface
   const bad = new Map<string, number>(); // a chest that gave nothing -> the tick until which it is left out
   const theirs = new Map<string, number>(); // item@chest -> what teammates have claimed there
   let held: string[] = [];
@@ -374,7 +375,7 @@ export function rearmDuty(o: RearmOptions) {
     if (!make.length) return undefined;
     // where the armour stock is: a chest with a gun or armour, else the largest free stock of magazines
     const rounds = (c: Chest) => MAGAZINES.reduce((n, m) => n + (c.items[m] ?? 0), 0);
-    const home = w.chests.filter((c) => !c.feeds).sort((a, b) => Number(Object.keys(b.items).some((i) => i === GUN || isArmour(i))) - Number(Object.keys(a.items).some((i) => i === GUN || isArmour(i))) || rounds(b) - rounds(a))[0];
+    const home = w.chests.filter((c) => !c.feeds && !noSpares.has(keyOf(c))).sort((a, b) => Number(Object.keys(b.items).some((i) => i === GUN || isArmour(i))) - Number(Object.keys(a.items).some((i) => i === GUN || isArmour(i))) || rounds(b) - rounds(a))[0];
     if (!home || (!rounds(home) && !Object.keys(home.items).some((i) => i === GUN || isArmour(i)))) return undefined;
     if (o.claim && !(await o.claim([SPARE_CLAIM], CLAIM_MS)).length) return undefined; // a teammate makes it
     try {
@@ -393,6 +394,7 @@ export function rearmDuty(o: RearmOptions) {
           if (!Object.keys(v.took).length) { if (++fails >= MAX_FAILS) return undefined; bad.set(keyOf(p.stops[0].chest), x.tick + AGAIN_TICKS); }
         }
         const put: string[] = [];
+        let refused = '';
         for (const item of make) {
           let g = await o.hands.gear();
           while (!count((await o.hands.self()).inventory, item) && g.queued.includes(item) && now() < until && !signal?.aborted) { await new Promise((r) => setTimeout(r, 500)); g = await o.hands.gear(); }
@@ -401,10 +403,12 @@ export function rearmDuty(o: RearmOptions) {
           if (signal?.aborted || !count((await o.hands.self()).inventory, item)) continue;
           const at = { name: home.name, position: { x: home.x, y: home.y } };
           if (!(await o.take.walkTo(at.position, 6, Math.max(1, until - now()))).ok) break;
-          if ((await o.stash!(at, item, 1)).moved) put.push(item);
+          const r = await o.stash!(at, item, 1);
+          if (r.moved) put.push(item);
+          else if (r.foreign) { noSpares.add(keyOf(home)); refused = `a spare ${item} made, it is in your bag: ${r.reason}. That chest is not tried again.`; break; }
           await o.look?.(at).catch(() => {});
         }
-        return put.length ? report(`a spare ${put.join(' and ')} made and put into the ${home.name} at ${home.x}, ${home.y}, for whoever needs it next.`, true, true) : undefined;
+        return put.length ? report(`a spare ${put.join(' and ')} made and put into the ${home.name} at ${home.x}, ${home.y}, for whoever needs it next.${refused && ` ${refused}`}`, true, true) : refused ? report(refused, true, false) : undefined;
       }, signal);
     } finally { await release(); await o.claim?.([SPARE_CLAIM], 0).catch(() => []); }
   }, signal);
@@ -422,7 +426,7 @@ export function rearmDuty(o: RearmOptions) {
       return places.some((p) => loaded.some((t) => dist(t, p) <= TURRET_TILES));
     },
     /** Another surface: the places known here lie elsewhere. */
-    moved: (): void => { own = []; took = []; turrets = []; bad.clear(); after = spareAfter = -Infinity; run = undefined; void release(); },
+    moved: (): void => { own = []; took = []; turrets = []; bad.clear(); noSpares.clear(); after = spareAfter = -Infinity; run = undefined; void release(); },
   };
 }
 export type RearmDuty = ReturnType<typeof rearmDuty>;

@@ -92,7 +92,7 @@ export type CoalHands = {
   /** Puts n items (at most one stack) back into slot `slot` of a chest (default 1): the part the chest keeps and what the bag does not need. Absent: nothing is put back. */
   putBack?(e: Machine, item: string, n: number, slot?: number): Promise<{ ok: boolean; reason?: string }>;
   /** Gives whole stacks of the item back to the chest, up to n in all, the way a player does (the chest window open, Ctrl+click a stack in the bag): the game puts it wherever it fits. moved is what left the bag. A full chest: ok false, the stack stays in the bag. */
-  putStacks?(e: Machine, item: string, n: number): Promise<{ ok: boolean; moved?: number; reason?: string }>;
+  putStacks?(e: Machine, item: string, n: number, /** It came out of this chest a moment ago: it goes back whatever the chest feeds. */ back?: boolean): Promise<{ ok: boolean; moved?: number; reason?: string }>;
   /** Empties the hand (a put-back that failed in the middle may leave a stack in it). */
   clearCursor?(): Promise<unknown>;
   /** Hovers an entity again (a chest just taken from, after the put-back), so its fact is fresh. */
@@ -411,7 +411,7 @@ export async function takeCoalFromChests(h: CoalHands, memory: Looks['memory'] |
       try { h.changed('inventory'); staleMachine(memory, c); } finally { // no interrupt check between the take and the put-back
         try {
           if (stackBack > 0) {
-            const r = await h.putStacks!({ name: c.name, position: c.position }, 'coal', stackBack).catch((e) => ({ ok: false, moved: 0, reason: String(e?.message ?? e) }));
+            const r = await h.putStacks!({ name: c.name, position: c.position }, 'coal', stackBack, true).catch((e) => ({ ok: false, moved: 0, reason: String(e?.message ?? e) }));
             returned += r.moved ?? 0;
             put = r;
           }
