@@ -2185,7 +2185,7 @@
           "title": "mall_cell: a robot-fed mall cell for any item after the owner's pattern, wire and condition included",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "mall_cell tool: blueprint import of the owner's cell"
+          "note": "finishing the mall cell tool from mall-cell-1: registration, reads, tests, docs"
         },
         {
           "id": "home-coal",
@@ -2402,7 +2402,9 @@
           "title": "Goals ask what is needed, not what is made: team stock ends a goal, unknown is not hand-fed, a next charter towards the edge",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "re-review of the fixes on automate-goals-2a and 2b"
+          "note": "review of 5b5af4dd and e7fe102a",
+          "loadable": true,
+          "loadableAt": "b56d431ba7ce75c028c4e16f369b82b8ac115a21"
         }
       ]
     },
@@ -2601,14 +2603,22 @@
           "title": "The combat role knows where its tank stands and what is in it, and never waits for what it can fetch or make",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "Combat role: remember the parked tank, count its load, shells a wish, holder keeps working"
+          "note": "finishing the saved half-done branch: the fighter knows its own tank"
         },
         {
           "id": "owner-ears",
           "title": "The owner's chat is understood, answered and kept as a rule",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "finding why the owner's messages are cut or dropped, then the fix"
+          "note": "reviewing owner-ears-2: chat of the owner, rules, one taker"
+        },
+        {
+          "id": "automation-rule",
+          "title": "The owner's automation rule: reviewer role, skill and measures (documents only)",
+          "state": "done",
+          "changed": "2026-12-24",
+          "loadable": true,
+          "loadableAt": "b56d431ba7ce75c028c4e16f369b82b8ac115a21"
         }
       ]
     },
@@ -2725,6 +2735,13 @@
           "state": "doing",
           "changed": "2026-12-24",
           "note": "closing the ten review findings of long_belt"
+        },
+        {
+          "id": "server-guard",
+          "title": "One failed look at the server never ends a play session",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "serverLook committed on server-guard-2, ready for review, not landed"
         }
       ]
     },

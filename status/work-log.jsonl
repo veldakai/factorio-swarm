@@ -1540,3 +1540,14 @@
 {"at":"2026-12-24T19:36:30.659Z","item":"automate-carry-job","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"automate-carry-2 at 241413c2: built and checked, not landed, ready for review"}
 {"at":"2026-12-24T19:36:33.424Z","item":"automate-goals","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review of the fixes on automate-goals-2a and 2b"}
 {"at":"2026-12-24T19:36:54.007Z","item":"automate-carry-job","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review of 241413c2"}
+{"at":"2026-12-24T19:57:19.175Z","item":"server-guard","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review cac43438 server miss counter"}
+{"at":"2026-12-24T19:57:24.618Z","item":"automate-carry-job","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review of 241413c2"}
+{"at":"2026-12-24T19:57:25.828Z","item":"mall-cell-tool","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"finishing the mall cell tool from mall-cell-1: registration, reads, tests, docs"}
+{"at":"2026-12-24T19:57:28.582Z","item":"automate-goals","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"goals close only on true reads, plastic second, coal belts of 1000 tiles"}
+{"at":"2026-12-24T19:57:29.474Z","item":"combat-own-tank","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"finishing the saved half-done branch: the fighter knows its own tank"}
+{"at":"2026-12-24T19:57:30.528Z","item":"owner-ears","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"finishing after the restart: test through the real caller, real model check, docs"}
+{"at":"2026-12-24T20:01:10.906Z","item":"automate-goals","phase":"review","note":"review of 5b5af4dd and e7fe102a"}
+{"at":"2026-12-24T20:02:23.833Z","item":"owner-ears","phase":"blocked","note":"code and tests done on owner-ears-2; real model check refused by the plan guard (50 % of the 5 h window) until 23:00"}
+{"at":"2026-12-24T20:03:26.219Z","item":"owner-ears","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing owner-ears-2: chat of the owner, rules, one taker"}
+{"at":"2026-12-24T20:04:22.907Z","item":"server-guard","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"making the end-of-session decision for a gone server a tested function"}
+{"at":"2026-12-24T20:04:52.872Z","item":"server-guard","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"serverLook committed on server-guard-2, ready for review, not landed"}
