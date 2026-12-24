@@ -64,6 +64,17 @@ test('the ship from nothing: 13 rockets within a ton, foundation first, magazine
   assert.deepEqual([make[FOUNDATION], make['firearm-magazine'], make['gun-turret'], make.inserter], [319 + 13, 300, 8, 15]);
 });
 
+test('the cargo ship from nothing: 5 rockets for the ship, foundation first, and a sixth with the rest of the spares and a thruster', () => {
+  const cargo = readLayout('cargo-ship') as Layout, all = cargo.groups.map((g) => ({ name: g.name, things: normalize(g.rows, protos).plan.things })), p = normalize(cargo.groups.flatMap((g) => g.rows), protos).plan;
+  assert.deepEqual(holes([...PACK_TILES, ...p.tiles]), []);
+  assert.deepEqual(inTheWay(p, surface()), []);
+  const items = missing(cargo, all, needs(p, surface(), protos), (n) => n, { [FOUNDATION]: 10 }, surface(), grams), list = rockets(items, grams);
+  assert.deepEqual(list.map((r) => [r.rockets, r.kg]), [[3, 1000], [1, 1000], [1, 1000], [1, 515]]);
+  assert.deepEqual(list[0].cargo, [{ item: FOUNDATION, count: 50 }]);
+  assert.equal(list.at(-1)!.cargo.find((c) => c.item === 'thruster')!.count, 1);
+  assert.deepEqual([counts(items).thruster, counts(items)[FOUNDATION], counts(items)['firearm-magazine']], [2, 167, undefined]);
+});
+
 test('what the hub holds comes off; spares count only beyond what the open parts take', () => {
   const small: Layout = { name: 's', hub: {}, spares: { inserter: 2 }, groups: [] };
   const need = { inserter: 3 };

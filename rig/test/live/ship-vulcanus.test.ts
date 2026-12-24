@@ -1,6 +1,7 @@
-// Live, a lab: the ship of rig/data/platforms/vulcanus-ship.json on a server of its own (no client), from empty tanks and the hub
-// stock of the file, five round trips Nauvis to Vulcanus with nobody on board. About 20 minutes, so it runs only when asked for:
-//   FSWARM_LIVE=1 FSWARM_SHIP=1 node --test rig/test/live/ship-vulcanus.test.ts
+// Live, a lab: a ship of rig/data/platforms on a server of its own (no client), from empty tanks and the hub stock of the file,
+// round trips Nauvis to Vulcanus with nobody on board. About 20 minutes, so it runs only when asked for, by layout
+// (1 is vulcanus-ship):
+//   FSWARM_LIVE=1 FSWARM_SHIP=cargo-ship node --test rig/test/live/ship-vulcanus.test.ts
 import '../../src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,21 +11,27 @@ import { createServer, loadServer, serverRunning, startServer, stopServer } from
 import { serverDir } from '../../src/paths.ts';
 import * as S from './ship-fixture.ts';
 
-const NAME = 'sf-ship', TRIPS = 5, SPEED = 200, HOURS = 1.5; // the game runs as fast as the machine lets it
-const skip = process.env.FSWARM_SHIP === '1' ? false : 'a long lab run: set FSWARM_SHIP=1';
+/** cargo: goods that lie in the hub on every trip. */
+const SHIPS: Record<string, { server: string; depart: number; cargo: Record<string, number>; trips: number }> = {
+  'vulcanus-ship': { server: 'sf-ship', depart: S.DEPART, cargo: {}, trips: 5 },
+  'cargo-ship': { server: 'sf-cargo', depart: 800, cargo: { coal: 1000 }, trips: 3 },
+};
+const asked = process.env.FSWARM_SHIP === '1' ? 'vulcanus-ship' : process.env.FSWARM_SHIP ?? '', { server: NAME, depart, cargo, trips: TRIPS } = SHIPS[asked] ?? SHIPS['vulcanus-ship'];
+const SPEED = 200, HOURS = 1.5; // the game runs as fast as the machine lets it
+const skip = SHIPS[asked] ? false : 'a long lab run: set FSWARM_SHIP to ' + Object.keys(SHIPS).join(' or ');
 let mine = false;
 const stop = async () => { if (mine) { mine = false; await stopServer(NAME); } };
 after(stop);
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => { void stop().finally(() => process.exit(1)); });
 
-test('the ship flies five round trips by its schedule, supplies itself and loses nothing', { skip, timeout: HOURS * 3_600_000 }, async () => {
+test('the ship flies its round trips by its schedule, supplies itself and loses nothing', { skip, timeout: HOURS * 3_600_000 }, async () => {
   if (!fs.existsSync(path.join(serverDir(NAME), 'server.json'))) await createServer(NAME, { seed: 4242, autoPause: false });
   assert.ok(!serverRunning(loadServer(NAME)), NAME + ' runs already: someone else uses it');
   await startServer(NAME, false);
   mine = true;
   const lab = await S.lab(NAME);
   try {
-    const ship = S.readShip(new URL('../../data/platforms/vulcanus-ship.json', import.meta.url));
+    const ship = S.readShip(new URL('../../data/platforms/' + asked + '.json', import.meta.url));
     await lab.lua(S.research(S.TECHS));
     await lab.lua(S.FRESH);
     for (const g of ship.groups) {
@@ -34,8 +41,8 @@ test('the ship flies five round trips by its schedule, supplies itself and loses
     }
     assert.equal((await lab.lua<{ tiles: number }>("return {tiles = q.surface.count_tiles_filtered{name = 'space-platform-foundation'}}")).tiles, ship.tiles);
     await lab.lua(S.WATCH);
-    await lab.lua(S.fill({ ...ship.hub, ...ship.spares }));
-    await lab.lua(S.fly(SPEED));
+    await lab.lua(S.fill({ ...ship.hub, ...ship.spares, ...cargo }));
+    await lab.lua(S.fly(SPEED, 10, depart));
     let marks: S.Mark[] = [];
     const trips = () => marks.filter((m, i) => i > 0 && m.at === 'nauvis' && !marks[i - 1].at).length;
     while (trips() < TRIPS) {
