@@ -17,6 +17,10 @@ export function gpsTag(p: Place, here?: string): string {
   return `[gps=${Math.round(p.x)},${Math.round(p.y)}${s}]`;
 }
 
+/** The line with the speaker's surface in every tag that names none: a bare tag opens on Nauvis, whoever sent it and from where. */
+export const tagsOn = (text: string, here?: string): string =>
+  (!here || here === HOME || !SURFACE.test(here) ? text : text.replace(GPS, (all: string, a: string, b: string, on?: string) => (on ? all : `[gps=${a},${b},${here}]`)));
+
 /** The positions named by [gps=...] tags in a line, in order. A malformed tag (no numbers, one number) is not one. */
 export function parseGps(text: string): Place[] {
   return [...text.matchAll(GPS)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), ...(m[3] && SURFACE.test(m[3].trim()) ? { surface: m[3].trim() } : {}) }));

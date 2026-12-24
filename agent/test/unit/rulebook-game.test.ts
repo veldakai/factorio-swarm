@@ -147,3 +147,15 @@ test('chat typing works through the self-prefix wrapper around the real Player c
   assert.equal(await h.look(), 2);
   assert.deepEqual(typed, ['I carry 5 coal', 'hana: you there?']);
 });
+
+test('a place said on another planet carries its name, a place at home does not, and a failed look loses no line', async () => {
+  const said: string[] = [];
+  const on = (self: () => Promise<{ surface?: string }>) => withoutSelfPrefix({ chat: async (t: string) => { said.push(t); return { ok: true }; }, self }, 'mira');
+  await on(async () => ({ surface: 'vulcanus' })).chat('mira: refinery at [gps=27,92], ore at [gps=1,-2,nauvis]');
+  await on(async () => ({ surface: 'nauvis' })).chat('coal at [gps=3,4]');
+  await on(async () => { throw new Error('busy'); }).chat('coal at [gps=5,6]');
+  let looks = 0;
+  await on(async () => { looks++; return { surface: 'vulcanus' }; }).chat('no place here');
+  assert.deepEqual(said, ['refinery at [gps=27,92,vulcanus], ore at [gps=1,-2,nauvis]', 'coal at [gps=3,4]', 'coal at [gps=5,6]', 'no place here']);
+  assert.equal(looks, 0);
+});
