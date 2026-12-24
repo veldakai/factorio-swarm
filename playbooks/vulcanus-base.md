@@ -1,6 +1,6 @@
 ---
 name: vulcanus-base
-version: 4
+version: 5
 description: Load when you stand on Vulcanus, or pack for it: the order of the first base there with base_layout, what is done by hand, where not to build (demolishers, lava), and where the cargo lists are.
 applies: starter-base-60, builder
 ---
@@ -37,6 +37,7 @@ No packs are needed; each act opens the next. Big or huge rock mined: carbon, tu
 - A machine takes only part of a big load (86 of 200 ore): load in parts.
 - Take up the assembler that made the first foundry before the second barrel goes in: it swallows the lubricant of the shop.
 - Three lines keep C alive: calcite in, lava in, **stone out into the lava**. When the stone stands still, both lava foundries stop.
+- A machine with full output is no lack: take plates and stone out and craft what is missing. Until the block's belts run, a fast-inserter and a chest at the output of each foundry do it.
 
 ## The land
 - Nothing goes under lava: an underground belt or pipe across it stays unconnected, without a message. The route tools go round.
