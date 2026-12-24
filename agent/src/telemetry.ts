@@ -3,6 +3,7 @@
 // Nothing here is awaited on the action path: records are queued in memory, flushed on a timer and at the end of the run,
 // and a failed or slow send is counted and dropped.
 import { attrList, type Attrs as OtlpAttrs } from '../../obs/otlp.ts';
+import { JOB_WORDS, jobOf, orderIn, orderPhrase } from '../../obs/tile-jobs.ts';
 import type { Model, ModelRequest, ModelResponse } from './model.ts';
 import { textOf } from './model.ts';
 import type { AttrValue, SpanRecord } from './trace.ts';
@@ -83,13 +84,17 @@ export class Telemetry {
   /** The hands used a measured GUI table instead of finding the control on screen (rig/src/layout.ts): counted, so it shows. */
   noteLayoutFallback(what: string): void { this.count('swarm.agent.gui_layout_fallbacks', { agent: this.o.agent, what }); }
 
-  /** The first request of a task: the goal it works on and what counts as done, for the live view (a task span only ends with the task). */
+  /**
+   * The first request of a task: its kind (swarm.job), the goal it works on and what counts as done, for the live view (a task span only ends
+   * with the task). Viewers see this line: an order is said as a short phrase (obs/tile-jobs.ts), never as the owner's side wrote it.
+   */
   noteTaskStart(prompt: string): void {
     try {
-      const goal = /^Your goal (?:now|after that): (.+)$/m.exec(prompt)?.[1] ?? cut(prompt.replace(/\s+/g, ' '), 200);
+      const j = jobOf(prompt);
+      const goal = j.job === 'order' ? orderPhrase(orderIn(prompt) ?? '') : j.job === 'goal' ? j.title! : j.job === 'base' && !/^(?:You are |Your FIRST job)/m.test(prompt) ? cut(prompt.slice(j.at).replace(/\s+/g, ' '), 200) : JOB_WORDS[j.job].now;
       const check = (/^It counts as done when (.+)$/m.exec(prompt)?.[1] ?? '').replace(/\s*Only what you have looked at counts.*$/, '');
       this.queue(this.logs, { atMs: Date.now(), severity: 'INFO', body: `task goal: ${cut(goal, 300)}${check ? ` | done when ${cut(check, 300)}` : ''}`, traceId: this.traceIds[0] ?? '', spanId: '',
-        attrs: { 'swarm.agent': this.o.agent, 'swarm.run': this.o.run, 'swarm.kind': 'task', 'swarm.goal': cut(goal, 300), 'swarm.check': cut(check, 300) } });
+        attrs: { 'swarm.agent': this.o.agent, 'swarm.run': this.o.run, 'swarm.kind': 'task', 'swarm.job': j.job, ...(j.order ? { 'swarm.order': j.order } : {}), 'swarm.goal': cut(goal, 300), 'swarm.check': cut(check, 300) } });
     } catch { /* telemetry must not break the run */ }
   }
 
@@ -280,13 +285,15 @@ export class Telemetry {
 
 /** A model that tells the telemetry what the model said, so the text can sit next to its model-call log line. */
 export function telemetryModel(m: Model, t: Telemetry): Model {
+  let noted: unknown; // the first message of the task that was told of: a call made again is the same task
   return {
     get id() { return m.id; },
     async call(req: ModelRequest, signal: AbortSignal): Promise<ModelResponse> {
+      // A task begins: nothing answered yet. Its prompt may be followed by lines of the coded rungs. An answer to a chat line (only the chat tool) is no task.
+      const first = req.messages[0], chatOnly = req.tools.length > 0 && req.tools.every((x) => x.name === 'chat');
+      if (first !== noted && !chatOnly && typeof first?.content === 'string' && req.messages.every((x) => x.role === 'user')) { noted = first; t.noteTaskStart(first.content); }
       const res = await m.call(req, signal);
       t.noteModelText(textOf(res.content));
-      const first = req.messages[0];
-      if (req.messages.length === 1 && typeof first?.content === 'string') t.noteTaskStart(first.content);
       return res;
     },
   };

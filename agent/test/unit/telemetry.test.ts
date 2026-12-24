@@ -182,3 +182,20 @@ test('executeRun reports what reached the collector and what was dropped; an unr
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a task start line names the job; an order is a phrase, never its text; lines after the prompt do not hide it, a second call or a chat answer is no new task', async () => {
+  const f = fakeFetch();
+  const tele = new Telemetry({ agent: 'kit', run: 'r1', fetch: f.fetch, flushMs: 0 });
+  const m = telemetryModel(new ScriptedModel([say('a'), say('b'), say('c'), say('d')]), tele);
+  const prompt = 'You are kit, one of the players on this team; your teammate is mira.\nYour task now is this order, from the owner\'s side: ' + JSON.stringify('p7: NOW kit: rotate the belt at 3,4 for Petra') + '. When all of it is done';
+  const first = { role: 'user' as const, content: prompt };
+  const tools = defaultTools().specs(), sig = new AbortController().signal;
+  await m.call({ system: '', tools, messages: [first, { role: 'user', content: 'Fuel upkeep: 3 machines wait' }] }, sig);
+  await m.call({ system: '', tools, messages: [first, { role: 'user', content: 'Fuel upkeep: 3 machines wait' }] }, sig);
+  await m.call({ system: '', tools: tools.filter((t) => t.name === 'chat').concat(tools.some((t) => t.name === 'chat') ? [] : [{ ...tools[0], name: 'chat' }]), messages: [{ role: 'user', content: 'answer Petra' }] }, sig);
+  await m.call({ system: '', tools, messages: [{ role: 'user', content: 'You are kit, one of the players on this team.\nYour FIRST job, before your goal, from the owner\'s side: "tell Petra"' }] }, sig);
+  await tele.flush();
+  const lines = logsOf(f.sent).filter((l) => attr(l.attributes, 'swarm.kind') === 'task');
+  assert.deepEqual(lines.map((l) => [attr(l.attributes, 'swarm.job'), attr(l.attributes, 'swarm.order'), attr(l.attributes, 'swarm.goal')]), [['order', 'p7', 'Rotate the belt'], ['base', undefined, 'Working on the base']]);
+  assert.ok(!/Petra/.test(JSON.stringify(lines)));
+});

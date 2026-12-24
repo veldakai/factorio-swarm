@@ -1,11 +1,14 @@
 // Serves the stream team tile on 127.0.0.1: / is the page, /state.json is what it shows. Read-only: it queries Loki and
-// Prometheus (the stores the agents already write to) and keeps no state, so a restart changes nothing a viewer sees.
+// Prometheus (the stores the agents already write to) and the events file of the session's team board (which order an agent has),
+// and keeps no state, so a restart changes nothing a viewer sees.
 // Run: node obs/tile-server.ts [--port 3031]. In OBS use http://127.0.0.1:3031/ as the page url (docs/streaming.md).
 // Testing against a recorded run: /state.json?at=2026-12-20T14:15:00Z gives the tile as it was then.
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildTile, loadCharter, parseLoki, roleIndex, titlesById, type Ev, type Progress } from './tile.ts';
+import { RUNTIME } from '../rig/src/paths.ts';
+import { buildTile, loadCharter, parseLoki, parseOrders, roleIndex, titlesById, type Ev, type OrderEv, type Progress } from './tile.ts';
 import { PAGE } from './tile-page.ts';
 
 export const TILE_PORT = 3031;
@@ -23,7 +26,7 @@ const get = async (url: string) => {
 };
 
 async function events(now: number): Promise<Ev[]> {
-  const q = new URLSearchParams({ query: '{service_name="factorio-swarm-agent"} | swarm_kind=~"task|tool|outcome|claim|board"', start: String((now - WINDOW_MS) * 1e6), end: String(now * 1e6), limit: '5000', direction: 'forward' });
+  const q = new URLSearchParams({ query: '{service_name="factorio-swarm-agent"} | swarm_kind=~"task|tool|outcome|claim|board|turret_ammo"', start: String((now - WINDOW_MS) * 1e6), end: String(now * 1e6), limit: '5000', direction: 'forward' });
   return parseLoki((await get(`${LOKI}/loki/api/v1/query_range?${q}`)).data.result);
 }
 
@@ -41,6 +44,28 @@ async function progress(now: number): Promise<{ progress: Progress; charter: Rec
   return { progress: out, charter };
 }
 
+/** The team board of the session these agents played at that time: of the play sessions begun by then with one of them, the last begun; one that still runs comes first. */
+export function boardOf(agents: string[], now: number, runtime = RUNTIME): string | undefined {
+  const dir = path.join(runtime, 'play');
+  const all = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).flatMap((name) => {
+    try {
+      const s = JSON.parse(fs.readFileSync(path.join(dir, name, 'session.json'), 'utf8')) as { startedAt: string; ended?: string; server: { name: string }; agents: { name: string }[]; pastAgents?: string[] };
+      const at = Date.parse(s.startedAt), names = [...s.agents.map((a) => a.name), ...(s.pastAgents ?? [])];
+      return at <= now && names.some((n) => agents.includes(n)) ? [{ at, runs: !s.ended, file: path.join(runtime, 'games', path.basename(s.server.name), 'events.jsonl') }] : [];
+    } catch { return []; } // no session file, or one just being written
+  });
+  return all.sort((a, b) => Number(b.runs) - Number(a.runs) || b.at - a.at)[0]?.file;
+}
+
+/** The orders of those agents up to now. A board that cannot be read gives none: the tile then says what the log lines tell. */
+export function ordersOf(agents: string[], now: number, runtime = RUNTIME): OrderEv[] {
+  try {
+    const file = boardOf(agents, now, runtime); if (!file) return [];
+    const board = JSON.parse(fs.readFileSync(path.join(path.dirname(file), 'board.json'), 'utf8')) as { plans?: { id: string }[] };
+    return parseOrders(fs.readFileSync(file, 'utf8').split('\n'), now, new Set((board.plans ?? []).map((p) => p.id)));
+  } catch { return []; }
+}
+
 let cache: { key: string; at: number; body: string } | undefined;
 
 export async function stateJson(at?: number): Promise<string> {
@@ -51,7 +76,7 @@ export async function stateJson(at?: number): Promise<string> {
   const live = [...new Set(evs.filter((e) => now - e.t < SHOWN_MS).map((e) => e.agent))].sort();
   const name = Object.values(prog.charter)[0];
   const charter = name ? loadCharter(path.join(ROOT, 'charters', `${name}.json`)) : undefined;
-  const tile = buildTile(evs, now, { agents: live, progress: prog.progress, index: roleIndex(charter), titleOfGoalId: titlesById(charter) });
+  const tile = buildTile(evs, now, { agents: live, orders: ordersOf(live, now), progress: prog.progress, index: roleIndex(charter), titleOfGoalId: titlesById(charter) });
   const body = JSON.stringify(tile);
   cache = { key, at: Date.now(), body };
   return body;

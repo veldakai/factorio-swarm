@@ -127,7 +127,7 @@ test fails when a file is stale). Screenshots: `swarm obs check --shots` saves t
 `runtime/obs/shots/`.
 
 What the agent emits for this (`agent/src/telemetry.ts`): a `task goal: GOAL | done when CHECK` line
-at the first model request of each task (`swarm_kind=task`), `claim` lines (blocked or done, with
+just before the first model request of each task (`swarm_kind=task`, with its kind in `swarm_job` and an order's id in `swarm_order`; an order's GOAL is the short phrase of the [team tile](streaming.md#the-team-tile), not its text), `claim` lines (blocked or done, with
 the reason and what the check said), `heard` and `rule` lines from the chat reflexes. Board claims
 and agent-to-agent messages are not emitted yet: nothing in the agent produces them. The team tile also reads `board` lines (`swarm_kind=board`) for three board events
 (`request_met`, `touch`, `violation_refused`) with the structured metadata `swarm_board_kind`, `swarm_board_with` (the other agent), `swarm_board_act` and `swarm_board_entity`: who and what, never message text and never a human's handle.

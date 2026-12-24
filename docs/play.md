@@ -286,10 +286,12 @@ repository; not yet run against a live session.
 ## Reload (new code, same game)
 
 ```sh
-./swarm play reload [--name play] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR] [--max-share PERCENT] [--to HASH] [--agents NAME,NAME]
+./swarm play reload [--name play] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR] [--max-share PERCENT] [--to HASH] [--agents NAME,NAME] [--stream | --no-stream]
 ```
 
 New limits given here hold from the reload on; without them the session keeps its own.
+`--stream` makes the session a streamed one and `--no-stream` takes that back; without them it stays as it is
+([streaming.md](streaming.md#all-day-with-nobody-at-the-machine)).
 
 Puts changed agent and supervisor code into a running session. The server and the game
 clients are not touched, so you stay connected (and streamed) and the map and the agents'
@@ -323,7 +325,7 @@ kept: the board and ownership records (already on disk), the plan.
 | 3 | The old supervisor stops the agents (the usual stop: grace 30 s, not counted as a crash, no restart) |
 | 4 | It saves the game (operator RCON, never the agents) and waits until the save file is written (60 s limit) |
 | 5 | It stops the stream control server if it runs it, and starts a new supervisor from the code on disk. The new one adopts the same server and clients (same pids), the same session file (owners, caps, spend, options, restart counters, a "reloaded" note) |
-| 6 | The new supervisor starts the agents with the same arguments, 3 s apart, and the stream control server again, then reports done |
+| 6 | The new supervisor starts the agents with the same arguments, 3 s apart. With the stream option it then reuses or starts the stream control server and puts hidden clients into the watch profile (at most 30 s; a failure is a note). Then it reports done |
 | 7 | The old supervisor leaves only when the new one reports done (120 s limit) |
 
 Every wait prints a line at least every 10 s: what it waits for, how long it has waited, the most it will wait, and how long the whole reload has left. The whole reload has one limit of
@@ -386,7 +388,7 @@ the control server restarts and its engine looks at OBS again. Unit test
 (`stream-reload.test.ts`, fake OBS that already shows the windows): it sends reads and
 exactly one write, `SetInputSettings` on `swarm-overlay` with a new cache-busting URL
 (`.../overlay?v=STAMP`), so the overlay page reloads once. It creates, removes or re-points
-no `feed:NAME@WINDOW` input and changes no scene. Not measured against a real OBS. Not verified: `--stream`, a paused
+no `feed:NAME@WINDOW` input and changes no scene. Not measured against a real OBS. Not verified: a live reload with `--stream` or `--no-stream`, a paused
 game, a human connected during the reload.
 
 ### Add or remove an agent

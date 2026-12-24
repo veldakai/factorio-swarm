@@ -1,10 +1,14 @@
 // Unit tests for the stream team tile: pacing, the activity table, roles, cards, the Loki reader, the board log lines and the page. No network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
-import { pace, activityOf, roleIndex, roleOf, nowOf, buildTile, footerEvents, parseLoki, changeRates, PACE, STOPPED_AFTER_MS, type Ev, type Charter, type Cand } from '../../../obs/tile.ts';
+import os from 'node:os';
+import path from 'node:path';
+import { pace, activityOf, roleIndex, roleOf, nowOf, buildTile, footerEvents, parseLoki, parseOrders, nowSeries, changeRates, PACE, STOPPED_AFTER_MS, STARTING_MS, FIGHT_MS, IDLE_AFTER_MS, type Ev, type Charter, type Cand, type OrderEv } from '../../../obs/tile.ts';
 import { PAGE } from '../../../obs/tile-page.ts';
-import { serve } from '../../../obs/tile-server.ts';
+import { serve, ordersOf, boardOf } from '../../../obs/tile-server.ts';
+import { GENERAL_ORDER, JOB_WORDS, ORDER_PHRASE_MAX, jobOf, orderIn, orderPhrase } from '../../../obs/tile-jobs.ts';
 import { Telemetry, type Fetch } from '../../../agent/src/telemetry.ts';
 
 const S = 1000;
@@ -214,4 +218,118 @@ test('the server serves the page on 127.0.0.1, 404 elsewhere, and stops cleanly'
   } finally {
     server.close(); server.closeAllConnections();
   }
+});
+
+// ---- what the agent is on: orders, team jobs, fights -------------------------------------------------------------------
+
+test('orderPhrase: the first clause that is work on known things, without NOW, names, numbers and places', () => {
+  const p = (s: string, want: string) => assert.equal(orderPhrase(s), want, s);
+  p('NOW juno: juno: keep the eastern and northern turrets (x 60 to 150, y 30 to 150, and the north round 2,-78) at 10 piercing rounds, repair with packs from chest 67.5,99.5.', 'Keep the eastern and northern turrets loaded');
+  p('NOW kit: kit: correction, the oil outpost round -326,294 is ours and worth keeping: build its lost gun turret again and look after it. First wear heavy armour', 'Build the lost gun turret again and look after it');
+  p('NOW mira: NOW mira: build stage D by playbook vulcanus-base, rows 1 to 6 in order; parts are in your bag.', 'Build stage D of the Vulcanus base');
+  p('NOW otto: The piercing machine 33.5,144.5 starves for firearm magazines. 1. Take 1200 firearm magazines from chest 37.5,98.5 and put them into chest 36.5,144.5: its', 'Take firearm magazines');
+  p('NOW otto: 1. Craft 1 radar, place it', 'Craft a radar');
+  p('NOW mira: craft 36 iron-chest', 'Craft iron chests');
+  p('NOW mira: Pick up pipe 29.5,83.5: stops the acid.', 'Pick up the pipe');
+  p('NOW mira: rows 1 to 5 stand, but the coal mine at -67.5,54.5 and the new acid pumpjack at 106.5,51.5 have no power: their poles touch no other pole.', 'Bringing power to the machines');
+  p('NOW kit: do not go to the turrets at 3,4', 'Strengthening the defence');
+  p('NOW: come here', GENERAL_ORDER);
+  p('', GENERAL_ORDER);
+});
+
+test('orderPhrase: a path, a name, a link, quoted text and anything that is not about the game never show', () => {
+  for (const s of ['NOW kit: build the wall for Petra Novakova', 'NOW kit: repair /Users/someone/code/secret.ts and the belts', 'NOW kit: bring iron plates to Marco Goebel', 'NOW kit: fix https://example.com/belt belts',
+    'NOW kit: build "Petra Novakova" belts', 'NOW kit: make the power bill payment on machine password hunter', 'NOW kit: clear the belt <b>now</b>', 'NOW kit: build a belt; mail petra@example.com', 'NOW kit: place $API_KEY in the chest'])
+    assert.ok(!/petra|novak|users|code|secret|marco|goebel|http|example|bill|payment|password|hunter|<|@|key|\//i.test(orderPhrase(s)), `${s} -> ${orderPhrase(s)}`);
+  const long = orderPhrase('NOW kit: connect the northern iron plate belt with the southern copper furnace line and the eastern steel foundries so the machines run');
+  assert.ok(long.length <= ORDER_PHRASE_MAX && /^Connect the northern iron plate belt/.test(long) && !/ (?:the|and|with)$/.test(long), long);
+});
+
+test('jobOf: the kind of a task from its prompt, not from the line about the task before a restart', () => {
+  const id = 'You are kit, one of the players on this team; your teammates are juno, mira.\nscience: no lab looked at\n';
+  const order = `${id}Your task now is this order, from the owner's side: ${JSON.stringify('p31: NOW kit: rebuild the "old" wall')}. When all of it is done`;
+  assert.deepEqual([jobOf(order).job, jobOf(order).order, orderIn(order)], ['order', 'p31', 'NOW kit: rebuild the "old" wall']);
+  assert.equal(jobOf('Rebuild first, before your goal: biters destroyed 1 gun-turret round 1, 2').job, 'rebuild');
+  assert.equal(jobOf(id + 'Turrets come first: 2 gun turrets are empty').job, 'turrets');
+  assert.equal(jobOf(id + 'A teammate asks for something: serve it first.').job, 'help');
+  assert.equal(jobOf(id + 'Look at the base and the board. You have no part of your own to take now: if nothing is asked, fuel the machines').job, 'upkeep');
+  assert.equal(jobOf('Team job, yours alone: science: labs hold it back.').job, 'science');
+  assert.deepEqual([jobOf('Charter c v1: x\nYour goal now: Place a lab\nIt counts').job, jobOf('Charter c v1: x\nYour goal now: Place a lab\nIt counts').title], ['goal', 'Place a lab']);
+  assert.equal(jobOf('You resumed after a restart (away 9 s); you were working on: Rebuild first, before your goal: x.\n\n' + id + 'Turrets come first: 1 gun turret').job, 'turrets');
+  assert.equal(jobOf('Look around, then gather wood.').job, 'base');
+});
+
+const order = (t: number, agent: string, id: string, phrase?: string, done?: boolean): OrderEv => ({ t: t * S, agent, id, ...(phrase ? { phrase } : {}), ...(done ? { done } : {}) });
+const job = (t: number, agent: string, j: Ev['job'], text: string): Ev => ({ ...task(t, agent, text), job: j });
+const series = (evs: Ev[], orders: OrderEv[] = []) => nowSeries(evs, 'kit', orders).map((c) => [c.t / S, c.v]);
+
+test('an agent that plays on an order shows the order, also one posted long before the window; the next one after the pace', () => {
+  const orders = [order(-9000, 'kit', 'p1', 'Keep the turrets loaded'), order(100, 'kit', 'p1'), order(100, 'kit', 'p2', 'Rotate the belt'), order(50, 'juno', 'p3', 'Craft a radar')];
+  const evs = [tool(0, 'kit', 'look_at'), tool(101, 'kit', 'look_at'), tool(200, 'kit', 'look_at')];
+  const at = (s: number) => buildTile(evs, s * S, { orders, agents: ['kit'] }).cards[0];
+  assert.deepEqual([at(5).state, at(5).now, at(5).role], ['playing', 'Keep the turrets loaded', 'defence']);
+  assert.equal(at(109).now, 'Keep the turrets loaded', 'the pace rule stays');
+  assert.equal(at(110).now, 'Rotate the belt');
+});
+
+test('an agent that names its tasks: the task is shown and not another open order; a fight is shown for a while; without a next task it waits', () => {
+  const orders = [order(0, 'kit', 'p1', 'Rotate the belt')];
+  const evs = [job(10, 'kit', 'rebuild', JOB_WORDS.rebuild.now), tool(50, 'kit', 'fight'), tool(55, 'kit', 'look_around'), tool(70, 'kit', 'place'),
+    { t: 90 * S, agent: 'kit', run: 'r', kind: 'outcome', text: 'task done steps=3' } as Ev];
+  assert.deepEqual(series(evs, orders), [[0, 'Rotate the belt'], [10, JOB_WORDS.rebuild.now], [50, 'Fighting off biters'], [70, JOB_WORDS.rebuild.now], [90 + IDLE_AFTER_MS / S, 'Waiting for the next job']]);
+  assert.deepEqual(series([...evs, job(100, 'kit', 'help', JOB_WORDS.help.now)], orders).at(-1), [100, 'Helping a teammate'], 'a task that follows soon: no waiting between');
+  assert.deepEqual(series([job(0, 'kit', 'help', 'Helping a teammate'), tool(5, 'kit', 'fight')]).at(-1), [5 + FIGHT_MS / S, 'Helping a teammate'], 'a fight with nothing after it ends by the clock');
+});
+
+test('without an order or a named task the tools say it, and an agent that only looks works on the base', () => {
+  assert.deepEqual(series([tool(0, 'kit', 'look_at'), tool(5, 'kit', 'rebuild_losses')]), [[5, JOB_WORDS.rebuild.now], [185, JOB_WORDS.base.now]]);
+  const c = buildTile([tool(0, 'kit', 'look_at'), tool(STARTING_MS / S, 'kit', 'look_at')], STARTING_MS, {}).cards[0];
+  assert.deepEqual([c.state, c.now, c.role], ['playing', 'Working on the base', 'all-round builder']);
+});
+
+test('footer: an order reported done is told; one that only ended is not', () => {
+  const orders = [order(0, 'kit', 'p1', 'Rotate the belt'), order(5, 'kit', 'p1', undefined, true), order(6, 'mira', 'p2', 'Craft a radar'), order(7, 'mira', 'p2')];
+  const evs = [job(1, 'kit', 'order', 'Rotate the belt'), { t: 5 * S, agent: 'kit', run: 'r', kind: 'outcome', text: 'task done steps=1' } as Ev];
+  assert.deepEqual(footerEvents(evs, () => undefined, orders).map((x) => x.v), ['kit finished: Rotate the belt']);
+});
+
+const board = [
+  { kind: 'plan_posted', agent: 'human:lead', plan: 'p1', text: 'NOW kit: rotate the belt', at: 1 }, { kind: 'plan_posted', agent: 'human:lead', plan: 'p2', text: 'NOW: repair the walls', at: 2 },
+  { kind: 'plan_posted', agent: 'mira', plan: 'p3', text: 'NOW kit: build a wall', at: 3 }, { kind: 'plan_posted', agent: 'human:stock', plan: 'p4', text: 'STOCK: iron 1,2', at: 4 },
+  { kind: 'order_reported', agent: 'kit', plan: 'p2', status: 'done', text: 'secret words', at: 5 }, { kind: 'plan_edited', agent: 'human:lead', plan: 'p1', text: 'NOW kit: craft 1 radar', at: 6 },
+  { kind: 'plan_removed', agent: 'human:lead', plan: 'p1', at: 7 }, { kind: 'plan_posted', agent: 'human:lead', plan: 'p5', text: 'NOW mira: fill the turrets', at: 8 },
+].map((e) => JSON.stringify(e));
+
+test('parseOrders: orders of the owner\'s side only, as phrases; a half-written line is left out; the time asked for is the end', () => {
+  const o = parseOrders([...board, '{"kind":"plan_posted","agent":"hum']);
+  assert.deepEqual(o.map((e) => [e.t, e.agent, e.id, e.phrase, e.done]), [[1, 'kit', 'p1', 'Rotate the belt', undefined], [2, '', 'p2', 'Repair the walls', undefined], [5, 'kit', 'p2', undefined, true],
+    [6, 'kit', 'p1', 'Craft a radar', undefined], [7, 'kit', 'p1', undefined, undefined], [8, 'mira', 'p5', 'Fill the turrets', undefined]]);
+  assert.ok(!/secret/.test(JSON.stringify(o)));
+  assert.equal(parseOrders(board, 5).at(-1)!.t, 5);
+  assert.deepEqual(parseOrders(board, 5, new Set()).map((e) => e.id), ['p1', 'p2', 'p2'], 'p1 ended later: it stood then');
+  assert.ok(!parseOrders(board, 9, new Set(['p9'])).some((e) => e.id === 'p5'), 'never ended and not on the board: the board dropped it');
+});
+
+test('the tile server finds the board of the session these agents play, and does without one', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tile-board-'));
+  try {
+    const put = (f: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
+    const sess = (name: string, startedAt: string, agents: string[], ended?: string) => put(`play/${name}/session.json`, JSON.stringify({ startedAt, server: { name }, agents: agents.map((n) => ({ name: n })), ...(ended ? { ended } : {}) }));
+    sess('main', '2026-12-20T10:00:00Z', ['kit']); sess('lab', '2026-12-21T10:00:00Z', ['kit'], 'SIGTERM'); sess('other', '2026-12-22T10:00:00Z', ['zed']); put('play/bad/session.json', '{');
+    const now = Date.parse('2026-12-24T00:00:00Z');
+    assert.equal(boardOf(['kit'], now, dir), path.join(dir, 'games/main/events.jsonl'), 'the one that runs, not a later one that ended');
+    assert.equal(boardOf(['nobody'], now, dir), undefined);
+    assert.deepEqual(ordersOf(['kit'], now, dir), [], 'no board file yet');
+    put('games/main/events.jsonl', board.join('\n') + '\n'); put('games/main/board.json', JSON.stringify({ plans: [{ id: 'p5' }] }));
+    assert.equal(ordersOf(['kit'], now, dir).length, 6);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('parseLoki: a task line names its job; the raw prompt of an older agent is reduced to the kind of the task', () => {
+  const line = (goal: string, job?: string) => parseLoki([{ stream: { swarm_agent: 'kit', swarm_kind: 'task', swarm_goal: goal, ...(job ? { swarm_job: job } : {}) }, values: [['1000000000', 'x']] }])[0];
+  assert.deepEqual([line('Rotate the belt', 'order').text, line('Rotate the belt', 'order').job], ['Rotate the belt', 'order']);
+  assert.equal(line('whatever it says', 'rebuild').text, JOB_WORDS.rebuild.now);
+  assert.equal(line('You are kit, one of the players on this team; your teammates are juno. Your task now is this order, from the owner\'s side: "p1: NOW kit: secret').text, GENERAL_ORDER);
+  assert.equal(line('You are kit, one of the players on this team; secret').text, JOB_WORDS.base.now);
+  assert.equal(line('Place 2 stone furnaces').text, 'Place 2 stone furnaces');
 });

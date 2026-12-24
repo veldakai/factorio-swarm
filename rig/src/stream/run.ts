@@ -38,6 +38,14 @@ export async function callControl(cmd: string, arg?: string, p = controlPort(), 
 
 const serving = async (p: number): Promise<boolean> => fetch(`http://127.0.0.1:${p}/state`, { signal: AbortSignal.timeout(800) }).then((r) => r.ok, () => false);
 
+/** The control server that answers on the port, whoever started it, and whether it reaches OBS; undefined: none answers. */
+export async function controlState(p = DEFAULT_PORT): Promise<{ obs: boolean } | undefined> {
+  try {
+    const r = await fetch(`http://127.0.0.1:${p}/state`, { signal: AbortSignal.timeout(3000) });
+    return r.ok ? { obs: ((await r.json()) as { obs?: { connected?: boolean } }).obs?.connected === true } : undefined;
+  } catch { return undefined; }
+}
+
 /** Sets which play session the layout follows (null: none), in the layout file. */
 export function setFollow(follow: string | null, file = layoutFile()): void {
   ensureDir(path.dirname(file));

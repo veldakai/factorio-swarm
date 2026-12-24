@@ -43,7 +43,7 @@ export type PlayOpts = {
 export const USAGE = 'usage: swarm play start --owner YOUR_INGAME_NAME [--name play] [--agents 2|name,name] [--seed N | --pick-map [N]] [--bind local|lan|IPV4]\n'
   + '       [--no-auto-pause] [--planner] [--charter NAME] [--playbook NAME]... [--model ID] [--agent-cap USD_PER_HOUR] [--session-cap USD] [--strong-cap USD_PER_HOUR]\n'
   + '       [--billing subscription|api] [--max-share PERCENT]  (Claude calls on your Claude subscription, the default, or on API credits)\n'
-  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play] [--to HASH] [--agents name,name] [--remove NAME]  (new agent and supervisor code, same server, clients and map; HASH from candidate;\n           --agents is the whole new list: a new name gets a client and an agent; a playing one is\n           left out only when --remove names it, which also works alone)\n       swarm play order [--name play] AGENT TEXT... [--add] [--alarms "X1,Y1,X2,Y2[;..."]] | order --draw TEXT... | orders | unorder ID\n       swarm play zone [--name play] [on | off | AGENT "x -150..-40, y > 100" | AGENT off]\n       swarm play candidate [--name play] [--without ITEM ...]\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
+  + '       [--max-steps N] [--no-jev] [--no-team] [--ownership open|norm] [--dry-run]\n       [--stream [--stream-profile watch|stream]]  (clients in a capturable profile and the stream control server: docs/streaming.md)\n       [--password-env VAR]  (a non-local bind always has a game password: from VAR, else generated and printed once)\n       swarm play status [--name play]\n       swarm play stop [--name play]\n       swarm play reload [--name play] [--to HASH] [--agents name,name] [--remove NAME] [--stream | --no-stream]  (new agent and supervisor code, same server, clients and map; HASH from candidate;\n           --agents is the whole new list: a new name gets a client and an agent; a playing one is\n           left out only when --remove names it, which also works alone)\n       swarm play order [--name play] AGENT TEXT... [--add] [--alarms "X1,Y1,X2,Y2[;..."]] | order --draw TEXT... | orders | unorder ID\n       swarm play zone [--name play] [on | off | AGENT "x -150..-40, y > 100" | AGENT off]\n       swarm play candidate [--name play] [--without ITEM ...]\n       swarm play map --seed N [--seeds N,N,N]  (the map report of those seeds, no session)';
 
 export function parseBind(s: string | undefined): Bind {
   if (s === undefined || s === 'local') return { mode: 'local', address: '127.0.0.1' };
@@ -70,7 +70,7 @@ export function parseAgents(s: string | undefined): string[] {
 /** New limits given to swarm play reload; what is not given stays as the session has it. */
 export type Caps = { agentCap?: number; sessionCap?: number; strongCap?: number; maxShare?: number };
 export function parseCaps(rest: string[]): Caps {
-  const a = parseArgs(rest, ['check']), out: Caps = {};
+  const a = parseArgs(rest, RELOAD_BOOLS), out: Caps = {};
   for (const [f, k] of [['agent-cap', 'agentCap'], ['session-cap', 'sessionCap'], ['strong-cap', 'strongCap']] as const) { const v = flag(a, f); if (v !== undefined) out[k] = dollars('--' + f, v, 0); }
   const share = flag(a, 'max-share');
   if (share !== undefined) out.maxShare = parseMaxShare(share);
@@ -555,6 +555,80 @@ export function agentList(session: string, now: string[], list: string[] | undef
 /** What the adopt check prints when this code knows --agents; older code loaded with --to would ignore them without a word. */
 export const AGENTS_KNOWN = 'adopt knows: agents';
 export const knowsAgents = (checkOutput: string): boolean => checkOutput.split('\n').includes(AGENTS_KNOWN);
+
+/** --stream or --no-stream of swarm play reload; undefined: the session keeps its own. */
+export function parseStreamFlag(rest: string[]): boolean | undefined {
+  const on = rest.includes('--stream'), off = rest.includes('--no-stream');
+  if (on && off) throw new Error('--stream and --no-stream contradict each other');
+  return on ? true : off ? false : undefined;
+}
+/** The flags of swarm play reload that take no value. */
+export const RELOAD_BOOLS = ['check', 'stream', 'no-stream'];
+/** The session with the stream option set. The agents, the clients and OBS are not touched by it. */
+export const withStream = (s: Session, stream: boolean | undefined): Session => (stream === undefined || !s.opts || s.opts.stream === stream ? s : { ...s, opts: { ...s.opts, stream, streamProfile: s.opts.streamProfile ?? 'watch' } });
+/** What the adopt check prints when this code knows --stream; older code loaded with --to would ignore it without a word. */
+export const STREAM_KNOWN = 'adopt knows: stream';
+
+export const STREAM_LOOK_MS = 30_000;
+/** A client that would not change its profile is asked this often. */
+export const STREAM_PROFILE_TRIES = 5;
+export type StreamKeeperDeps = {
+  /** The control server on its port (ours or one started by hand), and whether it reaches OBS; undefined: none answers. */ control: () => Promise<{ obs: boolean } | undefined>;
+  /** Reuses a control server that runs, else starts one in this process. */ start: () => Promise<{ port: number; reused: boolean; stop: () => Promise<void> }>;
+  /** Starts the tile server when it is gone and says what it did. */ tile: () => string;
+  /** The names of the clients in the background profile: OBS cannot capture their windows. */ hidden: () => string[];
+  /** Puts a client into the watch profile; the game goes on. */ toWatch: (name: string) => Promise<void>;
+  note: (text: string) => void; now: () => number;
+};
+/**
+ * What a streamed session keeps up, looked at every half minute: the control server, the tile server, and once the profile of the clients
+ * that were hidden. Nothing here throws into the session: a failure is a note, said once until it changes. It never starts OBS, never
+ * starts or stops a stream and switches no scene.
+ */
+export function streamKeeper(d: StreamKeeperDeps) {
+  let own: { stop: () => Promise<void> } | undefined; // the control server that lives in this process
+  let work: Promise<void> | undefined, at = -Infinity, held = false;
+  const said = new Map<string, string>(), tries = new Map<string, number>();
+  const say = (key: string, text: string | undefined): void => { if (said.get(key) === text) return; if (text === undefined) said.delete(key); else { said.set(key, text); d.note(text); } };
+  const why = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 100);
+  const begin = async (): Promise<void> => {
+    const st = await d.start();
+    if (!st.reused) own = st;
+    said.delete('control');
+    d.note(st.reused ? `stream control already runs on port ${st.port}: its layout follows this session` : `stream control on http://127.0.0.1:${st.port}`);
+  };
+  const profiles = async (): Promise<void> => {
+    const done: string[] = [];
+    for (const n of d.hidden()) {
+      const t = (tries.get(n) ?? 0) + 1;
+      if (held || t > STREAM_PROFILE_TRIES) continue;
+      tries.set(n, t);
+      try { await d.toWatch(n); done.push(n); say('client ' + n, undefined); } catch (e) { say('client ' + n, `client ${n} is still hidden from OBS: ${why(e)}`); }
+    }
+    if (done.length) d.note(`client ${done.join(', ')}: watch profile, OBS can capture it (no restart)`);
+  };
+  const look = async (first: boolean): Promise<void> => {
+    try { const l = d.tile(); if (l.startsWith('tile started')) d.note(`stream: ${l}`); } catch (e) { say('tile', `stream: the tile server did not start: ${why(e)}`); }
+    try {
+      const c = await d.control();
+      if (held) return;
+      if (c) say('obs', c.obs ? undefined : 'stream: OBS is closed or does not answer; the control server connects by itself when it is back');
+      if (first || (!c && !own)) await begin(); // the first time also when one runs: its layout is to follow this session
+    } catch (e) { say('control', `stream control server did not start: ${why(e)} (tried again every ${STREAM_LOOK_MS / 1000} s)`); }
+    try { await profiles(); } catch (e) { say('clients', `stream: the clients were not looked at: ${why(e)}`); }
+  };
+  const run = (first = false): Promise<void> => { at = d.now(); return (work ??= look(first).finally(() => { work = undefined; })); };
+  return {
+    /** The first look, awaited (a reload says what came of it). Never throws. */
+    begin: (): Promise<void> => { held = false; return run(true); },
+    /** The control server of a new session: the start fails when it cannot run. */
+    start: begin,
+    /** Every tick of the watch; does not wait. */
+    step: (): void => { if (!held && !work && d.now() - at >= STREAM_LOOK_MS) void run(); },
+    /** Waits for a look under way, then stops the control server if it is ours. */
+    stop: async (): Promise<void> => { held = true; await work; const o = own; own = undefined; await o?.stop(); },
+  };
+}
 
 /** The agent processes to start again when a reload is put back: not one that was dropped, nor one still being added (the watch starts it). */
 export const putBackPlan = <T extends { name: string }>(plan: T[], s: Pick<Session, 'agents' | 'clients'>): T[] =>
@@ -1065,7 +1139,7 @@ export function statusLines(s: Session, live: Live): string[] {
   l.push(`billing   ${billingOf(s.opts) === 'subscription' ? planLine(live.plan, s.opts?.maxShare ?? DEFAULT_MAX_SHARE, now) : 'API credits (profile swarm)'}`);
   if (billingOf(s.opts) === 'subscription') l.push(`          ${weekLine(s.planStart, live.plan, now)}`);
   if (live.lastHour !== undefined) l.push(rateLine(s, live.spent, live.lastHour, live.now ?? Date.now()));
-  l.push(`mode      charter ${s.charter}, team board ${s.team ? 'on' : 'off'}, Jev shadow ${s.jev ? 'on' : 'off'}, ownership ${s.ownership ?? 'norm'}`);
+  l.push(`mode      charter ${s.charter}, team board ${s.team ? 'on' : 'off'}, Jev shadow ${s.jev ? 'on' : 'off'}, ownership ${s.ownership ?? 'norm'}${s.opts?.stream ? ', stream on' : ''}`);
   l.push(`watch     ${LIVE_PAGE}  (Grafana ${live.grafana ? 'up' : 'not running: swarm obs up'})`);
   if (s.reloads) {
     const at = s.reload?.doneAt ?? s.reload?.startedAt;
