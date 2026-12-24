@@ -271,7 +271,7 @@ export const READS: SenseRead[] = [
 const METHOD = 'a motor primitive (sends input); its Lua reads run as the player.ts entries';
 /** Functions of rig/src that call query and are not run here, each with the reason. */
 export const EXCEPTIONS: Record<string, string> = {
-  ...Object.fromEntries(['aim', 'pickItem', 'takeFromAmmoSlot', 'place', 'rotateEntity', 'replaceEntity', 'craftOpen', 'stashInto', 'guiSlot', 'putInSlot', 'putFromBag', 'enemyNear',
+  ...Object.fromEntries(['aim', 'pickItem', 'takeFromAmmoSlot', 'place', 'rotateEntity', 'replaceEntity', 'craftOpen', 'guiSlot', 'putInSlot', 'putFromBag', 'enemyNear',
     'handOut', 'loadGun', 'putCarried', 'ammoSlots', 'unslotPart', 'have', 'bagSlots', 'freeSlots', 'stackSize', 'slotFinder', 'moveStacks', 'slotWithRoom']
     .map((m) => [`player.ts:Player.${m}`, METHOD])),
   'machines.ts:findSlot': 'needs an open window and the gui op; its one query is MAIN_SIZE',
