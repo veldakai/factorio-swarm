@@ -1482,3 +1482,26 @@
 {"at":"2026-12-24T09:01:35.171Z","item":"stage-d-4","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing base_layout anchor, stage check, readRuns"}
 {"at":"2026-12-24T09:02:27.325Z","item":"stream-day-1","phase":"accepted"}
 {"at":"2026-12-24T09:02:27.723Z","item":"armed-jobs-2","phase":"accepted"}
+{"at":"2026-12-24T09:08:29.100Z","item":"stage-d-5","phase":"fix","agent":"ts-implementer","model":"claude-opus-5-6","note":"fixing the review findings of stage-d-4"}
+{"at":"2026-12-24T09:08:33.269Z","item":"stage-d-5","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"fixing the review findings of stage-d-4 (the line before named a wrong agent type)"}
+{"at":"2026-12-24T09:13:44.086Z","item":"walk-stop-3","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review: walk stops, callers, lag, live check"}
+{"at":"2026-12-24T09:18:52.150Z","item":"agent-cpu-1","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"measuring offline what burns CPU in the agents programs"}
+{"at":"2026-12-24T09:27:39.478Z","item":"walk-stop-4","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"fixing: a blocked body is read as input lag"}
+{"at":"2026-12-24T09:27:44.747Z","item":"walk-stop-4","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"fixing: a blocked body is read as input lag (the line before named a wrong agent type)"}
+{"at":"2026-12-24T09:31:27.182Z","item":"tank-nest-7","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing silent gun, dry turrets, advice; branch into running game"}
+{"at":"2026-12-24T09:32:19.393Z","item":"rearm-2","phase":"fix","agent":"rig-dev","model":"claude-opus-5-6","note":"done on branch rearm-2, live run passed; waits for review"}
+{"at":"2026-12-24T09:32:22.970Z","item":"rearm-2","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"done on branch rearm-2, waits for review; the two lines before named the agent rig-dev by mistake"}
+{"at":"2026-12-24T09:35:09.730Z","item":"demolisher-kill-5","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing kill_demolisher at 936bf053"}
+{"at":"2026-12-24T09:35:39.609Z","item":"agent-cpu-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of per-look incremental views and unchanged board writes"}
+{"at":"2026-12-24T09:40:59.025Z","item":"stage-d-5","phase":"accepted"}
+{"at":"2026-12-24T09:45:28.942Z","item":"duty-chain-7","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"final review of the joined change int-duty"}
+{"at":"2026-12-24T09:45:29.182Z","item":"rearm-2","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"final review of the joined change int-duty"}
+{"at":"2026-12-24T09:52:47.944Z","item":"tank-nest-8","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"joining tank-nest-7 and drive-tool-10, closing the last holes"}
+{"at":"2026-12-24T09:55:01.909Z","item":"demolisher-kill-6","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings: baited block, full bag, health on visible ground, cut remembers baits, progress line"}
+{"at":"2026-12-24T09:55:07.216Z","item":"walk-stop-4","phase":"blocked","note":"walking_state.walking tells a blocked body from a late first key, but not from lag that grows on the way: both show true (live). player.ts unchanged"}
+{"at":"2026-12-24T09:55:39.948Z","item":"walk-stop-5","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"timed hops hold keys as main; key lag learned at release only"}
+{"at":"2026-12-24T09:58:02.092Z","item":"duty-chain-7","phase":"accepted"}
+{"at":"2026-12-24T09:58:02.401Z","item":"rearm-2","phase":"accepted"}
+{"at":"2026-12-24T10:00:09.649Z","item":"agent-cpu-2","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings: board write count, revision on worked and idle, stronger index tests"}
+{"at":"2026-12-24T10:06:40.324Z","item":"agent-cpu-1","phase":"accepted"}
+{"at":"2026-12-24T10:06:40.595Z","item":"agent-cpu-2","phase":"accepted"}
