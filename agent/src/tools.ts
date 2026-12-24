@@ -80,6 +80,7 @@ import { setFilterTool } from './filter-tool.ts';
 import { robotsTool } from './robots-tool.ts';
 import { chestTool } from './chest-tool.ts';
 import { mallTool } from './mall-tool.ts';
+import { heldUp, mixedFeed } from './feed-tool.ts';
 import { filterText, openedFilterText } from '../../rig/src/item-filter.ts';
 import { reaching, wormText } from '../../rig/src/danger.ts';
 import { noteWorms } from '../../rig/src/refuge.ts';
@@ -536,7 +537,7 @@ export const lookAt: Tool = {
     'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, the module slots of a machine (how many, what is in them, how many are empty), what lies on a belt there, what a drill drops on, the fluid in a pipe, tank or flamethrower turret (the turret also its direction), and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid, and pipe_tile, where a pipe joins it. ' +
     'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
     'If the thing is off screen it walks within reach of it first (up to 250 tiles) and says how far it walked; no need to walk_to before. A position up to 1.5 tiles off still finds the named thing.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
-    'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do.',
+    'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do. A waiting machine whose feed a foreign item blocks (in an inserter\'s hand, or where its belt ends) gets "held_up": which item, where, and what to do.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name expected there, for example "stone-furnace".' }, x, y, refresh }, ['x', 'y']),
   async run(h, i) {
     const r = await h.looks.at({ name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } }, { refresh: i.refresh as boolean | undefined });
@@ -545,6 +546,8 @@ export const lookAt: Tool = {
     if (!r.ok || !out.ok) return out;
     const line = await lineAt(h, /^(transport-belt|underground-belt|splitter)$/.test(r.value.type) ? r.value.position : r.value.type === 'mining-drill' && /belt|splitter/.test(r.value.drop_target?.name ?? '') ? r.value.drop_target!.position : undefined).catch(() => undefined);
     if (line) out.belt_line = lineText(line);
+    const jam = r.remembered ? undefined : await heldUp(h, r.value);
+    if (jam) out.held_up = jam;
     try { return withPower(out, await powerLine(h, r.value, false)); } catch { return out; }
   },
 };
@@ -2432,7 +2435,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(fromSafeSide(buildGhostsTool(buildPlanTool(opts.interrupted)))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), robotsTool(),
-    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(fromSafeSide(insertInto)), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
+    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(mixedFeed(putInSlot), REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
     lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)),
     driveTool(chatOrDeath()), tankNestTool(opts.assaultInterrupted ?? opts.interrupted), demolisherTool(opts.interrupted), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),

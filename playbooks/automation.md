@@ -35,6 +35,8 @@ applies: starter-base-60, builder
 ## Moving items by hand
 Ask once with the whole number (`insert_into`, `take_from`), never in portions; no count (or 0) is all. A stack or half a stack is one click, so ask for round numbers; `exact` true only when just that many matter.
 The same item for several machines of one kind: one `insert_into`, the others in `also`.
+A chest that feeds a line gets a filter on its inserter when you build it: `set_filter` with what the line uses. One stray item (spare magazines beside the packs) stops every machine behind it.
+Spare things go into a chest nothing takes from. Machines wait beside a full chest: `look_at` one, `held_up` names what blocks the feed.
 
 ## Modules and beacons
 | Module (5 green, 5 red circuit) | Effect | Put it |

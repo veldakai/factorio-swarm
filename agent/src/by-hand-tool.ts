@@ -1,6 +1,7 @@
 // The tool look_by_hand: which machines still depend on hands. The map is opened on the area and the sense (rig/src/by-hand.ts) reads
 // what it shows. What was seen of each machine is remembered (kind 'byhand'): the runs_itself goal check reads those facts.
 import { assess, MAX_PARTS, readByHand, report, WALK, type HandRead, type MachineState } from '../../rig/src/by-hand.ts';
+import { feedBack, heldUpLines, MAX_MACHINES } from '../../rig/src/feed-chest.ts';
 import { clipBox } from '../../rig/src/shore.ts';
 import type { Looks } from '../../rig/src/looks.ts';
 import type { Clock, Memory } from '../../rig/src/memory.ts';
@@ -42,12 +43,22 @@ export function rememberByHand(memory: Memory, box: Box, machines: MachineState[
   }
 }
 
-export const byHandTool = (read: typeof readByHand = readByHand): Tool => ({
+/** The feeds a foreign item blocks, one row each; only asked when a machine stands. */
+async function blocked(back: typeof feedBack, looks: Looks, box: Box, machines: MachineState[]): Promise<{ rows: string[]; note?: string }> {
+  if (!machines.some((m) => FEED_WAITS.has(m.status ?? ''))) return { rows: [] };
+  try {
+    const h = await back(looks.p.bridge, looks.p.name, { box });
+    return { rows: heldUpLines(h), ...(h.cut ? { note: `foreign items were looked for on the feeds of at most ${MAX_MACHINES} waiting machines, not of all` } : {}) };
+  } catch (e) { return { rows: [], note: `whether a foreign item blocks a feed could not be read: ${(e as Error).message.slice(0, 120)}` }; }
+}
+const FEED_WAITS = new Set(['no_fuel', 'no_ingredients', 'item_ingredient_shortage', 'missing_science_packs', 'no_ammo']);
+
+export const byHandTool = (read: typeof readByHand = readByHand, back: typeof feedBack = feedBack): Tool => ({
   name: 'look_by_hand',
   description:
     'Which standing machines still depend on hands? Opens the map on an area and checks every assembling machine with a recipe, lab, furnace, boiler, burner drill, burner inserter and gun turret: ' +
     'do its ingredients, science packs, fuel and ammunition arrive by themselves (by inserter from a fed belt, a machine, a chest that an inserter, drill or logistic robots fill, a landing pad, or a stock chest of 1000 packs), and does something take its output away. ' +
-    `Answers "N of M machines run by themselves, how many depend on hands, and how many cannot be told" (a belt from outside the area counts when a drill or machine within ${WALK} pieces feeds it; look with a larger radius only when a row says that a belt or inserter takes from outside: for a chest that asks robots or a landing pad, see that the network or the pad holds the item) and rows, worst first, with positions and the missing link: each row is work to finish (add the inserter, belt or drill). ` +
+    `Answers "N of M machines run by themselves, how many depend on hands, and how many cannot be told" (a belt from outside the area counts when a drill or machine within ${WALK} pieces feeds it; look with a larger radius only when a row says that a belt or inserter takes from outside: for a chest that asks robots or a landing pad, see that the network or the pad holds the item) and rows, worst first, with positions and the missing link: each row is work to finish (add the inserter, belt or drill). A foreign item that blocks the feed of machines that stand (in an inserter\'s hand, or where a belt ends) comes first, with its place. ` +
     `radius: tiles round x, y; radius 0 means the whole base you know (x and y are then ignored). One look reads at most ${MAX_PARTS} machines and belts: a large base needs several looks of radius 60, larger ones are often cut short. Power and fluids are not checked. Only charted land.`,
   input_schema: { type: 'object', properties: {
     x: { type: 'number', description: 'Centre of the area.' }, y: { type: 'number', description: 'Centre of the area.' },
@@ -71,10 +82,11 @@ export const byHandTool = (read: typeof readByHand = readByHand): Tool => ({
         const data: HandRead = await read(looks.p.bridge, looks.p.name, part);
         const machines = assess(data);
         rememberByHand(looks.memory, part, machines, { tick: await tick(looks.p.bridge), wall: Date.now() }, data.cut);
-        const r = report(machines, data.cut, data.sides);
+        const r = report(machines, data.cut, data.sides), jam = await blocked(back, looks, part, machines);
         const r1 = (v: number) => Math.round(v);
-        return { ok: true, total: r.total, rows: r.rows, area: `${r1(part.left_top.x)},${r1(part.left_top.y)} to ${r1(part.right_bottom.x)},${r1(part.right_bottom.y)}`,
+        return { ok: true, total: r.total, rows: [...jam.rows, ...r.rows], area: `${r1(part.left_top.x)},${r1(part.left_top.y)} to ${r1(part.right_bottom.x)},${r1(part.right_bottom.y)}`,
           ...(n ? { note: 'the whole area did not fit the map: only the area named was checked' } : {}),
+          ...(jam.note ? { feeds_note: jam.note } : {}),
           ...(data.unread ? { not_read: `what belts from outside, robots and the landing pad bring, and modules, could not be read everywhere: ${data.unread.slice(0, 200)}` } : {}) };
       }
       return { ok: false, reason: `could not look: ${why}` };
