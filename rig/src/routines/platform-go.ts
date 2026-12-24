@@ -312,7 +312,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
   const open = async <T>(find: (t: Tree) => T | null, what: string): Promise<T> =>
     (await until(async () => { const t = await tree(); return t && find(t); }, (x) => x !== null, 1500)).value ?? refuse(`${what} did not open. ${again}`);
   const row = async (kind: 'stations' | 'conditions' | 'compare', index: number, of: number): Promise<void> => {
-    const rows = await open((t) => scheduleList(t, kind), 'the list in the flight plan');
+    await open((t) => scheduleList(t, kind), 'the list in the flight plan');
+    const rows = (await until(async () => { const t = await tree(); return t && scheduleList(t, kind); }, (x) => x?.length === of, 1500)).value ?? []; // open, but maybe not filled yet
     if (rows.length !== of) refuse(`the list in the flight plan has ${rows.length} rows, not the ${of} expected: chose nothing. Next: tell a person`);
     await h.click(centre(rows[index]));
   };

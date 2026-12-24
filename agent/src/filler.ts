@@ -14,11 +14,13 @@ import { GATHER_RESOURCES } from '../../rig/src/routines/gather.ts';
 import { entityNames, type Check } from './goals.ts';
 import type { UpkeepHands } from './upkeep.ts';
 import { blockerOf, type Blocker } from './power-feedback.ts';
+import type { Hands } from './tools.ts';
 import { UPKEEP_TARGET } from './upkeep.ts';
 import type { Tracer } from './trace.ts';
-import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
+import { codedHands, offLimits, powerHands, type GuardedHands } from './hands-guard.ts';
 import { gatherClear } from './gather-nests.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
+import { platformLook, type LookHands, type PlatformSight } from '../../rig/src/routines/passenger.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { STOP_WORDS, rest, stopReason, type StopReason } from '../../rig/src/cancel.ts';
 
@@ -26,6 +28,12 @@ const recipesOf = () => loadGameData().recipes;
 
 /** The longest one wait may be (the wait ends at once on a chat line; the tool declares its own, longer deadline). */
 export const MAX_WAIT_SECONDS = 150;
+/** The longest a wait for a platform may be, under the time limit of a task: while the platform flies the wait goes on past the seconds asked for (15000 km at 10 km/s). */
+export const PLATFORM_WAIT_SECONDS = 1500;
+/** A flight seen under way holds the wait for this long, until the next look. */
+const FLIGHT_HOLD_MS = 60_000;
+/** That a platform does not start by itself ends one wait at once, then not again for this long: who was told it may wait for the start. */
+export const STOPPED_AGAIN_MS = 10 * 60_000;
 /** One filler step: at most this many wall seconds. */
 export const STEP_SECONDS = 10;
 /** Idle sleeps in chunks of this size, looking at the condition and at the fillers again after each. */
@@ -53,11 +61,12 @@ const CRAFT_PER_STEP = 5;
 type Result<T = object> = ({ ok: true } & T) | { ok: false; reason: string };
 export type CraftResult = { ok: true; queued: number } | { ok: false; reason: string; craftable?: number };
 
-/** What it waits for. items: at least count of an item in the inventory or in a named machine or chest; status: a machine shows this status. */
+/** What it waits for. items: at least count of an item in the inventory or in a named machine or chest; status: a machine shows this status; platform: an own platform stands over this planet. */
 export type Condition =
   | { kind: 'items'; item: string; count: number; at: 'inventory' | Machine }
   | { kind: 'status'; status: string; at: Machine }
   | { kind: 'research'; tech: string }
+  | { kind: 'platform'; name: string; planet: string }
   | { kind: 'seconds' };
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
@@ -70,6 +79,12 @@ export const parsePlace = (s: string): Machine | undefined => {
 export function parseCondition(i: { until: string; what: string; where: string; count: number }): { ok: true; cond: Condition } | { ok: false; reason: string } {
   const what = String(i.what ?? '').trim(), where = String(i.where ?? '').trim();
   if (i.until === 'seconds') return { ok: true, cond: { kind: 'seconds' } };
+  if (i.until === 'platform') {
+    const planet = where.toLowerCase();
+    if (!what) return { ok: false, reason: '"what" must be the name of the platform, for example the one you are aboard of' };
+    if (!NAME.test(planet)) return { ok: false, reason: '"where" must be the planet it shall stand over, for example vulcanus' };
+    return { ok: true, cond: { kind: 'platform', name: what, planet } };
+  }
   if (!NAME.test(what)) return { ok: false, reason: `"what" must name the ${i.until === 'research' ? 'technology' : i.until === 'status' ? 'status' : 'item'}, in lower case with dashes` };
   if (i.until === 'research') return { ok: true, cond: { kind: 'research', tech: what } };
   const at = where === 'inventory' ? 'inventory' as const : parsePlace(where);
@@ -82,7 +97,7 @@ export function parseCondition(i: { until: string; what: string; where: string; 
     if (!at || at === 'inventory') return { ok: false, reason: '"where" must be the machine written name@x,y, for example stone-furnace@12.5,-3' };
     return { ok: true, cond: { kind: 'status', status: what, at } };
   }
-  return { ok: false, reason: 'until must be items, status, research or seconds' };
+  return { ok: false, reason: 'until must be items, status, research, platform or seconds' };
 }
 
 const at2 = (p: Pos) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
@@ -99,6 +114,8 @@ export type FillerHands = UpkeepHands & {
   tech(name: string): Promise<'done' | 'current' | 'other' | 'unknown'>;
   /** What the gather routine got in this time, with the reason when it stopped short. */
   gather(resource: string, count: number, maxSeconds: number): Promise<{ gathered: number; reason?: string }>;
+  /** Where an own platform is on its way to this planet, as the view aboard or the list beside the map shows it. */
+  platform(name: string, planet: string): Promise<PlatformSight>;
   craft(recipe: string, count: number): Promise<CraftResult>;
   /** The hand-crafting queue has something in it. */
   crafting(): Promise<boolean>;
@@ -139,6 +156,8 @@ export type WaitOutcome = {
   job?: Job;
   /** Set when the wait ended at once because the machine cannot reach the condition for a reason visible now (no power, no fuel, no recipe, full output). */
   blocked?: { machine: Machine; why: string; electric?: 'unconnected' | 'dry' };
+  /** Set when the wait for a platform ended at once: why it does not come by itself, and who can start it. */
+  halted?: string;
   /** Whether the condition held at the last look; null for plain seconds, undefined-looking never. */
   held: boolean | null;
   /** Set when the wait was stopped: a chat line is waiting, the character died, and so on. */
@@ -210,8 +229,16 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     o.tracer?.startSpan('filler', { attributes: { 'swarm.filler': kind, 'swarm.visible': visible, ...attrs } });
 
   // ---------- the condition: the look that fits it ----------
-  const look = async (c: Condition): Promise<{ held: boolean | undefined; seen: string; blocked?: Blocker }> => {
+  const stoppedAt = new Map<string, number>(); // platform and state -> when a wait last ended for it
+  const look = async (c: Condition): Promise<{ held: boolean | undefined; seen: string; blocked?: Blocker; halted?: string; flying?: boolean }> => {
     if (c.kind === 'seconds') return { held: undefined, seen: '' };
+    if (c.kind === 'platform') {
+      const s = await hands.platform(c.name, c.planet);
+      if (s.there || s.flying) return { held: s.there, seen: s.line, flying: s.flying };
+      const key = `${c.name}|${s.stopped}`, told = !!s.stopped && now() - (stoppedAt.get(key) ?? -Infinity) < STOPPED_AGAIN_MS;
+      if (s.stopped && !told) stoppedAt.set(key, now());
+      return { held: false, seen: s.line, ...(s.never || (s.stopped && !told) ? { halted: s.line } : {}) };
+    }
     if (c.kind === 'research') {
       const s = await hands.tech(c.tech);
       return s === 'done' ? { held: true, seen: `${c.tech} is researched` } : s === 'current' ? { held: false, seen: `${c.tech} is still being researched` }
@@ -373,10 +400,10 @@ export function makeWaiter(o: WaiterOptions): Waiter {
 
   // ---------- one wait ----------
   const wait = async (cond: Condition, maxSeconds: number, signal?: AbortSignal): Promise<WaitOutcome> => {
-    const t0 = now();
+    const t0 = now(), longest = cond.kind === 'platform' ? Math.max(maxSeconds, PLATFORM_WAIT_SECONDS) : maxSeconds;
     let deadline = t0 + Math.max(1, maxSeconds) * 1000, limit = maxSeconds;
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), Math.max(1, maxSeconds) * 1000 + 1500); // a round in flight winds down after the deadline
+    const timer = setTimeout(() => ctl.abort(), Math.max(1, longest) * 1000 + 1500); // a round in flight winds down after the deadline
     const stepSignal = signal ? AbortSignal.any([ctl.signal, signal]) : ctl.signal;
     const steps: Step[] = [], notes: string[] = [];
     let interrupted: StopReason | undefined;
@@ -385,7 +412,7 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     // Only a wait that does nothing but pass time is questioned: items and status waits belong to a job.
     let passive = cond.kind === 'seconds' || cond.kind === 'research';
     if (passive && maxSeconds <= SHORT_WAIT_SECONDS && t0 - shortAt >= SHORT_EVERY_MS) { shortAt = t0; passive = false; }
-    let idleMs = 0, seen: string | undefined, held: boolean | undefined, idleWhy: string | undefined, blocked: Blocker | undefined;
+    let idleMs = 0, seen: string | undefined, held: boolean | undefined, idleWhy: string | undefined, blocked: Blocker | undefined, halted: string | undefined;
     let soft: Blocker | undefined, softFrom = 0; // no_fuel and full_output: the filler's own step may fix them, so they end the wait only after a round of steps (or when no step is left)
     const sleepFor = async (ms: number) => { const sp = span('idle', false); const a = now(); try { await Promise.race([sleep(ms), ...(signal ? [rest(ms, signal)] : [])]); } finally { idleMs += now() - a; sp?.end(); } };
     try {
@@ -401,6 +428,8 @@ export function makeWaiter(o: WaiterOptions): Waiter {
             seen = c.seen; held = c.held;
             sp?.setAttributes({ 'swarm.filler_line': cut(c.seen, 200) });
             if (c.held) break;
+            if (c.halted) { halted = c.halted; break; }
+            if (c.flying) { deadline = Math.max(deadline, Math.min(t0 + longest * 1000, now() + FLIGHT_HOLD_MS)); limit = Math.round((deadline - t0) / 1000); }
             if (c.blocked && !c.blocked.soft) { blocked = c.blocked; break; } // no power, no recipe: nothing the wait does fixes it: end now, say why
             if (!c.blocked) soft = undefined;
             else if (!soft || soft.why !== c.blocked.why) { soft = c.blocked; softFrom = steps.length; }
@@ -463,27 +492,29 @@ export function makeWaiter(o: WaiterOptions): Waiter {
     }
     const waited = Math.round((now() - t0) / 100) / 10;
     const idle = Math.round(idleMs / 100) / 10;
-    const ended = held ? 'held' : job ? 'open_work' : blocked ? 'blocked' : 'max';
+    const ended = held ? 'held' : job ? 'open_work' : blocked || halted ? 'blocked' : 'max';
     const machine = (cond.kind === 'status' || (cond.kind === 'items' && cond.at !== 'inventory')) ? (cond as { at: Machine }).at : undefined;
-    const what = cond.kind === 'seconds' ? 'time to pass' : cond.kind === 'research' ? `${cond.tech} to finish` : cond.kind === 'status' ? `the ${cond.at.name} at ${at2(cond.at.position)} to be ${cond.status}` : `${cond.count} ${cond.item} in ${cond.at === 'inventory' ? 'your inventory' : `the ${cond.at.name} at ${at2(cond.at.position)}`}`;
+    const what = cond.kind === 'seconds' ? 'time to pass' : cond.kind === 'research' ? `${cond.tech} to finish` : cond.kind === 'platform' ? `the platform ${cond.name} to stand over ${cond.planet}` : cond.kind === 'status' ? `the ${cond.at.name} at ${at2(cond.at.position)} to be ${cond.status}` : `${cond.count} ${cond.item} in ${cond.at === 'inventory' ? 'your inventory' : `the ${cond.at.name} at ${at2(cond.at.position)}`}`;
     const l1 = interrupted === 'chat' ? `Waited ${waited} s${held ? ` for ${what}: it holds now (${seen})` : ''}: stopped because a chat line is waiting for you.`
       : interrupted ? `Waited ${waited} s: stopped because ${STOP_WORDS[interrupted]}.`
       : job ? `Waited ${waited} s and stopped: do not wait, there is open work you can do. Job: ${job.job}. First step: ${job.step}`
       : cond.kind === 'seconds' ? `Waited ${waited} s (plain time).`
       : held ? `Waited ${waited} s for ${what}: it holds now (${seen}).`
+      : halted ? `Waited ${waited} s for ${what}: ended early: ${halted}.`
       : blocked && machine ? `Waited ${waited} s for ${what}: ended early because it cannot happen now: the ${machine.name} at ${at2(machine.position)} ${blocked.why}.`
         : `Waited ${waited} s for ${what}: not yet (${seen ?? 'not looked at'}), the ${limit} s maximum is used up.`;
     const did = steps.map((s) => `${s.line}${s.ok ? '' : ' (failed)'} [${s.seconds} s]`);
     const l2 = `Meanwhile: ${did.length ? did.join('; ') : 'no work'}${idle >= 1 ? `; idle ${idle} s${idleWhy ? ` (${idleWhy})` : ''}` : idleWhy && !did.length ? ` (${idleWhy})` : ''}${notes.length ? `. Note: ${[...new Set(notes)].join(' ')}` : ''}.`;
-    return { ended, held: cond.kind === 'seconds' ? null : !!held, ...(blocked && machine ? { blocked: { machine, ...blocked } } : {}), ...(interrupted ? { interrupted } : {}), ...(job ? { job } : {}), waited, idle, ...(seen ? { seen } : {}), steps, notes, ...(idleWhy ? { idleWhy } : {}), lines: [l1, l2] };
+    return { ended, held: cond.kind === 'seconds' ? null : !!held, ...(blocked && machine ? { blocked: { machine, ...blocked } } : {}), ...(halted ? { halted } : {}), ...(interrupted ? { interrupted } : {}), ...(job ? { job } : {}), waited, idle, ...(seen ? { seen } : {}), steps, notes, ...(idleWhy ? { idleWhy } : {}), lines: [l1, l2] };
   };
   return { wait, watchesJobs: !!o.jobs, acted: () => cuts.clear(), stats: () => ({ steps: used.steps, seconds: Math.round(used.ms / 100) / 10, gathered: used.gathered, crafts: used.crafts, walks: used.walks }) };
 }
 
 /** The filler's hands over a real Player with its looks: the same primitives and looks the tools use. Only guarded hands (agent/src/hands-guard.ts) are accepted, so every step is checked one by one. */
-export function fillerHandsOf(hIn: GuardedHands): FillerHands {
+export function fillerHandsOf(hIn: GuardedHands, /** The hands to look at platforms with, when hIn hides that. */ eyes: Hands = hIn): FillerHands {
   const h = codedHands(hIn); // what it does to others' builds is recorded as coded
   const p = h as unknown as GuardedHands & RefuelHands;
+  const ship = platformLook(() => powerHands(eyes) as unknown as LookHands);
   return {
     guiOpen: async () => (await h.self()).opened !== 'none',
     position: async () => (await h.self()).position,
@@ -503,6 +534,7 @@ export function fillerHandsOf(hIn: GuardedHands): FillerHands {
       const v = screen.value as { researched?: string[]; current?: { name: string } | null };
       return v.researched?.includes(name) ? 'done' : v.current?.name === name ? 'current' : v.researched ? 'other' : 'unknown';
     },
+    platform: ship,
     gather: async (resource, n, maxSeconds) => {
       const r = await gatherClear(h, { resource: resource as 'coal', count: n, maxSeconds });
       return { gathered: r.gathered, ...(r.ok ? {} : { reason: r.reason }) };

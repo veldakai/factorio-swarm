@@ -1,7 +1,7 @@
 // board_platform and drop_to_planet against fake hands: every check comes before anything is put away, the texts, and a stop on the way.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardPlatform, dropToPlanet, flight, siloFault, wayBack, whereabouts, type Leg, type TravelHands, type Trip } from '../../src/routines/passenger.ts';
+import { boardPlatform, dropToPlanet, flight, platformLook, platformSight, SIGHT_MS, siloFault, wayBack, whereabouts, type Leg, type TravelHands, type Trip } from '../../src/routines/passenger.ts';
 import { siloState } from '../../src/routines/launch-rocket.ts';
 import { parseTree, passengerButtons, planetRows } from '../../src/layout.ts';
 import { Cancelled } from '../../src/cancel.ts';
@@ -17,14 +17,14 @@ const ground: Trip = { surface: 'nauvis', planet: 'nauvis', x: 1, y: 2, unlocked
 const aboard = (location: string | null, leg?: Leg): Trip => ({ surface: 'platform-1', planet: null, x: 0, y: 0, unlocked: true, aboard: { name: 'mike', location, ...(leg ? { leg } : {}) } });
 const LEG: Leg = { from: 'nauvis', to: 'vulcanus', length: 15000, distance: 0.6, speed: 1, target: 'vulcanus', state: 'on_the_path' };
 
-type World = { trips?: Trip[]; bag?: Record<string, number>; ammo?: Record<string, number>; trash?: Record<string, number>; open?: () => Opened; crafting?: unknown[]; silos?: unknown[]; platforms?: unknown[]; chest?: boolean; planets?: unknown; room?: number; silosThere?: number; fail?: string; /** The controls aboard and how many rows the list of planets has: 0 is closed, a click on the button opens it. */ gui?: { rows: number } };
+type World = { trips?: Trip[]; bag?: Record<string, number>; ammo?: Record<string, number>; trash?: Record<string, number>; open?: () => Opened; crafting?: unknown[]; silos?: unknown[]; platforms?: unknown[]; chest?: boolean; planets?: unknown; room?: number; silosThere?: number; fail?: string; /** The controls aboard and how many rows the list of planets has: 0 is closed, a click on the button opens it. lost: clicks without effect; filling: how many reads show one row only. */ gui?: { rows: number; lost?: number; filling?: number; /** Reads of the window that fail: the numbers of them, from 1. */ blind?: number[] } };
 /** The widgets of the remote view aboard, with the list of planets when it is open. */
 const view = (rows: number): unknown[][] => [['agui::TopContainer', 0, 0, 1280, 720, 0, 0, -1], ['RemoteViewGui', 1118, 270, 150, 35, 1, 0, 0],
   ['agui::TextButton', 1118, 288, 130, 18, 2, 0, 1], ['IconButton', 1250, 288, 18, 18, 2, 1, 1], ['agui::TextButton', 1118, 270, 130, 18, 2, 2, 1], ['IconButton', 1250, 270, 18, 18, 2, 3, 1],
   ...(rows ? [['DropToPlanetSelectionGui', 1107, 400, 173, 200, 1, 1, 0], ['agui::ListBox', 1115, 410, 158, 180, 2, 0, 6], ...Array.from({ length: rows }, (_, i) => ['agui::TextButton', 1115, 410 + i * 18, 158, 18, 3, i, 7])] : [])];
 function hands(o: World = {}) {
   const log: string[] = [], trips = [...(o.trips ?? [ground])], bag = { ...(o.bag ?? {}) }, ammo = { ...(o.ammo ?? {}) };
-  let hand: { name: string; count: number } | null = null, room = o.room ?? Infinity;
+  let hand: { name: string; count: number } | null = null, room = o.room ?? Infinity, looks = 0;
   const reply = (code: string): unknown => {
     if (o.fail && code.includes(o.fail)) throw new Error('the sense broke');
     if (code.includes('unlock_travel_to_space_platforms')) { return trips.length > 1 ? trips.shift()! : trips[0]; }
@@ -36,7 +36,7 @@ function hands(o: World = {}) {
   };
   const h = {
     name: 'a', window: { w: 1280, h: 720, pxPerPt: 1 },
-    bridge: { raw: async (q: { op: string; code?: string }) => (q.op === 'lua' ? { ok: true, result: JSON.stringify(reply(q.code!)) } : o.gui ? { ok: true, widgets: view(o.gui.rows) } : { ok: false, error: 'unknown op' }) },
+    bridge: { raw: async (q: { op: string; code?: string }) => (q.op === 'lua' ? { ok: true, result: JSON.stringify(reply(q.code!)) } : o.gui?.blind?.includes(++looks) ? { ok: false, error: 'timed out' } : o.gui ? { ok: true, widgets: view(o.gui.rows && o.gui.filling ? (o.gui.filling--, 1) : o.gui.rows) } : { ok: false, error: 'unknown op' }) },
     self: async () => ({ inventory: Object.entries(bag).map(([name, count]) => ({ name, count })), crafting: o.crafting ?? [], cursor: hand }),
     nearby: async (_r: number, q: { names?: string[] }) => (q.names ? [{ name: 'rocket-silo', position: { x: 0.5, y: 0.5 }, reachable: true }] : o.chest === false ? [] : [{ name: 'steel-chest', position: { x: 5.5, y: 5.5 }, reachable: true }]),
     walkTo: async () => ({ ok: true }), openMap: async () => ({ ok: true }), closeMap: async () => { log.push('closeMap'); return { ok: true }; }, closeGui: async () => ({ ok: true }),
@@ -45,8 +45,8 @@ function hands(o: World = {}) {
     takeFromAmmoSlot: async (item: string) => { hand = { name: item, count: ammo[item] }; delete ammo[item]; return { ok: true, count: hand.count }; },
     select: async () => ({ ok: true, at: { x: 0, y: 0 }, screen: { x: 0, y: 0 } }), aim: async () => ({ ok: true, screen: { x: 0, y: 0 } }),
     ctrlClick: async () => { log.push(`hand ${hand!.count} ${hand!.name}`); hand = null; }, clearCursor: async () => { hand = null; return { ok: true }; },
-    click: async (p: { x: number; y: number }) => { log.push(`click ${Math.round(p.x)},${Math.round(p.y)}`); if (o.gui && !o.gui.rows) o.gui.rows = 2; },
-    until: async (read: () => Promise<unknown>, pred: (v: unknown) => boolean) => { const value = await read(); return { held: pred(value), value }; },
+    click: async (p: { x: number; y: number }) => { log.push(`click ${Math.round(p.x)},${Math.round(p.y)}`); if (o.gui?.lost) o.gui.lost--; else if (o.gui && !o.gui.rows) o.gui.rows = 2; },
+    until: async (read: () => Promise<unknown>, pred: (v: unknown) => boolean) => { let value = await read(); for (let i = 0; i < 5 && !pred(value); i++) value = await read(); return { held: pred(value), value }; },
   };
   return { h: h as unknown as TravelHands, log, bag };
 }
@@ -187,6 +187,85 @@ test('the drop: the button, the row of the planet, the landing; a list that is o
     assert.deepEqual([r.planet, r.position], ['vulcanus', { x: 7, y: 8 }]);
     assert.match(r.line!, /you stand on vulcanus at 7, 8, with heavy-armor, pistol.*no way back from vulcanus/);
     assert.deepEqual(f.log, clicks); // and no closeMap: the view is left by the drop itself
+  }
+});
+
+test('the list of planets: a click without effect is made again, rows that are not all there yet are read again; three clicks at most', async () => {
+  const falling: Trip = { ...aboard('vulcanus'), pod: { state: 'awaiting_launch', planet: 'vulcanus' } }, down: Trip = { surface: 'vulcanus', planet: 'vulcanus', x: 7, y: 8, unlocked: true };
+  const press = 'click 1183,279', row = 'click 1194,437';
+  for (const [gui, clicks] of [[{ rows: 0, lost: 1 }, [press, press, row]], [{ rows: 0, filling: 3 }, [press, row]], [{ rows: 2, filling: 3 }, [row]]] as const) {
+    const f = hands({ trips: [aboard('vulcanus'), falling, down], gui: { ...gui } }), r = await dropToPlanet(f.h, { planet: 'vulcanus' });
+    assert.equal(r.ok, true, r.reason);
+    assert.deepEqual(f.log, clicks);
+  }
+  const never = hands({ trips: [aboard('vulcanus')], gui: { rows: 0, lost: 99 } });
+  assert.match((await dropToPlanet(never.h, { planet: 'vulcanus' })).reason!, /^the list of planets shows 0 rows, not the 2 you know: clicked none\. Next: call again/);
+  assert.deepEqual(never.log, [press, press, press]);
+});
+
+test('a read of the window that fails is made again, before the first click and after it; when none works it says so', async () => {
+  const falling: Trip = { ...aboard('vulcanus'), pod: { state: 'awaiting_launch', planet: 'vulcanus' } }, down: Trip = { surface: 'vulcanus', planet: 'vulcanus', x: 7, y: 8, unlocked: true };
+  const press = 'click 1183,279', row = 'click 1194,437';
+  // reads: 1 the list, 2 again; after the click the six of one wait
+  for (const [gui, clicks] of [[{ rows: 0, blind: [1] }, [press, row]], [{ rows: 2, blind: [1] }, [row]], [{ rows: 0, lost: 1, blind: [8] }, [press, press, row]]] as const) {
+    const f = hands({ trips: [aboard('vulcanus'), falling, down], gui: { ...gui, blind: [...gui.blind] } }), r = await dropToPlanet(f.h, { planet: 'vulcanus' });
+    assert.equal(r.ok, true, r.reason);
+    assert.deepEqual(f.log, clicks);
+  }
+  const never = hands({ trips: [aboard('vulcanus')], gui: { rows: 0, blind: Array.from({ length: 99 }, (_, i) => i + 1) } });
+  assert.match((await dropToPlanet(never.h, { planet: 'vulcanus' })).reason!, /^the open window could not be read, so nothing was chosen in it\. Next: call again/);
+  assert.deepEqual(never.log, []);
+});
+
+test('boarding: a failed read of the silo window, of its buttons or of its list, is made again and the flight begins', async () => {
+  const parts = (rows: number): unknown[][] => [['agui::TopContainer', 0, 0, 1280, 720, 0, 0, -1], ['RocketSiloGui', 100, 100, 300, 400, 1, 0, 0], ...[0, 1, 2].map((i) => ['agui::TextButton', 110, 110 + i * 20, 100, 18, 2, i, 1]),
+    ...(rows ? [['RocketTargetSelectionGui', 500, 100, 200, 200, 1, 1, 0], ['agui::ListBox', 510, 110, 180, 180, 2, 0, 5], ['agui::TextButton', 510, 110, 180, 18, 3, 0, 6]] : [])];
+  for (const blind of [1, 2, 3]) { // the buttons, the list before the click, the list after it
+    const f = hands({ trips: [ground, aboard('nauvis')] }), raw = f.h.bridge.raw.bind(f.h.bridge), clicks: string[] = [];
+    let reads = 0;
+    (f.h.bridge as any).raw = async (q: any) => (q.op !== 'gui' ? raw(q) : ++reads === blind ? { ok: false, error: 'timed out' } : { ok: true, widgets: parts(clicks.length) });
+    (f.h as any).click = async (p: { x: number; y: number }) => { clicks.push(`${p.x},${p.y}`); };
+    const r = await boardPlatform(f.h, { platform: 'mike', chest });
+    assert.equal(r.ok, true, r.reason);
+    assert.deepEqual(clicks, ['160,159', '600,119'], `read ${blind}`);
+  }
+});
+
+test('a look for one who waits: there, flying with the way left, stopped with who can start it, and what is no use to wait for', async () => {
+  const p = (state: string, location: string | null = 'nauvis', name = 'mike') => ({ index: 1, name, location, state, hub: true }), places = ['nauvis', 'vulcanus'];
+  const see = (list: ReturnType<typeof p>[], trip: Trip = ground, name = 'mike', planet = 'vulcanus') => platformSight(name, planet, list, places, trip);
+  assert.deepEqual(see([p('waiting_at_station', 'vulcanus')]), { there: true, flying: false, line: 'mike stands over vulcanus' });
+  assert.equal(see([p('paused', 'vulcanus')]).there, true, 'paused, but there');
+  const flies = see([p('on_the_path', null)], aboard(null, LEG));
+  assert.deepEqual([flies.there, flies.flying, flies.line], [false, true, 'mike flies to vulcanus, 6000 km left, about 100 s at 60 km/s']);
+  assert.match(see([p('on_the_path', null)], aboard(null, { ...LEG, target: 'nauvis' })).line, /its next stop is not vulcanus/);
+  assert.equal(see([p('on_the_path', null)]).line, 'mike is on its way');
+  for (const [state, why] of [['paused', /^mike is paused over nauvis\. It does not leave by itself: platform_go .*start true starts it.*board_message/], ['no_schedule', /has no flight plan over nauvis/], ['no_path', /no way to its next stop/]] as const) {
+    const s = see([p(state)], aboard('nauvis'));
+    assert.match(s.line, why);
+    assert.deepEqual([s.there, s.flying, !!s.stopped, !!s.never], [false, false, true, false]);
+  }
+  assert.match(see([p('waiting_at_station')]).line, /stands over nauvis and leaves by itself/);
+  assert.match(see([p('paused')], ground, 'zulu').line, /no platform called zulu\. Next: name one of mike/);
+  assert.match(see([p('paused')], ground, 'mike', 'pluto').line, /no pluto to fly to\. Next: name one of nauvis, vulcanus/);
+  assert.deepEqual([see([p('paused')], ground, 'zulu').never, see([p('paused')], ground, 'mike', 'pluto').never], [true, true]);
+  // two of one name: aboard, the one the agent is on
+  assert.equal(see([p('paused', 'vulcanus'), p('paused')], aboard('nauvis')).there, false);
+});
+
+test('the look for a wait opens the map on the ground, at most once in SIGHT_MS, and never aboard', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  for (const [trip, opened] of [[ground, ['openMap', 'closeMap']], [aboard('nauvis'), []]] as const) {
+    const f = hands({ trips: [trip], planets: ['nauvis', 'vulcanus'] }), log: string[] = [];
+    Object.assign(f.h, { openMap: async () => { log.push('openMap'); return { ok: true }; }, closeMap: async () => { log.push('closeMap'); return { ok: true }; } });
+    const look = platformLook(() => f.h);
+    assert.match((await look('mike', 'vulcanus')).line, /mike is paused over nauvis/);
+    t.mock.timers.tick(SIGHT_MS - 1);
+    await look('mike', 'vulcanus');
+    assert.deepEqual(log, opened);
+    t.mock.timers.tick(1);
+    await look('mike', 'vulcanus');
+    assert.deepEqual(log, [...opened, ...opened]);
   }
 });
 

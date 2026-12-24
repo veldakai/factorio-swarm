@@ -1405,12 +1405,13 @@ planet, surface and position.
 |---|---|
 | Time | 19 s from the click to standing on the ground |
 | Place | near the spawn point |
-| List | every planet discovered, in the game's order. A planet the platform is not over may be chosen too: the drop then waits until it is |
+| List | every planet discovered, in the game's order; filled within 10 ms of the click. A second click on the button closes it. A planet the platform is not over may be chosen too: the drop then waits until it is |
 
 | Case | Behaviour |
 |---|---|
 | On the ground, or still in the rocket on the way up | refused, says where you are and how long it takes |
 | The platform flies | refused, says how far it is and the seconds at its speed now |
+| The list is not there 1.5 s after the click, or not all its rows | read again; the button is clicked again only while no list is open, three times at most; then refused with nothing chosen. `board_platform` opens its list the same way |
 | The platform stands over another planet | refused; the waiting drop of the game is not used |
 | No pod leaves within 15 s | the order is taken back with the cross beside the button |
 
@@ -1990,8 +1991,12 @@ work, and names the job and its first step. Unit tested only, on a simulated clo
 | `until` items | at least `count` of `what` in `where` (`inventory`, or a machine or chest as `name@x,y`); looked at by opening the inventory or hovering the machine |
 | `until` status | machine `where` shows status `what` (hover) |
 | `until` research | technology `what` is researched (HUD, then the research screen) |
+| `until` platform | the platform `what` stands over the planet `where` (aboard: the view; on the ground: the list beside the map, looked at every 20 s at most) |
 | `until` seconds | plain time, the last resort |
-| `max_seconds` | 1 to 150 (ends at once on a chat line, or when the machine waited on is blocked: see Power feedback) |
+| `max_seconds` | 1 to 150 (ends at once on a chat line, or when the machine waited on is blocked: see Power feedback). For a platform: the time for it to start; while it flies the wait goes on until it arrives, 25 minutes at most |
+
+A platform that does not come by itself (paused, no plan, no way) ends the wait at once and names who can start it. For the next
+10 minutes a wait for it in that state then stands its `max_seconds`, for the start. A name or place that does not exist ends every wait.
 
 Between steps the condition is looked at again (about every step, and every 5 s while idle). Filler steps, in this order; the
 first one that has something to do runs, at most about 10 s each:

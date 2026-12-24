@@ -42,7 +42,7 @@ import { FRAME_NAMES, frameFor, type Frame, type ProductionView } from '../../ri
 import { plan, gap, CalcError } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { RateCheck } from './goals.ts';
-import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Waiter } from './filler.ts';
+import { fillerHandsOf, makeWaiter, parseCondition, MAX_WAIT_SECONDS, PLATFORM_WAIT_SECONDS, type Waiter } from './filler.ts';
 import { upkeepHandsOf } from './upkeep.ts';
 import type { GuardedHands } from './hands-guard.ts';
 import { powerLine, withPower } from './power-feedback.ts';
@@ -1643,7 +1643,8 @@ export const craft: Tool = changing({
 
 export const chat: Tool = {
   name: 'chat',
-  description: 'Say something in the game chat, which every player on the server reads. Use it to answer a player or report progress, briefly. ' +
+  description: 'Say something in the game chat, for the people on the server. Use it to answer a player or report progress, briefly. ' +
+    'Teammates do not read it, except a line that begins with their name or answers them: board_request reaches those on your planet, board_message all of them. ' +
     'Name a place with a map tag (players click it to see the spot): give it in "places" and write {1} (then {2}) where it goes, for example text "need coal at {1}" with places [{"x": -14, "y": 60}]. ' +
     'Name an item or entity you hold or looked at as {item:iron-plate} or {entity:stone-furnace} to show its icon.',
   input_schema: schema({
@@ -1913,25 +1914,26 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       'until "items": at least count of item (what) in "inventory" or in a machine or chest (where, written name@x,y); ' +
       'until "status": the machine (where) shows the status (what), for example working or full_output; ' +
       'until "research": the technology (what) is researched; ' +
+      'until "platform": your space platform (what, its name) stands over the planet (where, for example vulcanus): max_seconds is for its start, while it flies the wait goes on until it is there; one that is paused or has no plan is named, with who can start it; ' +
       'until "seconds": only time passing, the last resort (what and where are empty, count 0). ' +
       'A wait on seconds or research ends at once, naming the job and its first step, while there is other work you can do: do that job. ' +
       'Crafting goes on while you walk and work, so do not stand waiting for it; rebuild_losses crafts what it needs itself. ' +
       'It stays still while a window is open or your hand holds an item, so close windows first. Returns two lines: how the wait ended, and what was done meanwhile. ' +
       'When the machine you wait on cannot reach the condition for a reason visible now (no power, not connected to a pole, no fuel, no recipe, full output) the wait ends at once with "blocked" saying why and what to do; a wait that runs out says the machine\'s status at the end.',
     input_schema: schema({
-      until: { type: 'string', description: 'What kind of thing you wait for.', enum: ['items', 'status', 'research', 'seconds'] },
-      what: { type: 'string', description: 'The item (iron-plate), the status (working) or the technology (automation) to wait for. Empty for seconds.' },
-      where: { type: 'string', description: 'For items: "inventory" or the machine or chest written name@x,y. For status: the machine, name@x,y. Otherwise empty.' },
+      until: { type: 'string', description: 'What kind of thing you wait for.', enum: ['items', 'status', 'research', 'platform', 'seconds'] },
+      what: { type: 'string', description: 'The item (iron-plate), the status (working), the technology (automation) or the name of the platform to wait for. Empty for seconds.' },
+      where: { type: 'string', description: 'For items: "inventory" or the machine or chest written name@x,y. For status: the machine, name@x,y. For platform: the planet. Otherwise empty.' },
       count: bounded({ type: 'integer', description: 'For items: how many are enough (over 10000 counts as 10000). Otherwise 0.' }, 0, Number.MAX_SAFE_INTEGER),
-      max_seconds: bounded({ type: 'integer', description: 'The longest this wait may take.' }, 1, MAX_WAIT_SECONDS),
+      max_seconds: bounded({ type: 'integer', description: 'The longest this wait may take (platform: until it has started).' }, 1, MAX_WAIT_SECONDS),
     }),
     effect: 'global', // it walks, mines and crafts as the filler does
     watch: chatOrDeath(interrupted),
-    deadlineSeconds: (i) => ((i.max_seconds as number | undefined) ?? MAX_WAIT_SECONDS) + 2 * DEADLINE_MARGIN_SECONDS, // a filler step in progress ends after the wait's own limit
+    deadlineSeconds: (i) => (i.until === 'platform' ? PLATFORM_WAIT_SECONDS : (i.max_seconds as number | undefined) ?? MAX_WAIT_SECONDS) + 2 * DEADLINE_MARGIN_SECONDS, // a filler step in progress ends after the wait's own limit
     async run(h, i, ctx) {
       const p = parseCondition({ until: i.until as string, what: i.what as string, where: i.where as string, count: Math.min(i.count as number, 10_000) });
       if (!p.ok) return { ok: false, reason: p.reason };
-      const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h)), tick: async () => (await h.self()).tick }); // no focus: it only looks
+      const w = waiter ?? makeWaiter({ memory: h.looks.memory, hands: fillerHandsOf(readOnlyHands(h), h), tick: async () => (await h.self()).tick }); // no focus: it only looks
       // An item for the own bag comes from a craft in the queue or from somebody's hand: with no craft running it is a wait for a delivery, and that stays short.
       // A craft or a research goes on while the player walks, builds and mines: the first wait for it is short and says so; asked again at once, it is somewhat longer.
       const forBag = i.until === 'items' && i.where === 'inventory';
@@ -1945,7 +1947,7 @@ export function waitUntilTool(waiter?: Waiter, interrupted?: () => Promise<boole
       // Due from now, not from before the wait; the hint of a cut wait already says what to do meanwhile.
       const crafting = due === undefined ? undefined : `${i.what} is in your crafting queue, done in about ${Math.max(1, Math.ceil(due - r.waited))} s${forCraft ? '' : '; crafting goes on while you walk and work, so do other work meanwhile'}`;
       craftWait = forCraft && !r.held ? { item: i.what as string, at: Date.now() } : undefined;
-      let blocked: string | undefined;
+      let blocked = r.halted;
       if (r.blocked) {
         blocked = `the ${r.blocked.machine.name} at ${r.blocked.machine.position.x}, ${r.blocked.machine.position.y} ${r.blocked.why}`;
         if (r.blocked.electric) { // the same advice a look gives: nearest pole and a spot, or the boiler

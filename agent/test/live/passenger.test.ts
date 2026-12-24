@@ -16,13 +16,15 @@ import { noBoardHands } from '../../src/hands-guard.ts';
 import { connectPlayer } from '../../src/run.ts';
 import { callTool } from '../../src/loop.ts';
 import { defaultTools } from '../../src/tools.ts';
+import { fillerHandsOf, makeWaiter } from '../../src/filler.ts';
 
 const { p, rcon, truth } = await connect();
 // The first RCON command on a fresh server may fail (achievements warning).
 await truth('return 1').catch(() => truth('return 1'));
 const hands = noBoardHands(Object.assign(p, { looks: new Looks(p) }) as any);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'passenger-')), team = new Board(dir);
-const tools = withBoard(defaultTools({}), team, env.player).tools;
+const waiter = makeWaiter({ memory: hands.looks.memory, hands: fillerHandsOf(hands), tick: () => tick(p.bridge) }); // one for the whole run, as run.ts makes it
+const tools = withBoard(defaultTools({ waiter }), team, env.player).tools;
 const order = async (text: string) => ((await team.addPlan('human:lead', `NOW ${env.player}: ${text}`)) as unknown as { plan: { id: string } }).plan.id;
 const call = async (name: string, input: Record<string, unknown>, signals?: AbortSignal[], by: any = hands) => {
   const t0 = Date.now(), r = (await callTool(tools.get(name)!, by, input, { limitMs: 600_000, ...(signals ? { signals } : {}) })).result as any;
@@ -175,6 +177,30 @@ test('down to Vulcanus, which has no way back; under way it says how long', { ti
   const up = await board();
   assert.equal(up.ok, true, up.reason);
   assert.deepEqual([up.left_in_chest.planet, up.left_in_chest.items, (await server()).hub], ['vulcanus', { 'tungsten-ore': 12 }, 'mike']);
+});
+
+test('wait_until platform: from the ground, then aboard: paused says who can start it, a flight is waited for past the seconds, the arrival ends it', { timeout: 300_000 }, async () => {
+  await setup({});
+  await order('travel to Vulcanus with mike');
+  const wait = (o: Record<string, unknown> = {}) => call('wait_until', { until: 'platform', what: 'mike', where: 'Vulcanus', count: 0, max_seconds: 5, ...o });
+  assert.match((await wait({ what: 'bravo' })).blocked, /no platform called bravo.*mike/);
+  assert.match((await wait({ where: 'pluto' })).blocked, /no pluto to fly to/);
+  assert.match((await wait()).blocked, /mike is paused over nauvis|mike has no flight plan over nauvis/);
+  assert.equal((await wait({ where: 'nauvis' })).held, true);
+  await plain(); // the map is closed again
+  const up = await board();
+  assert.equal(up.ok, true, up.reason);
+  const still = await wait(); // told already: it stands its seconds
+  assert.deepEqual([still.held, still.waited_seconds >= 5], [false, true]);
+  await truth("for _, q in pairs(P.force.platforms) do if q.name == 'mike' then q.schedule = {current = 1, records = {{station = 'vulcanus'}}} q.space_connection = 'nauvis-vulcanus' q.speed = 1 q.paused = false end end return 1");
+  await new Promise((done) => setTimeout(done, 1000));
+  const land = setTimeout(() => { void over('mike', 'vulcanus'); }, 20_000);
+  const r = await wait().finally(() => clearTimeout(land));
+  assert.equal(r.held, true, r.result);
+  assert.ok(r.waited_seconds > 10, r.result);
+  assert.equal((await truth('return P.hub.surface.platform.space_location.name')), 'vulcanus');
+  const d = await drop({ planet: 'vulcanus' });
+  assert.equal(d.ok, true, d.reason);
 });
 
 test('a full bag: what one chest cannot take is named, a second chest takes it, then it boards', { timeout: 400_000 }, async () => {

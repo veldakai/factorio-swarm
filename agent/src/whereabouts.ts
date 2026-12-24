@@ -5,9 +5,10 @@ import { HOME, type Place } from '../../rig/src/place.ts';
 import { namesSurface } from './board-surface.ts';
 import type { Board } from './board.ts';
 import type { Ownership } from './ownership.ts';
+import { tellsToTravel } from './passenger-tool.ts';
 
-/** Not on Nauvis: where, and what the model is told of it. */
-export type Away = { surface: string; aboard: boolean; text: string };
+/** Not on Nauvis: where, and what the model is told of it. over: the planet the platform it is aboard of stands over, none on the way. */
+export type Away = { surface: string; aboard: boolean; over?: string; text: string };
 
 const title = (s: string) => s.slice(0, 1).toUpperCase() + s.slice(1);
 /** The place in a few words. */
@@ -20,8 +21,8 @@ const HOME_PLACES = 'Positions in the owner\'s orders to all, in plans and in me
 export function awayText(p: Place, has: (tool: string) => boolean = () => false): string {
   if (p.platform === undefined) return `You are on ${placeName(p)}, not on Nauvis. What you know, claim and ask for on the board is of ${title(p.surface)} only; board_message reaches the others. ${HOME_PLACES}`;
   const can = [has('platform_look') ? 'look at it (platform_look)' : '', has('platform_build') ? 'order things built (platform_build: the hub builds them)' : '', 'answer in chat and on the board',
-    p.over ? `drop to ${title(p.over)}${has('drop_to_planet') ? ' (drop_to_planet)' : ''}` : '', has('wait_until') ? 'wait (wait_until)' : 'wait'].filter(Boolean);
-  return `You are aboard ${placeName(p)}. There is no walking, mining, crafting for the base or building by hand here. You can ${can.join(', ')}. With nothing to do, call finish_task: you wait without being asked. ${HOME_PLACES}`;
+    p.over ? `drop to ${title(p.over)}${has('drop_to_planet') ? ' (drop_to_planet)' : ''}` : '', has('wait_until') ? 'wait until it stands over the planet you want (wait_until platform)' : 'wait'].filter(Boolean);
+  return `You are aboard ${placeName(p)}. There is no walking, mining, crafting for the base or building by hand here. You can ${can.join(', ')}. An order to travel to a planet is done when you stand on it, not when you are aboard. board_message reaches the others, board_request only who is aboard with you. With nothing to do, call finish_task: you wait without being asked, and an order still open goes on when the platform arrives over a planet. ${HOME_PLACES}`;
 }
 
 const PLANETS = ['nauvis', 'vulcanus', 'gleba', 'fulgora', 'aquilo'];
@@ -38,6 +39,11 @@ export const orderFrom = (from: string, here: Place, text = ''): string => {
   const ship = /\b(ship|platform)\b/i.test(text) ? ' It speaks of the ship: the planet the ship is bound for may be taken, if you can see that in your own client.' : '';
   return `${now}, but the planet of its places is not named (the board files it under ${filed}, which does not settle that): ask or look before you act on a place in it.${ship}`;
 };
+
+/** What is said, once, to an agent that reports an order to travel to a planet as done while it is still aboard. */
+export const stillAboard = (text: string, here: Away): string | undefined =>
+  (here.aboard && tellsToTravel(text) && PLANETS.some((p) => namesSurface(text, p))
+    ? ' You reported this order done, but you are still aboard: an order to travel to a planet is done when you stand on it (wait_until platform, then drop_to_planet). Go on with it; only if it wanted you to stay aboard, call finish_task with status done again.' : undefined);
 
 export type WhereaboutsOptions = {
   agent: string; memory?: Memory; board?: Board; own?: Ownership;
@@ -82,7 +88,7 @@ export class Whereabouts {
 
   get home(): boolean { return this.place.surface === HOME; }
   get aboard(): boolean { return this.place.platform !== undefined; }
-  away(): Away | undefined { return this.home ? undefined : { surface: this.place.surface, aboard: this.aboard, text: awayText(this.place, this.o.has) }; }
+  away(): Away | undefined { return this.home ? undefined : { surface: this.place.surface, aboard: this.aboard, ...(this.place.over === undefined ? {} : { over: this.place.over }), text: awayText(this.place, this.o.has) }; }
   /** The line on a change of place, once. */
   news(): string | undefined { const line = this.unsaid; this.unsaid = undefined; return line; }
 }

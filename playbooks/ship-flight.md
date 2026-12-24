@@ -1,6 +1,6 @@
 ---
 name: ship-flight
-version: 3
+version: 4
 description: Load when a space platform with a thruster shall fly to another planet, or one is on its way: what it needs before it departs, how platform_go sets its plan, what to do when something goes wrong, and how you travel yourself with board_platform and drop_to_planet.
 applies: starter-base-60, builder
 ---
@@ -36,5 +36,5 @@ Look every minute or two with `dry_run` true, and do other work between. Cargo r
 ## Travel yourself
 1. Only when an open order of yours tells you to travel ("travel to vulcanus") and names the platform or the planet; an order to build or load the ship is not enough. Without one the tools only look (`dry_run` true). Needs a planet discovery, a silo with a finished rocket and no cargo in it, a platform in orbit, and a chest beside the silo. You keep worn armour and guns; all else, ammunition too, goes into the chest and stays behind. What you need down there goes up as cargo first (`launch_rocket`).
 2. `board_platform` with the platform and the chest's x, y, `dry_run` true, then false: aboard after about 36 s. A full chest: call again with another one. Not aboard after all: take your ammunition back out of the chest. One passenger a rocket: a second agent waits for the next one.
-3. When the platform stands over the planet: `drop_to_planet`, `dry_run` true, then false: 19 s. Then `orbital_drop` brings the goods down from the hub.
+3. Aboard: `wait_until` platform, with its name and the planet: it goes on for the whole flight and says who can start a ship that is paused. A teammate who shall start it reads `board_message`, not chat. When the platform stands over the planet: `drop_to_planet`, `dry_run` true, then false: 19 s. Then `orbital_drop` brings the goods down from the hub.
 4. No way back from Vulcanus without a silo there that has made a rocket.

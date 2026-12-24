@@ -26,6 +26,7 @@ import { lossTracker } from '../../src/losses.ts';
 import { knownNests, TeamNests, useNests } from '../../src/losses-nests.ts';
 import { ownPlaces } from '../../src/own-places.ts';
 import { Team } from '../../src/team.ts';
+import { defaultTools } from '../../src/tools.ts';
 
 const VULCANUS: Place = { surface: 'vulcanus' }, HOME: Place = { surface: 'nauvis' }, SHIP: Place = { surface: 'platform-1', platform: 'Lab', over: 'nauvis' };
 const armed = (x: number, y: number) => ({ x, y, alive: true, armed: true, foes: false });
@@ -399,6 +400,19 @@ test('a screen of the old surface is no news after the move', async () => {
   assert.match((await watch.line())!, /9, 9/);
 });
 
+test('what the chat tool says of teammates holds: a request stays on its planet, a message reaches all; a plain chat line reaches none', async () => {
+  const t = team('kit', 'juno', 'mira'), [kit, juno, mira] = t.boards as [Board, Board, Board];
+  await t.go(1, SHIP);
+  await juno.request('juno', 'start the ship'); await kit.request('kit', 'need: 20 coal');
+  await juno.message('juno', 'all', 'I am aboard, start the ship');
+  const seen = await mira.list('mira');
+  assert.deepEqual([seen.requests.map((r) => r.text), seen.messages.map((m) => m.text)], [['need: 20 coal'], ['On platform-1: I am aboard, start the ship']]);
+  assert.deepEqual((await juno.list('juno')).requests.map((r) => r.text), ['start the ship']);
+  t.end();
+  const said = defaultTools().get('chat')!.description;
+  assert.match(said, /Teammates do not read it, except a line that begins with their name or answers them: board_request reaches those on your planet, board_message all of them\./);
+});
+
 test('what the model reads: nothing on Nauvis; the planet, the platform with what can be done there, and the change once', async () => {
   const memory = new Memory(), w = new Whereabouts({ agent: 'juno', memory, has: (t) => t === 'drop_to_planet' });
   await w.start(HOME);
@@ -409,7 +423,10 @@ test('what the model reads: nothing on Nauvis; the planet, the platform with wha
   assert.match(w.news()!, /aboard the space platform "Lab", which stands over Nauvis\. There is no walking.*drop to Nauvis \(drop_to_planet\)/);
   assert.equal(w.news(), undefined);
   assert.doesNotMatch(w.away()!.text, /platform_look/, 'only tools it has are named');
+  assert.match(w.away()!.text, /An order to travel to a planet is done when you stand on it, not when you are aboard/);
+  assert.equal(w.away()!.over, 'nauvis');
   w.now({ surface: 'platform-1', platform: 'Lab' });
+  assert.equal(w.away()!.over, undefined);
   assert.match(w.away()!.text, /on its way/);
   assert.doesNotMatch(w.away()!.text, /drop/);
   w.now(VULCANUS);
@@ -446,6 +463,52 @@ test('aboard: half an hour without a model call; a chat line gets one; no goal o
   assert.equal(asked.prompts.length, 1);
   assert.match(asked.prompts[0]!, /A player said something in chat/);
   assert.doesNotMatch(asked.prompts[0]!, /drill/);
+});
+
+/** An hour aboard with this order, worked by a model that ends each task as told; where the ship stands at which sleep. */
+async function aboardWith(order: string | string[], stands: Record<number, Place>, claim: (n: number) => 'done' | 'blocked') {
+  const prompts: { at: number; text: string }[] = [], ended: string[] = [], ctl = new AbortController(), w = new Whereabouts({ agent: 'juno', has: () => true });
+  w.now(SHIP);
+  let sleeps = 0, open = [order].flat().map((x, i) => `p${i + 1}: ${x}`);
+  await runCharter({
+    agent: 'juno', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 + sleeps * 300 }, signal: ctl.signal,
+    away: () => w.away(), stay: { waitMs: 0, helpEveryMs: 36_000_000 }, orders: async () => open, orderEnded: async (id, c) => { ended.push(`${id} ${c.status}`); if (c.status === 'done') open = []; },
+    sleep: async () => { sleeps++; if (stands[sleeps]) w.now(stands[sleeps]!); if (sleeps >= 720) ctl.abort(); },
+    runOne: async (goal) => { prompts.push({ at: sleeps, text: goal }); if (prompts.length > 60) ctl.abort(); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', messages: [], claim: { status: claim(prompts.length), reason: 'aboard' } } as any; },
+  });
+  return { prompts, ended };
+}
+const FLYING: Place = { surface: 'platform-1', platform: 'Lab' }, ARRIVED: Place = { ...FLYING, over: 'vulcanus' };
+
+test('aboard with an open order that waits: the arrival over a planet gives it a task within a poll, once per arrival', async () => {
+  const r = await aboardWith('travel to vulcanus', { 100: FLYING, 160: ARRIVED, 400: FLYING, 430: SHIP }, () => 'blocked');
+  assert.deepEqual(r.prompts.map((p) => p.at), [0, 160, 430]);
+  assert.match(r.prompts[1]!.text, /Your task now is this order.*travel to vulcanus/);
+  assert.deepEqual(r.ended, ['p1 blocked', 'p1 blocked', 'p1 blocked']);
+  assert.deepEqual((await aboardWith('travel to vulcanus', {}, () => 'blocked')).prompts.map((p) => p.at), [0], 'no arrival: no task');
+});
+
+test('a shuttling hour, 14 arrivals: an order that waits for no arrival gets one task; a journey one per flight until it rests, then only over the planet it names', async () => {
+  const stands: Record<number, Place> = {};
+  for (let i = 1; i < 15; i++) { stands[i * 48 - 24] = FLYING; stands[i * 48] = i % 2 ? ARRIVED : SHIP; } // over Vulcanus at 48, 144, 240 ...
+  const tasks = async (...orders: string[]) => { const r = await aboardWith(orders, stands, () => 'blocked'); return orders.map((x) => r.prompts.filter((p) => p.text.includes(`from the owner's side: "`) && p.text.includes(JSON.stringify(x).slice(1, -1))).map((p) => p.at)); };
+  const plain = ['build a wall round the smelters', 'make 200 gears', 'send steel to gleba'];
+  assert.deepEqual(await tasks(...plain), [[0], [0], [0]]);
+  const go = [0, 48, 96, 144, 192, 240, 336, 432, 528, 624];
+  assert.deepEqual(await tasks('travel to vulcanus', plain[0]!, plain[1]!), [go, [0], [0]]);
+  const [unload] = await tasks('unload Lab');
+  assert.deepEqual(unload!.slice(0, 5), [0, 48, 96, 144, 192], 'it names the platform');
+  assert.ok(!unload!.includes(240), 'and rests after MAX_ORDER_TURNS');
+});
+
+test('an order to travel to a planet is not finished by being aboard: reported done there, it gets one more task that says so', async () => {
+  const r = await aboardWith('travel to vulcanus', {}, (n) => (n === 1 ? 'done' : 'blocked'));
+  assert.deepEqual([r.prompts.length, r.ended], [2, ['p1 blocked']]);
+  assert.doesNotMatch(r.prompts[0]!.text, /You reported this order done/);
+  assert.match(r.prompts[1]!.text, /You reported this order done, but you are still aboard/);
+  assert.deepEqual((await aboardWith('travel to vulcanus', {}, () => 'done')).ended, ['p1 done'], 'said twice it counts');
+  const load = await aboardWith('load the ship for vulcanus', {}, () => 'done');
+  assert.deepEqual([load.prompts.length, load.ended], [1, ['p1 done']]);
 });
 
 test('on another planet: one turn on arrival, none about the goals at home; back home the goal is worked at once', async () => {

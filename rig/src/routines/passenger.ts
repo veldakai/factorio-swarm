@@ -4,7 +4,8 @@
 // as ok false, each naming the next step. Measured on 2.1.28 (docs/routines.md, board_platform).
 import * as senses from '../senses.ts';
 import { centre, destinationRows, passengerButtons, planetRows, readTree, siloButtons, type Tree } from '../layout.ts';
-import { describe, listOrder, readPart, readPlatforms, SILO, siloState, words, type Counts, type PartRecipe, type SiloState } from './launch-rocket.ts';
+import { describe, listOrder, readPart, readPlatforms, SILO, siloState, words, type Counts, type PartRecipe, type Platform, type SiloState } from './launch-rocket.ts';
+import { readPlaces } from './platform-go.ts';
 import { Cancelled, cleanup, type StopReason } from '../cancel.ts';
 import { Refused, wait } from './platform-view.ts';
 import type { Player } from '../player.ts';
@@ -115,6 +116,41 @@ export function flight(l?: Leg): string {
   if (!goal) return `flies between ${l.from} and ${l.to}${l.target ? ` on its way to ${l.target}` : ''}`;
   return `flies to ${goal}, ${km} km left${speed > 1 ? `, about ${Math.ceil(km / speed)} s at ${Math.round(speed)} km/s` : ''}`;
 }
+/** What a look at an own platform says to somebody who waits until it stands over a planet. stopped: it does not come by itself, and why; never: waiting is no use. */
+export type PlatformSight = { there: boolean; flying: boolean; line: string; stopped?: string; never?: boolean };
+export type LookHands = Pick<Player, 'bridge' | 'name' | 'openMap' | 'closeMap'>;
+/** On the ground the list of platforms is looked at with the map open: not more often than this. */
+export const SIGHT_MS = 20_000;
+const STOPPED: Record<string, string> = { paused: 'is paused', no_schedule: 'has no flight plan', no_path: 'has a flight plan with no way to its next stop' };
+const WHO = 'It does not leave by itself: platform_go with its stops and start true starts it. If a teammate has that job, tell them with board_message (they do not read chat), then wait again';
+export function platformSight(name: string, planet: string, list: Platform[], places: string[], trip: Trip): PlatformSight {
+  const not = { there: false, flying: false };
+  if (!places.includes(planet)) return { ...not, never: true, line: `there is no ${planet} to fly to. Next: name one of ${places.join(', ')}` };
+  if (trip.pod) return { ...not, line: whereabouts(trip) };
+  const mine = trip.aboard?.name === name ? trip.aboard : undefined, named = list.filter((p) => p.name === name);
+  const p = mine ? named.find((x) => x.location === mine.location) : named.find((x) => x.location === planet) ?? named[0];
+  if (!p) return { ...not, ...(named.length ? {} : { never: true }), line: named.length ? `${name} could not be told from another platform of that name this moment` : `you have no platform called ${name}. Next: ${list.length ? `name one of ${list.map((x) => x.name).join(', ')}` : 'launch_rocket, target new'}` };
+  if (p.location === planet) return { there: true, flying: false, line: `${name} stands over ${planet}` };
+  const where = p.location ? ` over ${p.location}` : ' between the planets';
+  if (STOPPED[p.state]) return { ...not, stopped: p.state + where, line: `${name} ${STOPPED[p.state]}${where}. ${WHO}` };
+  if (p.state === 'on_the_path') {
+    const to = mine?.leg?.target;
+    return { there: false, flying: true, line: `${name} ${mine?.leg ? flight(mine.leg) : 'is on its way'}${to && to !== planet ? ` (its next stop is not ${planet})` : ''}` };
+  }
+  return { ...not, line: `${name} ${p.location ? `stands${where} and leaves by itself once what its stop waits for is there` : 'is not ready to fly'} (${p.state.replaceAll('_', ' ')})` };
+}
+/** The look for a wait: aboard the view shows the platform, from the ground the list beside the map does. */
+export function platformLook(hands: () => LookHands): (name: string, planet: string) => Promise<PlatformSight> {
+  let seen: Platform[] = [], places: string[] = [], at = -Infinity;
+  return async (name, planet) => {
+    const h = hands(), trip = await readTrip(h), away = !!trip.aboard || !!trip.pod;
+    if (away || Date.now() - at >= SIGHT_MS) {
+      if (!away) { const m = await h.openMap(); if (!m.ok) throw new Error(`no look at the list of platforms: ${m.reason}`); }
+      try { seen = (await readPlatforms(h)).list; places = await readPlaces(h); at = away ? -Infinity : Date.now(); } finally { if (!away) await h.closeMap(); }
+    }
+    return platformSight(name, planet, seen, places, trip);
+  };
+}
 /** The silo's part of the checks: why it takes no passenger now, with the next step; null when it does. */
 export function siloFault(s: SiloState, where: Pos): string | null {
   const it = `the silo at ${at(where)}`;
@@ -152,6 +188,18 @@ const some = (c: Counts, max = 8): string => {
 const wearing = (w: Worn): string => [w.armour ?? 'no armour', ...(w.guns.length ? w.guns : ['no gun'])].join(', ');
 const tree = (h: TravelHands): Promise<Tree | null> => readTree(h.bridge, h.window.pxPerPt);
 const refuse = (why: string): never => { throw new Refused(why); };
+
+/** A list is filled within 10 ms of the click that opens it (measured), but a click can be without effect: so long is waited for the rows, and so often clicked. */
+const ROWS_MS = 1500, ROWS_CLICKS = 3;
+/** The rows of a list, opened when it is not open yet. A click on the button of an open list closes it, so it is clicked only while a read shows no list (null). A read that failed (undefined) says nothing: it is made again. */
+async function openList<R>(h: TravelHands, read: () => Promise<R[] | null | undefined>, n: number, click: () => Promise<void>): Promise<R[]> {
+  const full = async () => (await h.until(read, (x) => x?.length === n, ROWS_MS, 100)).value;
+  const known = async (x: R[] | null | undefined) => (x === undefined ? (await h.until(read, (y) => y !== undefined, ROWS_MS, 100)).value : x);
+  let rows = await known(await read());
+  for (let i = 0; i < ROWS_CLICKS && rows === null; i++) { await click(); rows = await known(await full()); }
+  if (rows?.length !== n) rows = await known(await full());
+  return rows === undefined ? refuse('the open window could not be read, so nothing was chosen in it. Next: call again; when it stays so, tell a person') : rows ?? [];
+}
 
 /** Waits for the end of a flight in a pod; the last trip read. */
 async function ride(h: TravelHands, ms: number): Promise<Trip> {
@@ -326,12 +374,11 @@ export async function boardPlatform(h: TravelHands, o: { platform: string; chest
     await goTo(silo, 'the silo');
     const late = siloFault(await lookSilo(silo), near);
     if (late) refuse(late);
-    const b = await tree(h).then((t) => t && siloButtons(t));
+    const names = listOrder(here.map((p) => p.name));
+    const b = (await h.until(async () => { const t = await tree(h); return t && siloButtons(t); }, (x) => !!x, ROWS_MS, 100)).value;
     if (!b) refuse('the launch buttons were not found in the silo window: clicked nothing. Next: call again; when it stays so, tell a person');
-    await h.click(centre(b!.travel));
-    const list = await h.until(async () => { const t = await tree(h); return t && destinationRows(t); }, (x) => !!x?.length, 3000, 100);
-    if (!list.held) refuse('the game did not open the list of platforms: it takes a passenger with armour and guns only. Next: look_inventory, then call again');
-    const names = listOrder(here.map((p) => p.name)), rows = list.value!;
+    const rows = await openList(h, async () => { const t = await tree(h); return t ? destinationRows(t) : undefined; }, names.length, () => h.click(centre(b!.travel)));
+    if (!rows.length) refuse('the game did not open the list of platforms: it takes a passenger with armour and guns only. Next: look_inventory, then call again');
     if (rows.length !== names.length) refuse(`the list shows ${rows.length} rows, not the ${names.length} platforms in orbit here: clicked none. Next: call again; when it stays so, tell a person`);
     const row = rows[names.indexOf(o.platform)];
     if (!row.shown) refuse(`${o.platform} is below the visible part of the list: clicked nothing. Next: tell a person`);
@@ -394,17 +441,15 @@ export async function dropToPlanet(h: TravelHands, o: { planet: string; dryRun?:
       return;
     }
     const buttons = async () => { const t = await tree(h); return t && passengerButtons(t); };
-    const list = async () => { const t = await tree(h); return t && planetRows(t); };
-    let rows = await list();
-    if (!rows?.length) { // it may be open already
+    const list = async () => { const t = await tree(h); return t ? planetRows(t) : undefined; };
+    const rows = await openList(h, list, p.names.length, async () => {
       await h.closeGui();
       const b = (await h.until(buttons, (x) => !!x, 2000, 100)).value;
       if (!b) refuse('the button Drop to a planet was not found on screen: clicked nothing. Next: call again; when it stays so, tell a person');
       await h.click(centre(b!.drop));
-      rows = (await h.until(list, (x) => !!x?.length, 3000, 100)).value;
-    }
-    if (rows?.length !== p.names.length) refuse(`the list of planets shows ${rows?.length ?? 0} rows, not the ${p.names.length} you know: clicked none. Next: call again; when it stays so, tell a person`);
-    const row = rows![p.names.indexOf(asked)];
+    });
+    if (rows.length !== p.names.length) refuse(`the list of planets shows ${rows.length} rows, not the ${p.names.length} you know: clicked none. Next: call again; when it stays so, tell a person`);
+    const row = rows[p.names.indexOf(asked)];
     if (!row.shown) refuse(`${asked} is below the visible part of the list of planets: clicked nothing. Next: tell a person`);
     moving = true;
     await h.click(centre(row.rect));

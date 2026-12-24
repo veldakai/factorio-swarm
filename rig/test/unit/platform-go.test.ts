@@ -50,11 +50,11 @@ test('where it is, in words: standing, on the way there and back, paused between
 
 type Cond = { type: string; mode: string; ticks?: number; item?: string; sign?: string; count?: number };
 type FakeStop = { planet: string; conditions: Cond[] };
-type Options = { stops?: FakeStop[]; automatic?: boolean; at?: string | null; fuel?: number; turret?: number; hub?: number; far?: boolean; tip?: boolean; deafSwitch?: boolean; onRemove?: () => void; throwAfter?: number; extraRow?: boolean; /** ghosts of parts and of foundation */ ghosts?: Record<string, number>; floor?: number; noThruster?: boolean; fullTank?: boolean; /** the first stop changes when the second is set */ spoilt?: boolean; /** it is under way as soon as it is automatic */ leaves?: boolean };
+type Options = { stops?: FakeStop[]; automatic?: boolean; at?: string | null; fuel?: number; turret?: number; hub?: number; far?: boolean; tip?: boolean; deafSwitch?: boolean; onRemove?: () => void; throwAfter?: number; slowLists?: boolean; extraRow?: boolean; /** ghosts of parts and of foundation */ ghosts?: Record<string, number>; floor?: number; noThruster?: boolean; fullTank?: boolean; /** the first stop changes when the second is set */ spoilt?: boolean; /** it is under way as soon as it is automatic */ leaves?: boolean };
 /** A platform and its hub window: the list of stops scrolls, a click reaches what is drawn there and in sight. */
 function fake(o: Options = {}) {
   const s = { mode: 1, open: false, automatic: o.automatic ?? false, stops: structuredClone(o.stops ?? []) as FakeStop[], scroll: 0, zoomed: 0, cursor: { x: 0, y: 0 }, clicks: 0, tip: o.tip ?? false, now: 0, history: [] as string[],
-    popup: null as null | { kind: 'stations' | 'conditions' | 'compare' | 'seconds' | 'constant' | 'signal'; i: number; k: number; text: string; focus: boolean; picked?: string } };
+    popup: null as null | { kind: 'stations' | 'conditions' | 'compare' | 'seconds' | 'constant' | 'signal'; i: number; k: number; text: string; focus: boolean; picked?: string; drawn?: boolean } };
   const parts = [{ name: 'thruster', x: 0, y: 8.5 }, { name: 'gun-turret', x: 3, y: -6 }, { name: 'storage-tank', x: o.far ? 60 : -3.5, y: 5.5 }].filter((p) => !o.noThruster || p.name !== 'thruster');
   const places = ['nauvis', 'vulcanus'], items = [MAG, 'piercing-firearm-magazine'];
   type Hot = { x: number; y: number; w: number; h: number; act: () => void };
@@ -102,7 +102,7 @@ function fake(o: Options = {}) {
     const p = s.popup;
     if (!p) return { widgets: w, hot };
     hot.length = 0;
-    const rows = (cls: string, names: string[], act: (n: string, k: number) => void) => { const l = add(cls, 600, 20, 180, 18 * names.length, 0); names.forEach((n, k) => add('agui::TextButton', 600, 20 + 18 * k, 180, 18, l, () => { s.popup = null; act(n, k); })); };
+    const rows = (cls: string, names: string[], act: (n: string, k: number) => void) => { const l = add(cls, 600, 20, 180, 18 * names.length, 0); names.slice(0, o.slowLists && !p.drawn ? 1 : undefined).forEach((n, k) => add('agui::TextButton', 600, 20 + 18 * k, 180, 18, l, () => { s.popup = null; act(n, k); })); };
     const cond = () => s.stops[p.i].conditions[p.k];
     if (p.kind === 'stations') rows('StationsList', places, (planet) => { s.stops.push({ planet, conditions: [] }); s.history.push(`added ${planet}`); });
     if (p.kind === 'conditions') rows('WaitConditionsList', [...'abcdefghijkl', ...(o.extraRow ? ['m'] : [])], (_, k) => { s.stops[p.i].conditions.push({ mode: 'and', ...(k === 11 ? { type: 'time', ticks: 1800 } : k === 6 ? { type: 'item_count' } : k === 0 ? { type: 'all_requests_satisfied' } : { type: 'circuit' }) }); });
@@ -145,7 +145,9 @@ function fake(o: Options = {}) {
     bridge: { raw: async (q: { op: string; code?: string }) => {
       if (q.op !== 'gui') return { ok: true, result: JSON.stringify(q.code!.includes('moon-cheese') ? { unknown: ['moon-cheese'] } : reply(q.code!)) };
       if (s.tip && ++s.now > 8) s.tip = false;
-      return { ok: true, widgets: draw().widgets };
+      const { widgets } = draw();
+      if (s.popup) s.popup.drawn = true; // the first read of a list came too early
+      return { ok: true, widgets };
     } },
     openMap: async () => { s.mode = 3; return { ok: true }; },
     closeMap: async () => { s.mode = 1; s.open = false; s.popup = null; return { ok: true }; },
@@ -354,6 +356,12 @@ test('a part far from the hub is zoomed to', async () => {
   const f = fake({ far: true });
   assert.equal((await platformGo(f.h, {})).ok, true);
   assert.ok(f.s.zoomed < 0);
+});
+
+test('a list of the plan that is not filled at the first read is read again', async () => {
+  const f = fake({ slowLists: true }), r = await platformGo(f.h, { stops: [NAUVIS, VULCANUS], start: false });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.stops!.map((s) => s.planet), ['nauvis', 'vulcanus']);
 });
 
 test('wrong input opens nothing; a list or switch that is not as expected is refused', async () => {

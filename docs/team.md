@@ -39,7 +39,8 @@ A place counts only on the surface it is on. Everything stays as it was while al
 | --- | --- |
 | Leaves Nauvis | Lets go of its claims, tasks, jobs, open requests and attack calls there; a task for all, an order to all and the end of a stage do not wait for it |
 | On another planet | Answers attacks and rebuilds losses there. No goals, fuel, science or belt duty of the base at home. One model turn on arrival, then at the stand-by pace |
-| Aboard | No duty that walks or builds. Waits without model calls until a chat line, an order, or arrival |
+| Aboard | No duty that walks or builds. Waits without model calls until a chat line, a new order, or the platform comes over a planet: then an open order that says to travel, or names the platform or the planet, gets a task again, once per flight |
+| Aboard, reports an order to travel to a planet as done | The order stays open once and gets one more task that says the journey ends on the planet. Said again, it counts |
 
 The model reads where it is only when that is not Nauvis (`agent/src/whereabouts.ts`).
 

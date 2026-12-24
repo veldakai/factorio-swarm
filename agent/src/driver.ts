@@ -20,7 +20,9 @@ import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTu
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
 import { headline } from './board.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
-import type { Away } from './whereabouts.ts';
+import { stillAboard, type Away } from './whereabouts.ts';
+import { names, tellsToTravel } from './passenger-tool.ts';
+import { HOME } from '../../rig/src/place.ts';
 import { MAX_WAIT_MS, POLL_MS, Waiter, type Waited, type WaitOptions } from './wait.ts';
 import type { Focus, Job } from './filler.ts';
 export { charterSig, latchMatches, type LatchEntry, type LatchState } from './beliefs.ts';
@@ -760,6 +762,24 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
 
   /** An agent without a part of its own still wakes for a chat line, and in stay mode when it had no model turn for helpEveryMs. */
   const off = (): Away | undefined => (o.stay ? o.away?.() : undefined);
+  /** The planet the agent stood over or on when it last worked an order; none on the way. */
+  let stoodOver: string | undefined;
+  const standsOver = (): string | undefined => { const h = off(); return h ? (h.aboard ? h.over : h.surface) : HOME; };
+  /** Aboard, and the platform has come over a planet since: what an open order waited for may be there. */
+  const landfall = (): boolean => {
+    const h = off();
+    if (!h?.aboard) return false;
+    if (!h.over) stoodOver = undefined;
+    return !!h.over && h.over !== stoodOver;
+  };
+  const arrivedFor = new Set<string>(); // orders an arrival gave one more task, until that task was a try
+  /** Whether this arrival is one the order may wait for: the journey of the passenger, or it names the platform or the planet. One that rests goes on only over a planet it names. */
+  const waitedFor = (order: string, here: Away): boolean => {
+    const text = textOf(order), ship = /space platform ("(?:[^"\\]|\\.)*")/.exec(here.text)?.[1];
+    if (names(text, [here.over!])) return true;
+    return orderTurns.get(order)?.until === undefined && (tellsToTravel(text) || (!!ship && names(text, [JSON.parse(ship) as string])));
+  };
+  const doubted = new Map<string, string>(); // order text -> what its next task is told, because it was reported done aboard; once per order and process
   const wakeDue = (): boolean => !!o.stay && Date.now() - turns.lastAt >= (o.stay.helpEveryMs ?? STAND_BY_MS);
   const wakeTurn = async (where: string): Promise<boolean> => {
     const chat = o.stay && await chatWaiting?.().catch(() => false);
@@ -770,30 +790,35 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     return true;
   };
   /**
-   * An open order is the next task: at once when it was never tried (stay mode), else after one other task. Of several the least tried comes
+   * An open order is the next task: at once when it was never tried (stay mode) or the platform arrived where it goes on, else after one other task. Of several the least tried comes
    * first, then the urgent ones, the newest of them first. After MAX_ORDER_TURNS it rests for ORDER_REST_TICKS. A death or a model outage is no try.
    */
   const orderTurn = async (): Promise<boolean> => {
     if (killed || !o.orders) return false;
     const tried = (x: string): number => orderTurns.get(x)?.n ?? 0;
     const open = await orderTexts();
-    const text = (await awake(open)).filter((x) => taskEnded || (!!o.stay && !tried(x)))
+    const ready = await awake(open);
+    const text = open.filter((x) => arrivedFor.has(x) || (ready.includes(x) && (taskEnded || (!!o.stay && !tried(x)))))
       .sort(byWork(open))[0];
     if (!text) return false;
-    const id = idOf(text);
+    const id = idOf(text), doubt = (off()?.aboard && doubted.get(text)) || '';
     ordersSeen.add(text);
+    stoodOver = standsOver();
     for (const x of open) knownOrders.add(x); // what is open now was weighed here: it does not stop this task
     const running = async (now?: string) => { try { await o.orderRunning?.(now); } catch { /* the board is busy: this order holds as one not begun */ } };
     await running(id);
     workingOrder = text;
-    const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}.${placeNote(text)} When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for: it stays open.${text.includes('\n') ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false)].join('\n'),
+    const r = await modelTurn('help', [`${await identity()}Your task now is this order, from the owner's side: ${JSON.stringify(text)}.${placeNote(text)}${doubt} When all of it is done (also if it stood already), call finish_task with status done: that reports it. If all or part of it cannot be done now, call finish_task with status blocked and say what it waits for: it stays open.${text.includes('\n') ? ' The order has several lines: work every line; report done only when each line is done, else call finish_task with status blocked and name the open line.' : ''}`, ...await openDuties(false)].join('\n'),
       { attributes: { 'swarm.order': id }, order: text }).finally(() => { workingOrder = undefined; return running(); });
     if (r.kind === 'ordered' || r.kind === 'died' || r.kind === 'model_down') { if (!killed) await check(); return true; } // ended by the orders, a death or an outage: no try
     taskEnded = false;
+    arrivedFor.delete(text);
     const n = tried(text) + 1;
     orderTurns.set(text, { n, ...(n >= MAX_ORDER_TURNS ? { until: await gameTick() + ORDER_REST_TICKS } : {}) });
+    const here = off(), early = r.kind === 'claim' && r.claim.status === 'done' && !doubted.has(text) && here ? stillAboard(textOf(text), here) : undefined;
+    if (early) { doubted.set(text, early); orderTurns.delete(text); } // not reported: it gets one more task at once
     // The same order posted again meanwhile has another id: the report goes to the one that stands now.
-    if (r.kind === 'claim') try {
+    else if (r.kind === 'claim') try {
       const now = await orderTexts(), at = now.includes(text) ? text : now.find((x) => textOf(x) === textOf(text)) ?? text;
       await o.orderEnded?.(idOf(at), r.claim, textOf(at));
     } catch { /* the order stays open and comes again */ }
@@ -827,11 +852,20 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   let awayFor: string | undefined; // the surface the last turn away was for
   /**
    * Not on Nauvis: no goal, unit or help of the base at home. Orders and losses came before this. A chat line or an attack gets a turn at once;
-   * on another planet a turn comes on arrival and then at the stand-by pace. Aboard a platform nothing else calls the model: it only waits.
+   * on another planet a turn comes on arrival and then at the stand-by pace. Aboard a platform nothing else calls the model: it waits, and when the platform
+   * comes over a planet the orders that may wait for that go on (waitedFor), each once per flight; their tries and the rest of the others stand.
    */
   const awaySlice = async (): Promise<void> => {
     const here = off();
     if (!here || killed) return;
+    if (landfall()) {
+      stoodOver = here.over;
+      const open = await orderTexts();
+      await awake(open); // forgets the rests that are over
+      const on = open.filter((x) => waitedFor(x, here));
+      for (const x of on) arrivedFor.add(x);
+      if (on.length) return;
+    }
     const chat = await chatWaiting?.().catch(() => false), attacked = !!await o.attack?.pending();
     const due = () => !here.aboard && (awayFor !== here.surface || wakeDue());
     if (chat || attacked || due()) {
@@ -842,7 +876,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       return;
     }
     await waiter.waitFor({ reason: here.aboard ? 'aboard a platform, nothing to do' : `on ${here.surface}, nothing to do now`, maxMs: MAX_WAIT_MS, wakeOn: ['chat'],
-      due: async () => off()?.surface !== here.surface || due() || !!await o.attack?.wake() || await newOrder() });
+      due: async () => off()?.surface !== here.surface || landfall() || due() || !!await o.attack?.wake() || await newOrder() });
   };
 
   /** One agent at a time works on what holds science back (science.ts); asked only in a quiet moment. */

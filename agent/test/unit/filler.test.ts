@@ -7,12 +7,13 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Item, Pos } from '../../../rig/src/senses.ts';
 import type { RefuelResult } from '../../../rig/src/routines/refuel.ts';
-import { makeWaiter, parseCondition, MAX_WAIT_SECONDS, type Condition, type Focus, type FillerHands, type WaiterOptions } from '../../src/filler.ts';
+import { makeWaiter, parseCondition, MAX_WAIT_SECONDS, PLATFORM_WAIT_SECONDS, STOPPED_AGAIN_MS, type Condition, type Focus, type FillerHands, type WaiterOptions } from '../../src/filler.ts';
+import type { PlatformSight } from '../../../rig/src/routines/passenger.ts';
 import type { Check } from '../../src/goals.ts';
 import { Cancelled } from '../../../rig/src/cancel.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import { analyse, emitFlow, loadSpans } from '../../src/flow.ts';
-import { defaultTools } from '../../src/tools.ts';
+import { defaultTools, validateInput, waitUntilTool } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
 import { placedByMe } from '../../src/team.ts';
 
@@ -23,7 +24,7 @@ const FURNACE: Pos = { x: 40, y: 0 };
 const furnace = (over: Partial<Hovered> = {}): Hovered => ({ name: 'stone-furnace', type: 'furnace', position: FURNACE, status: 'working', contents: [{ name: 'iron-plate', count: 3 }], ...over });
 
 /** A body on a fake clock: every call costs the time its test says, sleeping moves the clock, and every call is written down. */
-function rig(o: { gui?: boolean; cursor?: string; focus?: Partial<Focus> | null; hovered?: (t: number) => Hovered | { fail: string }; inv?: Item[]; craftResult?: any; gatherGot?: number; roundThrows?: boolean; walkOk?: boolean; realChanged?: boolean } & Omit<Partial<WaiterOptions>, 'focus'> = {}) {
+function rig(o: { gui?: boolean; cursor?: string; focus?: Partial<Focus> | null; hovered?: (t: number) => Hovered | { fail: string }; sight?: (t: number) => PlatformSight; inv?: Item[]; craftResult?: any; gatherGot?: number; roundThrows?: boolean; walkOk?: boolean; realChanged?: boolean } & Omit<Partial<WaiterOptions>, 'focus'> = {}) {
   const st = { t: 0, calls: [] as string[], pos: { x: 0, y: 0 } as Pos, inv: o.inv ?? [], upkeepLeft: 1, spans: [] as SpanRecord[] };
   const cost = (ms: number) => { st.t += ms; };
   const memory = o.memory ?? new Memory();
@@ -44,6 +45,7 @@ function rig(o: { gui?: boolean; cursor?: string; focus?: Partial<Focus> | null;
     hover: async () => { st.calls.push('hover'); cost(500); const h = o.hovered?.(st.t) ?? furnace(); return 'fail' in h ? { ok: false, reason: h.fail } : { ok: true, hovered: h }; },
     inventory: async (fresh) => { st.calls.push(fresh ? 'inventory fresh' : 'inventory'); cost(300); return st.inv; },
     tech: async () => 'other',
+    platform: async () => { st.calls.push('platform'); return o.sight!(st.t); },
     gather: async (resource, n) => { st.calls.push(`gather ${resource} ${n}`); cost(8000); const got = o.gatherGot ?? n; if (got) st.inv = [...st.inv, { name: resource, count: got }]; return { gathered: got, ...(got ? {} : { reason: 'nothing mined' }) }; },
     craft: async (recipe, n) => { st.calls.push(`craft ${recipe} ${n}`); cost(400); return o.craftResult ?? { ok: true, queued: n }; },
     crafting: async () => false,
@@ -372,4 +374,52 @@ test('a wait that runs out says the status the machine had at the end', async ()
   const out = await r.waiter.wait(items(10), 3);
   assert.equal(out.ended, 'max');
   assert.match(out.lines[0], /not yet \(3 iron-plate in the stone-furnace at 40, 0, which is working\)/);
+});
+
+const TO: Condition = { kind: 'platform', name: 'mike', planet: 'vulcanus' };
+const there: PlatformSight = { there: true, flying: false, line: 'mike stands over vulcanus' }, flies: PlatformSight = { there: false, flying: true, line: 'mike flies to vulcanus, 900 km left' };
+const paused: PlatformSight = { there: false, flying: false, stopped: 'paused over nauvis', line: 'mike is paused over nauvis. platform_go starts it' };
+
+test('platform: while it flies the wait goes on past its seconds and ends on arrival; a flight without end is ended by the longest wait', async () => {
+  const r = rig({ sight: (t) => (t < 400_000 ? flies : there), focus: null }), out = await r.waiter.wait(TO, 20);
+  assert.deepEqual([out.ended, out.held], ['held', true]);
+  assert.ok(out.waited >= 400 && out.waited <= 406, String(out.waited));
+  assert.match(out.lines[0], /^Waited [\d.]+ s for the platform mike to stand over vulcanus: it holds now \(mike stands over vulcanus\)\.$/);
+  const ever = await rig({ sight: () => flies, focus: null }).waiter.wait(TO, 20);
+  assert.deepEqual([ever.ended, ever.waited], ['max', PLATFORM_WAIT_SECONDS]);
+  assert.match(ever.lines[0], /not yet \(mike flies to vulcanus, 900 km left\), the 1500 s maximum is used up/);
+});
+
+test('platform: one that does not start ends the wait at once and says who can start it; told so, the agent may wait for the start', async () => {
+  const r = rig({ sight: (t) => (t < 60_000 ? paused : t < 200_000 ? flies : there), focus: null });
+  const first = await r.waiter.wait(TO, 100);
+  assert.deepEqual([first.ended, first.waited, first.halted], ['blocked', 0, paused.line]);
+  assert.match(first.lines[0], /ended early: mike is paused over nauvis\. platform_go starts it/);
+  const again = await r.waiter.wait(TO, 100); // the start comes within the 100 s, the arrival after them
+  assert.deepEqual([again.ended, again.halted], ['held', undefined]);
+  assert.ok(again.waited >= 200, String(again.waited));
+  const still = rig({ sight: () => paused, focus: null });
+  await still.waiter.wait(TO, 100);
+  const max = await still.waiter.wait(TO, 100);
+  assert.deepEqual([max.ended, max.waited], ['max', 100]);
+  assert.match(max.lines[0], /platform_go starts it/);
+  still.st.t = STOPPED_AGAIN_MS - 6000;
+  assert.equal((await still.waiter.wait(TO, 5)).ended, 'max');
+  still.st.t = STOPPED_AGAIN_MS;
+  assert.equal((await still.waiter.wait(TO, 5)).ended, 'blocked');
+});
+
+test('platform: a wait that is no use ends at once every time; the words of the tool', async () => {
+  const r = rig({ sight: () => ({ there: false, flying: false, never: true, line: 'you have no platform called mike' }), focus: null });
+  for (let i = 0; i < 2; i++) assert.deepEqual([(await r.waiter.wait(TO, 60)).halted, r.st.t], ['you have no platform called mike', 0]);
+  assert.deepEqual(parseCondition({ until: 'platform', what: ' Marco Polo ', where: 'Vulcanus', count: 0 }), { ok: true, cond: { kind: 'platform', name: 'Marco Polo', planet: 'vulcanus' } });
+  for (const [what, where, why] of [['', 'vulcanus', /"what" must be the name of the platform/], ['mike', '', /"where" must be the planet/]] as const) {
+    const p = parseCondition({ until: 'platform', what, where, count: 0 });
+    assert.match(p.ok ? '' : p.reason, why);
+  }
+  const tool = waitUntilTool(r.waiter), i = { until: 'platform', what: 'mike', where: 'vulcanus', count: 0, max_seconds: 60 };
+  assert.equal(validateInput(tool.input_schema, i), null);
+  assert.ok(tool.deadlineSeconds!(i) > PLATFORM_WAIT_SECONDS);
+  const out = await tool.run(fakeHands().hands, i) as Record<string, unknown>;
+  assert.deepEqual([out.ok, out.held, out.blocked, out.ended_early], [true, false, 'you have no platform called mike', true]);
 });
