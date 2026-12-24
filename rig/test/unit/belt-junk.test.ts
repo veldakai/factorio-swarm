@@ -25,6 +25,21 @@ test('steel dropped on the iron plate belt, copper on the gear lane: the needed 
   assert.deepEqual(judge(made(['copper-plate'], 'iron-gear-wheel'))[0]!.foreign, ['copper-plate']);
 });
 
+test('a belt full of magazines up to the inserter of a pack chest: the packs wait in the chest', () => {
+  const MAG = ['firearm-magazine'], PACK = 'chemical-science-pack';
+  const full = lanes([MAG, []], [MAG, []], [MAG, []]), lab = taker('lab', [PACK], true);
+  const feeds = (to: { x: number; y: number }, from = 'steel-chest', items = [...MAG, PACK]) => ({ name: 'inserter', x: 3.5, y: -58, from, to, items });
+  const [j] = judge([{ tail: full, takers: [lab], sources: [feeds({ x: 2.3, y: -58 })] }]);
+  assert.deepEqual([j!.foreign, j!.at, j!.from], [MAG, { x: 0.5, y: -58 }, { x: 2.5, y: -58 }]);
+  assert.deepEqual(judge([{ tail: full, takers: [lab], sources: [feeds({ x: 3.3, y: -58 })] }]), [], 'the inserter drops behind the last magazine: the belt still runs there');
+  assert.deepEqual(judge([{ tail: lanes([MAG, []], [[], ['wood']], [MAG, []]), takers: [lab], sources: [feeds({ x: 2.3, y: -58 })] }]), [], 'a gap on that lane');
+  assert.deepEqual(judge([{ tail: full, takers: [lab], sources: [feeds({ x: 2.3, y: -58 }, 'steel-chest', MAG)] }]), [], 'no packs in the chest: clearing the belt helps nobody');
+  assert.deepEqual(judge([{ tail: full, takers: [lab], sources: [feeds({ x: 2.3, y: -58 }, 'assembling-machine-1')] }]), [], 'a machine only may make it');
+  const long = lanes(...Array.from({ length: 30 }, () => [MAG, []] as [string[], string[]]));
+  assert.equal(judge([{ tail: long, takers: [lab], sources: [feeds({ x: 50.3, y: -58 })] }]).length, 1, 'full as far as is read');
+  assert.deepEqual(judge([{ tail: long.slice(0, 29), takers: [lab], sources: [feeds({ x: 50.3, y: -58 })] }]), []);
+});
+
 test('healthy: copper on its own lane while iron on the other is short (not built, or joined by side-loading)', () => {
   const iron = ['iron-plate'], copper = ['copper-plate'];
   const machine = { ...taker('assembling-machine-1', iron, true), lacks: iron, here: [], only: true };

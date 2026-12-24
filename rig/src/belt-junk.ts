@@ -8,8 +8,8 @@ type Pos = { x: number; y: number };
 /** takes is what it accepts at all, lacks what it is short of now (not told: all of takes); here: what lies on the inserter's pickup tile;
  *  only: every inserter that feeds this machine picks from this line. */
 export type Taker = Pos & { name: string; takes: string[] | 'any'; waiting: boolean; lacks?: string[]; here?: string[]; only?: boolean };
-/** A drill or inserter upstream that drops items on this line. */
-export type Source = Pos & { name: string; from?: string; items: string[] };
+/** A drill or inserter upstream that drops items on this line; to: where an inserter drops. */
+export type Source = Pos & { name: string; from?: string; to?: Pos; items: string[] };
 /** A belt end: tail is the run of tiles with items, the end tile first; lanes (left, right) only while the two lanes stay the same ones.
  *  takers: of the whole line. whole false: the line could not be followed to its start or not all its takers are known. dead: nothing lies ahead. */
 export type End = { tail: (Pos & { items: string[]; lanes?: [string[], string[]] })[]; takers: Taker[]; sources: Source[]; whole?: boolean; dead?: boolean };
@@ -41,13 +41,23 @@ function wrongLane(e: End, waiting: Taker[], lane: 0 | 1): { item: string; last:
   return { item: a, last };
 }
 
-/** An item nobody takes, at the end of a lane, with something a waiting machine needs held behind it on that same lane: the items and
- *  the last tile of the lane that holds one. Tiles whose lanes are not told hold nothing here. */
+/** The most tiles of a standing run that are read. */
+const MAX_TAIL = 30;
+const tile = (p: Pos) => `${Math.floor(p.x)},${Math.floor(p.y)}`;
+/** What waits in the chests that an inserter empties onto a lane that is full from the end up to where it drops: it cannot come. */
+function inChests(e: End, lane: string[][], front: number): string[] {
+  const gap = lane.findIndex((i, k) => k >= front && !i.length), full = gap < 0 ? lane.length : gap;
+  const run = new Set(e.tail.slice(0, full).map(tile));
+  return e.sources.filter((s) => /chest$/.test(s.from ?? '') && s.to && (full >= MAX_TAIL || run.has(tile(s.to)))).flatMap((s) => s.items);
+}
+
+/** An item nobody takes, at the end of a lane, with something a waiting machine needs held behind it on that same lane or in a chest
+ *  that is emptied onto it: the items and the last tile of the lane that holds one. Tiles whose lanes are not told hold nothing here. */
 function inTheWay(e: End, waiting: Taker[], taken: Set<string>, lane: 0 | 1): { items: string[]; last: number } | undefined {
   const mine = e.tail.map((t) => t.lanes?.[lane] ?? []);
   const foreign = mine.map((i) => i.filter((x) => !taken.has(x)));
   const front = foreign.slice(0, FRONT).findIndex((i) => i.length);
-  const behind = mine.slice(front + 1).flat();
+  const behind = [...mine.slice(front + 1).flat(), ...(front < 0 ? [] : inChests(e, mine, front))];
   if (front < 0 || !waiting.some((t) => needs(t).some((b) => behind.includes(b)))) return undefined;
   return { items: foreign.flat(), last: foreign.reduce((last, i, k) => (i.length ? k : last), front) };
 }
@@ -239,7 +249,7 @@ while belts[at] and work < A.budget do
       local upon, sources = tileSet(up), {}
       for _, i in ipairs(s.find_entities_filtered{type = 'inserter', area = box(up)}) do
         local m = seen(i) and upon[key(i.drop_position)] and i.pickup_target
-        if m and shown(m) then sources[#sources + 1] = {name = i.name, x = i.position.x, y = i.position.y, from = m.name, items = names(products(m, {}))} end
+        if m and shown(m) then sources[#sources + 1] = {name = i.name, x = i.position.x, y = i.position.y, from = m.name, to = {x = i.drop_position.x, y = i.drop_position.y}, items = names(products(m, {}))} end
       end
       for _, d in ipairs(s.find_entities_filtered{type = 'mining-drill', area = box(up)}) do
         if seen(d) and d.mining_target and upon[key(d.drop_position)] then sources[#sources + 1] = {name = d.name, x = d.position.x, y = d.position.y, items = {d.mining_target.name}} end
