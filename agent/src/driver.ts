@@ -2,7 +2,7 @@
 // from what the agent has looked at (Memory), and repeats until the charter is done or the run must stop.
 // Pure logic: the task runner, the Memory, the game clock and the tracer are passed in.
 import type { Memory } from '../../rig/src/memory.ts';
-import { ownBodies } from './bodies.ts';
+import { deathsNear, ownBodies } from './bodies.ts';
 import { deathLine, DEATH_KIND, type DeathFact, type DeathWatch } from './death.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { Beliefs, type LatchState } from './beliefs.ts';
@@ -500,8 +500,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const deathText = async (): Promise<string> => {
     const f = o.death && own<DeathFact>(DEATH_KIND);
     if (!f) return '';
-    const from = await bodyAt(), emptied = ownBodies(memory).some((b) => b.gone && b.died === f.tick && b.x === f.corpse?.x && b.y === f.corpse.y);
-    const line = deathLine(f, await gameTick(), memory.surface, { ...(from ? { from } : {}), ...(emptied ? { emptied } : {}) });
+    const from = await bodyAt(), bodies = ownBodies(memory), emptied = bodies.some((b) => b.gone && b.died === f.tick && b.x === f.corpse?.x && b.y === f.corpse.y);
+    const before = deathsNear(bodies.filter((b) => b.by === o.agent && b.died !== undefined && b.died < f.tick), { ...f.at, surface: f.surface ?? HOME });
+    const line = deathLine(f, await gameTick(), memory.surface, { ...(from ? { from } : {}), ...(emptied ? { emptied } : {}), before });
     return line ? `\n${line}` : '';
   };
   // The free-play turns: the team's own object when there is a team (the idle turns use it too), else one of this agent's.

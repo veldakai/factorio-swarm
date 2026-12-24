@@ -15,6 +15,12 @@ const SOME = 5;
 /** Chests named for one item. */
 const SHOWN = 3;
 
+/** What a request asks for: the items with a number before them, when there is none those named. */
+export function askedFor(text: string, names: string[]): Record<string, number> {
+  const named = [...namedItems(text, names)], counted = named.filter(([, n]) => n);
+  return Object.fromEntries((counted.length ? counted : named).map(([i, n]) => [i, n ?? SOME]));
+}
+
 /** What an answer told an agent to take from a feeding chest. */
 export type Offer = { chest: Chest; item: string; n: number; /** It stands in the text of enough, else in that of some. */ enough: boolean };
 const gaveOf = (c: Chest, item: string, tick: number) => { const g = c.gave?.[item]; return g && tick - g.tick < GAVE_TICKS ? g : undefined; };

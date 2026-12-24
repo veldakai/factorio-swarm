@@ -9,6 +9,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Life } from '../../../rig/src/senses.ts';
 import { Board } from '../../src/board.ts';
 import { runCharter, type TaskHooks } from '../../src/driver.ts';
+import { rememberBody, type DeadBody } from '../../src/bodies.ts';
 import { DEATH_KIND, DEATH_LINE_TICKS, causeOf, deathChat, deathLine, makeDeathWatch, type DeathFact } from '../../src/death.ts';
 import type { Charter } from '../../src/goals.ts';
 import { Team } from '../../src/team.ts';
@@ -143,8 +144,9 @@ const oneWood = (): Charter => ({ name: 'one', version: 1, text: 'x', profile: {
 const OK = { kind: 'done', steps: 1, costUsd: 0, text: 'ok' } as any;
 const hook = async (hooks: TaskHooks, tool: string) => hooks.afterTool(tool);
 
-async function drive(opts: { deaths: ('seen' | 'unseen')[]; tool: string; stay?: boolean; never?: boolean }) {
+async function drive(opts: { deaths: ('seen' | 'unseen')[]; tool: string; stay?: boolean; never?: boolean; bodies?: DeadBody[] }) {
   const dir = tmp(), board = new Board(dir), c = oneWood(), w = sim(opts.never ? 1e9 : 3), memory = biters();
+  for (const b of opts.bodies ?? []) rememberBody(memory, b);
   const said: string[] = [], told: string[] = [], spans: any[] = [], prompts: string[] = [], boardStates: string[] = [];
   const ac = new AbortController();
   let wall = 0;
@@ -203,6 +205,13 @@ test('driver: two deaths in a row give two death spans and two chat lines, and t
   assert.equal(r.spans.filter((s) => s.name === 'death').length, 2);
   assert.equal(r.modelsWhileDead, 0);
   assert.doesNotMatch(JSON.stringify(r.spans.filter((s) => s.name === 'evaluate').pop() ?? {}), /attempts exhausted/);
+});
+
+test('driver: an earlier own death 3 tiles from this one is told with the advice; a mate\'s, one far away or on another planet is not', async () => {
+  const before: DeadBody = { x: 21, y: -56, surface: 'nauvis', items: {}, gone: true, tick: 700, died: 500, by: 'a1' };
+  const told = async (b: Partial<DeadBody>) => (await drive({ deaths: ['seen'], tool: 'walk_to', bodies: [{ ...before, ...b }] })).prompts[1]!;
+  assert.match(await told({}), /You have died 2 times near that place: do not go back without a better kit or a mate\./);
+  for (const b of [{ by: 'kit' }, { x: 52 }, { surface: 'vulcanus' }]) assert.doesNotMatch(await told(b), /You have died/, JSON.stringify(b));
 });
 
 test('driver: without stay the death still ends the task and is reported to the next attempt', async () => {

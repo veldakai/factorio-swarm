@@ -65,8 +65,8 @@ export function causeOf(enemies: Record<string, number>, ageS?: number): string 
 const round = (n: number) => Math.round(n * 10) / 10;
 const at = (p: Pos) => `${round(p.x)}, ${round(p.y)}`;
 
-/** The one line the model is told after a death (memory fact, prompt). Empty once DEATH_LINE_TICKS have passed. here: the surface the agent is on now; from: where it stands; emptied: its things are no longer in the body. */
-export function deathLine(f: DeathFact | undefined, nowTick: number, here: string = f?.surface ?? HOME, now: { from?: Pos; emptied?: boolean } = {}): string {
+/** The one line the model is told after a death (memory fact, prompt). Empty once DEATH_LINE_TICKS have passed. here: the surface the agent is on now; from: where it stands; emptied: its things are no longer in the body; before: its earlier deaths near that place. */
+export function deathLine(f: DeathFact | undefined, nowTick: number, here: string = f?.surface ?? HOME, now: { from?: Pos; emptied?: boolean; before?: number } = {}): string {
   if (!f || nowTick - f.tick > DEATH_LINE_TICKS) return '';
   const ago = Math.max(0, Math.round((nowTick - f.tick) / 60));
   const there = f.surface ?? HOME;
@@ -78,7 +78,7 @@ export function deathLine(f: DeathFact | undefined, nowTick: number, here: strin
     : f.corpse
     ? ` The corpse with your items lies at ${at(f.corpse)}: call take_from there with name "character-corpse", x ${f.corpse.x}, y ${f.corpse.y}, count 0, exact false, no item and a reason ("recover my own items") to take everything back at once.${held} ${Object.keys(f.enemies).length ? `Your last look near that place showed enemies (${causeOf(f.enemies, f.enemiesAgeS)}); they may still be there, ${ago} s have passed since the death` : `You do not know what killed you, ${ago} s have passed since the death`}: decide if it is safe.`
     : ' No corpse was seen.';
-  return `You died at ${at(f.at)}${f.surface ? ` on ${f.surface}` : ''} at tick ${f.tick} (${causeOf(f.enemies, f.enemiesAgeS)}) and came back after ${f.respawnS ?? '?'} s at the spawn point. Your bag was lost: you carry only what the respawn gave. What you remembered of your bag is void; look at your inventory.${items}`;
+  return `You died at ${at(f.at)}${f.surface ? ` on ${f.surface}` : ''} at tick ${f.tick} (${causeOf(f.enemies, f.enemiesAgeS)}) and came back after ${f.respawnS ?? '?'} s at the spawn point. Your bag was lost: you carry only what the respawn gave. What you remembered of your bag is void; look at your inventory.${items}${now.before ? ` You have died ${now.before + 1} times near that place: do not go back without a better kit or a mate.` : ''}`;
 }
 
 /** The chat line, said once per death. */

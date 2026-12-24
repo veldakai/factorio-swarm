@@ -17,7 +17,8 @@ import { watchPlace } from './hands-guard.ts';
 import { isLoadable, loadsOf, NEW_MACHINE_MS, type NewMachine } from './carry.ts';
 import { ago, seenLying, SEEN_MS } from './seen-lying.ts';
 import { chestsWith, mergeChests, ownChests, teamChests } from './chests.ts';
-import { noteOffers, requestAnswer } from './request-chests.ts';
+import { bodiesWith } from './chest-hint.ts';
+import { askedFor, noteOffers, requestAnswer } from './request-chests.ts';
 import { journeyOf } from './passenger-tool.ts';
 
 /**
@@ -227,6 +228,14 @@ async function requestChests(h: Hands, board: Board, agent: string, gameTick: ((
   } catch { return { enough: '', some: '', told: async () => {} }; }
 }
 
+/** The bodies of dead players on this planet, without a warning, that hold what a request asks for. Nothing when they cannot be read. */
+async function requestBodies(h: Hands, board: Board, agent: string, gameTick: (() => Promise<number>) | undefined, text: string): Promise<{ text: string; enough: boolean }> {
+  try {
+    const tick = await gameTick!();
+    return await bodiesWith(h, h.looks.memory as Memory, { ...(await h.self()), tick }, (names) => askedFor(text, names), { board, agent }, { safe: true });
+  } catch { return { text: '', enough: false }; }
+}
+
 /** After every tool, what this agent saw inside chests goes on the board when it changed. */
 export function sharesChests(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>): ToolRegistry {
   const out = new ToolRegistry();
@@ -365,11 +374,13 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
         if (chests.enough && Date.now() - hinted > SEEN_MS / 5) { hinted = Date.now(); await chests.told('enough'); return { ok: false, reason: `not sent: the team's chests hold it already: ${chests.enough}. Walk there and take_from. If that is gone or too little, ask again.` }; }
         const lying = Date.now() - hinted > SEEN_MS / 5 ? seenLying((h as Partial<Hands>)?.looks?.memory as Memory | undefined, String(i.text)) : '';
         if (lying) { hinted = Date.now(); return { ok: false, reason: `not sent yet: you saw ${lying}. Fetching it yourself is mostly faster than asking and waiting, in chat too: walk there and take_from. If that is gone or too little, ask again.` }; }
+        const bodies = await requestBodies(h, board, agent, gameTick, String(i.text));
+        if (bodies.enough && Date.now() - hinted > SEEN_MS / 5) { hinted = Date.now(); return { ok: false, reason: `not sent: bodies of dead players hold it already (take_from character-corpse): ${bodies.text}. If that is gone or too little, ask again.` }; }
         const again = await repeated(String(i.text), true);
         if (again) return { ok: false, reason: again };
         const r = await board.request(agent, tagPlaces(String(i.text)));
         if (r.ok) { posted++; noteRequest(r.request.id); if (chests.some) await chests.told('some'); } else sent.pop();
-        return r.ok ? { ok: true, request: r.request, ...(chests.some ? { in_chests: `a part of it lies here meanwhile: ${chests.some}` } : {}) } : r;
+        return r.ok ? { ok: true, request: r.request, ...(chests.some ? { in_chests: `a part of it lies here meanwhile: ${chests.some}` } : {}), ...(bodies.text && !bodies.enough ? { in_bodies: `a part of it lies in bodies of dead players (take_from character-corpse): ${bodies.text}` } : {}) } : r;
       },
     },
     {

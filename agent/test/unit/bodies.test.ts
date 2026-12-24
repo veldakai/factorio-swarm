@@ -9,7 +9,8 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Life } from '../../../rig/src/senses.ts';
 import { lacking as tankLacks } from '../../../rig/src/routines/tank-nest.ts';
 import { Board } from '../../src/board.ts';
-import { BagLog, bodiesHolding, contentsText, mergeBodies, NEST_TILES, ownBodies, rememberBody, teamBodies, type DeadBody } from '../../src/bodies.ts';
+import { withBoard } from '../../src/board-tools.ts';
+import { AHEAD_TICKS, BagLog, bodiesHolding, DEATHS_TILES, contentsText, mergeBodies, NEST_TILES, ownBodies, rememberBody, teamBodies, type DeadBody } from '../../src/bodies.ts';
 import { lackingIn, namesChests } from '../../src/chest-hint.ts';
 import { DEATH_KIND, deathLine, makeDeathWatch, type DeathFact } from '../../src/death.ts';
 import { kitPlaces } from '../../src/kit-places.ts';
@@ -41,16 +42,50 @@ test('the case: shells in the older own body, turrets in the newer one; the one 
 
 test('a body on another planet is named when none here holds the rest, and where the agent is', () => {
   const o = { lacking: LACKS, from: me.position, here: 'nauvis', tick: NOW, agent: 'mira' };
-  assert.equal(bodiesHolding([AWAY, NEWER], o), 'your body at 15.5, 193.1 on nauvis: 45 gun-turret (17 tiles from you, died 2 min ago); your body at 4, 5 on vulcanus: 200 cannon-shell and 100 gun-turret (you are on nauvis, died 60 min ago)');
-  assert.equal(bodiesHolding([EMPTIED, { ...OLDER, gone: true }], o), '');
-  assert.equal(bodiesHolding([1, 2, 3, 4].map((x) => ({ ...OLDER, x, items: { 'cannon-shell': 1 } })), o).split('; ').length, 3, 'three at most');
+  assert.equal(bodiesHolding([AWAY, NEWER], o).text, 'your body at 15.5, 193.1 on nauvis: 45 gun-turret (17 tiles from you, died 2 min ago); your body at 4, 5 on vulcanus: 200 cannon-shell and 100 gun-turret (you are on nauvis, died 60 min ago)');
+  assert.equal(bodiesHolding([EMPTIED, { ...OLDER, gone: true }], o).text, '');
+  assert.equal(bodiesHolding([1, 2, 3, 4].map((x) => ({ ...OLDER, x: x * 100, items: { 'cannon-shell': 1 } })), o).text.split('; ').length, 3, 'three at most');
 });
 
 test('a nest known near the body is told, at 50 tiles and not beyond', () => {
-  const say = (x: number, worm = false) => bodiesHolding([{ ...OLDER, x: 0, y: 0 }], { lacking: { 'cannon-shell': 5 }, from: { x: 0, y: 9 }, here: 'nauvis', tick: NOW, nests: () => [{ x: 400, y: 0, worm: true }, { x, y: 0, worm }] });
+  const say = (x: number, worm = false) => bodiesHolding([{ ...OLDER, x: 0, y: 0 }], { lacking: { 'cannon-shell': 5 }, from: { x: 0, y: 9 }, here: 'nauvis', tick: NOW, nests: () => [{ x: 400, y: 0, worm: true }, { x, y: 0, worm }] }).text;
   assert.match(say(NEST_TILES), /; careful: a biter nest 50 tiles from it\)$/);
   assert.match(say(22.4, true), /; careful: a worm 22 tiles from it\)$/);
   assert.doesNotMatch(say(NEST_TILES + 0.1), /careful/);
+});
+
+test('a safe body with nearly all comes before a full one beside a nest, also when it is farther', () => {
+  const near = { ...NEWER, x: 0, y: 210, items: { 'gun-turret': 40 } }, safe = { ...NEWER, x: 300, y: 200, items: { 'gun-turret': 39 } };
+  const o = { lacking: { 'gun-turret': 40 }, from: me.position, here: 'nauvis', tick: NOW, agent: 'mira', nests: () => [{ x: 0, y: 230, worm: false }] };
+  assert.equal(bodiesHolding([near, safe], o).text, 'your body at 300, 200 on nauvis: 39 gun-turret (300 tiles from you, died 2 min ago); your body at 0, 210 on nauvis: 40 gun-turret (10 tiles from you, died 2 min ago; careful: a biter nest 20 tiles from it)');
+  assert.match(bodiesHolding([near, { ...safe, surface: 'vulcanus' }], o).text, /^your body at 0, 210 on nauvis/, 'the own planet comes first all the same');
+  const only = bodiesHolding([near, { ...safe, surface: 'vulcanus' }, safe], { ...o, safe: true });
+  assert.deepEqual([only.text, only.enough], ['your body at 300, 200 on nauvis: 39 gun-turret (300 tiles from you, died 2 min ago)', false]);
+});
+
+test('two deaths near each other are a warning with no nest known, the emptied one counted, at 30 tiles and not beyond nor on another planet', () => {
+  const say = (other: Partial<DeadBody>) => bodiesHolding([NEWER, { ...EMPTIED, x: NEWER.x, y: NEWER.y + 3, ...other }], { lacking: { 'gun-turret': 40 }, from: me.position, here: 'nauvis', tick: NOW, agent: 'mira' }).text;
+  assert.equal(say({}), 'your body at 15.5, 193.1 on nauvis: 45 gun-turret (17 tiles from you, died 2 min ago; careful: 2 deaths near it)');
+  assert.match(say({ x: NEWER.x + DEATHS_TILES, y: NEWER.y }), /careful/);
+  for (const far of [{ x: NEWER.x + DEATHS_TILES + 0.1, y: NEWER.y }, { surface: 'vulcanus' }]) assert.doesNotMatch(say(far), /careful/);
+});
+
+test('board_request names a body without a warning: enough of it once instead of asking, a part of it with the request; one with a warning never', async (c) => {
+  const f = fakeHands({ self: async () => me });
+  for (const b of [NEWER, OLDER, AWAY]) rememberBody(f.memory, b);
+  const req = (board: Board) => { const t = withBoard(new ToolRegistry(), board, 'mira', async () => NOW).tools.get('board_request')!; return (text: string) => t.run(f.hands, { text }) as Promise<Record<string, unknown>>; };
+  const ask = req(tmp(c));
+  const no = await ask('need: 40 gun turrets at the wall');
+  assert.equal(no.ok, false);
+  assert.equal(no.reason, 'not sent: bodies of dead players hold it already (take_from character-corpse): your body at 15.5, 193.1 on nauvis: 45 gun-turret (17 tiles from you, died 2 min ago). If that is gone or too little, ask again.');
+  assert.equal((await ask('need: 40 gun turrets at the wall')).ok, true, 'asked again it posts');
+  const part = await ask('need: 60 gun turrets at the gate');
+  assert.equal(part.ok, true);
+  assert.equal(part.in_bodies, 'a part of it lies in bodies of dead players (take_from character-corpse): your body at 15.5, 193.1 on nauvis: 45 gun-turret (17 tiles from you, died 2 min ago)');
+  assert.match(String((await req(tmp(c))('need: 20 coal at me')).reason), /: 20 coal \(338 tiles/, 'an item without a recipe too');
+  rememberBody(f.memory, { ...EMPTIED, x: NEWER.x, y: NEWER.y + 3 });
+  const kills = await req(tmp(c))('need: 40 gun turrets at the wall');
+  assert.deepEqual([kills.ok, kills.in_bodies], [true, undefined]);
 });
 
 test('craft and clear_nest failures name bodies in the reason, after the chests', async () => {
@@ -111,11 +146,14 @@ test('not found, or no longer marked on the map: the body is gone; with another 
   assert.equal((await run({}, [NEWER], (a.f.hands.looks as any).memory)).reason, 'x');
 });
 
-test('the newest knowledge wins, a body stays gone against an older look, and one from later than now is another game\'s', () => {
+test('the newest knowledge wins, a body stays gone against an older look, and one from far later than now is another game\'s', () => {
   const gone = { ...OLDER, items: {}, tick: NOW - MIN, gone: true as const };
   assert.deepEqual(mergeBodies([gone], [OLDER], NOW), [gone]);
   assert.deepEqual(mergeBodies([OLDER], [{ x: OLDER.x, y: OLDER.y, surface: 'nauvis', items: { coal: 1 }, tick: NOW }], NOW), [{ ...OLDER, items: { coal: 1 }, tick: NOW }], 'whose it is stays');
-  assert.deepEqual(mergeBodies([], [{ ...OLDER, tick: NOW + 1 }], NOW), []);
+  assert.deepEqual(mergeBodies([], [{ ...OLDER, tick: NOW + AHEAD_TICKS + 1 }], NOW), []);
+  assert.equal(mergeBodies([], [{ ...OLDER, tick: NOW + AHEAD_TICKS }], NOW).length, 1, 'the clocks of two agents differ a little');
+  const mates = { ...gone, tick: 1003 };
+  assert.deepEqual(mergeBodies([mates], [{ ...OLDER, tick: 900 }], 1000), [mates], 'a slightly older clock does not bring it back');
   assert.equal(mergeBodies([], [{ ...OLDER, tick: NOW }], NOW).length, 1);
 });
 
@@ -150,6 +188,8 @@ test('two deaths while a tool ran: each body has the bag of its own life, and th
   assert.match(deathLine(f, 9000, 'nauvis', { from: { x: 0, y: 0 } }), /to take everything back at once\. It holds 1607 piercing-rounds-magazine, 45 gun-turret, 10 firearm-magazine and it is 194 tiles from you\. You do not know what killed you/);
   assert.match(deathLine({ ...f, surface: 'vulcanus' }, 9000, 'nauvis', { from: { x: 0, y: 0 } }), /get new equipment here\. It holds 1607 piercing-rounds-magazine, 45 gun-turret, 10 firearm-magazine\.$/);
   assert.match(deathLine(f, 9000, 'nauvis', { emptied: true }), /look at your inventory\. The corpse with your items is empty or gone by now\.$/);
+  assert.match(deathLine(f, 9000, 'nauvis', { before: 1 }), / You have died 2 times near that place: do not go back without a better kit or a mate\.$/);
+  assert.doesNotMatch(deathLine(f, 9000, 'nauvis', { before: 0 }), /You have died/);
 });
 
 test('without any read of the bag in that life nothing is claimed of the body', async () => {

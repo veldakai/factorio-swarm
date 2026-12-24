@@ -60,20 +60,24 @@ export function chestsHolding(list: Chest[], lacking: Record<string, number>, fr
 /** What bodies are asked with: the hands' life read, when there is one, tells which own bodies the map still marks. */
 type Alive = { life?: (detail?: boolean) => Promise<Life> };
 type Standing = { position: Pos; tick: number; render_mode?: string };
+type InTime = <T>(p: Promise<T>) => Promise<T | undefined>;
+/** The bodies of dead players that hold what is lacking, on any planet, in one text; "" when none is known. */
+export const bodyPlaces = async (h: unknown, memory: Memory, me: Standing, lacking: Record<string, number>, team?: { board: Board; agent: string }, inTime?: InTime): Promise<string> => (await bodiesWith(h, memory, me, () => lacking, team, { ...(inTime ? { inTime } : {}) })).text;
 /**
- * The bodies of dead players that hold what is lacking, on any planet, in one text (bodies.ts bodiesHolding); "" when none is known.
- * inTime bounds each wait: without the board the own ones do, without the life read none is taken for gone.
+ * The same with whether they hold enough (bodies.ts bodiesHolding). wanted gets the names of what lies in bodies. safe: only those on this planet
+ * without a warning. inTime bounds each wait: without the board the own ones do, without the life read none is taken for gone.
  */
-export async function bodyPlaces(h: unknown, memory: Memory, me: Standing, lacking: Record<string, number>, team?: { board: Board; agent: string }, inTime = <T>(p: Promise<T>): Promise<T | undefined> => p.catch(() => undefined)): Promise<string> {
+export async function bodiesWith(h: unknown, memory: Memory, me: Standing, wanted: (names: string[]) => Record<string, number>, team?: { board: Board; agent: string }, { inTime = (p) => p.catch(() => undefined), safe = false }: { inTime?: InTime; safe?: boolean } = {}): Promise<{ text: string; enough: boolean }> {
   const shared = team && await inTime(teamBodies(team.board, team.agent, memory, me.tick));
   let list = mergeBodies(shared ?? [], ownBodies(memory), me.tick);
-  if (!list.some((b) => !b.gone && Object.keys(lacking).some((i) => b.items[i]))) return '';
+  const lacking = wanted(list.flatMap((b) => Object.keys(b.items)));
+  if (!list.some((b) => !b.gone && Object.keys(lacking).some((i) => b.items[i]))) return { text: '', enough: false };
   const agent = team?.agent ?? ownBodies(memory).find((b) => b.by)?.by, p = h as Alive; // without a team only the own ones have a name
   // The map marks a player's own bodies on the planet it shows; with another place on the screen that says nothing.
   const life = agent && me.render_mode === 'game' && typeof p.life === 'function' ? await inTime(p.life(true)) : undefined;
   if (life?.alive) list = dropGone(memory, list, agent!, life.corpses, me.tick);
   const nests = (surface: string) => (surface === memory.surface ? knownNests(memory) : team?.board.dir ? new TeamNests(team.board.dir, surface).list() : []);
-  return bodiesHolding(list, { lacking, from: me.position, here: memory.surface ?? HOME, tick: me.tick, ...(agent ? { agent } : {}), nests });
+  return bodiesHolding(list, { lacking, from: me.position, here: memory.surface ?? HOME, tick: me.tick, ...(agent ? { agent } : {}), nests, safe });
 }
 
 /** After these the agent may know a body better than before. */

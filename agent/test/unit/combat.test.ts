@@ -132,6 +132,7 @@ test('a missing kit gives one turn that names the role, the items and the chests
   assert.match(job.text, /^Combat role, yours alone/);
   assert.match(job.text, /30 more cannon-shell/);
   assert.match(job.text, /iron-chest at 1, 2/);
+  assert.match(job.text, /Order: take it from chests first, then from machine outputs, then craft it\. The body of a dead player is only an option, and only one named without "careful"\./);
   assert.equal(w.log.tank.length, 1);
 });
 

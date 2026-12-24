@@ -46,11 +46,13 @@ export class BagLog {
 
 // ----- the records -----
 
-/** The newest knowledge of each body wins, also that it is gone; whose it is and when it died stay. One known later than now is another game's. */
+/** The clocks of two agents differ a little: only a record further ahead than this (game ticks) is another game's. */
+export const AHEAD_TICKS = 3600;
+/** The newest knowledge of each body wins, also that it is gone; whose it is and when it died stay. */
 export function mergeBodies(list: DeadBody[], seen: DeadBody[], tick: number): DeadBody[] {
   const by = new Map<string, DeadBody>();
   for (const b of [...list, ...seen]) {
-    if (b.tick > tick) continue;
+    if (b.tick - tick > AHEAD_TICKS) continue;
     const old = by.get(keyOf(b)), newest = !old || b.tick >= old.tick ? b : old;
     const whose = old?.by ?? b.by, died = old?.died ?? b.died;
     by.set(keyOf(b), { ...newest, ...(whose ? { by: whose } : {}), ...(died === undefined ? {} : { died }) });
@@ -115,24 +117,36 @@ export function contentsText(items: Record<string, number>): string {
 const SHOWN = 3;
 /** A nest this near to a body is told: biters notice a player from 30 tiles, and worms reach farther. */
 export const NEST_TILES = 50;
+/** So many deaths within so many tiles make a place that kills. */
+export const DEATHS_TILES = 30;
+const DEATHS = 2;
+/** How many of these deaths lie near a place; an emptied body was a death too. */
+export const deathsNear = (list: DeadBody[], at: Pos & { surface: string }): number => list.filter((b) => b.surface === at.surface && off(b, at) <= DEATHS_TILES).length;
 const round = (n: number) => Math.round(n * 10) / 10;
-export type BodyQuestion = { lacking: Record<string, number>; from: Pos; /** The surface the agent is on. */ here: string; tick: number; agent?: string; /** What the team knows of nests on a surface. */ nests?: (surface: string) => (Pos & { worm: boolean })[] };
+export type BodyQuestion = { lacking: Record<string, number>; from: Pos; /** The surface the agent is on. */ here: string; tick: number; agent?: string; /** What the team knows of nests on a surface. */ nests?: (surface: string) => (Pos & { worm: boolean })[]; /** Only bodies on this surface without a warning. */ safe?: boolean };
 
-/** Up to three bodies that hold what is lacking, those on this surface first, then the ones with the most of it, each with its place, distance and a nest known near; "" when none is known. */
-export function bodiesHolding(list: DeadBody[], o: BodyQuestion): string {
-  const open = { ...o.lacking }, left = list.filter((b) => !b.gone && Object.keys(open).some((i) => b.items[i])), out: DeadBody[] = [];
+/** What speaks against going to a body: a nest known near it, and more deaths there. "" when nothing does. */
+function warningOf(b: DeadBody, list: DeadBody[], nests: BodyQuestion['nests']): string {
+  const nest = (nests?.(b.surface) ?? []).map((n) => ({ worm: n.worm, far: off(n, b) })).filter((n) => n.far <= NEST_TILES).sort((a, c) => a.far - c.far)[0], deaths = deathsNear(list, b);
+  return [nest && `a ${nest.worm ? 'worm' : 'biter nest'} ${Math.round(nest.far)} tiles from it`, deaths >= DEATHS && `${deaths} deaths near it`].filter(Boolean).join(', ');
+}
+
+/** Up to three bodies that hold what is lacking: those on this surface first, then those without a warning, then the ones with the most of it, each with its place, distance and warning; "" when none is known. enough: together they hold all of it. */
+export function bodiesHolding(list: DeadBody[], o: BodyQuestion): { text: string; enough: boolean } {
+  const open = { ...o.lacking }, holding = list.filter((b) => !b.gone && Object.keys(open).some((i) => b.items[i])), out: DeadBody[] = [];
+  const careful = new Map(holding.map((b) => [b, warningOf(b, list, o.nests)])), left = o.safe ? holding.filter((b) => b.surface === o.here && !careful.get(b)) : holding;
   const covers = (b: DeadBody) => Object.entries(open).reduce((n, [i, k]) => n + Math.min(b.items[i] ?? 0, k) / o.lacking[i]!, 0);
-  const best = (a: DeadBody, b: DeadBody) => Number(b.surface === o.here) - Number(a.surface === o.here) || covers(b) - covers(a) || off(a, o.from) - off(b, o.from);
+  const best = (a: DeadBody, b: DeadBody) => Number(b.surface === o.here) - Number(a.surface === o.here) || Number(!!careful.get(a)) - Number(!!careful.get(b)) || covers(b) - covers(a) || off(a, o.from) - off(b, o.from);
   while (out.length < SHOWN) {
     const next = left.filter((b) => !out.includes(b) && covers(b) > 0).sort(best)[0];
     if (!next) break; // the ones named hold enough
     out.push(next);
     for (const i of Object.keys(open)) open[i] = Math.max(0, open[i]! - (next.items[i] ?? 0));
   }
-  return out.map((b) => {
+  const text = out.map((b) => {
     const here = b.surface === o.here, whose = b.by === undefined ? 'a body' : b.by === o.agent ? 'your body' : `${b.by}'s body`;
-    const nest = (o.nests?.(b.surface) ?? []).map((n) => ({ worm: n.worm, far: off(n, b) })).filter((n) => n.far <= NEST_TILES).sort((a, c) => a.far - c.far)[0];
     return `${whose} at ${round(b.x)}, ${round(b.y)} on ${b.surface}: ${Object.keys(o.lacking).filter((i) => b.items[i]).map((i) => `${b.items[i]} ${i}`).join(' and ')} `
-      + `(${here ? `${Math.round(off(b, o.from))} tiles from you` : `you are on ${o.here}`}, ${b.died === undefined ? `seen ${ago((o.tick - b.tick) * 1000 / 60)}` : `died ${ago((o.tick - b.died) * 1000 / 60)}`}${nest ? `; careful: a ${nest.worm ? 'worm' : 'biter nest'} ${Math.round(nest.far)} tiles from it` : ''})`;
+      + `(${here ? `${Math.round(off(b, o.from))} tiles from you` : `you are on ${o.here}`}, ${b.died === undefined ? `seen ${ago((o.tick - b.tick) * 1000 / 60)}` : `died ${ago((o.tick - b.died) * 1000 / 60)}`}${careful.get(b) ? `; careful: ${careful.get(b)}` : ''})`;
   }).join('; ');
+  return { text, enough: out.length > 0 && Object.values(open).every((n) => n === 0) };
 }
