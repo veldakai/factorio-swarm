@@ -210,6 +210,18 @@ function focusTiles(feeds: Feed[], c: Canvas, focus: string, strip: boolean): Ti
   });
 }
 
+/** What the overlay draws in each scene that shows games; a scene with a row here has an overlay page of its own (a page holds one of the six connections
+ *  a browser allows to one address). agents: an agent's tile has a card (name, place, role, job) or nothing. guarded: the scene shows a real desktop window,
+ *  so its page covers everything when it is told to or hears nothing. */
+export const SCENE_OVERLAYS: Readonly<Record<string, { agents: 'card' | 'none'; guarded?: true }>> = {
+  Overview: { agents: 'none' }, // the page below the owner's game says more
+  Focus: { agents: 'none' },
+  Grid: { agents: 'card' },
+  Board: { agents: 'none' },
+  Code: { agents: 'none', guarded: true },
+};
+export const hasOverlay = (scene: string): boolean => Object.hasOwn(SCENE_OVERLAYS, scene);
+
 /** Tiles of one of the scenes that show games. Feeds with no rectangle are not drawn. */
 export function tilesFor(scene: string, feeds: Feed[], c: Canvas, o: { focus: string; strip: boolean }): Tile[] {
   if (scene === 'Overview') return overviewTiles(feeds, c);

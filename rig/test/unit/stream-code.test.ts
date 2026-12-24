@@ -77,7 +77,7 @@ test('scene: the window full screen over its card, agents as a strip that follow
     assert.ok(on.some((i) => i.source === 'swarm-mic'));
     assert.ok(on.find((i) => i.source === 'feed:owner@11')!.rect!.x >= c.w, 'the owner\'s game is heard, parked outside the canvas');
     const d = desiredState(env);
-    assert.ok(d.scenes.filter((s) => s.name !== 'Code').every((s) => !s.items.some((i) => /Code|card-code/.test(i.source))), 'in no other scene');
+    assert.ok(d.scenes.filter((s) => s.name !== 'Code').every((s) => !s.items.some((i) => /feed:Code|card-code/.test(i.source))), 'in no other scene');
     assert.deepEqual(d.inputs.find((i) => i.name === 'feed:Code@70')!.settings, { type: 1, window: 70, show_cursor: true, show_hidden_windows: true });
     const p = planFor({ scenes: {}, inputs: {} }, d);
     for (const q of p.prepare) assert.equal(requestProblem(q.requestType, q.requestData), undefined);
@@ -223,9 +223,10 @@ test('engine: stopping the control server hides the window first, since nobody r
 test('engine: when OBS closes the connection while the window is up, the state tells the overlay page to cover it', async () => {
   const r = await rig([vs(GOOD)]);
   await r.run('code');
-  assert.equal(r.engine.state().overlay.cover, false);
+  assert.deepEqual([r.engine.state().overlay.cover, r.engine.state().overlays.Code.cover], [false, false]);
   await r.obs.close();
-  await until('cover', () => r.engine.state().overlay.cover);
+  await until('cover', () => r.engine.state().overlays.Code.cover);
+  assert.equal(r.engine.state().overlay.cover, true, 'the shared page of an earlier version is told as well');
   await r.stop().catch(() => undefined);
 });
 
@@ -260,4 +261,103 @@ test('overlay page: covers the canvas when told to, and by itself after two fail
   assert.match(card, /<b>kit<\/b>Nauvis · fighter.*Attacking a &lt;nest&gt;/);
   assert.doesNotMatch(card, /LABEL/);
   assert.equal((await play('agent', false, { info: 'none' })).first, '');
+});
+
+/** Runs the page of a scene as a browser would, with a clock, an event stream and a server the test drives. */
+async function pageRun(scene: string) {
+  const page = overlayPage(scene), script = page.slice(page.indexOf('<script>') + 8, page.indexOf('</script>'));
+  const p = { html: '', writes: 0, now: 1e6, dead: false, hang: false, polls: [] as string[], streams: [] as any[], overlay: undefined as any };
+  p.overlay = { canvas: { w: 1920, h: 1080 }, labels: true, cover: false, tiles: [{ feed: 'x', label: 'LABEL', line: '', state: 'live', kind: scene === 'Code' ? 'code' : 'owner', rect: { x: 0, y: 0, w: 1920, h: 1080 } }] };
+  const timers: { at: number; f: () => void }[] = [];
+  class Stream { readyState = 0; url: string; onmessage?: (e: { data: string }) => void; onerror?: () => void; constructor(url: string) { this.url = url; p.streams.push(this); } close() { this.readyState = 2; } }
+  vm.runInNewContext(script, {
+    document: { getElementById: () => ({ set innerHTML(v: string) { p.html = v; p.writes++; } }), body: { style: {} } }, EventSource: Stream, Date: { now: () => p.now },
+    fetch: (u: string) => { p.polls.push(u); return p.hang ? new Promise(() => {}) : p.dead ? Promise.reject(new Error('refused')) : Promise.resolve({ ok: true, text: async () => JSON.stringify({ overlay: p.overlay }) }); },
+    setTimeout: (f: () => void, ms: number) => { timers.push({ at: p.now + ms, f }); return 0; },
+  });
+  const settle = () => wait(2);
+  const push = () => { const s = p.streams.at(-1); s.readyState = 1; s.onmessage({ data: JSON.stringify({ overlay: p.overlay }) }); };
+  /** Time passes; each: what the server does every 700 ms. */
+  const pass = async (ms: number, each?: () => void) => {
+    for (const end = p.now + ms; p.now < end;) { p.now += 100; if (each && p.now % 700 === 0) each(); for (const t of timers.filter((x) => x.at <= p.now)) { timers.splice(timers.indexOf(t), 1); t.f(); await settle(); } }
+  };
+  return { p, push, pass, settle };
+}
+const COVER = /left:0;top:0;width:(1920px|100vw).*back in a moment/;
+
+test('Code page: covered before it hears anything, uncovered by a state, kept by the beat; a beat that changes nothing draws nothing', async () => {
+  const { p, push, pass, settle } = await pageRun('Code');
+  assert.match(p.html, COVER);
+  await settle();
+  assert.match(p.html, /LABEL/);
+  assert.deepEqual([p.polls, p.streams[0].url], [['/state?scene=Code'], '/events?scene=Code']);
+  push();
+  const drawn = p.writes;
+  await pass(10_000, push);
+  assert.match(p.html, /LABEL/);
+  assert.deepEqual([p.polls.length, p.writes, p.streams.length], [1, drawn, 1], 'no poll while the stream speaks');
+});
+
+test('Code page: an open stream that falls silent covers within 3 s, also when the server hangs on every request; the first answer uncovers', async () => {
+  for (const how of ['hang', 'dead'] as const) {
+    const { p, push, pass } = await pageRun('Code');
+    push();
+    await pass(1400, push);
+    p[how] = true;
+    await pass(1900);
+    assert.match(p.html, /LABEL/, how + ': not yet');
+    await pass(900);
+    assert.match(p.html, COVER, how + ': silent for 2.8 s');
+    p[how] = false;
+    push();
+    assert.match(p.html, /LABEL/, how + ': back');
+  }
+});
+
+test('Code page: a closed stream and a dead server cover after two failed polls; a server that says cover covers at once; no part for the scene covers', async () => {
+  const { p, push, pass, settle } = await pageRun('Code');
+  await settle();
+  push();
+  p.dead = true;
+  p.streams[0].onerror();
+  await pass(700);
+  assert.match(p.html, /LABEL/, 'one failed poll');
+  await pass(1400);
+  assert.match(p.html, COVER);
+  p.dead = false;
+  await pass(700);
+  assert.match(p.html, /LABEL/, 'polling goes on without the stream');
+  push();
+  p.overlay = { ...p.overlay, cover: true };
+  push();
+  assert.match(p.html, COVER);
+  p.overlay = { ...p.overlay, cover: false };
+  push();
+  assert.match(p.html, /LABEL/);
+  p.overlay = null;
+  push();
+  assert.match(p.html, COVER);
+});
+
+test('page of a game scene: keeps its labels when the server is gone, polls until the stream is back, and drops an answer older than a push', async () => {
+  const { p, push, pass, settle } = await pageRun('Grid');
+  assert.equal(p.html, '', 'nothing before the first state');
+  await settle();
+  push();
+  await pass(5000);
+  assert.equal(p.polls.length, 1, 'a quiet stream is fine here');
+  p.dead = true;
+  p.streams[0].onerror();
+  await pass(3000);
+  assert.match(p.html, /LABEL/);
+  p.dead = false;
+  p.overlay = { ...p.overlay, tiles: [{ ...p.overlay.tiles[0], label: 'OLD' }] };
+  const late = pass(700); // a poll leaves now and answers with OLD
+  p.overlay = { ...p.overlay, tiles: [{ ...p.overlay.tiles[0], label: 'NEW' }] };
+  push();
+  await late;
+  assert.match(p.html, /NEW/);
+  const polls = p.polls.length;
+  await pass(3000);
+  assert.equal(p.polls.length, polls, 'the stream is back');
 });

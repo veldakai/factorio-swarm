@@ -4,9 +4,13 @@
 // in one batch (commit), so a viewer never sees a half-built layout.
 import type { ObsWs, BatchRequest } from './obsws.ts';
 import { CODE } from './code.ts';
-import { tilesFor, type Canvas, type Feed, type Layout, type Rect } from './layout.ts';
+import { hasOverlay, SCENE_OVERLAYS, tilesFor, type Canvas, type Feed, type Layout, type Rect } from './layout.ts';
 
-export const OVERLAY = 'swarm-overlay';
+/** The overlay page of one scene. It always draws that scene, so the picture and its overlay change in the same cut. It is seen in its own scene only; in our other
+ *  scenes it is an item too, parked just outside the canvas: OBS stops painting a page that is in no scene on air and shows its last painting, or nothing, in the first frames after the cut. */
+export const overlayInput = (scene: string): string => 'swarm-overlay-' + scene;
+/** The one overlay all scenes shared before. */
+export const OLD_OVERLAY = 'swarm-overlay';
 export const BOARD = 'swarm-board';
 export const CARD_START = 'swarm-card-start';
 export const CARD_BRB = 'swarm-card-brb';
@@ -21,12 +25,11 @@ export const feedInput = (name: string, win = 0, gen = 0): string => 'feed:' + n
 export const WINDOWS = 'swarm-windows';
 /** Only sources with these prefixes are ever removed: anything else in the collection is the owner's. */
 export const isOwned = (name: string): boolean => name.startsWith('feed:') || name.startsWith('swarm-');
-const FEED_SCENES = ['Overview', 'Focus', 'Grid', 'Board', CODE];
-const OUR_SCENES = [...FEED_SCENES, 'Starting soon', 'Be right back'];
+const OUR_SCENES = [...Object.keys(SCENE_OVERLAYS), 'Starting soon', 'Be right back'];
 
 export type DesiredItem = { source: string; rect: Rect | null; /** an audio-only source: only kept enabled, never placed */ audio?: boolean; /** share of the source's height to cut from the top (the macOS title bar) */ crop?: number; /** the input is muted before the item is ever enabled */ mute?: boolean };
 export type DesiredInput = { name: string; kind: string; settings: Record<string, unknown> };
-export type Desired = { scenes: { name: string; items: DesiredItem[] }[]; inputs: DesiredInput[] };
+export type Desired = { scenes: { name: string; items: DesiredItem[] }[]; inputs: DesiredInput[]; /** sources of ours that are not wanted any more but stay as they are for now */ hold?: string[] };
 
 export type ObsItem = { id: number; source: string; enabled: boolean; index: number; x: number; y: number; w: number; h: number; boundsType: string; alignment: number; cropTop: number; srcH: number };
 export type Observed = { scenes: Record<string, ObsItem[]>; inputs: Record<string, { kind: string; settings: Record<string, unknown> }> };
@@ -34,7 +37,7 @@ export type Plan = { prepare: BatchRequest[]; commit: BatchRequest[]; needsRefre
 
 export type Env = {
   layout: Layout; feeds: Feed[]; canvas: Canvas; /** capture window id per feed name; 0 or missing: no window. Code: the VS Code window, given only while it may be seen */ windows: Record<string, number>;
-  /** audio inputs that exist (the microphone copied by swarm stream audio): shared by every scene */ audio?: string[]; /** the control server's address, for the pages OBS shows */ control: string; /** changes when the control server restarts: added to the overlay address */ rev?: string; /** title bar share of a window capture */ titleCrop: number; /** how many times a feed's capture of its current window was replaced */ gens?: Record<string, number>;
+  /** audio inputs that exist (the microphone copied by swarm stream audio): shared by every scene */ audio?: string[]; /** the control server's address, for the pages OBS shows */ control: string; /** changes when the control server restarts: added to the overlay addresses */ rev?: string; /** the overlay pages of the scenes have not all loaded yet: the old shared one stays under them, if OBS has it */ holdOld?: boolean; /** title bar share of a window capture */ titleCrop: number; /** how many times a feed's capture of its current window was replaced */ gens?: Record<string, number>;
 };
 
 export function desiredState(e: Env): Desired {
@@ -48,7 +51,7 @@ export function desiredState(e: Env): Desired {
   const inputs: DesiredInput[] = [
     ...feeds.filter(bound).map((f) => (f.kind === 'browser' ? page(src(f), f.url ?? '', f.w ?? 640, f.h ?? 360) : { name: src(f), kind: 'screen_capture', settings: { type: 1, window: e.windows[f.name], show_cursor: false, show_hidden_windows: true } })),
     { name: WINDOWS, kind: 'screen_capture', settings: { type: 1, window: 0, show_cursor: false, show_hidden_windows: true } }, // hidden windows shown: a window on another Space is not an on-screen window and is lost without it
-    page(OVERLAY, e.control + '/overlay' + (e.rev ? '?v=' + e.rev : '')), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'), page(CARD_CODE, e.control + '/card/code'),
+    ...layout.scenes.filter(hasOverlay).map((n) => page(overlayInput(n), `${e.control}/overlay?scene=${encodeURIComponent(n)}${e.rev ? '&v=' + e.rev : ''}`)), page(BOARD, layout.board.url), page(CARD_START, e.control + '/card/starting'), page(CARD_BRB, e.control + '/card/brb'), page(CARD_CODE, e.control + '/card/code'),
   ];
   const has = (n: string) => layout.scenes.includes(n);
   const codeSrc = has(CODE) && e.windows[CODE] ? feedInput(CODE, e.windows[CODE], e.gens?.[CODE] ?? 0) : '';
@@ -58,10 +61,12 @@ export function desiredState(e: Env): Desired {
   // A source is heard only while it is enabled in the scene on air, so where his tile is hidden it is parked just outside the canvas, still enabled.
   // The cards leave it out: silent there.
   const parked: Rect = { x: c.w, y: 0, w: 16, h: 9 };
+  const paged = layout.scenes.filter(hasOverlay);
+  const overlays = (scene: string): DesiredItem[] => [...paged.filter((n) => n !== scene).map((n) => ({ source: overlayInput(n), rect: parked })), ...(paged.includes(scene) ? [{ source: overlayInput(scene), rect: full }] : [])];
   const heard = (rect: Rect | null, kind: string | undefined) => (rect === null && kind === 'owner' ? parked : rect);
   const scenes = layout.scenes.map((name) => {
-    if (name === 'Starting soon') return { name, items: [{ source: CARD_START, rect: full }, ...audio] };
-    if (name === 'Be right back') return { name, items: [{ source: CARD_BRB, rect: full }, ...audio] };
+    if (name === 'Starting soon') return { name, items: [{ source: CARD_START, rect: full }, ...overlays(name), ...audio] };
+    if (name === 'Be right back') return { name, items: [{ source: CARD_BRB, rect: full }, ...overlays(name), ...audio] };
     const tiles = tilesFor(name, feeds, c, { focus: layout.focus, strip: layout.strip }).filter((t) => t.feed !== CODE);
     const bottom: DesiredItem[] = name === 'Board' ? [{ source: BOARD, rect: full }] : name === CODE ? [{ source: CARD_CODE, rect: full }, ...(codeSrc ? [{ source: codeSrc, rect: full, mute: true }] : [])] : [];
     // Layer order, bottom to top: the board page, then the feeds from the largest rectangle to the smallest (the focused or main feed under
@@ -69,10 +74,10 @@ export function desiredState(e: Env): Desired {
     const area = (r: Rect | null) => (r ? r.w * r.h : 0);
     const layered = tiles.map((t) => ({ ...t, rect: heard(t.rect, feeds.find((f) => f.name === t.feed)?.kind) }));
     if (name !== CODE) layered.sort((a, b) => area(b.rect) - area(a.rect)); // in Code the window lies below them all already
-    return { name, items: [...bottom, ...layered.filter((t) => bound(byName(t.feed))).map((t) => ({ source: src(byName(t.feed)), rect: t.rect, crop: byName(t.feed).kind === 'browser' ? 0 : e.titleCrop })), { source: WINDOWS, rect: null }, { source: OVERLAY, rect: full }, ...audio] };
+    return { name, items: [...bottom, ...layered.filter((t) => bound(byName(t.feed))).map((t) => ({ source: src(byName(t.feed)), rect: t.rect, crop: byName(t.feed).kind === 'browser' ? 0 : e.titleCrop })), { source: WINDOWS, rect: null }, ...overlays(name), ...audio] };
   });
   const kept = (e.audio ?? []).map((name) => ({ name, kind: '', settings: {}, keep: true }));
-  return { scenes, inputs: [...kept, ...inputs.filter((i) => (i.name !== BOARD || has('Board')) && (i.name !== CARD_START || has('Starting soon')) && (i.name !== CARD_BRB || has('Be right back')) && (i.name !== CARD_CODE || has(CODE)) && (i.name !== OVERLAY || scenes.some((s) => FEED_SCENES.includes(s.name))))] };
+  return { scenes, inputs: [...kept, ...inputs.filter((i) => (i.name !== BOARD || has('Board')) && (i.name !== CARD_START || has('Starting soon')) && (i.name !== CARD_BRB || has('Be right back')) && (i.name !== CARD_CODE || has(CODE)))], ...(e.holdOld ? { hold: [OLD_OVERLAY] } : {}) };
 }
 
 const transformFor = (r: Rect, cropTop: number) => ({ positionX: r.x, positionY: r.y, rotation: 0, scaleX: 1, scaleY: 1, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: r.w, boundsHeight: r.h, cropTop, cropBottom: 0, cropLeft: 0, cropRight: 0 });
@@ -85,6 +90,7 @@ export function planFor(have: Observed, want: Desired, current = ''): Plan {
   const commit: BatchRequest[] = [];
   const req = (requestType: string, requestData: Record<string, unknown>): BatchRequest => ({ requestType, requestData });
   const madeIn = new Set<string>(); // scene|source made by CreateInput
+  const held = new Set(want.hold ?? []);
   for (const s of want.scenes) if (!have.scenes[s.name]) prepare.push(req('CreateScene', { sceneName: s.name }));
   for (const i of want.inputs) {
     if (have.inputs[i.name] || !i.kind) continue;
@@ -114,21 +120,22 @@ export function planFor(have: Observed, want: Desired, current = ''): Plan {
       const h = items.find((x) => x.source === it.source);
       if (!h) continue;
       const on = it.rect !== null;
+      if (it.rect && !it.audio) { // placed before it is shown: enabled first, it could be drawn for a frame where it was made
+        const crop = it.crop && h.srcH > 0 ? Math.round(h.srcH * it.crop) : 0;
+        if (!(near(h.x, it.rect.x) && near(h.y, it.rect.y) && near(h.w, it.rect.w) && near(h.h, it.rect.h) && h.boundsType === 'OBS_BOUNDS_SCALE_INNER' && h.alignment === 5 && h.cropTop === crop))
+          commit.push(req('SetSceneItemTransform', { sceneName: s.name, sceneItemId: h.id, sceneItemTransform: transformFor(it.rect, crop) }));
+      }
       if (on && !h.enabled && it.mute) commit.push(req('SetInputMute', { inputName: it.source, inputMuted: true })); // again at every showing: a window capture carries its application's sound
       if (h.enabled !== on) commit.push(req('SetSceneItemEnabled', { sceneName: s.name, sceneItemId: h.id, sceneItemEnabled: on }));
-      if (!it.rect || it.audio) continue;
-      const crop = it.crop && h.srcH > 0 ? Math.round(h.srcH * it.crop) : 0;
-      if (!(near(h.x, it.rect.x) && near(h.y, it.rect.y) && near(h.w, it.rect.w) && near(h.h, it.rect.h) && h.boundsType === 'OBS_BOUNDS_SCALE_INNER' && h.alignment === 5 && h.cropTop === crop))
-        commit.push(req('SetSceneItemTransform', { sceneName: s.name, sceneItemId: h.id, sceneItemTransform: transformFor(it.rect, crop) }));
     }
-    for (const h of items) if (isOwned(h.source) && !s.items.some((x) => x.source === h.source)) commit.push(req('RemoveSceneItem', { sceneName: s.name, sceneItemId: h.id }));
+    for (const h of items) if (isOwned(h.source) && !held.has(h.source) && !s.items.some((x) => x.source === h.source)) commit.push(req('RemoveSceneItem', { sceneName: s.name, sceneItemId: h.id }));
     // order: our items bottom to top as wanted
     const ours = s.items.map((it) => items.find((x) => x.source === it.source)).filter((x): x is ObsItem => !!x);
     const slots = ours.map((x) => x.index).sort((a, b) => a - b);
     if (ours.some((x, i) => x.index !== slots[i])) ours.forEach((x, i) => commit.push(req('SetSceneItemIndex', { sceneName: s.name, sceneItemId: x.id, sceneItemIndex: slots[i] })));
   }
   const wantInputs = new Set(want.inputs.map((i) => i.name));
-  for (const name of Object.keys(have.inputs)) if (isOwned(name) && !wantInputs.has(name)) commit.push(req('RemoveInput', { inputName: name }));
+  for (const name of Object.keys(have.inputs)) if (isOwned(name) && !wantInputs.has(name) && !held.has(name)) commit.push(req('RemoveInput', { inputName: name }));
   const wantScenes = new Set(want.scenes.map((s) => s.name));
   for (const name of Object.keys(have.scenes)) if (!wantScenes.has(name) && OUR_SCENES.includes(name) && name !== current) commit.push(req('RemoveScene', { sceneName: name }));
   return { prepare, commit, needsRefresh: false };

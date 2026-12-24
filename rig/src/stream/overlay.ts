@@ -1,11 +1,18 @@
-// The two pages OBS shows as browser sources: the overlay (name labels, status lines and placeholder cards, drawn from the
+// The pages OBS shows as browser sources: the overlay of each scene (name labels, status lines and placeholder cards, drawn from the
 // control server's state stream, so changing a label never touches OBS) and the plain cards (Starting soon, Be right back).
+import { SCENE_OVERLAYS } from './layout.ts';
+
 const BASE_CSS = 'html,body{margin:0;padding:0;overflow:hidden;background:transparent;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif}';
 
 /** Smallest label font on a small tile, in pixels (after labelScale). */
 export const LABEL_MIN_PX = 10;
 
-export function overlayPage(): string {
+/** How often the server repeats its state to a page that guards a desktop window, and how long that page bears silence before it covers the canvas. */
+export const BEAT_MS = 700, SILENT_MS = 2000;
+
+/** The overlay page of one scene. No scene: the one all scenes shared in earlier versions, which draws what is on air (an OBS that still has its address may load it). */
+export function overlayPage(scene = ''): string {
+  const guarded = !!SCENE_OVERLAYS[scene]?.guarded, q = scene ? '?scene=' + encodeURIComponent(scene) : '';
   return `<!doctype html><meta charset="utf-8"><title>swarm overlay</title><style>${BASE_CSS}
 .t{position:absolute;box-sizing:border-box}
 .card{background:#14181d;color:#cfd6dd;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border:2px solid #2a323b}
@@ -19,24 +26,38 @@ export function overlayPage(): string {
 const LABEL_MIN_PX=${LABEL_MIN_PX};
 const r=document.getElementById('r');
 // The Code scene shows a real desktop window that the control server checks all the time. When that check is gone (the server is dead or
-// lost OBS), this page is the last guard: it covers the whole canvas.
-let canvas=null,code=false,fails=0;
-const cover=()=>{r.innerHTML='<div class="t card" style="left:0;top:0;width:'+canvas.w+'px;height:'+canvas.h+'px;font-size:40px"><b>Code</b><i>back in a moment</i></div>'};
-function show(s){const o=s.overlay;if(!o){r.innerHTML='';return}
-canvas=o.canvas;code=o.tiles.some(t=>t.kind==='code');
+// lost OBS), this page is the last guard: it covers the whole canvas. So it starts covered, and is uncovered only by a state that says so.
+const GUARDED=${guarded};
+let canvas=null,code=GUARDED,fails=0,drawn=null;
+const put=h=>{if(h!==drawn){drawn=h;r.innerHTML=h}};
+const cover=()=>put('<div class="t card" style="left:0;top:0;width:'+(canvas?canvas.w+'px':'100vw')+';height:'+(canvas?canvas.h+'px':'100vh')+';font-size:40px"><b>Code</b><i>back in a moment</i></div>');
+if(GUARDED)cover();
+function show(s){const o=s.overlay;if(!o){if(GUARDED)cover();else put('');return}
+canvas=o.canvas;code=GUARDED||o.tiles.some(t=>t.kind==='code');
 document.body.style.width=o.canvas.w+'px';document.body.style.height=o.canvas.h+'px';
 if(o.cover){cover();return}
-r.innerHTML=o.tiles.map(t=>{const R=t.rect,fs=Math.max(11,Math.round(R.h*0.075)),lfs=Math.max(LABEL_MIN_PX,Math.round(R.h*0.075*(o.labelScale||0.75)));
+put(o.tiles.map(t=>{const R=t.rect,fs=Math.max(11,Math.round(R.h*0.075)),lfs=Math.max(LABEL_MIN_PX,Math.round(R.h*0.075*(o.labelScale||0.75)));
 const st='left:'+R.x+'px;top:'+R.y+'px;width:'+R.w+'px;height:'+R.h+'px;font-size:'+fs+'px';
 const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let h='';
 if(t.kind!=='code'&&(t.state==='down'||t.state==='black'))h='<div class="t card" style="'+st+'"><b style="font-size:1.6em">'+esc(t.label)+'</b><i>'+(t.state==='down'?'waiting for the game window':'no picture yet')+'</i></div>';
 if(o.labels&&t.info==='card')h+='<div class="t" style="'+st+';font-size:'+Math.max(LABEL_MIN_PX,Math.round(lfs*0.75))+'px;pointer-events:none"><div class="info" style="opacity:'+(o.labelOpacity||0.8)+'"><div class="h"><b>'+esc(t.feed)+'</b>'+esc(t.where||'')+'</div><div class="d">'+esc(t.line)+'</div></div></div>';
 else if(o.labels&&t.info!=='none'&&t.kind!=='browser')h+='<div class="t" style="'+st+';font-size:'+lfs+'px;pointer-events:none"><div class="lab" style="opacity:'+(o.labelOpacity||0.8)+'"><b>'+esc(t.label)+'</b>'+(t.line?'<span>'+esc(t.line)+'</span>':'')+'</div></div>';
-return h}).join('')}
-let last='';
-async function poll(){try{const t=await Promise.race([fetch('/state',{cache:'no-store'}).then(x=>x.text()),new Promise((_,no)=>setTimeout(()=>no(new Error('late')),1500))]);fails=0;if(t!==last){last=t;show(JSON.parse(t))}}catch(e){if(++fails>=2&&code){last='';cover()}}setTimeout(poll,700)}
-poll();
+return h}).join(''))}
+// The state is pushed (/events). While no stream delivers, it is asked for instead. n counts what arrived: an answer older than the last push is dropped.
+let last='',heard=0,n=0,es=null,up=false;
+const got=t=>{if(t!==last){show(JSON.parse(t));last=t}n++;fails=0;heard=Date.now()};
+const lost=()=>{if(code){last='';cover()}};
+async function poll(){const at=n;try{const t=await Promise.race([fetch('/state${q}',{cache:'no-store'}).then(x=>{if(x.ok===false)throw new Error('refused');return x.text()}),new Promise((_,no)=>setTimeout(()=>no(new Error('late')),1500))]);if(n===at)got(t)}catch(e){if(n===at&&++fails>=2)lost()}}
+function connect(){if(typeof EventSource!=='function')return;const s=es=new EventSource('/events${q}');
+s.onmessage=e=>{if(es!==s)return;try{got(e.data);up=true}catch(x){up=false}};
+s.onerror=()=>{if(es!==s)return;up=false;if(s.readyState===2)es=null}}
+async function loop(){
+if(GUARDED&&up&&Date.now()-heard>=${SILENT_MS}){es.close();es=null;up=false;lost()} // an open stream that says nothing is a dead one
+if(!es)connect();
+if(!up)await poll();
+setTimeout(loop,${BEAT_MS})}
+loop();
 </script>`;
 }
 

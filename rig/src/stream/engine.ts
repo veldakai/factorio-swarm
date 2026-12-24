@@ -3,7 +3,7 @@
 // and a state that the control server pushes to the overlay page and the Stream Deck. Every OBS write is a reconcile (plan.ts).
 import fs from 'node:fs';
 import { ObsWs } from './obsws.ts';
-import { DEFAULT_LAYOUT, displayLabel, feedsOf, focusFeed, layoutText, parseLayout, stepFocus, tilesFor, MAX_AGENTS, type Canvas, type Feed, type Layout } from './layout.ts';
+import { DEFAULT_LAYOUT, displayLabel, feedsOf, focusFeed, hasOverlay, layoutText, parseLayout, stepFocus, tilesFor, MAX_AGENTS, SCENE_OVERLAYS, type Canvas, type Feed, type Layout } from './layout.ts';
 import { desiredState, feedInput, reconcile, WINDOWS, type Desired } from './plan.ts';
 import { CODE, judgeCode, type CodeVerdict } from './code.ts';
 import { agentLine, capturable, ownerGameRunning, ownerWindow, type ClientWindow, type PlaySession, type WindowItem } from './feeds.ts';
@@ -15,6 +15,8 @@ import type { Command, CommandResult, Engine } from './control.ts';
 
 export type FeedState = 'live' | 'down' | 'black';
 export type FeedInfo = { name: string; kind: string; label: string; line: string; window: number; state: FeedState; slot: number | null };
+/** What the overlay page of one scene draws. */
+export type SceneOverlay = { canvas: Canvas; labels: boolean; labelScale: number; labelOpacity: number; /** OBS may still show the VS Code window although it may not be seen: the page covers the canvas */ cover: boolean; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number }; /** an agent's tile: a card with name, place, role and job, or nothing */ info?: 'card' | 'none'; where?: string }[] };
 export type State = {
   serving: true;
   obs: { connected: boolean; version?: string; profile?: string; collection?: string; canvas?: Canvas; onAir?: string; live?: string; warn?: string };
@@ -22,7 +24,10 @@ export type State = {
   /** The VS Code window of the Code scene. ready: found and allowed, not on air and not captured. hidden: its title forbids showing it. Never carries a title. */
   code: { state: 'live' | 'ready' | 'black' | 'hidden' | 'missing'; why: string; matches: number };
   scenes: string[]; feeds: FeedInfo[]; slots: (string | null)[]; error?: string;
-  overlay: { canvas: Canvas; labels: boolean; labelScale: number; labelOpacity: number; /** OBS still shows the VS Code window although it may not be seen: the overlay page covers the canvas */ cover: boolean; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number }; /** an agent's tile: a card with name, place, role and job, or nothing */ info?: 'card' | 'none'; where?: string }[] };
+  /** Per scene with an overlay page, the same whatever is on air. */
+  overlays: Record<string, SceneOverlay>;
+  /** The one of the scene on air: read by the shared overlay page of earlier versions, which OBS holds until the new pages are up. */
+  overlay: SceneOverlay;
 };
 
 export type EngineDeps = {
@@ -81,7 +86,9 @@ export class StreamEngine implements Engine {
   private bound = new Map<string, number>();
   /** Per feed: the window the heals were counted for, how many, and when the last one was. At most 3 per window. */
   private heals = new Map<string, { win: number; count: number; last: number }>();
-  /** Changes with every start of this server: the overlay page's address changes, so OBS loads it again (a page that was loaded while an older server was gone stays empty). */
+  /** When the overlay page of a scene first asked this server for its state. */
+  private pages = new Map<string, number>();
+  /** Changes with every start of this server: the overlay pages' addresses change, so OBS loads them again (a page that was loaded while an older server was gone stays empty). */
   private rev = Date.now().toString(36);
   private chain: Promise<unknown> = Promise.resolve();
   private lastKey = ''; private force = true; private settle = 0; private lastFull = 0;
@@ -219,13 +226,16 @@ export class StreamEngine implements Engine {
   private codeItems: number[] = [];
   private codeInputs: string[] = [];
   private codeUp = false;
+  /** The window is being hidden: until OBS holds it no more, the page of the Code scene covers the canvas. */
+  private codeHiding = false;
   /** The input with the name in gens was asked for. */
   private codeUsed = false;
   private goingToCode = false;
   private stopped = false;
   private reading: Promise<void> | undefined;
 
-  private codeShown(): boolean { return !this.stopped && this.code.ok && this.codeGood >= 2 && (this.onAir === CODE || this.goingToCode); }
+  private titleFine(): boolean { return !this.stopped && this.code.ok && this.codeGood >= 2; }
+  private codeShown(): boolean { return this.titleFine() && (this.onAir === CODE || this.goingToCode); }
   /** Forgets that the title was fine: it must be read again, twice, before the window is shown. */
   private distrustCode(): void { this.codeGood = 0; }
 
@@ -257,6 +267,7 @@ export class StreamEngine implements Engine {
   /** Hides the VS Code window with one request, not waiting for the loop; then a reconcile, in case one that was on its way showed it again. */
   private async hideCode(): Promise<void> {
     const c = this.obs;
+    this.codeHiding = true;
     this.push(); // the overlay page covers the canvas if OBS does not answer
     if (!c) return;
     await this.disableCode(c);
@@ -306,8 +317,12 @@ export class StreamEngine implements Engine {
   }
 
   private audioNames: string[] = [];
+  /** An overlay page of this scene runs and asked for its state (control.ts). */
+  pageSeen(scene: string): void { if (!this.pages.has(scene)) this.pages.set(scene, this.now()); }
+  /** Every overlay page has had a second to draw. Until then the shared page of earlier versions stays, if OBS has it: no scene is without an overlay. */
+  private pagesUp(): boolean { return this.layout.scenes.filter(hasOverlay).every((n) => this.now() - (this.pages.get(n) ?? Infinity) >= 1000); }
   private want(): Desired {
-    return desiredState({ layout: this.layout, feeds: this.feeds(), canvas: this.canvas, windows: this.windows(), control: this.deps.control, rev: this.rev, titleCrop: 28 / 748, audio: this.audioNames, gens: Object.fromEntries([...this.gens].filter(([n, g]) => g.win === this.windows()[n]).map(([n, g]) => [n, g.gen])) });
+    return desiredState({ layout: this.layout, feeds: this.feeds(), canvas: this.canvas, windows: this.windows(), control: this.deps.control, rev: this.rev, holdOld: !this.pagesUp(), titleCrop: 28 / 748, audio: this.audioNames, gens: Object.fromEntries([...this.gens].filter(([n, g]) => g.win === this.windows()[n]).map(([n, g]) => [n, g.gen])) });
   }
 
   /** Reconciles OBS to the layout now. Rebuilds until the picture sizes of newly bound windows are known (the title bar crop). */
@@ -329,6 +344,7 @@ export class StreamEngine implements Engine {
       const show = this.codeShown();
       if (show) this.codeUsed = true; else this.retireCode();
       this.codeUp = items.some((i) => i.enabled) || (items.length > 0 && show); // what is sent next, in this same step
+      this.codeHiding = this.codeUp && !show;
       return this.want();
     }, this.onAir);
     this.lastKey = JSON.stringify(this.want());
@@ -398,21 +414,25 @@ export class StreamEngine implements Engine {
     const agents = feeds.filter((f) => f.kind === 'agent').map((f) => f.name);
     const code = this.codeInfo();
     const codeFeed: FeedInfo = { name: CODE, kind: 'code', label: 'VS Code', line: '', window: this.code.window, state: code.state === 'black' ? 'black' : code.state === 'live' ? 'live' : 'down', slot: null };
-    const tiles = tilesFor(this.onAir, this.feeds(), this.canvas, { focus: this.layout.focus, strip: this.layout.strip })
-      .filter((t) => t.rect).map((t) => { const f = t.feed === CODE ? codeFeed : feeds.find((x) => x.name === t.feed)!; return { feed: f.name, label: displayLabel(this.layout, f, this.session.session?.owners?.[0]), line: f.line, state: f.state, kind: f.kind, rect: t.rect!, ...this.cardOf(f) }; });
+    const base = { canvas: this.canvas, labels: this.layout.labels, labelScale: this.layout.labelScale, labelOpacity: this.layout.labelOpacity };
+    const overlays = Object.fromEntries(this.layout.scenes.filter(hasOverlay).map((scene): [string, SceneOverlay] => [scene, {
+      ...base, cover: !!SCENE_OVERLAYS[scene].guarded && this.codeUp && (this.codeHiding || !this.titleFine()),
+      tiles: tilesFor(scene, this.feeds(), this.canvas, { focus: this.layout.focus, strip: this.layout.strip })
+        .filter((t) => t.rect).map((t) => { const f = t.feed === CODE ? codeFeed : feeds.find((x) => x.name === t.feed)!; return { feed: f.name, label: displayLabel(this.layout, f, this.session.session?.owners?.[0]), line: f.line, state: f.state, kind: f.kind, rect: t.rect!, ...this.cardOf(scene, f) }; }),
+    }]));
     return {
       serving: true,
       obs: { connected: !!this.obs && !this.obs.closed, ...(this.version ? { version: this.version } : {}), ...(this.profile ? { profile: this.profile } : {}), ...(this.collection ? { collection: this.collection } : {}), canvas: this.canvas, ...(this.onAir ? { onAir: this.onAir } : {}), ...(this.live ? { live: this.live } : {}), ...(this.warn || this.layoutError || this.lastError ? { warn: this.warn || this.layoutError || this.lastError } : {}) },
       layout: { focus: focusFeed(this.feeds(), this.layout.focus)?.name ?? this.layout.focus, strip: this.layout.strip, labels: this.layout.labels, owner: this.layout.owner.enabled, follow: this.layout.agents.follow },
       code, scenes: this.layout.scenes, feeds, slots: [0, 1, 2, 3].map((i) => agents[i] ?? null),
-      overlay: { canvas: this.canvas, labels: this.layout.labels, labelScale: this.layout.labelScale, labelOpacity: this.layout.labelOpacity, cover: this.onAir === CODE && this.codeUp && !this.codeShown(), tiles },
+      overlays, overlay: overlays[this.onAir] ?? { ...base, cover: false, tiles: [] },
     };
   }
 
-  /** Agents have a card in Grid only: Overview says more in its strip, the other scenes show the game bare. */
-  private cardOf(f: FeedInfo): Partial<State['overlay']['tiles'][number]> {
+  /** What an agent's tile carries in this scene (SCENE_OVERLAYS). */
+  private cardOf(scene: string, f: FeedInfo): Partial<SceneOverlay['tiles'][number]> {
     if (f.kind !== 'agent') return {};
-    if (this.onAir !== 'Grid') return { info: 'none' };
+    if (SCENE_OVERLAYS[scene].agents === 'none') return { info: 'none' };
     return { info: 'card', line: f.line.replace(/^playing: /, ''), where: this.wheres[f.name] ?? '' };
   }
 

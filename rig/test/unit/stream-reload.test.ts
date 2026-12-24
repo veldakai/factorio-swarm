@@ -43,7 +43,7 @@ test('a new engine against an OBS that already matches the windows: the requests
     await until('scenes built', () => m.scenes.get('Overview')?.some((x) => x.source === 'feed:mira@12' && x.enabled && x.w > 0) ?? false);
     await new Promise((r) => setTimeout(r, 400));
     first.stop(); // the reload stops the control server and its engine
-    const feeds = () => JSON.stringify([...m.inputs].filter(([n]) => n !== 'swarm-overlay'));
+    const feeds = () => JSON.stringify([...m.inputs].filter(([n]) => !n.startsWith('swarm-overlay-')));
     const feedsBefore = feeds();
     const scenesBefore = JSON.stringify([...m.scenes]);
     obs.requests.length = 0;
@@ -53,9 +53,9 @@ test('a new engine against an OBS that already matches the windows: the requests
     const sent = obs.requests.filter((r) => !/^Get/.test(r.type));
     const kinds = [...new Set(obs.requests.map((r) => r.type))].sort();
     assert.ok(obs.requests.length > 0, 'the engine did look at OBS (the layout load runs a forced tick)');
-    // Measured: one write. The new engine has a new cache-busting stamp, so it points the overlay browser source at a new URL
-    // (the overlay page reloads). It creates, removes or re-points no feed input and changes no scene.
-    assert.deepEqual(sent.map((r) => [r.type, r.data.inputName, /^http:\/\/127\.0\.0\.1:4470\/overlay\?v=\w+$/.test(r.data.inputSettings.url)]), [['SetInputSettings', 'swarm-overlay', true]], 'writes sent: ' + JSON.stringify(sent));
+    // Measured: one write per overlay page. The new engine has a new cache-busting stamp, so it points the overlay browser sources at new
+    // URLs (the pages reload). It creates, removes or re-points no feed input and changes no scene.
+    assert.deepEqual(sent.map((r) => [r.type, r.data.inputName, /^http:\/\/127\.0\.0\.1:4470\/overlay\?scene=\w+&v=\w+$/.test(r.data.inputSettings.url)]), ['Overview', 'Focus', 'Grid', 'Board', 'Code'].map((s) => ['SetInputSettings', 'swarm-overlay-' + s, true]), 'writes sent: ' + JSON.stringify(sent));
     assert.deepEqual(kinds.filter((k) => !/^Get/.test(k)), ['SetInputSettings']);
     assert.ok(!kinds.some((k) => /^(Create|Remove)/.test(k)), 'request types: ' + kinds.join(', '));
     assert.equal(feeds(), feedsBefore, 'no feed input or helper input created, removed or re-pointed');

@@ -27,7 +27,7 @@ test('an empty OBS: everything is made hidden first, nothing visible changes in 
   assert.equal(types(p.prepare).filter((t) => t === 'CreateScene').length, 7);
   assert.ok(p.prepare.filter((r) => r.requestType !== 'CreateScene' && r.requestType !== 'SetInputAudioMonitorType').every((r) => r.requestData!.sceneItemEnabled === false));
   const inputs = p.prepare.filter((r) => r.requestType === 'CreateInput').map((r) => r.requestData!.inputName);
-  assert.deepEqual(inputs.sort(), ['feed:kit@13', 'feed:mira@12', 'feed:owner@11', 'swarm-board', 'swarm-card-brb', 'swarm-card-code', 'swarm-card-start', 'swarm-overlay', 'swarm-windows']);
+  assert.deepEqual(inputs.sort(), ['feed:kit@13', 'feed:mira@12', 'feed:owner@11', 'swarm-board', 'swarm-card-brb', 'swarm-card-code', 'swarm-card-start', 'swarm-overlay-Board', 'swarm-overlay-Code', 'swarm-overlay-Focus', 'swarm-overlay-Grid', 'swarm-overlay-Overview', 'swarm-windows']);
   // a shared source is created once and then added to the other scenes
   assert.equal(p.prepare.filter((r) => r.requestType === 'CreateInput' && r.requestData!.inputName === 'feed:mira@12').length, 1);
   assert.equal(p.prepare.filter((r) => r.requestType === 'CreateSceneItem' && r.requestData!.sourceName === 'feed:mira@12').length, 4);
@@ -152,7 +152,7 @@ test('reconcile against a stateful fake: converges from empty, then a second run
     assert.equal(join.passes, 2);
     assert.ok(m.inputs.has('feed:juno@14'));
     const ov = m.scenes.get('Overview')!;
-    assert.equal(ov[ov.length - 1].source, 'swarm-overlay', 'overlay stays on top');
+    assert.equal(ov[ov.length - 1].source, 'swarm-overlay-Overview', 'overlay stays on top');
     assert.equal(ov.find((x) => x.source === 'feed:juno@14')!.enabled, true);
     assert.equal(ov.find((x) => x.source === 'feed:mira@12')!.cropTop, 56);
     // and leaves: removed everywhere
@@ -210,7 +210,7 @@ test('layer order: in every focus choice the focused feed lies below every strip
       const fi = (n: string) => 'feed:' + n + '@' + windows[n];
       const main = items.indexOf(fi(focus));
       for (const s of items.filter((x) => x.startsWith('feed:') && x !== fi(focus))) assert.ok(main < items.indexOf(s), focus + ' below ' + s);
-      assert.ok(items.indexOf('swarm-overlay') > Math.max(...items.filter((x) => x.startsWith('feed:')).map((x) => items.indexOf(x))));
+      assert.ok(items.indexOf('swarm-overlay-Focus') > Math.max(...items.filter((x) => x.startsWith('feed:')).map((x) => items.indexOf(x))));
       assert.deepEqual(planFor(observedFrom(d), d).commit, []);
     }
   }
@@ -231,7 +231,7 @@ test('layer order: OBS holds the old feed order, the plan reorders inside the co
 
 test('layer order: Board has the page below the inset, Overview and Grid keep the largest feed lowest', () => {
   const b = desiredState(env({ focus: 'mira' })).scenes.find((s) => s.name === 'Board')!.items.map((i) => i.source);
-  assert.ok(b.indexOf('swarm-board') < b.indexOf('feed:mira@12') && b.indexOf('feed:mira@12') < b.indexOf('swarm-overlay'));
+  assert.ok(b.indexOf('swarm-board') < b.indexOf('feed:mira@12') && b.indexOf('feed:mira@12') < b.indexOf('swarm-overlay-Board'));
   const o = desiredState(env()).scenes.find((s) => s.name === 'Overview')!;
   const area = (r: { w: number; h: number } | null) => (r ? r.w * r.h : 0);
   const a = o.items.filter((i) => i.source.startsWith('feed:')).map((i) => area(i.rect));
@@ -254,8 +254,65 @@ test('reconcile: a Remove that OBS answers with "no such source" (600) is done, 
   } finally { await obs.close(); }
 });
 
-test('the overlay page address carries the server revision, so OBS loads it again after a restart', () => {
-  const url = (rev?: string) => desiredState({ ...env(), ...(rev ? { rev } : {}) }).inputs.find((i) => i.name === 'swarm-overlay')!.settings.url;
-  assert.equal(url(), 'http://127.0.0.1:4470/overlay');
-  assert.equal(url('k3x'), 'http://127.0.0.1:4470/overlay?v=k3x');
+test('the overlay page address names its scene and carries the server revision, so OBS loads it again after a restart', () => {
+  const url = (rev?: string) => desiredState({ ...env(), ...(rev ? { rev } : {}) }).inputs.find((i) => i.name === 'swarm-overlay-Grid')!.settings.url;
+  assert.equal(url(), 'http://127.0.0.1:4470/overlay?scene=Grid');
+  assert.equal(url('k3x'), 'http://127.0.0.1:4470/overlay?scene=Grid&v=k3x');
+});
+
+const PAGED = ['Overview', 'Focus', 'Grid', 'Board', 'Code'];
+
+test('overlay pages: each scene shows its own on top; the others are kept running outside the canvas, in the plain cards too; none for a scene left out', () => {
+  const d = desiredState({ ...env(), audio: ['swarm-mic'] });
+  for (const s of d.scenes) {
+    const o = s.items.filter((i) => i.source.startsWith('swarm-overlay'));
+    assert.deepEqual(o.map((i) => i.source).sort(), PAGED.map((n) => 'swarm-overlay-' + n).sort(), s.name);
+    const seen = o.filter((i) => i.rect!.x < 1920);
+    assert.deepEqual(seen.map((i) => [i.source, i.rect]), PAGED.includes(s.name) ? [['swarm-overlay-' + s.name, { x: 0, y: 0, w: 1920, h: 1080 }]] : [], s.name);
+    if (seen.length) assert.deepEqual(s.items.slice(-2).map((i) => i.source), ['swarm-overlay-' + s.name, 'swarm-mic']);
+  }
+  assert.deepEqual(desiredState(env({ scenes: ['Grid', 'Be right back'] })).inputs.filter((i) => i.name.startsWith('swarm-overlay')).map((i) => i.name), ['swarm-overlay-Grid']);
+  assert.ok(!desiredState(env({ scenes: ['Be right back'] })).inputs.some((i) => i.name.startsWith('swarm-overlay')));
+});
+
+/** What earlier versions made: one overlay input, an item on top of every scene that shows games. */
+function sharedOverlay(d: Desired): Desired {
+  const full = { x: 0, y: 0, w: 1920, h: 1080 };
+  return {
+    scenes: d.scenes.map((s) => ({ name: s.name, items: s.items.flatMap((i) => (i.source === 'swarm-overlay-' + s.name ? [{ source: 'swarm-overlay', rect: full }] : i.source.startsWith('swarm-overlay-') ? [] : [i])) })),
+    inputs: [...d.inputs.filter((i) => !i.name.startsWith('swarm-overlay-')), { name: 'swarm-overlay', kind: 'browser_source', settings: { url: 'http://127.0.0.1:4470/overlay?v=old', width: 1920, height: 1080 } }],
+  };
+}
+
+test('from the shared overlay to one per scene: at no request is a scene without an overlay or shows a foreign one; both steps settle', async () => {
+  const m = sceneModel();
+  m.inputs.set('swarm-mic', { kind: 'coreaudio_input_capture', settings: {} });
+  let watch = false;
+  const obs = await fakeObs((t, d) => {
+    const r = m.handler(t, d);
+    if (watch && !/^Get/.test(t)) for (const n of PAGED) {
+      const on = m.scenes.get(n)!.filter((x) => x.enabled && x.source.startsWith('swarm-overlay') && x.x < 1920).map((x) => x.source);
+      assert.ok(on.every((s) => s === 'swarm-overlay' || s === 'swarm-overlay-' + n), `${n} after ${t}: ${on}`);
+      if (t !== 'RemoveSceneItem' && t !== 'RemoveInput') assert.ok(on.length > 0, `${n} has no overlay after ${t}`);
+    }
+    return r;
+  });
+  try {
+    const c = await ObsWs.connect({ url: obs.url }, 2000);
+    const e = { ...env(), audio: ['swarm-mic'] };
+    await reconcile(c, sharedOverlay(desiredState(e)));
+    assert.deepEqual(await reconcile(c, sharedOverlay(desiredState(e))), { passes: 0, requests: 0 });
+    watch = true;
+    obs.requests.length = 0;
+    await reconcile(c, desiredState({ ...e, holdOld: true }));
+    assert.ok(!obs.requests.some((r) => r.data?.inputName === 'swarm-overlay' && !/^Get/.test(r.type)), 'the old page is not touched, so not loaded again');
+    for (const n of PAGED) assert.deepEqual(m.scenes.get(n)!.filter((x) => x.enabled && x.source.startsWith('swarm-overlay') && x.x < 1920).map((x) => x.source), ['swarm-overlay', 'swarm-overlay-' + n]);
+    assert.deepEqual(await reconcile(c, desiredState({ ...e, holdOld: true })), { passes: 0, requests: 0 });
+    await reconcile(c, desiredState(e));
+    assert.ok(!m.inputs.has('swarm-overlay') && [...m.scenes.values()].every((l) => l.every((x) => x.source !== 'swarm-overlay')));
+    assert.deepEqual(await reconcile(c, desiredState(e)), { passes: 0, requests: 0 });
+    const { requestProblem } = await import('../../src/stream/guard.ts');
+    for (const r of obs.requests) assert.equal(requestProblem(r.type, r.data), undefined);
+    c.close();
+  } finally { await obs.close(); }
 });

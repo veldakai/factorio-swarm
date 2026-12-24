@@ -2,8 +2,8 @@
 // It accepts only the fixed commands below (never free text, never a shell), checks the Host header and a custom request
 // header (so a web page cannot post to it), and serves the pages OBS shows (labels and cards) plus a live state stream.
 import http from 'node:http';
-import { NAME_RE } from './layout.ts';
-import { cardPage, codeCardPage, overlayPage } from './overlay.ts';
+import { hasOverlay, NAME_RE, SCENE_OVERLAYS } from './layout.ts';
+import { BEAT_MS, cardPage, codeCardPage, overlayPage } from './overlay.ts';
 
 export const DEFAULT_PORT = 4470;
 export type ArgKind = 'none' | 'onoff' | 'focus' | 'name';
@@ -30,14 +30,19 @@ export type CommandResult = { ok: boolean; message: string; data?: unknown };
 export interface Engine {
   run(c: Command): Promise<CommandResult>;
   state(): unknown;
-  /** The overlay's view: what is on air and the tiles to label. */
+  /** The overlay page of a scene runs and is connected. */
+  pageSeen?(scene: string): void;
+  /** Called with the whole state at every change. */
   onState(fn: (s: unknown) => void): () => void;
 }
 
 export type Control = { port: number; close: () => Promise<void> };
 
 export function startControl(engine: Engine, port = DEFAULT_PORT): Promise<Control> {
-  const sse = new Set<http.ServerResponse>();
+  /** Open event streams. scene: an overlay page, which gets only its own scene's part, and only when that changed; empty: the whole state (Stream Deck). */
+  const sse = new Map<http.ServerResponse, { scene: string; last: string }>();
+  const textFor = (scene: string, s: unknown): string => JSON.stringify(scene ? { overlay: (s as { overlays?: Record<string, unknown> }).overlays?.[scene] ?? null } : s);
+  const event = (text: string): string => `data: ${text}\n\n`;
   const server = http.createServer((req, res) => void handle(req, res));
   server.requestTimeout = 15_000;
   server.headersTimeout = 5000;
@@ -53,16 +58,20 @@ export function startControl(engine: Engine, port = DEFAULT_PORT): Promise<Contr
       if (!local || !(host === `127.0.0.1:${actual}` || host === `localhost:${actual}`)) return send(res, 403, { ok: false, message: 'only 127.0.0.1 may talk to this server' });
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (req.method === 'GET') {
-        if (url.pathname === '/state') return send(res, 200, engine.state());
-        if (url.pathname === '/overlay') return send(res, 200, overlayPage(), 'text/html');
+        const scene = url.searchParams.get('scene') ?? '';
+        if (scene && !hasOverlay(scene)) return send(res, 404, { ok: false, message: 'no such scene' });
+        if (url.pathname === '/state') return send(res, 200, textFor(scene, engine.state()));
+        if (url.pathname === '/overlay') return send(res, 200, overlayPage(scene), 'text/html');
         if (url.pathname === '/card/starting') return send(res, 200, cardPage('Starting soon'), 'text/html');
         if (url.pathname === '/card/brb') return send(res, 200, cardPage('Be right back'), 'text/html');
         if (url.pathname === '/card/code') return send(res, 200, codeCardPage(), 'text/html');
         if (url.pathname === '/events') {
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-          res.write(`data: ${JSON.stringify(engine.state())}\n\n`);
-          sse.add(res);
+          const last = textFor(scene, engine.state());
+          res.write((scene ? 'retry: 1000\n' : '') + event(last));
+          sse.set(res, { scene, last });
           req.on('close', () => sse.delete(res));
+          if (scene) engine.pageSeen?.(scene);
           return;
         }
         return send(res, 404, { ok: false, message: 'not found' });
@@ -87,15 +96,18 @@ export function startControl(engine: Engine, port = DEFAULT_PORT): Promise<Contr
       send(res, 500, { ok: false, message: (e as Error).message.slice(0, 200) });
     }
   }
-  const off = engine.onState((s) => { const line = `data: ${JSON.stringify(s)}\n\n`; for (const r of sse) r.write(line); });
-  const beat = setInterval(() => { for (const r of sse) r.write(': keepalive\n\n'); }, 15_000);
+  const off = engine.onState((s) => { for (const [r, to] of sse) { const text = textFor(to.scene, s); if (to.scene && text === to.last) continue; to.last = text; r.write(event(text)); } });
+  const alive = setInterval(() => { for (const r of sse.keys()) r.write(': keepalive\n\n'); }, 15_000);
+  // A page that guards a desktop window must see that the server lives: its state is worked out and sent again all the time. No state, no beat: the page covers.
+  const pulse = setInterval(() => { for (const [r, to] of sse) if (SCENE_OVERLAYS[to.scene]?.guarded) try { r.write(event(to.last = textFor(to.scene, engine.state()))); } catch { /* silence is the signal */ } }, BEAT_MS);
+  const quiet = () => { off(); clearInterval(alive); clearInterval(pulse); };
   return new Promise((resolve, reject) => {
-    server.once('error', (e) => { off(); clearInterval(beat); reject(e); });
+    server.once('error', (e) => { quiet(); reject(e); });
     server.listen(port, '127.0.0.1', () => {
       actual = (server.address() as { port: number }).port;
       resolve({
         get port() { return actual; },
-        close: () => new Promise<void>((r) => { off(); clearInterval(beat); for (const x of sse) x.end(); server.closeAllConnections(); server.close(() => r()); }),
+        close: () => new Promise<void>((r) => { quiet(); for (const x of sse.keys()) x.end(); server.closeAllConnections(); server.close(() => r()); }),
       } as Control);
     });
   });

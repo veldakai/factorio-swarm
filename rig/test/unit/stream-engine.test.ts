@@ -67,7 +67,7 @@ test('engine: builds the scenes for two agents and a missing owner game, then st
 test('engine: every command works and returns fast', async () => {
   const r = await rig({ windows: () => ({ mira: 12, kit: 13, juno: 14 }) });
   try {
-    await until('built', () => r.m.scenes.get('Grid')?.length === 4);
+    await until('built', () => r.m.scenes.get('Grid')?.length === 8);
     const timed = async (cmd: string, arg?: string) => { const t = Date.now(); const res = await r.engine.run({ cmd, ...(arg ? { arg } : {}) }); assert.ok(res.ok, `${cmd}: ${res.message}`); assert.ok(Date.now() - t < 1000, `${cmd} took ${Date.now() - t} ms`); return res; };
     for (const [c, scene] of [['overview', 'Overview'], ['grid', 'Grid'], ['board', 'Board'], ['starting', 'Starting soon'], ['brb', 'Be right back']]) { await timed(c); assert.equal(r.program(), scene); }
     await timed('focus', 'kit');
@@ -124,7 +124,7 @@ test('engine: add and remove follow the play session with no command; a restarte
 test('engine: an edit of the layout file is followed; a bad edit is reported and ignored', async () => {
   const r = await rig({ layout: {} });
   try {
-    await until('built', () => r.m.scenes.get('Grid')?.length === 4);
+    await until('built', () => r.m.scenes.get('Grid')?.length === 8);
     fs.writeFileSync(r.layoutPath, layoutText({ ...DEFAULT_LAYOUT, owner: { enabled: false, label: 'x' } }));
     await until('owner gone', () => !r.engine.state().feeds.some((f) => f.name === 'owner'));
     fs.writeFileSync(r.layoutPath, '{"strip": "maybe"}');
@@ -282,5 +282,83 @@ test('engine: the state carries labelScale and labelOpacity from the layout file
     await until('reloaded', () => r.engine.state().overlay.labelScale === 0.75);
     assert.equal(r.engine.state().overlay.labelOpacity, 1, 'clamped');
     assert.match((await r.engine.run({ cmd: 'status' })).message, /labelScale must be a number/);
+  } finally { await r.stop(); }
+});
+
+// ----- one overlay per scene -----
+const GAMES = ['Overview', 'Focus', 'Grid', 'Board', 'Code'];
+
+test('engine: the overlay of every scene is the same whatever is on air', async () => {
+  const r = await rig();
+  try {
+    await until('built', () => r.m.inputs.has('feed:kit@13'));
+    await until('goals', () => r.engine.state().feeds.some((f) => /Mine iron/.test(f.line)));
+    const e = r.engine as any;
+    const was = e.onAir, before = JSON.stringify(r.engine.state().overlays);
+    assert.deepEqual(Object.keys(JSON.parse(before)), GAMES);
+    for (const codeUp of [false, true]) for (const fine of [false, true]) {
+      Object.assign(e, { codeUp, code: { window: 70, ok: fine, why: '', matches: 1 }, codeGood: fine ? 2 : 0 });
+      const all = ['', 'Starting soon', 'Be right back', 'A scene of the owner', ...GAMES].map((s) => { e.onAir = s; return JSON.stringify(r.engine.state().overlays); });
+      assert.equal(new Set(all).size, 1, `codeUp ${codeUp}, title fine ${fine}`);
+      assert.equal(JSON.parse(all[0]).Code.cover, codeUp && !fine, 'the cover is decided off air as well');
+      assert.ok(GAMES.slice(0, 4).every((s) => JSON.parse(all[0])[s].cover === false));
+    }
+    Object.assign(e, { onAir: was, codeUp: false });
+  } finally { await r.stop(); }
+});
+
+test('engine: a scene switch alone is one request to OBS and changes no scene item; a switch by hand in OBS is none', async () => {
+  const r = await rig();
+  try {
+    await until('built', () => r.m.scenes.get('Grid')?.length === 8);
+    await new Promise((x) => setTimeout(x, 500));
+    const items = () => JSON.stringify([[...r.m.scenes], [...r.m.inputs]]);
+    const held = items();
+    for (const [cmd, scene] of [['overview', 'Overview'], ['grid', 'Grid'], ['board', 'Board'], ['starting', 'Starting soon'], ['grid', 'Grid']]) {
+      const from = r.obs.requests.length;
+      assert.ok((await r.engine.run({ cmd })).ok);
+      await new Promise((x) => setTimeout(x, 150));
+      assert.deepEqual(r.obs.requests.slice(from).filter((x) => !/^Get/.test(x.type)), [{ type: 'SetCurrentProgramScene', data: { sceneName: scene } }]);
+      assert.equal(items(), held);
+    }
+    const from = writes(r.obs);
+    r.obs.send({ eventType: 'CurrentProgramSceneChanged', eventIntent: 4, eventData: { sceneName: 'Overview' } });
+    await until('seen', () => r.engine.state().obs.onAir === 'Overview');
+    await new Promise((x) => setTimeout(x, 150));
+    assert.deepEqual([writes(r.obs), items()], [from, held]);
+  } finally { await r.stop(); }
+});
+
+test('engine: labels, cards and placeholders of each scene', async () => {
+  const r = await rig({ windows: () => ({ mira: 12 }), engine: { where: (a: string) => (a === 'kit' ? 'Nauvis · fighter' : '') } });
+  try {
+    await until('built', () => r.m.inputs.has('feed:mira@12'));
+    await until('goals', () => r.engine.state().overlays.Grid.tiles.some((t) => t.where === 'Nauvis · fighter'));
+    const seen = Object.fromEntries(Object.entries(r.engine.state().overlays).map(([s, o]) => [s, o.tiles.map((t) => [t.feed, t.label, t.state, t.info ?? 'label', t.line, ...(t.where !== undefined ? [t.where] : [])])]));
+    const owner = ['owner', 'human-wellczech', 'down', 'label', ''];
+    const mira = ['mira', 'computer-mira', 'live', 'none', 'playing: Mine iron'], kit = ['kit', 'computer-kit', 'down', 'none', 'playing: Mine iron']; // down: the placeholder card
+    assert.deepEqual(seen, {
+      Overview: [owner, mira, kit], Focus: [owner, mira, kit],
+      Grid: [['mira', 'computer-mira', 'live', 'card', 'Mine iron', ''], ['kit', 'computer-kit', 'down', 'card', 'Mine iron', 'Nauvis · fighter']],
+      Board: [owner], Code: [['Code', 'VS Code', 'down', 'label', ''], mira, kit],
+    });
+  } finally { await r.stop(); }
+});
+
+test('engine: the shared overlay of an earlier version stays until every new page has run for a second, then it goes', async () => {
+  const r = await rig();
+  try {
+    await until('built', () => r.m.scenes.get('Grid')?.length === 8);
+    r.m.handler('CreateInput', { sceneName: 'Grid', inputName: 'swarm-overlay', inputKind: 'browser_source', inputSettings: { url: 'http://127.0.0.1:4470/overlay?v=old' }, sceneItemEnabled: true });
+    assert.ok((await r.engine.run({ cmd: 'apply' })).ok);
+    assert.ok(r.m.inputs.has('swarm-overlay'), 'no page has asked for its state');
+    for (const s of GAMES.slice(0, 4)) r.engine.pageSeen(s);
+    await new Promise((x) => setTimeout(x, 1200));
+    assert.ok(r.m.inputs.has('swarm-overlay'), 'one page is still missing');
+    const t = Date.now();
+    r.engine.pageSeen('Code');
+    await until('removed', () => !r.m.inputs.has('swarm-overlay'));
+    assert.ok(Date.now() - t >= 950, `after ${Date.now() - t} ms`);
+    assert.equal(r.m.scenes.get('Grid')!.length, 8);
   } finally { await r.stop(); }
 });
