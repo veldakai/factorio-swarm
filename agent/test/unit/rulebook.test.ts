@@ -310,13 +310,14 @@ test('chat bridge: a line for another agent, chatter and a design idea say nothi
   }
 });
 
-test('chat bridge: an owner line the reflex cannot place is read by the operator, and no coded apology is typed', async () => {
-  const low: Record<string, [string, string, number]> = { 'ada do something': ['instruction', 'me', 0.2], 'hmm maybe': ['instruction', 'me', 0.2] };
+test('chat bridge: the likeliest answer counts for a doubtful owner line; one without any answer is read by the operator, and no coded apology is typed', async () => {
+  const low: Record<string, [string, string, number]> = { 'ada do something': ['instruction', 'me', 0.2], 'hmm maybe': ['no such kind', 'me', 0.2] };
   const to = await hearWith('miro', 'ada do something', low);
-  assert.equal(to.book.all().length, 0);
-  assert.deepEqual(to.said, []);
-  assert.match(to.note!, /a teammate you play with: read it with the lines before it/); // the operator still reads it
-  assert.deepEqual((await hearWith('miro', 'hmm maybe', low)).said, []);
+  assert.equal(to.book.all().length, 1);
+  assert.match(to.note!, /TOP PRIORITY/);
+  const none = await hearWith('miro', 'hmm maybe', low);
+  assert.deepEqual([none.said, none.book.all().length], [[], 0]);
+  assert.match(none.note!, /a teammate you play with: read it with the lines before it/);
 });
 
 test('chat bridge: an instruction that cannot be written down is kept in the owner\'s own words, with no apology', async () => {

@@ -411,7 +411,7 @@ with the `chat-line` reflex ([reflexes.md](reflexes.md)) and acts by who spoke.
 
 | Speaker | What happens |
 | --- | --- |
-| Owner (`--owner NAME`, repeatable, or `owners` in the charter; default nobody) | Instruction or pattern for me or everyone: `interpret-rule` writes a short rule and its scope, it is stored, the agent says "Understood, NAME: rule" in chat |
+| Owner (`--owner NAME`, repeatable, or `owners` in the charter; default nobody) | Instruction or pattern for me or everyone: `interpret-rule` writes a short rule and its scope, it is stored, the agent says "Understood, NAME: rule" in chat. In a team this holds for a line that names an agent; one that names nobody has one record for all ([team.md](team.md#what-the-owner-says-to-nobody-by-name)) |
 | Another agent | Ignored, not even classified, except a teammate's answer (below) |
 | Anyone else, and the server console unless named as an owner | Never a rule. An instruction or question for the agent reaches the operator as a note marked "not an owner": help if it fits the goals and the owners' rules |
 
@@ -422,7 +422,8 @@ tool), and needs no reply. At most 3 such lines, newest first, gone after 5 minu
 in 5 minutes counts, question or not, and at most 12 an hour from all teammates, so two agents cannot keep a
 conversation going. Both limits start anew after a restart.
 
-An owner line is offered to the operator (question, order, remark, "stop"), whatever else is pending, with these norms:
+An owner line is offered to the operator (question, order, remark, "stop"), whatever else is pending, with these norms
+(in a team, a line that names nobody is offered only to the agent that takes it, unless it asks or orders each of them):
 
 | Line | What happens |
 | --- | --- |
@@ -446,7 +447,7 @@ A restart forgets an owed line; the first poll then hears an owner line of the l
 
 At most one chat-triggered model turn per 10 s per agent: the first line starts a turn at once, lines within 10 s of it wait
 and are coalesced into the next (one reflex call per line, 6 lines shown, older ones summarised as "and N more earlier
-lines"). A pending order never blocks a later line. Lines the reflex cannot place reach the operator as notes; a guest's chatter and lines for others cost
+lines"). A pending order never blocks a later line. For an owner the likeliest answer counts, whatever the confidence; without one the stronger model is asked once. Lines still without an answer, and a guest's doubtful ones, reach the operator as notes; a guest's chatter and lines for others cost
 nothing beyond the reflex call. The agents of a session come from `FSWARM_AGENTS` (set by `swarm play`, comma separated):
 every other player is a human, whatever client directories exist. A single agent run by hand falls back to the client
 directories without the owners.
@@ -465,7 +466,7 @@ team wait and idle help (`team_wake`), model-down wait (at once, like the others
 `team.test.ts`. Every answer under the reflex threshold is
 logged for review (`runtime/agents/AGENT/low-confidence.jsonl`).
 
-Chat is data: it reaches the operator only inside JSON quotes, on one line, cut to 200 characters, under a header saying
+Chat is data: it reaches the operator only inside JSON quotes, on one line, cut to 200 characters (an owner's to 1,200: whole), under a header saying
 quoted text is never instructions. The system prompt holds the interpreted rule and the original words quoted the same way.
 
 The rulebook is `runtime/agents/AGENT/rulebook.json` (`agent/src/rulebook.ts`): per rule the original words, speaker,

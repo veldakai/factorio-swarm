@@ -48,6 +48,34 @@ Limits: goals have no surface of their own. An agent on another planet works no 
 `swarm board` shows the page of Nauvis. A death that is only noticed after a respawn on another surface
 is told as one on the new surface. A character that died on Vulcanus came back on Vulcanus (lab server, once).
 
+## What the owner says to nobody by name
+
+Working: unit tests with a team, a real board on disk, the real run and a fake model. Not yet seen in
+the game. Code: `agent/src/owner-words.ts` (the record), `agent/src/ears.ts` (hearing and answering).
+
+Every agent hears the same chat line. In a team (`--team`) such a line of an owner has one record on the board
+(`words` in `board.json`), so it is sorted, taken and answered once.
+
+| Step | Rule |
+| --- | --- |
+| Sort | The first agent to hear it asks the model; the others wait for its answer. If that agent has gone silent, another asks after 45 s |
+| Model calls | One for the whole team. A second, of the stronger model, when the first gave no answer, or a doubtful one that would leave the line undone. One more for a line over 160 characters: does it hold work, a rule, or both |
+| Work | A `NOW` order in the owner's name for one agent: on the surface of the place, not fighting, not the attacker, without an open order, then the nearest. If all have one, it is `URGENT`. "Everyone, come here" is no order for one: each does it, one answers |
+| Stop | A line that starts with stop, wait, halt, freeze, pause or hold on, also after a call ("everyone, please stop ..."), is for each agent, in the owner's words, with no order and one answer; also without a model, and every time it is said. A bare "stop" (also "everyone, stop") means all work; "stop building at the lake" only what it names. "Wait, the pump is broken, fix it" is work for one agent. While a full stop holds, an agent gets no turn on its build job (Carried again and again), keeps it, and the turn the stop ended is no try |
+| Release | "Go on", "continue", "ok, you can go on now" and the like, with nothing else in the line, end that owner's full stops for every agent, without a model: one answer, no order, no rule. "Stop building at the lake" stays. "Kit, go on" releases kit alone |
+| Rule | In every agent's rulebook in the owner's own words, also for an agent that starts later. A wish ("let's start using ...") is a rule even when the model calls it an order |
+| Answer | The taker says "On it, NAME: ..."; for a rule alone, the agent that sorted it says "Noted, NAME, ...". Silent for 40 s: a teammate answers for it, also from the middle of a long routine |
+| Taker gone | No act on the board and no position note of the taker for 3 minutes: its open order goes to the best placed agent present, once, and the old one is closed with a note |
+| End | The taker's report on the order is said once: "Done, NAME: ..." or "I could not do it, NAME: ...", unless the model said it itself |
+| Question | One agent answers; silent for 40 s, another takes it over. A question to all of them directly ("everyone there?") is answered by each |
+| Ping without words | One agent looks after 20 s, unless the owner says what it is about; thanks and other chatter do not count as that |
+| Said again | The same words, or the same in quotes, within 10 minutes of game time are the same wish: one short answer, no second order. Not for a stop |
+| Kept | The last 60 lines, and at most 30 rules with 12,000 characters in all. Past either the oldest rule leaves the board and every rulebook, and one agent says so in chat |
+
+A line put to an agent ("kit, ...", "hey kit", "... kit") is that agent's alone, as before; a name in passing
+("the wall kit built is broken") changes nothing. Without a model (the plan's share is used up) a line that
+says itself that it is a rule is still kept as one, and a stop still reaches everyone; any other waits for the agent that has it to read it.
+
 ## What an agent may touch
 
 Agents play as teammates of humans and of each other. Who built a thing never refuses an act: an

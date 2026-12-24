@@ -21,5 +21,5 @@ export const TEAMMATE_NORM = 'Play like a good human teammate; it does not matte
 /** The same in short, for the work-ahead prompts. */
 export const HELP_ANYONE = 'It does not matter who built a thing, human or agent: help where someone is building or taking down, fix an obvious mistake and say so in one line, empty a full output. Ask in one line of chat before you remove or rebuild something large that another player is working on right now.';
 
-/** The standing rule of a play session, kept in every agent's rulebook (a rule is cut at 300 characters in the prompt). */
+/** The standing rule of a play session, kept in every agent's rulebook (short: it stands in every prompt). */
 export const STANDING_RULE = 'Play as a good human teammate: help build and take down, fix obvious mistakes and say so in one line, share what is in the chests but leave enough for running machines. Ask in one line before you remove something large that another player is working on right now.';

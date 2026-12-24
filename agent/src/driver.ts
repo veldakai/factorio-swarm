@@ -149,7 +149,7 @@ export type DriverOptions = {
    * Play-session mode (--stay): the run does not end while goals are open and it can act (units marked done by an earlier run are reopened when the
    * senses say they do not hold), and when everything holds it stands by: upkeep, and one model call every helpEveryMs or when chatWaiting says a chat line arrived.
    */
-  stay?: { chatWaiting?: () => Promise<boolean>; helpEveryMs?: number; waitMs?: number; /** Says one line in game chat (hands.chat, no model turn). Without it the stuck line goes to the board only. */ say?: (line: string) => Promise<void>; /** An order or a line naming this agent is waiting: after one chat abort of a final sequence only this stops the next one. */ chatUrgent?: () => Promise<boolean>; /** Owner lines served so far: a turn in which it grew says nothing about its goal by claiming blocked. */ served?: () => number; /** Empties the hand and closes any window: run after a final sequence was stopped by chat. */ settle?: () => Promise<void> };
+  stay?: { chatWaiting?: () => Promise<boolean>; helpEveryMs?: number; waitMs?: number; /** Says one line in game chat (hands.chat, no model turn). Without it the stuck line goes to the board only. */ say?: (line: string) => Promise<void>; /** An order or a line naming this agent is waiting: after one chat abort of a final sequence only this stops the next one. */ chatUrgent?: () => Promise<boolean>; /** Owner lines served so far: a turn in which it grew says nothing about its goal by claiming blocked. */ served?: () => number; /** A full stop of an owner holds: the team's build job rests. */ stopped?: () => boolean; /** Empties the hand and closes any window: run after a final sequence was stopped by chat. */ settle?: () => Promise<void> };
 };
 
 export type GoalLine = { id: string; title: string; depth: number; status: Verdict['status']; reason: string };
@@ -622,10 +622,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   /**
    * The team's build job for what is carried by hand again and again (carry.ts), for an agent without an order it could work now: it takes the
-   * job by being told. With one it lets go of the job it had. unit: it has a part of its own (Board.carryJob). Not aboard a platform.
+   * job by being told. With one it lets go of the job it had; while the owner's stop holds it keeps the job and is not told. unit: it has a part of its own (Board.carryJob). Not aboard a platform.
    */
   const carryJob = async (unit = false): Promise<{ id: string; line: string } | undefined> => {
-    if (!o.stay || !o.team || killed) return undefined;
+    if (!o.stay || !o.team || killed || o.stay.stopped?.()) return undefined;
     try { return await o.team.carryJob(!(await awake(await orderTexts())).length && !off()?.aboard && (unit ? 'unit' : true)); } catch { return undefined; } // the board is busy: the next turn has it
   };
   /** withFirst: the orders too. carry: the build job as well, for an agent with nothing of its own to do. */
@@ -902,7 +902,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
       attributes: { ...attributes, 'swarm.team_help_job': job.job, 'swarm.team_help_turn': ++helpTurns },
       ...(job.free ? { free: { state: kind === 'help' ? 'idle' : 'waiting', ...job.free } } : {}) });
     const died = r.kind === 'died' && job.job === 'carry'; // a try of that job, which would else come back for ever
-    if (ranItsCourse(r) || died) try { await job.done?.({ messages: r.messages, ...(died ? { died: r.why } : {}) }); } catch { /* the mark lapses by itself */ }
+    const cut = job.job === 'carry' && !!o.stay?.stopped?.(); // the owner's stop ended it: no try
+    if (!cut && (ranItsCourse(r) || died)) try { await job.done?.({ messages: r.messages, ...(died ? { died: r.why } : {}) }); } catch { /* the mark lapses by itself */ }
     if (!killed) await check();
     return r;
   };

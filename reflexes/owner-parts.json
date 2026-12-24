@@ -1,0 +1,78 @@
+{
+  "name": "owner-parts",
+  "version": 1,
+  "threshold": 0,
+  "question": "You are the ears of a team of AI players in a multiplayer Factorio game. The human who leads the team wrote a long message in the chat, to no player by name. A message can hold work to do now, a rule for how things are done from now on, or both. Say which it holds.",
+  "inputs": [
+    {
+      "name": "line",
+      "description": "The chat message, as written."
+    }
+  ],
+  "outputs": [
+    {
+      "name": "task",
+      "description": "Whether the message asks for something to be done now or for a while.",
+      "answers": [
+        {
+          "value": "yes",
+          "meaning": "some part asks for work: build, fill in, clean, look at, analyse, fix, move, make"
+        },
+        {
+          "value": "no",
+          "meaning": "nothing is to be done now; it only says how things are to be"
+        }
+      ]
+    },
+    {
+      "name": "rule",
+      "description": "Whether the message says how something is to be done from now on.",
+      "answers": [
+        {
+          "value": "yes",
+          "meaning": "some part is a standing rule, a wish or a way of building that holds later too (\"this is how X should be built\", \"note this rule\", \"from now on\")"
+        },
+        {
+          "value": "no",
+          "meaning": "it is over when the work is done"
+        }
+      ]
+    },
+    {
+      "name": "short",
+      "description": "What the leader wants, in at most 15 plain words, starting with a verb. Keep place tags such as [gps=1,2] as written. No names of players."
+    }
+  ],
+  "examples": [
+    {
+      "input": {
+        "line": "please put down the marked rail station [gps=40,12], it shows how our stations should look: two tracks, chests on both sides, a lamp at the end. Keep to this for every station we build later, only the length may differ."
+      },
+      "output": {
+        "task": "yes",
+        "rule": "yes",
+        "short": "Build the marked rail station [gps=40,12] and keep to its layout for later ones"
+      }
+    },
+    {
+      "input": {
+        "line": "the smelter by the river keeps running dry, find out whether it is the belt or the drills, fix it and then add a second row of furnaces next to it with the same belt layout as the first one has"
+      },
+      "output": {
+        "task": "yes",
+        "rule": "no",
+        "short": "Find out why the river smelter runs dry, fix it, add a second furnace row"
+      }
+    },
+    {
+      "input": {
+        "line": "I would like all our walls to be two tiles thick with a gate every thirty tiles, and the turrets always stand behind them and never in front, so that repair is easy for whoever comes by"
+      },
+      "output": {
+        "task": "no",
+        "rule": "yes",
+        "short": "Build walls two thick with gates every thirty tiles, turrets behind"
+      }
+    }
+  ]
+}

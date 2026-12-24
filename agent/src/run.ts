@@ -52,6 +52,7 @@ import { DEFAULT_BILLING } from '../../rig/src/claude-login.ts';
 import { DEFAULT_MAX_SHARE } from '../../rig/src/plan-limit.ts';
 import { withoutSelfPrefix } from './self-prefix.ts';
 import { Ears, teamOf, agentList } from './ears.ts';
+import { OwnerWords } from './owner-words.ts';
 import { Board } from './board.ts';
 import { boardPrompt, traceBoard, withBoard } from './board-tools.ts';
 import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
@@ -157,7 +158,7 @@ export type Connection = { hands: FullHands; close(): void;
   identity?: () => Promise<string> };
 export type RunDeps = { model: Model; connect: () => Promise<Connection>; tracesDir: string; run: string; spendFile: string; lockFile: string; playbooksDir?: string; chartersDir?: string; telemetry?: Telemetry;
   /** Where the owner rulebook and the low-confidence log are kept; with the reflex provider and a connection that can hear, the agent listens to chat. */
-  agentDir?: string; reflexProvider?: ReflexProvider;
+  agentDir?: string; reflexProvider?: ReflexProvider; /** Asked once about an owner's line the reflex provider gave no answer for. */ strongReflexes?: ReflexProvider;
   /** The environment to look for a Jev key in, used only with --shadow-jev (Jev is then asked beside the reflex provider and only logged to shadow.jsonl). */
   shadowEnv?: Record<string, string | undefined>;
   /** Names of the other agents (their chat is never a rule or a request). */
@@ -411,7 +412,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     if (r.fresh && conn.tick) await book.rewindFresh(conn.chatTick ?? conn.tick); // the game may have run: old lines are not new
   }
   const ears = book && conn.heard
-    ? new Ears({ ...(d.agentDir ? { handledTicks: readEarsState(path.join(d.agentDir, EARS_FILE), gameId), onHandled: (t: number[]) => { try { writeEarsState(path.join(d.agentDir!, EARS_FILE), t, gameId); } catch { /* best effort */ } } } : {}), heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: teamNames, ...(conn.tick ? { now: conn.chatTick ?? conn.tick } : {}), owners: ownerNames, isAgent: (n) => teamNames.includes(n), ...(d.board ? { asked: async () => d.board!.lastRequest(a.agent) } : {}), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
+    ? new Ears({ ...(d.agentDir ? { handledTicks: readEarsState(path.join(d.agentDir, EARS_FILE), gameId), onHandled: (t: number[]) => { try { writeEarsState(path.join(d.agentDir!, EARS_FILE), t, gameId); } catch { /* best effort */ } } } : {}), heard: conn.heard, say: (t) => hands.chat(t), book, me: a.agent, agentNames: teamNames, ...(d.board && a.team ? { words: new OwnerWords({ board: d.board, me: a.agent, team: teamNames }) } : {}), ...(d.strongReflexes ? { strong: d.strongReflexes } : {}), ...(conn.tick ? { now: conn.chatTick ?? conn.tick } : {}), owners: ownerNames, isAgent: (n) => teamNames.includes(n), ...(d.board ? { asked: async () => d.board!.lastRequest(a.agent) } : {}), ask: { provider: a.shadowJev ? withJevShadow(d.reflexProvider!, { enabled: true, env: d.shadowEnv ?? process.env, log: shadowLog(path.join(d.agentDir!, 'shadow.jsonl')), tracer, price: (m, n) => costUsd(m, { input: n, output: 0, cacheRead: 0, cacheWrite: 0 }) }) : d.reflexProvider!, budget, tracer, onLowConfidence: lowConfidenceLog(path.join(d.agentDir!, 'low-confidence.jsonl')) } })
     : undefined;
   // What biters broke of a line that others depend on: the agent called for it goes at once, also in the middle of an order (losses-line.ts).
   if (conn.losses && conn.memory && board && a.stay) mender = lineMender({ board, agent: a.agent, hands, fresh: async () => { await losses?.fresh(); }, say: (t) => hands.chat(t),
@@ -652,7 +653,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         away: () => where.away(),
         ...(fighter ? { combat: fighter } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),
-        ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent(), served: () => ears.ownerServed } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
+        ...(a.stay ? { stay: { say: async (t: string) => { await hands.chat(t); }, ...(ears ? { chatWaiting: () => ears.waiting() } : book && conn.heard ? { chatWaiting: async () => (await conn.heard!(book.heardUntil)).some((l) => l.kind === 'chat' && l.from !== a.agent && !teamNames.includes(l.from)) } : {}), ...(ears ? { chatUrgent: () => ears.urgent(), served: () => ears.ownerServed, stopped: () => ears.stopped() } : {}), settle: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); } } } : {}),
         ...(planner ? { planner } : {}) });
       // Stay mode, the stage is over (complete, or partial with blocked goals left as duties) and names a next one: the same process plays the next stage with its own playbooks (a stay run never ends otherwise).
       const to = r.advance ? chain[stage + 1] : undefined;
@@ -835,7 +836,7 @@ export async function runAgentCommand(argv: string[]): Promise<void> {
   const onTerm = onSignal('SIGTERM', 143), onInt = onSignal('SIGINT', 130);
   if (a.charter) { process.on('SIGTERM', onTerm); process.on('SIGINT', onInt); }
   const lines = await executeRun(a, {
-    signal: stop.signal, model: claude.model, run, telemetry, signInHint, ...(claude.hold ? { hold: claude.hold } : {}), ...(claude.planModel ? { planModel: claude.planModel } : {}), ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: claude.reflexes, shadowEnv: process.env, agentNames: agentList(process.env, () => (fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [])), tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
+    signal: stop.signal, model: claude.model, run, telemetry, signInHint, ...(claude.hold ? { hold: claude.hold } : {}), ...(claude.planModel ? { planModel: claude.planModel } : {}), ...(process.env.FSWARM_BOARD ? { board: new Board(path.join(RUNTIME, 'games', process.env.FSWARM_BOARD)) } : {}), agentDir: path.join(RUNTIME, 'agents', a.agent), reflexProvider: claude.reflexes, ...(claude.strongReflexes ? { strongReflexes: claude.strongReflexes } : {}), shadowEnv: process.env, agentNames: agentList(process.env, () => (fs.existsSync(path.join(RUNTIME, 'clients')) ? fs.readdirSync(path.join(RUNTIME, 'clients')) : [])), tracesDir: path.join(RUNTIME, 'traces'), spendFile: path.join(RUNTIME, 'agents', a.agent, 'spend.json'), lockFile: path.join(RUNTIME, 'agents', a.agent, 'run.lock'),
     connect: () => connectPlayer(a.agent),
   }).finally(() => claude.close());
   process.off('SIGTERM', onTerm); process.off('SIGINT', onInt); offRejections();

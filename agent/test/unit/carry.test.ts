@@ -14,7 +14,12 @@ import { HOME } from '../../../rig/src/place.ts';
 import { ORDER_REST_TICKS } from '../../src/order-pace.ts';
 import type { Charter } from '../../src/goals.ts';
 import { runTask } from '../../src/loop.ts';
-import { calls, ScriptedModel } from '../../src/model.ts';
+import { calls, say, ScriptedModel } from '../../src/model.ts';
+import { Ears } from '../../src/ears.ts';
+import { OwnerWords } from '../../src/owner-words.ts';
+import { Rulebook } from '../../src/rulebook.ts';
+import { executeRun } from '../../src/run.ts';
+import type { ConsoleLine } from '../../../rig/src/senses.ts';
 import { Team } from '../../src/team.ts';
 import { defaultTools, ToolRegistry, type Hands, type Tool, type ToolResult } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
@@ -479,4 +484,76 @@ test('the holder of the combat role lets go of its job', async () => {
   assert.equal((await s.jobs())[0]!.state, 'open');
   assert.equal(await team.carryJob(true), undefined);
   s.end();
+});
+
+const chatLine = (tick: number, text: string): ConsoleLine => ({ tick, kind: 'chat', from: 'hana', text, pings: [] });
+const noModel = { id: 'none', complete: async () => { throw new Error('no model'); } };
+
+test('driver with real ears: a stop during a long tool of the job is no try; the job stays claimed, has no turn while the stop holds, and goes on after "go on"', async () => {
+  for (const unit of [true, false]) {
+    const s = setup();
+    for (let i = 0; i < 3; i++) await s.carry();
+    s.clock.t += CARRY_OPEN_MS;
+    const memory = new Memory(), lines: ConsoleLine[] = [], book = new Rulebook(), ctl = new AbortController(), from = s.clock.t, tick = () => 5000 + Math.round((s.clock.t - from) * 0.06);
+    const team = new Team({ board: s.board, agent: 'pax', charter, memory, now: () => s.clock.t });
+    const ears = new Ears({ heard: async (since) => lines.filter((l) => l.tick > since), say: async () => ({ ok: true }), book, me: 'pax', owners: ['hana'], agentNames: ['pax'], ask: { provider: noModel }, words: new OwnerWords({ board: s.board, me: 'pax', team: [] }), nowMs: () => s.clock.t, minGapMs: 0 });
+    const triesOf = () => (JSON.parse(fs.readFileSync(path.join(s.dir, 'board.json'), 'utf8')).carry.jobs as { tries?: number }[])[0]!.tries ?? 0;
+    const turns: { job: boolean; stopped: boolean }[] = [];
+    let held = 0;
+    if (!unit) { // nothing of its own: a teammate has the only part
+      const mate = new Team({ board: s.open(), agent: 'ada', charter, memory: new Memory(), now: () => s.clock.t });
+      await mate.assign(new Map(), new Map());
+    }
+    await runCharter({
+      agent: 'pax', charter, memory, events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => tick() }, team, signal: ctl.signal, limits: { maxAttempts: 1000 },
+      stay: { chatWaiting: () => ears.waiting(), stopped: () => ears.stopped(), helpEveryMs: 60_000, waitMs: 30_000 },
+      sleep: async (ms) => { s.clock.t += Math.max(ms, 1000); await s.board.heartbeat('pax'); if (!unit) await s.open().heartbeat('ada'); if (s.clock.t - from > 120 * MIN) ctl.abort(); },
+      runOne: async (goal) => {
+        const stopped = ears.stopped(), job = /Your build job for the team/.test(goal);
+        turns.push({ job, stopped });
+        s.clock.t += 2 * MIN;
+        if (turns.filter((t) => t.job).length === 1 && job) lines.push(chatLine(tick(), 'stop')); // in the middle of a long tool
+        if (stopped) {
+          const [t] = await s.jobs();
+          assert.deepEqual([t!.state, t!.agent, triesOf()], ['claimed', 'pax', 0]);
+          if (++held === 3) lines.push(chatLine(tick(), 'go on'));
+        }
+        s.clock.t += MIN;
+        await ears.poll(); // the next step of the loop
+        ears.handled(true);
+        memory.remember('inventory', 'me', [{ name: 'wood', count: 1 }], { tick: tick(), wall: Date.now() });
+        if (turns.filter((t) => t.job).length === 3) ctl.abort();
+        return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', claim: { status: 'blocked', reason: 'the owner said stop' }, messages: [] } as any;
+      },
+    });
+    const seen = turns.map((t) => `${t.job ? 'job' : 'other'}${t.stopped ? ' (stopped)' : ''}`);
+    assert.equal(seen[turns.findIndex((t) => t.job)], 'job', seen.join());
+    assert.equal(held, 3, seen.join());
+    assert.ok(!seen.includes('job (stopped)'), seen.join());
+    assert.equal(seen.filter((x) => x === 'job').length, 3, seen.join());
+    assert.equal(triesOf(), 1); // the second turn on it; the third was cut off with the run
+    s.end();
+  }
+});
+
+test('through swarm agent run: with a stop of the owner in the rulebook the first turn is not the job, without one it is', async () => {
+  for (const stopped of [true, false]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carry-run-')), boardDir = path.join(dir, 'board');
+    try {
+      let at = Date.now() - 3 * CARRY_OPEN_MS;
+      const past = new Board(boardDir, { now: () => at });
+      for (let i = 0; i < 3; i++) { at += CARRY_WRITE_MS; await past.carried('a2', [{ x: 100, y: 50, item: 'firearm-magazine', to: 'gun-turret', count: 10, seconds: 30, at }]); }
+      fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 2 } }] }));
+      if (stopped) new Rulebook(path.join(dir, 'rulebook.json')).add({ words: 'stop', speaker: 'hana', tick: 50, kind: 'instruction', rule: 'stop', scope: { kind: 'phase', value: '' } });
+      const ctl = new AbortController(), scripted = new ScriptedModel([say('ok')]), seen: string[] = [];
+      const model = { id: scripted.id, call: async (...a: Parameters<typeof scripted.call>) => { seen.push(JSON.stringify(a[0].messages)); ctl.abort(); return scripted.call(...a); } } as never;
+      let tick = 100;
+      await executeRun({ agent: 'a1', charter: 'c', stay: true, team: true, owners: ['hana'], model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 2 }, {
+        model, run: 'r1', agentDir: dir, reflexProvider: noModel as never, agentNames: ['a1', 'a2'], tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal,
+        board: new Board(boardDir), connect: async () => ({ hands: { ...fakeHands().hands, name: 'a1' } as never, close: () => {}, memory: new Memory(), tick: async () => (tick += 10), heard: async () => [] }),
+      });
+      assert.equal(seen.length, 1);
+      assert.equal(seen[0]!.includes('Your build job for the team'), !stopped);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
 });

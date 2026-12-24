@@ -152,17 +152,23 @@ See [team.md](team.md#what-an-agent-may-touch).
 ## Talk to the agents
 
 Type in the game chat. Only the names given to `--owner` can give rules. Address an agent
-by name ("mira, ...") or everyone ("everyone, ...").
+by name ("mira, ..."), everyone ("everyone, ..."), or nobody: then one agent takes it and answers
+([team.md](team.md#what-the-owner-says-to-nobody-by-name)).
 
 | You type | What happens | Works today |
 | --- | --- | --- |
 | `mira, put a wooden chest next to the furnace` | Stored as a rule, shown in every later prompt; mira replies "Understood"; her operator is told it is top priority, ahead of the current goal | Rule, reply and priority note: unit tested. Whether the build succeeds depends on her hands |
-| `everyone, always keep coal in the furnaces` | A standing rule for each agent, each replies | Unit tested |
+| Work for nobody by name: `[gps=25,158] there's mixed belt, clean it` | One agent, the best placed, gets it as an order and says "On it, NAME: ...", and "Done, NAME: ..." when it is done; the others see on the board whose it is | Unit tested; not yet seen in the game |
+| A wish for how things are done: `let's start using substations for power`, `everyone, always keep coal in the furnaces` | A rule for all agents in your own words, whole, also after a restart and for an agent that joins later. One agent answers "Noted, NAME, a rule for all of us: ..." | Unit tested; not yet seen in the game |
+| A long message that holds both | The work goes to one agent, the rule to all; one answer | Unit tested; not yet seen in the game |
+| The same words again within 10 minutes of game time, or in quotes | Not done twice; one agent says that it is on it or that it was done | Unit tested |
+| `stop`, `wait`, `stop building at the lake`, to nobody by name | Every agent gets your words, each time you say them; one answers "Understood, NAME: ..." | Unit tested; not yet seen in the game |
+| Pings without words, then `mira, last two pings are for you` | The places go with the line. A ping nobody explains is looked at by one agent after 20 s | Unit tested |
 | A question or a remark to an agent or to everyone | A question, an order or a line naming an agent reaches its model; chatter between humans ("lol nice") does not. To everyone: the first agent by name answers at once, the others after 4 s and only add what is new. At most one chat turn per 10 s per agent. A human client directory does not make the agents deaf to it (`swarm play` passes `FSWARM_AGENTS`) | Unit tested; live table in the report |
 | A place: `mira, build furnaces here [gps=10,20]` (Ctrl+Alt-click the map or ground inserts the tag) | Stored as a rule with your raw words; the agent's operator also gets the position (10, 20) as data to walk to or look at. Several tags and a surface (`[gps=3,4,vulcanus]`) work; a broken tag stays plain text | Parsing unit tested; typing the tag verified live |
 | Any line, while an agent is in the middle of a long action (gather, fuel round, wait) | The action stops at its next safe point and the agent reads the line: 1 to 4 s measured on a background client; building actions (power, belts) finish first. A line is never lost: a failed model call offers it again, 3 failures drop it with a chat reply | Verified live once; see [routines.md](routines.md#chat-interrupts) |
 | A line from someone who is not an owner | No rule; the agent replies "I take orders only from NAME" | Verified live |
-| A line the agent cannot place | It asks you to say it again, shorter | Unit tested |
+| A line the model is not sure about | The likeliest reading counts. With no reading at all, the next stronger model is asked once; after that one agent reads the line itself and answers | Unit tested |
 
 Agents write places the same way: the chat tool takes places as a list of {x, y} objects (a single place, [x, y] pairs and "x,y" strings also work; an unreadable one gets an example back) and prints `[gps=x,y]` with rounded integers, and a plain "at 12,-4" is converted. In the game you click the tag to open the map there. Item and entity names the agent holds or hovered show as `[item=...]` and `[entity=...]` icons. The tag rules are in `rig/src/chat-text.ts`.
 

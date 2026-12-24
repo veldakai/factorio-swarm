@@ -13,7 +13,7 @@ import { HaikuProvider, REFLEX_MODEL, type ReflexProvider } from './reflex.ts';
 import { TwoModels } from './two-models.ts';
 
 export type Claude = {
-  model: Model; reflexes: ReflexProvider; planModel?: PlanModel;
+  model: Model; reflexes: ReflexProvider; /** The next stronger model for a reflex the first gave no answer to (an owner's chat line). */ strongReflexes?: ReflexProvider; planModel?: PlanModel;
   /** Set while the plan has no room: Budget asks it before every step. */ hold?: BudgetHold;
   /** Fails with a clear line before anything touches the game. */ ready(): Promise<void>;
   /** For the end of the run. */ lines(): string[];
@@ -22,10 +22,15 @@ export type Claude = {
 export type ClaudeOptions = { agent: string; billing: Billing; maxShare: number; model: string; stay?: boolean; strongCapUsdPerHour?: number; planner?: boolean; runtime: string; /** Tests: the login and the plan file. */ login?: CliOptions['login']; limit?: CliOptions['limit'] };
 
 type Common = Pick<CliOptions, 'login' | 'limit' | 'agent'>;
-/** The reflexes: one short process per question, no thinking. */
+/**
+ * Room for one typed answer. Haiku 5.5 thinks through the program although MAX_THINKING_TOKENS is 0 (measured: 166 of 273 output tokens for a
+ * 25 token answer, more for a longer line), so a limit close to the answer cuts it. Only what is used counts.
+ */
+export const REFLEX_MAX_TOKENS = 3000;
+/** The reflexes: one short process per question, low effort. */
 export const cliReflexes = (c: Common, model: string = REFLEX_MODEL): ReflexProvider => ({
   id: model,
-  complete: (q, signal) => askJson({ ...c, model, effort: 'low', maxTokens: 400, timeoutMs: 30_000, think: false }, q, signal),
+  complete: (q, signal) => askJson({ ...c, model, effort: 'low', maxTokens: REFLEX_MAX_TOKENS, timeoutMs: 30_000, think: false }, q, signal),
 });
 export const cliPlanModel = (c: Common, model: string = PLANNER_MODEL): PlanModel => ({
   id: model,
@@ -48,7 +53,7 @@ export function claudeFor(o: ClaudeOptions): Claude {
   const cli = (model: string, effort: CliOptions['effort']): ClaudeCliModel => { const m = new ClaudeCliModel({ model, effort, ...common }); made.push(m); return m; };
   const model = mixed(cli(o.model, 'medium'), () => cli(STRONG_MODEL, 'low'), () => limit.hold(STRONG_MODEL));
   return {
-    model, reflexes: cliReflexes(common), ...(o.planner ? { planModel: cliPlanModel(common) } : {}), hold: () => limit.hold(o.model),
+    model, reflexes: cliReflexes(common), strongReflexes: cliReflexes(common, STRONG_MODEL), ...(o.planner ? { planModel: cliPlanModel(common) } : {}), hold: () => limit.hold(o.model),
     ready: () => { clearTemp(o.agent); return login.prepare(); },
     lines: () => made.filter((m) => m.stats.calls).map((m) => `claude ${m.id}: ${m.stats.calls} calls, ${m.stats.started} processes, ${m.stats.replayed} of them given an earlier history`),
     close: () => { for (const m of made) m.close(); },

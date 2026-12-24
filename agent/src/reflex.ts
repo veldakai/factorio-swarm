@@ -159,7 +159,7 @@ export class HaikuProvider implements ReflexProvider {
       res = await this.client.messages.create(
         {
           model: this.id,
-          max_tokens: 400,
+          max_tokens: 1000,
           thinking: { type: 'disabled' },
           output_config: { effort: 'low', format: { type: 'json_schema', schema: req.schema } },
           system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],

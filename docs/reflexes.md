@@ -140,6 +140,15 @@ only when its calls worked. Measured 2026-12-20, one run over all 60: Jev 33 to 
 [agents.md](agents.md#flow). The cases hold game state only (goal text, tool results, item
 names, coordinates).
 
+## owner-parts (version 1)
+
+Input: an owner's line of more than 160 characters that names nobody. Answers: `task` (yes, no), `rule` (yes, no)
+and `short` (what is wanted, in at most 15 words, for the chat answer). The threshold is 0: the likeliest answer
+counts. Without an answer the line is taken as work. Status: unit tested with a fake model, no case set, not measured.
+
+A reflex through the `claude` program may use up to 3,000 output tokens: Haiku 5.5 thinks there even
+with thinking switched off, and a limit close to the size of the answer cut it off ("stopped early: max_tokens").
+
 ## interpret-rule (version 1)
 
 Turns an instruction or pattern line into a short imperative rule with a scope. Used by the
