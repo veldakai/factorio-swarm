@@ -1462,3 +1462,23 @@
 {"at":"2026-12-24T08:05:41.024Z","item":"duty-chain-5","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"carving the vital chain out of duty-chain-4 and the safe trips out of coded-trips-1"}
 {"at":"2026-12-24T08:05:45.936Z","item":"duty-chain-5","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"carving the vital chain out of duty-chain-4 and the safe trips out of coded-trips-1"}
 {"at":"2026-12-24T08:15:30.394Z","item":"drive-tool-10","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings: join of the way home, safety under turrets, team nests, small groups"}
+{"at":"2026-12-24T08:15:56.766Z","item":"tank-nest-6","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings of tank-nest-5: dry turrets, 40 percent health, a silent tank gun"}
+{"at":"2026-12-24T08:19:12.721Z","item":"armed-jobs-1","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"finding why juno died, then arming rules for jobs outside the turrets"}
+{"at":"2026-12-24T08:21:48.441Z","item":"duty-chain-5","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing duty chain, coded trips, danger, load"}
+{"at":"2026-12-24T08:22:23.677Z","item":"demolisher-kill-5","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"finishing the kill: repeat calls count standing turrets, bait, live runs"}
+{"at":"2026-12-24T08:22:33.604Z","item":"demolisher-kill-5","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"finishing the kill: repeat calls, bait, live runs (the line before named a wrong agent type)"}
+{"at":"2026-12-24T08:23:47.568Z","item":"walk-stop-3","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"review findings: judge by stand position, stale pos after detour, slowest look, tests"}
+{"at":"2026-12-24T08:29:33.504Z","item":"duty-chain-6","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings: trips along the way, called fight fetch, fight post, vehicle outage, boiler wait, groups"}
+{"at":"2026-12-24T08:31:33.384Z","item":"armed-jobs-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing armed job and forgotten car rules"}
+{"at":"2026-12-24T08:31:37.453Z","item":"rearm-1","phase":"build","agent":"ts-builder","model":"claude-opus-5-6","note":"reading why armour and stocks left agents with a pistol after a death"}
+{"at":"2026-12-24T08:37:19.645Z","item":"tank-nest-7","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"silent tank gun, dry turrets as refuge, time per turret"}
+{"at":"2026-12-24T08:39:41.687Z","item":"armed-jobs-2","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"fixing car ownership after a drive, lost cars and resting jobs"}
+{"at":"2026-12-24T08:40:52.210Z","item":"duty-chain-6","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review of the fixes duty-chain-5..6"}
+{"at":"2026-12-24T08:41:57.132Z","item":"stage-d-4","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"base_layout: real line ends, big pole links, stage check"}
+{"at":"2026-12-24T08:45:47.761Z","item":"stream-day-1","phase":"build","agent":"observability","model":"claude-opus-5-6","note":"tile shows the order or job of each agent; play reload --stream and --no-stream"}
+{"at":"2026-12-24T08:47:26.950Z","item":"rearm-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing rearm-1: arming after respawn"}
+{"at":"2026-12-24T08:54:44.414Z","item":"rearm-2","phase":"fix","agent":"rig-dev","model":"claude-opus-5-6","note":"review findings of rearm-1, join with duty-chain-6"}
+{"at":"2026-12-24T08:58:32.987Z","item":"duty-chain-7","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"open land inside a turret group, unsupplied outposts, rest after a turned-back trip"}
+{"at":"2026-12-24T09:01:35.171Z","item":"stage-d-4","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing base_layout anchor, stage check, readRuns"}
+{"at":"2026-12-24T09:02:27.325Z","item":"stream-day-1","phase":"accepted"}
+{"at":"2026-12-24T09:02:27.723Z","item":"armed-jobs-2","phase":"accepted"}

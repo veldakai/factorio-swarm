@@ -1991,7 +1991,7 @@
           "title": "Coded upkeep: vital steps late in a task, coded trips kept out of attacks",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "carving the vital chain out of duty-chain-4 and the safe trips out of coded-trips-1"
+          "note": "reviewing duty chain, coded trips, danger, load"
         },
         {
           "id": "drive-tool-10",
@@ -1999,6 +1999,94 @@
           "state": "doing",
           "changed": "2026-12-24",
           "note": "review findings: join of the way home, safety under turrets, team nests, small groups"
+        },
+        {
+          "id": "tank-nest-6",
+          "title": "A tank stays among its turrets only while they are loaded and its health allows it",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "review findings of tank-nest-5: dry turrets, 40 percent health, a silent tank gun"
+        },
+        {
+          "id": "armed-jobs-1",
+          "title": "Jobs outside the loaded turrets only for an armed agent",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reviewing armed job and forgotten car rules"
+        },
+        {
+          "id": "demolisher-kill-5",
+          "title": "Kill a small demolisher with a ring of gun turrets, proven live",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "finishing the kill: repeat calls, bait, live runs (the line before named a wrong agent type)"
+        },
+        {
+          "id": "walk-stop-3",
+          "title": "Walk says arrived only where the body stands",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "review findings: judge by stand position, stale pos after detour, slowest look, tests"
+        },
+        {
+          "id": "duty-chain-6",
+          "title": "Duty chain: review fixes, trips keep off attacks, no rule bars arming or power",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "re-review of the fixes duty-chain-5..6"
+        },
+        {
+          "id": "rearm-1",
+          "title": "After a death the agent arms itself in code: gun, magazines, armour",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reviewing rearm-1: arming after respawn"
+        },
+        {
+          "id": "tank-nest-7",
+          "title": "tank_nest: a silent gun is noticed, dry turrets are no refuge",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "silent tank gun, dry turrets as refuge, time per turret"
+        },
+        {
+          "id": "armed-jobs-2",
+          "title": "Review findings of armed-jobs-1: cars driven away, resting jobs",
+          "state": "done",
+          "changed": "2026-12-24",
+          "note": "fixing car ownership after a drive, lost cars and resting jobs",
+          "loadable": true,
+          "loadableAt": "8d2685e32c47a99d2c1a042301414c41d432cb49"
+        },
+        {
+          "id": "stage-d-4",
+          "title": "Stage D: line ends in real world coordinates, pole links and a stage check",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reviewing base_layout anchor, stage check, readRuns"
+        },
+        {
+          "id": "stream-day-1",
+          "title": "Streaming all day unattended: tile says the real job, play reload --stream",
+          "state": "done",
+          "changed": "2026-12-24",
+          "note": "tile shows the order or job of each agent; play reload --stream and --no-stream",
+          "loadable": true,
+          "loadableAt": "8d2685e32c47a99d2c1a042301414c41d432cb49"
+        },
+        {
+          "id": "rearm-2",
+          "title": "Arming after a death: chest quarter per 10 minutes, plan without armour, live proof",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "review findings of rearm-1, join with duty-chain-6"
+        },
+        {
+          "id": "duty-chain-7",
+          "title": "Duty chain: open land inside a turret group, unsupplied outposts told, turned-back trips rest",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "open land inside a turret group, unsupplied outposts, rest after a turned-back trip"
         }
       ]
     },
