@@ -2126,6 +2126,7 @@ function movedByHand(h: Hands_, tool: string, seen: Recalled<Hovered> | undefine
   if (!key) return; // looked at again since
   const held = new Map((before.contents ?? []).map((c) => [c.name, 0]));
   for (const c of before.contents ?? []) held.set(c.name, held.get(c.name)! + c.count);
+  if (tool === 'take_from' && Object.entries(moved).some(([item, n]) => (held.get(item) ?? 0) < n)) return; // more came out than the look showed: it was wrong, and stays stale
   for (const [item, n] of Object.entries(moved)) held.set(item, (held.get(item) ?? 0) + (tool === 'take_from' ? -n : n));
   memory.remember('at', key, { ...before, contents: [...held].filter(([, count]) => count > 0).map(([name, count]) => ({ name, count })) }, { tick: seen.tick, wall: seen.wall });
   if (seen.invalid) memory.invalidate('at', key);
