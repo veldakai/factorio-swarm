@@ -188,8 +188,10 @@ test('plan limits: the share of every window stops the agents until its reset; a
   assert.match(judgeLimit(s, 30, NOW).stop!.reason, /40 % of the week window is used.*up to 30 %.*no calls until/);
   assert.equal(judgeLimit(noteLimit(undefined, info(0.6, 0.1), NOW), 50, NOW + HOUR * 1000).stop, undefined, 'opens by itself at the reset');
   const warned = noteLimit(undefined, { status: 'allowed_warning', rateLimitType: 'seven_day', resetsAt: sec + HOUR }, NOW);
-  assert.deepEqual(judgeLimit(warned, 100, NOW), { slow: true });
-  assert.match(planLine(warned, 100, NOW), /half pace/);
+  assert.deepEqual(judgeLimit(warned, 89, NOW), { slow: true });
+  assert.match(planLine(warned, 89, NOW), /half pace/);
+  assert.deepEqual(judgeLimit(warned, 90, NOW), { slow: false }, 'the owner wants the plan used up');
+  assert.doesNotMatch(planLine(warned, 95, NOW), /half pace/);
   assert.match(planLine(s, 50, NOW), /used: 5 h 20 %, week 40 %; agents stop at 50 %/);
 });
 

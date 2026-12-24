@@ -438,7 +438,7 @@ used, by you and the agents together.
 | The plan says | The agents |
 | --- | --- |
 | `--max-share` of a window is used | make no call until that window resets |
-| near the limit (a warning) | play at half pace |
+| near the limit (a warning) | play at half pace; at full pace when `--max-share` is 90 or more |
 | limit reached, or the next call would use paid extra usage | make no call until the reset |
 | `--max-share` of a limit that one model has to itself is used | make no call to that model until its reset; the others play on. When it is the stronger model, the everyday model does its tasks |
 

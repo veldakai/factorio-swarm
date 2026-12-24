@@ -60,6 +60,9 @@ export function noteLimit(old: PlanState | undefined, i: RateLimitInfo, now: num
   return { at: now, windows, ...(Object.keys(scopes).length ? { scopes } : {}), ...(Object.keys(scopeOf).length ? { scopeOf } : {}), ...(shut ? { shut } : {}) };
 }
 
+/** An owner who allows this share or more wants the plan used up: a warning of the plan does not slow the agents then. */
+export const USE_UP_SHARE = 90;
+
 export type Verdict = { stop?: { untilMs: number; reason: string }; slow: boolean };
 /** How the reason of every stop by the plan begins (the money cap has other words). */
 export const PLAN_STOP = 'subscription: ';
@@ -73,7 +76,7 @@ export function judgeLimit(s: PlanState | undefined, maxShare: number, now: numb
     ...live.filter(([, w]) => (w.utilization ?? 0) * 100 >= maxShare).map(([k, w]) => ({ untilMs: w.resetsAt! * 1000, why: `${Math.round(w.utilization! * 100)} % of the ${nameOf(k)} window is used, the agents may use it up to ${maxShare} % (--max-share)` })),
     ...(own && (own.resetsAt ?? 0) * 1000 > now && (own.atLimit || ownUsed >= maxShare) ? [{ untilMs: own.resetsAt! * 1000, why: own.atLimit ? `the plan's own limit for ${model} is reached` : `${Math.round(ownUsed)} % of the plan's own limit for ${model} is used, the agents may use it up to ${maxShare} % (--max-share)` }] : []),
   ].sort((a, b) => b.untilMs - a.untilMs);
-  return { ...(stops[0] ? { stop: { untilMs: stops[0].untilMs, reason: `${PLAN_STOP}${stops[0].why}; no calls until ${clock(stops[0].untilMs, now)}` } } : {}), slow: live.some(([, w]) => /warning/.test(w.status ?? '')) };
+  return { ...(stops[0] ? { stop: { untilMs: stops[0].untilMs, reason: `${PLAN_STOP}${stops[0].why}; no calls until ${clock(stops[0].untilMs, now)}` } } : {}), slow: maxShare < USE_UP_SHARE && live.some(([, w]) => /warning/.test(w.status ?? '')) };
 }
 
 /** For swarm play status. */
