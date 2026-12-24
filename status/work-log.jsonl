@@ -1588,3 +1588,7 @@
 {"at":"2026-12-24T22:24:54.096Z","item":"feeder-chests","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"can_insert out of the client's Lua, a test against such calls, stray items, put-backs, belt-junk"}
 {"at":"2026-12-24T22:33:55.816Z","item":"feeder-chests","phase":"review","agent":"review-work","model":"claude-opus-5-6","note":"second round: scan test, allow list, live lab"}
 {"at":"2026-12-24T22:51:01.560Z","item":"feeder-chests","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"last round: bring onto evening-44, own item of a chest is let in, live check"}
+{"at":"2026-12-24T22:55:06.188Z","item":"cargo-ship","phase":"build","note":"four and five turrets lost parts, two panels lost three turrets on trip 3; now six turrets, three panels, spares as a sixth rocket"}
+{"at":"2026-12-24T23:07:50.589Z","item":"cargo-ship","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"loads, rings, first departure, refusal, Lua reads"}
+{"at":"2026-12-24T23:18:07.048Z","item":"corpse-take","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"measuring how the corpse window lays out its slots"}
+{"at":"2026-12-24T23:20:58.319Z","item":"ship-fuel-hold","phase":"build","agent":"rig-typescript","model":"claude-opus-5-6","note":"platform_go holds a ship without fuel and oxidizer for the trip; schedule waits checked"}

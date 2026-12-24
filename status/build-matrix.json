@@ -1,6 +1,6 @@
 {
   "project": "factorio-swarm",
-  "updated": "2026-12-24",
+  "updated": "2026-12-25",
   "states": [
     "todo",
     "doing",
@@ -2193,6 +2193,20 @@
           "state": "doing",
           "changed": "2026-12-24",
           "note": "belt first (owner 20:33); way south round the lake, six nests, kit clears, otto lays"
+        },
+        {
+          "id": "corpse-take",
+          "title": "take_from and mine empty a character-corpse, looks say what a body holds",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "measuring how the corpse window lays out its slots"
+        },
+        {
+          "id": "ship-fuel-hold",
+          "title": "Ship held over nauvis until both tanks are full enough for the trip",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "platform_go holds a ship without fuel and oxidizer for the trip; schedule waits checked"
         }
       ]
     },
@@ -3074,21 +3088,27 @@
           "title": "Agents see empty module slots and fill them where the bottleneck is",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "review of 8340ea21 and 58b0adda"
+          "note": "review of 8340ea21 and 58b0adda",
+          "loadable": true,
+          "loadableAt": "9a063900267dd6219f8472dea6122d1bc04e02b1"
         },
         {
           "id": "unclaimed-items",
           "title": "Unclaimed cargo pods show in looks and are emptied",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "review and live lab findings: feeding chests, offered share, unreachable pods, gun slots, take retry"
+          "note": "review and live lab findings: feeding chests, offered share, unreachable pods, gun slots, take retry",
+          "loadable": true,
+          "loadableAt": "9a063900267dd6219f8472dea6122d1bc04e02b1"
         },
         {
           "id": "turret-stacks",
           "title": "Turrets are loaded by stacks and halves, not one magazine at a time",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "reviewing turret loading by stacks"
+          "note": "reviewing turret loading by stacks",
+          "loadable": true,
+          "loadableAt": "9a063900267dd6219f8472dea6122d1bc04e02b1"
         },
         {
           "id": "feeder-chests",
@@ -3101,8 +3121,8 @@
           "id": "cargo-ship",
           "title": "Small cargo ship in at most 6 rockets, with a spare thruster",
           "state": "doing",
-          "changed": "2026-12-24",
-          "note": "smallest ship to Vulcanus and back: layout and lab flights"
+          "changed": "2026-12-25",
+          "note": "loads, rings, first departure, refusal, Lua reads"
         },
         {
           "id": "tank-nest-parts",
