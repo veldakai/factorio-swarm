@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createServer, loadServer, serverRunning, startServer, stopServer } from '../../src/server.ts';
 import { serverDir } from '../../src/paths.ts';
+import { readLayout, type Layout } from '../../src/routines/platform-layout.ts';
 import * as S from './ship-fixture.ts';
 
 /** cargo: goods that lie in the hub on every trip. */
@@ -16,19 +17,21 @@ const SHIPS: Record<string, { server: string; depart: number; cargo: Record<stri
   'vulcanus-ship': { server: 'sf-ship', depart: S.DEPART, cargo: {}, trips: 5 },
   'cargo-ship': { server: 'sf-cargo', depart: 800, cargo: { coal: 1000 }, trips: 3 },
 };
+/** FSWARM_BUILD_OVER: only build it over that planet, a rocket every so many game minutes, and count what is lost. */
+const OVER = process.env.FSWARM_BUILD_OVER ?? '', MINUTES = 8;
 const asked = process.env.FSWARM_SHIP === '1' ? 'vulcanus-ship' : process.env.FSWARM_SHIP ?? '', { server: NAME, depart, cargo, trips: TRIPS } = SHIPS[asked] ?? SHIPS['vulcanus-ship'];
 const SPEED = 200, HOURS = 1.5; // the game runs as fast as the machine lets it
-const skip = SHIPS[asked] ? false : 'a long lab run: set FSWARM_SHIP to ' + Object.keys(SHIPS).join(' or ');
-let mine = false;
-const stop = async () => { if (mine) { mine = false; await stopServer(NAME); } };
+const skip = OVER ? 'FSWARM_BUILD_OVER asks for the other test' : SHIPS[asked] ? false : 'a long lab run: set FSWARM_SHIP to ' + Object.keys(SHIPS).join(' or ');
+let running = '';
+const stop = async () => { const name = running; if (name) { running = ''; await stopServer(name); } };
 after(stop);
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => { void stop().finally(() => process.exit(1)); });
 
 test('the ship flies its round trips by its schedule, supplies itself and loses nothing', { skip, timeout: HOURS * 3_600_000 }, async () => {
   if (!fs.existsSync(path.join(serverDir(NAME), 'server.json'))) await createServer(NAME, { seed: 4242, autoPause: false });
   assert.ok(!serverRunning(loadServer(NAME)), NAME + ' runs already: someone else uses it');
+  running = NAME;
   await startServer(NAME, false);
-  mine = true;
   const lab = await S.lab(NAME);
   try {
     const ship = S.readShip(new URL('../../data/platforms/' + asked + '.json', import.meta.url));
@@ -59,5 +62,20 @@ test('the ship flies its round trips by its schedule, supplies itself and loses 
     assert.ok(legs.every((l) => l.lost === 0));
     assert.ok(legs.filter((l) => l.what.startsWith('to ')).every((l) => l.hubLeft > 0 && l.lowestTurret > 0), 'no reserve left');
     assert.ok(marks.every((m) => m.tiles === marks[0].tiles));
+  } finally { lab.close(); await stop(); }
+});
+
+test('built over a planet with asteroids, a rocket every ' + MINUTES + ' minutes', { skip: OVER && SHIPS[asked] ? false : 'set FSWARM_SHIP and FSWARM_BUILD_OVER', timeout: 1_200_000 }, async () => {
+  const name = NAME + '-build';
+  if (!fs.existsSync(path.join(serverDir(name), 'server.json'))) await createServer(name, { seed: 4242, autoPause: false });
+  assert.ok(!serverRunning(loadServer(name)), name + ' runs already: someone else uses it');
+  running = name;
+  await startServer(name, false);
+  const lab = await S.lab(name);
+  try {
+    await lab.lua(S.research(S.TECHS));
+    await lab.lua(S.FRESH.replace("planet = 'nauvis'", "planet = '" + OVER + "'"));
+    const steps = await S.underway(lab, readLayout(asked) as Layout, MINUTES, 60);
+    console.table(steps.map(({ load, lost, turrets, ...s }) => ({ ...s, lost: Object.values(lost).reduce((a, b) => a + b, 0), turrets: turrets.length })));
   } finally { lab.close(); await stop(); }
 });
