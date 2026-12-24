@@ -326,7 +326,7 @@ add. Unit tested only.
 |---|---|
 | Putting in | An item is refused for a plain chest that an inserter or loader empties when the chest holds other things and not this one, and nothing behind it on screen uses the item (belts, further chests and labs are followed, at most 200 things). The reason names what the chest feeds and a chest nothing takes from |
 | Let through | An empty chest, one that holds the item, a logistic chest, a filter that leaves the item alone, an item a machine there uses, a machine or store that may take anything |
-| On purpose | `insert_into` and `put_in_slot` with `mixed` true |
+| On purpose | `insert_into` with `mixed` true |
 | Who | Every put by hand: `insertInto`, `putInSlot` and `stashInto` of the Player, so coded duties too |
 | Standing machines | A waiting lab, furnace, boiler, turret or assembling machine is followed back over its inserters (and through other labs) to the belt they take from: an item nobody on that belt takes, where the belt ends, or in the hand of an inserter, is named with its place |
 | Cannot be read | A put goes ahead with a line on the console; a look says that it could not be read |

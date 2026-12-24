@@ -195,7 +195,7 @@ export async function chestFeeds(b: Bridge, player: string, chest: Pos, item: st
 export function chestRefusal(c: ChestFeeds, item: string): string {
   const what = c.feeds.length ? c.feeds.map((x) => many(x.count, x.name)).join(', ') : 'a belt';
   return `the ${c.chest.name} at ${at(c.chest)} feeds ${what} (the ${c.via.name} at ${at(c.via)} takes from it), and nothing there${c.open ? ' on screen' : ''} uses ${item}: it would block the feed. ` +
-    `Put it into ${c.free ? `the ${c.free.name} at ${at(c.free)}, which nothing takes from` : 'a chest nothing takes from, or place a new one'} (mixed true only for a mixed feed on purpose)`;
+    `Put it into ${c.free ? `the ${c.free.name} at ${at(c.free)}, which nothing takes from` : 'a chest nothing takes from, or place a new one'} (insert_into with mixed true only for a mixed feed on purpose)`;
 }
 
 // ---------- what holds up a machine that stands still ----------

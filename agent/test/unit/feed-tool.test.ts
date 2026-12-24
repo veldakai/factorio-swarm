@@ -15,21 +15,19 @@ const LINE = { foreign: [{ item: 'firearm-magazine', count: 10, tiles: [{ x: 25.
 const LAB = { name: 'lab', x: 5, y: 5, lacks: ['chemical-science-pack'], lines: [1], hands: [] };
 const HELD = /^the lab at 5,5 waits for chemical-science-pack; the inserter 28\.5,114\.5 that brings it holds a firearm-magazine, 10 more lie on 25\.5\.\.27\.5,114\.5\./;
 
-test('mixed is a parameter of insert_into and put_in_slot in the registry and reaches the hands only when it is true and for a chest', async () => {
+test('mixed is a parameter of insert_into in the registry and reaches the hands only when it is true and for a chest', async () => {
   const tools = defaultTools();
-  for (const n of ['insert_into', 'put_in_slot']) assert.ok(tools.get(n)!.input_schema.required.includes('mixed'), n);
+  assert.ok(tools.get('insert_into')!.input_schema.required.includes('mixed'));
   const opts = async (name: string, input: Record<string, unknown>, method: string) => {
     const f = fakeHands();
     assert.equal((await tools.get(name)!.run(f.hands, input)).ok, true);
     return (f.calls.find((c) => c[0] === method)!.at(-1) as { mixed?: boolean })?.mixed;
   };
-  const put = { ...CHEST, item: 'wood', count: 5, exact: false, also: [] }, slot = { ...CHEST, item: 'wood', role: 'contents', slot: 1, reason: '' };
+  const put = { ...CHEST, item: 'wood', count: 5, exact: false, also: [] };
   assert.equal(await opts('insert_into', { ...put, mixed: true }, 'insertInto'), true);
   assert.equal(await opts('insert_into', { ...put, count: 0, mixed: true }, 'insertInto'), true);
   assert.equal(await opts('insert_into', { ...put, mixed: false }, 'insertInto'), undefined);
   assert.equal(await opts('insert_into', { ...put, name: 'lab', mixed: true }, 'insertInto'), undefined);
-  assert.equal(await opts('put_in_slot', { ...slot, mixed: true }, 'putInSlot'), true);
-  assert.equal(await opts('put_in_slot', { ...slot, mixed: false }, 'putInSlot'), undefined);
 });
 
 test('the real Player behind its guard: refused without mixed, past the check with it', async () => {

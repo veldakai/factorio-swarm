@@ -7,7 +7,7 @@ import type { Hands, Tool } from './tools.ts';
 
 const mixed = { type: 'boolean', description: 'false mostly. A chest that an inserter empties onto a line or into a machine takes no item that nothing there uses (it would block the feed); true: put it in all the same, for a mixed feed on purpose.' } as const;
 
-/** insert_into and put_in_slot with the parameter mixed. */
+/** insert_into with the parameter mixed. */
 export const mixedFeed = (tool: Tool): Tool => ({
   ...tool,
   input_schema: { ...tool.input_schema, properties: { ...tool.input_schema.properties, mixed }, required: [...tool.input_schema.required, 'mixed'] },
@@ -16,7 +16,6 @@ export const mixedFeed = (tool: Tool): Tool => ({
     if (asked !== true || !/chest$/.test(String(i.name))) return tool.run(h, rest, ctx);
     const own: Hands = Object.create(h, {
       insertInto: { value: (e: any, item: string, count?: number, opts = {}) => h.insertInto(e, item, count, { ...opts, mixed: true }) },
-      putInSlot: { value: (e: any, role: string, slot: number, opts = {}) => h.putInSlot(e, role, slot, { ...opts, mixed: true }) },
     });
     return tool.run(own, rest, ctx);
   },

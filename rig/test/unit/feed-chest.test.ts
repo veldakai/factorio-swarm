@@ -125,7 +125,7 @@ test('magazines into the chest that feeds the lab belt: refused, with what it fe
   const r = await ask([packs, ...line()]);
   assert.deepEqual(r!.feeds, [{ name: 'lab', count: 2 }]);
   assert.equal(chestRefusal(r!, MAG), 'the steel-chest at 29.5,114.5 feeds 2 labs (the inserter at 28.5,114.5 takes from it), and nothing there uses firearm-magazine: it would block the feed. ' +
-    'Put it into a chest nothing takes from, or place a new one (mixed true only for a mixed feed on purpose)');
+    'Put it into a chest nothing takes from, or place a new one (insert_into with mixed true only for a mixed feed on purpose)');
   const beside: E[] = [{ type: 'container', name: 'iron-chest', x: 33.5, y: 118.5, holds: { wood: 1 } }, { type: 'container', name: 'wooden-chest', x: 35.5, y: 118.5, holds: { [MAG]: 9 } }];
   assert.deepEqual((await ask([packs, ...line(), ...beside]))!.free, { name: 'wooden-chest', x: 35.5, y: 118.5 }, 'one that holds the item goes before a nearer one');
   assert.deepEqual((await ask([packs, ...line(), beside[0]!, { ...beside[1]!, full: true }]))!.free, { name: 'iron-chest', x: 33.5, y: 118.5 }, 'a full one is no place');
@@ -237,7 +237,7 @@ test('the Player refuses it in insertInto, stashInto and putInSlot before it tou
   }
   assert.deepEqual(did, []);
   assert.equal((await p.insertInto(CHEST, MAG, undefined, { mixed: true })).ok, true);
-  await p.putInSlot(CHEST, 'contents', 1, { item: MAG, mixed: true });
+  await p.putInSlot({ ...CHEST, name: 'lab' }, 'input', 1, { item: MAG });
   await p.insertInto({ name: 'lab', position: CHEST.position }, MAG);
   assert.deepEqual(did, ['insert', 'slot', 'insert']);
 });

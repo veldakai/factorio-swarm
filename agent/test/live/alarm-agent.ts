@@ -63,7 +63,7 @@ class CodedPlayer implements Model {
   private rounds(at: Pos): Call[] {
     const guns = turrets.filter((t) => Math.hypot(t.x - at.x, t.y - at.y) <= 25), [first, ...also] = guns;
     return [['rebuild_losses', { x: at.x, y: at.y, radius: 25, reason: '' }], ['repair_area', { x: at.x, y: at.y, radius: 20 }],
-      ...(first ? [['insert_into', { name: 'gun-turret', x: first.x, y: first.y, item: 'firearm-magazine', count: 10, exact: false, also: also.map((t) => `${t.x},${t.y}`), reason: '' }] as Call] : [])];
+      ...(first ? [['insert_into', { name: 'gun-turret', x: first.x, y: first.y, item: 'firearm-magazine', count: 10, exact: false, also: also.map((t) => `${t.x},${t.y}`), mixed: false, reason: '' }] as Call] : [])];
   }
 
   private next(text: string, r: Record<string, any>): Call {

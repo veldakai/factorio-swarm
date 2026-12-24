@@ -3301,7 +3301,7 @@ export class Player {
       return f && chestRefusal(f, item);
     } catch (err) {
       if (err instanceof Cancelled) throw err;
-      console.warn(`what the ${e.name} at ${e.position.x},${e.position.y} feeds could not be read: ${(err as Error).message.slice(0, 200)}`);
+      console.warn(`what the ${e.name} at ${e.position?.x},${e.position?.y} feeds could not be read: ${(err as Error).message.slice(0, 200)}`);
       return undefined;
     }
   }
@@ -3565,7 +3565,7 @@ export class Player {
    * (with n: by the hand). What is left stays in the hand.
    * With min (and item), for a caller that clears the hand: between min and n go in, with the fewest clicks (putFromBag).
    */
-  async putInSlot(e: { name: string; position: Pos }, role: string, slot: number, opts: { item?: string; n?: number; min?: number; until?: number; /** As for insertInto. */ mixed?: boolean } = {}):
+  async putInSlot(e: { name: string; position: Pos }, role: string, slot: number, opts: { item?: string; n?: number; min?: number; until?: number } = {}):
     Promise<Result<{ item: string; count: number }>> {
     const { item, n, min } = opts;
     let held = (await this.self()).cursor;
@@ -3576,7 +3576,7 @@ export class Player {
       const cur = await this.opened();
       if (!cur || cur.name !== e.name || dist(cur.position, e.position) > 0.5) return { ok: false, reason: 'open the entity first (opening clears the hand)' };
     }
-    const other = opts.mixed || role !== 'contents' ? undefined : await this.feedsOther(e, item ?? held!.name);
+    const other = role !== 'contents' ? undefined : await this.feedsOther(e, item ?? held!.name);
     if (other) return { ok: false, reason: other };
     const s = await this.slotOf(e, role, slot);
     if (!s.ok) return s;
