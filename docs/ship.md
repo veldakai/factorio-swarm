@@ -245,7 +245,9 @@ between plant and thruster without a pipe.
 | 5 | 3 crusher, 6 gun-turret, 3 solar-panel, 3 storage-tank, 8 transport-belt, 6 pipe, 13 inserter, 1 long-handed-inserter, 3 space-platform-foundation, 1 repair-pack | 1000 |
 | 6, spares | 1 thruster, 2 space-platform-foundation, 6 gun-turret, 3 fast-inserter, 2 inserter, 1 solar-panel, 9 repair-pack, 1 pipe | 575 |
 
-The magazines are made on board. Bringing them up costs a rocket per 100, which saves about 13 minutes of waiting.
+The magazines are made on board, 7.6 a minute; they decide the first departure. 42 fit into load 6 at no cost. Each further
+rocket of 100 saves about 13 minutes: with four of them the ship leaves after about 60 minutes instead of 113. More does not
+help, then the fuel decides. Start only with 22,000 of fuel and of oxidizer: a low tank is only a warning.
 
 Three round trips from empty tanks, 1000 coal aboard, 10 s over Vulcanus (bullet damage 5, shooting speed 3):
 
