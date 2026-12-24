@@ -9,7 +9,7 @@ factorio-swarm; they are not the agents that play the game (those are in
 ```
 owner  +  lead engineer (Claude, top model): decide, plan, brief, synthesise
    |
-   +-- builders        rig-engineer, bridge-engineer
+   +-- builders        rig-engineer, bridge-engineer, stream-engineer, obs-engineer
    +-- reviewers       work-reviewer (every change), play-reviewer (every session or episode),
    |                   automation-reviewer (every session, and changes to what agents do with their time)
    +-- council         council-member x N, one lens each, for expensive decisions
@@ -30,6 +30,7 @@ model in the file for one task.
 | `play-reviewer` | Reads a recorded session or episode and files findings | Sonnet (Haiku for small episodes) | no |
 | `council-member` | One critic with one lens | Sonnet | no |
 | `obs-engineer` | Observability stack and telemetry: collector, stores, Postgres loader, Grafana dashboards as code | Sonnet | yes |
+| `stream-engineer` | The OBS Studio expert: scenes and sub-scenes, overlays, OBS automation, audio, Stream Deck (`rig/src/stream/`) | Opus | yes |
 | `cost-analyst` | Reads measured usage of development and of game agents; returns the few changes that would save the most | Sonnet | no |
 | `automation-reviewer` | Checks the owner's automation rule at every level (lead orders, prompts and code, playbooks, the running game) and challenges the rule where breaking it is better | Opus | no |
 
@@ -52,6 +53,7 @@ of work, so briefs stay short and the same mistakes are not repeated.
 | `council-critique` | council-member | The six lenses and the critique format |
 | `reflect` | lead | Reviewing your own work: what moves to a skill, an agent, a new role or an automation |
 | `observability` | obs-engineer | What goes into which store, how code emits, dashboards as code, how to verify |
+| `obs-studio` | stream-engineer | Composing scenes so a cut is complete in one frame, browser sources, live-stream safety, what was measured on OBS |
 | `cost-review` | cost-analyst | What to read, what to look for, the finding format |
 | `review-automation` | automation-reviewer, lead, work-reviewer | The automation rule and its exceptions, where to look at each level, `work_split.py` (agent time by kind of work) |
 | `workforce` | lead | Who gets what, what a brief contains, when to review and convene a council, cost discipline, upkeep |
@@ -156,6 +158,7 @@ line in a skill.
 | Cost ("CFO") | `cost-analyst`, advises only | Cost came up repeatedly, and the first estimate was five times too low |
 | Automation in the game | `automation-reviewer`, advises only | The owner raised it three times; the prompts of idle agents still asked for hand work |
 | Observability | `obs-engineer` | A stack of its own (stores, collector, dashboards) with rules unlike rig code |
+| Stream picture (OBS Studio) | `stream-engineer` | The owner asked for an expert: overlays lagged behind scene switches because the design worked around OBS instead of with it |
 | Release and commits | No role; the `delivery` skill | Every builder commits its own work; nothing left to coordinate |
 | Security and fair play | No role; standing rules in `review-work` | Checked on every change already |
 | Game design and factory quality | No role; a council lens | Not enough recurring work yet |
