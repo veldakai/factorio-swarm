@@ -2605,7 +2605,9 @@
           "title": "The combat role knows where its tank stands and what is in it, and never waits for what it can fetch or make",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "review of fixes in combat-own-tank-3"
+          "note": "review of fixes in combat-own-tank-3",
+          "loadable": true,
+          "loadableAt": "8f8e9e17eee033a5702a8684b5d1634ca17cdf08"
         },
         {
           "id": "owner-ears",
@@ -2751,7 +2753,9 @@
           "id": "mall-cell",
           "title": "mall_cell: the owner's robot mall cell placed as ghosts by visible blueprint import",
           "state": "doing",
-          "changed": "2026-12-24"
+          "changed": "2026-12-24",
+          "loadable": true,
+          "loadableAt": "8f8e9e17eee033a5702a8684b5d1634ca17cdf08"
         }
       ]
     },
