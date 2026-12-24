@@ -801,3 +801,35 @@ test('craft queue: look_crafting says when each entry is ready, place says a que
   await run('cancel_craft', f.hands, { recipe: 'rocket-silo', count: 3 });
   assert.deepEqual(f.calls.filter((c) => c[0] === 'cancelCraft').map((c) => c.slice(1)), [['rocket-silo', 'all'], ['rocket-silo', 3]]);
 });
+
+test('insert_into and take_from: a count is about that many, exact only on request or where one too many harms', async () => {
+  const chest = { name: 'iron-chest', x: 3, y: 3 }, e = { name: 'iron-chest', position: { x: 3, y: 3 } };
+  const asked = async (tool: string, input: Record<string, unknown>) => {
+    const f = fakeHands();
+    await run(tool, f.hands, { ...chest, ...input });
+    return f.calls.find((c) => c[0] === (tool === 'insert_into' ? 'insertInto' : 'takeFrom'))!.slice(1);
+  };
+  assert.deepEqual(await asked('insert_into', { item: 'stone-brick', count: 614 }), [e, 'stone-brick', 614, { about: true }]);
+  assert.deepEqual(await asked('insert_into', { item: 'stone-brick', count: 614, exact: true }), [e, 'stone-brick', 614, { about: false }]);
+  assert.deepEqual(await asked('insert_into', { item: 'stone-brick', count: 9 }), [e, 'stone-brick', 9]);
+  assert.deepEqual(await asked('insert_into', { item: 'stone-brick', count: 10 }), [e, 'stone-brick', 10, { about: true }]);
+  assert.deepEqual(await asked('insert_into', { item: 'speed-module', count: 20 }), [e, 'speed-module', 20]);
+  assert.deepEqual(await asked('insert_into', { item: 'stone-brick', count: 0 }), [e, 'stone-brick', undefined]);
+  assert.deepEqual(await asked('insert_into', { name: 'gun-turret', item: 'firearm-magazine', count: 20, exact: true }), [{ ...e, name: 'gun-turret' }, 'firearm-magazine', 20, { level: true }]);
+  assert.deepEqual(await asked('insert_into', { name: 'lab', item: 'automation-science-pack', count: 20 }), [{ ...e, name: 'lab' }, 'automation-science-pack', 20]);
+  assert.deepEqual(await asked('insert_into', { name: 'stone-furnace', item: 'coal', count: 50, also: ['5,3'] }), [{ ...e, name: 'stone-furnace' }, 'coal', 50, { also: [{ x: 5, y: 3 }], about: true }]);
+  assert.deepEqual(await asked('take_from', { item: 'iron-plate', count: 200 }), [e, 'iron-plate', { count: 200, about: true }]);
+  assert.deepEqual(await asked('take_from', { item: 'iron-plate', count: 200, exact: true }), [e, 'iron-plate', { count: 200 }]);
+  assert.deepEqual(await asked('take_from', { item: 'construction-robot', count: 18 }), [e, 'construction-robot', { count: 18 }]);
+  assert.deepEqual(await asked('take_from', { count: 200 }), [e, undefined, { count: 200 }]); // which item is not known yet
+  assert.deepEqual(await asked('take_from', { item: 'iron-plate', count: 0 }), [e, 'iron-plate']);
+});
+
+test('a round number near the count is named as such, both ways', async () => {
+  const chest = { name: 'iron-chest', x: 3, y: 3, item: 'iron-plate', count: 40 };
+  const put = fakeHands({ insertInto: async () => ({ ok: true, moved: 50, requested: 40 }) }), got = fakeHands({ takeFrom: async () => ({ ok: true, taken: { 'iron-plate': 50 }, requested: 40 }) });
+  assert.equal((await run('insert_into', put.hands, chest)).note, 'moved 50 of 40 asked: a round number near it takes far fewer clicks (exact true for just that many)');
+  assert.equal((await run('take_from', got.hands, chest)).note, 'took 50 of 40 asked: a round number near it takes far fewer clicks (exact true for just that many)');
+  const few = fakeHands({ takeFrom: async () => ({ ok: true, taken: { 'iron-plate': 5 }, requested: 40, why: 'it holds no more iron-plate' }) });
+  assert.equal((await run('take_from', few.hands, chest)).note, 'took 5 of 40 asked; it holds no more iron-plate');
+});

@@ -2064,6 +2064,27 @@ every tile back (a missing tile is placed, a wrong-facing one turned). Reasons: 
 stands on each, and picks it up again when the arm points wrong. It takes every inserter item in the bag (`inserter`, `burner-`,
 `long-handed-`, `fast-`, `bulk-`, `stack-inserter`); a long-handed one takes and puts two tiles away.
 
+## Moving items with the fewest clicks
+`rig/src/transfer-plan.ts` picks the shortest list out of the ways the game offers; `player.ts` sends
+the clicks of one plan together, looks once and plans again from what is true then. Checked against
+every click sequence on small cases, and against a fake window; not yet seen in a running game.
+
+| Way | Input | Moves |
+| --- | --- | --- |
+| `all` | Ctrl+left on a slot | every stack of the item |
+| `halves` | Ctrl+right on a slot | half of every stack, rounded up |
+| `stack`, `half` | Shift+left, Shift+right on a slot | that stack, half of it |
+| `hand` | click, right clicks, click | the rest: a stack or half taken up, single items put down or back |
+| hand to machine | Ctrl+left, Ctrl+right on the entity, Z | the stack in the hand, half of it, one |
+
+| Rule | Value |
+| --- | --- |
+| Too many moved is fewer clicks | the surplus goes back (not into an output slot) |
+| `about` | when the exact number needs more than 3 single items or 3 more actions: 80% of it to half a stack more. The agents' tools ask for it; coded routines do not |
+| Less moved than clicked | planned again, at most 3 such looks |
+| A way that moved nothing, or too much | not used again in that call; named in `swarm.transfer.failed_ways` |
+| Limited chest | slots behind the red X do not count as room |
+
 ## refuel_round
 
 Fuel for every burner machine the agent placed or looked at, and a fresh look at each. Tool: `refuel_round`

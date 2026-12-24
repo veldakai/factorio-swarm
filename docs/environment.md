@@ -391,15 +391,17 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
 - **`takeFrom(gun-turret, item?, {count})`**: Ctrl+click takes all its magazines; a count below
   what it holds takes half (rounded down) by Ctrl+right click, and a count below half is refused.
   `taken` says what came out.
-- **`insertInto(entity, item, count?)`**: the result has `requested` and `moved`. With a count
-  below what is held, never more than `count` goes in, except into a fuel slot that could not be
-  counted out in 1.5 s from the open window (a half or whole stack goes in instead, and `why` says so):
+- **`insertInto(entity, item, count?, {about, also})`**: the result has `requested` and `moved`. No
+  count: all that fits (a turret: one stack). With a count below what is held, never more than `count`
+  goes in, except into a fuel slot that could not be counted out in 1.5 s from the open window (a half
+  or whole stack goes in instead, and `why` says so), and except with `about` (below):
 
   | Target | How | Count |
   | --- | --- | --- |
-  | Chest | slot clicks | exact |
-  | Furnace, assembler with a recipe, fuel slot | slot clicks | exact below 20; from 20 up to 20% short when that saves clicks |
-  | Turret, lab | drop-item key (Z), one item a press with the entity under the cursor | exact, at most 50 a call |
+  | Chest | the fewest clicks in its window ([Moving items](routines.md#moving-items-with-the-fewest-clicks)) | exact |
+  | Furnace, assembler with a recipe, fuel slot | slot clicks | exact below 20; from 20 up to 20% short when that saves clicks; `about: false`: exact |
+  | Turret, lab, roboport | from the hand: Ctrl+left gives the stack, Ctrl+right half, the drop-item key (Z) one | exact, at most 50 presses a call |
+  | `also`: several machines or chests of one kind | from the hand as above, no window; no count: an even share | `count` for each; `machines` says what each got |
 
   Slot clicks take the whole or half of a bag stack (right click; half rounds up), then
   put surplus back or add singles, one click each. Nothing is clicked into the target while
@@ -407,8 +409,8 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   even for a moment (a fuel slot out of time excepted). The bag sorts and merges its stacks at
   once, so surplus goes back into an empty cell, not the one it came from, and a stack cannot
   be halved twice. So a count
-  far from a whole or half stack costs one click per item of the difference. Measured on 2.1.25 (live test `insert-many`): about 1 s for 60 or
-  100 of a stack, 9 s for 30 of 100. With no count, or all that is held, Ctrl+click moves whole stacks. If no
+  far from a whole or half stack costs one click per item of the difference in a machine's slot. Measured on 2.1.25 (live test `insert-many`): about 1 s for 60 or
+  100 of a stack, 9 s for 30 of 100. With no count, or all that is held, one Ctrl+click in the window moves every stack that fits. If no
   slot takes a split (no recipe, say), presses are used, never a whole stack.
 - **Magazines in the weapon's ammo slots** (crafted, or quick-transferred by `takeFrom`) can be
   handed out: `insertInto` first moves what it needs to the bag (Shift+click on the HUD slot; no
@@ -443,7 +445,7 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   | Fluid connections | read from prototype data: per rotation a tile inside the entity and the way it points; two entities join when each one's connection tile is the other's target tile and the directions are opposite. Verified: steam reached the engine |
   | Belt drag | hold the left button and move over the tiles: every tile is built and follows the drag; the first tile takes the held direction, so a few come out wrong and are turned with R |
   | Times | 24 belt tiles with a corner 6.6 s including walking (3.6 tiles/s); pump, boiler, engine and two poles to a lab 6.8 s; drill, 5 belts, inserter and furnace placed in 7.5 s, first plates after 15 s |
-  | `insertInto` | without a count, Ctrl+click moves the whole stack it takes: give a count or give each machine its own stack |
+  | `insertInto` | without a count, every stack that fits goes in: give a count, or name the other machines in `also` |
 
   Not done: underground belts, splitters, pipes laid as a route (pipes appear only as 0 to 2 straight pieces between pump and boiler), power poles around obstacles beyond a greedy path, a pump when no shore is charted in view.
 - **Hands reliability (live tests `hands-reliability`).**

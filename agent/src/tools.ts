@@ -4,6 +4,7 @@
 // the glance tool shows only what the HUD always shows.
 import type { Player } from '../../rig/src/player.ts';
 import { FEW_SLOTS } from '../../rig/src/player.ts';
+import { aboutRange, exactByNature } from '../../rig/src/transfer-plan.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
 import type { Box, Hovered, InserterEnd, Item } from '../../rig/src/senses.ts';
 import { areasIn, demolisherAreas } from '../../rig/src/demolishers.ts';
@@ -93,6 +94,8 @@ export type LooksHands = Pick<Looks, 'inventory' | 'weapons' | 'around' | 'at' |
   | 'powerPole' | 'powerIcon' | 'power' | 'combat'>;
 /** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
 export type Hands = Motor & { looks: LooksHands };
+/** Hands that can say what the last transfers took: the real Player's (guarded or not); a fake may leave it out. */
+export type CostedHands = { transferCost?: Player['transferCost'] };
 /** Hands that also know what is ours and where (own-places.ts): run.ts sets it on the agent's hands. */
 export type PlacedHands = Hands & { places?: OwnPlaces };
 /** What the player itself has: Hands and the raw operations. Only guardHands and the named capabilities see this. */
@@ -1773,41 +1776,54 @@ async function withBagReason(h: Hands, item: string, r: ToolResult): Promise<Too
   return { ...r, reason: await notInBagReason(h, item) };
 }
 
-/** What really moved against what was asked, in words, so the model knows what is left in the bag. */
-function movedNote(r: ToolResult, item: string): ToolResult {
+const ROUND = 'a round number near it takes far fewer clicks (exact true for just that many)';
+/** Whether a count may be met by an easy number near it: not when the model asks for just that many, and not where one too many or too few harms. */
+const nearEnough = (i: Record<string, unknown>, into?: string): boolean => i.exact !== true && typeof i.item === 'string' && !exactByNature(i.item, Number(i.count), into);
+
+/** What really moved against what was asked, in words, so the model knows what is left in the bag. about: a number near it was allowed. */
+function movedNote(r: ToolResult, about = false): ToolResult {
   if (!r.ok || typeof r.moved !== 'number') return r;
   const asked = typeof r.requested === 'number' ? r.requested : null;
   const parts: string[] = [];
-  if (asked !== null && r.moved > asked) parts.push(`moved ${r.moved} of ${asked} asked: the whole stack went in`);
-  else if (asked !== null && r.moved < asked) parts.push(`moved ${r.moved} of ${asked} asked`);
+  const round = asked !== null && about && typeof r.why !== 'string' && r.moved >= aboutRange(asked, 0).lo ? `: ${ROUND}` : '';
+  if (asked !== null && r.moved > asked) parts.push(`moved ${r.moved} of ${asked} asked${round || ': the whole stack went in'}`);
+  else if (asked !== null && r.moved < asked) parts.push(`moved ${r.moved} of ${asked} asked${round}`);
   if (typeof r.why === 'string') parts.push(r.why);
   return parts.length ? { ...r, note: parts.join('; ') } : r;
 }
 
-/** The further turrets of an insert_into call; a badly written one is undefined. */
+/** The further machines or turrets of an insert_into call; a badly written one is undefined. */
 const alsoSpots = (i: Record<string, unknown>): ({ x: number; y: number } | undefined)[] => (Array.isArray(i.also) ? i.also : []).map((s) => {
   const m = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*(?:,\s*\d+\s*)?$/.exec(String(s)); // a count behind it is the count of the call
   const x = Number(m?.[1]), y = Number(m?.[2]);
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
 });
 
+/** count 0 means the same as none; what stands around insert_into (safe-side.ts) reads a number as the level of a turret. */
+const noZeroCount = (tool: Tool): Tool => ({ ...tool, run: (h, i, ctx) => { const { count, ...rest } = i; return tool.run(h, count === 0 ? rest : i, ctx); } });
+
 export const insertInto: Tool = changing({
   name: 'insert_into',
   description:
-    'Put items from your inventory into a chest or machine with the fast clicks, whole stacks at a time (walks within reach first when it is farther, up to 250 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). With count, never more than count goes in (into a fuel slot, a chest, a furnace and an assembling machine with its recipe set, so one bag can serve several machines; a lab or gun turret takes at most 50 per call). Into a fuel slot, a furnace or an assembling machine a count of 20 or more may go in up to 20 percent short, which is much faster: moved and requested say how many. ' +
-    'Prefer it over put_in_slot unless a particular slot or exact amount matters. Returns how many moved. ' +
+    'Put items from your inventory into a chest or machine with the fewest clicks (walks within reach first when it is farther, up to 250 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). Ask once with the whole number, never in portions. No count (or 0): all that fits. ' +
+    'A count is about that many: a stack or half a stack is one click, an odd number may come out up to 20 percent less or half a stack more, and moved and requested say how many; exact true gives just that many and is slow, only when it matters. Counts below 10, modules, robots, magazines and packs for a lab are never more than asked anyway (a lab or gun turret takes at most 50 one by one). ' +
+    'Several machines or chests of the same kind: the first by x and y, the others in also, one call; each gets count, or without a count an even share. Prefer it over put_in_slot unless a particular slot matters. ' +
     'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. A better kind (piercing-rounds-magazine) changes out the old one; a turret with a better kind than you give is left alone unless it has fewer than 5. For a gun turret count is what it holds afterwards: only what is missing goes in, a full one gets nothing. Several turrets: name the first by x and y and the others in also, one call: every turret gets 10 first, then the rest up to count only when no enemy is within 40 tiles. ' +
     'Magazines you craft or take may sit in your weapon\'s ammo slots (look_inventory shows them as ammo_slot): insert_into moves them to the bag when it needs them; the gun in your hand is filled to 10 first and keeps them whatever the count, so it may hand out less; "kept" says what stayed.' + REACH_NOTE,
-  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'Never more than this many (a lab or turret takes at most 50 per call); omit for one stack.' }, 1, 10000), also: { type: 'array', items: { type: 'string' }, description: 'Further gun turrets to load in the same call, each written x,y, with a count. An empty list for every other use.' } }, ['name', 'x', 'y', 'item', 'also']),
+  input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'About how many, for each machine; 0 or omitted: all that fits (a gun turret: always give a count).' }, 0, 10000), exact: { type: 'boolean', description: 'false mostly; true: just that many, slower.' }, also: { type: 'array', items: { type: 'string' }, description: 'Further ones of the same kind to fill in the same call, each written x,y (gun turrets: with a count). An empty list for one.' } }, ['name', 'x', 'y', 'item', 'exact', 'also']), // exact is required, as the optional parameters of all tools are spent
   async run(h, i) {
     const also = alsoSpots(i);
-    if (also.some((s) => !s)) return { ok: false, reason: 'also: write each turret as x,y, for example "12,-3"' };
+    if (also.some((s) => !s)) return { ok: false, reason: 'also: write each turret as x,y (each machine too), for example "12,-3"' };
     const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
-    const opts = { ...(also.length ? { also: also.map((s) => s!) } : {}), ...(e.name === 'gun-turret' && i.count !== undefined && MAGAZINES.includes(i.item as string) ? { level: true } : {}) };
-    let r: ToolResult = await (Object.keys(opts).length ? h.insertInto(e, i.item as string, i.count as number | undefined, opts) : h.insertInto(e, i.item as string, i.count as number | undefined));
-    if (e.name === 'gun-turret' && MAGAZINES.includes(i.item as string)) r = await topUp(h, [e.position, ...also.map((s) => s!)], i.item as string, Math.min((i.count as number | undefined) ?? 10, 50), r);
+    const count = (i.count as number | undefined) || undefined, turret = /turret$/.test(e.name), about = count !== undefined && !turret && nearEnough(i, e.name);
+    const opts = {
+      ...(also.length ? { also: also.map((s) => s!) } : {}), ...(e.name === 'gun-turret' && count !== undefined && MAGAZINES.includes(i.item as string) ? { level: true } : {}),
+      ...(about ? { about } : i.exact === true && count !== undefined && !turret ? { about: false } : {}),
+    };
+    let r: ToolResult = await (Object.keys(opts).length ? h.insertInto(e, i.item as string, count, opts) : h.insertInto(e, i.item as string, count));
+    if (e.name === 'gun-turret' && MAGAZINES.includes(i.item as string)) r = await topUp(h, [e.position, ...also.map((s) => s!)], i.item as string, Math.min(count ?? 10, 50), r);
     if (e.name === 'tank') await lookOwnTank(h).catch(() => {}); // what it holds is known from afar
-    return movedNote(await withBagReason(h, i.item as string, r), i.item as string);
+    return movedNote(await withBagReason(h, i.item as string, r), about);
   },
 }, ['inventory', 'at']);
 
@@ -1815,16 +1831,18 @@ export const takeFrom: Tool = changing({
   name: 'take_from',
   description:
     'Take the output or contents of a chest or machine into your inventory with the fast clicks (walks within reach first when it is farther, up to 250 tiles; no need to walk_to before). Needs an empty hand. Returns what you gained. ' +
-    'count says how many you want: exactly that many come out, 0 takes all of it. Prefer it to collect furnace or assembler output or empty a chest.' + REACH_NOTE,
-  input_schema: schema({ ...target, item: { type: 'string', description: 'Item wanted; omit to take whatever is there (with a count: only when it holds one kind of item).' }, count: bounded({ type: 'integer', description: 'How many to take; 0 for all.' }, 0, 100000) }, ['name', 'x', 'y', 'count']),
+    'count says about how many you want, asked once for the whole number; 0 takes all of it. A stack or half a stack is one click; an odd number may come out up to 20 percent less or half a stack more, and the answer says so; exact true gives just that many and is slower, only when it matters (counts below 10, modules and robots are exact anyway). Prefer it to collect furnace or assembler output or empty a chest.' + REACH_NOTE,
+  input_schema: schema({ ...target, item: { type: 'string', description: 'Item wanted; omit to take whatever is there (with a count: only when it holds one kind of item).' }, count: bounded({ type: 'integer', description: 'About how many to take; 0 for all.' }, 0, 100000), exact: { type: 'boolean', description: 'false mostly; true: just that many, slower.' } }, ['name', 'x', 'y', 'count', 'exact']),
   async run(h, i) {
     const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
     const n = i.count as number | undefined;
-    const r = n ? await h.takeFrom(e, i.item as string | undefined, { count: n }) : await h.takeFrom(e, i.item as string | undefined);
+    const about = !!n && e.name !== 'gun-turret' && nearEnough(i);
+    const r = n ? await h.takeFrom(e, i.item as string | undefined, { count: n, ...(about ? { about } : {}) }) : await h.takeFrom(e, i.item as string | undefined);
     if (e.name === 'tank') await lookOwnTank(h).catch(() => {});
     if (!r.ok) return r;
     const got = Object.values((r.taken ?? {}) as Record<string, number>).reduce((s, c) => s + c, 0);
-    return n && got < n ? { ...r, note: [`took ${got} of ${n} asked`, r.why].filter(Boolean).join('; ') } : r;
+    const round = about && r.why === undefined && got >= aboutRange(n!, 0).lo;
+    return n && (got < n || (round && got > n)) ? { ...r, note: [`took ${got} of ${n} asked${round ? `: ${ROUND}` : ''}`, r.why].filter(Boolean).join('; ') } : r;
   },
 }, ['inventory', 'at']);
 
@@ -1836,8 +1854,8 @@ const slotProps = { ...target, role: { type: 'string', description: 'Inventory r
 export const pickFromSlot: Tool = changing({
   name: 'pick_from_slot',
   description:
-    'Open a chest or machine (walks within reach first when it is farther) and click one slot to take its stack (or exactly n of it) into your hand. Use it when you need a particular slot or amount; ' +
-    'otherwise take_from is simpler. The items stay in your hand until you put them somewhere.' + REACH_NOTE,
+    'Open a chest or machine (walks within reach first when it is farther) and click one slot to take its stack (or exactly n of it) into your hand. Only for a particular slot; for a number of items ' +
+    'take_from is simpler and needs fewer clicks. The items stay in your hand until you put them somewhere.' + REACH_NOTE,
   input_schema: schema({ ...slotProps, n: bounded({ type: 'integer', description: 'Take exactly this many; omit for the whole stack.' }, 1, 10000) }, ['name', 'x', 'y', 'role', 'slot']),
   run: (h, i) => h.pickFromSlot({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.role as string, i.slot as number, i.n as number | undefined),
 }, ['inventory', 'at']);
@@ -1846,7 +1864,7 @@ export const putInSlot: Tool = changing({
   name: 'put_in_slot',
   description:
     'Put items into one slot of a chest or machine (walks within reach first when it is farther, up to 250 tiles). With item: opens it and takes that item from your inventory first. Without: your hand must already hold a stack and its window be open. ' +
-    'With n, puts exactly n. What is left stays in your hand. Use it for a particular slot or amount; otherwise insert_into is simpler. Not for ammunition: use insert_into for a turret.' + REACH_NOTE,
+    'With n, puts exactly n, one click each. What is left stays in your hand. Only for a particular slot; for a number of items insert_into is simpler and needs fewer clicks. Not for ammunition: use insert_into for a turret.' + REACH_NOTE,
   input_schema: schema({ ...slotProps, item: { type: 'string', description: 'Item to take from your inventory; omit to use what is in your hand.' }, n: bounded({ type: 'integer', description: 'Put exactly this many; omit for the whole stack.' }, 1, 10000) }, ['name', 'x', 'y', 'role', 'slot']),
   run: (h, i) => /-turret$/.test(String(i.name)) ? Promise.resolve(TURRET_SLOT_REFUSAL) : h.putInSlot({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.role as string, i.slot as number, { item: i.item as string | undefined, n: i.n as number | undefined }),
 }, ['inventory', 'at']);
@@ -1900,7 +1918,7 @@ export const feedLab: Tool = changing({
   input_schema: schema({ ...target, pack: { type: 'string', description: 'Science pack item, for example "automation-science-pack".' }, count: bounded({ type: 'integer', description: 'Never more than this many (at most 50 per call); omit for one stack.' }, 1, 10000) }, ['name', 'x', 'y', 'pack']),
   async run(h, i) {
     const r = await h.looks.feedLab({ name: i.name as string, position: { x: i.x as number, y: i.y as number } }, i.pack as string, i.count as number | undefined) as ToolResult;
-    return movedNote(await withBagReason(h, i.pack as string, r), i.pack as string);
+    return movedNote(await withBagReason(h, i.pack as string, r));
   },
 }, ['inventory', 'at']); // research is left on purpose: a lab fed with packs changes progress over time and its short window covers that
 
@@ -2406,7 +2424,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(fromSafeSide(buildGhostsTool(buildPlanTool(opts.interrupted)))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), robotsTool(),
-    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(fromSafeSide(insertInto), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
+    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(fromSafeSide(insertInto)), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
     lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)),
     driveTool(chatOrDeath()), tankNestTool(opts.assaultInterrupted ?? opts.interrupted), demolisherTool(opts.interrupted), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),

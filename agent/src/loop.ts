@@ -3,7 +3,7 @@
 // outcome, never a silent stop.
 import { costUsd, type Budget } from './budget.ts';
 import { textOf, toolUses, toModelError, type Block, type Message, type Model, type ModelErrorKind, type ModelResponse, type ToolUseBlock } from './model.ts';
-import { FINISH_TOOL, validateInput, type Hands, type Tool, type ToolRegistry, type ToolResult } from './tools.ts';
+import { FINISH_TOOL, validateInput, type CostedHands, type Hands, type Tool, type ToolRegistry, type ToolResult } from './tools.ts';
 import { Cancelled, STOP_WORDS, endingSoon, runningSignal, stopReason, stoppable, type EndWish, type StopClock, type StopHands, type StopReason } from '../../rig/src/cancel.ts';
 import { requestHash, type Span, type Tracer } from './trace.ts';
 import { saysUrgent } from './order-watch.ts';
@@ -444,6 +444,9 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
   return { result: { ...v, ok: false, reason: `${stopped}${done}. ${c.why === 'alarm' && GOES_ON.has(tool.name) ? 'The same call goes on with it afterwards' : 'Part of it may be done: look before you call it again'}`, interrupted: c.why, ...left }, why: c.why, heeded: c.settled, ...(v?.reason ? { said: v.reason } : {}) };
 }
 
+/** Tools whose span says what moving the items took (Player.transferCost). */
+const TRANSFERS = new Set(['insert_into', 'take_from']);
+
 /** The answer for the model; timeout: the tool did not heed its stop at the limit; shutdown: the run is stopping. */
 async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock, parent: Span, limitMs: number, body?: { cut?: CutCall }): Promise<Block | 'timeout' | 'shutdown'> {
   const span = o.tracer.startSpan(`tool ${call.name}`, {
@@ -452,6 +455,7 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
   });
   const tool = o.tools.get(call.name);
   if (tool?.routine) span.setAttributes({ 'swarm.routine.name': tool.routine.name, 'swarm.routine.version': tool.routine.version });
+  if (TRANSFERS.has(call.name)) (o.hands as CostedHands).transferCost?.(); // what coded work before this call took is not its cost
   let result: ToolResult;
   if (!tool) result = { ok: false, reason: `unknown tool "${call.name}"` };
   else {
@@ -477,6 +481,8 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
     }
   }
   span.setAttributes({ 'swarm.tool.ok': result.ok, ...(result.ok ? {} : { 'swarm.tool.reason': result.reason }) });
+  const cost = TRANSFERS.has(call.name) ? (o.hands as CostedHands).transferCost?.() : undefined;
+  if (cost) span.setAttributes(Object.fromEntries(Object.entries(cost).map(([k, v]) => [`swarm.transfer.${k}`, v])));
   span.setStatus(result.ok ? 'OK' : 'ERROR', result.ok ? undefined : result.reason);
   span.end();
   let text = JSON.stringify(result);

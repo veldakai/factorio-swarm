@@ -1,6 +1,6 @@
 ---
 name: automation
-version: 2
+version: 3
 description: Load when you are about to carry, feed or craft the same thing again, when you have no task, or when something was researched: which build ends each kind of hand work, modules, chest limits, taking down dead builds.
 applies: starter-base-60, builder
 ---
@@ -31,6 +31,10 @@ applies: starter-base-60, builder
 1. `look_production`, then `gap_report`: the first item short while all it is made of is fine. `look_by_hand`: what hands still feed.
 2. `look_at` its machines: waiting for input means widen the step before; all working means add machines or modules here.
 3. A step that is not short only fills chests.
+
+## Moving items by hand
+Ask once with the whole number (`insert_into`, `take_from`), never in portions; no count (or 0) is all. A stack or half a stack is one click, so ask for round numbers; `exact` true only when just that many matter.
+The same item for several machines of one kind: one `insert_into`, the others in `also`.
 
 ## Modules and beacons
 | Module (5 green, 5 red circuit) | Effect | Put it |

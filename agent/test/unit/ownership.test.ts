@@ -184,7 +184,7 @@ test('R2: a help task (a model run) feeds and empties a partner\'s machine throu
   const r = rig();
   r.partner.record('stone-furnace', { x: 10, y: 10 });
   const w = withBoard(defaultTools(), r.board, 'a1', undefined, r.own);
-  const model = new ScriptedModel([calls([['insert_into', { name: 'stone-furnace', x: 10, y: 10, item: 'coal', count: 5, also: [] }], ['take_from', { name: 'stone-furnace', x: 10, y: 10, item: 'iron-plate', count: 0, reason: 'its output is full' }]]), say('helped')]);
+  const model = new ScriptedModel([calls([['insert_into', { name: 'stone-furnace', x: 10, y: 10, item: 'coal', count: 5, exact: false, also: [] }], ['take_from', { name: 'stone-furnace', x: 10, y: 10, item: 'iron-plate', count: 0, exact: false, reason: 'its output is full' }]]), say('helped')]);
   const out = await runTask({ agent: 'a1', goal: 'help', system: 'S', model, tools: w.tools, hands: r.hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: createTracer({ sink: () => {} }), maxSteps: 4, timeoutMs: 5000 });
   assert.equal(out.kind, 'done');
   assert.ok(r.ran('insertInto') && r.ran('takeFrom'));
@@ -196,7 +196,7 @@ test('R2: executeRun hands only guarded hands to the model: a take from a human\
   const dir = tmp();
   const f = fakeHands();
   const board = new Board(path.join(dir, 'game'));
-  const model = new ScriptedModel([calls([['take_from', { name: 'wooden-chest', x: 50, y: 50, item: 'iron-plate', count: 0, reason: '' }]]), say('took the plates')]);
+  const model = new ScriptedModel([calls([['take_from', { name: 'wooden-chest', x: 50, y: 50, item: 'iron-plate', count: 0, exact: false, reason: '' }]]), say('took the plates')]);
   const out = await executeRun({ agent: 'a1', goal: 'g', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 5 },
     { model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'a1', 'spend.json'), lockFile: path.join(dir, 'a1', 'run.lock'), board, connect: async () => ({ hands: f.hands, close: () => {} }) });
   assert.match(out[0], /^done/);

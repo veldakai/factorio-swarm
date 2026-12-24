@@ -302,3 +302,16 @@ test('a tool that fails with the dead error reads plainly, without the word cras
   const rs = results(model.requests[1].messages[2]);
   assert.equal(JSON.parse(rs[0].content).reason, 'you are dead: respawning in 7 s');
 });
+
+test('insert_into and take_from say on their span what the clicks took, other tools do not', async () => {
+  const costs = [{ actions: 900, single_actions: 0, click_ms: 1, read_ms: 1, walk_ms: 0 }, { actions: 3, single_actions: 1, click_ms: 500, read_ms: 200, walk_ms: 0, failed_ways: 'halves' }];
+  const model = new ScriptedModel([calls([['take_from', { name: 'iron-chest', x: 1, y: 1, item: 'iron-plate', count: 50, exact: false, reason: '' }], ['mine', { name: 'tree-01', x: 1, y: 1, reason: '' }]]), say('done')]);
+  const f = fakeHands();
+  (f.hands as { transferCost?: () => unknown }).transferCost = () => costs.shift(); // the first is what coded work took before the call
+  const t = setup(model, {}, f);
+  await t.run();
+  const a = t.spans.find((s) => s.name === 'tool take_from')!.attributes;
+  assert.deepEqual(Object.fromEntries(Object.entries(a).filter(([k]) => k.startsWith('swarm.transfer.'))),
+    { 'swarm.transfer.actions': 3, 'swarm.transfer.single_actions': 1, 'swarm.transfer.click_ms': 500, 'swarm.transfer.read_ms': 200, 'swarm.transfer.walk_ms': 0, 'swarm.transfer.failed_ways': 'halves' });
+  assert.ok(!Object.keys(t.spans.find((s) => s.name === 'tool mine')!.attributes).some((k) => k.startsWith('swarm.transfer.')));
+});

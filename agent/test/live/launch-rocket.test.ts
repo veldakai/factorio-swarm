@@ -75,7 +75,7 @@ test('a silo is placed, opened, fed an exact count and emptied by the plain tool
   const made = await call('place', { item: 'rocket-silo', ...AT });
   assert.equal(made.ok, true, made.reason);
   const e = { name: 'rocket-silo', ...AT };
-  const put = await call('insert_into', { ...e, item: 'processing-unit', count: 15, also: [] });
+  const put = await call('insert_into', { ...e, item: 'processing-unit', count: 15, exact: true, also: [] });
   assert.equal(put.moved, 15);
   const load = await call('insert_into', { ...e, item: 'iron-plate', count: 7, also: [] });
   assert.equal(load.moved, 7);
