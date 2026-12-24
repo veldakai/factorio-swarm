@@ -1796,6 +1796,7 @@ function movedNote(r: ToolResult, about = false): ToolResult {
   if (asked !== null && r.moved > asked) parts.push(`moved ${r.moved} of ${asked} asked${round || ': the whole stack went in'}`);
   else if (asked !== null && r.moved < asked) parts.push(`moved ${r.moved} of ${asked} asked${round}`);
   if (typeof r.why === 'string') parts.push(r.why);
+  if (typeof r.note === 'string') parts.push(r.note);
   return parts.length ? { ...r, note: parts.join('; ') } : r;
 }
 

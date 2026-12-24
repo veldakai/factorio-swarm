@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chestFeeds, chestRefusal, feedBack, heldUpLines, type HeldUp } from '../../src/feed-chest.ts';
+import { chestFeeds, chestNote, chestRefusal, feedBack, heldUpLines, type HeldUp } from '../../src/feed-chest.ts';
 import { Player } from '../../src/player.ts';
 
 const skip = spawnSync('lua', ['-v'], { timeout: 5000 }).status === 0 ? false : 'no lua on this machine';
@@ -30,7 +30,7 @@ defines = {entity_status = {}, inventory = {chest = 1, lab_input = 2, crafter_in
 for i, n in ipairs(STATUS) do defines.entity_status[n] = i end
 local function stock(holds, full)
   return {get_contents = function() local o = {} for n, c in pairs(holds or {}) do o[#o + 1] = {name = n, count = c} end return o end,
-    get_item_count = function(n) return holds and holds[n] or 0 end, can_insert = function() return not full end}
+    get_item_count = function(n) return holds and holds[n] or 0 end, count_empty_stacks = function() return full and 0 or 5 end}
 end
 for n, p in ipairs(PARTS) do
   local h = (p.size or 1) / 2
@@ -133,12 +133,18 @@ test('magazines into the chest that feeds the lab belt: refused, with what it fe
   assert.equal((await ask([packs, ...line(), beside[0]!, taken]))!.free, undefined, 'one an inserter empties is no place');
 });
 
-test('what goes in: an item the line uses, one the chest holds already, an empty chest, a chest out of reach', { skip }, async () => {
+test('what goes in: an item the line uses, also one the chest holds already, an empty chest, a chest out of reach', { skip }, async () => {
   assert.equal(await ask([packs, ...line()], 'automation-science-pack'), undefined);
-  assert.equal(await ask([chest({ [BLUE]: 5, [MAG]: 1 }), ...line()]), undefined);
+  assert.equal(await ask([packs, ...line()], BLUE), undefined);
   assert.equal(await ask([chest({}), ...line()]), undefined);
   assert.equal(await ask([packs]), undefined, 'nothing takes from it');
   assert.equal(await ask([packs, ...line()], MAG, [60, 114.5]), undefined);
+});
+
+test('a stray one is no permission: a pack chest with 1 magazine takes no more of them, a mixed chest takes what its line uses', { skip }, async () => {
+  assert.deepEqual((await ask([chest({ [BLUE]: 3000, [MAG]: 1 }), ...line()]))!.feeds, [{ name: 'lab', count: 2 }]);
+  assert.ok(await ask([chest({ [MAG]: 1 }), ...line()]), 'also when nothing else is left in it');
+  assert.equal(await ask([chest({ [BLUE]: 3000, [MAG]: 1 }), ...line(), { type: 'inserter', x: 26.5, y: 115.5, from: [26.5, 114.5], to: [26.5, 116.7] }, { type: 'ammo-turret', x: 26.5, y: 117.5, size: 2 }]), undefined);
 });
 
 test('filters: one that leaves the item alone lets it in, one that takes it does not', { skip }, async () => {
@@ -166,10 +172,13 @@ test('what is behind it: a machine takes its ingredients and fuel only, a turret
   assert.equal(await ask([packs, ...line(), { type: 'inserter', x: 26.5, y: 115.5, from: [26.5, 114.5], to: [26.5, 116.7] }, { type: 'ammo-turret', x: 26.5, y: 117.5, size: 2 }]), undefined);
 });
 
-test('a line that leaves the screen: refused, and said so', { skip }, async () => {
-  const r = await ask([packs, feeder(), ...Array.from({ length: 40 }, (_, i) => belt(27.5 - i))]);
-  assert.equal(r!.open, true);
-  assert.match(chestRefusal(r!, MAG), /feeds a belt \(.*nothing there on screen uses/);
+test('a line that leaves the screen: refused and said so when a machine on it is seen, else nobody is named', { skip }, async () => {
+  const away = Array.from({ length: 40 }, (_, i) => belt(27.5 - i)), r = await ask([packs, feeder(), ...away]);
+  assert.deepEqual([r!.open, r!.feeds], [true, []]);
+  assert.equal(chestNote(r!, MAG), 'the inserter at 28.5,114.5 takes from the steel-chest at 29.5,114.5, and no machine it feeds is on screen: if the line has no use for firearm-magazine, take it out again');
+  const one = await ask([packs, feeder(), ...away, ...line().slice(4, 6)]);
+  assert.deepEqual([one!.open, one!.feeds], [true, [{ name: 'lab', count: 1 }]]);
+  assert.match(chestRefusal(one!, MAG), /feeds 1 lab \(.*nothing there on screen uses/);
 });
 
 const back = (parts: E[], at: Parameters<typeof feedBack>[2] = { at: { x: 25.5, y: 111.5 }, screen: SCREEN }) => feedBack(bridgeOf(parts), 'a1', at);
@@ -240,6 +249,23 @@ test('the Player refuses it in insertInto, stashInto and putInSlot before it tou
   await p.putInSlot({ ...CHEST, name: 'lab' }, 'input', 1, { item: MAG });
   await p.insertInto({ name: 'lab', position: CHEST.position }, MAG);
   assert.deepEqual(did, ['insert', 'slot', 'insert']);
+});
+
+test('what came out of the chest goes back unasked: mixed in stashInto and putInSlot; a refused stash is marked foreign', async () => {
+  const { p, did } = hands(says(FEEDS));
+  await p.stashInto(CHEST, MAG, 5, { mixed: true });
+  await p.putInSlot(CHEST, 'contents', 1, { item: MAG, n: 1, mixed: true });
+  assert.deepEqual(did, ['stash', 'slot']);
+  assert.equal((await p.stashInto(CHEST, MAG, 5) as any).foreign, true);
+});
+
+test('no machine on screen behind the chest: it goes in, and the answer says so', async () => {
+  const { p } = hands(says({ ...FEEDS, feeds: {}, open: true }));
+  const r = await p.insertInto(CHEST, MAG) as any;
+  assert.equal(r.ok, true);
+  assert.match(r.note, /^the inserter at 28\.5,114\.5 takes from the steel-chest at 29\.5,114\.5, and no machine it feeds is on screen/);
+  (p as any).insertItems = async () => ({ ok: false, reason: 'not in inventory', moved: 0 });
+  assert.equal((await p.insertInto(CHEST, MAG) as any).note, undefined, 'nothing went in: nothing to say');
 });
 
 test('nothing against it, or a check that fails: the item goes in, and the failure is said', async (t) => {

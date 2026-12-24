@@ -17,7 +17,7 @@ import { bounds, boxesNear, gapTo, hits, type SolidBox } from './boxes.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import { SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
 import * as machines from './machines.ts';
-import { chestFeeds, chestRefusal } from './feed-chest.ts';
+import { chestFeeds, chestNote, chestRefusal } from './feed-chest.ts';
 import { readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf, queuedOf } from './craft-why.ts';
@@ -2223,7 +2223,7 @@ export class Player {
    * window open; below that slot clicks (fuel, furnace, assembler with a recipe), else the drop-item key, at most DROP_MAX presses per
    * call. Nothing moved is ok: false. Verified by the player's item total (inventory + hand).
    */
-  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Further ones of the same kind, served in the same call; count is for each. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean; /** Gun turrets and magazines only: count is what each holds afterwards, not what is added. */ level?: boolean; /** Turrets only: this kind and no better one that is carried. */ asked?: boolean; /** An easy number near count will do (aboutRange). false: exactly count also in a furnace, assembling machine or fuel slot, where up to a fifth less may go in otherwise, and in a gun turret, where an easy number is the rule. */ about?: boolean; /** Chests only: also an item nothing the chest feeds uses (feedsOther). */ mixed?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[]; machines?: { x: number; y: number; moved: number }[] }>> {
+  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Further ones of the same kind, served in the same call; count is for each. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean; /** Gun turrets and magazines only: count is what each holds afterwards, not what is added. */ level?: boolean; /** Turrets only: this kind and no better one that is carried. */ asked?: boolean; /** An easy number near count will do (aboutRange). false: exactly count also in a furnace, assembling machine or fuel slot, where up to a fifth less may go in otherwise, and in a gun turret, where an easy number is the rule. */ about?: boolean; /** Chests only: also an item nothing the chest feeds uses (feedsOther). */ mixed?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; /** The chest feeds something that is not on screen. */ note?: string; turrets?: { x: number; y: number; moved: number }[]; machines?: { x: number; y: number; moved: number }[] }>> {
     let before: number | undefined;
     this.startCost();
     try {
@@ -2238,8 +2238,9 @@ export class Player {
       if (opts.also?.length && !/turret$/.test(e.name)) return await this.insertMany(e.name, [e.position, ...opts.also], item, count, opts.about, opts.mixed);
       if (opts.also?.length) return { ok: false, reason: 'also for turrets needs a count', moved: 0 };
       const other = opts.mixed ? undefined : await this.feedsOther(e, item);
-      if (other) return { ok: false, reason: other, moved: 0 };
-      const put: Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }> = await this.insertItems(e, item, count, opts.about);
+      if (other?.refuse) return { ok: false, reason: other.refuse, moved: 0 };
+      const put: Result<{ moved: number; requested: number | null; from?: string; why?: string; note?: string; turrets?: { x: number; y: number; moved: number }[] }> = await this.insertItems(e, item, count, opts.about);
+      if (other?.note && put.ok) put.note = other.note;
       if (e.name !== 'gun-turret' || !put.moved) return put;
       // as with loadTurrets: the turret's centre is named when it is not the spot asked, so it is noted once
       const t = (await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 }).catch(() => undefined))?.[0];
@@ -2681,7 +2682,7 @@ export class Player {
           continue;
         }
         const other = mixed ? undefined : await this.feedsOther(e, item);
-        if (other) { skip(other); continue; }
+        if (other?.refuse) { skip(other.refuse); continue; }
         if (i === 0) await this.handOut(item, count, spots.length);
         const held = await this.held(item);
         if (!held) { skip(total() ? `no more ${item} to give` : 'not in inventory'); break; }
@@ -2705,6 +2706,7 @@ export class Player {
         if (!got[i]) skip(d.gone ? 'it is gone' : d.why);
         else if (got[i]! < (easy ? aboutRange(want, 0).lo : want)) notes.push(`${where}: only ${got[i]} went in`);
         else if (count !== undefined && want < count) notes.push(`${where}: ${got[i]}, no more ${item} to give`);
+        if (got[i] && other?.note) notes.push(other.note);
       }
     } finally {
       await this.clearCursor().catch(() => {});
@@ -3293,12 +3295,12 @@ export class Player {
     await this.emptyHand();
   }
 
-  /** Why an item does not belong into a chest in reach: the chest feeds a line or machine that cannot use it (feed-chest.ts). A look that fails holds nothing up and is said on the console. */
-  private async feedsOther(e: { name: string; position: Pos }, item: string): Promise<string | undefined> {
+  /** Why an item does not belong into a chest in reach: the chest feeds machines that cannot use it (feed-chest.ts); a note when none of them is on screen. A look that fails holds nothing up and is said on the console. */
+  private async feedsOther(e: { name: string; position: Pos }, item: string): Promise<{ refuse?: string; note?: string } | undefined> {
     if (!/chest$/.test(e.name)) return undefined;
     try {
       const f = await chestFeeds(this.bridge, this.name, e.position, item, this.window);
-      return f && chestRefusal(f, item);
+      return f && (f.feeds.length ? { refuse: chestRefusal(f, item) } : { note: chestNote(f, item) });
     } catch (err) {
       if (err instanceof Cancelled) throw err;
       console.warn(`what the ${e.name} at ${e.position?.x},${e.position?.y} feeds could not be read: ${(err as Error).message.slice(0, 200)}`);
@@ -3353,10 +3355,11 @@ export class Player {
   /**
    * Gives whole bag stacks of item to a chest in reach, the biggest first, while the sum stays within n (moveStacks). A chest with no
    * room for them leaves the rest in the bag and the result says so. moved is what left the bag; the hand is empty on every exit.
+   * foreign: nothing went in because of what the chest feeds (feedsOther). mixed skips that check, for what came out of this chest.
    */
-  async stashInto(e: { name: string; position: Pos }, item: string, n: number): Promise<Result<{ moved: number }>> {
-    const other = await this.feedsOther(e, item);
-    if (other) return { ok: false, reason: other, moved: 0 };
+  async stashInto(e: { name: string; position: Pos }, item: string, n: number, opts: { mixed?: boolean } = {}): Promise<Result<{ moved: number; note?: string }>> {
+    const other = opts.mixed ? undefined : await this.feedsOther(e, item);
+    if (other?.refuse) return { ok: false, reason: other.refuse, moved: 0, foreign: true };
     const c = await this.clearCursor();
     if (!c.ok) return c;
     const o = await this.openEntity(e);
@@ -3368,7 +3371,7 @@ export class Player {
       for (const [, , count] of (await this.bagSlots()).filter(([, name]) => name === item).sort((a, b) => b[2] - a[2])) if (whole + count <= n) whole += count;
       if (!whole) return { ok: true, moved: 0 };
       const m = await this.moveStacks(o.opened, [role], item, whole, 'in');
-      return m.moved < whole ? { ok: false, reason: m.why ?? 'nothing moved', moved: m.moved } : { ok: true, moved: m.moved };
+      return m.moved < whole ? { ok: false, reason: m.why ?? 'nothing moved', moved: m.moved } : { ok: true, moved: m.moved, ...(other?.note ? { note: other.note } : {}) };
     } finally {
       await this.emptyHand().catch(() => {});
       await this.closeGui().catch(() => {});
@@ -3565,8 +3568,8 @@ export class Player {
    * (with n: by the hand). What is left stays in the hand.
    * With min (and item), for a caller that clears the hand: between min and n go in, with the fewest clicks (putFromBag).
    */
-  async putInSlot(e: { name: string; position: Pos }, role: string, slot: number, opts: { item?: string; n?: number; min?: number; until?: number } = {}):
-    Promise<Result<{ item: string; count: number }>> {
+  async putInSlot(e: { name: string; position: Pos }, role: string, slot: number, opts: { item?: string; n?: number; min?: number; until?: number; /** Skips the check of what a chest feeds: for what came out of it. */ mixed?: boolean } = {}):
+    Promise<Result<{ item: string; count: number; note?: string }>> {
     const { item, n, min } = opts;
     let held = (await this.self()).cursor;
     if (item) {
@@ -3576,8 +3579,8 @@ export class Player {
       const cur = await this.opened();
       if (!cur || cur.name !== e.name || dist(cur.position, e.position) > 0.5) return { ok: false, reason: 'open the entity first (opening clears the hand)' };
     }
-    const other = role !== 'contents' ? undefined : await this.feedsOther(e, item ?? held!.name);
-    if (other) return { ok: false, reason: other };
+    const other = role !== 'contents' || opts.mixed ? undefined : await this.feedsOther(e, item ?? held!.name);
+    if (other?.refuse) return { ok: false, reason: other.refuse };
     const s = await this.slotOf(e, role, slot);
     if (!s.ok) return s;
     const module = role === 'modules' ? item ?? held?.name : undefined;
@@ -3621,11 +3624,11 @@ export class Player {
     if (n !== undefined) { // the hand says how many went in
       const placed = held.count - ((await this.self()).cursor?.count ?? 0);
       if (placed === 0) return { ok: false, reason: 'nothing was put in (slot full or does not take it)' };
-      return { ok: true, item: held.name, count: placed };
+      return { ok: true, item: held.name, count: placed, ...(other?.note ? { note: other.note } : {}) };
     }
     const r = await this.until(() => this.opened(), (o) => slotCount(o) >= had + 1, 1500);
     if (slotCount(r.value) === had) return { ok: false, reason: 'nothing was put in (slot full or does not take it)' };
-    return { ok: true, item: held.name, count: slotCount(r.value) - had };
+    return { ok: true, item: held.name, count: slotCount(r.value) - had, ...(other?.note ? { note: other.note } : {}) };
   }
 
   // ---------- map ----------

@@ -112,12 +112,8 @@ local function named(e) return {name = e.name, x = e.position.x, y = e.position.
 export const CHEST_FEEDS = LINE + `
 local c = s.find_entities_filtered{type = 'container', force = f, position = {A.x, A.y}, limit = 1}[1]
 if not c or not prototypes.item[A.item] or not P.can_reach_entity(c) then return '{}' end
-local empty = true
-for _, i in ipairs(c.get_inventory(defines.inventory.chest).get_contents()) do
-  if i.name == A.item then return '{}' end
-  empty = false
-end
-if empty then return '{}' end
+-- holding the item already says nothing: it may be a stray one
+if #c.get_inventory(defines.inventory.chest).get_contents() == 0 then return '{}' end
 -- what takes the item out of a chest or lab: {the inserter or loader, where it goes}
 local function out(e, any)
   local on, l = tilesOf(e, {}), {}
@@ -168,7 +164,7 @@ local free
 for n = 1, math.min(#near, 15) do
   local e = near[n][1]
   local inv = e.get_inventory(defines.inventory.chest)
-  if inv.can_insert{name = A.item} and #out(e, true) == 0 then
+  if inv.count_empty_stacks() > 0 and #out(e, true) == 0 then -- asking the inventory about the item itself desyncs the client
     local holds = false
     for _, i in ipairs(inv.get_contents()) do if i.name == A.item then holds = true end end
     if holds or not free then free = named(e) end
@@ -179,13 +175,14 @@ local names = {}
 for _, n in ipairs(order) do names[#names + 1] = {name = n, count = fed[n]} end
 return helpers.table_to_json{chest = named(c), via = via, feeds = names, open = open or nil, free = free}`;
 
-export type ChestFeeds = { chest: Named; via: Named; /** The machines behind it, none of which uses the item. */ feeds: { name: string; count: number }[]; /** The line goes on where the screen does not show it. */ open?: boolean; /** A chest nothing takes from. */ free?: Named };
+export type ChestFeeds = { chest: Named; via: Named; /** The machines behind it on screen, none of which uses the item; empty: none is on screen. */ feeds: { name: string; count: number }[]; /** The line goes on where the screen does not show it. */ open?: boolean; /** A chest nothing takes from. */ free?: Named };
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table comes as {}
 const at = (p: Pos) => `${p.x},${p.y}`;
 
 /**
  * Whether the item is foreign to what a chest in reach feeds: an inserter or loader takes from it and lets the item through, the chest
- * holds other things and not this one, and nothing behind it, as far as the screen shows, uses the item. Undefined: put it in.
+ * is not empty, and nothing behind it, as far as the screen shows, uses the item. Undefined: put it in. With no machine in feeds nobody
+ * knows what the line is for: put it in and say so (chestNote).
  */
 export async function chestFeeds(b: Bridge, player: string, chest: Pos, item: string, screen: Screen): Promise<ChestFeeds | undefined> {
   const r = await query(b, CHEST_FEEDS, { player, x: chest.x, y: chest.y, item, screen, max: MAX_LINE });
@@ -193,10 +190,13 @@ export async function chestFeeds(b: Bridge, player: string, chest: Pos, item: st
 }
 
 export function chestRefusal(c: ChestFeeds, item: string): string {
-  const what = c.feeds.length ? c.feeds.map((x) => many(x.count, x.name)).join(', ') : 'a belt';
+  const what = c.feeds.map((x) => many(x.count, x.name)).join(', ');
   return `the ${c.chest.name} at ${at(c.chest)} feeds ${what} (the ${c.via.name} at ${at(c.via)} takes from it), and nothing there${c.open ? ' on screen' : ''} uses ${item}: it would block the feed. ` +
     `Put it into ${c.free ? `the ${c.free.name} at ${at(c.free)}, which nothing takes from` : 'a chest nothing takes from, or place a new one'} (insert_into with mixed true only for a mixed feed on purpose)`;
 }
+
+export const chestNote = (c: ChestFeeds, item: string): string =>
+  `the ${c.via.name} at ${at(c.via)} takes from the ${c.chest.name} at ${at(c.chest)}, and no machine it feeds is on screen: if the line has no use for ${item}, take it out again`;
 
 // ---------- what holds up a machine that stands still ----------
 

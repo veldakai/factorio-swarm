@@ -47,6 +47,12 @@ test('the real Player behind its guard: refused without mixed, past the check wi
   assert.equal(asked, n, 'with mixed nothing is asked');
 });
 
+test('insert_into passes on that no machine behind the chest was on screen', async () => {
+  const f = fakeHands({ insertInto: async () => ({ ok: true, moved: 5, requested: 9, why: 'you had only 5', note: 'no machine it feeds is on screen' }) });
+  const r = await defaultTools().get('insert_into')!.run(f.hands, { ...CHEST, item: 'wood', count: 9, exact: true, also: [], mixed: false });
+  assert.equal(r.note, 'moved 5 of 9 asked; you had only 5; no machine it feeds is on screen');
+});
+
 /** Hands whose bridge answers every read with this. */
 function looking(status: string, answer: unknown) {
   let reads = 0;
