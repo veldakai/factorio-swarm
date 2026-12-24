@@ -2365,18 +2365,21 @@ const plainRepair = () => repairTool; // the module's tool, which defaultTools s
 
 const ONLY_LOOKS = /^(look_|open_|close_|glance$|read_opened$|gap_report$|finish_task$|wait_until$|chat$)/;
 
+/** Other words for what gear_up makes anyway. */
+const HEAVY = ['heavy', 'heavy-armor'];
+
 /** The tool set: glance, looks, motor, machines. More get added here as they arrive. */
 export const gearUpTool: Tool = changing({
   name: 'gear_up',
   description:
     'Make and wear the submachine gun and armour once researched, and fill the armour\'s equipment grid, all in one call: it crafts what your bag has material for, puts it on, moves the magazines over, ' +
     'puts the pistol and the old armour into the bag, puts equipment from the bag into the grid, and says what you wear, what is missing and where it lies (lies_at). Heavy armour also comes by itself between your steps. Not during a fight.',
-  input_schema: schema({ armour: { type: 'string', enum: ['', ...DEAR], description:
-    'Empty: the best armour you carry, else heavy. modular-armor: make it with 2 energy shields, 7 solar panels and a battery; the usual choice once energy-shield-equipment is researched. power-armor: only when an order says so (its processing units are for rockets).' } }),
+  input_schema: schema({ armour: { type: 'string', enum: ['', ...HEAVY, ...DEAR], description:
+    'Empty, heavy or heavy-armor: the best armour you carry, else heavy. modular-armor: make it with 2 energy shields, 7 solar panels and a battery; the usual choice once energy-shield-equipment is researched. power-armor: only when an order says so (its processing units are for rockets).' } }),
   routine: { name: 'gear_up', version: 2 },
   deadlineSeconds: () => (3 * CRAFT_WAIT_MS) / 1000 + DEADLINE_MARGIN_SECONDS,
   async run(h, i, ctx) {
-    const r = await gearUp(gearHandsOf(powerHands(h) as unknown as GearPlayer), { signal: ctx?.signal, ...(i.armour ? { armour: String(i.armour) } : {}) });
+    const r = await gearUp(gearHandsOf(powerHands(h) as unknown as GearPlayer), { signal: ctx?.signal, ...(DEAR.includes(String(i.armour)) ? { armour: String(i.armour) } : {}) });
     const rest = { line: r.line, did: r.did, missing: r.missing, ...(r.grid ? { grid: r.grid } : {}) };
     return (r.ok ? { ok: true, ...rest } : { ok: false, reason: r.reason!, ...rest }) as ToolResult;
   },

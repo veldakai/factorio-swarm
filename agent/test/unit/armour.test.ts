@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { armourDuty, withArmour, FETCH_TILES, RETRY_TICKS, TRIP_TILES, type ArmourOptions } from '../../src/armour.ts';
 import type { Chest } from '../../src/chests.ts';
-import { ToolRegistry, defaultTools, type Hands, type Tool } from '../../src/tools.ts';
+import { ToolRegistry, defaultTools, validateInput, type Hands, type Tool } from '../../src/tools.ts';
 import type { ArmHands } from '../../../rig/src/routines/arm.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
 import type { Stack } from '../../../rig/src/routines/gear-up.ts';
@@ -196,6 +196,12 @@ test('gear_up says where the missing material lies', async () => {
   assert.equal(r.lies_at[2], '5 battery: no chest seen with it');
 });
 
+test('gear_up takes heavy and heavy-armor for heavy armour', async () => {
+  const gear = defaultTools().get('gear_up')!;
+  for (const armour of ['heavy', 'heavy-armor']) assert.equal(validateInput(gear.input_schema, { armour }), null, armour);
+  assert.match(String(validateInput(gear.input_schema, { armour: 'steel' })), /must be one of/);
+});
+
 test('withArmour: it comes before a fuel notice, which is kept; not between two steps of a task', async () => {
   const w = world();
   const up = withArmour({ step: async () => ({ line: 'Fuel upkeep: no coal.', ran: false, ok: false }) } as never, w.duty);
@@ -212,6 +218,6 @@ test('the real tool set: walk_to and mine are wrapped, look_at is not, gear_up t
   for (const n of ['walk_to', 'mine', 'take_from']) assert.notEqual(armoured.get(n)!.run, plain.get(n)!.run, n);
   for (const n of ['look_at', 'fight', 'clear_nest']) assert.equal(armoured.get(n), plain.get(n), n);
   const p = plain.get('gear_up')!.input_schema;
-  assert.deepEqual(p.properties.armour!.enum, ['', 'modular-armor', 'power-armor']);
+  assert.deepEqual(p.properties.armour!.enum, ['', 'heavy', 'heavy-armor', 'modular-armor', 'power-armor']);
   assert.match(p.properties.armour!.description!, /energy-shield-equipment is researched.*power-armor: only when an order says so/);
 });

@@ -2120,7 +2120,7 @@ itself when a slot is free. All slots are the ones at the bottom left of the scr
 
 | `armour` | Makes |
 |---|---|
-| `""` | heavy armour when less is worn |
+| `""`, `"heavy"`, `"heavy-armor"` | heavy armour when less is worn |
 | `"modular-armor"` | modular armour and its equipment: the usual choice once `energy-shield-equipment` is researched |
 | `"power-armor"` | power armour and its equipment: only on an order, its processing units are for rockets |
 
