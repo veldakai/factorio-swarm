@@ -12,10 +12,10 @@ const area = (r: Rect) => r.w * r.h;
 for (const c of CANVASES) for (const owner of [true, false]) for (let n = 0; n <= 4; n++) {
   if (!owner && n === 0) continue;
   for (const scene of ['Overview', 'Grid']) {
-    test(`${scene} ${c.w}x${c.h} owner=${owner} agents=${n}: every feed once, inside the canvas, 16:9, no overlap`, () => {
+    test(`${scene} ${c.w}x${c.h} owner=${owner} agents=${n}: every feed once (Grid: without the owner), inside the canvas, 16:9, no overlap`, () => {
       const f = feeds(owner, n);
       const tiles = drawn(tilesFor(scene, f, c, { focus: 'owner', strip: true }));
-      assert.deepEqual(tiles.map((t) => t.feed), f.map((x) => x.name));
+      assert.deepEqual(tiles.map((t) => t.feed), f.filter((x) => scene !== 'Grid' || n === 0 || x.kind !== 'owner').map((x) => x.name));
       for (const { rect: r } of tiles) {
         assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= c.w && r.y + r.h <= c.h, JSON.stringify(r));
         assert.ok(Math.abs(r.w / r.h - 16 / 9) < 0.03, JSON.stringify(r));
@@ -45,14 +45,15 @@ for (const c of CANVASES) for (const owner of [true, false]) for (let n = 0; n <
   });
 }
 
-test('exact rectangles: owner and two agents at 1920x1080, three equal tiles at 1280x720', () => {
+test('exact rectangles: owner and two agents at 1920x1080, three equal agent tiles at 1280x720', () => {
   const f = feeds(true, 2);
   assert.deepEqual(tilesFor('Overview', f, { w: 1920, h: 1080 }, { focus: 'owner', strip: true }), [
     { feed: 'owner', rect: { x: 13, y: 151, w: 1382, h: 777 } },
     { feed: 'mira', rect: { x: 1408, y: 253, w: 499, h: 280 } },
     { feed: 'kit', rect: { x: 1408, y: 546, w: 499, h: 280 } },
   ]);
-  assert.deepEqual(tilesFor('Grid', f, { w: 1280, h: 720 }, { focus: 'owner', strip: true }).map((t) => t.rect), [
+  assert.deepEqual(tilesFor('Grid', feeds(true, 3), { w: 1280, h: 720 }, { focus: 'owner', strip: true }).map((t) => t.rect), [
+    null, // the owner: not drawn in Grid, but still a feed, so his game keeps its sound
     { x: 19, y: 9, w: 616, h: 346 }, { x: 644, y: 9, w: 616, h: 346 }, { x: 332, y: 364, w: 616, h: 346 },
   ]);
 });

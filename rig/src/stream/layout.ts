@@ -184,6 +184,14 @@ function overviewTiles(feeds: Feed[], c: Canvas): Tile[] {
   ];
 }
 
+/** The agents and pages as equal tiles. The owner's game is not drawn here (Focus and Overview show it), unless it is the only feed. */
+function gridTiles(feeds: Feed[], c: Canvas): Tile[] {
+  const others = feeds.filter((f) => f.kind !== 'owner');
+  const shown = others.length ? others : feeds;
+  const rects = evenTiles(shown.length, c);
+  return feeds.map((f) => ({ feed: f.name, rect: rects[shown.indexOf(f)] ?? null }));
+}
+
 /** One feed fills the canvas; the others are a small strip along the bottom edge (right to left), or hidden. */
 function focusTiles(feeds: Feed[], c: Canvas, focus: string, strip: boolean): Tile[] {
   const main = focusFeed(feeds, focus);
@@ -200,7 +208,7 @@ function focusTiles(feeds: Feed[], c: Canvas, focus: string, strip: boolean): Ti
 /** Tiles of one of the scenes that show games. Feeds with no rectangle are not drawn. */
 export function tilesFor(scene: string, feeds: Feed[], c: Canvas, o: { focus: string; strip: boolean }): Tile[] {
   if (scene === 'Overview') return overviewTiles(feeds, c);
-  if (scene === 'Grid') return evenTiles(feeds.length, c).map((rect, i) => ({ feed: feeds[i].name, rect }));
+  if (scene === 'Grid') return gridTiles(feeds, c);
   if (scene === 'Focus') return focusTiles(feeds, c, o.focus, o.strip);
   if (scene === 'Code') { // the VS Code window full screen (not one of the feeds), the agents as the strip of the Focus scene
     const code: Feed = { name: 'Code', kind: 'code', label: 'VS Code' };

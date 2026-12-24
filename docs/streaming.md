@@ -65,7 +65,7 @@ Status: unit tests with fakes (`stream-play.test.ts`). Not verified: `--stream` 
 | --- | --- |
 | Overview | Your game large, the agents as a column of tiles beside it. With no owner feed the agents share the canvas evenly |
 | Focus | One feed full screen; the others as a small strip along the bottom (`strip off` hides it) |
-| Grid | All feeds as equal tiles |
+| Grid | The agents and pages as equal tiles, without your game (its sound stays on). Your game is shown here only when there is no other feed |
 | Board | The Grafana live dashboard full screen with the focused game as an inset |
 | Code | The VS Code window that has this repository open, full screen (bars at the sides when its shape differs), the agents as a small strip along the bottom (`strip off` hides it). See [VS Code on stream](#vs-code-on-stream-what-is-shown-and-what-is-not) |
 | Starting soon, Be right back | Plain cards |
