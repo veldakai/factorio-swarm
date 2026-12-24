@@ -1524,3 +1524,19 @@
 {"at":"2026-12-24T18:28:38.871Z","item":"combat-role","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"tank_nest large: kit and block follow the nest as seen on arrival, reused block, repair reason"}
 {"at":"2026-12-24T18:30:16.757Z","item":"combat-role","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of last commit on evening-36-review"}
 {"at":"2026-12-24T18:41:20.798Z","item":"combat-role","phase":"accepted"}
+{"at":"2026-12-24T19:05:16.248Z","item":"automate-knowhow","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"playbooks: automation know-how with numbers"}
+{"at":"2026-12-24T19:05:16.324Z","item":"automate-goals","phase":"build","agent":"ts-implementer","model":"claude-opus-5-6","note":"team stock ends goals, unknown apart from hand-fed, next charter"}
+{"at":"2026-12-24T19:09:15.294Z","item":"automate-knowhow","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 67d087e9 playbooks automation"}
+{"at":"2026-12-24T19:09:51.279Z","item":"automate-carry-job","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"ledger of hand loads on the board, and one build job for a repeated carry"}
+{"at":"2026-12-24T19:18:12.747Z","item":"automate-knowhow","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"correcting automation know-how in playbooks"}
+{"at":"2026-12-24T19:18:26.845Z","item":"automate-carry-job","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing carry ledger, who takes the job, cost"}
+{"at":"2026-12-24T19:18:27.715Z","item":"combat-own-tank","phase":"build","agent":"rig-implementer","model":"claude-opus-5-6","note":"Combat role: remember the parked tank, count its load, shells a wish, holder keeps working"}
+{"at":"2026-12-24T19:22:10.757Z","item":"automate-goals","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing automate-goals-1: stock rule, look_by_hand, new charter"}
+{"at":"2026-12-24T19:25:19.097Z","item":"mall-cell-tool","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"mall_cell tool: blueprint import of the owner's cell"}
+{"at":"2026-12-24T19:25:33.427Z","item":"automate-carry-job","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"carry jobs taken by busy agents, reopened when their holder leaves"}
+{"at":"2026-12-24T19:29:11.350Z","item":"automate-goals","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"look_by_hand: automatic only when a machine or robots feed it"}
+{"at":"2026-12-24T19:29:25.586Z","item":"automate-goals","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"goals rest and close only for true reasons; charter automated-base-1 corrected"}
+{"at":"2026-12-24T19:30:37.470Z","item":"owner-ears","phase":"build","agent":"typescript-engineer","model":"claude-opus-5-6","note":"finding why the owner's messages are cut or dropped, then the fix"}
+{"at":"2026-12-24T19:36:30.659Z","item":"automate-carry-job","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"automate-carry-2 at 241413c2: built and checked, not landed, ready for review"}
+{"at":"2026-12-24T19:36:33.424Z","item":"automate-goals","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review of the fixes on automate-goals-2a and 2b"}
+{"at":"2026-12-24T19:36:54.007Z","item":"automate-carry-job","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review of 241413c2"}

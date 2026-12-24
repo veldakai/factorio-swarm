@@ -2179,6 +2179,20 @@
           "note": "review of last commit on evening-36-review",
           "loadable": true,
           "loadableAt": "a9282a4cb2b0b14918ff06a0715294f19c420c8f"
+        },
+        {
+          "id": "mall-cell-tool",
+          "title": "mall_cell: a robot-fed mall cell for any item after the owner's pattern, wire and condition included",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "mall_cell tool: blueprint import of the owner's cell"
+        },
+        {
+          "id": "home-coal",
+          "title": "Coal for Nauvis from the field at -736,-281, by belt or train",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "belt first (owner 20:33); way south round the lake, six nests, kit clears, otto lays"
         }
       ]
     },
@@ -2341,6 +2355,13 @@
           "state": "done",
           "changed": "2026-12-19",
           "note": "Reviewed; clean failure results and distinct reasons added. Biters and water-locked patches not verified"
+        },
+        {
+          "id": "automate-knowhow",
+          "title": "Playbooks know lasers, modules, beacons, chest limits and taking down old builds",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "correcting automation know-how in playbooks"
         }
       ]
     },
@@ -2375,6 +2396,13 @@
           "state": "done",
           "changed": "2026-12-20",
           "note": "final sequence supply, fresh verdicts, watch rounds, gather limits"
+        },
+        {
+          "id": "automate-goals",
+          "title": "Goals ask what is needed, not what is made: team stock ends a goal, unknown is not hand-fed, a next charter towards the edge",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "re-review of the fixes on automate-goals-2a and 2b"
         }
       ]
     },
@@ -2560,6 +2588,27 @@
           "state": "done",
           "changed": "2026-12-23",
           "note": "bound the test queue: wait limit, slot expiry, empty run fails, signals end the child group"
+        },
+        {
+          "id": "automate-carry-job",
+          "title": "The third carry of the same thing becomes one build job for the team",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "re-review of 241413c2"
+        },
+        {
+          "id": "combat-own-tank",
+          "title": "The combat role knows where its tank stands and what is in it, and never waits for what it can fetch or make",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "Combat role: remember the parked tank, count its load, shells a wish, holder keeps working"
+        },
+        {
+          "id": "owner-ears",
+          "title": "The owner's chat is understood, answered and kept as a rule",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "finding why the owner's messages are cut or dropped, then the fix"
         }
       ]
     },
