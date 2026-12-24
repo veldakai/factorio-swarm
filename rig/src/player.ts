@@ -485,7 +485,7 @@ export class Player {
     if (bad) throw new Error(`bridge ${req.op}: ${bad}; nothing was sent`);
     if (!READ_ONLY.has(req.op) && !inCleanup()) { await this.aliveOrThrow(); this.gate(req.op); } // asked again: the call may have been stopped during the read
     this.track([req], 'before');
-    const cost = READ_ONLY.has(req.op) ? undefined : this.cost, sent = Date.now();
+    const cost = READ_ONLY.has(req.op) || !this.cost?.began ? undefined : this.cost, sent = Date.now();
     if (cost) cost.actions += presses(req);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const t = new Promise<never>((_, rej) => {
@@ -2211,14 +2211,14 @@ export class Player {
   }
 
   /**
-   * Fast transfer into an entity in reach. With count, never more than count (a fuel slot excepted: when the exact number takes
-   * longer than FUEL_EXACT_MS, a half or whole stack goes in and why says so); from the own gun, never the last of it (up to
-   * GUN_RESERVE stay). Below what is held: slot clicks (chest, fuel, furnace, assembler with a recipe), else the drop-item key, once per
-   * item, at most DROP_MAX per call; nothing moved is ok: false, never a whole stack instead. Otherwise takes a stack of item into
-   * the hand and Ctrl+left-clicks the entity (fuel goes to fuel, ingredients to input, anything into a chest), stack by stack.
-   * Verified by the player's item total (inventory + hand).
+   * Fast transfer into an entity in reach with the fewest actions (transfer-plan.ts). With count, never more than count (a fuel slot
+   * excepted: when the exact number takes longer than FUEL_EXACT_MS, a half or whole stack goes in and why says so), unless about lets
+   * an easy number near it do; without, all that fits (a turret: one stack; several machines: even shares). From the own gun, never
+   * the last of it (up to GUN_RESERVE stay). A chest is filled in its window. A machine gets the hand's stack or half of it with no
+   * window open; below that slot clicks (fuel, furnace, assembler with a recipe), else the drop-item key, at most DROP_MAX presses per
+   * call. Nothing moved is ok: false. Verified by the player's item total (inventory + hand).
    */
-  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Turrets only: further ones of the same kind, loaded in the same call. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean; /** Gun turrets and magazines only: count is what each holds afterwards, not what is added. */ level?: boolean; /** Turrets only: this kind and no better one that is carried. */ asked?: boolean; /** An easy number near count will do (aboutRange); not for turrets. */ about?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }>> {
+  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Further ones of the same kind, served in the same call; count is for each. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean; /** Gun turrets and magazines only: count is what each holds afterwards, not what is added. */ level?: boolean; /** Turrets only: this kind and no better one that is carried. */ asked?: boolean; /** An easy number near count will do (aboutRange); not for turrets. false: exactly count also in a furnace, assembling machine or fuel slot, where up to a fifth less may go in otherwise. */ about?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[]; machines?: { x: number; y: number; moved: number }[] }>> {
     let before: number | undefined;
     this.startCost();
     try {
@@ -2230,8 +2230,9 @@ export class Player {
         if (lies && lies.name !== item) return { ...await this.loadTurrets(e.name, [e.position], item, DROP_MAX, false), requested: null };
       }
       if (/turret$/.test(e.name) && count !== undefined) return await this.loadTurrets(e.name, [e.position, ...(opts.also ?? [])], item, count, !!opts.exact, !!opts.level && e.name === 'gun-turret' && MAGAZINES.includes(item), !!opts.asked);
-      if (opts.also?.length) return { ok: false, reason: 'also is for gun turrets, with a count: call once for each other machine', moved: 0 };
-      const put: Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }> = await this.insertItems(e, item, count, !!opts.about);
+      if (opts.also?.length && !/turret$/.test(e.name)) return await this.insertMany(e.name, [e.position, ...opts.also], item, count, opts.about);
+      if (opts.also?.length) return { ok: false, reason: 'also for turrets needs a count', moved: 0 };
+      const put: Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }> = await this.insertItems(e, item, count, opts.about);
       if (e.name !== 'gun-turret' || !put.moved) return put;
       // as with loadTurrets: the turret's centre is named when it is not the spot asked, so it is noted once
       const t = (await this.nearby(0.1, { center: e.position, names: [e.name], limit: 1 }).catch(() => undefined))?.[0];
@@ -2518,7 +2519,7 @@ export class Player {
     }
   }
 
-  private async insertItems(e: { name: string; position: Pos }, item: string, count?: number, about = false): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
+  private async insertItems(e: { name: string; position: Pos }, item: string, count?: number, about?: boolean): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
     const r = await this.inReach(e);
     if (!r.ok) return r;
     let moved = 0;
@@ -2536,22 +2537,98 @@ export class Player {
     }
   }
 
-  /** insertItems' part for a stack that stays in the hand (the bag is full): one press each, whatever the target, so no window. */
+  /** insertItems' part for a stack that stays in the hand (the bag is full): straight from it, whatever the target, so no window. */
   private async putHeld(entity: Entity, item: string, count: number | undefined, own: { kept?: string }): Promise<Result<{ moved: number; requested: number | null; why?: string }>> {
-    const held = await this.held(item), n = Math.min(count ?? held, held, DROP_MAX);
-    const d = await this.dropItems(entity, item, n);
+    const held = await this.held(item), n = Math.min(count ?? held, held);
+    const d = await this.dropItems(entity, item, n, BURST);
     if (!d.moved) return { ok: false, reason: d.why, moved: 0 };
     const why = d.moved < (count ?? held) ? 'your bag is full, so it was given from your hand: call again for the rest' : undefined;
     return { ok: true, moved: d.moved, requested: count ?? null, ...own, ...(why ? { why } : {}) };
   }
 
+  /** Ctrl+click on a bag stack beside the open window of e: every stack of it, as far as e takes it. 0: nothing went, the hand is next. */
+  private async giveAll(e: { name: string; position: Pos }, item: string, start: number): Promise<number> {
+    const o = await this.openEntity(e);
+    if (!o.ok) return 0;
+    try {
+      const at = await this.slotFinder(o.opened), slot = (await this.bagSlots()).find(([, name]) => name === item)?.[0];
+      const point = typeof at === 'string' || !slot ? null : at('character', slot);
+      if (!point) return 0;
+      await this.modClicks('Left Ctrl', [point]);
+      const got = start - (await this.until(() => this.held(item), (n) => n < start, 800)).value;
+      if (got <= 0) this.cost?.failed.add('all');
+      return Math.max(0, got);
+    } finally {
+      await this.closeGui().catch(() => {});
+    }
+  }
+
+  /**
+   * The same item for several machines or chests of one kind: the stack stays in the hand and each gets count (none: an even share of
+   * the bag) by Ctrl+left or Ctrl+right, no window open. Those out of reach are walked to as with loadTurrets.
+   */
+  private async insertMany(name: string, spots: Pos[], item: string, count: number | undefined, about?: boolean): Promise<Result<{ moved: number; requested: number | null; why?: string; machines: { x: number; y: number; moved: number }[] }>> {
+    const got = spots.map(() => 0), notes: string[] = [];
+    let first = '';
+    const total = () => got.reduce((s, n) => s + n, 0);
+    try {
+      for (const [i, position] of spots.entries()) {
+        const e = { name, position }, where = `the ${name} at ${position.x}, ${position.y}`;
+        const skip = (why: string) => { first ||= why; notes.push(`${where}: ${why}`); };
+        if (dist(spots[0], position) > TURRET_SPREAD) { skip(`${Math.round(dist(spots[0], position))} tiles from the first, not walked to: a call of its own`); continue; }
+        let r = await this.inReach(e);
+        if (!r.ok && /out of reach|off screen/.test(r.reason)) {
+          if (i === 0) return { ...r, moved: 0 }; // the caller walks, as for one machine
+          const near = await this.enemyNear();
+          if (near) { skip(`${near}: not walked to`); continue; }
+          const w = await this.walkBetween(position);
+          r = w.ok ? await this.inReach(e) : w;
+        }
+        if (!r.ok) {
+          const stop = (r as { interrupted?: StopReason }).interrupted;
+          if (stop) throw new Cancelled(stop);
+          skip(r.reason);
+          continue;
+        }
+        if (i === 0) await this.handOut(item, count, spots.length);
+        const held = await this.held(item);
+        if (!held) { skip(total() ? `no more ${item} to give` : 'not in inventory'); break; }
+        const want = Math.min(held, count ?? Math.max(1, Math.floor(held / (spots.length - i))));
+        const easy = about || (count === undefined && want >= 10);
+        const d = await this.dropItems(r.entity, item, want, BURST, easy ? await this.near(item, want) : undefined);
+        got[i] = d.moved;
+        if (!d.moved && !d.gone && easy) { // no easy number in the hand: by the slots of its window
+          await this.clearCursor();
+          const put = await this.putCarried(r.entity, e, item, want, {}, about === false ? false : undefined);
+          got[i] = Number(put.moved) || 0;
+          if (!put.ok) d.why = put.reason;
+        }
+        if (!got[i]) skip(d.gone ? 'it is gone' : d.why);
+        else if (got[i]! < (easy ? aboutRange(want, 0).lo : want)) notes.push(`${where}: only ${got[i]} went in`);
+        else if (count !== undefined && want < count) notes.push(`${where}: ${got[i]}, no more ${item} to give`);
+      }
+    } finally {
+      await this.clearCursor().catch(() => {});
+    }
+    if (!total()) return { ok: false, reason: first || 'nothing moved', moved: 0 };
+    return { ok: true, moved: total(), requested: count === undefined ? null : count * spots.length, ...(notes.length ? { why: notes.join('; ') } : {}), machines: spots.map((p, i) => ({ x: p.x, y: p.y, moved: got[i]! })) };
+  }
+
+  private async near(item: string, count: number): Promise<{ lo: number; hi: number }> { return aboutRange(count, await this.stackSize(item)); }
+
   /** insertItems' part for what the bag holds. */
-  private async putCarried(entity: Entity, e: { name: string; position: Pos }, item: string, count: number | undefined, own: { kept?: string }, about = false): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
+  private async putCarried(entity: Entity, e: { name: string; position: Pos }, item: string, count: number | undefined, own: { kept?: string }, about?: boolean): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
     // A chest: stacks are moved inside its window, whatever the number.
     // So is the trunk of a car or tank (its fuel slot is filled by drive_to).
     if (/chest|^car$|^tank$/.test(e.name)) { const put = await this.fillChest(e, item, count, about); return put.ok ? { ...put, ...own } : put; }
     const start = await this.held(item);
     if (!start) return { ok: false, reason: 'not in inventory', moved: 0 };
+    if (about && count !== undefined && count < start) {
+      // The hand's stack or half of it, no window open. Nothing done when that is no easy number: the slot clicks below then.
+      const d = await this.dropItems(entity, item, count, 1, await this.near(item, count));
+      await this.clearCursor();
+      if (d.moved) return { ok: true, moved: d.moved, requested: count, ...own, ...(d.moved < aboutRange(count, 0).lo ? { why: `${d.why}: the rest stays in your bag` } : {}) };
+    }
     if (count !== undefined && count < start) {
       // Ctrl+click moves a whole stack. For an exact count the target decides where the item goes, and the count is split off
       // with right clicks, as a player does. Rule: a container takes it in its main inventory (a slot already holding the item,
@@ -2568,7 +2645,7 @@ export class Player {
         while (moved < enough && again) {
           const o = await this.openEntity(e);
           if (!o.ok) { why = o.reason; break; }
-          until ??= Date.now() + FUEL_EXACT_MS;
+          until ??= about === false ? Infinity : Date.now() + FUEL_EXACT_MS;
           const inv = o.opened.inventories;
           let where: { role: string; slots: number[] } | null = null;
           if (inv.contents) {
@@ -2586,7 +2663,7 @@ export class Player {
           if (!where) { if (moved === 0) { await this.closeGui(); where = null; } break; }
           again = false;
           // A machine or fuel slot may end up to a fifth short when 20 or more are asked and that saves clicks; a chest never.
-          enough = count >= 20 && where.role !== 'contents' ? count - Math.floor(count / 5) : count;
+          enough = count >= 20 && about !== false && where.role !== 'contents' ? count - Math.floor(count / 5) : count;
           for (const slot of where.slots) {
             const n = Math.min(count - moved, pr.stack);
             const before = await this.held(item);
@@ -2615,10 +2692,15 @@ export class Player {
       const n = Math.min(count ?? start, start);
       // Less than all of it: only presses can do that. A whole-stack move here would put in too much.
       if (n < start) {
-        const d = await this.dropItems(entity, item, Math.min(n, DROP_MAX));
+        const d = await this.dropItems(entity, item, n, BURST);
         if (!d.moved) return { ok: false, reason: d.why, moved: 0 };
         const part = count === undefined ? undefined : d.moved < Math.min(n, DROP_MAX) ? `the ${e.name} takes no more: the rest stays in your bag` : d.moved < n ? `one call puts at most ${DROP_MAX} into a ${e.name}: call again for the rest` : undefined;
         return { ok: true, moved: d.moved, requested: count ?? null, ...own, ...(part ? { why: part } : {}) };
+      }
+      // Several stacks and all of them wanted: one Ctrl+click in the machine's window gives what fits.
+      if (!/turret$/.test(e.name) && (await this.bagSlots()).filter(([, name]) => name === item).length > 1) {
+        const all = await this.giveAll(e, item, start);
+        if (all) return { ok: true, moved: all, requested: count ?? null, ...own, ...(all < start ? { why: `the ${e.name} took only that much: the rest stays in your bag` } : {}) };
       }
       for (;;) {
         const pick = await this.pickItem(item);
@@ -2631,12 +2713,13 @@ export class Player {
         if (!aimed.ok) return { ...aimed, moved: start - last };
         await this.ctrlClick(aimed.screen);
         const t = await this.until(() => this.held(item), (n) => n < last, 800);
+        if (!t.held && last < start) break; // full after the stacks before
         if (!t.held) return { ok: false, reason: 'nothing moved (full, or it does not take this item)', moved: start - last };
         last = t.value;
         const rest = (await this.self()).cursor?.count ?? 0; // the target took a part of the stack: the hand keeps the rest
         await this.clearCursor();
         if (rest) return { ok: true, moved: start - last, requested: count ?? null, why: `the ${e.name} took only that much: the rest stays in your bag` };
-        if (count === undefined || start - last >= count || last === 0) break;
+        if ((count === undefined && /turret$/.test(e.name)) || start - last >= (count ?? start) || last === 0) break; // a turret holds one stack
       }
       return { ok: true, moved: start - last, requested: count ?? null, ...own };
     } finally {
@@ -2676,8 +2759,8 @@ export class Player {
         await this.ctrlClick(aimed.screen, next === 'half' ? MOUSE.right : MOUSE.left);
         const goal = next === 'all' ? hand! : Math.floor(hand! / 2), was = last;
         last = (await this.until(() => this.held(item), (k) => k <= was - goal, 800)).value;
-        if (last < was - Math.ceil(goal + 1)) { without.add(next); this.cost?.failed.push(`hand ${next} gave ${was - last}`); }
-        if (last === was) { without.add('all').add('half'); this.cost?.failed.push(next === 'all' ? 'hand stack' : 'hand half'); if (about) break; } // one press tells whether it is full
+        if (last < was - Math.ceil(goal + 1)) { without.add(next); this.cost?.failed.add(`hand ${next} gave ${was - last}`); }
+        if (last === was) { without.add('all').add('half'); this.cost?.failed.add(next === 'all' ? 'hand stack' : 'hand half'); if (about) break; } // one press tells whether it is full
         else if (was - last < goal) { why = `the ${e.name} takes no more`; break; }
         continue;
       }
@@ -2702,7 +2785,7 @@ export class Player {
       const lost = burst > 1 && !(await this.stillSelected(e));
       const t = await this.until(() => this.held(item), (k) => k <= last - pressed, pressed > 1 ? 400 : 800);
       t.held = t.value < last;
-      dud = t.held ? 0 : dud + 1;
+      dud = t.held ? (t.value > last - pressed ? 1 : 0) : dud + 1; // only a part of a row went in: probably full, one press tells
       last = t.value;
       if (lost && await this.isGone(e)) break;
     }
@@ -2913,18 +2996,26 @@ export class Player {
     }
   }
 
-  /** What the last insertInto or takeFrom took, for the tool's span: this is how it is found out in play which way of moving items works. */
-  private cost?: { from: number; ms?: number; actions: number; singles: number; clickMs: number; walkMs: number; failed: string[] };
+  /**
+   * What insertInto and takeFrom took since the last transferCost(), which gives it once and starts anew. The loop writes it on the
+   * tool's span: this is how it is found out in play which way of moving items works. began: only while a transfer runs.
+   */
+  private cost?: { began?: number; ms: number; actions: number; singles: number; clickMs: number; walkMs: number; failed: Set<string> };
   transferCost(): { actions: number; single_actions: number; click_ms: number; read_ms: number; walk_ms: number; failed_ways?: string } | undefined {
     const c = this.cost;
+    this.cost = undefined;
     if (!c) return undefined;
     return {
       actions: c.actions, single_actions: c.singles, click_ms: Math.round(c.clickMs), walk_ms: Math.round(c.walkMs),
-      read_ms: Math.max(0, Math.round((c.ms ?? Date.now() - c.from) - c.clickMs - c.walkMs)), ...(c.failed.length ? { failed_ways: c.failed.join(', ') } : {}),
+      read_ms: Math.max(0, Math.round(c.ms + (c.began ? Date.now() - c.began : 0) - c.clickMs - c.walkMs)), ...(c.failed.size ? { failed_ways: [...c.failed].join(', ') } : {}),
     };
   }
-  private startCost(): void { this.cost = { from: Date.now(), actions: 0, singles: 0, clickMs: 0, walkMs: 0, failed: [] }; }
-  private endCost(): void { if (this.cost) this.cost.ms = Date.now() - this.cost.from; }
+  private startCost(): void { (this.cost ??= { ms: 0, actions: 0, singles: 0, clickMs: 0, walkMs: 0, failed: new Set() }).began = Date.now(); }
+  private endCost(): void {
+    if (!this.cost?.began) return;
+    this.cost.ms += Date.now() - this.cost.began;
+    this.cost.began = undefined;
+  }
   /** A walk inside a transfer: its time and keys are no clicks. */
   private async walkBetween(to: Pos): ReturnType<Player['walkTo']> {
     const c = this.cost, from = Date.now();
@@ -3009,7 +3100,7 @@ export class Player {
       const goal = Math.min(Math.abs(batch.moves), room), did = (m: number) => (batch.back ? done - m : m - done);
       const t = did((await this.until(moved, (m) => did(m) >= goal, 800)).value);
       if (t === goal) continue;
-      if (t <= 0 || t > goal) for (const way of batch.hand ? ['hand' as const] : new Set(batch.clicks.map((c) => c.way))) { without.add(way); this.cost?.failed.push(way); } // it does nothing here, or something else than its text says
+      if (t <= 0 || t > goal) for (const way of batch.hand ? ['hand' as const] : new Set(batch.clicks.map((c) => c.way))) { without.add(way); this.cost?.failed.add(way); } // it does nothing here, or something else than its text says
       if (t < goal && ++short === SHORT_ROUNDS) { why = `nothing more moved after ${SHORT_ROUNDS} tries (the ${dir === 'in' ? o.name : 'bag'} may be full)`; break; }
     }
     return { moved: Math.max(0, await moved()), why };

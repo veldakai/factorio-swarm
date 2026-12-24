@@ -60,7 +60,7 @@ test('a count below what is held never moves more: above 50, 50 go by presses', 
 test('a full machine stops the presses and reports what went in', async () => {
   const f = fake(lab, { room: 3 });
   assert.equal((await f.run(5)).moved, 3);
-  assert.deepEqual([f.w.presses, f.w.stacks], [5, 0]);
+  assert.deepEqual([f.w.presses, f.w.stacks], [6, 0]); // one, then four in a row of which two go in, then one that tells it is full
 });
 
 test('dead presses: ok false with a reason, no whole stack', async () => {
