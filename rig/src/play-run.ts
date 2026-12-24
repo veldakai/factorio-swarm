@@ -167,6 +167,8 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
   const children = new Map<string, ChildProcess>();
   let watch = newWatch(Date.now(), GRACE_MS);
   let stopping: Promise<void> | undefined;
+  const SERVER_MISSES = 6;
+  let serverMisses = 0; // failed looks at the server process in a row
   const restarts = restartTimers(); // pending agent restarts: cleared by a hand-over and by shutdown
   // lost clients are started again; the password of an adopted session comes from the server settings
   let clientPassword = '';
@@ -474,7 +476,16 @@ export async function startSession(o: PlayOpts, env: Record<string, string | und
 
     async function tick(): Promise<void> {
       if (stopAsked()) { await shutdown('swarm play stop'); return; } // asked for while a reload handed the session over
-      if (!serverRunning(loadServer(o.name))) { await shutdown('the server stopped'); return; }
+      const srv = loadServer(o.name);
+      if (serverRunning(srv)) serverMisses = 0;
+      else {
+        // one failed or slow ps on a busy machine also reads as "not running": end the session only when the process is gone, or after several misses in a row
+        let gone = !srv.pid;
+        if (srv.pid) { try { process.kill(srv.pid, 0); } catch (e) { gone = (e as NodeJS.ErrnoException).code === 'ESRCH'; } }
+        serverMisses++;
+        if (gone || serverMisses >= SERVER_MISSES) { await shutdown('the server stopped'); return; }
+        note(s, `server check failed (${serverMisses} of ${SERVER_MISSES}), its process is still there: looking again`);
+      }
       if (o.stream) streaming.step(); // never waits
       keeper.step(); // never waits for a client start
       if (!s.planStart && billingOf(o) === 'subscription') { const p = readPlan(); if (p && p.at >= bootAt) s.planStart = markWeek(p); }
