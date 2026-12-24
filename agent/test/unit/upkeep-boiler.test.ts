@@ -133,6 +133,8 @@ test('no coal anywhere: the model hears it first, the board hears it once', asyn
   a.st.tick.v = QUICK_GAP_TICKS + 10; // the retry: still nothing
   const rep2 = (await a.up.step())!;
   assert.match(rep2.line, /^the boiler at -41\.5, -2 is dry: power is down; bring coal/);
+  a.st.tick.v += QUICK_GAP_TICKS + 10;
+  assert.equal((await a.up.step())!.quiet, true, 'the same shortage: for the trace only');
   const dry = (await board.list('lead')).messages.filter((m) => /^boiler-dry/.test(m.text));
   assert.equal(dry.length, 1, 'said once');
   assert.match(dry[0].text, /about 18 coal are needed: bring coal/);

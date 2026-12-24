@@ -8,7 +8,7 @@ import type { Clock, Memory } from '../../rig/src/memory.ts';
 import { richLine } from '../../rig/src/chat-text.ts';
 import { bookOf, ghostKey, orderPlaces, tilesTo, LASTING, NAMED_TILES, type Failure } from './unbuildable.ts';
 import { noteRefused } from './walk-nests.ts';
-import { clearRun, goClear, nestInWay, nestTeam, noteOff, offKeys, offLine, sortGhosts, TeamNests, wasTold, type Off } from './losses-nests.ts';
+import { ASKED_TILES, askedAgain, clearRun, goClear, nestInWay, nestTeam, noteOff, offKeys, offLine, sortPlaces, TeamNests, wasTold, type Off } from './losses-nests.ts';
 import type { Loss } from './losses.ts';
 import { underAttack } from './rebuild.ts';
 import type { Tool, ToolResult } from './tools.ts';
@@ -79,7 +79,7 @@ export function buildGhostsTool(plan: Tool): Tool {
       'Build what a player planned as ghosts (see-through entities; look_around lists them under ghosts), exactly as drawn: belts, inserters, poles, machines. Use it when somebody asks to finish or build the ghosts at a place. ' +
       `Give a place on or near them: it takes the ghosts within ${GHOST_RADIUS} tiles, nearest to you first, up to ${MAX_ENTRIES} a call, walks along and builds as many as your bag holds. Call it again until ghosts_left is 0. ` +
       'For a big plan of several equal parts give the area of one part ("x1, y1, x2, y2"): needs, short_of and ghosts_left then count that part only, and one part stands and works before the next is begun. ' +
-      'A ghost the team left unbuilt is skipped for an hour; one at a nest is left alone, with the reason. ' +
+      'A ghost the team left unbuilt is skipped for an hour; one at a nest, or where one of the team was killed or things were just lost, is left alone and the others are built: left_alone says how many, where and why. The call again with just that place builds them too. ' +
       'dry_run true only counts: ghosts by name, needs and what your bag is short of, so craft or fetch that first (a transport belt: craft 2 from 1 gear and 1 plate). Returns placed, short_of, ghosts_left, failed.',
     input_schema: {
       type: 'object', additionalProperties: false, required: ['x', 'y', 'dry_run', 'area'],
@@ -108,15 +108,16 @@ export function buildGhostsTool(plan: Tool): Tool {
         if (n >= 0) guardedSaid = `${guarded.length} not built, first the ${list[n]!.name} at ${list[n]!.x}, ${list[n]!.y}: it lies in ${why[n]}`;
         return list.filter((_, k) => !why[k]);
       };
-      // what lies at a nest is not built (losses-nests.ts); near: built, but only once the place was looked at
-      const team = nestTeam(memory), nests = team ? new TeamNests(team.board.dir, team.board.surface).list() : [];
+      // what lies at a nest, where one of the team was killed or where things just fell is not built (losses-nests.ts); near: built, but only once the place was looked at
+      const team = nestTeam(memory), known = team && new TeamNests(team.board.dir, team.board.surface), nests = known?.list() ?? [], deaths = known?.deaths() ?? [];
+      const asked = { x: Number(i.x), y: Number(i.y) };
       let off: Off<Ghost>[] = [], near: Ghost[] = [], warned: Off<Ghost>[] = [], offSaid: string | undefined;
       const noWay = new Map<string, Off<Ghost>>(), again2 = new Set<string>(), id = (g: Ghost) => ghostKey(g.name, g);
       const sort = async (list: Ghost[]): Promise<Ghost[]> => {
-        if (!team || !nests.length || !list.length) return list;
-        const s = await team.board.losses(team.agent, (b) => sortGhosts(b, team.agent, list, nests, memory));
-        // the second call builds where a machine of ours works
-        for (const o of s.off) if (o.leave.needed && i.dry_run !== true && wasTold(memory, tick, o)) again2.add(id(o.g));
+        if (!team || !list.length) return list;
+        const s = await team.board.losses(team.agent, (b) => sortPlaces(b, team.agent, list, nests, deaths, memory));
+        // the second call builds where a machine of ours works, and at just the place it names
+        for (const o of s.off) if (i.dry_run !== true && ((o.leave.needed && wasTold(memory, tick, o)) || askedAgain(memory, tick, o, asked))) again2.add(id(o.g));
         const go = (g: Ghost) => !noWay.has(id(g)) && (s.go.includes(g) || again2.has(id(g)));
         off = [...s.off.filter((o) => !again2.has(id(o.g))), ...list.flatMap((g) => noWay.get(id(g)) ?? [])];
         near = [...s.near, ...s.off.flatMap((o) => (again2.has(id(o.g)) ? [o.g] : []))];
@@ -146,7 +147,7 @@ export function buildGhostsTool(plan: Tool): Tool {
       for (const it of (await h.looks.inventory({ refresh: true })).value as { name: string; count: number }[]) bag[it.name] = (bag[it.name] ?? 0) + it.count;
       for (const [n, c] of Object.entries(needs)) if ((bag[n] ?? 0) < c) short[n] = c - (bag[n] ?? 0);
       const shortOf = Object.keys(short).length ? { short_of: short } : {};
-      if (i.dry_run === true) return { ok: true, dry_run: true, ghosts: ghosts.length, needs, ...shortOf, ...(guarded.length ? { in_demolisher_area: guardedSaid } : {}) } as ToolResult;
+      if (i.dry_run === true) return { ok: true, dry_run: true, ghosts: ghosts.length, needs, ...shortOf, ...leftSaid() } as ToolResult;
       const have = { ...bag };
       const from = (await h.self()).position;
       let now = inOrder(ghosts, from).filter((g) => (have[g.name] ?? 0) > 0 && (have[g.name]!--, true)).slice(0, MAX_ENTRIES);
@@ -159,14 +160,15 @@ export function buildGhostsTool(plan: Tool): Tool {
       }
       if (!now.length) return { ok: false, reason: 'your bag holds none of what the ghosts need: craft or fetch it first', ghosts: ghosts.length, ...shortOf } as ToolResult;
       const accepted = (g: Ghost) => warned.some((o) => id(o.g) === id(g));
-      if (nests.length) {
+      if (team) {
         // no way that keeps clear of the nests: the ghosts round there are left; what lies behind a nest from the one before waits for the next call
         for (let g = now[0]; g && !accepted(g); g = now[0]) {
           const n = nestInWay(from, g, nests);
           if (!n) break;
           const away = now.filter((o) => Math.hypot(o.x - g!.x, o.y - g!.y) <= WAY_GROUP && !accepted(o));
-          for (const o of away) noWay.set(id(o), { g: o, leave: { why: 'way', x: n.x, y: n.y, what: `no way there from ${Math.round(from.x)}, ${Math.round(from.y)} keeps clear of the nest at ${Math.round(n.x)}, ${Math.round(n.y)}` } });
-          now = now.filter((o) => !away.includes(o));
+          const others = away.map((o): Off<Ghost> => ({ g: o, leave: { why: 'way', x: n.x, y: n.y, what: `no way there from ${Math.round(from.x)}, ${Math.round(from.y)} keeps clear of the nest at ${Math.round(n.x)}, ${Math.round(n.y)}` } }));
+          for (const o of others) if (askedAgain(memory, tick, o, asked)) { warned.push(o); again2.add(id(o.g)); } else noWay.set(id(o.g), o);
+          now = now.filter((o) => !noWay.has(id(o)));
         }
         if (noWay.size) { off = [...off, ...noWay.values()]; noteOff(memory, tick, [...noWay.keys()], [...noWay.keys()]); }
         if (!now.length) return { ok: false, reason: offSaid ??= offLine(memory, tick, off) } as ToolResult;
@@ -176,7 +178,8 @@ export function buildGhostsTool(plan: Tool): Tool {
         const crowd = near.length ? underAttack(await h.looks.combat(), now.filter((g) => near.some((o) => id(o) === id(g))).map((g) => ({ ...g, kind: g.name, tick: 0, at: 0 }) as Loss), Infinity) : undefined;
         if (crowd) return { ok: false, reason: crowd, ghosts: ghosts.length, ...shortOf, ...leftSaid() } as ToolResult;
       }
-      const warning = nests.length && now.some(accepted) ? { warning: `in reach of a nest: ${warned.find((o) => now.some((g) => id(g) === id(o.g)))!.leave.what}. Built because ${warned.some((o) => again2.has(id(o.g))) ? 'you called again' : 'an order names the place'}: go no farther out, and leave when biters come` } : {};
+      const risk = warned.find((o) => now.some((g) => id(g) === id(o.g)))?.leave;
+      const warning = risk ? { warning: `${risk.why === 'nest' ? 'in reach of a nest' : 'a dangerous place'}: ${risk.what}. Built because ${warned.some((o) => again2.has(id(o.g))) ? 'you called again' : 'an order names the place'}: go no farther out, and leave when biters come` } : {};
       for (const g of now) if (accepted(g)) noteRefused(memory, g); // the walk there is allowed too (walk-nests.ts)
       const r = await plan.run(h, { entities: now.map((g) => shownEntry(planOf(g))), anchor_x: 0, anchor_y: 0, dry_run: false, partial: true, join: true, ...(i.reason ? { reason: i.reason } : {}) }, ctx);
       // build_plan's answer gives each place as text, "x, y"
@@ -185,9 +188,12 @@ export function buildGhostsTool(plan: Tool): Tool {
       if (given.length) await h.chat(leftLine(given)).catch(() => {});
       // what was just refused for good, or rests, is nothing to call again for
       const refused = new Set(failed.filter((f) => LASTING.test(f.reason)).map((f) => ghostKey(f.name, f.at)));
-      const left = (await read().catch(() => ghosts)).filter((g) => !refused.has(ghostKey(g.name, g)) && !book?.left(ghostKey(g.name, g), tick)).length;
+      const rest = (await read().catch(() => ghosts)).filter((g) => !refused.has(ghostKey(g.name, g)) && !book?.left(ghostKey(g.name, g), tick)), left = rest.length;
+      // the same call would ask for the dangerous ones too: the others are asked for by a place of their own
+      const atOff = (p: { x: number; y: number }) => off.some((o) => Math.hypot(o.g.x - p.x, o.g.y - p.y) <= ASKED_TILES), clear = atOff(asked) ? rest.find((g) => !atOff(g)) : undefined;
+      const where = clear ? ` with x ${clear.x}, y ${clear.y}` : '';
       await note(whole).catch(() => {});
-      return { ...r, ...warning, ...shortOf, ...leftSaid(), ghosts_left: left, ...(left ? { next: Object.keys(short).length ? 'get what short_of names, then call build_ghosts again' : 'call build_ghosts again at once' } : {}) } as ToolResult;
+      return { ...r, ...warning, ...shortOf, ...leftSaid(), ghosts_left: left, ...(left ? { next: Object.keys(short).length ? `get what short_of names, then call build_ghosts again${where}` : `call build_ghosts again${where} at once` } : {}) } as ToolResult;
     },
   };
 }

@@ -37,7 +37,8 @@ const LOOK_TILES = 15;
 
 export type Nest = Pos & { worm: boolean; /** Known once it was on a screen: the map shows no size. */ name?: string };
 /** said: the team was told. refused: the agents whose rebuild_losses call got the whole reason. */
-export type Leave = Pos & { why: 'nest' | 'way' | 'again' | 'far'; what: string; /** A machine of ours works there. */ needed?: boolean; said?: boolean; refused?: string[] };
+type Rule = 'nest' | 'way' | 'again' | 'far';
+export type Leave = Pos & { why: Rule; what: string; /** A machine of ours works there. */ needed?: boolean; said?: boolean; refused?: string[] };
 /** Kept on the loss, on the board. falls: when it fell again after it had been rebuilt. hitAt: the last attack near it. */
 export type Marked = Loss & { leave?: Leave; falls?: number[]; hitAt?: number; /** Something of ours needs it (feeding), by what one agent remembers; it holds for the whole team until the thing falls again. */ feeds?: boolean };
 
@@ -367,7 +368,7 @@ export function keepOff(book: LossBook, l: Marked, nests: Nest[], from?: Pos): L
 /** A thing that had been rebuilt is destroyed again: what is remembered of it. */
 export const fellAgain = (l: Marked, now: number): Pick<Marked, 'falls' | 'hitAt'> => ({ falls: [...(l.falls ?? []), now].slice(-3), hitAt: now });
 
-const isSame = (a: Leave | undefined, b: Leave) => a?.why === b.why && (a.why === 'far' || dist(a, b) <= SPAWNER_TILES);
+const isSame = (a: PlaceLeave | undefined, b: PlaceLeave) => a?.why === b.why && (a.why === 'far' || dist(a, b) <= SPAWNER_TILES);
 function mark(l: Marked, to: Leave | undefined, now: number): void {
   if (l.leave?.why === 'nest' && to?.why !== 'nest') l.at = now; // the nest is gone: its hour on the list begins now
   if (!to) { delete l.leave; return; }
@@ -438,13 +439,15 @@ export function newlyLeft(book: LossBook): string[] {
   return [...fresh.values()].map((of) => [true, false].flatMap((needed) => { const some = of.filter((l) => nestNeeds(l) === needed); return some.length ? [text(some[0]!.leave!, some)] : []; }).join(' '));
 }
 
-const asks = (l: Leave) => `clear_nest with x ${Math.round(l.x)}, y ${Math.round(l.y)}, dry_run true says what the nest takes; or `;
+const asks = (l: Pos) => `clear_nest with x ${Math.round(l.x)}, y ${Math.round(l.y)}, dry_run true says what the nest takes; or `;
 /** `noClear`: clear_nest refuses every nest now, so it is not named. */
-const NEXT: Record<Leave['why'], (l: Leave, noClear?: boolean) => string> = {
+const NEXT: Record<PlaceLeave['why'], (l: PlaceLeave, noClear?: boolean) => string> = {
   nest: (l, noClear) => l.needed ? 'something of ours works there, so put a loaded gun turret beside the last ones that stand, then rebuild from there' : `${noClear ? '' : asks(l)}move gun turrets forward from the last loaded ones, a few tiles at a time`,
   way: (l, noClear) => noClear ? 'leave it and go on with other work' : `${asks(l)}leave it to an agent on the other side`,
   again: (_, noClear) => `${noClear ? '' : 'find where the attacks come from (look_threats, then clear_nest with dry_run true), or '}build a group of loaded turrets nearer the base instead of this one`,
   far: () => 'go on with your own work; if the place is needed, ask the lead on the board for an order',
+  death: () => 'put a loaded gun turret beside the last ones that stand, and build on from there',
+  lost: () => 'put a loaded gun turret beside the last ones that stand, and build on from there',
 };
 /**
  * A rebuild_losses call: what may be built now, and the reason for the rest. The whole reason with the next step is given once to an agent,
@@ -479,7 +482,30 @@ function ghostLeave(book: LossBook, g: Thing & { feeds?: boolean }, nests: Nest[
   return why && why.why === 'nest' ? why : undefined;
 }
 
-export type Off<G> = { g: G; leave: Leave };
+/** For ghosts there are two reasons more, both from what the team has: one of it was killed there, or it lost things there lately. */
+export type PlaceLeave = Omit<Leave, 'why'> & { why: Rule | 'death' | 'lost' };
+/** Why a ghost far from nests is left all the same. A place counts no more once a loaded turret covers it or something of ours stands beside it. */
+function badPlace(book: LossBook, g: Pos, deaths: Danger[], fallen: Marked[]): PlaceLeave | undefined {
+  const near = <T extends Pos>(list: T[], tiles: (p: T) => number) => list.filter((p) => dist(p, g) <= tiles(p)).sort((a, b) => dist(a, g) - dist(b, g));
+  const [died] = near(deaths, (d) => d.tiles ?? 0), lost = died ? [] : near(fallen, () => HOT_TILES);
+  if (!died && !lost.length) return undefined;
+  if (isCovered(book, g) || [...(book.works ?? []), ...book.anchors].some((w) => dist(w, g) <= NEEDED_TILES && stands(book, w))) return undefined;
+  if (died) return { why: 'death', x: died.x, y: died.y, what: `${died.died} at ${at(died)}, ${Math.round(dist(died, g))} tiles from it` };
+  const last = Math.max(...lost.map(fellAt));
+  return { why: 'lost', x: lost[0]!.x, y: lost[0]!.y, what: `the team lost ${lost.length} building${lost.length > 1 ? 's' : ''} round ${at(lost[0]!)}, the last ${Math.round((book.now - last) / 60_000)} min ago, and no loaded turret stands within ${COVER_TILES} tiles of it` };
+}
+const fellAt = (l: Marked): number => Math.max(l.at, l.hitAt ?? 0);
+export type Off<G> = { g: G; leave: PlaceLeave };
+/** sortGhosts for build_ghosts: also what lies where one of the team was killed (deaths), or where things of ours fell in the last CALM_MS, is left alone. */
+export function sortPlaces<G extends Thing>(book: LossBook, agent: string, ghosts: G[], nests: Nest[], deaths: Danger[], memory: Memory): ReturnType<typeof sortGhosts<G>> {
+  const s = nests.length ? sortGhosts(book, agent, ghosts, nests, memory) : { go: ghosts, near: [], off: [], ordered: [] };
+  const fallen = (book.list as Marked[]).filter((l) => book.now - fellAt(l) < CALM_MS), byOrder = new Set(s.ordered.map((o) => o.g));
+  const bad = new Map<G, PlaceLeave>();
+  if (deaths.length || fallen.length) for (const g of s.go) { const leave = byOrder.has(g) ? undefined : badPlace(book, g, deaths, fallen); if (leave) bad.set(g, leave); }
+  const named = new Set([...bad.keys()].filter((g) => book.ordered?.(agent, g)));
+  const list = (some: G[]): Off<G>[] => some.map((g) => ({ g, leave: bad.get(g)! }));
+  return { go: s.go.filter((g) => !bad.has(g) || named.has(g)), near: s.near, off: [...s.off, ...list([...bad.keys()].filter((g) => !named.has(g)))], ordered: [...s.ordered, ...list([...named])] };
+}
 /** What of these ghosts the team builds, and what it leaves alone. ordered: left alone but for an order that names the place. near: built, though in reach of a nest. */
 export function sortGhosts<G extends Thing>(book: LossBook, agent: string, ghosts: G[], nests: Nest[], memory: Memory): { go: G[]; near: G[]; off: Off<G>[]; ordered: Off<G>[] } {
   const close = ghosts.filter((g) => nestNear(g, nests)), feeds = close.length ? feeding(ghosts, memory, book) : new Set<G>();
@@ -494,8 +520,10 @@ export function sortGhosts<G extends Thing>(book: LossBook, agent: string, ghost
   return out;
 }
 
-const OFF = 'ghosts_off';
-type Told = Leave & { g: Pos };
+const OFF = 'ghosts_off', MAX_TOLD = 3000;
+type Told = PlaceLeave & { g: Pos; /** When. */ tick: number };
+/** A warning read this lately (game ticks, 10 min) and the call names a place this near a ghost it left (tiles, as for walks): it is built. */
+export const ASKED_TICKS = 36_000, ASKED_TILES = 10;
 type OffFact = { keys: string[]; told: Told[] };
 const zero = { tick: 0, wall: 0 };
 const offFact = (memory: Memory, tick: number): OffFact => {
@@ -511,15 +539,26 @@ export function noteOff(memory: Memory, tick: number, looked: string[], off: str
 }
 /** This agent was given the reason for this place: a needed one is known by its own place, the others by their nest. */
 export const wasTold = <G extends Pos>(memory: Memory, tick: number, o: Off<G>): boolean =>
-  offFact(memory, tick).told.some((t) => isSame(t, o.leave) && (!o.leave.needed || dist(t.g, o.g) <= NEEDED_TILES * 2));
-/** What the answer says of ghosts left alone: the whole reason with the next step once, then one short line. */
+  offFact(memory, tick).told.some((t) => isSame(t, o.leave) && (o.leave.needed ? dist(t.g, o.g) <= NEEDED_TILES * 2 : tick - t.tick < ASKED_TICKS));
+/** The agent read the warning for this place and names just that place again. */
+export const askedAgain = <G extends Pos>(memory: Memory, tick: number, o: Off<G>, named: Pos): boolean =>
+  offFact(memory, tick).told.some((t) => tick - t.tick < ASKED_TICKS && dist(t.g, named) <= ASKED_TILES && dist(t.g, o.g) <= NEEDED_TILES * 2 && isSame(t, o.leave));
+/** What the answer says of ghosts left alone: how many, where and why, for each place; the next step once, then one short line; and how to have them built all the same. dry: a dry run is no warning read. */
 export function offLine<G extends Thing>(memory: Memory, tick: number, off: Off<G>[], dry = false): string {
   const o = off.find((x) => !wasTold(memory, tick, x)), { g, leave } = o ?? off[0]!;
-  const head = `${g.name} at ${g.x}, ${g.y}${off.length > 1 ? ` and ${off.length - 1} more` : ''} left alone: ${leave.what}`;
-  if (!o) return `${head}. As you were told: do not call again for it, go on with other work.`;
-  const f = offFact(memory, tick), fresh = off.filter((x) => !(dry && x.leave.needed) && !wasTold(memory, tick, x)).map((x): Told => ({ ...x.leave, g: { x: x.g.x, y: x.g.y } }));
-  memory.remember(OFF, 'me', { ...f, told: [...f.told, ...fresh].slice(-300) }, { tick, wall: Date.now() });
-  return `${head}. Next step: ${NEXT[leave.why](leave, noClearing(memory, tick))}. ${leave.needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}`;
+  const places: Off<G>[][] = [];
+  for (const x of off) { const p = places.find((q) => isSame(q[0]!.leave, x.leave)); if (p) p.push(x); else places.push([x]); }
+  const mine = places.find((p) => isSame(p[0]!.leave, leave))!, others = places.filter((p) => p !== mine);
+  const also = others.slice(0, 3).map((p) => `; ${p.length} more near ${p[0]!.g.x}, ${p[0]!.g.y}: ${p[0]!.leave.what}`).join('') + (others.length > 3 ? `; ${others.slice(3).reduce((s, p) => s + p.length, 0)} more at ${others.length - 3} other places` : '');
+  const head = `${g.name} at ${g.x}, ${g.y}${mine.length > 1 ? ` and ${mine.length - 1} more` : ''} left alone: ${leave.what}${also}`;
+  const again = leave.needed ? 'call again and it is built all the same' : `call build_ghosts again with x ${g.x}, y ${g.y} within ${ASKED_TICKS / 3600} minutes and it is built all the same`;
+  if (!dry) {
+    const f = offFact(memory, tick), old = new Set(off.map((x) => key(x.g)));
+    const told = off.map((x): Told => ({ ...x.leave, g: { x: x.g.x, y: x.g.y }, tick }));
+    memory.remember(OFF, 'me', { ...f, told: [...f.told.filter((t) => !old.has(key(t.g))), ...told].slice(-MAX_TOLD) }, { tick, wall: Date.now() });
+  }
+  if (!o) return `${head}. As you were told: go on with other work, or ${again}.`;
+  return `${head}. Next step: ${NEXT[leave.why](leave, noClearing(memory, tick))}. If it cannot wait, ${again}.`;
 }
 
 // ----- the way -----

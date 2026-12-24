@@ -5,7 +5,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
 import { burnOf, estimateFuel, type Burn, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { makeUpkeep, FLOOR_SECONDS, GAP_TICKS, QUICK_GAP_TICKS, MAX_QUICK, UPKEEP_TARGET, VISIT_SECONDS, type UpkeepHands } from '../../src/upkeep.ts';
+import { makeUpkeep, FLOOR_SECONDS, GAP_TICKS, QUICK_GAP_TICKS, MAX_IDLE_GAP_TICKS, MAX_QUICK, UPKEEP_TARGET, VISIT_SECONDS, type UpkeepHands } from '../../src/upkeep.ts';
 import { runTask } from '../../src/loop.ts';
 import { Budget } from '../../src/budget.ts';
 import { ScriptedModel, calls, say } from '../../src/model.ts';
@@ -20,6 +20,7 @@ import type { Outcome } from '../../src/loop.ts';
 const burn: Burn = { watts: (n) => (n === 'burner-mining-drill' || n === 'stone-furnace' ? 100000 : undefined), joules: () => 2.4e6 };
 const DRILL: Pos = { x: 10, y: 10 };
 const hover = (over: Partial<Hovered>): Hovered => ({ name: 'burner-mining-drill', type: 'mining-drill', position: DRILL, status: 'working', fuel: [{ name: 'coal', count: 5 }], ...over });
+const IRON_DRILL = (over: Partial<Hovered> = {}) => hover({ mining_target: { name: 'iron-ore', position: DRILL }, ...over } as Partial<Hovered>);
 const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}@${h.position.x},${h.position.y}`, h, { tick, wall: 0 });
 
 function rig(o: { carried?: number; gui?: boolean; round?: (n: number) => RefuelResult | Error; take?: () => { ok: false; reason: string; refused?: true } | { ok: true; taken: Record<string, number> }; maxRounds?: number; maxNotes?: number; cursor?: string; lookThrows?: boolean; chest?: { held: number } } = {}) {
@@ -157,16 +158,23 @@ test('the bag is short: coal comes from the remembered coal chest first, then th
   assert.ok(r.st.calls.includes('changed inventory'));
 });
 
-test('dry drill, a chest with 3 coal (under the chest goal): upkeep takes it all', async () => {
+test('dry drill, a chest with 3 coal (under the chest goal): upkeep takes it all; for 9 no walk to a furnace, nor to a drill seen on iron', async () => {
   const chest = { held: 3 };
   const r = rig({ carried: 0, chest });
   see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
   see(r.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, status: undefined, contents: [{ name: 'coal', count: 3 }] }), 1000);
   const rep = (await r.up.step())!;
   assert.ok(r.st.calls.includes('take wooden-chest coal'), rep.line);
+  assert.ok(r.st.calls.includes('round burner-mining-drill@10'), rep.line);
   assert.ok(!r.st.calls.some((c) => c.startsWith('putback')));
   assert.equal(chest.held, 0);
   assert.equal(r.st.carried, 3);
+  const few = rig({ carried: 0, chest: { held: 9 } });
+  see(few.memory, hover({ name: 'stone-furnace', type: 'furnace', fuel: undefined, status: 'no_fuel' }), 1000);
+  see(few.memory, IRON_DRILL({ position: { x: 20, y: 0 }, fuel: undefined, status: 'no_fuel' }), 1000);
+  see(few.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, status: undefined, contents: [{ name: 'coal', count: 9 }] }), 1000);
+  assert.equal((await few.up.step())!.ran, false);
+  assert.deepEqual(few.st.calls, []);
 });
 
 test('dry drill, a chest with 12: the drill gets what it needs, the chest keeps what is left', async () => {
@@ -216,7 +224,7 @@ test('a drill-fed chest seen empty 300 s ago is a source again: upkeep walks the
   }
 });
 
-test('no coal anywhere: the model is told to get coal, with the patch position when it is charted; once per gap, capped per run', async () => {
+test('no coal anywhere: the model is told to get coal, with the patch position when it is charted; once, and again after a shortage that ended, capped per run', async () => {
   const r = rig({ carried: 0, maxNotes: 2 });
   see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
   r.memory.remember('map', 'k', { patches: [{ resource: 'iron-ore', centroid: { x: 1, y: 1 } }, { resource: 'coal', centroid: { x: -50, y: 30 } }, { resource: 'coal', centroid: { x: 300, y: 300 } }] }, { tick: 1000, wall: 0 });
@@ -226,10 +234,12 @@ test('no coal anywhere: the model is told to get coal, with the patch position w
   assert.equal(r.st.calls.filter((c) => c.startsWith('round')).length, 0);
   assert.equal(r.up.rounds(), 0);
   assert.equal(await r.up.step(), undefined); // same moment
-  r.st.tick += GAP_TICKS;
-  assert.ok(await r.up.step());
-  r.st.tick += GAP_TICKS;
-  assert.equal(await r.up.step(), undefined); // two notes were the cap
+  const later = async (coal: number) => { r.st.tick += GAP_TICKS; r.st.carried = coal; see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), r.st.tick); return r.up.step(); };
+  assert.equal(await later(0), undefined); // the same shortage
+  assert.ok((await later(100))?.ran);
+  assert.match((await later(0))!.line, /you carry no coal/); // fuelled in between: a new shortage
+  assert.ok((await later(100))?.ran);
+  assert.equal(await later(0), undefined); // two notes were the cap
   const n = rig({ carried: 0 });
   see(n.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
   assert.match((await n.up.step())!.line, /none is charted yet, look at the map/);
@@ -255,7 +265,7 @@ test('failures are reported, never thrown: a round that throws, one that fails, 
   assert.match((await f.up.step())!.line, /^Fuel upkeep failed: out of coal/);
   const c = rig({ carried: 0, take: () => ({ ok: false, reason: 'item not in the entity' }) });
   see(c.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
-  see(c.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, contents: [{ name: 'coal', count: 3 }] }), 1000);
+  see(c.memory, hover({ name: 'wooden-chest', type: 'container', position: { x: 40, y: 0 }, fuel: undefined, contents: [{ name: 'coal', count: 30 }] }), 1000);
   const n = (await c.up.step())!;
   assert.ok(!n.ran);
   assert.match(n.line, /could not take coal from the wooden-chest at 40, 0 \(item not in the entity\)/);
@@ -575,13 +585,11 @@ test('fuel-keep: a round that was short of coal is repeated after 90 s, not 300 
   assert.deepEqual([QUICK_GAP_TICKS / 60, MAX_QUICK], [90, 12]);
   const r = rig({ carried: 0 }); // needs 25 for the one machine, the bag is empty and no chest is known
   see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
-  assert.equal((await r.up.step())?.ran, false); // no coal: told, and a short retry is allowed
+  assert.equal((await r.up.step())?.ran, false); // no coal: told, and looked at again after 90 s
+  r.st.carried = 10; // some coal now: the round runs but cannot fill the machine
   r.st.tick += QUICK_GAP_TICKS - 1;
   assert.equal(await r.up.step(), undefined);
   r.st.tick += 1;
-  assert.ok(await r.up.step()); // 90 s after the failed attempt
-  r.st.carried = 10; // some coal now: the round runs but cannot fill the machine
-  r.st.tick += QUICK_GAP_TICKS;
   const rep = (await r.up.step())!;
   assert.ok(rep.ran, JSON.stringify(rep));
   r.st.tick += QUICK_GAP_TICKS - 1;
@@ -598,21 +606,61 @@ test('fuel-keep: a round that filled everything waits the full 300 s', async () 
   assert.equal(await r.up.step(), undefined);
 });
 
-test('fuel-keep: a machine the round could not reach brings the next round forward; short retries are capped per run', async () => {
+test('fuel-keep: a machine the round could not reach brings the next round forward; after each round that moved nothing the wait is longer, up to 30 min', async () => {
   const lost = (n: number): RefuelResult => ({ ok: true, item: 'coal', target: 25, reserve: 0, carried: 500, left: 400, machines: [], unreachable: [{ name: 'burner-mining-drill', x: 10 + n, y: 10, reason: 'walk: no path' }], seconds: 1, routine: 'refuel_round', version: 2 }); // a different machine each time
   const r = rig({ carried: 500, round: lost });
-  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
-  let ran = 0;
-  for (let i = 0; i < MAX_QUICK; i++) { if ((await r.up.step())?.ran) ran++; r.st.tick += QUICK_GAP_TICKS; }
-  assert.equal(ran, MAX_QUICK); // every one of the 12 retries came after 90 s
-  assert.ok((await r.up.step())?.ran); // the 13th attempt comes after the 12th retry's 90 s...
+  see(r.memory, IRON_DRILL({ fuel: undefined, status: 'no_fuel' }), 1000);
+  assert.ok((await r.up.step())?.ran);
+  for (const wait of [90, 180, 360, 720, 1440, 1800, 1800]) {
+    r.st.tick += wait * 60 - 1;
+    assert.equal(await r.up.step(), undefined, `${wait} s less one tick`);
+    r.st.tick += 1;
+    assert.ok((await r.up.step())?.ran, `${wait} s`);
+  }
+  assert.equal(MAX_IDLE_GAP_TICKS / 60, 1800);
+});
+
+/** Three rounds to a dry furnace that move nothing: the next wait is 1200 s. Then a drill is seen dry. */
+async function threeIdle(after: (st: { carried: number }, n: number) => void = () => {}) {
+  const idle = (n: number): RefuelResult => { after(r.st, n); return { ok: true, item: 'coal', target: 25, reserve: 0, carried: r.st.carried, left: r.st.carried, machines: [], unreachable: [], seconds: 1, routine: 'refuel_round', version: 2 }; };
+  const r: ReturnType<typeof rig> = rig({ carried: 500, round: idle });
+  see(r.memory, hover({ name: 'stone-furnace', type: 'furnace', position: { x: 30, y: 0 }, fuel: undefined, status: 'no_fuel' }), 1000);
+  for (const wait of [0, 300, 600]) { r.st.tick += wait * 60; assert.ok((await r.up.step())?.ran, `after ${wait} s`); }
+  see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), r.st.tick);
+  r.st.calls.length = 0;
+  return r;
+}
+const roundsOf = (r: ReturnType<typeof rig>) => r.st.calls.filter((c) => c.startsWith('round'));
+
+test('fuel-keep: after three idle rounds a dry drill is visited after 90 s, alone; at most 12 such visits in a row move nothing, and the furnace waits as before', async () => {
+  const r = await threeIdle(), last = r.st.tick;
+  r.st.tick = last + QUICK_GAP_TICKS - 1;
+  assert.equal(await r.up.step(), undefined);
+  r.st.tick += 1;
+  assert.ok((await r.up.step())?.ran);
+  assert.deepEqual(roundsOf(r), ['round burner-mining-drill@10']);
+  while (r.st.tick + 300 < last + 1200 * 60) { r.st.tick += 300; await r.up.step(); }
+  assert.equal(roundsOf(r).length, MAX_QUICK);
+  assert.equal(r.up.rounds(), 3); // the visits that moved nothing do not use up the rounds of the run
+  r.st.tick = last + 1200 * 60;
+  assert.ok((await r.up.step())?.ran);
+  assert.equal(roundsOf(r).at(-1), 'round stone-furnace@30,burner-mining-drill@10');
+});
+
+test('fuel-keep: after a round that left no coal, 12 coal end the wait for a dry drill; without coal nobody walks', async () => {
+  const r = await threeIdle((st, n) => { if (n === 3) st.carried = 0; });
+  r.st.tick += 2 * QUICK_GAP_TICKS;
+  assert.equal(await r.up.step(), undefined);
+  assert.deepEqual(roundsOf(r), []);
+  r.st.carried = 12;
   r.st.tick += QUICK_GAP_TICKS;
-  assert.equal(await r.up.step(), undefined); // ...and with the short retries used up the gap is 300 s again
+  assert.ok((await r.up.step())?.ran);
+  assert.deepEqual(roundsOf(r), ['round burner-mining-drill@10']);
 });
 
 test('fuel-keep: the coal drill is kept topped up early and is filled first', async () => {
   const r = rig({ carried: 500 });
-  see(r.memory, hover({ position: { x: 10, y: 10 }, fuel: [{ name: 'coal', count: 1 }] }), 1000); // 24 s: due
+  see(r.memory, IRON_DRILL({ position: { x: 10, y: 10 }, fuel: [{ name: 'coal', count: 1 }] }), 1000); // 24 s: due
   see(r.memory, COAL_DRILL({ fuel: [{ name: 'coal', count: 20 }] }), 1000); // 480 s left: not low for an ordinary drill, but it feeds everything
   see(r.memory, hover({ position: { x: 70, y: 0 }, fuel: [{ name: 'coal', count: 20 }] }), 1000); // 480 s: an ordinary drill is left alone
   const rep = (await r.up.step())!;
@@ -660,9 +708,9 @@ test('fuel-keep: twelve short retries do not use up the rounds of the run', asyn
   const r = rig({ carried: 500, round: short, maxRounds: 2 });
   see(r.memory, hover({ fuel: undefined, status: 'no_fuel' }), 1000);
   assert.ok((await r.up.step())?.ran); // a first round: 1 of 2
-  for (let i = 0; i < MAX_QUICK; i++) { r.st.tick += QUICK_GAP_TICKS; assert.ok((await r.up.step())?.ran, `retry ${i}`); }
+  for (let i = 0; i < MAX_QUICK; i++) { r.st.tick += MAX_IDLE_GAP_TICKS; assert.ok((await r.up.step())?.ran, `retry ${i}`); }
   assert.equal(r.up.rounds(), 1);
-  r.st.tick += GAP_TICKS; // the short retries are used up: a normal round, the second of 2
+  r.st.tick += MAX_IDLE_GAP_TICKS; // the short retries are used up: a normal round, the second of 2
   const rep = (await r.up.step())!;
   assert.ok(rep.ran && !/stopped/.test(rep.line), rep.line);
   assert.equal(r.up.rounds(), 2);

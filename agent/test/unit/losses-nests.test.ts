@@ -9,7 +9,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { Board, type LossBook } from '../../src/board.ts';
 import { boardTools } from '../../src/board-tools.ts';
 import { claimGroup, isHeldBack, lossTracker, noteLosses, planOf, QUIET_MS, unknownLine, type Loss } from '../../src/losses.ts';
-import { AGAIN_MS, BEYOND_TILES, CALM_MS, clearRun, COVER_TILES, feeding, goClear, judgePlaces, keepKinds, keepOff, NEEDED_TILES, nestTeam, newlyLeft, noClearing, sortOut, noteFeeds, SCREEN_TICKS, SPAWNER_TILES, TeamNests, useNests, type Marked, type Nest } from '../../src/losses-nests.ts';
+import { AGAIN_MS, ASKED_TICKS, BEYOND_TILES, CALM_MS, clearRun, COVER_TILES, feeding, goClear, judgePlaces, keepKinds, keepOff, NEEDED_TILES, nestTeam, newlyLeft, noClearing, sortOut, noteFeeds, SCREEN_TICKS, SPAWNER_TILES, TeamNests, useNests, type Marked, type Nest } from '../../src/losses-nests.ts';
 import { buildGhostsTool, ghostsLine } from '../../src/ghosts-tool.ts';
 import { ghostSweep } from '../../src/ghost-sweep.ts';
 import { lineMender } from '../../src/losses-line.ts';
@@ -320,33 +320,38 @@ function ghosts(all: { name: string; x: number; y: number }[], o: { from?: Built
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nest-ghosts-')), memory = new Memory(), built: Built[][] = [], walked: Built[] = [];
   new TeamNests(dir).add(looked(o.nests ?? SOUTH), 100);
   const me = { ...(o.from ?? { x: -280, y: 262 }) };
-  const real = new Board(dir);
+  const real = new Board(dir), clock = { tick: 200 };
   const board = { dir, message: async () => ({}) as never, orders: async () => [] as never,
     losses: async (a: string, f: (b: LossBook) => unknown) => real.losses(a, (b) => f(Object.assign(b, { list: o.list ?? [] }, o.bookOf ?? {}))) as never };
   useNests(memory, board, 'otto');
   const plan = { name: 'build_plan', description: '', input_schema: {}, run: async (_h: unknown, i: { entities: Built[] }) => { built.push(i.entities.map(({ x, y }) => ({ x, y }))); all = all.filter((g) => !i.entities.some((e) => e.x === g.x && e.y === g.y)); return { ok: true }; } } as unknown as Tool;
-  const h = { nearby: async () => all.map((g) => ({ name: 'entity-ghost', type: 'entity-ghost', ghost: g.name, position: { x: g.x, y: g.y }, direction: 0 })), self: async () => ({ position: { ...me }, tick: 200 }),
+  const h = { nearby: async () => all.map((g) => ({ name: 'entity-ghost', type: 'entity-ghost', ghost: g.name, position: { x: g.x, y: g.y }, direction: 0 })), self: async () => ({ position: { ...me }, tick: clock.tick }),
     walkTo: async (p: Built) => { walked.push({ x: p.x, y: p.y }); Object.assign(me, p); return { ok: true, position: { ...me } }; },
     looks: { memory, combat: async () => ({ tick: 200, position: me, enemies: o.foes ?? [], alerts: [] }), inventory: async () => ({ value: [...new Set(all.map((g) => g.name))].map((name) => ({ name, count: 50 })) }) } };
   const tool = buildGhostsTool(plan);
   const call = async (at: Built, dry_run = false) => await tool.run(h as never, { ...at, dry_run, area: '' }, undefined as never) as unknown as { ok: boolean; reason: string; left_alone?: string; ghosts_left?: number; warning?: string; ghosts?: number };
-  return { dir, board, real, memory, built, walked, call, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { dir, board, real, memory, clock, built, walked, call, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 const OIL = { works: [{ name: 'pumpjack', x: -296, y: 298 }], turrets: [turret(-286, 298), turret(-300, 304)] };
 const SIX = [[-240, 297], [-226, 299], [-225, 297]].map(([x, y]) => ({ name: 'gun-turret', x: x!, y: y! }));
 
-test('second round, 3: the ghosts at -240, 297 that killed otto twice are not built: the reason once, then a short line; no open job after that', async () => {
+test('second round, 3: the ghosts at -240, 297 that killed otto twice are not built: the reason once, then a short line, no open job after that; named again after a real call that said so they are', async () => {
   const g = ghosts(SIX, { bookOf: OIL });
   const first = await g.call(DEAD, true); // the dry run the model does first
   assert.equal(first.ok, false);
-  assert.match(first.reason, /^gun-turret at -240, 297 and 2 more left alone: a spawner at -192, 321 is 54 tiles from it\. Next step: clear_nest with x -192, y 321, dry_run true .*Do not call again for it\.$/);
-  const second = await g.call(DEAD);
-  assert.match(second.reason, /As you were told: do not call again for it/);
+  assert.match(first.reason, /^gun-turret at -240, 297 and 2 more left alone: a spawner at -192, 321 is 54 tiles from it\. Next step: clear_nest with x -192, y 321, dry_run true .*If it cannot wait, call build_ghosts again with x -240, y 297 within 10 minutes and it is built all the same\.$/);
+  const FAR = { x: -289.5, y: 262 }; // the ghosts are in its circle, but it is another place
+  assert.match((await g.call(FAR)).reason, /Next step/, 'a dry run is no warning read');
+  const second = await g.call(FAR);
+  assert.match(second.reason, /As you were told: go on with other work, or call build_ghosts again with x -240, y 297/);
   assert.doesNotMatch(second.reason, /Next step/);
-  assert.equal((await g.call(DEAD)).ok, false, 'the second call and every later one');
   assert.deepEqual(g.built, []);
   g.memory.remember('ghosts', 'me', { count: 3, at: DEAD, keys: SIX.map((x) => ghostKey(x.name, x)) }, { tick: 210, wall: 0 }); // look_around shows them again
   assert.equal(ghostsLine(g.memory, 220), undefined);
+  const r = await g.call(DEAD), built = g.built as Built[][];
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(built[0]!.length, 3);
+  assert.match(r.warning!, /^in reach of a nest: a spawner at -192, 321 is \d+ tiles from it\. Built because you called again/);
   g.end();
 });
 
@@ -763,4 +768,73 @@ test('the kinds of enemies seen are kept with the nests of the surface and known
   noteKinds(restarted, { tick: 50, surface: 'nauvis', enemies: [] });
   assert.deepEqual(seenKinds(restarted, 'nauvis'), [], 'another game: its clock is behind');
   s.end();
+});
+
+// ----- build_ghosts where one of the team was killed or things of ours fell -----
+const belt = (x: number, y: number) => ({ name: 'transport-belt', x, y });
+const killed = (g: { dir: string; real: Board }, at: Built, agoMinutes = 5) => {
+  const m = new Memory(), now = 1_000_000;
+  m.remember(DEATH_KIND, 'me', { tick: now - agoMinutes * 3600, at, enemies: { 'medium-biter': 9 }, cause: '', corpse: null }, { tick: now, wall: 0 });
+  return g.real.losses('mira', (b) => new TeamNests(g.dir).add(m, now, { agent: 'mira', book: b }));
+};
+/** A destroyed thing on the team's list, at this many minutes before now. */
+const fell = (x: number, y: number, ago: number, o: Partial<Marked> = {}) => loss('stone-wall', x, y, { at: Date.now() - ago * 60_000, ...o });
+
+test('ghosts where a teammate was killed are left out with number, place and reason, the others are built; named again they are built too', async () => {
+  const HERE = { x: 60, y: 0 }, g = ghosts([belt(0, 0), belt(1, 0), belt(60, 0), belt(61, 0), belt(62, 0)], { nests: [], from: { x: 0, y: 5 } });
+  await killed(g, { x: 70, y: 0 });
+  const dry = await g.call(HERE, true);
+  assert.match(dry.left_alone!, /and 2 more left alone/, 'a dry run says it too');
+  const first = await g.call(HERE) as { ok: boolean; left_alone?: string; ghosts_left?: number };
+  assert.equal(first.ok, true);
+  assert.deepEqual(g.built, [[{ x: 0, y: 0 }, { x: 1, y: 0 }]]);
+  assert.equal(first.ghosts_left, 0);
+  assert.match(first.left_alone!, /^transport-belt at 60, 0 and 2 more left alone: mira was killed by biters 5 min ago at 70, 0, 10 tiles from it\. Next step: .* call build_ghosts again with x 60, y 0 within 10 minutes/);
+  const second = await g.call(HERE);
+  assert.equal(second.ok, true, second.reason);
+  assert.deepEqual(g.built[1]!.map((p) => p.x).sort(), [60, 61, 62]);
+  assert.match(second.warning!, /^a dangerous place: mira was killed .* Built because you called again/);
+  g.end();
+});
+
+test('a second call for another place, or after 10 minutes, does not build at the place of the death; the reason comes again after that time', async () => {
+  const g = ghosts([belt(60, 0)], { nests: [], from: { x: 0, y: 5 } });
+  await killed(g, { x: 70, y: 0 });
+  assert.match((await g.call({ x: 49, y: 0 })).reason, /Next step/);
+  assert.match((await g.call({ x: 49, y: 0 })).reason, /As you were told/, '11 tiles off: another place');
+  g.clock.tick += ASKED_TICKS;
+  assert.match((await g.call({ x: 60, y: 0 })).reason, /Next step/, 'told too long ago');
+  g.clock.tick += ASKED_TICKS - 1;
+  assert.equal((await g.call({ x: 50, y: 0 })).ok, true, '10 tiles off, one tick before the time is over');
+  g.end();
+});
+
+test('ghosts where the team lost buildings in the last 20 minutes are left out, unless a loaded turret covers the place or a machine of ours stands there', async () => {
+  const at = { x: 60, y: 0 }, call = async (list: Marked[], bookOf: Partial<LossBook> = {}) => { const g = ghosts([belt(60, 0)], { nests: [], from: { x: 0, y: 5 }, list, bookOf }), r = await g.call(at); g.end(); return r; };
+  assert.match((await call([fell(64, 0, 6), fell(70, 0, 9), fell(200, 0, 1)])).reason, /^transport-belt at 60, 0 left alone: the team lost 2 buildings round 64, 0, the last 6 min ago, and no loaded turret stands within 18 tiles of it/);
+  assert.equal((await call([fell(64, 0, CALM_MS / 60_000)])).ok, true, 'quiet for 20 minutes');
+  assert.equal((await call([fell(85, 0, 1)])).ok, true, '25 tiles off');
+  assert.equal((await call([fell(84, 0, 1)])).ok, false, '24 tiles off');
+  assert.equal((await call([fell(64, 0, 6)], { turrets: [turret(60, 10)] })).ok, true, 'a loaded turret covers it');
+  assert.equal((await call([fell(64, 0, 6)], { works: [{ name: 'electric-mining-drill', x: 60, y: 10 }] })).ok, true, 'the base itself');
+});
+
+test('several dangerous places in one call: each is named with its number, and the next call for the rest does not name one of them', async () => {
+  const g = ghosts([belt(0, 0), belt(30, 0), ...[60, 61].map((x) => belt(x, 0)), belt(-70, 0)], { nests: [], from: { x: 0, y: 5 }, list: [fell(-75, 0, 3)] });
+  await killed(g, { x: 80, y: 0 });
+  const r = await g.call({ x: 0, y: 0 });
+  assert.match(r.left_alone!, /^transport-belt at 60, 0 and 1 more left alone: mira was killed .*; 1 more near -70, 0: the team lost 1 building round -75, 0/);
+  assert.deepEqual(g.built[0]!.map((p) => p.x), [0, 30]);
+  g.end();
+});
+
+test('a place reached only past a nest: left with the reason, built when just that place is named again', async () => {
+  const ring = Array.from({ length: 24 }, (_, i): Nest => ({ x: 200 + 65 * Math.cos(i * Math.PI / 12), y: 65 * Math.sin(i * Math.PI / 12), worm: false }));
+  const g = ghosts([belt(200, 0)], { nests: ring, from: { x: 0, y: 0 } });
+  assert.match((await g.call({ x: 200, y: 0 })).reason, /^transport-belt at 200, 0 left alone: no way there from 0, 0 keeps clear of the nest/);
+  assert.deepEqual(g.built, []);
+  const r = await g.call({ x: 200, y: 0 });
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.warning!, /^a dangerous place: no way there/);
+  g.end();
 });
