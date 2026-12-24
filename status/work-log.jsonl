@@ -1383,3 +1383,16 @@
 {"at":"2026-12-24T02:06:22.874Z","item":"bag-full","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of f59d082e"}
 {"at":"2026-12-24T02:07:26.792Z","item":"bag-full-2","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"fixing bag-full review findings in player.ts"}
 {"at":"2026-12-24T02:11:45.900Z","item":"turret-ammo-duty-3","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"reading the records for what stops the duty"}
+{"at":"2026-12-24T02:20:29.496Z","item":"turret-ammo-duty-3","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 6f94714e: turret ammo duty, danger and interrupts"}
+{"at":"2026-12-24T02:22:59.582Z","item":"turret-ammo-duty-4","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings: worm reach, chest back-off, hour test, one live round"}
+{"at":"2026-12-24T02:26:58.340Z","item":"fuel-ghost-guards","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing fuel round guards and ghost danger areas"}
+{"at":"2026-12-24T02:28:29.758Z","item":"tank-nest","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing ffb8f32d: ends, refusals, side changes, tests"}
+{"at":"2026-12-24T02:28:50.536Z","item":"tank-nest-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"merge drive_to 4/5 and tank-hands-2; then sides with room, acid, live runs"}
+{"at":"2026-12-24T02:28:54.340Z","item":"fuel-ghost-guards-2","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"closing review findings in upkeep.ts: scarce coal reaches dry coal drills and boilers first"}
+{"at":"2026-12-24T02:33:09.082Z","item":"tank-nest-3","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"closing nine review findings of tank_nest: read failures, fuel, left turrets, time limit"}
+{"at":"2026-12-24T02:39:03.216Z","item":"craft-missing","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"fixing the craft missing counts"}
+{"at":"2026-12-24T02:41:48.444Z","item":"turret-ammo-duty-4","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"second review f832ccb3: how can an agent still die through this duty"}
+{"at":"2026-12-24T02:45:59.015Z","item":"alarm-economy-2","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"second review of 5a49fafe: simulations of pulses, repeated attacks, stays"}
+{"at":"2026-12-24T02:47:13.111Z","item":"fast-tests","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"timing unit tests and speeding up the slowest"}
+{"at":"2026-12-24T02:49:17.375Z","item":"drive-tool-6","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"drive_to ends only where it is safe; seated self-defence drives away"}
+{"at":"2026-12-24T02:49:47.654Z","item":"turret-ammo-duty-5","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"second review: flight away from the crowd and watched, fit body only, only loaded turrets as cover"}
