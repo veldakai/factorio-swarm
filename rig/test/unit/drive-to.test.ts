@@ -1,4 +1,5 @@
 // drive_to as a whole over the simulated car: which car it takes, fuel, what it answers, and that the player is out of the car however it ends.
+import './skip-waits.ts';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chasing, CHASE_NEAR, CHASE_SPEED, driveTo, LEAST_TILES, OUT_TILES } from '../../src/routines/drive-to.ts';

@@ -1,5 +1,6 @@
 // Unit: a blocked or failed unit never makes the agent sit. It is released on the board with the reason, the agent does other work at once,
 // and takes the unit back when its condition may have changed (research, bag, board) or after 2, 5, then every 10 game minutes.
+import { memDir } from './mem-disk.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +13,7 @@ import type { Charter } from '../../src/goals.ts';
 import { Team } from '../../src/team.ts';
 import { createTracer } from '../../src/trace.ts';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'park-'));
+const tmp = () => memDir('park-');
 const seen = (n: string) => ({ kind: 'state', is: 'seen_at_least', entity: n, count: 1 }) as const;
 const inv = (n: string, c: number) => ({ kind: 'state', is: 'inventory_at_least', item: n, count: c }) as const;
 const oneWood = (): Charter => ({ name: 'one', version: 1, text: 'x', profile: {}, goals: [{ id: 'root', title: 'Root', kind: 'milestone', children: [{ id: 'wood', title: 'Carry 2 wood', kind: 'task', check: inv('wood', 2) }] }] });

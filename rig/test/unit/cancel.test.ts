@@ -1,4 +1,5 @@
 // Unit: stopping a running call (rig/src/cancel.ts) with the real Player over a fake client: the gate, the release, the cleanup and its bounds.
+import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Player, neutralState } from '../../src/player.ts';

@@ -1,4 +1,5 @@
 // Unit: neutralState and ready(settle) with the real Player over a fake client: map open, window open, cursor held, something that stays open.
+import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Player, neutralState } from '../../src/player.ts';

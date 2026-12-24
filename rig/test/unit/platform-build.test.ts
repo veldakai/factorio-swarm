@@ -1,4 +1,5 @@
 // platform_build: the plan's geometry and counting, and that the call leaves the remote view however it ends.
+import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

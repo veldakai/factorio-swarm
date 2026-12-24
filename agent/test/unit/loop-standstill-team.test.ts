@@ -1,4 +1,5 @@
 // Unit: a blocked goal in team stay mode, on a simulated clock (every wait and every model turn takes game time): what is tried, what the stage does, how many model calls an hour costs.
+import { memDir } from './mem-disk.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +21,7 @@ type Turn = (goal: string | undefined, a: { name: string; memory: Memory; tick: 
 
 /** Plays the charter with these agents for some minutes of simulated time. A model turn takes turnS seconds; the clock moves when every agent waits. */
 async function sim(t: { mock: { timers: any; method: any } }, charter: Charter, names: string[], minutes: number, turn: Turn, o: { turnS?: number; /** What each agent knows at the start. */ knows?: (memory: Memory) => void; at?: { min: number; run: (board: Board) => Promise<unknown> } } = {}): Promise<Record<string, Agent>> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'standstill-team-')), start = Date.now();
+  const dir = memDir('standstill-team-'), start = Date.now();
   let ms = 0, live = names.length, due = o.at;
   const clock = t.mock.method(Date, 'now', () => start + ms);
   const tick = () => 100_000 + Math.round(ms * 60 / 1000);
@@ -111,7 +112,7 @@ test('an output_into goal that never holds gets at most 10 goal turns an hour: a
 });
 
 test('free turns: a teammate failing, retrying or taking the blocked unit is no news; a new request and a unit done are', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'standstill-news-')), board = new Board(dir), c = stage([aim, three]);
+  const dir = memDir('standstill-news-'), board = new Board(dir), c = stage([aim, three]);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const me = new Team({ board, agent: 'a1', charter: c }), mate = new Team({ board, agent: 'a2', charter: c });
   const turn = await mate.assign(new Map());
@@ -182,7 +183,7 @@ test('the reason a teammate failed a unit with reaches the stuck line, the retry
 });
 
 test('failReason: the part of the board reason that is about the goal, a reason without ids whole, else nothing', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'standstill-reason-')), board = new Board(dir), c = stage([three]);
+  const dir = memDir('standstill-reason-'), board = new Board(dir), c = stage([three]);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const mate = new Team({ board, agent: 'a2', charter: c }), me = new Team({ board, agent: 'a1', charter: c });
   const turn = await mate.assign(new Map());

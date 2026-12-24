@@ -1,5 +1,6 @@
 // A seeded simulation of the charter driver: a random charter, one or two agents on one real board, a scripted model with varied results and a world that
 // drifts. Time is simulated: a wait and a model turn take game time, the clock moves when every agent waits. It records what a test checks.
+import { memDir } from './mem-disk.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -60,7 +61,7 @@ export type SimAgent = {
 export type SimResult = { charter: Charter; agents: SimAgent[]; /** What the clock saw: too many reads of it without time passing. */ spin?: string };
 
 // Removed when the process ends, not after each run: what a killed run had in flight may still write.
-const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'driver-sim-'));
+const ROOT = memDir('driver-sim-');
 process.once('exit', () => fs.rmSync(ROOT, { recursive: true, force: true }));
 let runs = 0;
 

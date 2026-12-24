@@ -1,4 +1,5 @@
 // Unit: belt-fed boilers cost almost no walking once proven (one visit sees the row), and a cut coal belt is still noticed.
+import { memDir } from './mem-disk.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,7 +19,7 @@ const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}
 const HOMES: Record<string, Pos> = { ada: { x: -10, y: 142 }, mira: { x: 0, y: 160 }, pax: { x: 40, y: 170 } };
 
 function setup(homes = HOMES, at = boilers) {
-  const board = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'belt-board-'))), tick = { v: 0 }, world = { fight: false, coal: 5, sat: 1, pole: true, icon: false, broken: 0, throwCalm: false, throwPole: false };
+  const board = new Board(memDir('belt-board-')), tick = { v: 0 }, world = { fight: false, coal: 5, sat: 1, pole: true, icon: false, broken: 0, throwCalm: false, throwPole: false };
   const team = Object.entries(homes).map(([name, home]) => {
     const memory = new Memory();
     for (const p of at) {
@@ -198,7 +199,7 @@ test('an agent passing within 30 tiles looks, one 40 tiles off does not', async 
 });
 
 test('boundary: two fed looks prove the belt at exactly 10 minutes apart, one tick less does not; a poor look starts over', async () => {
-  const b = new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'belt-board-'))), p = boilers[0]!;
+  const b = new Board(memDir('belt-board-')), p = boilers[0]!;
   const since = async () => (await b.boilerLooks(1e9))[0]!.fedSince;
   await b.boilerLook(p, 5, 100);
   await b.boilerLook(p, 4, 36_100);

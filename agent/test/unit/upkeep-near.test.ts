@@ -1,4 +1,5 @@
 // Unit: coded duties do not drag an agent across the map (belt-fed boiler looks, the nearest agent fills a boiler), and a trip leaves a line.
+import { memDir } from './mem-disk.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,7 +20,7 @@ const inserters = (m: Memory, row = boilers) => row.forEach((p) => {
   see(m, { name: 'inserter', type: 'inserter', position: { x: p.x, y: p.y + 1.5 } } as Hovered, 0);
   see(m, { name: 'transport-belt', type: 'transport-belt', position: { x: p.x, y: p.y + 2.5 } } as Hovered, 0);
 });
-const tmpBoard = () => new Board(fs.mkdtempSync(path.join(os.tmpdir(), 'near-board-')));
+const tmpBoard = () => new Board(memDir('near-board-'));
 
 function agent(board: Board, name: string, home: Pos, tick: { v: number }, coal = 5, world = { coal }, partial = () => false, row = boilers) {
   const memory = new Memory();

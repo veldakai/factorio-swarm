@@ -1,4 +1,5 @@
 // Unit: why a hand craft cannot be done (craft-why.ts) and how the craft primitive says it (Player.craft with a fake bridge).
+import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadGameData } from '../../src/gamedata.ts';

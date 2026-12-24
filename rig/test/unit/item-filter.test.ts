@@ -1,4 +1,5 @@
 // setItemFilter against fake inserter and splitter windows that behave as measured on 2.1.25.
+import './skip-waits.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { filterText, guessCell, openedFilterText, setItemFilter, type FilterHands, type ItemRow } from '../../src/item-filter.ts';

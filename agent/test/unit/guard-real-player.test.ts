@@ -1,5 +1,6 @@
 // The guard over the real Player class (not a fake): every method the tools and routines reach must behave exactly as on the unwrapped
 // Player. A Proxy that passes itself as `this` once hid the Player's own bridge from its own methods; fake hands could not show it.
+import '../../../rig/test/unit/skip-waits.ts';
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

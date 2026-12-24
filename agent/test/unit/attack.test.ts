@@ -1,4 +1,5 @@
 // Who goes to an attack on the base: the board picks one agent, the others are told its name and are called only when it needs them.
+import '../../../rig/test/unit/skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

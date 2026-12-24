@@ -1,4 +1,5 @@
 // Unit: a fight asked for far away walks there round the nests (safe-route.ts) before its own approach, on time of its own.
+import './skip-waits.ts';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Cancelled } from '../../src/cancel.ts';
@@ -8,7 +9,7 @@ import { noteWorms } from '../../src/refuge.ts';
 import { KEEP_TILES, planRoute } from '../../src/safe-route.ts';
 import type { Pos } from '../../src/senses.ts';
 
-// Each look during a walk takes half a real second, so the tests run side by side.
+// The waits are on the virtual clock of skip-waits.ts; the cases run side by side on it.
 const cases: [string, () => void | Promise<void>][] = [];
 const test = (name: string, run: () => void | Promise<void>) => { cases.push([name, run]); };
 

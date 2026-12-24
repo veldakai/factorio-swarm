@@ -1,4 +1,5 @@
 // insertInto on turrets: 10 each first, the rest only with no enemy within 40 tiles on screen; never more than asked.
+import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Player } from '../../src/player.ts';

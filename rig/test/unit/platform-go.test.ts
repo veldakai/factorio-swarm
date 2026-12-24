@@ -1,4 +1,5 @@
 // platform_go: what keeps a platform from departing, how a plan is checked, set and read back, and that every end leaves the remote view.
+import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTree, scheduleList, scheduleNumber, schedulePane, schedulePart, type SchedulePart } from '../../src/layout.ts';

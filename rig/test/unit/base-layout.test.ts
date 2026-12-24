@@ -1,5 +1,6 @@
 // Unit: base_layout on a small fake world: the list, a dry check that touches nothing, building with rocks mined first, a bag that is
 // short, going on with what stands, places it refuses, a sense that fails. The two Lua reads (LAND, GROUND) run in a real interpreter.
+import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

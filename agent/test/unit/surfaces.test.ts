@@ -1,4 +1,5 @@
 // Agents on another planet or aboard a platform: the board, the records and the duties are those of the surface each agent is on.
+import '../../../rig/test/unit/skip-waits.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,4 +1,5 @@
 // orbital_drop: which stack is clicked, where things land, and that every refusal or failure leaves the remote view.
+import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hubSlots, parseTree } from '../../src/layout.ts';

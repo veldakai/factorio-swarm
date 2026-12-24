@@ -1,5 +1,6 @@
 // Unit: how the fight tool ends when the attack is over, and that nothing else is taken for that: fresh damage, another attack, an enemy
 // on the screen, a chat line, a stop of the run, the time limit, low health. A real Board, attackWatch and fight routine; the hands are a fake that walks.
+import '../../../rig/test/unit/skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

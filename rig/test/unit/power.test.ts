@@ -1,4 +1,5 @@
 // Unit: the power routine's layout and pole planning, and the routine against a fake player and fake bridge (no game).
+import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Cancelled } from '../../src/cancel.ts';

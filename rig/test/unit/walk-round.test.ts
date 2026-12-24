@@ -1,5 +1,6 @@
 // Unit: the long way of the real Player.walkTo over a fake bridge and map: no second search of an unreachable
 // target, the distance of an interrupted walk, the time cap of the whole call.
+import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { detourNote, Player } from '../../src/player.ts';

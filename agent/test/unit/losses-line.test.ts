@@ -1,5 +1,6 @@
 // A broken belt, pipe or pole is mended at once by one agent, whatever ordinary order it has: who is called and when, what the coded
 // call does, what the model and the chat hear. The first test replays 2026-12-23, 20:21 (places and times from the board and the traces).
+import '../../../rig/test/unit/skip-waits.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
