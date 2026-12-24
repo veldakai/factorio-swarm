@@ -580,3 +580,10 @@ test('the read of the kinds: by the item given, here only where the map generati
   assert.equal(names("gives = 'wood'", "['ash'] = {}"), 'tree-01=false');
   assert.equal(names("word = 'rock'", "['big-rock-hot'] = {}"), 'big-rock-hot=true');
 });
+
+test('a source that could not be mined is named: what was left out elsewhere is not given as the reason', async () => {
+  const w = world({ tiles: [{ x: 3, y: 0 }, { x: 9, y: 0 }], mine: () => ({ ok: false, reason: 'out of reach' }) });
+  const r = await gather(w.hands, { resource: 'iron-ore', count: 1, maxSeconds: 60, now: () => w.st.ms, avoid: (to) => (to.x > 8 ? 'it lies in the area' : undefined) });
+  assert.ok(!r.ok);
+  assert.match(r.reason, /^no iron-ore mined: iron-ore at 3, 0 could not be mined: out of reach/);
+});

@@ -141,6 +141,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
   const summary = () => ({ resource: o.resource, gathered: known, ...(pieces ? { gained } : {}), seconds: Math.round((now() - t0) / 100) / 10, tiles: used.size, routine: GATHER.name, version: GATHER.version });
   const fail = (reason: string): GatherResult => ({ ok: false, reason, ...summary(), ...(far ? { far } : {}) });
   let far: FarSource | undefined;
+  let missed: string | undefined; // the last source that was tried and could not be mined
   let left_out: string | undefined; // why the last source near a nest was left out
   const safe = (p: Pos, from: Pos) => {
     const why = o.avoid?.(p, from);
@@ -374,6 +375,7 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
         if (r.reason === 'not selectable' && sel && !['resource', 'tree', 'simple-entity'].includes(sel.type)) blockers.add(sel.type === 'character' ? 'character' : sel.name);
         else if (!(await canTake())) return 'inventory full';
         skip.add(key(t.position));
+        missed = `${o.resource} at ${Math.round(t.position.x)}, ${Math.round(t.position.y)} could not be mined: ${r.reason}`;
         if (++fails >= MAX_FAILS_IN_A_ROW) return blockers.size ? blockedReason() : `mining keeps failing: ${r.reason}`;
       }
       if (now() - lastCheck >= VERIFY_EVERY_MS) {
@@ -398,8 +400,11 @@ export async function gather(h: GatherHands, o: GatherOptions): Promise<GatherRe
     reason = `could not release the keys: ${e instanceof Error ? e.message : String(e)}`;
   }
   if (loose && reason !== null && used.size === 0 && /^(timeout|gave up looking for more|nothing left to mine in view)$/.test(reason)) reason = noneInView(loose);
+  // A source that was tried is named: then neither an empty screen nor what was left out is the reason.
+  const nothing = used.size === 0 && reason !== null && /^(no (?!character)|patch exhausted|gave up|nothing left|timeout)/.test(reason);
+  if (missed && left_out && nothing) reason = `no ${o.resource} mined: ${missed}. walk_to it and call gather again`;
   // Sources near nests or demolishers were all there was: that is the reason, not an empty screen or map.
-  if (left_out && !far && used.size === 0 && reason !== null && /^(no |patch exhausted|gave up|nothing left|timeout)/.test(reason) && reason !== 'no character') reason = `no ${o.resource} to gather safely near here: ${left_out}. walk_to ${o.resource} farther from ${o.keepsOff ?? 'the nests'} and call gather again${pieces ? '' : ', or take_from a chest that holds it'}`;
+  else if (left_out && !far && used.size === 0 && reason !== null && /^(no |patch exhausted|gave up|nothing left|timeout)/.test(reason) && reason !== 'no character') reason = `no ${o.resource} to gather safely near here: ${left_out}. walk_to ${o.resource} farther from ${o.keepsOff ?? 'the nests'} and call gather again${pieces ? '' : ', or take_from a chest that holds it'}`;
   if (loose && reason === noneInView(loose)) {
     try { const me = await h.self(); if (typeof me.tick === 'number') lastNone.set(o.resource, { tick: me.tick, position: me.position }); } catch { /* no memory of it */ }
   }

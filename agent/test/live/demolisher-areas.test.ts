@@ -37,6 +37,23 @@ async function stand(x: number, y: number) {
   await readPlace(p.bridge, p.name); // an agent's combat look does this every few seconds
 }
 
+/** After the ground is made on a new server a key takes about a second to act for some seconds, and a walk overshoots by many tiles:
+ *  waits until five presses in a row, over some 9 s, act quickly again. */
+async function keysAnswer() {
+  const end = Date.now() + 60_000;
+  for (let quick = 0, n = 0; quick < 5; n++) {
+    assert.ok(Date.now() < end, 'the keys still act late after 60 s');
+    const t = Date.now();
+    await p.key(n % 2 ? 'move-left' : 'move-right', true);
+    const walks = await p.until(() => p.self(), (s) => s.walking.walking, 5000, 20);
+    const ms = Date.now() - t;
+    await p.releaseAll();
+    await p.until(() => p.self(), (s) => !s.walking.walking, 5000, 20);
+    quick = walks.held && ms < 600 ? quick + 1 : 0;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+}
+
 before(async () => {
   await truth(`local s = game.planets.vulcanus.surface or game.planets.vulcanus.create_surface()
     s.request_to_generate_chunks({0, 0}, 9) s.force_generate_chunk_requests()
@@ -52,6 +69,8 @@ before(async () => {
     return true`);
   await stand(55, 10);
   await new Promise((r) => setTimeout(r, 4000));
+  await keysAnswer();
+  await stand(55, 10);
 });
 after(async () => { await p.releaseAll().catch(() => {}); p.close(); ctx.rcon.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 const built = (area: string) => truth(`local n = 0 for _, e in ipairs(P.surface.find_entities_filtered{area = ${area}, force = P.force}) do if e.type ~= 'character' then n = n + 1 end end return n`) as Promise<number>;
