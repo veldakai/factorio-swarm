@@ -131,19 +131,66 @@ test('killed at speed, started again, walk_to gets out, drive_to takes the same 
   }
 });
 
-test('a loose car is found up to 120 tiles from where it was last seen, never a car on another agent\'s record, and also after a restart; a parked one only at its place', () => {
-  const { dir, own } = guarded();
+test('a loose car is found where it can have rolled when the game names this player as its last user, never a car on another agent\'s record, and also after a restart; a parked one only at its place', () => {
+  const { dir, own } = guarded(), you = { by: 'you' } as const;
   own.record('car', { x: 0, y: 0 }, 5);
-  assert.equal(own.ownsCar('car', { x: 9, y: 0 }), false);
+  assert.equal(own.ownsCar('car', { x: 9, y: 0 }, you), false);
   own.move('car', { x: 0, y: 0 }, { x: 100, y: 0 }, true);
   const mate = new Ownership(dir, 'b1');
   mate.record('car', { x: 105, y: 0 });
   const later = new Ownership(dir, 'a1');
-  assert.equal(later.ownsCar('car', { x: 105, y: 0 }), false);
-  assert.equal(later.ownsCar('car', { x: 220.1, y: 0 }), false);
-  assert.equal(later.ownsCar('car', { x: 220, y: 0 }), true);
+  assert.equal(later.ownsCar('car', { x: 105, y: 0 }, you), false);
+  assert.equal(later.ownsCar('car', { x: 220.1, y: 0 }, you), false);
+  assert.equal(later.ownsCar('car', { x: 220, y: 0 }, you), true);
   assert.deepEqual(new Ownership(dir, 'a1').placesOf(['car', 'tank']), [{ name: 'car', position: { x: 220, y: 0 } }]);
-  assert.equal(later.ownsCar('car', { x: 230, y: 0 }), false); // it stands now
+  assert.equal(later.ownsCar('car', { x: 230, y: 0 }, you), false); // it stands now
+});
+
+test('a human\'s car 90 tiles from where the own one was last seen rolling is not claimed, and the own one is not forgotten', () => {
+  const { dir, own } = guarded(), human = { x: 90, y: 0 };
+  own.record('car', { x: 0, y: 0 }, 5);
+  own.move('car', { x: 0, y: 0 }, { x: 0, y: 0 }, true, { speed: 25, tick: 1000 });
+  for (const user of [undefined, {}, { tick: 90_000 }, { by: 'other', tick: 90_000 }] as const) assert.equal(own.ownsCar('car', human, user), false, JSON.stringify(user));
+  assert.equal(own.ownsCar('car', { x: 0.2, y: 0 }, { by: 'other', tick: 90_000 }), false, 'somebody else drove one to that very place');
+  const later = new Ownership(dir, 'a1');
+  assert.deepEqual(later.placesOf(['car']), [{ name: 'car', position: { x: 0, y: 0 }, within: 120 }]);
+  assert.equal(later.ownsCar('car', { x: 0.2, y: 0 }, { tick: 90_000 }), true, 'where it was last seen, and nobody else named');
+});
+
+test('how far a loose car can have rolled: by its speed then and by the time since', () => {
+  const claims = (speed: number, ticks: number | undefined, x: number) => {
+    const { own } = guarded();
+    own.record('car', { x: 0, y: 0 }, 5);
+    own.move('car', { x: 0, y: 0 }, { x: 0, y: 0 }, true, { speed, tick: 1000 });
+    return own.ownsCar('car', { x, y: 0 }, { by: 'you', ...(ticks === undefined ? {} : { tick: 1000 + ticks }) });
+  };
+  assert.deepEqual([claims(0, 9000, 40), claims(0, 9000, 40.1)], [true, false]);
+  assert.deepEqual([claims(-5, 9000, 60), claims(-5, 9000, 60.1)], [true, false]);
+  assert.deepEqual([claims(25, 9000, 120), claims(25, 9000, 120.1)], [true, false]);
+  assert.deepEqual([claims(25, 60, 30), claims(25, 60, 30.1)], [true, false]);
+  assert.equal(claims(25, -60, 10), false, 'a tick from before it: another game');
+  assert.equal(claims(25, undefined, 120), true);
+});
+
+test('a drive in a car on nobody\'s record, out of reach of the loose one, writes nothing down and leaves the own record', () => {
+  const { own } = guarded();
+  own.record('car', { x: 0, y: 0 }, 5);
+  own.move('car', { x: 0, y: 0 }, { x: 0, y: 0 }, true, { speed: 0, tick: 1000 });
+  own.move('car', { x: 90, y: 0 }, { x: 95, y: 0 }, true, { speed: 20, tick: 5000 });
+  assert.deepEqual(own.placesOf(['car']), [{ name: 'car', position: { x: 0, y: 0 }, within: 40 }]);
+});
+
+test('drive_to beside a human\'s car, the own one last seen rolling 45 tiles away: it takes neither and forgets nothing', async () => {
+  const { dir } = guarded(), car = new SimCar({ solid: () => false, user: 'other' }, { x: 0.5, y: 0.5 });
+  car.seated = false;
+  const { own, hands } = process_(dir, car, { tap: async () => { throw new Error('it gets in'); } });
+  own.record('car', { x: 45, y: 0 }, 5);
+  own.move('car', { x: 45, y: 0 }, { x: 45, y: 0 }, true, { speed: 25, tick: 900 });
+  const r = await drive(hands, 300.5);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /The car at 1,1 is somebody else's/);
+  assert.equal(car.sent.length, 0);
+  assert.equal(new Ownership(dir, 'a1').hasLoose('car'), true);
 });
 
 test('a new order asks a drive to end where it is safe and does not cut it; other tools it ends at once', async () => {

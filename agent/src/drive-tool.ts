@@ -57,7 +57,7 @@ export const driveTool = (watch: NonNullable<Tool['watch']>, drive: typeof drive
     const book = carBook(h);
     try {
       return await drive(driveHands(h) as unknown as DriveToHands, { x: i.x as number, y: i.y as number }, {
-        dryRun: i.dry_run === true, ...(book ? { mine: (c) => book.owns(c.name, c.position), moved: book.moved, underWay: book.underWay, where: book.where, gone: book.gone } : {}),
+        dryRun: i.dry_run === true, ...(book ? { mine: (c) => book.owns(c.name, c.position, c), moved: book.moved, underWay: book.underWay, where: book.where, gone: book.gone } : {}),
       }) as unknown as ToolResult;
     } finally {
       for (const k of i.dry_run === true ? [] : ['inventory', 'around', 'at']) h.looks.changed(k);

@@ -175,11 +175,10 @@ export function selfDefence(o: DefenceOptions): Defence {
     if (busy || now() < notBefore) return false;
     await look();
     if (!last || !(attacker(last, hurt) || ahead || out || unseen())) return false;
-    if (!(await o.seated?.().catch(() => false))) return true;
-    notBefore = now() + PAUSE_MS;
+    if (!(await o.seated?.().catch(() => false))) return true; // asked every time: the body may have left the car since the last look
     if (now() - seatedSaid >= UNARMED_MS) {
       seatedSaid = now();
-      said.push(`Enemies are at your car at ${at(last.position)} and you sit in it, which is safer than on foot: drive_to a place away from them. walk_to gets out.`);
+      said.push(`Enemies are at your car at ${at(last.position)} and you sit in it, which is safer than on foot: drive_to a place away from them. A walk stays in the car while they are near; when drive_to fails there, walk_to gets out.`);
     }
     return false;
   };

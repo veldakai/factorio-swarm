@@ -427,7 +427,7 @@ nothing and ends with the run. Each kind of failure leaves one `losses_failed` t
 
 | Question | Answer |
 | --- | --- |
-| Can the agent see who built an entity? | Not with our looks. The hover panel look returns name, type, status, health, contents, fuel, ore amount: no builder. The game's `last_user` exists server side, but whether a player's screen shows it was not found, so no sense uses it |
+| Can the agent see who built an entity? | Not with our looks. The hover panel look returns name, type, status, health, contents, fuel, ore amount: no builder. One exception: the game names the last user of a car (the hover panel has the line "Last user"), and `drive_to` reads it to tell the agent's own car from a teammate's |
 | What is not possible fair-play | Telling a human's lone entity from an agent's by looking: the agent does not need to, it knows what it recorded placing, and it may work on the rest too |
 
 ## Measured

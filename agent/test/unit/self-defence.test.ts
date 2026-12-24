@@ -244,7 +244,7 @@ test('in a vehicle there is no fight, which would get out among them: the model 
   st.c = combat({ enemies: [biter(5)] });
   await d.defend();
   assert.equal(st.fights, 0);
-  assert.match(d.lines()!, /Enemies are at your car at 0, 0 and you sit in it.*drive_to a place away from them\. walk_to gets out/);
+  assert.match(d.lines()!, /Enemies are at your car at 0, 0 and you sit in it.*drive_to a place away from them\. A walk stays in the car while they are near; when drive_to fails there, walk_to gets out/);
   later(6000);
   assert.equal(await d.alarm(), false);
   assert.equal(d.lines(), undefined);

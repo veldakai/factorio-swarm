@@ -32,7 +32,7 @@ import type { MineHands } from '../../rig/src/routines/mine.ts';
 import type { FeedHands } from '../../rig/src/routines/coal-feed.ts';
 import { limitChest, type LimitHands, type LimitResult } from '../../rig/src/chest-limit.ts';
 import { VEHICLES } from '../../rig/src/drive.ts';
-import type { DriveToOptions } from '../../rig/src/routines/drive-to.ts';
+import type { CarUser, DriveToOptions } from '../../rig/src/routines/drive-to.ts';
 import { setItemFilter, type FilterHands, type FilterResult, type FilterWish } from '../../rig/src/item-filter.ts';
 
 /** What a teammate placed this recently is not taken down by another agent. */
@@ -368,9 +368,9 @@ export function guardHands(rawIn: FullHands, o: GuardOptions): GuardedHands {
       if (o.own.hasLoose(l.name)) o.own.move(l.name, l.position, l.position, l.loose);
     };
     const cars: CarBook = {
-      owns: (name, p) => { stepped(); return o.own.ownsCar(name, p); },
-      moved: (name, from, to, loose) => o.own.move(name, from, to, loose),
-      underWay: (name, from, to) => { stepped(); o.own.move(name, from, to, true); },
+      owns: (name, p, user) => { stepped(); return o.own.ownsCar(name, p, user); },
+      moved: (name, from, to, loose, seen) => o.own.move(name, from, to, loose, seen),
+      underWay: (name, from, to, seen) => { stepped(); o.own.move(name, from, to, true, seen); },
       where: () => { stepped(); return o.own.placesOf(VEHICLES); },
       gone: (name, at) => o.own.forget(name, at),
     };
@@ -418,7 +418,7 @@ export function readOnlyHands(raw: Hands): GuardedHands {
 }
 
 /** Whose a parked car is and where it was left (drive_to). */
-export type CarBook = Required<Pick<DriveToOptions, 'moved' | 'underWay' | 'where' | 'gone'>> & { owns(name: string, p: Pos): boolean };
+export type CarBook = Required<Pick<DriveToOptions, 'moved' | 'underWay' | 'where' | 'gone'>> & { owns(name: string, p: Pos, user?: CarUser): boolean };
 /** Undefined for hands without a board: every car is this agent's then. */
 export const carBook = (h: object): CarBook | undefined => (h as { cars?: CarBook }).cars;
 

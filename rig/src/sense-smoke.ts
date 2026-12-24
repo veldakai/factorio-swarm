@@ -46,6 +46,7 @@ import { readPlanets, readSilos, readTrip, readWorn } from './routines/passenger
 import * as platformLook from './routines/platform-look.ts';
 import { parkedNear, peopleNear, readTrunk, readVehicle } from './drive.ts';
 import { readGround } from './drive-path.ts';
+import { carUsers } from './routines/drive-to.ts';
 
 export const CALL_MS = 10_000;
 const READ_MS = 30_000;
@@ -126,6 +127,7 @@ export const READS: SenseRead[] = [
   read('drive.ts', 'parkedNear', (s) => parkedNear(s.b, s.player, 50), () => 'a parked car, if any'),
   read('drive.ts', 'peopleNear', (s) => peopleNear(s.b, s.player, 200), () => 'other people in sight, if any'),
   read('drive.ts', 'readTrunk', (s) => readTrunk(s.b, s.player), () => 'sitting in a vehicle only'),
+  read('routines/drive-to.ts', 'carUsers', async (s) => carUsers(s.b, s.player, [s.pos, ...(await parkedNear(s.b, s.player, 50)).map((c) => c.position)]), () => 'a parked car, if any'),
   read('drive-path.ts', 'readGround', (s) => readGround(s.b, s.player)(Math.floor(s.pos.x / BLOCK), Math.floor(s.pos.y / BLOCK))),
   read('player.ts', 'Player.view', (s) => Player.prototype.view.call(hands(s))),
   read('player.ts', 'AIM', (s) => lua(s, AIM)),

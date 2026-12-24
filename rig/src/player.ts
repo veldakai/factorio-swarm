@@ -8,7 +8,7 @@ import { MAGAZINES, betterAmmo } from './routines/arm.ts';
 import * as senses from './senses.ts';
 import { describeRing, findSafeWay, KEEP, readBlock, readNames, searchArea, type Way } from './wayfind.ts';
 import { knownTo, readThreats, seenSoFar } from './threats.ts';
-import { leave, readVehicle, restingPlace } from './drive.ts';
+import { leave, readVehicle, restingPlace, type Vehicle } from './drive.ts';
 import { noteWorms, offWay } from './refuge.ts';
 import { covered, planRoute, routeArea, SHORT_TILES, SPAWNER_TILES, withKeep, type Danger, type Route } from './safe-route.ts';
 import type { Pos, SelfState, Entity } from './senses.ts';
@@ -83,6 +83,16 @@ for _, e in ipairs(P.surface.find_entities_filtered{position = o, radius = A.til
   if P.force.is_chunk_visible(P.surface, {math.floor(e.position.x / 32), math.floor(e.position.y / 32)}) then n = n + 1 end
 end
 return helpers.table_to_json{close = n}`;
+/** With an enemy this near nobody gets out of a car: neither a walk nor the end of a drive_to. */
+export const OUT_TILES = 25;
+/** Under this part of its health a car is no shelter any more: a walk gets out of it among enemies too. */
+const WRECK_HEALTH = 0.25;
+/** So long after a drive_to that failed, and so near to where it did, a walk gets out among enemies: the car cannot drive. This process only: after a restart drive_to fails again first. */
+export const FAILED_DRIVE_MS = 120_000;
+const FAILED_DRIVE_TILES = 5;
+const failedDrives = new WeakMap<object, { at: Pos; when: number }>();
+/** drive_to could not drive the car the player sits in, here. */
+export const noteFailedDrive = (b: object, at: Pos): void => { failedDrives.set(b, { at, when: Date.now() }); };
 
 export const AMMO_SLOTS = `local c = game.get_player(A.player).character
 local inv = c and c.get_inventory(defines.inventory.character_ammo)
@@ -659,6 +669,17 @@ export class Player {
   /** The car a walk got out of, until its owner has written down where it stands (agent/src/hands-guard.ts). loose: it still rolled. */
   leftCar?: { name: string; position: Pos; loose: boolean };
 
+  /** Whether a walk may get out of this car. stay: why not, with an enemy close by. said: why it may among enemies all the same. */
+  private async mayGetOut(car: Vehicle | null): Promise<{ stay?: string; said?: string }> {
+    const near = car ? await this.enemyNear(OUT_TILES) : '';
+    if (!car || !near) return {};
+    const failed = failedDrives.get(this.bridge);
+    const why = car.health < car.maxHealth * WRECK_HEALTH ? `its health is under ${WRECK_HEALTH * 100} %`
+      : failed && Date.now() - failed.when < FAILED_DRIVE_MS && dist(failed.at, car.position) <= FAILED_DRIVE_TILES ? 'drive_to has just failed there' : '';
+    if (why) return { said: `got out of the ${car.name} though ${near}, because ${why}` };
+    return { stay: `you sit in the ${car.name} and ${near}, so you stayed in it, safer than on foot: drive_to a place away from there first (when drive_to fails here, a walk gets out)` };
+  }
+
   /** Where the character came to stand after the walk keys went up: read until it neither walks nor moves, at most 1 s. Reads only, so it works in a stopped call. */
   private async standing(from: Pos): Promise<Pos> {
     let at = from, was: Pos | undefined;
@@ -680,6 +701,7 @@ export class Player {
    * known map (see walkRound). Keys are always released on return. A stopped call ends it at once: ok false with
    * interrupted (the reason) and where it came to stand. A call that says neither `detours` nor `round` is a journey:
    * it keeps off the nests on the map, a short one off those already known (see travel). Fights and clear_nest say them and steer as before.
+   * In a car it gets out first, but not with an enemy within OUT_TILES: then it fails and names drive_to (see mayGetOut).
    */
   async walkTo(target: Pos, tolerance = 0.5, timeoutMs = 60000, detours?: number, round?: boolean): Promise<Result<{ position: Pos; offTarget?: number; note?: string }>> {
     if (detours === undefined && round === undefined) return this.travel(target, tolerance, timeoutMs);
@@ -697,11 +719,20 @@ export class Player {
    * near it passes; straight only when neither has a way.
    */
   private async travel(target: Pos, tolerance: number, timeoutMs: number): Promise<Result<{ position: Pos; offTarget?: number; note?: string }>> {
-    const start = Date.now(), from = (await this.view()).position;
+    const start = Date.now(), seen = await this.view(), from = seen.position;
     const plain = () => this.steer(target, tolerance, timeoutMs, 4, true);
     const saying = (r: Result<{ position: Pos; offTarget?: number; note?: string }>, words: string) =>
       r.ok ? { ...r, note: [words, r.note].filter(Boolean).join('; ') } : { ...r, reason: `${r.reason}; ${words}` };
     if (this.stopped()) return plain();
+    if (seen.driving) { // before a way is planned: steer() gets out, or not
+      try {
+        const { stay } = await this.mayGetOut(await readVehicle(this.bridge, this.name));
+        if (stay) return { ok: false, reason: stay, position: from, distance: dist(from, target) };
+      } catch (e) {
+        if (e instanceof Cancelled) return plain();
+        throw e;
+      }
+    }
     const known = knownTo(this.bridge);
     if (dist(from, target) <= SHORT_TILES) {
       const near = known ? [...seenSoFar(this.bridge), ...(await known.dangers().catch(() => []))] : [];
@@ -753,7 +784,7 @@ export class Player {
       const last = i === route.points.length - 1, left = budget - (Date.now() - start);
       if (left <= 0) return saying({ ok: false, reason: 'timeout', position: at, distance: dist(at, target) }, words);
       const r = await this.steer(last ? target : w, last ? tolerance : 3, left, 4, last);
-      if (r.ok) { at = r.position; if (last) return saying(r, words); continue; }
+      if (r.ok) { at = r.position; if (last) return saying(r, words); if (r.note) words = `${r.note}; ${words}`; continue; }
       at = r.position as Pos;
       if (r.interrupted || last) return saying({ ...r, distance: dist(at, target) }, words);
       // Water or buildings at a way point: the known map from here, keeping off the nests.
@@ -791,10 +822,17 @@ export class Player {
     try {
       // The walking keys would drive: a call that was killed under way may have left the character in its car.
       if (first.driving) {
-        const car = await readVehicle(this.bridge, this.name);
+        const c = this.stopped();
+        if (c) throw c;
+        const car = await readVehicle(this.bridge, this.name), { stay, said } = await this.mayGetOut(car);
+        if (stay) return { ok: false, reason: stay, position: pos, distance: Math.hypot(target.x - pos.x, target.y - pos.y) };
         if (!(await leave(this))) return { ok: false, reason: 'you sit in a vehicle and could not get out', position: pos };
         const at = car && await restingPlace(this, car.name).catch(() => undefined); // not read: loose, and looked for by the next drive_to
         if (car) this.leftCar = { name: car.name, position: at ?? car.position, loose: !at };
+        if (said) {
+          const r = await this.steer(target, tolerance, timeoutMs - (Date.now() - start), detours, round);
+          return r.ok ? { ...r, note: [said, r.note].filter(Boolean).join('; ') } : { ...r, reason: `${r.reason}; ${said}` };
+        }
       }
       for (;;) {
         const c = this.stopped();
@@ -2350,11 +2388,11 @@ export class Player {
     return r.value ? { ok: false, reason: 'its old magazines did not come out (bag full?)' } : { ok: true };
   }
 
-  /** Why more than the first magazines should wait, or '' when the minimap shows no enemy within TURRET_CLEAR_TILES. */
-  private async enemyNear(): Promise<string> {
+  /** Why more than the first magazines (or getting out of a car) should wait, or '' when the minimap shows no enemy that near. */
+  private async enemyNear(tiles = TURRET_CLEAR_TILES): Promise<string> {
     try {
-      const c: { close: number } = await senses.query(this.bridge, ENEMY_CLOSE, { player: this.name, tiles: TURRET_CLEAR_TILES });
-      return c.close > 0 ? `an enemy is within ${TURRET_CLEAR_TILES} tiles` : '';
+      const c: { close: number } = await senses.query(this.bridge, ENEMY_CLOSE, { player: this.name, tiles });
+      return c.close > 0 ? `an enemy is within ${tiles} tiles` : '';
     } catch (err) {
       if (err instanceof Cancelled) throw err;
       return `could not look for enemies (${(err as Error).message.slice(0, 60)})`;

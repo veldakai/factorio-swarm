@@ -1465,7 +1465,7 @@ out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/sr
 |---|---|
 | Car | the nearest of its own that stands within 50 tiles, else the one in the bag, put down on free ground beside the player. Somebody else's is named, never taken. With none near, the refusal names where its own car stands |
 | Fuel | with fewer than 3 pieces in the tank: 5 rocket-fuel, 10 solid-fuel, 20 coal or 40 wood from the bag, the first it carries |
-| Way | the least driving time over the known map. Water, cliffs, trees, rocks and buildings stand in the way, belts do not. 45 tiles kept from known nests, 28 when there is no other way. Slanted cliffs count with their true shape |
+| Way | the least driving time over the known map. Water, cliffs, trees, rocks and buildings stand in the way, belts do not. 45 tiles kept from known nests, also those only the team knows, and from the places where one of the team died; 28 when there is no other way. Where nothing else is left it passes a place of a death, never a nest, and `note` says so. Slanted cliffs count with their true shape |
 | People | those within 200 tiles (on foot or in a vehicle, in sight) are driven round, some 4 tiles off. Under way it looks for them ten times a second: past somebody within 10 tiles of the way at 7 tiles/s; somebody on the next 40 tiles of it: it brakes to a stand and makes a new way. It never rolls back into anybody. Nobody makes room for 5 s, or 13 stops: it ends, and `next` says to ask them |
 | Driving | as fast as the room beside the way and the next curve allow. Land not charted before is looked at again as it comes on the map |
 | Unknown land | nests that come on the map are kept off like the known ones. When the way grows to more than 1.5 times its first length (plus 150 tiles) it stops there, and `next` names the way back |
@@ -1474,7 +1474,7 @@ out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/sr
 | Out | the player gets out and stands beside the car. With an enemy within 25 tiles it stays in the car, however the call ends, and `note` says so |
 | A new order | the drive ends at the next place with no enemy within 25 tiles, `ended` is true. A stop of the process and the time limit end it at once |
 | Its own failure among enemies | drives back over the land it came on, up to 20 s, until no enemy is within 35 tiles, then gets out |
-| Whose car | the record of what the agent owns names the place once the car stands (it waits up to 1 s). Under way the record follows once a second, so a killed process, also one whose player then walks off, finds its car again within 120 tiles of there |
+| Whose car | the record of what the agent owns names the place once the car stands (it waits up to 1 s). Under way the record follows once a second with the speed, so a killed process finds its car again: no farther than it can have rolled since (40 to 120 tiles), and only when the game names this player as the car's last user. In doubt it is not the agent's: it is not taken, and the record stays |
 
 | Answer | Meaning |
 |---|---|
@@ -1493,7 +1493,8 @@ out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/sr
 |---|---|
 | In the car | drives on, near or far; held up by biters it backs a little and goes on along the same way, 12 times at the most; neither the alarm nor a broken belt line cuts the call |
 | On foot on the way to the car | hurt and an enemy within 15 tiles: the call ends |
-| Sitting in the car after a call | self-defence does not start a fight, which would get out: the model is told to drive away. `walk_to` gets out |
+| Sitting in the car after a call | self-defence does not start a fight, which would get out: the model is told to drive away. On foot again it is on guard at once |
+| A walk that starts in the car | gets out first. With an enemy within 25 tiles it stays in the car and fails, and the reason names `drive_to`; so do the legs of a fight and every tool that walks. It gets out among enemies when the car has under 25 % of its health, or `drive_to` failed within 5 tiles of there in the last 2 minutes (forgotten at a restart), and says so |
 | The car is destroyed | the answer says where and what the trunk held; the player is on foot |
 
 | Measured (2.1.28) | Fact |

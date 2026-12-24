@@ -13,10 +13,10 @@ const group = (from: P, k = 1): Enemy[] => [foe('medium-spitter', 8 * k, { x: fr
 const combat = (position: P, o: Partial<Combat> = {}): Combat => ({ tick: 1000, position, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'piercing-rounds-magazine', magazines: 50, loadedSlot: 1, selectedSlot: 1, spare: 100, armour: 'heavy-armor', enemies: [], turrets: [], alerts: [], ...o });
 const A = { x: -330, y: 54 }, B = { x: -334, y: 50 };
 
-function body(turrets: () => Promise<P[]>) {
+function body(turrets: () => Promise<P[]>, seated?: () => Promise<boolean>) {
   const owner = {}, st = { c: combat(A), t: 0, fights: [] as P[], knew: [] as string[] };
   const d = selfDefence({
-    read: async () => st.c, hands: {}, now: () => st.t, owner: () => owner, turrets, stepAway: async () => ({ ok: true }),
+    read: async () => st.c, hands: {}, now: () => st.t, owner: () => owner, turrets, stepAway: async () => ({ ok: true }), ...(seated ? { seated } : {}),
     fight: async (target) => { st.fights.push(target); st.knew = [...noteSeen(owner, combat(B)).turrets.keys()]; return { ok: true, reason: '' } as FightResult; },
   });
   return { st, d };
@@ -33,6 +33,21 @@ test('a group stronger than the agent ahead on the walk ends it before a bite, a
   assert.deepEqual(st.knew, ['-306,90']);
   st.t += 700; // it stands there now, and they are 13 tiles off: no second alarm
   assert.equal(await d.alarm(), false);
+});
+
+test('out of the car a moment after an attack on it: a strong group ahead of the walk is turned back from at once', async () => {
+  let seated = true;
+  const { st, d } = body(async () => [], async () => seated);
+  st.c = combat(A, { enemies: [foe('small-biter', 1, { x: A.x + 5, y: A.y }, A)] });
+  assert.equal(await d.alarm(), false, 'in the car');
+  seated = false;
+  assert.equal(await d.alarm(), true, 'on foot with a biter at 5 tiles, before the next look');
+  st.t += 700; st.c = combat(A);
+  assert.equal(await d.alarm(), false);
+  st.t += 700; st.c = combat(B, { enemies: group(B) });
+  assert.equal(await d.alarm(), true, '1.4 s after the look in the car');
+  await d.defend();
+  assert.equal(st.fights.length, 1);
 });
 
 test('a walk that met a group more than 3 s ago is no alarm any more', async () => {

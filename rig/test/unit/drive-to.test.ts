@@ -3,6 +3,8 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { driveTo, LEAST_TILES, OUT_TILES } from '../../src/routines/drive-to.ts';
 import { Cancelled, endingSoon, stoppable } from '../../src/cancel.ts';
+import { useKnown } from '../../src/threats.ts';
+import type { Danger } from '../../src/safe-route.ts';
 import { SimCar, type World } from './drive-sim.ts';
 
 const open: World = { solid: () => false };
@@ -257,7 +259,7 @@ test('biters all along: a new order never puts it out, nor does the end of the w
   const there = await endingSoon(() => wanted, () => driveTo(car.hands(), TO)) as any;
   assert.equal(there.ok, true, JSON.stringify(there));
   assert.match(there.note, new RegExp(`enemies within ${OUT_TILES} tiles: you still sit in the car`));
-  assert.match(there.next, /drive_to a place away from the enemies; walk_to gets out/);
+  assert.match(there.next, /drive_to a place away from the enemies: a walk does not get out among them/);
   assert.equal(car.seated, true);
   parked();
   car.world.mob = () => true;
@@ -290,7 +292,97 @@ test('its own failure among biters: it drives back until none is near, then gets
   assert.equal(car.seated, true);
 });
 
+test('among biters a walk gets out only after a drive_to that failed there: not after one that arrived, was too far or was stopped', async () => {
+  const walk = async (p: ReturnType<SimCar['player']>['p']) => { await p.walkTo({ x: car.x, y: car.y }, 1, 300, 4, false); return !car.seated; };
+  parked();
+  car.world.mob = () => true;
+  let { p } = car.player();
+  const there = await driveTo(car.hands({ bridge: p.bridge }), TO) as any;
+  assert.equal(there.ok, true, JSON.stringify(there));
+  assert.equal(await walk(p), false);
+  assert.match((await driveTo(car.hands({ bridge: p.bridge }), { x: 5000, y: 0 }) as any).reason, /too far/);
+  assert.equal(await walk(p), false);
+  const stop = new AbortController(), h = car.hands({ bridge: p.bridge });
+  car.onTick = () => { if (car.x < 200 && !stop.signal.aborted) stop.abort(new Cancelled('timeout')); };
+  const cut = await stoppable(() => driveTo(h, { x: 0.5, y: 0.5 }), { limitMs: 60_000, hands: h, signals: [stop.signal] });
+  assert.equal((cut.value as any).interrupted, 'timeout');
+  assert.equal(await walk(p), false);
+  car.onTick = undefined;
+  // No way, the fuel gone under way, no fuel at all.
+  for (const [what, set, next] of [
+    ['no way', () => { car.world.water = (x: number) => x === Math.floor(car.x) + 20; }, /when the car cannot drive, walk_to gets out now|walk_to/],
+    ['runs dry', () => { car.onTick = () => { if (car.x > 60) { car.fuel = 0; car.v = 0; } }; }, /when the car cannot drive, walk_to gets out now/],
+    ['no fuel', () => { car.fuel = 0; }, /^walk_to gets out/],
+  ] as const) {
+    car = new SimCar({ ...open, mob: () => true }, { x: 0.5, y: 0.5 }, Math.PI / 2);
+    ({ p } = car.player());
+    set();
+    const bag = what === 'no fuel' ? [] : [{ name: 'coal', count: 50 }];
+    const r = await driveTo(car.hands({ bridge: p.bridge, self: async () => ({ position: { x: car.x, y: car.y }, reach: {}, inventory: bag, health: 250 }) }), TO) as any;
+    assert.equal(r.ok, false, what);
+    assert.match(r.next, next, what);
+    assert.equal(car.seated, true, what);
+    assert.equal(await walk(p), true, what);
+  }
+});
+
+// ----- what only the team knows
+
+/** Drives past what the team tells of; how near it came to (150, 0). */
+const past = async (dangers: Danger[], world: World = open) => {
+  parked(world);
+  const h = car.hands();
+  useKnown(h.bridge, { dangers: async () => dangers, turrets: async () => [], allows: async () => undefined, noClearing: async () => false });
+  let near = Infinity;
+  car.onTick = () => { near = Math.min(near, Math.hypot(car.x - 150, car.y)); };
+  return { r: await driveTo(h, TO) as any, near };
+};
+
+test('the drive keeps off a nest only the team knows and off the place where a teammate died, as the walks do', async () => {
+  assert.ok((await past([])).near < 5);
+  for (const danger of [{ x: 150, y: 0, worm: false }, { x: 150, y: 0, tiles: 45, died: 'mira died there' }] as Danger[]) {
+    const { r, near } = await past([danger]);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.ok(near > 40, `${JSON.stringify(danger)}: ${near}`);
+  }
+});
+
+test('where the only way passes a place where a teammate died it is driven and said; past a nest it is not', async () => {
+  const lane: World = { solid: (_x, y) => Math.abs(y) > 8 };
+  const died = await past([{ x: 150, y: 0, tiles: 45, died: 'mira died there' }], lane);
+  assert.equal(died.r.ok, true, JSON.stringify(died.r));
+  assert.match(died.r.note, /no way keeps off the places where one of the team died: it may pass one/);
+  const nest = await past([{ x: 150, y: 0, worm: false }], lane);
+  assert.match(nest.r.reason, /no way for a car keeps 28 tiles from the known nests/);
+});
+
+test('what the team knows still counts when the look at the map fails, and that is said', async () => {
+  parked();
+  const h = car.hands(), raw = h.bridge.raw;
+  h.bridge.raw = async (r: any) => { if (r.code.includes('polluted = polluted')) throw new Error('no answer'); return raw(r); };
+  useKnown(h.bridge, { dangers: async () => [{ x: 150, y: 0, worm: false }], turrets: async () => [], allows: async () => undefined, noClearing: async () => false });
+  let near = Infinity;
+  car.onTick = () => { near = Math.min(near, Math.hypot(car.x - 150, car.y)); };
+  const r = await driveTo(h, TO) as any;
+  assert.ok(near > 40, String(near));
+  assert.match(r.note, /nests could not be read \(no answer\)/);
+});
+
 // ----- its own car
+
+test('a car in doubt is not taken: whoever used it last is told to the record, and a rolling record is neither given up nor called standing', async () => {
+  parked({ ...open, user: 'other' });
+  const asked: any[] = [], gone: unknown[] = [];
+  const r = await driveTo(car.hands(), TO, { mine: (c) => { asked.push(c); return c.by === 'you'; }, where: () => [{ name: 'car', position: { x: 30, y: 0 }, within: 40 }], gone: (...a) => gone.push(a) }) as any;
+  assert.equal(r.ok, false);
+  assert.equal(asked[0].by, 'other');
+  assert.equal(typeof asked[0].tick, 'number');
+  assert.match(r.reason, /Your car was last seen rolling at 30,0: it stands within 40 tiles of there/);
+  assert.match(r.reason, /The car at 1,1 is somebody else's/);
+  assert.deepEqual(gone, []);
+  car.world.user = 'you';
+  assert.equal((await driveTo(car.hands(), TO, { mine: (c) => c.by === 'you' })).ok, true);
+});
 
 test('no car near: the refusal names where its own car stands; one that is not there any more is said and forgotten, not in a dry run', async () => {
   parked();

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { ahead, backOff, besides, driveWay, heed, leave, steer, TURN_TICK, type Vehicle } from '../../src/drive.ts';
 import { CAR, planDrive, readGround, TANK, type Body, type Drive } from '../../src/drive-path.ts';
 import { Cancelled, stoppable } from '../../src/cancel.ts';
-import { Player } from '../../src/player.ts';
+import { FAILED_DRIVE_MS, noteFailedDrive } from '../../src/player.ts';
 import { SimCar, type World } from './drive-sim.ts';
 
 type Pos = { x: number; y: number };
@@ -149,21 +149,63 @@ test('steer: presses still on their way are counted, so it does not turn twice',
 });
 
 test('the real Player: walk_to in a car that is left over from a killed call gets out before it presses a walking key', async () => {
-  const car = new SimCar(open, { x: 0.5, y: 0.5 }), h = car.hands();
-  const p = new Player({ raw: async (r: any) => {
-    if (r.op === 'seq') { await h.seq(r.steps); return { ok: true }; }
-    if (r.op !== 'lua') { await h.seq([r]); return { ok: true }; }
-    car.run(20);
-    if (r.code.includes('render_mode = P.render_mode == 1')) return { ok: true, result: JSON.stringify({ position: { x: car.x, y: car.y }, zoom: 1, render_mode: 'game', density: 1, ...(car.seated ? { driving: true } : {}) }) };
-    if (r.code.includes('riding_state') || r.code.includes('get_passenger')) return h.bridge.raw(r);
-    return { ok: true, result: JSON.stringify({ alive: true, position: { x: car.x, y: car.y } }) };
-  } } as never, 't');
+  const car = new SimCar(open, { x: 0.5, y: 0.5 }), { p } = car.player();
   await p.walkTo({ x: 5, y: 0.5 }, 0.5, 300, 0, false);
   const keys = car.sent.filter((s) => s.op === 'key' && s.down).map((s) => s.key);
   assert.equal(keys[0], 'Return', keys.join(' '));
   assert.equal(car.seated, false);
   assert.ok(keys.includes('D'));
   assert.deepEqual(p.leftCar, { name: 'car', position: { x: 0.5, y: 0.5 }, loose: false });
+});
+
+// The three ways walks are asked for: a journey (walk_to and most tools), a leg of a fight, and a target the body stands at already.
+const WALKS: [string, (p: ReturnType<SimCar['player']>['p']) => Promise<any>][] = [
+  ['journey', (p) => p.walkTo({ x: 5, y: 0.5 }, 0.5, 300)], ['leg of a fight', (p) => p.walkTo({ x: 5, y: 0.5 }, 1, 300, 4, false)], ['there already', (p) => p.walkTo({ x: 0.5, y: 0.5 }, 1, 300, 4, false)],
+];
+
+test('the real Player: with an enemy within 25 tiles no walk gets out of the car; it presses nothing and names drive_to', async () => {
+  for (const [what, walk] of WALKS) {
+    const car = new SimCar({ ...open, mob: () => true }, { x: 0.5, y: 0.5 }), { p, asked } = car.player();
+    const r = await walk(p);
+    assert.equal(r.ok, false, what);
+    assert.match(r.reason, /you sit in the car and an enemy is within 25 tiles.*drive_to a place away from there first/, what);
+    assert.equal(car.seated, true, what);
+    assert.deepEqual(car.sent.filter((s) => s.op === 'key' && s.down), [], what);
+    assert.equal(p.leftCar, undefined);
+    assert.ok(asked.some((c) => c.includes('close = n') && c.includes('"tiles":25')), what);
+  }
+});
+
+test('a look for enemies that fails leaves the player in the car, and it is said', async () => {
+  const car = new SimCar(open, { x: 0.5, y: 0.5 }), { p } = car.player(), b = p.bridge as any, raw = b.raw;
+  b.raw = async (r: any) => { if (r.code?.includes('close = n')) throw new Error('query failed'); return raw(r); };
+  const r = await p.walkTo({ x: 5, y: 0.5 }, 1, 300, 4, false) as any;
+  assert.match(r.reason, /could not look for enemies \(query failed\)/);
+  assert.equal(car.seated, true);
+});
+
+test('among enemies a walk gets out of a car under 25 % of its health, not at 25 %, and says so', async () => {
+  for (const [what, walk] of WALKS) for (const [health, out] of [[112.5, false], [112.4, true]] as const) {
+    const car = new SimCar({ ...open, mob: () => true }, { x: 0.5, y: 0.5 }), { p } = car.player();
+    car.health = health;
+    const r = await walk(p);
+    assert.equal(car.seated, !out, `${what} ${health}`);
+    if (out) assert.match(r.ok ? r.note : r.reason, /got out of the car though an enemy is within 25 tiles, because its health is under 25 %/, what);
+  }
+});
+
+test('among enemies a walk gets out where drive_to has just failed: for two minutes and within 5 tiles', async (c) => {
+  const now = Date.now;
+  c.after(() => { Date.now = now; });
+  for (const [later, off, out] of [[0, 0, true], [FAILED_DRIVE_MS - 1000, 5, true], [FAILED_DRIVE_MS, 0, false], [0, 5.1, false]] as const) {
+    const car = new SimCar({ ...open, mob: () => true }, { x: 0.5, y: 0.5 }), { p } = car.player();
+    noteFailedDrive(p.bridge, { x: 0.5 + off, y: 0.5 });
+    Date.now = () => now() + later;
+    const r = await p.walkTo({ x: 0.5, y: 0.5 }, 1, 300, 4, false) as any;
+    Date.now = now;
+    assert.equal(car.seated, !out, `${later} ms, ${off} tiles`);
+    if (out) assert.match(r.note, /because drive_to has just failed there/);
+  }
 });
 
 test('heed: on the way under 2.4 tiles from it, not at 2.4; slower beside it, and not for somebody it leaves behind', () => {
