@@ -306,7 +306,7 @@ export class CombatLoop {
     const where = await this.d.chests(items).catch(() => '');
     return this.job(target, at(target.at), size,
       `${tank ? `${tankLine(tank)}\n` : ''}Get exactly this, nothing more: ${lacking.join('; ')}.${where ? `\nKnown places: ${where}` : ''}\n` +
-      'Order: take it from chests, then from machine outputs, then craft it. An ingredient that lies on a belt comes off with clear_belt over the few tiles you need. What you cannot have, ask the team for once with board_request, with the amounts (not again while your request is open).\n' +
+      'Order: take it from chests or bodies, then from machine outputs, then craft it. An ingredient that lies on a belt comes off with clear_belt over the few tiles you need. What you cannot have, ask the team for once with board_request, with the amounts (not again while your request is open).\n' +
       `Do not stand and wait: while a craft runs fetch the next thing, and no wait is longer than ${LONGEST_WAIT_S} seconds.`);
   }
 

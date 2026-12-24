@@ -9,7 +9,7 @@ import { ago } from './seen-lying.ts';
 type Recipe = { categories?: string[]; ingredients: { name: string; amount: number; fluid?: boolean }[]; results: { name: string; amount: number }[] };
 export type KitPlaces = {
   lacking: Record<string, number>; bag: { name: string; count: number }[]; recipes: Record<string, Recipe>;
-  chests: Chest[]; memory: Memory; from: Pos; tick: number;
+  chests: Chest[]; /** The bodies of dead players with some of it (chest-hint.ts bodyPlaces). */ bodies?: string; memory: Memory; from: Pos; tick: number;
   /** The machines the team saw with this recipe. */ making?: (recipe: string) => (Pos & { name: string })[];
 };
 const SHOWN = 2;
@@ -39,6 +39,7 @@ export function beltsWith(memory: Memory, item: string, from: Pos, tick: number)
 export function kitPlaces(o: KitPlaces): string {
   const out: string[] = [], held = chestsHolding(o.chests, o.lacking, o.from, o.tick);
   if (held) out.push(`Chests that held some: ${held}.`);
+  if (o.bodies) out.push(`Bodies of dead players that hold some (take_from character-corpse): ${o.bodies}.`);
   const parts = ingredientsFor(o.lacking, o.bag, o.recipes), none: string[] = [];
   const made = Object.keys(o.lacking).filter((i) => o.recipes[i]?.categories?.includes('crafting'));
   if (made.length && !Object.keys(parts).length) out.push(`Your bag holds all that crafting ${made.join(' and ')} takes.`);

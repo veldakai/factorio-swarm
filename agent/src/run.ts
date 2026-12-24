@@ -26,7 +26,8 @@ import { lossTracker } from './losses.ts';
 import { lineMender, type LineMender } from './losses-line.ts';
 import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { allTeamChests, CHEST_TICKS, mergeChests, ownChests, teamChests } from './chests.ts';
-import { namesChests } from './chest-hint.ts';
+import { bodyPlaces, namesChests } from './chest-hint.ts';
+import { BagLog, teamBodies } from './bodies.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { warmSeen } from '../../rig/src/seen.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
@@ -240,7 +241,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     conn.onPlace?.((p) => where.now(p));
   }
   /** The new character may be on another surface than the old one: that is read before anything is said of the death. */
-  const bodyHands = (h: DeathHands): DeathHands => ({ life: (detail) => h.life(detail), ready: async (ms) => { const r = await h.ready(ms); if (conn.place) await conn.place().then((p) => where.now(p), () => undefined); return r; } });
+  const bodyHands = (h: DeathHands): DeathHands => ({ ...h, life: (detail) => h.life(detail), ready: async (ms) => { const r = await h.ready(ms); if (conn.place) await conn.place().then((p) => where.now(p), () => undefined); return r; } });
   // Every read of the screen also says on the board where this agent is and whether it lives: who answers an attack is picked from that.
   // The write is never awaited: a held board lock must not delay self-defence.
   let notedAt = -Infinity, noting = false, fightReadAt = -Infinity;
@@ -519,7 +520,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         },
         chests: async (items) => {
           const tick = await tickNow(), shared = await allTeamChests(team_, a.agent, memory, tick).catch(() => []), me = await hands.self(), machines = new Details(team_.dir, undefined, undefined, where.place.surface);
-          return kitPlaces({ lacking: items, bag: me.inventory, recipes: loadGameData().recipes, chests: mergeChests(shared, ownChests(memory, true), tick, Infinity), memory, from: me.position, tick, making: (r) => machines.making(r) });
+          const bodies = await bodyPlaces(hands, memory, me, items, { board: team_, agent: a.agent }).catch(() => '');
+          return kitPlaces({ lacking: items, bag: me.inventory, recipes: loadGameData().recipes, chests: mergeChests(shared, ownChests(memory, true), tick, Infinity), ...(bodies ? { bodies } : {}), memory, from: me.position, tick, making: (r) => machines.making(r) });
         },
         ...(ears ? { halted: () => ears.halted() } : {}),
         say: (t) => hands.chat(t), event: (kind, fields) => team_.noted(a.agent, kind, fields),
@@ -650,7 +652,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         where: async () => (await hands.self()).position,
         outgrown: async () => Math.max(stageOfBase(chain, memory, await tick()), d.agentDir && gameId && a.team ? teamStage(d.agentDir, (d.agentNames ?? []).filter((n) => n !== a.agent), gameId, chain) : 0) > stage,
         ...(team_ ? { chests: async () => allTeamChests(team_, a.agent, memory, await tick()) } : {}),
-        ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: bodyHands(conn.lifeHands), memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); } }) } : {}),
+        ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: bodyHands(conn.lifeHands), memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); }, ...(team_ ? { share: async () => teamBodies(team_, a.agent, conn.memory!, await conn.tick!()) } : {}) }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
         ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(sweep ? { gaps: async () => (where.home ? sweep.job() : undefined) } : {}),
@@ -796,8 +798,10 @@ export async function connectPlayer(agent: string, sock = sockPath(agent)): Prom
   const up = await p.ready(); // a client that has just joined has no character for about 30 s; a map or window left open is closed first
   if (!up.ok) { p.close(); throw new Error(up.reason); }
   const looks = new Looks(p);
+  const bags = new BagLog(), self = p.self.bind(p); // every read of the own bag counts, those of the routines too
+  p.self = async () => { const s = await self(); bags.note(s); return s; };
   return { hands: withoutSelfPrefix(Object.assign(p, { looks }), agent), // the game prints the speaker's name: no line may start with it again
-     close: () => p.close(), lifeHands: { life: (d) => p.life(d), ready: (ms) => p.ready(ms) }, combat: () => readCombat(p.bridge, p.name), place: () => readPlace(p.bridge, p.name), onPlace: (f) => onPlace(p.bridge, f), losses: (places) => readLosses(p.bridge, p.name, places), memory: looks.memory, tick: () => tick(p.bridge), chatTick: () => chatTick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
+     close: () => p.close(), lifeHands: { life: (d) => p.life(d), ready: (ms) => p.ready(ms), bag: () => p.self(), held: (after, until) => bags.held(after, until) }, combat: () => readCombat(p.bridge, p.name), place: () => readPlace(p.bridge, p.name), onPlace: (f) => onPlace(p.bridge, f), losses: (places) => readLosses(p.bridge, p.name, places), memory: looks.memory, tick: () => tick(p.bridge), chatTick: () => chatTick(p.bridge), heard: (s) => p.heard(s), online: () => onlinePlayers(p.bridge),
     neutral: () => neutralState(p, { timeoutMs: NEUTRAL_BOUND_MS - 1000 }), halt: () => p.halt(),
     identity: async () => { const s = await query(p.bridge, 'return tostring(game.surfaces[1].map_gen_settings.seed)'); if (!s) throw new Error('no map seed'); return hideSeed(`${loadClient(agent).connect}|seed ${s}`); } }; // the address and port this client was started with: always present
 }

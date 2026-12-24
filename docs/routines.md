@@ -2604,6 +2604,25 @@ that are on the board. A chest that feeds a machine is left out. This goes for e
 are used. After `take_from` and `insert_into` a chest is remembered with what is left in it, also when the look afterwards fails or
 the call was stopped halfway; the age said is then still that of the last real look. Unit tested only.
 
+### Bodies as stock
+
+A body does not expire in this game, so what lies in one is stock too. The same answers name up to three bodies that hold
+what is lacking, those on the agent's own planet first: in the reason of a failure after the chests, and in `in_bodies` of a dry run.
+`clear_nest` and `tank_nest` word what is lacking as text; that is read too, so their dry runs name chests and bodies. The kit turn of the
+combat role names the bodies as well. Nobody is told to fetch anything.
+
+```
+your body at -323.4, 298.2 on nauvis: 50 cannon-shell (338 tiles from you, died 26 min ago; careful: a biter nest 22 tiles from it)
+```
+
+| Question | Answer |
+| --- | --- |
+| Which bodies are known | The agent's own from its death on, with the last read of its bag before it; any body somebody of the team pointed at. All on the board, one list for every planet (`agent/src/bodies.ts`) |
+| What is not known | Armour that was worn, and what was used up between the last read and the death. Deaths before this was in the code, unless the body was looked at |
+| When one is forgotten | `take_from` or `mine` emptied it or did not find it, or the map no longer marks an own body when it would be named (read only with the game view of that planet open). What was taken in part is taken off |
+| The warning | A spawner or worm the team knows within 50 tiles of the body |
+| After a restart | Known again: the agent's memory and the board keep it |
+
 ## Robots
 
 Status: the Lua reads were run on a 2.1.28 server; nothing below has been played through a client. The

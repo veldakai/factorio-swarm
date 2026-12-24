@@ -1,6 +1,7 @@
 // What an agent does when its character dies: notice it from what the player sees (no character, the respawn countdown, a new
 // body), wait for the respawn without a model call, settle the view, void the remembered bag, remember where the corpse is, say it
 // once in chat. The driver (agent/src/driver.ts) decides what happens to the task and the unit. Reads and typed chat only.
+import { contentsText, rememberBody, type DeadBody } from './bodies.ts';
 import { deathLine as deathSaid } from './chat-words.ts';
 import { HOME } from '../../rig/src/place.ts';
 import type { Memory } from '../../rig/src/memory.ts';
@@ -19,11 +20,12 @@ export const DEATH_LINE_TICKS = 30 * 3600;
 
 export type DeathFact = {
   tick: number; at: Pos; /** Where, when not on Nauvis. */ surface?: string; /** Enemies the agent's own last look near the place showed: name to count (empty: none seen). */ enemies: Record<string, number>; /** Seconds from that look to the death. */ enemiesAgeS?: number; cause: string;
-  /** Where the corpse with the items lies, when one was seen. */ corpse: Pos | null; /** Seconds from the death to the new character. */ respawnS?: number;
+  /** Where the corpse with the items lies, when one was seen. */ corpse: Pos | null; /** What the bag held when it was last read before the death. */ holds?: Record<string, number>; /** Seconds from the death to the new character. */ respawnS?: number;
 };
 
-/** What the death watch needs from the player. ready() settles the view (nothing held, no window open) as a reload does. */
-export type DeathHands = { life(detail?: boolean): Promise<Life>; ready(timeoutMs?: number): Promise<{ ok: boolean; reason?: string }> };
+/** What the death watch needs from the player. ready() settles the view (nothing held, no window open) as a reload does. bag(): the bag is read
+ *  now, for the moment of a death; held(): its last read between two ticks (bodies.ts BagLog). */
+export type DeathHands = { life(detail?: boolean): Promise<Life>; ready(timeoutMs?: number): Promise<{ ok: boolean; reason?: string }>; bag?(): Promise<unknown>; held?(after: number, until: number): Record<string, number> | undefined };
 export type Recovered = { ok: boolean; /** One sentence for the board and the next prompt. */ reason: string; respawnS: number };
 export type DeathWatch = {
   /** One cheap read: the death when this player is dead now, or a new body shows that it died unseen; undefined while all is well. The same death is returned until recovered. */
@@ -63,15 +65,18 @@ export function causeOf(enemies: Record<string, number>, ageS?: number): string 
 const round = (n: number) => Math.round(n * 10) / 10;
 const at = (p: Pos) => `${round(p.x)}, ${round(p.y)}`;
 
-/** The one line the model is told after a death (memory fact, prompt). Empty once DEATH_LINE_TICKS have passed. here: the surface the agent is on now. */
-export function deathLine(f: DeathFact | undefined, nowTick: number, here: string = f?.surface ?? HOME): string {
+/** The one line the model is told after a death (memory fact, prompt). Empty once DEATH_LINE_TICKS have passed. here: the surface the agent is on now; from: where it stands; emptied: its things are no longer in the body. */
+export function deathLine(f: DeathFact | undefined, nowTick: number, here: string = f?.surface ?? HOME, now: { from?: Pos; emptied?: boolean } = {}): string {
   if (!f || nowTick - f.tick > DEATH_LINE_TICKS) return '';
   const ago = Math.max(0, Math.round((nowTick - f.tick) / 60));
   const there = f.surface ?? HOME;
-  const items = f.corpse && here !== there
-    ? ` The corpse with your items lies at ${at(f.corpse)} on ${there}, and you are on ${here} now: it cannot be reached on foot. Leave it unless you travel to ${there} anyway, and get new equipment here.`
+  const far = f.corpse && here === there && now.from ? `${Math.round(Math.hypot(now.from.x - f.corpse.x, now.from.y - f.corpse.y))} tiles from you` : '', holds = f.holds && contentsText(f.holds);
+  const held = f.corpse && (holds || far) ? ` It ${[holds && `holds ${holds}`, far && `is ${far}`].filter(Boolean).join(' and it ')}.` : '';
+  const items = now.emptied ? ' The corpse with your items is empty or gone by now.'
+    : f.corpse && here !== there
+    ? ` The corpse with your items lies at ${at(f.corpse)} on ${there}, and you are on ${here} now: it cannot be reached on foot. Leave it unless you travel to ${there} anyway, and get new equipment here.${held}`
     : f.corpse
-    ? ` The corpse with your items lies at ${at(f.corpse)}: call take_from there with name "character-corpse", x ${f.corpse.x}, y ${f.corpse.y}, count 0, exact false, no item and a reason ("recover my own items") to take everything back at once. ${Object.keys(f.enemies).length ? `Your last look near that place showed enemies (${causeOf(f.enemies, f.enemiesAgeS)}); they may still be there, ${ago} s have passed since the death` : `You do not know what killed you, ${ago} s have passed since the death`}: decide if it is safe.`
+    ? ` The corpse with your items lies at ${at(f.corpse)}: call take_from there with name "character-corpse", x ${f.corpse.x}, y ${f.corpse.y}, count 0, exact false, no item and a reason ("recover my own items") to take everything back at once.${held} ${Object.keys(f.enemies).length ? `Your last look near that place showed enemies (${causeOf(f.enemies, f.enemiesAgeS)}); they may still be there, ${ago} s have passed since the death` : `You do not know what killed you, ${ago} s have passed since the death`}: decide if it is safe.`
     : ' No corpse was seen.';
   return `You died at ${at(f.at)}${f.surface ? ` on ${f.surface}` : ''} at tick ${f.tick} (${causeOf(f.enemies, f.enemiesAgeS)}) and came back after ${f.respawnS ?? '?'} s at the spawn point. Your bag was lost: you carry only what the respawn gave. What you remembered of your bag is void; look at your inventory.${items}`;
 }
@@ -86,7 +91,10 @@ export type DeathWatchOptions = {
   /** One line in game chat (typed, no model turn). Without it nothing is said. */
   say?: (line: string) => Promise<void>;
   sleep?: (ms: number) => Promise<void>; pollMs?: number; maxWaitMs?: number; now?: () => number;
+  /** Tells the team of the bodies remembered now. */ share?: () => Promise<unknown>;
 };
+/** The bag is read after a tool at most this often. */
+const BAG_EVERY_MS = 5000;
 
 export function makeDeathWatch(o: DeathWatchOptions): DeathWatch {
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -95,13 +103,33 @@ export function makeDeathWatch(o: DeathWatchOptions): DeathWatch {
   let open: DeathFact | undefined; // the death being recovered: returned again until the respawn
   let known = 0; // newest corpse tick already reported, so the same corpse is never a second death
 
+  let bagAt = -Infinity;
+  /** The bag as it is now, for the case that the next tool ends in a death. */
+  const readBag = async (): Promise<void> => {
+    if (!o.hands.bag || now() - bagAt < BAG_EVERY_MS) return;
+    bagAt = now();
+    try { await o.hands.bag(); } catch { /* the reads of the tools do */ }
+  };
+  /** What each body that is new since the last death holds, by the last read of the bag in that life. */
+  let fallen: DeadBody[] = [];
+  const bodiesOf = (l: Life): DeadBody[] => {
+    const look = o.memory.recall<{ name: string; count: number }[]>('inventory', 'me', { tick: 0, wall: 0 });
+    return l.corpses.flatMap((c, i) => {
+      if (c.tick <= known) return [];
+      const after = Math.max(known, l.corpses[i + 1]?.tick ?? 0); // newest first
+      const items = o.hands.held?.(after, c.tick) ?? (look && look.tick > after && look.tick <= c.tick ? look.value.reduce<Record<string, number>>((s, x) => ({ ...s, [x.name]: (s[x.name] ?? 0) + x.count }), {}) : undefined);
+      return items && Object.keys(items).length ? [{ x: c.position.x, y: c.position.y, surface: o.memory.surface, items, tick: c.tick, died: c.tick, by: o.agent }] : [];
+    });
+  };
+
   const factOf = (l: Life): DeathFact => {
+    fallen = bodiesOf(l);
     const c = l.corpses.find((x) => x.tick > known) ?? (l.alive ? undefined : l.corpses[0]);
     const place = c?.position ?? l.position;
     const tick = c?.tick ?? l.tick;
     const seen = seenEnemies(o.memory, place, tick);
-    const enemies = seen?.enemies ?? {};
-    return { tick, at: place, ...(o.memory.surface === HOME ? {} : { surface: o.memory.surface }), enemies, ...(seen ? { enemiesAgeS: seen.ageS } : {}), cause: causeOf(enemies, seen?.ageS), corpse: c?.position ?? null };
+    const enemies = seen?.enemies ?? {}, holds = c && fallen.find((b) => b.tick === c.tick)?.items;
+    return { tick, at: place, ...(o.memory.surface === HOME ? {} : { surface: o.memory.surface }), enemies, ...(seen ? { enemiesAgeS: seen.ageS } : {}), cause: causeOf(enemies, seen?.ageS), corpse: c?.position ?? null, ...(holds ? { holds } : {}) };
   };
 
   return {
@@ -115,8 +143,8 @@ export function makeDeathWatch(o: DeathWatchOptions): DeathWatch {
         open = factOf(d.alive ? l : d);
         return open;
       }
-      if (body === undefined) { body = l.body; return undefined; }
-      if (l.body === body) return undefined;
+      if (body === undefined) body = l.body;
+      if (l.body === body) { await readBag(); return undefined; }
       let d: Life = l;
       try { d = await o.hands.life(true); } catch { /* nothing more known */ }
       body = l.body;
@@ -145,6 +173,9 @@ export function makeDeathWatch(o: DeathWatchOptions): DeathWatch {
       const clock = { tick: await o.clock.tick().catch(() => d.tick), wall: Date.now() };
       o.memory.forget('inventory', 'me'); // the bag is gone: what was remembered of it is void
       o.memory.remember(DEATH_KIND, 'me', fact, clock);
+      for (const b of fallen) rememberBody(o.memory, b);
+      if (fallen.length) void o.share?.().catch(() => undefined); // a busy board: the next look at the bodies puts them there
+      fallen = [];
       if (o.say) { try { await o.say(deathChat(fact)); } catch { /* the line is only a courtesy */ } }
       return { ok: true, respawnS, reason: `I died at ${at(d.at)} (${d.cause}); my bag was lost, the corpse is ${d.corpse ? `at ${at(d.corpse)}` : 'not seen'}${ready.ok ? '' : `; the view did not settle: ${ready.reason}`}` };
     },

@@ -2,6 +2,7 @@
 // from what the agent has looked at (Memory), and repeats until the charter is done or the run must stop.
 // Pure logic: the task runner, the Memory, the game clock and the tracer are passed in.
 import type { Memory } from '../../rig/src/memory.ts';
+import { ownBodies } from './bodies.ts';
 import { deathLine, DEATH_KIND, type DeathFact, type DeathWatch } from './death.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { Beliefs, type LatchState } from './beliefs.ts';
@@ -496,7 +497,13 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   let allDoneAt: number | undefined, boundSaid = false; // the first final pass of this process; the 6 minute bound was said (both per process)
   /** What Memory holds of the agent itself, however old. */
   const own = <T>(kind: string): T | undefined => memory.recall<T>(kind, 'me', { tick: 0, wall: 0 })?.value;
-  const deathText = async (): Promise<string> => { const line = o.death && deathLine(own<DeathFact>(DEATH_KIND), await gameTick(), memory.surface); return line ? `\n${line}` : ''; };
+  const deathText = async (): Promise<string> => {
+    const f = o.death && own<DeathFact>(DEATH_KIND);
+    if (!f) return '';
+    const from = await bodyAt(), emptied = ownBodies(memory).some((b) => b.gone && b.died === f.tick && b.x === f.corpse?.x && b.y === f.corpse.y);
+    const line = deathLine(f, await gameTick(), memory.surface, { ...(from ? { from } : {}), ...(emptied ? { emptied } : {}) });
+    return line ? `\n${line}` : '';
+  };
   // The free-play turns: the team's own object when there is a team (the idle turns use it too), else one of this agent's.
   const fp = o.team?.free ?? new FreePlay(() => Date.now());
   let playSig: string | undefined, news = true; // the board and the upkeep warning at the last slice; whether something changed since the last turn
