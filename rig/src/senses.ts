@@ -420,7 +420,7 @@ if t == 'mining-drill' then
   if d then drop = {name = d.name, position = d.position} end
   if m then mining = {name = m.name, position = m.position} end
 end
-if t == 'container' or t == 'logistic-container' or t == 'linked-container' then
+if t == 'container' or t == 'logistic-container' or t == 'linked-container' or t == 'temporary-container' then -- the last: a landed cargo pod
   local c = e.get_inventory(defines.inventory.chest)
   contents = items(c)
   if t ~= 'linked-container' and c and c.supports_bar() and c.get_bar() <= #c then limit = c.get_bar() - 1 end

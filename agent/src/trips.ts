@@ -48,7 +48,7 @@ export const HELD_BACK = /not walked to -?\d+, -?\d+: /;
 /** Why a duty goes, for the records; another kind is its own reason. */
 const REASONS: Record<string, string> = {
   power: 'the power or a boiler is due for a look or for fuel', fuel: 'a machine is due for fuel or for a look', armour: 'less than heavy armour is worn',
-  arms: 'few magazines are carried', gear: 'better gear can be worn', repair: 'something damaged is near', belts: 'the ends of belts are looked at',
+  arms: 'few magazines are carried', gear: 'better gear can be worn', repair: 'something damaged is near', belts: 'the ends of belts are looked at', 'unclaimed items': 'landed cargo pods hold items',
   'turret ammunition': 'gun turrets hold plain rounds or few', 'magazines before a fight': 'the gun is nearly empty and enemies are near',
   'magazines for an attack': 'called to an attack with few magazines', 'parts for a rebuild': 'destroyed things are to be rebuilt', 'line mender': 'a belt, pipe or pole is broken',
   arming: 'no submachine gun or no heavy armour is carried', 'arming after a respawn': 'the last body died with its gear', 'a spare gun and armour': 'no chest of the team holds a spare',

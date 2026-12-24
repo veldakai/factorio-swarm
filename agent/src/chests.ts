@@ -9,7 +9,7 @@ import { ago } from './seen-lying.ts';
 import { MAGAZINES } from './stocks.ts';
 
 /** feeds: it supplies a machine, turret or belt (or holds a turret's magazines), so it is no free stock. */
-export type Chest = { name: string; x: number; y: number; items: Record<string, number>; tick: number; feeds?: true };
+export type Chest = { name: string; x: number; y: number; items: Record<string, number>; tick: number; feeds?: true; /** What agents were told to take of an item (request-chests.ts), since tick, of the number that lay there then. */ gave?: Record<string, { n: number; of: number; tick: number }> };
 /** A look older than this many game ticks (30 minutes) says nothing about the chest now. */
 export const CHEST_TICKS = SEEN_TICKS; // one age with what was seen inside labs
 const MAX_CHESTS = 200;
@@ -58,14 +58,15 @@ export function ownChests(memory: Memory, old = false): Chest[] {
   return out;
 }
 
-/** The newest look at each chest wins (of two as old the one in seen: a transfer changed its count since) and a supply mark stays; a look ahead of the game's clock is another game's. max: the newest so many are kept. */
+/** The newest look at each chest wins (of two as old the one in seen: a transfer changed its count since) and a supply mark and what it gave stay; a look ahead of the game's clock is another game's. max: the newest so many are kept. */
 export function mergeChests(list: Chest[], seen: Chest[], tick: number, max = MAX_CHESTS): Chest[] {
   const by = new Map<string, Chest>();
   for (const c of [...list, ...seen]) {
     const key = `${c.name}@${c.x},${c.y}`, old = by.get(key);
     if (c.tick > tick) continue;
     const newest = !old || c.tick >= old.tick ? c : old;
-    by.set(key, c.feeds || old?.feeds ? { ...newest, feeds: true } : newest);
+    const gave = c.gave ?? old?.gave;
+    by.set(key, { ...newest, ...(c.feeds || old?.feeds ? { feeds: true as const } : {}), ...(gave ? { gave } : {}) });
   }
   return [...by.values()].sort((a, b) => a.tick - b.tick).slice(-max);
 }

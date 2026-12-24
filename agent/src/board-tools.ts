@@ -16,7 +16,8 @@ import { rebuildTool } from './rebuild.ts';
 import { watchPlace } from './hands-guard.ts';
 import { isLoadable, loadsOf, NEW_MACHINE_MS, type NewMachine } from './carry.ts';
 import { ago, seenLying, SEEN_MS } from './seen-lying.ts';
-import { chestsWith, ownChests, teamChests } from './chests.ts';
+import { chestsWith, mergeChests, ownChests, teamChests } from './chests.ts';
+import { noteOffers, requestAnswer } from './request-chests.ts';
 import { journeyOf } from './passenger-tool.ts';
 
 /**
@@ -214,6 +215,18 @@ async function chestAnswer(h: Hands, board: Board, agent: string, gameTick: (() 
   } catch { return ''; }
 }
 
+/** The same for a request: all chests known on this surface (request-chests.ts). Nothing when they cannot be read. */
+async function requestChests(h: Hands, board: Board, agent: string, gameTick: (() => Promise<number>) | undefined, text: string): Promise<{ enough: string; some: string; /** Notes on the board what this part of the answer let the agent take. */ told(part: 'enough' | 'some'): Promise<void> }> {
+  try {
+    const memory = h.looks.memory as Memory, tick = await gameTick!();
+    const a = requestAnswer(mergeChests(await teamChests(board, agent, memory, tick), ownChests(memory, true), tick, Infinity), text, (await h.self()).position, tick);
+    return { ...a, told: async (part) => {
+      const offers = a.offers.filter((x) => x.enough === (part === 'enough'));
+      if (offers.length) await board.chests(agent, (list) => noteOffers(list, offers, tick)).catch(() => {}); // a busy board: the next look at the chest shows what was taken
+    } };
+  } catch { return { enough: '', some: '', told: async () => {} }; }
+}
+
 /** After every tool, what this agent saw inside chests goes on the board when it changed. */
 export function sharesChests(reg: ToolRegistry, board: Board, agent: string, gameTick?: () => Promise<number>): ToolRegistry {
   const out = new ToolRegistry();
@@ -348,15 +361,15 @@ export function boardTools(board: Board, agent: string, gameTick?: () => Promise
       input_schema: obj({ text: str('What you need and where to put it.') }),
       async run(h, i) {
         if (posted >= MAX_REQUESTS_PER_RUN) return { ok: false, reason: `you posted ${MAX_REQUESTS_PER_RUN} requests in this run: no more; work with what you have` };
-        const chests = Date.now() - hinted > SEEN_MS / 5 ? await chestAnswer(h, board, agent, gameTick, String(i.text)) : '';
-        if (chests) { hinted = Date.now(); return { ok: false, reason: `not sent: the team's chests hold it already: ${chests}. Walk there and take_from. If that is gone or too little, ask again.` }; }
+        const chests = await requestChests(h, board, agent, gameTick, String(i.text));
+        if (chests.enough && Date.now() - hinted > SEEN_MS / 5) { hinted = Date.now(); await chests.told('enough'); return { ok: false, reason: `not sent: the team's chests hold it already: ${chests.enough}. Walk there and take_from. If that is gone or too little, ask again.` }; }
         const lying = Date.now() - hinted > SEEN_MS / 5 ? seenLying((h as Partial<Hands>)?.looks?.memory as Memory | undefined, String(i.text)) : '';
         if (lying) { hinted = Date.now(); return { ok: false, reason: `not sent yet: you saw ${lying}. Fetching it yourself is mostly faster than asking and waiting, in chat too: walk there and take_from. If that is gone or too little, ask again.` }; }
         const again = await repeated(String(i.text), true);
         if (again) return { ok: false, reason: again };
         const r = await board.request(agent, tagPlaces(String(i.text)));
-        if (r.ok) { posted++; noteRequest(r.request.id); } else sent.pop();
-        return r.ok ? { ok: true, request: r.request } : r;
+        if (r.ok) { posted++; noteRequest(r.request.id); if (chests.some) await chests.told('some'); } else sent.pop();
+        return r.ok ? { ok: true, request: r.request, ...(chests.some ? { in_chests: `a part of it lies here meanwhile: ${chests.some}` } : {}) } : r;
       },
     },
     {

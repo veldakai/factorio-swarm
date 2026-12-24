@@ -74,6 +74,7 @@ import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
 import { TeamNests, useNests } from './losses-nests.ts';
 import { freshTurrets, nestsFor, outlineTurrets, turrets as teamTurrets, turretsSeen, turretsShown, useWalkNests } from './walk-nests.ts';
 import { PAST_MS, Trips } from './trips.ts';
+import { unclaimedDuty, unclaimedHandsOf } from './unclaimed-duty.ts';
 import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
 import { researchGlance } from '../../rig/src/research.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
@@ -602,6 +603,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         waits: (why) => tracer.startSpan('turret_ammo_wait', { attributes: { 'swarm.agent': a.agent, 'swarm.ammo_reason': why } }).end(),
         log: (r, detail) => tracer.startSpan('turret_ammo', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries({ ...r, ...detail }).map(([k, v]) => [`swarm.ammo_${k}`, v])) } }).end(),
       })) });
+      turns.push({ name: 'unclaimed items', run: others(unclaimedDuty({ agent: a.agent, failed: duty.failed('unclaimed items'), hands: unclaimedHandsOf(powerHands(hands) as unknown as Parameters<typeof unclaimedHandsOf>[0]), waits: (to) => trips.waits(to), interrupt: newsWaits,
+        chests: async () => (team_ ? allTeamChests(team_, a.agent, memory, await tick()) : ownChests(memory, true)), ...(team_ ? { board: team_ } : {}), ...(nests ? { nests: () => nests.list() } : {}) })) });
       return dutyChain({ book: duty, trip: (kind, work, signal) => trips.run(kind, work, signal), first: { name: 'armour', run: (signal) => armoured!.step(signal), pressing: () => armoured!.going?.() ?? false }, fuel, ...(armed ? { arms: { name: 'arms', run: (signal) => armed!.duty(signal) } } : {}), turns, stop: hands as StopHands,
         ordered: async () => !!(await d.board?.orders(a.agent))?.length,
         noFuel: async () => !!(await fighter?.drops()),

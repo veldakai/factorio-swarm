@@ -20,7 +20,7 @@ export function seenLying(memory: Memory | undefined, text: string, now = Date.n
   for (const k of memory.keys('at')) {
     const f = memory.recall<{ name?: string; type?: string; position?: { x: number; y: number }; contents?: { name: string; count: number }[] }>('at', k, { tick: 0, wall: now });
     const v = f?.value;
-    if (!f || f.invalid || now - f.wall > RAW_SEEN_MS || !v?.name || !v.position || !/^(furnace|container|logistic-container|assembling-machine)$/.test(v.type ?? '')) continue;
+    if (!f || f.invalid || now - f.wall > RAW_SEEN_MS || !v?.name || !v.position || !/^(furnace|container|logistic-container|temporary-container|assembling-machine)$/.test(v.type ?? '')) continue;
     if (supply(v.name, v.position, Object.fromEntries((v.contents ?? []).map((c) => [c.name, c.count])))) continue;
     for (const c of v.contents ?? []) {
       if (now - f.wall > SEEN_MS && !(v.type === 'container' && RAW.test(c.name) && c.count >= RAW_MANY)) continue;

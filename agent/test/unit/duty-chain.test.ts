@@ -533,6 +533,26 @@ test('a run in which the team calls to a far attack during a flight: it waits fo
 test('a run in which the body sits in a car: power is looked after, no other duty begins', async () => {
   const car = { tick: 1, name: 'car', position: { x: 0, y: 0 }, orientation: 0, speed: 0, health: 450, max: 450, fuel: 1, gas: 0, wheel: 0 };
   const { line, errors } = await teamRun({ steps: 24, hands: { bridge: { raw: async (r: { code?: string }) => { if (/P\.riding_state/.test(r.code ?? '')) return { ok: true, result: JSON.stringify(car) }; throw new Error('the fake bridge answers nothing'); } } } });
-  assert.match(line, /^power \d+ of [1-9]\d*, \d+ s; no turn: armour, fuel, arms, gear, repair, belts, turret ammunition$/);
+  assert.match(line, /^power \d+ of [1-9]\d*, \d+ s; no turn: armour, fuel, arms, gear, repair, belts, turret ammunition, unclaimed items$/);
   assert.deepEqual(errors.filter((e) => !e.startsWith('power look: ')), []); // the hands have no screen to look at
+});
+
+test('a run empties a landed pod by itself and puts the items into the chest that holds them', async () => {
+  const me = await fakeHands().hands.self(), did: string[] = [], bag = [{ name: 'wood', count: 4 }];
+  let there = true;
+  const pod = { name: 'cargo-pod-container', x: 20, y: 0, onScreen: true }, fight = { tick: 1, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'pistol', enemies: [], turrets: [], alerts: [], friends: [] };
+  const { spans, errors } = await teamRun({ steps: 12, board: (b) => b.chests('a1', () => [{ name: 'iron-chest', x: 30, y: 0, items: { pipe: 5 }, tick: 1 }]), hands: {
+    self: async () => ({ ...me, position: { x: 0, y: 0 }, inventory: bag }), freeSlots: async () => 40, ptsPerTile: () => 32, view: async () => ({ position: { x: 0, y: 0 }, zoom: 1, render_mode: 'game' }),
+    takeFrom: async (e: { name: string }) => { did.push(`take ${e.name}`); there = false; bag.push({ name: 'pipe', count: 50 }); return { ok: true, taken: { pipe: 50 } }; },
+    insertInto: async (e: { position: Pos }, item: string) => { did.push(`put ${item} at ${e.position.x}`); bag.pop(); return { ok: true, moved: 50 }; },
+    looks: Object.assign(fakeHands({}, {}).hands.looks, { at: async (e: object) => ({ ok: true, value: { ...e, contents: [{ name: 'pipe', count: 5 }] }, tick: 1, ageTicks: 0, remembered: false }) }),
+    bridge: { raw: async (r: { code?: string }) => {
+      const c = r.code ?? '';
+      if (c.includes('unclaimed_cargo')) return { ok: true, result: JSON.stringify({ surface: 'nauvis', pods: there ? [pod] : [], ground: {} }) };
+      if (c.includes('entity_under_attack = defines')) return { ok: true, result: JSON.stringify(fight) };
+      if (/P\.riding_state/.test(c)) return { ok: true, result: 'null' };
+      throw new Error('the fake bridge answers nothing');
+    } } } });
+  assert.deepEqual([did, errors.filter((e) => e.startsWith('unclaimed'))], [['take cargo-pod-container', 'put pipe at 30'], []]);
+  assert.deepEqual(spans.filter((s) => s.name === 'coded_trip_start' && s.attributes['swarm.trip'] === 'unclaimed items').map((s) => s.attributes['swarm.trip_target']), ['20, 0']);
 });

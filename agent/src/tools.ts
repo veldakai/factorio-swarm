@@ -70,6 +70,7 @@ import { repairTool } from './repair.ts';
 import { upgrade, MAX_UPGRADES, type UpgradeHands } from '../../rig/src/routines/upgrade.ts';
 import { actWith, buildHands, planHands, powerHands, readOnlyHands, routeHands, feedHands, sizeOf, smelterHands, mineHands } from './hands-guard.ts';
 import { seenLying, SEEN_MS } from './seen-lying.ts';
+import { unclaimedShown } from './unclaimed.ts';
 import { beltLine, beltStakes, lineText, stakesText, type BeltChange, type BeltLine } from '../../rig/src/belt-line.ts';
 import { clearBelt, type ClearHands } from '../../rig/src/routines/clear-belt.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
@@ -282,12 +283,12 @@ export const glance: Tool = {
   name: 'glance',
   description:
     'Glance at the screen without any gesture: where you stand, your health, what is in your hand, whether a window or the map is open, ' +
-    'and whether you are walking or mining. It shows nothing else: use the look tools for inventory, surroundings and the rest. ' +
+    'whether you are walking or mining, and unclaimed items (landed cargo pods, items on the ground) in sight or in the game\'s alert. It shows nothing else: use the look tools for inventory, surroundings and the rest. ' +
     'Cheap; use it to check the result of walking, and before acting to see that no window is in the way.',
   input_schema: NONE,
   async run(h) {
     const s = await h.self();
-    return { ok: true, position: pos(s.position), health: s.health, cursor: s.cursor, opened: s.opened, map_open: s.render_mode !== 'game', walking: s.walking.walking, mining: s.mining.mining };
+    return { ok: true, position: pos(s.position), health: s.health, cursor: s.cursor, opened: s.opened, map_open: s.render_mode !== 'game', walking: s.walking.walking, mining: s.mining.mining, ...await unclaimedShown(h) };
   },
 };
 
@@ -314,13 +315,13 @@ export const lookAround: Tool = {
   description:
     'Look at the game screen: the entities (trees, rocks, buildings, ore tiles) and ore patches inside the visible area around you, nearest first. ' +
     'Prefer it to find what to mine, walk to or build next to. Returns counts of everything seen by name, the nearest `limit` entities with positions, ' +
-    'what a player marked for deconstruction (the red cross), machines with empty module slots (module_slots, one line for each kind, once modules can be made), and the age of the answer; things move, so refresh after a while.',
+    'what a player marked for deconstruction (the red cross), unclaimed items to take, machines with empty module slots (module_slots, one line for each kind, once modules can be made), and the age of the answer; things move, so refresh after a while.',
   input_schema: schema({ limit: bounded({ type: 'integer', description: 'Most entities to list, nearest first. Default 20.' }, 1, 50), refresh }, []),
   async run(h, i) {
     const limit = (i.limit as number | undefined) ?? 20;
     const tick = await h.self().then((s) => s.tick, () => 0);
     const look = await h.looks.around({ refresh: i.refresh as boolean | undefined });
-    const areas = await areasShown(h, () => (look.ok ? look.value.rect : undefined));
+    const areas = await areasShown(h, () => (look.ok ? look.value.rect : undefined)), unclaimed = look.ok ? await unclaimedShown(h) : {};
     return seen(look, (v: Around) => {
       const sorted = [...v.entities].sort((a, b) => a.dist - b.dist);
       const list = first(sorted, limit);
@@ -332,7 +333,7 @@ export const lookAround: Tool = {
       return {
         ...(ghosts.length ? { ghosts: { ...countBy(ghosts, (e) => e.ghost!).counts, nearest: pos(ghosts[0]!.position), farthest: pos(ghosts.at(-1)!.position), note: 'planned by a player; build_ghosts builds them as drawn' } } : {}),
         ...(crossed.length ? { marked_for_deconstruction: crossed.map((e) => ({ name: e.name, position: pos(e.position) })) } : {}),
-        area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, ...areas,
+        area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, ...areas, ...unclaimed,
         found: v.entities.length, ...countBy(v.entities, (e) => e.name), ...(slots.length ? { module_slots: slots } : {}),
         entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), ...facing(e.type, e.direction), distance: round(e.dist) })), entities_omitted: list.omitted,
         patches: patches.list.map((p) => ({ resource: p.resource, tiles: p.tiles, centroid: pos(p.centroid) })), patches_omitted: patches.omitted,
@@ -552,7 +553,7 @@ export const lookMap: Tool = {
   name: 'look_map',
   description:
     'Open the map, zoom and pan it to a rectangle of the world and read the ore patches charted there (where they are, not how rich), then close the map. ' +
-    'On Vulcanus it names the areas of living demolishers in the picture. ' +
+    'On Vulcanus it names the areas of living demolishers in the picture; it also names landed pods with unclaimed items there. ' +
     'Prefer it to find ore beyond the screen. Fails when the rectangle is too big for the map window. Returns the age of the answer.',
   input_schema: schema({
     x1: { type: 'number', description: 'West edge, world tiles.' }, y1: { type: 'number', description: 'North edge, world tiles.' },
@@ -562,11 +563,11 @@ export const lookMap: Tool = {
     const a = i as Record<string, number>;
     const area = { left_top: { x: Math.min(a.x1, a.x2), y: Math.min(a.y1, a.y2) }, right_bottom: { x: Math.max(a.x1, a.x2), y: Math.max(a.y1, a.y2) } };
     const look = await h.looks.map(area, { refresh: i.refresh as boolean | undefined });
-    const areas = await areasShown(h, () => (look.ok ? look.value.rect : undefined));
+    const areas = await areasShown(h, () => (look.ok ? look.value.rect : undefined)), unclaimed = look.ok ? await unclaimedShown(h, look.value.rect) : {};
     return seen(look, (v: MapView) => {
       const p = first(v.patches, 15);
       return {
-        seen_area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, zoom: round(v.zoom), ...areas,
+        seen_area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, zoom: round(v.zoom), ...areas, ...unclaimed,
         patches: p.list.map((e) => ({ resource: e.resource, tiles: e.tiles, centroid: pos(e.centroid) })), patches_omitted: p.omitted,
       };
     });

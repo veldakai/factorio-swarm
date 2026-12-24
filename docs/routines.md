@@ -1084,7 +1084,7 @@ Repair sees only what is on the screen: about 13 tiles to each side in the backg
 | 2 | gun and armour. While one is lacking or after a death: at every step, without the limits below | [Rearming](#rearming-after-a-death-the-gun-and-armour-come-first), [Armour duty](#armour-duty-nobody-goes-about-bare) |
 | 3 | fuel: machines, watch round | [refuel_round](#refuel_round) |
 | 4 | arms: own magazines | [Arming](#arming-from-the-teams-stocks) |
-| 5 | gear, repair, belts, turret ammunition in turns: the one that waited longest goes first | [gear_up](#gear_up-submachine-gun-armour-and-its-equipment-grid), [repair_area](#repair_area), [team.md](team.md), [Better rounds](#better-rounds-for-the-turrets) |
+| 5 | gear, repair, belts, turret ammunition, unclaimed items in turns: the one that waited longest goes first | [gear_up](#gear_up-submachine-gun-armour-and-its-equipment-grid), [repair_area](#repair_area), [team.md](team.md), [Better rounds](#better-rounds-for-the-turrets), [Unclaimed items](#unclaimed-items) |
 
 | Question | Rule |
 | --- | --- |
@@ -1101,6 +1101,31 @@ Repair sees only what is on the screen: about 13 tiles to each side in the backg
 | What ran | span `duty_turns` and one log line per agent in ten minutes: `duties in 10 min: fuel 1 of 40, 5 s; ... no turn: belts`. "1 of 40": asked 40 times, had work once. It is written at the first step after the ten minutes |
 
 Turns, the time spent and the counts live in the process: a restart starts them anew.
+
+## Unclaimed items
+
+A cargo pod from orbit lands as `cargo-pod-container` where no landing pad stands, and waits until it is emptied. The game
+shows its alert "Unclaimed items waiting in drop pods" a minute after the landing. Unit-tested; not seen live yet, except
+`take_from` on such a pod.
+
+| Part | What it does |
+| --- | --- |
+| `glance`, `look_around` | `unclaimed`: one line for pods near each other (place, items and counts, how to take them), one for items on the ground. Pods on the screen and those the game has an alert for. What a pod holds is read by pointing at it: once, up to 4 pods a look, only with no window open, an empty hand, standing still, and no enemy on the screen or attack a moment ago. Until then the line says "not looked inside yet" |
+| `look_map` | the same line for pods with an alert inside the picture |
+| The duty (`agent/src/unclaimed-duty.ts`) | an agent with free hands empties the pods and puts the items away, with no model call |
+
+| The duty | Rule |
+| --- | --- |
+| Which pods | on the agent's own surface, within 150 tiles of it and 100 of a chest the team knows |
+| Never | near enemies: 40 tiles from one on the screen, 60 from a known nest, 10 from the area of a living demolisher; during an attack; in a teammate's claim; with fewer than 5 free bag slots; when an order or a chat line waits. The rules of the coded trips below hold too |
+| How often | one trip in 10 minutes per surface for the whole team, also after a restart (it goes by the board line "Unclaimed items near ..."); one agent at a time (a board claim) |
+| How long | after 4 minutes no further pod or chest is walked to. A full bag ends the taking |
+| No way to a pod | nobody of the team tries it for an hour; one board line says so (after a restart it still holds, without a board it does not) |
+| A take that missed | once more, only when the cursor was not on the pod (nothing was clicked) |
+| Magazines | those that went into the gun's ammunition slots are named (`in_ammo_slots`) and stay there |
+| Where to | the nearest chest that holds the item already; one that an inserter or loader takes from only when the item is alone in it, both as last known and as seen there right before each put (one stray magazine among packs is no stock). Else the nearest at which no inserter or drill works, looked at on the spot. No requester or buffer chest gets a new kind |
+| No such chest | the items stay in the bag and the line for the model says so |
+| Stopped on the way | what was taken is put away at its next turns, five at most. A restart forgets it: the items stay in the bag |
 
 ## Coded trips: records and where they may go
 
