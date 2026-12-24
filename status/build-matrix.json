@@ -2404,7 +2404,7 @@
           "changed": "2026-12-24",
           "note": "review of evening-37 merge and follow-ups",
           "loadable": true,
-          "loadableAt": "9dbf1834d8ad7d285d265bd8e83472e31879efd1"
+          "loadableAt": "150c9783331ea646e3d5d172ba0a978583802a87"
         }
       ]
     },
@@ -2495,7 +2495,7 @@
           "state": "done",
           "changed": "2026-12-24",
           "loadable": true,
-          "loadableAt": "9dbf1834d8ad7d285d265bd8e83472e31879efd1"
+          "loadableAt": "150c9783331ea646e3d5d172ba0a978583802a87"
         }
       ]
     },
@@ -2598,21 +2598,21 @@
           "changed": "2026-12-24",
           "note": "re-review of 241413c2",
           "loadable": true,
-          "loadableAt": "9dbf1834d8ad7d285d265bd8e83472e31879efd1"
+          "loadableAt": "150c9783331ea646e3d5d172ba0a978583802a87"
         },
         {
           "id": "combat-own-tank",
           "title": "The combat role knows where its tank stands and what is in it, and never waits for what it can fetch or make",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "reviewing own-tank care: model calls, board writes, merges"
+          "note": "review of fixes in combat-own-tank-3"
         },
         {
           "id": "owner-ears",
           "title": "The owner's chat is understood, answered and kept as a rule",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "reviewing owner chat fixes and the merge"
+          "note": "owner stop and go on: every natural release frees everybody; fights end at a safe point"
         },
         {
           "id": "automation-rule",
@@ -2746,6 +2746,12 @@
           "note": "serverLook committed on server-guard-2, ready for review, not landed",
           "loadable": true,
           "loadableAt": "9dbf1834d8ad7d285d265bd8e83472e31879efd1"
+        },
+        {
+          "id": "mall-cell",
+          "title": "mall_cell: the owner's robot mall cell placed as ghosts by visible blueprint import",
+          "state": "doing",
+          "changed": "2026-12-24"
         }
       ]
     },
@@ -3047,6 +3053,13 @@
           "state": "done",
           "changed": "2026-12-23",
           "note": "build_mine repeat resumes its own plan"
+        },
+        {
+          "id": "transfer-actions",
+          "title": "Items are moved with the fewest actions: all, stack, half, single combined",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "fewest-action item transfers: planner, player paths, tools"
         }
       ]
     },

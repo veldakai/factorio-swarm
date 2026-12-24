@@ -1555,3 +1555,9 @@
 {"at":"2026-12-24T20:07:19.749Z","item":"owner-ears","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"owner stops reach everyone, one agent per line, bounded rules"}
 {"at":"2026-12-24T20:13:10.969Z","item":"combat-own-tank","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing own-tank care: model calls, board writes, merges"}
 {"at":"2026-12-24T20:17:10.793Z","item":"owner-ears","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing owner chat fixes and the merge"}
+{"at":"2026-12-24T20:18:39.931Z","item":"combat-own-tank","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"review findings: no hidden tank reads, stable kit text, health, team waits"}
+{"at":"2026-12-24T20:21:34.851Z","item":"owner-ears","phase":"build","agent":"typescript-builder","model":"claude-opus-5-6","note":"stop, release and carry for the whole team (owner-ears-4)"}
+{"at":"2026-12-24T20:22:15.180Z","item":"combat-own-tank","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of fixes in combat-own-tank-3"}
+{"at":"2026-12-24T20:28:42.966Z","item":"owner-ears","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing owner-ears-4: stop, release and carry"}
+{"at":"2026-12-24T20:30:19.022Z","item":"transfer-actions","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"fewest-action item transfers: planner, player paths, tools"}
+{"at":"2026-12-24T20:31:39.687Z","item":"owner-ears","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"owner stop and go on: every natural release frees everybody; fights end at a safe point"}
