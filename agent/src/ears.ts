@@ -15,7 +15,8 @@
 // In a team an owner's line that names nobody has one record on the board (owner-words.ts): one agent asks the model what it is, one agent does it and
 // answers in chat (a coded line, and one when it is done), a standing wish becomes a rule in every agent's rulebook in the owner's own words.
 // A line that starts with stop, wait, halt, freeze, pause or hold on, also after "everyone" and the like, is for each agent, every time it is said.
-// A line that only releases ("go on") ends the full stops of that owner in every rulebook, without a model; it is no rule and no order.
+// While a full stop of an owner holds, a line that says go on ends it in every rulebook; what it asks for beside that is heard as in any line. Which came
+// first is told by the records on the board, not by game ticks. A stop that stands for 10 minutes is brought to the owner's mind once.
 // The pending list lives in the process. At the first poll after a start, an owner line of the last 2 minutes that no line of this agent followed within 30 s is heard again (now()).
 import type { ConsoleLine, Ping } from '../../rig/src/senses.ts';
 import { ask, loadReflex, type AskDeps, type Asked, type ReflexDef, type ReflexProvider } from './reflex.ts';
@@ -23,7 +24,7 @@ import type { Rule, Rulebook, ScopeKind } from './rulebook.ts';
 import { quote } from './rulebook.ts';
 import { clipChat, withoutTags } from '../../rig/src/chat-text.ts';
 import { plainWords, wordCut } from './chat-words.ts';
-import { ANSWER_DUE_MS, ANSWER_OVER_MS, ASK_MS, fullStop, goneUpTo, isGone, isStop, releases, saysAgain, type OwnerWord, type OwnerWords, type Sorted, type WordKind } from './owner-words.ts';
+import { ANSWER_DUE_MS, ANSWER_OVER_MS, ASK_MS, fullStop, goesOn, goneUpTo, isBefore, isGone, isStop, saysAgain, type OwnerWord, type OwnerWords, type Sorted, type WordKind } from './owner-words.ts';
 
 export type EarsDeps = {
   /** Console lines after a tick, oldest first: the real one is Player.heard. */
@@ -411,9 +412,38 @@ export class Ears {
   }
 
   /** Whether an owner has told this agent to stop all work and has not released it since. */
-  stopped(): boolean { return this.d.book.active().some((r) => this.owners.has(r.speaker) && fullStop(r.words)); }
-  /** This owner's full stops that hold, said up to this tick. */
-  private stops(from: string, tick: number): Rule[] { return this.d.book.active().filter((r) => r.speaker === from && r.tick <= tick && fullStop(r.words)); }
+  stopped(): boolean { return this.stops().length > 0; }
+  /** "stop", also with names of agents in it: "kit, stop". */
+  private halts(text: string): boolean { return fullStop(this.unnamed(text).replace(/^\W*(?:and\b\W*)+/i, '')); }
+  /** The owners' full stops that hold here; those of one owner; those older than this record. */
+  private stops(from?: string, before?: OwnerWord): Rule[] {
+    return this.d.book.active().filter((r) => (from === undefined ? this.owners.has(r.speaker) : r.speaker === from) && this.halts(r.words)
+      && (!before || (r.word ? isBefore(r.word, before.id) : r.tick <= before.tick)));
+  }
+  private endStops(from: string, by?: OwnerWord): Rule[] {
+    const over = this.stops(from, by);
+    for (const s of over) this.d.book.setState(s.id, 'done');
+    return over;
+  }
+  /** The newest record older than a line that has none (it named this agent). A later tick than now is of a time before an older save was loaded. */
+  private async recordBefore(tick: number): Promise<string | undefined> {
+    if (!this.d.words) return undefined;
+    const now = await this.d.now?.().catch(() => undefined) ?? Infinity;
+    try { return this.d.words.all().filter((w) => w.tick <= tick || w.tick > now).at(-1)?.id ?? 'w0'; } catch { return undefined; }
+  }
+  /** The same with the owner's lines no poll has taken yet: what ends an attack, and lets none begin. Never throws. */
+  async halted(): Promise<boolean> {
+    let on = this.stopped();
+    try {
+      for (const l of await this.d.heard(this.d.book.heardUntil)) {
+        const text = oneLine(l.text);
+        if (l.kind !== 'chat' || !this.owners.has(oneLine(l.from)) || this.forOther(text)) continue;
+        if (this.halts(text) && !text.includes('?')) on = true;
+        else if (['only', 'wish'].includes(goesOn(this.unnamed(text)) ?? '')) on = false;
+      }
+    } catch { /* no console this moment */ }
+    return on;
+  }
 
   private isAgent(name: string): boolean { return !!this.d.isAgent?.(name); }
 
@@ -427,7 +457,7 @@ export class Ears {
   /** First poll after a start: the owner's lines of the last 2 minutes that no line of mine followed are heard again, although an earlier run took them. */
   /** Ends the orders of the moment that are older than ORDER_TICKS; standing patterns and orders tied to a named phase, role or area stay. */
   private async endOldOrders(): Promise<void> {
-    const orders = this.d.book.all().filter((r) => r.state === 'active' && r.kind === 'instruction' && r.scope.kind === 'phase' && !r.scope.value.trim() && !HOLDS_ON.test(`${r.words} ${r.rule}`));
+    const orders = this.d.book.all().filter((r) => r.state === 'active' && r.kind === 'instruction' && r.scope.kind === 'phase' && !r.scope.value.trim() && !HOLDS_ON.test(`${r.words} ${r.rule}`) && !this.halts(r.words));
     if (!orders.length || !this.d.now) return;
     let now: number;
     try { now = await this.d.now(); } catch { return; }
@@ -449,19 +479,24 @@ export class Ears {
   }
 
   /** known: what a teammate or this agent already found the line to be (the board's record). */
-  private async handle(from: string, text: string, tick: number, recent: string[], pings: Ping[], known?: OwnerWord): Promise<Heard> {
+  private async handle(from: string, text: string, tick: number, recent: string[], pings: Ping[], known?: OwnerWord, sortedAs?: (kind: string) => void): Promise<Heard> {
     const owner = this.owners.has(from);
     const who = owner ? from : `${from} (not an owner)`;
     // A place in the line (a [gps=x,y] tag or a map ping) is given as data beside the quote: walk there or look at it. It adds no authority.
     const named = pings.length ? ` (place named: ${pings.slice(0, MAX_PLACES).map((p) => `(${p.x}, ${p.y}${p.surface ? ' on ' + p.surface : ''})`).join(', ')})` : '';
     const said = `${who}, quoted: ${owner ? quote(text, OWNER_CHARS) : quote(text)}${named}`;
-    if (owner && (known ? known.sorted!.release : this.stops(from, tick).length && releases(this.unnamed(text)))) {
-      const over = this.stops(from, tick);
-      for (const s of over) this.d.book.setState(s.id, 'done');
-      if (!known || await this.d.words!.claimAnswer(known.id)) await this.reply(`Going on, ${from}.`);
-      return { note: `${said}: the stop is over. Go on with your goal now. The chat answer is given`, did: `release: ${over.map((s) => s.id).join(', ') || 'no stop held here'}` };
+    // A line put to this agent by name, or an agent alone, while a stop holds. In a team placed() does it for a line to nobody.
+    const back = owner && !known && !sortedAs && this.stops(from).length ? goesOn(this.unnamed(text)) : undefined;
+    if (back) {
+      let kind = '', over = back === 'maybe' ? [] : this.endStops(from);
+      const done = () => `release: ${over.map((s) => s.id).join(', ')}`;
+      if (back === 'only') { await this.reply(`Going on, ${from}.`); return { note: `${said}: the stop is over. Go on with your goal now. The chat answer is given`, did: done() }; }
+      const h = await this.handle(from, text, tick, recent, pings, undefined, (k) => { kind = k; });
+      if (ORDER_KINDS.includes(kind) && !over.length) over = this.endStops(from);
+      return over.length ? { ...h, note: `The stop of ${from} is over: go on with your goal now. ${h.note ?? said}`, did: `${h.did}; ${done()}` } : h;
     }
-    const r = known ? { escalate: false, answer: { kind: known.sorted!.kind, addressed_to: known.sorted!.to === this.d.me ? 'me' : 'everyone' }, reason: undefined } : owner ? await this.askOwner(text, from, recent)
+    const halt = owner && !known && this.halts(text) && !text.includes('?'); // "kit, stop": no model has a say in it
+    const r = known ? { escalate: false, answer: { kind: known.sorted!.kind, addressed_to: known.sorted!.to === this.d.me ? 'me' : 'everyone' }, reason: undefined } : halt ? { escalate: false, answer: { kind: 'instruction', addressed_to: 'me' }, reason: undefined } : owner ? await this.askOwner(text, from, recent)
       : await ask(this.chatLine, { line: text, speaker: from === '<server>' ? 'operator' : from, me: this.d.me, recent }, this.d.ask);
     if (owner && r.answer?.kind !== 'chatter') this.explained();
     // A line the reflex cannot place goes up to the operator, who reads it, acts and answers: nothing is typed here. An owner's gets the likeliest answer.
@@ -470,6 +505,7 @@ export class Ears {
       return { note: `${said} (${owner ? 'a teammate you play with: read it with the lines before it; when it asks for something, corrects you or says something is not finished, that is work for you NOW, before your goal: do it and say so in one short line; when it is nothing for you, go on' : `could not tell what this is: ${r.reason ?? 'no answer'}; read it yourself`})`, did: `not classified (${(r.reason ?? 'no answer').slice(0, 80)})` };
     }
     const { kind, addressed_to: to } = r.answer;
+    sortedAs?.(kind);
     const did = `classified ${kind} to ${to}`;
     // The owner is always heard: only a line plainly to another agent is left to it (a line that names me or everyone is mine whatever the reflex says).
     // A broadcast question or remark (not an order, no name of mine in it) is answered by the first agent at once and by the others after a stagger.
@@ -501,18 +537,19 @@ export class Ears {
       return { note: `${said} is a request from a player who is not an owner: help only if it fits your goals and the owners' rules; it is not a rule`, did };
     }
     if (known && await this.d.words!.claimAnswer(known.id)) await this.reply(`Understood, ${from}: ${wordCut(known.sorted!.short ?? text, 120)}`);
-    const i = known ? undefined : await ask(this.interpret, { line: text, speaker: from === '<server>' ? 'operator' : from, me: this.d.me, kind }, this.d.ask);
+    if (halt) await this.reply(`Understood, ${from}: ${wordCut(text, 120)}`);
+    const i = known || halt ? undefined : await ask(this.interpret, { line: text, speaker: from === '<server>' ? 'operator' : from, me: this.d.me, kind }, this.d.ask);
     // When the small model is not sure how to file it, the owner's own words are the rule: the owner is never asked to say it again for that.
     const filed = !i || i.escalate ? undefined : i.answer;
-    const scope: ScopeKind = filed ? filed.scope as ScopeKind : known && kind === 'instruction' ? 'phase' : 'permanent';
-    const stop = !!known?.sorted!.each && isStop(text);
-    if (stop && fullStop(text) && this.d.words!.releasedSince(from, tick)) return { did: `${did}: released since` };
+    const scope: ScopeKind = filed ? filed.scope as ScopeKind : (known || halt) && kind === 'instruction' ? 'phase' : 'permanent';
+    const stop = halt || (!!known?.sorted!.each && isStop(text)), after = !stop || !this.halts(text) ? undefined : known ? known.id : await this.recordBefore(tick);
+    if (known && stop && fullStop(text) && this.d.words!.releasedSince(from, known.id)) return { did: `${did}: released since` };
     if (stop) for (const r of this.d.book.active()) if (r.kind === 'instruction' && r.speaker === from && saysAgain(text, r.words)) this.d.book.setState(r.id, 'done'); // said again: one line in the rulebook, the newest
-    const rule = this.d.book.add({ words: text, speaker: from, tick, kind: kind as 'instruction' | 'pattern', rule: filed && text.length <= OWN_WORDS ? oneLine(filed.rule) : oneLine(text), scope: { kind: scope, value: filed ? oneLine(filed.scope_value) : '' } });
+    const rule = this.d.book.add({ words: text, speaker: from, tick, kind: kind as 'instruction' | 'pattern', rule: filed && text.length <= OWN_WORDS ? oneLine(filed.rule) : oneLine(text), scope: { kind: scope, value: filed ? oneLine(filed.scope_value) : '' }, ...(after ? { word: after } : {}) });
     const where = scope === 'permanent' || !rule.scope.value ? '' : ` (${scope}${rule.scope.value ? ': ' + rule.scope.value : ''})`;
     if (filed) await this.reply(`Understood, ${from}: ${rule.rule}${where}`);
     const made = `new rule [${rule.id}] from owner ${from}: ${rule.rule}${where}${named}`;
-    if (stop) return { note: `${made}. TOP PRIORITY: ${fullStop(text) ? 'stop what you are doing now and wait; go on with your goal when the owner says so' : 'it is for each of you: do what these words say now, no more than they name, and go on with your other work'}. The chat answer is given`, did: `${did}: rule ${rule.id} made` };
+    if (stop) return { note: `${made}. TOP PRIORITY: ${this.halts(text) ? 'stop what you are doing now and wait; go on with your goal when the owner says so' : 'it is for each of you: do what these words say now, no more than they name, and go on with your other work'}. The chat answer is given`, did: `${did}: rule ${rule.id} made` };
     // An instruction is a task now, ahead of the goal in hand; a pattern is only a standing rule.
     return { note: kind === 'instruction' ? `${made}. TOP PRIORITY: do this now, ahead of your current goal, then go back to the goal; say in chat when it is done or why you cannot` : `${made}. It holds for what already stands too: when the line names something that breaks it, put that right soon if you built it or your teammate is busy, and say so in one short line`, did: `${did}: rule ${rule.id} made` };
   }
@@ -529,10 +566,17 @@ export class Ears {
   }
 
   /** The same for the whole team, for a line that names nobody: also whether it holds work for one agent, a rule for all, or both. */
-  private async sort(l: OwnerLine): Promise<Sorted> {
+  private async sort(l: OwnerLine, w: OwnerWord): Promise<Sorted> {
     const all: Sorted = { kind: 'instruction', to: 'everyone', rule: false, task: true, each: true };
     if (fullStop(l.text) && !l.text.includes('?')) return all; // no model has a say in a stop of all work or its end
-    if (releases(l.text) && (this.stops(l.from, l.tick).length || this.d.words!.stopped(l.from, l.tick))) return { ...all, release: true };
+    const back = this.stops(l.from, w).length || this.d.words!.stopped(l.from, w.id) ? goesOn(this.unnamed(l.text)) : undefined;
+    if (back === 'only') return { ...all, release: true };
+    const s = await this.sortUse(l);
+    if (!back || (back === 'maybe' && !ORDER_KINDS.includes(s.kind))) return s;
+    return s.kind === 'chatter' ? { ...all, release: true } : { ...s, release: true, wish: true };
+  }
+
+  private async sortUse(l: OwnerLine): Promise<Sorted> {
     const s = await this.sortParts(l);
     if (s.task && s.rule && isStop(l.text) && l.text.length <= PARTS_CHARS) return { ...s, task: false }; // the rule reaches every agent
     return s.task && !s.rule && (EACH.test(l.text) || isStop(l.text)) ? { ...s, each: true } : s;
@@ -562,7 +606,7 @@ export class Ears {
       if (!l.pings.length) l = { ...l, pings: near.slice(-MAX_PLACES) };
     }
     if (me) return this.handle(l.from, l.text, l.tick, l.recent, l.pings);
-    if (this.toOtherAgent(l.text) || (!CALLS_ALL.test(l.text) && (this.d.agentNames ?? []).some((n) => namesAgent(l.text, n)))) {
+    if (this.forOther(l.text)) {
       if (!this.onlyThanks(l.text)) this.explained();
       return { did: 'for the other agent by name: not offered' };
     }
@@ -580,7 +624,7 @@ export class Ears {
         if (h.again) await this.sayAgain(w);
         return { did: `said before (${w.id}): not done a second time` };
       }
-      if (h.state === 'mine') w = await words.decide(w.id, bare ? { kind: 'ping', to: 'everyone', rule: false, task: false } : await this.sort(l));
+      if (h.state === 'mine') w = await words.decide(w.id, bare ? { kind: 'ping', to: 'everyone', rule: false, task: false } : await this.sort(l, w));
       if (!w?.sorted) return { did: 'the record on the board is gone' };
       if (bare) this.pinged.push({ tick: l.tick, from: l.from, pings: l.pings });
       else if (w.sorted.kind !== 'chatter') this.explained();
@@ -603,8 +647,19 @@ export class Ears {
     return new RegExp(`^\\W*(?:(?:${names}hey|hi|hello|thanks?|thank you|thx|ty|cheers|nice|great|good|cool|perfect|well done|job|work|one|ok(?:ay)?|lol|haha|so much|very much|a lot)\\b\\W*)+$`, 'i').test(text);
   }
 
-  /** What a sorted line is for this agent. */
+  /** What a sorted line is for this agent. One that says go on ends its stops first; a stop of this agent alone also when the line was no release for the team. */
   private async placed(w: OwnerWord, l: OwnerLine): Promise<Heard> {
+    const s = w.sorted!, over = this.saysGoOn(w) ? this.endStops(w.from, w) : [], did = `release (${w.id}): ${over.map((r) => r.id).join(', ') || 'no stop held here'}`;
+    if (s.release && !s.wish) {
+      if (await this.d.words!.claimAnswer(w.id)) await this.reply(`Going on, ${w.from}.`);
+      return { note: `${w.from}, quoted: ${quote(w.text, OWNER_CHARS)}: the stop is over. Go on with your goal now. The chat answer is given`, did };
+    }
+    const h = await this.sortedLine(w, l);
+    return over.length ? { ...h, note: `The stop of ${w.from} is over: go on with your goal now. ${h.note ?? `Quoted: ${quote(w.text, OWNER_CHARS)}${w.sorted!.task && w.taker ? `; ${w.taker} has the work in it` : ''}`}`, did: `${h.did}; ${did}` } : h;
+  }
+  private saysGoOn(w: OwnerWord): boolean { return !!w.sorted?.release || (!!w.sorted && ['only', 'wish'].includes(goesOn(this.unnamed(w.text)) ?? '')); }
+
+  private async sortedLine(w: OwnerWord, l: OwnerLine): Promise<Heard> {
     const s = w.sorted!, mine = w.taker === this.d.me, id = w.id;
     const places = l.pings.length ? ` (place named: ${l.pings.slice(0, MAX_PLACES).map((p) => `(${p.x}, ${p.y}${p.surface ? ' on ' + p.surface : ''})`).join(', ')})` : '';
     const said = `${w.from}, quoted: ${quote(w.text, OWNER_CHARS)}${places}`, did = `${s.kind} for ${s.rule ? 'all as a rule' : ''}${s.rule && s.task ? ' and ' : ''}${s.task || !s.rule ? w.taker : ''} (${id})`;
@@ -629,7 +684,7 @@ export class Ears {
   /** Every rule for all on the board is in this agent's rulebook, also after a restart or for an agent that joins later; one that left the board leaves it too. */
   private keepRules(): void {
     const all = this.d.words!.all(), upTo = goneUpTo(all);
-    for (const r of this.d.book.all()) if (r.word && r.state === 'active' && isGone(r.word, upTo)) this.d.book.setState(r.id, 'revoked');
+    for (const r of this.d.book.all()) if (r.word && r.state === 'active' && isGone(r.word, upTo) && !this.halts(r.words)) this.d.book.setState(r.id, 'revoked');
     for (const w of all) {
       if (!w.sorted?.rule || !this.owners.has(w.from) || this.d.book.all().some((r) => r.tick === w.tick && r.speaker === w.from && r.words === w.text)) continue;
       this.d.book.add({ words: w.text, speaker: w.from, tick: w.tick, kind: 'pattern', rule: w.text, scope: { kind: 'permanent', value: '' }, word: w.id });
@@ -641,7 +696,8 @@ export class Ears {
     const words = this.d.words!, s = w.sorted!, first = s.task ? w.taker : w.by;
     if (w.answered || (first !== this.d.me && words.now() - w.askedAt < ANSWER_DUE_MS) || !(await words.claimAnswer(w.id))) return;
     const short = wordCut(s.short ?? w.text, 110);
-    const text = !s.task ? `Noted, ${w.from}, a rule for all of us: ${short}` : `${w.taker === this.d.me ? `On it, ${w.from}` : `${w.taker} does it, ${w.from}`}: ${short}${s.rule ? '. The rule is noted for all of us' : ''}`;
+    const who = s.release ? '' : `, ${w.from}`; // named already
+    const text = (s.release ? `Going on, ${w.from}. ` : '') + (!s.task ? `Noted${who}, a rule for all of us: ${short}` : `${w.taker === this.d.me ? `On it${who}` : `${w.taker} does it${who}`}: ${short}${s.rule ? '. The rule is noted for all of us' : ''}`);
     if (await this.reply(text)) return;
     this.untyped = this.ms();
     await words.unanswered(w.id);
@@ -670,7 +726,27 @@ export class Ears {
   }
   private anyDue(): boolean {
     const words = this.d.words;
-    try { return !!words && words.all().some((w) => this.due(w, words.now())); } catch { return false; } // the next poll says why
+    try { return !!words && (words.all().some((w) => this.due(w, words.now())) || (this.stopped() && words.longStops().some((w) => this.owners.has(w.from)))); } catch { return false; } // the next poll says why
+  }
+
+  /** An agent that was away takes the release from the board. */
+  private missedReleases(): { h: Heard; w: OwnerWord }[] {
+    return [...new Set(this.stops().map((r) => r.speaker))].flatMap((from) => {
+      const w = this.d.words!.all().findLast((x) => x.from === from && this.saysGoOn(x)), over = w ? this.endStops(from, w) : [];
+      return w && over.length ? [{ w, h: { note: `${from}, quoted: ${quote(w.text, OWNER_CHARS)}: the stop is over. Go on with your goal now. It needs no chat answer`, did: `release (${w.id}) from the board: ${over.map((r) => r.id).join(', ')}` } }] : [];
+    });
+  }
+
+  /** The owner may have forgotten the stop: one line, by one agent that waits too. */
+  private async remind(): Promise<void> {
+    const words = this.d.words!;
+    if (!this.stopped()) return;
+    for (const w of words.longStops()) {
+      if (!this.owners.has(w.from) || !(await words.claimReminder(w.id))) continue;
+      if (await this.reply(`We all still wait since you said stop, ${w.from}. Say "go on" and everybody goes on.`)) continue;
+      this.untyped = this.ms();
+      await words.unreminded(w.id);
+    }
   }
 
   private answeredWords(ps: Pending[]): void {
@@ -683,6 +759,8 @@ export class Ears {
     if (!words) return out;
     try {
       this.keepRules();
+      out.push(...this.missedReleases());
+      await this.remind();
       await this.sayGone();
       const now = words.now();
       for (const w of words.all()) {
@@ -717,6 +795,9 @@ export class Ears {
     if (this.speaksToMe(text)) return false;
     return (this.d.agentNames ?? []).some((n) => n !== this.d.me && n !== '' && new RegExp(`^\\s*@?${re(n)}\\b|(?:^|\\s)@?${re(n)}\\s*[,:]`, 'i').test(text));
   }
+
+  /** A line put to another agent by name and not to this one. */
+  private forOther(text: string): boolean { return !namesAgent(text, this.d.me) && (this.toOtherAgent(text) || (!CALLS_ALL.test(text) && (this.d.agentNames ?? []).some((n) => namesAgent(text, n)))); }
 
   /** The line without the names of agents. */
   private unnamed(text: string): string { return [this.d.me, ...(this.d.agentNames ?? [])].filter(Boolean).reduce((t, n) => t.replace(new RegExp(`\\b${re(n)}\\b`, 'gi'), ' '), text); }

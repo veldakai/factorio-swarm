@@ -365,6 +365,126 @@ test('"kit, go on" releases kit alone; without a stop "go on" is sorted by the m
   assert.deepEqual([book.active().length, said.at(-1)], [0, 'Going on, hana.']);
 });
 
+/** Three agents, the owner's stop heard by each. */
+async function stopped(t: Parameters<typeof game>[0], spec: Record<string, Say[]> = {}, text = 'stop') {
+  const model = fake(spec), g = game(t, model), names = ['kit', 'juno', 'otto'], all = names.map((n) => g.start(n));
+  g.lines.push(line(1000, text));
+  const poll = async () => { const got = await Promise.all(all.map((a) => a.ears.poll())); for (const a of all) a.ears.handled(false); return got; };
+  await poll();
+  return { g, model, all, poll, held: () => all.map((a) => a.ears.stopped()) };
+}
+const ALL = [true, true, true], NONE = [false, false, false];
+
+test('while a stop holds every plain way to say go on releases all three, whatever the model would say: no model call, no order, one answer', async (t) => {
+  for (const back of ['go on building', 'you can start again', 'ok go', 'start again', 'keep going', 'back to work', 'can you all continue please?', 'stop waiting', "you're free to go"]) {
+    const s = await stopped(t, { [back]: [{ kind: 'instruction' }] });
+    assert.deepEqual(s.held(), ALL, back);
+    s.g.lines.push(line(2000, back));
+    for (const n of await s.poll()) assert.match(n!, /the stop is over/, back);
+    assert.deepEqual([s.held(), s.model.calls, orders(s.all[0]!.board), s.g.said.length], [NONE, [], [], 2], back);
+  }
+});
+
+test('"go on building the wall": all three are released, the wall is one agent\'s order as usual, one answer; also when it was said before the stop', async (t) => {
+  for (const [text, kind, had] of [['go on building the wall', 'instruction', 1], ['the pump is fixed, go on', 'chatter', 0]] as const) {
+    const s = await stopped(t, { [text]: [{ kind }] });
+    s.g.lines.push(line(2000, text));
+    const got = await s.poll();
+    for (const n of got) assert.match(n!, /stop.* is over/, text);
+    assert.deepEqual([s.held(), s.model.calls.length, orders(s.all[0]!.board).length, s.g.said.length], [NONE, 1, had, 2], text);
+    assert.equal(got.filter((n) => /your next job/.test(n!)).length, had);
+    assert.match(s.g.said[1]!, had ? /: Going on, hana\. On it: go on building the wall$/ : /: Going on, hana\.$/);
+    s.g.lines.push(line(3000, 'stop'), line(4000, text));
+    await s.poll();
+    assert.deepEqual(s.held(), NONE, 'the same words again after another stop');
+  }
+});
+
+test('a doubtful release: the answer of the model decides, for all three alike; no answer of it leaves the stop; "not yet" and orders that say no go on release nobody', async (t) => {
+  for (const [say, want] of [[{ kind: 'instruction', conf: 0.5 }, NONE], [{ kind: 'chatter', to: 'nobody' }, ALL], [{ cut: true }, ALL]] as [Say, boolean[]][]) {
+    const s = await stopped(t, { smelters: [say] });
+    s.g.lines.push(line(2000, 'start the smelters again'));
+    await s.poll();
+    assert.deepEqual(s.held(), want, JSON.stringify(say));
+  }
+  for (const text of ["don't go on yet", 'go on when I say so', 'if the pump works, go on', 'continue in 5 minutes', 'fix the pump', 'go on?']) {
+    const s = await stopped(t, { [text]: [{ kind: 'instruction' }] });
+    s.g.lines.push(line(2000, text));
+    await s.poll();
+    assert.deepEqual(s.held(), ALL, text);
+  }
+});
+
+test('an older save is loaded: a stop holds although a release with a later tick is on the board, and a release ends a stop with a later tick', async (t) => {
+  const s = await stopped(t), back = (tick: number, ...lines: ConsoleLine[]) => { for (const a of s.all) a.book.rewindHeard(tick); s.g.lines.splice(0, 99, ...lines); };
+  s.g.lines.push(line(50_000, 'go on'));
+  await s.poll();
+  back(3000, line(4000, 'stop'));
+  for (const n of await s.poll()) assert.match(n!, /TOP PRIORITY: stop what you are doing/);
+  assert.deepEqual(s.held(), ALL);
+  await s.poll();
+  assert.deepEqual(s.held(), ALL);
+  back(1000, line(2000, 'go on'));
+  await s.poll();
+  assert.deepEqual(s.held(), NONE);
+});
+
+test('"kit, stop" stops kit whatever the model says, and "kit, go on" ends that at once; "go on" to all ends it too, whoever hears it first', async (t) => {
+  for (const back of ['kit, go on', 'kit, you can start again', 'go on', 'kit, go on building the wall']) {
+    const s = await stopped(t, { stop: [{ kind: 'chatter' }], wall: [{ kind: 'instruction', to: 'me' }] }, 'kit, stop'), [kit, juno] = s.all;
+    assert.deepEqual([s.held(), s.model.calls.length], [[true, false, false], 0], back);
+    s.g.lines.push(line(2000, back));
+    if (back === 'go on') await juno!.ears.poll();
+    assert.match((await kit!.ears.poll())!, /stop.* is over/, back);
+    assert.deepEqual(s.held(), NONE, back);
+  }
+});
+
+test('an agent that is away during the release takes it from the board when it is back, says nothing, and is told once', async (t) => {
+  const s = await stopped(t), [kit, juno] = s.all;
+  s.g.lines.push(line(2000, 'go on'));
+  await kit!.ears.poll(); await juno!.ears.poll();
+  const said = s.g.said.length;
+  s.g.books.otto!.setHeardUntil(9000); // the line is no longer on its console
+  const otto = s.g.start('otto');
+  assert.equal(otto.ears.stopped(), true);
+  assert.match((await otto.ears.poll())!, /go on.*the stop is over/);
+  otto.ears.handled(false);
+  assert.deepEqual([otto.ears.stopped(), await otto.ears.poll(), s.g.said.length], [false, undefined, said]);
+});
+
+test('a stop that stands for 10 minutes: one agent reminds the owner once, not before, also over a restart; a chat that fails is said by the next; none after a release', async (t) => {
+  const s = await stopped(t), said = s.g.said.length;
+  s.g.clock.t += 10 * 60_000 - 1;
+  await s.poll();
+  assert.equal(s.g.said.length, said);
+  assert.equal(await s.all[1]!.ears.waiting(), false);
+  s.g.clock.t += 1;
+  assert.equal(await s.all[1]!.ears.waiting(), true); // it does not sleep through it
+  s.g.mute('kit');
+  await s.all[0]!.ears.poll();
+  assert.equal(s.g.said.length, said);
+  s.g.mute();
+  await s.poll(); await s.poll(); await s.g.start('kit').ears.poll();
+  assert.deepEqual(s.g.said.slice(said).map((x) => x.replace(/^\w+: /, '')), ['We all still wait since you said stop, hana. Say "go on" and everybody goes on.']);
+  assert.deepEqual(s.held(), ALL);
+  const r = await stopped(t);
+  r.g.lines.push(line(2000, 'go on'));
+  await r.poll();
+  r.g.clock.t += 20 * 60_000;
+  await r.poll();
+  assert.equal(r.g.said.length, 2);
+});
+
+test('"wait, get out of there" reaches every agent; "wait, get me 50 belts" is one agent\'s work', async (t) => {
+  for (const [text, each] of [['wait, get out of there', true], ['hold on, move away from the nest', true], ['wait, get back!', true], ['wait, get me 50 belts', false], ['wait, get back the belts', false]] as const) {
+    const g = game(t, fake({ [text]: [{ kind: 'instruction' }] })), kit = g.start('kit'), juno = g.start('juno');
+    g.lines.push(line(100, text));
+    const got = await Promise.all([kit.ears.poll(), juno.ears.poll()]);
+    assert.deepEqual([got.filter((n) => /TOP PRIORITY/.test(n ?? '')).length, orders(kit.board).length, g.said.length], each ? [2, 0, 1] : [0, 1, 1], text);
+  }
+});
+
 test('what only releases', () => {
   for (const x of ['go on', 'Continue!', 'resume work', 'carry on', 'ok, you can go on now', 'everyone, go on', 'go on, all of you', 'please continue with your work', 'I said "go on"']) assert.ok(releases(x), x);
   for (const x of ['continue the wall', "don't go on", 'go on?', 'do not continue', 'go on with the belts at the lake', 'stop', 'work', 'carry on without me, bring coal', 'kit, go on', '']) assert.ok(!releases(x), x);
