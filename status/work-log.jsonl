@@ -1517,3 +1517,10 @@
 {"at":"2026-12-24T17:48:13.285Z","item":"robots-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of robot network commits"}
 {"at":"2026-12-24T18:06:17.411Z","item":"robots-1","phase":"accepted"}
 {"at":"2026-12-24T18:06:17.960Z","item":"stream-why","phase":"accepted"}
+{"at":"2026-12-24T18:18:13.390Z","item":"combat-role","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"review fixes: defence playbook, alone, stored phase, holder jobs, left turrets, map looks"}
+{"at":"2026-12-24T18:21:57.870Z","item":"combat-role","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing tank-nest-large-1 (large nests)"}
+{"at":"2026-12-24T18:22:39.930Z","item":"combat-role","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 03ef9611 (answer to combat-join-1 findings)"}
+{"at":"2026-12-24T18:25:23.583Z","item":"combat-role","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: left turrets kept and fetched, one turn per attack call while waiting"}
+{"at":"2026-12-24T18:28:38.871Z","item":"combat-role","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"tank_nest large: kit and block follow the nest as seen on arrival, reused block, repair reason"}
+{"at":"2026-12-24T18:30:16.757Z","item":"combat-role","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of last commit on evening-36-review"}
+{"at":"2026-12-24T18:41:20.798Z","item":"combat-role","phase":"accepted"}
