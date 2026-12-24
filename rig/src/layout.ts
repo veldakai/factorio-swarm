@@ -398,6 +398,52 @@ export function requestPicker(t: Tree): RequestPicker | null {
   return { search: search.rect, field: of('agui::TextField').find((w) => ancestry(t, w.i).includes('SearchPopup'))?.rect ?? null, tabs: rects('ItemGroupTab'), cells: rects('SimpleSlot'), low: low.rect, ok: ok.rect };
 }
 
+// ---------- shortcut bar and the import dialog ----------
+
+/** The small button at the right end of the shortcut bar that opens the list of all shortcuts, or null. */
+export function shortcutListButton(t: Tree): Rect | null {
+  const bar = t.widgets.find((w) => w.cls === 'ShortcutBarGui');
+  return bar ? descendants(t, bar.i).filter((w) => w.cls === 'IconButton' && !!w.clip).sort((a, b) => b.rect.x - a.rect.x)[0]?.rect ?? null : null;
+}
+/** The buttons on the bar itself in their order: down the first column, then the next. An empty place is a button too. */
+export function shortcutBar(t: Tree): Rect[] {
+  const bar = t.widgets.find((w) => w.cls === 'ShortcutBarGui');
+  return bar ? descendants(t, bar.i).filter((w) => w.cls === 'ShortcutButton' && !!w.clip && !ancestry(t, w.i).includes('ShortcutBarGui::ShortcutRow')).map((w) => w.rect) : [];
+}
+export type ShortcutList = { search: Rect | null; field: Rect | null; close: Rect | null; rows: { icon: Rect | null; box: Rect | null }[] };
+/**
+ * The open list of shortcuts: one row each with its small icon, the box that puts it on the bar, and its name; the head has the
+ * search and the closing button. Null when it is not open. The class of the rows is in the game's binary and the look of the list on
+ * screenshots of 2.1.25; its tree has not been read in a client yet.
+ */
+export function shortcutList(t: Tree): ShortcutList | null {
+  const rows = t.widgets.filter((w) => w.cls === 'ShortcutBarGui::ShortcutRow' && shown(w));
+  if (!rows.length) return null;
+  // The head: what stands right above the first row, no wider than the rows.
+  const top = Math.min(...rows.map((w) => w.rect.y)), left = rows[0].rect.x, right = left + rows[0].rect.w;
+  const head = t.widgets.filter((w) => { const c = centre(w.rect); return !!w.clip && c.y < top && c.y > top - 60 && c.x > left - 20 && c.x < right + 20; }).sort((a, b) => a.rect.x - b.rect.x);
+  const buttons = head.filter((w) => w.cls === 'IconButton'), close = buttons.pop();
+  const search = head.find((w) => w.cls === 'SearchBar') ?? buttons[0];
+  return {
+    search: search?.rect ?? null, close: close?.rect ?? null, field: head.find((w) => w.cls === 'agui::TextField')?.rect ?? null,
+    rows: rows.map((r) => {
+      const d = descendants(t, r.i).filter((w) => w.rect.w > 0 && w.rect.w < 40).sort((a, b) => a.rect.x - b.rect.x);
+      return { icon: d.find((w) => /Button|Slot/.test(w.cls))?.rect ?? null, box: d.find((w) => w.cls === 'agui::CheckBox')?.rect ?? null };
+    }),
+  };
+}
+/**
+ * The 'Import string' dialog, when open: its Import button and the cross. Its other button, Paste, reads the Mac's clipboard and must
+ * never be clicked: with anything but two buttons side by side, the right one for Import, ok is null.
+ */
+export function importDialog(t: Tree): { ok: Rect | null; close: Rect | null } | null {
+  const win = dialog(t, (c) => c === 'ImportStringGui');
+  if (!win) return null;
+  const all = descendants(t, win.i), b = all.filter((w) => w.cls === 'agui::TextButton' && shown(w)).sort((a, c) => a.rect.x - c.rect.x);
+  const right = b[1] && b[0].rect.x + b[0].rect.w < b[1].rect.x && centre(b[1].rect).x > centre(win.rect).x && Math.abs(b[0].rect.y - b[1].rect.y) < 4;
+  return { ok: b.length === 2 && right ? b[1].rect : null, close: all.filter((w) => w.cls === 'IconButton' && shown(w)).sort((a, c) => a.rect.y - c.rect.y)[0]?.rect ?? null };
+}
+
 // ---------- recipe picker ----------
 
 export type Picker = { search: Rect; field: Rect | null; cells: Rect[]; confirm: Rect | null };

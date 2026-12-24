@@ -46,6 +46,8 @@ import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
 import { readPad } from './routines/pad-request.ts';
 import { readChest } from './routines/chest-request.ts';
+import { readHand } from './routines/import-string.ts';
+import { readCell, readMallSite } from './routines/mall-cell.ts';
 import * as go from './routines/platform-go.ts';
 import { readPlanets, readSilos, readTrip, readWorn } from './routines/passenger.ts';
 import * as platformLook from './routines/platform-look.ts';
@@ -121,6 +123,17 @@ export const READS: SenseRead[] = [
   read('losses.ts', 'readLosses', (s) => readLosses(s.b, s.player, [{ name: 'gun-turret', ...s.pos }])),
   read('robots.ts', 'readRobots', (s) => readRobots(s.b, s.player), () => 'the roboports and logistic chests that exist'),
   read('routines/chest-request.ts', 'readChest', (s) => readChest(hands(s)), () => 'the open logistic chest, if any'),
+  read('routines/import-string.ts', 'readHand', (s) => readHand(hands(s)), () => 'the blueprint in the hand, if any'),
+  read('routines/mall-cell.ts', 'readMallSite', async (s) => {
+    const at = s.machine?.position ?? s.pos, r = await readMallSite(hands(s), 'inserter', { x: Math.floor(at.x) + 0.5, y: Math.floor(at.y) + 0.5 });
+    if (!r.recipe || !r.full || r.unread.length) throw new Error(`readMallSite gave ${JSON.stringify({ recipe: r.recipe, full: r.full, unread: r.unread })}`);
+    return r;
+  }, () => 'chests, wires and conditions only where a mall cell stands'),
+  read('routines/mall-cell.ts', 'readCell', async (s) => {
+    const at = s.machine?.position ?? s.pos, r = await readCell(hands(s), at);
+    if (r.unread.length) throw new Error(r.unread.join('; '));
+    return r;
+  }, () => 'chests, wires and conditions only where a mall cell stands'),
   read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
   read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),
   read('research.ts', 'readView', (s) => readView(hands(s), 'rocket-silo')),

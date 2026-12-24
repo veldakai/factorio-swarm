@@ -113,6 +113,7 @@ export function activityOf(tool: string, a: Record<string, unknown>, ctx: Ctx): 
     case 'repair_area': return 'repairing damaged buildings';
     case 'build_ghosts': return 'building what is planned';
     case 'build_plan': case 'base_layout': return 'laying out new buildings';
+    case 'mall_cell': return 'building a cell of the robot mall';
     case 'build_assemblers': return 'setting up assembling machines';
     case 'build_mine': return 'setting up a mine';
     case 'build_smelter': return 'setting up a smelter';

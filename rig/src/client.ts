@@ -153,17 +153,17 @@ export const BLUEPRINT_SHORTCUTS = [
 
 type Shortcut = { name: string; docked?: boolean; enabled?: boolean };
 
-/** player-data.json with BLUEPRINT_SHORTCUTS enabled, everything else as it was; a missing list or entry is added. */
+/** player-data.json with BLUEPRINT_SHORTCUTS enabled and 'import-string' first and docked, so that it takes the first place of the
+ *  shortcut bar (import-string.ts clicks it there); everything else and its order as it was; a missing list or entry is added. */
 export function unlockShortcuts(data: Record<string, unknown>): Record<string, unknown> {
   const bar = Array.isArray(data['shortcut-bar']) ? (data['shortcut-bar'] as Shortcut[]) : [];
   const listed = new Set(bar.map((e) => e.name));
-  return {
-    ...data,
-    'shortcut-bar': [
-      ...bar.map((e) => (BLUEPRINT_SHORTCUTS.includes(e.name) ? { ...e, enabled: true } : e)),
-      ...BLUEPRINT_SHORTCUTS.filter((n) => !listed.has(n)).map((name) => ({ name, docked: false, enabled: true })),
-    ],
-  };
+  const all: Shortcut[] = [
+    ...bar.map((e) => (BLUEPRINT_SHORTCUTS.includes(e.name) ? { ...e, enabled: true } : e)),
+    ...BLUEPRINT_SHORTCUTS.filter((n) => !listed.has(n)).map((name) => ({ name, docked: false, enabled: true })),
+  ];
+  const first = all.find((e) => e.name === 'import-string')!;
+  return { ...data, 'shortcut-bar': [{ ...first, docked: true }, ...all.filter((e) => e !== first)] };
 }
 
 /** Writes the client's player-data.json before the game reads it. A file that is not a JSON object is left alone. */

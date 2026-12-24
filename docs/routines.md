@@ -27,6 +27,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `drop_to_planet` | 1 | working: from a platform down to the planet it stands over, Nauvis and Vulcanus (live tested, 2.1.28); see [drop_to_planet](#drop_to_planet) |
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
 | `chest_request` | 1 | unit tested, not tried in a client: requests of requester and buffer chests, the filter of a storage chest; see [Robots](#robots) |
+| `mall_cell` | 1 | unit tested, not tried in a client: one cell of the robot-fed mall by an imported blueprint string; see [mall_cell](#mall_cell) |
 | `platform_build` | 4 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 1 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 3 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
@@ -2544,3 +2545,51 @@ A place is left to the robots when it lies in the construction square of a power
 has a free construction robot and its chests hold the item (each item is counted once). A roboport out of
 sight counts as not working. The first-seen times are shared by the team (`robot-waits.json` beside the
 board) and forgotten an hour after the last time anyone asked about the place.
+
+## mall_cell
+
+Status: unit tested against a fake game; not tried in a client. One call places one cell of the
+robot-fed mall as ghosts, with every setting. The pattern and its reasons are in
+`playbooks/robots.md`. Code: `rig/src/routines/mall-cell.ts`, the string in `rig/src/blueprint.ts`,
+the import in `rig/src/routines/import-string.ts`.
+
+| Parameter | Meaning |
+| --- | --- |
+| `item` | what the cell makes |
+| `x`, `y` | middle of the machine. The cell takes 3 x 6 tiles: 1.5 to the north, 4.5 to the south (the last row stays free to walk in) |
+| `target` | the cell works while fewer than this are in its buffer chest; 0: one stack, at most 50 |
+| `dry_run` | true: only the map is shown at the place and the place read |
+
+| It is refused when | It is only noted when |
+| --- | --- |
+| the recipe is locked, has a fluid, makes more than one thing, or needs another machine | no pole supplies a part |
+| something stands there (pipes to ground and rail signals too; items on the ground do not count), ore or oil is there, anybody's ghosts, or water | no chest of the network holds an ingredient (`not_in_network`) |
+| the two chests are not in one roboport's logistic square | parts are neither in the network nor in the bag (`missing_parts`) |
+| the item already has a cell in sight: the answer says where | the network has no construction robots, or they do not reach all of it |
+
+What the real call does:
+
+1. Opens the map, moves it to `x`, `y`, reads the place, and steps off it when the character stands there.
+2. Opens the game's "Import string" dialog from the shortcut bar, types the string in
+   pieces of 200 characters and clicks Import. The dialog's Paste button is never clicked: it reads the
+   Mac's clipboard.
+3. Reads the blueprint in the hand. When it is not the cell, nothing is placed.
+4. Reads the place again, clicks once, and reads recipe, requests, tick, wire and condition back.
+5. When something is wrong it undoes the placement (Cmd+Z) and says what is still there.
+
+Every agent client start puts "Import string" first on the shortcut bar, and the routine clicks
+that place first. A click that opens no dialog is taken back (hand emptied, or a second click).
+Then, on a client not restarted since, it takes the list: the icon there, or else it docks the
+button and tries the first two places of the bar. The window tree gives the bar's buttons no
+name, so it may still not find it and refuses.
+
+The answer has `placed`, `stands`, `waits` (ghosts that robots or `build_ghosts` finish) and `next`. The same call
+again places nothing: it compares the cell with the pattern and lists what differs (`problems`).
+
+Requests are one craft and a tenth: the nearest whole number, at least one more. That gives the owner's
+own cell (20, 12 and 20 became 22, 13 and 22).
+
+Not yet confirmed in a client: that the list's order in `player-data.json` is the order on the
+bar; the places of the shortcut list's search, icon and box and of the dialog's
+two buttons in the window tree; that the game takes the string; that the click puts the machine's middle
+at `x`, `y`; the reads of a ghost's requests, wire and condition.

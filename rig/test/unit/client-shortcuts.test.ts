@@ -20,7 +20,8 @@ test('merge: blueprint shortcuts are enabled, other entries and keys are kept', 
   const after = unlockShortcuts(before);
   assert.deepEqual(after.tips, { a: 1 });
   assert.equal(after['service-username'], 'kit');
-  assert.deepEqual((after['shortcut-bar'] as unknown[]).slice(0, 3), [
+  assert.deepEqual((after['shortcut-bar'] as unknown[]).slice(0, 4), [
+    { name: 'import-string', docked: true, enabled: true },
     { name: 'toggle-alt-mode', docked: true, enabled: true },
     { name: 'copy', docked: true, enabled: true },
     { name: 'give-red-wire', docked: false, enabled: false },
@@ -31,6 +32,19 @@ test('merge: blueprint shortcuts are enabled, other entries and keys are kept', 
 
 test('merge: a missing list gets exactly the blueprint shortcuts', () => {
   assert.deepEqual(enabled(unlockShortcuts({ x: 1 })), [...BLUEPRINT_SHORTCUTS].sort());
+});
+
+test('order: import-string first and docked, wherever it stood; the rest in order; a second start changes nothing', () => {
+  const others = [{ name: 'toggle-alt-mode', docked: true, enabled: true }, { name: 'give-red-wire', docked: true, enabled: true }];
+  const imp = { name: 'import-string', docked: false, enabled: false };
+  for (const bar of [[...others, imp], [others[0], imp, others[1]], [imp, ...others], others, []]) {
+    const after = unlockShortcuts({ 'shortcut-bar': bar });
+    const list = after['shortcut-bar'] as { name: string; docked: boolean; enabled: boolean }[];
+    assert.deepEqual(list[0], { name: 'import-string', docked: true, enabled: true });
+    assert.equal(list.filter((e) => e.name === 'import-string').length, 1);
+    assert.deepEqual(list.slice(1).map((e) => e.name).filter((n) => !BLUEPRINT_SHORTCUTS.includes(n)), bar.length ? others.map((e) => e.name) : []);
+    assert.deepEqual(unlockShortcuts(after), after);
+  }
 });
 
 test('client folder: a missing file is created, an existing one merged, an unreadable one left alone', () => {

@@ -261,8 +261,10 @@ because they are local; think before using `--lan`.
 Every client start sets the ten blueprint shortcuts to enabled in the client's
 `player-data.json` (undo, redo, copy, cut, paste, import string, blueprint, blueprint
 book, deconstruction and upgrade planner). The game would otherwise grey them until
-construction robotics is researched. Nothing else is unlocked. Agents use no console
-command.
+construction robotics is researched. Nothing else is unlocked. It also puts "Import string"
+first in the list and docks it, so that it takes the first place of the shortcut bar (not
+yet confirmed in a client); the other shortcuts keep their order. The owner's Steam client
+data is not touched. Agents use no console command.
 
 Measured on 2.1.25, nothing researched, keys sent through the bridge. On macOS the game's
 Control is **Left Command** in keyboard shortcuts; Left Ctrl does nothing.
