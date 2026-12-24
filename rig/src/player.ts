@@ -2543,20 +2543,21 @@ export class Player {
   /**
    * insertItems' part for a module that goes into the module slots; undefined when it goes elsewhere (a chest, an ingredient of the recipe).
    * One Ctrl+click fills every slot, also those of a lower module of the same kind, which comes back to the bag: used when that is what is
-   * wanted. Fewer than that are put into the empty slots one by one. Which modules the machine and its recipe take is read before anything moves.
+   * wanted. Fewer than that are put into the empty slots one by one. share: its part of the bag when several machines are filled without a count. Which modules the machine and its recipe take is read before anything moves.
    */
-  private async giveModules(entity: Entity, item: string, count?: number): Promise<Result<{ moved: number; why?: string }> | undefined> {
+  private async giveModules(entity: Entity, item: string, count?: number, share?: number): Promise<Result<{ moved: number; why?: string }> | undefined> {
     const fit = await readModuleFit(this.bridge, this.name, entity.name, entity.position, item);
     if (!fit || fit.input) return undefined;
     const bar = moduleRefusal(entity.name, item, fit);
     if (bar) return { ok: false, reason: bar, moved: 0 };
     if (!fit.slots) return undefined;
-    const start = await this.held(item), room = moduleRoom(fit), want = Math.min(count ?? room, room, start);
+    const start = await this.held(item), room = moduleRoom(fit), want = Math.min(count ?? share ?? room, room, start);
     if (!start) return { ok: false, reason: 'not in inventory', moved: 0 };
     if (!room) return { ok: false, reason: `${fullText(entity.name, fit)}: take_from it what should come out first`, moved: 0 };
-    let moved = 0, why = 'nothing moved (it does not take this module)';
+    const click = want === room || want === start;
+    let moved = 0, why = '';
     try {
-      if (want === room || want === start) {
+      if (click) {
         const pick = await this.pickItem(item, (n) => (n >= want ? 0 : 1));
         if (!pick.ok) return { ...pick, moved: 0 };
         const g = await this.closeGui();
@@ -2577,12 +2578,22 @@ export class Player {
     } finally {
       await this.clearCursor().catch(() => {});
     }
+    // Every empty slot has its module and yet fewer went in than wanted: lower modules stayed where they are.
+    if (moved < want && moved >= fit.empty) why = await this.lowerStayed(item, room - Math.max(0, moved), room, want, start, click);
     if (moved <= 0) return { ok: false, reason: why, moved: 0 };
     const notes = [
       ...(moved > fit.empty ? [`${moved - fit.empty} lower module${moved - fit.empty > 1 ? 's' : ''} came out to your bag`] : []),
-      ...(count !== undefined && moved < count ? [moved >= room ? `all ${fit.slots} module slots are full now: the rest stays in your bag` : moved >= start ? `no more ${item} to give` : fit.lower ? `only its ${fit.empty} empty slots were filled: without a count the lower modules are changed too` : why] : []),
+      ...(moved < want ? [why] : count !== undefined && moved < count ? [moved >= room ? `all ${fit.slots} module slots are full now: the rest stays in your bag` : `no more ${item} to give`] : []),
     ];
     return { ok: true, moved, ...(notes.length ? { why: notes.join('; ') } : {}) };
+  }
+
+  /** Why `left` lower modules are still in the slots of a machine that got `want` of the `start` modules carried. Read with an empty hand: the slot a stack came from counts as free. */
+  private async lowerStayed(item: string, left: number, room: number, want: number, start: number, clicked: boolean): Promise<string> {
+    const lower = `${left} lower module${left > 1 ? 's' : ''} stayed in the slots`;
+    if (!clicked) return `${lower}: to change them call for this machine alone, without a count and with ${room} ${item} in your bag (this call had ${want} for it)`;
+    if ((await this.freeSlots().catch(() => undefined)) === 0) return `${lower}, there is no room for them: ${BAG_FULL}`;
+    return start < room ? `${lower}: ${room} ${item} are needed to change them all, you had ${start}` : `${lower}: the click did not change them`;
   }
 
   /** insertItems' part for a stack that stays in the hand (the bag is full): straight from it, whatever the target, so no window. */
@@ -2642,11 +2653,11 @@ export class Player {
         const held = await this.held(item);
         if (!held) { skip(total() ? `no more ${item} to give` : 'not in inventory'); break; }
         const want = Math.min(held, count ?? Math.max(1, Math.floor(held / (spots.length - i))));
-        const slotted = isModule(item) ? await this.giveModules(r.entity, item, count ?? want) : undefined;
+        const slotted = isModule(item) ? await this.giveModules(r.entity, item, count, want) : undefined;
         if (slotted) {
           got[i] = Number(slotted.moved);
           if (!slotted.ok) skip(slotted.reason);
-          else if (count !== undefined && slotted.why) notes.push(`${where}: ${slotted.why}`);
+          else if (slotted.why) notes.push(`${where}: ${slotted.why}`);
           continue;
         }
         const easy = about || (count === undefined && want >= 10);

@@ -122,7 +122,7 @@ test('a module that is an ingredient of the recipe is marked as one', { skip }, 
 
 type F = Partial<ModuleFit> | null;
 /** Machines at x 0, 4, 8, each with what readModuleFit says of it. */
-function hands(fits: F[], stacks = [50], o: { deadClick?: boolean } = {}) {
+function hands(fits: F[], stacks = [50], o: { deadClick?: boolean; bagFull?: boolean } = {}) {
   const w = { bag: [...stacks], hand: 0, got: fits.map(() => 0), aimed: -1, clicks: 0, presses: 0, fallback: 0 };
   const full = (i: number) => ({ type: 'assembling-machine', slots: 4, empty: 4, lower: 0, ...fits[i] }) as ModuleFit;
   const put = (k: number, room: number) => { const n = Math.min(k, Math.max(0, room - w.got[w.aimed]!)); w.got[w.aimed]! += n; w.hand -= n; };
@@ -139,7 +139,8 @@ function hands(fits: F[], stacks = [50], o: { deadClick?: boolean } = {}) {
     select: async (e: any) => { w.aimed = e.position.x / 4; return { ok: true, screen: { x: 0, y: 0 } }; },
     aim: async () => ({ ok: true, screen: { x: 0, y: 0 } }),
     self: async () => ({ cursor: w.hand ? { name: 'speed-module', count: w.hand } : null, selected: w.aimed < 0 ? null : { name: 'assembling-machine-3', position: { x: w.aimed * 4, y: 0 } } }),
-    ctrlClick: async (_at: unknown, button: number = MOUSE.left) => { w.clicks++; if (!o.deadClick) put(button === MOUSE.right ? Math.max(1, Math.floor(w.hand / 2)) : w.hand, full(w.aimed).empty + full(w.aimed).lower); },
+    ctrlClick: async (_at: unknown, button: number = MOUSE.left) => { w.clicks++; if (!o.deadClick) put(button === MOUSE.right ? Math.max(1, Math.floor(w.hand / 2)) : w.hand, full(w.aimed).empty + (o.bagFull ? 0 : full(w.aimed).lower)); },
+    freeSlots: async () => (o.bagFull && !w.hand ? 0 : 1), // the slot the stack in the hand came from reads as free
     tap: async () => { w.presses++; put(1, full(w.aimed).empty); },
     until: async (read: () => Promise<any>, ok: (v: any) => boolean) => { const value = await read(); return { held: ok(value), value }; },
   });
@@ -170,7 +171,33 @@ test('lower modules of the kind are changed by the click, not when only the empt
   assert.deepEqual([(await g.run(1)).moved, g.w.clicks, g.w.presses], [1, 0, 1]);
   const h = hands([{ empty: 1, lower: 3 }]), s = await h.run(2);
   assert.deepEqual([s.moved, h.w.clicks], [1, 0]);
-  assert.match(s.why, /only its 1 empty slots were filled: without a count the lower modules are changed too/);
+  assert.equal(s.why, '3 lower modules stayed in the slots: to change them call for this machine alone, without a count and with 4 speed-module in your bag (this call had 2 for it)');
+});
+
+test('only lower modules in the slots and a count too small: nothing is moved, and the reason is what changes them, not that it takes none', async () => {
+  const f = hands([{ empty: 0, lower: 4 }]), r = await f.run(2);
+  assert.deepEqual([r.ok, r.moved, f.w.clicks, f.w.presses, f.w.hand], [false, 0, 0, 0, 0]);
+  assert.equal(r.reason, '4 lower modules stayed in the slots: to change them call for this machine alone, without a count and with 4 speed-module in your bag (this call had 2 for it)');
+  const g = hands([{ empty: 0, lower: 4 }]), s = await g.run(4); // exactly as many as there are
+  assert.deepEqual([s.moved, s.why, g.w.clicks], [4, '4 lower modules came out to your bag', 1]);
+});
+
+test('a full bag: the lower modules cannot come out, and that is the reason, with or without a count, also when an empty slot was filled', async () => {
+  for (const count of [undefined, 4]) {
+    const f = hands([{ empty: 0, lower: 4 }], [50], { bagFull: true }), r = await f.run(count);
+    assert.deepEqual([r.ok, r.moved, f.w.clicks, f.w.hand], [false, 0, 1, 0]);
+    assert.equal(r.reason, '4 lower modules stayed in the slots, there is no room for them: your bag is full: put something away first (insert_into a chest), then call again');
+    const g = hands([{ empty: 1, lower: 3 }], [50], { bagFull: true }), s = await g.run(count);
+    assert.deepEqual([s.ok, s.moved], [true, 1]);
+    assert.match(s.why, /^3 lower modules stayed in the slots, there is no room for them: your bag is full/);
+  }
+});
+
+test('a click that changes no lower module with room in the bag: too few carried is said, else only what was seen', async () => {
+  const f = hands([{ empty: 0, lower: 4 }], [2], { deadClick: true });
+  assert.equal((await f.run()).reason, '4 lower modules stayed in the slots: 4 speed-module are needed to change them all, you had 2');
+  const g = hands([{ empty: 0, lower: 4 }], [50], { deadClick: true });
+  assert.equal((await g.run()).reason, '4 lower modules stayed in the slots: the click did not change them');
 });
 
 test('a click that does nothing is followed by single presses', async () => {
@@ -205,6 +232,18 @@ test('several machines: each gets its share, a full one and one that takes none 
   assert.match(r.why, /at 4, 0: all 4 module slots .* are full/);
   const g = hands([{}, {}, {}], [6]), s = await g.run(undefined, [4, 8]);
   assert.deepEqual([s.moved, g.w.got], [6, [2, 2, 2]]);
+});
+
+test('several machines without a count: a share too small for the lower modules is said for each machine, a full bag too', async () => {
+  const low = { empty: 0, lower: 4 }, f = hands([low, {}, low], [9]), r = await f.run(undefined, [4, 8]);
+  assert.deepEqual([r.ok, r.moved, f.w.got, f.w.hand], [true, 8, [0, 4, 4], 0]);
+  assert.match(r.why, /at 0, 0: 4 lower modules stayed in the slots: to change them call for this machine alone, without a count and with 4 speed-module in your bag \(this call had 3 for it\)/);
+  const g = hands([low, low], [50], { bagFull: true }), s = await g.run(undefined, [4]);
+  assert.deepEqual([s.ok, s.moved], [false, 0]);
+  assert.match(s.reason, /there is no room for them: your bag is full/);
+  const h = hands([{ empty: 1, lower: 3 }, {}], [50], { bagFull: true }), p = await h.run(undefined, [4]);
+  assert.deepEqual([p.moved, h.w.got], [5, [1, 4]]);
+  assert.match(p.why, /at 0, 0: 3 lower modules stayed in the slots, there is no room for them/);
 });
 
 test('put_in_slot: a module the machine does not take, a machine without slots or without a recipe is refused before the click', async () => {
