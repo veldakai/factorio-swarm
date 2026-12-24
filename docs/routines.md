@@ -2561,7 +2561,7 @@ Working (live, 2.1.25: after a respawn, before a trip, at the corpse). `agent/sr
 
 | Part | Rule |
 |---|---|
-| When | with rearming (above) the first of [the coded duties](#the-coded-duties), so also right after a respawn; not while rearming still lacks something; before a tool aimed more than 100 tiles away (not `fight`, `clear_nest` or a look); after `mine` emptied a `character-corpse` |
+| When | with rearming (above) the first of [the coded duties](#the-coded-duties), so also right after a respawn; not while rearming still lacks something; before a tool aimed more than 100 tiles away (not `fight`, `clear_nest` or a look); after `take_from` or `mine` emptied a `character-corpse` |
 | Does | wears the best armour in the bag; puts equipment from the bag into the grid; with less than heavy armour worn makes heavy armour, all of the bag's material if need be |
 | Fetches | the copper and steel it lacks from chests the team saw inside in the last 30 minutes, within 150 tiles, not one that feeds a machine, nor past biters; only when all of it is known to lie somewhere |
 | Waits | while a moving enemy is on the screen, a window is open or the hand is full |
