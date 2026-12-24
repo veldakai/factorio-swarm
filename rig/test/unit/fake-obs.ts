@@ -30,7 +30,7 @@ export function parseFrames(buf: Buffer): { texts: string[]; rest: Buffer } {
 }
 export function* frames(buf: Buffer): Generator<string> { yield* parseFrames(buf).texts; }
 
-export type FakeObs = { port: number; url: string; requests: { type: string; data?: any }[]; send: (event: object) => void; close: () => Promise<void> };
+export type FakeObs = { port: number; url: string; requests: { type: string; data?: any }[]; send: (event: object) => void; /** cuts every connection; the server goes on */ drop: () => void; close: () => Promise<void> };
 
 /** handler(type, data) returns the response data, or throws {code, comment}. password undefined: no authentication. */
 export async function fakeObs(handler: (type: string, data: any) => any, password?: string): Promise<FakeObs> {
@@ -73,6 +73,7 @@ export async function fakeObs(handler: (type: string, data: any) => any, passwor
   return {
     port, url: `ws://127.0.0.1:${port}`, requests,
     send: (event) => (server as any).last?.({ op: 5, d: event }),
+    drop: () => { for (const s of sockets) s.destroy(); },
     close: () => new Promise<void>((r) => { for (const s of sockets) s.destroy(); server.close(() => r()); }),
   };
 }

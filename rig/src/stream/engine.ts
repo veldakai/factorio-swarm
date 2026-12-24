@@ -177,10 +177,12 @@ export class StreamEngine implements Engine {
           if (this.codeUp && !this.codeShown()) void this.hideCode();
           this.push();
         }
-        else if (e.eventType === 'CurrentSceneCollectionChanged' || e.eventType === 'CurrentProfileChanged') { this.force = true; this.at.video = 0; }
+        else if (e.eventType === 'CurrentSceneCollectionChanging') { this.collectionIs(''); this.at.video = this.now(); } // nothing is asked while OBS changes it
+        else if (e.eventType === 'CurrentSceneCollectionChanged') { this.collectionIs(e.eventData?.sceneCollectionName ?? ''); this.at.video = 0; }
+        else if (e.eventType === 'CurrentProfileChanged') { this.force = true; this.at.video = 0; }
       });
       this.distrustCode();
-      this.onAir = ''; // asked again: OBS may have been restarted
+      this.onAir = ''; this.collection = ''; // asked again: OBS may have been restarted
       this.obs = c;
       this.version = (await c.request('GetVersion')).obsVersion;
       this.warn = '';
@@ -196,6 +198,16 @@ export class StreamEngine implements Engine {
     return (await c.request('GetSceneCollectionList')).currentSceneCollectionName as string; // never switched from here: stream obs or stream setup does that
   }
 
+  /** OBS is on another collection now ('' = not known yet). What it shows is unknown until the next reconcile: Code is covered at once, and its title must be read again. */
+  private collectionIs(name: string): void {
+    this.collection = name;
+    this.reconciled = null;
+    this.distrustCode();
+    this.force = true;
+    this.push();
+  }
+  private notOurs(): string { return `OBS is on the scene collection ${this.collection || '(not known yet)'}, not ${this.layout.collection}: run swarm stream obs (OBS not running) or swarm stream setup (one switch to ours)`; }
+
   private async sync(): Promise<void> {
     const c = this.obs!;
     if (this.due('video', 4000)) {
@@ -204,7 +216,7 @@ export class StreamEngine implements Engine {
       if (next.w !== this.canvas.w || next.h !== this.canvas.h) { this.canvas = next; this.force = true; }
       this.profile = (await c.request('GetProfileList')).currentProfileName;
       const col = (await c.request('GetSceneCollectionList')).currentSceneCollectionName as string;
-      if (col !== this.collection) { this.collection = col; this.force = true; }
+      if (col !== this.collection) this.collectionIs(col);
       this.live = anyOutput(await outputsActive(c)) ?? '';
       this.warn = col !== this.layout.collection ? `OBS is on the scene collection ${col}: run swarm stream obs (OBS not running) or swarm stream setup (one switch to ours)` : '';
     }
@@ -346,8 +358,10 @@ export class StreamEngine implements Engine {
   private async reconcileOnce(): Promise<{ passes: number; requests: number }> {
     const c = this.obs;
     if (!c) throw new Error('OBS is not connected');
+    if (this.collection !== this.layout.collection) throw new Error(this.notOurs()); // never edit a collection that is not ours
     this.force = false;
     const r = await reconcile(c, (have) => {
+      if (this.collection !== this.layout.collection) throw new Error(this.notOurs()); // changed while OBS answered
       if (this.reconciled !== c) this.adopt(Object.keys(have.inputs));
       this.audioNames = [MIC].filter((n) => have.inputs[n]);
       const items = (have.scenes[CODE] ?? []).filter((i) => i.source.startsWith(`feed:${CODE}@`));
@@ -499,7 +513,7 @@ export class StreamEngine implements Engine {
     if (cmd === 'check') return this.check();
     if (cmd === 'apply') {
       const c = this.need();
-      if (this.collection !== L.collection) return { ok: false, message: `OBS is on the scene collection ${this.collection}, not ${L.collection}: run swarm stream obs (OBS not running) or swarm stream setup (one switch to ours)` };
+      if (this.collection !== L.collection) return { ok: false, message: this.notOurs() };
       const r = await this.reconcileNow();
       this.settle = 0; this.force = false;
       return { ok: true, message: r.requests ? `applied: ${r.requests} OBS request(s) in ${r.passes} round(s)` : 'OBS already matches the layout (nothing changed)' };

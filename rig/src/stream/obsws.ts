@@ -130,7 +130,7 @@ export class ObsWs {
     return r.responseData ?? {};
   }
 
-  /** A batch. serial 'realtime' runs the requests back to back; 'frame' one per video frame. Failures are in the results. */
+  /** A batch. serial 'realtime' runs the requests back to back; 'frame' runs the whole batch in one tick of the video thread (unless it holds a Sleep). Failures are in the results. */
   async batch(requests: BatchRequest[], opts: { executionType?: 'realtime' | 'frame' | 'parallel'; haltOnFailure?: boolean } = {}, ms = 5000): Promise<BatchResult[]> {
     if (!requests.length) return [];
     for (const q of requests) { const bad = requestProblem(q.requestType, q.requestData, this); if (bad) throw new ObsError(`refused to send ${q.requestType} in a batch: ${bad}`); }

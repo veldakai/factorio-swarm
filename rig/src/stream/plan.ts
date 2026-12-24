@@ -107,6 +107,11 @@ export function planFor(have: Observed, want: Desired, current = ''): Plan {
   }
   if (prepare.length) return { prepare, commit: [], needsRefresh: true };
 
+  // The old VS Code window goes before anything else: a later request loads the page that covers it again (its address changes with every server).
+  const wantInputs = new Set(want.inputs.map((i) => i.name));
+  const oldCode = (name: string) => name.startsWith(feedInput(CODE) + '@') && !wantInputs.has(name) && !held.has(name);
+  for (const s of want.scenes) for (const h of have.scenes[s.name] ?? []) if (oldCode(h.source)) commit.push(req('RemoveSceneItem', { sceneName: s.name, sceneItemId: h.id }));
+  for (const name of Object.keys(have.inputs)) if (oldCode(name)) commit.push(req('RemoveInput', { inputName: name }));
   for (const i of want.inputs) {
     const h = have.inputs[i.name];
     if (!h || !i.kind) continue;
@@ -128,14 +133,13 @@ export function planFor(have: Observed, want: Desired, current = ''): Plan {
       if (on && !h.enabled && it.mute) commit.push(req('SetInputMute', { inputName: it.source, inputMuted: true })); // again at every showing: a window capture carries its application's sound
       if (h.enabled !== on) commit.push(req('SetSceneItemEnabled', { sceneName: s.name, sceneItemId: h.id, sceneItemEnabled: on }));
     }
-    for (const h of items) if (isOwned(h.source) && !held.has(h.source) && !s.items.some((x) => x.source === h.source)) commit.push(req('RemoveSceneItem', { sceneName: s.name, sceneItemId: h.id }));
+    for (const h of items) if (isOwned(h.source) && !oldCode(h.source) && !held.has(h.source) && !s.items.some((x) => x.source === h.source)) commit.push(req('RemoveSceneItem', { sceneName: s.name, sceneItemId: h.id }));
     // order: our items bottom to top as wanted
     const ours = s.items.map((it) => items.find((x) => x.source === it.source)).filter((x): x is ObsItem => !!x);
     const slots = ours.map((x) => x.index).sort((a, b) => a - b);
     if (ours.some((x, i) => x.index !== slots[i])) ours.forEach((x, i) => commit.push(req('SetSceneItemIndex', { sceneName: s.name, sceneItemId: x.id, sceneItemIndex: slots[i] })));
   }
-  const wantInputs = new Set(want.inputs.map((i) => i.name));
-  for (const name of Object.keys(have.inputs)) if (isOwned(name) && !wantInputs.has(name) && !held.has(name)) commit.push(req('RemoveInput', { inputName: name }));
+  for (const name of Object.keys(have.inputs)) if (isOwned(name) && !oldCode(name) && !wantInputs.has(name) && !held.has(name)) commit.push(req('RemoveInput', { inputName: name }));
   const wantScenes = new Set(want.scenes.map((s) => s.name));
   for (const name of Object.keys(have.scenes)) if (!wantScenes.has(name) && OUR_SCENES.includes(name) && name !== current) commit.push(req('RemoveScene', { sceneName: name }));
   return { prepare, commit, needsRefresh: false };

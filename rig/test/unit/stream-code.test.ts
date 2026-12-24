@@ -93,14 +93,16 @@ async function rig(first: { name: string; value: number }[] | null, layout: obje
   const layoutPath = path.join(dir, 'layout.json');
   fs.writeFileSync(layoutPath, JSON.stringify({ ...DEFAULT_LAYOUT, ...layout }));
   const m = sceneModel();
-  const w = { list: first, program: 'Starting soon', titleAt: 0, hiddenAt: 0, refuse: false };
+  const w = { list: first, program: 'Starting soon', titleAt: 0, hiddenAt: 0, refuse: false, collection: 'Factorio Swarm', onList: undefined as (() => void) | undefined };
+  const other = sceneModel(); // what the owner's own collection holds
   const obs = await fakeObs((t, d) => {
     if (w.refuse && t === 'GetSceneList') throw { code: 207, comment: 'OBS is not ready' }; // no reconcile can succeed
+    if (t === 'GetSceneList') { const f = w.onList; w.onList = undefined; f?.(); }
     switch (t) {
       case 'GetVersion': return { obsVersion: '32.1.2' };
       case 'GetVideoSettings': return { baseWidth: 1920, baseHeight: 1080 };
       case 'GetProfileList': return { currentProfileName: 'Factorio Swarm', profiles: ['Factorio Swarm'] };
-      case 'GetSceneCollectionList': return { currentSceneCollectionName: 'Factorio Swarm', sceneCollections: ['Factorio Swarm'] };
+      case 'GetSceneCollectionList': return { currentSceneCollectionName: w.collection, sceneCollections: ['Factorio Swarm', 'Mine'] };
       case 'GetStreamStatus': case 'GetRecordStatus': case 'GetVirtualCamStatus': return { outputActive: false };
       case 'GetReplayBufferStatus': throw { code: 604, comment: 'not available' };
       case 'GetCurrentProgramScene': return { currentProgramSceneName: w.program };
@@ -109,7 +111,7 @@ async function rig(first: { name: string; value: number }[] | null, layout: obje
         if (!w.list) throw { code: 600, comment: 'no list' };
         return { propertyItems: [{ itemName: '[Factorio] Factorio: Space Age', itemValue: 12 }, ...w.list.map((i) => ({ itemName: i.name, itemValue: i.value }))] };
       case 'GetSourceScreenshot': throw { code: 702, comment: 'no picture in the test' };
-      default: { const r = m.handler(t, d); if (t === 'SetSceneItemEnabled' && d.sceneName === 'Code' && !d.sceneItemEnabled) w.hiddenAt = Date.now(); return r; }
+      default: { const r = (w.collection === 'Factorio Swarm' ? m : other).handler(t, d); if (t === 'SetSceneItemEnabled' && d.sceneName === 'Code' && !d.sceneItemEnabled) w.hiddenAt = Date.now(); return r; }
     }
   });
   const make = () => new StreamEngine({
@@ -122,7 +124,8 @@ async function rig(first: { name: string; value: number }[] | null, layout: obje
   const captured = (win: number) => [...m.inputs.keys()].some((n) => n.startsWith('feed:Code@' + win + '.'));
   const run = (cmd: string, arg?: string) => engine.run({ cmd, ...(arg ? { arg } : {}) });
   await until('scenes built', () => (m.scenes.get('Code')?.length ?? 0) > 0);
-  return { engine, make, m, obs, w, shown, captured, run, state: () => engine.state().code.state, stop: async () => { await engine.stop(); await obs.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+  const collection = (name: string) => { w.collection = name; obs.send({ eventType: 'CurrentSceneCollectionChanged', eventIntent: 2, eventData: { sceneCollectionName: name } }); };
+  return { engine, make, collection, other, m, obs, w, shown, captured, run, state: () => engine.state().code.state, stop: async () => { await engine.stop(); await obs.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
 test('engine: the window is not captured until Code goes on air, shown on air muted, and its capture removed when another scene is chosen', async () => {
@@ -259,7 +262,7 @@ test('engine: Code is covered until the first reconcile of each connection has s
 
     r.w.refuse = true; // the same server on a new connection
     const old = (second as any).obs;
-    old.close();
+    r.obs.drop(); // cut by the server, as when OBS goes: the fake does not answer a close from this side, so the engine would hear of it only at its next request
     await until('covered', () => second!.state().overlays.Code.cover, 300);
     await until('a new connection', () => (second as any).obs && (second as any).obs !== old, 5000);
     await wait(400);
@@ -268,6 +271,82 @@ test('engine: Code is covered until the first reconcile of each connection has s
     await until('uncovered again', () => !second!.state().overlays.Code.cover, 1000);
     assert.deepEqual(wrong, []);
   } finally { await second?.stop(); await r.stop(); }
+});
+
+test('engine: the collection is changed away and back while Code is on air and the title turns to .env: never uncovered while OBS holds the old capture', async () => {
+  const r = await rig([vs(GOOD)]);
+  try {
+    await r.run('code');
+    const left = r.shown()[0];
+    let told: any = r.engine.state();
+    r.engine.onState((s) => { told = s; });
+    assert.equal(told.overlays.Code.cover, false);
+    const loop = r.engine as any;
+    await until('between two turns of the loop', () => !loop.busy);
+    loop.busy = true; // the loop stands still: only the event can cover it
+    r.collection('Mine');
+    await until('covered by the event itself', () => told.overlays.Code.cover, 500);
+    loop.busy = false;
+    await wait(200);
+    assert.deepEqual([r.shown(), told.overlays.Code.cover], [[left], true]);
+    r.w.list = [vs('.env — factorio-swarm')];
+    r.collection('Factorio Swarm');
+    let uncovered = 0;
+    const end = Date.now() + 1000;
+    while (Date.now() < end) { if (r.shown().length && !told.overlays.Code.cover) uncovered++; await wait(2); }
+    assert.equal(uncovered, 0);
+    assert.deepEqual([r.shown(), told.overlays.Code.cover, r.state()], [[], false, 'hidden'], 'the capture is gone, the card shows');
+    r.w.list = [vs(GOOD)];
+    await until('back', () => r.shown().length === 1 && !told.overlays.Code.cover);
+    assert.notEqual(r.shown()[0], left);
+  } finally { await r.stop(); }
+});
+
+test('engine: a collection that comes back with an old capture in it, which this server had taken down, is covered until the next reconcile has succeeded', async () => {
+  const r = await rig([vs(GOOD)]);
+  try {
+    await r.run('code');
+    const old = r.shown()[0];
+    await r.run('grid');
+    await until('taken down', () => !r.m.inputs.has(old));
+    await wait(200);
+    r.collection('Mine');
+    await until('noticed', () => r.engine.state().obs.collection === 'Mine');
+    r.m.handler('CreateInput', { sceneName: 'Code', inputName: old, inputKind: 'screen_capture', inputSettings: { type: 1, window: 70 }, sceneItemEnabled: true }); // as the collection file has it
+    r.w.refuse = true;
+    r.collection('Factorio Swarm');
+    await wait(300);
+    assert.deepEqual([r.shown(), r.engine.state().overlays.Code.cover], [[old], true]);
+    r.w.refuse = false;
+    await until('uncovered', () => !r.engine.state().overlays.Code.cover);
+    assert.equal(r.m.inputs.has(old), false);
+  } finally { await r.stop(); }
+});
+
+test('engine: on another collection no command and no hiding writes anything; the scenes are followed again on ours', async () => {
+  const r = await rig([vs(GOOD)]);
+  try {
+    await r.run('code');
+    r.collection('Mine');
+    await until('noticed', () => r.engine.state().obs.collection === 'Mine');
+    const from = r.obs.requests.length;
+    for (const [cmd, arg] of [['apply'], ['overview'], ['code'], ['focus', 'mira'], ['strip', 'off'], ['add', 'kit']]) {
+      const res = await r.run(cmd, arg);
+      assert.equal(res.ok, false, cmd);
+      assert.match(res.message, /OBS is on the scene collection Mine, not Factorio Swarm/, cmd);
+    }
+    await wait(200);
+    assert.deepEqual(r.obs.requests.slice(from).filter((q) => !/^Get/.test(q.type)).map((q) => q.type), []);
+    r.collection('Factorio Swarm');
+    await until('followed again', () => r.shown().length === 1 && !r.engine.state().overlays.Code.cover);
+    r.w.onList = () => r.collection('Mine'); // changed while a reconcile reads
+    await assert.rejects(r.engine.reconcileNow(), /not Factorio Swarm/);
+    await wait(100);
+    assert.deepEqual([r.other.scenes.size, r.other.inputs.size], [0, 0]);
+    r.collection('Factorio Swarm');
+    await until('and again', () => r.shown().length === 1 && !r.engine.state().overlays.Code.cover);
+    assert.ok((await r.run('overview')).ok);
+  } finally { await r.stop(); }
 });
 
 test('overlay page: covers the canvas when told to, and by itself after two failed polls while the Code scene is on air', async () => {

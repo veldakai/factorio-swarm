@@ -169,6 +169,7 @@ The Code scene shows one real desktop window, so the tool decides by the window'
 | Off air | VS Code is captured only while Code is on air and its title is fine; each time a new capture is made (an old one would show its last picture for one frame). A scene chosen by hand in OBS shows the card first |
 | The control server stops | It hides the window before it leaves. If it is killed, the overlay page of the scene covers everything after two failed requests (1 to 2 s); if it hangs, after 2 to 3 s of silence (the server repeats its state to this page every 0.7 s). All this is decided off air as well |
 | The server starts, or connects to OBS again | The page covers everything until the server has brought OBS to the layout once on this connection: a killed server can have left the window up. While OBS refuses, it stays covered |
+| The scene collection is changed | The page covers everything at once, until the server has brought OBS to the layout again on our collection and read the title anew. On another collection the server changes nothing, and commands say so |
 | The server loses OBS | OBS closes the connection: the server tells the page to cover right away. OBS hangs with the connection open: the server notices after about 1.3 s, when the window list was not answered |
 | Sound | The capture is muted at creation and again at every showing: nothing from VS Code is heard |
 

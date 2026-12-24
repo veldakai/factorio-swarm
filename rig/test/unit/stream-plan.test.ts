@@ -316,3 +316,14 @@ test('from the shared overlay to one per scene: at no request is a scene without
     c.close();
   } finally { await obs.close(); }
 });
+
+test('after a killed server: the VS Code window it left is removed before the page that covers it is loaded again', () => {
+  const at = (rev: string, Code: number): Env => ({ ...env({}, ['mira', 'kit'], { owner: 11, mira: 12, kit: 13, Code }), rev });
+  const have = observedFrom(desiredState(at('old', 70)));
+  const id = have.scenes.Code.find((x) => x.source === 'feed:Code@70')!.id;
+  const { prepare, commit } = planFor(have, desiredState(at('new', 0)));
+  assert.deepEqual(prepare, []);
+  assert.deepEqual(commit.slice(0, 2), [{ requestType: 'RemoveSceneItem', requestData: { sceneName: 'Code', sceneItemId: id } }, { requestType: 'RemoveInput', requestData: { inputName: 'feed:Code@70' } }]);
+  assert.ok(commit.findIndex((q) => q.requestType === 'SetInputSettings' && q.requestData!.inputName === 'swarm-overlay-Code') > 1, 'the page is loaded again after that');
+  assert.equal(commit.filter((q) => /^Remove/.test(q.requestType)).length, 2, 'each is removed once');
+});
