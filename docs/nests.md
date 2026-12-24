@@ -61,7 +61,7 @@ that is 3 columns at 4, 6 and 8 tiles on each side of the lane, 7 rows; for 20 i
 
 | Series | Nest | Turrets | Cleared | Turrets lost | Lowest tank health, cleared | Shells | Magazines: tank, turrets | Seconds | Player deaths |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| The lab's block | large | 40 | 12/12 | 3 to 14 | 53 to 92 % | 29 to 32 | 287 to 387, 338 to 568 | 409 to 598 | 0 |
+| Block only, the lab's rules | large | 40 | 12/12 | 3 to 14 | 53 to 92 % | 29 to 32 | 287 to 387, 338 to 568 | 409 to 598 | 0 |
 | With its rules | large | 40 | 11/12 | 5 to 14 | 47 to 93 % | 22 to 31 | 266 to 392, 376 to 538 | 492 to 689 | 0 |
 | With its rules | medium | 20 | 4/4 | 0 to 5 | 76 to 98 % | 11 to 14 | 104 to 157, 96 to 162 | 212 to 271 | 0 |
 
