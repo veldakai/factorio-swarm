@@ -99,7 +99,7 @@ test('the others are called when the one answering dies or asks for help; a dest
   assert.equal((await ask(2000, 'entity_destroyed')).call, false);
 }));
 
-const combat = (o: Partial<Combat>): Combat => ({ tick: 10_000, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'pistol', ammo: 'firearm-magazine', magazines: 5, loadedSlot: 1, selectedSlot: 1, spare: 20, armour: null, enemies: [], turrets: [], alerts: [], ...o });
+const combat = (o: Partial<Combat>): Combat => ({ tick: 10_000, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 5, loadedSlot: 1, selectedSlot: 1, spare: 20, armour: null, enemies: [], turrets: [], alerts: [], ...o });
 const alert = (tick: number, type: Alert['type'] = HIT): Alert => ({ type, name: 'gun-turret', x: 76, y: -12, tick });
 
 test('two watches on one board: one is called and woken, the other reads who answers and works on; a destroyed turret then calls nobody else', () => withBoard(async (b) => {

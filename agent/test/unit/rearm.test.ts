@@ -466,7 +466,7 @@ test('a run: an order waits until the agent is armed, unless it says that it is 
 });
 
 test('a run: a call to a far attack out of reach of the loaded turrets does not end the arming walk, one in their reach does', { timeout: 60_000 }, async () => {
-  const alerts = [{ type: 'entity_destroyed', name: 'stone-furnace', x: 180, y: 0, tick: T - 10 }], at = (y: number) => firstCall({ walkMs: 5000, alerts, turrets: [{ x: 180, y }] });
+  const alerts = [{ type: 'entity_destroyed', name: 'stone-furnace', x: 140, y: 0, tick: T - 10 }], at = (y: number) => firstCall({ walkMs: 5000, alerts, turrets: [{ x: 140, y }] }); // near enough that one with a pistol is called
   const [out, within] = [await at(40), await at(17)];
   assert.deepEqual([out.did.includes('stopped'), out.bag], [false, PLATES]);
   assert.ok(within.did.includes('stopped'), within.did.join());
