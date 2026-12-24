@@ -486,8 +486,11 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   // The free-play turns: the team's own object when there is a team (the idle turns use it too), else one of this agent's.
   const fp = o.team?.free ?? new FreePlay(() => Date.now());
   let playSig: string | undefined, news = true; // the board and the upkeep warning at the last slice; whether something changed since the last turn
+  /** A new attack call ended a wait: the combat holder owes it one turn. */
+  let calledOut = false;
+  const attackCall = async (): Promise<boolean> => { const is = !!await o.attack?.wake(); calledOut ||= is; return is; };
   /** One wait (wait.ts): up to 30 s, ended by a chat line, a change of the board or the goals, a blocked goal that is due, or what the caller names. An evaluation run waits for its partner's work on the board alone. */
-  const rest = (reason: string, w: Partial<WaitOptions> = {}): Promise<Waited> => waiter.waitFor({ reason, maxMs: MAX_WAIT_MS, wakeOn: o.stay ? ['chat', 'board', 'world'] : ['board'], ...w, due: async () => !!o.lineCalled?.() || !!await o.attack?.wake() || !!await w.due?.() || await newOrder() || await orderDue() || (await dueBlocks()).length > 0 });
+  const rest = (reason: string, w: Partial<WaitOptions> = {}): Promise<Waited> => waiter.waitFor({ reason, maxMs: MAX_WAIT_MS, wakeOn: o.stay ? ['chat', 'board', 'world'] : ['board'], ...w, due: async () => !!o.lineCalled?.() || await attackCall() || !!await w.due?.() || await newOrder() || await orderDue() || (await dueBlocks()).length > 0 });
   const identity = async (): Promise<string> => (o.team ? `${await o.team.identityLine()}\n` : '');
   /** The combat role with a teammate playing: no timed turn, no science, nothing of the base's work is asked. Chat is answered. */
   const dropped = async (): Promise<boolean> => !!o.stay && !!await o.combat?.drops();
@@ -794,9 +797,12 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const wakeTurn = async (where: string): Promise<boolean> => {
     const chat = o.stay && await chatWaiting?.().catch(() => false);
     const out = await dropped();
-    if (killed || (!chat && (out || !wakeDue()))) return false;
-    await modelTurn('wake', out ? await answerOnly(chat) : [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : 'Look at the base and the board.'} You have no part of your own to take now: if nothing is asked, fuel the machines that run dry, whoever placed them, and do one useful thing for your partner. Then call finish_task with status done and a short reason.`, ...await openDuties()].join('\n'),
-      { attributes: { 'swarm.team_wake_where': where, 'swarm.team_wake_reason': chat ? 'chat' : 'timer' } });
+    // The line is told once: a call that another turn has said already gives no turn here.
+    const call = out && calledOut ? await o.attack?.line() : undefined;
+    calledOut = false;
+    if (killed || (!chat && !call && (out || !wakeDue()))) return false;
+    await modelTurn('wake', out ? [await answerOnly(chat), ...(call ? [call] : [])].join('\n') : [`${await identity()}${chat ? 'A player said something in chat (it is in this prompt): answer it, and do what it asks if you can.' : 'Look at the base and the board.'} You have no part of your own to take now: if nothing is asked, fuel the machines that run dry, whoever placed them, and do one useful thing for your partner. Then call finish_task with status done and a short reason.`, ...await openDuties()].join('\n'),
+      { attributes: { 'swarm.team_wake_where': where, 'swarm.team_wake_reason': chat ? 'chat' : call ? 'attack' : 'timer' } });
     if (!killed) await check();
     return true;
   };

@@ -1868,6 +1868,8 @@ mixed) and heavy-armor or better. What the tank holds counts, parked too, with t
 |---|---|
 | Block | its front, not its middle, keeps the 58 tiles. For 40: the same lane, 3 wide and 7 deep on each side, put down from three stops along the lane; under 30 turrets down: given up |
 | Waiting place | 24 tiles behind the front, on the lane, or the nearest free place within 10 tiles of that; none: no block there. The turrets stand between the tank and what follows |
+| Larger on arrival | a nest that shows a larger size at the block: turrets, time, kit and waiting place follow it. Something lacking: `lacking: ...`, nothing is put down |
+| Enemies too near to repair | hurt under 70 % and turned back from every pass: the reason says so, not trees or water |
 | Refill | between two passes, when nothing is within 28 tiles, turrets that show empty get magazines from the bag or trunk |
 | Given up for good | half the turrets gone, or the tank under 40 % and not repaired: it drives back to where it got in, says so, and leaves the turrets (`broke_off`) |
 
@@ -1890,7 +1892,7 @@ there, its turrets are fetched first, or named in `left_standing` when the nest 
 
 | Ends early | Then |
 |---|---|
-| 420 s (840 s above 14), a new order, a chat line, health under 40 %, no shells, under 8 turrets left (above 8: under half) | drives between the turrets (above 8: behind them) and stays in the tank. The block stays; the same call goes on from it; `next` names what to bring when something is used up. For an hour a turret of it that falls is not listed for rebuilding |
+| 420 s (840 s above 14), a new order, a chat line, health under 40 % (above 8 only when it can be repaired: else given up for good, above), no shells, under 8 turrets left (above 8: under half) | drives between the turrets (above 8: behind them) and stays in the tank. The block stays; the same call goes on from it; `next` names what to bring when something is used up. For an hour a turret of it that falls is not listed for rebuilding |
 | No magazines anywhere (`the magazines are used up`) | the same: the block stays, `next` says how many to bring |
 | The cannon stays silent with shells in it | ends with that reason, not with trees, cliffs or water; the block stays and the same call goes on |
 | Under 12 turrets could be put down, or they could not be loaded | picks them up; `next` says what to bring for the same call |

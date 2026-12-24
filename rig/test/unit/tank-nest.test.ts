@@ -324,6 +324,20 @@ test('called again: the block that stands is used, nothing is placed twice; when
   assert.equal(first.w.bag['gun-turret'], 20);
 });
 
+test('a dry run over a block that stands names its turrets as the real run does, also when it advises against the attack', async () => {
+  const c = world(), first = await c.go({ maxSeconds: 25 }), again = first.standing!;
+  assert.equal(first.left_standing?.length, 20, JSON.stringify(first));
+  for (const [nests, bag, advice] of [[c.w.nests, c.w.bag, /^go/], [c.w.nests, {}, /^get what is lacking first/], [[], {}, /./]] as const) {
+    c.w.nests = [...nests]; c.w.bag = { ...bag }; c.w.log.length = 0;
+    const r = await c.go({ dryRun: true, again });
+    assert.ok(r.ok && r.dry_run, JSON.stringify(r));
+    assert.match(r.advice!, advice);
+    assert.deepEqual([r.left_standing, r.standing!.centre, c.w.log], [first.left_standing, again.centre, []]);
+  }
+  c.w.turrets = [];
+  assert.equal((await c.go({ dryRun: true, again })).ok, false, 'no nest and no turret left');
+});
+
 const STOOD = { ...OUT, health: 2000, rounds: { cannon: 0, 'machine gun': 0 } };
 test('a look that fails in a pass is made again; when none comes the tank drives home to its block, and the reason is told', async () => {
   const run = (fails: number) => world({}, (w) => ({ sweep: async (_l, home, o) => { w.blind = fails; w.at = o.lane.to; await o.back(); w.nests = w.nests.slice(1); await o.back(); w.at = home; return { ...STOOD, position: home }; } }));
@@ -644,6 +658,49 @@ test('a large call ended while it placed turrets: the next one takes them up, pu
   const second = await c.go({ again: first.standing! });
   assert.ok(second.ok && second.cleared, JSON.stringify(second));
   assert.equal(c.w.log.filter((l) => l === 'fill 1').length, 40);
+});
+
+test('a nest of 6 that shows 16 on arrival: with 20 turrets in the bag none is placed; with 40 a block of 40 goes down', async () => {
+  for (const [turrets, more] of [[20, false], [40, true]] as const) {
+    let looks = 0;
+    const c = world({ nests: nestAt(0, 0, 6), bag: { ...BIG, 'gun-turret': turrets } });
+    const r = await c.go({ look: async () => { if (++looks === 2) c.w.nests = nestAt(0, 0, 16); return { nests: c.w.nests, turrets: c.w.turrets }; } });
+    const fills = c.w.log.filter((l) => l === 'fill 1').length;
+    if (more) assert.ok(r.cleared && fills === 40, JSON.stringify(r));
+    else {
+      assert.match(r.reason!, /^lacking: 20 more gun-turret/);
+      assert.equal(r.next, 'bring what is lacking, then the same call');
+      assert.equal(fills, 0);
+    }
+  }
+});
+
+test('a nest of 6 that shows 8 on arrival: as before; one that shows more than 30 is refused', async () => {
+  for (const [n, re] of [[8, undefined], [MOST + 1, /^too big/]] as const) {
+    let looks = 0;
+    const c = world({ nests: nestAt(0, 0, 6) });
+    const r = await c.go({ look: async () => { if (++looks === 2) c.w.nests = nestAt(0, 0, n); return { nests: c.w.nests, turrets: c.w.turrets }; } });
+    if (!re) assert.ok(r.cleared && c.w.log.filter((l) => l === 'fill 1').length === 20, JSON.stringify(r));
+    else { assert.match(r.reason!, re); assert.equal(c.w.turrets.length, 0); }
+  }
+});
+
+test('interrupted with 32 of 40 turrets down: the next call uses them, and with 10 left it breaks off', async () => {
+  let cut = false;
+  const c = big((w) => ({ place: async (q) => { if (!cut && w.turrets.length === 32) { cut = true; throw new Cancelled('shutdown'); } w.turrets.push(q); w.bag['gun-turret']!--; return { ok: true }; }, sweep: async (_l, home) => { w.turrets = w.turrets.slice(0, 10); w.at = home; return { ...OUT, position: w.at, health: 2000, rounds: { cannon: 1, 'machine gun': 0 } }; } }));
+  const first = await c.go();
+  assert.ok(cut && first.standing?.placed === undefined && c.w.turrets.length === 32, JSON.stringify(first));
+  const second = await c.go({ again: first.standing! });
+  assert.ok(second.broke_off && /only 10 of the turrets are left/.test(second.reason!), JSON.stringify(second));
+});
+
+test('hurt to 55 % with enemies always near: above 8 the reason says so, at 8 it stays as it was', async () => {
+  for (const [n, re] of [[12, /^enemies stay too near to repair the tank: at 55 % health/], [8, /trees, cliffs or water/]] as const) {
+    const c = world({ nests: nestAt(0, 0, n), bag: { ...BIG }, health: 1100 }, (w) => ({ close: async () => 2,
+      sweep: async (_l, home, o) => { w.at = o.lane.to; await o.back(); w.at = home; return { ...OUT, position: w.at, health: 1100, rounds: { cannon: 0, 'machine gun': 0 } }; } }));
+    const r = await c.go();
+    assert.match(r.reason!, re);
+  }
 });
 
 test('a large call ended early leaves the tank behind its turrets, and the same call goes on from there to the end', async () => {

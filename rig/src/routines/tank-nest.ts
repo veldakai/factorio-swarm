@@ -27,6 +27,8 @@ export const SMALL = 6, PLAIN = 8, MEDIUM = 14, MOST = 30;
 export const TURRETS = 20, LARGE_TURRETS = 40, PER_TURRET = 20;
 export const turretsFor = (size: number): number => (size > MEDIUM ? LARGE_TURRETS : TURRETS);
 export const secondsFor = (size: number): number => (size > MEDIUM ? LARGE_SECONDS : MAX_SECONDS);
+/** Sizes with one kit and one kind of block. */
+const kitClass = (size: number): number => (size > MEDIUM ? 2 : size > PLAIN ? 1 : 0);
 /** Magazines that go to the tank itself at the start. */
 const tankMagazines = (size: number): number => (size > MEDIUM ? 500 : size > PLAIN ? 400 : 200);
 /** The front rows of a block lie this far before its middle, and the tank flees this far behind the front (above PLAIN). */
@@ -60,6 +62,7 @@ const LANE = 3; // half the lane's width
 const SEAT_REACH = 8.3; // tiles from the seat a turret is put down, loaded and picked up
 const FIT_TILES = 5; // the block's place may move so much to where the tank comes to a stand
 const NEAR = 28; // biters nearer than this are waited for at the turrets
+const ENEMIES_NEAR = `enemies within ${OUT_TILES} tiles`; // why it was not repaired
 const HEARTBEAT = 500;
 const READS = 4, READ_AGAIN_MS = 150; // a look that fails is made again so often
 const MAP_LOOKS = 3; // and one at the map: on a machine under load it did not open in time once
@@ -371,6 +374,7 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
   const note = (line: string) => o.note?.(`${((m.now() - t0) / 1000).toFixed(1)} ${line}`);
   let known: Nest[] = [], nest: Nest[] = [], block: Block | undefined, killed: Nest[] = [], placed = 0, picked = 0, started = false, lost = false, unzoom: (() => Promise<void>) | undefined;
   let home: Pos | undefined;
+  let checked = 0; // the class of kit that was checked and loaded
   let shells = 0, rounds = 0, health = 0, maxHealth = 0, lowest = Infinity, why = '', after: string | undefined, asked = -Infinity, waiting = false, mine: Pos[] = [], unmended = '';
   let silent = ''; // why the gun of the tank does not fire, though it is loaded: from then on nothing counts on it
   /** Own turrets that stay where a block stood that has moved on. */
@@ -459,6 +463,23 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
 
   /** Places of the block from which something could not be hit. */
   const tried: Pos[] = [];
+  /** Takes up how large the nest shows by now. A class of kit above the checked one: the bag is checked and the tank loaded for it. true: the
+   *  block is to be chosen anew; a string: why the call ends. */
+  const grown = async (): Promise<string | boolean> => {
+    size = Math.max(size, nest.length);
+    maxMs = Math.min(o.maxSeconds ?? secondsFor(size), secondsFor(size)) * 1000;
+    if (kitClass(size) <= checked) return false;
+    const big = refuses(nest);
+    if (big) return big;
+    const me = await m.me(), t = await m.tank(), inTank = (item: string) => inGun(t, item) + count(t?.trunk ?? [], item);
+    const lack = lacking(needs(nest, size), { inventory: me.inventory, armour: me.armour, standing: mine.length, tank: t ? { where: 'seat', fuel: asCoal(t.fuel), shells: inTank(SHELL), magazines: inTank(MAGAZINE) } : null });
+    if (lack.length) { after = 'bring what is lacking, then the same call'; return `lacking: ${lack.join('; ')}`; }
+    const l = await m.load(loadOf(me.inventory, t, { shells: 100, magazines: tankMagazines(size), spare: Math.max(0, turretsFor(size) - mine.length) * PER_TURRET }));
+    if (!l.ok) return `the tank could not be loaded: ${l.reason}`;
+    checked = kitClass(size);
+    note(`the nest is larger than it showed: ${size} together`);
+    return true;
+  };
   /** Drives to where the block goes and puts it down. Undefined: it stands. */
   const setUp = async (): Promise<string | undefined> => {
     let fails = 0, last = '', beside = 0;
@@ -466,8 +487,8 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
       const end = await over();
       if (end) return end;
       const here = (await look()).position;
-      size = Math.max(size, nest.length);
-      maxMs = Math.min(o.maxSeconds ?? secondsFor(size), secondsFor(size)) * 1000; // it may be larger than the first look showed
+      const larger = await grown(); // it may be larger than the first look showed
+      if (typeof larger === 'string') return larger;
       const turrets = turretsFor(size), retreat = size > PLAIN, extra = extraOf(size);
       const site = await findSite(m.ground, here, nest, known, { people: await m.people(), not: tried, size });
       if (!site.ok) { after = site.next; return site.reason; }
@@ -503,6 +524,9 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
       const big = refuses(nest);
       if (big) return big;
       const seat = (await look()).position;
+      const more = await grown();
+      if (typeof more === 'string') return more;
+      if (more) continue;
       if (slack(seat, known, extra) < -3) { note('the nest reaches nearer than the map had shown'); continue; }
       // Where the tank came to stand decides which block it is: the one with room to shoot at the most of the nest.
       const cell = cellsOf(m.ground), land = await landOf(m.ground, [seat, ...nest], 45);
@@ -588,7 +612,7 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
   const mend = async (below: number): Promise<void> => {
     const most = Math.min(60, Math.floor((budget() - MEND_MS) / 1000));
     if (most < 5 || health >= maxHealth * below) return;
-    if (await m.close(OUT_TILES)) { unmended = `enemies within ${OUT_TILES} tiles`; return; }
+    if (await m.close(OUT_TILES)) { unmended = ENEMIES_NEAR; return; }
     const r = await m.mend(most);
     unmended = r.ok ? '' : r.reason ?? 'it did not get whole';
     note(`repair ${JSON.stringify(r)}`);
@@ -674,6 +698,7 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
     const what = whatStands(nest), big = nest.length ? refuses(nest) : undefined;
     size = Math.max(nest.length, standing ? again!.of ?? 0 : 0);
     const turrets = turretsFor(size);
+    checked = kitClass(size);
     maxMs = Math.min(o.maxSeconds ?? secondsFor(size), secondsFor(size)) * 1000;
     const me = await m.me(), now0 = await m.tank(), t = now0?.seated && now0.name === 'tank' ? now0 : null, parked = t ? undefined : (await m.parked())[0];
     const held = t ?? (parked ? await m.holds(parked.position) : null), inTank = (item: string) => inGun(held, item) + count(held?.trunk ?? [], item);
@@ -686,7 +711,7 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
     if (o.dryRun) {
       const site = nest.length && !big ? await findSite(m.ground, from, nest, known, { people: await m.people(), size }) : undefined;
       const seconds = site?.ok ? Math.round(5 + site.way.way.reduce((s, q, i, w) => s + (i ? dist(w[i - 1]!, q) / Math.max(4, q.v) : 0), 0)) : 0;
-      return { ok: true, dry_run: true, cleared: false, killed, left: nest, nest: what, bring, lacking: lack,
+      return { ok: true, dry_run: true, cleared: false, killed, left: nest, nest: what, bring, lacking: lack, ...(standing ? { left_standing: again!.spots, standing: again! } : {}),
         ...(site?.ok ? { block: { ...site.block.centre, from_nest: Math.round(site.off) }, way: { tiles: Math.round(site.way.tiles), seconds } } : {}), ...(site && !site.ok && site.first ? { first: site.first } : {}), ...(site && !site.ok && site.nearest ? { nearest: site.nearest } : {}),
         advice: big ? `do not: ${big}${standing ? `; your ${standing} turrets still stand at ${at(again!.centre)}: the same call without dry_run picks them up` : ''}` : site && !site.ok && lack.length && site.next?.startsWith('drive_to') ? `get what is lacking first: ${lack.join('; ')}. Then ${site.next} (${site.reason})`
           : site && !site.ok ? `not now: ${site.reason}${site.next ? `: ${site.next}` : ''}` : lack.length ? `get what is lacking first: ${lack.join('; ')}` : `go: about ${seconds + (turrets > TURRETS ? LARGE_REST_SECONDS : REST_SECONDS) + Math.max(0, turrets - standing) * PLACE_SECONDS} seconds` };
@@ -703,7 +728,11 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
     if (seat) return cannot(big ? `${big}; ${seat}` : seat, { ...named, ...(standing ? { next: `get to your tank: the same call picks up the ${standing} turrets in left_standing` } : {}) });
     o.boarded?.((await m.tank())?.position ?? from);
     started = true;
-    if (again && standing) { block = again; mine = [...again.spots]; placed = mine.length; }
+    if (again && standing) {
+      // One that was never finished but holds enough is used as finished: it is given up when half of these are gone.
+      block = again.behind !== undefined && again.placed === undefined && standing >= DEEP_LEAST ? { ...again, placed: standing } : again;
+      mine = [...again.spots]; placed = mine.length;
+    }
     const sat = await m.tank();
     const loaded = await m.load(loadOf(me.inventory, sat, { shells: 100, magazines: tankMagazines(size), spare: (Math.max(0, turrets - standing) + empty + unseen) * PER_TURRET })); // those off the screen may be empty
     note(`loaded ${JSON.stringify(loaded.ok ? loaded.gave : loaded)}`);
@@ -759,12 +788,15 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
       if (r.reason === NO_GROUND) { unhit.add(target); continue; }
       if (r.hit || !missed || dist(target, missed) > 1) { missed = r.hit || r.back ? undefined : target; } else if (!r.back) { unhit.add(target); missed = undefined; }
       fails = r.hit ? 0 : fails + (r.back ? 0.5 : 1);
-      if (fails >= MOST_FAILS) why = `no way to hit the ${target.worm ? 'worm' : 'spawner'} at ${at(target)}: trees, cliffs or water stand round it`;
+      // A large nest: what turns it back from every pass may be its own health, which it cannot mend with enemies about.
+      if (fails >= MOST_FAILS) why = size > PLAIN && r.back && unmended === ENEMIES_NEAR && health < maxHealth * BACK_HEALTH
+        ? `enemies stay too near to repair the tank: at ${Math.round((100 * health) / maxHealth)} % health it turns back from every pass`
+        : `no way to hit the ${target.worm ? 'worm' : 'spawner'} at ${at(target)}: trees, cliffs or water stand round it`;
       await back();
       if (silent) why = silent; // that is why nothing was hit
     }
     if (nest.length && !why) why = 'too many rounds';
-    let then = afterwards(why, after, turrets);
+    let then = afterwards(why, after, turretsFor(size));
     if (block) { await back(); await mend(why ? 0.95 : MEND_HEALTH); }
     const worn = !!maxHealth && health < maxHealth * END_HEALTH;
     const lowTank = worn && /% health/.test(why);

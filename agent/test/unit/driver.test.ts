@@ -11,6 +11,8 @@ import type { Charter, GameEvent } from '../../src/goals.ts';
 import { runTask } from '../../src/loop.ts';
 import { ModelError, ScriptedModel, calls, say } from '../../src/model.ts';
 import { executeRun } from '../../src/run.ts';
+import { Board } from '../../src/board.ts';
+import { Team } from '../../src/team.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import { fakeHands } from './helpers.ts';
@@ -341,4 +343,24 @@ test('what a human put first on the board stands in the prompt of the agent it n
     runOne: async (goal) => { prompts.push(goal); ac.abort(new Error('over')); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok' } as any; } });
   assert.match(prompts[0]!, /Your FIRST job, before your goal, .*NOW a1: take the iron belt[^]*Your goal after that: /);
   assert.equal(prompts[0]!.split('Your FIRST job').length, 2, 'said once');
+});
+
+test('stay mode: the combat holder that waits on team work gets one turn for each new attack call', async (c) => {
+  const prompts: string[] = [], ac = new AbortController();
+  // calls arrive on the 1st and 2nd wait; then nothing new
+  let waits = 0, open: string | undefined, woken = 0, ticks = 0;
+  const calls = ['ATTACK at 76, -12', 'ATTACK at 200, 5'];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'combat-wait-'));
+  c.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const board = new Board(dir);
+  await board.heartbeat('a2');
+  await board.setCombat('a1');
+  const team = new Team({ board, agent: 'a1', charter });
+  await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 }, signal: ac.signal,
+    team, stay: { waitMs: 1 }, combat: { drops: async () => true, step: async () => 'idle' },
+    attack: { pending: async () => !!open, line: async () => { const l = open; open = undefined; return l; },
+      wake: async () => { if (!open || woken === waits) return false; woken = waits; return true; } },
+    sleep: async () => { if (!open && calls.length) { open = calls.shift(); waits++; } if (++ticks > 500) ac.abort(new Error('over')); },
+    runOne: async (goal) => { prompts.push(goal); return { kind: 'done', steps: 1, costUsd: 0, text: 'ok' } as any; } });
+  assert.deepEqual(prompts.map((p) => p.match(/ATTACK at [-0-9, ]+/)?.[0]), ['ATTACK at 76, -12', 'ATTACK at 200, 5']);
 });

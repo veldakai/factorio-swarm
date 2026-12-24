@@ -105,6 +105,8 @@ export class CombatLoop {
   /** A place tank_nest says has to go first. */
   private first: Pos | undefined;
   private readonly failures = new Map<string, number>();
+  /** Tries at a place after which turrets of ours still stood there (this run only). */
+  private readonly tries = new Map<string, number>();
   private gap: { key: string; best: number; idle: number; last: number } | undefined;
   private calls: { at: number; n: number }[] = [];
   private aloneSeen: { is: boolean; at: number } | undefined;
@@ -161,7 +163,7 @@ export class CombatLoop {
         }
       }
     }
-    const place = !stocking && this.first ? this.first : target.at;
+    const place = !kept && !stocking && this.first ? this.first : target.at;
     const bag = (await this.d.bag?.().catch(() => '')) ?? '', short = this.short;
     if (short && short.key === at(place) && short.bag === bag && this.d.now() - short.at < SHORT_LOOK_MS) return 'idle';
     const dry = await this.d.tank({ x: place.x, y: place.y, dry_run: true });
@@ -170,10 +172,19 @@ export class CombatLoop {
       return 'idle';
     }
     const lacking = (dry.lacking as string[] | undefined) ?? [], advice = String(dry.advice ?? '');
-    const standing = !!(dry.left_standing as Pos[] | undefined)?.length;
-    // Picked up meanwhile, or too grown to go back to: it is no longer the next place.
-    if (kept && (!standing || advice.startsWith('do not'))) await this.d.note({ left: null });
+    const stands = (dry.left_standing as Pos[] | undefined)?.length ?? 0;
     this.short = lacking.length ? { key: at(place), bag, at: this.d.now() } : undefined;
+    if (!stands) {
+      this.tries.delete(at(place));
+      if (kept) await this.d.note({ left: null }); // none of them stands any more
+    } else {
+      if (!kept) await this.d.note({ left: place });
+      if (await this.giveUp(place)) return 'idle';
+      // A dead nest, or one too big by now: the call without dry_run only picks the turrets up, whatever the kit.
+      if ((dry.spawners_left === 0 && dry.worms_left === 0) || advice.startsWith('do not')) return this.attack(target, place, await forAttack?.());
+      // Advised against otherwise: tank_nest would refuse, so the model fetches them.
+      if (lacking.length || (advice.startsWith('not now') && !/drive_to/.test(advice) && !dry.first)) return this.fetch(target, place, stands);
+    }
     if (lacking.length) return this.prepare(target, lacking);
     this.gap = undefined;
     if (stocking) return 'idle';
@@ -196,8 +207,28 @@ export class CombatLoop {
       'Order: take it from chests, then from machine outputs, then craft it. What you cannot have, ask the team for once with board_request, with the amounts (not again while your request is open).');
   }
 
+  /** Turrets still stand there after two tries: the place rests as after a failure, so that it is not gone at every minute. */
+  private async giveUp(place: Pos): Promise<boolean> {
+    const key = at(place);
+    if ((this.tries.get(key) ?? 0) < 2) return false;
+    this.tries.delete(key);
+    this.failures.delete(key);
+    await this.rest(place, FAIL_REST_MS, 'turrets left standing');
+    await this.d.say(`My turrets at ${key} still stand after two tries. I leave them for now.`);
+    return true;
+  }
+
+  private async fetch(target: Target, place: Pos, stands: number): Promise<'idle' | CombatJob> {
+    const key = at(place);
+    const job = await this.job(target, `fetch:${key}`, 1, '',
+      `Combat role, yours alone: ${counted(stands, 'turret')} of your attack still stand at ${key}, and tank_nest cannot attack from there now.\n` +
+      'Fetch them with the tools you have: go there when nothing is near and pick each up (pick_up_entity). Then call finish_task with status done, or blocked and why.');
+    if (job === 'idle') return job;
+    return { text: job.text, done: (steps) => { this.tries.set(key, (this.tries.get(key) ?? 0) + 1); job.done(steps); } };
+  }
+
   /** A model turn, unless one was made lately and the gap has not got smaller since. */
-  private async job(target: Target, key: string, size: number, todo: string): Promise<'idle' | CombatJob> {
+  private async job(target: Target, key: string, size: number, todo: string, whole?: string): Promise<'idle' | CombatJob> {
     const now = this.d.now();
     if (this.gap?.key !== key) this.gap = { key, best: Infinity, idle: this.gap?.idle ?? 0, last: this.gap?.last ?? -Infinity };
     const gap = this.gap, smaller = size < gap.best && gap.best !== Infinity;
@@ -208,7 +239,7 @@ export class CombatLoop {
     if (now - gap.last < wait || this.calls.reduce((n, c) => n + c.n, 0) >= CALLS_AN_HOUR) return 'idle';
     await this.d.note({ phase: 'prepare', target: target.at });
     return {
-      text: `Combat role, yours alone: you attack the biter nests for the team (playbook combat). The next target is at ${at(target.at)} (${target.nests.length ? `${counted(target.spawners, 'spawner')}, ${counted(target.worms, 'worm')}` : 'your turrets still stand there'}).\n${todo}\n` +
+      text: whole ?? `Combat role, yours alone: you attack the biter nests for the team (playbook combat). The next target is at ${at(target.at)} (${target.nests.length ? `${counted(target.spawners, 'spawner')}, ${counted(target.worms, 'worm')}` : 'your turrets still stand there'}).\n${todo}\n` +
         'The attack starts by itself when all is there. Then call finish_task with status done, or blocked and what is missing.',
       done: (steps) => { gap.last = this.d.now(); gap.idle++; this.calls.push({ at: this.d.now(), n: steps }); this.notBefore = this.d.now(); },
     };
@@ -227,6 +258,8 @@ export class CombatLoop {
     const left = stands ? { left: place } : r.cleared === true && was && near(was, place) ? { left: null } : {};
     await this.d.note({ phase: 'scout', target: null, ...left });
     const killed = typeof r.killed === 'string' ? r.killed : '', cleared = r.cleared === true, key = at(place);
+    // A try that did not bring them back; a word that ended it, or one that destroyed some and goes on, is none.
+    if (stands && !r.interrupted && !/somebody waits for you/.test(String(r.reason)) && (cleared || !killed)) this.tries.set(key, (this.tries.get(key) ?? 0) + 1);
     const used = [r.shells_used ? counted(Number(r.shells_used), 'shell') : '', r.turrets_lost ? `${counted(Number(r.turrets_lost), 'turret')} lost` : ''].filter(Boolean).join(', ');
     await this.d.event('assault', { x: place.x, y: place.y, cleared, killed, shells_used: r.shells_used ?? 0, turrets_lost: r.turrets_lost ?? 0, seconds: r.seconds ?? 0, reason: String(r.reason ?? '').slice(0, 200), interrupted: r.interrupted ?? '' });
     if (r.interrupted === 'died') {
@@ -236,7 +269,9 @@ export class CombatLoop {
     }
     if (cleared) {
       this.failures.delete(key);
-      await this.d.say(`Cleared the nest at ${key}${killed ? `: ${killed} destroyed` : ''}${used ? `, ${used}` : ''}.`);
+      if (!killed && !stands && was && near(was, place)) await this.d.say(`I picked up my turrets at ${key}.`);
+      else await this.d.say(`Cleared the nest at ${key}${killed ? `: ${killed} destroyed` : ''}${used ? `, ${used}` : ''}.`);
+      await this.giveUp(place);
       return 'acted';
     }
     if (r.broke_off === true) { // given up for good: not the next call's to go on with
@@ -247,6 +282,7 @@ export class CombatLoop {
     }
     if (killed) { this.failures.delete(key); await this.d.say(`At the nest at ${key}: ${killed} destroyed${used ? `, ${used}` : ''}. Not all of it yet.`); return 'acted'; }
     if (r.interrupted || /somebody waits for you/.test(String(r.reason))) return 'acted'; // an order or a word: not the nest's fault
+    if (await this.giveUp(place)) return 'acted';
     const next = String(r.next ?? '');
     if (/drive_to/.test(next)) return this.job(target, `drive:${key}`, 1, `The attack stopped: ${String(r.reason)}. Do this first: ${next}.`);
     const n = (this.failures.get(key) ?? 0) + 1;

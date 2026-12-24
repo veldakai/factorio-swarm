@@ -47,7 +47,10 @@ function world(o: { nests?: Scouted['nests']; dry?: () => Answer; go?: () => Ans
     note: async (p) => { if (p.phase) role.phase = p.phase; if (p.target === null) delete role.target; else if (p.target) role.target = p.target; if (p.left === null) delete role.left; else if (p.left) role.left = p.left; if (p.rest) { log.rests.push({ ms: p.rest.ms, why: p.rest.why }); role.rests.push({ x: p.rest.x, y: p.rest.y, until: clock.ms + p.rest.ms, why: p.rest.why }); } },
     alone: async () => !!o.alone,
     look: async () => { log.looks++; const nests = o.nests ?? [spawner(100)]; return read(nests, cloud(...nests.map((n) => n.x))); },
-    tank: async (i) => { log.tank.push({ x: i.x, dry_run: i.dry_run }); return i.dry_run ? o.dry?.() ?? { ok: true, lacking: [], advice: 'go: about 300 seconds' } : o.go?.() ?? { ok: true, cleared: true, killed: '1 spawners, 0 worms', shells_used: 4 }; },
+    // the shape of tank_nest as the tool returns it
+    tank: async (i) => { log.tank.push({ x: i.x, dry_run: i.dry_run }); return i.dry_run
+      ? { ok: true, dry_run: true, cleared: false, spawners_left: 1, worms_left: 0, lacking: [], advice: 'go: about 300 seconds', ...o.dry?.() }
+      : { seconds: 200, shells_used: 4, rounds_used: 100, turrets_lost: 0, tank_health: '2000/2000', seated: true, spawners_left: 0, worms_left: 0, ...(o.go?.() ?? { ok: true, cleared: true, killed: '1 spawners, 0 worms' }) }; },
     chests: async () => 'iron-chest at 1, 2: 40 cannon-shell (seen 2 minutes ago)',
     say: async (t) => { log.said.push(t); }, event: async (_, f) => { log.events.push(f); },
   };
@@ -221,4 +224,40 @@ test('with no holder the prompt texts are those of main', async () => {
   const t = assess(read([spawner(100)], cloud(100)), { x: 0, y: 0 });
   assert.match(threatLines(t, 320).join('\n'), /\(playbook defence\)/);
   assert.match(threatLines(t, 320, 'combat').join('\n'), /\(playbook combat\)/);
+});
+
+const STOOD = { left_standing: [{ x: 80, y: 0 }] };
+const SHORT = { lacking: ['30 more cannon-shell (you have 0, need 30)'], advice: 'get what is lacking first: 30 more cannon-shell (you have 0, need 30)' };
+
+test('turrets stand and the kit is short: the note stays, a turn fetches them; after two tries the place rests with one line', async () => {
+  const w = world({ dry: () => ({ ...SHORT, ...STOOD }) });
+  w.role.left = POS;
+  for (let i = 0; i < 60; i++) {
+    const r = await w.loop.step();
+    if (typeof r === 'object') { assert.match(r.text, /1 turret of your attack still stand at 100, 0[^]*pick_up_entity/); r.done(3); }
+    assert.deepEqual(w.role.left, POS);
+    w.clock.ms += 60_000;
+  }
+  assert.deepEqual(w.log.rests, [{ ms: FAIL_REST_MS, why: 'turrets left standing' }]);
+  assert.deepEqual(w.log.said, ['My turrets at 100, 0 still stand after two tries. I leave them for now.']);
+  assert.ok(w.log.tank.every((t) => t.dry_run));
+});
+
+test('turrets stand at a dead nest: the call without dry_run fetches them, also with a short kit', async () => {
+  const w = world({ dry: () => ({ ...SHORT, ...STOOD, spawners_left: 0 }), go: () => ({ ok: true, cleared: true }) });
+  w.role.left = POS;
+  assert.equal(await w.loop.step(), 'acted');
+  assert.deepEqual([w.log.tank.map((t) => t.dry_run), w.role.left], [[true, false], undefined]);
+  assert.deepEqual(w.log.said, ['I picked up my turrets at 100, 0.']);
+});
+
+test('a cleared nest that leaves turrets standing twice rests; the note goes when none stands', async () => {
+  let stand = true;
+  const w = world({ dry: () => (stand ? STOOD : {}), go: () => ({ ok: true, cleared: true, killed: '1 spawners, 0 worms', ...(stand ? STOOD : {}) }) });
+  for (let i = 0; i < 4; i++) { await w.loop.step(); w.clock.ms += 60_000; }
+  assert.deepEqual([w.log.tank.filter((t) => !t.dry_run).length, w.log.rests.map((r) => r.ms), w.role.left], [2, [FAIL_REST_MS], POS]);
+  stand = false;
+  w.clock.ms += FAIL_REST_MS;
+  await w.loop.step();
+  assert.equal(w.role.left, undefined);
 });
