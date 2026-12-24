@@ -2,6 +2,7 @@
 // guarded hands) with a coded player in the place of the model. It does what the lines it reads tell it, no more: fight where it is called,
 // one round when told to, else wait at its post. Started by the test as a process of its own; orders and notes go over the IPC channel.
 // node agent/test/live/alarm-agent.ts NAME DIR (DIR: board, traces and state of this case)
+import '../../../rig/src/live-guard.ts';
 import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { calls, type Message, type Model, type ModelRequest, type ModelResponse } from '../../src/model.ts';
