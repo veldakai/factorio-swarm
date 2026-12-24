@@ -4,7 +4,8 @@
 
 /**
  * all: Ctrl+left on a slot, every stack of the item. halves: Ctrl+right, half of every stack. stack: Shift+left, that stack. half:
- * Shift+right, half of it. hand: a stack (or half) taken up, single items put down or back, the rest put down. Halves round up.
+ * Shift+right, half of it. hand: a stack (or half) taken up, single items put down or back, the rest put down. A half that is
+ * sent over rounds down, but is at least 1; a half taken up into the hand rounds up (both measured on 2.1.25, from the bag, a chest and the hand).
  */
 export type Way = 'all' | 'halves' | 'stack' | 'half' | 'hand';
 /** One side of an open window: its stacks of the item and its empty slots. sorts: a bag, which merges its stacks after every click. */
@@ -28,18 +29,20 @@ export const FEW_SINGLES = 3;
 const EXACT_EXTRA = 3;
 const DEPTH = 3; // clicks on single stacks tried after the whole ones
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
-const up = (n: number) => Math.ceil(n / 2);
+const halfOf = (n: number) => Math.max(1, Math.floor(n / 2));
 
 /** What "about n" allows: a fifth less, half a stack more. */
 export const aboutRange = (n: number, stack: number): { lo: number; hi: number } => ({ lo: Math.ceil(n * 0.8), hi: n + Math.floor(stack / 2) });
 
+/** Machines that wait for a full count: 35 of 40 uranium-235 start no enrichment. Their input slot gets the exact number as well. */
+export const waitsForAll = (into: string): boolean => /^rocket-silo$|^centrifuge$/.test(into);
+
 /**
  * Whether a count is met exactly although nobody said so: small numbers (buildings are asked for by the piece), modules, robots, and
- * on the way in magazines (the own gun keeps its reserve) and whatever goes into a lab, a rocket silo or a centrifuge (40 uranium-235
- * start the enrichment, 35 do not).
+ * on the way in magazines (the own gun keeps its reserve) and whatever goes into a lab or a machine that waits for all of it.
  */
 export const exactByNature = (item: string, count: number, into?: string): boolean =>
-  count < 10 || /-module(-\d)?$|-robot$/.test(item) || (into !== undefined && (/magazine$/.test(item) || /lab$|^rocket-silo$|^centrifuge$/.test(into)));
+  count < 10 || /-module(-\d)?$|-robot$/.test(item) || (into !== undefined && (/magazine$/.test(item) || /lab$/.test(into) || waitsForAll(into)));
 
 /**
  * How to get items from a bag stack into a slot: take all or half of it, put `back` items back, then one left click, or `singles`
@@ -88,7 +91,7 @@ type State = { from: Side; to: Side; net: number; acts: Act[] };
 /** One click of the game on the two sides; undefined when it would move nothing or a single stack has no room. */
 function click(s: State, act: Act, stack: number): State | undefined {
   const [src, dst] = act.back ? [s.to, s.from] : [s.from, s.to];
-  const part = (c: number) => (act.way === 'halves' || act.way === 'half' ? up(c) : c);
+  const part = (c: number) => (act.way === 'halves' || act.way === 'half' ? halfOf(c) : c);
   const every = act.way === 'all' || act.way === 'halves', at = every ? -1 : src.stacks.indexOf(act.count);
   if (!every && at < 0) return undefined;
   const wanted = every ? sum(src.stacks.map(part)) : part(act.count), n = Math.min(wanted, roomOf(dst, stack));
@@ -201,7 +204,7 @@ export function firstBatch(acts: Act[], from: Slot[], to: Slot[], sorts: { from:
       if (i) break; // what the slots hold after it is read first
       const at = slots.find((s) => s.count === act.count) ?? slots[0]!;
       if (act.way === 'hand') return { ...batch, hand: { at, n: act.n! }, moves: sign * act.n! };
-      return { ...batch, clicks: [{ way: act.way, at }], moves: sign * sum(slots.map((s) => (act.way === 'all' ? s.count : up(s.count)))) };
+      return { ...batch, clicks: [{ way: act.way, at }], moves: sign * sum(slots.map((s) => (act.way === 'all' ? s.count : halfOf(s.count)))) };
     }
     const again = [...used].find(([s, u]) => u.left === act.count && u.left > 0 && (!bag || s.slot === last));
     // Halves of the last such stack, so that a bag's part stack stays at the end.
@@ -209,7 +212,7 @@ export function firstBatch(acts: Act[], from: Slot[], to: Slot[], sorts: { from:
     const at = again?.[0] ?? free;
     if (!at) break;
     const u = used.get(at) ?? { left: at.count, ways: [] };
-    const k = act.way === 'half' ? up(u.left) : u.left;
+    const k = act.way === 'half' ? halfOf(u.left) : u.left;
     u.left -= k; u.ways.push(act.way); used.set(at, u);
     batch.moves += sign * k;
   }
@@ -223,14 +226,14 @@ export function firstBatch(acts: Act[], from: Slot[], to: Slot[], sorts: { from:
 export type Give = 'all' | 'half' | 'one';
 export type GivePlan = { gives: Give[]; moves: number; singles: number };
 
-/** The fewest gives of exactly n out of a hand of have. Counted the same whether the game rounds a half up or down, as it is read after each. */
+/** The fewest gives of exactly n out of a hand of have. */
 function giveExact(have: number, n: number, without: Set<Give>): GivePlan {
   if (n >= have && !without.has('all')) return { gives: ['all'], moves: have, singles: 0 };
   const stays = have - n; // the same at every step
   const best: GivePlan[] = [{ gives: [], moves: 0, singles: 0 }];
   for (let r = 1; r <= n; r++) {
     let b: GivePlan = { gives: ['one', ...best[r - 1]!.gives], moves: r, singles: best[r - 1]!.singles + 1 };
-    const k = up(r + stays);
+    const k = halfOf(r + stays);
     if (!without.has('half') && k <= r && best[r - k]!.gives.length + 1 < b.gives.length) b = { gives: ['half', ...best[r - k]!.gives], moves: r, singles: best[r - k]!.singles };
     best[r] = b;
   }

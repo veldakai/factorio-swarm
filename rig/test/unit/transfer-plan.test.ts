@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { aboutRange, clickPlan, exactByNature, firstBatch, planGive, planTransfer, type Act, type Side, type Slot } from '../../src/transfer-plan.ts';
 
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
+const halfOf = (n: number) => Math.max(1, Math.floor(n / 2)); // as measured in the game: a half sent over rounds down
 const side = (total: number, stack: number, free = 40, sorts = false): Side => ({ stacks: Array.from({ length: Math.ceil(total / stack) }, (_, i) => Math.min(stack, total - i * stack)), free, sorts });
 
 // ---------- a second, plain model of the clicks: slots one by one ----------
@@ -18,7 +19,7 @@ function step(from: Box, to: Box, act: { way: string; at: number }, stack: numbe
   const a = [...from.slots], b = [...to.slots];
   let moved = 0;
   for (const i of act.way === 'all' || act.way === 'halves' ? a.keys() : [act.at]) {
-    let n = act.way === 'half' || act.way === 'halves' ? Math.ceil(a[i]! / 2) : a[i]!;
+    let n = a[i] && (act.way === 'half' || act.way === 'halves') ? halfOf(a[i]!) : a[i]!;
     for (const empty of [false, true]) for (let k = 0; k < b.length && n; k++) {
       if ((b[k] === 0) !== empty) continue;
       const m = Math.min(n, stack - b[k]!); b[k]! += m; a[i]! -= m; n -= m; moved += m;
@@ -78,7 +79,7 @@ test('never more actions than the best of all click sequences, bag to chest and 
 });
 
 /** n, total, stack, most actions exact. */
-const PLAY: [number, number, number, number][] = [[1000, 1000, 100, 1], [614, 1000, 100, 8], [850, 2400, 100, 5], [200, 4800, 100, 2], [75, 100, 100, 2], [18, 20, 50, 3], [1, 50, 50, 2]];
+const PLAY: [number, number, number, number][] = [[1000, 1000, 100, 1], [614, 1000, 100, 8], [850, 2400, 100, 5], [200, 4800, 100, 2], [75, 100, 100, 2], [18, 20, 50, 4], [1, 50, 50, 2]];
 test('the numbers of play, both ways, in a few actions', () => {
   for (const [n, total, stack, most] of PLAY) for (const into of [true, false]) {
     const p = planTransfer({ from: side(total, stack, 20, into), to: side(0, stack, 60, !into), stack, n });
@@ -120,6 +121,15 @@ test('an output slot takes nothing back: no plan has a surplus', () => {
   for (let n = 1; n <= 50; n++) assert.ok(planTransfer({ from: side(50, 50), to: side(0, 50, 5, true), stack: 50, n, oneWay: true }).acts.every((a) => !a.back));
 });
 
+test('an odd stack: half of it is the smaller part, one single item goes whole; the hand takes up the larger part', () => {
+  const odd = (count: number, way: Act['way']) => firstBatch([{ way, back: false, count }], [{ role: 'character', slot: 1, count }], [], { from: true, to: false }).moves;
+  assert.deepEqual([1, 3, 7, 25, 99].map((c) => odd(c, 'half')), [1, 1, 3, 12, 49]);
+  assert.deepEqual([1, 3, 7, 25, 99].map((c) => odd(c, 'halves')), [1, 1, 3, 12, 49]);
+  assert.deepEqual(planTransfer({ from: side(25, 100, 5, true), to: side(0, 100), stack: 100, n: 12 }).acts, [{ way: 'half', back: false, count: 25 }]);
+  assert.deepEqual(planGive(25, 12).gives, ['half']);
+  assert.deepEqual(clickPlan(25, 13, 13), { half: true, back: 0, singles: 0, cost: 2 });
+});
+
 test('more moved than wanted already: the surplus goes back', () => {
   const p = planTransfer({ from: side(0, 100, 10, true), to: side(1000, 100), stack: 100, n: 900, done: 1000 });
   assert.deepEqual([p.moves, p.acts], [-100, [{ way: 'stack', back: true, count: 100 }]]);
@@ -136,7 +146,7 @@ test('the clicks sent together hit the stacks meant whether the bag closes up af
     // The item's stacks with another item (0 here, as it must never be clicked) behind them.
     let bag = [...from.stacks], moved = 0;
     for (const c of b.clicks) {
-      const i = c.at.slot - 3, k = c.way === 'half' ? Math.ceil((bag[i] ?? 0) / 2) : bag[i] ?? 0;
+      const i = c.at.slot - 3, k = c.way === 'half' && bag[i] ? halfOf(bag[i]!) : bag[i] ?? 0;
       assert.ok(k > 0, 'clicked a slot that holds another item by now');
       moved += k; bag[i]! -= k;
       if (closes) { const left = sum(bag); bag = Array.from({ length: Math.ceil(left / STACK) }, (_, j) => Math.min(STACK, left - j * STACK)); }
@@ -148,12 +158,12 @@ test('the clicks sent together hit the stacks meant whether the bag closes up af
 test('from the hand into a machine: all, half, half of the rest, single items only for what is left', () => {
   assert.deepEqual(planGive(50, 50), { gives: ['all'], moves: 50, singles: 0 });
   assert.deepEqual(planGive(100, 50), { gives: ['half'], moves: 50, singles: 0 });
-  assert.deepEqual([planGive(20, 18).moves, planGive(20, 18).gives.length], [18, 3]);
+  assert.deepEqual([planGive(20, 18).moves, planGive(20, 18).gives.length], [18, 4]);
   assert.equal(planGive(200, 10).singles, 10); // exact: nothing else gives ten
   assert.deepEqual(planGive(100, 45, { lo: 36, hi: 70 }), { gives: ['half'], moves: 50, singles: 0 });
   for (let have = 1; have <= 60; have++) for (let n = 1; n <= have; n++) {
     let hand = have, given = 0;
-    for (const g of planGive(have, n).gives) { const k = g === 'all' ? hand : g === 'half' ? Math.ceil(hand / 2) : 1; hand -= k; given += k; }
+    for (const g of planGive(have, n).gives) { const k = g === 'all' ? hand : g === 'half' ? halfOf(hand) : 1; hand -= k; given += k; }
     assert.equal(given, n);
   }
 });

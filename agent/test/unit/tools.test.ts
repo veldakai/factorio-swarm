@@ -817,6 +817,8 @@ test('insert_into and take_from: a count is about that many, exact only on reque
   assert.deepEqual(await asked('insert_into', { item: 'stone-brick', count: 0 }), [e, 'stone-brick', undefined]);
   assert.deepEqual(await asked('insert_into', { name: 'gun-turret', item: 'firearm-magazine', count: 20, exact: true }), [{ ...e, name: 'gun-turret' }, 'firearm-magazine', 20, { level: true }]);
   assert.deepEqual(await asked('insert_into', { name: 'lab', item: 'automation-science-pack', count: 20 }), [{ ...e, name: 'lab' }, 'automation-science-pack', 20]);
+  assert.deepEqual(await asked('insert_into', { name: 'centrifuge', item: 'uranium-235', count: 40 }), [{ ...e, name: 'centrifuge' }, 'uranium-235', 40, { about: false }]); // 35 would start nothing
+  assert.deepEqual(await asked('insert_into', { name: 'rocket-silo', item: 'low-density-structure', count: 30 }), [{ ...e, name: 'rocket-silo' }, 'low-density-structure', 30, { about: false }]);
   assert.deepEqual(await asked('insert_into', { name: 'stone-furnace', item: 'coal', count: 50, also: ['5,3'] }), [{ ...e, name: 'stone-furnace' }, 'coal', 50, { also: [{ x: 5, y: 3 }], about: true }]);
   assert.deepEqual(await asked('take_from', { item: 'iron-plate', count: 200 }), [e, 'iron-plate', { count: 200, about: true }]);
   assert.deepEqual(await asked('take_from', { item: 'iron-plate', count: 200, exact: true }), [e, 'iron-plate', { count: 200 }]);

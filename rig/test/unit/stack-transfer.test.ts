@@ -54,8 +54,8 @@ function fake(o: { bag?: number; chest?: number; bagSize?: number; chestSize?: n
       for (const q of points) {
         tick();
         const side = inOf(q), x = side[q.y] as number;
-        if (key === 'Left Ctrl') { if (o.halves !== false || button !== MOUSE.right) side.forEach((v, i) => { if (typeof v === 'number' && v) move(side, i, button === MOUSE.right ? Math.ceil(v / 2) : v); }); }
-        else move(side, q.y, button === MOUSE.right ? Math.ceil(x / 2) : x);
+        if (key === 'Left Ctrl') { if (o.halves !== false || button !== MOUSE.right) side.forEach((v, i) => { if (typeof v === 'number' && v) move(side, i, button === MOUSE.right ? Math.max(1, Math.floor(v / 2)) : v); }); }
+        else move(side, q.y, button === MOUSE.right ? Math.max(1, Math.floor(x / 2)) : x);
       }
     },
     click: async (q: { x: number; y: number }, button?: number) => click(q, button),

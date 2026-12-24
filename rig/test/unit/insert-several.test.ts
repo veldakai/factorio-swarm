@@ -35,7 +35,7 @@ function fake(o: Over = {}) {
     self: async () => ({ cursor: w.hand ? { name: 'coal', count: w.hand } : null, selected: w.aimed < 0 ? null : { name: 'stone-furnace', position: SPOTS[w.aimed] } }),
     ctrlClick: async (_at: unknown, button: number = MOUSE.left) => {
       if (++w.clicks === o.stopAt) throw new Cancelled('chat');
-      put(button === MOUSE.right ? Math.ceil(w.hand / 2) : w.hand);
+      put(button === MOUSE.right ? Math.max(1, Math.floor(w.hand / 2)) : w.hand);
     },
     tap: async () => { w.presses++; put(1); },
     until: async (read: () => Promise<any>, ok: (v: any) => boolean) => { const value = await read(); return { held: ok(value), value }; },

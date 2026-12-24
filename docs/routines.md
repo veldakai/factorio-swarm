@@ -2067,15 +2067,16 @@ stands on each, and picks it up again when the arm points wrong. It takes every 
 ## Moving items with the fewest clicks
 `rig/src/transfer-plan.ts` picks the shortest list out of the ways the game offers; `player.ts` sends
 the clicks of one plan together, looks once and plans again from what is true then. Checked against
-every click sequence on small cases, and against a fake window; not yet seen in a running game.
+every click sequence on small cases, against a fake window, and in a running game (2.1.25: chests, furnace,
+assembler, centrifuge, silo, roboport, gun turrets; true counts compared on the server).
 
 | Way | Input | Moves |
 | --- | --- | --- |
 | `all` | Ctrl+left on a slot | every stack of the item |
-| `halves` | Ctrl+right on a slot | half of every stack, rounded up |
-| `stack`, `half` | Shift+left, Shift+right on a slot | that stack, half of it |
+| `halves` | Ctrl+right on a slot | half of every stack, rounded down but at least 1 |
+| `stack`, `half` | Shift+left, Shift+right on a slot | that stack, half of it (rounded down but at least 1) |
 | `hand` | click, right clicks, click | the rest: a stack or half taken up, single items put down or back |
-| hand to machine | Ctrl+left, Ctrl+right on the entity, Z | the stack in the hand, half of it, one |
+| hand to machine | Ctrl+left, Ctrl+right on the entity, Z | the stack in the hand, half of it (rounded down), one |
 
 | Rule | Value |
 | --- | --- |

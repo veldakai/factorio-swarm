@@ -4,7 +4,7 @@
 // the glance tool shows only what the HUD always shows.
 import type { Player } from '../../rig/src/player.ts';
 import { FEW_SLOTS } from '../../rig/src/player.ts';
-import { aboutRange, exactByNature } from '../../rig/src/transfer-plan.ts';
+import { aboutRange, exactByNature, waitsForAll } from '../../rig/src/transfer-plan.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
 import type { Box, Hovered, InserterEnd, Item } from '../../rig/src/senses.ts';
 import { areasIn, demolisherAreas } from '../../rig/src/demolishers.ts';
@@ -1818,7 +1818,7 @@ export const insertInto: Tool = changing({
     const count = (i.count as number | undefined) || undefined, turret = /turret$/.test(e.name), about = count !== undefined && !turret && nearEnough(i, e.name);
     const opts = {
       ...(also.length ? { also: also.map((s) => s!) } : {}), ...(e.name === 'gun-turret' && count !== undefined && MAGAZINES.includes(i.item as string) ? { level: true } : {}),
-      ...(about ? { about } : i.exact === true && count !== undefined && !turret ? { about: false } : {}),
+      ...(about ? { about } : count !== undefined && !turret && (i.exact === true || waitsForAll(e.name)) ? { about: false } : {}),
     };
     let r: ToolResult = await (Object.keys(opts).length ? h.insertInto(e, i.item as string, count, opts) : h.insertInto(e, i.item as string, count));
     if (e.name === 'gun-turret' && MAGAZINES.includes(i.item as string)) r = await topUp(h, [e.position, ...also.map((s) => s!)], i.item as string, Math.min(count ?? 10, 50), r);
