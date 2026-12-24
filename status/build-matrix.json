@@ -2121,23 +2121,28 @@
         {
           "id": "tank-nest-8",
           "title": "Agents use the tank against nests: branches joined, last holes closed",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-24",
-          "note": "joining tank-nest-7 and drive-tool-10, closing the last holes"
+          "note": "joining tank-nest-7 and drive-tool-10, closing the last holes",
+          "loadable": true,
+          "loadableAt": "c03c7f8f5829118d71dda5879e1613b91052b14e"
         },
         {
           "id": "demolisher-kill-6",
           "title": "kill_demolisher never sends the body to a baited block and says why a pick-up stops",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-24",
-          "note": "review findings: baited block, full bag, health on visible ground, cut remembers baits, progress line"
+          "note": "review findings: baited block, full bag, health on visible ground, cut remembers baits, progress line",
+          "loadable": true,
+          "loadableAt": "c03c7f8f5829118d71dda5879e1613b91052b14e"
         },
         {
           "id": "walk-stop-5",
           "title": "Walks learn the key lag only at release; timed hops hold their keys",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "timed hops hold keys as main; key lag learned at release only"
+          "note": "reviewing the walk stop rule",
+          "loadable": false
         },
         {
           "id": "agent-cpu-2",

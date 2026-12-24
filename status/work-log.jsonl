@@ -1505,3 +1505,6 @@
 {"at":"2026-12-24T10:00:09.649Z","item":"agent-cpu-2","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings: board write count, revision on worked and idle, stronger index tests"}
 {"at":"2026-12-24T10:06:40.324Z","item":"agent-cpu-1","phase":"accepted"}
 {"at":"2026-12-24T10:06:40.595Z","item":"agent-cpu-2","phase":"accepted"}
+{"at":"2026-12-24T10:45:01.216Z","item":"walk-stop-5","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing the walk stop rule"}
+{"at":"2026-12-24T10:57:29.685Z","item":"tank-nest-8","phase":"accepted"}
+{"at":"2026-12-24T10:57:29.967Z","item":"demolisher-kill-6","phase":"accepted"}
