@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chestFeeds, chestNote, chestRefusal, feedBack, heldUpLines, type HeldUp } from '../../src/feed-chest.ts';
+import { chestFeeds, chestNote, chestRefusal, mayGoIn, feedBack, heldUpLines, type HeldUp } from '../../src/feed-chest.ts';
 import { Player } from '../../src/player.ts';
 
 const skip = spawnSync('lua', ['-v'], { timeout: 5000 }).status === 0 ? false : 'no lua on this machine';
@@ -181,6 +181,21 @@ test('a line that leaves the screen: refused and said so when a machine on it is
   assert.match(chestRefusal(one!, MAG), /feeds 1 lab \(.*nothing there on screen uses/);
 });
 
+test('the own item of a chest: in with a note when the line goes on off screen past a machine that does not use it, else refused', { skip }, async () => {
+  const away = Array.from({ length: 40 }, (_, i) => belt(27.5 - i));
+  const gears: E[] = [{ type: 'inserter', x: 25.5, y: 113.5, from: [25.5, 114.5], to: [25.5, 112.3] }, { type: 'assembling-machine', x: 25.5, y: 111.5, size: 3, needs: ['iron-plate'] }];
+  const coal = await ask([chest({ coal: 50 }), feeder(), ...away, ...gears], 'coal');
+  assert.deepEqual([coal!.own, coal!.open, coal!.feeds, mayGoIn(coal!)], [true, true, [{ name: 'assembling-machine', count: 1 }], true]);
+  assert.equal(chestNote(coal!, 'coal'), 'the inserter at 28.5,114.5 takes from the steel-chest at 29.5,114.5, and the 1 assembling-machine on screen does not use coal, but the line goes on off screen and the chest held only coal: if the line has no use for coal, take it out again');
+  const seen = await ask([chest({ coal: 50 }), feeder(), ...away.slice(0, 5), ...gears], 'coal');
+  assert.deepEqual([seen!.own, seen!.open, mayGoIn(seen!)], [true, undefined, false], 'the whole line is on screen: nothing uses it');
+  const labs = [feeder(), ...away, ...line().slice(4, 6)];
+  const stray = await ask([chest({ [BLUE]: 3000, [MAG]: 1 }), ...labs]);
+  assert.deepEqual([stray!.own, stray!.open, mayGoIn(stray!)], [undefined, true, false], 'a stray magazine among packs');
+  const other = await ask([chest({ coal: 50 }), feeder(), ...away, ...gears], 'wood');
+  assert.deepEqual([other!.own, mayGoIn(other!)], [undefined, false], 'another item than the one it holds');
+});
+
 const back = (parts: E[], at: Parameters<typeof feedBack>[2] = { at: { x: 25.5, y: 111.5 }, screen: SCREEN }) => feedBack(bridgeOf(parts), 'a1', at);
 const BOX = { box: { left_top: { x: -100, y: 0 }, right_bottom: { x: 200, y: 200 } } };
 const JAM = [{ [MAG]: 4 }, { [MAG]: 4 }, { [MAG]: 2 }];
@@ -266,6 +281,15 @@ test('no machine on screen behind the chest: it goes in, and the answer says so'
   assert.match(r.note, /^the inserter at 28\.5,114\.5 takes from the steel-chest at 29\.5,114\.5, and no machine it feeds is on screen/);
   (p as any).insertItems = async () => ({ ok: false, reason: 'not in inventory', moved: 0 });
   assert.equal((await p.insertInto(CHEST, MAG) as any).note, undefined, 'nothing went in: nothing to say');
+});
+
+test('the Player puts the own item of a chest in when its line goes on off screen, with the note; without open or own it refuses', async () => {
+  const { p, did } = hands(says({ ...FEEDS, open: true, own: true }));
+  const r = await p.insertInto(CHEST, 'coal') as any;
+  assert.equal(r.ok, true);
+  assert.match(r.note, /the 27 labs on screen do not use coal, but the line goes on off screen/);
+  assert.deepEqual(did, ['insert']);
+  for (const half of [{ open: true }, { own: true }]) assert.equal((await hands(says({ ...FEEDS, ...half })).p.insertInto(CHEST, 'coal')).ok, false);
 });
 
 test('nothing against it, or a check that fails: the item goes in, and the failure is said', async (t) => {

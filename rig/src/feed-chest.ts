@@ -113,7 +113,9 @@ export const CHEST_FEEDS = LINE + `
 local c = s.find_entities_filtered{type = 'container', force = f, position = {A.x, A.y}, limit = 1}[1]
 if not c or not prototypes.item[A.item] or not P.can_reach_entity(c) then return '{}' end
 -- holding the item already says nothing: it may be a stray one
-if #c.get_inventory(defines.inventory.chest).get_contents() == 0 then return '{}' end
+local inside, own = c.get_inventory(defines.inventory.chest).get_contents(), true
+if #inside == 0 then return '{}' end
+for _, i in ipairs(inside) do if i.name ~= A.item then own = false end end
 -- what takes the item out of a chest or lab: {the inserter or loader, where it goes}
 local function out(e, any)
   local on, l = tilesOf(e, {}), {}
@@ -173,30 +175,33 @@ for n = 1, math.min(#near, 15) do
 end
 local names = {}
 for _, n in ipairs(order) do names[#names + 1] = {name = n, count = fed[n]} end
-return helpers.table_to_json{chest = named(c), via = via, feeds = names, open = open or nil, free = free}`;
+return helpers.table_to_json{chest = named(c), via = via, feeds = names, open = open or nil, own = own or nil, free = free}`;
 
-export type ChestFeeds = { chest: Named; via: Named; /** The machines behind it on screen, none of which uses the item; empty: none is on screen. */ feeds: { name: string; count: number }[]; /** The line goes on where the screen does not show it. */ open?: boolean; /** A chest nothing takes from. */ free?: Named };
+export type ChestFeeds = { chest: Named; via: Named; /** The machines behind it on screen, none of which uses the item; empty: none is on screen. */ feeds: { name: string; count: number }[]; /** The line goes on where the screen does not show it. */ open?: boolean; /** The chest holds this item and nothing else. */ own?: boolean; /** A chest nothing takes from. */ free?: Named };
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table comes as {}
 const at = (p: Pos) => `${p.x},${p.y}`;
 
 /**
  * Whether the item is foreign to what a chest in reach feeds: an inserter or loader takes from it and lets the item through, the chest
- * is not empty, and nothing behind it, as far as the screen shows, uses the item. Undefined: put it in. With no machine in feeds nobody
- * knows what the line is for: put it in and say so (chestNote).
+ * is not empty, and nothing behind it, as far as the screen shows, uses the item. Undefined: put it in. Else mayGoIn decides.
  */
 export async function chestFeeds(b: Bridge, player: string, chest: Pos, item: string, screen: Screen): Promise<ChestFeeds | undefined> {
   const r = await query(b, CHEST_FEEDS, { player, x: chest.x, y: chest.y, item, screen, max: MAX_LINE });
   return r?.chest && r.via ? { ...r, feeds: list(r.feeds) } : undefined;
 }
 
+/** Put it in all the same and say so (chestNote): no machine of the line is on screen, or the line goes on off screen and the chest holds nothing but this item, so its user is most likely there. */
+export const mayGoIn = (c: ChestFeeds): boolean => !c.feeds.length || (!!c.open && !!c.own);
+
+const fed = (c: ChestFeeds): string => c.feeds.map((x) => many(x.count, x.name)).join(', ');
+
 export function chestRefusal(c: ChestFeeds, item: string): string {
-  const what = c.feeds.map((x) => many(x.count, x.name)).join(', ');
-  return `the ${c.chest.name} at ${at(c.chest)} feeds ${what} (the ${c.via.name} at ${at(c.via)} takes from it), and nothing there${c.open ? ' on screen' : ''} uses ${item}: it would block the feed. ` +
+  return `the ${c.chest.name} at ${at(c.chest)} feeds ${fed(c)} (the ${c.via.name} at ${at(c.via)} takes from it), and nothing there${c.open ? ' on screen' : ''} uses ${item}: it would block the feed. ` +
     `Put it into ${c.free ? `the ${c.free.name} at ${at(c.free)}, which nothing takes from` : 'a chest nothing takes from, or place a new one'} (insert_into with mixed true only for a mixed feed on purpose)`;
 }
 
 export const chestNote = (c: ChestFeeds, item: string): string =>
-  `the ${c.via.name} at ${at(c.via)} takes from the ${c.chest.name} at ${at(c.chest)}, and no machine it feeds is on screen: if the line has no use for ${item}, take it out again`;
+  `the ${c.via.name} at ${at(c.via)} takes from the ${c.chest.name} at ${at(c.chest)}, and ${c.feeds.length ? `the ${fed(c)} on screen ${c.feeds.length === 1 && c.feeds[0]!.count === 1 ? 'does' : 'do'} not use ${item}, but the line goes on off screen and the chest held only ${item}` : 'no machine it feeds is on screen'}: if the line has no use for ${item}, take it out again`;
 
 // ---------- what holds up a machine that stands still ----------
 

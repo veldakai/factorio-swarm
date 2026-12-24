@@ -17,7 +17,7 @@ import { bounds, boxesNear, gapTo, hits, type SolidBox } from './boxes.ts';
 import { KEYS, MOUSE, type Control } from './keys.ts';
 import { SHOWN_NAMES, WORDS_LUA } from './shown-names.ts';
 import * as machines from './machines.ts';
-import { chestFeeds, chestNote, chestRefusal } from './feed-chest.ts';
+import { chestFeeds, chestNote, chestRefusal, mayGoIn } from './feed-chest.ts';
 import { readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot, noteDrift, lastTreeError, windows, centre, DISAGREE, type Rect, isMenu } from './layout.ts';
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf, queuedOf } from './craft-why.ts';
@@ -3295,12 +3295,12 @@ export class Player {
     await this.emptyHand();
   }
 
-  /** Why an item does not belong into a chest in reach: the chest feeds machines that cannot use it (feed-chest.ts); a note when none of them is on screen. A look that fails holds nothing up and is said on the console. */
+  /** Why an item does not belong into a chest in reach: the chest feeds machines that cannot use it (feed-chest.ts); a note when their line goes on off screen and the item may go in (mayGoIn). A look that fails holds nothing up and is said on the console. */
   private async feedsOther(e: { name: string; position: Pos }, item: string): Promise<{ refuse?: string; note?: string } | undefined> {
     if (!/chest$/.test(e.name)) return undefined;
     try {
       const f = await chestFeeds(this.bridge, this.name, e.position, item, this.window);
-      return f && (f.feeds.length ? { refuse: chestRefusal(f, item) } : { note: chestNote(f, item) });
+      return f && (mayGoIn(f) ? { note: chestNote(f, item) } : { refuse: chestRefusal(f, item) });
     } catch (err) {
       if (err instanceof Cancelled) throw err;
       console.warn(`what the ${e.name} at ${e.position?.x},${e.position?.y} feeds could not be read: ${(err as Error).message.slice(0, 200)}`);

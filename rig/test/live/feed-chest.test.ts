@@ -30,7 +30,7 @@ const MAG = 'firearm-magazine', BLUE = 'chemical-science-pack', RED = 'automatio
 const me = await arena(truth);
 const X = Math.floor(me.x), Y = Math.floor(me.y);
 const chest = (name: string, x: number, y: number) => ({ name, position: { x: X + x, y: Y + y } });
-const PACKS = chest('steel-chest', 4.5, 3.5), CIRCUITS = chest('iron-chest', 4.5, -3.5), AWAY = chest('iron-chest', -3.5, 0.5), SPARE = chest('wooden-chest', 6.5, 1.5);
+const PACKS = chest('steel-chest', 4.5, 3.5), CIRCUITS = chest('iron-chest', 4.5, -3.5), AWAY = chest('iron-chest', -3.5, 0.5), SPARE = chest('wooden-chest', 6.5, 1.5), FUEL = chest('iron-chest', -3.5, 4.5);
 const holds = (c: typeof PACKS, item: string): Promise<number> => truth(`return P.surface.find_entity('${c.name}', {${c.position.x}, ${c.position.y}}).get_item_count('${item}')`);
 const clean = `local X, Y, s = ${X}, ${Y}, P.surface
   for _, e in ipairs(s.find_entities_filtered{area = {{X - 34, Y - 12}, {X + 14, Y + 14}}}) do if e.valid and e.type ~= 'character' then e.destroy() end end`;
@@ -61,6 +61,9 @@ await truth(`${clean}
   chest('iron-chest', -3.5, 0.5, {['iron-plate'] = 50}) hand(-4.5, 0.5, 1, 0)
   for x = 5, 32 do put('transport-belt', -x - 0.5, 0.5, 12) end
   chest('wooden-chest', 6.5, 1.5, {wood = 1})
+  chest('iron-chest', -3.5, 4.5, {coal = 30}) hand(-4.5, 4.5, 1, 0)
+  for x = 5, 32 do put('transport-belt', -x - 0.5, 4.5, 12) end
+  hand(-7.5, 5.5, 0, -1) put('assembling-machine-1', -7.5, 7.5).set_recipe('iron-gear-wheel')
   P.insert{name = '${MAG}', count = 20} P.insert{name = 'copper-cable', count = 20} P.insert{name = '${RED}', count = 20} P.insert{name = 'coal', count = 50}
   return true`);
 assert.ok((await p.until(() => (p as unknown as { have(item: string): Promise<number> }).have('coal'), (n) => n === 50, 10_000)).held, 'the bag did not arrive');
@@ -104,6 +107,19 @@ test('coal that came out of the pack chest goes back: refused as a put of its ow
   assert.deepEqual(await p.stashInto(PACKS, 'coal', 50, { mixed: true }), { ok: true, moved: 50 });
   assert.equal(await holds(PACKS, 'coal'), 50);
   await noDesync('a put-back');
+});
+
+test('coal into a coal chest whose line leaves the screen past a gear machine: in, with a note; magazines stay out; no desync', async () => {
+  await truth(`P.insert{name = 'coal', count = 10} return true`);
+  await sleep(500);
+  const r = await p.insertInto(FUEL, 'coal', 10) as any;
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.match(r.note, /the 1 assembling-machine-1 on screen does not use coal, but the line goes on off screen and the chest held only coal/);
+  assert.equal(await holds(FUEL, 'coal'), 40);
+  const m = await p.insertInto(FUEL, MAG, 5) as any;
+  assert.equal(m.ok, false, JSON.stringify(m));
+  assert.match(m.reason, /feeds 1 assembling-machine-1 .*nothing there on screen uses firearm-magazine/);
+  await noDesync('the own item');
 });
 
 test('a belt full of magazines before the pack chest: the lab is known to be held up, and the belt is judged blocked; every sense beside it, no desync', async (t) => {

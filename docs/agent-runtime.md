@@ -327,6 +327,7 @@ add. Unit tested only.
 | Putting in | An item is refused for a plain chest that an inserter or loader empties when machines stand behind it on screen and none of them uses the item (belts, further chests and labs are followed, at most 200 things). A stray one of the item in the chest does not change that. The reason names what the chest feeds and a chest nothing takes from |
 | Let through | An empty chest, a logistic chest, a filter that leaves the item alone, an item a machine there uses, a machine or store that may take anything |
 | Nothing on screen | No machine behind the chest is on screen: the item goes in and `note` in the result says so |
+| Its own item | The chest holds only that item and the line goes on off screen past machines that do not use it (coal for a furnace 60 tiles off, a gear machine in view): it goes in, with a `note`. With the whole line on screen, or beside other items in the chest, it is refused |
 | On purpose | `insert_into` with `mixed` true |
 | Put back | Coal the fuel upkeep took out of a chest and does not need goes back unchecked. A chest that refuses a spare gun or armour is named once and left alone until the agent restarts or changes the surface |
 | Who | Every put by hand: `insertInto`, `putInSlot` and `stashInto` of the Player, so coded duties too |
