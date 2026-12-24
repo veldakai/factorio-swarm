@@ -28,9 +28,9 @@ const total = (l: [string, number][]) => { const o: Record<string, number> = {};
 
 /** A character dies with n slots used, the last `belts` of them full stacks of transport-belt; the next one stands 3 tiles off with an empty bag. */
 async function die(n: number, belts = 0, x = 20, keep = false): Promise<Body> {
-  await truth(`P.opened = nil P.clear_cursor()
+  await truth(`P.opened = nil P.clear_cursor() P.get_main_inventory().clear() -- a smaller bag would drop the rest on the ground
     if not ${keep} then for _, e in ipairs(P.surface.find_entities_filtered{name = '${NAME}'}) do e.destroy() end end
-    for _, e in ipairs(P.surface.find_entities_filtered{position = {20, 20}, radius = 8, type = {'simple-entity', 'tree'}}) do e.destroy() end
+    for _, e in ipairs(P.surface.find_entities_filtered{position = {20, 20}, radius = 8, type = {'simple-entity', 'tree', 'item-entity'}}) do e.destroy() end
     P.character_inventory_slots_bonus = ${Math.max(0, n - 80)} P.teleport({${x}, 20})
     local m, k = P.get_main_inventory(), 0 m.clear()
     for _, i in ipairs{defines.inventory.character_guns, defines.inventory.character_ammo, defines.inventory.character_armor} do P.character.get_inventory(i).clear() end
@@ -44,12 +44,12 @@ async function die(n: number, belts = 0, x = 20, keep = false): Promise<Body> {
   await sleep(1000);
   await p.until(() => p.life(), (l) => l.alive, 20_000);
   assert.ok((await p.ready(30_000)).ok);
-  await truth(`P.character_inventory_slots_bonus = 0 P.get_main_inventory().clear() P.character.get_inventory(defines.inventory.character_guns).clear() P.character.get_inventory(defines.inventory.character_ammo).clear() P.teleport({${x}, 23}) return true`);
+  await truth(`P.get_main_inventory().clear() P.character_inventory_slots_bonus = 0 P.character.get_inventory(defines.inventory.character_guns).clear() P.character.get_inventory(defines.inventory.character_ammo).clear() P.teleport({${x}, 23}) return true`);
   await sleep(700);
   return (await bodies()).find((b) => Math.abs(b.at.x - x) < 0.5)!;
 }
 const leaveFree = async (n: number) => { await truth(`local m = P.get_main_inventory() for i = 1, #m - ${n} do m[i].set_stack{name = 'wood', count = 100} end return true`); await sleep(500); };
-after(async () => { await truth(`P.character_inventory_slots_bonus = 0 for _, e in ipairs(P.surface.find_entities_filtered{name = '${NAME}'}) do e.destroy() end return true`).catch(() => {}); p.close(); rcon.close(); });
+after(async () => { await truth(`P.get_main_inventory().clear() P.character_inventory_slots_bonus = 0 for _, e in ipairs(P.surface.find_entities_filtered{name = '${NAME}'}) do e.destroy() end return true`).catch(() => {}); p.close(); rcon.close(); });
 
 for (const [n, belts] of [[1, 1], [12, 3], [40, 20], [90, 10], [230, 30]] as const) {
   test(`a body with ${n} used slots: the panel, one item, the last slot, a count, then everything`, { timeout: 120_000 }, async () => {

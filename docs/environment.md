@@ -531,6 +531,7 @@ moves from y 258 on a fresh world to y 160. So the hands look the controls up on
 | --- | --- |
 | Entity window slots | `machines.findSlot(p, key, opened, role, slot)`: the slot tables of the open window, matched to the inventory sizes the opened entity reports; `character` is the player's inventory beside it. Burner fuel sits in its own panel. Sizes that do not match give no widget answer |
 | Recipe picker | `picker`: magnifier, search box, result cells shown after the search, and the confirm button that appears once quality is researched (then a click on a cell only selects it). `recipeButton`: the button beside the recipe in the machine window |
+| Body of a dead player | `bodySlots`: a chest's window with as many slots as the body uses; over 18 rows only those in sight are listed, one wheel notch is one row |
 | Research screen | `researchScreen`: magnifier, search box, start button of the selected technology, the list cells inside its scrolled area, the seven queue cells |
 | Open windows | `coveringWindows`: research screen, recipe picker, game menu (`modalOpen` uses it; hovering an entity is the fallback) |
 | Production window | `productionWindow`: the time-frame buttons with the selected one pressed in, the tabs, and how many rows are listed. `lookProduction` reads only once the asked frame shows selected, and asks for the statistics only when there is a row ([bridge.md](bridge.md#the-one-rule-for-lua)); there is no table to fall back to |
