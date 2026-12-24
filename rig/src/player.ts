@@ -2722,6 +2722,8 @@ export class Player {
     const inSlots = async () => sum((await this.ammoSlots()).map(([, name, count]) => ({ name, count })));
     let before: Map<string, number> | undefined;
     try {
+      // without an item the click would take the robots out of the network
+      if (e.name === 'roboport' && item === undefined) return { ok: false, reason: 'say which item to take from a roboport (construction-robot, logistic-robot or repair-pack): took nothing' };
       before = await bagged();
       const slots = await inSlots();
       if (e.name === 'gun-turret') this.seenTurrets?.clear();

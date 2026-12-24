@@ -7,6 +7,7 @@ import { chestsWith, teamChests } from './chests.ts';
 import { planHands } from './hands-guard.ts';
 import { goClear, noClearing, sortGhosts, sortOut, TeamNests, type Marked } from './losses-nests.ts';
 import { noteRefused } from './walk-nests.ts';
+import { ghostsLeft, robotsLine } from './robots-wait.ts';
 import { hold, isHeldBack, isListed, noteRefusals, planOf, release, revive, unknownLine, type Loss } from './losses.ts';
 import type { Hands, Tool, ToolResult } from './tools.ts';
 
@@ -88,6 +89,9 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
       if (!combat) return { ok: false, reason: 'could not look for enemies: call again' };
       let left_alone: string | undefined;
       const nests = new TeamNests(board.dir, board.surface).list();
+      const robots = await ghostsLeft(h, at, radius);
+      /** How many of the losses asked for are left to the robots. */
+      let byRobots = 0;
       const picked = await board.losses(agent, (book): Loss[] | string => {
         // asked for here: what was given up counts again
         const here = book.list.filter((l: Marked) => isListed(l) && (l.left || l.leave || !isHeldBack(l, book.now)) && dist(l, at) <= radius);
@@ -96,8 +100,11 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
         const asked = here.filter((l) => !held.includes(l));
         if (!asked.length) return held.length ? heldLine(held, book.now) : NONE;
         // what lies at a nest and the like is not built, said with the reason and the next step (losses-nests.ts)
-        const { go: mine, left } = sortOut(book, agent, asked, nests, combat.position, noClearing(h.looks.memory, combat.tick));
-        if (!mine.length) return left!;
+        const { go, left } = sortOut(book, agent, asked, nests, combat.position, noClearing(h.looks.memory, combat.tick));
+        // the robots build these: not reserved, not walked to, listed until they stand
+        const mine = go.filter((l) => !robots.spots.some((s) => s.name === l.name && dist(s, l) < 0.5));
+        byRobots = go.length - mine.length;
+        if (!mine.length) return byRobots ? robotsLine(byRobots, robots.seconds) : left!;
         left_alone = left;
         const hot = underAttack(combat, mine, book.now);
         if (hot) return hot;
@@ -110,7 +117,8 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
         : goClear(h, combat.position, picked.reduce((a, b) => (dist(b, combat.position) < dist(a, combat.position) ? b : a)), nests, ctx?.signal));
       for (const l of picked as Marked[]) if (l.leave) noteRefused(h.looks.memory, l); // the walk there is allowed too (walk-nests.ts)
       const ready = async () => { const c = nests.length ? await h.looks.combat().catch(() => undefined) : undefined; return c && underAttack(c, picked, Infinity); };
-      return { ...(await buildBack(board, agent, picked, h, { ...(ctx ? { signal: ctx.signal } : {}), build, beatMs, go, ready })), ...(left_alone ? { left_alone } : {}) };
+      return { ...(await buildBack(board, agent, picked, h, { ...(ctx ? { signal: ctx.signal } : {}), build, beatMs, go, ready })), ...(left_alone ? { left_alone } : {}),
+        ...(byRobots ? { left_to_robots: robotsLine(byRobots, robots.seconds) } : {}), ...(robots.note ? { robots: robots.note } : {}) };
     },
   };
 }

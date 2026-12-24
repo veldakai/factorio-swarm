@@ -14,6 +14,7 @@ import { readByHand } from './by-hand.ts';
 import { readCombat } from './combat.ts';
 import { readPlace } from './place.ts';
 import { readLosses } from './losses.ts';
+import { readRobots } from './robots.ts';
 import { readOpened } from './machines.ts';
 import { AIM, AMMO_SLOTS, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, SELECTED_GUN, SLOTS } from './player.ts';
 import { readWindow } from './production.ts';
@@ -44,6 +45,7 @@ import { readItems } from './item-filter.ts';
 import { readKind, readPart, readPlatforms } from './routines/launch-rocket.ts';
 import { readHub, readLanding } from './routines/orbital-drop.ts';
 import { readPad } from './routines/pad-request.ts';
+import { readChest } from './routines/chest-request.ts';
 import * as go from './routines/platform-go.ts';
 import { readPlanets, readSilos, readTrip, readWorn } from './routines/passenger.ts';
 import * as platformLook from './routines/platform-look.ts';
@@ -117,6 +119,8 @@ export const READS: SenseRead[] = [
   read('combat.ts', 'readCombat', (s) => readCombat(s.b, s.player)),
   read('place.ts', 'readPlace', (s) => readPlace(s.b, s.player)),
   read('losses.ts', 'readLosses', (s) => readLosses(s.b, s.player, [{ name: 'gun-turret', ...s.pos }])),
+  read('robots.ts', 'readRobots', (s) => readRobots(s.b, s.player), () => 'the roboports and logistic chests that exist'),
+  read('routines/chest-request.ts', 'readChest', (s) => readChest(hands(s)), () => 'the open logistic chest, if any'),
   read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
   read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),
   read('research.ts', 'readView', (s) => readView(hands(s), 'rocket-silo')),

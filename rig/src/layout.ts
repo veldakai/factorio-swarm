@@ -165,7 +165,7 @@ export function productionWindow(t: Tree): ProductionWindow | null {
 // ---------- entity windows ----------
 
 /** Inventory roles of an opened entity in the order its window shows their slot tables (fuel and burnt are in the burner panel). */
-const ROLE_ORDER = ['contents', 'input', 'output', 'modules', 'cargo'];
+const ROLE_ORDER = ['contents', 'input', 'output', 'modules', 'cargo', 'robots', 'repair'];
 
 /**
  * The slot tables of the open entity window by role: 'character' (the player's inventory beside it), then the entity's.
@@ -357,10 +357,23 @@ export function scheduleNumber(t: Tree): { field: Rect; ok: Rect } | null {
 
 // ---------- cargo landing pad ----------
 
-/** The logistic part of a cargo landing pad's open window: per section its request slots in order (free: a click reaches it, nothing hides it), and the button that adds a section. */
+/**
+ * The filter slot of a storage chest's open window: the choose button of the window that is not a request slot. Made after the
+ * pad's parts; not confirmed in a client.
+ */
+export function storageFilter(t: Tree): Rect | null {
+  for (const win of windows(t).filter((w) => !HUD.has(w.cls) && w.cls !== 'CharacterGui')) {
+    const b = descendants(t, win.i).find((w) => /Choose/.test(w.cls) && !ancestry(t, w.i).includes('ItemLogisticGui') && shown(w));
+    if (b) return b.rect;
+  }
+  return null;
+}
+
+/** The logistic part of a cargo landing pad's or a logistic chest's open window: per section its request slots in order (free: a click reaches it, nothing hides it), and the button that adds a section. */
 export type PadWindow = { sections: { rect: Rect; free: boolean }[][]; add: Rect | null };
 export function padWindow(t: Tree): PadWindow | null {
-  const win = dialog(t, (c) => c === 'CargoLandingPadGui');
+  // by the logistic part, not the window's class: the pad's and a requester chest's are built of it (the character screen has one too)
+  const win = windows(t).find((w) => !HUD.has(w.cls) && w.cls !== 'CharacterGui' && descendants(t, w.i).some((d) => d.cls === 'ItemLogisticGui'));
   const part = win && descendants(t, win.i).find((w) => w.cls === 'ItemLogisticGui');
   if (!part) return null;
   const under = underTip(t), all = descendants(t, part.i);

@@ -85,6 +85,23 @@ test('a place under attack is left until it is quiet', async () => {
   s.end();
 });
 
+test('a loss that stands as a ghost the robots build is left to them: not reserved, not built by hand', async () => {
+  const s = setup();
+  await lossTracker({ board: s.board, agent: 'mira', memory: builder(), read: s.read, now: () => s.clock.t }).scan();
+  const list = await s.board.losses('kit', (b) => b.list);
+  const items = Object.entries(list.reduce((m, l) => ({ ...m, [l.name]: 99 }), {} as Record<string, number>)).map(([name, count]) => ({ name, count }));
+  const view = { ports: [{ name: 'roboport', position: { x: 0, y: 0 }, construction: 55, logistic: 25, network: 1, on: true }], chests: [], networks: [{ id: 1, construction: { free: 5, all: 5 }, logistic: { free: 0, all: 0 }, items }], omitted: { ports: 0, chests: 0 } };
+  let built = 0;
+  const h = { self: async () => ({ crafting: [] }), craft: async () => ({ ok: true }),
+    nearby: async () => list.map((l) => ({ ghost: l.name, position: { x: l.x, y: l.y } })), openMap: async () => ({ ok: true }), closeMap: async () => {},
+    looks: { p: { bridge: { raw: async () => ({ ok: true, result: JSON.stringify(view) }) }, name: 'kit' }, combat: async () => ({ tick: 10_000, enemies: [], alerts: [] }), changed: () => {} } };
+  const r = await rebuildTool(s.board, 'kit', (async () => { built++; }) as never).run(h as never, { x: 3, y: 1, radius: 20 }) as { ok: boolean; reason: string };
+  assert.deepEqual([r.ok, built], [false, 0]);
+  assert.match(r.reason, /left to your construction robots .* call again in 120 s/);
+  assert.equal((await s.board.losses('kit', (b) => b.list)).filter((l) => l.by || l.done).length, 0);
+  s.end();
+});
+
 test('a later look adds to what is known, another thing on the tile replaces it, and the oldest go first', async () => {
   const s = setup();
   const m = builder();

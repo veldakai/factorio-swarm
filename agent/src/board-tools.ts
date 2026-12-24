@@ -23,7 +23,7 @@ import { journeyOf } from './passenger-tool.ts';
  * a tool with neither is refused by the guard, and a unit test fails while any registered tool is unclassified.
  */
 export const EFFECTS: Record<string, Effect> = {
-  glance: 'read', look_inventory: 'read', look_around: 'read', look_at: 'read', look_map: 'read', look_patch_richness: 'read', look_crafting: 'read',
+  glance: 'read', look_inventory: 'read', look_around: 'read', look_at: 'read', look_map: 'read', look_robots: 'read', look_patch_richness: 'read', look_crafting: 'read',
   look_production: 'read', gap_report: 'read', look_research: 'read', look_technologies: 'read', read_opened: 'read', open_map: 'read', close_map: 'read',
   open_entity: 'read', look_by_hand: 'read',
   walk_to: 'global', gear_up: 'global', repair_area: 'global', pick_item: 'global', clear_belt: 'global', craft: 'global', cancel_craft: 'global', chat: 'global', close_gui: 'global', start_research: 'global', finish_task: 'global',

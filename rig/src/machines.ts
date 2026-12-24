@@ -38,6 +38,7 @@ const ROLES = `local ROLES = {
   lab = {[1] = 'fuel', [2] = 'input', [3] = 'modules', [6] = 'burnt', [8] = 'trash'},
   ['mining-drill'] = {[1] = 'fuel', [2] = 'modules', [6] = 'burnt'},
   ['rocket-silo'] = {[2] = 'input', [3] = 'output', [4] = 'modules', [5] = 'pod', [8] = 'dump', [9] = 'cargo', [11] = 'trash'},
+  roboport = {[defines.inventory.roboport_robot] = 'robots', [defines.inventory.roboport_material] = 'repair'}, -- the robot slots, then the repair pack slots
   boiler = {[1] = 'fuel', [6] = 'burnt'}, inserter = {[1] = 'fuel', [6] = 'burnt'},
   car = {[1] = 'fuel', [2] = 'contents', [3] = 'ammo', [4] = 'trash', [6] = 'burnt'}, -- the tank too; contents is the trunk
 }`;

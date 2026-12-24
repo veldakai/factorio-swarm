@@ -4,6 +4,8 @@
 // A place two tries did not close is left out until it changes.
 import fs from 'node:fs';
 import path from 'node:path';
+import { leftToRobots } from './robots-wait.ts';
+import { spotKey } from '../../rig/src/robots.ts';
 import { ghostGaps, type GapGhost } from '../../rig/src/ghost-gaps.ts';
 import { powerIcon, powerLines } from '../../rig/src/senses.ts';
 import { underAttack } from '../../rig/src/routines/repair-area.ts';
@@ -170,7 +172,10 @@ export const sweepHandsOf = (h: SweepPlayer): SweepHands => ({
     try {
       const m = await h.looks.map(box, { refresh: true, keepOpen: true });
       if (!m.ok) return undefined;
-      const ghosts = await ghostGaps(h.bridge, h.name, m.value.rect);
+      const seen = await ghostGaps(h.bridge, h.name, m.value.rect);
+      // what the construction robots build is no gap of ours for now; the map is open, which is the look that goes with it
+      const robots = await leftToRobots({ looks: h.looks }, seen);
+      const ghosts = seen.filter((g) => !robots.left.has(spotKey(g)));
       if (!ghosts.some((g) => g.type === 'electric-pole')) return ghosts;
       const { poles } = await powerLines(h.bridge, h.name, m.value.rect);
       return await markLinks(ghosts, poles, async ({ position: p, network }) => {

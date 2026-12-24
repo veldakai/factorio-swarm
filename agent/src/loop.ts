@@ -382,7 +382,7 @@ const PLACES = new Set(['place', 'place_inserter', 'lay_belt', 'clear_belt', 'bu
   'drive_to', 'tank_nest', 'kill_demolisher']); // they end where it is safe
 
 /** Tools whose same call goes on where it was cut and does nothing twice. The model is told so and makes it itself: code never repeats a call, which may ask to be confirmed. */
-const GOES_ON = new Set(['walk_to', 'look_at', 'look_around', 'look_inventory', 'look_by_hand', 'look_production', 'look_map', 'glance', 'open_entity', 'wait_until', 'rebuild_losses', 'build_ghosts', 'build_plan', 'repair_area']);
+const GOES_ON = new Set(['walk_to', 'look_at', 'look_around', 'look_inventory', 'look_by_hand', 'look_production', 'look_map', 'look_robots', 'glance', 'open_entity', 'wait_until', 'rebuild_losses', 'build_ghosts', 'build_plan', 'repair_area']);
 /** A call the attack cut off is kept over these: after the fight the model is reminded of it once. */
 const KEEPS_CUT = /^(fight|chat|board_message|look_)/;
 /** said: how far the tool itself said it came. */

@@ -1,0 +1,48 @@
+// The look_robots tool: the robot networks, read with the map open (rig/src/robots.ts).
+import { readRobots, type RobotView } from '../../rig/src/robots.ts';
+import type { Bridge } from '../../rig/src/bridge.ts';
+import type { Tool, ToolResult } from './tools.ts';
+
+const at = (p: { x: number; y: number }) => `${p.x}, ${p.y}`;
+const counts = (l: { name: string; count: number }[], max = 15) => {
+  const all = [...l].sort((a, b) => b.count - a.count);
+  return { ...Object.fromEntries(all.slice(0, max).map((i) => [i.name, i.count])), ...(all.length > max ? { more_kinds: all.length - max } : {}) };
+};
+
+export function robotsOut(v: RobotView): ToolResult {
+  if (!v.ports.length && !v.chests.length) return { ok: true, note: 'no roboport and no logistic chest of yours on the map' };
+  return {
+    ok: true,
+    networks: v.networks.map((n) => ({ id: n.id, construction_free_of: `${n.construction.free} of ${n.construction.all}`, logistic_free_of: `${n.logistic.free} of ${n.logistic.all}`, items: counts(n.items) })),
+    roboports: v.ports.map((p) => ({
+      at: at(p.position), ...(p.name === 'roboport' ? {} : { name: p.name }), construction_square: p.construction * 2, logistic_square: p.logistic * 2,
+      ...(p.network === undefined ? {} : { network: p.network }), ...(p.on === false ? { off: 'no power or not working' } : {}),
+      ...(p.robots ? { inside: p.robots, charging: p.charging, waiting_to_charge: p.waiting, repair_packs: p.repair_packs } : { not_in_sight: true }),
+    })),
+    chests: v.chests.map((c) => ({
+      name: c.name, at: at(c.position), ...(c.network === undefined ? { network: 'none' } : { network: c.network }),
+      ...(c.items ? { holds: counts(c.items, 8) } : { not_in_sight: true }),
+      ...(c.requests ? { requests: Object.fromEntries(c.requests.map((r) => [r.name, r.count])) } : {}),
+      ...(c.filter ? { filter: c.filter } : {}), ...(c.from_buffers === undefined ? {} : { from_buffers: c.from_buffers }),
+    })),
+    ...(v.omitted.ports || v.omitted.chests ? { omitted: v.omitted } : {}),
+  };
+}
+
+export const robotsTool = (read: typeof readRobots = readRobots): Tool => ({
+  name: 'look_robots',
+  description:
+    'Open the map and read your robot networks: each roboport with its construction and logistic square, the robots free in each network and what its chests hold, and every logistic chest with its requests or filter. ' +
+    'Robots inside, charging and repair packs show only where the place is in sight. Use it before building roboports or waiting for robots.',
+  input_schema: { type: 'object', additionalProperties: false, required: [], properties: {} },
+  async run(h): Promise<ToolResult> {
+    const eyes = (h.looks as unknown as { p: { bridge: Bridge; name: string } }).p;
+    const o = await h.openMap();
+    if (!o.ok) return o;
+    try {
+      return robotsOut(await read(eyes.bridge, eyes.name));
+    } finally {
+      await h.closeMap();
+    }
+  },
+});

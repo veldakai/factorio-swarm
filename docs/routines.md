@@ -26,6 +26,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `board_platform` | 1 | working: the agent rides a rocket up to a platform in orbit, its bag goes into a chest (live tested, 2.1.28); see [board_platform](#board_platform) |
 | `drop_to_planet` | 1 | working: from a platform down to the planet it stands over, Nauvis and Vulcanus (live tested, 2.1.28); see [drop_to_planet](#drop_to_planet) |
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
+| `chest_request` | 1 | unit tested, not tried in a client: requests of requester and buffer chests, the filter of a storage chest; see [Robots](#robots) |
 | `platform_build` | 4 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 1 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 3 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
@@ -2512,3 +2513,21 @@ that are on the board. A chest that feeds a machine is left out. This goes for e
 (`agent/src/chest-hint.ts`). The hint takes at most 300 ms: when the board is locked, or the call was stopped, only the agent's own looks
 are used. After `take_from` and `insert_into` a chest is remembered with what is left in it, also when the look afterwards fails or
 the call was stopped halfway; the age said is then still that of the last real look. Unit tested only.
+
+## Robots
+
+Status: the Lua reads were run on a 2.1.28 server; nothing below has been played through a client. The
+playbook for the agents is `playbooks/robots.md`.
+
+| Piece | What it does | Not yet confirmed in a client |
+| --- | --- | --- |
+| `look_robots` | Opens the map and reads each roboport (squares, robots free, contents of the network) and each logistic chest (contents, requests, filter). Robots inside, charging and repair packs only where the place is in sight. | the answer against the roboport and network windows |
+| `insert_into`, `take_from` on a roboport | A whole stack by Ctrl+click, an exact count by the drop-item key. `take_from` needs an item. | that both work on a roboport; that its window shows the 7 robot slots before the 7 repair pack slots |
+| `insert_into`, `take_from` on logistic chests | As on any chest. | a requester chest window with its request section |
+| `chest_request` | `rig/src/routines/chest-request.ts`. Request editing is shared with `pad_request` (`request-window.ts`). count 0 takes the request or filter away. | the requester window's request slots, the storage chest's filter button and its selection window |
+| Leaving work to robots | `rebuild_losses`, `build_ghosts` and the gap sweep leave a ghost or loss to the robots for 2 minutes (`agent/src/robots-wait.ts`), then build it by hand. | that robots do build what is left to them |
+
+A place is left to the robots when it lies in the construction square of a powered roboport, its network
+has a free construction robot and its chests hold the item (each item is counted once). A roboport out of
+sight counts as not working. The first-seen times are shared by the team (`robot-waits.json` beside the
+board) and forgotten an hour after the last time anyone asked about the place.

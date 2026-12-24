@@ -11,6 +11,8 @@ import { noteRefused } from './walk-nests.ts';
 import { ASKED_TILES, askedAgain, clearRun, goClear, nestInWay, nestTeam, noteOff, offKeys, offLine, sortPlaces, TeamNests, wasTold, type Off } from './losses-nests.ts';
 import type { Loss } from './losses.ts';
 import { underAttack } from './rebuild.ts';
+import { leftToRobots, robotsLine } from './robots-wait.ts';
+import { spotKey } from '../../rig/src/robots.ts';
 import type { Tool, ToolResult } from './tools.ts';
 
 /** How far from the named place ghosts are looked for, in tiles. A long belt is followed over several calls. */
@@ -100,6 +102,8 @@ export function buildGhostsTool(plan: Tool): Tool {
       // a resting ghost that is due for its one try more is not left out
       const leftWhy = (g: Ghost) => { const k = ghostKey(g.name, g), why = book?.left(k, tick); return why && !book!.due(k, tick, named(g)) ? why : undefined; };
       let leftOut: Ghost[] = [], guarded: Ghost[] = [], guardedSaid = '';
+      /** What the construction robots build on their own (robots-wait.ts). */
+      let byRobots = 0, robotSeconds = 0, robotNote: string | undefined;
       const eyes = (h.looks as unknown as { p?: { bridge?: Bridge; name?: string } }).p;
       /** Those outside the areas of living demolishers; the others are not built. */
       const outside = async (list: Ghost[]): Promise<Ghost[]> => {
@@ -125,9 +129,16 @@ export function buildGhostsTool(plan: Tool): Tool {
         noteOff(memory, tick, list.map(id), off.map((o) => id(o.g)));
         return list.filter(go);
       };
-      const read = async (): Promise<Ghost[]> => { whole = await all(); const here = await outside(whole.filter(inArea)); leftOut = here.filter(leftWhy); return sort(here.filter((g) => !leftWhy(g))); };
+      const notRobots = async (list: Ghost[]): Promise<Ghost[]> => {
+        const r = await leftToRobots(h, list);
+        const mine = list.filter((g) => !r.left.has(spotKey(g)));
+        byRobots = list.length - mine.length; robotSeconds = r.seconds; robotNote = r.note;
+        return mine;
+      };
+      const read = async (): Promise<Ghost[]> => { whole = await all(); const here = await outside(whole.filter(inArea)); leftOut = here.filter(leftWhy); return sort(await notRobots(here.filter((g) => !leftWhy(g)))); };
       const leftSaid = () => ({ ...(leftOut.length ? { left_unbuilt: leftOut.slice(0, 5).map((g) => `${g.name} at ${g.x}, ${g.y}: ${leftWhy(g)}`) } : {}),
         ...(guarded.length ? { in_demolisher_area: guardedSaid } : {}),
+        ...(byRobots ? { left_to_robots: robotsLine(byRobots, robotSeconds) } : {}), ...(robotNote ? { robots: robotNote } : {}),
         ...(off.length ? { left_alone: offSaid ??= offLine(memory, tick, off, i.dry_run === true) } : {}) });
       const all = async (): Promise<Ghost[]> => (await h.nearby(GHOST_RADIUS, { center: area ? { x: (area.x1 + area.x2) / 2, y: (area.y1 + area.y2) / 2 } : { x: i.x as number, y: i.y as number }, types: ['entity-ghost'], resources: false, limit: 3000 }))
         .filter((e) => e.ghost).map((e) => ({ name: e.ghost!, x: e.position.x, y: e.position.y, direction: e.direction, ...(e.underground ? { underground: e.underground } : {}) }));
@@ -137,6 +148,7 @@ export function buildGhostsTool(plan: Tool): Tool {
       await book?.gone((p) => Math.hypot(p.x - c.x, p.y - c.y) <= GHOST_RADIUS - 5, new Set(whole.map((g) => ghostKey(g.name, g)))).catch(() => {});
       const note = async (list: Ghost[]) => rememberGhosts(h.looks.memory, list.length, list[0] ?? { x: 0, y: 0 }, { tick: (await h.self()).tick, wall: Date.now() }, list.map((g) => ghostKey(g.name, g)));
       await note(whole);
+      if (!ghosts.length && byRobots) return { ok: false, reason: robotsLine(byRobots, robotSeconds), ...leftSaid() } as ToolResult;
       if (!ghosts.length && guarded.length) return { ok: false, reason: guardedSaid } as ToolResult;
       if (!ghosts.length && off.length) return { ok: false, reason: offSaid ??= offLine(memory, tick, off, i.dry_run === true) } as ToolResult;
       if (!ghosts.length && leftOut.length) return { ok: false, reason: 'only drawn things the team leaves unbuilt for now are there: do not try them or write about them, go on with your goal', ...leftSaid() } as ToolResult;

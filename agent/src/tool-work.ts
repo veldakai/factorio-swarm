@@ -10,11 +10,11 @@ export const WORK_TOOLS: ReadonlySet<string> = new Set([
   'place', 'place_inserter', 'lay_belt', 'clear_belt', 'pick_up_entity', 'rotate', 'set_recipe', 'set_filter', 'limit_chest', 'upgrade', 'start_research',
   'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'setup_power', 'fix_power',
   'base_layout', 'rebuild_losses', 'repair_area', 'fight', 'clear_nest', 'tank_nest', 'kill_demolisher',
-  'launch_rocket', 'platform_build', 'platform_go', 'orbital_drop', 'pad_request', 'drive_to', 'board_platform', 'drop_to_planet',
+  'launch_rocket', 'platform_build', 'platform_go', 'orbital_drop', 'pad_request', 'chest_request', 'drive_to', 'board_platform', 'drop_to_planet',
 ]);
 /** Looks, windows, a stack taken into the hand, waiting and talk. walk_to: only its first end at a place of the order counts (order-pace.ts). */
 export const LOOK_TOOLS: ReadonlySet<string> = new Set([
-  'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research', 'look_technologies', 'look_production', 'look_shore', 'look_threats', 'look_by_hand', 'gap_report',
+  'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research', 'look_technologies', 'look_production', 'look_shore', 'look_threats', 'look_by_hand', 'gap_report', 'look_robots',
   'open_map', 'close_map', 'close_gui', 'open_entity', 'read_opened', 'pick_item', 'walk_to', 'wait_until', 'finish_task', 'chat',
   'board_list', 'board_claim_task', 'board_claim_area', 'board_release', 'board_done', 'board_request', 'board_request_met', 'board_share', 'board_plan', 'board_plan_edit', 'board_plan_remove', 'board_message',
 ]);
@@ -26,5 +26,5 @@ const some = (v: unknown): boolean => (typeof v === 'number' ? v > 0 : Array.isA
 const gotPart = (out: Record<string, unknown>): boolean => GAINS.some((k) => some(out[k])) || (!!out.entity && /^(placed facing|fuel:)/.test(String(out.reason)));
 
 /** This call did work: it succeeded, or it failed with part of it done, and it was no dry run or look by its arguments. */
-const worked = (c: ToolCall): boolean => WORK_TOOLS.has(c.name) && !onlyLooked(c) && !(c.name === 'pad_request' && !String(c.input.item ?? '').trim()) && (c.ok || gotPart(c.out));
+const worked = (c: ToolCall): boolean => WORK_TOOLS.has(c.name) && !onlyLooked(c) && !((c.name === 'pad_request' || c.name === 'chest_request') && !String(c.input.item ?? '').trim()) && (c.ok || gotPart(c.out));
 export const didWork = (messages: Message[]): boolean => toolCalls(messages).some(worked);
