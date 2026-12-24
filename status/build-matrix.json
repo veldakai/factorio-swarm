@@ -2614,7 +2614,9 @@
           "title": "The owner's chat is understood, answered and kept as a rule",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "owner stop and go on: every natural release frees everybody; fights end at a safe point"
+          "note": "reviewing 7dd25839",
+          "loadable": true,
+          "loadableAt": "078bb7c566fafc3aed8a62e2e147f22411ae3f40"
         },
         {
           "id": "automation-rule",
@@ -3063,7 +3065,19 @@
           "title": "Items are moved with the fewest actions: all, stack, half, single combined",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "fewest-action item transfers: planner, player paths, tools"
+          "note": "review of exact counts, ledger per machine, rounding"
+        },
+        {
+          "id": "module-slots",
+          "title": "Agents see empty module slots and fill them where the bottleneck is",
+          "state": "todo",
+          "changed": "2026-12-24"
+        },
+        {
+          "id": "unclaimed-items",
+          "title": "Unclaimed cargo pods show in looks and are emptied",
+          "state": "todo",
+          "changed": "2026-12-24"
         }
       ]
     },
@@ -3291,6 +3305,19 @@
           "note": "review 0b80643a: incremental loader",
           "loadable": true,
           "loadableAt": "0351ce0fb2d978a0ab88fd9750b5d17bb6d15108"
+        },
+        {
+          "id": "scene-overlays",
+          "title": "Stream: a scene and its overlay change in the same frame",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "fourth round: review of ff79df08 only"
+        },
+        {
+          "id": "scene-composition",
+          "title": "Stream: scenes described as data, made of parts and sub-scenes",
+          "state": "doing",
+          "changed": "2026-12-24"
         }
       ]
     },

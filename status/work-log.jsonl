@@ -1561,3 +1561,14 @@
 {"at":"2026-12-24T20:28:42.966Z","item":"owner-ears","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing owner-ears-4: stop, release and carry"}
 {"at":"2026-12-24T20:30:19.022Z","item":"transfer-actions","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"fewest-action item transfers: planner, player paths, tools"}
 {"at":"2026-12-24T20:31:39.687Z","item":"owner-ears","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"owner stop and go on: every natural release frees everybody; fights end at a safe point"}
+{"at":"2026-12-24T20:38:09.019Z","item":"scene-overlays","phase":"build","agent":"stream-engineer","model":"claude-opus-5-6","note":"one overlay page per scene, cards per scene as data, state pushed"}
+{"at":"2026-12-24T20:51:05.105Z","item":"owner-ears","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 125d5b8a and caabea39 on owner-ears-5"}
+{"at":"2026-12-24T20:56:12.489Z","item":"owner-ears","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"reminder for an own full stop, more release words, stop ends the walk to the tank"}
+{"at":"2026-12-24T20:56:24.007Z","item":"transfer-actions","phase":"review","note":"reviewing main..652fa4e6"}
+{"at":"2026-12-24T20:56:35.154Z","item":"scene-overlays","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing: Code scene fail-closed, page cost, live change-over, connections"}
+{"at":"2026-12-24T20:59:05.057Z","item":"owner-ears","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 7dd25839"}
+{"at":"2026-12-24T21:03:19.891Z","item":"transfer-actions","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review fixes: silo and centrifuge exact, each machine booked; then the live check in an own lab"}
+{"at":"2026-12-24T21:04:06.754Z","item":"scene-overlays","phase":"fix","agent":"stream-engineer","model":"claude-opus-5-6","note":"review fixes: a server restart keeps the game feeds, Code covered until the first reconcile"}
+{"at":"2026-12-24T21:05:39.203Z","item":"scene-overlays","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review 2d1e8a18: feeds kept over restart, Code covered until first reconcile"}
+{"at":"2026-12-24T21:14:31.217Z","item":"transfer-actions","phase":"review","agent":"reviewer","model":"opus","note":"review of exact counts, ledger per machine, rounding"}
+{"at":"2026-12-24T21:19:17.658Z","item":"scene-overlays","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"fourth round: review of ff79df08 only"}
