@@ -2,12 +2,12 @@
 // call ends: cleared, out of shells, hurt, asked to end, the tank lost, a sense that throws. Nothing is left pressed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { afterwards, candidates, CROWD_BACK, FAR_TARGET, findSite, fitBlock, cellsOf, goBack, HOME_SECONDS, homeward, lacking, lanesOf, loadOf, MAX_SECONDS, MOST, fuelPlan, needs, refuses, slack, SPITTERS_BACK, STANDS, tankNest, TURRETS, WAY_CROWD, type Moves, type TankNestOptions } from '../../src/routines/tank-nest.ts';
+import { afterwards, candidates, CROWD_BACK, FAR_TARGET, findSite, fitBlock, cellsOf, goBack, HOME_SECONDS, homeward, lacking, lanesOf, LARGE_SECONDS, loadOf, MAX_SECONDS, MOST, turretsFor, secondsFor, fuelPlan, needs, refuses, slack, SPITTERS_BACK, STANDS, tankNest, TURRETS, WAY_CROWD, type Moves, type TankNestOptions } from '../../src/routines/tank-nest.ts';
 import type { Nest } from '../../src/routines/clear-nest.ts';
 import { TANK } from '../../src/drive-path.ts';
 import { Cancelled } from '../../src/cancel.ts';
 import { MAGAZINE, SHELL, type Foe, type Sight, type TankState } from '../../src/tank.ts';
-import { aside, clearOf, HALF, inside, lanesTo, loopIn, TURN_AT } from '../../src/routines/tank-room.ts';
+import { aside, behindOf, clearOf, HALF, inside, lanesTo, loopIn, TURN_AT } from '../../src/routines/tank-room.ts';
 import { BLOCK } from '../../src/wayfind.ts';
 
 type Pos = { x: number; y: number };
@@ -19,9 +19,9 @@ const land = (solid: (x: number, y: number) => boolean = () => false) => async (
 };
 const nestAt = (x: number, y: number, n: number, name?: string): Nest[] => Array.from({ length: n }, (_, i) => ({ x: x + (i % 3) * 6, y: y + Math.floor(i / 3) * 6, worm: i % 2 === 1, ...(i % 2 && name ? { name } : {}) }));
 
-test('the size: 8 together are taken, 9 are not, a behemoth worm never', () => {
+test('the size: 30 together are taken, 31 are not, a behemoth worm never', () => {
   assert.equal(refuses(nestAt(0, 0, MOST)), undefined);
-  assert.match(refuses(nestAt(0, 0, MOST + 1))!, /too big: 5 spawners and 4 worms.*9 together/);
+  assert.match(refuses(nestAt(0, 0, MOST + 1))!, /too big: 16 spawners and 15 worms, 31 together; .*30 is the limit/);
   assert.equal(refuses(nestAt(0, 0, 4, 'big-worm-turret')), undefined);
   assert.match(refuses(nestAt(0, 0, 4, 'behemoth-worm-turret'))!, /too strong: a behemoth-worm-turret/);
 });
@@ -558,4 +558,103 @@ test('magazines of turrets known to be empty do not count for the need', () => {
   const kit = { inventory: [{ name: SHELL, count: 10 }, { name: 'repair-pack', count: 15 }], armour: 'heavy-armor', tank: { where: 'seat' as const, fuel: 60 }, standing: 12 };
   assert.deepEqual(lacking(needs(nestAt(0, 0, 6)), { ...kit, empty: 7 }, true), []);
   assert.match(lacking(needs(nestAt(0, 0, 6)), { ...kit, empty: 8 }, true).join(), /^20 more piercing-rounds-magazine \(you have 80, need 100/);
+});
+
+// ---------- large nests: 40 turrets, the tank behind them ----------
+
+test('three sizes: kits and turrets at exactly 8, 9, 14, 15 and 30; a block of an earlier call keeps its size', () => {
+  assert.deepEqual(needs(nestAt(0, 0, 8)), { shells: 50, magazines: 800, turrets: 20, packs: 30 });
+  assert.deepEqual(needs(nestAt(0, 0, 9)), { shells: 50, magazines: 1000, turrets: 20, packs: 40 });
+  assert.deepEqual(needs(nestAt(0, 0, 14)), { shells: 50, magazines: 1000, turrets: 20, packs: 40 });
+  assert.deepEqual(needs(nestAt(0, 0, 15)), { shells: 50, magazines: 1300, turrets: 40, packs: 50 });
+  assert.deepEqual(needs(nestAt(0, 0, 30)), { shells: 50, magazines: 1300, turrets: 40, packs: 50 });
+  assert.deepEqual(needs(nestAt(0, 0, 5), 29), needs(nestAt(0, 0, 29)));
+  assert.deepEqual([turretsFor(14), turretsFor(15), secondsFor(14), secondsFor(15)], [20, 40, MAX_SECONDS, LARGE_SECONDS]);
+});
+
+const FRONT_EAST = { x: 1, y: 0 };
+test('the block of 40: a lane 6 wide, every turret reached from one of three stops, the tank 24 behind the front', async () => {
+  const b = (await fitBlock(cellsOf(land()), { x: 100, y: 50 }, FRONT_EAST, 40, 40))!;
+  assert.equal(b.spots.length, 40);
+  assert.equal(new Set(b.spots.map((p) => p.x + ',' + p.y)).size, 40);
+  assert.ok(b.spots.every((p) => Math.abs(p.y - 50) >= 4 && [4, 0, -4].some((a) => dist(p, { x: 100 + a, y: 50 }) <= 8.3)));
+  assert.equal(Math.max(...b.spots.map((p) => p.x)), 106, 'the front');
+  assert.deepEqual([b.behind, b.wait], [-18, { x: 82, y: 50 }]);
+  assert.equal((await fitBlock(cellsOf(land()), { x: 100, y: 50 }, FRONT_EAST))!.behind, undefined, 'a block for 20 small ones waits between');
+});
+
+test('the place behind: the nearest free one on the lane; none free, no block', async () => {
+  const at = (a: number, s: number) => ({ x: 100 + a, y: 50 + s });
+  assert.equal(await behindOf(cellsOf(land()), at, -18, -14, -12), -18);
+  const tree = await behindOf(cellsOf(land((x, y) => x === 79 && y === 50)), at, -18, -14, -12);
+  assert.ok(tree !== undefined && tree !== -18 && Math.abs(tree + 18) <= 6, String(tree));
+  assert.equal(await behindOf(cellsOf(land((x) => x < 90)), at, -18, -14, -12), undefined);
+  assert.equal(await fitBlock(cellsOf(land((x, y) => x < 86 && y === 50)), { x: 100, y: 50 }, FRONT_EAST, 40, 40), undefined);
+});
+
+const BIG = { [SHELL]: 60, [MAGAZINE]: 1300, 'gun-turret': 40, 'repair-pack': 50, coal: 50 };
+const big = (more: (w: World) => Partial<Moves> = () => ({}), n = 24, over: Partial<World> = {}) =>
+  world({ nests: nestAt(0, 0, n), bag: { ...BIG }, ...over }, more);
+
+test('a nest of 24: 40 turrets placed from the stops, the passes come home behind the block, all picked up again', async () => {
+  const homes: Pos[] = [];
+  const c = big((w) => ({ sweep: async (_l, home, o) => { homes.push(home); w.at = o.lane.to; w.nests = w.nests.slice(1); w.shells--; await o.back(); w.at = home; return { ...OUT, position: w.at, health: w.health, rounds: { cannon: 1, 'machine gun': 0 } }; } }));
+  let block: Pos | undefined;
+  const r = await c.go({ note: (l) => { const m = /block at (-?\d+), (-?\d+)/.exec(l); if (m) block ??= { x: Number(m[1]), y: Number(m[2]) }; } });
+  assert.ok(r.ok && r.cleared, JSON.stringify(r));
+  assert.equal(c.w.log.filter((l) => l === 'fill 1').length, 40);
+  assert.deepEqual([c.w.turrets.length, c.w.bag['gun-turret'], r.turrets_lost], [0, 40, 0]);
+  assert.ok(homes.length >= 20 && block && homes.every((h) => dist(h, block!) > 14 && dist(h, block!) < 24), JSON.stringify([block, homes[0]]));
+  assert.ok(dist(block!, { x: 0, y: 0 }) >= 60, 'the front keeps 58 tiles');
+});
+
+test('turrets that show empty are filled again between two passes when nothing is near; not picked up when no magazines are left', async () => {
+  for (const [spare, filled] of [[true, 1], [false, 0]] as const) {
+    let dried = false, after = 0;
+    const c = big((w) => ({
+      sweep: async (_l, home, o) => { w.at = o.lane.to; w.nests = w.nests.slice(1); w.shells--; await o.back(); w.at = home; if (!dried) { dried = true; w.dry = [w.turrets[3]!]; if (!spare) { w.bag[MAGAZINE] = 0; w.trunk = {}; } } return { ...OUT, position: w.at, health: 2000, rounds: { cannon: 1, 'machine gun': 0 } }; },
+      fill: async (l) => { if (dried) after += w.dry.length; w.dry = []; w.log.push('fill ' + l.length); return { ok: true }; },
+    }), 16);
+    const r = await c.go();
+    assert.ok(r.cleared, JSON.stringify(r));
+    assert.equal(after, filled);
+  }
+});
+
+test('more than half of the turrets gone, or under 40 % and not repaired: broke off for good, home, the turrets stay', async () => {
+  for (const [left, broke] of [[19, true], [20, false]] as const) {
+    const c = big((w) => ({ sweep: async (_l, home) => { w.turrets = w.turrets.slice(0, left); w.at = home; if (left === 20) w.nests = []; return { ...OUT, position: w.at, health: 2000, rounds: { cannon: 1, 'machine gun': 0 } }; } }));
+    const r = await c.go();
+    assert.equal(!!r.broke_off, broke, JSON.stringify(r));
+    if (!broke) continue;
+    assert.match(r.reason!, /^broke off for good: only 19 of the turrets are left/);
+    assert.deepEqual([c.w.turrets.length, r.left_standing!.length, r.standing, c.w.at], [19, 19, undefined, { x: -200, y: 0 }]);
+  }
+  const hurt = big((w) => ({ sweep: async (_l, home, o) => { w.health = 700; await o.back(); w.at = home; return { ...OUT, position: w.at, health: 700, rounds: { cannon: 0, 'machine gun': 0 } }; }, mend: async () => ({ ok: false, reason: 'no repair-pack left', seated: true, health: 700, maxHealth: 2000, packs: 0, seconds: 1 }) }));
+  const r = await hurt.go();
+  assert.ok(r.broke_off && /down to 35 % health and could not be repaired \(no repair-pack left\)/.test(r.reason!), JSON.stringify(r));
+  assert.deepEqual(hurt.w.at, { x: -200, y: 0 });
+});
+
+test('a large call ended while it placed turrets: the next one takes them up, puts 40 down and clears', async () => {
+  let n = 0;
+  const c = big(), first = await c.go({ ask: async () => c.w.turrets.length >= 12 && ++n > 0 });
+  assert.ok(!first.cleared && first.standing && first.standing.placed === undefined && first.standing.of === 24, JSON.stringify(first));
+  c.w.log.length = 0;
+  const second = await c.go({ again: first.standing! });
+  assert.ok(second.ok && second.cleared, JSON.stringify(second));
+  assert.equal(c.w.log.filter((l) => l === 'fill 1').length, 40);
+});
+
+test('a large call ended early leaves the tank behind its turrets, and the same call goes on from there to the end', async () => {
+  const c = big(), first = await c.go({ maxSeconds: 200 });
+  assert.ok(!first.cleared && /out of time/.test(first.reason!) && first.standing?.behind !== undefined, JSON.stringify(first));
+  assert.equal(first.standing!.of, 24);
+  assert.ok(dist(c.w.at, first.standing!.wait) < 4, 'behind the block');
+  assert.equal(first.left_standing!.length, c.w.turrets.length);
+  c.w.log.length = 0;
+  const second = await c.go({ again: first.standing! });
+  assert.ok(second.ok && second.cleared, JSON.stringify(second));
+  assert.equal(c.w.log.filter((l) => l === 'fill 1').length, 0, 'no second block');
+  assert.equal(c.w.turrets.length, 0);
 });

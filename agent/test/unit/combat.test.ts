@@ -25,7 +25,7 @@ test('ranking: on the cloud by distance, then near it, none far from it; the pla
 });
 
 test('a nest too big for tank_nest says so', () => {
-  const t = rankTargets(read(Array.from({ length: 9 }, (_, i) => spawner(100 + i * 5)), cloud(100)));
+  const t = rankTargets(read(Array.from({ length: 31 }, (_, i) => spawner(100 + i * 5)), cloud(100)));
   assert.match(t[0]!.big!, /^too big/);
 });
 
@@ -87,6 +87,13 @@ test('only the holder acts, and it drops its duties unless it is alone', async (
   assert.equal(await world({ alone: true }).loop.drops(), false);
 });
 
+test('an attack that broke off for good rests the nest at once, also when some of it was destroyed, and is told', async () => {
+  const w = world({ go: () => ({ ok: false, cleared: false, broke_off: true, killed: '3 spawners, 0 worms', reason: 'broke off for good: only 19 of the turrets are left' }) });
+  assert.equal(await w.loop.step(), 'acted');
+  assert.equal(w.log.rests[0]!.ms, FAIL_REST_MS);
+  assert.match(w.log.said[0]!, /^I gave up the nest at 100, 0 and drove home after destroying 3 spawners, 0 worms/);
+});
+
 test('a death rests the target; two failures without a kill rest it longer, and the next one is taken', async () => {
   const dead = world({ go: () => ({ ok: false, cleared: false, interrupted: 'died' }) });
   await dead.loop.step();
@@ -104,7 +111,7 @@ test('an attack ended by an order is no failure', async () => {
 });
 
 test('nothing fits: said once, and the kit is stocked for the largest; a whole kit starts no attack', async () => {
-  const big = Array.from({ length: 10 }, (_, i) => spawner(100 + i * 5));
+  const big = Array.from({ length: 32 }, (_, i) => spawner(100 + i * 5));
   const w = world({ nests: big, dry: () => ({ ok: true, lacking: [], advice: 'do not: too big' }) });
   for (let i = 0; i < 3; i++) { assert.equal(await w.loop.step(), 'idle'); w.clock.ms += 60_000; }
   assert.equal(w.log.said.length, 1);
@@ -122,7 +129,7 @@ async function hour(w: ReturnType<typeof world>, steps: number): Promise<number>
 }
 
 test('an hour with no target that fits and a kit that never gets complete: at most 30 model calls', async (t) => {
-  const big = Array.from({ length: 10 }, (_, i) => spawner(100 + i * 5));
+  const big = Array.from({ length: 32 }, (_, i) => spawner(100 + i * 5));
   const lacking = () => ({ ok: true, lacking: ['50 more cannon-shell (you have 0, need 50)'], advice: 'do not: too big' });
   for (const steps of [3, 10, 40]) {
     const calls = await hour(world({ nests: big, dry: lacking }), steps);

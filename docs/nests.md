@@ -1,9 +1,10 @@
 # Clearing nests at evolution 0.6 to 0.8
 
 What one player can clear a nest with, compared by script on lab servers (Factorio Space Age 2.1.28).
-**A tank with a block of turrets behind it cleared every small nest without a loss. Large nests
-are not solved.** The routine for small ones is `tank_nest` ([routines.md](routines.md#tank_nest)); its runs in a real client
-are [below](#measured-in-a-client), all other figures are a script's.
+**A tank with a block of turrets behind it cleared every small nest without a loss. In a
+second lab the same kit cleared medium and large nests, if the tank flees to behind the block
+([below](#medium-and-large-nests-at-07)); `tank_nest` does both; above 8 spawners and worms it has not run in a client.** Its runs in a real client
+([routines.md](routines.md#tank_nest)) are [below](#measured-in-a-client), all other figures are a script's.
 
 | | Small nest | Large nest |
 | --- | --- | --- |
@@ -19,11 +20,63 @@ are [below](#measured-in-a-client), all other figures are a script's.
 | Then | `rocketry` (120), the second choice for a player on foot |
 | Build | 1 tank, 50 cannon shells, 400 piercing magazines for its machine gun, 20 gun turrets with 400 piercing magazines, 30 repair packs, fuel |
 | Attack | small nests, at 0.6 and at 0.8 |
-| Leave alone for now | large nests; if one must go, only at 0.6, with 10 flamethrower turrets on an oil pipe |
+| Medium nest (5 spawners, 8 worms), at 0.7 | the same build; lab only |
+| Large nest (11 spawners, 18 worms), at 0.7 | 40 gun turrets, 800 piercing magazines in them, about 400 for the tank, about 30 shells, 25 repair packs; wait behind the block; lab only |
 | Do not use | power armour with lasers, poison capsules on foot, laser turret creep |
 | Shields in the tank | not needed beside a block: 93 % health or more without them with gun turrets |
 
+## Medium and large nests at 0.7
+
+| Nest | Spawners | Worms small, medium, big | Biters and spitters at the start |
+| --- | --- | --- | --- |
+| Medium | 5 | 3, 3, 2 | 40 |
+| Large | 11 | 6, 8, 4 | 90 |
+
+| Kit, plain shells unless said | Medium | Large | Seconds, large | Shells | Magazines: tank, turrets | Turrets lost | Lowest tank health | Tanks lost, player deaths |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 tank, 20 turrets | 6/6 | 0/3 | - | 11 to 16 | large 233 to 338, all 400 | medium 0 to 7, large 12 to 17 | medium 9 to 97 % | 3 (large), 0 |
+| 1 tank, 40 turrets | 5/6 | 6/6 | 448 to 555 | medium 13 to 15, large 29 to 30 | large 283 to 393, 356 to 509 | 3 to 9 | large 33 to 89 % | 1 (medium), 0 |
+| 1 tank, 60 turrets | 2/3 | 3/3 | 456 to 616 | large 30 to 34 | large 264 to 439, 405 to 554 | 3 to 17 | large 23 to 75 % | 1 (medium), 0 |
+| 1 tank, 40 turrets, explosive shells | - | 2/3 | 720 to 830 | 43 to 46 | 528 to 628, 682 to 761 | 11 to 13 | 77 to 92 % | 1, 0 |
+| 1 tank, 40 turrets, peeling | - | 0/3 | - | - | - | 0 to 3 | - | 3, 0 |
+| 2 tanks, 40 turrets | 2/3 | 2/3 | 356 to 518 | large 31 to 35 | large 363 to 402, 341 to 378 | 2 to 8 | large 0 to 57 % | 3, 0 |
+| 3 tanks, 60 turrets | - | 3/3 | 344 to 590 | 31 to 35 | 504 to 737, 245 to 609 | 5 to 13 | 0 to 64 % | 3, 1 |
+
+- Cleared medium runs took 156 to 275 s with one tank. Seconds count 1.2 s a turret; a client
+  needed some 3 s.
+- Ranges are over cleared runs. Repair: 1 to 23 packs' worth with one tank, up to 74 with three.
+- Magazines in a turret: 20, piercing.
+- Peeling: the tank stayed on the block's side at 29 tiles and the block moved forward after
+  the near targets. It died about two minutes in, after the first move.
+- Peeling aside, 5 of 30 runs with 40 or more turrets failed: 3 lost the tank in the first 40 s
+  of the fight, 1 lost it later, and 1 (two tanks) ran 15 minutes with 3 targets left.
+- More tanks were faster at times, not safer. More turrets than 40 did not help.
+- Defender capsules were not measured: without `follower-robot-count-1` (100 red, green and
+  military packs, +5) only 1 robot follows.
+
+How a routine has to act:
+
+1. Place the turrets in two halves with a lane 6 wide, the front 58 tiles from the nearest
+   spawner or worm, 20 piercing magazines in each.
+2. Drive out, keep 27 tiles from the spawner or worm nearest the block, in an arc of 60 degrees
+   to each side of the block's direction.
+3. Cannon on it while under 3 biters are within 24 tiles, else machine gun on the nearest.
+4. 6 biters within 24 tiles, or health under 70 %: drive through the lane to **24 tiles behind the
+   block's front**, machine gun on. Turrets stand between the tank and what follows it.
+5. Repair when nothing is within 12 tiles, then go again.
+
+Waiting in front of the block or in its lane lost the tank in most large runs (trial scripts,
+not in the table): the acid of the pursuers falls where it waits.
+
+Lab: `rig/lab/nest-large.ts`, Factorio 2.1.28, damage 5, shooting speed 4, a script-driven
+character in a tank on flat empty ground, turrets put down without reach or walking, repair
+without getting out, ammunition refilled from nowhere, a block moved in one step. No
+behemoths, no client. A seed fixes the layout, not the fight: the same seed can end otherwise.
+
 ## Results
+
+The older lab: small nests and a large one of 10 spawners and 10 worms, the tank waiting in
+front of the block.
 
 Cleared / runs that ended. Seconds run from 100 tiles off to the last kill, over the cleared runs of all
 columns. "Packs" and "minutes" are military packs still to make, at 4 a minute, all spent on this, with
@@ -186,6 +239,5 @@ so some cells have more than three; some cells have fewer because time ran out.
 | Runs dropped | the first trial runs while the script was written, 12 in which a fault left the player standing, and those cut off by a script change. Long runs were cut more often, so the large nest figures are the weakest |
 | A more careful tank (back at 3 biters within 30 tiles) | 15 runs, not in the table: no clear, 1 tank lost, the rest stopped by hand after up to 11 minutes |
 
-Not measured: walls, land mines, grenades, defender and slowdown capsules, explosive shells and rockets,
-`refined-flammables`, `stronger-explosives-2`, two players, a nest between the two sizes, 40 turrets built
-by robots from a blueprint.
+Not measured: walls, land mines, grenades, defender and slowdown capsules, explosive rockets,
+`stronger-explosives-2`, turrets built by robots from a blueprint.

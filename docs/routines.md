@@ -1844,8 +1844,8 @@ Standing among 6 to 15 spitters of mixed sizes it loses 130 to 160 health a seco
 
 ## tank_nest
 
-`tankNest` (`rig/src/routines/tank-nest.ts`, tool `tank_nest`) clears a nest of up to 8 spawners and worms from inside a tank, with
-20 gun turrets behind it. The model names the nest and starts it; the rest is code, about five decisions a second. Measured
+`tankNest` (`rig/src/routines/tank-nest.ts`, tool `tank_nest`) clears a nest of up to 30 spawners and worms from inside a tank, with
+20 or 40 gun turrets behind it. Up to 8 measured in a client; above that only in the lab and against a fake. The model names the nest and starts it; the rest is code, about five decisions a second. Measured
 runs: [nests.md](nests.md#measured-in-a-client).
 
 | Input | Meaning |
@@ -1853,14 +1853,25 @@ runs: [nests.md](nests.md#measured-in-a-client).
 | `x`, `y` | the nest; everything linked to it by gaps of up to 40 tiles counts |
 | `dry_run` | what stands there as far as the team has seen it (`sight` says how old that is), `bring`, `lacking`, the place of the block, the way; `advice` names what is lacking before a `drive_to` to a far nest, or says about how long it takes: the way, 4 s for each turret to put down, 160 s for the rest |
 
-| Needs | up to 6 together | 7 or 8 |
-|---|---|---|
-| cannon-shell | 20 | 50 |
-| piercing-rounds-magazine | 500 | 800 |
-| gun-turret, repair-pack | 20, 15 | 20, 30 |
-| Also | tank within 50 tiles or in the bag, 60 coal (or 20 solid-fuel, 3 rocket-fuel): the tank burns a coal in 6.7 s; kinds may be mixed. What the tank holds counts, parked too, and the shells and magazines in its trunk: they are taken out for the call. Heavy-armor or better | the same |
+| Needs, by spawners and worms together | up to 6 | 7 or 8 | 9 to 14 | 15 to 30 |
+|---|---|---|---|---|
+| cannon-shell | 20 | 50 | 50 | 50 |
+| piercing-rounds-magazine | 500 | 800 | 1000 | 1300 |
+| gun-turret | 20 | 20 | 20 | 40 |
+| repair-pack | 15 | 30 | 40 | 50 |
+| Seconds of one call, the way home on top (60) | 420 | 420 | 420 | 840 |
 
-Refused: more than 8 together, a behemoth worm, and a nest with no side where a tank has room (below): the answer (`nearest`) names the
+Also a tank within 50 tiles or in the bag, 60 coal (or 20 solid-fuel, 3 rocket-fuel: the tank burns a coal in 6.7 s; kinds may be
+mixed) and heavy-armor or better. What the tank holds counts, parked too, with the shells and magazines in its trunk.
+
+| Above 8 together | |
+|---|---|
+| Block | its front, not its middle, keeps the 58 tiles. For 40: the same lane, 3 wide and 7 deep on each side, put down from three stops along the lane; under 30 turrets down: given up |
+| Waiting place | 24 tiles behind the front, on the lane, or the nearest free place within 10 tiles of that; none: no block there. The turrets stand between the tank and what follows |
+| Refill | between two passes, when nothing is within 28 tiles, turrets that show empty get magazines from the bag or trunk |
+| Given up for good | half the turrets gone, or the tank under 40 % and not repaired: it drives back to where it got in, says so, and leaves the turrets (`broke_off`) |
+
+Refused: more than 30 together, a behemoth worm, and a nest with no side where a tank has room (below): the answer (`nearest`) names the
 side that came nearest, how wide its lane is and where. Nothing is loaded or moved then. When a block of an earlier call still stands
 there, its turrets are fetched first, or named in `left_standing` when the nest has grown up to them. The need for up to 6 is the use of the lab runs with room to spare.
 
@@ -1879,12 +1890,12 @@ there, its turrets are fetched first, or named in `left_standing` when the nest 
 
 | Ends early | Then |
 |---|---|
-| 420 s, a new order, a chat line, health under 40 %, no shells, under 8 turrets left | drives between the turrets and stays in the tank. The block stays; the same call goes on from it; `next` names what to bring when something is used up. For an hour a turret of it that falls is not listed for rebuilding |
+| 420 s (840 s above 14), a new order, a chat line, health under 40 %, no shells, under 8 turrets left (above 8: under half) | drives between the turrets (above 8: behind them) and stays in the tank. The block stays; the same call goes on from it; `next` names what to bring when something is used up. For an hour a turret of it that falls is not listed for rebuilding |
 | No magazines anywhere (`the magazines are used up`) | the same: the block stays, `next` says how many to bring |
 | The cannon stays silent with shells in it | ends with that reason, not with trees, cliffs or water; the block stays and the same call goes on |
 | Under 12 turrets could be put down, or they could not be loaded | picks them up; `next` says what to bring for the same call |
 | The screen cannot be read four times in a row, the map does not open three times, or another failure under way | drives between the turrets and ends with the reason |
-| 480 s | the way home is over too: the tank stands where it came to, and `next` says where |
+| 480 s (900 s above 14) | the way home is over too: the tank stands where it came to, and `next` says where |
 | A stop of the process | at once, keys released, still in the tank |
 | Tank destroyed | runs on foot to the middle of the block. It does not get out before: see [nests.md](nests.md#measured-in-a-client) |
 

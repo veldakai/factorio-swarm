@@ -65,6 +65,20 @@ export function lanesTo(clear: Clear, from: Pos, target: Pos, off: { at: Pos; ti
     .sort((a, b) => Math.min(HALF, b.half) - Math.min(HALF, a.half) || dist(a.from, a.to) - dist(b.from, b.to));
 }
 
+/** Where along the lane behind a block the tank has room to wait: want, or the nearest free place to it that is at least max behind (negative:
+ *  away from the nest). Free: 7 tiles long, 6 wide, and the lane from there up to until. Undefined: nowhere within 10 tiles of want. */
+export async function behindOf(cell: (x: number, y: number) => Promise<string>, at: (along: number, side: number) => Pos, want: number, max: number, until: number): Promise<number | undefined> {
+  const free = async (from: number, to: number): Promise<boolean> => {
+    for (let a = from; a <= to; a++) for (let s = -3; s < 3; s++) {
+      const p = at(a, s + 0.5);
+      if (!'0b'.includes(await cell(Math.floor(p.x), Math.floor(p.y)))) return false;
+    }
+    return true;
+  };
+  for (let d = 0; d <= 10; d++) for (const a of d ? [want + d, want - d] : [want]) if (a <= max && (await free(a - 3, Math.max(a + 3, until)))) return a;
+  return undefined;
+}
+
 /** Out by the gate of the block, on one side of the lane, round at its end and home on the other side, without a stop. */
 export function loopIn(l: Lane, here: Pos, gate: Pos, home: Pos, dir: 1 | -1, clear: Clear): Way[] {
   const a = Math.atan2(l.to.y - l.from.y, l.to.x - l.from.x), on = (c: Pos, d: number, r = TRACK): Pos => ({ x: c.x + Math.cos(a + d) * r, y: c.y + Math.sin(a + d) * r });

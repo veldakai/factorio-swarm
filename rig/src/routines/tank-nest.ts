@@ -11,7 +11,7 @@ import { noteKinds } from '../refuge.ts';
 import { query, type Pos } from '../senses.ts';
 import { face, faceWay, GUN_NAMES, unstick, type Tried, loadTank, MAGAZINE, readSight, readTank, repairTank, SHELL, shootFrom, shootWhileDriving, shuttle, wideView, type Loaded, type FuelItem, type Mended, type Rode, type Fired, type Sight, type TankState } from '../tank.ts';
 import { BLOCK, type ReadBlock } from '../wayfind.ts';
-import { aside, clearOf, drivable, HALF, inside, lanesTo, loopIn, type Clear, type Found, type Lane } from './tank-room.ts';
+import { aside, behindOf, clearOf, drivable, HALF, inside, lanesTo, loopIn, type Clear, type Found, type Lane } from './tank-room.ts';
 import { ARMOUR, linkedBase, readScreen, TURRET, whatStands, wormRange, type Nest } from './clear-nest.ts';
 import { FUELS, FETCH_TILES, spotsFor, carUsers, type CarUser, type DriveToHands } from './drive-to.ts';
 import { PACK } from './repair-area.ts';
@@ -19,11 +19,23 @@ import { PACK } from './repair-area.ts';
 export const TANK_NEST = { name: 'tank_nest', version: 1 } as const;
 /** Seconds of one call; on top comes the way back behind the turrets, with all that is done there. After both nothing more is driven, shot or repaired. */
 export const MAX_SECONDS = 420, HOME_SECONDS = 60;
-/** Spawners and worms together it goes at, and up to how many the smaller kit is enough (the size measured in docs/nests.md). */
-export const MOST = 8, SMALL = 6;
-export const TURRETS = 20, PER_TURRET = 20;
+/** A large nest: placing 40 turrets (3 s each), a fight of 450 to 560 s in the lab and picking up, about 15 minutes with the way home. */
+export const LARGE_SECONDS = 840;
+/** Spawners and worms together (docs/nests.md): up to SMALL the smallest kit; up to PLAIN the tank waits between its turrets; above it waits
+ *  behind the block; up to MEDIUM with 20 turrets; up to MOST with 40. */
+export const SMALL = 6, PLAIN = 8, MEDIUM = 14, MOST = 30;
+export const TURRETS = 20, LARGE_TURRETS = 40, PER_TURRET = 20;
+export const turretsFor = (size: number): number => (size > MEDIUM ? LARGE_TURRETS : TURRETS);
+export const secondsFor = (size: number): number => (size > MEDIUM ? LARGE_SECONDS : MAX_SECONDS);
+/** Magazines that go to the tank itself at the start. */
+const tankMagazines = (size: number): number => (size > MEDIUM ? 500 : size > PLAIN ? 400 : 200);
+/** The front rows of a block lie this far before its middle, and the tank flees this far behind the front (above PLAIN). */
+const FRONT = 6, BACK_BEHIND = 24;
+/** Where the tank stops along the lane to reach all of a 40-turret block from its seat. */
+const DEEP_STOPS = [4, 0, -4];
+const DEEP_LEAST = 30;
 /** Seconds to put one turret down and load it from the seat of the tank (measured: 48 to 69 s for 16 to 20), and of a call without the way there and that (docs/nests.md). */
-const PLACE_SECONDS = 4, REST_SECONDS = 160;
+const PLACE_SECONDS = 4, REST_SECONDS = 160, LARGE_REST_SECONDS = 560;
 /** Fewer magazines than this in the machine gun of the tank: it is loaded again between the turrets. */
 export const FEW_MAGAZINES = 5;
 const RELOAD_MAGAZINES = 100;
@@ -79,15 +91,16 @@ const count = (inv: Item[], name: string) => inv.reduce((n, i) => n + (i.name ==
 export function refuses(nests: Nest[]): string | undefined {
   const behemoth = nests.find((n) => /^behemoth-worm/.test(n.name ?? ''));
   if (behemoth) return `too strong: a ${behemoth.name} at ${at(behemoth)}, never measured against a tank`;
-  if (nests.length > MOST) return `too big: ${whatStands(nests)}, ${nests.length} together; a tank with ${TURRETS} turrets was measured up to ${MOST} together, and large nests were not cleared (docs/nests.md)`;
+  if (nests.length > MOST) return `too big: ${whatStands(nests)}, ${nests.length} together; a tank with ${LARGE_TURRETS} turrets was measured up to 29 together, ${MOST} is the limit (docs/nests.md)`;
   return undefined;
 }
 
 export type Needs = { shells: number; magazines: number; turrets: number; packs: number };
-/** magazines: for the tank's machine gun and the turrets together. A nest of the measured small size used 11 shells and 20 magazines at the most. */
-export function needs(nests: Nest[]): Needs {
-  const small = nests.length <= SMALL;
-  return { shells: small ? 20 : 50, magazines: (small ? 100 : 400) + TURRETS * PER_TURRET, turrets: TURRETS, packs: small ? 15 : 30 };
+/** magazines: for the tank's machine gun and the turrets together. The lab's numbers with a margin (docs/nests.md). size: of the nest the
+ *  block was put down for, when some of it is dead by now. */
+export function needs(nests: Nest[], size = nests.length): Needs {
+  const turrets = turretsFor(size), mags = size <= SMALL ? 100 : size <= PLAIN ? 400 : size <= MEDIUM ? 600 : 500;
+  return { shells: size <= SMALL ? 20 : 50, magazines: mags + turrets * PER_TURRET, turrets, packs: size <= SMALL ? 15 : size <= PLAIN ? 30 : size <= MEDIUM ? 40 : 50 };
 }
 
 /** The tank burns 600 kW: a coal in 6.7 s, 60 in a call. Fuel in pieces of coal. */
@@ -119,7 +132,7 @@ export type Kit = { inventory: Item[]; armour: string | null; tank: { where: 'se
 export function lacking(n: Needs, k: Kit, going = false): string[] {
   const out: string[] = [], has = (name: string) => count(k.inventory, name);
   const shells = has(SHELL) + (k.tank?.shells ?? 0), turrets = has(TURRET) + (k.standing ?? 0), magazines = has(MAGAZINE) + (k.tank?.magazines ?? 0) + ((k.standing ?? 0) - (k.empty ?? 0)) * PER_TURRET;
-  const want = going ? { shells: 10, magazines: 100, turrets: FEWEST + 2, packs: 5 } : n;
+  const want = going ? { shells: 10, magazines: 100, turrets: n.turrets > TURRETS ? n.turrets / 2 : FEWEST + 2, packs: 5 } : n;
   if (!k.tank) out.push(`a tank within ${FETCH_TILES} tiles or in your bag`);
   if (shells < want.shells) out.push(`${want.shells - shells} more ${SHELL} (you have ${shells}, need ${want.shells})`);
   if (turrets < want.turrets) out.push(`${want.turrets - turrets} more ${TURRET} (you have ${turrets}, need ${want.turrets})`);
@@ -135,11 +148,17 @@ export function lacking(n: Needs, k: Kit, going = false): string[] {
 
 /** Unit vector the lane points along, towards the nest. */
 export type Front = { x: number; y: number };
-export type Block = { centre: Pos; front: Front; spots: Pos[]; wait: Pos };
+/** wait: where the tank waits for what follows. behind: it lies so far along the lane, behind the block (absent: between the turrets).
+ *  of: the size of the nest the block was put down for. placed: turrets that stood when it was finished (absent: it never was).
+ *  home: where the tank was before it first drove out. */
+export type Block = { centre: Pos; front: Front; spots: Pos[]; wait: Pos; behind?: number; of?: number; placed?: number; home?: Pos };
 const FRONTS: Front[] = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
 /** Places of turrets along the lane and beside it, all in reach of the seat in its middle, the nearest rows first. */
 const PATTERN: { along: number; side: number }[] = [4, 6, 8].flatMap((side) => [0, 2, -2, 4, -4, 6, -6].map((along) => ({ along, side })))
   .filter((s) => Math.hypot(s.along, s.side) <= SEAT_REACH).sort((a, b) => Math.hypot(a.along, a.side) - Math.hypot(b.along, b.side));
+/** The same with the lane, deeper, for 40: the front rows first. Only places the seat reaches from one of the stops. */
+const DEEP: { along: number; side: number }[] = [6, 4, 2, 0, -2, -4, -6, -8, -10].flatMap((along) => [4, 6, 8].map((side) => ({ along, side })))
+  .filter((s) => DEEP_STOPS.some((a) => Math.hypot(s.along - a, s.side) <= SEAT_REACH));
 const turn = (c: Pos, f: Front, along: number, side: number): Pos => ({ x: c.x + f.x * along - f.y * side, y: c.y + f.y * along + f.x * side });
 
 /** Reads ground cell by cell, each block once. */
@@ -153,29 +172,36 @@ export function cellsOf(read: ReadBlock): (x: number, y: number) => Promise<stri
 }
 
 /** The block round a lane through this place, or undefined where the lane is not free or fewer than least turrets find ground. */
-export async function fitBlock(cell: (x: number, y: number) => Promise<string>, middle: Pos, front: Front, least = TURRETS): Promise<Block | undefined> {
+export async function fitBlock(cell: (x: number, y: number) => Promise<string>, middle: Pos, front: Front, least = TURRETS, turrets = TURRETS, retreat = turrets > TURRETS): Promise<Block | undefined> {
   const centre = { x: Math.round(middle.x), y: Math.round(middle.y) };
   for (let a = STANDS.at(-1)! - 2; a <= GATE; a++) for (let s = -LANE; s < LANE; s++) {
     const p = turn(centre, front, a, s + 0.5);
     if (!'0b'.includes(await cell(Math.floor(p.x), Math.floor(p.y)))) return undefined;
   }
   const halves: Pos[][] = [[], []];
-  for (const [h, sign] of [1, -1].entries()) for (const q of PATTERN) {
+  const deepest = [0, 0];
+  for (const [h, sign] of [1, -1].entries()) for (const q of turrets > TURRETS ? DEEP : PATTERN) {
     const p = turn(centre, front, q.along, q.side * sign);
     let free = true;
     for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) free &&= (await cell(p.x + dx, p.y + dy)) === '0';
     if (free) halves[h]!.push(p);
   }
-  const each = TURRETS / 2, spare = (h: number) => Math.max(0, each - halves[1 - h]!.length);
+  const each = turrets / 2, spare = (h: number) => Math.max(0, each - halves[1 - h]!.length);
   const spots = halves.flatMap((l, h) => l.slice(0, each + spare(h)));
-  if (spots.length < least || Math.min(...halves.map((l) => l.length)) < 4) return undefined;
-  return { centre, front, spots, wait: turn(centre, front, STANDS[0]!, 0) };
+  if (spots.length < least || Math.min(...halves.map((l) => l.length)) < turrets / 5) return undefined;
+  if (!retreat) return { centre, front, spots, wait: turn(centre, front, STANDS[0]!, 0) };
+  // The place behind the block: clear of the last row, and the lane to it free.
+  const last = Math.min(...spots.map((p) => (p.x - centre.x) * front.x + (p.y - centre.y) * front.y));
+  const behind = await behindOf(cell, (along, side) => turn(centre, front, along, side), FRONT - BACK_BEHIND, Math.min(last - 4, STANDS.at(-1)!), STANDS.at(-1)!);
+  return behind === undefined ? undefined : { centre, front, spots, behind, wait: turn(centre, front, behind, 0) };
 }
 
 /** How far the block has to stand from this one. */
-export const keepOff = (n: Nest): number => Math.max(OFF_NEST, n.worm && n.name ? wormRange(n) + OFF_REACH : 0);
+export const keepOff = (n: Nest, extra = 0): number => Math.max(OFF_NEST, n.worm && n.name ? wormRange(n) + OFF_REACH : 0) + extra;
+/** Above PLAIN the front of the block, not its middle, keeps the distance. */
+const extraOf = (size: number): number => (size > PLAIN ? FRONT : 0);
 /** Tiles a place has beyond what it has to keep from all known nests; under 0: too near. */
-export const slack = (p: Pos, nests: Nest[]): number => nests.reduce((m, n) => Math.min(m, dist(p, n) - keepOff(n)), Infinity);
+export const slack = (p: Pos, nests: Nest[], extra = 0): number => nests.reduce((m, n) => Math.min(m, dist(p, n) - keepOff(n, extra)), Infinity);
 /** The fronts to try there, the one that looks most at the nest first. */
 export const frontsTo = (from: Pos, to: Pos): Front[] => [...FRONTS].sort((a, b) => b.x * (to.x - from.x) + b.y * (to.y - from.y) - a.x * (to.x - from.x) - a.y * (to.y - from.y)).slice(0, 2);
 
@@ -196,11 +222,11 @@ const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-wes
 const sideOf = (from: Pos, p: Pos): string => COMPASS[(Math.round(Math.atan2(p.y - from.y, p.x - from.x) / (Math.PI / 4)) + 8) % 8]!;
 
 /** Places for the middle of the block, the best first: out of reach of all, near the target, and not far from the tank. */
-export function candidates(from: Pos, nest: Nest[], all: Nest[]): Pos[] {
+export function candidates(from: Pos, nest: Nest[], all: Nest[], extra = 0): Pos[] {
   const out: { p: Pos; cost: number }[] = [], seen = new Set<string>();
   for (const n of nest) for (let k = 0; k < 48; k++) for (const more of [1, 4, 8, 13, 18]) {
-    const r = keepOff(n) + more, a = (k * Math.PI) / 24, p = { x: Math.round(n.x + Math.cos(a) * r), y: Math.round(n.y + Math.sin(a) * r) };
-    const s = slack(p, all), key = `${Math.round(p.x / 3)},${Math.round(p.y / 3)}`;
+    const r = keepOff(n, extra) + more, a = (k * Math.PI) / 24, p = { x: Math.round(n.x + Math.cos(a) * r), y: Math.round(n.y + Math.sin(a) * r) };
+    const s = slack(p, all, extra), key = `${Math.round(p.x / 3)},${Math.round(p.y / 3)}`;
     if (s < 0 || seen.has(key)) continue;
     seen.add(key);
     const near = Math.min(...nest.map((m) => dist(m, p))), far = Math.max(...nest.map((m) => dist(m, p)));
@@ -220,24 +246,25 @@ export function basesOf(nests: Nest[]): Nest[][] {
 }
 
 /** Where the block goes and the way there. Distances are kept to every known nest, not only to this one. */
-export async function findSite(read: ReadBlock, from: Pos, nest: Nest[], all: Nest[], o: { people?: Pos[]; not?: Pos[] } = {}): Promise<Site> {
-  const cell = cellsOf(read), list = candidates(from, nest, all).filter((p) => !o.not?.some((q) => dist(p, q) < OTHER_SIDE)), middle = { x: nest.reduce((s, n) => s + n.x, 0) / nest.length, y: nest.reduce((s, n) => s + n.y, 0) / nest.length };
+export async function findSite(read: ReadBlock, from: Pos, nest: Nest[], all: Nest[], o: { people?: Pos[]; not?: Pos[]; size?: number } = {}): Promise<Site> {
+  const size = o.size ?? nest.length, turrets = turretsFor(size), extra = extraOf(size);
+  const cell = cellsOf(read), list = candidates(from, nest, all, extra).filter((p) => !o.not?.some((q) => dist(p, q) < OTHER_SIDE)), middle = { x: nest.reduce((s, n) => s + n.x, 0) / nest.length, y: nest.reduce((s, n) => s + n.y, 0) / nest.length };
   if (!list.length && o.not?.length) return { ok: false, reason: 'no place for the turrets on another side of the nest' };
   if (!list.length) {
     const others = basesOf(all.filter((n) => !nest.includes(n))).sort((a, b) => Math.min(...a.map((n) => dist(n, middle))) - Math.min(...b.map((n) => dist(n, middle))));
-    const frees = others.find((b) => candidates(from, nest, all.filter((n) => !b.includes(n))).length) ?? others[0], first = frees?.[0];
+    const frees = others.find((b) => candidates(from, nest, all.filter((n) => !b.includes(n)), extra).length) ?? others[0], first = frees?.[0];
     return { ok: false, reason: `no place for the turrets keeps ${OFF_NEST} tiles from every known nest${first ? `: the nest at ${at(first)} (${whatStands(frees!)}) has to go first` : ''}`, ...(first ? { first: { x: first.x, y: first.y } } : {}) };
   }
   // Every place that takes the block, and to which of the nest it has a lane with room.
   const clear = await landOf(read, nest, keepOff({ x: 0, y: 0, worm: false }) + 60), sites: { block: Block; reach: boolean[]; half: number; at: Pos }[] = [];
   for (const p of list) for (const f of frontsTo(p, middle)) {
-    const block = await fitBlock(cell, p, f);
+    const block = await fitBlock(cell, p, f, turrets, turrets, size > PLAIN);
     if (!block) continue;
     const best = nest.map((n) => lanesOf(clear, block, n, nest, all)[0]), worst = best.reduce((a, b) => (!a || (b && b.half >= a.half) ? a : b));
     sites.push({ block, reach: best.map((l) => !!l && l.half >= HALF), half: worst?.half ?? 0, at: worst?.at ?? p });
     break;
   }
-  if (!sites.length) return { ok: false, reason: 'no free ground there for a lane and 20 turrets: trees, cliffs, water, buildings or land not on the map' };
+  if (!sites.length) return { ok: false, reason: `no free ground there for a lane and ${turrets} turrets${size > PLAIN ? ' with room behind them for the tank' : ''}: trees, cliffs, water, buildings or land not on the map` };
   const reaches = (s: { reach: boolean[] }) => s.reach.filter(Boolean).length;
   const order = [...sites].sort((a, b) => reaches(b) - reaches(a)); // stable: the nearest first among those that reach as many
   // It begins only where all of the nest can be shot at with room, from this block or, after one move, from another side.
@@ -329,18 +356,21 @@ export type TankNestResult = {
   ok: boolean; reason?: string; cleared: boolean; nest?: string; left: Nest[];
   seconds?: number; shells_used?: number; rounds_used?: number; turrets_lost?: number; tank_health?: string; lowest_health?: string;
   /** Own turrets still standing out there, and their block for the next call. */ left_standing?: Pos[]; standing?: Block; seated?: boolean; next?: string; interrupted?: StopReason;
+  /** Given up for good: the tank drove home and left its turrets. */ broke_off?: boolean;
   dry_run?: boolean; bring?: Needs; lacking?: string[]; block?: { x: number; y: number; from_nest: number }; way?: { tiles: number; seconds: number }; first?: Pos; /** No side has room: the one that came nearest. */ nearest?: Side; advice?: string;
   /** Nests killed by this call, for the team's records. */ killed: Nest[];
 };
 
 export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf(p, o)): Promise<TankNestResult> {
-  const t0 = m.now(), maxMs = Math.min(o.maxSeconds ?? MAX_SECONDS, MAX_SECONDS) * 1000, left = () => maxMs - (m.now() - t0);
+  let size = 0, maxMs = Math.min(o.maxSeconds ?? MAX_SECONDS, MAX_SECONDS) * 1000; // known once the map was looked at
+  const t0 = m.now(), left = () => maxMs - (m.now() - t0);
   /** Until the call has to be over, the way home included. */
   const budget = () => left() + HOME_SECONDS * 1000;
   /** So long at the most, and no longer than the call has. */
   const within = (ms: number) => Math.min(ms, Math.max(1000, budget()));
   const note = (line: string) => o.note?.(`${((m.now() - t0) / 1000).toFixed(1)} ${line}`);
   let known: Nest[] = [], nest: Nest[] = [], block: Block | undefined, killed: Nest[] = [], placed = 0, picked = 0, started = false, lost = false, unzoom: (() => Promise<void>) | undefined;
+  let home: Pos | undefined;
   let shells = 0, rounds = 0, health = 0, maxHealth = 0, lowest = Infinity, why = '', after: string | undefined, asked = -Infinity, waiting = false, mine: Pos[] = [], unmended = '';
   let silent = ''; // why the gun of the tank does not fire, though it is loaded: from then on nothing counts on it
   /** Own turrets that stay where a block stood that has moved on. */
@@ -436,7 +466,10 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
       const end = await over();
       if (end) return end;
       const here = (await look()).position;
-      const site = await findSite(m.ground, here, nest, known, { people: await m.people(), not: tried });
+      size = Math.max(size, nest.length);
+      maxMs = Math.min(o.maxSeconds ?? secondsFor(size), secondsFor(size)) * 1000; // it may be larger than the first look showed
+      const turrets = turretsFor(size), retreat = size > PLAIN, extra = extraOf(size);
+      const site = await findSite(m.ground, here, nest, known, { people: await m.people(), not: tried, size });
       if (!site.ok) { after = site.next; return site.reason; }
       note(`block at ${at(site.block.centre)}, ${Math.round(site.off)} from the nest, with room to shoot at ${site.reaches} of ${nest.length}, ${Math.round(site.way.tiles)} tiles to drive`);
       let fresh = false, stop: string | undefined, many = 0, newsAt = m.now();
@@ -449,7 +482,7 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
           newsAt = m.now();
           const t = await m.tank(), more = alive(await o.news(t?.position ?? here)).filter((n) => !known.some((q) => dist(q, n) < 2));
           if (more.length) { known.push(...more); nest = linkedBase(known, o.target, nest); }
-          return (fresh ||= more.some((n) => dist(n, site.block.centre) < keepOff(n) || site.way.way.some((q) => dist(q, n) < NEWS_TILES)));
+          return (fresh ||= more.some((n) => dist(n, site.block.centre) < keepOff(n, extra) || site.way.way.some((q) => dist(q, n) < NEWS_TILES)));
         } }));
         if (stop) return stop;
         if (many >= WAY_CROWD) {
@@ -470,13 +503,14 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
       const big = refuses(nest);
       if (big) return big;
       const seat = (await look()).position;
-      if (slack(seat, known) < -3) { note('the nest reaches nearer than the map had shown'); continue; }
+      if (slack(seat, known, extra) < -3) { note('the nest reaches nearer than the map had shown'); continue; }
       // Where the tank came to stand decides which block it is: the one with room to shoot at the most of the nest.
       const cell = cellsOf(m.ground), land = await landOf(m.ground, [seat, ...nest], 45);
       let fit: Block | undefined, most = 0;
-      for (const least of [TURRETS, 16]) for (const c of [site.block.centre, seat, ...[1, -1].flatMap((d) => [{ x: seat.x + d, y: seat.y }, { x: seat.x, y: seat.y + d }])]) for (const f of [site.block.front, ...frontsTo(seat, nearestTo(nest, seat))]) {
+      const reached = (b: Block, q: Pos) => (turrets > TURRETS ? DEEP_STOPS.some((a) => dist(q, turn(b.centre, b.front, a, 0)) <= SEAT_REACH) : dist(q, seat) <= SEAT_REACH);
+      for (const least of [turrets, turrets * 0.8]) for (const c of [site.block.centre, seat, ...[1, -1].flatMap((d) => [{ x: seat.x + d, y: seat.y }, { x: seat.x, y: seat.y + d }])]) for (const f of [site.block.front, ...frontsTo(seat, nearestTo(nest, seat))]) {
         if (dist(c, seat) > 2.6 || most === nest.length) continue;
-        const b = await fitBlock(cell, c, f, least), spots = b?.spots.filter((q) => dist(q, seat) <= SEAT_REACH && !hits(q, seat)) ?? [];
+        const b = await fitBlock(cell, c, f, least, turrets, retreat), spots = b?.spots.filter((q) => reached(b, q) && !hits(q, seat)) ?? [];
         if (!b || spots.length < least) continue;
         const n = nest.filter((q) => (lanesOf(land, b, q, nest, known)[0]?.half ?? 0) >= HALF).length;
         if (n > most) { fit = { ...b, spots }; most = n; }
@@ -488,26 +522,34 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
         continue;
       }
       note(`room to shoot at ${most} of ${nest.length} from ${at(fit.centre)}`);
-      block = fit;
+      block = { ...fit, of: size, ...(home ? { home } : {}) };
       await m.face(fit.front); // turning later in the lane it would ram its turrets
       await widen(); // a turret off the screen cannot be placed
-      let unloaded = 0;
-      for (const q of fit.spots) {
+      let unloaded = 0, stopped: string | undefined;
+      /** One turret down and loaded. A reason: the call ends. */
+      const putDown = async (q: Pos): Promise<string | undefined> => {
         const e = await over();
         if (e) return e;
         if (await m.close(NEAR)) await quiet();
         const r = await m.place(q);
-        if (!r.ok) { note(`not placed at ${at(q)}: ${r.reason}`); continue; }
+        if (!r.ok) { note(`not placed at ${at(q)}: ${r.reason}`); return undefined; }
         mine.push(q); placed++;
         const f = await m.fill([q]); // at once: a call that ends in the middle leaves no empty ones
-        if (f.ok) continue;
+        if (f.ok) return undefined;
         if (unloaded++) return `the turrets could not be loaded: ${f.reason}`;
         note(`not loaded at ${at(q)}: ${f.reason}`); // one that got none is taken up again and the block goes on without it
         if ((await m.pick(q)).ok) { picked++; mine = mine.filter((u) => u !== q); }
-      }
+        return undefined;
+      };
+      if (turrets > TURRETS) { // more than one seat reaches: from stop to stop along the lane
+        const pending = new Set(fit.spots);
+        await visit(() => [...pending], async (q) => { pending.delete(q); stopped ??= await putDown(q); }, () => !!stopped, [...DEEP_STOPS, ...Array(6).fill(undefined)]);
+      } else for (const q of fit.spots) if ((stopped = await putDown(q))) break;
+      if (stopped) return stopped;
       await m.tidy();
       note(`${mine.length} turrets stand, loaded`);
-      if (mine.length < 12) return `only ${mine.length} turrets could be put down`;
+      if (mine.length < (turrets > TURRETS ? DEEP_LEAST : 12)) return `only ${mine.length} turrets could be put down`;
+      block = { ...block!, placed: mine.length };
       return undefined;
     }
     return `the tank did not get to a place for the block${last ? `: ${last}` : ''}`;
@@ -530,7 +572,7 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
       const to = i % 2 ? block.centre : block.wait;
       if (!blind) {
         const here = (await look()).position;
-        if ((there = STANDS.some((a) => dist(here, turn(block!.centre, block!.front, a, 0)) < 2.5))) break;
+        if ((there = (block.behind !== undefined ? [block.behind] : STANDS).some((a) => dist(here, turn(block!.centre, block!.front, a, 0)) < 2.5))) break;
         await toward(to);
       }
       const r = used(await m.drive(to, { shoot: gun, maxMs: within(HOME_MS) }));
@@ -555,13 +597,15 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
     if (!r.seated) { const e = await m.board(); if (e) throw new Error(`not in the tank after the repair: ${e}`); }
   };
   /** From stop to stop along the lane until which() is empty: act for each in reach of the seat. enough: time to stop. */
-  const visit = async (which: () => Pos[], act: (q: Pos) => Promise<void>, enough: () => boolean): Promise<void> => {
-    if (!block || !mine.length) return;
-    for (const stop of [0, 5, -5, undefined, undefined, undefined]) {
+  const stopsOf = (b: Block): (number | undefined)[] => ((b.of ?? 0) > MEDIUM ? [...DEEP_STOPS, ...Array(8).fill(undefined)] : [0, 5, -5, undefined, undefined, undefined]);
+  const visit = async (which: () => Pos[], act: (q: Pos) => Promise<void>, enough: () => boolean, stops?: (number | undefined)[]): Promise<void> => {
+    if (!block || !which().length) return;
+    for (const stop of stops ?? stopsOf(block)) {
       if (enough()) return;
       await count_();
       const one = which()[0];
       if (!one) break;
+      await m.tidy(); // no turret in the hand while it drives
       // The last stops are beside one that was out of reach: the tank comes to a stand up to 2.5 tiles off.
       const along = stop ?? (one.x - block.centre.x) * block.front.x + (one.y - block.centre.y) * block.front.y;
       const to = turn(block.centre, block.front, along, 0);
@@ -582,9 +626,9 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
   };
   const pickUp = (): Promise<void> => visit(() => mine, pick, () => left() < -HOME_SECONDS * 1000 / 2);
   /** Turrets of an earlier call that stand empty get magazines again as far as the bag and the trunk go; the others are picked up. Why the call ends; undefined: it goes on. */
-  const refill = async (): Promise<string | undefined> => {
+  const refill = async (pickDry = true): Promise<string | undefined> => {
     const none = await m.empty(), dry = new Set(mine.filter((q) => none.some((e) => dist(e, q) < 1)));
-    if (!dry.size) return undefined;
+    if (!dry.size || (!pickDry && count((await m.me()).inventory, MAGAZINE) + count((await m.tank())?.trunk ?? [], MAGAZINE) < PER_TURRET)) return undefined;
     const inBag = async () => count((await m.me()).inventory, MAGAZINE), want = dry.size * PER_TURRET;
     let has = await inBag();
     if (has < want && count((await m.tank())?.trunk ?? [], MAGAZINE)) { await m.load({ shells: 0, magazines: 0, fuel: [], unpack: { [MAGAZINE]: want } }); has = await inBag(); }
@@ -595,7 +639,8 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
         if (f.ok) { has -= PER_TURRET; dry.delete(q); return; }
         note(`not loaded at ${at(q)}: ${f.reason}`);
       }
-      await pick(q); // an empty one holds nothing up
+      if (pickDry) await pick(q); // an empty one holds nothing up
+      else dry.delete(q);
     }, () => left() <= 0 || !!silent);
     await back();
     return mine.length < FEWEST && has < PER_TURRET ? 'the magazines are used up' : undefined;
@@ -613,7 +658,7 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
     const lane = lanes[(turnAt >> 1) % Math.min(3, lanes.length)]!, gate = turn(b.centre, b.front, GATE, 0), here = (await look()).position;
     await m.face(b.front);
     stand = 0;
-    const loop = loopIn(lane, dist(here, b.centre) < 14 ? here : b.wait, gate, b.wait, turnAt % 2 ? -1 : 1, clear.at);
+    const loop = loopIn(lane, dist(here, b.centre) < Math.max(14, 4 - (b.behind ?? 0)) ? here : b.wait, gate, b.wait, turnAt % 2 ? -1 : 1, clear.at);
     const r = used(await m.sweep(loop, b.wait, { lane, gate, clear: clear.at, maxMs: within(90_000), back: async () => { const s = await look(); why_ = goBack(s) ?? await over(); return !!why_; } }));
     return { ...(why_ ? { back: why_ } : {}), hit: killed.length > before, ...(r.ok ? {} : { reason: r.reason ?? 'it stopped' }) };
   };
@@ -621,33 +666,37 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
   try {
     const first = await lookAtMap();
     known = [...first.nests]; nest = linkedBase(known, o.target);
-    const again = o.again && { ...o.again, wait: turn(o.again.centre, o.again.front, STANDS[0]!, 0), spots: o.again.spots.filter((q) => first.turrets.some((t) => dist(t, q) < 1.5)) };
+    const again = o.again && { ...o.again, wait: turn(o.again.centre, o.again.front, o.again.behind ?? STANDS[0]!, 0), spots: o.again.spots.filter((q) => first.turrets.some((t) => dist(t, q) < 1.5)) };
     const standing = again?.spots.length ?? 0;
     const none = standing ? await m.empty() : [], shown = standing ? await m.turrets() : [], isAt = (l: Pos[], q: Pos) => l.some((e) => dist(e, q) < 1);
     const empty = again?.spots.filter((q) => isAt(none, q)).length ?? 0, unseen = again?.spots.filter((q) => !isAt(shown, q)).length ?? 0;
     if (!nest.length && !standing) return cannot(`no worm or spawner is known within 40 tiles of ${at(o.target)}`);
     const what = whatStands(nest), big = nest.length ? refuses(nest) : undefined;
+    size = Math.max(nest.length, standing ? again!.of ?? 0 : 0);
+    const turrets = turretsFor(size);
+    maxMs = Math.min(o.maxSeconds ?? secondsFor(size), secondsFor(size)) * 1000;
     const me = await m.me(), now0 = await m.tank(), t = now0?.seated && now0.name === 'tank' ? now0 : null, parked = t ? undefined : (await m.parked())[0];
     const held = t ?? (parked ? await m.holds(parked.position) : null), inTank = (item: string) => inGun(held, item) + count(held?.trunk ?? [], item);
     if (parked && !held) note('what the parked tank holds could not be read: only its fuel counts');
     const tank: Kit['tank'] = t ? { where: 'seat', fuel: asCoal(t.fuel), shells: inTank(SHELL), magazines: inTank(MAGAZINE) }
       : parked ? { where: 'parked', fuel: held ? asCoal(held.fuel) : parked.fuel, shells: inTank(SHELL), magazines: inTank(MAGAZINE) } : count(me.inventory, 'tank') ? { where: 'bag', fuel: 0 } : null;
-    const bring = needs(nest), lack = lacking(bring, { inventory: me.inventory, armour: me.armour, tank, standing, empty }, standing > 0);
+    const bring = needs(nest, size), lack = lacking(bring, { inventory: me.inventory, armour: me.armour, tank, standing, empty }, standing > 0);
     const from = t ? t.position : parked?.position ?? me.position;
+    home = (standing ? again!.home : undefined) ?? from;
     if (o.dryRun) {
-      const site = nest.length && !big ? await findSite(m.ground, from, nest, known, { people: await m.people() }) : undefined;
+      const site = nest.length && !big ? await findSite(m.ground, from, nest, known, { people: await m.people(), size }) : undefined;
       const seconds = site?.ok ? Math.round(5 + site.way.way.reduce((s, q, i, w) => s + (i ? dist(w[i - 1]!, q) / Math.max(4, q.v) : 0), 0)) : 0;
       return { ok: true, dry_run: true, cleared: false, killed, left: nest, nest: what, bring, lacking: lack,
         ...(site?.ok ? { block: { ...site.block.centre, from_nest: Math.round(site.off) }, way: { tiles: Math.round(site.way.tiles), seconds } } : {}), ...(site && !site.ok && site.first ? { first: site.first } : {}), ...(site && !site.ok && site.nearest ? { nearest: site.nearest } : {}),
         advice: big ? `do not: ${big}${standing ? `; your ${standing} turrets still stand at ${at(again!.centre)}: the same call without dry_run picks them up` : ''}` : site && !site.ok && lack.length && site.next?.startsWith('drive_to') ? `get what is lacking first: ${lack.join('; ')}. Then ${site.next} (${site.reason})`
-          : site && !site.ok ? `not now: ${site.reason}${site.next ? `: ${site.next}` : ''}` : lack.length ? `get what is lacking first: ${lack.join('; ')}` : `go: about ${seconds + REST_SECONDS + Math.max(0, TURRETS - standing) * PLACE_SECONDS} seconds` };
+          : site && !site.ok ? `not now: ${site.reason}${site.next ? `: ${site.next}` : ''}` : lack.length ? `get what is lacking first: ${lack.join('; ')}` : `go: about ${seconds + (turrets > TURRETS ? LARGE_REST_SECONDS : REST_SECONDS) + Math.max(0, turrets - standing) * PLACE_SECONDS} seconds` };
     }
     const named = standing ? { left_standing: again!.spots, standing: again! } : {};
     if (big && !standing) return cannot(big);
     if (big && slack(again!.centre, known) < -OFF_REACH) return cannot(`${big}; it has grown up to the ${standing} turrets of your block (left_standing)`, { ...named, next: 'leave those turrets, or pick them up when nothing is near' });
     if (lack.length && nest.length && !big) return cannot(`lacking: ${lack.join('; ')}`, { lacking: lack, bring, ...named });
     if (nest.length && !standing) { // before anything is loaded or moved: is there a side with room?
-      const site = await findSite(m.ground, from, nest, known, { people: await m.people() });
+      const site = await findSite(m.ground, from, nest, known, { people: await m.people(), size });
       if (!site.ok) return cannot(site.reason, { ...(site.nearest ? { nearest: site.nearest } : {}), ...(site.first ? { first: site.first } : {}), next: site.next ?? 'another nest' });
     }
     const seat = await m.board();
@@ -656,7 +705,7 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
     started = true;
     if (again && standing) { block = again; mine = [...again.spots]; placed = mine.length; }
     const sat = await m.tank();
-    const loaded = await m.load(loadOf(me.inventory, sat, { shells: 100, magazines: 200, spare: (Math.max(0, TURRETS - standing) + empty + unseen) * PER_TURRET })); // those off the screen may be empty
+    const loaded = await m.load(loadOf(me.inventory, sat, { shells: 100, magazines: tankMagazines(size), spare: (Math.max(0, turrets - standing) + empty + unseen) * PER_TURRET })); // those off the screen may be empty
     note(`loaded ${JSON.stringify(loaded.ok ? loaded.gave : loaded)}`);
     if (!loaded.ok) return answer(false, `the tank could not be loaded: ${loaded.reason}`);
     await widen();
@@ -668,11 +717,12 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
     // A tank that comes damaged is repaired before it drives anywhere: under END_HEALTH the call would end at once, and so would the next.
     await look();
     await mend(MEND_HEALTH);
-    if (standing && standing < FEWEST) await moveOn(); else if (await back() && standing && nest.length) why = (await refill()) ?? ''; // the tank may stand anywhere near its block
+    // A large block that was never finished is taken up and put down again.
+    if (standing && standing < (again!.behind !== undefined && again!.placed === undefined ? DEEP_LEAST : FEWEST)) await moveOn(); else if (await back() && standing && nest.length) why = (await refill()) ?? ''; // the tank may stand anywhere near its block
     let fails = 0, turnAt = 0;
     const unhit = new Set<Nest>();
     let missed: Nest | undefined; // passed once in reach with nothing hit: twice is enough from this side
-    for (let n = 0; n < MOST_ROUNDS && !why; n++) {
+    for (let n = 0; n < MOST_ROUNDS * (size > MEDIUM ? 2 : 1) && !why; n++) {
       if (!nest.length && !(await look(), nest.length)) break;
       if ((why = (await over()) ?? '')) break;
       if (block && dist(nearestTo(nest, block.centre), block.centre) > FAR_TARGET) { note('the block moves'); await back(); await moveOn(); if (silent) continue; }
@@ -680,9 +730,11 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
       await quiet();
       if (silent) continue; // over() says it
       await count_();
-      if (mine.length < FEWEST) { why = `only ${mine.length} of the turrets are left`; break; }
+      // Behind a large block: half of it gone and it is over. Else under FEWEST hold no crowd.
+      if (mine.length < (block.behind !== undefined && block.placed !== undefined ? Math.max(FEWEST, Math.ceil(block.placed / 2)) : FEWEST)) { why = `only ${mine.length} of the turrets are left`; break; }
       await mend(MEND_HEALTH);
       if (!nest.length) break; // the looks since have shown the last of it dead
+      if (block.behind !== undefined && !(await m.close(NEAR))) { await refill(false); if ((why = (await over()) ?? '')) break; }
       const now = await m.tank();
       const low = now !== null && asCoal(now.fuel) < FUEL_LOW, empty = now !== null && !now.guns.some((g) => g.ammo === SHELL && g.count > 2), few = (inMachineGun(now) ?? Infinity) < FEW_MAGAZINES;
       if (now && (low || empty || few)) {
@@ -712,8 +764,18 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
       if (silent) why = silent; // that is why nothing was hit
     }
     if (nest.length && !why) why = 'too many rounds';
-    let then = afterwards(why, after);
+    let then = afterwards(why, after, turrets);
     if (block) { await back(); await mend(why ? 0.95 : MEND_HEALTH); }
+    const worn = !!maxHealth && health < maxHealth * END_HEALTH;
+    const lowTank = worn && /% health/.test(why);
+    if (block?.behind !== undefined && nest.length && (lowTank || /of the turrets are left/.test(why))) {
+      const reason = `broke off for good: ${lowTank ? `the tank is down to ${Math.round((100 * health) / maxHealth)} % health and could not be repaired${unmended ? ` (${unmended})` : ''}` : why}`;
+      note(`${reason}: home`);
+      const r = used(await m.drive(home, { shoot: gun, off: known, maxMs: within(HOME_MS * 2) }));
+      const stays = mine.length;
+      block = undefined; // not taken up again
+      return answer(false, reason, { broke_off: true, next: `leave the ${stays} turrets that stand out there${r.ok ? '' : `; the tank did not get home: ${r.reason}`}; repair and restock before another nest` });
+    }
     if (/% health/.test(why) && !after) then = { ...then, next: health >= maxHealth * BACK_HEALTH ? `the tank is repaired (${Math.round((100 * health) / maxHealth)} %): ${GOES_ON}`
       : `repair the tank first${unmended ? ` (here it was not: ${unmended})` : ''}: ${PACK} in your bag, nothing near, then repair_area at ${at((await m.tank())?.position ?? o.target)} with radius 5; then ${GOES_ON}` };
     if (!nest.length) {
@@ -723,7 +785,7 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
     } else if (!then.keep) await pickUp();
     await count_();
     const stays = mine.length + behind.length, stands = block && mine.length ? (await m.tank())?.position : undefined;
-    const far = stands && dist(stands, block!.centre) > FROM_HOME ? `the tank did not get back between its turrets: it stands at ${at(stands)}, they at ${at(block!.centre)}; ` : '';
+    const far = stands && Math.min(dist(stands, block!.centre), dist(stands, block!.wait)) > FROM_HOME ? `the tank did not get back between its turrets: it stands at ${at(stands)}, they at ${at(block!.centre)}; ` : '';
     const first_ = behind.length ? `pick up the ${behind.length} turrets that stand where the block was before (in left_standing) yourself; ` : '';
     if (nest.length) return answer(false, why || 'some of it still stands', { next: `${far}${first_}${!then.keep && mine.length ? `pick up the ${mine.length} turrets in left_standing, then ` : ''}${then.next}` });
     return answer(true, undefined, stays ? { next: `${far}${first_}${mine.length ? 'the same call picks the turrets up' : 'nothing else is left to do'}` } : {});
@@ -749,13 +811,13 @@ export async function tankNest(p: Player, o: TankNestOptions, m: Moves = movesOf
 class Lost extends Error {}
 const GOES_ON = 'the same call goes on from here';
 /** After a call that ended for this reason: whether the block stays for the next one, and what comes next. */
-export function afterwards(why: string, after?: string): { keep: boolean; next: string } {
+export function afterwards(why: string, after?: string, turrets = TURRETS): { keep: boolean; next: string } {
   if (after) return { keep: false, next: after };
-  if (/^only \d+ turrets could be put down/.test(why)) return { keep: false, next: `the same call again, with ${TURRETS} ${TURRET} in your bag` };
-  if (/^the turrets could not be loaded/.test(why)) return { keep: false, next: `the same call again, with ${TURRETS * PER_TURRET} ${MAGAZINE} for the turrets in your bag` };
+  if (/^only \d+ turrets could be put down/.test(why)) return { keep: false, next: `the same call again, with ${turrets} ${TURRET} in your bag` };
+  if (/^the turrets could not be loaded/.test(why)) return { keep: false, next: `the same call again, with ${turrets * PER_TURRET} ${MAGAZINE} for the turrets in your bag` };
   if (/^the tank did not get to a place/.test(why)) return { keep: false, next: 'another nest' };
   if (/does not fire|could not be chosen|^the machine gun could not be loaded/.test(why)) return { keep: true, next: GOES_ON };
-  const used = /shells/.test(why) ? `20 ${SHELL} or more` : /magazines are used up/.test(why) ? `${RELOAD_MAGAZINES} ${MAGAZINE} or more for the tank and ${PER_TURRET} for each empty turret` : /fuel/.test(why) ? `${FUEL_COAL} coal, ${FUEL_COAL / 3} solid-fuel or 3 rocket-fuel` : /turrets are left/.test(why) ? `${TURRETS} ${TURRET} in all` : '';
+  const used = /shells/.test(why) ? `20 ${SHELL} or more` : /magazines are used up/.test(why) ? `${RELOAD_MAGAZINES} ${MAGAZINE} or more for the tank and ${PER_TURRET} for each empty turret` : /fuel/.test(why) ? `${FUEL_COAL} coal, ${FUEL_COAL / 3} solid-fuel or 3 rocket-fuel` : /turrets are left/.test(why) ? `${turrets} ${TURRET} in all` : '';
   if (used) return { keep: true, next: `bring ${used} in your bag, then ${GOES_ON}` };
   if (/health/.test(why)) return { keep: true, next: `repair the tank, then ${GOES_ON}` };
   return /out of time|somebody waits|too many rounds/.test(why) ? { keep: true, next: GOES_ON } : { keep: false, next: 'another nest' };

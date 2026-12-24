@@ -239,6 +239,12 @@ export class CombatLoop {
       await this.d.say(`Cleared the nest at ${key}${killed ? `: ${killed} destroyed` : ''}${used ? `, ${used}` : ''}.`);
       return 'acted';
     }
+    if (r.broke_off === true) { // given up for good: not the next call's to go on with
+      this.failures.delete(key);
+      await this.rest(place, FAIL_REST_MS, String(r.reason ?? 'broke off').slice(0, 200));
+      await this.d.say(`I gave up the nest at ${key} and drove home${killed ? ` after destroying ${killed}` : ''}. My turrets stay out there.`);
+      return 'acted';
+    }
     if (killed) { this.failures.delete(key); await this.d.say(`At the nest at ${key}: ${killed} destroyed${used ? `, ${used}` : ''}. Not all of it yet.`); return 'acted'; }
     if (r.interrupted || /somebody waits for you/.test(String(r.reason))) return 'acted'; // an order or a word: not the nest's fault
     const next = String(r.next ?? '');

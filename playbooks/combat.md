@@ -12,22 +12,23 @@ The holder of the combat role attacks the nests in and beside the pollution clou
 For you this playbook replaces the section "Clearing a small nest" of playbook defence.
 
 ## The kit for `tank_nest`
-| What | Amount | How |
-| --- | --- | --- |
-| tank | 1 | in your bag or within 50 tiles |
-| cannon-shell | 50 | 2 steel-plate, 2 plastic-bar, 1 explosives each |
-| piercing-rounds-magazine | 800 | from a machine or a chest; craft only the rest |
-| gun-turret | 20 | 10 iron-gear-wheel, 10 iron-plate, 10 copper-plate |
-| repair-pack | 30 | 2 electronic-circuit, 2 iron-gear-wheel |
-| solid-fuel | 20 | or 60 coal, or 3 rocket-fuel |
-| heavy-armor or better | worn | `gear_up` |
+Counted by spawners and worms together. `dry_run` names what is lacking.
 
-Up to 6 spawners and worms together 20 shells, 500 magazines and 15 packs are enough.
+| What | up to 8 | 9 to 14 | 15 to 30 | How |
+| --- | --- | --- | --- | --- |
+| cannon-shell | 50 | 50 | 50 | 2 steel-plate, 2 plastic-bar, 1 explosives each |
+| piercing-rounds-magazine | 800 | 1000 | 1300 | from a machine or a chest; craft only the rest |
+| gun-turret | 20 | 20 | 40 | 10 iron-gear-wheel, 10 iron-plate, 10 copper-plate |
+| repair-pack | 30 | 40 | 50 | 2 electronic-circuit, 2 iron-gear-wheel |
+
+Also a tank (in the bag or within 50 tiles), 20 solid-fuel (or 60 coal, 3 rocket-fuel) and heavy-armor or better
+worn (`gear_up`). Up to 6 together 20 shells, 500 magazines and 15 packs are enough.
 
 ## How
 - Take from chests first, then machine outputs, then craft. What you cannot have: one `board_request` with amounts.
 - `tank_nest` with `dry_run` says what stands there and what is lacking. When it ends early the same call goes on.
-- If it names a nest that has to go first, that one first. It takes up to 8 spawners and worms together.
+- If it names a nest that has to go first, that one first. It takes up to 30 together; a call for over 14 takes up to 15 minutes.
+- Above 8, with half the turrets gone or the tank under 40 % and not repairable, it gives the nest up and drives back.
 - A death, or two tries that destroy nothing: that nest rests and the next one is taken.
 - A chat line stops the run only once nothing is in reach. An attack on the base does not end it.
 

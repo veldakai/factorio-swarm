@@ -27,9 +27,9 @@ const ran = (o: Partial<TankNestResult>): TankNestResult => ({ ok: true, cleared
 
 test('it is in the default set, says its limits, and a call may last as long as the routine and the way back', () => {
   const t = defaultTools().get('tank_nest')!;
-  assert.match(t.description, /at most 8 spawners and worms together/);
-  assert.match(t.description, /50 cannon-shell, 800 piercing-rounds-magazine, 20 gun-turret, 30 repair-pack/);
-  assert.equal(t.deadlineSeconds!({ dry_run: false }), 540);
+  assert.match(t.description, /at most 30 spawners and worms together/);
+  assert.match(t.description, /up to 8: 50 cannon-shell, 800 piercing-rounds-magazine, 20 gun-turret, 30 repair-pack; up to 14: .*1000 .*20 gun-turret.*; up to 30: 50 cannon-shell, 1300 piercing-rounds-magazine, 40 gun-turret, 50 repair-pack/);
+  assert.equal(t.deadlineSeconds!({ dry_run: false }), 960);
   assert.equal(t.deadlineSeconds!({ dry_run: true }), 60);
   assert.ok(t.ownAlarm);
 });

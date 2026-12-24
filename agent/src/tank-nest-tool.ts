@@ -5,7 +5,7 @@ import { readVehicle } from '../../rig/src/drive.ts';
 import type { Looks } from '../../rig/src/looks.ts';
 import type { Player } from '../../rig/src/player.ts';
 import { inSight, linkedBase, noteSight, sightAge, type Nest } from '../../rig/src/routines/clear-nest.ts';
-import { HOME_SECONDS, MAX_SECONDS, MOST, needs, tankNest, TANK_NEST, type Block, type TankNestResult } from '../../rig/src/routines/tank-nest.ts';
+import { HOME_SECONDS, LARGE_SECONDS, MAX_SECONDS, MEDIUM, MOST, needs, PLAIN, SMALL, tankNest, TANK_NEST, type Block, type TankNestResult } from '../../rig/src/routines/tank-nest.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { shootFrom, type Fired } from '../../rig/src/tank.ts';
 import { knownTo, readThreats } from '../../rig/src/threats.ts';
@@ -47,15 +47,15 @@ async function lookThere(looks: Looks, at: Pos): Promise<{ nests: Nest[]; turret
 /** For self-defence: the tank the agent sits in shoots where it stands until nothing is in reach or until holds. */
 export const tankShoots = (h: Hands, maxMs: number, until?: (s: { health: number; maxHealth: number }) => boolean): Promise<Fired> => shootFrom(driveHands(h) as unknown as Player, { gun: 'machine gun', maxMs, ...(until ? { until } : {}) });
 
-const big = needs(Array.from({ length: MOST }, () => ({ x: 0, y: 0, worm: false }))), small = needs([]);
+const kit = (size: number) => { const n = needs([], size); return `${n.shells} cannon-shell, ${n.magazines} piercing-rounds-magazine, ${n.turrets} gun-turret, ${n.packs} repair-pack`; };
 
 /** The tool; interrupted tells when a chat line is waiting; note, for tests, gets the routine's steps. */
 export const tankNestTool = (interrupted?: () => Promise<boolean>, note?: (line: string) => void, run: typeof tankNest = tankNest): Tool => ({
   name: 'tank_nest',
   description:
-    `Destroy a biter nest of at most ${MOST} spawners and worms together from inside a tank, also when big biters, spitters and big worms are there (clear_nest refuses those). You only name the nest: it drives to 58 tiles from it, puts ${big.turrets} gun turrets down with a lane between them, shoots the nest from the tank, drives back to the turrets when many biters follow, repairs, and picks the turrets up at the end. ` +
-    `Bring in your bag: ${big.shells} cannon-shell, ${big.magazines} piercing-rounds-magazine, ${big.turrets} gun-turret, ${big.packs} repair-pack, 60 coal (or 20 solid-fuel, 3 rocket-fuel), wear heavy-armor or better, and have your tank within 50 tiles or in the bag; shells and magazines may lie in its trunk (for up to 6 spawners and worms ${small.shells} shells, ${small.magazines} magazines and ${small.packs} packs are enough). ` +
-    `First call it with dry_run true: it says what stands there as far as the team has seen it, what is lacking, where the turrets go and the way there, or which other nest has to go first. A nest with no side where a tank has room to turn (18 tiles free of water, cliffs and trees up to it) it refuses and names the side that came nearest: take another nest. With solid-fuel or rocket-fuel instead of coal the tank gets out of spitter acid better. A call takes up to ${MAX_SECONDS + HOME_SECONDS} seconds; when it breaks off (time, a new order, tank under 40 % health, no shells) you sit in the tank between the turrets, and the same call goes on from there. An attack on the base does not end it.`,
+    `Destroy a biter nest of at most ${MOST} spawners and worms together from inside a tank, also when big biters, spitters and big worms are there (clear_nest refuses those). You only name the nest: it drives to 58 tiles from it, puts gun turrets down with a lane between them, shoots the nest from the tank, drives back to them when many biters follow (above ${PLAIN} together to a place behind them), repairs, and picks the turrets up at the end. ` +
+    `Bring in your bag, by spawners and worms together: up to ${SMALL}: ${kit(SMALL)}; up to ${PLAIN}: ${kit(PLAIN)}; up to ${MEDIUM}: ${kit(MEDIUM)}; up to ${MOST}: ${kit(MOST)}. Also 60 coal (or 20 solid-fuel, 3 rocket-fuel), heavy-armor or better worn, your tank within 50 tiles or in the bag; shells and magazines may lie in its trunk. ` +
+    `First call it with dry_run true: it says what stands there as far as the team has seen it, what is lacking, where the turrets go and the way there, or which other nest has to go first. A nest with no side where a tank has room to turn (18 tiles free of water, cliffs and trees up to it) it refuses and names the side that came nearest: take another nest. With solid-fuel or rocket-fuel instead of coal the tank gets out of spitter acid better. A call takes up to ${MAX_SECONDS + HOME_SECONDS} seconds, above ${MEDIUM} together up to ${LARGE_SECONDS + HOME_SECONDS}. Above ${PLAIN}, with half the turrets gone or the tank under 40 % and not repairable, it gives the nest up, drives back and leaves the turrets. When it breaks off (time, a new order, tank under 40 % health, no shells) you sit in the tank between the turrets, and the same call goes on from there. An attack on the base does not end it.`,
   input_schema: {
     type: 'object', additionalProperties: false, required: ['x', 'y', 'dry_run'],
     properties: {
@@ -66,7 +66,8 @@ export const tankNestTool = (interrupted?: () => Promise<boolean>, note?: (line:
   routine: { name: TANK_NEST.name, version: TANK_NEST.version },
   effect: 'global', // turrets go down far from the base and come back
   ownAlarm: true,
-  deadlineSeconds: (i) => (i.dry_run ? 60 : MAX_SECONDS + HOME_SECONDS + MARGIN_SECONDS),
+  // The size is only known once the call has looked: the routine keeps to its own shorter limit for up to MEDIUM.
+  deadlineSeconds: (i) => (i.dry_run ? 60 : Math.max(MAX_SECONDS, LARGE_SECONDS) + HOME_SECONDS + MARGIN_SECONDS),
   // Chat is not watched here: a stopped call may send no input, and the tank has to come back first (the routine asks).
   watch: (h) => {
     const died = hasDied(h);
@@ -94,7 +95,7 @@ export const tankNestTool = (interrupted?: () => Promise<boolean>, note?: (line:
     const said = { ...rest, spawners_left: left.filter((n) => !n.worm).length, worms_left: left.filter((n) => n.worm).length };
     if (i.dry_run === true) { const old = r.ok ? oldSight(sightAge(p.bridge, linkedBase(seen, target))) : undefined; return { ...said, ...(old ? { sight: old } : {}) } as unknown as ToolResult; }
     if (killed.length) dropNests(h.looks, (n) => killed.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5));
-    if (memory) { if (standing) memory.remember(KEPT, 'block', standing, clock); else if (again && r.cleared) memory.forget(KEPT, 'block'); }
+    if (memory) { if (standing) memory.remember(KEPT, 'block', standing, clock); else if ((again && r.cleared) || r.broke_off) memory.forget(KEPT, 'block'); }
     try { for (const k of ['around', 'at', 'inventory', 'map', 'threats']) h.looks.changed(k); h.looks.memory.invalidate('threats', 'me'); } catch { /* only notes */ }
     return { ...said, ...(killed.length ? { killed: `${killed.filter((n) => !n.worm).length} spawners, ${killed.filter((n) => n.worm).length} worms` } : {}) } as unknown as ToolResult;
   },

@@ -140,7 +140,7 @@ test('once clear_nest refuses every nest, look_threats does not advise clearing 
   assert.doesNotMatch(lines, /near enough to clear/);
   assert.match(lines, /The small nest at 210, 5 \(1 spawner, 1 worm\) is near, but do not clear it: medium-spitter seen on this map and clear_nest refuses; a tank is what clears it\./);
   const tank = noCircle(small, bridge, true).join('\n');
-  assert.match(tank, /The small nest at 210, 5 .* is near, but do not clear it: medium-spitter seen on this map and clear_nest refuses; your tank is at hand: call tank_nest at 210, 5 with dry_run true, it clears up to 8 spawners and worms together\./);
+  assert.match(tank, /The small nest at 210, 5 .* is near, but do not clear it: medium-spitter seen on this map and clear_nest refuses; your tank is at hand: call tank_nest at 210, 5 with dry_run true, it clears up to 30 spawners and worms together\./);
   f.memory.remember('threats', 'me', { lines: small, radius: 320 }, { tick: f.st.tick, wall: Date.now() });
   assert.doesNotMatch((await lookThreats.run(f.hands, {}) as unknown as { lines: string[] }).lines.join(' '), /near enough to clear/);
   Object.assign(f.hands, { self: async () => ({ position: origin, inventory: [{ name: 'tank', count: 1 }] }) });
