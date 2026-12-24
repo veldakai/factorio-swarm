@@ -1680,14 +1680,18 @@
           "title": "Turret ammo duty: why so few turrets are changed, and the fix",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "reviewing 6f94714e: turret ammo duty, danger and interrupts"
+          "note": "reviewing 6f94714e: turret ammo duty, danger and interrupts",
+          "loadable": true,
+          "loadableAt": "8363d749a47ab7b88fb32127a9cb2fe6602443fb"
         },
         {
           "id": "turret-ammo-duty-4",
           "title": "Turret ammunition duty: reach of worms, back-off at chests that stay low",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "second review f832ccb3: how can an agent still die through this duty"
+          "note": "second review f832ccb3: how can an agent still die through this duty",
+          "loadable": true,
+          "loadableAt": "8363d749a47ab7b88fb32127a9cb2fe6602443fb"
         },
         {
           "id": "tank-nest-2",
@@ -1726,7 +1730,7 @@
           "title": "Faster unit test suite",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "timing unit tests and speeding up the slowest"
+          "note": "review of d1e742b3"
         },
         {
           "id": "drive-tool-6",
@@ -1740,7 +1744,23 @@
           "title": "Turret ammunition duty: flight away from the crowd, watched to its end",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "second review: flight away from the crowd and watched, fit body only, only loaded turrets as cover"
+          "note": "second review: flight away from the crowd and watched, fit body only, only loaded turrets as cover",
+          "loadable": true,
+          "loadableAt": "8363d749a47ab7b88fb32127a9cb2fe6602443fb"
+        },
+        {
+          "id": "alarm-economy-3",
+          "title": "Answer attacks in a simple, safe form: one agent, no staying, no refill trips",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "simple form of alarm answers, compared by replay and simulations"
+        },
+        {
+          "id": "long-belt",
+          "title": "Lay a belt of about 1000 tiles over open land",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reading route_belt, then long belts in legs"
         }
       ]
     },
