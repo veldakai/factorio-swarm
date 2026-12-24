@@ -1617,7 +1617,9 @@
           "title": "Platform wait: failed window read and arrival wakes bounded",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "openList reads again before clicking; ship arrivals no longer reset all orders"
+          "note": "openList reads again before clicking; ship arrivals no longer reset all orders",
+          "loadable": true,
+          "loadableAt": "cd70a86fb0acb8df5f648e21308312a7d62aee39"
         }
       ]
     },
@@ -2893,7 +2895,9 @@
           "title": "Waiting for a platform and the list of planets",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "reviewing platform-wait 37116aa3"
+          "note": "reviewing platform-wait 37116aa3",
+          "loadable": true,
+          "loadableAt": "cd70a86fb0acb8df5f648e21308312a7d62aee39"
         }
       ]
     },
