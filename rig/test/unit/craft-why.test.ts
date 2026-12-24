@@ -30,6 +30,21 @@ test('intermediates in the bag are used before their ingredients', () => {
   assert.deepEqual(s.via, ['iron-gear-wheel']); // the circuits come from the bag, the gears are still counted
 });
 
+test('need counts every use of a raw item, so missing = need - have', () => {
+  const cases: [string, number, Record<string, number>, number, number][] = [
+    // recipe, count, bag, missing iron plates, needed iron plates
+    ['submachine-gun', 1, { 'iron-plate': 20, 'copper-plate': 5 }, 10, 30],
+    ['radar', 2, { 'iron-plate': 30, 'copper-plate': 15 }, 20, 50],
+    ['radar', 2, { 'iron-plate': 20, 'copper-plate': 15 }, 30, 50],
+    ['submachine-gun', 1, { 'iron-plate': 5, 'copper-plate': 5, 'iron-gear-wheel': 4 }, 17, 22], // 4 gears from the bag
+    ['radar', 2, { 'iron-plate': 30, 'copper-plate': 15, 'iron-gear-wheel': 4 }, 12, 42],
+  ];
+  for (const [recipe, count, have, short, need] of cases) {
+    const s = shortfall(data.recipes, recipe, count, bag(have), HAND);
+    assert.deepEqual(s.short.map((n) => [n.item, n.short, n.have, n.need]), [['iron-plate', short, have['iron-plate'], need]], `${recipe} ${JSON.stringify(have)}`);
+  }
+});
+
 test('a direct ingredient is named without the intermediates (wood for a pole)', () => {
   const s = shortfall(data.recipes, 'small-electric-pole', 1, bag({ 'copper-plate': 5 }), HAND);
   assert.equal(missingText('small-electric-pole', 1, s), 'missing for 1 small electric pole: 1 wood (have 0, need 1)');

@@ -25,9 +25,11 @@ export function shortfall(recipes: Record<string, Recipe>, recipe: string, count
     const have = stock.get(item) ?? 0, used = Math.min(have, qty);
     stock.set(item, have - used);
     const rest = qty - used;
-    if (rest <= 1e-9) return;
     const r = depth < 6 ? handRecipe(item) : undefined;
-    if (!r) { total.set(item, (total.get(item) ?? 0) + qty); short.set(item, (short.get(item) ?? 0) + rest); return; }
+    // every take of a raw item counts into its need, also one the bag still covers: short = need - have
+    if (!r) total.set(item, (total.get(item) ?? 0) + qty);
+    if (rest <= 1e-9) return;
+    if (!r) { short.set(item, (short.get(item) ?? 0) + rest); return; }
     if (!via.includes(item)) via.push(item);
     const per = r.results.find((p) => p.name === item)!.amount || 1;
     const crafts = Math.ceil(rest / per - 1e-9);
