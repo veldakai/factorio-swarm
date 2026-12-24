@@ -7,6 +7,7 @@ import { FEW_SLOTS } from '../../rig/src/player.ts';
 import { aboutRange, exactByNature, waitsForAll } from '../../rig/src/transfer-plan.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
 import type { Box, Hovered, InserterEnd, Item } from '../../rig/src/senses.ts';
+import { groupLines, slotsText } from '../../rig/src/module-slots.ts';
 import { areasIn, demolisherAreas } from '../../rig/src/demolishers.ts';
 import type { Opened } from '../../rig/src/machines.ts';
 import { GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routines/gather.ts';
@@ -313,7 +314,7 @@ export const lookAround: Tool = {
   description:
     'Look at the game screen: the entities (trees, rocks, buildings, ore tiles) and ore patches inside the visible area around you, nearest first. ' +
     'Prefer it to find what to mine, walk to or build next to. Returns counts of everything seen by name, the nearest `limit` entities with positions, ' +
-    'what a player marked for deconstruction (the red cross), and the age of the answer; things move, so refresh after a while.',
+    'what a player marked for deconstruction (the red cross), machines with empty module slots (module_slots, one line for each kind, once modules can be made), and the age of the answer; things move, so refresh after a while.',
   input_schema: schema({ limit: bounded({ type: 'integer', description: 'Most entities to list, nearest first. Default 20.' }, 1, 50), refresh }, []),
   async run(h, i) {
     const limit = (i.limit as number | undefined) ?? 20;
@@ -326,12 +327,13 @@ export const lookAround: Tool = {
       const patches = first(v.resources, 10);
       const crossed = sorted.filter((e) => e.marked).slice(0, 10);
       const ghosts = sorted.filter((e) => e.ghost);
+      const slots = typeof v.modules === 'string' ? v.modules : groupLines(v.modules ?? []);
       if (ghosts.length) rememberGhosts(h.looks.memory, ghosts.length, ghosts[0]!.position, { tick, wall: Date.now() }, ghosts.map((e) => ghostKey(e.ghost!, e.position)));
       return {
         ...(ghosts.length ? { ghosts: { ...countBy(ghosts, (e) => e.ghost!).counts, nearest: pos(ghosts[0]!.position), farthest: pos(ghosts.at(-1)!.position), note: 'planned by a player; build_ghosts builds them as drawn' } } : {}),
         ...(crossed.length ? { marked_for_deconstruction: crossed.map((e) => ({ name: e.name, position: pos(e.position) })) } : {}),
         area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, ...areas,
-        found: v.entities.length, ...countBy(v.entities, (e) => e.name),
+        found: v.entities.length, ...countBy(v.entities, (e) => e.name), ...(slots.length ? { module_slots: slots } : {}),
         entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), ...facing(e.type, e.direction), distance: round(e.dist) })), entities_omitted: list.omitted,
         patches: patches.list.map((p) => ({ resource: p.resource, tiles: p.tiles, centroid: pos(p.centroid) })), patches_omitted: patches.omitted,
       };
@@ -403,6 +405,7 @@ function hoveredOut(v: Hovered): Record<string, unknown> {
     const l = v[k];
     if (l) { const f = first(l, 30); out[k] = f.list; if (f.omitted) out[k + '_omitted'] = f.omitted; }
   }
+  if (v.modules) out.module_slots = slotsText(v.modules);
   if (v.ends) out.ends = endsText(v);
   if (v.fluid) out.fluid = v.fluid;
   if (v.fluid_connections) out.fluid_connections = v.fluid_connections.map((c) => ({ ...c, pipe_tile: pos(c.pipe_tile) }));
@@ -529,7 +532,7 @@ const REACH_NOTE = ' A thing of ours known there is walked to from up to 800 til
 export const lookAt: Tool = {
   name: 'look_at',
   description:
-    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, what lies on a belt there, what a drill drops on, the fluid in a pipe, tank or flamethrower turret (the turret also its direction), and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid, and pipe_tile, where a pipe joins it. ' +
+    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, the module slots of a machine (how many, what is in them, how many are empty), what lies on a belt there, what a drill drops on, the fluid in a pipe, tank or flamethrower turret (the turret also its direction), and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid, and pipe_tile, where a pipe joins it. ' +
     'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
     'If the thing is off screen it walks within reach of it first (up to 250 tiles) and says how far it walked; no need to walk_to before. A position up to 1.5 tiles off still finds the named thing.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
     'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do.',
@@ -2112,7 +2115,7 @@ export function freshAfterAct(tool: Tool, how: 'hover' | 'window'): Tool {
       try {
         const a = how === 'hover' ? await hoverAfter(h, i, before, moved) : { out: await windowAfter(h, i) };
         const v = a.out;
-        if (v) return { ...r, now_in_it: { status: v.status, ...(v.fuel ? { fuel: v.fuel } : {}), ...(v.contents ? { contents: v.contents } : {}), ...(a.note ? { note: a.note } : {}) } };
+        if (v) return { ...r, now_in_it: { status: v.status, ...(v.fuel ? { fuel: v.fuel } : {}), ...(v.contents ? { contents: v.contents } : {}), ...(v.module_slots ? { module_slots: v.module_slots } : {}), ...(a.note ? { note: a.note } : {}) } };
       } catch { /* the change was made; the fact stays stale */ }
       movedByHand(h, tool.name, seenBefore, moved);
       return r;
@@ -2123,8 +2126,8 @@ export function freshAfterAct(tool: Tool, how: 'hover' | 'window'): Tool {
 type Hands_ = Parameters<Tool['run']>[0];
 const asTarget = (i: Record<string, unknown>) => ({ name: i.name as string, position: { x: i.x as number, y: i.y as number } });
 
-/** How many of an item a hover shows, fuel and contents together. */
-const heldOf = (v: Hovered, item: string) => [...(v.fuel ?? []), ...(v.contents ?? [])].filter((s) => s.name === item).reduce((n, s) => n + s.count, 0);
+/** How many of an item a hover shows, fuel, contents and modules together. */
+const heldOf = (v: Hovered, item: string) => [...(v.fuel ?? []), ...(v.contents ?? []), ...(v.modules?.items ?? [])].filter((s) => s.name === item).reduce((n, s) => n + s.count, 0);
 /** The item counts of the machine's remembered look (stale or not), or undefined when it was not looked at. */
 function rememberedCounts(h: Hands_, i: Record<string, unknown>): Recalled<Hovered> | undefined {
   const t = asTarget(i);
@@ -2204,10 +2207,12 @@ async function windowAfter(h: Hands_, i: Record<string, unknown>): Promise<Retur
   if (!o || o.name !== t.name || Math.hypot(o.position.x - t.position.x, o.position.y - t.position.y) > 0.5) return undefined;
   const fuel = sumByName(o.inventories.fuel?.items ?? []);
   const contents = sumByName(['contents', 'input', 'output'].flatMap((role) => o.inventories[role]?.items ?? []));
+  const m = o.inventories.modules, inSlots = sumByName(m?.items ?? []);
+  const modules = m?.size ? { slots: m.size, empty: m.size - m.items.length, ...(inSlots.length ? { items: inSlots } : {}) } : undefined;
   const key = `${o.name}@${r2(o.position.x)},${r2(o.position.y)}`;
   const old = h.looks.memory.recall<Hovered>('at', key, { tick: 0, wall: 0 })?.value; // fixed things (what a drill drops on) do not change by moving items
   const v: Hovered = { ...(old?.drop_target ? { drop_target: old.drop_target } : {}), ...(old?.mining_target ? { mining_target: old.mining_target } : {}),
-    name: o.name, type: o.type, position: o.position, status: o.status, ...(o.recipe ? { recipe: o.recipe } : {}), ...(contents.length ? { contents } : {}), ...(fuel.length ? { fuel } : {}) };
+    name: o.name, type: o.type, position: o.position, status: o.status, ...(o.recipe ? { recipe: o.recipe } : {}), ...(contents.length ? { contents } : {}), ...(fuel.length ? { fuel } : {}), ...(modules ? { modules } : {}) };
   if (o.type === 'lab') h.looks.memory.forget('lab', key); // the copy a hover kept of an earlier window is older than this one
   h.looks.memory.remember('at', key, v, { tick: (await h.self()).tick, wall: Date.now() });
   // A lab goes on the team's record at once (the hook run.ts sets): a teammate may ask before this agent looks at the packs again.

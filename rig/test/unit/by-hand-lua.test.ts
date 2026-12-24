@@ -49,7 +49,7 @@ for n, p in ipairs(PARTS) do
   if p.from then e.pickup_position = {x = p.from[1], y = p.from[2]} end
   if p.ore then e.mining_target = {prototype = {mineable_properties = {products = products({p.ore})}}} end
   if p.needs then e.get_recipe = function() return {name = 'r', ingredients = products(p.needs), products = products(p.makes)} end end
-  if p.type == 'assembling-machine' or p.type == 'mining-drill' or p.type == 'lab' then e.get_module_inventory = function() return nil end end
+  if p.type == 'assembling-machine' or p.type == 'mining-drill' or p.type == 'lab' or p.type == 'rocket-silo' then e.get_module_inventory = function() return nil end end
   if p.holds then e.get_inventory = function() return {get_contents = function()
     local o = {} for i, c in pairs(p.holds) do o[#o + 1] = {name = i, count = c} end return o end} end end
   if p.type == 'logistic-container' then e.prototype = {logistic_mode = p.mode} end

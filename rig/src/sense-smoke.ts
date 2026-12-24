@@ -16,6 +16,7 @@ import { readPlace } from './place.ts';
 import { readLosses } from './losses.ts';
 import { readRobots } from './robots.ts';
 import { readOpened } from './machines.ts';
+import { readModuleFit, readModuleGroups } from './module-slots.ts';
 import { AIM, AMMO_SLOTS, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, SELECTED_GUN, SLOTS } from './player.ts';
 import { readWindow } from './production.ts';
 import { INFO } from './recipes.ts';
@@ -98,6 +99,8 @@ export const READS: SenseRead[] = [
   read('senses.ts', 'resources', (s) => senses.resources(s.b, s.player, s.box)),
   read('senses.ts', 'entitiesIn', (s) => senses.entitiesIn(s.b, s.player, s.box)),
   read('senses.ts', 'hovered', (s) => senses.hovered(s.b, s.player)),
+  read('module-slots.ts', 'readModuleGroups', (s) => readModuleGroups(s.b, s.player, s.box), () => 'machines with module slots, once a module can be made'),
+  read('module-slots.ts', 'readModuleFit', (s) => { const e = sample(s, s.machine, 'assembling-machine-2'); return readModuleFit(s.b, s.player, e.name, e.position, 'productivity-module'); }, () => 'a machine near'),
   read('senses.ts', 'resourceTile', (s) => senses.resourceTile(s.b, s.player, 'iron-ore', s.pos, HALF)),
   read('senses.ts', 'tick', (s) => senses.tick(s.b)),
   read('senses.ts', 'chatTick', (s) => senses.chatTick(s.b)),

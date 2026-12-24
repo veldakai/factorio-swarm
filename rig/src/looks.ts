@@ -8,6 +8,7 @@ import type { Player, Result, View } from './player.ts';
 import * as senses from './senses.ts';
 import type { Box, Entity, Hovered, Item, Patch, Pos, SelfState } from './senses.ts';
 import { MOUSE } from './keys.ts';
+import { readModuleGroups, type ModuleGroup } from './module-slots.ts';
 import { readCombat, type Combat } from './combat.ts';
 import * as research from './research.ts';
 import * as recipes from './recipes.ts';
@@ -17,7 +18,7 @@ import { clipBox, nearestUncharted, readShore, readShoreAvoiding, searchShore, S
 /** What a look returns: the value, when it was seen, and whether it came from memory (no gesture made). */
 export type Seen<T> = Result<{ value: T; tick: number; ageTicks: number; remembered: boolean }>;
 export type SeenPatch = Omit<Patch, 'amount'>; // the map shows where ore is, not how much
-export type Around = { rect: Box; entities: Entity[]; resources: SeenPatch[] };
+export type Around = { rect: Box; entities: Entity[]; resources: SeenPatch[]; /** The machines on screen with module slots, by kind; a text when they could not be read. */ modules?: ModuleGroup[] | string };
 export type MapView = { rect: Box; position: Pos; zoom: number; render_mode: string; patches: SeenPatch[] };
 export type TechnologiesView = research.ResearchView;
 export type ProductionView = production.ProductionView;
@@ -136,11 +137,12 @@ export class Looks {
     const rect = viewRect(this.p, v);
     const key = `${posKey(v.position)}@${r2(v.zoom)}`;
     const now = await this.clock();
-    const [entities, patches] = await Promise.all([
+    const [entities, patches, modules] = await Promise.all([
       senses.entitiesIn(this.p.bridge, this.p.name, rect),
       senses.resources(this.p.bridge, this.p.name, rect),
+      readModuleGroups(this.p.bridge, this.p.name, rect).catch((e) => `not read: ${(e as Error).message.slice(0, 100)}`),
     ]);
-    return this.fresh('around', key, { rect, entities, resources: patches.map(hideAmount) }, now);
+    return this.fresh('around', key, { rect, entities, resources: patches.map(hideAmount), ...(modules.length ? { modules } : {}) }, now);
   }
 
   // ---------- the power ----------

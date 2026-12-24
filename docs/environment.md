@@ -308,6 +308,7 @@ The layer agents are built on lives in `rig/src`:
 | `player.ts` | `walkTo` (closed loop, walks around obstacles), `hover`, `mine`, `chat`, `openMap` / `closeMap` / zoom, `pickItem` (click an inventory slot), `place` (with `direction`: turns the held item with R, reads the placed entity back, turns it with R if it came out wrong), `rotateEntity` (hover, R, verify), `pickUpEntity` (hold the mine button), `craft`, `openEntity` / `closeGui`, `opened` (read the open entity), `insertInto` / `takeFrom` (Ctrl+click fast transfer), `pickFromSlot` / `putInSlot` (exact slot and count), `releaseAll` |
 | `build.ts` | Building by hand, working on top of `player.ts`: directions and fluid-connection geometry from the client's prototype data (`protos`, `connections`, `joinTo`), the green or red ghost (`canPlace`, names what is in the way), `shoreSpots` (valid offshore pump spots on charted shore), `layBelt` (drag a belt run), `placeInserter` (arm read back), `inserterEnds`, `dropOf` |
 | `routines/power.ts` | `power`: pump, boiler, engine, poles and fuel for a consumer (see [routines.md](routines.md)) |
+| `module-slots.ts` | `readModuleGroups(box)`: module slots and empty ones by kind of machine on screen; `readModuleFit`: whether a module may go into a machine (allowed effects of the machine and its recipe), and the words for it |
 | `machines.ts` | `readOpened`: inventories by role (contents, fuel, input, output, modules, burnt), recipe, status and progress of the entity whose GUI is open; `ENTITY_GUI_LAYOUTS` (slot positions: wooden and iron chest, stone furnace) |
 | `research.ts` | The research screen (T): `lookResearchScreen`, `startResearch` (search by the name the screen shows, `TECH_SHOWN_NAMES` in `shown-names.ts`; click, Start research), `feedLab`; `RESEARCH_LAYOUTS` |
 | `recipes.ts` | `setRecipe`: assembling machine window, recipe picker, search, click; `PICKER_LAYOUTS` |
@@ -355,6 +356,7 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   | assembling machine, furnace | "Contents": ingredients and products together; fuel (furnace) |
   | gun turret | ammo |
   | burner mining drill | fuel only (no output items) |
+  | machine with module slots | slots, empty ones, modules in them (not measured; its window shows them) |
 - **Mouse wheel.** One event is one notch, whatever its value.
 - **GUI layout** is not fixed: slots are 25 points, 10 per row, but where a window sits depends
   on what is researched (see "Where GUI controls are"). Every slot click takes its rectangle

@@ -22,6 +22,7 @@ import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf, queuedOf } from './craft-why.ts';
 import { queuedNote, queuedReport, wanted } from './craft-queue.ts';
 import { aboutRange, FEW_SINGLES, clickPlan, firstBatch, planGive, planTransfer, type ClickPlan, type Give, type Slot, type Way as TransferWay } from './transfer-plan.ts';
+import { fullText, isModule, moduleRefusal, moduleRoom, readModuleFit } from './module-slots.ts';
 import { DIR_NUM, DIRS, dirOf, facingName, pressesFor, turnTo, turnsFor, type Facing, canPlace, guardedPlaces, NOT_CHARTED, REPLACEABLE, upgradeHint, type Dir } from './build.ts';
 
 /** How often an input call may read whether the player is alive (ms). */
@@ -2522,6 +2523,8 @@ export class Player {
   private async insertItems(e: { name: string; position: Pos }, item: string, count?: number, about?: boolean): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string }>> {
     const r = await this.inReach(e);
     if (!r.ok) return r;
+    const slotted = isModule(item) ? await this.giveModules(r.entity, item, count) : undefined;
+    if (slotted) return slotted.ok ? { ...slotted, requested: count ?? null } : slotted;
     let moved = 0;
     // A full bag stops the hand-out from the gun's slots: what the bag holds goes first, then the slots as room appears.
     for (let round = 0; ; round++) {
@@ -2535,6 +2538,51 @@ export class Player {
       moved += put.moved;
       if (handed.ok || left === undefined || !put.moved || put.moved >= left || round === 3) return { ...put, moved, requested: count ?? null };
     }
+  }
+
+  /**
+   * insertItems' part for a module that goes into the module slots; undefined when it goes elsewhere (a chest, an ingredient of the recipe).
+   * One Ctrl+click fills every slot, also those of a lower module of the same kind, which comes back to the bag: used when that is what is
+   * wanted. Fewer than that are put into the empty slots one by one. Which modules the machine and its recipe take is read before anything moves.
+   */
+  private async giveModules(entity: Entity, item: string, count?: number): Promise<Result<{ moved: number; why?: string }> | undefined> {
+    const fit = await readModuleFit(this.bridge, this.name, entity.name, entity.position, item);
+    if (!fit || fit.input) return undefined;
+    const bar = moduleRefusal(entity.name, item, fit);
+    if (bar) return { ok: false, reason: bar, moved: 0 };
+    if (!fit.slots) return undefined;
+    const start = await this.held(item), room = moduleRoom(fit), want = Math.min(count ?? room, room, start);
+    if (!start) return { ok: false, reason: 'not in inventory', moved: 0 };
+    if (!room) return { ok: false, reason: `${fullText(entity.name, fit)}: take_from it what should come out first`, moved: 0 };
+    let moved = 0, why = 'nothing moved (it does not take this module)';
+    try {
+      if (want === room || want === start) {
+        const pick = await this.pickItem(item, (n) => (n >= want ? 0 : 1));
+        if (!pick.ok) return { ...pick, moved: 0 };
+        const g = await this.closeGui();
+        if (!g.ok) return { ...g, moved: 0 };
+        const sel = await this.select(entity);
+        if (!sel.ok) return { ...sel, moved: 0 };
+        const aimed = await this.aim(sel.at, sel.screen, { entity });
+        if (!aimed.ok) return { ...aimed, moved: 0 };
+        await this.ctrlClick(aimed.screen);
+        moved = start - (await this.until(() => this.held(item), (n) => n <= start - want, 800)).value;
+      }
+      const left = Math.min(want, fit.empty) - moved;
+      if (left > 0) {
+        const d = await this.dropItems(entity, item, left);
+        moved += d.moved;
+        why = d.why;
+      }
+    } finally {
+      await this.clearCursor().catch(() => {});
+    }
+    if (moved <= 0) return { ok: false, reason: why, moved: 0 };
+    const notes = [
+      ...(moved > fit.empty ? [`${moved - fit.empty} lower module${moved - fit.empty > 1 ? 's' : ''} came out to your bag`] : []),
+      ...(count !== undefined && moved < count ? [moved >= room ? `all ${fit.slots} module slots are full now: the rest stays in your bag` : moved >= start ? `no more ${item} to give` : fit.lower ? `only its ${fit.empty} empty slots were filled: without a count the lower modules are changed too` : why] : []),
+    ];
+    return { ok: true, moved, ...(notes.length ? { why: notes.join('; ') } : {}) };
   }
 
   /** insertItems' part for a stack that stays in the hand (the bag is full): straight from it, whatever the target, so no window. */
@@ -2594,6 +2642,13 @@ export class Player {
         const held = await this.held(item);
         if (!held) { skip(total() ? `no more ${item} to give` : 'not in inventory'); break; }
         const want = Math.min(held, count ?? Math.max(1, Math.floor(held / (spots.length - i))));
+        const slotted = isModule(item) ? await this.giveModules(r.entity, item, count ?? want) : undefined;
+        if (slotted) {
+          got[i] = Number(slotted.moved);
+          if (!slotted.ok) skip(slotted.reason);
+          else if (count !== undefined && slotted.why) notes.push(`${where}: ${slotted.why}`);
+          continue;
+        }
         const easy = about || (count === undefined && want >= 10);
         const d = await this.dropItems(r.entity, item, want, BURST, easy ? await this.near(item, want) : undefined);
         got[i] = d.moved;
@@ -3272,7 +3327,9 @@ export class Player {
     const o = await this.openEntity(e);
     if (!o.ok) return o;
     const inv = o.opened.inventories[role];
+    if (role === 'modules' && !inv?.size) return { ok: false, reason: `${e.name} has no module slots` };
     if (!inv) return { ok: false, reason: `${e.name} has no ${role} inventory` };
+    if (role === 'modules' && o.opened.type === 'assembling-machine' && !o.opened.recipe) return { ok: false, reason: 'it has no recipe yet, so its window shows no slots: set_recipe first' };
     const slots = role === 'cargo' ? Math.max(inv.size + 1, 10) : inv.size; // a rocket's cargo has the size of its stacks, its window shows free slots after them
     if (slot < 1 || slot > slots) return { ok: false, reason: `slot ${slot} outside 1..${slots}` };
     const f = await this.guiSlot(o.opened, role, slot);
@@ -3427,6 +3484,12 @@ export class Player {
     }
     const s = await this.slotOf(e, role, slot);
     if (!s.ok) return s;
+    const module = role === 'modules' ? item ?? held?.name : undefined;
+    if (module && isModule(module)) {
+      const fit = await readModuleFit(this.bridge, this.name, s.opened.name, s.opened.position, module);
+      const bar = fit && moduleRefusal(e.name, module, fit);
+      if (bar) return { ok: false, reason: bar };
+    }
     if (!held && item && n !== undefined && min !== undefined) {
       if (s.item && s.item.name !== item) return { ok: false, reason: `slot holds ${s.item.name}` };
       return this.putFromBag(s.opened, s.at, item, n, min, opts.until);

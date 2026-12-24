@@ -221,7 +221,7 @@ for n, e in ipairs(ents) do
   o.makes, o.needs = keys(makes), keys(needs)
   local ok, why = pcall(function()
     if o.more or t == 'container' or t == 'logistic-container' or t == 'cargo-landing-pad' then brings(e, o) end
-    if t == 'assembling-machine' or t == 'furnace' or t == 'lab' or t == 'mining-drill' then
+    if t == 'assembling-machine' or t == 'furnace' or t == 'lab' or t == 'mining-drill' or t == 'rocket-silo' then
       local m = e.get_module_inventory()
       local n = m and m.get_item_count() or 0
       if n > 0 then o.modules = n end
