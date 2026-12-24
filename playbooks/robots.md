@@ -55,6 +55,8 @@ Why it is so:
 - The full request pulls every loose, dismantled or left-over piece back to where it is made: the base stays clean, and what came back is not made again.
 - Requesters may take from buffer chests, so a cell's product is the ingredient of the next cell.
 
+- Power: one substation in the middle of a group of cells (18 x 18 supplied), no small poles between them.
+- Order of items (owner): laser turret, substation, roboport and robots, modules, then belts, inserters and assembling machines.
 - An item drawn as ghosts by a human is built as drawn: build_ghosts keeps all settings.
 - Raw supplies come in by belt: inserter into a passive provider chest at the edge of the area, limited to 4 slots.
 - Storage chest: chest_request sets its filter; one without a filter takes what has no cell yet.

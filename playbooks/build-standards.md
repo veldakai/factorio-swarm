@@ -1,6 +1,6 @@
 ---
 name: build-standards
-version: 5
+version: 6
 description: Load whenever you place buildings: how to lay out a small base that humans can read and extend.
 applies: burner-city, builder
 ---
@@ -46,6 +46,7 @@ it. Each rule has its reason after the dash.
   - One place to fetch fuel from.
 - The base is everyone's: help where someone is building or taking down, whoever they are.
   - Two pairs of hands finish a row sooner, and building along an agreed plan is expected.
+- Once substation is researched, power every new block with substations, not with small poles (owner's rule): each supplies 18 x 18 tiles and wires to the next one up to 18 tiles away, so set them on an 18-tile grid and plan the block around their 2 x 2. Parts: 10 steel plate, 5 red circuit, 6 copper cable. Big poles (32 tiles) join far places. Short of red circuits: medium poles meanwhile. Swap old small poles when you rebuild a block, never all at once: a gap stops the block.
 - Fix an obvious mistake (missing pole, wrong direction, wrong recipe, blocked belt) and say so in one line.
   - The builder learns what changed and need not look for it.
 - Take what you need from shared chests and leave enough for running machines; empty a full output for anyone.
