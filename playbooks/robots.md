@@ -1,6 +1,6 @@
 ---
 name: robots
-version: 2
+version: 3
 description: Load once construction or logistic robotics is researched, and before building anything with roboports or robots. Parts, where roboports go, construction and repair first, then the mall by logistic chests.
 applies: starter-base-60, builder
 ---
@@ -44,7 +44,7 @@ First set: 1 roboport, 10 construction robots, 2 passive provider chests, 1 stor
 - A machine that needs parts gets a requester chest with an inserter from it into the machine: chest_request with the item and about two crafts' worth times 5.
 - Storage chest: chest_request sets its filter, so returned things pile up in one place.
 - Buffer chests only where a request must be met far from the source.
-- Requester and buffer chests need the research logistic-system (utility science). Until a game has it, inserters and belts do that work.
+- Requester and buffer chests need the research logistic-system (automation, logistic, chemical and space science). Until a game has it, inserters and belts do that work.
 - Your own needs: take_from a provider chest; personal requests are not set by any tool yet.
 - Logistic robots cost power and are slow over distance: bulk goes by belt. Never feed smelting, ore, coal or plates for science by robots.
 

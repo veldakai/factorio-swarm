@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 18
+version: 19
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -20,9 +20,11 @@ An `ATTACK at x, y` line, or a player saying so, comes before your goal.
 - Afterwards replace what `fight` says was destroyed, repair (`repair_area` there: it takes repair packs, turrets first), and check that the magazine belt is whole.
 
 ## Use what is researched
-- `laser-turret`: every new turret is a laser-turret (20 steel-plate, 20 electronic-circuit, 12 battery; 2x2, range 24, no
-  ammunition; 24 kW idle, 1.2 MW firing). Power first; with only solar, accumulators (playbook automation). Then place
-  lasers where gun turrets are fed by hand and `pick_up_entity` those. Keep some fed gun turrets for a power loss.
+- `laser-turret`: new turrets for base defence are laser-turrets where power reaches (20 steel-plate, 20 electronic-circuit,
+  12 battery; 2x2, range 24, no ammunition; 24 kW idle, 1.2 MW firing). At night: playbook automation. `clear_nest` and
+  `tank_nest` still take gun-turret: never lasers there.
+- Remove only your own team's gun turrets, and only after the lasers at that place have power. Ask in chat before touching
+  a human's turret or removing more than about 10. Keep some fed gun turrets for a power loss.
 - `flamethrower`, oil near: flamethrower-turret (30 steel-plate, 15 iron-gear-wheel, 10 pipe, 5 engine-unit; 2x3, range 30,
   blind under 6 tiles) behind gun or laser turrets; crude, heavy or light oil by `route_pipe`. No power needed.
 

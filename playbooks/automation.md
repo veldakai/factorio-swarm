@@ -1,23 +1,23 @@
 ---
 name: automation
-version: 1
+version: 2
 description: Load when you are about to carry, feed or craft the same thing again, when you have no task, or when something was researched: which build ends each kind of hand work, modules, chest limits, taking down dead builds.
 applies: starter-base-60, builder
 ---
 # Automation
 
 ## The rule
-1. A thing is done when it runs with nobody carrying. The second carry of one item to one kind of machine means: build it.
+1. Done means it kept its rate for 10 minutes without a hand load. The same carry again within an hour means: build the machine.
 2. First remove the need (laser turrets, a cleared nest, electric machines), then automate the carry that is left.
-3. Newly researched: use it now. Nothing to do: widen the bottleneck, then scale, then rebuild better.
-4. Stock is a buffer: limit every chest, take down what is dead.
+3. Newly researched: use it now, first where it relieves the present bottleneck. Nothing to do: widen the bottleneck, then scale, then rebuild better.
+4. Stock is a buffer: limit a chest to what its users take in about 30 minutes (reserves for a fight exempt); take down what is dead.
 5. By hand is right only: turret empty under attack (load, then build), less hand work left than the build takes (first parts, one-off repair, first machines of a planet), a step that is not short.
 
 ## Hand work, and the build that ends it
 | By hand | Build | Parts | Room; power | Needs |
 | --- | --- | --- | --- | --- |
 | magazines into gun turrets | laser-turret, no ammunition, range 24 (gun 18) | 20 steel-plate, 20 electronic-circuit, 12 battery each | 2x2; 24 kW idle, 1.2 MW firing | `laser-turret` |
-| (only solar power) | accumulator (5 MJ, 300 kW) and solar-panel: per 10 lasers 5 and 6 to stand by on Nauvis; 4 accumulators more per turret firing at night | accumulator: 2 iron-plate, 5 battery; panel: 5 steel, 15 circuit, 5 copper | 2x2; 3x3 (60 kW peak) | `electric-energy-accumulators` |
+| (only solar power) | accumulator (5 MJ, 300 kW) and solar-panel: per 10 lasers 5 and 6 to stand by on Nauvis; not enough for a fight (5 MJ is 4 s of one laser firing): at night 4 steam engines (900 kW) per 3 lasers firing | accumulator: 2 iron-plate, 5 battery; panel: 5 steel, 15 circuit, 5 copper | 2x2; 3x3 (60 kW peak) | `electric-energy-accumulators` |
 | science packs into labs | `build_assemblers` with labs at the row's end; inserters hand packs lab to lab | lab: 10 circuit, 10 gear, 4 belt | 3x3; 60 kW | |
 | rocket parts into the silo | requester chest and inserter for each part, `chest_request` | chest: 1 steel-chest, 3 green, 1 red circuit | 1 tile; inside a roboport's 50x50 | `logistic-system` |
 | mall parts from machine to machine | requester chest in, passive provider out (playbook robots) | roboport: 45 steel, 45 gear, 45 red circuit | 4x4; 50 kW, 5 MW charging | `logistic-system` |
@@ -50,7 +50,7 @@ Slots = what the users of the chest take in 30 minutes / stack size, up, at leas
 | Dead: `pick_up_entity` | Only waiting: leave it |
 | --- | --- |
 | drill says no minable resources (ore gone) | drill or machine with a full output |
-| machine without a recipe, and no plan for one | machine missing an item: feed its line |
+| assembling machine without a recipe, and no plan for one | furnace or lab that only waits; machine missing an item: feed its line |
 | belt, pipe, inserter or pole that leads to and serves nothing | a belt that will be fed; a fight reserve |
 
 Look first (`look_at`, follow the belt to both ends). Parts go to your bag for the next build, the rest into a limited chest at the mall. Ask in chat before a large removal (over about 10 buildings) and before touching anything a human built.
