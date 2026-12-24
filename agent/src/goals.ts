@@ -62,6 +62,7 @@ export type Goal = { id: string; title: string; kind: 'milestone' | 'task'; chec
   /** With sustainMinutes on a working_count check: a machine that works in bursts (an inserter is working about 1 s in 10). It holds when its run since the last broken look spans the window and at least one look in it read working; idle looks cost nothing. */
   duty?: boolean };
 export type Charter = { name: string; version: number; text: string; profile: Record<string, unknown>; goals: Goal[]; /** Player names whose chat may become rules. */ owners?: string[];
+  /** Goal hashes (charterSig) this version had before an edit that keeps the meaning of every goal it had: progress saved under them still counts. */ was?: string[];
   /** The charter that follows this one in a play session (--stay): moved to when this one is complete. A chain, never a cycle. */ next?: string;
   /** Playbooks of this stage, loaded in addition to the session's. */ playbooks?: string[];
   /** A base where one of these holds is this far already: play starts in this stage, or moves to it, whatever earlier stages leave open. */ entry?: StateCheck[] };
@@ -100,6 +101,7 @@ export function loadCharter(name: string, dir: string = CHARTERS_DIR, chain: str
   if (typeof j.text !== 'string' || !j.text) throw bad('text is missing');
   if (j.profile !== undefined && (typeof j.profile !== 'object' || j.profile === null || Array.isArray(j.profile))) throw bad('profile must be an object');
   if (j.owners !== undefined && (!Array.isArray(j.owners) || j.owners.some((o: unknown) => typeof o !== 'string' || !o))) throw bad('owners must be a list of player names');
+  if (j.was !== undefined && (!Array.isArray(j.was) || j.was.some((s: unknown) => typeof s !== 'string' || !/^[0-9a-f]{16}$/.test(s)))) throw bad('was must be a list of earlier goal hashes (16 hex digits each)');
   if (!Array.isArray(j.goals) || !j.goals.length) throw bad('goals must be a non-empty list');
   if (j.playbooks !== undefined && (!Array.isArray(j.playbooks) || j.playbooks.some((p: unknown) => typeof p !== 'string' || !NAME.test(p)))) throw bad('playbooks must be a list of playbook names');
   if (j.next !== undefined) {
@@ -130,7 +132,7 @@ export function loadCharter(name: string, dir: string = CHARTERS_DIR, chain: str
     for (const c of kids ?? []) node(c, `child of "${g.id}"`);
   };
   for (const g of j.goals) node(g, 'a top-level goal');
-  return { name, version: j.version, text: j.text, profile: j.profile ?? {}, goals: j.goals, ...(j.owners ? { owners: j.owners } : {}), ...(j.next ? { next: j.next } : {}), ...(j.playbooks ? { playbooks: [...new Set<string>(j.playbooks)] } : {}), ...(j.entry ? { entry: j.entry } : {}) };
+  return { name, version: j.version, text: j.text, profile: j.profile ?? {}, goals: j.goals, ...(j.was ? { was: j.was } : {}), ...(j.owners ? { owners: j.owners } : {}), ...(j.next ? { next: j.next } : {}), ...(j.playbooks ? { playbooks: [...new Set<string>(j.playbooks)] } : {}), ...(j.entry ? { entry: j.entry } : {}) };
 }
 
 /** The furthest stage of the chain this base has reached by what the agent saw (Charter.entry); 0 when no entry holds. */

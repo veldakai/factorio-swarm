@@ -117,8 +117,8 @@ test('dead_at_most: a dead drill counts at any age until a look shows it gone', 
   assert.equal(at(33 * min).status, 'done', 'a whole look shows them gone');
 });
 
-test('the units of automated-base-1 are claimed in this order: the labs, then plastic', () => {
-  assert.deepEqual(unitsOf(loadCharter('automated-base-1')).map((u) => u.id), ['labs-supplied', 'scarce-item', 'laser-defence', 'robot-supply', 'clean-base', 'late-science', 'to-the-edge']);
+test('the units of automated-base-1 are claimed in this order: the labs, then plastic, the lab modules last', () => {
+  assert.deepEqual(unitsOf(loadCharter('automated-base-1')).map((u) => u.id), ['labs-supplied', 'scarce-item', 'laser-defence', 'robot-supply', 'clean-base', 'late-science', 'to-the-edge', 'labs-modules']);
 });
 
 test('the new checks of automated-base-1: modules, limits and spent drills', () => {

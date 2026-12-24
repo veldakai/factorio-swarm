@@ -23,8 +23,8 @@ const stable = (v: unknown): unknown => Array.isArray(v) ? v.map(stable) : v && 
 const sigGoal = (g: Goal): unknown => ({ id: g.id, kind: g.kind, check: g.check, sustainMinutes: g.sustainMinutes, deadlineHours: g.deadlineHours, later: g.later, ...(g.duty ? { duty: true } : {}), children: g.children?.map(sigGoal) });
 /** A short hash of the goal tree (ids, kinds, checks, sustain minutes, limits) in stable key order: an edited goal changes it, a retitled one does not. */
 export function charterSig(c: { goals: Goal[] }): string { return createHash('sha256').update(JSON.stringify(stable(c.goals.map(sigGoal)))).digest('hex').slice(0, 16); }
-/** Whether a saved state belongs to this charter: name, version and goal sig all equal. */
-export const latchMatches = (s: LatchState | undefined, c: { name: string; version: number; goals: Goal[] }): s is LatchState => !!s && s.charter === c.name && s.version === c.version && s.sig === charterSig(c);
+/** Whether a saved state belongs to this charter: name and version equal, and the goal sig is the present one or one the charter names as its own of before (was). */
+export const latchMatches = (s: LatchState | undefined, c: { name: string; version: number; goals: Goal[]; was?: string[] }): s is LatchState => !!s && s.charter === c.name && s.version === c.version && !!s.sig && (s.sig === charterSig(c) || !!c.was?.includes(s.sig));
 
 const flatten = (gs: Goal[], depth = 0, later = false): Node[] => gs.flatMap((g) => { const l = later || !!g.later; return [{ g, depth, later: l }, ...flatten(g.children ?? [], depth + 1, l)]; });
 const spanAge = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);

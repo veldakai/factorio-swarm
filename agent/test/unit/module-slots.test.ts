@@ -43,9 +43,9 @@ test('put_in_slot: the open window gives the same line', async () => {
   assert.equal(r.now_in_it.module_slots, '2 slots, 1 empty; in them: 1 speed-module');
 });
 
-test('automated-base-1 asks for modules in the 20 labs, as a part of the lab unit; 19 are not enough', () => {
+test('automated-base-1 asks for modules in the 20 labs, as the last unit; 19 are not enough', () => {
   const c = loadCharter('automated-base-1'), m = new Memory(), at = () => evaluate(c, { memory: m, events: [], tick: 100 }).get('labs-modules')!;
-  assert.equal(unitsOf(c)[0]!.id, 'labs-supplied');
+  assert.equal(unitsOf(c).at(-1)!.id, 'labs-modules');
   assert.equal(at().status, 'unknown');
   const saw = (x: number, modules?: number) => m.remember('byhand', `lab@${x},0`, { name: 'lab', position: { x, y: 0 }, makes: [], missing: [], ...(modules ? { modules } : {}) }, { tick: 0, wall: 0 });
   for (let i = 0; i < 20; i++) saw(i, i < 19 ? 2 : undefined);

@@ -32,7 +32,7 @@ Status: unit-tested with fakes (`agent/test/unit/charter-chain.test.ts`); not ye
 | Two agents | Each agent moves on only when its own final check of its stage holds and the board's completion rules hold (a teammate's finished unit counts by word as before). An agent whose own look says the stage does not hold stays in it, and a teammate who needs its verdict waits. A shared unit one agent re-opens is joined again by the other (its earlier done mark no longer counts) |
 | Stage end | Moving on, a *draining* goal (`has_fuel`, `holds_item`, `working_count`, `machine_status`, rate) that was done earlier in the stage and does not hold now does not block, nor does a `runs_itself` goal that held earlier and reads unknown now: it is left to upkeep, named in the result and a `stage_left_to_upkeep` span. Structural final goals (`output_into`) must hold now. The last stage and a charter without `next` keep the strict final check |
 | Stage bound | Each final pass writes a `stage_final_pass` span (open goals, waiting, seconds since every goal first read done). Not closed 6 min after that: one board line and a span name what is open; the units are worked as normal goals. The clock restarts with the process |
-| Restart, reload | The saved state names the charter of the latch: a restart in the same game resumes that stage with its latches. A new game has no saved file and starts at the first charter. Adding `next` does not change a charter's goal hash, so no version bump and saved latches stay valid |
+| Restart, reload | The saved state names the charter of the latch: a restart in the same game resumes that stage with its latches. A new game has no saved file and starts at the first charter. Adding `next` does not change a charter's goal hash, so no version bump and saved latches stay valid. An edited goal does change it: name the former hash in `was`, or the progress is dropped (`charter-was.test.ts` keeps the list of hashes and fails until it is named) |
 | Trace | A `stage_change` span (`swarm.stage_from`, `swarm.stage_to`, `swarm.stage_seconds`) and a `charter` span per stage. `swarm trace goals` lists the goals of all stages of a run and reports "all done" for the last stage |
 
 ## science-line-1
@@ -95,6 +95,7 @@ until power exists.
 | goals | Tree of nodes: id, title, kind (milestone or task), check, deadlineHours, children |
 | next | Optional. The charter that follows this one in a play session (`--stay`); see [Stages](#stages) |
 | playbooks | Optional. Playbooks of this stage (the first one too), loaded in addition to the session's |
+| was | Optional. Goal hashes this version had before goals were added or moved: progress a running game saved under them still counts, new goals are open. Only when every kept id still means the same; a new goal goes to the top level, for a finished parent hides it |
 
 A node has a check, children, or both. A parent without a check is done when all its
 children are done. A node with a deadline that is not done after that many game hours is late.
