@@ -25,7 +25,7 @@ async function called(f: (w: { body: { alive: boolean }; b: Board; clock: { t: n
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fight-over-')), clock = { t: 1_000_000 }, b = new Board(dir, { now: () => clock.t });
   try {
     const memory = new Memory();
-    const screen: Combat = { tick: TICK, position: { x: 200, y: -85 }, health: 250, maxHealth: 250, gun: 'pistol', ammo: 'firearm-magazine', magazines: 12, loadedSlot: 1, selectedSlot: 1, spare: 30, armour: null, enemies: [], turrets: [], friends: [], alerts: [alert(), alert({ x: 4 })] } as Combat;
+    const screen: Combat = { tick: TICK, position: { x: 200, y: -85 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 12, loadedSlot: 1, selectedSlot: 1, spare: 30, armour: null, enemies: [], turrets: [], friends: [], alerts: [alert(), alert({ x: 4 })] } as Combat;
     let reads = 0;
     const watch = attackWatch(async () => structuredClone(screen), memory, () => (reads += 5000), { board: b, agent: 'juno' });
     await b.standing('mira', { x: -205, y: -85, alive: true, armed: true });

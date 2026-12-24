@@ -508,7 +508,7 @@ test('a run in which an urgent order comes during a flight: it waits for the lan
 });
 
 test('a run in which the team calls to a far attack during a flight: it waits for the landing, and no longer', { timeout: 60_000 }, async () => {
-  const { after, why } = await flown({ flight: 20, combat: (on) => ({ tick: 5000, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'pistol', ammo: PLAIN, magazines: 80, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, enemies: [], turrets: [], alerts: on ? [{ type: 'entity_under_attack', name: 'stone-furnace', x: 180, y: 0, tick: 4990 }] : [] }) });
+  const { after, why } = await flown({ flight: 20, combat: (on) => ({ tick: 5000, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: PLAIN, magazines: 80, loadedSlot: 1, selectedSlot: 1, spare: 0, armour: null, enemies: [], turrets: [], alerts: on ? [{ type: 'entity_under_attack', name: 'stone-furnace', x: 180, y: 0, tick: 4990 }] : [] }) });
   assert.ok(after >= 0 && after <= 3, `${after} s after the landing: ${why}`);
 });
 
