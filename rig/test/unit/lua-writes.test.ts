@@ -12,7 +12,7 @@ const MEASURED = ['can_insert', 'get_item_production_statistics', 'get_pollution
 /** The same kind of thing: made on first use, like the item statistics. */
 const ALIKE = ['get_fluid_production_statistics', 'get_kill_count_statistics', 'get_entity_build_count_statistics'];
 /** Plain writes, by names TypeScript has no use for. */
-const WRITES = ['insert', 'create_entity', 'create_surface', 'create_force', 'create_inventory', 'teleport', 'set_stack', 'import_stack', 'swap_stack', 'transfer_stack', 'raise_event', 'on_event', 'on_nth_tick',
+const WRITES = ['insert', 'insert_at', 'spill_item_stack', 'create_entity', 'create_surface', 'create_force', 'create_inventory', 'teleport', 'set_stack', 'import_stack', 'swap_stack', 'transfer_stack', 'raise_event', 'on_event', 'on_nth_tick',
   'force_crc', 'request_to_generate_chunks', 'force_generate_chunk_requests', 'chart_all', 'clear_chart', 'add_chart_tag', 'set_recipe', 'set_filter', 'set_request_slot', 'order_deconstruction', 'order_upgrade',
   'begin_crafting', 'cancel_crafting', 'clear_cursor', 'research_recursive', 'mine_entity', 'mine_tile', 'set_tiles', 'sort_and_merge', 'remove_item', 'enable_flashlight', 'disable_flashlight'];
 /** Plain writes whose names TypeScript uses too: looked for in the Lua literals only. */
@@ -41,6 +41,7 @@ test('the scanner finds such calls in Lua text, and only there', () => {
   assert.deepEqual(found("const a = `local inv = P.get_main_inventory() if inv.can_insert{name = A.item} then return 1 end`;"), ['can_insert']);
   assert.deepEqual(found("const a = `x ${b ? `return e.can_insert(A.item)` : ''} y`; const c = 'P.insert{name = \\'coal\\'}';"), ['can_insert', 'insert']);
   assert.deepEqual(found("const a = 'local e = P.selected e.destroy() ' + 'return P.surface.create_entity{}';"), ['create_entity', 'destroy']);
+  assert.deepEqual(found("const a = `b.get_transport_line(1).insert_at(0.5, {name = 'coal'}) P.surface.spill_item_stack{position = P.position, stack = 'coal'}`;"), ['insert_at', 'spill_item_stack']);
   assert.deepEqual(found("// never can_insert\n/** nor get_pollution */\nseen.clear(); sock.destroy(); const a = `local l = {} table.insert(l, 1) table.remove(l)`; const u = 'https://x.y/z'; h.setRecipe(e);"), []);
   assert.deepEqual(found("const u = 'https://x.y/z', a = 'return e.can_insert(1)';"), ['can_insert'], 'an address hides nothing behind it');
 });
