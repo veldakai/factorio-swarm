@@ -1762,21 +1762,88 @@
           "title": "Lay a belt of about 1000 tiles over open land",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "reading route_belt, then long belts in legs"
+          "note": "reviewing 20763c01"
         },
         {
           "id": "duty-chain",
           "title": "Every coded duty gets its turn, none fails silently",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "finding out why late duties are hardly ever reached"
+          "note": "reviewing the turn-taking of coded duties"
         },
         {
           "id": "drive-tool-7",
           "title": "No drive strands the agent: fuel for the way, ends seated, home round the chasers, self-defence beside a tank",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "closing review findings: fuel, safe end, chasers, tank self-defence, live tank trips"
+          "note": "reviewing the drive tool: fuel, exits, chasers, work beside the vehicle"
+        },
+        {
+          "id": "alarm-economy-4",
+          "title": "Alarms: dead answerer, lone agent's one round, one clock per update",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "three alarm gaps fixed, live check next"
+        },
+        {
+          "id": "tank-nest-4",
+          "title": "Tank attack on nests: the live-proven lanes joined with the nine review findings",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "joining tank-nest-2 and tank-nest-3, then three open points (agent type in the line before was wrong)"
+        },
+        {
+          "id": "vulcanus-stage-d",
+          "title": "Vulcanus base stage D: coal, plastic, structures, rocket parts",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "designing coal mine, plastic, structures for Vulcanus"
+        },
+        {
+          "id": "demolisher-kill",
+          "title": "kill_demolisher: a small demolisher is killed with a block of gun turrets",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reading, then lab: what draws a small demolisher and how long it takes"
+        },
+        {
+          "id": "duty-chain-2",
+          "title": "Coded duties: power and boilers never wait, looks rest, flights end at their place",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "findings closed on the branch, unit tests pass; the combined live test has not passed as a whole, needs one more run"
+        },
+        {
+          "id": "alarm-economy-5",
+          "title": "Alarm rules work in the live game, proven by a live test",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "finding why alarm rules pass unit tests and fail in the game"
+        },
+        {
+          "id": "order-goes-on",
+          "title": "An open order goes on at once while work on it moves forward",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reviewing order-goes-on 356039ec",
+          "loadable": true,
+          "loadableAt": "27a06bee4c429646f19ebe7c123c02c9abd3c717"
+        },
+        {
+          "id": "drive-tool-8",
+          "title": "Drive: last findings before the tank trip",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "fight drives off on reinforcements, vehicle reach race, stay seated on unknown, turret at home"
+        },
+        {
+          "id": "order-goes-on-2",
+          "title": "Teammates' requests get a turn between two tasks of a long order",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "requests get a turn between two tasks of a long order",
+          "loadable": true,
+          "loadableAt": "27a06bee4c429646f19ebe7c123c02c9abd3c717"
         }
       ]
     },
@@ -2259,6 +2326,13 @@
           "state": "done",
           "changed": "2026-12-23",
           "note": "re-review 41a0df6: no false reports, split read"
+        },
+        {
+          "id": "long-belt-2",
+          "title": "long_belt: findings of the review closed",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "closing the ten review findings of long_belt"
         }
       ]
     },

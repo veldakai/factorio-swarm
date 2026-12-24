@@ -1403,3 +1403,20 @@
 {"at":"2026-12-24T03:33:57.673Z","item":"duty-chain","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"finding out why late duties are hardly ever reached"}
 {"at":"2026-12-24T03:40:54.450Z","item":"drive-tool-7","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"closing review findings: fuel, safe end, chasers, tank self-defence, live tank trips"}
 {"at":"2026-12-24T03:41:19.896Z","item":"alarm-economy-3","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"last review: answering attacks"}
+{"at":"2026-12-24T03:51:36.100Z","item":"alarm-economy-4","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"three alarm gaps fixed, live check next"}
+{"at":"2026-12-24T03:55:57.449Z","item":"tank-nest-4","phase":"build","agent":"rig-dev","model":"claude-opus-5-6","note":"joining tank-nest-2 and tank-nest-3, then three open points"}
+{"at":"2026-12-24T03:56:04.223Z","item":"tank-nest-4","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"joining tank-nest-2 and tank-nest-3, then three open points (agent type in the line before was wrong)"}
+{"at":"2026-12-24T04:03:34.906Z","item":"duty-chain","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing the turn-taking of coded duties"}
+{"at":"2026-12-24T04:04:16.442Z","item":"vulcanus-stage-d","phase":"build","agent":"builder","model":"claude-opus-5-6","note":"designing coal mine, plastic, structures for Vulcanus"}
+{"at":"2026-12-24T04:04:40.598Z","item":"demolisher-kill","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"reading, then lab: what draws a small demolisher and how long it takes"}
+{"at":"2026-12-24T04:07:37.986Z","item":"duty-chain-2","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"closing six review findings of the duty chain"}
+{"at":"2026-12-24T04:09:02.130Z","item":"long-belt","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 20763c01"}
+{"at":"2026-12-24T04:13:22.329Z","item":"alarm-economy-5","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"finding why alarm rules pass unit tests and fail in the game"}
+{"at":"2026-12-24T04:27:46.672Z","item":"long-belt-2","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"closing the ten review findings of long_belt"}
+{"at":"2026-12-24T04:32:19.529Z","item":"order-goes-on","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"orders go on at once, back off only after tasks that got nothing done"}
+{"at":"2026-12-24T04:32:26.280Z","item":"order-goes-on","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"corrects the agent type of the line before; orders go on at once, back off only after tasks that got nothing done"}
+{"at":"2026-12-24T04:34:04.557Z","item":"drive-tool-7","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing the drive tool: fuel, exits, chasers, work beside the vehicle"}
+{"at":"2026-12-24T04:43:51.290Z","item":"order-goes-on","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing order-goes-on 356039ec"}
+{"at":"2026-12-24T04:47:07.101Z","item":"drive-tool-8","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"fight drives off on reinforcements, vehicle reach race, stay seated on unknown, turret at home"}
+{"at":"2026-12-24T04:47:36.286Z","item":"order-goes-on-2","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"requests get a turn between two tasks of a long order"}
+{"at":"2026-12-24T04:50:39.738Z","item":"duty-chain-2","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"findings closed on the branch, unit tests pass; the combined live test has not passed as a whole, needs one more run"}
