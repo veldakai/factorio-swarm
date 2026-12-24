@@ -45,6 +45,10 @@ export const offWay = (a: Pos, b: Pos, p: Pos): number => {
   return Math.hypot(p.x - a.x - dx * k, p.y - a.y - dy * k);
 };
 
+/** What one loaded gun turret holds, in small biters. Measured with 6 turrets against mixed waves at evolution 0.45:
+ *  58 was held (one turret lost), 117 overran them. */
+export const TURRET_WORTH = 15;
+
 /** What is seen near the player, the place or the way there, in small biters (and in heads). A group counts by its nearest one. */
 export function weigh(c: Pick<Combat, 'enemies' | 'position'>, target: Pos): { worth: number; count: number } {
   const seen = c.enemies.filter((e) => moves(e) && offWay(c.position, target, e.nearest) <= WEIGH_TILES);

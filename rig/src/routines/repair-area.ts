@@ -25,6 +25,8 @@ export const DEFAULT_SECONDS = 120;
 export const ATTACK_TILES = 20;
 /** An alert of damage this fresh is an attack (game ticks). */
 export const ALERT_TICKS = 3600;
+/** While it repairs only a hit this near the area and this fresh stops it: the game lists a hit for 10 s and a loss for 30 s, and the round after a fight begins before that. */
+export const HIT_TILES = 60, HIT_TICKS = 300;
 /** Health that does not rise for this long, with the button held, ends the hold. */
 const STALL_MS = 2000;
 const HOLD_MS = 30_000;
@@ -143,7 +145,8 @@ export async function repairArea(h: RepairHands, o: RepairOptions): Promise<Repa
   let had = 0, crafted = 0, missing: string | undefined, reason: string | undefined, seenPacks = false, capped = false, notThere: string | undefined;
   const packs = async () => { const s = await h.self(); return s.inventory.reduce((n, i) => n + (i.name === PACK ? i.count : 0), 0) + (s.cursor?.name === PACK ? s.cursor.count : 0); };
   const inArea = (d: { position: Pos }) => dist(d.position, centre) <= radius;
-  const stop = async (): Promise<string | undefined> => (o.signal?.aborted ? `stopped: ${String(o.signal.reason)}` : Date.now() > end ? 'time is over' : underAttack(await h.combat()));
+  const stop = async (): Promise<string | undefined> => (o.signal?.aborted ? `stopped: ${String(o.signal.reason)}` : Date.now() > end ? 'time is over' : attacked(await h.combat()));
+  const attacked = (c: Combat) => underAttack({ ...c, alerts: c.alerts.filter((a) => c.tick - a.tick <= HIT_TICKS && dist(a, centre) <= HIT_TILES) });
   const scan = async () => {
     const seen = await h.damaged();
     capped = seen.length > MAX_DAMAGED;

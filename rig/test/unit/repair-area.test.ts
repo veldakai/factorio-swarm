@@ -1,7 +1,7 @@
 // Unit: repair_area with fake hands: order, crafting, the button let go on every exit, attack, missing packs, claims.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { repairArea, byNeed, underAttack, shortReserve, MAX_DAMAGED, type Damaged, type RepairHands } from '../../src/routines/repair-area.ts';
+import { repairArea, byNeed, underAttack, shortReserve, HIT_TICKS, HIT_TILES, MAX_DAMAGED, type Damaged, type RepairHands } from '../../src/routines/repair-area.ts';
 
 const thing = (name: string, type: string, x: number, health: number, max = 400): Damaged => ({ name, type, position: { x, y: 0 }, health, max });
 const calm = { tick: 10_000, enemies: [], alerts: [] };
@@ -84,6 +84,16 @@ test('attack is an enemy within reach or a fresh alert', () => {
   assert.equal(underAttack({ ...calm, alerts: [{ ...alert, tick: 10_000 - 3601 }] } as never), undefined);
   assert.equal(underAttack({ ...calm, enemies: [{ name: 'worm', kind: 'turret', distance: 3 }] } as never), undefined);
   assert.ok(byNeed(thing('a', 'ammo-turret', 1, 390), thing('b', 'inserter', 2, 1)) < 0);
+});
+
+test('the round after a fight: a loss still listed and a hit far off do not stop it, a hit there now does', async () => {
+  const alert = { type: 'entity_destroyed', name: 'gun-turret', x: 5, y: 0, tick: calm.tick - HIT_TICKS - 1 };
+  for (const [a, ok] of [[alert, true], [{ ...alert, tick: calm.tick - HIT_TICKS }, false], [{ ...alert, tick: calm.tick, x: HIT_TILES + 1 }, true], [{ ...alert, tick: calm.tick, x: HIT_TILES }, false]] as const) {
+    const f = fake([thing('gun-turret', 'ammo-turret', 2, 300)], { packs: 5 });
+    f.h.combat = async () => ({ ...calm, alerts: [a] }) as never;
+    const r = await repairArea(f.h, area);
+    assert.deepEqual([r.ok, r.repaired.length], [ok, ok ? 1 : 0], JSON.stringify(a));
+  }
 });
 
 test('a full bag and no pack: nothing is crafted and it says what to do', async () => {

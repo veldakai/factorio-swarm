@@ -55,7 +55,10 @@ test('several areas; an attack that reaches into one is inside', async (c) => {
   const t = setup(c);
   await t.order('kit', [{ x1: 110, y1: -10, x2: 120, y2: 10 }]);
   assert.deepEqual(await t.called({ x: 109, y: 0 }), ['mira']);
-  assert.ok((await t.called({ x: 112, y: 0 })).includes('kit'), 'the same attack hits something in the area');
+  // the same attack hits something in the area: kit is one of those who may come when mira is no more
+  const v = (await t.look({ x: 112, y: 0 }, HIT, DEAD)).kit!;
+  assert.equal(v.call, true);
+  assert.doesNotMatch(v.text, /area/);
 });
 
 test('nobody else free: called once something has fallen there, not before; it stays called, and its time runs from then', async (c) => {
@@ -76,13 +79,13 @@ test('another that is free goes although something has fallen; two with areas: o
   const s = setup(c);
   await s.order('kit');
   assert.deepEqual(await s.called(OUT, FALLEN), ['mira']);
-  const t = setup(c);
+  const t = setup(c), AWAY = { kit: { x: 55 } }; // 45 tiles from it
   await t.order('kit'); await t.order('mira');
-  assert.deepEqual(await t.called(OUT), []);
+  assert.deepEqual(await t.called(OUT, HIT, AWAY), []);
   t.pass(1000);
-  assert.deepEqual(await t.called(OUT, FALLEN, {}, 'transport-belt'), ['kit']);
+  assert.deepEqual(await t.called(OUT, FALLEN, AWAY, 'gun-turret'), ['kit']);
   let second: number | undefined;
-  for (let ms = 5000; ms <= ANSWER_MS + 10_000 && second === undefined; ms += 5000) { t.pass(5000); if ((await t.called(OUT)).includes('mira')) second = ms; }
+  for (let ms = 5000; ms <= ANSWER_MS + 10_000 && second === undefined; ms += 5000) { t.pass(5000); if ((await t.called(OUT, HIT, AWAY)).includes('mira')) second = ms; }
   assert.ok(second !== undefined && second >= ANSWER_MS, `mira after ${second} ms`);
 });
 
@@ -235,7 +238,7 @@ test('the limits: 150 tiles from the place and 100 from its own area still count
   assert.deepEqual(await calls({ x: 19, y: 0 }, near100, { x: 0, y: 151 }), ['kit'], 'both are remote: the nearest');
   const { out } = await at({ x: 19, y: 0 }, near100, undefined);
   assert.ok(out.kit!.call, 'nobody else is left');
-  assert.match(out.kit!.text, /You are called because something has fallen there and it is in nobody's area\.$/);
+  assert.match(out.kit!.text, /You are called because something has fallen there and it is in nobody's area\. When it is over/);
 });
 
 test('one that is called there and does not come keeps the others away only for its time; one that fights at another attack not at all', async (c) => {

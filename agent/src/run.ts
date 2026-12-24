@@ -21,6 +21,7 @@ import { noteAttackSide } from './safe-side.ts';
 import { defaultTools, type FullHands, type Hands, type ToolRegistry } from './tools.ts';
 import type { PlacedHands } from './tools.ts';
 import { attackWatch, NEW_ALERT_TICKS, noteFoes, standingOf } from './fight-tool.ts';
+import { lookAtAttack, type AttackLookHands } from '../../rig/src/attack-look.ts';
 import { lossTracker } from './losses.ts';
 import { lineMender, type LineMender } from './losses-line.ts';
 import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
@@ -277,7 +278,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   }) : undefined;
   // An attack on the base (an alert, wherever it is): one line before the next step, and a long tool is ended once for it. In a team one
   // agent is called and the others only told (fight-tool.ts).
-  const attack = combat && conn.memory ? attackWatch(combat, conn.memory, Date.now, team) : undefined;
+  const attack = combat && conn.memory ? attackWatch(combat, conn.memory, Date.now, team && { ...team, see: async (place) => (where.aboard ? undefined : coded(() => lookAtAttack(hands as unknown as AttackLookHands, place))) }) : undefined;
   // What the owner's side put first for this agent on the board: in every task's prompt, and one line in the middle of a task when it is new.
   const board = d.board, orders = board ? async () => (await board.orders(a.agent)).map((p) => `${p.id}: ${p.text}`) : undefined;
   let ordersTold: Set<string> | undefined;

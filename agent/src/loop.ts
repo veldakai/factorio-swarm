@@ -155,7 +155,7 @@ const hooked = <T>(o: RunTaskOptions, clock: ActiveClock, fn: (signal: AbortSign
   stoppable(fn, { hands: o.hands as StopHands, limitMs, clock, ...(settleMs !== undefined ? { settleMs } : {}) });
 
 /** body.clean: the loop ended on a stopped tool whose cleanup already released the hands. */
-async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boolean }): Promise<Outcome> {
+async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boolean; cut?: CutCall }): Promise<Outcome> {
   const deadline = clock.now() + o.timeoutMs;
   const left = () => deadline - clock.now();
   const overTime = (during = '') => stop('task_limit', `the task reached its time limit of ${Math.round(o.timeoutMs / 1000)} s${during}`);
@@ -293,6 +293,7 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
     if (o.followUp && !calls.some((c) => c.name === 'chat')) told = await followStep(o, clock, step, left, (usd) => { cost += usd; });
     // ----- tool calls, one after another
     const results: Block[] = [];
+    let fought = false;
     let claim: FinishClaim | undefined;
     let checked = false;
     for (const call of calls) {
@@ -301,13 +302,15 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
         results.push({ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify({ ok: false, reason: 'skipped: the time of this task is used up' }), is_error: true });
         continue;
       }
-      const r = await runTool(o, clock, call, step, Math.min(limit, rest));
+      if (!KEEPS_CUT.test(call.name) || call.name === body.cut?.call.name) delete body.cut; // the model went on to something else, or made it again itself
+      const r = await runTool(o, clock, call, step, Math.min(limit, rest), body);
       if (typeof r === 'string') {
         body.clean = true;
         if (r === 'shutdown') return ended(stop('interrupted', STOP_WORDS.shutdown))!;
         return ended(rest < limit ? overTime(` during the tool ${call.name}`) : stop('tool_timeout', `the tool ${call.name} did not finish within ${Math.round(limit / 1000)} s`))!;
       }
       results.push(r);
+      if (call.name === 'fight') fought = true;
       if (o.afterTool && call.name !== FINISH_TOOL) {
         checked = (await hooked(o, clock, () => o.afterTool!(call.name), HOOK_TIMEOUT_MS)).value === 'stop'; // a failing hook does not stop the task
         if (checked) {
@@ -322,6 +325,7 @@ async function runLoop(o: RunTaskOptions, clock: ActiveClock, body: { clean: boo
       }
     }
     if (!told && o.followUp?.chatFailed && calls.some((c, i) => c.name === 'chat' && results[i]?.is_error)) { o.followUp.chatFailed(); told = await followStep(o, clock, step, left, (usd) => { cost += usd; }); }
+    if (fought && body.cut) { results.push({ type: 'text', text: cutLine(body.cut) }); delete body.cut; }
     if (told) results.push({ type: 'text', text: `(You answered in chat while the tools above ran: "${told}")` });
     messages.push({ role: 'assistant', content: res.content }, { role: 'user', content: results });
     if (checked) return ended(finish({ kind: 'done', text: 'the goal check turned done', problem: false, steps, costUsd: cost, messages }))!;
@@ -375,12 +379,24 @@ export const FAR_WAIT_MS = 10_000;
 const PLACES = new Set(['place', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'upgrade', 'setup_power', 'fix_power', 'rotate', 'pick_up_entity', 'base_layout',
   'drive_to']); // it ends where it is safe
 
+/** Tools whose same call goes on where it was cut and does nothing twice. The model is told so and makes it itself: code never repeats a call, which may ask to be confirmed. */
+const GOES_ON = new Set(['walk_to', 'look_at', 'look_around', 'look_inventory', 'look_by_hand', 'look_production', 'look_map', 'glance', 'open_entity', 'wait_until', 'rebuild_losses', 'build_ghosts', 'build_plan', 'repair_area']);
+/** A call the attack cut off is kept over these: after the fight the model is reminded of it once. */
+const KEEPS_CUT = /^(fight|chat|board_message|look_)/;
+/** said: how far the tool itself said it came. */
+type CutCall = { call: ToolUseBlock; said?: string };
+const SAID_CHARS = 300;
+const cutLine = ({ call, said }: CutCall): string =>
+  `(The attack cut off ${`${call.name}(${JSON.stringify(call.input)})`.slice(0, CALL_CHARS)}${said ? `, which said: ${JSON.stringify(said.replace(/\s+/g, ' ').slice(0, SAID_CHARS))}` : ''}. ${GOES_ON.has(call.name) ? 'The same call goes on with it.' : 'Part of it may be done: look, then do the rest.'})`;
+
 export type ToolCall = {
   result: ToolResult;
   /** Set when the call was stopped before it ended by itself. */
   why?: StopReason;
   /** The tool ended by itself, at its safe point or with its job done. False: it was given up. */
   heeded: boolean;
+  /** Stopped, not done: the reason the tool itself gave. */
+  said?: string;
 };
 /**
  * Runs one tool call that can be stopped: at limitMs, by a signal given here, by the hands' own stop signal (the process is stopping) or by
@@ -423,11 +439,11 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
   const v = c.value;
   if (v?.ok || v?.interrupted) return { result: { ...v, ...(v.interrupted ? { interrupted: c.why } : {}), ...left } as ToolResult, why: c.why, heeded: true };
   const done = v ? ` (${v.reason})` : c.error !== undefined && !(c.error instanceof Cancelled) ? ` (${c.error instanceof Error ? c.error.message : String(c.error)})` : '';
-  return { result: { ...v, ok: false, reason: `${stopped}${done}. Part of it may be done: look before you call it again`, interrupted: c.why, ...left }, why: c.why, heeded: c.settled };
+  return { result: { ...v, ok: false, reason: `${stopped}${done}. ${c.why === 'alarm' && GOES_ON.has(tool.name) ? 'The same call goes on with it afterwards' : 'Part of it may be done: look before you call it again'}`, interrupted: c.why, ...left }, why: c.why, heeded: c.settled, ...(v?.reason ? { said: v.reason } : {}) };
 }
 
 /** The answer for the model; timeout: the tool did not heed its stop at the limit; shutdown: the run is stopping. */
-async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock, parent: Span, limitMs: number): Promise<Block | 'timeout' | 'shutdown'> {
+async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock, parent: Span, limitMs: number, body?: { cut?: CutCall }): Promise<Block | 'timeout' | 'shutdown'> {
   const span = o.tracer.startSpan(`tool ${call.name}`, {
     parent,
     attributes: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': call.name, 'gen_ai.tool.call.id': call.id, 'swarm.tool.arguments': JSON.stringify(call.input) },
@@ -443,6 +459,7 @@ async function runTool(o: RunTaskOptions, clock: ActiveClock, call: ToolUseBlock
       try {
         const c = await callTool(tool, o.hands, call.input, { limitMs, clock, ...(o.defence ? { defence: o.defence } : {}), ...(o.duringFight ? { meanwhile: o.duringFight } : {}), ...(o.near ? { near: o.near } : {}), ...(o.ordered ? { ordered: o.ordered } : {}) });
         if (c.why === 'alarm') await o.defence?.defend();
+        if (c.why === 'alarm' && body && !c.result.ok) body.cut = { call, ...(c.said ? { said: c.said } : {}) }; // one that ended ok needs nothing more
         if (c.why) span.setAttributes({ 'swarm.tool.interrupted': c.why });
         if (c.why === 'shutdown' || (c.why === 'timeout' && !c.heeded)) {
           span.setAttributes({ 'swarm.tool.ok': false, 'swarm.tool.reason': c.why });

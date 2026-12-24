@@ -7,14 +7,19 @@ import { notePlace, PLACE, type Place } from './place.ts';
 import { query, type Pos } from './senses.ts';
 
 export const MAX_ALERTS = 30;
+/** Firing turrets this near to the newest shot of an area are one alert. */
+export const FIRE_TILES = 16;
 /** Widest half screen looked at, in tiles: with the map open the zoom says nothing about the screen. */
 export const MAX_HALF = { x: 64, y: 40 };
+export const SIGHT_TILES = 24;
+/** Hits this near to each other are one attacked place (as ATTACK_TILES of the agents' board). */
+export const PLACE_TILES = 40;
 
 export type AlertType = 'entity_under_attack' | 'entity_destroyed' | 'turret_fire';
-export type Alert = { type: AlertType; name: string; x: number; y: number; tick: number };
+export type Alert = { type: AlertType; name: string; x: number; y: number; tick: number; /** turret_fire: how many turrets of the area fire; x, y and tick are of the newest shot. */ count?: number };
 export type Enemy = { name: string; kind: string; count: number; nearest: Pos; /** the mean of their positions: where the lot of them is */ mean?: Pos; /** the same in places apart, so that two sides do not cancel out */ groups?: (Pos & { count: number })[]; distance: number; /** how many of them are within CROWD_TILES */ near?: number; /** health of all of them together (the bars over them) */ hp?: number };
 /** An own turret on screen. loaded: it has ammunition (the screen shows an icon on an empty one). */
-export type Turret = Pos & { loaded?: boolean };
+export type Turret = Pos & { loaded?: boolean; /** A gun turret with that icon. */ empty?: boolean; /** Share of its health, as the bar over it shows. */ health?: number };
 export type Friend = Pos & { name: string };
 export type Combat = {
   tick: number; position: Pos;
@@ -22,6 +27,8 @@ export type Combat = {
   place?: Place;
   /** The surface the body is on. */
   surface?: string;
+  /** On the map only: the ground within SIGHT_TILES of its middle is in sight now (radar or somebody there), so what is not listed is not there. */
+  sight?: boolean;
   /** Half the screen at the actual zoom, in tiles (capped at MAX_HALF): how far was looked. */
   half?: { x: number; y: number };
   health: number | null; maxHealth: number; // health null: no character (dead)
@@ -35,7 +42,7 @@ export type Combat = {
   enemies: Enemy[]; turrets: Turret[];
   /** Other players of the own force on screen. */
   friends?: Friend[];
-  alerts: Alert[]; // newest first
+  alerts: Alert[]; // losses, then hits, then turrets that fire; of losses and of hits the newest of each place first, then the others, newest first
 };
 
 export const COMBAT = `local P = game.get_player(A.player)
@@ -51,20 +58,53 @@ local shows = not away or (P.render_mode == defines.render_mode.chart_zoomed_in 
 local out = {tick = game.tick, surface = surf.name, position = o, place = place, enemies = {}, turrets = {}, alerts = {}, friends = {}}
 local types = {entity_under_attack = defines.alert_type.entity_under_attack, entity_destroyed = defines.alert_type.entity_destroyed, turret_fire = defines.alert_type.turret_fire}
 local mine = P.get_alerts{}[surf.index] or {}
-local all = {}
+local gone, hits, fire = {}, {}, {}
 for kind, t in pairs(types) do
   for _, a in pairs(mine[t] or {}) do
     local okp, p = pcall(function() return a.position or a.target.position end)
     local okn, n = pcall(function() return a.prototype and a.prototype.name or a.target.name end)
-    if okp and p then all[#all+1] = {type = kind, tick = a.tick, x = p.x or p[1], y = p.y or p[2], name = okn and n or 'something'} end
+    local l = kind == 'turret_fire' and fire or kind == 'entity_destroyed' and gone or hits
+    if okp and p then l[#l+1] = {type = kind, tick = a.tick, x = p.x or p[1], y = p.y or p[2], name = okn and n or 'something'} end
   end
 end
-table.sort(all, function(x, y) return x.tick > y.tick end)
+local function newest(x, y) return x.tick > y.tick end
+table.sort(fire, newest)
+-- The list is cut, and a large battle must not hide another attacked place: losses first, then hits, of both the newest of each place
+-- before the others (each building hit stays an entry: the board counts them), then the turrets that fire, those of one area as one.
+local all = {}
+for _, l in ipairs{gone, hits} do
+  table.sort(l, newest)
+  local first, others = {}, {}
+  for _, a in ipairs(l) do
+    local known
+    for _, f in ipairs(first) do if (f.x - a.x) ^ 2 + (f.y - a.y) ^ 2 <= ${PLACE_TILES * PLACE_TILES} then known = true end end
+    local into = known and others or first
+    into[#into+1] = a
+  end
+  for _, a in ipairs(first) do all[#all+1] = a end
+  for _, a in ipairs(others) do all[#all+1] = a end
+end
+-- Measured (2.1.25, 12 loaded gun turrets firing): one entry per firing turret, renewed with its shots (most under 10 ticks old), and
+-- one per building hit. The game has the turret_fire alert switched off for a player by default: then none is listed at all.
+local areas = {}
+for _, f in ipairs(fire) do
+  local into
+  for _, g in ipairs(areas) do if not into and (g.x - f.x) ^ 2 + (g.y - f.y) ^ 2 <= ${FIRE_TILES * FIRE_TILES} then into = g end end
+  if into then into.count = into.count + 1 else f.count = 1; areas[#areas+1] = f; all[#all+1] = f end
+end
 for i = 1, math.min(#all, A.maxAlerts) do out.alerts[i] = all[i] end
 local ppt = 32 * P.zoom * P.display_density_scale
 local hw = math.min(P.display_resolution.width / ppt / 2, A.half.x)
 local hh = math.min(P.display_resolution.height / ppt / 2, A.half.y)
 if not away then out.half = {x = hw, y = hh} end -- how far round the body was looked
+if away and shows then
+  out.sight = hw >= A.sight and hh >= A.sight
+  for cx = math.floor((mid.x - A.sight) / 32), math.floor((mid.x + A.sight) / 32) do
+    for cy = math.floor((mid.y - A.sight) / 32), math.floor((mid.y + A.sight) / 32) do
+      if not P.force.is_chunk_visible(surf, {cx, cy}) then out.sight = false end
+    end
+  end
+end
 local area = {{mid.x - hw, mid.y - hh}, {mid.x + hw, mid.y + hh}}
 local function seen(p) return shows and p.x >= mid.x - hw and p.x <= mid.x + hw and p.y >= mid.y - hh and p.y <= mid.y + hh
   and P.force.is_chunk_visible(surf, {math.floor(p.x / 32), math.floor(p.y / 32)}) end
@@ -96,7 +136,8 @@ table.sort(guns, function(x, y) return far(x) < far(y) end) -- the nearest are t
 for _, e in ipairs(guns) do
   if #out.turrets < 24 and seen(e.position) then
     local loaded = e.type == 'ammo-turret' and not e.get_inventory(defines.inventory.turret_ammo).is_empty()
-    out.turrets[#out.turrets+1] = {x = e.position.x, y = e.position.y, loaded = loaded}
+    local okh, bar = pcall(function() return e.get_health_ratio() end)
+    out.turrets[#out.turrets+1] = {x = e.position.x, y = e.position.y, loaded = loaded, empty = e.type == 'ammo-turret' and not loaded or nil, health = okh and bar or nil}
   end
 end
 for _, q in pairs(game.connected_players) do
@@ -127,7 +168,7 @@ return helpers.table_to_json(out)`;
 
 /** What is on this player's screen that matters in a fight. Reads only. */
 export async function readCombat(b: Bridge, player: string): Promise<Combat> {
-  const r = await query(b, COMBAT, { player, maxAlerts: MAX_ALERTS, half: MAX_HALF, close: CROWD_TILES });
+  const r = await query(b, COMBAT, { player, maxAlerts: MAX_ALERTS, half: MAX_HALF, close: CROWD_TILES, sight: SIGHT_TILES });
   const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []); // an empty Lua table arrives as {}
   const out: Combat = {
     ...r, health: typeof r.health === 'number' ? r.health : null, maxHealth: r.maxHealth ?? 250,

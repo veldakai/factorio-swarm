@@ -105,7 +105,7 @@ test('an attack is told once; a wait is woken once; old alerts are no news', asy
   const w = attackWatch(async () => c, new Memory(), () => (clock += 5000));
   assert.equal(await w.wake(), true);
   assert.equal(await w.wake(), false);
-  assert.equal(await w.line(), 'ATTACK at 76, -12: burner-mining-drill hit 8 s ago, 5 small-biter seen. Go and fight (fight tool), or say who does.');
+  assert.equal(await w.line(), 'ATTACK at 76, -12: burner-mining-drill hit 8 s ago, 5 small-biter seen. Go and fight (fight tool), or say who does. When it is over, do one round there (rebuild what fell, repair, magazines into the turrets), then go back to your order.');
   assert.equal(await w.line(), undefined);
   c = state({ tick: 11_000, alerts: [alert(11_000, 116)] }); // 40 tiles: the same attack
   assert.equal(await w.line(), undefined);

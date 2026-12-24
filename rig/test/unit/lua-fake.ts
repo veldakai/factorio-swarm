@@ -11,7 +11,7 @@ const lit = (v: unknown): string =>
     : JSON.stringify(v);
 
 export type Enemy = { name: string; type: string; x: number; y: number };
-export type Alert = { kind: 'entity_under_attack' | 'entity_destroyed'; x: number; y: number; tick: number };
+export type Alert = { kind: 'entity_under_attack' | 'entity_destroyed' | 'turret_fire'; x: number; y: number; tick: number };
 export type World = {
   tick?: number; body?: { x: number; y: number }; view?: { x: number; y: number }; health?: number;
   /** The shield of the worn armour's grid; max 0 is armour without shield equipment. */

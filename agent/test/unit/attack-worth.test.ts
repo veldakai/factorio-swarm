@@ -6,14 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Combat } from '../../../rig/src/combat.ts';
 import { Memory } from '../../../rig/src/memory.ts';
-import { Board, ATTACK_TTL_MS, ANSWER_MS, HUMAN_PREFIX, type AttackVerdict } from '../../src/board.ts';
+import { Board, ATTACK_TTL_MS, CALL_TILES, ANSWER_MS, HUMAN_PREFIX, type AttackVerdict } from '../../src/board.ts';
 import { attackWatch, attackText } from '../../src/fight-tool.ts';
 import { callTool } from '../../src/loop.ts';
 import type { Tool } from '../../src/tools.ts';
 import { towardAttack, stockOf, Stocks } from '../../src/stocks.ts';
 
 const HIT = 'entity_under_attack' as const, DEAD = 'entity_destroyed' as const;
-const AGENTS = { juno: { x: -150, y: 135 }, mira: { x: -100, y: 135 }, pax: { x: 440, y: 135 } };
+const AGENTS = { juno: { x: -40, y: 135 }, mira: { x: 10, y: 135 }, pax: { x: 320, y: 135 } };
 const PLACE = { x: 139, y: 136 };
 const BARE = [{ name: 'gun-turret', x: 134, y: 131 }, { name: 'gun-turret', x: 144, y: 142 }, ...Array.from({ length: 30 }, (_, i) => ({ name: 'transport-belt', x: 133 + (i % 13), y: 133 + Math.floor(i / 13) }))];
 
@@ -35,7 +35,7 @@ async function wave(b: Board, tick: number, stands?: { name: string; x: number; 
 }
 const called = (w: Map<string, AttackVerdict>) => [...w].filter(([, v]) => v.call).map(([n]) => n);
 
-test('replay: five waves at two turrets and belts; before, every agent is called each time; after, nobody', async () => {
+test('replay: five waves at two turrets and belts; with what stands there unknown one agent is called each time, else nobody', async () => {
   const run = async (stands?: typeof BARE) => {
     let calls = 0, stopped = 0;
     await withBoard(async (b, clock) => {
@@ -49,7 +49,7 @@ test('replay: five waves at two turrets and belts; before, every agent is called
     });
     return { calls, stopped };
   };
-  assert.deepEqual(await run(), { calls: 15, stopped: 15 });
+  assert.deepEqual(await run(), { calls: 5, stopped: 5 });
   assert.deepEqual(await run(BARE), { calls: 0, stopped: 0 });
 });
 
@@ -71,21 +71,21 @@ test('nothing productive there: written off with one line, its turrets are not o
   assert.equal((await b.losses('juno', (book) => book.list.filter((l) => !l.done && !l.lone))).length, 1);
 }));
 
-test('a drill there keeps it: an outpost calls the nearest and at most one helper, however long; a core place calls everybody', () => withBoard(async (b, clock) => {
+test('a drill there keeps it: an outpost calls the nearest and at most one helper, however long; so does a core place at first', () => withBoard(async (b, clock) => {
   const outpost = [...BARE, { name: 'burner-mining-drill', x: 138, y: 138 }];
   const all = new Set<string>();
   for (let i = 0; i < 3; i++) { called(await wave(b, 100 + i, outpost)).forEach((n) => all.add(n)); await stand(b); clock.t += ANSWER_MS * 3; for (const n of Object.keys(AGENTS)) (await b.attackCalls(n, { ...AGENTS[n as keyof typeof AGENTS], alive: true, armed: true })).filter((c) => c.verdict.call).forEach(() => all.add(n)); }
   assert.ok(all.size >= 1 && all.size <= 2, [...all].join());
   clock.t += ATTACK_TTL_MS;
-  assert.equal(called(await wave(b, 900, [...outpost, { name: 'lab', x: 140, y: 133 }])).length, 3);
+  assert.equal(called(await wave(b, 900, [...outpost, { name: 'lab', x: 140, y: 133 }])).length, 1);
 }));
 
-test('an outpost where a character is hit is in danger: everybody may be called', () => withBoard(async (b) => {
+test('an outpost where a character is hit is in danger: the nearest is called from any distance', async () => {
   const outpost = [...BARE, { name: 'burner-mining-drill', x: 138, y: 138 }];
-  await stand(b);
-  await b.answerAttack('juno', { ...PLACE, name: 'character', tick: 1, stands: outpost }, HIT, { ...AGENTS.juno, alive: true, armed: true });
-  assert.equal(called(await wave(b, 2, outpost)).length, 3);
-}));
+  for (const [name, by] of [['burner-mining-drill', ''], ['character', 'juno']] as const) await withBoard(async (b) => {
+    assert.equal((await b.answerAttack('juno', { ...PLACE, name, tick: 1, stands: outpost }, HIT, { x: PLACE.x + CALL_TILES + 1, y: PLACE.y, alive: true, armed: true })).by, by, name);
+  });
+});
 
 test('the watch sends what the agent remembers there, and says when the place it wakes for is far', () => withBoard(async (b) => {
   const memory = new Memory();

@@ -607,7 +607,9 @@ result repeats the walk's note when it passed a nest. Such a far fight attacks o
 within 45 tiles of the place, and moving enemies within 25 tiles of the body; a nest seen on
 the way is left alone and named in the result as still standing, and what stands within 20 tiles
 of it is not weighed as a crowd. The screen is read all the way: an enemy, lost health, a crowd, a
-worm's reach, acid or an empty gun ends the far walk at once and the table below takes over;
+worm's reach, acid or an empty gun ends the far walk at once and the table below takes over.
+Before that walk and every 10 s of it, but not within 5 s of a hit there, the place is looked at on the map (`rig/src/attack-look.ts`): with
+no enemy there any more, or turrets that can beat them, it ends ok where it stands;
 up to 110 s of that walk come on top of `max_seconds`, after that or when the time ends
 far off the result says how many tiles are left and to call `fight` again), holds the game's shoot-enemy key (Space) while enemies are on
 screen, and lets go when the screen is quiet. First it zooms out with the mouse wheel until the
@@ -689,6 +691,8 @@ left there. Self-defence loads an empty gun the same way. It does not pick up ar
 grenades or capsules, or kite. Enemies are read by `rig/src/combat.ts` (alerts, enemies on
 screen, health, gun; reads only). While the player looks elsewhere (remote view, map) it gives the
 alerts, the own state and only the enemies on that screen (none on the zoomed-out chart).
+At most 30 alerts are given: losses, then hits, then firing turrets. Of losses and of hits the newest
+of each place of 40 tiles comes first, so that a large attack does not hide a loss elsewhere.
 
 ## Demolisher areas
 
@@ -1611,7 +1615,7 @@ drills, poles, the rest.
 | Knowing damage | health bars on screen, plus what an earlier call left damaged |
 | Packs | crafted when none is carried, enough for the damage seen (at most 20). Not with a full bag: it says to put something into a chest |
 | Limits | 100 damaged things are read from the screen at once; more are reported as "call again". A walk that fails is reported, not ok |
-| Stops | a moving enemy within 20 tiles, a damage alert under a minute old, a stop signal, 120 s |
+| Stops | a moving enemy within 20 tiles, a hit or a loss within 60 tiles of the area in the last 5 s, a stop signal, 120 s |
 | Returns | repaired, still damaged, what is missing, packs used |
 
 Duty: between model steps and while waiting, an agent within 30 tiles of a turret below 60 percent health repairs it and

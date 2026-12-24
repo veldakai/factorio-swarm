@@ -8,10 +8,10 @@ import { KEEP_TILES, planRoute, routeArea, SHORT_TILES, withKeep, type Area } fr
 import { readThreats } from '../threats.ts';
 import { roundAcid, inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
 import { MAX_NOTCHES, readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
-import { capacity, closeCount, giveUpBelow, isWorm, moves, noteSeen, noteWorms, offWay, pickRefuge, retreatBelow, spot, weigh, without, type FellBack, type Memo, type Refuge } from '../refuge.ts';
+import { capacity, closeCount, giveUpBelow, isWorm, moves, noteSeen, noteWorms, offWay, pickRefuge, retreatBelow, spot, TURRET_WORTH, weigh, without, type FellBack, type Memo, type Refuge } from '../refuge.ts';
 import { aimShot, type AimHands } from './aim.ts';
 
-export const FIGHT = { name: 'fight', version: 5 };
+export const FIGHT = { name: 'fight', version: 6 };
 export const MAX_FIGHT_SECONDS = 150;
 export const ARRIVE_TILES = 15;
 export const CLOSE_TILES = 13; // a pistol reaches 15
@@ -31,9 +31,6 @@ export const FILL_BELOW = 5, FILL_TO = 10, FILL_REACH = 9;
 const TURRET_LOOK_MS = 5000;
 /** Behind turrets a crowd may still be on its way: this long with none on screen ends it. */
 export const HOLD_QUIET_MS = 8000;
-/** What one loaded gun turret holds, in small biters. Measured with 6 turrets against mixed waves at evolution 0.45:
- *  58 was held (one turret lost), 117 overran them. */
-const TURRET_WORTH = 15;
 /** Turrets that cannot hold what comes: stand this far behind them, out of sight of what fights them. */
 export const DEEP_BEHIND = 70;
 /** Health lost this near to the end: something still hits, so the fight does not report success. */
@@ -62,6 +59,8 @@ const JOURNEY_MS = 600_000;
 const PASSED = /there was no other way: it passes within \d+ tiles of a nest or worm, keeping \d+|(?:found no way round, walked the plain way: )?the way passes a nest at -?\d+,-?\d+(?: \(\d+ tiles off\))?(?:: no time to go round)?|nests could not be read \(.*?\): the way may pass them/g;
 /** A journey that stopped before a nest it cannot go round (player.ts travel). */
 const REFUSED = /^no way round .* was found, and the walk does not pass it/;
+/** On a far walk the place is looked at again this often; a look stops the walk for some seconds. */
+export const WAY_LOOK_MS = 10_000;
 /** The nests on the map are read again for the next far leg when the last read is older than this. */
 const NESTS_MS = 10_000;
 /** Stepping back in or after a far fight goes no farther than this from where it began. */
@@ -131,6 +130,10 @@ export type FightOptions = {
   hovered?: () => Promise<{ name: string; ammo?: { count: number }[] } | null | undefined>;
   /** Worms and acid on screen; the default is the turret creep's read. */
   screen?: () => Promise<Screen>;
+  /** Before the walk to a place off the screen and every WAY_LOOK_MS of it, the hands free: a look at the place on the map. A text: no need to go, and why. */
+  needless?: () => Promise<string | undefined>;
+  /** Asked before such a look and all the time on the way: false, and the walk goes on without one (damage arrives there, or the map shows nothing of it). */
+  mayLook?: () => boolean;
   /** Nests and worms the map shows in this area, for a far fight; the default is the read of any long walk. */
   nests?: (area: Area) => Promise<Pos[]>;
 };
@@ -479,6 +482,8 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
       if (wasFar) await readNests();
       let end = now() + Math.min(o.maxSeconds, MAX_FIGHT_SECONDS) * 1000;
       let approached = 0; // time spent on the far walk: not the fight's
+      let placeAt = -Infinity; // when the place was last looked at
+      const lookDue = () => !!o.needless && now() - placeAt >= WAY_LOOK_MS && (o.mayLook?.() ?? true);
       const far = (p: Pos) => wasFar && dist(p, o.target) > SHORT_TILES;
       const stillAway = (p: Pos) => `the place at ${round(o.target.x)}, ${round(o.target.y)} is still ${Math.round(dist(p, o.target))} tiles away: call fight again to go on`;
       let quiet: number | undefined, stuck = 0, from: Pos | undefined;
@@ -682,6 +687,14 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         if (!there && dist(c.position, o.target) > ARRIVE_TILES && stuck < 3) {
           const long = far(c.position);
           if (long && approached >= APPROACH_MS) { reason = stillAway(c.position); said = true; break; }
+          if (long && lookDue()) {
+            const since = now(), no = await o.needless!();
+            placeAt = now();
+            end += placeAt - since;
+            if (no) { ok = true; reason = no; break; }
+            from = undefined;
+            continue; // the screen is read anew: the map hid it
+          }
           if (long) await readNests();
           // The far walk goes round the nests and worms the map and the screen showed; with no way round all of them it is not made.
           const route = long ? planRoute(c.position, o.target, nests()) : undefined;
@@ -704,7 +717,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           if (wasFar && !trail.length) trail.push(c.position);
           if (long) {
             const since = now();
-            const why = await walk(o.target, CLOSE_TILES, since + APPROACH_MS - approached, ARRIVE_TILES - 1, JOURNEY_MS, 'journey', (x) => dist(x.position, o.target) <= APPROACH_TILES || halts(x));
+            const why = await walk(o.target, CLOSE_TILES, since + APPROACH_MS - approached, ARRIVE_TILES - 1, JOURNEY_MS, 'journey', (x) => dist(x.position, o.target) <= APPROACH_TILES || halts(x) || (lookDue() && far(x.position)));
             approached += now() - since;
             end += now() - since;
             if (why && REFUSED.test(why)) { reason = `not walking there: ${why}`; said = true; break; }

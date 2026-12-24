@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Board, ABSENT_MS, ANSWER_MS, ATTACK_TTL_MS, CALL_TILES, FALLEN_MS, HUMAN_PREFIX, OVER_MS, STILL_HIT_MS, ZONE_CHECK_MS, ZONE_SETTLE_MS, type Pos, type Standing } from '../../src/board.ts';
+import { ALONE_AMMO, Board, ABSENT_MS, ANSWER_MS, ATTACK_TTL_MS, CALL_TILES, FALLEN_MS, HUMAN_PREFIX, OVER_MS, STILL_HIT_MS, FIT_BACK_MS, ZONE_CHECK_MS, ZONE_SETTLE_MS, type Pos, type Standing } from '../../src/board.ts';
 import { claimGroup, ZONE_WAIT_MS, type Loss } from '../../src/losses.ts';
 import { attackText } from '../../src/fight-tool.ts';
 import { zoneLines } from '../../../rig/src/lead-cmd.ts';
@@ -15,7 +15,7 @@ const PLACES = [WEST, FAR_WEST, MIDDLE, SOUTH, HOME];
 const AT: Record<string, Pos> = { juno: { x: -287, y: 120 }, kit: { x: -76, y: 170 }, mira: { x: 77, y: 60 }, nova: { x: 50, y: 175 } };
 const NAMES = ['juno', 'kit', 'mira'];
 
-/** A board with a clock, three turrets at each place, and the agents at their places. */
+/** A board with a clock, three turrets with too few magazines to need nobody at each place, and the agents at their places. */
 async function setup(c: TestContext, places: Pos[] = PLACES, names = NAMES, on = true) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zones-'));
   c.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -31,7 +31,7 @@ async function setup(c: TestContext, places: Pos[] = PLACES, names = NAMES, on =
       for (const n of names) if (!without.includes(n)) await say(n, dead.includes(n) ? { alive: false } : {});
     }
   };
-  await b.turretLooks(names[0]!, places.flatMap((p) => [0, 2, 4].map((d) => ({ x: p.x + d, y: p.y + 3, ammo: 5, tick: 1 }))));
+  await b.turretLooks(names[0]!, places.flatMap((p) => [0, 2, 4].map((d) => ({ x: p.x + d, y: p.y + 3, ammo: ALONE_AMMO - 1, tick: 1 }))));
   await pass(ZONE_SETTLE_MS + 3 * ZONE_CHECK_MS);
   const alert = (p: Pos, name = 'boiler', type: 'entity_under_attack' | 'entity_destroyed' = 'entity_under_attack') => ({ ...p, name, type, tick: clock.tick });
   /** One look of every agent at these alarms: who is called where. */
@@ -75,7 +75,7 @@ test('the live case, computed zones: five alarms at once, each to its zone, one 
   assert.match(attackText(s.alert(WEST), { tick: s.clock.tick, enemies: [] }, 'juno', waits), /yours too, after the one you are at/);
   // the place juno is at falls quiet: the other one of its zone is next, also with no new alert
   s.clock.t += STILL_HIT_MS;
-  const next = await s.b.attackLook('juno', [], { ...FAR_WEST, alive: true, armed: true, foes: false });
+  const next = await s.b.attackLook('juno', [], { ...FAR_WEST, alive: true, armed: true, foes: false }, [WEST]); // hit there all the time
   assert.deepEqual(next.calls.filter((x) => x.verdict.call).map((x) => key(x.alert)), [key(WEST)]);
 });
 
@@ -130,19 +130,24 @@ test('a dead zone agent: the nearest other goes when its own zone is quiet and i
   const v = (await t.b.attackLook('mira', [t.alert(WEST)], { ...AT.mira!, alive: true, armed: true })).verdicts[0]!;
   assert.deepEqual([v.nobody, v.zone], ['zone', 'juno']);
   assert.match(attackText({ ...t.alert(WEST) }, { tick: t.clock.tick, enemies: [] }, 'mira', v), /in the zone of juno, who cannot answer now/);
-  // alive again: it is called
+  // alive again: it is called, once it is fit
+  await t.pass(FIT_BACK_MS + 5000);
   assert.deepEqual((await t.look([t.alert(WEST)], ['juno'])).juno, [key(WEST)]);
 });
 
-test('a large attack calls the others within 200 tiles whose zone is quiet, and nobody across the base', async (c) => {
+test('a large attack has one agent; asked for help, the next within 200 tiles whose zone is quiet comes, and nobody across the base', async (c) => {
   const s = await setup(c);
   const lost = [0, 2, 4].map((d) => s.alert({ x: MIDDLE.x + d, y: MIDDLE.y + 3 }, 'gun-turret', 'entity_destroyed'));
   const called = await s.look(lost, NAMES, { mira: { x: 70 } });
-  assert.ok(called.kit!.length && called.mira!.length, JSON.stringify(called)); // mira is 198 tiles away
-  assert.equal(called.juno!.length, 0, 'mira is near enough: nobody comes from farther');
+  assert.deepEqual([called.kit!.length > 0, called.mira, called.juno], [true, [], []]);
+  await s.b.message('kit', 'all', 'I need help here');
+  const helped = await s.look([], NAMES, { mira: { x: 70 } });
+  assert.deepEqual([helped.mira!.length, helped.juno!.length], [1, 0], 'mira is near enough: nobody comes from farther');
   const t = await setup(c);
   const both = await t.look([...[0, 2, 4].map((d) => t.alert({ x: MIDDLE.x + d, y: MIDDLE.y + 3 }, 'gun-turret', 'entity_destroyed')), t.alert(HOME)]);
   assert.deepEqual(both.mira, [key(HOME)], 'its own zone is attacked');
+  await t.b.message('kit', 'all', 'I need help here');
+  await t.look([], ['kit']);
   assert.deepEqual((await t.look([], ['juno'])).juno, [key({ x: MIDDLE.x, y: MIDDLE.y + 3 })], 'nobody free within 200 tiles: the nearest free one comes from 222');
 });
 
@@ -250,7 +255,7 @@ async function story(s: Setup, ms: number, o: { deaf: string[]; hit: (t: number)
       const now = `${n} ${to.length ? 'called to ' + to.map((k) => names[k]).join(' and ') : 'free'}${here ? ', at ' + names[key(here)] : ''}`;
       if (now !== (was[n] ?? `${n} free`)) lines.push(`${t} ${now}`);
       was[n] = now;
-      if (r.calls.some((x) => x.verdict.over && !x.verdict.tidy) && to.length) lines.push(`${t} ${n} told that it is over`);
+      if (r.calls.some((x) => x.verdict.over) && to.length) lines.push(`${t} ${n} told that it is over`);
       if (to.length) last[n] = t;
       if (o.deaf.includes(n) || (!to.length && t - (last[n] ?? -10) < 10)) continue;
       const goal = to.length ? places.find((p) => key(p) === to[0])! : home[n]!, d = Math.hypot(goal.x - at[n]!.x, goal.y - at[n]!.y), go = Math.min(20, Math.max(0, d - (to.length ? o.stop ?? 20 : 0)));
@@ -272,7 +277,7 @@ test('a second agent still walking there stays called when the first sees no ene
   const s = await setup(c), far = { mira: { x: 300, y: 60 } };
   // kit is there and does not fight at first: mira is called 45 s after it came, and is on its way when kit begins, pauses and goes on
   const lines = await story(s, 200_000, { deaf: ['juno'], from: far, hit: () => [WEST], foes: (t, p) => p === WEST && t >= 115 && !(t >= 120 && t < 140) });
-  assert.deepEqual(lines, ['0 juno called to WEST', '0 kit free, at MIDDLE', '45 kit called to WEST, at MIDDLE', '50 kit called to WEST', '65 kit called to WEST, at WEST',
+  assert.deepEqual(lines.filter((l) => !/juno free/.test(l)), ['0 juno called to WEST', '0 kit free, at MIDDLE', '45 kit called to WEST, at MIDDLE', '50 kit called to WEST', '65 kit called to WEST, at WEST',
     '110 mira called to WEST', '175 mira called to WEST, at WEST']);
 });
 
@@ -281,7 +286,7 @@ test('a called neighbour goes home for an attack in its own zone, and comes back
   const lines = await story(s, 300_000, { deaf: ['juno'], hit: (t) => [...(t < 240 ? [WEST] : []), ...(t >= 80 && t < 110 ? [MIDDLE] : [])], foes: (t, p) => (p === WEST ? t < 240 : t >= 80 && t < 110) });
   assert.deepEqual(lines, ['0 juno called to WEST', '0 kit free, at MIDDLE', '45 kit called to WEST, at MIDDLE', '50 kit called to WEST', '65 kit called to WEST, at WEST',
     '80 kit called to MIDDLE, at WEST', '85 kit called to MIDDLE', '97.5 kit called to MIDDLE, at MIDDLE', '110 kit free, at MIDDLE',
-    '117.5 kit called to WEST, at MIDDLE', '122.5 kit called to WEST', '135 kit called to WEST, at WEST', '240 juno free', '247.5 kit free, at WEST', '260 kit free', '275 kit free, at MIDDLE']);
+    '112.5 kit called to WEST, at MIDDLE', '117.5 kit called to WEST', '130 kit called to WEST, at WEST', '240 juno free', '240 kit free, at WEST', '252.5 kit free', '267.5 kit free, at MIDDLE']);
 });
 
 test('a called neighbour that walks off while the damage goes on hears the call again, not when the attack ends', async (c) => {
@@ -392,11 +397,13 @@ test('overdue never applies to a place its turrets hold or one written off', asy
   }
 });
 
-test('a large attack and a call for help: ordinary orders keep nobody away', async (c) => {
+test('a call for help: ordinary orders keep nobody away', async (c) => {
   const fallen = (s: Setup) => [0, 2, 4].map((d) => s.alert({ x: MIDDLE.x + d, y: MIDDLE.y + 3 }, 'gun-turret', 'entity_destroyed'));
   const s = await setup(c);
   for (const n of NAMES) await order(s, n, 'research faster');
-  const large = await s.look(fallen(s), NAMES, { mira: { x: 70 } });
+  await s.look(fallen(s), NAMES, { mira: { x: 70 } });
+  await s.b.message('kit', 'all', 'I need help here');
+  const large = await s.look([], NAMES, { mira: { x: 70 } });
   assert.deepEqual([large.juno!.length, large.kit!.length > 0, large.mira!.length > 0], [0, true, true], JSON.stringify(large));
   const t = await setup(c);
   for (const n of NAMES) await order(t, n, 'research faster');
@@ -436,7 +443,7 @@ test('a small base, or one agent: no zones', async (c) => {
   assert.equal(Object.keys(wide.zones()).length, 2);
   const one = await setup(c, PLACES, ['juno']);
   assert.deepEqual(one.zones(), {});
-  assert.equal((await one.look([one.alert(HOME)])).juno!.length, 1);
+  assert.equal((await one.look([one.alert(WEST)])).juno!.length, 1);
 });
 
 test('zones survive a reload, stay while the agents are the same, and change when one is gone for long or comes back', async (c) => {

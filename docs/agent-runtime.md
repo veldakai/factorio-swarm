@@ -194,11 +194,12 @@ once per attack (40 tiles, 60 s; a building destroyed later, or a new pick or ca
 is told again), and ends a wait. It costs no model call of its own, except a
 turn for an agent that was standing by. Not tried in a game.
 
-With a board and teammates, the board decides how many are called, from what is known. One
-agent always answers (kept for 3 minutes per place of 40 tiles): the nearest living one with
-ammunition in its gun, by what agents write there, a tie going by name. Those not called get one
-line naming who answers. Numbers are in `agent/src/board.ts`; none is measured. Unit tested and
-replayed from recorded attacks, not tried in a game.
+With a board and teammates, the board decides who is called. Turrets that hold need nobody. Else one
+agent answers (kept for 3 minutes per place of 40 tiles): the nearest living one with ammunition in
+its gun, by what agents write there, a tie going by name. With nobody armed none is called (an agent
+alone still is). Those not called get one line naming who
+answers. The rule was replayed over recorded attacks ([team.md](team.md#turrets-that-need-nobody));
+it is unit tested, not tried in a game.
 
 Two things narrow the choice in this table. An order can name the areas in which alarms call its
 agent ([team.md](team.md#orders-that-name-where-alarms-count)). And when the owner has switched
@@ -209,29 +210,48 @@ zones on, each agent of a wide base answers its own area first
 |---|---|
 | A lone turret: known to the team, no turret within 25 tiles and nothing else of ours within 45 | Nobody; one line to the team writes it off, not repeated for the place within 10 minutes |
 | Nothing that works within 25 tiles of the place or of any hit, nor within 45 of a turret there (only turrets, walls, belts, small poles, empty chests, furnaces not seen working for 30 minutes), and no human order | Nobody; one line per place; lost defences with nothing working within 25 tiles of them are not listed or rebuilt. A later hit on or beside something that works calls the nearest at once |
-| An outpost: something works there, under 8 such things and no power, lab or silo | The nearest and at most one helper, unless a character is hit, the answerer died or someone asked for help |
-| Only turrets or walls hit, at most one turret, nothing fallen, and 4 or more turrets with at least 5 magazines within 15 tiles of the one hit | Nobody, until something falls or the turrets are strained; then an agent at once ([team.md](team.md#turrets-that-need-nobody)) |
-| Held block: 8 or more turrets within 15 tiles of the attack and of each machine hit, each seen with 10 or more magazines in the last 20 minutes; no turret or machine destroyed, nobody asked for help or died, damage not coming for 60 s (counted across pauses under 2 minutes). A destroyed turret stops counting until it is seen or filled again, and one noted empty and never loaded ends no hold and does not count as the base breaking; turrets are noted at their centre, one note each; turrets are noted on the board after every tool call that filled or saw them | Only an agent within 60 tiles, else nobody and nothing is interrupted. No defender is posted. Afterwards one agent is offered to refill it, as ordinary work. When the hold ends, a core place gets its defender |
-| Strong place: 4 or more loaded turrets (looked at in the last 10 minutes), under 2 turrets and no machine destroyed | One agent without a `NOW` order. With nothing destroyed only one within 120 tiles, else nobody |
-| 2 or 3 loaded turrets, at most 15 enemies, no machine in the place, nothing but belts, pipes and poles destroyed | Nobody hurries; the nearest repairs there after the fight |
-| Fewer than 4 loaded turrets and a machine in the place, being damaged | The two nearest at once (the second within 150 tiles) |
-| Up to 15 enemies | The nearest (one within 200 tiles before one farther off) |
-| 16 to 40 enemies or a turret destroyed (not at a strong place), or 2 turrets destroyed in this attack | The two nearest |
-| Over 40 enemies, or 2 turrets or 6 buildings destroyed within 20 s | Everybody |
-| The answerer died, or wrote "help" or "backup" on the board | Everybody, busy or far |
-| Nobody had answered in time | The next nearest free agent, one at a time; the first stays called. One beyond 200 tiles only when none within 200 is free. A strong place with nothing destroyed: only one within 120 tiles without an order |
+| An outpost: something works there, under 8 such things and no power, lab or silo | As below, with at most one helper unless a character is hit, the answerer died or someone asked for help |
+| The turrets hold it: nothing has fallen, no turret there is seen under half health or empty, at most one turret or half of those that reach the place (never more than 4) is hit, and a loaded turret stands within 18 tiles of everything hit | Nobody. The nearest agent looks at the place once on the map between two steps. Magazines are the turret duty's work, nobody is sent for them |
+| Harm the turrets do not stop: more than one turret and more than half of them, or more than 4, are hit; a turret there is under half health or empty; no loaded turret in reach; more enemies than 15 small biters' worth for each loaded turret; worms or nests that shoot from out of reach; damage for 60 s, pauses under 2 minutes counted | The nearest agent that can be sent, at once, if it is within 200 tiles |
+| A turret or a building with a purpose fell | The nearest free agent that can be sent, at once, from any distance. An order's alarm areas still keep its agent out |
+| A belt, pole, wall or pipe fell | The same, within 200 tiles |
+| Nobody who can be sent is near enough | Nobody. From any distance only when a turret or building fell, a character is hit, the answerer died or was sent back, somebody asked for help, or a human order names the place |
+| Attacks with pauses under 2 minutes | One attack: where loaded turrets reach what is hit, nobody is called a second time unless something falls or a turret is weak |
+| The answerer died, or wrote "help" or "backup" on the board | One more, the nearest free one, busy or far; again one more when that one asks |
+| Damage still comes 30 s after the first agent got there | A second one, if it is within 150 tiles and not busy |
+| The first did not get there in time | A second one, not busy, by the rules for the first |
+| More than 40 enemies seen | Two at once |
 
-The turrets are not known to hold when something other than a turret or wall is hit, or
-damage still comes 20 s after the first, and no loaded turret there was seen in the last 2
-minutes. Then the nearest agent is called at once, whatever the table says above.
+**Who can be sent.** Nobody under half health, without a gun, with fewer than 20 magazines, or within
+60 s after it came back from death. A way of over 150 tiles is walked only when no group of 5 or more
+enemies was seen in the last 2 minutes within 60 tiles of the straight line, or when loaded turrets
+of the team cover that part of it. Who is called already stays called. When nobody can be sent, the
+line says so.
 
-After an attack on a place with turrets that damaged something, refilling and repairing is
-offered to one agent without a `NOW` order: one within 60 tiles or with no claimed task; when
-every agent has an order, to the nearest. Wherever one agent is picked (first, next, second),
-one without an order within 200 tiles goes before one with an order. It is
-read at its next step and never breaks anything off. Destroyed turrets are also rebuilt by
-the rebuild job (see [team.md](team.md)). No map look shows biters: whether an attack
-still goes on is judged from the alerts and from agents' screens.
+**After it.** The call tells the answerer to do one round there when the attack is over (rebuild what
+fell, repair, magazines into the turrets) and to go back to its order; an agent alone in the game is
+told the same. When the attack is over before it gets there, it turns back, or does that round if
+something was destroyed there. When nobody who was called is left for the round (dead, sent back, or
+nobody was fit), one agent is told to do it: one that was sent back, else the nearest, also with few
+magazines, but nobody without a gun, in another fight or called to another attack that goes on.
+After a death nobody is told of the round for 60 s, or until a look shows the place quiet. Nobody stays. An answerer that died is sent again only under the rule above for who can
+be sent.
+
+**A look before the walk.** An agent called over 60 tiles away looks at the place on the map before
+it goes and every 10 s of the walk (`rig/src/attack-look.ts`, inside the `fight` tool), but not
+within 5 s of a hit there: the look could not spare the walk. It does not go
+on when the map shows no enemy there and nothing was hit for 5 s, or when nothing fell and the
+turrets shown there can beat what comes. Ground out of sight says nothing: then it goes. A gun turret
+shows no ground on the map, so a place without radar or a player is always out of sight.
+
+**The work that was cut.** A call to an attack ends the running tool, and no code makes that call
+again: it may ask to be confirmed. After the fight the model reads one line: which call was cut, what
+the tool said of how far it came, and that the same call goes on with it (`GOES_ON` in
+`agent/src/loop.ts`: walks, looks, waits and the building tools that go on where they stopped). For other
+tools it says that part may be done: look first. A call that had ended ok is not named.
+
+Wherever one agent is picked (first, second), one without an order within 200 tiles goes before one
+with an order. Destroyed turrets are also rebuilt by the rebuild job (see [team.md](team.md)).
 
 A call for a place over 60 tiles off lets `place`, `take_from`, `insert_into`, `craft`, `rotate`
 and `build_ghosts` end first (at most 10 s). On a call to fight, under 20 magazines, the agent
@@ -239,21 +259,23 @@ first takes some from a chest that adds at most
 60 tiles to the way, and says so.
 
 - Enemies are the most one agent's screen showed there. Radar cover is not read.
-- Destroyed turrets and buildings count over all places under attack. With damage only, the
-  turrets must have been looked at in the last 2 minutes. A second who dies is replaced.
-- **Busy** agents are picked last and not called for size: fighting elsewhere (`fight`,
+- A large attack (over 40 enemies seen, or 2 turrets or 6 buildings destroyed within 20 s over all
+  places) is told as such to who goes. A second who dies is replaced.
+- **Busy** agents are picked last and are not the second: fighting elsewhere (`fight`,
   `clear_nest`), with a `NOW` order not yet reported (done or cannot be done) at a turret (20 tiles) that is loaded, looked at in the last 2
-  minutes and over 40 tiles from the base's known machines (none known: not counted), or on another attack hit in the last
-  30 s. With two large attacks each agent goes to the nearer one.
+  minutes and over 40 tiles from the base's known machines (none known: not counted), or on another attack that is not over and was hit in the last 30 s.
 - **Answering** means: armed and fighting with enemies on screen within 40 tiles of the place, or
   within 15 tiles of it with no enemy on screen. In time is 45 s after the first damage (turrets
   firing alone do not count), plus the walk beyond 100 tiles at 8 tiles a second. The 45 s cover
   a long tool call that delays the notice (35 s seen).
-- **Over**: seen quiet, or for 10 s no new damage, no loss, no damage alert still listed and no
-  enemy on a screen there. Who first sees the alarm after that reads "is over; keep on with your
+- **Over**: seen quiet, or for 10 s no hit, no loss and no enemy seen there, also by an agent farther
+  off. Nothing fell and somebody is on the way: 5 s are enough, as biters do not leave off what they
+  bite. Something fell: who is on the way goes on for 60 s of silence, because biters in the ruins hit
+  nothing. An agent sent back by a crowd keeps the attack open for 45 s more. A hit counts by its own
+  time: the game lists it for 10 s after. Who first sees the alarm after that reads "is over; keep on with your
   work" and is not called. A called agent that was never within 40 tiles of the place (a death
   starts this anew) is told "the attack is over" once; that ends a wait or a running tool. The line names where the agent was when called.
-  A `fight` still on its way there ends with ok and "attack over: nothing left to fight here", its health, magazines and the turrets lost there. It goes on while an enemy is on the screen, health falls, damage there is under 10 s old or still listed, or a newer call to another attack may be what it is for.
+  A `fight` still on its way there ends with ok and "attack over: nothing left to fight here", its health, magazines and the turrets lost there. It goes on while an enemy is on the screen, health falls, the last hit there is under 5 s old, or a newer call to another attack may be what it is for.
 - A lone belt, pipe or pole lost at one place does not make it part of a breaking elsewhere.
 - The answer holds 10 s after the last such moment; a hit after that, or after the attack was
   over, is a new wave: everything is picked anew, and alerts from before it are not counted. A damage alert still listed after
@@ -516,6 +538,19 @@ Passes against server `dev`, client `a1`. It is not part of `npm test`.
 ./swarm server start dev && ./swarm client start a1 --server dev
 FSWARM_LIVE=1 node --test --test-concurrency=1 agent/test/live/
 ```
+
+`agent/test/live/alarm-rules.test.ts` plays the alarm rules with two agents: the real loop, board, attack
+watch and fight tool, a coded model, biters sent by RCON. It clears the ground from -128 to 308 of its
+server, so give it one of its own (`FSWARM_ALARM_SERVER`, `FSWARM_ALARM_CLIENTS`):
+
+| Case | Expected |
+| --- | --- |
+| a: 8 medium biters at 6 turrets with piercing rounds | nobody goes |
+| b: 25 medium biters at an outpost with 2 turrets | one goes, the second when it falls back, one round afterwards |
+| c: the biters vanish while the agent is 37 tiles on its way | it turns back within 9.5 s |
+| c: the same at 108 of 180 tiles | it walks on to the place and turns home within 12 s |
+| d: the first dies on the way | the second is called within 15 s |
+| e: nobody has more than 10 magazines and the turrets fall | one agent does the round afterwards |
 
 Observed: `insert_into` leaves no window open (it must click in the world), so
 `read_opened` right after it fails with "no entity window open"; open the entity again first.

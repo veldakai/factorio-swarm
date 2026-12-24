@@ -42,7 +42,7 @@ export const fromElsewhere = <T extends { text: string; surface?: string }>(m: T
 /** The text says this surface by its name, as a word. */
 export const namesSurface = (text: string, surface: string): boolean => ((text.toLowerCase().match(/[\w-]+/g) ?? []) as string[]).includes(surface.toLowerCase());
 
-type Attacked = { by: string; helper?: string; late?: string[]; there?: string[]; tidy?: string; unpicked?: boolean; answeredAt?: number };
+type Attacked = { by: string; helper?: string; late?: string[]; there?: string[]; unpicked?: boolean; answeredAt?: number };
 type Leaving = { where?: Page; attacks?: Attacked[]; sentBack?: { agent: string }[]; claims: { id: string; owner: string }[]; losses?: Loss[]; turretJob?: string; zoneTurretJobs?: string[]; fuelClaims?: Record<string, { by: string }>; requests: { from: string; state: string }[] };
 
 /** The agent has left this surface: it is nobody to call there, and what it held there is free for the others. */
@@ -52,7 +52,6 @@ export function leavePage(state: object, agent: string): void {
   for (const a of s.attacks ?? []) {
     if (a.by === agent) { a.by = ''; a.unpicked = true; delete a.answeredAt; } // the next look there picks another
     if (a.helper === agent) delete a.helper;
-    if (a.tidy === agent) delete a.tidy;
     if (a.late) a.late = a.late.filter(not);
     if (a.there) a.there = a.there.filter(not);
   }

@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Cancelled } from '../../src/cancel.ts';
 import type { Combat, Enemy } from '../../src/combat.ts';
-import { APPROACH_MS, APPROACH_TILES, fight, keepsOff, STEP_BACK_TILES, stepBack, type FightHands, type FightOptions } from '../../src/routines/fight.ts';
+import { APPROACH_MS, APPROACH_TILES, fight, keepsOff, STEP_BACK_TILES, stepBack, WAY_LOOK_MS, type FightHands, type FightOptions } from '../../src/routines/fight.ts';
 import { noteWorms } from '../../src/refuge.ts';
 import { KEEP_TILES, planRoute } from '../../src/safe-route.ts';
 import type { Pos } from '../../src/senses.ts';
@@ -413,6 +413,38 @@ test('a nest seen beside the way of a far fight is neither walked to nor cuts th
   assert.ok(dist(f.w.at, target) <= 15);
   assert.ok(f.w.path.every((p) => dist(p, at) >= 45));
   assert.equal(r.ok, true, r.reason);
+});
+
+test('needless: asked before a far walk and every WAY_LOOK_MS of it; a text ends the fight ok where it is', async () => {
+  const target = { x: 400, y: 0 };
+  const none = world(target, { opts: { needless: async () => 'the map shows no enemy' } }), r = await none.run();
+  assert.deepEqual([r.ok, r.reason.startsWith('the map shows no enemy'), none.w.at, none.w.walks.length], [true, true, { x: 0, y: 0 }, 0]);
+  const asked: number[] = [];
+  const f = world(target, { opts: { needless: async () => { asked.push(f.w.t); return asked.length > 2 ? 'the turrets hold it' : undefined; } } });
+  const s = await f.run();
+  assert.equal(s.ok, true);
+  assert.match(s.reason, /^the turrets hold it; you stand at/);
+  assert.equal(asked.length, 3);
+  for (const i of [1, 2]) assert.ok(asked[i]! - asked[i - 1]! >= WAY_LOOK_MS && asked[i]! - asked[i - 1]! <= WAY_LOOK_MS + 2000, asked.join());
+  assert.ok(dist(f.w.at, target) > 60 && f.w.at.x > 50, 'left on the way');
+});
+
+test('mayLook: the far walk goes on without a stop while it is false, and the place is looked at as soon as it is true', async () => {
+  const target = { x: 400, y: 0 }, asked: number[] = [];
+  const f = world(target, { opts: { mayLook: () => f.w.t >= 23_000, needless: async () => { asked.push(f.w.t); return 'no enemy there'; } } });
+  const from = f.w.t, s = await f.run();
+  assert.deepEqual([s.ok, asked.length, f.w.walks.length], [true, 1, 1]);
+  assert.ok(asked[0]! >= 23_000 && asked[0]! <= 25_000, `${asked} from ${from}`);
+});
+
+test('needless: not asked for a place within 60 tiles, nor with an enemy on the screen', async () => {
+  let asked = 0;
+  const needless = async () => { asked++; return 'no'; };
+  await world({ x: 60, y: 0 }, { opts: { needless } }).run();
+  assert.equal(asked, 0);
+  const f = world({ x: 300, y: 0 }, { opts: { needless }, enemies: (at, t) => (t < 5000 ? [foe(at, { x: at.x + 8, y: at.y })] : []) });
+  await f.run(3);
+  assert.equal(asked, 0);
 });
 
 describe('far fight', { concurrency: 8 }, () => {

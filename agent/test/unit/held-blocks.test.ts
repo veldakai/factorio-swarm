@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Board, HELD_AMMO, HELD_CALL_TILES, HELD_ENDS_MS, HELD_FRESH_MS, HELD_PAUSE_MS, HELD_TURRETS, OVER_MS, type AlertKind } from '../../src/board.ts';
+import { ALONE_AMMO, Board, HELD_AMMO, HELD_CALL_TILES, HELD_ENDS_MS, HELD_FRESH_MS, HELD_PAUSE_MS, HELD_TURRETS, OVER_MS, type AlertKind } from '../../src/board.ts';
 import { withBoard } from '../../src/board-tools.ts';
 import { ToolRegistry, type Hands } from '../../src/tools.ts';
 import { Memory } from '../../../rig/src/memory.ts';
@@ -26,18 +26,18 @@ async function block(n: number, x: number, run: (b: Board, clock: { t: number },
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('rule 1: held needs HELD_TURRETS turrets, HELD_AMMO magazines in each, looked at within HELD_FRESH_MS', async () => {
+test('rule 1: held needs a loaded turret that reaches what is hit: ALONE_AMMO magazines, however old the look', async () => {
   await block(HELD_TURRETS, 100, async (_b, clock, hit) => {
     clock.t += HELD_FRESH_MS;
     assert.equal((await hit()).nobody, 'held');
   });
-  await block(HELD_TURRETS - 1, 100, async (_b, _c, hit) => assert.equal((await hit()).by, 'juno'));
-  await block(HELD_TURRETS, 100, async (_b, _c, hit) => assert.equal((await hit()).by, 'juno'), HELD_AMMO - 1);
-  await block(HELD_TURRETS, 100, async (_b, clock, hit) => { clock.t += HELD_FRESH_MS + 1; assert.equal((await hit()).by, 'juno'); });
+  await block(1, 100, async (_b, clock, hit) => { clock.t += HELD_FRESH_MS + 1; assert.equal((await hit()).nobody, 'held'); });
+  await block(0, 100, async (_b, _c, hit) => assert.equal((await hit()).by, 'juno'));
+  await block(HELD_TURRETS, 100, async (_b, _c, hit) => assert.equal((await hit()).by, 'juno'), ALONE_AMMO - 1);
 });
 
-test('rule 2: only an agent within HELD_CALL_TILES is called, however large the wave; else nobody, and nothing is interrupted', async () => {
-  await block(12, HELD_CALL_TILES, async (_b, _c, hit) => { const v = await hit(); assert.deepEqual([v.by, v.call], ['juno', true]); });
+test('rule 2: nobody is called, however near and however large a wave the turrets can beat, and nothing is interrupted', async () => {
+  await block(12, HELD_CALL_TILES, async (_b, _c, hit) => { const v = await hit(); assert.deepEqual([v.by, v.call], ['', false]); });
   await block(12, HELD_CALL_TILES + 1, async (b, clock, hit, tick) => {
     await b.standing('mira', { ...at(3), alive: false });
     const v = await b.answerAttack('juno', { x: 0, y: 0, name: 'lab', tick: tick() }, HIT, { ...at(HELD_CALL_TILES + 1), enemies: 150 });
@@ -67,13 +67,10 @@ test('rule 3: a machine hit away from the block is not held', () => block(12, 20
   assert.equal(v.by, 'juno');
 }));
 
-test('rule 4: after the attack one agent is offered the refill, busy and far as it may be', () => block(12, 200, async (b, clock, hit) => {
-  await b.post('smelt');
-  await b.claimTask((await b.allTasks('juno'))[0]!.id, 'juno');
+test('rule 4: after the attack nobody is sent there', () => block(12, 200, async (b, clock, hit) => {
   await hit();
   clock.t += OVER_MS;
-  const calls = await b.attackCalls('juno', at(200));
-  assert.deepEqual(calls.map((c) => [c.verdict.tidy, c.verdict.call]), [[true, false]]);
+  assert.deepEqual(await b.attackCalls('juno', at(200)), []);
 }));
 
 test('pauses under HELD_PAUSE_MS do not start the HELD_ENDS_MS again; a pause that long does', () => block(12, 200, async (_b, clock, hit) => {
@@ -82,7 +79,7 @@ test('pauses under HELD_PAUSE_MS do not start the HELD_ENDS_MS again; a pause th
   assert.equal(called[0], HELD_ENDS_MS); // the usual rule from then on: the core place gets its defender
   clock.t += HELD_PAUSE_MS - 12_000;
   assert.equal((await hit()).nobody, 'held');
-}));
+}, 1000)); // so many magazines that the waves do not use them up: that is another rule (alone.test.ts)
 
 test('a destroyed turret leaves the count; a rebuilt one counts only when seen or filled with HELD_AMMO', () => block(12, 200, async (b, clock, hit, tick) => {
   const spots = Array.from({ length: 10 }, (_, i) => ({ x: 2 * (i % 4), y: 3 + 2 * Math.floor(i / 4) }));
@@ -124,12 +121,12 @@ test('insert_into with also notes every turret it filled on the board, in one wr
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('rule 3: a destroyed turret noted empty and never loaded neither ends the hold nor breaks the base', () => block(12, 200, async (b, _c, hit, tick) => {
+test('rule 3: a destroyed turret noted empty and never loaded is a loss that calls, but does not break the base', () => block(12, 200, async (b, _c, hit, tick) => {
   await b.turretLooks('kit', [{ x: 20, y: 3, ammo: 0, tick: 0 }, { x: 24, y: 3, ammo: 0, tick: 0 }]);
   await hit();
   for (const x of [20, 24]) {
     const v = await b.answerAttack('juno', { x, y: 3, name: 'gun-turret', tick: tick() + 1 }, 'entity_destroyed', at(200));
-    assert.deepEqual([v.by, v.call, v.nobody, v.large], ['', false, 'held', undefined]);
+    assert.deepEqual([v.by, v.call, v.nobody, v.large], ['juno', true, undefined, undefined]);
   }
 }));
 

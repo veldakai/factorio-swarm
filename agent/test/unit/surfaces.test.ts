@@ -46,7 +46,7 @@ test('an attack on Nauvis calls nobody who is on Vulcanus or aboard, however nea
   await t.go(1, VULCANUS); await t.go(2, SHIP);
   await kit.standing('kit', armed(500, 500)); await mira.standing('mira', armed(500, 500));
   const place = { x: 500, y: 500, name: 'boiler', tick: 10 };
-  const far = await juno.answerAttack('juno', place, 'entity_under_attack', armed(0, 0));
+  const far = await juno.answerAttack('juno', place, 'entity_under_attack', armed(320, 500));
   assert.equal(far.by, 'juno');
   assert.equal(far.others, false, 'nobody else is on Nauvis');
   assert.deepEqual((await kit.attackLook('kit', [], armed(500, 500))).calls, []);
@@ -92,14 +92,14 @@ test('an agent that leaves lets go of what it held at home, and a shared task do
   await kit.claimTask(unit.id, 'kit'); await kit.claimTask(all.id, 'kit'); await juno.claimTask(all.id, 'juno');
   await kit.claimArea('kit', { x1: 0, y1: 0, x2: 9, y2: 9 }, 'smelter');
   await kit.request('kit', 'need: 20 coal'); await kit.turretJob('kit', true);
-  await juno.standing('juno', armed(400, 0)); await kit.standing('kit', armed(0, 0));
-  assert.equal((await juno.answerAttack('juno', { x: 0, y: 0, name: 'boiler', tick: 1 }, 'entity_under_attack', armed(400, 0))).by, 'kit');
+  await juno.standing('juno', armed(190, 0)); await kit.standing('kit', armed(0, 0));
+  assert.equal((await juno.answerAttack('juno', { x: 0, y: 0, name: 'boiler', tick: 1 }, 'entity_under_attack', armed(190, 0))).by, 'kit');
   await t.go(1, SHIP);
   const s = t.file();
   assert.deepEqual([s.claims, s.requests, s.turretJob, s.where.kit, s.away], [[], [], undefined, undefined, { kit: 'platform-1' }]);
   assert.equal(s.tasks[0].state, 'open');
   assert.match(s.tasks[0].reason, /kit left for platform-1/);
-  assert.equal((await juno.answerAttack('juno', { x: 0, y: 0, name: 'boiler', tick: 2 }, 'entity_under_attack', armed(400, 0))).by, 'juno');
+  assert.equal((await juno.answerAttack('juno', { x: 0, y: 0, name: 'boiler', tick: 2 }, 'entity_under_attack', armed(190, 0))).by, 'juno');
   const done = await juno.complete(all.id, 'juno', 'done', 'all fed');
   assert.ok(done.ok && done.task.state === 'done');
   await t.go(1, HOME);
@@ -166,7 +166,7 @@ test('an urgent order given at home holds its agent from an attack on Vulcanus a
   const t = team('juno', 'kit', 'mira'), [juno, kit, mira] = t.boards as [Board, Board, Board];
   await juno.postHuman('human:lead', 'kit', ['URGENT rebuild the wall at 100, 0']);
   await t.go(1, VULCANUS); await t.go(2, VULCANUS);
-  await kit.standing('kit', armed(20, 0)); await mira.standing('mira', armed(900, 0));
+  await kit.standing('kit', armed(20, 0)); await mira.standing('mira', armed(290, 0));
   const v = await kit.answerAttack('kit', { x: 100, y: 0, name: 'boiler', tick: 1 }, 'entity_under_attack', armed(20, 0));
   assert.equal(v.by, 'mira');
   t.end();

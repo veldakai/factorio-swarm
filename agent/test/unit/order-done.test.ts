@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Board, planText, MAX_PLANS, REPORT_KEEP_MS, UPTO_TWO, type BoardEvent } from '../../src/board.ts';
+import { Board, planText, MAX_PLANS, REPORT_KEEP_MS, SECOND_MS, type BoardEvent } from '../../src/board.ts';
 import { boardTools, withBoard, ORDER_REPEAT_MS } from '../../src/board-tools.ts';
 import { ToolRegistry, finishTask, type Tool } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
@@ -192,7 +192,7 @@ test('a reworded reason is still the same call', async () => {
 
 test('only an order not yet reported keeps the agent busy at its forward turrets', async () => {
   for (const [state, called] of [[undefined, false], ['done', true], ['failed', true]] as const) {
-    const { b, rm } = make(), at = (x: number) => ({ x, y: 0, alive: true, armed: true });
+    const { b, clock, rm } = make(), at = (x: number) => ({ x, y: 0, alive: true, armed: true });
     const hit = { x: 0, y: 0, name: 'gun-turret', tick: 1 }, type = 'entity_under_attack' as const;
     const id = await order(b, 'NOW kit: hold the forward turrets');
     await b.turretLooks('kit', [{ x: 62, y: 0, ammo: 10, tick: 1 }]);
@@ -201,8 +201,15 @@ test('only an order not yet reported keeps the agent busy at its forward turrets
     await b.standing('kit', at(60));
     await b.answerAttack('mira', hit, type, at(100));
     if (state) assert.ok((await b.report(id, 'kit', state, 'x')).ok);
-    await b.standing('mira', { ...at(20), enemies: UPTO_TWO + 1 });
-    assert.equal((await b.answerAttack('kit', hit, type, at(60))).call, called, state);
+    // mira gets there and the damage goes on: the second is wanted
+    let v = await b.answerAttack('kit', hit, type, at(60));
+    for (let i = 0; i <= SECOND_MS / 5000 + 1; i++) {
+      await b.standing('mira', { ...at(20), fighting: true, foes: true });
+      await b.standing('kit', at(60));
+      v = await b.answerAttack('kit', { ...hit, tick: 2 + i }, type, at(60));
+      clock.t += 5000;
+    }
+    assert.equal(v.call, called, state);
     rm();
   }
 });
