@@ -3,6 +3,7 @@
 // Facts come from look tools, each paired with the visible gesture a human would make and remembered with an age;
 // the glance tool shows only what the HUD always shows.
 import type { Player } from '../../rig/src/player.ts';
+import { FEW_SLOTS } from '../../rig/src/player.ts';
 import type { Looks, Seen, Around, MapView } from '../../rig/src/looks.ts';
 import type { Box, Hovered, InserterEnd, Item } from '../../rig/src/senses.ts';
 import { areasIn, demolisherAreas } from '../../rig/src/demolishers.ts';
@@ -285,14 +286,14 @@ export const lookInventory: Tool = {
   name: 'look_inventory',
   description:
     'Open the character screen (E) and read your inventory, then close it. Prefer it before crafting or building to know what you carry. ' +
-    'Returns item totals by name (the bag), guns and ammo_slot (your weapon slots at the bottom left of the screen: magazines you carry there are not counted in items; crafted or taken ones may land there, and insert_into hands them out), the age of the answer in game ticks (60 per second) and whether it was remembered; it is read again after your own changes.',
+    'Returns item totals by name (the bag), guns and ammo_slot (your weapon slots at the bottom left of the screen: magazines you carry there are not counted in items; crafted or taken ones may land there, and insert_into hands them out), the age of the answer in game ticks (60 per second) and whether it was remembered; it is read again after your own changes. free_slots is given when fewer than 5 are empty.',
   input_schema: schema({ refresh }, []),
   async run(h, i) {
     const r = await h.looks.inventory({ refresh: i.refresh as boolean | undefined });
     const w = r.ok ? await h.looks.weapons() : null; // the slots read in the same look
     return seen(r, (v: Item[]) => {
       const c = countBy(v, (e) => e.name, (e) => e.count, 40);
-      return { items: c.counts, ...(c.other ? { other_items: c.other } : {}), ...(w ? { guns: countBy(w.guns, (e) => e.name, (e) => e.count, 10).counts, ammo_slot: countBy(w.ammo, (e) => e.name, (e) => e.count, 10).counts } : {}) };
+      return { ...(w?.free !== undefined && w.free < FEW_SLOTS ? { free_slots: w.free } : {}), items: c.counts, ...(c.other ? { other_items: c.other } : {}), ...(w ? { guns: countBy(w.guns, (e) => e.name, (e) => e.count, 10).counts, ammo_slot: countBy(w.ammo, (e) => e.name, (e) => e.count, 10).counts } : {}) };
     });
   },
 };

@@ -188,6 +188,13 @@ const TURRET_CLEAR_TILES = 40; // more than the first go in only with no enemy o
 const BURST = 10; // presses of the drop-item key sent in a row into a turret before the count is read again
 /** How long insert_into counts out fuel before it puts in an easy number instead. */
 const FUEL_EXACT_MS = 1500;
+const MAKE_ROOM = 'put things into a chest (insert_into), then the same call again';
+/** With fewer free slots than this, what a picked-up thing holds may not fit (and the bag view counts them). */
+export const FEW_SLOTS = 5;
+const stayed = (name: string, free: number, what: 'is still there' | 'not tried') => free === 0
+  ? `${name} ${what}: your bag is full (0 free slots), no room for it or what it holds; ${MAKE_ROOM}`
+  : `${name} ${what}: only ${free} free slot${free === 1 ? '' : 's'} in your bag, what it holds may not fit; ${MAKE_ROOM}`;
+const GHOSTS = ['entity-ghost', 'tile-ghost']; // mining one gives nothing
 const BAG_FULL = 'your bag is full: put something away first (insert_into a chest), then call again';
 const STACK_CLICKS = 5; // stack clicks sent in one go, about half a second: a stopped call ends between two
 const GUN_RESERVE = 10; // magazines the slot of the gun in hand keeps, always, when magazines are handed out
@@ -1301,9 +1308,10 @@ export class Player {
         timeoutMs,
         want > 1 ? 250 : 100,
       );
-      if (!r.held) return { ok: false, reason: 'timeout', gained: gained(r.value.inv) };
+      if (!r.held) return { ok: false, reason: (await this.noRoomToMine(e)) ?? 'timeout', gained: gained(r.value.inv) };
       if (!r.value.gone && total(r.value.inv) < want && !r.value.mining) {
-        return { ok: false, reason: 'not mining: the tile is out of reach, blocked or used up; walk closer or pick another tile', gained: gained(r.value.inv) };
+        const full = await this.noRoomToMine(e);
+        return { ok: false, reason: full ?? 'not mining: the tile is out of reach, blocked or used up; walk closer or pick another tile', gained: gained(r.value.inv) };
       }
       // The entity can vanish a tick before its products land in the inventory.
       const after = await this.until(async () => (await this.self()).inventory, (i) => Object.keys(gained(i)).length > 0, 500);
@@ -1809,10 +1817,46 @@ export class Player {
     const [found] = await this.nearby(0.6, { center: e.position, names: [e.name], limit: 1 });
     if (!found) return { ok: false, reason: 'not found' };
     if (!found.minable) return { ok: false, reason: `${e.name} cannot be picked up` };
+    // The same thing stayed for a full bag and nothing has changed: say so before walking or mining.
+    if (this.stayedFull !== undefined) {
+      const free = await this.freeSlots().catch(() => undefined);
+      if (free === 0 && e.name === this.stayedFull && !(await this.roomForYield(found).catch(() => true))) return { ok: false, reason: stayed(e.name, 0, 'not tried') };
+      if (free !== 0) this.stayedFull = undefined;
+    }
     const r = await this.mine({ name: found.name, position: found.position });
-    if (!r.ok) return r;
-    const left = await this.until(() => this.nearby(0.6, { center: found.position, names: [e.name], limit: 1 }), (x) => x.length === 0, 800);
-    return left.held ? { ok: true, gained: r.gained } : { ok: false, reason: `${e.name} is still there` };
+    if (!r.ok && 'interrupted' in r) return r;
+    if (r.ok) {
+      const left = await this.until(() => this.nearby(0.6, { center: found.position, names: [e.name], limit: 1 }), (x) => x.length === 0, 800);
+      if (left.held) return { ok: true, gained: r.gained };
+    }
+    // Only when the mining itself went on and the thing stayed can the bag be why: 'out of reach' and the like keep their reason.
+    const stuck = (r.ok || /^(timeout|not mining|your bag is full)/.test(r.reason)) && !GHOSTS.includes(e.name);
+    const free = stuck ? await this.freeSlots().catch(() => undefined) : undefined;
+    if (free === undefined || free >= FEW_SLOTS) return r.ok ? { ok: false, reason: `${e.name} is still there` } : r;
+    if (free === 0) this.stayedFull = e.name;
+    return { ...(r.ok ? {} : r), ok: false, reason: stayed(e.name, free, 'is still there') };
+  }
+
+  /** The entity pick_up_entity last left standing with no slot free. Not kept over a restart. */
+  private stayedFull?: string;
+
+  /**
+   * Whether what mining it gives has somewhere to go, a free slot or a stack with room. A ghost gives nothing; a tree gives wood,
+   * a rock stone or coal, anything else the item of its own name (an approximation: the prototype's products are not read).
+   */
+  private async roomForYield(e: { name: string; type?: string }): Promise<boolean> {
+    if (GHOSTS.includes(e.name)) return true;
+    const items = e.type === 'tree' ? ['wood'] : e.type === 'simple-entity' ? ['stone', 'coal'] : [e.name];
+    for (const item of items) if ((await this.roomInBag(item)) > 0) return true;
+    return false;
+  }
+
+  /** The reason a mine got nowhere when it is the bag: no slot free and no stack with room for what it gives. Undefined otherwise. */
+  private async noRoomToMine(e: { name: string; type: string }): Promise<string | undefined> {
+    try {
+      if ((await this.freeSlots()) !== 0 || (await this.roomForYield(e))) return undefined;
+    } catch { return undefined; } // unread: the reason stays as it was
+    return `your bag is full (0 free slots), so what you mine does not fit: ${MAKE_ROOM}`;
   }
 
   /**
@@ -2784,7 +2828,7 @@ export class Player {
     return Array.isArray(slots) ? slots : [];
   }
 
-  private async freeSlots(): Promise<number> {
+  async freeSlots(): Promise<number> {
     const size = Number(await senses.query(this.bridge, MAIN_SIZE, { player: this.name }));
     return Math.max(0, size - (await this.bagSlots()).length);
   }

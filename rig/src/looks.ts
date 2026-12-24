@@ -102,17 +102,19 @@ export class Looks {
     const o = await this.p.openInventory();
     if (!o.ok) return o;
     const s = await this.p.self();
+    let free: number | undefined; // the empty slots of the open screen
+    try { free = await this.p.freeSlots(); } catch { /* unread: the view goes without it */ }
     if (!wasOpen) {
       const c = await this.p.closeGui();
       if (!c.ok) return c;
     }
-    this.fresh('weapons', 'me', { guns: s.guns, ammo: s.ammo }, { tick: s.tick, wall: now.wall });
+    this.fresh('weapons', 'me', { guns: s.guns, ammo: s.ammo, free }, { tick: s.tick, wall: now.wall });
     return this.fresh('inventory', 'me', s.inventory, { tick: s.tick, wall: now.wall });
   }
 
-  /** The weapon and ammunition slots (HUD, bottom left) as read by the last inventory look; null when not remembered. */
-  async weapons(): Promise<{ guns: Item[]; ammo: Item[] } | null> {
-    const { hit } = await this.recalled<{ guns: Item[]; ammo: Item[] }>('weapons', 'me', false);
+  /** The weapon and ammunition slots (HUD, bottom left) and the bag's free slots as read by the last inventory look; null when not remembered. */
+  async weapons(): Promise<{ guns: Item[]; ammo: Item[]; free?: number } | null> {
+    const { hit } = await this.recalled<{ guns: Item[]; ammo: Item[]; free?: number }>('weapons', 'me', false);
     return hit?.ok ? hit.value : null;
   }
 

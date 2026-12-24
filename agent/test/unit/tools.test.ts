@@ -750,6 +750,13 @@ test('look_inventory shows the weapon slots apart from the bag, and nothing else
   assert.equal((await run('look_inventory', none.hands)).ammo_slot, undefined); // nothing remembered: no field
 });
 
+test('look_inventory counts the free slots when fewer than 5 are left', async () => {
+  const slots = async (free: number) => (await run('look_inventory', fakeHands({}, { weapons: async () => ({ guns: [], ammo: [], free }) }).hands)).free_slots;
+  assert.equal(await slots(0), 0);
+  assert.equal(await slots(4), 4);
+  assert.equal(await slots(5), undefined);
+});
+
 test('look_at and look_around say which way belts and splitters run and inserters carry, and nothing for other things', async () => {
   const things = [['transport-belt', 'transport-belt', 4, { direction: 'east' }], ['underground-belt', 'underground-belt', 8, { direction: 'south' }], ['splitter', 'splitter', 12, { direction: 'west' }], ['inserter', 'inserter', 0, { carries: 'south' }], ['stone-furnace', 'furnace', 0, {}]] as const;
   const entities = things.map(([name, type, direction], i) => ({ name, type, position: { x: i, y: 0 }, box: {}, direction, minable: true, dist: i }));
