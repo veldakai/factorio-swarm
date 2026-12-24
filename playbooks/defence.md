@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 17
+version: 18
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -18,6 +18,13 @@ An `ATTACK at x, y` line, or a player saying so, comes before your goal.
 - power-armor only when an order says so: its 50 processing units are for rockets.
 - Your corpse holds your armour with its grid: fetch it when the place is quiet, it is worn again by itself.
 - Afterwards replace what `fight` says was destroyed, repair (`repair_area` there: it takes repair packs, turrets first), and check that the magazine belt is whole.
+
+## Use what is researched
+- `laser-turret`: every new turret is a laser-turret (20 steel-plate, 20 electronic-circuit, 12 battery; 2x2, range 24, no
+  ammunition; 24 kW idle, 1.2 MW firing). Power first; with only solar, accumulators (playbook automation). Then place
+  lasers where gun turrets are fed by hand and `pick_up_entity` those. Keep some fed gun turrets for a power loss.
+- `flamethrower`, oil near: flamethrower-turret (30 steel-plate, 15 iron-gear-wheel, 10 pipe, 5 engine-unit; 2x3, range 30,
+  blind under 6 tiles) behind gun or laser turrets; crude, heavy or light oil by `route_pipe`. No power needed.
 
 ## Why attacks come
 Pollution (per minute: boiler 30, burner drill 12, electric drill 10, assembler 4, furnace 2) spreads, and a nest the

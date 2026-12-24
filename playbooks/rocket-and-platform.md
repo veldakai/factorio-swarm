@@ -1,13 +1,13 @@
 ---
 name: rocket-and-platform
-version: 14
+version: 15
 description: Load once the technology rocket-silo is researched or a silo stands: what the silo, a rocket and the first space platform cost, the order of steps with launch_rocket and platform_build, the ship to Vulcanus as a ready layout, and what comes after.
 applies: starter-base-60, builder
 ---
 # From the silo to the first platform (2.1.28, no modules)
 Silo: 1000 steel-plate, 1000 concrete, 200 processing-unit, 200 electric-engine-unit, 100 pipe. Starter pack: 60 space-platform-foundation, 20 steel-plate, 20 processing-unit. Each foundation is 20 steel-plate and 20 copper-cable, made by you with `craft` or in an assembling machine (60 take 1200 of each). Every launch uses up its rocket, so the next one needs 50 new parts, each 1 processing-unit, 1 low-density-structure (20 copper-plate, 2 steel-plate, 5 plastic-bar) and 1 rocket-fuel (10 solid-fuel, light-oil). 50 processing-unit take 1000 electronic-circuit, 100 advanced-circuit, sulfuric-acid.
 1. Start the starter pack early (its steel is slow). A silo off the screen: no tool searches for it, so take its x,y from where you placed it or ask with `board_message`, `walk_to` them and `look_around`; they go into `launch_rocket`. None yet: `place` it (x, y its middle, 9 x 9 tiles, up to 4 MW).
-2. Feed processing-unit, low-density-structure and rocket-fuel by inserter or hand, 50 of each a rocket; the silo holds one stack of each (100, 50, 20), so top up rocket fuel. 50 parts take 150 s.
+2. Feed processing-unit, low-density-structure and rocket-fuel by inserter, from belts or requester chests (hand only to bridge the first rocket), 50 of each a rocket, productivity modules in the 4 slots; the silo holds one stack of each (100, 50, 20), so top up rocket fuel. 50 parts take 150 s.
 3. `launch_rocket`, target "new", `dry_run` true: "12 of 50 rocket parts made" until "the rocket is ready to launch", what is missing, next step. Then `dry_run` false with the starter pack in your bag; when it says when to come back, call again. The silo then builds the next rocket.
 4. The new platform has a hub, 100 foundation tiles, 10 foundation in the hub, no power, no defence. One rocket lifts one ton: 50 foundation, 10 asteroid-collector, 10 crusher, 50 solar-panel, 50 inserter, 50 gun-turret, 100 firearm-magazine, 5 thruster.
 ## Space science on the platform

@@ -1,6 +1,6 @@
 ---
 name: vulcanus-base
-version: 10
+version: 11
 description: Load when you stand on Vulcanus, or pack for it: the order of the first base there with base_layout, what is done by hand, plastic, structures and rocket fuel from Vulcanus coal, where not to build (demolishers, lava), and where the cargo lists are.
 applies: starter-base-60, builder
 ---
@@ -36,7 +36,7 @@ No packs are needed; each act opens the next. Big or huge rock mined: carbon, tu
 
 - Take up the assembler that made the first foundry before the second barrel goes in: it swallows the lubricant of the shop.
 - Three lines keep C alive: calcite in, lava in, **stone out into the lava**. When the stone stands still, both lava foundries stop.
-- A machine takes only part of a big load (86 of 200 ore): load in parts. One with full output is no lack: take plates and stone out and craft what is missing. Until the block's belts run, a fast-inserter and a chest at the output of each foundry do it.
+- A machine takes only part of a big load (86 of 200 ore): load in parts. One with full output is no lack: take plates and stone out and craft what is missing. Until the block's belts run, a fast-inserter and a chest at the output of each foundry do it. Modules made: speed into the short machine (foundry 4 slots); robots: requester chests end the carrying (playbooks automation, robots).
 
 ## Stage D: 30 plastic and 9 structures a minute, when stage C runs by itself
 Parts come out of the block's chests; circuits, carbide and refined concrete are scarce. Go on only when the last column is true. For the place of step 2 call `find` true for `chem-power` with x, y on the west side of the block, near it; its three groups stand before any line. Lay each belt with `undergrounds` true, and `join` and `end_direction` as its line says. The route tools keep off the ground of groups at places you have used; when there is no other way, the first answer names the group and nothing is built: the same call again lays it there.

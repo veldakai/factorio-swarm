@@ -1,6 +1,6 @@
 ---
 name: oil-and-blue-science
-version: 1
+version: 2
 description: Load before anything with oil: pumpjacks, refinery, plastic, sulfur, advanced (red) circuits, engines, chemical (blue) science. Numbers for 30 and 60 packs a minute and three layouts to paste with build_plan.
 applies: starter-base-60, builder
 ---
@@ -123,3 +123,6 @@ output leaves on y 7.
 | refinery: output full | nothing takes the gas; fine until plastic stands |
 | plant or machine: item ingredient missing | follow that belt back: coal, plastic, steel first |
 | blue pack machine waits | engines (steel) or red circuits (copper) are short, in that order: add their machines |
+
+Modules researched: speed in the short machines (chemical plant and refinery 3 slots, AM2 2); plates and packs to the
+next step by belt or logistic chest, never by hand (playbooks automation, robots).
