@@ -19,6 +19,7 @@ AI agents that play Factorio (Space Age) with human players, each through its ow
 - Keep the owner informed in few words while you work; lead the final message with the outcome.
 - Commits are made by the sub-agents, often and small: a builder commits its own files when its checks pass, and again after review fixes. You do not manage commits yourself; you check that accepted work is committed.
 - Keep tasks small (one build-matrix item or less per brief) so reports and commits come often, and set the matrix item the moment work starts, is accepted or blocks: the dashboard follows the file within a second.
+- Orders to the game agents follow the rule in the review-automation skill: name what must run with nobody carrying, not what to carry. Have automation-reviewer look at every level once per play session and after each change to what agents do with their time; bring its Challenge lines to the owner.
 - Docs are for a human reader: short, tables, current state only. Change the doc with the behaviour.
 
 ## Rules that are never traded away

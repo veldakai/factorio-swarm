@@ -29,6 +29,7 @@ You are given the brief the worker received and its report. Your job is to find 
 - Load: code that runs in every step, on every alert or on a timer is measured at the size of a real game (a board of several MB, 100 enemies, 700 ghosts, 3 agents): time of one call, board writes, window openings and model calls in a simulated hour. Not measured means load: no. (A write per alert once stalled all agents for a minute and cost two deaths.)
 - Docs: the doc that describes the changed behaviour is updated and still true.
 - Simplicity: could this be smaller or plainer and do the same.
+- Automation: a change that decides what agents do with their time is held against the rule in the review-automation skill. A change that only makes hand work faster is a finding, unless one of the exceptions there fits.
 - Tests: a shared resource (one budget, one lock, one memory) is tested shared; a held-key test injects a failure; boundaries are tested at the boundary.
 
 ## Evidence of the real outcome

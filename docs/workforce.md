@@ -10,7 +10,8 @@ factorio-swarm; they are not the agents that play the game (those are in
 owner  +  lead engineer (Claude, top model): decide, plan, brief, synthesise
    |
    +-- builders        rig-engineer, bridge-engineer
-   +-- reviewers       work-reviewer (every change), play-reviewer (every session or episode)
+   +-- reviewers       work-reviewer (every change), play-reviewer (every session or episode),
+   |                   automation-reviewer (every session, and changes to what agents do with their time)
    +-- council         council-member x N, one lens each, for expensive decisions
 ```
 
@@ -30,6 +31,7 @@ model in the file for one task.
 | `council-member` | One critic with one lens | Sonnet | no |
 | `obs-engineer` | Observability stack and telemetry: collector, stores, Postgres loader, Grafana dashboards as code | Sonnet | yes |
 | `cost-analyst` | Reads measured usage of development and of game agents; returns the few changes that would save the most | Sonnet | no |
+| `automation-reviewer` | Checks the owner's automation rule at every level (lead orders, prompts and code, playbooks, the running game) and challenges the rule where breaking it is better | Opus | no |
 
 Searching code and the old repository uses Claude Code's built-in `Explore` agent.
 
@@ -51,6 +53,7 @@ of work, so briefs stay short and the same mistakes are not repeated.
 | `reflect` | lead | Reviewing your own work: what moves to a skill, an agent, a new role or an automation |
 | `observability` | obs-engineer | What goes into which store, how code emits, dashboards as code, how to verify |
 | `cost-review` | cost-analyst | What to read, what to look for, the finding format |
+| `review-automation` | automation-reviewer, lead, work-reviewer | The automation rule and its exceptions, where to look at each level, `work_split.py` (agent time by kind of work) |
 | `workforce` | lead | Who gets what, what a brief contains, when to review and convene a council, cost discipline, upkeep |
 
 ## How a change flows
@@ -151,6 +154,7 @@ line in a skill.
 | Concern | Decision | Reason |
 | --- | --- | --- |
 | Cost ("CFO") | `cost-analyst`, advises only | Cost came up repeatedly, and the first estimate was five times too low |
+| Automation in the game | `automation-reviewer`, advises only | The owner raised it three times; the prompts of idle agents still asked for hand work |
 | Observability | `obs-engineer` | A stack of its own (stores, collector, dashboards) with rules unlike rig code |
 | Release and commits | No role; the `delivery` skill | Every builder commits its own work; nothing left to coordinate |
 | Security and fair play | No role; standing rules in `review-work` | Checked on every change already |
