@@ -167,7 +167,9 @@ The Code scene shows one real desktop window, so the tool decides by the window'
 | Hidden when unknown | An empty title, another folder in the same window, a changed VS Code title format (`window.title`), or OBS not answering the window list within 1 s |
 | What viewers see then | A card, *Code, back in a moment*. The scene stays on air. The window returns by itself about 1.4 s after its title is fine again |
 | Off air | VS Code is captured only while Code is on air and its title is fine; each time a new capture is made (an old one would show its last picture for one frame). A scene chosen by hand in OBS shows the card first |
-| The control server stops | It hides the window before it leaves. If it is killed, the overlay page of the scene covers everything after two failed requests (1 to 2 s); if it hangs, after 2 to 3 s of silence (the server repeats its state to this page every 0.7 s); if it loses OBS, at once. The page also starts covered, and decides all this off air as well |
+| The control server stops | It hides the window before it leaves. If it is killed, the overlay page of the scene covers everything after two failed requests (1 to 2 s); if it hangs, after 2 to 3 s of silence (the server repeats its state to this page every 0.7 s). All this is decided off air as well |
+| The server starts, or connects to OBS again | The page covers everything until the server has brought OBS to the layout once on this connection: a killed server can have left the window up. While OBS refuses, it stays covered |
+| The server loses OBS | OBS closes the connection: the server tells the page to cover right away. OBS hangs with the connection open: the server notices after about 1.3 s, when the window list was not answered |
 | Sound | The capture is muted at creation and again at every showing: nothing from VS Code is heard |
 
 **How long a wrong title stays on air.** Titles are read every 250 ms while Code is on air. Measured with OBS 32.1.2 and a test window that changed its title 30 times:
@@ -258,7 +260,7 @@ on a Retina display, so a full-screen Focus at 1440p is 1:1 and sharp; at 1080p 
 - **Capture binding.** A game capture input is bound to one window for life and is named `feed:NAME@WINDOW` (browser feeds keep `feed:NAME`). A feed without a
   window has no input and no scene item: its tile shows the placeholder card. A restarted client has a new window, so it gets a new input and the old one is removed;
   an input is never pointed at another window, because measured on OBS 32.1.2 that left it black or frozen, while a fresh input shows moving frames within a second.
-  The first bind of a window waits 3 s. The helper input `swarm-windows` (a window capture of nothing, a disabled item in each game scene) is what the engine asks for the window list.
+  The first bind of a window waits 3 s. A restarted control server keeps the captures OBS already holds, without that wait, as long as their windows exist. The helper input `swarm-windows` (a window capture of nothing, a disabled item in each game scene) is what the engine asks for the window list.
 - **A feed that stays black** is healed by default (`autoHeal`): after 8 s black the engine makes a fresh input with the next generation in the name
   (`feed:NAME@WINDOW.1`, `.2`, ...) and removes the old one; at most 5 per window, 10 s apart (logged on stderr). `swarm stream rebind NAME` does the same on request.
   `swarm stream check` shows "capture restarted N times". `remove` of a feed OBS no longer has is done, not an error.

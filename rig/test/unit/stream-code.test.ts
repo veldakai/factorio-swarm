@@ -93,8 +93,9 @@ async function rig(first: { name: string; value: number }[] | null, layout: obje
   const layoutPath = path.join(dir, 'layout.json');
   fs.writeFileSync(layoutPath, JSON.stringify({ ...DEFAULT_LAYOUT, ...layout }));
   const m = sceneModel();
-  const w = { list: first, program: 'Starting soon', titleAt: 0, hiddenAt: 0 };
+  const w = { list: first, program: 'Starting soon', titleAt: 0, hiddenAt: 0, refuse: false };
   const obs = await fakeObs((t, d) => {
+    if (w.refuse && t === 'GetSceneList') throw { code: 207, comment: 'OBS is not ready' }; // no reconcile can succeed
     switch (t) {
       case 'GetVersion': return { obsVersion: '32.1.2' };
       case 'GetVideoSettings': return { baseWidth: 1920, baseHeight: 1080 };
@@ -111,16 +112,17 @@ async function rig(first: { name: string; value: number }[] | null, layout: obje
       default: { const r = m.handler(t, d); if (t === 'SetSceneItemEnabled' && d.sceneName === 'Code' && !d.sceneItemEnabled) w.hiddenAt = Date.now(); return r; }
     }
   });
-  const engine = new StreamEngine({
+  const make = () => new StreamEngine({
     layoutPath, connect: () => ObsWs.connect({ url: obs.url }, 2000), clients: async () => [{ agent: 'mira', running: true, profile: 'watch', window: 12 }],
     ps: async () => '', play: () => ({ agents: ['mira'], alive: true }), goal: () => undefined, control: 'http://127.0.0.1:4470', tickMs: 50, settleMs: 0, codeEveryMs: 25,
   });
+  const engine = make();
   engine.start();
   const shown = () => (m.scenes.get('Code') ?? []).filter((x) => x.source.startsWith('feed:Code@') && x.enabled).map((x) => x.source);
   const captured = (win: number) => [...m.inputs.keys()].some((n) => n.startsWith('feed:Code@' + win + '.'));
   const run = (cmd: string, arg?: string) => engine.run({ cmd, ...(arg ? { arg } : {}) });
   await until('scenes built', () => (m.scenes.get('Code')?.length ?? 0) > 0);
-  return { engine, m, obs, w, shown, captured, run, state: () => engine.state().code.state, stop: async () => { await engine.stop(); await obs.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+  return { engine, make, m, obs, w, shown, captured, run, state: () => engine.state().code.state, stop: async () => { await engine.stop(); await obs.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
 test('engine: the window is not captured until Code goes on air, shown on air muted, and its capture removed when another scene is chosen', async () => {
@@ -228,6 +230,44 @@ test('engine: when OBS closes the connection while the window is up, the state t
   await until('cover', () => r.engine.state().overlays.Code.cover);
   assert.equal(r.engine.state().overlay.cover, true, 'the shared page of an earlier version is told as well');
   await r.stop().catch(() => undefined);
+});
+
+test('engine: Code is covered until the first reconcile of each connection has succeeded: a killed server left the window up and OBS refuses, then answers', async () => {
+  const r = await rig([vs(GOOD)]);
+  let second: StreamEngine | undefined;
+  try {
+    await r.run('code');
+    const left = r.shown()[0];
+    const dead = r.engine as any; // killed: no loop and no connection any more, and nothing was hidden
+    clearInterval(dead.timer); clearInterval(dead.codeTimer); dead.obs.close();
+    await wait(100);
+    assert.deepEqual(r.shown(), [left]);
+    r.w.refuse = true;
+    r.w.list = [vs('.env — factorio-swarm')];
+    second = r.make();
+    const wrong: string[] = [];
+    second.onState(() => { if (!second!.state().overlays.Code.cover && r.m.inputs.has(left)) wrong.push('uncovered while OBS holds the capture of the killed server'); });
+    assert.equal(second.state().overlays.Code.cover, true, 'before it is connected');
+    second.start();
+    await until('connected', () => second!.state().obs.onAir === 'Code');
+    await wait(400);
+    assert.deepEqual([r.shown(), second.state().overlays.Code.cover, second.state().overlay.cover], [[left], true, true]);
+    r.w.refuse = false;
+    await until('uncovered', () => !second!.state().overlays.Code.cover);
+    assert.equal(r.m.inputs.has(left), false);
+    assert.equal(second.state().code.state, 'hidden');
+
+    r.w.refuse = true; // the same server on a new connection
+    const old = (second as any).obs;
+    old.close();
+    await until('covered', () => second!.state().overlays.Code.cover, 300);
+    await until('a new connection', () => (second as any).obs && (second as any).obs !== old, 5000);
+    await wait(400);
+    assert.equal(second.state().overlays.Code.cover, true);
+    r.w.refuse = false;
+    await until('uncovered again', () => !second!.state().overlays.Code.cover, 1000);
+    assert.deepEqual(wrong, []);
+  } finally { await second?.stop(); await r.stop(); }
 });
 
 test('overlay page: covers the canvas when told to, and by itself after two failed polls while the Code scene is on air', async () => {

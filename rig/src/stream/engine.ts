@@ -16,7 +16,7 @@ import type { Command, CommandResult, Engine } from './control.ts';
 export type FeedState = 'live' | 'down' | 'black';
 export type FeedInfo = { name: string; kind: string; label: string; line: string; window: number; state: FeedState; slot: number | null };
 /** What the overlay page of one scene draws. */
-export type SceneOverlay = { canvas: Canvas; labels: boolean; labelScale: number; labelOpacity: number; /** OBS may still show the VS Code window although it may not be seen: the page covers the canvas */ cover: boolean; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number }; /** an agent's tile: a card with name, place, role and job, or nothing */ info?: 'card' | 'none'; where?: string }[] };
+export type SceneOverlay = { canvas: Canvas; labels: boolean; labelScale: number; labelOpacity: number; /** OBS may still show the VS Code window although it may not be seen, or nobody knows yet what it shows: the page covers the canvas */ cover: boolean; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number }; /** an agent's tile: a card with name, place, role and job, or nothing */ info?: 'card' | 'none'; where?: string }[] };
 export type State = {
   serving: true;
   obs: { connected: boolean; version?: string; profile?: string; collection?: string; canvas?: Canvas; onAir?: string; live?: string; warn?: string };
@@ -212,7 +212,7 @@ export class StreamEngine implements Engine {
     if (this.collection !== this.layout.collection) return; // never edit a collection that is not ours
     if (this.due('windows', 1500)) await this.readWindows();
     const key = JSON.stringify(this.want());
-    if (this.force || key !== this.lastKey || this.now() - this.lastFull > 10_000) {
+    if (this.force || this.reconciled !== c || key !== this.lastKey || this.now() - this.lastFull > 10_000) {
       await this.reconcileNow();
     }
     if (this.due('black', this.deps.blackEveryMs ?? 4000)) await this.checkBlack();
@@ -304,6 +304,17 @@ export class StreamEngine implements Engine {
     return this.now() - first >= (this.deps.settleMs ?? 3000) ? w : 0;
   }
 
+  /** The connection on which a reconcile has succeeded. Until that is the present one, nobody knows what OBS shows: an earlier server may have left the VS Code window up. */
+  private reconciled: ObsWs | null = null;
+  /** The game captures OBS already holds, from an earlier server: they show their windows, so these need no waiting time, and a capture that was replaced keeps its generation.
+   *  Without this every start of the server removed all games and made them again. Not for the VS Code window, which gets a new capture at each showing. */
+  private adopt(names: string[]): void {
+    const held = names.flatMap((n) => { const m = /^feed:(.+)@(\d+)(?:\.(\d+))?$/.exec(n); return m && m[1] !== CODE ? [{ name: m[1], win: Number(m[2]), gen: Number(m[3] ?? 0) }] : []; });
+    for (const h of held) this.winSeen.set(h.win, -Infinity);
+    const now = this.windows();
+    for (const h of held) if (now[h.name] === h.win && h.gen > this.gen(h.name, h.win)) this.gens.set(h.name, { win: h.win, gen: h.gen });
+  }
+
   private windows(): Record<string, number> {
     const ok = capturable(this.winItems);
     const ours = new Set(this.clientWins.map((w) => w.window).filter(Boolean));
@@ -337,6 +348,7 @@ export class StreamEngine implements Engine {
     if (!c) throw new Error('OBS is not connected');
     this.force = false;
     const r = await reconcile(c, (have) => {
+      if (this.reconciled !== c) this.adopt(Object.keys(have.inputs));
       this.audioNames = [MIC].filter((n) => have.inputs[n]);
       const items = (have.scenes[CODE] ?? []).filter((i) => i.source.startsWith(`feed:${CODE}@`));
       this.codeItems = items.map((i) => i.id);
@@ -347,6 +359,7 @@ export class StreamEngine implements Engine {
       this.codeHiding = this.codeUp && !show;
       return this.want();
     }, this.onAir);
+    this.reconciled = c;
     this.lastKey = JSON.stringify(this.want());
     this.lastFull = this.now();
     this.lastError = ''; // OBS holds the layout: what went wrong before is over
@@ -416,7 +429,7 @@ export class StreamEngine implements Engine {
     const codeFeed: FeedInfo = { name: CODE, kind: 'code', label: 'VS Code', line: '', window: this.code.window, state: code.state === 'black' ? 'black' : code.state === 'live' ? 'live' : 'down', slot: null };
     const base = { canvas: this.canvas, labels: this.layout.labels, labelScale: this.layout.labelScale, labelOpacity: this.layout.labelOpacity };
     const overlays = Object.fromEntries(this.layout.scenes.filter(hasOverlay).map((scene): [string, SceneOverlay] => [scene, {
-      ...base, cover: !!SCENE_OVERLAYS[scene].guarded && this.codeUp && (this.codeHiding || !this.titleFine()),
+      ...base, cover: !!SCENE_OVERLAYS[scene].guarded && (!this.obs || this.reconciled !== this.obs || (this.codeUp && (this.codeHiding || !this.titleFine()))),
       tiles: tilesFor(scene, this.feeds(), this.canvas, { focus: this.layout.focus, strip: this.layout.strip })
         .filter((t) => t.rect).map((t) => { const f = t.feed === CODE ? codeFeed : feeds.find((x) => x.name === t.feed)!; return { feed: f.name, label: displayLabel(this.layout, f, this.session.session?.owners?.[0]), line: f.line, state: f.state, kind: f.kind, rect: t.rect!, ...this.cardOf(scene, f) }; }),
     }]));

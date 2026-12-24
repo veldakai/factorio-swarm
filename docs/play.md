@@ -393,9 +393,10 @@ Not done: a line in game chat before the reload, restarting clients for a bridge
 what the agents remember across the restart. A paused game stays paused. With `--stream`
 the control server restarts and its engine looks at OBS again. Unit test
 (`stream-reload.test.ts`, fake OBS that already shows the windows): it sends reads and
-exactly one write, `SetInputSettings` on `swarm-overlay` with a new cache-busting URL
-(`.../overlay?v=STAMP`), so the overlay page reloads once. It creates, removes or re-points
-no `feed:NAME@WINDOW` input and changes no scene. Not measured against a real OBS. Not verified: a live reload with `--stream` or `--no-stream`, a paused
+one write per overlay page, `SetInputSettings` on `swarm-overlay-SCENE` with a new cache-busting
+URL (`.../overlay?scene=SCENE&v=STAMP`), so each of the five pages reloads once. It creates,
+removes or re-points no `feed:NAME@WINDOW` input and changes no scene; only the capture of a
+window that is gone is replaced. Not measured against a real OBS. Not verified: a live reload with `--stream` or `--no-stream`, a paused
 game, a human connected during the reload.
 
 ### Add or remove an agent

@@ -28,6 +28,8 @@ Read docs/streaming.md first. It is the contract; keep it true in the same chang
 - Push state to the page (server-sent events, /events) instead of polling it. A page reconnects by itself and draws the full state on connect.
 - Each browser source is a page in memory: do not make one for a scene with nothing to draw.
 - For a page that must be right in the first frame, leave 'shutdown when not visible' and 'refresh when scene becomes active' off. Both make it start late.
+- A page that is in no scene on air is not painted. Park it as an enabled item just outside the canvas in the other scenes: it keeps painting there (obs-browser source, SetShowing).
+- Chromium opens at most six connections to one address for all pages together, and each overlay page holds one for good (/events). So at most five overlay pages; a test counts them.
 - OBS may slow a page down while it is not shown. Check that the first frame after a cut is current, not the state from when it was last seen.
 - Pages in OBS get window.obsstudio and events such as obsSceneChanged, obsSourceVisibleChanged and obsSourceActiveChanged. They are fine for an animation on entry, not for deciding the content.
 
@@ -37,7 +39,12 @@ Read docs/streaming.md first. It is the contract; keep it true in the same chang
 - Asking for the 'application' property list of the application audio capture crashes OBS.
 - A source is heard only while it is enabled in the scene on air. The owner's game sound comes with its window capture, so a hidden tile is parked just outside the canvas, not disabled.
 
+## Events and batches (read in the source of OBS 32.1.2 and obs-websocket)
+- CurrentProgramSceneChanged arrives when the transition has ended, not when it starts (OBSBasic::TransitionStopped). It is too late to prepare anything for the cut.
+- A batch of type frame runs all its requests in one tick of the video thread, unless it holds a Sleep. A batch of type realtime can spread over several frames.
+
 ## Before you say done
+- Test a restart of the control server with the production timings: settleMs 0 hid that every start removed all game feeds for 4 s.
 - Unit test with the fake OBS: the plan is empty on a second run (no loop of corrections), and a scene switch alone sends exactly one request.
 - Test for the cut: the page of each scene is the same whatever is on air.
 - Say what still needs the live OBS, and give the lead the exact check: which switch, what to look for in the first frames.

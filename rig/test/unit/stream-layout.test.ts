@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { overlayPage } from '../../src/stream/overlay.ts';
-import { DEFAULT_LAYOUT, feedsOf, parseLayout, stepFocus, tilesFor, type Canvas, type Feed, type Rect, type Tile, displayLabel } from '../../src/stream/layout.ts';
+import { DEFAULT_LAYOUT, SCENE_OVERLAYS, feedsOf, parseLayout, stepFocus, tilesFor, type Canvas, type Feed, type Rect, type Tile, displayLabel } from '../../src/stream/layout.ts';
 
 const CANVASES: Canvas[] = [{ w: 1920, h: 1080 }, { w: 1280, h: 720 }];
 const feeds = (owner: boolean, n: number): Feed[] => [...(owner ? [{ name: 'owner', kind: 'owner' as const, label: 'You' }] : []), ...['mira', 'kit', 'juno', 'otto'].slice(0, n).map((name) => ({ name, kind: 'agent' as const, label: name }))];
@@ -154,4 +154,10 @@ test('overlay page: label font and opacity use the state values, with a floor on
   assert.match(p, /o\.labelScale/); assert.match(p, /o\.labelOpacity/);
   assert.match(p, /Math\.max\(LABEL_MIN_PX,/); assert.match(p, /const LABEL_MIN_PX=10;/);
   assert.match(p, /class="lab" style="opacity:/);
+});
+
+// Chromium, which draws OBS's browser sources, opens at most six HTTP/1.1 connections to one address for all its pages together. Every overlay page holds one
+// for good (/events) and asks /state when that stream breaks. With six pages no connection is left for that, or for the cards, and requests wait for ever.
+test('at most five scenes have an overlay page of their own', () => {
+  assert.ok(Object.keys(SCENE_OVERLAYS).length <= 5, 'a sixth needs one connection shared by several pages');
 });
