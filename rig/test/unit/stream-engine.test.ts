@@ -233,6 +233,21 @@ test('engine: overlay labels read human-OWNER and computer-NAME (prefixes from t
   } finally { await r.stop(); }
 });
 
+test('engine: agents have a card with place, role and job in Grid, nothing in the other scenes; the owner keeps the label', async () => {
+  const r = await rig({ engine: { where: (a: string) => (a === 'kit' ? 'Nauvis · fighter' : '') } });
+  try {
+    await until('built', () => r.m.inputs.has('feed:kit@13'));
+    assert.ok((await r.engine.run({ cmd: 'grid' })).ok);
+    const kit = () => r.engine.state().overlay.tiles.find((t) => t.feed === 'kit')!;
+    await until('card', () => kit().where === 'Nauvis · fighter');
+    assert.equal(kit().info, 'card');
+    assert.doesNotMatch(kit().line, /^playing/);
+    assert.ok((await r.engine.run({ cmd: 'overview' })).ok);
+    assert.equal(kit().info, 'none');
+    assert.equal(r.engine.state().overlay.tiles.find((t) => t.kind === 'owner')!.info, undefined);
+  } finally { await r.stop(); }
+});
+
 test('engine: with autoHeal off a black feed only shows the placeholder; rebind replaces one capture on request', async () => {
   const r = await rig({ shot: (i) => (i.startsWith('feed:mira@') ? BLACK : LIT), engine: { ...fast, autoHeal: false, tickMs: 20 } });
   try {

@@ -12,6 +12,9 @@ export function overlayPage(): string {
 .card b{font-weight:600;letter-spacing:.02em}.card i{font-style:normal;opacity:.6;margin-top:.4em}
 .lab{position:absolute;left:0;bottom:0;max-width:100%;box-sizing:border-box;background:rgba(10,12,15,.72);color:#fff;padding:.28em .6em;border-top-right-radius:6px}
 .lab b{font-weight:600}.lab span{opacity:.82;margin-left:.6em}
+.info{position:absolute;left:0;bottom:0;max-width:62%;box-sizing:border-box;background:#171c24;color:#e8ecf1;padding:.35em .6em .4em;border-top-right-radius:8px;line-height:1.2}
+.info .h{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#8d99a8;font-size:.8em}.info .h b{color:#ffb454;font-weight:700;font-size:1.25em;margin-right:.4em}
+.info .d{font-weight:600;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 </style><div id="r"></div><script>
 const LABEL_MIN_PX=${LABEL_MIN_PX};
 const r=document.getElementById('r');
@@ -28,7 +31,8 @@ const st='left:'+R.x+'px;top:'+R.y+'px;width:'+R.w+'px;height:'+R.h+'px;font-siz
 const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let h='';
 if(t.kind!=='code'&&(t.state==='down'||t.state==='black'))h='<div class="t card" style="'+st+'"><b style="font-size:1.6em">'+esc(t.label)+'</b><i>'+(t.state==='down'?'waiting for the game window':'no picture yet')+'</i></div>';
-if(o.labels&&t.kind!=='browser')h+='<div class="t" style="'+st+';font-size:'+lfs+'px;pointer-events:none"><div class="lab" style="opacity:'+(o.labelOpacity||0.8)+'"><b>'+esc(t.label)+'</b>'+(t.line?'<span>'+esc(t.line)+'</span>':'')+'</div></div>';
+if(o.labels&&t.info==='card')h+='<div class="t" style="'+st+';font-size:'+Math.max(LABEL_MIN_PX,Math.round(lfs*0.75))+'px;pointer-events:none"><div class="info" style="opacity:'+(o.labelOpacity||0.8)+'"><div class="h"><b>'+esc(t.feed)+'</b>'+esc(t.where||'')+'</div><div class="d">'+esc(t.line)+'</div></div></div>';
+else if(o.labels&&t.info!=='none'&&t.kind!=='browser')h+='<div class="t" style="'+st+';font-size:'+lfs+'px;pointer-events:none"><div class="lab" style="opacity:'+(o.labelOpacity||0.8)+'"><b>'+esc(t.label)+'</b>'+(t.line?'<span>'+esc(t.line)+'</span>':'')+'</div></div>';
 return h}).join('')}
 let last='';
 async function poll(){try{const t=await Promise.race([fetch('/state',{cache:'no-store'}).then(x=>x.text()),new Promise((_,no)=>setTimeout(()=>no(new Error('late')),1500))]);fails=0;if(t!==last){last=t;show(JSON.parse(t))}}catch(e){if(++fails>=2&&code){last='';cover()}}setTimeout(poll,700)}

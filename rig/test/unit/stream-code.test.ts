@@ -232,10 +232,10 @@ test('engine: when OBS closes the connection while the window is up, the state t
 test('overlay page: covers the canvas when told to, and by itself after two failed polls while the Code scene is on air', async () => {
   const page = overlayPage();
   const script = page.slice(page.indexOf('<script>') + 8, page.indexOf('</script>'));
-  const play = async (kind: string, cover: boolean) => {
+  const play = async (kind: string, cover: boolean, more: object = {}) => {
     let html = '', dead = false;
     const timers: (() => void)[] = [];
-    const state = { overlay: { canvas: { w: 1920, h: 1080 }, labels: true, cover, tiles: [{ feed: 'x', label: 'LABEL', line: '', state: 'live', kind, rect: { x: 0, y: 0, w: 1920, h: 1080 } }] } };
+    const state = { overlay: { canvas: { w: 1920, h: 1080 }, labels: true, cover, tiles: [{ feed: 'x', label: 'LABEL', line: '', state: 'live', kind, rect: { x: 0, y: 0, w: 1920, h: 1080 }, ...more }] } };
     vm.runInNewContext(script, {
       document: { getElementById: () => ({ set innerHTML(v: string) { html = v; } }), body: { style: {} } },
       fetch: async () => { if (dead) throw new Error('refused'); return { text: async () => JSON.stringify(state) }; },
@@ -256,4 +256,8 @@ test('overlay page: covers the canvas when told to, and by itself after two fail
   assert.match(c.two, /width:1920px;height:1080px.*back in a moment/);
   assert.match((await play('agent', false)).two, /LABEL/, 'game scenes keep their labels');
   assert.match((await play('code', true)).first, /back in a moment/);
+  const card = (await play('agent', false, { feed: 'kit', info: 'card', where: 'Nauvis · fighter', line: 'Attacking a <nest>' })).first;
+  assert.match(card, /<b>kit<\/b>Nauvis · fighter.*Attacking a &lt;nest&gt;/);
+  assert.doesNotMatch(card, /LABEL/);
+  assert.equal((await play('agent', false, { info: 'none' })).first, '');
 });

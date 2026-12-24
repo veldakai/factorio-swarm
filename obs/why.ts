@@ -36,7 +36,7 @@ const INTERNAL = /[a-z]_[a-z]|\b(?:dry.?run|json|tool|playbook|reflex|digest|[pt
 /** A line of the model as a viewer may read it, or undefined: nothing internal, no name, no place in numbers; cut at a word. */
 export function clean(v: unknown, max: number, banned: string[] = []): string | undefined {
   if (typeof v !== 'string') return undefined;
-  const s = v.replace(/\s+/g, ' ').replace(/^["'\s]+|["'\s]+$/g, '');
+  const s = v.replace(/\s+/g, ' ').replace(/^["'\s–—•*-]+|["'\s]+$/g, '');
   if (!s || INTERNAL.test(s) || banned.some((b) => b.length > 2 && s.toLowerCase().includes(b.toLowerCase()))) return undefined;
   if ([...s.matchAll(NAME_PAIR)].some((m) => isName(m[1], m[2]))) return undefined;
   if (s.length <= max) return s;

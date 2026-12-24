@@ -72,7 +72,7 @@ Status: unit tests with fakes (`stream-play.test.ts`). Not verified: `--stream` 
 
 Layer order in every scene, bottom to top: the board page (Code: its card, then the VS Code window), feeds from the largest rectangle to the smallest (so the full-canvas focused feed is under the strip tiles), the overlay, audio. The plan sets the order in the same batch as the transforms, only when it differs.
 
-Every tile has a name label (`human-OWNER` from the play session's owner, `computer-NAME` for an agent; the words are `labelPrefix.human` and `labelPrefix.computer` in the layout file, empty for none, followed live) and one status line (the agent's state and current goal); `labels off` hides them. A feed whose window is gone
+In Grid every agent has a card at the bottom left of its picture: name, place and role, and what it is doing (the first rows of the strip in Overview). The other scenes show the agents' games bare. Other tiles have a name label (`human-OWNER` from the play session's owner, `computer-NAME` for an agent; the words are `labelPrefix.human` and `labelPrefix.computer` in the layout file, empty for none, followed live) and one status line (the agent's state and current goal); `labels off` hides them. A feed whose window is gone
 (a restarted client, a game not running) shows a card with its name, and rebinds by itself when the window returns. All sizes are computed
 from the canvas of the OBS profile, so they follow the resolution. A browser **page** (for example the narrow stream dashboard) can be a tile
 in Overview: see `pages` below. Labels and cards are one local browser source (the control server's `/overlay`), not OBS text sources:
@@ -138,7 +138,7 @@ node obs/tile-server.ts --port 3031     # the page is /why
 | Words | `claude-haiku-5-5` through the installed `claude` program on your subscription, no tools. Asked when the facts changed, at most once a minute per agent, one call at a time, 25 s timeout. Stops at the plan limit of `claude-plan.json` (read only) |
 | No answer | a line made by code from the order and the last reason. A model line is dropped after 4 minutes unless still true; a silent agent shows *No news for a while* |
 | Privacy | email addresses, paths, your login name, ship and person names, places in numbers and order ids are removed from what is sent and from what is shown |
-| Name labels | the lines are written to `runtime/stream/now.json`; the stream tool's labels use them while younger than 4 minutes, else the goal as before |
+| Name labels | the lines are written to `runtime/stream/now.json`; the agent cards in Grid use them (place, role, job) while younger than 4 minutes, else the job is the goal as before and place and role are left out |
 
 The calls start with the first request for `/why` or `/why.json` and go on while the server runs (about 2000 input and 450 output
 tokens each; about 200 calls an hour for four busy agents, 240 at most). `/why.json` also counts calls and tokens.

@@ -65,10 +65,20 @@ export function agentLine(s: Session | undefined, agent: string, goal: string | 
 
 /** What the agent is doing according to the why strip (obs/why-model.ts writes now.json); undefined when that is older than 4 minutes. */
 export function doingNow(agent: string, now = Date.now(), file = path.join(streamDir(), 'now.json')): string | undefined {
+  return nowOf(agent, now, file)?.doing;
+}
+
+/** Where the agent is and its role ("Nauvis · fighter"), from the same file; '' when that is not known. */
+export function whereNow(agent: string, now = Date.now(), file = path.join(streamDir(), 'now.json')): string {
+  const a = nowOf(agent, now, file);
+  return [a?.place, a?.role].filter(Boolean).join(' · ');
+}
+
+function nowOf(agent: string, now: number, file: string): { place?: string; role?: string; doing: string; at: number } | undefined {
   try {
-    const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { at: number; agents: Record<string, { doing: string; at: number }> };
+    const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { at: number; agents: Record<string, { place?: string; role?: string; doing: string; at: number }> };
     const a = j.agents[agent];
-    return a && now - j.at < 4 * 60_000 && now - a.at < 4 * 60_000 ? a.doing : undefined;
+    return a && now - j.at < 4 * 60_000 && now - a.at < 4 * 60_000 ? a : undefined;
   } catch { return undefined; }
 }
 

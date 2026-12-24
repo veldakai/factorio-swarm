@@ -22,12 +22,14 @@ export type State = {
   /** The VS Code window of the Code scene. ready: found and allowed, not on air and not captured. hidden: its title forbids showing it. Never carries a title. */
   code: { state: 'live' | 'ready' | 'black' | 'hidden' | 'missing'; why: string; matches: number };
   scenes: string[]; feeds: FeedInfo[]; slots: (string | null)[]; error?: string;
-  overlay: { canvas: Canvas; labels: boolean; labelScale: number; labelOpacity: number; /** OBS still shows the VS Code window although it may not be seen: the overlay page covers the canvas */ cover: boolean; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number } }[] };
+  overlay: { canvas: Canvas; labels: boolean; labelScale: number; labelOpacity: number; /** OBS still shows the VS Code window although it may not be seen: the overlay page covers the canvas */ cover: boolean; tiles: { feed: string; label: string; line: string; state: FeedState; kind: string; rect: { x: number; y: number; w: number; h: number }; /** an agent's tile: a card with name, place, role and job, or nothing */ info?: 'card' | 'none'; where?: string }[] };
 };
 
 export type EngineDeps = {
   layoutPath: string; connect: () => Promise<ObsWs>; clients: () => Promise<ClientWindow[]>; ps: () => Promise<string>;
   play: (name: string | null) => PlaySession; goal: (agent: string, sinceMs: number) => string | undefined;
+  /** Where an agent is and its role, for its card ("Nauvis · fighter"). */
+  where?: (agent: string) => string;
   control: string; now?: () => number; tickMs?: number;
   /** Reads the microphone's level from a second OBS connection (check only). */
   audioCheck?: () => Promise<AudioReport[]>;
@@ -71,6 +73,7 @@ export class StreamEngine implements Engine {
   private ownerRunning = false;  private started = Date.now();
   private session: PlaySession = { agents: [], alive: false };
   private goals: Record<string, string | undefined> = {};
+  private wheres: Record<string, string> = {};
   private black = new Map<string, number>();
   private blackNow = new Set<string>();
   private blackSince = new Map<string, number>();
@@ -144,7 +147,7 @@ export class StreamEngine implements Engine {
       if (this.due('ps', 3000)) this.ownerRunning = ownerGameRunning(await this.deps.ps());
       if (this.due('goal', 3000)) {
         const since = this.session.session ? Date.parse(this.session.session.startedAt) : 0;
-        for (const a of this.session.agents) this.goals[a] = this.deps.goal(a, since);
+        for (const a of this.session.agents) { this.goals[a] = this.deps.goal(a, since); this.wheres[a] = this.deps.where?.(a) ?? ''; }
       }
       if (!this.obs && !this.connecting && this.due('connect', 3000)) await this.connect();
       if (this.obs) await this.sync();
@@ -395,7 +398,7 @@ export class StreamEngine implements Engine {
     const code = this.codeInfo();
     const codeFeed: FeedInfo = { name: CODE, kind: 'code', label: 'VS Code', line: '', window: this.code.window, state: code.state === 'black' ? 'black' : code.state === 'live' ? 'live' : 'down', slot: null };
     const tiles = tilesFor(this.onAir, this.feeds(), this.canvas, { focus: this.layout.focus, strip: this.layout.strip })
-      .filter((t) => t.rect).map((t) => { const f = t.feed === CODE ? codeFeed : feeds.find((x) => x.name === t.feed)!; return { feed: f.name, label: displayLabel(this.layout, f, this.session.session?.owners?.[0]), line: f.line, state: f.state, kind: f.kind, rect: t.rect! }; });
+      .filter((t) => t.rect).map((t) => { const f = t.feed === CODE ? codeFeed : feeds.find((x) => x.name === t.feed)!; return { feed: f.name, label: displayLabel(this.layout, f, this.session.session?.owners?.[0]), line: f.line, state: f.state, kind: f.kind, rect: t.rect!, ...this.cardOf(f) }; });
     return {
       serving: true,
       obs: { connected: !!this.obs && !this.obs.closed, ...(this.version ? { version: this.version } : {}), ...(this.profile ? { profile: this.profile } : {}), ...(this.collection ? { collection: this.collection } : {}), canvas: this.canvas, ...(this.onAir ? { onAir: this.onAir } : {}), ...(this.live ? { live: this.live } : {}), ...(this.warn || this.layoutError || this.lastError ? { warn: this.warn || this.layoutError || this.lastError } : {}) },
@@ -403,6 +406,13 @@ export class StreamEngine implements Engine {
       code, scenes: this.layout.scenes, feeds, slots: [0, 1, 2, 3].map((i) => agents[i] ?? null),
       overlay: { canvas: this.canvas, labels: this.layout.labels, labelScale: this.layout.labelScale, labelOpacity: this.layout.labelOpacity, cover: this.onAir === CODE && this.codeUp && !this.codeShown(), tiles },
     };
+  }
+
+  /** Agents have a card in Grid only: Overview says more in its strip, the other scenes show the game bare. */
+  private cardOf(f: FeedInfo): Partial<State['overlay']['tiles'][number]> {
+    if (f.kind !== 'agent') return {};
+    if (this.onAir !== 'Grid') return { info: 'none' };
+    return { info: 'card', line: f.line.replace(/^playing: /, ''), where: this.wheres[f.name] ?? '' };
   }
 
   private push(): void {
