@@ -727,7 +727,7 @@ test('feed_lab: "not in inventory" says when the packs are still in the crafting
 test('insert_into says what moved against what was asked, and where it came from', async () => {
   const more = fakeHands({ insertInto: async () => ({ ok: true, moved: 20, requested: 10 }) });
   const a = await run('insert_into', more.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine', count: 10 });
-  assert.deepEqual([a.moved, a.requested, a.note], [20, 10, 'moved 20 of 10 asked: the whole stack went in']);
+  assert.deepEqual([a.moved, a.requested, a.note], [20, 10, 'moved 20 of 10 asked: a round number near it takes far fewer clicks (exact true for just that many)']);
   const exact = fakeHands({ insertInto: async () => ({ ok: true, moved: 10, requested: 10 }) });
   assert.equal((await run('insert_into', exact.hands, { name: 'gun-turret', x: 3, y: 3, item: 'firearm-magazine', count: 10 })).note, undefined); // boundary: equal needs no note
   const less = fakeHands({ insertInto: async () => ({ ok: true, moved: 4, requested: 10 }) });
@@ -813,10 +813,10 @@ test('insert_into and take_from: a count is about that many, exact only on reque
   assert.deepEqual(await asked('insert_into', { item: 'stone-brick', count: 614, exact: true }), [e, 'stone-brick', 614, { about: false }]);
   assert.deepEqual(await asked('insert_into', { item: 'stone-brick', count: 9 }), [e, 'stone-brick', 9]);
   assert.deepEqual(await asked('insert_into', { item: 'stone-brick', count: 10 }), [e, 'stone-brick', 10, { about: true }]);
-  assert.deepEqual(await asked('insert_into', { item: 'speed-module', count: 20 }), [e, 'speed-module', 20]);
+  assert.deepEqual(await asked('insert_into', { item: 'speed-module', count: 20 }), [e, 'speed-module', 20, { about: false }]); // else up to a fifth may stay out of a machine's slot
   assert.deepEqual(await asked('insert_into', { item: 'stone-brick', count: 0 }), [e, 'stone-brick', undefined]);
-  assert.deepEqual(await asked('insert_into', { name: 'gun-turret', item: 'firearm-magazine', count: 20, exact: true }), [{ ...e, name: 'gun-turret' }, 'firearm-magazine', 20, { level: true }]);
-  assert.deepEqual(await asked('insert_into', { name: 'lab', item: 'automation-science-pack', count: 20 }), [{ ...e, name: 'lab' }, 'automation-science-pack', 20]);
+  assert.deepEqual(await asked('insert_into', { name: 'gun-turret', item: 'firearm-magazine', count: 20, exact: true }), [{ ...e, name: 'gun-turret' }, 'firearm-magazine', 20, { level: true, about: false }]);
+  assert.deepEqual(await asked('insert_into', { name: 'lab', item: 'automation-science-pack', count: 20 }), [{ ...e, name: 'lab' }, 'automation-science-pack', 20, { about: false }]);
   assert.deepEqual(await asked('insert_into', { name: 'centrifuge', item: 'uranium-235', count: 40 }), [{ ...e, name: 'centrifuge' }, 'uranium-235', 40, { about: false }]); // 35 would start nothing
   assert.deepEqual(await asked('insert_into', { name: 'rocket-silo', item: 'low-density-structure', count: 30 }), [{ ...e, name: 'rocket-silo' }, 'low-density-structure', 30, { about: false }]);
   assert.deepEqual(await asked('insert_into', { name: 'stone-furnace', item: 'coal', count: 50, also: ['5,3'] }), [{ ...e, name: 'stone-furnace' }, 'coal', 50, { also: [{ x: 5, y: 3 }], about: true }]);

@@ -374,9 +374,10 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   its output only; on a chest: everything; Ctrl+right on a chest: half of each stack. With
   a chest GUI open, Ctrl+left on a slot moves every stack of that item; on an empty slot it
   moves everything, so never click an empty slot.
-- **`insertInto(turret, item, count, {also})`**: arms that turret and those at `also`, 10 each
-  first, the rest only with no enemy on the minimap within 40 tiles (`exact`, for routines such as
-  clear_nest: no such wait); `turrets` says what each got. Turrets over 30 tiles from the first are
+- **`insertInto(turret, item, count, {also})`**: arms that turret and those at `also` in one
+  visit each; with an enemy on the minimap within 40 tiles each gets about 10 (`exact`, for
+  routines such as clear_nest: 10 each, then the rest, whatever is near); `turrets` says what each got.
+  Magazines for gun turrets, from a count of 10: [by half stacks](routines.md#magazines-by-half-stacks). Turrets over 30 tiles from the first are
   refused, none is walked to with an enemy within 40 tiles, and a missing or destroyed one is named.
 - **Better magazines** (uranium, then piercing, then firearm; gun turrets): a worse kind in a
   turret comes out (`came_back`) and the better one goes in on the same visit, when the bag holds at
@@ -395,14 +396,15 @@ Facts measured while building it (Factorio 2.1.25, 1280x720 window, GUI scale 1.
   `taken` says what came out.
 - **`insertInto(entity, item, count?, {about, also})`**: the result has `requested` and `moved`. No
   count: all that fits (a turret: one stack). With a count below what is held, never more than `count`
-  goes in, except into a fuel slot that could not be counted out in 1.5 s from the open window (a half
+  goes in, except magazines into a gun turret, into a fuel slot that could not be counted out in 1.5 s from the open window (a half
   or whole stack goes in instead, and `why` says so), and except with `about` (below):
 
   | Target | How | Count |
   | --- | --- | --- |
   | Chest | the fewest clicks in its window ([Moving items](routines.md#moving-items-with-the-fewest-clicks)) | exact |
   | Furnace, assembler with a recipe, fuel slot | slot clicks | exact below 20; from 20 up to 20% short when that saves clicks; `about: false`: exact |
-  | Turret, lab, roboport | from the hand: Ctrl+left gives the stack, Ctrl+right half, the drop-item key (Z) one | exact, at most 50 presses a call |
+  | Gun turret, magazines | whole or half hands ([how](routines.md#magazines-by-half-stacks)) | about `count` from 10 up; `exact` or `about: false`: exact, by presses |
+  | Other turret, lab, roboport | from the hand: Ctrl+left gives the stack, Ctrl+right half, the drop-item key (Z) one | exact, at most 50 presses a call |
   | `also`: several machines or chests of one kind | from the hand as above, no window; no count: an even share | `count` for each; `machines` says what each got |
 
   Slot clicks take the whole or half of a bag stack (right click; half rounds up), then

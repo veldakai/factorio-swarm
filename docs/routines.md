@@ -2111,6 +2111,22 @@ assembler, centrifuge, silo, roboport, gun turrets; true counts compared on the 
 | A way that moved nothing, or too much | not used again in that call; named in `swarm.transfer.failed_ways` |
 | Limited chest | slots behind the red X do not count as room |
 
+### Magazines by half stacks
+
+A gun turret takes up to a stack (100) from the hand, and the hand is a full stack again after each give
+while the bag has more, so one Ctrl+right gives 50 (measured on 2.1.25). `insertInto` with a count of
+10 or more, without `exact`:
+
+| Rule | Value |
+| --- | --- |
+| What will do for `count` | 80% of it to half as much again, or 25 |
+| Many magazines carried | up to 50 more than `count` each |
+| The call in all | a quarter more than asked or half of what is carried; hardly more carried than asked (less than a quarter or 20): never more than asked |
+| No whole or half hand fits | half of a bag stack is taken up (E, right click, E), if that gives a number that fits; else single presses (Z) |
+| Each turret still to come | keeps 8, or an even share when there are fewer |
+| Too few for all | an even share for each |
+| An enemy within 40 tiles | the same for a count of 10 |
+
 ## refuel_round
 
 Fuel for every burner machine the agent placed or looked at, and a fresh look at each. Tool: `refuel_round`

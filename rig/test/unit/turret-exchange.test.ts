@@ -43,7 +43,7 @@ test('a row with plain magazines and 60 piercing: all hold 20 piercing, the plai
   assert.deepEqual(f.turrets, [{ name: P, count: 20 }, { name: P, count: 20 }, { name: P, count: 20 }]);
   assert.deepEqual([r.ok, r.moved, f.bag, r.came_back], [true, 60, { [P]: 0, [F]: 30 }, { [F]: 30 }]);
   assert.match(r.why, /30 firearm-magazine came out to you/);
-  assert.deepEqual(f.log.slice(0, 2), ['out 0', `in 0 10 ${P}`]);
+  assert.deepEqual(f.log.slice(0, 2), ['out 0', `in 0 20 ${P}`]);
 });
 
 test('a worse kind asked for leaves the turret alone and says so', async () => {
@@ -84,8 +84,8 @@ test('stopped between out and in: the turret in hand is filled before the call e
   let stopped = false;
   f.p.dropItems = async (...a: any[]) => { if (!stopped) { stopped = true; throw new Cancelled('chat'); } return drop(...a); };
   const r = await f.run(P);
-  assert.deepEqual([r.ok, r.interrupted, r.moved, r.came_back], [false, 'chat', 10, { [F]: 10 }]);
-  assert.deepEqual(f.turrets, [{ name: P, count: 10 }, { name: F, count: 10 }, { name: F, count: 10 }]);
+  assert.deepEqual([r.ok, r.interrupted, r.moved, r.came_back], [false, 'chat', 20, { [F]: 10 }]);
+  assert.deepEqual(f.turrets, [{ name: P, count: 20 }, { name: F, count: 10 }, { name: F, count: 10 }]);
 });
 
 test('the new ones do not go in: the old ones go back', async () => {

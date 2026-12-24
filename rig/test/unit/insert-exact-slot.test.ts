@@ -59,6 +59,23 @@ test('nothing goes wrong: the count lands', async () => {
   }
 });
 
+test('a rocket silo gets every one of 30 without options, an assembling machine up to a fifth fewer unless about is false', async () => {
+  const into = async (name: string, type: string, opts?: object) => {
+    const f = fake();
+    const opened = () => ({ name, type, recipe: 'r', inventories: { input: { size: 3, items: [] } } });
+    const raw = f.p.bridge.raw;
+    f.p.bridge = { raw: async (o: { code: string }) => (o.code.includes('prototypes.recipe') ? { ok: true, result: '{"names":["coal"]}' } : raw(o)) };
+    f.p.openEntity = async () => ({ ok: true, opened: opened() });
+    f.p.slotOf = async () => ({ ok: true, at: { x: 1, y: 0 }, opened: opened(), item: f.w.slot ? { name: 'coal', count: f.w.slot } : null });
+    const r = await f.p.insertInto({ name, position: { x: 0, y: 0 } }, 'coal', 30, opts);
+    assert.deepEqual([r.moved, f.w.hand], [f.w.put, 0]);
+    return f.w.put;
+  };
+  assert.equal(await into('rocket-silo', 'rocket-silo'), 30);
+  assert.equal(await into('assembling-machine-3', 'assembling-machine', { about: false }), 30);
+  assert.equal(await into('assembling-machine-3', 'assembling-machine'), 24);
+});
+
 test('stopped at any click: never more than asked in the slot', async () => {
   for (const count of COUNTS) {
     for (let no = 1; ; no++) {

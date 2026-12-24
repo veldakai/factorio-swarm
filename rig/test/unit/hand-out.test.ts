@@ -131,6 +131,7 @@ test('turrets with a full bag: what the bag holds goes in, then the slots follow
     handOut: async () => { if (w.held) return { ok: false, reason: 'your bag is full' }; w.held = 6; return { ok: true }; },
     kindFor: async () => ({ kind: M }),
     enemyNear: async () => '',
+    handNear: async () => {}, // turret-stacks.test.ts
     dropItems: async (_e: unknown, _i: string, n: number) => { w.got += n; w.held -= n; return { moved: n, why: '' }; },
     clearCursor: async () => ({ ok: true }),
   });

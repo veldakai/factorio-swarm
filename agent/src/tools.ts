@@ -1810,9 +1810,9 @@ export const insertInto: Tool = changing({
   name: 'insert_into',
   description:
     'Put items from your inventory into a chest or machine with the fewest clicks (walks within reach first when it is farther, up to 250 tiles; no need to walk_to before) (fuel goes to fuel, ingredients to input). Ask once with the whole number, never in portions. No count (or 0): all that fits. ' +
-    'A count is about that many: a stack or half a stack is one click, an odd number may come out up to 20 percent less or half a stack more, and moved and requested say how many; exact true gives just that many and is slow, only when it matters. Counts below 10, modules, robots, magazines and packs for a lab are never more than asked anyway (a lab or gun turret takes at most 50 one by one). ' +
+    'A count is about that many: a stack or half a stack is one click, an odd number may come out up to 20 percent less or half a stack more, and moved and requested say how many; exact true gives just that many and is slow, only when it matters. Counts below 10, modules, robots and packs for a lab are never more than asked anyway (a lab takes at most 50 one by one). ' +
     'Several machines or chests of the same kind: the first by x and y, the others in also, one call; each gets count, or without a count an even share. Prefer it over put_in_slot unless a particular slot matters. ' +
-    'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. A better kind (piercing-rounds-magazine) changes out the old one; a turret with a better kind than you give is left alone unless it has fewer than 5. For a gun turret count is what it holds afterwards: only what is missing goes in, a full one gets nothing. Several turrets: name the first by x and y and the others in also, one call: every turret gets 10 first, then the rest up to count only when no enemy is within 40 tiles. ' +
+    'It is also how a turret gets ammunition (item firearm-magazine, 10 per gun turret): give count 10, or a whole stack goes in. A better kind (piercing-rounds-magazine) changes out the old one; a turret with a better kind than you give is left alone unless it has fewer than 5. For a gun turret count is about what it holds afterwards: only what is missing goes in, a full one gets nothing. Several turrets: name the first by x and y and the others in also, one call: too few magazines are shared evenly, and with an enemy within 40 tiles each gets only 10 at first. ' +
     'Magazines you craft or take may sit in your weapon\'s ammo slots (look_inventory shows them as ammo_slot): insert_into moves them to the bag when it needs them; the gun in your hand is filled to 10 first and keeps them whatever the count, so it may hand out less; "kept" says what stayed.' + REACH_NOTE,
   input_schema: schema({ ...target, item: { type: 'string', description: 'Item name.' }, count: bounded({ type: 'integer', description: 'About how many, for each machine; 0 or omitted: all that fits (a gun turret: always give a count).' }, 0, 10000), exact: { type: 'boolean', description: 'false mostly; true: just that many, slower.' }, also: { type: 'array', items: { type: 'string' }, description: 'Further ones of the same kind to fill in the same call, each written x,y (gun turrets: with a count). An empty list for one.' } }, ['name', 'x', 'y', 'item', 'exact', 'also']), // exact is required, as the optional parameters of all tools are spent
   async run(h, i) {
@@ -1820,14 +1820,16 @@ export const insertInto: Tool = changing({
     if (also.some((s) => !s)) return { ok: false, reason: 'also: write each turret as x,y (each machine too), for example "12,-3"' };
     const e = { name: i.name as string, position: { x: i.x as number, y: i.y as number } };
     const count = (i.count as number | undefined) || undefined, turret = /turret$/.test(e.name), about = count !== undefined && !turret && nearEnough(i, e.name);
+    const magazines = e.name === 'gun-turret' && MAGAZINES.includes(i.item as string); // the hands fill these by half stacks unless told not to
+    const exactly = count !== undefined && !about && (turret ? magazines && i.exact === true : i.exact === true || count >= 20 || waitsForAll(e.name));
     const opts = {
-      ...(also.length ? { also: also.map((s) => s!) } : {}), ...(e.name === 'gun-turret' && count !== undefined && MAGAZINES.includes(i.item as string) ? { level: true } : {}),
-      ...(about ? { about } : count !== undefined && !turret && (i.exact === true || waitsForAll(e.name)) ? { about: false } : {}),
+      ...(also.length ? { also: also.map((s) => s!) } : {}), ...(magazines && count !== undefined ? { level: true } : {}),
+      ...(about ? { about } : exactly ? { about: false } : {}),
     };
     let r: ToolResult = await (Object.keys(opts).length ? h.insertInto(e, i.item as string, count, opts) : h.insertInto(e, i.item as string, count));
-    if (e.name === 'gun-turret' && MAGAZINES.includes(i.item as string)) r = await topUp(h, [e.position, ...also.map((s) => s!)], i.item as string, Math.min(count ?? 10, 50), r);
+    if (magazines) r = await topUp(h, [e.position, ...also.map((s) => s!)], i.item as string, Math.min(count ?? 10, 50), r);
     if (e.name === 'tank') await lookOwnTank(h).catch(() => {}); // what it holds is known from afar
-    return movedNote(await withBagReason(h, i.item as string, r), about);
+    return movedNote(await withBagReason(h, i.item as string, r), about || (magazines && !exactly && (count ?? 0) >= 10));
   },
 }, ['inventory', 'at']);
 

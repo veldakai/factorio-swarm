@@ -21,7 +21,7 @@ import { readTree, coveringWindows, entitySlot, newPlatformButton, characterSlot
 import { loadGameData } from './gamedata.ts';
 import { shortfall, missingText, missingFix, gridIndexes, queueNames, wrongGain, fiveGain, madeOf, queuedOf } from './craft-why.ts';
 import { queuedNote, queuedReport, wanted } from './craft-queue.ts';
-import { aboutRange, FEW_SINGLES, clickPlan, firstBatch, planGive, planTransfer, type ClickPlan, type Give, type Slot, type Way as TransferWay } from './transfer-plan.ts';
+import { aboutRange, FEW_SINGLES, clickPlan, firstBatch, planGive, planTransfer, waitsForAll, type ClickPlan, type Give, type Slot, type Way as TransferWay } from './transfer-plan.ts';
 import { fullText, isModule, moduleRefusal, moduleRoom, readModuleFit } from './module-slots.ts';
 import { DIR_NUM, DIRS, dirOf, facingName, pressesFor, turnTo, turnsFor, type Facing, canPlace, guardedPlaces, NOT_CHARTED, REPLACEABLE, upgradeHint, type Dir } from './build.ts';
 
@@ -187,7 +187,10 @@ const TURRET_FIRST = 10; // magazines each turret gets before any gets more (wha
 const BURST_GAP_MS = 35;
 const TURRET_SPREAD = 30; // turrets farther than this from the first one of a call are not walked to
 const TURRET_SEEN_MS = 4000; // a turret seen to hold enough is not opened again for this long (never with an enemy near)
+const SHARE_MIN = aboutRange(TURRET_FIRST, 0).lo; // magazines kept for each turret of the call still to come, however many the one in hand could take
 const TURRET_CLEAR_TILES = 40; // more than the first go in only with no enemy on screen this close
+const MAGAZINE_STACK = 100; // of every kind, in the bag and in a gun turret (measured on 2.1.25: a turret takes a stack, never more)
+const NOT_EASY = 'no easy number near it in the hand'; // dropItems stopped before pressing one by one
 const BURST = 10; // presses of the drop-item key sent in a row into a turret before the count is read again
 /** How long insert_into counts out fuel before it puts in an easy number instead. */
 const FUEL_EXACT_MS = 1500;
@@ -2219,7 +2222,7 @@ export class Player {
    * window open; below that slot clicks (fuel, furnace, assembler with a recipe), else the drop-item key, at most DROP_MAX presses per
    * call. Nothing moved is ok: false. Verified by the player's item total (inventory + hand).
    */
-  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Further ones of the same kind, served in the same call; count is for each. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean; /** Gun turrets and magazines only: count is what each holds afterwards, not what is added. */ level?: boolean; /** Turrets only: this kind and no better one that is carried. */ asked?: boolean; /** An easy number near count will do (aboutRange); not for turrets. false: exactly count also in a furnace, assembling machine or fuel slot, where up to a fifth less may go in otherwise. */ about?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[]; machines?: { x: number; y: number; moved: number }[] }>> {
+  async insertInto(e: { name: string; position: Pos }, item: string, count?: number, opts: { /** Further ones of the same kind, served in the same call; count is for each. */ also?: Pos[]; /** Turrets only, for routines: the whole count also with an enemy near. */ exact?: boolean; /** Gun turrets and magazines only: count is what each holds afterwards, not what is added. */ level?: boolean; /** Turrets only: this kind and no better one that is carried. */ asked?: boolean; /** An easy number near count will do (aboutRange). false: exactly count also in a furnace, assembling machine or fuel slot, where up to a fifth less may go in otherwise, and in a gun turret, where an easy number is the rule. */ about?: boolean } = {}): Promise<Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[]; machines?: { x: number; y: number; moved: number }[] }>> {
     let before: number | undefined;
     this.startCost();
     try {
@@ -2230,7 +2233,7 @@ export class Player {
         const lies = r.ok ? await this.turretAmmo(r.entity) : undefined;
         if (lies && lies.name !== item) return { ...await this.loadTurrets(e.name, [e.position], item, DROP_MAX, false), requested: null };
       }
-      if (/turret$/.test(e.name) && count !== undefined) return await this.loadTurrets(e.name, [e.position, ...(opts.also ?? [])], item, count, !!opts.exact, !!opts.level && e.name === 'gun-turret' && MAGAZINES.includes(item), !!opts.asked);
+      if (/turret$/.test(e.name) && count !== undefined) return await this.loadTurrets(e.name, [e.position, ...(opts.also ?? [])], item, count, !!opts.exact, !!opts.level && e.name === 'gun-turret' && MAGAZINES.includes(item), !!opts.asked, !opts.exact && opts.about !== false);
       if (opts.also?.length && !/turret$/.test(e.name)) return await this.insertMany(e.name, [e.position, ...opts.also], item, count, opts.about);
       if (opts.also?.length) return { ok: false, reason: 'also for turrets needs a count', moved: 0 };
       const put: Result<{ moved: number; requested: number | null; from?: string; why?: string; turrets?: { x: number; y: number; moved: number }[] }> = await this.insertItems(e, item, count, opts.about);
@@ -2250,15 +2253,18 @@ export class Player {
   }
 
   /**
-   * Arms turrets with count of item each: first every one gets TURRET_FIRST, then, with no enemy on the minimap within TURRET_CLEAR_TILES,
-   * the rest (exact: no such wait). One stack stays in the hand from turret to turret; items go in by bursts of the drop-item key, so no window opens on a
-   * turret and never more than count goes in. Turrets after the first are walked to when out of reach, up to TURRET_SPREAD from the first and with no enemy
+   * Arms turrets with count of item each. With an enemy on the minimap within TURRET_CLEAR_TILES every one gets TURRET_FIRST and no more
+   * (exact: TURRET_FIRST each, then the rest, whatever is near). One stack stays in the hand from turret to turret, no window opens on a turret.
+   * Magazines for gun turrets from TURRET_FIRST up go in by the whole or half hand (easy): a fifth less to half a stack more than count; exact, or about false: by presses
+   * where no half fits, never more than count. When the magazines are too few for all, each turret gets an even share. Turrets after the first are walked to when out of reach, up to TURRET_SPREAD from the first and with no enemy
    * within TURRET_CLEAR_TILES. A missing or destroyed turret is named and the others still get theirs. From the own gun, GUN_RESERVE stay.
    * A gun turret is hovered first: with a worse kind in it, that comes out and the better one goes in on the same visit (kindFor), and
    * a call stopped between the two still fills the turret in hand. A turret holding a better kind than asked is left alone.
    */
-  private async loadTurrets(name: string, spots: Pos[], item: string, count: number, exact: boolean, level = false, asked = false): Promise<Result<{ moved: number; requested: number; kept?: string; why?: string; came_back?: Record<string, number>; turrets?: { x: number; y: number; moved: number }[] }>> {
+  private async loadTurrets(name: string, spots: Pos[], item: string, count: number, exact: boolean, level = false, asked = false, about = !exact): Promise<Result<{ moved: number; requested: number; kept?: string; why?: string; came_back?: Record<string, number>; turrets?: { x: number; y: number; moved: number }[] }>> {
     const each = Math.min(count, DROP_MAX);
+    const easy = about && each >= TURRET_FIRST && name === 'gun-turret' && MAGAZINES.includes(item);
+    const least = (n: number) => (easy ? aboutRange(n, 0).lo : n); // what counts as n in a turret
     const got = spots.map(() => 0);
     const notes = new Set<string>();
     const failed = new Set<number>();
@@ -2273,7 +2279,7 @@ export class Player {
     const at = (p: Pos) => `the ${name} at ${p.x}, ${p.y}`;
     const before = await this.have(item);
     const cameBack = () => (Object.keys(back).length ? { came_back: back } : {});
-    let current = 0;
+    let current = 0, enemy = '';
     const kinds: string[] = []; // what each turret gets, decided on the first visit
     const looked = new Set<number>(); // turrets that refused what was asked without a hover: hovered on the second try
     const back: Record<string, number> = {}; // what came out of turrets into the bag
@@ -2290,12 +2296,33 @@ export class Player {
       if (n > 0) await this.dropItems(x.entity, x.kind, n, BURST);
       got[x.i] = x.start - (await this.held(x.kind));
     };
+    /** Easy only: what this call may give away in all. tight: no more than asked, as the caller may have promised the rest to somebody. */
+    let purse: { of: number; tight: boolean } | undefined;
+    /**
+     * How many of the held ones turret i gets: n; with easy anything from lo to hi will do. Too few for all: an even share. hi is half as
+     * much again or a quarter of a stack, and half a stack more while there are plenty; the purse bounds both, so that turrets of a later
+     * call find some too, and those after it in this round keep SHARE_MIN each. handOnly: what is held is not all there is (a full bag),
+     * so nothing is shared.
+     */
+    const share = (i: number, target: number, held: number, handOnly: boolean): { n: number; lo: number; hi: number } => {
+      const need = target - holds(i), asked = target * spots.length;
+      const later = spots.filter((p, j) => j > i && !failed.has(j) && holds(j) < target && dist(spots[0], p) <= TURRET_SPREAD).length;
+      if (handOnly) { const n = Math.min(need, held); return { n, lo: n, hi: n }; }
+      if (!purse) {
+        const tight = total() + held < asked + Math.max(asked / 4, 2 * GUN_RESERVE);
+        purse = { tight, of: Math.min(total() + held, tight ? asked : Math.floor(Math.max(asked * 1.25, held / 2))) };
+      }
+      const left = purse.of - total(), have = easy && purse.tight ? Math.min(held, left) : held;
+      const even = Math.max(1, Math.floor(have / (later + 1)));
+      const n = Math.min(need, have, have < need + later * target ? even : need);
+      if (!easy || n <= FEW_SINGLES) return { n, lo: n, hi: n };
+      const more = Math.min(Math.max(Math.floor(need * 1.5), MAGAZINE_STACK / 4), left - later * Math.min(SHARE_MIN, even));
+      const plenty = Math.min(aboutRange(need, MAGAZINE_STACK).hi, left - later * target);
+      return { n, lo: Math.min(n, Math.max(1, n < need ? SHARE_MIN : least(target) - holds(i))), hi: Math.max(n, more, plenty) };
+    };
     try {
-      rounds: for (const target of each > TURRET_FIRST ? [TURRET_FIRST, each] : [each]) {
-        if (target > TURRET_FIRST && !exact) {
-          const near = await this.enemyNear();
-          if (near) { notes.add(`${near}: only the first ${TURRET_FIRST} went into each; call again when it is clear for the rest`); break; }
-        }
+      if (each > TURRET_FIRST && !exact) enemy = await this.enemyNear();
+      rounds: for (const target of each <= TURRET_FIRST ? [each] : exact ? [TURRET_FIRST, each] : [enemy ? TURRET_FIRST : each]) {
         for (let i = 0; i < spots.length; i++) {
           const position = spots[i];
           if (level && had[i] === undefined && !got[i]) {
@@ -2360,7 +2387,7 @@ export class Player {
             held = await this.held(kind);
           }
           if (held === 0 && total() > 0 && (!handed || handed.ok)) { notes.add(`no more ${kind} to give`); if (kind === item) break rounds; continue; } // the own gun is not opened half way
-          const n = Math.min(target - holds(i), held);
+          const { n, lo, hi } = share(i, target, held, !!handed && (!handed.ok || !!handed.inHand));
           if (n < 1) {
             first ||= !handed || handed.ok ? 'not in inventory' : handed.reason;
             notes.add(`no more ${item} to give`);
@@ -2377,7 +2404,7 @@ export class Player {
               continue;
             }
           }
-          const d = await this.dropItems(r.entity, kind, n, BURST);
+          const d = await this.giveNear(r.entity, kind, n, easy ? { lo, hi } : undefined, !handed || (handed.ok && !handed.inHand));
           got[i] += d.moved;
           if (d.gone) this.seenTurrets?.clear();
           else if (had[i] !== undefined && d.moved) this.noteTurret([position, centres[i]], kind, holds(i));
@@ -2407,11 +2434,11 @@ export class Player {
             first ||= gone;
             failed.add(i);
             notes.add(gone);
-          } else if (d.moved < n) {
+          } else if (d.moved < lo) {
             first ||= d.why;
             failed.add(i);
             notes.add(d.moved ? `the ${name} takes no more: the rest stays in your bag` : `a ${name} took nothing: ${d.why}`);
-          } else if (handed && (!handed.ok || handed.inHand) && kind === item && d.moved && holds(i) < target) i--; // the rest, from the slots
+          } else if (handed && (!handed.ok || handed.inHand) && kind === item && d.moved >= held && holds(i) < least(target)) i--; // the rest, from the slots
         }
       }
     } catch (err) {
@@ -2429,14 +2456,15 @@ export class Player {
     }
     const moved = total();
     const full = level && spots.every((_, i) => had[i] !== undefined && holds(i) >= each);
-    if (!moved && !full) return { ok: false, reason: first || 'nothing moved', moved: 0 };
+    if (!moved && !full) return { ok: false, reason: first || (enemy ? `${enemy}: each holds ${TURRET_FIRST} or more, the rest when it is clear` : 'nothing moved'), moved: 0 };
     if (full && !moved) notes.add(`nothing given: ${spots.length > 1 ? 'every turret holds' : 'it holds'} ${each} or more already`);
     if (count > DROP_MAX) notes.add(`one call puts at most ${DROP_MAX} into a ${name}: call again for the rest`);
-    if (spots.length > 1 && got.some((_, i) => holds(i) < each)) notes.add(`${got.filter((_, i) => holds(i) >= each).length} of ${spots.length} got all ${each}`);
+    if (enemy && got.some((_, i) => holds(i) < least(each))) notes.add(`${enemy}: only the first ${TURRET_FIRST} or a part of a stack went into each; call again when it is clear for the rest`);
+    if (spots.length > 1 && got.some((_, i) => holds(i) < least(each))) notes.add(`${got.filter((_, i) => holds(i) >= least(each)).length} of ${spots.length} got all ${each}`);
     for (const [n, c] of Object.entries(back)) notes.add(`${c} ${n} came out to you (your bag, or your gun's slot)`);
     return {
       ...cameBack(),
-      ok: true, moved, requested: level ? moved + spots.reduce((s, _, i) => s + Math.max(0, each - holds(i)), 0) : count * spots.length, ...(handed?.ok && handed.kept ? { kept: handed.kept } : {}),
+      ok: true, moved, requested: level ? moved + spots.reduce((s, _, i) => s + (holds(i) < least(each) ? each - holds(i) : 0), 0) : count * spots.length, ...(handed?.ok && handed.kept ? { kept: handed.kept } : {}),
       ...(notes.size ? { why: [...notes].join('; ') } : {}), ...(level || spots.length > 1 || offCentre() ? { turrets: perTurret() } : {}),
     };
   }
@@ -2728,8 +2756,8 @@ export class Player {
           }
           if (!where) { if (moved === 0) { await this.closeGui(); where = null; } break; }
           again = false;
-          // A machine or fuel slot may end up to a fifth short when 20 or more are asked and that saves clicks; a chest never.
-          enough = count >= 20 && about !== false && where.role !== 'contents' ? count - Math.floor(count / 5) : count;
+          // A machine or fuel slot may end up to a fifth short when 20 or more are asked and that saves clicks; a chest never, nor a machine that waits for all of it.
+          enough = count >= 20 && about !== false && where.role !== 'contents' && !waitsForAll(e.name) ? count - Math.floor(count / 5) : count;
           for (const slot of where.slots) {
             const n = Math.min(count - moved, pr.stack);
             const before = await this.held(item);
@@ -2817,7 +2845,7 @@ export class Player {
         s = await this.self();
       }
       const hand = s.cursor?.count, plan = hand === undefined ? undefined : planned(hand, start - last), next = plan?.gives[0];
-      if (about && plan && plan.singles > FEW_SINGLES) break; // too many presses: the caller has another way
+      if (about && plan && plan.singles > FEW_SINGLES) { why = NOT_EASY; break; } // too many presses: the caller has another way
       if (next === 'all' || next === 'half') {
         const sel = await this.select(e);
         const aimed = sel.ok ? await this.aim(sel.at, sel.screen, { entity: e }) : sel;
@@ -2861,6 +2889,41 @@ export class Player {
       return { moved: start - last - lying, why, gone: true, lying };
     }
     return { moved: start - last, why };
+  }
+
+  /**
+   * Takes the stack of magazines, or with a right click half of it, into the hand from which one Ctrl+click gives a number in lo..hi. Nothing is
+   * clicked when the hand does already, or no stack would. The hand is a full stack again after each give while the bag has more (measured
+   * on 2.1.25), so a quarter of a stack needs this each time.
+   */
+  private async handNear(item: string, n: number, about: { lo: number; hi: number }): Promise<void> {
+    const hand = (await this.self()).cursor;
+    if (hand?.name === item && planGive(hand.count, n, about).singles <= FEW_SINGLES) return;
+    const held = await this.held(item), stack = MAGAZINE_STACK; // the bag merges its stacks: full ones and one rest
+    let best: { count: number; half: boolean; off: number } | undefined;
+    for (const count of [Math.min(held, stack), held % stack]) for (const half of [false, true]) {
+      const h = half ? Math.ceil(count / 2) : count;
+      for (const g of [h, Math.floor(h / 2)]) if (g > 0 && g >= about.lo && g <= about.hi && (!best || Math.abs(g - n) < best.off)) best = { count, half, off: Math.abs(g - n) };
+    }
+    if (!best || !(await this.clearCursor()).ok) return;
+    const slot = (await this.bagSlots()).find(([, name, count]) => name === item && count === best.count);
+    if (!slot || !(await this.openInventory()).ok) return;
+    const f = await this.guiSlot(null, 'character', slot[0]);
+    if (f.ok) {
+      await this.click(f.at, best.half ? MOUSE.right : MOUSE.left);
+      await this.until(() => this.self(), (s) => !!s.cursor, 800);
+    }
+    await this.closeGui();
+  }
+
+  /** dropItems with an easy number near n when the hand has one, or gets one from the bag (pick); else exactly n by presses. */
+  private async giveNear(e: Entity, item: string, n: number, about?: { lo: number; hi: number }, pick = false): ReturnType<Player['dropItems']> {
+    if (!about) return await this.dropItems(e, item, n, BURST);
+    if (pick && about.lo > FEW_SINGLES) await this.handNear(item, n, about);
+    const d = await this.dropItems(e, item, n, BURST, about);
+    if (d.gone || d.moved >= about.lo || d.why !== NOT_EASY) return d;
+    const rest = await this.dropItems(e, item, n - d.moved, BURST);
+    return { ...rest, moved: d.moved + rest.moved };
   }
 
   private async stillSelected(e: Entity): Promise<boolean> {

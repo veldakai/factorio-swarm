@@ -1,4 +1,4 @@
-// insertInto on turrets: 10 each first, the rest only with no enemy within 40 tiles on screen; never more than asked.
+// insertInto on turrets: 10 each with an enemy within 40 tiles on screen, else the count in one visit; an even share when there are too few.
 import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +19,7 @@ function fake(enemy: number | 'unreadable', held = 100) {
     inReach: async (e: any) => ({ ok: true, entity: { ...e, type: 'ammo-turret' } }),
     dropItems: async (e: any, _item: string, n: number) => { w.got[spots.findIndex((s) => s.x === e.position.x)] += n; w.held -= n; return { moved: n, why: '' }; },
     clearCursor: async () => ({ ok: true }),
+    handNear: async () => {}, // turret-stacks.test.ts
   });
   return { w, p, run: () => p.insertInto({ name: 'gun-turret', position: spots[0] }, 'firearm-magazine', 25, { also: [spots[1]] }) };
 }
@@ -38,10 +39,10 @@ test('an enemy within 40 tiles, or a screen that cannot be read: 10 each and it 
   }
 });
 
-test('too few magazines: the first turret is not given more before the second has any', async () => {
+test('too few magazines: each turret gets an even share', async () => {
   const f = fake(0, 14);
   assert.equal((await f.run()).moved, 14);
-  assert.deepEqual(f.w.got, [10, 4]);
+  assert.deepEqual(f.w.got, [7, 7]);
 });
 
 /** The real dropItems on a turret that is destroyed after `dies` presses; a press after that drops on the ground. */
@@ -119,7 +120,7 @@ test('a stop during the walk is passed on with what was done', async () => {
   f.p.inReach = async (e: any) => (e.position.x === 3 ? { ok: false, reason: 'out of reach' } : { ok: true, entity: e });
   f.p.releaseAll = f.p.emptyHand = f.p.closeGui = async () => {};
   const r = await f.run();
-  assert.deepEqual([r.ok, r.interrupted, r.moved, r.turrets.map((t: any) => t.moved)], [false, 'chat', 10, [10, 0]]);
+  assert.deepEqual([r.ok, r.interrupted, r.moved, r.turrets.map((t: any) => t.moved)], [false, 'chat', 25, [25, 0]]);
 });
 
 test('a routine (exact) gets the whole count with an enemy near', async () => {
