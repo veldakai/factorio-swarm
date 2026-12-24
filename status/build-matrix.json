@@ -1730,14 +1730,16 @@
           "title": "Faster unit test suite",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "review of d1e742b3"
+          "note": "review of d1e742b3",
+          "loadable": true,
+          "loadableAt": "5521dc59cfc195e2ff806bb71f7c2e65e58e88dc"
         },
         {
           "id": "drive-tool-6",
           "title": "A new order does not stop a car in enemy land",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "drive_to ends only where it is safe; seated self-defence drives away"
+          "note": "reviewing safe ends of drives, turn back, idle seated agent"
         },
         {
           "id": "turret-ammo-duty-5",
@@ -1753,7 +1755,7 @@
           "title": "Answer attacks in a simple, safe form: one agent, no staying, no refill trips",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "simple form of alarm answers, compared by replay and simulations"
+          "note": "last review: answering attacks"
         },
         {
           "id": "long-belt",
@@ -1761,6 +1763,20 @@
           "state": "doing",
           "changed": "2026-12-24",
           "note": "reading route_belt, then long belts in legs"
+        },
+        {
+          "id": "duty-chain",
+          "title": "Every coded duty gets its turn, none fails silently",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "finding out why late duties are hardly ever reached"
+        },
+        {
+          "id": "drive-tool-7",
+          "title": "No drive strands the agent: fuel for the way, ends seated, home round the chasers, self-defence beside a tank",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "closing review findings: fuel, safe end, chasers, tank self-defence, live tank trips"
         }
       ]
     },
