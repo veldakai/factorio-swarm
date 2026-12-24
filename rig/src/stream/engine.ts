@@ -333,6 +333,7 @@ export class StreamEngine implements Engine {
     }, this.onAir);
     this.lastKey = JSON.stringify(this.want());
     this.lastFull = this.now();
+    this.lastError = ''; // OBS holds the layout: what went wrong before is over
     if (r.requests > 0 && this.settle < 5) { this.settle++; this.force = true; } else this.settle = 0;
     return r;
   }
