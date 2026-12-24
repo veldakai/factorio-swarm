@@ -1,0 +1,30 @@
+// Which tools do work on an order and which only look or talk. order-pace.ts asks: a task that did no work makes its order wait.
+// Every registered tool stands in one of the two lists; a unit test (order-goes-on.test.ts) fails until a new one does.
+// Free play counts by its own list (team.ts, madeAChange).
+import type { Message } from './model.ts';
+import { onlyLooked, toolCalls, type ToolCall } from './team.ts';
+
+/** Success changes the world, the bag, a machine's setting or the research queue. */
+export const WORK_TOOLS: ReadonlySet<string> = new Set([
+  'mine', 'gather', 'craft', 'cancel_craft', 'gear_up', 'insert_into', 'take_from', 'put_in_slot', 'pick_from_slot', 'feed_lab', 'refuel_round',
+  'place', 'place_inserter', 'lay_belt', 'clear_belt', 'pick_up_entity', 'rotate', 'set_recipe', 'set_filter', 'limit_chest', 'upgrade', 'start_research',
+  'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'setup_power', 'fix_power',
+  'base_layout', 'rebuild_losses', 'repair_area', 'fight', 'clear_nest',
+  'launch_rocket', 'platform_build', 'platform_go', 'orbital_drop', 'pad_request', 'drive_to', 'board_platform', 'drop_to_planet',
+]);
+/** Looks, windows, a stack taken into the hand, waiting and talk. walk_to: only its first end at a place of the order counts (order-pace.ts). */
+export const LOOK_TOOLS: ReadonlySet<string> = new Set([
+  'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research', 'look_technologies', 'look_production', 'look_shore', 'look_threats', 'look_by_hand', 'gap_report',
+  'open_map', 'close_map', 'close_gui', 'open_entity', 'read_opened', 'pick_item', 'walk_to', 'wait_until', 'finish_task', 'chat',
+  'board_list', 'board_claim_task', 'board_claim_area', 'board_release', 'board_done', 'board_request', 'board_request_met', 'board_share', 'board_plan', 'board_plan_edit', 'board_plan_remove', 'board_message',
+]);
+
+/** Where an answer says what the call itself brought: items in the bag, parts that stand now. */
+const GAINS = ['gathered', 'gained', 'taken', 'moved', 'queued', 'crafted', 'placed', 'turned', 'swapped', 'did'];
+const some = (v: unknown): boolean => (typeof v === 'number' ? v > 0 : Array.isArray(v) ? v.length > 0 : !!v && typeof v === 'object' && Object.values(v).some(some));
+/** A failed or stopped call that got something all the same. A part that was placed but not turned or fuelled stands; "occupied by" shows one that stood before. */
+const gotPart = (out: Record<string, unknown>): boolean => GAINS.some((k) => some(out[k])) || (!!out.entity && /^(placed facing|fuel:)/.test(String(out.reason)));
+
+/** This call did work: it succeeded, or it failed with part of it done, and it was no dry run or look by its arguments. */
+const worked = (c: ToolCall): boolean => WORK_TOOLS.has(c.name) && !onlyLooked(c) && !(c.name === 'pad_request' && !String(c.input.item ?? '').trim()) && (c.ok || gotPart(c.out));
+export const didWork = (messages: Message[]): boolean => toolCalls(messages).some(worked);

@@ -18,7 +18,7 @@ import type { Planner, PlanEvent, TaskOutcome } from './planner.ts';
 import { ORDER_STOP, type Upkeep } from './upkeep.ts';
 import { afterDonePrompt, FREE_PLAY_SLOW_MS, FreePlay, researchLine, type HelpTurn, type Team, type Unit, unitText } from './team.ts';
 import { KnownOrders, idOf, orderWatch, textOf, urgentOrder } from './order-watch.ts';
-import { aboutOrder, goOnText, gotSomethingDone, OrderPace, refuseBlocked, type Seen } from './order-pace.ts';
+import { goOnText, gotSomethingDone, OrderPace, placesOf, refuseBlocked, type Seen } from './order-pace.ts';
 import { headline, type Msg } from './board.ts';
 import { ranItsCourse, Turns, watchSpec, type RunOne, type TurnKind, type TurnOptions, type TurnResult } from './turn.ts';
 import { stillAboard, type Away } from './whereabouts.ts';
@@ -180,7 +180,7 @@ function howCheck(g: Goal): string {
     const where = Object.entries(c.where ?? {}).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(', ');
     return `when the game records the event "${c.name}"${where ? ` (${where})` : ''}`;
   }
-  if (c.kind === 'rate') return `when the production window (look_production, time frame ${frameFor(c.windowMinutes) ?? 'none: at most 60 minutes'}) shows ${c.item} made at ${c.perMinute} per minute or more`;
+  if (c.kind === 'rate') return `when the production window (look_production, time frame ${frameFor(c.windowMinutes) ?? 'none: at most 60 minutes'}) shows ${c.item} made at ${c.perMinute} per minute or more, or when nobody needs more: machines that could make that much were seen and over half of all that make it stand on full output (look_by_hand, at most 10 minutes ago)${g.sustainMinutes === undefined ? '' : ', with the machines that use it seen supplied'}, or the chests you looked into hold more than an hour of it`;
   if (c.is === 'output_into') return `when you have looked at ${c.count} ${c.entity} (hover each)${c.on ? ` that mines ${c.on} and` : ''} whose output arrow points into a ${c.into.join(' or ')}`;
   if (c.is === 'on_resource') return `when you have looked at ${c.count} ${c.entity} (hover each) and it is mining ${c.resource}`;
   if (c.is === 'has_fuel') return `when you have looked at ${c.count} ${c.entity} (hover each) and each holds ${(c.min ?? 1) > 1 ? `at least ${c.min}` : 'some'} fuel`;
@@ -792,8 +792,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   const goodsNow = (): Omit<Seen, 'mail'> => ({ bag: bagNames(), goods: new Map(memory.keys('at').map((k) => [k, (memory.recall<{ contents?: { name: string }[] }>('at', k, { tick: 0, wall: 0 })?.value.contents ?? []).map((i) => i.name)])) });
   const mail = async (): Promise<Msg[]> => (await o.team?.['board'].list(o.agent).catch(() => undefined))?.messages.filter((m) => !m.quiet) ?? [];
   const notesOf = (x: string): string[] => { try { return o.orderNotes?.(idOf(x)) ?? []; } catch { return []; } };
-  /** What this order may have waited for has come since its last task: a new thing in the bag or in a machine, or a teammate's message about it. */
-  const newsFor = async (x: string): Promise<boolean> => pace.gotNew(x, goodsNow()) || (await mail()).some((m) => m.id > pace.mail(x) && aboutOrder(m.text, x, notesOf(x)));
+  /** What the last report on this order said was missing has come since: in the bag, in a machine or chest, or a teammate writes of it. */
+  const newsFor = async (x: string): Promise<boolean> => pace.gotNew(x, goodsNow()) || (await mail()).some((m) => m.id > pace.mail(x) && pace.isAbout(x, m.text));
   /**
    * An order that had a task goes on: at once when that task got something done, else after its wait or when there is news for it. In flight only
    * an arrival, news or another task that ended counts: the time alone changes nothing there.
@@ -818,7 +818,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     const open = await orderTexts();
     const text = (await ripe(open, between && !!o.stay)).sort(byWork(open))[0];
     if (!text) return false;
-    const id = idOf(text), several = text.includes('\n'), start = await gameTick(), startMs = Date.now(), doubt = (off()?.aboard && doubted.get(text)) || '';
+    const id = idOf(text), several = text.includes('\n'), start = await gameTick(), doubt = (off()?.aboard && doubted.get(text)) || '';
     ordersSeen.add(text);
     stoodOver = standsOver();
     for (const x of open) knownOrders.add(x); // what is open now was weighed here: it does not stop this task
@@ -831,7 +831,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (r.kind === 'ordered' || r.kind === 'died' || r.kind === 'model_down') { if (!killed) await check(); return true; } // ended by the orders, a death or an outage: no try
     taskEnded = false;
     arrivedFor.delete(text);
-    pace.ended(text, { start, tick: await gameTick(), did: gotSomethingDone(r.messages, Date.now() - startMs), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
+    pace.ended(text, { start, tick: await gameTick(), did: gotSomethingDone(r.messages, text, pace.been(text)), places: placesOf(text, r.messages), report: r.kind === 'claim' ? r.claim.reason : notesOf(text).at(-1) ?? textOf(text), seen: { ...goodsNow(), mail: Math.max(pace.mail(text), ...(await mail()).map((m) => m.id)) } });
     const here = off(), early = r.kind === 'claim' && r.claim.status === 'done' && !doubted.has(text) && here ? stillAboard(textOf(text), here) : undefined;
     if (early) { doubted.set(text, early); pace.forget(text); } // not reported: it gets one more task at once
     // The same order posted again meanwhile has another id: the report goes to the one that stands now.

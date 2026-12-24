@@ -176,6 +176,15 @@ started 5 minutes ago shows half its rate in the 10m frame: give goals a window 
 | No look of that frame in Memory, or an older one | unknown; the reason says the frame and the age, `look` names `look_production FRAME` |
 | Look is fresh, item made at `perMinute` or more | done (exactly the rate counts) |
 | Look is fresh, item missing from the rows or below | not done, with the measured number (0 when the window lists no row); in a 10m or 1h frame the reason adds "possibly diluted" while the item was first seen less than a frame ago |
+| Not done or unknown by the rows above, but nobody needs more | done, "not needed: 87 of 92 furnaces on full output" or "not needed: 19000 ... in chests" (rules below). Open again when neither holds. Unit tested only |
+
+When nobody needs more:
+
+| Evidence | Counts when |
+| --- | --- |
+| Machines on full output | More than half of all seen machines that make the item stand on full output, looks at most 10 minutes old. A machine counts as not full when nothing takes its output away (`look_by_hand`), and so does a furnace that never smelted. Those that ever made the item must be able to make `perMinute` together (modules and bonuses are not counted). No machine that uses the item may be seen waiting for goods without the item inside |
+| ... with `sustainMinutes`, or only drills | Also the machines that use the item must be seen, and each works, is full itself or shows the item inside |
+| Chests | They hold more than an hour of the goal, looks at most 30 minutes old. A look that a tool marked stale since does not count |
 
 - The rate is items **made** per minute, not net of use. The window also lists items used (`consumed`).
 - A look stays fresh half its frame: 30 s (1m), 5 minutes (10m), 30 minutes (1h) of game time. A rate can stop, so

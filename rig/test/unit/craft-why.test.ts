@@ -95,6 +95,7 @@ test('not enough in the bag: the sentence counts through the intermediates and t
   assert.equal(r.craftable, 0);
   assert.match(r.why, /^missing for 3 inserter: 4 copper plate \(have 1, need 5 counting the electronic circuit/);
   assert.match(r.fix, /get 4 more copper plate/);
+  assert.deepEqual(r.missing, { 'copper-plate': 4 }); // by item, for who looks where it lies
   assert.equal(r.bag, 'copper-plate:1,iron-plate:20');
   assert.equal(clicks.length, 0); // nothing was clicked
 });

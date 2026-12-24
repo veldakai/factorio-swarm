@@ -942,21 +942,34 @@ export class FreePlay {
   /** The turn ended: it made a change or it did not. */
   record(messages: Message[]): void { if (madeAChange(messages)) this.streak = 0; else this.streak++; }
 }
-/** Tools whose ok result moved an item or placed something. */
+/** Tools whose ok result moved an item or placed something, for free play. What counts as work on an order: tool-work.ts. */
 const CHANGES_WORLD = new Set(['build_mine', 'insert_into', 'take_from', 'put_in_slot', 'pick_from_slot', 'pick_item', 'place', 'place_inserter', 'lay_belt', 'pick_up_entity', 'craft', 'gather', 'mine', 'setup_power', 'refuel_round', 'feed_lab', 'fix_power', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_assemblers', 'build_coal_feed', 'gear_up', 'repair_area', 'rebuild_losses', 'upgrade', 'launch_rocket', 'platform_build', 'orbital_drop', 'platform_go', 'pad_request', 'base_layout', 'board_platform', 'drop_to_planet', 'drive_to']);
 /** Whether a model turn's tool results show an item moved or something placed (an ok result of one of the tools that do). */
-export const madeAChange = (messages: Message[]): boolean => okCalls(messages).some((c) => CHANGES_WORLD.has(c.name));
+export const madeAChange = (messages: Message[]): boolean => okCalls(messages).some((c) => CHANGES_WORLD.has(c.name) && !onlyLooked(c));
+/** These move nothing unless dry_run is false; the others look only when it is true. */
+const DRY_UNLESS_FALSE = new Set(['base_layout', 'board_platform', 'drop_to_planet']);
+/** A call that by its own arguments could only look: a dry run, a search for a place, a flight plan without stops. */
+export function onlyLooked(c: { name: string; input: Record<string, unknown> }): boolean {
+  const dry = String(c.input.dry_run);
+  if (DRY_UNLESS_FALSE.has(c.name) ? dry !== 'false' : dry === 'true') return true;
+  return (c.name === 'base_layout' && c.input.find === true) || (c.name === 'platform_go' && !(typeof c.input.stops === 'string' ? c.input.stops.replace(/[\s[\]]/g, '') : c.input.stops as unknown[] | undefined)?.length);
+}
+/** A tool call with its result (out; empty for a plain text). */
+export type ToolCall = { name: string; input: Record<string, unknown>; out: Record<string, unknown>; ok: boolean };
 /** The tool calls that did not fail. */
-function okCalls(messages: Message[]): { name: string; input: Record<string, unknown> }[] {
-  const calls = new Map<string, { name: string; input: Record<string, unknown> }>(), ok: { name: string; input: Record<string, unknown> }[] = [];
+export const okCalls = (messages: Message[]): ToolCall[] => toolCalls(messages).filter((c) => c.ok);
+/** All tool calls that have a result. */
+export function toolCalls(messages: Message[]): ToolCall[] {
+  const calls = new Map<string, { name: string; input: Record<string, unknown> }>(), all: ToolCall[] = [];
   for (const m of messages) if (Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') calls.set(b.id, { name: b.name, input: (b.input ?? {}) as Record<string, unknown> });
   for (const m of messages) if (Array.isArray(m.content)) for (const b of m.content) {
-    const call = b.type === 'tool_result' && !b.is_error ? calls.get(String(b.tool_use_id)) : undefined;
+    const call = b.type === 'tool_result' ? calls.get(String(b.tool_use_id)) : undefined;
     if (!call) continue;
-    try { if ((JSON.parse(String(b.content)) as { ok?: unknown }).ok === false) continue; } catch { /* a plain text result counts as ok */ }
-    ok.push(call);
+    let out: Record<string, unknown> | null = null;
+    try { out = JSON.parse(String(b.content)); } catch { /* a plain text result counts as ok */ }
+    all.push({ ...call, out: out ?? {}, ok: !b.is_error && out?.ok !== false });
   }
-  return ok;
+  return all;
 }
 /** reason: why the agent stands by (it goes on the wait span). done gets the model turn's messages. */
 export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic' | 'turrets'; text: string; /** Set on a free-play turn: whether the board changed since the last one, and the no-effect turns in a row before it. */ free?: { changed: boolean; streak: number; state?: 'idle' | 'waiting' }; done?: (r?: { messages: Message[] }) => Promise<void> } | { kind: 'idle'; reason?: string };

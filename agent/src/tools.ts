@@ -12,7 +12,7 @@ import { GATHER, GATHER_RESOURCES, MAX_CALL_SECONDS } from '../../rig/src/routin
 import { power as powerRoutine, POWER, rememberedPlant } from '../../rig/src/routines/power.ts';
 import { refuelRound, burnOf, BURNERS as FUEL_BURNERS, REFUEL, DEFAULT_TARGET, DEFAULT_RESERVE, coalChests, coalPairs, coalPatches, refillChests, refillNote, type RefuelHands, type Machine } from '../../rig/src/routines/refuel.ts';
 import type { ResearchView } from '../../rig/src/research.ts';
-import type { Memory, Clock } from '../../rig/src/memory.ts';
+import type { Memory, Clock, Recalled } from '../../rig/src/memory.ts';
 import { forgetEntity } from './known.ts';
 import { markFed, unfed } from '../../rig/src/fed.ts';
 import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
@@ -2069,6 +2069,7 @@ export function forgettingPickUp(tool: Tool): Tool {
  * look, record. Never a look taken before the change. "hover": the hover gesture again (insert_into, take_from, feed_lab). "window": the
  * window the tool left open is read, not closed (pick_from_slot and put_in_slot leave a stack in the hand and the window open for the next
  * click); the fields are the ones the hover shows, from what the window shows. A look that fails leaves the fact stale. Only after a success.
+ * A chest whose look failed, or that a stopped call took from or added to, is remembered by what went in or out (movedByHand).
  */
 export function freshAfterAct(tool: Tool, how: 'hover' | 'window'): Tool {
   const added = how === 'hover' ? ' Afterwards it hovers the machine, so the answer also says what it holds now.' : ' Afterwards it reads the open window, so the answer also says what the machine holds now.';
@@ -2076,14 +2077,15 @@ export function freshAfterAct(tool: Tool, how: 'hover' | 'window'): Tool {
     ...tool,
     description: `${tool.description}${added}`,
     async run(h, i, ctx) {
-      const before = how === 'hover' ? rememberedCounts(h, i) : undefined; // what the last look showed, to tell a read that is too early
-      const r = await tool.run(h, i, ctx);
-      if (!r.ok) return r;
+      const seenBefore = how === 'hover' ? rememberedCounts(h, i) : undefined, before = seenBefore?.value; // what the last look showed, to tell a read that is too early
+      const r = await tool.run(h, i, ctx), moved = expectedMoves(tool.name, i, r);
+      if (!r.ok) { movedByHand(h, tool.name, seenBefore, moved); return r; }
       try {
-        const a = how === 'hover' ? await hoverAfter(h, i, before, expectedMoves(tool.name, i, r)) : { out: await windowAfter(h, i) };
+        const a = how === 'hover' ? await hoverAfter(h, i, before, moved) : { out: await windowAfter(h, i) };
         const v = a.out;
         if (v) return { ...r, now_in_it: { status: v.status, ...(v.fuel ? { fuel: v.fuel } : {}), ...(v.contents ? { contents: v.contents } : {}), ...(a.note ? { note: a.note } : {}) } };
       } catch { /* the change was made; the fact stays stale */ }
+      movedByHand(h, tool.name, seenBefore, moved);
       return r;
     },
   };
@@ -2095,11 +2097,11 @@ const asTarget = (i: Record<string, unknown>) => ({ name: i.name as string, posi
 /** How many of an item a hover shows, fuel and contents together. */
 const heldOf = (v: Hovered, item: string) => [...(v.fuel ?? []), ...(v.contents ?? [])].filter((s) => s.name === item).reduce((n, s) => n + s.count, 0);
 /** The item counts of the machine's remembered look (stale or not), or undefined when it was not looked at. */
-function rememberedCounts(h: Hands_, i: Record<string, unknown>): Hovered | undefined {
+function rememberedCounts(h: Hands_, i: Record<string, unknown>): Recalled<Hovered> | undefined {
   const t = asTarget(i);
   for (const key of h.looks.memory.keys('at')) {
-    const v = h.looks.memory.recall<Hovered>('at', key, { tick: 0, wall: 0 })?.value;
-    if (v?.name === t.name && v.position && Math.hypot(v.position.x - t.position.x, v.position.y - t.position.y) < 0.5) return v;
+    const f = h.looks.memory.recall<Hovered>('at', key, { tick: 0, wall: 0 }), v = f?.value;
+    if (v?.name === t.name && v.position && Math.hypot(v.position.x - t.position.x, v.position.y - t.position.y) < 0.5) return f;
   }
   return undefined;
 }
@@ -2109,6 +2111,22 @@ function expectedMoves(tool: string, i: Record<string, unknown>, r: ToolResult):
   if (tool === 'take_from') return Object.fromEntries(Object.entries((r.taken ?? {}) as Record<string, number>).filter(([, n]) => n > 0));
   const item = tool === 'feed_lab' ? i.pack : i.item;
   return typeof item === 'string' && typeof r.moved === 'number' && r.moved > 0 ? { [item]: r.moved } : {};
+}
+/**
+ * Remembers what a chest holds after a transfer nobody could look at: what the last look showed (seen, from before the call) with what moved added
+ * or taken off. That is no new look: the fact keeps the age of the last one, and the stale mark when it had one before the call.
+ */
+function movedByHand(h: Hands_, tool: string, seen: Recalled<Hovered> | undefined, moved: Record<string, number>): void {
+  const before = seen?.value;
+  if (!before || !isContainer(before.name, before.type) || !Object.keys(moved).length) return;
+  const memory = h.looks.memory, zero = { tick: 0, wall: 0 };
+  const key = memory.keys('at').find((k) => memory.recall<Hovered>('at', k, zero)?.value === before);
+  if (!key) return; // looked at again since
+  const held = new Map((before.contents ?? []).map((c) => [c.name, 0]));
+  for (const c of before.contents ?? []) held.set(c.name, held.get(c.name)! + c.count);
+  for (const [item, n] of Object.entries(moved)) held.set(item, (held.get(item) ?? 0) + (tool === 'take_from' ? -n : n));
+  memory.remember('at', key, { ...before, contents: [...held].filter(([, count]) => count > 0).map(([name, count]) => ({ name, count })) }, { tick: seen.tick, wall: seen.wall });
+  if (seen.invalid) memory.invalidate('at', key);
 }
 /** Reads at most this many times, within this long, when the first hover still shows the count from before the click. */
 const AFTER_READS = 3;

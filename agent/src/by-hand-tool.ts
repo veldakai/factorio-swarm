@@ -37,7 +37,7 @@ export function rememberByHand(memory: Memory, box: Box, machines: MachineState[
     if (inside(p)) memory.forget('byhand', k);
   }
   for (const m of machines) {
-    memory.remember('byhand', `${m.name}@${m.x},${m.y}`, { name: m.name, position: { x: m.x, y: m.y }, makes: m.makes, missing: m.missing }, now);
+    memory.remember('byhand', `${m.name}@${m.x},${m.y}`, { name: m.name, position: { x: m.x, y: m.y }, makes: m.makes, missing: m.missing, ...(m.status ? { status: m.status } : {}), ...(m.output ? { output: m.output } : {}) }, now);
   }
 }
 

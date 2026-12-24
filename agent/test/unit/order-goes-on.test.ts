@@ -8,12 +8,16 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { Place } from '../../../rig/src/place.ts';
 import { Board, REQUEST_TTL_MS } from '../../src/board.ts';
+import { withBoard } from '../../src/board-tools.ts';
 import { runCharter, type DriverOptions } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { calls } from '../../src/model.ts';
-import { gotSomethingDone, linesLeft, MAX_ORDER_TASKS, orderLines, refuseBlocked, RequestPace } from '../../src/order-pace.ts';
+import { Ownership } from '../../src/ownership.ts';
+import { gotSomethingDone, linesLeft, MAX_ORDER_TASKS, missingIn, OrderPace, orderLines, placesOf, refuseBlocked, RequestPace, sameThing } from '../../src/order-pace.ts';
 import { executeRun } from '../../src/run.ts';
-import { Team } from '../../src/team.ts';
+import { madeAChange, Team } from '../../src/team.ts';
+import { LOOK_TOOLS, WORK_TOOLS } from '../../src/tool-work.ts';
+import { defaultTools } from '../../src/tools.ts';
 import { createTracer, type SpanRecord } from '../../src/trace.ts';
 import { Whereabouts } from '../../src/whereabouts.ts';
 import { fakeHands } from './helpers.ts';
@@ -23,7 +27,7 @@ const charter: Charter = { name: 'tiny', version: 1, text: 'Collect.', profile: 
 /** The messages of a task that put something into a machine. */
 const CHANGED = [{ role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'insert_into', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '{"ok":true}' }] }];
 /** What a task does: how long it takes, whether it changed the world, its model calls, and its finish_task. */
-type Act = { s: number; did?: boolean; steps?: number; claim?: ['done' | 'blocked', string]; /** What it does at its end; the messages of that. */ end?: () => Promise<unknown[]>; /** Why it was stopped, when it did not end by itself. */ stopped?: string };
+type Act = { s: number; did?: boolean; /** Its messages, when they are not those of an insert_into. */ messages?: unknown[]; steps?: number; claim?: ['done' | 'blocked', string]; /** What it does at its end; the messages of that. */ end?: () => Promise<unknown[]>; /** Why it was stopped, when it did not end by itself. */ stopped?: string };
 type World = { ms: number; min: number; memory: Memory; orders: string[]; notes: string[]; at: Whereabouts };
 /** A stay run on a clock of its own: every task takes the time its act says, every wait its own; orders reported done go. */
 async function play(t: { mock: { method: any } }, o: { orders: string[]; place?: Place; minutes: number; act: (order: string | undefined, w: World, prompt: string) => Act; each?: (w: World) => void; /** Called every 30 s, also while a task runs. */ meanwhile?: (w: World) => Promise<void>; over?: (w: World) => Partial<DriverOptions> }) {
@@ -44,7 +48,7 @@ async function play(t: { mock: { method: any } }, o: { orders: string[]; place?:
       const last = await a.end?.() ?? [];
       tasks.push({ from, to: w.min, ...(order ? { order } : {}), prompt, steps: a.steps ?? 1 });
       const [status, reason] = a.claim ?? ['blocked', 'no steel'];
-      return { kind: 'done', steps: a.steps ?? 1, costUsd: 0, text: '', claim: { status, reason }, messages: [...a.did ? CHANGED : [], ...last], ...(a.stopped ? { kind: 'stopped', reason: a.stopped, detail: 'x' } : {}) } as any;
+      return { kind: 'done', steps: a.steps ?? 1, costUsd: 0, text: '', claim: { status, reason }, messages: [...a.messages ?? [], ...a.did ? CHANGED : [], ...last], ...(a.stopped ? { kind: 'stopped', reason: a.stopped, detail: 'x' } : {}) } as any;
     },
     ...o.over?.(w),
   } as DriverOptions);
@@ -203,7 +207,7 @@ test('tasks that get nothing done: the next after 1, 2, 5 and 5 minutes, then th
   assert.ok(r.spans.some((s) => /order p1 goes on in 2 min, sooner when there is news for it/.test(String(s.attributes['swarm.team_wait_reason']))));
 });
 
-test('what an order may wait for ends its wait: a new item in the bag, a product in a machine, a teammate\'s message about it; other messages do not', async (t) => {
+test('what the last report said was missing ends the wait: a new item in the bag, a product in a machine, a teammate\'s message about it; other things and messages do not', async (t) => {
   const waited = async (news: (w: World, board: Board) => void) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-'));
     try {
@@ -211,7 +215,7 @@ test('what an order may wait for ends its wait: a new item in the bag, a product
       let told = false;
       const look = (w: World, kind: string, key: string, v: unknown) => w.memory.remember(kind, key, v, { tick: Math.floor(w.ms * 0.06), wall: 0 });
       const r = await play(t, { orders: ['bring lubricant to the foundry'], place: VULCANUS, minutes: 10, over: () => ({ team: new Team({ board, agent: 'mira', charter }) }),
-        each: (w) => { if (!w.memory.keys('at').length) { look(w, 'at', 'foundry@1,1', { name: 'foundry', contents: [{ name: 'iron-ore', count: 5 }] }); look(w, 'inventory', 'me', [{ name: 'wood', count: 1 }]); } if (w.min > 3.5 && !told) { told = true; news(w, board); } }, act: () => ({ s: 5 }) });
+        each: (w) => { if (!w.memory.keys('at').length) { look(w, 'at', 'foundry@1,1', { name: 'foundry', contents: [{ name: 'iron-ore', count: 5 }] }); look(w, 'inventory', 'me', [{ name: 'wood', count: 1 }]); } if (w.min > 3.5 && !told) { told = true; news(w, board); } }, act: () => ({ s: 5, claim: ['blocked', 'The foundry at 1, 1 holds iron-ore. It waits for lubricant, there is no iron-plate and there are no circuits.'] }) });
       return gaps(r.of('p1'))[2]!;
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   };
@@ -223,6 +227,11 @@ test('what an order may wait for ends its wait: a new item in the bag, a product
   assert.ok(await waited(put('inventory', 'me', [{ name: 'lubricant-barrel', count: 1 }])) < 1, 'the bag');
   assert.ok(await waited(put('at', 'foundry@1,1', { name: 'foundry', contents: [{ name: 'iron-plate', count: 5 }] })) < 1, 'the machine');
   assert.ok(await waited(say('the lubricant is in the chest at 5, 5')) < 1, 'the message');
+  assert.ok(await waited(put('inventory', 'me', [{ name: 'electronic-circuit', count: 1 }])) < 1, 'an item named in short');
+  assert.ok(await waited(say('p1 can go on')) < 1, 'the order by its id');
+  assert.ok(await waited(put('inventory', 'me', [{ name: 'copper-plate', count: 1 }])) > 4.9, 'another plate');
+  assert.ok(await waited(put('at', 'foundry@1,1', { name: 'foundry', contents: [{ name: 'steel-plate', count: 5 }] })) > 4.9, 'a product nobody waits for');
+  assert.ok(await waited(say('the foundry needs power poles')) > 4.9, 'a message about another part of the order');
 });
 
 test('an order whose lines go on for an hour never rests; short tasks end at 12 in an hour', async (t) => {
@@ -248,10 +257,52 @@ test('a machine that needs ten minutes: few tasks meanwhile, and the one that ta
   const put = (w: World, name: string) => w.memory.remember('at', 'asm@1,1', { name: 'assembling-machine-2', contents: [{ name, count: 5 }] }, { tick: Math.floor(w.ms * 0.06), wall: 0 });
   let loaded = false;
   const r = await play(t, { orders: ['make tungsten carbide'], place: VULCANUS, minutes: 20, each: (w) => { if (loaded && w.min >= 10) put(w, 'tungsten-carbide'); },
-    act: (order, w) => { if (!order) return { s: 5 }; if (!loaded) { loaded = true; put(w, 'tungsten-ore'); return { s: 60, did: true }; } return w.min >= 10 ? { s: 30, did: true, claim: ['done', 'taken'] } : { s: 20 }; } });
+    act: (order, w) => { if (!order) return { s: 5 }; if (!loaded) { loaded = true; put(w, 'tungsten-ore'); return { s: 60, did: true }; } return w.min >= 10 ? { s: 30, did: true, claim: ['done', 'taken'] } : { s: 20, claim: ['blocked', 'waits for the tungsten carbide in the machine'] }; } });
   const own = r.of('p1');
   assert.ok(own.length <= 6, `${own.length} tasks`);
   assert.ok(own.at(-1)!.from >= 10 && own.at(-1)!.from < 10.5, `taken after ${own.at(-1)!.from} minutes`);
+});
+
+/** The reports of mira's tasks on order p3019 (runtime/traces/20261224-050845/mira.jsonl, lines 1036 and 1095), shortened. */
+const HUB = "Marco Goebel's hub holds only 1720 firearm-magazine, 40 space-platform-foundation and 1 asteroid-collector (orbital_drop dry run). It has no electronic-circuit and no science packs to drop. The 200 automation packs sit in the iron chest at 69.5,123.5.";
+const DRY = [{ role: 'assistant', content: [{ type: 'tool_use', id: 'd1', name: 'orbital_drop', input: { platform: 'Marco Goebel', item: 'electronic-circuit', count: 300, dry_run: true } }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'd1', content: '{"ok":true,"hub":{"firearm-magazine":1720}}' }] }];
+test('mira, 07:07:23 to 07:08:59: a drop the hub holds nothing for, only dry runs, six tasks in 90 s; now the order waits 1, 2, 5 and 5 minutes', async (t) => {
+  const r = await play(t, { orders: ['Marco Goebel stands over Vulcanus. orbital_drop from "Marco Goebel": 300 electronic-circuit, 200 space-science-pack', 'craft rocket-silo, place it with power'], place: VULCANUS, minutes: 20,
+    act: (order) => (order === 'p1' ? { s: 13, steps: 2, messages: DRY, claim: ['blocked', HUB] } : { s: 14, steps: 3, claim: ['blocked', 'The rocket-silo lacks low-density-structure and rocket-fuel.'] }) });
+  const g = gaps(r.of('p1'));
+  t.diagnostic(`${r.of('p1').length} tasks in 20 minutes, waits ${g.map((x) => x.toFixed(1))}`);
+  for (const [i, min] of [1, 2, 5, 5].entries()) assert.ok(g[i]! >= min - 0.001 && g[i]! < min + 1, `wait ${i + 1}: ${g[i]} minutes`);
+});
+
+test('news that ends a wait but brings nothing: the wait after it is the longer one, and the same thing does not end it again', async (t) => {
+  let given = false;
+  const r = await play(t, { orders: ['bring circuits'], place: VULCANUS, minutes: 16, each: (w) => { if (w.min > 3.5 && !given) { given = true; w.memory.remember('inventory', 'me', [{ name: 'electronic-circuit', count: 1 }], { tick: Math.floor(w.ms * 0.06), wall: 0 }); } },
+    act: () => ({ s: 5, claim: ['blocked', 'it needs 300 circuits'] }) });
+  const g = gaps(r.of('p1'));
+  assert.ok(g[2]! < 1, `the third wait ended early: ${g[2]}`);
+  assert.ok(g[3]! >= 5, `the fourth is the whole one: ${g[3]}`);
+});
+
+test('what is new since the last try: gone and come again is news, had at the last try is not', () => {
+  const p = new OrderPace(), end = (bag: string[], goods: [string, string[]][] = []) => p.ended('p1: x', { start: 0, tick: 0, did: false, seen: { bag, goods: new Map(goods), mail: 0 }, report: HUB });
+  const now = (bag: string[], goods: [string, string[]][] = []) => p.gotNew('p1: x', { bag, goods: new Map(goods) });
+  end(['electronic-circuit'], [['chest', ['electronic-circuit']]]);
+  assert.equal(now(['electronic-circuit']), false);
+  end(['wood'], [['chest', []]]);
+  assert.deepEqual([now(['electronic-circuit']), now(['wood'], [['chest', ['space-science-pack']]]), now(['wood'], [['new chest', ['space-science-pack']]])], [true, true, false]);
+  assert.equal(now(['firearm-magazine']), false, 'what the hub holds is not what is missing');
+  end([]);
+  assert.equal(now(['wood']), false, 'a bag that was not looked at takes nothing back');
+});
+
+test('which part of a report says what is missing, and when two texts name the same thing', () => {
+  assert.doesNotMatch(missingIn(HUB), /magazine|automation/);
+  assert.match(missingIn(HUB), /no electronic-circuit and no science packs/);
+  assert.equal(missingIn('the foundry casts'), 'the foundry casts');
+  assert.match(missingIn('The train has not arrived with the calcite. All else stands.'), /^The train has not arrived with the calcite$/);
+  assert.doesNotMatch(missingIn('The hub holds 40 magazines with no circuits'), /magazines/);
+  for (const [a, b, same] of [['iron-plate', 'no copper plates', false], ['iron-plate', 'no iron plates', true], ['electronic-circuit', 'no circuits', true], ['pipe', '100 pipes', true], ['steel-chest', 'no steel plate', false], ['steel-plate', 'no steel', true], ['lubricant-barrel', 'waits for lubricant', true],
+    ['firearm-magazine', 'no ammunition', true], ['piercing-rounds-magazine', 'out of ammo', true], ['coal', 'the furnace has no fuel', true], ['solid-fuel', 'needs fuel', true], ['iron-plate', 'no fuel', false], ['coal', 'no rocket fuel', false]] as const) assert.equal(sameThing(a, b), same, `${a} / ${b}`);
 });
 
 /** The same hour on main before this change (27a06bee), measured with this file: model calls with one order nobody can do. */
@@ -282,13 +333,61 @@ test('a blocked reason that leaves lines out is refused under half of the steps'
   assert.deepEqual(linesLeft('p1: NOW mira: Fetch the belts\nbuild the furnaces', 'I have no belts').map((l) => l.n), [2], 'a line without a number is known by its words');
 });
 
-test('what counts as something done: a change of the world, or more than a minute that was not a wait', () => {
-  const waitedFor = (s: number) => [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w', content: JSON.stringify({ ok: true, waited_seconds: s }) }] }] as any;
-  assert.equal(gotSomethingDone(CHANGED as any, 10), true);
-  assert.equal(gotSomethingDone([], 60_000), false);
-  assert.equal(gotSomethingDone([], 60_001), true);
-  assert.equal(gotSomethingDone(waitedFor(120), 170_000), false);
-  assert.equal(gotSomethingDone(waitedFor(120), 190_000), true);
+test('what counts as something done: a change of the world, or a walk to a place of the order where nobody of its tasks was', () => {
+  assert.equal(gotSomethingDone(CHANGED as any), true);
+  assert.equal(gotSomethingDone(DRY as any), false, 'a dry run');
+  const one = (name: string, input: object) => gotSomethingDone([{ role: 'assistant', content: [{ type: 'tool_use', id: 'c', name, input }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c', content: '{"ok":true}' }] }] as any);
+  assert.deepEqual([one('orbital_drop', { dry_run: 'true' }), one('orbital_drop', { dry_run: false }), one('build_plan', { dry_run: true }), one('build_plan', {})], [false, true, false, true]);
+  assert.deepEqual([one('drop_to_planet', {}), one('drop_to_planet', { dry_run: 'false' }), one('base_layout', { dry_run: false, find: true }), one('base_layout', { dry_run: false, find: false })], [false, true, false, true]);
+  assert.deepEqual([one('platform_go', { stops: [], dry_run: false }), one('platform_go', { stops: '[]', dry_run: false }), one('platform_go', { stops: [{}], dry_run: false })], [false, false, true]);
+  assert.equal(gotSomethingDone([]), false);
+});
+
+/** Messages of tool calls: name, input, result. */
+const did = (...list: [string, object, object][]) => list.flatMap(([name, input, out], i) => [{ role: 'assistant', content: [{ type: 'tool_use', id: `c${i}`, name, input }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: `c${i}`, content: JSON.stringify(out) }] }]) as any;
+// runtime/traces/20261224-050845/mira.jsonl, the 246 s task of p2984 with looks, two walks and two failed calls
+const P2984 = 'p2984: NOW mira: Go on with my list now:\n1. Concrete: 500 stone-brick (stone: 1253 in 82.5,59.5), 100 iron-ore from 50.5,120.5, water.\n3. Every 10 minutes: magazines from 50.5,123.5 into the piercing machine at 46.5,116.5, goal 1200 piercing in 43.5,116.5.';
+test('mira, p2984: 246 s of looks and walks to where she was before is no work; the first walk to a place of the order is', () => {
+  const task = did(['look_at', { x: 43.5, y: 116.5 }, { ok: true }], ['gather', { resource: 'ash-tree', count: 25 }, { ok: false, reason: 'not started' }], ['walk_to', { x: -77, y: 179 }, { ok: true, position: { x: -77, y: 179 } }],
+    ['walk_to', { x: 52, y: 121 }, { ok: true, position: { x: 52, y: 121 } }], ['look_by_hand', { x: 52, y: 115, radius: 20 }, { ok: true }], ['look_at', { x: 59.5, y: 133.5 }, { ok: true }]);
+  const pace = new OrderPace(), end = (m: any) => { const r = gotSomethingDone(m, P2984, pace.been(P2984)); pace.ended(P2984, { start: 0, tick: 0, did: r, places: placesOf(P2984, m), seen: { bag: [], goods: new Map(), mail: 0 }, report: 'x' }); return r; };
+  assert.equal(end(task), true, 'the first time at 50.5,120.5');
+  assert.equal(end(task), false);
+  assert.equal(pace.goesWell(P2984), false);
+  assert.equal(end(did(['walk_to', { x: 82, y: 60 }, { ok: true, position: { x: 82, y: 60 } }])), true, 'a new place of the order');
+  assert.equal(gotSomethingDone(did(['walk_to', { x: 82, y: 60 }, { ok: false, reason: 'stuck' }]), P2984), false);
+  assert.equal(gotSomethingDone(did(['walk_to', { x: 82, y: 60 }, { ok: true, position: { x: 77.4, y: 59.5 } }]), P2984), false, 'more than 5 tiles off');
+  assert.equal(gotSomethingDone(did(['walk_to', { x: 82, y: 60 }, { ok: true, position: { x: 77.5, y: 59.5 } }]), P2984), true, 'exactly 5');
+});
+
+test('every registered tool is classed as work or as a look, and nothing else is', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-'));
+  try {
+    const names = withBoard(defaultTools(), new Board(dir), 'mira', undefined, new Ownership(dir, 'mira')).tools.specs().map((s) => s.name).sort();
+    assert.deepEqual([...WORK_TOOLS, ...LOOK_TOOLS].sort(), names, 'a new tool goes into WORK_TOOLS or LOOK_TOOLS (agent/src/tool-work.ts)');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  for (const name of ['clear_nest', 'set_recipe', 'start_research', 'rotate', 'fight']) assert.equal(gotSomethingDone(did([name, {}, { ok: true }])), true, name);
+  assert.equal(gotSomethingDone(did(['clear_nest', { dry_run: true }, { ok: true }], ['pad_request', { item: ' ' }, { ok: true }], ['look_at', {}, { ok: true }], ['board_message', {}, { ok: true }])), false);
+  assert.equal(gotSomethingDone(did(['pad_request', { item: 'space-science-pack' }, { ok: true }])), true);
+  assert.equal(madeAChange(did(['set_recipe', {}, { ok: true }])), false, 'free play counts as before');
+});
+
+test('a gather, craft or build that failed counts by what it got all the same', () => {
+  const failed = (name: string, out: object, input = {}) => gotSomethingDone(did([name, input, { ok: false, reason: 'timeout', ...out }]).map((m: any) => ({ ...m, content: m.content.map((b: any) => (b.type === 'tool_result' ? { ...b, is_error: true } : b)) }))); // as loop.ts sends a failure
+  assert.deepEqual([failed('gather', { gathered: 12 }), failed('gather', { gathered: 0, gained: {} })], [true, false]);
+  assert.deepEqual([failed('craft', { queued: 3 }), failed('craft', { queued: 0 }), failed('craft', { missing: { pipe: 3 } })], [true, false, false]);
+  assert.deepEqual([failed('build_plan', { placed: { 'stone-furnace': 2 } }), failed('build_plan', { placed: {}, already_there: 9, failed: ['x'] }), failed('route_belt', { placed: { 'transport-belt': 0 } })], [true, false, false]);
+  assert.deepEqual([failed('setup_power', { placed: [{ name: 'boiler' }] }), failed('setup_power', { placed: [], standing: [{ name: 'boiler' }] }), failed('lay_belt', { placed: 4 })], [true, false, true]);
+  assert.deepEqual([failed('place', { reason: 'placed facing north, turning it to east failed: x', entity: { name: 'inserter' } }), failed('place', { reason: 'occupied by an existing inserter', entity: { name: 'inserter' } })], [true, false]);
+  assert.equal(failed('build_plan', { placed: { pipe: 2 } }, { dry_run: true }), false);
+  assert.equal(madeAChange(did(['gather', {}, { ok: false, reason: 'timeout', gathered: 12 }])), false, 'free play counts as before');
+});
+
+test('in a run a second walk to the same place of the order is no work: the order waits after it', async (t) => {
+  const r = await play(t, { orders: ['watch the belt at 82.5,59.5'], place: VULCANUS, minutes: 10, act: () => ({ s: 30, messages: did(['walk_to', { x: 82, y: 60 }, { ok: true, position: { x: 82, y: 60 } }]) }) });
+  const g = gaps(r.of('p1'));
+  assert.equal(g[0], 0, 'the first walk there was work');
+  assert.ok(g[1]! >= 1 && g[2]! >= 2, g.join());
 });
 
 test('a whole run: the refusal reaches the model once a task, and the next task of the order starts at once with the note of the board', { timeout: 60_000 }, async () => {

@@ -1,7 +1,9 @@
 // Unit tests: the rate check (from the production look in Memory), its sustained form, and the production tools.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, latchOf, rateFrames, type Charter, type Goal } from '../../src/goals.ts';
+import { CHEST_TICKS } from '../../src/chests.ts';
+import { rememberByHand } from '../../src/by-hand-tool.ts';
+import { evaluate, latchOf, rateFrames, WANTED_TICKS, type Charter, type Goal } from '../../src/goals.ts';
 import { defaultTools, gapReportTool, validateInput } from '../../src/tools.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { fakeHands } from './helpers.ts';
@@ -44,6 +46,139 @@ test('rate: unknown when stale (naming age and frame), not done below, done at e
   assert.equal(stale.status, 'unknown');
   assert.match(stale.reason, /18001 ticks old/);
   assert.equal(stale.look, 'look_production 10m');
+});
+
+/** What look_by_hand saw of n furnaces making the item, so many of them on full output. */
+const furnaces = (m: Memory, n: number, full: number, tick: number, o: { output?: string; item?: string } = {}) =>
+  rememberByHand(m, { left_top: { x: 0, y: 0 }, right_bottom: { x: 1000, y: 10 } }, Array.from({ length: n }, (_, i) => ({ name: 'stone-furnace', x: 2 * i + 1, y: 5, status: i < full ? 'full_output' : 'working', makes: [o.item ?? 'iron-plate'], inputs: 2, missing: [], ...(o.output ? { output: o.output } : {}) })), clock(tick));
+
+// runtime/traces/20261224-050848: kit.model.jsonl line 3 (87 of 92 on full output, 06:09), kit.jsonl line 116 (114.91 of 450, 06:14)
+test('rate: kit wanted 450 iron plates a minute while 87 of 92 furnaces stood on full output: not needed, until they work again', () => {
+  const m = new Memory(), T = 100_000;
+  seeP(m, '10m', { 'iron-plate': 114.91 }, T);
+  assert.equal(verdict(rate(450), m, T).status, 'not_done');
+  furnaces(m, 92, 87, T);
+  m.invalidate('byhand'); // a tool placed something since: the furnaces stand as they stood
+  assert.deepEqual(verdict(rate(450), m, T), { status: 'done', reason: 'not needed: 87 of 92 furnaces on full output; 114.91 of 450 iron-plate per minute over 10 minutes; possibly diluted: a line younger than 10 minutes shows only part of its rate in this frame (look_production 1m shows the last minute)' });
+  assert.notEqual(verdict(rate(450, 10, { sustainMinutes: 30 }), m, T).status, 'done', 'nothing that uses plates was seen');
+  assert.equal(verdict(rate(450), m, T + WANTED_TICKS).status, 'done', 'exactly ten minutes');
+  seeP(m, '10m', { 'iron-plate': 114.91 }, T + WANTED_TICKS);
+  assert.equal(verdict(rate(450), m, T + WANTED_TICKS + 1).status, 'not_done', 'the look is too old');
+  furnaces(m, 92, 20, T + WANTED_TICKS + 1);
+  assert.equal(verdict(rate(450), m, T + WANTED_TICKS + 1).status, 'not_done', 'they work again');
+});
+
+test('rate: half of the machines full is not the majority; furnaces of another item and those nothing empties say nothing', () => {
+  const go = (n: number, full: number, o = {}) => { const m = new Memory(); seeP(m, '10m', { 'iron-plate': 1 }, 0); furnaces(m, n, full, 0, o); return verdict(rate(100), m, 0).status; };
+  assert.deepEqual([go(10, 5), go(10, 6)], ['not_done', 'done']);
+  assert.equal(go(10, 10, { item: 'copper-plate' }), 'not_done');
+  assert.equal(go(10, 10, { output: 'output (iron-plate): nothing takes it away' }), 'not_done', 'the line is not finished');
+});
+
+test('rate: a newer hover of a machine counts instead of look_by_hand; one only hovered counts when it works', () => {
+  const m = new Memory(), hover = (x: number, status: string, tick: number) => m.remember('at', `stone-furnace@${x},5`, { name: 'stone-furnace', type: 'furnace', position: { x, y: 5 }, status, recipe: 'iron-plate' }, clock(tick));
+  hover(1, 'full_output', 0);
+  assert.equal(verdict(rate(18), m, 0).status, 'unknown', 'nothing is known to empty it');
+  furnaces(m, 3, 2, 10);
+  assert.match(verdict(rate(50), m, 20).reason, /^not needed: 2 of 3 furnaces on full output$/);
+  hover(1, 'working', 15);
+  assert.equal(verdict(rate(50), m, 20).status, 'unknown');
+});
+
+/** What look_by_hand saw of other machines, each in a row of its own. */
+const others = (m: Memory, row: number, list: { name: string; status: string; makes?: string[] }[]) =>
+  rememberByHand(m, { left_top: { x: 0, y: row }, right_bottom: { x: 1000, y: row + 9 } }, list.map((x, i) => ({ x: 3 * i + 1, y: row + 5, makes: [], inputs: 2, missing: [], ...x })), clock(0));
+
+test('rate: full furnaces that together could not make the rate do not meet it; exactly the rate does', () => {
+  const go = (perMinute: number) => { const m = new Memory(); seeP(m, '10m', {}, 0); furnaces(m, 3, 3, 0); return verdict(rate(perMinute), m, 0).status; };
+  assert.deepEqual([go(450), go(56.26), go(56.25)], ['not_done', 'not_done', 'done'], 'a stone furnace makes 18.75 a minute');
+});
+
+test('rate: furnaces that never smelted count as not full, and not for what could be made', () => {
+  const go = (full: number, never: number, perMinute: number) => {
+    const m = new Memory();
+    seeP(m, '10m', { 'iron-plate': 5 }, 0);
+    furnaces(m, full, full, 0);
+    others(m, 20, Array.from({ length: never }, () => ({ name: 'stone-furnace', status: 'no_ingredients' })));
+    return verdict(rate(perMinute), m, 0).status;
+  };
+  assert.deepEqual([go(20, 19, 450), go(20, 20, 300), go(20, 19, 300)], ['not_done', 'not_done', 'done']);
+});
+
+test('rate: drills on a full belt meet it only when what uses the ore is seen supplied', () => {
+  const go = (users: { name: string; status: string; makes?: string[] }[]) => {
+    const m = new Memory(), g: Goal = { ...rate(120), check: { kind: 'rate', item: 'iron-ore', perMinute: 120, windowMinutes: 10 } };
+    seeP(m, '10m', { 'iron-ore': 0 }, 0);
+    others(m, 20, Array.from({ length: 4 }, () => ({ name: 'electric-mining-drill', status: 'waiting_for_space_in_destination', makes: ['iron-ore'] })));
+    others(m, 40, users);
+    return verdict(g, m, 0).status;
+  };
+  assert.equal(go([]), 'not_done', 'the belt may end nowhere');
+  assert.equal(go([{ name: 'stone-furnace', status: 'working', makes: ['iron-plate'] }]), 'done');
+  assert.equal(go([{ name: 'stone-furnace', status: 'working', makes: ['iron-plate'] }, { name: 'stone-furnace', status: 'no_ingredients' }]), 'not_done');
+});
+
+test('rate: a goal that must hold is met by full furnaces only while what uses the plates is seen supplied', () => {
+  const go = (users: { name: string; status: string; makes?: string[] }[], chest = 0) => {
+    const m = new Memory();
+    seeP(m, '10m', { 'iron-plate': 5 }, 0);
+    furnaces(m, 10, 9, 0);
+    others(m, 20, users);
+    if (chest) m.remember('at', 'steel-chest@1,99', { name: 'steel-chest', type: 'container', position: { x: 1, y: 99 }, contents: [{ name: 'iron-plate', count: chest }] }, clock(0));
+    return verdict(rate(100, 10, { sustainMinutes: 30 }), m, 0).status;
+  };
+  const gears = (status: string) => ({ name: 'assembling-machine-1', status, makes: ['iron-gear-wheel'] });
+  assert.deepEqual([go([]), go([gears('working'), gears('full_output')]), go([gears('working'), gears('item_ingredient_shortage')])], ['not_done', 'done', 'not_done']);
+  assert.equal(go([{ name: 'assembling-machine-1', status: 'item_ingredient_shortage', makes: ['copper-cable'] }]), 'not_done', 'it uses no iron');
+  assert.deepEqual([go([], 6000), go([], 6001)], ['not_done', 'done'], 'more than an hour of it in chests');
+});
+
+test('rate: full furnaces do not meet a goal while a machine they feed is seen waiting for the plates; one that has them, or no power, does not speak against it', () => {
+  const go = (users: { name: string; status: string; makes?: string[] }[]) => {
+    const m = new Memory();
+    seeP(m, '10m', { 'iron-plate': 5 }, 0);
+    furnaces(m, 3, 3, 0);
+    others(m, 20, users);
+    return verdict(rate(50), m, 0).status;
+  };
+  const gears = (status: string) => ({ name: 'assembling-machine-1', status, makes: ['iron-gear-wheel'] });
+  assert.deepEqual([go([]), go([gears('working')]), go([gears('no_power')])], ['done', 'done', 'done']);
+  assert.deepEqual([go([gears('item_ingredient_shortage')]), go([gears('working'), gears('no_ingredients')])], ['not_done', 'not_done']);
+  assert.equal(go([{ name: 'assembling-machine-1', status: 'item_ingredient_shortage', makes: ['copper-cable'] }]), 'done', 'it waits for copper');
+});
+
+test('rate: a machine that waits for something else while the plates lie in it is supplied, and a furnace that never smelted uses no plates', () => {
+  const go = (inside: string, never = 0) => {
+    const m = new Memory();
+    seeP(m, '10m', { 'iron-plate': 5 }, 0);
+    furnaces(m, 10, 9, 0);
+    m.remember('at', 'assembling-machine-1@1,99', { name: 'assembling-machine-1', type: 'assembling-machine', position: { x: 1, y: 99 }, recipe: 'electronic-circuit', status: 'item_ingredient_shortage', contents: [{ name: inside, count: 4 }] }, clock(0));
+    others(m, 20, Array.from({ length: never }, () => ({ name: 'stone-furnace', status: 'no_ingredients' })));
+    return verdict(rate(100, 10, { sustainMinutes: 30 }), m, 0).status;
+  };
+  assert.deepEqual([go('iron-plate'), go('copper-cable')], ['done', 'not_done']);
+  assert.equal(go('iron-plate', 1), 'done', 'it may be meant to make them');
+});
+
+test('rate: a chest look that a tool marked stale since does not count as store', () => {
+  const m = new Memory();
+  seeP(m, '10m', { 'iron-plate': 5 }, 0);
+  m.remember('at', 'steel-chest@1,0', { name: 'steel-chest', type: 'container', position: { x: 1, y: 0 }, contents: [{ name: 'iron-plate', count: 4000 }] }, clock(0));
+  assert.equal(verdict(rate(30), m, 0).status, 'done');
+  m.invalidate('at');
+  assert.equal(verdict(rate(30), m, 0).status, 'not_done');
+});
+
+test('rate: 19,000 red packs in store and 30 a minute wanted: not needed; exactly an hour of it, or an old look, does not do', () => {
+  const m = new Memory(), red: Goal = { ...rate(30, 1), check: { kind: 'rate', item: 'automation-science-pack', perMinute: 30, windowMinutes: 1 } };
+  const chest = (x: number, count: number) => m.remember('at', `steel-chest@${x},0`, { name: 'steel-chest', type: 'container', position: { x, y: 0 }, contents: [{ name: 'automation-science-pack', count }] }, clock(0));
+  seeP(m, '1m', { 'automation-science-pack': 4 }, 0);
+  chest(1, 1800);
+  assert.equal(verdict(red, m, 0).status, 'not_done');
+  chest(2, 17_200);
+  assert.match(verdict(red, m, 0).reason, /^not needed: 19000 automation-science-pack in chests, more than an hour of the goal; 4 of 30 /);
+  assert.equal(verdict(red, m, CHEST_TICKS).status, 'done');
+  assert.notEqual(verdict(red, m, CHEST_TICKS + 1).status, 'done');
 });
 
 test('rate: an item the window does not list was not made: not done, with zero', () => {

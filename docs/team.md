@@ -309,9 +309,9 @@ and on another planet). Code: `agent/src/order-pace.ts` and `orderTurn` in `agen
 
 | | |
 | --- | --- |
-| Something got done | A tool changed the world, or the task worked for more than a minute (time in `wait_until` does not count). The order goes on at once, before units, help and free play |
+| Something got done | A tool changed the world (`WORK_TOOLS` in `agent/src/tool-work.ts`; a dry run does not), also one that failed after it got items or placed parts, or a walk ended within 5 tiles of a place the order names as `x,y` where none of its tasks was before in this run. Looks and time do not count. The order goes on at once, before units, help and free play |
 | Nothing got done | Again after 1, 2, then every 5 game minutes. After 5 such tasks in a row it rests 10 minutes, out of every prompt |
-| The wait ends early | A new item in the bag; a new product in a machine or chest looked at before; a teammate's message that names the order's id or a thing in it. Not the 10 minute rest |
+| The wait ends early | What the last report said was missing is there, and was not at the end of the last task: a new item in the bag, or a new product in a machine or chest looked at before. Also a teammate's message that names it or the order's id. The next wait is the longer one all the same when that task got nothing done. The 10 minute rest does not end early |
 | Aboard a platform | After a task that got nothing done only an arrival, one of the three above, or another task in between brings it back, not the time |
 | At most | 12 tasks an hour for one order |
 | Between two of its tasks | A broken line, lost buildings, a belt jam, an empty research queue or low turrets get their turn first. An attack, chat and an `URGENT` order reach it inside the task |

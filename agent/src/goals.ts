@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { TRUST, type Memory, type Clock } from '../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import type { Around } from '../../rig/src/looks.ts';
+import { CHEST_TICKS, ownChests } from './chests.ts';
 import { plan, type Options as CalcOptions, type Plan } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { frameFor, FRAMES, onTargetRun, type Frame, type ProductionView, type ProductionSample } from '../../rig/src/production.ts';
@@ -451,12 +452,95 @@ export function rateFrames(charter: Charter): Frame[] {
   return [...out];
 }
 
+/** A look at a machine this old still says whether what it makes is wanted (10 minutes). */
+export const WANTED_TICKS = 10 * 3600;
+/** The machine waits for somebody to take what it made. */
+const FULL = new Set(['full_output', 'waiting_for_space_in_destination']);
+type ByHand = { name: string; position: Pos; makes: string[]; status?: string; output?: string };
+/** A machine by its newest look. taken: look_by_hand saw something take its output away. */
+type SeenMachine = { name: string; makes: string[]; recipe?: string; status?: string; tick: number; taken: boolean; holds: string[] };
+
+/** The drills, crafting machines, labs and boilers this agent looked at, one by one or with look_by_hand, in the last WANTED_TICKS. */
+function machinesSeen(memory: Memory, now: Clock): SeenMachine[] {
+  const d = game(), at = (h: { name: string; position: Pos }) => `${h.name}@${h.position.x},${h.position.y}`;
+  const known = (name: string) => name in d.drills || name in d.machines || name in d.labs || name === d.power.boiler.name;
+  const out = new Map<string, SeenMachine>();
+  for (const key of memory.keys('byhand')) {
+    const f = memory.recall<ByHand>('byhand', key, now);
+    if (f && known(f.value.name)) out.set(at(f.value), { name: f.value.name, makes: f.value.makes, status: f.value.status, tick: f.tick, taken: !f.value.output, holds: [] });
+  }
+  for (const key of memory.keys('at')) {
+    const f = memory.recall<Hovered>('at', key, now), h = f?.value;
+    if (!f || !h?.position || !known(h.name)) continue;
+    const old = out.get(at(h));
+    if (old && f.tick < old.tick) continue;
+    const makes = h.mining_target ? d.resources[h.mining_target.name]?.results.map((r) => r.name) ?? [h.mining_target.name] : h.recipe ? d.recipes[h.recipe]?.results.map((r) => r.name) ?? [h.recipe] : old?.makes ?? [];
+    out.set(at(h), { name: h.name, makes, ...(h.recipe ? { recipe: h.recipe } : {}), status: h.status, tick: f.tick, taken: old?.taken ?? false, holds: (h.contents ?? []).map((c) => c.name) });
+  }
+  return [...out.values()].filter((m) => now.tick - m.tick <= WANTED_TICKS);
+}
+
+/** The recipes a machine may be running: the one its panel shows, else those that make what it makes; for a furnace that never smelted, all it could. */
+function recipesOf(m: SeenMachine): ReturnType<typeof game>['recipes'][string][] {
+  const d = game(), shown = m.recipe ? d.recipes[m.recipe] : undefined, can = d.machines[m.name]?.categories ?? [];
+  if (shown) return [shown];
+  if (!m.makes.length && !can.includes('smelting')) return [];
+  return Object.values(d.recipes).filter((r) => r.categories.some((c) => can.includes(c)) && (!m.makes.length || r.results.some((x) => m.makes.includes(x.name))));
+}
+
+/** How many of the item a machine makes in a minute at full speed, modules and mining bonuses left out. */
+function makesPerMinute(m: SeenMachine, item: string): number {
+  const d = game(), of = (list: { name: string; amount: number }[]) => list.find((x) => x.name === item)?.amount ?? 0, drill = d.drills[m.name];
+  if (drill) return Math.max(0, ...Object.values(d.resources).filter((r) => drill.categories.includes(r.category)).map((r) => 60 * drill.speed / r.time * of(r.results)));
+  return Math.max(0, ...recipesOf(m).map((r) => 60 * (d.machines[m.name]?.speed ?? 0) / r.time * of(r.results)));
+}
+
+/** The machine waits for something to go in. */
+const HUNGRY = new Set(['no_ingredients', 'item_ingredient_shortage', 'missing_science_packs']);
+/** What uses the item, by what was seen. supplied: there is some, and each works, stands on full output itself, or shows the item inside. starved: one waits for goods or fuel without the item inside. */
+function usersOf(seen: SeenMachine[], item: string): { supplied: boolean; starved: boolean } {
+  const d = game(), burnt = d.fuels[item]?.category;
+  const burns = (m: SeenMachine) => { const x = d.drills[m.name] ?? d.machines[m.name] ?? (m.name === d.power.boiler.name ? d.power.boiler : undefined); return !!burnt && !!x?.fuelCategories.includes(burnt); };
+  const uses = (m: SeenMachine) => d.labs[m.name]?.inputs.includes(item) || (recipesOf(m).some((r) => r.ingredients.some((i) => i.name === item))
+    && (m.makes.length > 0 || !makesPerMinute(m, item))); // a furnace that never smelted may be meant to make plates, not to use them
+  const goesIn = seen.filter(uses), fired = seen.filter((m) => !goesIn.includes(m) && burns(m));
+  return {
+    supplied: goesIn.length + fired.length > 0 && goesIn.every((m) => m.status === 'working' || FULL.has(m.status ?? '') || m.holds.includes(item)) && fired.every((m) => !!m.status && m.status !== 'no_fuel'),
+    starved: goesIn.some((m) => HUNGRY.has(m.status ?? '') && !m.holds.includes(item)) || fired.some((m) => m.status === 'no_fuel'),
+  };
+}
+
+/**
+ * Why nobody needs more of a rate goal's item, by what the agent saw. Either its chests hold more than an hour of the goal (a look a tool
+ * marked stale does not count). Or more than half of all machines that make it stand on full output, and those that ever made it could make
+ * the rate. Full counts only when look_by_hand saw something take the output away: one without an inserter is full because the line is not
+ * finished; a furnace that never smelted counts as not full. No machine that uses the item may be seen waiting for it; for a rate that must
+ * hold (sustained), and for drills (they drop onto a belt that may end nowhere), such machines must be seen supplied.
+ */
+function notNeeded(memory: Memory, now: Clock, c: RateCheck, sustained: boolean): string | undefined {
+  const seen = machinesSeen(memory, now), ran = seen.filter((m) => m.makes.includes(c.item));
+  const makers = [...ran, ...seen.filter((m) => !m.makes.length && recipesOf(m).some((r) => r.results.some((x) => x.name === c.item)))];
+  const users = usersOf(seen, c.item);
+  const full = ran.filter((m) => m.taken && FULL.has(m.status ?? '')), could = ran.reduce((n, m) => n + makesPerMinute(m, c.item), 0);
+  if (full.length * 2 > makers.length && could >= c.perMinute && (users.supplied || (!users.starved && !sustained && !full.every((m) => m.name in game().drills)))) {
+    return `not needed: ${full.length} of ${makers.length} ${makers.every((m) => /furnace$/.test(m.name)) ? 'furnace' : 'machine'}${makers.length === 1 ? '' : 's'} on full output`;
+  }
+  const stock = ownChests(memory).filter((x) => now.tick - x.tick <= CHEST_TICKS).reduce((n, x) => n + (x.items[c.item] ?? 0), 0);
+  return stock > c.perMinute * 60 ? `not needed: ${stock} ${c.item} in chests, more than an hour of the goal` : undefined;
+}
+
 /**
  * A rate goal reads the production window look of the frame that covers its window (1, 10 or 60 minutes, rounded up), made
  * items per minute, not net of use. Never looked or stale gives unknown naming look_production and the frame. For a rate that
  * must hold for a while, give the goal sustainMinutes: the same check is then evaluated at every evaluation and counted.
+ * Below the rate, or without a look, it is done all the same while nobody needs more (notNeeded).
  */
-function rateCheck(memory: Memory, now: Clock, c: RateCheck): Verdict {
+function rateCheck(memory: Memory, now: Clock, c: RateCheck, sustained = false): Verdict {
+  const v = rateSeen(memory, now, c), idle = v.status === 'done' ? undefined : notNeeded(memory, now, c, sustained);
+  return idle ? { status: 'done', reason: v.status === 'not_done' ? `${idle}; ${v.reason}` : idle } : v;
+}
+
+function rateSeen(memory: Memory, now: Clock, c: RateCheck): Verdict {
   const frame = frameFor(c.windowMinutes);
   if (!frame) return { status: 'unknown', reason: `the production window shows at most 60 minutes, not ${c.windowMinutes}` };
   const look = `look_production ${frame}`;
@@ -487,8 +571,10 @@ function dilution(memory: Memory, now: Clock, item: string, frame: Frame): strin
  * Below target restarts it; stale or missing looks give unknown. The reason says how long to wait before the next look.
  */
 function rateSustained(g: Goal, c: RateCheck, memory: Memory, now: Clock): Verdict {
-  const v = rateCheck(memory, now, c);
+  const v = rateCheck(memory, now, c, true);
   if (v.status === 'unknown' || v.status === 'not_done') return v;
+  const idle = notNeeded(memory, now, c, true);
+  if (idle) return { status: 'done', reason: idle }; // it holds for as long as nobody needs more
   const frame = frameFor(c.windowMinutes)!;
   const history = memory.recall<ProductionSample[]>(`production_${frame}`, 'history', now)?.value ?? [];
   const run = onTargetRun(history, c.item, c.perMinute, frame);

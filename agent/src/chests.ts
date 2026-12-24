@@ -25,10 +25,10 @@ const CHEST_TYPES = /^(container|logistic-container)$/;
  * The chests this agent knows to be a supply: an inserter it looked at takes from them into something that is no chest, or they hold
  * magazines beside a gun turret.
  */
-export function supplyChests(memory: Memory): (name: string, p: Pos, items?: Record<string, number>) => boolean {
+export function supplyChests(memory: Memory, old = false): (name: string, p: Pos, items?: Record<string, number>) => boolean {
   const facts = memory.keys('at').flatMap((k) => {
     const f = memory.recall<Hovered>('at', k, { tick: 0, wall: 0 });
-    return f && !f.invalid && f.value?.position ? [f.value] : [];
+    return f && (old || !f.invalid) && f.value?.position ? [f.value] : [];
   });
   const from = facts.flatMap((h) => (h.ends?.drop.name && !CHEST_TYPES.test(h.ends.drop.type ?? '') ? [h.ends.pickup] : []));
   const turrets = facts.filter((h) => h.name === 'gun-turret');
@@ -36,13 +36,14 @@ export function supplyChests(memory: Memory): (name: string, p: Pos, items?: Rec
     || (MAGAZINES.some((m) => items[m]) && turrets.some((t) => Math.hypot(t.position.x - p.x, t.position.y - p.y) <= TURRET_TILES));
 }
 
-export function ownChests(memory: Memory): Chest[] {
-  const feeds = supplyChests(memory), out: Chest[] = [];
+/** The chests this agent looked into. old: also the looks a tool has marked stale since (it changed something somewhere): what the chest held then. */
+export function ownChests(memory: Memory, old = false): Chest[] {
+  const feeds = supplyChests(memory, old), out: Chest[] = [];
   const inserters: Hovered[] = [];
   for (const k of memory.keys('at')) {
     const f = memory.recall<Hovered>('at', k, { tick: 0, wall: 0 });
     const h = f?.value;
-    if (!f || f.invalid || !h?.position) continue;
+    if (!f || (f.invalid && !old) || !h?.position) continue;
     if (h.ends) inserters.push(h);
     if (!/chest$/.test(h.name)) continue;
     const items: Record<string, number> = {};
@@ -57,21 +58,28 @@ export function ownChests(memory: Memory): Chest[] {
   return out;
 }
 
-/** The newest look at each chest wins and a supply mark stays; a look ahead of the game's clock is another game's. */
-export function mergeChests(list: Chest[], seen: Chest[], tick: number): Chest[] {
+/** The newest look at each chest wins (of two as old the one in seen: a transfer changed its count since) and a supply mark stays; a look ahead of the game's clock is another game's. max: the newest so many are kept. */
+export function mergeChests(list: Chest[], seen: Chest[], tick: number, max = MAX_CHESTS): Chest[] {
   const by = new Map<string, Chest>();
   for (const c of [...list, ...seen]) {
     const key = `${c.name}@${c.x},${c.y}`, old = by.get(key);
     if (c.tick > tick) continue;
-    const newest = !old || c.tick > old.tick ? c : old;
+    const newest = !old || c.tick >= old.tick ? c : old;
     by.set(key, c.feeds || old?.feeds ? { ...newest, feeds: true } : newest);
   }
-  return [...by.values()].sort((a, b) => a.tick - b.tick).slice(-MAX_CHESTS);
+  return [...by.values()].sort((a, b) => a.tick - b.tick).slice(-max);
 }
 
 /** Puts this agent's chests on the board and returns the team's. */
 export const teamChests = (board: Board, agent: string, memory: Memory, tick: number): Promise<Chest[]> =>
   board.chests(agent, (list) => mergeChests(list, ownChests(memory), tick));
+
+/** The same, but the answer is not cut to what the board keeps: who looks for one item filters first. */
+export async function allTeamChests(board: Board, agent: string, memory: Memory, tick: number): Promise<Chest[]> {
+  let all: Chest[] = [];
+  await board.chests(agent, (list) => { all = mergeChests(list, ownChests(memory), tick, Infinity); return all.slice(-MAX_CHESTS); });
+  return all;
+}
 
 const recipeNames = (): string[] => { try { return Object.keys(loadGameData().recipes); } catch { return []; } };
 

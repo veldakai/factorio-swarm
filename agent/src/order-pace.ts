@@ -1,9 +1,13 @@
 // When an open order that had a task gets its next one, and what that task is told. An order on which work goes forward goes on at once;
-// after a task that got nothing done it waits longer each time, then rests. Kept for this run only. The driver (driver.ts, orderTurn) asks.
+// after a task that got nothing done it waits longer each time, then rests; something new that its last report said was missing ends
+// the wait. Kept for this run only. The driver (driver.ts, orderTurn) asks.
 import type { Message } from './model.ts';
 import type { FinishClaim } from './loop.ts';
+import { namedItems } from './chests.ts';
 import { idOf, textOf } from './order-watch.ts';
-import { madeAChange } from './team.ts';
+import { MAGAZINES } from './stocks.ts';
+import { okCalls } from './team.ts';
+import { didWork } from './tool-work.ts';
 import { FINISH_TOOL, ToolRegistry, type ToolResult } from './tools.ts';
 
 /** So many tasks in a row that got nothing done, then the order rests. */
@@ -15,22 +19,23 @@ export const ORDER_WAIT_TICKS = [1, 2, 5].map((min) => min * 3600);
 /** One order gets at most this many tasks in a game hour, however well they go. */
 export const MAX_ORDER_TASKS = 12;
 const HOUR_TICKS = 60 * 3600;
-/** A task that worked longer than this got something done, whatever its tools say. */
-export const WORK_MS = 60_000;
+/** So near a place the order names, in tiles, is there. */
+export const THERE_TILES = 5;
 
-/** The task moved or placed something, or it worked for more than a minute; the time it stood in wait_until is no work. */
-export function gotSomethingDone(messages: Message[], ms: number): boolean {
-  if (madeAChange(messages)) return true;
-  let stood = 0;
-  for (const m of messages) if (Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_result') {
-    try { stood += Number((JSON.parse(String(b.content)) as { waited_seconds?: number }).waited_seconds ?? 0) || 0; } catch { /* plain text */ }
-  }
-  return ms - stood * 1000 > WORK_MS;
+/** The places an order names as "82.5,59.5" that these calls went to or worked at; walks: only where a walk ended. */
+export function placesOf(order: string, messages: Message[], walks = false): string[] {
+  const spots = okCalls(messages).filter((c) => !walks || c.name === 'walk_to').map((c) => (c.name === 'walk_to' ? c.out.position as { x: number; y: number } | undefined : undefined) ?? c.input as { x: number; y: number });
+  return [...textOf(order).matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/g)]
+    .filter((m) => spots.some((s) => Math.hypot(Number(s.x) - Number(m[1]), Number(s.y) - Number(m[2])) <= THERE_TILES)).map((m) => `${m[1]},${m[2]}`);
 }
 
-/** What could be news for an order: item names in the bag, what the machines and chests looked at hold (by machine), the newest message. */
+/** The task did work with a tool (tool-work.ts), or a walk of it ended at a place its order names where no earlier task of the order was (been). Looks and time are no work. */
+export const gotSomethingDone = (messages: Message[], order = '', been: ReadonlySet<string> = new Set()): boolean =>
+  didWork(messages) || placesOf(order, messages, true).some((p) => !been.has(p));
+
+/** What could be news for an order: item names in the bag (empty: not looked at), what the machines and chests looked at hold (by machine), the newest message. */
 export type Seen = { bag: string[]; goods: Map<string, string[]>; mail: number };
-type Tried = { /** Tasks in a row that got nothing done. */ idle: number; /** The tick the last one ended, and its place among all order tasks. */ at: number; nth: number; /** The ticks its tasks of the last hour began. */ starts: number[]; until?: number; bag: Set<string>; goods: Map<string, Set<string>>; mail: number };
+type Tried = { /** Tasks in a row that got nothing done. */ idle: number; /** The tick the last one ended, and its place among all order tasks. */ at: number; nth: number; /** The ticks its tasks of the last hour began. */ starts: number[]; until?: number; bag: Set<string>; goods: Map<string, Set<string>>; mail: number; /** What its last report said was missing. */ lacks: string; /** The places it names where a task of it was. */ been: Set<string> };
 
 /** The orders this run has given a task, by id and text. */
 export class OrderPace {
@@ -55,19 +60,25 @@ export class OrderPace {
     const t = this.of.get(x);
     return t?.idle ? Math.max(0, t.at + ORDER_WAIT_TICKS[Math.min(t.idle, ORDER_WAIT_TICKS.length) - 1]! - tick) : 0;
   }
-  /** A task of it ended. */
-  ended(x: string, o: { start: number; tick: number; did: boolean; seen: Seen }): void {
+  /** The places the order names where a task of it was. */
+  been(x: string): ReadonlySet<string> { return this.of.get(x)?.been ?? new Set(); }
+  /** A task of it ended with this report. The wait grows also when news had ended the last one. */
+  ended(x: string, o: { start: number; tick: number; did: boolean; seen: Seen; report: string; /** The places it names where this task was. */ places?: string[] }): void {
     const t = this.of.get(x), idle = o.did ? 0 : (t?.idle ?? 0) + 1;
-    const goods = t?.goods ?? new Map<string, Set<string>>();
-    for (const [k, items] of o.seen.goods) goods.set(k, new Set([...goods.get(k) ?? [], ...items]));
+    const goods = new Map(t?.goods);
+    for (const [k, items] of o.seen.goods) goods.set(k, new Set(items));
     this.of.set(x, { idle, at: o.tick, nth: ++this.n, starts: [...(t?.starts ?? []).filter((s) => o.tick - s < HOUR_TICKS), o.start], ...(idle >= MAX_ORDER_TURNS ? { until: o.tick + ORDER_REST_TICKS } : {}),
-      bag: new Set([...t?.bag ?? [], ...o.seen.bag]), goods, mail: o.seen.mail });
+      bag: o.seen.bag.length ? new Set(o.seen.bag) : t?.bag ?? new Set(), goods, mail: o.seen.mail, lacks: missingIn(o.report), been: new Set([...t?.been ?? [], ...o.places ?? []]) });
   }
-  /** Something it may have waited for is there: an item the bag did not hold, or a new product in a machine or chest known before. */
+  /** What its last report said was missing is there: an item the bag did not hold at the end of the last task, or a new product in a machine or chest known then. */
   gotNew(x: string, now: Omit<Seen, 'mail'>): boolean {
     const t = this.of.get(x);
-    return !!t && (now.bag.some((i) => !t.bag.has(i)) || [...now.goods].some(([k, items]) => { const had = t.goods.get(k); return !!had && items.some((i) => !had.has(i)); }));
+    if (!t) return false;
+    const fresh = [...now.bag.filter((i) => !t.bag.has(i)), ...[...now.goods].flatMap(([k, items]) => { const had = t.goods.get(k); return had ? items.filter((i) => !had.has(i)) : []; })];
+    return fresh.length > 0 && sameThing([...new Set(fresh)].join('. '), t.lacks);
   }
+  /** A teammate's message names this order, or a thing its last report said was missing. */
+  isAbout(x: string, message: string): boolean { return message.split(/[^\w-]+/).includes(idOf(x)) || sameThing(message, this.of.get(x)?.lacks ?? ''); }
   /** The newest message there was when its last task ended. */
   mail(x: string): number { return this.of.get(x)?.mail ?? 0; }
 }
@@ -97,11 +108,28 @@ export class RequestPace {
 const COMMON = new Set('about after again also another around away back been before both build built come does done each every first from give goes have here into just know last line lines look made make more most much need needs next none north only other over place please put report south stand stands still take task tell than that their them then there these they thing things this time under until wait waits want well were what when where which while will with work works your east west'.split(' '));
 const wordsOf = (text: string): string[] => [...new Set((text.toLowerCase().match(/[a-z][a-z0-9]{3,}/g) ?? []).filter((w) => !COMMON.has(w)))];
 const ADDRESS = /^NOW(?: +[\w-]+)? *: */;
-/** Whether a teammate's message is about this order: it names its id, or a thing the order or its notes name. */
-export function aboutOrder(message: string, order: string, notes: string[] = []): boolean {
-  if (message.split(/[^\w-]+/).includes(idOf(order))) return true;
-  const said = new Set(wordsOf(message));
-  return wordsOf([textOf(order).replace(ADDRESS, ''), ...notes].join(' ')).some((w) => said.has(w));
+const LACKS = /\b(?:wait\w*|needs?|needed|lacks?|lacking|missing|until|without|out of|no|not|none|cannot|more|must|short|still)\b|n['’]t\b/i;
+/** The parts of a report that say what is missing ("its hub holds no circuits", not "its hub holds 40 magazines"); all of it when none does. */
+export function missingIn(report: string): string {
+  const parts = report.split(/[.;:!?\n]+(?=\s|$)|,?\s+(?:but|so)\s+/);
+  // "with X" belongs to what is lacking before it ("not arrived with the calcite"); after a part that lacks nothing it counts by itself.
+  return parts.flatMap((p) => { const [first, ...rest] = p.split(/(?=,?\s+with\s)/); return LACKS.test(first!) ? [p] : rest.filter((w) => LACKS.test(w)); }).join('. ') || report;
+}
+const single = (w: string): string => w.replace(/s$/, '');
+/** What people call a kind of thing, and the items that are it. */
+const KINDS: Record<string, readonly string[]> = { ammunition: MAGAZINES, ammo: MAGAZINES, fuel: ['coal', 'solid-fuel'] };
+/** The items a text names in full or by their kind, and its other words: "no steel plates and no circuits" is steel-plate and circuit. */
+function thingsOf(text: string): { items: string[]; words: Set<string> } {
+  const items = [...namedItems(text, []).keys()], plain = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
+  const rest = items.reduce((t, i) => t.replace(new RegExp(` ${i.replace(/-/g, ' ')}s?(?= )`, 'g'), ' '), plain);
+  for (const [kind, of] of Object.entries(KINDS)) if (rest.includes(` ${kind} `)) items.push(...of);
+  return { items, words: new Set([...wordsOf(rest), ...items.filter((i) => !i.includes('-'))].map(single)) };
+}
+/** Two texts name the same item, or one names in short what the other names. "iron plate" and "copper plate" are two things. */
+export function sameThing(a: string, b: string): boolean {
+  const x = thingsOf(a), y = thingsOf(b);
+  const inShort = (items: string[], words: Set<string>): boolean => items.some((i) => i.split('-').some((w) => words.has(single(w))));
+  return x.items.some((i) => y.items.includes(i)) || [...x.words].some((w) => y.words.has(w)) || inShort(x.items, y.words) || inShort(y.items, x.words);
 }
 
 export type OrderLine = { n: number; text: string };

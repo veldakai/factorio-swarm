@@ -1893,15 +1893,16 @@ export class Player {
     if (!info.hand) return { ok: false, reason: 'not hand-craftable', why: `${recipe} cannot be crafted by hand: a machine makes it (a furnace or assembling machine)`, fix: 'build the machine that makes it' };
     let allowed: Set<string> | null = null; // the recipe and what the game crafts for it: anything else in the queue is a wrong click
     if (info.craftable < count) {
-      let why = `missing ingredients for ${count} ${recipe}`, fix = 'get the missing ingredients first, or craft fewer';
+      let missing: Record<string, number> | undefined, why = `missing ingredients for ${count} ${recipe}`, fix = 'get the missing ingredients first, or craft fewer';
       try {
         const data = loadGameData();
         const s = shortfall(data.recipes, recipe, count, bag, hand);
         why = missingText(recipe, count, s); fix = missingFix(s);
+        if (s.short.length) missing = Object.fromEntries(s.short.map((n) => [n.item, n.short]));
       } catch { /* no game data: the plain sentence stays */ }
       const queued = queuedNote((await this.self()).crafting, recipe);
-      if (queued) { why = `${queued}. To queue more: ${why}`; fix = `wait for the queued ${recipe}`; }
-      return { ok: false, reason: 'missing ingredients', craftable: info.craftable, why, fix };
+      if (queued) { why = `${queued}. To queue more: ${why}`; fix = `wait for the queued ${recipe}`; missing = undefined; }
+      return { ok: false, reason: 'missing ingredients', craftable: info.craftable, why, fix, ...(missing ? { missing } : {}) };
     }
     let per = 0; // items one craft puts in the bag; 0: unknown, only the queue is counted
     try {

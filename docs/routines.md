@@ -2183,3 +2183,11 @@ clicking its queue entry.
 
 The same failure of the same craft with an unchanged inventory, a second time, adds one line: do not repeat it, and what would
 change the outcome. The memory is the tool's own, one per agent run; it is not the claim-refusal memory of the guarded hands.
+
+A craft or a build that lacks goods names up to three chests that held them, most of the need first: "In chests: iron-chest at
+50.5, 126.5: 50 processing-unit and 141 electric-engine-unit (seen 74 min ago); ...". It stands in the reason of a failure and in
+`in_chests` of a dry run. They are the chests the agent looked into, however long ago (the age is said), and those of teammates
+that are on the board. A chest that feeds a machine is left out. This goes for every tool that says what is missing
+(`agent/src/chest-hint.ts`). The hint takes at most 300 ms: when the board is locked, or the call was stopped, only the agent's own looks
+are used. After `take_from` and `insert_into` a chest is remembered with what is left in it, also when the look afterwards fails or
+the call was stopped halfway; the age said is then still that of the last real look. Unit tested only.
