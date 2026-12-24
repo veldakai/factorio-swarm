@@ -2,11 +2,14 @@
 // headless server of its own with nobody connected and drives it over RCON.
 //   swarm server create nestlab --seed 1 --no-auto-pause && nice -n 15 ./swarm server start nestlab
 //   node rig/lab/nest-large.ts KIT[,KIT] [medium,large] [1,2,3]
+// Kits ending in r, rr, rr12 take tank_nest's block and rules (below).
 import fs from 'node:fs';
 import { loadServer } from '../src/server.ts';
 import { Rcon } from '../src/rcon.ts';
+import { fitBlock, BACK_HEALTH, CROWD_BACK, CROWD_TILES, SPITTERS_BACK, SPITTER_TILES } from '../src/routines/tank-nest.ts';
+import { OUT_TILES } from '../src/player.ts';
 
-type Kit = { tanks: number; turrets: number; columns: number; shell: string; peel: boolean };
+type Kit = { tanks: number; turrets: number; columns: number; shell: string; peel: boolean; spots?: { x: number; y: number }[]; rules?: object };
 const kit = (tanks: number, turrets: number, more: Partial<Kit> = {}): Kit =>
   ({ tanks, turrets, columns: turrets >= 60 ? 5 : 4, shell: 'cannon-shell', peel: false, ...more });
 
@@ -21,6 +24,19 @@ for (const [name, k] of Object.entries({ ...KITS })) {
   KITS[name + 'x'] = { ...k, shell: 'explosive-cannon-shell' };
   KITS[name + 'p'] = { ...k, peel: true };
   KITS[name + 'xp'] = { ...k, shell: 'explosive-cannon-shell', peel: true };
+}
+
+// tank_nest's own block, from its code on free ground: places beside and along its lane, the middle 7 tiles behind the
+// lab's front, so the front row lies where the lab's does. r: the block alone; rr: with its rules for fleeing, repair
+// distance and placing time; rr12: the same, repairing as near as the lab did.
+const RULES = { flee: CROWD_BACK, flee_radius: CROWD_TILES, spitters: SPITTERS_BACK, spitter_tiles: SPITTER_TILES, back_health: BACK_HEALTH, repair: OUT_TILES, place_s: 3 };
+for (const turrets of [20, 40]) {
+  const block = await fitBlock(async () => '0', { x: 0, y: 0 }, { x: 1, y: 0 }, turrets, turrets, true);
+  if (block?.spots.length !== turrets) throw new Error(`tank_nest gives no block of ${turrets}`);
+  const r = kit(1, turrets, { columns: 7, spots: block.spots });
+  KITS[`t1g${turrets}r`] = r;
+  KITS[`t1g${turrets}rr`] = { ...r, rules: RULES };
+  KITS[`t1g${turrets}rr12`] = { ...r, rules: { ...RULES, repair: 12 } };
 }
 
 const NESTS = {
@@ -90,7 +106,8 @@ for (const name of kits.split(',')) {
     for (const seed of seeds.split(',').map(Number)) {
       const cfg = {
         ...k, ...layout(size, seed), evolution: 0.7, limit_s: 900, back: 24, place_s: 1.2, flee: 6,
-        trace: process.env.LAB_TRACE === '1', trace_every: 60, flee_radius: 24, distance: 58, stand: k.peel ? 29 : 27, sector: k.peel ? 0.45 : 1.05, reach: k.peel ? 42 : 1000,
+        trace: process.env.LAB_TRACE === '1', trace_every: 60, flee_radius: 24, repair: 12, back_health: 0.7, distance: 58, stand: k.peel ? 29 : 27, sector: k.peel ? 0.45 : 1.05, reach: k.peel ? 42 : 1000,
+        ...k.rules,
         ...(JSON.parse(process.env.LAB_CFG ?? '{}') as object),
       };
       const json = JSON.stringify(cfg).replaceAll('\\', '\\\\').replaceAll("'", "\\'");

@@ -54,6 +54,23 @@ second lab the same kit cleared medium and large nests, if the tank flees to beh
 - Defender capsules were not measured: without `follower-robot-count-1` (100 red, green and
   military packs, +5) only 1 robot follows.
 
+### The routine's block
+The same lab, research and kits, with `tank_nest`'s own places of the turrets (Factorio 2.1.28). For 40 turrets
+that is 3 columns at 4, 6 and 8 tiles on each side of the lane, 7 rows; for 20 it is 2 columns, at 4 and 6.
+"Its rules": back also at 3 spitters within 20 tiles, repair with nothing within 25 tiles, 3 s a turret.
+
+| Series | Nest | Turrets | Cleared | Turrets lost | Lowest tank health, cleared | Shells | Magazines: tank, turrets | Seconds | Player deaths |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| The lab's block | large | 40 | 12/12 | 3 to 14 | 53 to 92 % | 29 to 32 | 287 to 387, 338 to 568 | 409 to 598 | 0 |
+| With its rules | large | 40 | 11/12 | 5 to 14 | 47 to 93 % | 22 to 31 | 266 to 392, 376 to 538 | 492 to 689 | 0 |
+| With its rules | medium | 20 | 4/4 | 0 to 5 | 76 to 98 % | 11 to 14 | 104 to 157, 96 to 162 | 212 to 271 | 0 |
+
+- The one run not cleared lost the tank late in the fight, 6 spawners and worms left.
+- Not modelled: the routine drives each pass as a loop along a lane and does not circle the target; it
+  ends the call under 40 % health and gives up with half the block gone (no run lost that many); it waits
+  until no biter is within 28 tiles before it repairs; it repairs only under 85 %.
+- Seconds hold the placing and the fight, no way there and no picking up. A call for a large nest has 840.
+
 How a routine has to act:
 
 1. Place the turrets in two halves with a lane 6 wide, the front 58 tiles from the nearest

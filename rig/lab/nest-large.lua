@@ -36,17 +36,26 @@ local function ground()
   return s
 end
 
+local function place_turret(st, x, y)
+  local t = st.s.create_entity{name = 'gun-turret', position = {x, y}, force = 'player'}
+  t.insert{name = 'piercing-rounds-magazine', count = 20}
+  st.turrets[#st.turrets + 1] = t
+  st.mags_loaded = st.mags_loaded + 20
+end
+
 local function place_block(st, front)
+  if st.cfg.spots then -- tank_nest's places, round a middle 'columns' tiles behind the front
+    for _, p in ipairs(st.cfg.spots) do place_turret(st, front - st.cfg.columns + p.x, p.y) end
+    st.placed = st.placed + #st.cfg.spots
+    st.front = front
+    return
+  end
   local rows = st.cfg.turrets / st.cfg.columns
   for c = 0, st.cfg.columns - 1 do
     for r = 0, rows - 1 do
       local y = 2 * r - rows + 1
       y = y + (y < 0 and -3 or 3) -- a lane 6 wide through the middle, where the tank waits
-      local t = st.s.create_entity{name = 'gun-turret', position = {front - 1 - 2 * c, y}, force = 'player'}
-      local n = 20
-      t.insert{name = 'piercing-rounds-magazine', count = n}
-      st.turrets[#st.turrets + 1] = t
-      st.mags_loaded = st.mags_loaded + n
+      place_turret(st, front - 1 - 2 * c, y)
     end
   end
   st.placed = st.placed + st.cfg.turrets
@@ -254,18 +263,23 @@ function LAB.step()
       local close = 0
       for _, u in ipairs(units) do if dist(u.position, p) < cfg.flee_radius then close = close + 1 end end
       local unit, ud = nearest(units, p)
-      if t.mode == 'attack' and (close >= cfg.flee or hp < 0.7 or (st.move_at ~= nil)) then t.mode = 'back' end
+      local spit = 0
+      if cfg.spitters then
+        for _, u in ipairs(units) do if u.name:find('spitter$') and dist(u.position, p) <= cfg.spitter_tiles then spit = spit + 1 end end
+      end
+      local crowded = close >= cfg.flee or (cfg.spitters and spit >= cfg.spitters)
+      if t.mode == 'attack' and (crowded or hp < cfg.back_health or (st.move_at ~= nil)) then t.mode = 'back' end
       if t.mode == 'back' then
         local w, near = way_back(st, i, p)
         drive(tank, char, w, near)
         if ud <= 30 then shoot(t, 2, unit) else shoot(t) end
-        -- Repair with nothing within 12; go again when healed and nothing is within the flight radius.
-        if ud > 12 and math.abs(tank.speed) < 0.05 and not st.move_at then
+        -- Repair with nothing within cfg.repair; go again when healed and no crowd is near.
+        if ud > cfg.repair and math.abs(tank.speed) < 0.05 and not st.move_at then
           if tank.health < tank.max_health then
             local h = math.min(tank.max_health - tank.health, 24) -- 120 a second, standing still
             tank.health = tank.health + h
             st.healed = st.healed + h
-          elseif close < cfg.flee then
+          elseif not crowded then
             t.mode = 'attack'
           end
         end
