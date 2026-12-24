@@ -95,9 +95,12 @@ the curated queries in `rig/src/senses`, which also limit answers to what the pl
 force has actually charted or can see.
 
 In client Lua never call `can_insert` with an item that has durability, ammo or health: it
-desyncs the client (measured with `repair-pack`, 2.1.25; ore does not). Read the slots.
+desyncs the client (measured with `repair-pack`, 2.1.25, and `firearm-magazine` on a chest; ore does not).
+Read the slots, or ask `count_empty_stacks()`.
 Never ask Lua for an object the game creates on first use (measured, 2.1.28): `get_item_production_statistics` of a surface
 where the force made nothing, `get_pollution` of a chunk that does not exist. First prove it exists (a row in the window, `get_chunks`).
+`rig/test/unit/lua-writes.test.ts` fails on these calls and on plain writes in the Lua of `rig/src` and `agent/src`;
+its short list of safe uses gives a reason for each.
 
 Not every write is noticed at once: statistics created for a second surface passed the running check and
 failed only the full one. To test a new read, run it, then `game.force_crc()` over RCON (`rig/test/live/fresh-map.test.ts`).
