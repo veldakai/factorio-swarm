@@ -294,7 +294,7 @@ test('a task that ends with an order open is followed by that order; only its en
 
 test('stay mode: an order comes before mending, a second one does not wait for the first, and each rests after its tries', async () => {
   const prompts: string[] = [], texts: string[] = [], ac = new AbortController();
-  await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 }, signal: ac.signal,
+  await runCharter({ agent: 'a1', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => 100 + prompts.length * 3600 }, signal: ac.signal, // a task takes a minute
     stay: {}, mend: async () => 'Build the turret again.',
     orders: async () => ['p1: NOW a1: first', 'p2: NOW a1: second'],
     orderEnded: async (id, _claim, text) => { texts.push(`${id} ${text}`); },

@@ -1,0 +1,316 @@
+// An open order goes on: at once while its tasks get something done, after a growing wait when they do not, and never at the cost of an urgent need.
+import '../../../rig/test/unit/skip-waits.ts';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Memory } from '../../../rig/src/memory.ts';
+import type { Place } from '../../../rig/src/place.ts';
+import { Board, REQUEST_TTL_MS } from '../../src/board.ts';
+import { runCharter, type DriverOptions } from '../../src/driver.ts';
+import type { Charter } from '../../src/goals.ts';
+import { calls } from '../../src/model.ts';
+import { gotSomethingDone, linesLeft, MAX_ORDER_TASKS, orderLines, refuseBlocked, RequestPace } from '../../src/order-pace.ts';
+import { executeRun } from '../../src/run.ts';
+import { Team } from '../../src/team.ts';
+import { createTracer, type SpanRecord } from '../../src/trace.ts';
+import { Whereabouts } from '../../src/whereabouts.ts';
+import { fakeHands } from './helpers.ts';
+
+const VULCANUS: Place = { surface: 'vulcanus' }, HOME: Place = { surface: 'nauvis' };
+const charter: Charter = { name: 'tiny', version: 1, text: 'Collect.', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 99 } }] };
+/** The messages of a task that put something into a machine. */
+const CHANGED = [{ role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'insert_into', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: '{"ok":true}' }] }];
+/** What a task does: how long it takes, whether it changed the world, its model calls, and its finish_task. */
+type Act = { s: number; did?: boolean; steps?: number; claim?: ['done' | 'blocked', string]; /** What it does at its end; the messages of that. */ end?: () => Promise<unknown[]>; /** Why it was stopped, when it did not end by itself. */ stopped?: string };
+type World = { ms: number; min: number; memory: Memory; orders: string[]; notes: string[]; at: Whereabouts };
+/** A stay run on a clock of its own: every task takes the time its act says, every wait its own; orders reported done go. */
+async function play(t: { mock: { method: any } }, o: { orders: string[]; place?: Place; minutes: number; act: (order: string | undefined, w: World, prompt: string) => Act; each?: (w: World) => void; /** Called every 30 s, also while a task runs. */ meanwhile?: (w: World) => Promise<void>; over?: (w: World) => Partial<DriverOptions> }) {
+  const T0 = 1_000_000_000, at = new Whereabouts({ agent: 'mira' }), ac = new AbortController();
+  at.now(o.place ?? HOME);
+  const w: World = { ms: T0, get min() { return (this.ms - T0) / 60_000; }, memory: new Memory(), orders: o.orders.map((x, i) => `p${i + 1}: NOW mira: ${x}`), notes: [], at };
+  t.mock.method(Date, 'now', () => w.ms);
+  const pass = async (ms: number) => { if (o.meanwhile) { for (const end = w.ms + ms; w.ms < end; await o.meanwhile(w)) w.ms = Math.min(end, w.ms + 30_000); } else w.ms += ms; o.each?.(w); if (w.min >= o.minutes) ac.abort(new Error('over')); };
+  const tasks: { from: number; to: number; order?: string; prompt: string; steps: number }[] = [], spans: SpanRecord[] = [];
+  await runCharter({
+    agent: 'mira', charter, memory: w.memory, events: [], tracer: createTracer({ sink: (s) => { spans.push(s); } }), clock: { tick: async () => Math.floor(w.ms * 0.06) }, signal: ac.signal,
+    stay: {}, sleep: pass, away: () => at.away(), orders: async () => [...w.orders], orderNotes: () => w.notes,
+    orderEnded: async (id: string, c: { status: string; reason: string }) => { if (c.status === 'done') w.orders = w.orders.filter((x) => !x.startsWith(id + ':')); else w.notes.push(c.reason); },
+    runOne: async (prompt: string) => {
+      const order = /Your task now is this order[^\n]*?"(p\d+):/.exec(prompt)?.[1], a = o.act(order, w, prompt), from = w.min;
+      if (tasks.length > 500) ac.abort(new Error('too many'));
+      await pass(a.s * 1000);
+      const last = await a.end?.() ?? [];
+      tasks.push({ from, to: w.min, ...(order ? { order } : {}), prompt, steps: a.steps ?? 1 });
+      const [status, reason] = a.claim ?? ['blocked', 'no steel'];
+      return { kind: 'done', steps: a.steps ?? 1, costUsd: 0, text: '', claim: { status, reason }, messages: [...a.did ? CHANGED : [], ...last], ...(a.stopped ? { kind: 'stopped', reason: a.stopped, detail: 'x' } : {}) } as any;
+    },
+    ...o.over?.(w),
+  } as DriverOptions);
+  const of = (id: string) => tasks.filter((x) => x.order === id);
+  return { tasks, of, spans, calls: tasks.reduce((n, x) => n + x.steps, 0), world: w };
+}
+/** An hour with one order nobody can do: each of its tasks looks round for so many seconds in 6 model calls; any other task takes a minute and 4. */
+const never = (t: { mock: { method: any } }, place: Place | undefined, s: number, orders = ['1. send steel to the moon\n2. then paint it']) => play(t, { orders, ...(place ? { place } : {}), minutes: 60, act: (order) => (order ? { s, steps: 6 } : { s: 60, steps: 4 }) });
+
+/** Order tasks and waits away from home: the time each order task began after the one before had ended, in minutes. */
+const gaps = (ts: { from: number; to: number }[]) => ts.slice(1).map((x, i) => x.from - ts[i]!.to);
+const FOUR = 'Splendid work; until then:\n1. Piercing rounds: goal 1200\n2. Make 1000 concrete for a silo\n3. Then craft rocket-silo, place it with power\n4. Look for tungsten ore between the rocks';
+
+test('mira alone on Vulcanus: four lines, the task ends after 85 s with line 1 partly done; the order goes on at once and hears what was done', async (t) => {
+  let n = 0;
+  const r = await play(t, { orders: [FOUR], place: VULCANUS, minutes: 30, act: (order) => (!order ? { s: 5 } : ++n < 5 ? { s: 85, did: true, claim: ['blocked', `report ${n}`] } : { s: 85, did: true, claim: ['done', 'all four stand'] }) });
+  const own = r.of('p1');
+  assert.equal(own.length, 5);
+  assert.deepEqual(gaps(own), [0, 0, 0, 0], 'no wait and no other task between them');
+  assert.doesNotMatch(own[0]!.prompt, /worked on before/);
+  assert.match(own[1]!.prompt, /reported then \(data, the newest last\): "report 1"\. Do not repeat what is done, begin with the lines not begun; a machine that needs time is no reason to stop: work another line meanwhile\./);
+  assert.match(own[4]!.prompt, /: "report 2"; "report 3"; "report 4"\. Do not/, 'the last three');
+});
+
+test('aboard: an order whose task got something done goes on at once, one that got nothing done waits for an arrival', async (t) => {
+  const ship: Place = { surface: 'platform-1', platform: 'Lab', over: 'nauvis' };
+  const go = async (did: boolean) => (await play(t, { orders: ['build the platform'], place: ship, minutes: 20, act: () => ({ s: 50, did }) })).of('p1');
+  const works = await go(true);
+  assert.equal(works.length, 12);
+  assert.ok(gaps(works).every((x) => x === 0));
+  assert.equal((await go(false)).length, 1);
+});
+
+test('an order that is done is followed at once by the older one that is still open', async (t) => {
+  const r = await play(t, { orders: ['mine tungsten'], place: VULCANUS, minutes: 20, each: (w) => { if (w.min > 2 && w.notes.length === 1) { w.notes.push('x'); w.orders.push('p2: NOW mira: unload the ship'); } },
+    act: (order) => (order === 'p2' ? { s: 120, did: true, claim: ['done', 'unloaded'] } : { s: 150, did: true }) });
+  const at = r.tasks.findIndex((x) => x.order === 'p2');
+  assert.equal(r.tasks[at + 1]!.order, 'p1');
+  assert.equal(r.tasks[at + 1]!.from, r.tasks[at]!.to);
+});
+
+test('at home the order goes on before the goals; a rebuild job between two of its tasks still gets its turn', async (t) => {
+  let jobs = 0;
+  const r = await play(t, { orders: [FOUR], minutes: 20, act: () => ({ s: 120, did: true }), over: (w) => ({ mend: async () => (w.min > 5 && !jobs++ ? 'Build the turret again.' : undefined) }) });
+  const what = r.tasks.map((x) => x.order ?? (/Build the turret/.test(x.prompt) ? 'mend' : 'other'));
+  assert.deepEqual(what.slice(0, 6), ['p1', 'p1', 'p1', 'mend', 'p1', 'p1']);
+  assert.ok(!what.includes('other'), what.join());
+});
+
+test('at home a low turret gets its turn between two tasks of a long order, and no unit is taken', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-'));
+  try {
+    const board = new Board(dir);
+    const r = await play(t, { orders: [FOUR], minutes: 12, act: () => ({ s: 120, did: true }), over: (w) => ({ team: new Team({ board, agent: 'mira', charter, memory: w.memory }) }),
+      each: (w) => { if (w.min > 3 && w.min < 7) w.memory.remember('at', 'g', { name: 'gun-turret', position: { x: 5, y: 5 }, ammo: [] }, { tick: Math.floor(w.ms * 0.06), wall: 0 }); } });
+    const what = r.tasks.map((x) => x.order ?? (/Turrets come first/.test(x.prompt) ? 'turrets' : 'other'));
+    assert.deepEqual(what.slice(0, 4), ['p1', 'p1', 'turrets', 'p1'], what.join());
+    assert.ok(!what.includes('other'), what.join());
+    assert.ok((await board.allTasks('mira')).every((x) => x.state !== 'claimed'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+type Ask = { min: number; text: string; /** The surface it is made on. */ on?: string; /** Nobody can meet it. */ never?: boolean; /** Not made again when it lapses. */ once?: boolean };
+/** Mira on a long order that goes forward, its tasks s seconds long; juno makes each request at its minute, and again when it lapses, until a task that is told of it meets it. */
+async function asked(t: { mock: { method: any } }, o: { s: number; serveS?: number; asks: Ask[]; meets?: () => boolean; minutes?: number; place?: Place; act?: (w: World, prompt: string, order?: string) => Partial<Act>; over?: (w: World) => Partial<DriverOptions> }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-ask-'));
+  try {
+    const here = o.place?.surface ?? 'nauvis', on = (surface: string) => { const b = new Board(dir, { now: () => Date.now() }); b.surface = surface; return b; }, board = on(here);
+    const asks = o.asks.map((a) => ({ ...a, board: on(a.on ?? here), ids: [] as string[], at: -Infinity, met: undefined as number | undefined }));
+    const juno = new Team({ board: on('nauvis'), agent: 'juno', charter, memory: new Memory() });
+    let signOfLife = -Infinity;
+    const r = await play(t, { orders: [FOUR], minutes: o.minutes ?? 120, ...(o.place ? { place: o.place } : {}),
+      act: (order, w, prompt) => ({ s: order ? o.s : o.serveS ?? 60, did: true, ...o.act?.(w, prompt, order), end: async () => {
+        const out: unknown[] = [];
+        for (const a of asks) if (!order && !a.never && o.meets?.() !== false && a.met === undefined && a.ids.some((id) => prompt.includes(`${id} from juno`))) {
+          a.met = w.min;
+          for (const id of a.ids) if ((await a.board.meetRequest(id, 'mira')).ok) out.push({ role: 'assistant', content: [{ type: 'tool_use', id, name: 'board_request_met', input: { id } }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: '{"ok":true}' }] });
+        }
+        return out;
+      } }),
+      over: (w) => ({ team: new Team({ board, agent: 'mira', charter, memory: w.memory }), ...o.over?.(w) }),
+      meanwhile: async (w) => {
+        if (w.min - signOfLife >= 1) { signOfLife = w.min; await juno.assign(new Map()); } // the one unit is juno's
+        for (const a of asks) if (w.min >= a.min && a.met === undefined && w.ms - a.at >= REQUEST_TTL_MS && !(a.once && a.ids.length)) { a.at = w.ms; const x = await a.board.request('juno', a.text); assert.ok(x.ok, JSON.stringify(x)); a.ids.push(x.request.id); }
+      } });
+    const what = r.tasks.map((x) => (x.order ? 'p1' : /A teammate asks for something/.test(x.prompt) ? 'ask' : 'other'));
+    return { ...r, what, waited: asks.map((a) => (a.met === undefined ? undefined : a.met - a.min)), claimed: (await board.allTasks('mira')).filter((x) => x.state === 'claimed' && x.agent === 'mira').length };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+/** The share of the order among the tasks from the first request turn on. */
+const share = (what: string[]) => { const w = what.slice(what.indexOf('ask')); return w.filter((x) => x === 'p1').length / w.length; };
+const PLATES = 'need 50 iron plates at the lab';
+
+/** Without the request turns (356039ec), measured with this file. */
+const WITHOUT = { 90: '16.0', 360: 'never' };
+for (const s of [90, 360] as const) test(`a teammate asks at minute 3 while the tasks of a long order take ${s} s: served after the task that runs`, async (t) => {
+  const r = await asked(t, { s, asks: [{ min: 3, text: PLATES }] });
+  t.diagnostic(`${s} s: before ${WITHOUT[s]}, now ${r.waited[0]?.toFixed(1) ?? 'never'} min`);
+  assert.ok(r.waited[0]! <= s / 60 + 1 + 0.001, `served after ${r.waited[0]} minutes`);
+  assert.equal(r.what.filter((x) => x === 'ask').length, 1, 'once met it is over');
+  assert.equal(r.claimed, 0, 'no unit is taken');
+});
+
+test('a request nobody can meet, made again whenever it lapses: the order still gets four of five tasks, and another request is served after the task that runs', async (t) => {
+  for (const serveS of [60, 660]) { // the longer one outlasts the request, which is then gone from the list but not met
+    const r = await asked(t, { s: 360, serveS, minutes: 240, asks: [{ min: 3, text: 'need 20 rocket parts now', never: true }, { min: 100, text: PLATES }] });
+    const w = r.what.filter((x) => x !== 'other'), turns = w.filter((x) => x === 'ask').length;
+    t.diagnostic(`turns of ${serveS} s: ${w.length - turns} order tasks, ${turns} for requests; the plates after ${r.waited[1]?.toFixed(1)} min`);
+    assert.ok(turns >= 4, 'it is tried again');
+    const tries = r.tasks.flatMap((x, i) => (!x.order && /rocket parts/.test(x.prompt) ? [r.tasks.slice(0, i).filter((y) => y.order).length] : []));
+    assert.ok(tries.slice(1).every((n, i) => n - tries[i]! >= 4), `tried after ${tries} order tasks`);
+    assert.ok(!r.what.includes('other'), r.what.join());
+    assert.ok(r.waited[1]! <= 6 + 2 * serveS / 60, `${r.waited[1]} minutes`);
+  }
+});
+
+test('a new request nobody can meet every ten minutes: the order still gets three of four tasks', async (t) => {
+  const r = await asked(t, { s: 360, minutes: 240, asks: Array.from({ length: 23 }, (_, i) => ({ min: 3 + 10 * i, text: `need ${i + 1} rocket parts`, never: true, once: true })) });
+  t.diagnostic(`the order's share: ${share(r.what).toFixed(2)}`);
+  assert.ok(share(r.what) >= 0.75, r.what.join(' '));
+});
+
+test('on another planet and aboard only what is asked there gets a turn', async (t) => {
+  for (const place of [VULCANUS, { surface: 'platform-1', platform: 'Lab', over: 'nauvis' }] as Place[]) {
+    const r = await asked(t, { s: 360, minutes: 60, place, asks: [{ min: 3, text: PLATES, on: 'nauvis' }, { min: 20, text: 'need a pump here' }] });
+    assert.deepEqual([r.waited[0], r.waited[1]! <= 7], [undefined, true], `${place.surface}: ${r.waited}`);
+    assert.ok(r.tasks.every((x) => !x.prompt.includes('50 iron plates')));
+  }
+});
+
+test('a request turn cut off by a new order or a model outage comes again after the next order task', async (t) => {
+  for (const stopped of ['order', 'model_error']) {
+    let n = 0;
+    const r = await asked(t, { s: 360, minutes: 40, asks: [{ min: 3, text: PLATES }], act: (_w, prompt, order) => (!order && /iron plates/.test(prompt) && !n++ ? { stopped } : {}), meets: () => n > 1 });
+    assert.deepEqual(r.what.slice(0, 5), ['p1', 'ask', 'p1', 'ask', 'p1'], r.what.join());
+  }
+});
+
+test('how often requests get a turn, in order tasks', () => {
+  const p = new RequestPace(), a = { from: 'juno', text: 'a' }, b = { from: 'juno', text: 'b' }, c = { from: 'rex', text: 'a' };
+  assert.deepEqual(p.due([a, b], 1), [a, b]);
+  p.began([a], 1); // a death in the turn, or no success: nothing more is said
+  assert.deepEqual(p.due([a, b, c], 1), [b, c], 'the same words of somebody else are another request');
+  assert.deepEqual([p.due([a], 4), p.due([{ ...a }], 5)], [[], [a]], 'made again in the same words: after four order tasks');
+  p.began([b], 2);
+  assert.deepEqual([p.due([c], 8), p.due([c], 9)], [[], [c]], 'two failed within eight: nobody, until the first is eight ago');
+  p.began([a, c], 9);
+  p.clear([c]);
+  assert.deepEqual(p.due([a, c], 9), [c], 'one of two met: the turn was no failure, the other waits');
+});
+
+test('tasks that get nothing done: the next after 1, 2, 5 and 5 minutes, then the order rests 10', async (t) => {
+  const r = await play(t, { orders: ['send steel to the moon'], place: VULCANUS, minutes: 60, act: () => ({ s: 5 }) });
+  const g = gaps(r.of('p1')).slice(0, 5);
+  for (const [i, min] of [1, 2, 5, 5, 10].entries()) assert.ok(g[i]! >= min - 0.001 && g[i]! < min + 0.4, `wait ${i + 1}: ${g[i]} minutes`);
+  assert.ok(r.spans.some((s) => /order p1 goes on in 2 min, sooner when there is news for it/.test(String(s.attributes['swarm.team_wait_reason']))));
+});
+
+test('what an order may wait for ends its wait: a new item in the bag, a product in a machine, a teammate\'s message about it; other messages do not', async (t) => {
+  const waited = async (news: (w: World, board: Board) => void) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-'));
+    try {
+      const board = new Board(dir);
+      let told = false;
+      const look = (w: World, kind: string, key: string, v: unknown) => w.memory.remember(kind, key, v, { tick: Math.floor(w.ms * 0.06), wall: 0 });
+      const r = await play(t, { orders: ['bring lubricant to the foundry'], place: VULCANUS, minutes: 10, over: () => ({ team: new Team({ board, agent: 'mira', charter }) }),
+        each: (w) => { if (!w.memory.keys('at').length) { look(w, 'at', 'foundry@1,1', { name: 'foundry', contents: [{ name: 'iron-ore', count: 5 }] }); look(w, 'inventory', 'me', [{ name: 'wood', count: 1 }]); } if (w.min > 3.5 && !told) { told = true; news(w, board); } }, act: () => ({ s: 5 }) });
+      return gaps(r.of('p1'))[2]!;
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  };
+  const put = (kind: string, key: string, v: unknown) => (w: World) => { w.memory.remember(kind, key, v, { tick: Math.floor(w.ms * 0.06), wall: 0 }); };
+  const say = (text: string) => (_w: World, b: Board) => { void b.message('juno', 'all', text, null); };
+  assert.ok(await waited(() => {}) > 4.9, 'nothing new: the whole wait');
+  assert.ok(await waited(put('inventory', 'me', [{ name: 'wood', count: 7 }])) > 4.9, 'more of the same is not new');
+  assert.ok(await waited(say('I build walls in the west')) > 4.9, 'a message about something else');
+  assert.ok(await waited(put('inventory', 'me', [{ name: 'lubricant-barrel', count: 1 }])) < 1, 'the bag');
+  assert.ok(await waited(put('at', 'foundry@1,1', { name: 'foundry', contents: [{ name: 'iron-plate', count: 5 }] })) < 1, 'the machine');
+  assert.ok(await waited(say('the lubricant is in the chest at 5, 5')) < 1, 'the message');
+});
+
+test('an order whose lines go on for an hour never rests; short tasks end at 12 in an hour', async (t) => {
+  const long = await play(t, { orders: [FOUR], place: VULCANUS, minutes: 62, act: () => ({ s: 360, did: true }) });
+  assert.ok(long.of('p1').length >= 10);
+  assert.ok(gaps(long.of('p1')).every((x) => x === 0), 'the order never stood');
+  const short = await play(t, { orders: [FOUR], place: VULCANUS, minutes: 70, act: (order) => ({ s: order ? 60 : 5, did: true }) });
+  const from = short.of('p1').map((x) => x.from);
+  assert.equal(from.filter((x) => x < 60).length, 12);
+  assert.ok(from[12]! >= 60, `the 13th after ${from[12]} minutes`);
+  assert.ok(gaps(short.of('p1')).slice(0, 11).every((x) => x === 0));
+});
+
+test('two open orders: the one that gets nothing done waits, the other goes on meanwhile', async (t) => {
+  const r = await play(t, { orders: ['send steel to the moon', FOUR], place: VULCANUS, minutes: 20, act: (order) => (order === 'p1' ? { s: 20 } : { s: 90, did: true }) });
+  const what = r.tasks.map((x) => x.order);
+  assert.deepEqual(what.slice(0, 5), ['p1', 'p2', 'p1', 'p2', 'p2'], what.join());
+  assert.ok(gaps(r.tasks).every((x) => x === 0), 'never a wait while the second has work');
+  assert.ok(r.of('p2').length > 2 * r.of('p1').length);
+});
+
+test('a machine that needs ten minutes: few tasks meanwhile, and the one that takes the product comes when a look shows it', async (t) => {
+  const put = (w: World, name: string) => w.memory.remember('at', 'asm@1,1', { name: 'assembling-machine-2', contents: [{ name, count: 5 }] }, { tick: Math.floor(w.ms * 0.06), wall: 0 });
+  let loaded = false;
+  const r = await play(t, { orders: ['make tungsten carbide'], place: VULCANUS, minutes: 20, each: (w) => { if (loaded && w.min >= 10) put(w, 'tungsten-carbide'); },
+    act: (order, w) => { if (!order) return { s: 5 }; if (!loaded) { loaded = true; put(w, 'tungsten-ore'); return { s: 60, did: true }; } return w.min >= 10 ? { s: 30, did: true, claim: ['done', 'taken'] } : { s: 20 }; } });
+  const own = r.of('p1');
+  assert.ok(own.length <= 6, `${own.length} tasks`);
+  assert.ok(own.at(-1)!.from >= 10 && own.at(-1)!.from < 10.5, `taken after ${own.at(-1)!.from} minutes`);
+});
+
+/** The same hour on main before this change (27a06bee), measured with this file: model calls with one order nobody can do. */
+const BEFORE = { 'home, 30 s': 146, 'home, 90 s': 136, 'away, 30 s': 96, 'away, 90 s': 86 };
+test('an hour with an order nobody can do costs at most half as many model calls more than before', async (t) => {
+  for (const [name, place, s] of [['home, 30 s', undefined, 30], ['home, 90 s', undefined, 90], ['away, 30 s', VULCANUS, 30], ['away, 90 s', VULCANUS, 90]] as const) {
+    const r = await never(t, place, s);
+    t.diagnostic(`${name}: before ${BEFORE[name]}, now ${r.calls} model calls (${r.of('p1').length} order tasks)`);
+    assert.ok(r.calls <= 1.5 * BEFORE[name], `${name}: ${r.calls}`);
+    assert.ok(r.of('p1').length <= MAX_ORDER_TASKS);
+  }
+});
+
+test('a blocked reason that leaves lines out is refused under half of the steps', () => {
+  const order = `p1: NOW mira: ${FOUR}`, blocked = (reason: string, step = 10) => refuseBlocked(order, { status: 'blocked', reason }, step, 50);
+  assert.match(blocked('line 1 partly done')!, /leaves lines 2, 3, 4 of the order open\. Its lines:\n1\. Piercing rounds[^]*4\. Look for tungsten[^]*Go on with the others now[^]*say for each line what it waits for/);
+  // the words of the recorded task (runtime/traces/20261224-032727/mira.jsonl:708), shortened: line 4 is named, but only as not begun
+  const said = 'Line 1 partly done: the magazine machine now runs on 400 iron plates. Line 2 (rocket silo: 1000 concrete) and line 3 (craft and place silo) are not started: concrete and pipe need the production chain built first. Line 4 (tungsten ore rocks, carbide) is open work I have not begun.';
+  assert.deepEqual(linesLeft(order, said).map((l) => l.n), [4]);
+  assert.equal(blocked('Line 1 runs. Lines 2 and 3 wait for concrete, line 4 needs a tank.'), undefined);
+  assert.equal(blocked('Line 1 runs, lines 2 to 4 wait for concrete.'), undefined);
+  assert.equal(blocked('All four lines wait for steel'), undefined);
+  assert.ok(blocked('line 1 partly done', 24));
+  assert.equal(blocked('line 1 partly done', 25), undefined, 'half of the steps');
+  assert.equal(refuseBlocked(order, { status: 'done', reason: 'line 1' }, 1, 50), undefined);
+  assert.equal(refuseBlocked('p1: NOW mira: move the belt', { status: 'blocked', reason: 'no belts' }, 1, 50), undefined);
+  assert.deepEqual(orderLines('p1: NOW mira: Fetch the belts\nbuild the furnaces').map((l) => l.n), [1, 2]);
+  assert.deepEqual(linesLeft('p1: NOW mira: Fetch the belts\nbuild the furnaces', 'I have no belts').map((l) => l.n), [2], 'a line without a number is known by its words');
+});
+
+test('what counts as something done: a change of the world, or more than a minute that was not a wait', () => {
+  const waitedFor = (s: number) => [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w', content: JSON.stringify({ ok: true, waited_seconds: s }) }] }] as any;
+  assert.equal(gotSomethingDone(CHANGED as any, 10), true);
+  assert.equal(gotSomethingDone([], 60_000), false);
+  assert.equal(gotSomethingDone([], 60_001), true);
+  assert.equal(gotSomethingDone(waitedFor(120), 170_000), false);
+  assert.equal(gotSomethingDone(waitedFor(120), 190_000), true);
+});
+
+test('a whole run: the refusal reaches the model once a task, and the next task of the order starts at once with the note of the board', { timeout: 60_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goes-on-run-')), boardDir = path.join(dir, 'board'), ctl = new AbortController(), sent: any[] = [];
+  try {
+    await new Board(boardDir).postHuman('human:lead', 'mira', [FOUR]);
+    fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ ...charter, name: 'c' }));
+    const blocked = calls([['finish_task', { status: 'blocked', reason: 'line 1 partly done' }]]);
+    const model = { id: 'claude-sonnet-5-5', call: async (req: any) => {
+      sent.push(JSON.parse(JSON.stringify(req.messages)));
+      if (sent.length > 3) ctl.abort();
+      const r = sent.length === 1 ? calls([['craft', { recipe: 'iron-gear-wheel', count: 1 }]]) : blocked;
+      return { ...r, content: r.content.map((b) => ({ ...b, id: `call${sent.length}` })), model: 'claude-sonnet-5-5' }; // ids of their own, as the real ones
+    } } as never;
+    let tick = 100;
+    const stop = setTimeout(() => ctl.abort(), 30_000);
+    await executeRun({ agent: 'mira', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 50 }, {
+      model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board: new Board(boardDir),
+      connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), tick: async () => (tick += 10), place: async () => VULCANUS, onPlace: () => {} }) } as any);
+    clearTimeout(stop);
+    assert.match(JSON.stringify(sent[2].at(-1)), /the task goes on: your reason leaves lines 2, 3, 4 of the order open/);
+    assert.ok(sent[3].length < sent[2].length, 'the second blocked ended the task: a new one began');
+    assert.match(JSON.stringify(sent[3][0]), /Your task now is this order.*worked on before.*line 1 partly done.*begin with the lines not begun/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -37,6 +37,8 @@ export type TaskHooks = {
   beforeStep?(signal?: AbortSignal): Promise<string | undefined>;
   /** A line means the orders changed and the task ends (agent/src/order-watch.ts). */
   ordered?(): Promise<string | undefined>;
+  /** Called before finish_task ends the task: a line it returns refuses the call, and the task goes on. */
+  finish?(claim: FinishClaim, maxSteps: number): string | undefined;
 };
 
 /** work, look, final and unblock are about a goal; the others fill a time without one. */
@@ -78,6 +80,8 @@ export type TurnOptions = {
   /** Whether a teammate took over the unit this turn works: the line that says so. */
   lost?: () => Promise<string | undefined>;
   ordered?: () => Promise<string | undefined>;
+  /** Whether finish_task is refused (TaskHooks.finish), with the step it is called in. */
+  finish?: (claim: FinishClaim, step: number, maxSteps: number) => string | undefined;
 };
 
 export type TurnResult = { steps: number; messages: Message[] } & (
@@ -181,6 +185,7 @@ export class Turns {
     this.inflight = 0;
     const out = await d.runOne(text, this.tracer, {
       ...(o.ordered ? { ordered: o.ordered } : {}),
+      ...(o.finish ? { finish: (claim, maxSteps) => o.finish!(claim, step, maxSteps) } : {}),
       beforeStep: async (signal) => {
         const held = this.reminder;
         this.reminder = undefined;

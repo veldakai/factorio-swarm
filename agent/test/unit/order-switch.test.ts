@@ -249,10 +249,12 @@ test('done words about what was not needed or holds no longer report the order, 
 test('a resting order stands in no prompt as the first job', async () => {
   const board = { orders: ['p1: NOW a1: a'] };
   let turns = 0;
-  const s = scripted((_p, n) => { if (n >= 14) d.stop(); return done(); });
-  const d = drive(board, s.model, new ToolRegistry().add(finishTask), { stay: { waitMs: 1 }, orderEnded: async () => {}, sleep: async () => {} });
+  const s = scripted((_p, n) => { if (n >= 20) d.stop(); return done(); });
+  const clock = { tick: async () => 100 + s.m.n * 3600 }; // a call a minute: the waits between the five tasks end
+  const d = drive(board, s.model, new ToolRegistry().add(finishTask), { stay: { waitMs: 1 }, clock, orderEnded: async () => {}, sleep: async () => {} });
   await d.run;
   const after = s.m.prompts.slice(s.m.prompts.findIndex((p) => orderIn(p) && ++turns === 5) + 1);
+  assert.equal(turns, 5);
   assert.ok(after.length);
   for (const p of after) assert.doesNotMatch(p, /Your FIRST job|Your task now is this order/);
 });

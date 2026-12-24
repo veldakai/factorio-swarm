@@ -24,8 +24,9 @@
 //      back and the half built parts named on the task. While a turret the team looked at is low on magazines, one agent has the turret job: a
 //      round of loading, then turns for the feed or its own unit, then the next round (an owner's order stands above it in the prompt). When the
 //      job ends, rests or is given up, areas claimed in its turns are given back.
-import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Msg, type Request, type Task, type TurretFact } from './board.ts';
+import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, REQUEST_TTL_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Msg, type Request, type Task, type TurretFact } from './board.ts';
 import type { Message } from './model.ts';
+import { RequestPace } from './order-pace.ts';
 import { contradictsWord } from './beliefs.ts';
 import { brokenIn, entityNames, tasksOf, unknownIn, type Goal, type Charter, type Results, type Verdict } from './goals.ts';
 import type { Memory } from '../../rig/src/memory.ts';
@@ -293,13 +294,49 @@ export class Team {
    * broke since (its final check reports it); in stay mode the unit is kept and repaired.
    */
   async assign(results: Results, fresh: Results = results): Promise<Turn> {
-    // A claim made since the last call belongs to what that turn worked.
-    for (const c of await this.board.myClaims(this.agent)) if (!this.claimUnits.has(c.id)) this.claimUnits.set(c.id, this.claimFor);
+    await this.markClaims();
     this.turretOver = false;
     const turn = await this.nextTurn(results, fresh);
     this.claimFor = turn.kind === 'work' ? turn.unit.id : turn.kind;
     if (this.turretOver) await this.releaseTurretClaims(turn.kind === 'work' ? turn.unit : undefined);
     return turn;
+  }
+
+  /** Between two tasks of a long order (stay mode): the turret job, when a turret is low and it is this agent's. No unit is taken or given back. */
+  async turretsFirst(results: Results): Promise<Extract<HelpTurn, { kind: 'model' }> | undefined> {
+    if (!this.idleWork) return undefined;
+    await this.markClaims();
+    const { turn } = await this.turretTurn(results);
+    if (turn?.kind !== 'turrets') return undefined;
+    this.claimFor = turn.kind;
+    return turn.job;
+  }
+
+  /**
+   * Between two tasks of a long order (stay mode): the requests job, for open requests of teammates that had no such turn, or had it some order tasks ago
+   * (RequestPace). The board has the requests of the surface this agent is on, so elsewhere it is told only of what was asked there. No unit is taken or
+   * given back, and the cap of the help turns is not touched. tasks: the order tasks of this run; cutOff: the turn ended for an order or an outage, the requests are due again.
+   */
+  async requestsFirst(tasks: number): Promise<{ job: Extract<HelpTurn, { kind: 'model' }>; cutOff: () => void } | undefined> {
+    if (!this.idleWork) return undefined;
+    const others = async () => (await this.board.list(this.agent)).requests.filter((r) => r.from !== this.agent);
+    const reqs = this.asks.due(await others(), tasks);
+    if (!reqs.length) return undefined;
+    await this.markClaims();
+    this.claimFor = 'help';
+    this.asks.began(reqs, tasks);
+    const text = [await this.identityLine(), 'This turn is for your teammates: your order goes on right after it, do not work on it now.', asksLine(reqs),
+      'If it cannot be done now, tell the teammate in one line what is missing. Keep the turn short: a few steps, then call finish_task with status done and a short reason. Do not send the same board message twice.'].join('\n');
+    return { cutOff: () => this.asks.clear(reqs), job: { kind: 'model', job: 'requests', text, done: async (r) => {
+      const open = new Set((await others()).map((x) => x.id)), closed = new Set(okCalls(r?.messages ?? []).filter((c) => c.name === 'board_request_met').map((c) => String(c.input.id)));
+      // one that is gone from the list was closed by somebody, or it lapsed: that is no success
+      this.asks.clear(reqs.filter((x) => closed.has(x.id) || (!open.has(x.id) && this.now() - x.at < REQUEST_TTL_MS)));
+    } } };
+  }
+
+  /** A claim made since the last call belongs to what that turn worked. */
+  private async markClaims(): Promise<void> {
+    for (const c of await this.board.myClaims(this.agent)) if (!this.claimUnits.has(c.id)) this.claimUnits.set(c.id, this.claimFor);
   }
 
   private async nextTurn(results: Results, fresh: Results): Promise<Turn> {
@@ -692,6 +729,7 @@ export class Team {
   private lastHelpSig?: string;
   /** The free-play turns (idle and after the charter is done): one mechanism, the driver uses the same object. */
   readonly free = new FreePlay(() => this.now());
+  private readonly asks = new RequestPace(); // this run, for requestsFirst
   private readonly jobTurns = { ask: 0, deliver: 0, filler: 0, later: 0 };
   private readonly rechecks = new Map<string, number>(); // re-check jobs started per unit, this run
   private readonly noticed = new Set<string>();
@@ -730,7 +768,7 @@ export class Team {
     const ending = 'Keep the turn short: a few steps, then call finish_task with status done and a short reason. Do not send the same board message twice.';
     if (this.jobTurns.ask < maxAsk && reqs.length && changed) {
       this.jobTurns.ask++;
-      return { kind: 'model', job: 'requests', text: [...head, `A teammate asks for something: serve it first. Carry what it needs to where it works, or into a chest you mark shared with board_share. Open requests to the team: ${reqs.map((r) => `${r.id} from ${r.from} (data): ${JSON.stringify(r.text)}`).join('; ')}. When one is met, close it with board_request_met, and tell the teammate with board_message.`, ending].join('\n') };
+      return { kind: 'model', job: 'requests', text: [...head, asksLine(reqs), ending].join('\n') };
     }
     const idle = (why: string): HelpTurn => ({ kind: 'idle', reason: why });
     if (!this.free.ready()) return idle(this.free.exhausted() ? `free-play turns exhausted (${this.free.streak} in a row changed nothing)` : `the next free-play turn is due ${FREE_PLAY_EVERY_MS / 1000} s after the last`);
@@ -846,6 +884,9 @@ export class Team {
   }
 }
 
+/** The requests job of an agent that has work of its own. */
+const asksLine = (reqs: Request[]): string => `A teammate asks for something: serve it first. Carry what it needs to where it works, or into a chest you mark shared with board_share. Open requests to the team: ${reqs.map((r) => `${r.id} from ${r.from} (data): ${JSON.stringify(r.text)}`).join('; ')}. When one is met, close it with board_request_met, and tell the teammate with board_message.`;
+
 const RECHECK_MS = 5 * 60_000;
 /** In every free-play prompt (after the charter, and while waiting for the team). */
 export const STAY_NEAR_BASE = 'Stay near the base: within about 100 tiles of the base\'s machines. Do not walk toward enemy bases or off exploring far away, except on a prepared trip to clear a nest (playbook defence): turrets and magazines in the bag, a teammate or the human told in chat.';
@@ -904,15 +945,18 @@ export class FreePlay {
 /** Tools whose ok result moved an item or placed something. */
 const CHANGES_WORLD = new Set(['build_mine', 'insert_into', 'take_from', 'put_in_slot', 'pick_from_slot', 'pick_item', 'place', 'place_inserter', 'lay_belt', 'pick_up_entity', 'craft', 'gather', 'mine', 'setup_power', 'refuel_round', 'feed_lab', 'fix_power', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_assemblers', 'build_coal_feed', 'gear_up', 'repair_area', 'rebuild_losses', 'upgrade', 'launch_rocket', 'platform_build', 'orbital_drop', 'platform_go', 'pad_request', 'base_layout', 'board_platform', 'drop_to_planet', 'drive_to']);
 /** Whether a model turn's tool results show an item moved or something placed (an ok result of one of the tools that do). */
-export function madeAChange(messages: Message[]): boolean {
-  const names = new Map<string, string>();
-  for (const m of messages) if (Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') names.set(b.id, b.name);
+export const madeAChange = (messages: Message[]): boolean => okCalls(messages).some((c) => CHANGES_WORLD.has(c.name));
+/** The tool calls that did not fail. */
+function okCalls(messages: Message[]): { name: string; input: Record<string, unknown> }[] {
+  const calls = new Map<string, { name: string; input: Record<string, unknown> }>(), ok: { name: string; input: Record<string, unknown> }[] = [];
+  for (const m of messages) if (Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') calls.set(b.id, { name: b.name, input: (b.input ?? {}) as Record<string, unknown> });
   for (const m of messages) if (Array.isArray(m.content)) for (const b of m.content) {
-    if (b.type !== 'tool_result' || b.is_error || !CHANGES_WORLD.has(names.get(String(b.tool_use_id)) ?? '')) continue;
+    const call = b.type === 'tool_result' && !b.is_error ? calls.get(String(b.tool_use_id)) : undefined;
+    if (!call) continue;
     try { if ((JSON.parse(String(b.content)) as { ok?: unknown }).ok === false) continue; } catch { /* a plain text result counts as ok */ }
-    return true;
+    ok.push(call);
   }
-  return false;
+  return ok;
 }
 /** reason: why the agent stands by (it goes on the wait span). done gets the model turn's messages. */
 export type HelpTurn = { kind: 'model'; job: 'requests' | 'recheck' | 'deliver' | 'filler' | 'later' | 'generic' | 'turrets'; text: string; /** Set on a free-play turn: whether the board changed since the last one, and the no-effect turns in a row before it. */ free?: { changed: boolean; streak: number; state?: 'idle' | 'waiting' }; done?: (r?: { messages: Message[] }) => Promise<void> } | { kind: 'idle'; reason?: string };
