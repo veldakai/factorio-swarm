@@ -68,7 +68,7 @@ const stocks = new Stocks({ agent: p.name, memory: looks.memory, tick, board });
 const arm = armer({ stocks, hands: armHandsOf(p), combat, tick, agent: p.name, memory: looks.memory, board, look: (c) => looks.at(c, { refresh: true }) });
 const duty = () => turretAmmoDuty({
   agent: p.name, hands: ammoHandsOf(p), memory: looks.memory, tick, stocks, fetch: arm.fetch, board, nests: () => [], medium: () => mediumSeen(p.bridge, board.surface),
-  ingredients: () => loadGameData().recipes[PIERCING]!.ingredients, log: (r) => log.push(r), trouble: () => false,
+  ingredients: () => loadGameData().recipes[PIERCING]!.ingredients, log: (r) => log.push(r), waits: (why) => console.log(`no round: ${why}`), trouble: () => false,
 })(); // a new one each time: no gap
 type Held = { tick: number; t: { p: number; f: number }[] };
 const held = (list = at.turrets): Promise<Held> => truth(`local out = {tick = game.tick, t = {}}

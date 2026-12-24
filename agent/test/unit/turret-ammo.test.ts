@@ -10,7 +10,8 @@ import type { AmmoHands } from '../../../rig/src/routines/turret-ammo.ts';
 import { ABSENT_MS, Board } from '../../src/board.ts';
 import { Stocks, stockOf, type Stock } from '../../src/stocks.ts';
 import { withRepair } from '../../src/repair.ts';
-import { CLAIM_KEY, ENEMY_TILES, GAP_TICKS, HOT_MS, idleMachine, KEPT_FILE, keptChests, ORDER_TILES, PIERCING as P, PLAIN as F, RESERVE, SAY_MS, SOURCE_MIN, turretAmmoDuty, type Round, type TurretAmmoOptions } from '../../src/turret-ammo.ts';
+import { inputStop } from '../../../rig/src/cancel.ts';
+import { ALONE_TILES, CLAIM_KEY, CROWD_TILES, ENEMY_TILES, FIGHT_TILES, GAP_TICKS, GUARD_TILES, HANDFUL, HOT_MS, idleMachine, KEPT_FILE, keptChests, LOOK_TICKS, ORDER_TILES, PIERCING as P, PLAIN as F, RESERVE, ROUND_MS, SAY_MS, SOURCE_MIN, tooMany, turretAmmoDuty, WORM_CLEAR, type KnownNest, type Round, type TurretAmmoOptions } from '../../src/turret-ammo.ts';
 
 type T = { x: number; y: number; kind?: string; n: number };
 const CHEST = { x: 5, y: 20 };
@@ -18,14 +19,15 @@ const PARTS = [{ name: F, amount: 1 }, { name: 'steel-plate', amount: 1 }, { nam
 
 function world(o: { turrets: T[]; chest?: number; chestPlain?: number; bag?: Record<string, number>; medium?: boolean; noted?: boolean } ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'turret-ammo-'));
-  const st = { ms: 1_800_000_000_000, tick: 1_000_000, pos: { x: 0, y: 0 }, bag: { ...o.bag } as Record<string, number>, chest: { [P]: o.chest ?? 0, [F]: o.chestPlain ?? 0 } as Record<string, number>, foes: [] as { x: number; y: number }[], alerts: [] as unknown[], enemies: [] as unknown[], visited: [] as string[], walks: 0, interrupt: false, medium: o.medium ?? true, nests: [] as { x: number; y: number }[] };
+  const st = { ms: 1_800_000_000_000, tick: 1_000_000, pos: { x: 0, y: 0 }, bag: { ...o.bag } as Record<string, number>, chest: { [P]: o.chest ?? 0, [F]: o.chestPlain ?? 0 } as Record<string, number>, foes: [] as { x: number; y: number }[], alerts: [] as unknown[], enemies: [] as unknown[], visited: [] as string[], walks: 0, interrupt: false, medium: o.medium ?? true, nests: [] as KnownNest[], health: 250, gun: 'submachine-gun' as string | null, magazines: 20 };
   const board = new Board(dir, { now: () => st.ms }), memory = new Memory(), log: Round[] = [];
   const hands = {
     self: async () => ({ position: st.pos, opened: 'none', cursor: null, inventory: Object.entries(st.bag).filter(([, n]) => n > 0).map(([name, count]) => ({ name, count })) }),
     walkTo: async (p: { x: number; y: number }) => { st.walks++; st.pos = { x: p.x, y: p.y }; return { ok: true, position: p }; },
-    combat: async () => ({ tick: st.tick, health: 250, maxHealth: 250, position: st.pos, magazines: 20, spare: (st.bag[P] ?? 0) + (st.bag[F] ?? 0), enemies: st.enemies, alerts: st.alerts }) as unknown as Combat,
+    combat: async () => ({ tick: st.tick, health: st.health, maxHealth: 250, position: st.pos, gun: st.gun, magazines: st.magazines, spare: (st.bag[P] ?? 0) + (st.bag[F] ?? 0), enemies: st.enemies, alerts: st.alerts }) as unknown as Combat,
     // as the real one: it looks round the body, as far as the place and tiles beyond it
     enemyAt: async (p: { x: number; y: number }, tiles: number) => st.foes.some((f) => Math.hypot(f.x - st.pos.x, f.y - st.pos.y) <= tiles + Math.hypot(p.x - st.pos.x, p.y - st.pos.y)),
+    crowd: async () => ({ count: 0 }),
     turrets: async () => o.turrets.filter((t) => Math.abs(t.x - st.pos.x) <= 24 && Math.abs(t.y - st.pos.y) <= 13).map(({ x, y }) => ({ x, y })),
     load: async (p: { x: number; y: number }, item: string, count: number) => {
       const t = o.turrets.find((q) => q.x === p.x && q.y === p.y);
@@ -59,11 +61,23 @@ function world(o: { turrets: T[]; chest?: number; chestPlain?: number; bag?: Rec
   return { st, dir, board, memory, log, fetches, opts, note, turrets: o.turrets, duty: turretAmmoDuty(opts) };
 }
 const row = (n: number, kind = F, count = 10): T[] => Array.from({ length: n }, (_, i) => ({ x: i * 2, y: 0, kind, n: count }));
+/** Turrets of the team with piercing rounds along a way: a body goes there by itself. */
+const road = async (w: ReturnType<typeof world>, a: { x: number; y: number }, b: { x: number; y: number }) => {
+  const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 30), posts = Array.from({ length: n + 1 }, (_, i) => ({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n + 0.5 }));
+  await w.board.turretLooks('b', posts.map((p) => ({ ...p, ammo: 10, kind: P, tick: w.st.tick - 1000 })));
+  return posts;
+};
 /** Damage at a place now, over by the time the duty runs. */
 const attack = async (w: ReturnType<typeof world>, x: number, y: number) => {
   await w.board.losses('a', (b) => { b.hot = []; });
   const file = path.join(w.dir, 'board.json'), s = JSON.parse(fs.readFileSync(file, 'utf8'));
   s.raids = [...(s.raids ?? []), { x, y, n: 1, times: [w.st.ms] }];
+  fs.writeFileSync(file, JSON.stringify(s));
+};
+
+const setAttack = (w: ReturnType<typeof world>, x: number, by: string) => {
+  const file = path.join(w.dir, 'board.json'), s = JSON.parse(fs.readFileSync(file, 'utf8'));
+  s.attacks = [{ x, y: 0, by, at: w.st.ms, hitLast: w.st.ms }];
   fs.writeFileSync(file, JSON.stringify(s));
 };
 
@@ -111,6 +125,7 @@ test('where the team was attacked comes first, then the turrets nearest to a nes
     const w = world({ turrets: structuredClone([...quiet, ...nest, ...far]), chest: 500 });
     await w.note();
     w.st.nests = [{ x: -100 - ENEMY_TILES - 1, y: 0 }];
+    await road(w, { x: -100, y: 0 }, { x: 200, y: 0 });
     await attack(w, 200, 10);
     w.st.ms += age;
     await w.duty();
@@ -143,6 +158,7 @@ test('20 turrets and one enemy within 40 tiles of all: at most one walk, all cou
     await w.note();
     w.st.pos = pos;
     w.st.foes = [foe];
+    await road(w, { x: -200, y: 0 }, { x: 0, y: 0 });
     await w.duty();
     assert.deepEqual([w.st.walks, w.st.visited, w.log[0]!.left_alone], [walks, [], 20], `from ${pos.x}`);
     w.st.pos = { x: -200, y: 0 }; w.st.tick += 2 * GAP_TICKS;
@@ -153,12 +169,9 @@ test('20 turrets and one enemy within 40 tiles of all: at most one walk, all cou
 
 test('a new attack or a new loss in the middle of a round ends it before the next turret', async () => {
   const loss = async (w: ReturnType<typeof world>) => { await w.board.losses('b', (book) => { book.list.push({ name: 'gun-turret', kind: 'ammo-turret', x: 9, y: 9, tick: 1, at: w.st.ms } as never); }); };
-  const raid = async (w: ReturnType<typeof world>) => {
-    const file = path.join(w.dir, 'board.json'), s = JSON.parse(fs.readFileSync(file, 'utf8'));
-    s.attacks = [{ x: 300, y: 0, by: 'b', at: w.st.ms, hitLast: w.st.ms }];
-    fs.writeFileSync(file, JSON.stringify(s));
-  };
-  for (const [happens, turrets] of [[undefined, 3], [loss, 1], [raid, 1]] as const) {
+  const raid = (x: number, by: string) => async (w: ReturnType<typeof world>) => setAttack(w, x, by);
+  // near: 60 tiles from the second turret, which the next walk goes to; elsewhere only one that calls this agent ends the round
+  for (const [happens, turrets] of [[undefined, 3], [loss, 1], [raid(2 + FIGHT_TILES, 'b'), 1], [raid(5 + FIGHT_TILES, 'b'), 3], [raid(300, 'b'), 3], [raid(300, 'a'), 1]] as const) {
     const w = world({ turrets: row(3), chest: 500 }), load = w.opts.hands.load;
     await w.note();
     w.opts.hands.load = async (...a) => { const r = await load(...a); if (w.st.visited.length === 1) await happens?.(w); return r; };
@@ -233,6 +246,7 @@ test('a claim taken over in the middle ends the round', async () => {
 
 test('the plain rounds that came out fill a quiet low turret afterwards', async () => {
   const w = world({ turrets: [...row(3), { x: 100, y: 0, kind: F, n: 0 }], chest: 500, bag: { [F]: 30 } });
+  await road(w, { x: 0, y: 0 }, { x: 100, y: 0 });
   await w.note();
   await attack(w, 0, 0);
   const r = await w.duty();
@@ -323,4 +337,379 @@ test('it runs behind the other duties, at the boundary only', async () => {
   assert.equal((await withRepair(busy, w.duty).step({ boundary: true }))!.line, 'fuelled.');
   await withRepair({ step: async () => undefined } as never, w.duty).step({ boundary: false });
   assert.deepEqual(w.st.visited, []);
+});
+
+test('a chest known to hold 92, last looked into 5 minutes ago, is counted again: it holds 412 by now', async () => {
+  for (const age of [LOOK_TICKS - 1, LOOK_TICKS]) {
+    const w = world({ turrets: row(12), chest: 92 }), why: string[] = [];
+    w.opts.waits = (x) => why.push(x);
+    await w.note();
+    w.st.chest[P] = 412; w.st.tick += age - 100; // the look was 100 ticks before the start
+    await w.duty();
+    const seen = age === LOOK_TICKS;
+    assert.deepEqual([w.turrets.filter((t) => t.kind === P).length, w.st.chest[P], why], seen ? [12, 292, []] : [0, 412, ['92 piercing rounds known, 100 stay']], String(age));
+  }
+});
+
+test('a chest that proves emptier than known gives nothing below the 100, and is no failure', async () => {
+  const w = world({ turrets: row(12), chest: 300 });
+  await w.note();
+  w.st.chest[P] = 105; w.st.tick += LOOK_TICKS;
+  assert.equal(await w.duty(), undefined);
+  assert.deepEqual([w.st.visited, w.st.chest[P]! + (w.st.bag[P] ?? 0)], [[], 105]);
+});
+
+test('the place attacked most and last comes first, not the one nearest to a nest', async () => {
+  const w = world({ turrets: [{ x: 0, y: 0, kind: F, n: 10 }, { x: 200, y: 0, kind: F, n: 10 }], chest: 500 });
+  await w.note();
+  await road(w, { x: 0, y: 0 }, { x: 200, y: 0 });
+  w.st.nests = [{ x: -60, y: 0 }];
+  await attack(w, 0, 0);
+  w.st.ms += 2 * 3600_000;
+  for (let i = 0; i < 3; i++) { await attack(w, 200, 0); w.st.ms += 300_000; }
+  await w.duty();
+  assert.deepEqual(w.st.visited, ['200 P']);
+});
+
+test('a nest that stands 41 tiles from a turret for good: served from behind; one that is not known there ends the round', async () => {
+  for (const known of [true, false]) {
+    const w = world({ turrets: [{ x: 0, y: 0, kind: F, n: 10 }, { x: 2, y: 0, kind: F, n: 10 }], chest: 500 }), at: number[] = [];
+    await w.note();
+    w.st.foes = [{ x: -ENEMY_TILES - 1, y: 0 }];
+    if (known) w.st.nests = w.st.foes;
+    const load = w.opts.hands.load, walk = w.opts.hands.walkTo;
+    w.opts.hands.walkTo = async (p, r = 0, ms) => { const here = w.st.pos, k = Math.hypot(p.x - here.x, p.y - here.y), g = k > r ? (k - r) / k : 0; await walk(p, r, ms); w.st.pos = { x: here.x + (p.x - here.x) * g, y: here.y + (p.y - here.y) * g }; return { ok: true } as never; };
+    w.opts.hands.load = async (...a) => { at.push(w.st.pos.x); return load(...a); };
+    w.st.pos = { x: -5, y: 0 };
+    await w.duty();
+    assert.equal(w.turrets.filter((t) => t.kind === P).length, known ? 2 : 0);
+    assert.ok(at.every((x) => x > 0), String(at));
+  }
+});
+
+test('an attack elsewhere, or an alert of one, keeps no round from starting; at the turrets it does, and other turrets are taken', async () => {
+  for (const [x, visited] of [[0, ['300 P']], [300, ['0 P']]] as const) {
+    const w = world({ turrets: [{ x: 0, y: 0, kind: F, n: 10 }, { x: 300, y: 0, kind: F, n: 10 }], bag: { [P]: 300 } });
+    await w.note();
+    w.st.pos = { x: 150, y: 0 };
+    await road(w, { x: 0, y: 0 }, { x: 300, y: 0 });
+    setAttack(w, x, 'b');
+    w.st.alerts = [{ type: 'entity_under_attack', name: 'gun-turret', x, y: 0, tick: w.st.tick }];
+    await w.duty();
+    assert.deepEqual(w.st.visited, visited);
+  }
+});
+
+test('a teammate at the chest is no failure and nothing to tell: the next try comes after the plain gap', async () => {
+  const w = world({ turrets: row(3), chest: 500 }), fetch = w.opts.fetch, notes: unknown[] = [];
+  await w.note();
+  w.opts.log = (_, d) => notes.push(d.note);
+  w.opts.fetch = async () => undefined;
+  assert.equal(await w.duty(), undefined);
+  assert.match(String(notes[0]), /a teammate is at the chest/);
+  w.opts.fetch = fetch;
+  w.st.tick += GAP_TICKS;
+  assert.ok(await w.duty());
+});
+
+test('why no round starts is told once, and the span of a round says where and why turrets were left', async () => {
+  const w = world({ turrets: row(3), chest: 500 }), why: string[] = [], details: Record<string, unknown>[] = [];
+  w.opts.waits = (x) => why.push(x); w.opts.log = (_, d) => details.push(d);
+  await w.note();
+  w.st.interrupt = true;
+  for (let i = 0; i < 3; i++) { await w.duty(); w.st.tick += GAP_TICKS; }
+  assert.deepEqual(why, ['an order or a chat line']);
+  w.st.interrupt = false; w.st.foes = [{ x: 0, y: 30 }];
+  await w.duty();
+  assert.equal(details[0]!.place, '0, 0');
+  assert.equal(details[0]!.known, 500);
+  assert.match(String(details[0]!.left_why), /^enemy near 0, 0/);
+});
+
+test('a chest that holds less than known keeps its 100: only what is above them is taken', async () => {
+  const w = world({ turrets: row(12), chest: 300 });
+  await w.note();
+  w.st.chest[P] = 145;
+  await w.duty();
+  assert.deepEqual([w.st.chest[P], w.turrets.filter((t) => t.kind === P).length], [RESERVE, 4]);
+});
+
+test('a round that has done something ends after a minute', async () => {
+  const w = world({ turrets: row(20), bag: { [P]: 500 } }), load = w.opts.hands.load;
+  await w.note();
+  w.opts.hands.load = async (...a) => { const r = await load(...a); w.st.ms += 3000; return r; }; // 5 s at each turret
+  await w.duty();
+  assert.equal(w.log[0]!.changed, ROUND_MS / 5000);
+});
+
+/** The walks of the fake end where the real ones do: the given tiles short of the place. near: how near the body came to p on its straight ways. */
+function walker(w: ReturnType<typeof world>, p: { x: number; y: number }) {
+  const r = { near: Infinity };
+  w.opts.hands.walkTo = async (to, short = 0) => {
+    const a = w.st.pos, k = Math.hypot(to.x - a.x, to.y - a.y), g = k > short ? (k - short) / k : 0, b = { x: a.x + (to.x - a.x) * g, y: a.y + (to.y - a.y) * g };
+    for (let i = 0; i <= 400; i++) r.near = Math.min(r.near, Math.hypot(a.x + ((b.x - a.x) * i) / 400 - p.x, a.y + ((b.y - a.y) * i) / 400 - p.y));
+    w.st.walks++; w.st.pos = b;
+    return { ok: true, position: b } as never;
+  };
+  return r;
+}
+
+test('a turret is left alone when the place behind it is in reach of a worm: a behemoth to 48 tiles from it, a big one or an unknown one never', async () => {
+  for (const [name, reach, tiles, served] of [['behemoth-worm-turret', 48, 41, false], ['behemoth-worm-turret', 48, 43, false], ['behemoth-worm-turret', 48, 48, false], ['behemoth-worm-turret', 48, 49, true],
+    ['big-worm-turret', 38, 41, true], [undefined, 38, 41, true]] as const) {
+    const w = world({ turrets: [{ x: 0, y: 0, kind: F, n: 10 }], bag: { [P]: 300 } }), worm = { x: -tiles, y: 0, worm: true, ...(name ? { name } : {}) }, seen = walker(w, worm);
+    await w.note();
+    w.st.nests = w.st.foes = [worm]; w.st.pos = { x: 60, y: 0 };
+    await w.duty();
+    const what = `${name} ${tiles}`;
+    assert.equal(w.turrets[0]!.kind, served ? P : F, what);
+    assert.equal(w.st.walks, served ? 1 : 0, what);
+    if (served) assert.ok(seen.near > reach + WORM_CLEAR, `${what}: ${seen.near}`);
+  }
+});
+
+test('a turret is left alone when the way to it lies in reach of a worm; one of an unknown kind counts as a big one', async () => {
+  for (const [name, reach] of [['behemoth-worm-turret', 48], ['big-worm-turret', 38], ['small-worm-turret', 25], [undefined, 38]] as const) for (const off of [WORM_CLEAR, WORM_CLEAR + 1]) {
+    const w = world({ turrets: [{ x: 0, y: 0, kind: F, n: 10 }], bag: { [P]: 300 } });
+    await w.note();
+    await road(w, { x: 0, y: 0 }, { x: 200, y: 0 });
+    w.st.nests = [{ x: 100, y: reach + off, worm: true, ...(name ? { name } : {}) }]; w.st.pos = { x: 200, y: 0 };
+    await w.duty();
+    assert.deepEqual([w.turrets[0]!.kind, w.st.walks], off > WORM_CLEAR ? [P, 1] : [F, 0], `${name} ${off}`);
+  }
+});
+
+test('no rounds are fetched for a turret in reach of a worm from every side', async () => {
+  const w = world({ turrets: [{ x: 0, y: 0, kind: F, n: 10 }], chest: 500 });
+  await w.note();
+  w.st.nests = [{ x: 0, y: -43, worm: true, name: 'behemoth-worm-turret' }]; w.st.pos = { x: 0, y: 40 };
+  await w.duty();
+  assert.deepEqual([w.fetches, w.st.walks], [[], 0]);
+});
+
+test('a walk that goes round something and ends in reach of a worm: the turret is not touched', async () => {
+  const w = world({ turrets: [{ x: 0, y: 0, kind: F, n: 10 }], bag: { [P]: 300 } });
+  await w.note();
+  w.st.nests = [{ x: 0, y: -53, worm: true, name: 'behemoth-worm-turret' }]; w.st.pos = { x: 0, y: 60 };
+  w.opts.hands.walkTo = async () => { w.st.walks++; w.st.pos = { x: 0, y: -2 }; return { ok: true } as never; };
+  await w.duty();
+  assert.deepEqual([w.st.walks, w.st.visited], [1, []]);
+});
+
+type Spot = { x: number; y: number };
+const far = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y);
+/**
+ * The fake walks step by step (10 tiles/s) and can be stopped, and a group stands at p: on the screen from 13 tiles, as a client in the
+ * background shows it, on the minimap from farther. move: where the group is after a step of the body; undefined: nowhere yet. track: where
+ * the body was, and how far from the group.
+ */
+function group(w: ReturnType<typeof world>, p: Spot | undefined, count = 60, move: (p: Spot | undefined, body: Spot, step: number) => Spot | undefined = (p) => p) {
+  const track: (Spot & { off: number })[] = [], off = () => (p ? far(p, w.st.pos) : Infinity), combat = w.opts.hands.combat;
+  w.opts.watchMs = 0;
+  w.opts.hands.combat = async () => ({ ...(await combat()), turrets: [], enemies: off() <= 13 ? [{ name: 'medium-biter', kind: 'unit', count, nearest: p, distance: off() }] : [] }) as never;
+  w.opts.hands.crowd = async (tiles) => (p && off() <= tiles ? { count, nearest: p } : { count: 0 });
+  w.opts.hands.walkTo = async (to, short = 0) => {
+    w.st.walks++;
+    for (;;) {
+      const a = w.st.pos, k = far(to, a);
+      if (k <= short + 0.01) return { ok: true, position: a } as never;
+      await new Promise((r) => setTimeout(r, 2));
+      const why = inputStop();
+      if (why) return { ok: false, reason: why.message } as never;
+      const g = Math.min(1, 2 / k, Math.max(0.001, (k - short) / k));
+      w.st.pos = { x: a.x + (to.x - a.x) * g, y: a.y + (to.y - a.y) * g }; w.st.ms += 200;
+      p = move(p, w.st.pos, track.length);
+      track.push({ ...w.st.pos, off: off() });
+    }
+  };
+  return track;
+}
+const JUNO = { x: -324, y: 150 }, FAR = { x: -18, y: -78 }, HORDE = { x: -134, y: -7 };
+
+test('380 tiles over land where nothing of the team stands: no round starts, for the turret or for the chest', async () => {
+  const w = world({ turrets: [{ ...FAR, kind: F, n: 10 }], bag: { [P]: 300 } }), track = group(w, HORDE);
+  await w.note(); await attack(w, FAR.x, FAR.y);
+  w.st.pos = JUNO;
+  await w.duty();
+  assert.deepEqual([w.st.walks, w.st.pos, track], [0, JUNO, []]);
+  const c = world({ turrets: [{ x: JUNO.x + 10, y: JUNO.y, kind: F, n: 10 }], chest: 500 });
+  await c.note();
+  c.st.pos = JUNO;
+  await c.duty();
+  assert.deepEqual([c.st.walks, c.fetches], [0, []]);
+});
+
+test('how far a body goes by itself: 80 tiles anywhere, farther only with a loaded turret of the team within 40 tiles all along', async () => {
+  for (const [x, posts, goes] of [[ALONE_TILES, [], true], [ALONE_TILES + 1, [], false], [3 * GUARD_TILES, [GUARD_TILES], true], [3 * GUARD_TILES + 20, [GUARD_TILES], false]] as const) {
+    const w = world({ turrets: [{ x, y: 0, kind: F, n: 10 }], bag: { [P]: 300 } });
+    await w.note();
+    await w.board.turretLooks('b', posts.map((p) => ({ x: p, y: 0, ammo: 10, kind: P, tick: 1 })));
+    await w.duty();
+    assert.equal(w.st.visited.length, goes ? 1 : 0, String(x));
+  }
+});
+
+test('poles, belts, chests, empty turrets, turrets nobody looked into and destroyed ones cover no long way; loaded turrets do', async () => {
+  for (const what of ['things', 'empty', 'unknown', 'destroyed', 'loaded'] as const) {
+    const w = world({ turrets: [{ x: 200, y: 0, kind: F, n: 10 }], bag: { [P]: 300 } }), posts = [0, 30, 60, 90, 120, 150, 180].map((x) => ({ x, y: 5 }));
+    await w.note();
+    if (what === 'things') {
+      for (const [i, position] of posts.entries()) w.memory.remember('placed', `p${i}`, { name: ['medium-electric-pole', 'transport-belt', 'gun-turret'][i % 3], position }, { tick: 1, wall: 0 });
+      await w.board.stocks('b', (b) => { b.list.push(...posts.map((p) => stockOf('iron-chest', p, [{ name: 'coal', count: 5 }], w.st.tick - 5))); });
+    } else if (what === 'unknown') w.opts.hands.turrets = async () => posts;
+    else await w.board.turretLooks('b', posts.map((p) => ({ ...p, ammo: what === 'empty' ? 0 : 10, kind: P, tick: 1, ...(what === 'destroyed' ? { dead: true } : {}) })));
+    await attack(w, 200, 0); // the place the round would go to first
+    await w.duty();
+    assert.equal(w.st.visited.includes('200 P'), what === 'loaded', what);
+    if (what !== 'loaded') assert.ok(w.st.pos.x <= ALONE_TILES, what);
+  }
+});
+
+test('a hurt body, one without a gun or with fewer than 10 magazines for it starts no round', async () => {
+  for (const [set, why] of [[{ health: 124.9 }, 'under half health'], [{ health: 125 }], [{ gun: null }, 'no gun'], [{ magazines: 9 }, 'too few magazines for the gun'], [{ magazines: 10 }], [{ magazines: 0, spare: 10 }]] as const) {
+    const w = world({ turrets: row(1), chest: 500, bag: { [F]: 'spare' in set! ? set.spare : 0 } }), said: string[] = [];
+    await w.note();
+    Object.assign(w.st, set);
+    w.opts.waits = (x) => said.push(x);
+    await w.duty();
+    assert.deepEqual([w.st.visited.length, w.fetches.length, said], why ? [0, 0, [why]] : [1, 1, []], JSON.stringify(set));
+  }
+});
+
+test('a crowd only the minimap shows, behind, beside or ahead of the body: it runs away from it, to the loaded turrets on the other side', async () => {
+  // the way goes from 0 to 70; turrets stand on the side of the group and on the other, and the group comes up when the body is at 30
+  for (const [side, crowd, safe, wrong] of [['behind', { x: -10, y: 0 }, { x: 60, y: 0 }, { x: 10, y: 0 }], ['beside', { x: 30, y: -40 }, { x: 30, y: 30 }, { x: 30, y: -20 }], ['beside', { x: 30, y: 40 }, { x: 30, y: -30 }, { x: 30, y: 20 }], ['ahead', { x: 70, y: 0 }, { x: 0, y: 0 }, { x: 50, y: 0 }]] as const) {
+    const w = world({ turrets: [{ x: 70, y: 0, kind: F, n: 10 }], bag: { [P]: 300 } }), track = group(w, undefined, 60, (p, body) => p ?? (body.x >= 30 ? crowd : undefined));
+    await w.note();
+    await w.board.turretLooks('b', [safe, wrong].map((p) => ({ ...p, ammo: 10, kind: P, tick: 1 })));
+    await w.duty();
+    const seen = track.findIndex((q) => q.off < Infinity), what = `${side} ${JSON.stringify(w.st.pos)}`;
+    assert.ok(track.slice(seen + 4).every((q, i) => q.off >= track[seen + 3 + i]!.off - 0.01), `${what}: never nearer to it`);
+    assert.ok(far(w.st.pos, safe) <= 11, what);
+    assert.deepEqual(w.st.visited, [], what);
+  }
+});
+
+test('the flight is watched: the crowd cuts off the turrets it runs to, so it takes others', async () => {
+  const near = { x: 0, y: 50 }, other = { x: -50, y: -10 };
+  for (const cuts of [false, true]) {
+    const w = world({ turrets: [{ x: 70, y: 0, kind: F, n: 10 }], bag: { [P]: 300 } });
+    // it comes up north of the body, which runs south; then it runs round and stands before the turrets there
+    group(w, undefined, 60, (p, body) => (!p ? (body.x >= 10 ? { x: 10, y: -45 } : undefined) : cuts && body.y >= 12 ? { x: 20, y: 45 } : p));
+    await w.note();
+    await w.board.turretLooks('b', [near, other].map((p) => ({ ...p, ammo: 10, kind: P, tick: 1 })));
+    await w.duty();
+    assert.ok(far(w.st.pos, cuts ? other : near) <= 11, `${cuts} ${JSON.stringify(w.st.pos)}`);
+  }
+});
+
+test('no loaded turret to reach: it runs away as long as the crowd is near, then stops; self-defence or a stop of the call ends the flight', async () => {
+  for (const ends of ['lost', 'follows', 'trouble', 'stop'] as const) {
+    const w = world({ turrets: [{ x: 70, y: 0, kind: F, n: 0 }], bag: { [P]: 300 } }), ctl = new AbortController();
+    let fight = false, fled = 0;
+    const track = group(w, undefined, 60, (p, body) => {
+      if (!p) return body.x >= 20 ? { x: 65, y: 0 } : undefined;
+      if (++fled === 10) { if (ends === 'trouble') { fight = true; ctl.abort(); } if (ends === 'stop') ctl.abort(); }
+      const k = far(p, body), step = ends === 'lost' ? 0 : 1.9; // it follows a little slower than the body runs
+      return { x: p.x + ((body.x - p.x) * step) / k, y: p.y + ((body.y - p.y) * step) / k };
+    });
+    w.opts.trouble = () => fight;
+    await w.note();
+    await w.duty(ctl.signal);
+    const seen = track.findIndex((q) => q.off < Infinity), n = track.length - seen;
+    assert.ok(track.slice(seen + 4).every((q, i) => q.off >= track[seen + 3 + i]!.off - 0.01), ends);
+    if (ends === 'lost') assert.ok(track.at(-1)!.off > CROWD_TILES && n < 60, `${n} ${track.at(-1)!.off}`);
+    else if (ends === 'follows') assert.ok(n > 60 && n <= 170, String(n)); // 30 s at most
+    else assert.ok(n <= 14, `${ends} ${n}`);
+    assert.deepEqual(w.st.visited, []);
+  }
+});
+
+test('a crowd on the way ends the walk; the round and the next ones leave that way', async () => {
+  const w = world({ turrets: [{ ...FAR, kind: F, n: 10 }, { x: 30, y: -100, kind: F, n: 10 }], bag: { [P]: 300 } }), track = group(w, HORDE);
+  await w.note(); await attack(w, FAR.x, FAR.y);
+  const posts = await road(w, JUNO, FAR);
+  w.st.pos = JUNO;
+  const r = await w.duty();
+  assert.ok(Math.min(...track.map((p) => p.off)) > 50, 'it did not walk on');
+  assert.ok(Math.min(...posts.map((p) => far(p, w.st.pos))) <= 11, JSON.stringify(w.st.pos));
+  assert.deepEqual([w.st.walks, w.st.visited], [2, []]);
+  assert.match(r!.line, /enemies in sight near -134, -7: went back to/);
+  w.st.pos = JUNO; w.st.ms += 5 * 60_000; w.st.tick += 16 * GAP_TICKS;
+  await w.duty();
+  assert.equal(w.st.walks, 2);
+});
+
+test('a group in sight on the way to the chest ends that too', async () => {
+  const w = world({ turrets: row(3), chest: 500 }), track = group(w, { x: 5, y: 70 });
+  await w.note();
+  w.opts.fetch = async (s, _i, _n, p) => { for (let i = 0; i < 1000 && !p.signal!.aborted; i++) { await new Promise((r) => setTimeout(r, 2)); w.st.pos = { x: 0, y: Math.min(CHEST.y, w.st.pos.y + 1) }; } return undefined; };
+  await w.duty();
+  assert.deepEqual([w.st.walks, w.st.visited], [1, []]);
+  assert.ok(track.length > 0 && w.st.pos.y <= 2, JSON.stringify(w.st.pos)); // back by the turrets
+});
+
+test('nests the team knows are no crowd on the minimap; one round the body before it set out: no turret, away from it', async () => {
+  for (const [known, extra, walks] of [[9, HANDFUL, 1], [9, HANDFUL + 1, 0], [0, 9, 0]] as const) {
+    const w = world({ turrets: [{ x: 60, y: 0, kind: F, n: 10 }], bag: { [P]: 300 } });
+    group(w, undefined);
+    w.opts.hands.crowd = async (tiles) => ({ count: extra + w.st.nests.filter((n) => far(n, w.st.pos) <= tiles).length, nearest: { x: 20, y: -20 } });
+    await w.note();
+    w.st.nests = Array.from({ length: known }, (_, i) => ({ x: i, y: -30, worm: false }));
+    await w.duty();
+    assert.equal(w.st.visited.length, walks, `${known} ${extra}`);
+    if (!walks) assert.ok(far(w.st.pos, { x: 20, y: -20 }) > CROWD_TILES, JSON.stringify(w.st.pos));
+  }
+});
+
+test('what ends a walk: more than 5 that move, or one big one; worms and nests do not', () => {
+  const see = (name: string, count: number, kind = 'unit') => tooMany({ health: 250, position: { x: 0, y: 0 }, enemies: [{ name, kind, count, nearest: { x: 9, y: 0 }, distance: 9 }] } as unknown as Combat);
+  assert.deepEqual([see('small-biter', HANDFUL), see('small-biter', HANDFUL + 1), see('big-biter', 1), see('big-worm-turret', 9, 'turret')], [undefined, { x: 9, y: 0 }, { x: 9, y: 0 }, undefined]);
+});
+
+/** Lets the duties run for so many minutes, each once a minute; the minutes at which the chest was gone to. */
+async function idle(w: ReturnType<typeof world>, minutes: number, duties = [w.duty]) {
+  const at: number[] = [], start = w.st.tick;
+  for (let m = 0; m < minutes; m++, w.st.tick += 3600, w.st.ms += 60_000) for (const duty of duties) {
+    const n = w.fetches.length;
+    await duty();
+    if (w.fetches.length > n) at.push((w.st.tick - start) / 3600);
+    w.st.pos = { x: 0, y: 0 };
+  }
+  return at;
+}
+
+test('a chest that is never refilled is gone to at most 3 times in an hour, by one agent or by three', async () => {
+  for (const [chest, team] of [[92, 1], [130, 1], [300, 1], [92, 3]] as const) {
+    const w = world({ turrets: row(60), chest });
+    await w.note();
+    const at = await idle(w, 60, [w.duty, ...['b', 'c'].slice(0, team - 1).map((agent) => turretAmmoDuty({ ...w.opts, agent }))]);
+    assert.ok(at.length >= 2 && at.length <= 3, `${chest}, ${team}: ${at}`);
+  }
+});
+
+test('with nothing to give by what is known only a chest that is due is gone to, not a nearer one', async () => {
+  const w = world({ turrets: row(60), chest: 55 }), gone: number[] = [], fetch = w.opts.fetch;
+  await w.note();
+  await w.board.stocks('b', (b) => { b.list.push(stockOf('iron-chest', { x: 60, y: 20 }, [{ name: P, count: 30 }], w.st.tick - LOOK_TICKS)); });
+  w.opts.fetch = async (s, ...a) => { gone.push(s.x); return fetch(s, ...a); };
+  await w.duty();
+  assert.deepEqual(gone, [60]);
+});
+
+test('the looks at a chest start again at 5 minutes when it had filled, when a teammate notes more, and in a new process; else 40', async () => {
+  // three looks in vain: the next one is due 40 minutes after the last
+  const start = async () => { const w = world({ turrets: row(60), chest: 92 }); await w.note(); assert.equal((await idle(w, 38)).length, 3); return w; };
+  const same = await start(), [next] = await idle(same, 60);
+  assert.ok(next! >= 30, String(next));
+  const filled = await start();
+  filled.st.chest[P] = 99; // more than known, nothing to give yet
+  const at = await idle(filled, 60);
+  assert.ok(at[0]! >= 30 && at[1]! - at[0]! <= 7, String(at));
+  const told = await start();
+  told.st.chest[P] = 95;
+  await told.board.stocks('b', (b) => { b.list = [stockOf('iron-chest', CHEST, [{ name: P, count: 95 }], told.st.tick)]; });
+  assert.ok((await idle(told, 60))[0]! <= 7);
+  const fresh = await start();
+  assert.ok((await idle(fresh, 60, [turretAmmoDuty(fresh.opts)]))[0]! <= 7);
 });

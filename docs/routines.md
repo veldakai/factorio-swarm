@@ -1051,15 +1051,26 @@ medium biter within 40 tiles. Not tested during an attack or with several agents
 
 | Question | Rule |
 | --- | --- |
-| When | last of all upkeep duties, at a task's start or while waiting; at most every 2 game minutes, longer after rounds that changed nothing (finding turrets full does not count as nothing). Not with a live attack, a loss this agent could rebuild, an urgent order, a chat line waiting or an open window |
-| Which turrets | those within 40 tiles of a place where a turret was lost or an attack seen in the last 3 hours, then those nearest to a known nest; up to 20 within 40 tiles of the first one |
-| How far | 400 tiles; 60 for an agent with an order of its own; a round ends after 4 minutes, and before the next turret when an attack or a loss to rebuild comes up |
+| When | last of all upkeep duties, at a task's start or while waiting; at most every 2 game minutes, up to 8 after rounds that failed (a full bag, no way). Not while an attack, a loss or an urgent order calls this agent, with a fight within 60 tiles of it, a chat line waiting or an open window; nor under half health, without a gun, or with fewer than 10 magazines in the gun and the bag. A fight elsewhere stops nothing |
+| Which turrets | those within 40 tiles of a place where a turret was lost or an attack seen in the last 3 hours, the most and latest attacked first (an attack counts half after an hour), then those nearest to a known nest; up to 20 within 40 tiles of the first one. None within 60 tiles of a fight |
+| How far | 80 tiles over any land; up to 400 where a loaded turret of the team stands within 40 tiles of the straight way all along, the way to the chest too (poles, belts, chests, empty or destroyed turrets do not count); 60 for an agent with an order of its own; a round that has changed something ends after a minute, any other after 4, and before the next turret when something calls the agent. No more rounds are fetched than there is time for |
 | How many rounds | 10 each |
-| From where | the bag or a stock that holds at least 50 piercing rounds. 100 stay in the known stocks and the bag together for the agents' own guns: 200 in one chest are enough for 10 turrets. A chest an inserter empties gives its quarter only |
-| Enemy near | a turret with an enemy or a nest within 40 tiles is not touched. Looked for before each walk and again at the turret; after one walk that ends near an enemy the other turrets wait for a later round |
+| From where | the bag or a stock that holds at least 50 piercing rounds. 100 stay in the known stocks and the bag together for the agents' own guns: 200 in one chest are enough for 10 turrets. A chest nobody has looked into for 5 game minutes is walked to and counted there, whatever was known of it; while it does not fill, after 10, 20 and then 40 minutes (kept in the process: a restart begins at 5). A chest an inserter empties gives its quarter only |
+| Enemy near | a turret with an enemy or a nest within 40 tiles is not touched. Looked for before each walk and again at the turret; after one walk that ends near an enemy the other turrets wait for a later round. At a turret 40 to 46 tiles from a known nest the agent stands behind it, so that the look does not take the nest for an enemy near |
+| Worms | the place to stand and the straight way there keep 4 tiles more than each known worm reaches; one of an unknown kind counts as a big one (38 tiles). Else the turret is left alone |
+| Enemies on the way | more than 5 that move on the screen, or on the minimap within 60 tiles, or one big one on the screen end the walk, and the round. The agent runs away from the nearest of them, behind the nearest loaded turrets that are not on their side and that it reaches before a medium biter would (at most 80 tiles off). It keeps looking: when the crowd is nearer than those turrets, it chooses again. With no turrets to reach it runs away, 40 tiles at a time, until none is near or 30 s are over; what attacks it is self-defence's. For 10 minutes no way within 60 tiles of that place is taken |
 | Turret gone | its place seen empty: taken off the team's notes |
 | Nearly empty turrets | under 3 magazines: 10 piercing rounds under the same conditions, else plain ones. A quiet one gets the plain rounds that came out of others. Left alone while a teammate has the job of loading turrets |
 | Unknown rounds | the hover at the turret shows them; the board then keeps the kind |
+
+Each round is a span `turret_ammo` with the place, the rounds known, and why turrets were left alone; when
+no round starts, `turret_ammo_wait` says why, once per reason and 5 minutes. In a simulated hour with an attack
+in the west every 5 minutes (`turret-ammo-hour.test.ts`) 30 of 35 turrets there are changed within 20
+minutes. Live tested on a lab server (Factorio 2.1.25, background profile, one agent): 10 turrets, one of
+them 43 tiles from a big worm, changed in 25 s with no damage and never nearer than 48 tiles to the worm;
+20 medium biters that ran across its way of 60 tiles, ahead of it and from behind it, were noticed at 50 to 57
+tiles; it ran to the loaded turrets on the other side, never nearer than 41 tiles, and lost no health
+(`agent/test/live/turret-ammo-crowd.test.ts`). Not tested with biters that reach it.
 
 Under 100 known piercing rounds, with a machine for them seen in the last 30 minutes that does
 not work, the model gets one line: how many are left, where the machine is and what it lacks.

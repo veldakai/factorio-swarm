@@ -56,8 +56,8 @@ type FuelNote = FuelFact & { by: string };
 /** One gun turret as last looked at: magazines in it, the game tick of the look and when the board got it (ms). */
 export type TurretFact = { x: number; y: number; ammo: number; tick: number; /** ammo is what was just put in, not what a look showed */ filled?: boolean; /** The magazine in it; absent when not known. */ kind?: string };
 export type TurretNote = TurretFact & { at: number; /** destroyed: kept so that an older look cannot bring it back; no turret to anyone who asks */ dead?: boolean; /** an empty or destroyed one had magazines in an earlier note */ loaded?: boolean };
-/** What the ammunition duty (turret-ammo.ts) chooses by. hot: where a turret was lost or an attack seen lately; urgent: something comes first; ordered: this agent has an open order; loader: a teammate has the job of loading turrets. */
-export type TurretWork = { turrets: TurretNote[]; hot: Pos[]; urgent: boolean; ordered: boolean; loader: boolean };
+/** What the ammunition duty (turret-ammo.ts) chooses by. hot: where a turret was lost or an attack seen lately, and when; urgent: something calls this agent; fights: attacks and losses that do not; ordered: this agent has an open order; loader: a teammate has the job of loading turrets. */
+export type TurretWork = { turrets: TurretNote[]; hot: (Pos & { times: number[] })[]; fights: Pos[]; urgent: boolean; ordered: boolean; loader: boolean };
 /** A wide base has several hundred: a place whose notes were dropped looks like one with no turrets. */
 export const MAX_TURRET_NOTES = 600;
 export const MAX_FUEL_FACTS = 200;
@@ -1713,14 +1713,16 @@ export class Board {
   async turretWork(agent: string, hotMs: number): Promise<TurretWork> {
     return this.withLock((s) => {
       this.touch(s, agent);
-      const now = this.now(), fresh = (at: number) => now - at <= hotMs, spot = ({ x, y }: Pos) => ({ x, y });
+      const now = this.now(), fresh = (at: number) => now - at <= hotMs, spot = ({ x, y }: Pos, times: number[]) => ({ x, y, times });
       const loader = this.zoned(s, agent) ? undefined : s.turretJob;
       // a loss this agent could be given now; one that waits for something else holds nothing up
       const waits = (l: Marked) => !l.done && !l.left && !l.lone && !l.leave && (l.restUntil ?? 0) <= now && (!l.by || l.by === agent) && !l.tried?.includes(agent);
+      const losses = (s.losses ?? []).filter(waits), attacks = (s.attacks ?? []).filter((a) => !isOver(a, now)), called = (a: Attack) => a.by === agent || a.helper === agent || !!a.late?.includes(agent) || forAll(a);
       return {
         turrets: (s.turrets ?? []).filter((t) => !t.dead && (this.zoneOf(s, t) ?? agent) === agent),
-        hot: [...(s.turrets ?? []).filter((t) => t.dead && fresh(t.at)), ...(s.losses ?? []).filter((l) => /turret$/.test(l.name) && fresh(l.at)), ...(s.raids ?? []).filter((r) => r.times?.some(fresh))].map(spot),
-        urgent: (s.attacks ?? []).some((a) => !isOver(a, now)) || (s.losses ?? []).some(waits) || this.workers(s).some((w) => w.name === agent && (w.urgent || w.fighting || !!w.busy)),
+        hot: [...[...(s.turrets ?? []).filter((t) => t.dead && fresh(t.at)), ...(s.losses ?? []).filter((l) => /turret$/.test(l.name) && fresh(l.at))].map((t) => spot(t, [t.at])), ...(s.raids ?? []).filter((r) => r.times?.some(fresh)).map((r) => spot(r, r.times!.filter(fresh)))],
+        fights: [...attacks, ...losses].map(({ x, y }) => ({ x, y })),
+        urgent: attacks.some(called) || losses.some((l) => l.by === agent) || this.workers(s).some((w) => w.name === agent && (w.urgent || w.fighting || !!w.busy)),
         ordered: (s.plans ?? []).some(orderFor(agent)),
         loader: !!loader && loader !== agent && !isAbsent(s.seen?.[loader], now),
       };

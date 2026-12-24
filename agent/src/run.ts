@@ -511,8 +511,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       const withTurretAmmo = (u: Upkeep): Upkeep => (!team_ || !nests || !stock || !arming ? u : withRepair(u, turretAmmoDuty({
         agent: a.agent, hands: ammoHandsOf(powerHands(hands) as unknown as Player), memory, tick, stocks: stock, fetch: arming.fetch, board: team_, nests: () => nests.list(), kept: () => keptChests(team_.dir),
         medium: async () => mediumSeen(powerHands(hands).bridge, team_.surface) || Object.keys(nests.kinds(await tick())).some(isMedium),
-        ingredients: () => loadGameData().recipes[PIERCING]?.ingredients ?? [], interrupt: newsWaits,
-        log: (r) => tracer.startSpan('turret_ammo', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries(r).map(([k, v]) => [`swarm.ammo_${k}`, v])) } }).end(),
+        ingredients: () => loadGameData().recipes[PIERCING]?.ingredients ?? [], interrupt: newsWaits, stop: hands as StopHands,
+        waits: (why) => tracer.startSpan('turret_ammo_wait', { attributes: { 'swarm.agent': a.agent, 'swarm.ammo_reason': why } }).end(),
+        log: (r, detail) => tracer.startSpan('turret_ammo', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries({ ...r, ...detail }).map(([k, v]) => [`swarm.ammo_${k}`, v])) } }).end(),
       })));
       // belts blocked by foreign items come after fuel, arms, gear and repair, better rounds for the turrets after all of them
       return withArmour(!where.home ? mended : withTurretAmmo(withRepair(mended, beltDuty({ agent: a.agent, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]), tick, ...(team_ ? { board: team_ } : {}) }))), armoured!); // armour before everything else
