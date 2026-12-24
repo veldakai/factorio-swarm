@@ -234,7 +234,7 @@ test('turrets stand and the kit is short: the note stays, a turn fetches them; a
   w.role.left = POS;
   for (let i = 0; i < 60; i++) {
     const r = await w.loop.step();
-    if (typeof r === 'object') { assert.match(r.text, /1 turret of your attack still stand at 100, 0[^]*pick_up_entity/); r.done(3); }
+    if (typeof r === 'object') { assert.match(r.text, /1 turret of your attack on the nest at 100, 0 still stand round 80, 0[^]*not to the nest[^]*pick_up_entity/); r.done(3); }
     assert.deepEqual(w.role.left, POS);
     w.clock.ms += 60_000;
   }

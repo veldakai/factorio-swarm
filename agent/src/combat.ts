@@ -183,7 +183,7 @@ export class CombatLoop {
       // A dead nest, or one too big by now: the call without dry_run only picks the turrets up, whatever the kit.
       if ((dry.spawners_left === 0 && dry.worms_left === 0) || advice.startsWith('do not')) return this.attack(target, place, await forAttack?.());
       // Advised against otherwise: tank_nest would refuse, so the model fetches them.
-      if (lacking.length || (advice.startsWith('not now') && !/drive_to/.test(advice) && !dry.first)) return this.fetch(target, place, stands);
+      if (lacking.length || (advice.startsWith('not now') && !/drive_to/.test(advice) && !dry.first)) return this.fetch(target, place, dry.left_standing as Pos[]);
     }
     if (lacking.length) return this.prepare(target, lacking);
     this.gap = undefined;
@@ -218,10 +218,11 @@ export class CombatLoop {
     return true;
   }
 
-  private async fetch(target: Target, place: Pos, stands: number): Promise<'idle' | CombatJob> {
-    const key = at(place);
+  private async fetch(target: Target, place: Pos, turrets: Pos[]): Promise<'idle' | CombatJob> {
+    const key = at(place), mean = (n: number[]) => n.reduce((s, v) => s + v, 0) / n.length;
+    const middle = { x: mean(turrets.map((t) => t.x)), y: mean(turrets.map((t) => t.y)) }; // the block stands some 58 tiles from the nest
     const job = await this.job(target, `fetch:${key}`, 1, '',
-      `Combat role, yours alone: ${counted(stands, 'turret')} of your attack still stand at ${key}, and tank_nest cannot attack from there now.\n` +
+      `Combat role, yours alone: ${counted(turrets.length, 'turret')} of your attack on the nest at ${key} still stand round ${at(middle)}, and tank_nest cannot attack from there now. Go to the turrets, not to the nest.\n` +
       'Fetch them with the tools you have: go there when nothing is near and pick each up (pick_up_entity). Then call finish_task with status done, or blocked and why.');
     if (job === 'idle') return job;
     return { text: job.text, done: (steps) => { this.tries.set(key, (this.tries.get(key) ?? 0) + 1); job.done(steps); } };
