@@ -76,7 +76,9 @@ export function seedNests(b: Bridge, nests: ThreatRead['nests']): void {
  *  where one of the team died, its loaded turrets, and why a walk past a nest is made all the same (an order, or asked for again). */
 export type Known = { dangers(): Promise<Danger[]>; turrets(): Promise<Pos[]>; allows(to: Pos): Promise<string | undefined>;
   /** clear_nest refuses every nest now: it is not advised. */
-  noClearing(): Promise<boolean> };
+  noClearing(): Promise<boolean>;
+  /** Told at once of nests and worms that just came in sight, for the whole team. tick: of the look. */
+  saw?(nests: Nested[], tick: number): Promise<void> };
 const sources = new WeakMap<object, Known>();
 export const useKnown = (b: object, k: Known): void => { sources.set(b, k); };
 export const knownTo = (b: object): Known | undefined => sources.get(b);
@@ -91,6 +93,32 @@ export function forgetNests(b: Bridge, gone: (n: Pos) => boolean): void {
   const memo = seenNests.get(placeKey(b));
   for (const [key, n] of memo ?? []) if (gone(n)) memo!.delete(key);
   for (const w of noteWorms(b, [])) if (gone(w)) noteWorms(b, [], { x1: w.x - 3, y1: w.y - 3, x2: w.x + 3, y2: w.y + 3 });
+}
+
+const IN_SIGHT = `local P = game.get_player(A.player)
+local surf, o, nests, units = P.surface, P.position, {}, {}
+for _, e in ipairs(surf.find_entities_filtered{position = o, radius = A.radius, force = 'enemy', type = {'unit-spawner', 'turret', 'unit'}}) do
+  local p = e.position
+  if P.force.is_chunk_visible(surf, {math.floor(p.x / 32), math.floor(p.y / 32)}) then
+    if e.type == 'unit' then if #units < A.max then units[#units+1] = {x = p.x, y = p.y} end
+    elseif #nests < A.max then nests[#nests+1] = {x = p.x, y = p.y, worm = e.type == 'turret'} end
+  end
+end
+return helpers.table_to_json{tick = game.tick, nests = nests, units = units}`;
+export type Nested = Pos & { worm: boolean };
+/** Enemies on the map round the player in the land it sees at this moment: nests and worms, and the red dots that move. */
+export type InSight = { tick: number; nests: Nested[]; units: Pos[] };
+/** Tiles round a player in which land is in sight: 2 chunks beyond its own (measured on 2.1.28), over the corner. */
+export const SIGHT_TILES = 136;
+/** What the map shows of enemies round the player now, never what lies under fog. The nests are remembered by this client. */
+export async function enemiesInSight(b: Bridge, player: string, radius = SIGHT_TILES): Promise<InSight> {
+  const r = await query(b, IN_SIGHT, { player, radius, max: MAX_NESTS });
+  const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+  const nests = list<Nested>(r.nests), on = placeKey(b);
+  let memo = seenNests.get(on);
+  if (!memo) seenNests.set(on, (memo = new Map()));
+  for (const n of nests) { const k = `${n.x},${n.y}`; if (!memo.has(k)) memo.set(k, n); goneNests.get(on)?.delete(k); }
+  return { tick: r.tick, nests, units: list<Pos>(r.units) };
 }
 
 /** What the map shows of nests and pollution inside `box`. Call it with the map open on that box. told: nests a teammate saw, for the ground under fog. */

@@ -36,6 +36,7 @@ export function useWalkNests(bridge: object, memory: Memory): void {
     turrets: () => turrets(memory),
     allows: (to) => allowed(memory, to),
     noClearing: async () => noClearing(memory, await tick(bridge as Parameters<typeof tick>[0]).catch(() => Infinity)),
+    saw: async (nests, at) => { const team = nestTeam(memory); if (team) await team.board.losses(team.agent, () => new TeamNests(team.board.dir, team.board.surface).saw(nests, at)); },
   });
 }
 

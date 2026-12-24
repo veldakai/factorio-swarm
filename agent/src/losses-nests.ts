@@ -100,6 +100,15 @@ export class TeamNests {
   /** The agent's memory holds a look that was not put in yet. */
   news(memory: Memory): boolean { return this.looksOf(memory) !== this.noted; }
 
+  /** Nests and worms in sight at this moment (drive_to): on the list at once, also where one was seen to be gone before. */
+  saw(nests: Nest[], tick: number): void {
+    const s = this.read(), all = new Map(s.nests.map((n) => [key(n), n])), now = new Set(nests.map(key));
+    const next: Stored = { ...s, tick: Math.max(s.tick, tick), nests: [], gone: s.gone.filter((k) => !now.has(k)) };
+    for (const n of nests) { const name = n.name ?? all.get(key(n))?.name; all.set(key(n), { x: n.x, y: n.y, worm: n.worm, ...(name ? { name } : {}) }); }
+    next.nests = [...all.values()];
+    if (JSON.stringify([next.nests, next.gone]) !== JSON.stringify([s.nests, s.gone])) this.write(next);
+  }
+
   /** Puts in what this agent's looks show. What its earlier look had and its newest has not is gone. tick: now; a store from later is another game's.
    *  team: whose looks they are, and the board's book: a death counts only outside what is ours, an attack on the base is no reason to go round. */
   add(memory: Memory, tick: number, team?: { agent: string; book: LossBook }): void {

@@ -4,7 +4,7 @@ import { CAR } from '../../src/drive-path.ts';
 import type { Step } from '../../src/bridge.ts';
 import { Player } from '../../src/player.ts';
 
-export type World = { solid: (x: number, y: number) => boolean; uncharted?: (x: number, y: number) => boolean; water?: (x: number, y: number) => boolean; nests?: () => { x: number; y: number }[]; /** Enemies within 10 tiles of the car. */ mob?: (x: number) => boolean; /** Other people, at this tick. */ people?: (tick: number) => { x: number; y: number }[]; /** Who used the standing car last. */ user?: 'you' | 'other'; /** What the trunk holds. */ trunk?: { name: string; count: number }[]; lag?: number; rot?: number; name?: string };
+export type World = { solid: (x: number, y: number) => boolean; uncharted?: (x: number, y: number) => boolean; water?: (x: number, y: number) => boolean; nests?: () => { x: number; y: number }[]; /** Nests under fog that nobody saw: they show 2 chunks round the car, and are remembered. */ fogged?: { x: number; y: number }[]; /** Moving enemies in sight. */ units?: (car: SimCar) => { x: number; y: number }[]; /** Enemies within 10 tiles of the car. */ mob?: (x: number) => boolean; /** Other people, at this tick. */ people?: (tick: number) => { x: number; y: number }[]; /** Who used the standing car last. */ user?: 'you' | 'other'; /** What the trunk holds. */ trunk?: { name: string; count: number }[]; lag?: number; /** What the brake takes a tick. */ brake?: number; rot?: number; name?: string };
 const GAS2 = 0.00095, FRICTION = 0.003, BRAKE = 0.0075;
 
 export class SimCar {
@@ -30,7 +30,7 @@ export class SimCar {
     if (pressed && ((this.v > 0 && s) || (this.v < 0 && w))) this.latched = true;
     this.gas = !w && !s ? 0 : this.latched ? 2 : w ? 1 : 3;
     this.wheel = this.shown.has('A') === this.shown.has('D') ? 1 : this.shown.has('A') ? 0 : 2;
-    if (this.gas === 2) this.v = Math.sign(this.v) * Math.max(0, Math.abs(this.v) - BRAKE);
+    if (this.gas === 2) this.v = Math.sign(this.v) * Math.max(0, Math.abs(this.v) - (this.world.brake ?? BRAKE));
     else if (this.gas) this.v = (this.gas === 1 ? 1 : -1) * Math.sqrt(this.v * this.v + GAS2 * (this.gas === 1 ? 1 : 0.6));
     this.v *= 1 - FRICTION;
     if (this.v && this.wheel !== 1) this.heading += (this.wheel - 1) * (this.world.rot ?? 0.015) * 2 * Math.PI * Math.sign(this.v);
@@ -80,7 +80,10 @@ export class SimCar {
       if (r.code.includes('car_trunk')) return json(car.world.trunk ?? []);
       if (r.code.includes('get_passenger')) return json(car.seated || Math.abs(car.v) >= 0.01 || car.gone ? [] : [{ name: car.world.name ?? 'car', position: { x: car.x, y: car.y }, dist: 3, fuel: car.fuel }]);
       if (r.code.includes('table.concat(cell)')) return json({ cells: car.cells(a) });
-      return json({ nests: [...(car.world.nests?.() ?? []), ...(a.known ?? [])], own: {}, polluted: {}, turrets: {} });
+      const chunk = (n: number) => Math.floor(n / 32), sees = (p: { x: number; y: number }) => Math.abs(chunk(p.x) - chunk(car.x)) <= 2 && Math.abs(chunk(p.y) - chunk(car.y)) <= 2;
+      const shown = (car.world.fogged ?? []).filter(sees).map((n) => ({ ...n, worm: false }));
+      if (r.code.includes('units = units')) return json({ tick: car.tick, nests: [...(car.world.nests?.() ?? []), ...shown], units: car.world.units?.(car) ?? {} });
+      return json({ nests: [...(car.world.nests?.() ?? []), ...shown, ...(a.known ?? []).filter((k: { x: number; y: number }) => !shown.some((n) => n.x === k.x && n.y === k.y))], own: {}, polluted: {}, turrets: {} });
     };
     const seq = async (steps: Step[]) => { car.sent.push(...steps); for (const s of steps) car.press(s); };
     const h: Record<string, unknown> = {
@@ -105,7 +108,7 @@ export class SimCar {
       asked.push(r.code);
       car.run(20);
       if (r.code.includes('render_mode = P.render_mode == 1')) return { ok: true, result: JSON.stringify({ position: { x: car.x, y: car.y }, zoom: 1, render_mode: 'game', density: 1, ...(car.seated ? { driving: true } : {}) }) };
-      if (['riding_state', 'get_passenger', 'close = n', 'table.concat(cell)', 'last_user', 'car_trunk', "{'character', 'car'}", 'polluted = polluted'].some((s) => r.code.includes(s))) return h.bridge.raw(r);
+      if (['riding_state', 'get_passenger', 'close = n', 'table.concat(cell)', 'last_user', 'car_trunk', "{'character', 'car'}", 'polluted = polluted', 'units = units'].some((s) => r.code.includes(s))) return h.bridge.raw(r);
       return { ok: true, result: JSON.stringify({ alive: true, position: { x: car.x, y: car.y } }) };
     } } as never, 't');
     return { p, asked };

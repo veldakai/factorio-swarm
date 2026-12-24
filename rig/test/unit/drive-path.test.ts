@@ -36,6 +36,17 @@ test('nests: 45 tiles kept, 28 when there is no other way, told; none at all is 
   assert.match(String((none as { reason?: string }).reason), /keeps 28 tiles from the known nests/);
 });
 
+test('a foe with a least is not passed nearer than that; from inside its reach the way leads out and no nearer', async () => {
+  const walls = map((x, y) => (x === 150 && Math.abs(y) > 4 ? 'w' : '0')), near = (d: Drive, f: Pos) => Math.min(...ok(d).way.map((p) => dist(p, f)));
+  assert.equal(ok(await planDrive(walls, A, B, CAR, [{ x: 150, y: 35, least: 34 }])).keeps, 34);
+  assert.match((await planDrive(walls, A, B, CAR, [{ x: 150, y: 35, least: 42 }]) as { reason: string }).reason, /keeps 42 tiles from the known nests/);
+  const wide = await planDrive(map(() => '0'), A, B, CAR, [{ x: 150, y: 5, least: 52 }]);
+  assert.ok(near(wide, { x: 150, y: 5 }) >= 51);
+  assert.equal(ok(wide).keeps, undefined);
+  const beside = { x: 30, y: 0 };
+  assert.ok(near(await planDrive(map(() => '0'), A, B, CAR, [{ ...beside, least: 42 }]), beside) >= 28);
+});
+
 test('it ends within reach, beside belts and not on them; belts on the way are driven over', async () => {
   const d = ok(await planDrive(map((x, y) => (x === 100 || (x > 290 && Math.abs(y) < 5) ? 'b' : '0')), A, B, CAR));
   const end = d.way.at(-1)!;

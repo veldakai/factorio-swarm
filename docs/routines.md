@@ -1522,10 +1522,14 @@ out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/sr
 |---|---|
 | Car | the nearest of its own that stands within 50 tiles, else the one in the bag, put down on free ground beside the player. Somebody else's is named, never taken. With none near, the refusal names where its own car stands |
 | Fuel | with fewer than 3 pieces in the tank: 5 rocket-fuel, 10 solid-fuel, 20 coal or 40 wood from the bag, the first it carries |
-| Way | the least driving time over the known map. Water, cliffs, trees, rocks and buildings stand in the way, belts do not. 45 tiles kept from known nests, also those only the team knows, and from the places where one of the team died; 28 when there is no other way. Where nothing else is left it passes a place of a death, never a nest, and `note` says so. Slanted cliffs count with their true shape |
+| Way | the least driving time over the known map. Water, cliffs, trees, rocks and buildings stand in the way, belts do not. 45 tiles kept from known nests, also those only the team knows, and from the places where one of the team died; 28 when there is no other way. Never nearer to a worm than its reach and 4 tiles where its kind is known (small 29, medium 34, big 42, behemoth 52), 42 where it is not, and 42 to any nest that came in sight in this call; where the car or the place itself lies nearer, no nearer than that. Where nothing else is left it passes a place of a death, never a nest, and `note` says so. Slanted cliffs count with their true shape |
 | People | those within 200 tiles (on foot or in a vehicle, in sight) are driven round, some 4 tiles off. Under way it looks for them ten times a second: past somebody within 10 tiles of the way at 7 tiles/s; somebody on the next 40 tiles of it: it brakes to a stand and makes a new way. It never rolls back into anybody. Nobody makes room for 5 s, or 13 stops: it ends, and `next` says to ask them |
 | Driving | as fast as the room beside the way and the next curve allow. Land not charted before is looked at again as it comes on the map |
-| Unknown land | nests that come on the map are kept off like the known ones. When the way grows to more than 1.5 times its first length (plus 150 tiles) it stops there, and `next` names the way back |
+| Enemies in sight | looked for every 10 ticks on any land: nests spread, also where the map was charted long ago. It sees only what the map shows round the player, never what lies under fog. A nest or worm the way was not made for, within 40 tiles of the way ahead: it turns away. So it does before a crowd on the next 90 tiles (12 enemies for a car, 4 within 40 tiles while it is slower than 10 tiles/s, 30 for a tank), and when it lost 8 % of its health in 4 s with 4 enemies or a nest in reach ahead. More enemies behind it than ahead: it drives on |
+| Turning away | it turns round while it brakes, to the side that has room, and goes back along its own track until the nest is 80 tiles off, no enemy is within 35 and none in sight comes after it: within 40 tiles, or closer by 4 tiles/s or more (at most 30 s). There it makes a new way, round those that still come. No room to turn: it brakes along the way until there is |
+| What it saw | is on the team's nest list at once, so every walk and drive of the team keeps off it |
+| It ends because of them | the nest is less than 45 tiles from the place, no other way is left, or it turned away 5 times. `reason` names the nest with its place, spawners and worms seen; `next` says how far to keep off, and `clear_nest` where that is still possible |
+| Unknown land | when the way grows to more than 1.5 times its first length (plus 150 tiles) it stops there, and `next` names the way back |
 | After a crash | backs off some 5 tiles and makes a new way from a stand; the same place three times, or 8 crashes: it gives up |
 | End | within 7 tiles of the place, not on a belt; where the car comes no nearer, up to 45 tiles off, and `next` says how far to walk |
 | Out | the player gets out and stands beside the car. With an enemy within 25 tiles it stays in the car, however the call ends, and `note` says so |
@@ -1548,7 +1552,7 @@ out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/sr
 
 | Attack | |
 |---|---|
-| In the car | drives on, near or far; held up by biters it backs a little and goes on along the same way, 12 times at the most; neither the alarm nor a broken belt line cuts the call |
+| In the car | drives on, near or far; but turns away from a crowd or a new nest ahead; held up by a few biters it backs a little and goes on along the same way, 12 times at the most; neither the alarm nor a broken belt line cuts the call |
 | On foot on the way to the car | hurt and an enemy within 15 tiles: the call ends |
 | Sitting in the car after a call | self-defence does not start a fight, which would get out: the model is told to drive away. On foot again it is on guard at once |
 | A walk that starts in the car | gets out first. With an enemy within 25 tiles it stays in the car and fails, and the reason names `drive_to`; so do the legs of a fight and every tool that walks. It gets out among enemies when the car has under 25 % of its health, or `drive_to` failed within 5 tiles of there in the last 2 minutes (forgotten at a restart), and says so |
@@ -1562,7 +1566,21 @@ out there. The way is made in `rig/src/drive-path.ts`, the driving is in `rig/sr
 | Reversing | A and D turn it the other way round |
 | 600 tiles off through forest, lakes and cliffs, three seeds | 35 to 59 s (623 to 1066 tiles driven), on foot 70 to 120 s; no damage |
 | Through a base of 4697 belts, poles, pipes and machines | nothing hit, but 58 s for 420 tiles: on foot 41 s |
-| 20 small and medium biters across the way | three drives, no damage |
+| The look for enemies in sight | 0.8 ms with none, 4 ms (95 %: 6.5 ms) with 500 biters on the screen, every 10 ticks |
+| Land in sight round a player | the chunk it is in and 2 more on every side: straight ahead 64 to 96 tiles, shown 3 to 12 ticks after a chunk border is passed |
+
+Does the vehicle turn away outside the reach of a new nest that comes in sight at the worst place, 64 tiles ahead?
+
+| Tiles | Car, 26 tiles/s | Car, slow client | Tank, 17 tiles/s | Tank, slow client |
+|---|---|---|---|---|
+| speed (a slow client, 20 ticks a key, drives slower) | 26 | 16.6 | 17 | 10.9 |
+| until the chunk shows (12 ticks), the look (10 + 2) and the key (5 or 20) | 12.6 | 12.2 | 8.2 | 8 |
+| forward in the turn, braking (car 13, tank 5 tiles/s2) | 5.9 | 3.6 | 14.9 | 8.5 |
+| **left to the nest** | **45** | **48** | **41** | **47** |
+
+A big worm reaches 38 tiles and biters notice from 30, so full speed is safe on land not seen for long. A behemoth
+worm reaches 48: it may hit the vehicle in the turn. Braking to a stand instead would leave a car 30 tiles and a tank 29.
+The game shows a player nothing about when a charted place was last seen, so `dry_run` cannot say it.
 
 ## repair_area
 

@@ -1,8 +1,9 @@
 // drive_to as a whole over the simulated car: which car it takes, fuel, what it answers, and that the player is out of the car however it ends.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { driveTo, LEAST_TILES, OUT_TILES } from '../../src/routines/drive-to.ts';
+import { chasing, CHASE_NEAR, CHASE_SPEED, driveTo, LEAST_TILES, OUT_TILES } from '../../src/routines/drive-to.ts';
 import { Cancelled, endingSoon, stoppable } from '../../src/cancel.ts';
+import { noteWorms } from '../../src/refuge.ts';
 import { useKnown } from '../../src/threats.ts';
 import type { Danger } from '../../src/safe-route.ts';
 import { SimCar, type World } from './drive-sim.ts';
@@ -356,6 +357,31 @@ test('where the only way passes a place where a teammate died it is driven and s
   assert.match(nest.r.reason, /no way for a car keeps 28 tiles from the known nests/);
 });
 
+test('a known worm is passed no nearer than its reach and 4 tiles, one of unknown size as a big one; spawners at 28 when nothing else is left', async () => {
+  const gate: World = { solid: (x, y) => x === 150 && Math.abs(y) > 4 }, at = { x: 150, y: 35 };
+  const go = async (danger: Danger, world: World = gate, seen?: string) => {
+    parked(world);
+    const h = car.hands();
+    useKnown(h.bridge, { dangers: async () => [danger], turrets: async () => [], allows: async () => undefined, noClearing: async () => false });
+    if (seen) noteWorms(h.bridge, [{ x: danger.x, y: danger.y, name: seen }]);
+    let near = Infinity;
+    car.onTick = () => { near = Math.min(near, Math.hypot(car.x - danger.x, car.y - danger.y)); };
+    return { r: await driveTo(h, TO) as any, near };
+  };
+  const spawner = await go({ ...at, worm: false });
+  assert.equal(spawner.r.ok, true, JSON.stringify(spawner.r));
+  assert.match(spawner.r.note, /the way passes 28 tiles from a nest/);
+  const small = await go({ ...at, worm: true, name: 'small-worm-turret' });
+  assert.equal(small.r.ok, true, JSON.stringify(small.r));
+  assert.match(small.r.note, /the way passes 29 tiles from a nest/);
+  assert.match((await go({ ...at, worm: true, name: 'big-worm-turret' })).r.reason, /no way for a car keeps 42 tiles from the known nests/);
+  assert.match((await go({ ...at, worm: true })).r.reason, /no way for a car keeps 42 tiles from the known nests/);
+  assert.match((await go({ ...at, worm: true }, gate, 'behemoth-worm-turret')).r.reason, /no way for a car keeps 52 tiles from the known nests/, 'its size was seen on the screen');
+  const wide = await go({ x: 150, y: 0, worm: true, name: 'behemoth-worm-turret' }, open);
+  assert.equal(wide.r.ok, true);
+  assert.ok(wide.near > 50, String(wide.near));
+});
+
 test('what the team knows still counts when the look at the map fails, and that is said', async () => {
   parked();
   const h = car.hands(), raw = h.bridge.raw;
@@ -366,6 +392,177 @@ test('what the team knows still counts when the look at the map fails, and that 
   const r = await driveTo(h, TO) as any;
   assert.ok(near > 40, String(near));
   assert.match(r.note, /nests could not be read \(no answer\)/);
+});
+
+// ----- nests and crowds nobody had told of, on land charted long ago
+
+const TANKLIKE: Partial<World> = { name: 'tank', rot: 0.0035, brake: 0.0015 };
+const NEST = [{ x: 200, y: 5 }, { x: 206, y: -4 }];
+/** A drive with what lies under fog; how near it came to a spawner, and what the team was told. */
+const intoFog = async (world: Partial<World>, to = TO, on?: () => void) => {
+  parked({ ...open, fogged: NEST, ...world });
+  const h = car.hands(), told: unknown[] = [], logs: string[] = [];
+  useKnown(h.bridge, { dangers: async () => [], turrets: async () => [], allows: async () => undefined, noClearing: async () => false, saw: async (n) => { told.push(...n); } });
+  let near = Infinity;
+  car.onTick = () => { for (const n of car.world.fogged ?? []) near = Math.min(near, Math.hypot(car.x - n.x, car.y - n.y)); on?.(); };
+  return { r: await driveTo(h, to, { log: (l) => logs.push(l) }) as any, near, told, logs };
+};
+
+test('a nest under fog on charted land: car and tank turn away, go round it, and the team is told at once', async () => {
+  for (const [what, world, least] of [['car', {}, 42], ['tank', TANKLIKE, 42], ['slow client', { lag: 20 }, 40], ['forest beside the way', { solid: (_x: number, y: number) => y === 9 || y === -300 }, 42]] as const) {
+    const { r, near, told, logs } = await intoFog(world as Partial<World>);
+    assert.ok(r.ok, JSON.stringify([what, r, logs]));
+    assert.ok(near > least, `${what}: ${near}`);
+    assert.equal(car.hits, 0, what);
+    assert.equal(told.length, 2, what);
+    assert.match(r.note, /turned away from a new nest at 203,1 \(2 spawners\) and drove round/, what);
+    assert.match(logs[0]!, /^a nest nobody had seen came in sight by the way/);
+    assert.equal(car.down.size, 0);
+  }
+});
+
+test('a new nest beside the place itself, or in the only lane: the drive ends far off it, names it and says what next', async () => {
+  const at = await intoFog({}, { x: 230.5, y: 0.5 });
+  assert.equal(at.r.ok, false);
+  assert.match(at.r.reason, /turned away: a new nest at 203,1 \(2 spawners\) is less than 45 tiles from the place at/);
+  assert.match(at.r.next, /tell the team; drive_to a place more than 45 tiles from 2\d\d,-?\d, or clear the nest first \(clear_nest with x 2/);
+  assert.ok(at.near > 42, String(at.near));
+  assert.equal(car.seated, false);
+  const lane = await intoFog({ solid: (_x, y) => Math.abs(y) > 8 });
+  assert.match(lane.r.reason, /turned away from a new nest at 203,1 \(2 spawners\), and no way for a car keeps 42 tiles from the known nests/);
+  assert.ok(lane.near > 38, String(lane.near));
+  assert.equal(car.hits, 0);
+});
+
+test('beside a new nest it drives on only where the way keeps 42 tiles off it', async () => {
+  for (const half of [32, 42]) {
+    const { r, near } = await intoFog({ fogged: [{ x: 200, y: 0 }], solid: (_x, y) => Math.abs(y) > half });
+    assert.equal(r.ok, false, JSON.stringify(r));
+    assert.match(r.reason, /turned away from a new nest at 200,0 \(1 spawner\), and no way for a car keeps 42 tiles from the known nests/);
+    assert.ok(near > 42, `${half}: ${near}`);
+  }
+  const wide = await intoFog({ fogged: [{ x: 200, y: 0 }], solid: (_x, y) => Math.abs(y) > 45 });
+  assert.ok(wide.r.ok, JSON.stringify(wide.r));
+  assert.ok(wide.near > 41, String(wide.near));
+  assert.match(wide.r.note, /the way passes 42 tiles from a nest/);
+});
+
+test('a nest that shows only while it stands and makes a new way counts as a new one too', async () => {
+  parked({ solid: (_x, y) => Math.abs(y) > 34, fogged: [{ x: 200, y: 0 }] });
+  let step = 0;
+  car.world.people = (tick) => { if (!step && car.x > 118) step = tick; return step && tick < step + 180 ? [{ x: 150, y: 0.5 }] : []; };
+  const h = car.hands(), raw = h.bridge.raw;
+  h.bridge.raw = async (r: any) => { if (r.code.includes('units = units') && Math.abs(car.v) > 0.05) throw new Error('too late'); return raw(r); };
+  let near = Infinity;
+  car.onTick = () => { near = Math.min(near, Math.hypot(car.x - 200, car.y)); };
+  const r = await driveTo(h, TO) as any;
+  assert.ok(step, 'somebody stood on the way');
+  assert.match(r.reason ?? 'ok', /no way for a car keeps 42 tiles from the known nests/);
+  assert.ok(near > 42, String(near));
+});
+
+test('the way back from a stand keeps off the nests that came in sight', async () => {
+  // The gap it came through is closed on the way back: it runs into it, and makes a way from there. The near gap lies beside a new nest, the far one does not.
+  parked({ solid: (x, y) => x === 60 && !(Math.abs(y + 60) < 5 || Math.abs(y - 90) < 5 || (y > -5 && y < 5 && !shut)), fogged: [], units: (c) => (shut && c.x > 50 ? [{ x: c.x + 25, y: c.y }] : []) });
+  let shut = false, near = Infinity;
+  const beside = { x: 60, y: -75 }, h = car.hands(), logs: string[] = [];
+  car.onTick = () => {
+    if (!shut && car.x > 125) { shut = true; car.world.nests = () => [beside, { x: 190, y: 0 }]; }
+    near = Math.min(near, Math.hypot(car.x - beside.x, car.y - beside.y));
+  };
+  useKnown(h.bridge, { dangers: async () => [], turrets: async () => [], allows: async () => undefined, noClearing: async () => false });
+  const r = await driveTo(h, TO, { log: (l) => logs.push(l) }) as any;
+  assert.ok(logs.some((l) => /turned away: ran into something|turned away: something stands|turned away: did not move/.test(l)), JSON.stringify([r, logs]));
+  assert.ok(near > 41, `${near} ${JSON.stringify(logs)}`);
+});
+
+test('a second turn leads back the way it came, not over the way of the first excursion', async () => {
+  parked({ ...open, fogged: [{ x: 200, y: 0 }] });
+  const h = car.hands(), logs: string[] = [];
+  let furthest = -Infinity, turnedAt = 0, on = Infinity;
+  useKnown(h.bridge, { dangers: async () => [], turrets: async () => [], allows: async () => undefined, noClearing: async () => false });
+  car.onTick = () => {
+    if (car.tick > on) { on = Infinity; car.world.fogged = [-90, -45, 0, 45, 90].map((y) => ({ x: 150, y })); }
+    if (turnedAt) furthest = Math.max(furthest, car.x);
+  };
+  await driveTo(h, TO, { log: (l) => {
+    logs.push(l);
+    const turns = logs.filter((x) => /^a nest nobody/.test(x)).length;
+    if (/^new way/.test(l) && turns === 1) on = car.tick + 60; // rolling again, off the way out
+    if (/^a nest nobody/.test(l) && turns === 2) turnedAt = car.x;
+    if (/^turned away/.test(l) && turnedAt) car.onTick = undefined;
+  } });
+  assert.ok(turnedAt, JSON.stringify(logs));
+  assert.ok(furthest < turnedAt + 12, `turned at ${turnedAt}, came to ${furthest}: ${JSON.stringify(logs)}`);
+});
+
+test('chasers are the enemies within 40 tiles and those that come closer, not any that is in sight', () => {
+  const at = { x: 0, y: 0 }, near = { x: CHASE_NEAR, y: 0 }, idle = { x: 0, y: 101 };
+  assert.deepEqual(chasing([near, { x: CHASE_NEAR + 0.1, y: 0 }, idle], at), [near]);
+  assert.deepEqual(chasing([idle], at, [idle], 1), []);
+  const from = (d: number) => [{ x: 0, y: d }];
+  assert.equal(chasing([idle], at, from(101 + CHASE_SPEED), 1).length, 1);
+  assert.equal(chasing([idle], at, from(101 + CHASE_SPEED - 0.1), 1).length, 0);
+  assert.equal(chasing([idle], at, from(90), 1).length, 0, 'it goes away');
+  assert.equal(chasing([idle], at, from(130), 1).length, 0, 'another one, farther off than a biter runs');
+});
+
+test('after a crowd an idle biter far off does not send it back to the start; one that comes after it does', async () => {
+  const ring = Array.from({ length: 12 }, (_, i) => ({ x: 200 + (i % 4), y: i / 4 - 2 }));
+  const back = async (extra: (c: SimCar) => { x: number; y: number }[]) => {
+    let turned = false, least = Infinity;
+    const { r, logs } = await intoFog({ fogged: [], units: (c) => [...(Math.abs(c.x - 200) < 80 ? ring : []), ...extra(c)] }, TO, () => { turned ||= car.x > 110; if (turned) least = Math.min(least, car.x); });
+    assert.match(logs[0]!, /^12 enemies stand on the way/);
+    return { least, r };
+  };
+  const none = await back(() => []), idle = await back(() => [{ x: 100, y: 101 }]);
+  assert.ok(idle.r.ok, JSON.stringify(idle.r));
+  assert.ok(Math.abs(idle.least - none.least) < 5, `${idle.least} ${none.least}`);
+  const biter = { x: 115, y: 90, tick: 0 };
+  const comes = await back((c) => { // 12 tiles/s towards the car, once that is near the crowd
+    if (c.x < 115 && !biter.tick) return [];
+    const run = biter.tick ? (c.tick - biter.tick) / 5 : 0, d = Math.hypot(c.x - biter.x, c.y - biter.y);
+    if (d > run) { biter.x += ((c.x - biter.x) / d) * run; biter.y += ((c.y - biter.y) / d) * run; }
+    biter.tick = c.tick;
+    return d > 45 ? [{ x: biter.x, y: biter.y }] : [];
+  });
+  assert.ok(comes.least < none.least - 20, `${comes.least} ${none.least}`);
+});
+
+test('the car destroyed beside a new nest: the answer names the nest and the way off', async () => {
+  const near = await intoFog({ fogged: [{ x: 100, y: 5 }] }, TO, () => { if (car.x > 34) car.seated = false; });
+  assert.match(near.r.reason, /the vehicle was destroyed, near a new nest at 100,5 \(1 spawner\), at \d+,/);
+  assert.match(near.r.next, /walk_to a place away from the nest at 100,5/);
+  assert.equal(near.r.car, undefined);
+});
+
+test('a crowd on the way ahead: it turns away; one behind it does not; hurt with a few ahead it turns, hurt with the way clear it drives on', async () => {
+  const ring = (x: number, n: number) => Array.from({ length: n }, (_, i) => ({ x: x + (i % 4), y: i / 4 - 2 }));
+  let near = Infinity;
+  const crowd = await intoFog({ fogged: [], units: (c) => (Math.abs(c.x - 200) < 80 ? ring(200, 12) : []) }, TO, () => { near = Math.min(near, Math.hypot(car.x - 200, car.y)); });
+  assert.ok(crowd.r.ok, JSON.stringify(crowd.r));
+  assert.ok(near > 35, String(near));
+  assert.match(crowd.r.note, /turned away from 12 enemies at 20\d,/);
+  const few = await intoFog({ fogged: [], units: (c) => (Math.abs(c.x - 200) < 80 ? ring(200, 11) : []) });
+  assert.deepEqual(few.logs, [], 'eleven are no crowd');
+  const slow = await intoFog({ fogged: [], units: (c) => (c.x > 60 && c.x < 90 ? ring(c.x + 30, 4) : []) }, TO, () => { if (car.x > 60 && car.x < 80) car.v = Math.max(0.1, car.v * 0.97); });
+  assert.match(slow.logs[0] ?? '', /^4 enemies stand on the way/, 'four are a crowd for a car that still rolls slowly');
+  const behind = await intoFog({ fogged: [], units: (c) => ring(c.x - 12, 30) }, TO, () => { if (car.x > 100 && car.health === 450) car.health = 380; });
+  assert.deepEqual(behind.logs, []);
+  assert.ok(behind.r.ok);
+  const hurt = await intoFog({ fogged: [], units: (c) => (c.x > 100 ? ring(170, 4) : []) }, TO, () => { if (car.x > 110 && car.health === 450) car.health = 380; });
+  assert.match(hurt.logs[0]!, /^it was hurt, with enemies on the way ahead/);
+  const alone = await intoFog({ fogged: [] }, TO, () => { if (car.x > 110 && car.health === 450) car.health = 380; });
+  assert.deepEqual(alone.logs, []);
+});
+
+test('a look for enemies that fails is said in the answer', async () => {
+  parked();
+  const h = car.hands(), raw = h.bridge.raw;
+  h.bridge.raw = async (r: any) => { if (r.code.includes('units = units')) throw new Error('no answer'); return raw(r); };
+  const r = await driveTo(h, TO) as any;
+  assert.ok(r.ok);
+  assert.match(r.note, /enemies in sight could not be read \(no answer\)/);
 });
 
 // ----- its own car

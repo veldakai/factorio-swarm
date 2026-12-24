@@ -25,6 +25,8 @@ export const ARRIVE = 7;
 export const NEAREST = 45;
 /** Tiles kept from nests and worms: the first that has a way. */
 export const KEEP = [45, 28];
+/** What the way keeps off. least: never nearer than this, also where nothing else is left. */
+export type Foe = Pos & { least?: number };
 /** No way is planned farther than this. */
 export const FARTHEST = 1500;
 const MARGIN = 160; // tiles searched beyond the box from here to the target
@@ -38,6 +40,7 @@ const PERSON = 2;
 const BESIDE_START = 1.6; // tiles from the start that stay free when somebody stands right beside the car
 const EAGER = 1.15; // A* weight: a little off the best way for far less searching
 const SLICE_MS = 40;
+const SLOW = 1;
 const FREE = 0, SOLID = 1, UNKNOWN = 2, WATER = 3, BELT = 4;
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -124,7 +127,7 @@ function withPeople(read: ReadBlock, people: Pos[], from: Pos): ReadBlock {
 }
 
 /** The way for `body` from `from` to near `target`, keeping off `foes` and round `people`. */
-export async function planDrive(read: ReadBlock, from: Pos, target: Pos, body: Body, foes: Pos[] = [], arrive = ARRIVE, people: Pos[] = []): Promise<Drive> {
+export async function planDrive(read: ReadBlock, from: Pos, target: Pos, body: Body, foes: Foe[] = [], arrive = ARRIVE, people: Pos[] = []): Promise<Drive> {
   const d = await planOnce(withPeople(read, people, from), from, target, body, foes, arrive);
   if (d.ok || !people.length) return d;
   const without = await planOnce(read, from, target, body, foes, arrive);
@@ -134,7 +137,7 @@ export async function planDrive(read: ReadBlock, from: Pos, target: Pos, body: B
   return { ok: false, reason: `somebody stands in the only way for a car, at ${Math.round(person.x)},${Math.round(person.y)}`, person };
 }
 
-async function planOnce(read: ReadBlock, from: Pos, target: Pos, body: Body, foes: Pos[], arrive: number): Promise<Drive> {
+async function planOnce(read: ReadBlock, from: Pos, target: Pos, body: Body, foes: Foe[], arrive: number): Promise<Drive> {
   if (dist(from, target) > FARTHEST) return { ok: false, reason: `${Math.round(dist(from, target))} tiles is too far for one drive (at most ${FARTHEST}): drive to a place between first` };
   const blocks = new Map<string, Promise<string>>();
   const once: ReadBlock = (x, y) => {
@@ -143,24 +146,27 @@ async function planOnce(read: ReadBlock, from: Pos, target: Pos, body: Body, foe
     if (!r) blocks.set(k, (r = read(x, y)));
     return r;
   };
-  let banned = false;
+  let banned = 0;
   for (const keep of foes.length ? KEEP : [0]) for (const [n, least] of body.least.entries()) {
     const r = await search(once, from, target, body, least, foes, keep, arrive);
-    banned ||= r.banned;
-    if (r.way.length) return { ok: true, way: r.way, tiles: r.tiles, gap: r.gap, ...(n ? { narrow: true } : {}), ...(keep && keep !== KEEP[0] ? { keeps: keep } : {}) };
+    banned = r.banned;
+    if (r.way.length) {
+      const kept = keep === KEEP[0] ? Infinity : Math.min(...foes.filter((f) => r.way.some((p) => dist(p, f) < KEEP[0]!)).map((f) => Math.max(keep, f.least ?? 0)));
+      return { ok: true, way: r.way, tiles: r.tiles, gap: r.gap, ...(n ? { narrow: true } : {}), ...(kept < KEEP[0]! ? { keeps: kept } : {}) };
+    }
     if (r.there) return { ok: true, way: [], tiles: 0, gap: r.gap };
   }
-  return { ok: false, reason: banned ? `no way for a car keeps ${KEEP[1]} tiles from the known nests` : 'the map shows no way for a car: water, cliffs, trees or buildings close it' };
+  return { ok: false, reason: banned ? `no way for a car keeps ${banned} tiles from the known nests` : 'the map shows no way for a car: water, cliffs, trees or buildings close it' };
 }
 
-async function search(read: ReadBlock, from: Pos, target: Pos, body: Body, least: number, foes: Pos[], keep: number, arrive: number) {
+async function search(read: ReadBlock, from: Pos, target: Pos, body: Body, least: number, foes: Foe[], keep: number, arrive: number) {
   const down = (n: number) => Math.floor(n / BLOCK) * BLOCK, up = (n: number) => Math.ceil(n / BLOCK) * BLOCK;
   const x0 = down(Math.min(from.x, target.x) - MARGIN), x1 = up(Math.max(from.x, target.x) + MARGIN);
   const y0 = down(Math.min(from.y, target.y) - MARGIN), y1 = up(Math.max(from.y, target.y) + MARGIN);
   const w = x1 - x0, h = y1 - y0;
   const cells = new Uint8Array(w * h), clear = new Float32Array(w * h).fill(FAR), loaded = new Uint8Array((w / BLOCK) * (h / BLOCK));
-  const zone = new Uint8Array(w * h); // 1: too near a foe, 2: near one that is near the start or the target too
-  let slice = performance.now(), banned = false;
+  const zone = new Uint8Array(w * h); // SLOW: near a foe that is near the start or the target too; more: closed, the way must keep so many tiles off the foe there
+  let slice = performance.now(), banned = 0;
   const breathe = async () => {
     if (performance.now() - slice < SLICE_MS) return;
     await new Promise((r) => setImmediate(r));
@@ -168,12 +174,12 @@ async function search(read: ReadBlock, from: Pos, target: Pos, body: Body, least
   };
   for (const f of foes) {
     await breathe();
-    const exempt = dist(f, target) < keep || dist(f, from) < keep;
-    for (let j = Math.max(0, Math.floor(f.y - keep) - y0); j <= Math.min(h - 1, Math.ceil(f.y + keep) - y0); j++) {
-      for (let i = Math.max(0, Math.floor(f.x - keep) - x0); i <= Math.min(w - 1, Math.ceil(f.x + keep) - x0); i++) {
-        if (Math.hypot(x0 + i + 0.5 - f.x, y0 + j + 0.5 - f.y) >= keep) continue;
-        const k = j * w + i;
-        if (!exempt) zone[k] = 1; else if (!zone[k]) zone[k] = 2;
+    // A foe near the start or the target does not close them. One with a least is not gone nearer to than they are.
+    const off = Math.max(keep, f.least ?? 0), end = Math.min(dist(f, target), dist(f, from)), closed = end >= off ? off : f.least ? Math.min(f.least, end - 1) : 0;
+    for (let j = Math.max(0, Math.floor(f.y - off) - y0); j <= Math.min(h - 1, Math.ceil(f.y + off) - y0); j++) {
+      for (let i = Math.max(0, Math.floor(f.x - off) - x0); i <= Math.min(w - 1, Math.ceil(f.x + off) - x0); i++) {
+        const d = Math.hypot(x0 + i + 0.5 - f.x, y0 + j + 0.5 - f.y);
+        if (d < off) zone[j * w + i] = Math.max(zone[j * w + i]!, d < closed ? Math.max(SLOW + 1, Math.round(closed)) : SLOW);
       }
     }
   }
@@ -251,7 +257,7 @@ async function search(read: ReadBlock, from: Pos, target: Pos, body: Body, least
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const a = i + di, b = j + dj, n = b * w + a;
       if ((!di && !dj) || a < 1 || b < 1 || a >= w - 1 || b >= h - 1 || done[n] || solid(n)) continue;
-      if (zone[n] === 1) { banned = true; continue; }
+      if (zone[n]! > SLOW) { banned = Math.max(banned, zone[n]!); continue; }
       const near = dist(at(n), from) <= START_TILES;
       if (clear[n]! < least && !(near && clear[n]! >= 1)) continue;
       const v = clear[n]! < least ? START_SPEED : cells[n] === UNKNOWN ? Math.min(UNKNOWN_SPEED, speedFor(clear[n]!, body.top)) : speedFor(clear[n]!, body.top);
@@ -263,7 +269,7 @@ async function search(read: ReadBlock, from: Pos, target: Pos, body: Body, least
   if (best === start) return { way: [] as Way[], tiles: 0, gap: gapOf(start), banned, there: true };
   const path: number[] = [];
   for (let k = best; k >= 0; k = prev[k]!) path.unshift(k);
-  const room = (p: Pos) => { const k = cellOf(p); return solid(k) || zone[k] === 1 ? 0 : clear[k]!; };
+  const room = (p: Pos) => { const k = cellOf(p); return solid(k) || zone[k]! > SLOW ? 0 : clear[k]!; };
   const line = smooth(pull([from, ...path.slice(1).map(at)], room), room);
   const way = speeds(line, body, (p) => {
     const k = cellOf(p), v = clear[k]! < least ? START_SPEED * 2 : speedFor(clear[k]!, body.top);

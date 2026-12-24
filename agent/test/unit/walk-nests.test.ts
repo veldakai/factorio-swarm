@@ -240,3 +240,18 @@ test('with no nest known the way still goes round the place of the death, and pa
   assert.ok(least(FROM, w.legs, [place]) >= DEATH_TILES - 1);
   w.end();
 });
+
+test('a nest a drive has just seen is on the team\'s list at once, also where one was seen to be gone; the walks of a teammate know it', async () => {
+  const w = world({ nests: [{ x: 10, y: 10, worm: true, name: 'big-worm-turret' }] }), key = path.join(w.dir, 'nests.json');
+  const s = JSON.parse(fs.readFileSync(key, 'utf8'));
+  fs.writeFileSync(key, JSON.stringify({ ...s, gone: ['445,-235', '1,1'] }));
+  await w.known.saw!([{ x: 445, y: -235, worm: false }, { x: 10, y: 10, worm: true }], 1200);
+  const now = JSON.parse(fs.readFileSync(key, 'utf8'));
+  assert.deepEqual(now.nests, [{ x: 10, y: 10, worm: true, name: 'big-worm-turret' }, { x: 445, y: -235, worm: false }]);
+  assert.deepEqual(now.gone, ['1,1']);
+  const other = new Memory(), bridge = {};
+  useNests(other, new Board(w.dir), 'kit');
+  useWalkNests(bridge, other);
+  assert.ok((await knownTo(bridge)!.dangers()).some((n) => n.x === 445 && n.y === -235));
+  w.end();
+});
