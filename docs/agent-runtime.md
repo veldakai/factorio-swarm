@@ -320,13 +320,15 @@ then what is left goes to the emptiest up to the count (a second walk). Coded ro
 add. Unit tested only.
 
 <a id="foreign-items-on-a-feed"></a>
-**Foreign items on a feed** (`rig/src/feed-chest.ts`; unit tested on a made-up world, not yet run in a game).
+**Foreign items on a feed** (`rig/src/feed-chest.ts`; unit tested on a made-up world, the check of a put, the note and the put-back also in a game: `rig/test/live/feed-chest.test.ts`).
 
 | Part | What it does |
 |---|---|
-| Putting in | An item is refused for a plain chest that an inserter or loader empties when the chest holds other things and not this one, and nothing behind it on screen uses the item (belts, further chests and labs are followed, at most 200 things). The reason names what the chest feeds and a chest nothing takes from |
-| Let through | An empty chest, one that holds the item, a logistic chest, a filter that leaves the item alone, an item a machine there uses, a machine or store that may take anything |
+| Putting in | An item is refused for a plain chest that an inserter or loader empties when machines stand behind it on screen and none of them uses the item (belts, further chests and labs are followed, at most 200 things). A stray one of the item in the chest does not change that. The reason names what the chest feeds and a chest nothing takes from |
+| Let through | An empty chest, a logistic chest, a filter that leaves the item alone, an item a machine there uses, a machine or store that may take anything |
+| Nothing on screen | No machine behind the chest is on screen: the item goes in and `note` in the result says so |
 | On purpose | `insert_into` with `mixed` true |
+| Put back | Coal the fuel upkeep took out of a chest and does not need goes back unchecked. A chest that refuses a spare gun or armour is named once and left alone until the agent restarts or changes the surface |
 | Who | Every put by hand: `insertInto`, `putInSlot` and `stashInto` of the Player, so coded duties too |
 | Standing machines | A waiting lab, furnace, boiler, turret or assembling machine is followed back over its inserters (and through other labs) to the belt they take from: an item nobody on that belt takes, where the belt ends, or in the hand of an inserter, is named with its place |
 | Cannot be read | A put goes ahead with a line on the console; a look says that it could not be read |
