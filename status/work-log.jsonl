@@ -1508,3 +1508,7 @@
 {"at":"2026-12-24T10:45:01.216Z","item":"walk-stop-5","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing the walk stop rule"}
 {"at":"2026-12-24T10:57:29.685Z","item":"tank-nest-8","phase":"accepted"}
 {"at":"2026-12-24T10:57:29.967Z","item":"demolisher-kill-6","phase":"accepted"}
+{"at":"2026-12-24T11:22:08.510Z","item":"turret-ghosts-1","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"stale turret notes, trips and refuges"}
+{"at":"2026-12-24T11:22:13.758Z","item":"turret-ghosts-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"stale turret notes, trips and refuges (the line before named a wrong agent type)"}
+{"at":"2026-12-24T11:43:46.602Z","item":"turret-ghosts-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing turret-ghosts-1"}
+{"at":"2026-12-24T11:56:05.472Z","item":"turret-ghosts-1","phase":"accepted"}

@@ -2152,6 +2152,15 @@
           "note": "review findings: board write count, revision on worked and idle, stronger index tests",
           "loadable": true,
           "loadableAt": "f342a0c86ccd6388098eb05afd4651e7910e2ffa"
+        },
+        {
+          "id": "turret-ghosts-1",
+          "title": "Coded trips never rely on turrets that are gone",
+          "state": "done",
+          "changed": "2026-12-24",
+          "note": "reviewing turret-ghosts-1",
+          "loadable": true,
+          "loadableAt": "be816fe766f9e9953d5eb599156b9fa25f93bcdc"
         }
       ]
     },
