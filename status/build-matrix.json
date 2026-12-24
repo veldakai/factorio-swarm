@@ -1540,6 +1540,84 @@
           "note": "four safety gaps of drive_to: out among enemies, mute on foot, team dangers, loose record",
           "loadable": true,
           "loadableAt": "b27c5505853eef3e436d1fb8fdd347a99cb78458"
+        },
+        {
+          "id": "tank-hands",
+          "title": "Hands to fight from inside a tank: load, choose the gun, shoot, circle, repair",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reviewing tank-hands"
+        },
+        {
+          "id": "demolisher-aware",
+          "title": "Tools respect demolisher areas on Vulcanus",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "review of 82657c70",
+          "loadable": true,
+          "loadableAt": "e3532be37cb7145fc721f244f3d3ad5d5d611bf1"
+        },
+        {
+          "id": "turret-ammo-duty",
+          "title": "A coded duty puts piercing rounds into turrets that need them",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reviewing b62346b4",
+          "loadable": true,
+          "loadableAt": "e3532be37cb7145fc721f244f3d3ad5d5d611bf1"
+        },
+        {
+          "id": "tank-nest",
+          "title": "Routine tank_nest: a tank and a turret block clear a small nest",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "routine tank_nest: tank and block of 20 turrets, after docs/nests.md"
+        },
+        {
+          "id": "tank-hands-2",
+          "title": "Tank hands: close the review findings",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "closing six review findings in tank.ts"
+        },
+        {
+          "id": "drive-tool-4",
+          "title": "drive_to turns away from nests nobody had seen, on charted land too",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "new nests looked for on every drive, turn away the way it came"
+        },
+        {
+          "id": "alarm-economy",
+          "title": "Answer to base attacks: turrets that hold need nobody, one agent answers",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "cheaper answer to base attacks: rule, one answerer, look before walking, replay"
+        },
+        {
+          "id": "turret-ammo-duty-2",
+          "title": "Turret ammo duty: look for enemies before walking, end a round on a loss, full is no failure, forget gone turrets",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "closing review findings in turret-ammo.ts (agent type of the line before was wrong)",
+          "loadable": true,
+          "loadableAt": "e3532be37cb7145fc721f244f3d3ad5d5d611bf1"
+        },
+        {
+          "id": "demolisher-aware-2",
+          "title": "Demolisher areas: review findings closed",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "closing three review findings on demolisher areas (the line before named a wrong agent type)",
+          "loadable": true,
+          "loadableAt": "e3532be37cb7145fc721f244f3d3ad5d5d611bf1"
+        },
+        {
+          "id": "platform-wait-2",
+          "title": "Platform wait: failed window read and arrival wakes bounded",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "openList reads again before clicking; ship arrivals no longer reset all orders"
         }
       ]
     },
@@ -2809,6 +2887,13 @@
           "state": "doing",
           "changed": "2026-12-23",
           "note": "reviewing be8fffd0: safety, merge, live drive"
+        },
+        {
+          "id": "platform-wait",
+          "title": "Waiting for a platform and the list of planets",
+          "state": "doing",
+          "changed": "2026-12-24",
+          "note": "reviewing platform-wait 37116aa3"
         }
       ]
     },
