@@ -1,6 +1,6 @@
 ---
 name: automation
-version: 3
+version: 4
 description: Load when you are about to carry, feed or craft the same thing again, when you have no task, or when something was researched: which build ends each kind of hand work, modules, chest limits, taking down dead builds.
 applies: starter-base-60, builder
 ---
@@ -44,7 +44,11 @@ The same item for several machines of one kind: one `insert_into`, the others in
 | efficiency-module | -30 % power (never below 20 %) | where power is short, electric drills first |
 
 Slots: AM2, electric furnace, lab, pumpjack, centrifuge 2; electric drill, chemical plant, refinery 3; AM3, silo, foundry, big drill 4; electromagnetic plant 5. AM1, stone and steel furnaces: none.
-Fill: `insert_into` the machine with the module's name, no count; or `put_in_slot` with role "modules". On a platform: `platform_build` `modules`.
+Fill: `insert_into` the machine with the module's name, no count (further ones in `also`); a higher module takes the place of a lower one of its kind; or `put_in_slot` with role "modules". On a platform: `platform_build` `modules`.
+Empty slots: `look_around` names them by kind (`module_slots`), `look_at` for one machine. The first modules go:
+1. speed into the bottleneck of the moment: the machine that works all the time while the next step waits. It keeps up: stop there, look for the next bottleneck.
+2. productivity into labs, then the rocket silo, then the machines that make packs. It slows them: when they fall behind, add a machine or a beacon with speed.
+3. The first few by hand; the supply is a `mall_cell` for each module in use (needs its circuits delivered), not your crafting queue.
 Beacon (20 green, 20 red, 10 steel-plate, 10 copper-cable; 480 kW): 2 modules, speed or efficiency only, at 1.5 strength to machines in its 9x9; with n beacons on a machine each counts 1/√n.
 
 ## Chest limits

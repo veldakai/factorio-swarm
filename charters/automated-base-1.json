@@ -54,6 +54,17 @@
             "entity": "lab",
             "count": 20
           }
+        },
+        {
+          "id": "labs-modules",
+          "title": "The 20 labs have productivity modules in their slots (look_around names machines with empty module slots); the modules come from a mall cell, and the rocket silo and the pack machines are next",
+          "kind": "task",
+          "check": {
+            "kind": "state",
+            "is": "has_modules",
+            "entity": "lab",
+            "count": 20
+          }
         }
       ]
     },
