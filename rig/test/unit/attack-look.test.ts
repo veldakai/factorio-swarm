@@ -11,7 +11,7 @@ function hands(seen: Partial<Combat>, o: { ok?: boolean; fail?: boolean } = {}) 
   const h = {
     looks: {
       map: async (a: { left_top: { x: number }; right_bottom: { x: number } }) => { did.push(`map ${(a.left_top.x + a.right_bottom.x) / 2}`); return { ok: o.ok ?? true }; },
-      combat: async () => { did.push('read'); if (o.fail) throw new Error('gone'); return { enemies: [], turrets: [], alerts: [], sight: true, ...seen }; },
+      combat: async () => { did.push('read'); if (o.fail) throw new Error('gone'); return { tick: 7, enemies: [], turrets: [], alerts: [], sight: true, ...seen }; },
     },
     closeMap: async () => { did.push('close'); },
   } as unknown as AttackLookHands;
@@ -20,14 +20,15 @@ function hands(seen: Partial<Combat>, o: { ok?: boolean; fail?: boolean } = {}) 
 
 test('the map is opened at the place, read and closed; no enemy in sight is said as such', async () => {
   const { h, did } = hands({});
-  assert.deepEqual(await lookAtAttack(h, PLACE), { enemies: 0, worth: 0, loaded: [], weak: [] });
+  assert.deepEqual(await lookAtAttack(h, PLACE), { enemies: 0, worth: 0, loaded: [], weak: [], listed: [], full: false, sight: true, tick: 7 });
   assert.deepEqual(did, ['map 100', 'read', 'close']);
 });
 
 test('ground out of sight says nothing, unless an enemy is seen there; a map that does not open says nothing', async () => {
   assert.equal(await lookAtAttack(hands({ sight: false }).h, PLACE), undefined);
   assert.equal(await lookAtAttack(hands({ sight: undefined }).h, PLACE), undefined);
-  assert.equal((await lookAtAttack(hands({ sight: false, enemies: [biters(2)] }).h, PLACE))!.enemies, 2);
+  const part = (await lookAtAttack(hands({ sight: false, enemies: [biters(2)] }).h, PLACE))!;
+  assert.deepEqual([part.enemies, part.sight, part.tick], [2, false, 7]);
   const { h, did } = hands({}, { ok: false });
   assert.equal(await lookAtAttack(h, PLACE), undefined);
   assert.equal(did.at(-1), 'close');
@@ -49,7 +50,7 @@ test('enemies that move within NEAR_TILES count, nests do not; larger ones are w
 test('the look tells every turret the map listed, also one far from the place, and whether the list was full', async () => {
   const many = Array.from({ length: LISTED_TURRETS }, (_, i) => ({ x: PLACE.x + NEAR_TILES + 1 + i, y: PLACE.y, loaded: true, health: 1 }));
   const all = (await lookAtAttack(hands({ turrets: many }).h, PLACE))!, less = (await lookAtAttack(hands({ turrets: many.slice(1) }).h, PLACE))!;
-  assert.deepEqual([all.loaded.length, all.listed!.length, all.full, less.listed!.length, less.full], [0, LISTED_TURRETS, true, LISTED_TURRETS - 1, undefined]);
+  assert.deepEqual([all.loaded.length, all.listed!.length, all.full, less.listed!.length, less.full], [0, LISTED_TURRETS, true, LISTED_TURRETS - 1, false]);
 });
 
 test('a turret is weak below WEAK_BELOW of its health or with the icon of an empty one, and is no loaded one then', async () => {

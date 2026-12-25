@@ -303,7 +303,7 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     'closing in when they are out of range and stepping back when hurt (towards your turrets); gives up under a quarter of your health, earlier against many. ' +
     'When what it sees is more than you can meet in the open (about 15 small biters or 2 medium with a submachine gun) it goes behind loaded gun turrets you have seen and shoots from there, or stays out of reach and says what is missing, in fell_back and advice. Use it at once when an ATTACK line or a player reports one. ' +
     'From over 60 tiles off it looks at the place on the map first and every 10 s of the walk (not while damage arrives there), and ends ok without going when no enemy is there or the turrets there can beat them. ' +
-    'Not walked to: a place enough working turrets hold (ok, nobody is needed), and one a worm known to the team reaches. Without armour, hurt, or just back from a death you stand behind turrets only. ' +
+    'Not walked to: a place enough working turrets hold (ok, nobody is needed), and one a worm known to the team reaches. Without armour, hurt, or just back from a death you stand behind the turrets within ${POST_WITHIN} tiles of the place; with none there you go to the place itself. ' +
     `Needs a gun with firearm-magazine in its ammunition slot (4 iron plates each, craft by hand; take 5 or more); a gun holding fewer than 10 is loaded from your bag first. Ends when no enemy is on screen for 3 s, after max_seconds (at most ${MAX_FIGHT_SECONDS}; the walk from over 60 tiles off comes on top, up to ${APPROACH_MS / 1000} s; a result that says the place is still tiles away: call fight again; it does not walk you back: after a far fight use walk_to, which goes round the nests), or out of ammunition; a chat line stops it too. Ends ok as soon as the attack is over while you are on the way. ` +
     'Returns ok, enemies_seen, enemies_left, health, magazines_left and what was destroyed.',
   input_schema: {
@@ -377,9 +377,9 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     const bad = body && notWhole(body, h.looks?.memory?.recall<DeathFact>(DEATH_KIND, 'me', { tick: body.tick, wall: 0 })?.value), before = !post && (beyondLine(target, guns) ?? 0) > 0;
     if (!atNest && (hit || (bad && before))) {
       post = guns.filter((t) => off(t) <= POST_WITHIN).sort((a, b) => off(a) - off(b)).map((t) => behindTurret(t, target)).find((p) => !reaching(p, worms, WORM_CLEAR));
-      if (!post) return nothing(false, hit ? 'not walking there: a worm reaches that place' : `not walking there: ${bad}, and ${place} lies before the turrets`, hit);
+      if (!post && hit) return nothing(false, 'not walking there: a worm reaches that place', hit); // no turrets near and no worm: it goes to the place, whole or not, or nobody would
     }
-    const stays = !!bad || !!reaching(target, worms, WORM_CLEAR); // at the post, also when it is quiet there
+    const stays = (!!bad && !!post) || !!reaching(target, worms, WORM_CLEAR); // at the post, also when it is quiet there
     const seconds = Math.max(Number(i.max_seconds) || 60, 10), begun = Date.now();
     let shown = false, runs = false; // the place was on the screen; by the alerts the attack there goes on
     const go = (from: { x: number; y: number } | undefined, maxSeconds: number) => fight(powerHands(h) as unknown as FightHands, { target: from ?? target, ...(from ? { post: from } : {}), maxSeconds, signal,

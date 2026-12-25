@@ -11,6 +11,7 @@ import { takeLock } from '../../rig/src/lock.ts';
 import { lapse, type Crew, type Loss, type Worker } from './losses.ts';
 import type { Marked } from './losses-nests.ts';
 import { REFUGE_TILES, TURRET_WORTH } from '../../rig/src/refuge.ts';
+import { SIGHT_TILES } from '../../rig/src/combat.ts';
 import { covered, TURRET_TILES } from '../../rig/src/safe-route.ts';
 import type { Stock } from './stocks.ts';
 import type { DeadBody } from './bodies.ts';
@@ -218,7 +219,7 @@ export type AlertKind = 'turret_fire' | 'entity_under_attack' | 'entity_destroye
 /** armed: a gun with ammunition; foes: enemies on its screen; fighting: in a fight now. Unknown when not given. */
 export type Standing = Pos & { alive: boolean; armed?: boolean; foes?: boolean; fighting?: boolean; /** It flies a rocket or builds a platform: no broken line calls it (losses-line.ts). */ busy?: boolean; /** wears any */ armour?: boolean; /** share of it left */ health?: number; /** in the gun and the bag */ magazines?: number; /** The gun in hand; null: none. */ gun?: string | null; /** biters and the like on its screen, how many */ enemies?: number; /** the same in small biters (weigh in rig/src/refuge.ts) */ worth?: number; /** own turrets on its screen under half health or empty */ weak?: Pos[]; /** where the lots of enemies on its screen stand */ foesAt?: Pos[] };
 /** What the map showed of an attacked place (rig/src/attack-look.ts): the enemies there and own turrets, all of it in sight. */
-export type PlaceSeen = { enemies: number; worth: number; /** own turrets with ammunition or power, at half health or more */ loaded: Pos[]; /** under half health or empty */ weak: Pos[]; /** those that need power, and the game tick of the look */ lasers?: (Pos & { power: boolean })[]; tick?: number };
+export type PlaceSeen = { enemies: number; worth: number; /** own turrets with ammunition or power, at half health or more */ loaded: Pos[]; /** under half health or empty */ weak: Pos[]; /** those that need power, and the game tick of the look */ lasers?: (Pos & { power: boolean })[]; tick?: number; /** every own turret the map listed; full: there may be more */ listed?: Pos[]; full?: boolean; /** all ground within SIGHT_TILES was in sight */ sight?: boolean };
 /** A turret that needs power, as last seen. dead: it stands there no more. */
 export type LaserFact = Pos & { tick: number; power: boolean; dead?: boolean };
 export type LaserNote = LaserFact & { at: number };
@@ -467,7 +468,7 @@ export const POWER_WORSE = 0.1;
 /** A boiler round that failed opens the alarm again, this often in a row. */
 export const POWER_TRIES = 3;
 /** fed: the satisfaction at which all boilers were last found with coal. */
-type PowerNet = { looked?: number; /** The last window that was read. */ read?: number; sent?: number; fed?: number; /** Short since the last healthy look. */ out?: boolean; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
+type PowerNet = { looked?: number; /** The last window that was read. */ read?: number; sent?: number; fed?: number; /** Short since the last healthy look. */ out?: boolean; /** The game tick of the first look that showed it short. */ outTick?: number; fails?: number; alarm?: { since: number; boilers: Pos[]; satisfaction?: number; bids: Record<string, { coal: boolean; dist: number; tick: number }> } };
 
 /** outageTold: who has said its one line about the outage that is on. */
 export type ShortageBox = { shortage?: { since: number; seen: number; looked?: number; told?: boolean }; outageTold?: string[]; power?: Record<string, { out?: boolean }>; /** Signs that the coal stopped (upkeep.ts), in game ticks: settled up to, walked for, look again at. */ signMarks?: { cleared?: number; walked?: number; again?: number; /** A walk for the hourly look was taken. */ hourly?: number } };
@@ -1092,6 +1093,8 @@ export class Board {
       this.touch(s, agent);
       const now = this.now(), found = (s.attacks ?? []).filter((a) => near(a, place) <= ATTACK_TILES && a.hit);
       if (seen.lasers?.length) this.noteLasers(s, seen.lasers.map((l) => ({ ...l, tick: seen.tick ?? 0 })));
+      // a noted one inside the ground shown that the map does not list is gone; fog or a full list proves nothing
+      if (seen.sight && seen.listed && seen.full === false) this.noteLasers(s, (s.lasers ?? []).filter((l) => !l.dead && Math.max(Math.abs(l.x - place.x), Math.abs(l.y - place.y)) <= SIGHT_TILES - 1 && !seen.listed!.some((t) => near(t, l) < 0.5)).map(({ x, y }) => ({ x, y, tick: seen.tick ?? 0, power: false, dead: true })));
       for (const a of found) {
         a.shown = seen.loaded; a.shownAt = now;
         if (seen.weak.length) a.weak = true;
@@ -1576,8 +1579,9 @@ export class Board {
 
   /** The turrets that work, by the notes and the last look at the map there, each with its range; one that fell since is none. */
   private guns(s: State, a: Attack): (Pos & { tiles: number })[] {
+    const outage = Math.max(-Infinity, ...Object.values(s.power ?? {}).filter((p) => p.out).map((p) => p.outTick ?? p.read ?? -Infinity)); // power seen before it says nothing of now
     const out: (Pos & { tiles: number })[] = [
-      ...(s.lasers ?? []).filter((l) => l.power && !l.dead && near(l, a) <= ATTACK_TILES + LASER_TILES).map(({ x, y }) => ({ x, y, tiles: LASER_TILES })),
+      ...(s.lasers ?? []).filter((l) => l.power && !l.dead && l.tick >= outage && near(l, a) <= ATTACK_TILES + LASER_TILES).map(({ x, y }) => ({ x, y, tiles: LASER_TILES })),
       ...(s.turrets ?? []).filter((t) => !t.dead && near(t, a) <= ATTACK_TILES + LASER_TILES && this.ammoLeft(s, a, t) >= ALONE_AMMO).map(({ x, y }) => ({ x, y, tiles: TURRET_TILES }))];
     for (const t of a.shown ?? []) if (!out.some((o) => near(o, t) < 1) && !(s.lasers ?? []).some((l) => near(l, t) < 1) && !(s.felled ?? []).some((f) => near(f, t) < 1 && f.at >= a.shownAt!)) out.push({ x: t.x, y: t.y, tiles: TURRET_TILES });
     return a.frail?.length ? out.filter((t) => !a.frail!.some((f) => near(f, t) < 1)) : out;
@@ -1585,7 +1589,7 @@ export class Board {
 
   /**
    * How many working turrets hold the place, 0 when they do not or may not: under GUARD_TURRETS reach it, they fall faster than they are put up
-   * again (GUARD_FALL), a machine fell, or one or a character is hit where none reaches, more enemies than they can beat were seen, or somebody there asked for help.
+   * again (GUARD_FALL), too many of its lasers fell or are missing and nobody has seen them stand again, however slowly that went, a machine fell, or one or a character is hit where none reaches, more enemies than they can beat were seen, or somebody there asked for help.
    */
   private guarded(s: State, a: Attack): number {
     if (a.help) return 0;
@@ -1593,6 +1597,8 @@ export class Board {
     const machine = (b: string) => { const name = b.split('@')[0]!; return isMachine(name) && !/-robot$/.test(name); };
     if (n < GUARD_TURRETS || (a.lost ?? []).some((l) => machine(l.b)) || (a.hurt ?? []).some((h) => machine(h) && !reach(spotOf(h))) || (a.prey && !reach(a.prey))) return 0;
     if ((s.felled ?? []).filter((f) => now - f.at <= GUARD_FALL_MS && near(f, a) <= ATTACK_TILES).length > Math.max(GUARD_FALL, n / 4)) return 0;
+    const dead = (s.lasers ?? []).filter((l) => l.dead && near(l, a) <= LASER_TILES).length;
+    if (dead > Math.max(GUARD_FALL, (n + dead) / 4)) return 0;
     return Math.max(a.worth ?? 0, a.foes ?? 0) > n * TURRET_WORTH ? 0 : n;
   }
 
@@ -2600,6 +2606,7 @@ export class Board {
       dropWork(s.works, { x, y });
       s.removals = [...(s.removals ?? []), { by: agent, name: entity, x, y, at: this.now() }].slice(-MAX_REMOVALS);
       s.fuelFacts = s.fuelFacts?.filter((f) => f.name !== entity || Math.hypot(f.x - x, f.y - y) >= 0.5);
+      if (/turret$/.test(entity)) s.lasers = s.lasers?.filter((l) => near(l, { x, y }) >= 0.5); // taken up on purpose: neither one that works nor one lost (guarded)
       if (entity === 'boiler') forgetBoilerLooks(s, [{ x, y }]);
     });
   }
@@ -2811,10 +2818,11 @@ export class Board {
       const p = ((s.power ??= {})[net] ??= {});
       p.read = tick;
       const known = p.fed !== undefined && (satisfaction === undefined || satisfaction >= p.fed - POWER_WORSE); // at its limit, and said
-      if (short) p.out = true;
+      if (short) { p.out = true; p.outTick = Math.min(p.outTick ?? tick, tick); } // an older save goes back in time
       else {
         if (p.out) delete (s as ShortageBox).outageTold;
         delete p.out;
+        delete p.outTick;
         delete p.fed; // the next shortage is a new one
       }
       if (!short || known) delete p.alarm;
