@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { aroundMe, bridgeGap, fixPower, hasPower, nearestPair, type FixHands } from '../../src/routines/fix-power.ts';
 import { Cancelled } from '../../src/cancel.ts';
+import { fixPlant, type SteamNet, type Source } from '../../src/routines/fix-plant.ts';
 import type { Boiler, Plant } from '../../src/plant.ts';
 
 type XY = { x: number; y: number };
@@ -18,7 +19,7 @@ type Pole = XY & { name?: string };
 const kindOf = (p: Pole) => KIND[p.name ?? 'small-electric-pole']!;
 const DRILL = { name: 'electric-mining-drill', position: P(79.5, -12.5) };
 
-function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boolean; bag?: Record<string, number>; engine?: boolean; low?: boolean; blocked?: (p: XY) => boolean; claimed?: boolean; /** The engine is not joined to the boiler. */ loose?: boolean; boiler?: boolean; over?: Record<string, unknown>; surface?: string; /** Poles of other kinds beside those of poles. */ large?: Pole[] } = {}) {
+function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boolean; bag?: Record<string, number>; engine?: boolean; low?: boolean; blocked?: (p: XY) => boolean; claimed?: boolean; /** The engine is not joined to the boiler. */ loose?: boolean; boiler?: boolean; over?: Record<string, unknown>; surface?: string; /** What makes the steam on the engine's pipe, when not the boiler. */ pipe?: unknown[]; /** Poles of other kinds beside those of poles. */ large?: Pole[] } = {}) {
   const st = { pos: P(70, -10), poles: [...(o.poles ?? [...WEST, ...EAST]).map(([x, y]) => P(x, y)), ...(o.large ?? [])] as Pole[], coal: o.coal ?? 5, bag: { 'small-electric-pole': 5, ...(o.bag ?? {}) } as Record<string, number>,
     selected: null as null | { name: string; position: XY }, log: [] as string[], maps: [] as any[], boxes: [] as any[], releases: 0 };
   const drill = { ...DRILL, position: o.drill ?? DRILL.position };
@@ -38,6 +39,7 @@ function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boole
     if (code.includes('can_place_entity')) return A.list.map((c: any) => [!(o.blocked?.(c.position) || st.poles.some((p) => dist(p, c.position) < 0.5) || inside(c.position, box(drill.position, 1.5))), false]);
     if (code.includes('local e = P.selected')) {
       if (!st.selected) return {};
+      if (st.selected.name === 'chemical-plant') return { name: 'chemical-plant', type: 'assembling-machine', position: st.selected.position, status: 'fluid_ingredient_shortage' };
       if (st.selected.name === 'boiler') return { name: 'boiler', type: 'boiler', position: boiler.position, status: o.water === false ? 'no_input_fluid' : st.coal ? 'working' : 'no_fuel', ...(st.coal ? { fuel: [{ name: 'coal', count: st.coal }] } : {}) };
       const s = status();
       return { name: drill.name, type: 'mining-drill', position: drill.position, status: s, electric: netOf(drill.position, 1.4) === undefined ? { connected: false } : { connected: true, charge: s === 'working' ? 1 : 0 } };
@@ -50,6 +52,7 @@ function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boole
       return { poles: poles.length ? poles : {}, engines: seesPlant ? [{ ...engine, box: box(engine.position, 1.25, 2.35), network: netOf(engine.position, 1.25, 2.35), status: steam() ? 'working' : 'no_input_fluid' }] : {},
         boilers: seesPlant && o.boiler !== false ? [boiler] : {}, machine: { box: box(drill.position, 1.4), network: netOf(drill.position, 1.4) } };
     }
+    if (code.includes('local start = S.find_entities_filtered')) return { engines: [{ ...engine, ...engine.position, steam: steam() ? 100 : 0 }], sources: o.pipe ?? (o.boiler !== false && !o.loose ? [{ ...boiler, ...boiler.position, type: 'boiler' }] : {}) };
     throw new Error('unexpected lua ' + code.slice(0, 80));
   };
   const hands: any = {
@@ -74,7 +77,7 @@ function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boole
   let t = 0;
   /** The boiler as plant.ts reads it, without a fault but its fuel. */
   const sound = (more: Partial<Boiler> = {}): Plant => ({ boilers: [{ name: 'boiler', ...boiler.position, direction: 0, box: box(boiler.position, 1.29, 0.79), water: 200, steam: 0, ports: [], out: [{ x: -16.5, y: -59.5, dx: 0, dy: -1, to: 'steam-engine' }], run: 1, ...more }], engines: [], pumps: [], runs: [] });
-  const go = (more: Record<string, unknown> = {}) => fixPower(hands as FixHands, { machine: drill, map, remembered: [engine], now: () => (t += 20), plant: async () => sound(), ...more });
+  const go = (more: Record<string, unknown> = {}) => fixPower(hands as FixHands, { machine: drill, map, remembered: [engine], gapMs: 0, now: () => (t += 20), plant: async () => sound(), ...more });
   return { st, go, sound };
 }
 
@@ -264,4 +267,67 @@ test('on Nauvis small poles stay the first choice, and what the answer asks for 
   assert.deepEqual((none as any).missing, { 'small-electric-pole': 1 });
   const medium = await world({ surface: 'nauvis', bag: { 'small-electric-pole': 0, 'medium-electric-pole': 5 } }).go();
   assert.deepEqual(medium.placed.map((p) => p.name), ['medium-electric-pole'], JSON.stringify(medium));
+});
+
+// The live case of the steam: engines fed by pipe from chemical plants with acid-neutralisation; no boiler and no water anywhere.
+const ENGINE = { name: 'steam-engine', type: 'generator', position: P(98.5, 14.5) };
+const ACID: Source = { name: 'chemical-plant', type: 'assembling-machine', x: 97.5, y: 34.5, recipe: 'acid-neutralisation', needs: [{ name: 'calcite' }, { name: 'sulfuric-acid', fluid: true }] };
+
+function steamPlant(o: { sources?: Source[]; /** Steam in the asked engine and in another one, look by look. */ looks?: [number, number?][]; status?: string; surface?: string; leaves?: boolean; contents?: { name: string; count: number }[] } = {}) {
+  const st = { reads: 0, hovered: [] as string[], causes: [] as string[], maps: 0 };
+  const looks = o.looks ?? [[0]];
+  const net = (): SteamNet => { const [a, b] = looks[Math.min(st.reads, looks.length - 1)]!; return { engines: [{ name: 'steam-engine', ...ENGINE.position, steam: a }, ...(b === undefined ? [] : [{ name: 'steam-engine', x: 102.5, y: 14.5, steam: b }])], sources: o.sources ?? [ACID], ...(o.leaves ? { leaves: true } : {}) }; };
+  const run = () => fixPlant({
+    h: { name: 'a1', self: async () => ({ surface: o.surface ?? 'vulcanus', inventory: [] }) } as any,
+    map: async (area) => { st.maps++; return { rect: area }; }, left: () => 60_000, because: (c) => st.causes.push(c), did: [], pumps: [], now: Date.now, gapMs: 0,
+    look: async (e) => { st.hovered.push(`${e.name} ${e.position.x},${e.position.y}`); return { v: { name: e.name, type: 'assembling-machine', position: e.position, status: o.status ?? 'fluid_ingredient_shortage', contents: o.contents } }; },
+    read: async () => ({ boilers: [], engines: [{ name: 'steam-engine', ...ENGINE.position, box: box(ENGINE.position, 1.25, 2.35), steam: looks[0]![0], ports: [] }], pumps: [], runs: [] }),
+    steam: async () => { const n = net(); st.reads++; return n; },
+  }, ENGINE);
+  return { st, run };
+}
+const BUILD = /place a boiler with|setup_power|boiler is missing/;
+
+test('steam from a chemical plant: it is named with its place and what it lacks, and no boiler is asked for', async () => {
+  for (const [status, contents, lack] of [['fluid_ingredient_shortage', [], 'sulfuric-acid'], ['item_ingredient_shortage', [], 'calcite'], ['no_ingredients', [{ name: 'calcite', count: 3 }], 'sulfuric-acid'], ['no_power', [], 'power']] as const) {
+    const w = steamPlant({ status, contents: [...contents] }), r = await w.run();
+    assert.ok(!r.ok && r.reason.includes('the chemical-plant at 97.5, 34.5 (recipe acid-neutralisation)') && r.reason.includes(lack) && !BUILD.test(r.reason), JSON.stringify(r));
+    assert.deepEqual(w.st.hovered, ['chemical-plant 97.5,34.5']);
+    assert.match(w.st.causes.join(), /^the steam-engine at 98\.5, 14\.5 has no steam: the chemical-plant/);
+  }
+});
+
+test('a source that is joined, an engine that works or a pipe that goes on: never advise a boiler', async () => {
+  for (const o of [{ status: 'working' }, { status: 'full_output' }, { sources: [], looks: [[0, 100]] as [number, number][] }, { sources: [], leaves: true }, { sources: [], looks: [[0, 100]] as [number, number][], surface: 'nauvis' }]) {
+    const w = steamPlant(o), r = await w.run();
+    assert.ok(!r.ok && !BUILD.test(r.reason), JSON.stringify(r));
+    assert.equal(w.st.maps, o.leaves ? 2 : 1);
+  }
+});
+
+test('a pipe with no source at all: acid-neutralisation where there is no water, a boiler elsewhere', async () => {
+  for (const surface of ['vulcanus', 'platform-1']) {
+    const r = await steamPlant({ sources: [], surface }).run();
+    assert.ok(!r.ok && /acid-neutralisation/.test(r.reason) && !BUILD.test(r.reason), JSON.stringify(r));
+  }
+  const r = await steamPlant({ sources: [], surface: 'nauvis' }).run();
+  assert.ok(!r.ok && /place a boiler/.test(r.reason), JSON.stringify(r));
+});
+
+test('engines with steam at one look and none at the next: the source is too small; with steam at every look nothing is read twice', async () => {
+  for (const status of ['working', 'fluid_ingredient_shortage']) {
+    const w = steamPlant({ status, looks: [[0, 100], [100, 0], [100, 100]] }), r = await w.run();
+    assert.ok(!r.ok && /too small/.test(r.reason) && /chemical-plant at 97\.5, 34\.5/.test(r.reason), JSON.stringify(r));
+    assert.equal(w.st.reads, 3);
+  }
+  const fine = steamPlant({ looks: [[100, 100]] }), r = await fine.run();
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([fine.st.reads, fine.st.hovered], [1, []]);
+});
+
+test('from a dark machine: engines fed by a chemical plant, the answer names it and not setup_power', async () => {
+  for (const boiler of [false, true]) {
+    const w = world({ poles: [...WEST, [8.5, -43.5], ...EAST], coal: 0, boiler, surface: 'vulcanus', pipe: [{ ...ACID, x: -16.5, y: -40.5 }] }), r = await w.go();
+    assert.ok(!r.ok && /chemical-plant at -16\.5, -40\.5 .* too little sulfuric-acid/.test(r.reason) && !BUILD.test(r.reason), JSON.stringify(r));
+  }
 });

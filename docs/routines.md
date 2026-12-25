@@ -221,7 +221,8 @@ Working: a gap in the pole line, an empty boiler and the plant called by itself,
 | The boiler has no fuel | up to 20 coal, else solid fuel or wood from the bag; not where an inserter with power feeds it from a belt, nor when the plant could not be read |
 | A boiler stands the wrong way round | turns it (see the plant below) |
 | No water | says why, with the tile (see the plant below) |
-| No boiler, no engine, or the engine is not joined | says so and names `setup_power` |
+| No steam at an engine | follows its pipe to what makes the steam (see below) |
+| No engine, or a boiler beside it that is not joined | says so and names `setup_power` |
 | Boilers of the plant do not run while others do | names them and the next step |
 | More machines than the engines feed | says so |
 
@@ -238,6 +239,19 @@ opens the map 40 tiles round it (110 when the water comes from farther off) and 
 | No fuel, fed by hand | empty and nothing burning; also when the inserter at its belt has no power, so that a blackout can end | up to 20 coal, 20 solid fuel, 40 wood or 5 rocket fuel from the bag (the first of these it holds), for the boiler asked about and those just turned |
 | No fuel, fed from a belt | an inserter with power takes from a belt for it | waits up to 15 s, then names the belt; never by hand |
 | No engine at its steam side | the steam side joins nothing | says so |
+| Engine with no boiler beside it | its pipe is followed on the map shown (110 tiles when it goes on) | see the steam pipe below |
+
+**The steam pipe.** Steam may come by pipe from a boiler farther off, a heat exchanger, or a chemical plant or other machine
+with a recipe that gives steam. The pipe of the starved engine is read (`STEAM_PIPE` in `fix-plant.ts`), and up to 3 sources are
+hovered. Unit tested only; not verified in a game.
+
+| Pipe | Answer |
+|---|---|
+| A source that shows a reason | its name, place and recipe, and why: no power, fuel, water or heat, or too little of an ingredient (acid, calcite) |
+| A source that shows no reason | look again in half a minute, or add to it when other engines on the pipe have steam |
+| Engines with steam at one look and none at the next (3 looks, 3 s apart, only with an engine seen without steam) | the source is too small |
+| No source, but the pipe goes on, or another engine on it has steam | follow the pipe; never a new boiler |
+| No source at all | a boiler or `setup_power`; on Vulcanus or a platform the recipe `acid-neutralisation` instead |
 
 It ends ok once the engine has steam. `also` lists the other boilers within 32 tiles that do not run, and why. Live
 (`agent/test/live/rebuild-direction.test.ts`, 2.1.28): four boilers turned in 3 s, a missing pipe, a missing pump, an empty boiler.

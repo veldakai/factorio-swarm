@@ -12,7 +12,7 @@ import { Cancelled, rest, runningSignal, stopReason, type StopReason } from '../
 import { canPlace, protos, snap } from '../build.ts';
 import { boxGap, covers, reservedTiles } from '../pole-geometry.ts';
 import { polePath } from './power.ts';
-import { fixPlant, fuelInBag, PLANT_TILES, turnWrong, type PlantCall } from './fix-plant.ts';
+import { fixPlant, fuelInBag, PLANT_TILES, readSteam, steamTrouble, turnWrong, type PlantCall, type SteamNet } from './fix-plant.ts';
 import { beltFeeds, faultOf, noFuel, readPlant, type Lost, type Plant } from '../plant.ts';
 
 export const FIX_POWER = { name: 'fix_power', version: 3 } as const;
@@ -30,6 +30,8 @@ export type FixOptions = {
   /** Parts of a plant the team noted as destroyed and not built again: no boiler near one is turned. A throw: none is turned at all. */
   lost?: () => Promise<Lost[]>;
   maxSeconds?: number;
+  /** Between two looks at a starved steam pipe; tests pass 0. */
+  gapMs?: number;
   signal?: AbortSignal;
   now?: () => number;
 };
@@ -238,7 +240,7 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
       return { ...p, lost: noted.list };
     };
     const plantCall = (): PlantCall => ({
-      h, left, because, did, look, now, ...(signal ? { signal } : {}), read: plantOf,
+      h, left, because, did, look, now, ...(signal ? { signal } : {}), read: plantOf, ...(o.gapMs === undefined ? {} : { gapMs: o.gapMs }),
       pumps: (o.remembered ?? []).filter((p) => p.name === 'offshore-pump' && dist(p.position, m.position) <= PLANT_FAR).map((p) => p.position),
       map: async (area) => { const g = await o.map(aroundMe(area, (await h.self()).position)); return g.ok ? g.value : { why: g.reason }; },
     });
@@ -374,7 +376,14 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
         // (c) an engine without steam: its boiler
         const boilers = net.boilers.map((b) => ({ ...b, gap: Math.min(...mine.map((e) => dist(e.position, b.position))) })).filter((b) => b.gap <= BOILER_NEAR).sort((a, b) => a.gap - b.gap).slice(0, 3);
         const e = mine[0];
-        if (!boilers.length) { because(`the ${e.name} at ${at(e.position)} gets no steam and no boiler stands beside it`); return fail('a boiler is missing: call setup_power for this machine'); }
+        // what is on its pipe: steam from elsewhere (a chemical plant, a boiler farther off) is named, never answered with a new boiler
+        let pipe: SteamNet | undefined;
+        try { pipe = await readSteam(h, rect, e.position); }
+        catch (err) { if (err instanceof Cancelled) throw err; }
+        if (!boilers.length || pipe?.sources.some((s) => s.type !== 'boiler' || !boilers.some((b) => dist(b.position, s) < 0.5))) {
+          const t = await steamTrouble(plantCall(), rect, { ...e.position, name: e.name }, true);
+          return fail(t!.reason);
+        }
         const plant = await boilersNear(e.position);
         let fed = false, dry: string | undefined, no = '';
         for (const b of plant.turned ? [] : boilers) { // after a turn it is looked at again once the water runs
@@ -416,9 +425,20 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
           because(`too little power: ${plural(plant.faults.length, 'boiler')} of the plant ${plant.faults.length === 1 ? 'does' : 'do'} not run: ${plant.faults.slice(0, 4).map((x) => x.why).join('; ')}`);
           return fail(`${f.next}, or call fix_power with name ${f.boiler.name}, x ${r1(f.boiler.x)}, y ${r1(f.boiler.y)}`);
         }
+        const empty = mine.find((e) => NO_STEAM.test(e.status ?? ''));
+        if (!plant.turned && empty) {
+          const t = await steamTrouble(plantCall(), rect, { ...empty.position, name: empty.name }, true);
+          return fail(t!.reason);
+        }
         if (!plant.turned) {
+          let pipe: SteamNet | undefined;
+          try { pipe = await readSteam(h, rect, mine[0]!.position); }
+          catch (err) { if (err instanceof Cancelled) throw err; }
+          const piped = pipe?.sources.find((s) => s.type !== 'boiler');
           because(`the line is whole and ${plural(mine.length, 'steam engine')} on it runs (${mine.map((e) => e.status ?? 'status unknown').join(', ')}): more machines hang on it than it can feed (one engine feeds about 10 electric mining drills)`);
-          return fail('too little power: build one more boiler and steam engine, or take machines off the line');
+          return fail(piped || !plant.boilers.length
+            ? `too little power: ${piped ? `add steam like the ${piped.name} at ${at(piped)} makes it` : 'add to what makes the steam'} and one more steam engine, or take machines off the line`
+            : 'too little power: build one more boiler and steam engine, or take machines off the line');
         }
         wait = WARM_MS;
       }
