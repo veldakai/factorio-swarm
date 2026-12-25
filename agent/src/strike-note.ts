@@ -1,0 +1,99 @@
+// A laser_strike that is stopped in the middle (an alarm, a changed order, a timeout, a process that ends) must not leave its ghosts: the robots
+// would bring laser after laser into the fire. So the block is noted on the team board before its first ghost is drawn, and the note goes when
+// the strike has come to its end. While a note stands that nobody works on, the next agent on that surface clears the ghosts from the map
+// before anything else it does (Upkeep.first in upkeep.ts, asked by turn.ts), with no model call; only then the note goes.
+// The notes live in board.json, so they survive a restart of any agent. A run without a team board keeps none.
+import type { StrikePlace, StrikeResult } from '../../rig/src/routines/laser-strike.ts';
+import { LASER } from '../../rig/src/routines/strike-plan.ts';
+import type { AssaultSpot, Board } from './board.ts';
+import { alive } from './lock.ts';
+
+/** The call that draws says this often that it lives; by its process id a killed one is known at once. */
+export const BEAT_MS = 5000;
+/** A running strike is silent for at most one beat and one wait for the board's lock (10 s); longer than this and it hangs or its process id is another's. */
+export const SILENT_MS = 30_000;
+/** One agent clears; it has this long, then another may (a sweep takes at most 70 s and the closing of the map). */
+export const TAKEN_MS = 100_000;
+/** After a sweep that left ghosts the agent does something else first; after so many of the whole team the note goes, and the board's events say so. */
+export const AGAIN_MS = 10_000, TRIES = 6;
+/** Lasers and poles of a strike are no losses for this long after it began and after it ended, as with the block of tank_nest. */
+export const STRIKE_KEPT_MS = 60 * 60_000;
+
+export type StrikeNote = StrikePlace & {
+  id: string; by: string; pid: number; /** Game tick of the first ghost: on an older save there are none. */ tick: number; /** Last sign of life (ms, board clock). */ seen: number;
+  /** The call has ended and its ghosts may wait. */ left?: boolean; taker?: { by: string; pid: number; at: number }; /** Sweeps that left ghosts. */ tries?: number;
+};
+export type StrikeBook = { list: StrikeNote[]; assault: AssaultSpot[]; now: number };
+type Team = { board: Pick<Board, 'strikes'>; agent: string };
+
+const same = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) < 0.5;
+/** Nobody works on it any more. */
+export const isLeft = (n: StrikeNote, now: number, lives: (pid: number) => boolean = alive): boolean => !!n.left || now - n.seen > SILENT_MS || !lives(n.pid);
+
+/** Notes the strike and its parts as no losses. end() goes with every end of the call: clean removes the note, else the next agent clears. */
+export async function noteStrike(team: Team, place: StrikePlace, tick: number): Promise<{ end(clean: boolean): Promise<void> }> {
+  const id = `${team.agent} ${process.pid} ${tick}`;
+  const spots = [...place.lasers.map((l) => ({ name: LASER, ...l })), ...place.poles, ...place.ways];
+  const keep = (book: StrikeBook) => {
+    book.assault = [...book.assault.filter((t) => !spots.some((s) => same(s, t))), ...spots.map(({ name, x, y }) => ({ name, x, y, until: book.now + STRIKE_KEPT_MS }))];
+  };
+  await team.board.strikes(team.agent, (book, tell) => {
+    book.list.push({ id, by: team.agent, pid: process.pid, tick, seen: book.now, ...place });
+    keep(book);
+    tell('strike_noted', { box: place.box, lasers: place.lasers.length });
+  });
+  const beat = setInterval(() => {
+    void team.board.strikes(team.agent, (book) => { const n = book.list.find((x) => x.id === id); if (n && !n.left) n.seen = book.now; }).catch(() => { /* the next beat tries again */ });
+  }, BEAT_MS);
+  beat.unref();
+  return { end: async (clean) => {
+    clearInterval(beat);
+    await team.board.strikes(team.agent, (book, tell) => {
+      const n = book.list.find((x) => x.id === id);
+      if (!n) return;
+      keep(book);
+      if (clean) book.list = book.list.filter((x) => x !== n);
+      else { n.left = true; tell('strike_left', { box: n.box }); }
+    });
+  } };
+}
+
+export type SweepOptions = {
+  agent: string; board: Pick<Board, 'strikes' | 'strikesNoted'>; tick: () => Promise<number>;
+  /** Clears the ghosts of the place (laserStrike with action sweep). */ sweep: (place: StrikePlace) => Promise<StrikeResult>;
+  /** An error that is not passed on. */ failed?: (e: unknown) => void; lives?: (pid: number) => boolean; now?: () => number;
+};
+
+/** Clears after one strike that nobody works on, and removes its note once no ghost is left. The line is for the model. Never throws. */
+export function strikeSweep(o: SweepOptions): () => Promise<string | undefined> {
+  const now = o.now ?? Date.now, lives = o.lives ?? alive;
+  let rest = -Infinity;
+  return async () => {
+    try {
+      if (!o.board.strikesNoted() || now() < rest) return undefined;
+      const tick = await o.tick();
+      const note = await o.board.strikes(o.agent, (book) => {
+        book.list = book.list.filter((n) => n.tick <= tick);
+        const n = book.list.find((x) => isLeft(x, book.now, lives) && !(x.taker && x.taker.by !== o.agent && book.now - x.taker.at <= TAKEN_MS && lives(x.taker.pid)));
+        if (n) n.taker = { by: o.agent, pid: process.pid, at: book.now };
+        return n && { ...n };
+      });
+      if (!note) return undefined;
+      let r: StrikeResult = { ok: false };
+      try { r = await o.sweep(note); } catch (e) { r = { ok: false, reason: (e as Error).message }; o.failed?.(e); }
+      if (!r.clean) rest = now() + AGAIN_MS;
+      return await o.board.strikes(o.agent, (book, tell) => {
+        const n = book.list.find((x) => x.id === note.id), at = { x: Math.round((note.box.left_top.x + note.box.right_bottom.x) / 2), y: Math.round((note.box.left_top.y + note.box.right_bottom.y) / 2) };
+        if (!n) return undefined;
+        delete n.taker;
+        if (r.clean) { book.list = book.list.filter((x) => x !== n); tell('strike_cleared', at); return r.line; }
+        if (!r.interrupted) n.tries = (n.tries ?? 0) + 1; // an alarm says nothing about the ghosts
+        const over = (n.tries ?? 0) >= TRIES;
+        tell('strike_not_cleared', { ...at, reason: (r.reason ?? '').slice(0, 200), ...(over ? { given_up: true } : {}) });
+        if (!over) return undefined;
+        book.list = book.list.filter((x) => x !== n);
+        return `Ghosts of a laser_strike that was stopped may still wait at ${at.x}, ${at.y} (${r.reason ?? 'no answer'}): laser_strike there with action clear_ghosts, or the robots bring lasers into the fire one by one.`;
+      });
+    } catch (e) { rest = now() + AGAIN_MS; o.failed?.(e); return undefined; }
+  };
+}

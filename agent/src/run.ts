@@ -56,6 +56,8 @@ import { withoutSelfPrefix } from './self-prefix.ts';
 import { Ears, teamOf, agentList } from './ears.ts';
 import { OwnerWords } from './owner-words.ts';
 import { Board } from './board.ts';
+import { sweepWith } from './laser-strike-tool.ts';
+import { strikeSweep } from './strike-note.ts';
 import { boardPrompt, traceBoard, withBoard } from './board-tools.ts';
 import { onFallback as onLayoutFallback } from '../../rig/src/layout.ts';
 import { burnOf, refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
@@ -269,6 +271,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   trips.guardRun(conn);
   moves.push(() => trips.moved());
   // Arming from the team's stocks (stocks.ts); built below, once the hands are.
+  let clearStrikes: (() => Promise<string | undefined>) | undefined; // what a stopped laser_strike left (strike-note.ts)
   let armed: ReturnType<typeof armer> | undefined, stocks: Stocks | undefined, armoured: ArmourDuty | undefined, rearm: RearmDuty | undefined;
   // Each such read also notes what was destroyed: the alerts do not stay for ever.
   // A job outside the loaded turrets that this agent is not armed for (arms-first.ts).
@@ -555,10 +558,11 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
       ...(ears || wired || attack || armed || research || hooks?.beforeStep ? { beforeStep: async (signal) => {
+        const cleared = await clearStrikes?.(); // before the walks of the line mender and of arming, and before the order is told
         const call = await attack?.line(), fresh = await newOrders(), order = hooks?.ordered ? undefined : fresh, board = await wired?.beforeStep(), heard = await ears?.poll();
         if (call) await mender?.drop(); // an attack goes first (as does an urgent order, which the board knows): the next nearest mends the line
         const mended = await mendLine(signal);
-        return [where.news(), call, mended, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await research?.job(), call || !where.home || await fighter?.drops() ? undefined : await jamLine?.().catch(() => undefined), call || where.aboard || await fighter?.drops() ? undefined : await drillLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        return [where.news(), cleared, call, mended, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await research?.job(), call || !where.home || await fighter?.drops() ? undefined : await jamLine?.().catch(() => undefined), call || where.aboard || await fighter?.drops() ? undefined : await drillLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
@@ -634,9 +638,13 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // a gap close by comes first, then the jam
       const jamOffer = jamLook ? beltOffer(jamLook) : undefined;
       jamLine = jamOffer ? async () => (await sweep?.offer().catch(() => undefined)) ?? jamOffer() : undefined;
+      // what a stopped laser_strike left is cleared before anything else (strike-note.ts)
+      const sweepStrikes = team_ && strikeSweep({ agent: a.agent, board: team_, tick, sweep: sweepWith(hands), failed: duty.failed('strike ghosts') });
+      clearStrikes = sweepStrikes && (async () => (where.aboard || !team_.strikesNoted() ? undefined : coded(async () => { await defence?.defend(); return sweepStrikes(); })));
       // the upkeep step runs between model steps and while standing by: a held chat notice goes out there too
       // A fuel round and a stand-by wait are watched for biters like a tool is.
       const upkeep: Upkeep = { fleeing: () => duty.held(), did: () => unjammed.did?.() ?? '', rounds: () => unjammed.rounds(), notes: () => unjammed.notes(), watches: () => unjammed.watches(),
+        first: async () => clearStrikes?.(),
         supply: (s) => (where.aboard ? Promise.resolve({ ran: false, ok: false, line: 'Aboard a platform no machine is fuelled.' }) : trips.run('fuel', (signal) => coded(() => unjammed.supply({ ...s, signal })), s?.signal).then((t) => t.value ?? { ran: true, ok: false, line: 'Final supply was ended: something else comes first.' })), step: (s) => coded(() => tellMove(async () => {
         await notice.flush();
         if (where.aboard) return undefined;

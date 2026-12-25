@@ -417,6 +417,8 @@ export type Upkeep = {
   step(o?: { boundary?: boolean; idle?: boolean; signal?: AbortSignal; watch?: WatchSpec; vital?: boolean }): Promise<UpkeepReport | undefined>;
   /** The part that never waits (duties.ts): the look at the power (between tasks only), and the boilers. */
   vital?(o?: { boundary?: boolean; signal?: AbortSignal }): Promise<UpkeepReport | undefined>;
+  /** What must not wait, whatever the orders say: before every step and in every wait, ahead of step(). Its line goes to the model. */
+  first?(): Promise<string | undefined>;
   /** The body flees: a chat line or an order does not end the step now (turn.ts). */
   fleeing?(): boolean;
   /** What the last step looked at or walked to, duty by duty (duties.ts). */

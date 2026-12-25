@@ -108,6 +108,7 @@ export type TurnResult = { steps: number; messages: Message[] } & (
 /** The turn ran its course, whatever came of it: a free turn of this kind counts as one with or without effect. */
 export const ranItsCourse = (r: TurnResult): boolean => r.kind === 'done' || r.kind === 'claim' || r.kind === 'capped' || r.kind === 'tool_timeout';
 
+type UpkeepAsk = { boundary: boolean; signal?: AbortSignal; /** Offers a watch round for it. */ goal?: TurnGoal; /** The caller hands the line to the model. */ read?: boolean; /** A line from it ends the round like a chat line does. */ ordered?: () => Promise<string | undefined> };
 export type TurnDeps = {
   agent: string;
   runOne: RunOne;
@@ -280,8 +281,16 @@ export class Turns {
     try { return await this.d.waiter.waitFor(o); } finally { this.away = false; }
   }
 
-  /** The fuel upkeep: before a model step, in a wait, as a filler of wait_until. The line is what the model is told; never throws. */
-  async upkeep(s: { boundary: boolean; signal?: AbortSignal; /** Offers a watch round for it. */ goal?: TurnGoal; /** The caller hands the line to the model. */ read?: boolean; /** A line from it ends the round like a chat line does. */ ordered?: () => Promise<string | undefined> }): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> {
+  /** The coded work: before a model step, in a wait, as a filler of wait_until. The line is what the model is told; never throws. */
+  async upkeep(s: UpkeepAsk): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> {
+    const first = this.d.killed() ? undefined : await this.d.upkeep?.first?.().catch(() => undefined); // also under an urgent order, which holds back the rest
+    const r = await this.round(s);
+    if (!first) return r;
+    if (!s.read) { this.reminder = [first, this.reminder].filter(Boolean).join(' '); return r; }
+    return r ? { ...r, line: `${first} ${r.line}` } : { line: first, ran: true, ok: true };
+  }
+
+  private async round(s: UpkeepAsk): Promise<{ line: string; ran: boolean; ok: boolean } | undefined> {
     const { d } = this;
     const urgent = async (): Promise<boolean> => !this.away && !!(await d.urgent?.().catch(() => false));
     if (!d.upkeep || d.killed() || await urgent() || await s.ordered?.()) return undefined;

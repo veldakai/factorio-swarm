@@ -186,6 +186,19 @@ export function lacking(n: number, poles: number, kind: string, trees: number, h
   if (have.watts < n * have.each) out.push(`${mw(n * have.each - Math.max(0, have.watts))} MW power (${mw(Math.max(0, have.watts))} MW to spare, ${n} lasers draw ${mw(n * have.each)} MW while they fire): add generators first`);
   return out;
 }
+/** What the window of a pole says of its network: watts, and joules in the accumulators. */
+export type Power = { satisfaction: number; /** Of steam, nuclear and all else that runs day and night. */ steady: number; /** What the panels give now. */ solar: number; demand: number; stored: number };
+/** Watts the network can give on top of its demand for so many seconds, whatever the hour: nothing of the panels, of the accumulators only what is in them. */
+export const lastingWatts = (p: Power, seconds: number): number => p.steady + p.stored / seconds - p.demand;
+/** More than this share of the chunks in reach out of sight: the place is not known well enough for a strike. */
+export const MOST_DIM = 1 / 4;
+/** The chunks (as chunk coordinates) from which a worm that shoots so far may hit something in the box. */
+export function dimChunks(b: Box, reach: number): Pos[] {
+  const out: Pos[] = [], lt = b.left_top, rb = b.right_bottom, off = (c: number, a: number, z: number) => Math.max(a - (c + 1) * 32, c * 32 - z, 0);
+  for (let y = Math.floor((lt.y - reach) / 32); y * 32 < rb.y + reach; y++) for (let x = Math.floor((lt.x - reach) / 32); x * 32 < rb.x + reach; x++)
+    if (Math.hypot(off(x, lt.x, rb.x), off(y, lt.y, rb.y)) < reach) out.push({ x, y });
+  return out;
+}
 /** The most lasers these stocks carry, at most the wanted number. */
 export const carried = (wanted: number, poles: number, trees: number, have: Have): number =>
   Math.min(wanted, have.lasers, have.packs, Math.floor(have.robots / ROBOTS_PER_PART) - poles - trees, Math.floor(have.watts / have.each));

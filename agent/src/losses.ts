@@ -303,14 +303,16 @@ export const seenAnchors = (memory: Memory): (Pos & { name?: string; worked?: nu
  * looked up, each loss once.
  */
 function judgeDefence(book: LossBook, memory: Memory, read: LossRead, asked: Set<string>): void {
+  // The lasers and poles of a laser_strike: robots build a fallen one anew, so the spot stays for its next fall until its time is over.
+  for (const l of book.list) if (!l.done && book.assault.some((t) => t.name === l.name && same(t, l))) l.done = true;
   if (!book.list.some((l) => !l.done && DEFENCE.has(l.kind))) return;
   const unsure: Loss[] = [];
   const anchors = [...knownStanding(memory), ...book.anchors, ...book.list].filter((p) => p.name && ANCHOR.test(p.name)) as Pos[];
   for (const l of book.list) {
     if (l.done || !DEFENCE.has(l.kind)) continue;
-    if (l.kind === 'ammo-turret' && book.assault.some((t) => same(t, l))) {
+    if (l.kind === 'ammo-turret' && book.assault.some((t) => !t.name && same(t, l))) {
       l.done = true;
-      book.assault = book.assault.filter((t) => !same(t, l));
+      book.assault = book.assault.filter((t) => t.name || !same(t, l));
       continue;
     }
     const onScreen = read.places.find((p) => p.name === l.name && same(p, l));
