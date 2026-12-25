@@ -1,7 +1,7 @@
 // The platform_go tool: a space platform's flight plan, the check before a departure, start and pause, from the ground
 // (rig/src/routines/platform-go.ts).
 import { platformGo, DEFAULT_WAIT, GO_SECONDS, HUB_MAGAZINES, LOAD_WAIT, PLATFORM_GO, type GoHands, type Stop } from '../../rig/src/routines/platform-go.ts';
-import { loose, type Tool, type ToolResult } from './tools.ts';
+import { loose, zeroWhenMissing, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
 
 const FORM = '{"planet": "vulcanus", "item": "plastic-bar", "count": 2000}';
@@ -31,9 +31,9 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
   name: 'platform_go',
   description:
     'Fly your space platform from the ground: set its flight plan and let it depart or pause it. Says where it is, speed, plan, fuel, magazines, damage and what is missing; it does not depart unready, nor to a planet its layout was never flown to. ' +
-    'dry_run true or no stops: only look. New stops replace the old plan; repeated for ever in their order; a round trip also waits over nauvis for magazines and fuel, over vulcanus for the magazines home. Steps: playbook ship-flight.',
+    'hold true keeps it longer where it is. dry_run true or no stops: only look. New stops replace the old plan; repeated for ever in their order; a round trip also waits over nauvis for magazines and fuel, over vulcanus for the magazines home. Steps: playbook ship-flight.',
   input_schema: {
-    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'go_anyway', 'dry_run'],
+    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'go_anyway', 'hold', 'dry_run'],
     properties: {
       platform: { type: 'string', description: 'Empty when there is one.' },
       stops: loose({
@@ -50,8 +50,9 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
         },
       }),
       start: loose({ type: 'boolean', description: 'true: fly by the plan. false: paused.' }),
-      min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart. 0: what its layout needs, else ${HUB_MAGAZINES}.` }),
-      go_anyway: loose({ type: 'boolean', description: 'true: depart now whatever is missing, also to a planet this ship was not proven for. Later stops wait as always.' }),
+      min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart. 0: what its layout needs, else ${HUB_MAGAZINES}; fewer only with go_anyway.` }),
+      go_anyway: loose({ type: 'boolean', description: 'true: depart now whatever is missing, also to a planet this ship was not proven for. Later stops wait as always. Between planets it turns round only if its magazines last for the way back.' }),
+      hold: zeroWhenMissing(loose({ type: 'boolean', description: 'true: never sends it off, only adds to what it waits for where it is now: stops is that one planet with the new wait; the rest of the plan stays, start is not used.' })),
       dry_run: loose({ type: 'boolean', description: 'true: only look.' }),
     },
   },
@@ -66,7 +67,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
     if (min !== undefined && !(Number.isInteger(min) && min >= 0)) return { ok: false, reason: '"min_magazines" must be a whole number; nothing was changed' };
     try {
       return await go(powerHands(h) as unknown as GoHands, {
-        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}),
+        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}), ...(String(i.hold) === 'true' ? { hold: true } : {}),
       }) as unknown as ToolResult;
     } finally {
       for (const k of ['at', 'map']) h.looks.changed(k);

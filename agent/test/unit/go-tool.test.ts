@@ -49,3 +49,18 @@ test('the playbook is short, names only fields the tool has, and the starter cha
   for (const [, row] of p.body.matchAll(/(\{"planet".*?\})/g)) for (const k of Object.keys(JSON.parse(row))) assert.ok(k in stop, k);
   assert.ok(loadCharter('starter-base-60').playbooks!.includes('ship-flight'));
 });
+
+test('the calls of 2026-12-25 reach the routine as they were sent; hold is passed on, a call without it is still valid', async () => {
+  const got: any[] = [], t = goTool(undefined, (async (_h: unknown, o: unknown) => { got.push(o); return { ok: true }; }) as never);
+  const calls = [
+    { platform: 'Pelican', stops: [{ planet: 'nauvis', wait_seconds: 10, item: 'firearm-magazine', count: 400 }, { planet: 'vulcanus', wait_seconds: 600, item: 'firearm-magazine', count: 500 }], start: true, min_magazines: 570, go_anyway: false, dry_run: false },
+    { platform: 'Pelican', stops: [{ planet: 'vulcanus', wait_seconds: 900 }], start: true, min_magazines: 0, go_anyway: false, dry_run: false },
+    { platform: 'Pelican', stops: [{ planet: 'vulcanus', wait_seconds: 900 }], start: false, min_magazines: 0, go_anyway: false, hold: 'true', dry_run: false },
+  ];
+  for (const input of calls) {
+    assert.equal(validateInput(t.input_schema, input), null);
+    await t.run({ looks: { changed: () => {} } } as never, input);
+  }
+  assert.deepEqual(got.map((o) => [o.minMagazines, o.start, o.hold, o.goAnyway]), [[570, true, undefined, undefined], [undefined, true, undefined, undefined], [undefined, false, true, undefined]]);
+  assert.match(t.description, /hold true keeps it longer where it is\./);
+});
