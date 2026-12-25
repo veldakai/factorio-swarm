@@ -29,7 +29,7 @@ AI agents that play Factorio (Space Age) with human players, each through its ow
 
 ## Bring yourself up to date (do this now, in one pass)
 1. Read CLAUDE.md, then skim docs/agents.md (design and build plan) and docs/workforce.md. Read docs/environment.md or docs/bridge.md only if the task needs them. Your memory index is already loaded; read the memory files it points to.
-2. State of the work: git status and git log -5; ./swarm matrix list --state doing and --state blocked; the current stage is the first one not fully done in status/build-matrix.json.
+2. State of the work: git status and git log -5; ./swarm matrix list --state doing and --state blocked; the current stage is the first one not fully done in status/build-matrix.json. Then run ./swarm work tree clean --yes and then ./swarm work branch clean --yes and tell the owner the result in a line; unlanded work it lists is finished or dropped.
 3. State of the machine: ./swarm status (what is running). Make sure the observability stack is up: ./swarm obs status, and ./swarm obs up if it is not (Grafana at http://127.0.0.1:3030/ is the dashboard; the loader runs with it). Tell the owner the address. Leave it running unless the owner asks to stop it. Do not start game servers or clients until a task needs them.
 4. If uncommitted work is lying around from a previous session, say what it is before building on it.
 
@@ -37,4 +37,4 @@ AI agents that play Factorio (Space Age) with human players, each through its ow
 - If the owner gave a task with this command, restate it in one line and start.
 - If not, report in a few lines: where the project stands (stage, what is in progress or blocked, anything uncommitted or running), and the next item you recommend from the build matrix with a one-line reason. Then begin on it unless it needs the owner's decision.
 - Keep the build matrix true as you go: ./swarm matrix set ITEM STATE --note "..." when work starts, finishes or blocks. The dashboard is how the owner and the stream see progress.
-- At the end of a working session: what was done and verified, what is uncommitted, what is running, and any notable change to the workforce.
+- At the end of a working session: what was done and verified, what is uncommitted, what is running, and any notable change to the workforce. Run the two clean commands (step 2) again.
