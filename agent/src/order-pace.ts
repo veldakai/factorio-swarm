@@ -147,19 +147,20 @@ const spaced = (item: string): string => item.replace(/-/g, ' ');
 function causesOf(report: string, none: ReadonlySet<string>): { items: string[]; words: string[] } {
   const parts = missingIn(report).split(/[.;,:!?\n]+(?=\s|$)/), lacking = parts.filter((p) => LACKS.test(p)), items = new Set<string>(), words = new Set<string>();
   for (const part of lacking.length ? lacking : parts) {
+    let machine = false; // a machine is what is lacking
     let t = ` ${part.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `.replace(/ (?:electricity|energy|(?:un)?powered) /g, ' power ');
     const named = [...namedItems(t, RAW).keys()];
     for (const i of named) if (NAMES_MACHINE.test(spaced(i))) { // "lack electric furnaces" is a cause, "at the electric furnaces" a place
       const lack = new RegExp(` ${LACKED}${spaced(i)}s? | ${spaced(i)}s? (?:(?:is|are|still) )*(?:missing|needed|lacking) `, 'g');
-      if (lack.test(t)) { items.add(i); t = t.replace(lack, ' '); }
+      if (lack.test(t)) { machine = true; items.add(i); t = t.replace(lack, ' '); }
     }
     const kind = [...named.map(spaced), 'purple', 'yellow', 'red', 'green', 'blue', 'black', 'white', 'science', 'pack'].join('|');
     t = t.replace(new RegExp(` (?:(?:${kind})s? )*${MACHINE}s?(?= )`, 'g'), ' '); // with what they make: "the coal drills"
     const thingsIn = (x: string): string[] => [...namedItems(x, RAW).keys(), ...Object.entries(KINDS).flatMap(([k, of]) => (x.includes(` ${k} `) ? of : []))].filter((i) => !none.has(i) && !NAMES_MACHINE.test(spaced(i)));
-    // what stands after "for", "at" and the like is what it is wanted for, or where; "wait for coal" names it only there
-    const head = ` ${t.split(/ (?:for|to|at|in|on|near|from) /)[0]!.trim()} `, before = thingsIn(head), found = before.length ? before : thingsIn(t);
+    // what stands after "for", "at" and the like is what it is wanted for, or where; "wait for coal" names it only there, "missing 30 inserters to feed coal" has named what is lacking before it
+    const head = ` ${t.split(/ (?:for|to|at|in|on|near|from) /)[0]!.trim()} `, before = thingsIn(head), told = machine || before.length > 0, found = told ? before : thingsIn(t);
     for (const i of found) items.add(i);
-    const rest = found.reduce((x, i) => x.replace(new RegExp(` ${spaced(i)}s?(?= )`, 'g'), ' '), before.length ? head : t);
+    const rest = found.reduce((x, i) => x.replace(new RegExp(` ${spaced(i)}s?(?= )`, 'g'), ' '), told ? head : t);
     for (const w of wordsOf(rest).map(single)) if (!none.has(w) && !PLACE_WORDS.has(w)) words.add(w);
   }
   return { items: [...items], words: [...words] };

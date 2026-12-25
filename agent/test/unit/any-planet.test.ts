@@ -130,10 +130,13 @@ for (const [a, b] of [
   ['needs crude oil at the refinery', 'needs heavy oil at the refinery'],
   ['the purple science machines are not connected', 'the purple science machines cannot be reached, biters'],
   ['no power for the pump that brings the water', 'the pump brings no water'],
+  ['missing 30 inserters to feed coal', 'missing 100 transport belts to bring coal'],
 ] as const) test(`two causes: "${a}" and "${b}"`, () => { assert.ok(!sameReason(a, b, 'plastic-bar')); assert.ok(!sameReason(b, a, 'plastic-bar')); });
 for (const [a, b] of [
   ['no coal reaches the plants', 'the chemical plants still wait for coal'],
   ['no coal reaches the plants', 'coal is missing: the nearest field is 700 tiles off'],
+  ['no coal reaches the plants', 'the plants are out of coal'],
+  ['missing 30 inserters to feed coal', 'needs 12 inserters at the plants'],
   ['no power at the purple science machines', 'the machines for purple science have no electricity'],
   ['the purple science machines lack electric furnaces', 'I need 30 electric furnaces for purple science'],
   ['the refinery needs petroleum gas', 'no petroleum gas comes to the chemical plants'],
@@ -151,6 +154,16 @@ test('the newest look says where an item is made: a later 1 minute look that sho
   seeRate(m, 90, T + 7200, '1m');
   noteMade(p, m, plastic, 'mira', T + 7200);
   assert.equal(madeOn(p, 'nauvis', 'plastic-bar')?.n, 90);
+});
+
+test('a rate of another planet counts as none once a newer look of any frame shows none there; one at the same tick or older does not end it', () => {
+  const rate = (tick: number, frame: string, n = 0) => { const m = vulcanus(130, T); seeRate(m, n, tick, frame); return verdicts(new Memory(), known(m, T + 7200), T + 7200).get('plastic-rate-120')!.status; };
+  for (const frame of ['1m', '1h']) {
+    assert.notEqual(rate(T + 3600, frame), 'done', frame);
+    assert.equal(rate(T, frame), 'done', 'the same tick');
+    assert.equal(rate(T - 3600, frame), 'done', 'an older look');
+    assert.equal(rate(T + 3600, frame, 5), 'done', 'some is made');
+  }
 });
 
 test('a space platform is no planet: nothing is made there for good, and knowing one gives no goal a rest', () => {
@@ -278,6 +291,33 @@ for (const team of [true, false]) test(`a goal the charter got after its part wa
     }
     const run = await play({ ...(team ? { dir } : {}), charter: now, seed, memory, hours: 0.2 });
     assert.equal(goalsOf(run)[0], titled(arrives));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the only finisher is on Vulcanus when the charter gets the goal: a teammate on Nauvis is given it, and no other part is opened', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planets-'));
+  try {
+    const part = plastic.goals[0]!, arrives = 'plastic-arrives';
+    const holds = (id: string, item: string): Goal => ({ id, title: id, kind: 'milestone', children: [{ id: `${id}-held`, title: `${id} held`, kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item, count: 5 } }] });
+    const kept = holds('kept', 'copper-plate'), open = holds('open', 'iron-plate'); // open: keeps the final check from ever coming
+    const was: Charter = { ...plastic, goals: [{ ...part, children: part.children!.filter((g) => g.id !== arrives) }, kept, open] };
+    const now: Charter = { ...plastic, was: [charterSig(was)], goals: [part, kept, open] }, done = { done: true, reason: 'made', tick: T - 10, attempts: 0, lookTurns: 0 };
+    const seed: LatchState = { charter: plastic.name, version: plastic.version, sig: charterSig(was), goals: Object.fromEntries(was.goals.slice(0, 2).flatMap((g) => [g.id, ...tasksOf(g).map((x) => x.id)]).map((id) => [id, done])) };
+    const board = new Board(dir), units = new Team({ board, agent: 'mira', charter: now, memory: new Memory() }).units;
+    for (const u of units.filter((x) => x.id !== 'open')) {
+      await board.ensureTask(unitText(u), 'team', false);
+      const task = (await board.allTasks('mira')).find((t) => t.goal === unitText(u))!;
+      await board.claimTask(task.id, 'mira');
+      await board.complete(task.id, 'mira', 'done', 'its goals hold');
+    }
+    const states = async () => Object.fromEntries((await new Board(dir).allTasks('otto')).flatMap((t) => { const u = units.find((x) => unitText(x) === t.goal); return u ? [[u.id, t.state]] : []; }));
+    await play({ dir, charter: now, seed, memory: vulcanus(130, T, { modules: 2 }), hours: 0.1, agent: 'mira', away: () => ({ surface: 'vulcanus' }) });
+    const { [part.id]: opened, kept: other } = await states();
+    assert.deepEqual([opened, other], ['open', 'done']);
+    const memory = vulcanus(130, T, { modules: 2 });
+    memory.moveTo('nauvis');
+    assert.equal(goalsOf(await play({ dir, charter: now, memory, hours: 0.1 }))[0], titled(arrives));
+    assert.equal((await states()).kept, 'done');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -68,11 +68,13 @@ export function noteMade(p: Planets, memory: Memory, charter: Charter, by: strin
   }
 }
 
-/** What the team knows of the item on the surfaces but this one: made a minute by a look of that frame, and its age in ticks. */
+/** What the team knows of the item on the surfaces but this one: made a minute by a look of that frame, and its age in ticks. None once a newer look of any frame showed none: the line stands still. */
 export function ratesElsewhere(p: Planets | undefined, here: string, item: string, frame: Frame, tick: number): { surface: string; n: number; age: number }[] {
   return Object.entries(p?.made ?? {}).flatMap(([surface, m]) => {
-    const r = m.rates[item]?.[frame];
-    return surface !== here && r && r.tick <= tick ? [{ surface, n: r.n, age: tick - r.tick }] : [];
+    const of = m.rates[item], r = of?.[frame];
+    if (surface === here || !r || r.tick > tick) return [];
+    const none = Object.values(of!).some((x) => !x.n && x.tick > r.tick && x.tick <= tick);
+    return [{ surface, n: none ? 0 : r.n, age: tick - r.tick }];
   });
 }
 

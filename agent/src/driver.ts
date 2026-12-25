@@ -1108,9 +1108,10 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
         await sayDone(stageSkipLine(charter.next));
         return { ...end('partial', `${b.countDone(b.report())} of ${b.nodes.length} goals done; the base is past this stage; next stage ${charter.next}`), advance: charter.next };
       }
+      // units that were done before the charter gave them a new goal; also from another planet, for a teammate at home may be the one to work it
+      if (o.team && b.added.length) try { await o.team.reopen(b.added); b.added = []; } catch { /* the next turn tries again */ }
       if (off()) { await sharePlanets(await gameTick()); if (!await carryTurn()) await awaySlice(); continue; }
       if (o.team) {
-        if (b.added.length) try { await o.team.reopen(b.added); b.added = []; } catch { /* the next turn tries again */ } // units that were done before the charter gave them a new goal
         let turn: Awaited<ReturnType<Team['assign']>>;
         try { turn = await o.team.assign(b.reached(), b.standings()); const sig = o.team.toldSig(); if (sig !== toldSeen) { toldSeen = sig; await check(); } } catch (e) { turn = { kind: 'wait', reason: `the board could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 100)})` }; } // a wait, which has its own cap
         if (turn.kind === 'work' && turn.tookOver) o.tracer.startSpan('team_takeover', { parent: span, attributes: { 'swarm.team_takeover': turn.tookOver.slice(0, 300), 'swarm.team_takeover_unit': turn.unit.id } }).end();

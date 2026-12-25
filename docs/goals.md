@@ -215,7 +215,7 @@ A `rate`, or a `runs_itself` or `has_modules` check with an `item`, is a goal ab
 | Part | Rule |
 | --- | --- |
 | Known | The production window shows the planet the player is on, and an agent looks at no other. So each agent puts on the board what its own looks showed of the charter's items on every planet it was on, at most every 30 s |
-| Rate | The sum over all planets. A look on another planet counts for 2 game hours; the reason names each part and its age. A goal that was done stays done when only the age of that look speaks against it, until a newer look shows less |
+| Rate | The sum over all planets. A look on another planet counts for 2 game hours, and as 0 once a newer look of any time frame there shows 0; the reason names each part and its age. A goal that was done stays done when only the age of that look speaks against it, until a newer look shows less |
 | `runs_itself`, `has_modules` | Met when the machines of one planet meet it alone, looks of `runs_itself` at most 2 game hours old there; once done, an older look keeps it done as for a rate |
 | Who works it | The planet whose line makes the most of the item, 10 a minute or more, by the newest look there in any frame, however old; a space platform is none. Agents on Nauvis are then not given the goal, nor its raw goods as a job; an agent on that planet with nothing else to do is given it, and is asked for a new look when the last one is over 2 game hours old. It is looked at again with the [blocked goals](agent-runtime.md#blocked-goals) |
 | All other checks | About Nauvis, by what was seen there. `plastic-arrives` is one: a requester or buffer chest there holds plastic. That nobody put it in is in the title only: the check cannot tell |
