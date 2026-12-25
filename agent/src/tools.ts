@@ -1537,7 +1537,7 @@ export const upgradeTool = (interrupted?: () => Promise<boolean>): Tool => chang
   description:
     'Swap standing machines, belts, furnaces or inserters for a better kind where they stand, as a player does by clicking the better one on the old: recipe, direction, contents and connections stay, the old ones come back to your bag. ' +
     'Much faster than taking down and building again, and it gives more on the same ground (assembling-machine-2 over -1, steel-furnace over stone-furnace, fast belts, underground and splitter, fast-inserter). ' +
-    `Name the places with at, or an area; walks along and checks each one. Up to ${MAX_UPGRADES} a call. Returns swapped, not (each with why) and missing (need and have in your bag; it swaps as many as you carry). Stopped by an attack or a chat line: call it again for the rest.`,
+    `Name the places with at, or an area; walks along and checks each one. Up to ${MAX_UPGRADES} a call. Returns swapped, not (each with why) and missing (need and have in your bag; it swaps as many as you carry). Stopped by a chat line, or by an attack that is over: call it again for the rest.`,
   input_schema: schema({
     with: { type: 'string', description: 'The better item, from your bag, for example "assembling-machine-2".' },
     at: { type: 'array', items: { type: 'string' }, description: 'Positions of the old ones, each "x,y". Empty list when area is given.' },

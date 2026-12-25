@@ -309,6 +309,8 @@ and names every turret not filled. No turret of a call is ever left out: those i
 longest to visit come first (of one call, those that got less than asked), so the same call
 again goes on where it stopped. No way behind: it works as
 before. Coded refill routines are not covered. Unit tested only.
+`build_ghosts` does not take this walk to a place under fire, nor build there: see
+"Ghosts under fire" in [team.md](team.md).
 
 **Turret level.** With a count, a magazine `insert_into` on a gun turret brings each to that
 many: only what is missing goes in, and the answer gives `holds` (whatever kind lies in it)
