@@ -316,8 +316,8 @@ test('one sentence says what is missing and how long the ship needs to make it',
   assert.equal(madeIn(r, 'nauvis', cargo), 'wait about 54 minutes: at its measured rate it makes the missing 21326 thruster-fuel, 21326 thruster-oxidizer by itself');
   assert.match(madeIn({ ...r, hub_magazines: 100 }, 'nauvis', cargo), /^wait about 100 minutes \(about 54 when launch_rocket brings the magazines\): .*, 700 magazines by itself$/);
   assert.match(madeIn(r, 'nauvis', needOf(null)), /^wait about 33 minutes: if it works like our measured ship it makes the missing 11326 thruster-fuel, 11326 thruster-oxidizer, 100 magazines /);
-  assert.equal(madeIn({ ...r, hub_magazines: 500 }, 'vulcanus', cargo), 'wait about 22 minutes: at its measured rate it makes the missing 4326 thruster-fuel, 4326 thruster-oxidizer by itself, longer when platform_build with layout cargo-ship, dry_run true, names missing parts. Its guns use about 8 magazines a minute more than it makes: bring 76 with launch_rocket from a silo on vulcanus');
-  assert.match(madeIn({ ...r, hub_magazines: 576 }, 'vulcanus', cargo), /8 magazines a minute more than it makes$/);
+  assert.equal(madeIn({ ...r, hub_magazines: 500 }, 'vulcanus', cargo), 'wait about 40 minutes: at its measured rate it makes the missing 4326 thruster-fuel, 4326 thruster-oxidizer by itself. Its guns use about 8 magazines a minute more than it makes: bring 220 with launch_rocket from a silo on vulcanus');
+  assert.match(madeIn({ ...r, hub_magazines: 720 }, 'vulcanus', cargo), /8 magazines a minute more than it makes$/);
   assert.deepEqual([madeIn(r, 'fulgora', cargo), madeIn(r, null, cargo), madeIn({ ...r, fuel: 22_000, oxidizer: 22_000 }, 'nauvis', cargo)], ['', '', '']);
 });
 
@@ -345,7 +345,7 @@ test('674 of each fluid over Nauvis: the ship is held with one sentence to wait 
   assert.deepEqual([left.ok, go.s.automatic, go.s.stops], [true, true, BOTH]);
   assert.match(left.note!, /^it flies although: 674 .*its plan does not wait over nauvis for magazines and full tanks/);
   const v = fake({ ...empty, at: 'vulcanus', stops: [] }), held = await platformGo(v.h, { stops: [NAUVIS], start: true });
-  assert.match(held.reason!, /^not started: 674 .* 5000 of each are needed\. .*Next: wait about 22 minutes: /);
+  assert.match(held.reason!, /^not started: 674 .* 5000 of each are needed\. .*Next: wait about 40 minutes: /);
 });
 
 test('on later trips it waits over Nauvis by its plan: a look and a start leave it so; once it is ready a start lets it leave at once', async () => {

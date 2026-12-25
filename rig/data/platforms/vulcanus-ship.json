@@ -7,7 +7,7 @@
   "hub": {"firearm-magazine":300},
   "depart": 900,
   "depart_fluid": 22000,
-  "per_minute": {"nauvis": {"fluid": 350, "magazines": 10}, "vulcanus": {"fluid": 300, "magazines": -8}},
+  "per_minute": {"nauvis": {"fluid": 350, "magazines": 10}, "vulcanus": {"fluid": 300, "magazines": -5}},
   "proven": ["nauvis", "vulcanus"],
   "spares": {"thruster":1,"storage-tank":1,"pipe":2,"space-platform-foundation":13,"repair-pack":20,"gun-turret":2,"asteroid-collector":1,"transport-belt":10,"fast-inserter":2,"inserter":2,"solar-panel":1},
   "groups": [

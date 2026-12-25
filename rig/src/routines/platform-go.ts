@@ -64,9 +64,9 @@ export type Hover = { name: string; x: number; y: number; fluids: Record<string,
 export type Ready = { fuel: number; oxidizer: number; thrusters: { x: number; y: number; fuel: number; oxidizer: number }[]; turrets: { x: number; y: number; magazines: number }[]; hub_magazines: number; ghosts?: Record<string, number>; floor?: number; tiles?: number };
 
 /** What a departure needs: magazines in the hub, fluid (of each, tanks and thrusters) over Nauvis, and what the ship makes a minute over a planet. known: measured for this ship. */
-export type Need = { magazines: number; fluid: number; per_minute: Record<string, Rate>; known: boolean; /** the ready layout */ layout?: string };
+export type Need = { magazines: number; fluid: number; per_minute: Record<string, Rate>; known: boolean };
 export const needOf = (ship: Layout | null, magazines?: number): Need =>
-  ({ magazines: magazines ?? ship?.depart ?? HUB_MAGAZINES, fluid: ship?.depart_fluid ?? LEG_FLUID.out, per_minute: ship?.per_minute ?? { [HOME]: RATE }, known: !!ship?.per_minute, layout: ship?.name });
+  ({ magazines: magazines ?? ship?.depart ?? HUB_MAGAZINES, fluid: ship?.depart_fluid ?? LEG_FLUID.out, per_minute: ship?.per_minute ?? { [HOME]: RATE }, known: !!ship?.per_minute });
 
 type Eyes = Pick<Player, 'bridge' | 'name'>;
 export type GoHands = ViewHands & Pick<Player, 'type' | 'zoom' | 'wheel'>;
@@ -223,10 +223,10 @@ export function madeIn(r: Ready, at: string | null, need: Need): string {
   const sooner = make > fill ? ` (${fill ? `about ${fill}` : 'at once'} when launch_rocket brings the magazines)` : '';
   return `wait about ${Math.max(fill, make)} minutes${sooner}: ${need.known ? 'at its measured rate' : 'if it works like our measured ship'} it makes the missing ${missing.join(', ')} by itself${at === HOME ? '' : meanwhile(r, at!, need, fill)}`;
 }
-/** What to do during a wait over Vulcanus: the guns shoot more than the ship makes, and without all its parts it takes longer. */
+/** What to do during a wait over Vulcanus: the guns shoot more than the ship makes, and it is lost some time after the last magazine. */
 function meanwhile(r: Ready, at: string, need: Need, minutes: number): string {
   const shot = -(need.per_minute[at].magazines ?? 0), bring = hubNeed(at, need) + shot * minutes - r.hub_magazines;
-  return `, longer when platform_build with layout ${need.layout}, dry_run true, names missing parts. Its guns use about ${shot} magazines a minute more than it makes${bring > 0 ? `: bring ${bring} with launch_rocket from a silo on ${at}` : ''}`;
+  return `. Its guns use about ${shot} magazines a minute more than it makes${bring > 0 ? `: bring ${bring} with launch_rocket from a silo on ${at}` : ''}`;
 }
 /** How long a stop over Nauvis fills empty tanks for the next trip, at the measured rate. */
 export const refillSeconds = (need: Need): number => Math.ceil(need.fluid / need.per_minute[HOME].fluid) * 60;
