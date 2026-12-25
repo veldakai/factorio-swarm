@@ -194,7 +194,7 @@ function sound(r: Route, g: Ground, from: { x: number; y: number }, to: { x: num
 test('20000 seeded random grids: no path uses a tile twice or pairs its undergrounds wrongly', () => {
   let s = 12345, made = 0;
   const rnd = (n: number) => { s = (s * 48271) % 2147483647; return s % n; };
-  const t0 = performance.now();
+  const t0 = process.cpuUsage();
   for (let i = 0; i < 20000; i++) {
     const w = 6 + rnd(9), h = 6 + rnd(9), g = groundOf(0, 0, w, h), dense = 15 + rnd(35);
     for (let c = 0; c < w * h; c++) if (rnd(100) < dense) g.cells[c] = TAKEN;
@@ -205,7 +205,8 @@ test('20000 seeded random grids: no path uses a tile twice or pairs its undergro
     if (r.ok) { made++; sound(r, g, A, B); }
   }
   assert.ok(made > 5000, `${made} routes`);
-  assert.ok(performance.now() - t0 < 10000);
+  const { user, system } = process.cpuUsage(t0);
+  assert.ok(user + system < 10_000_000, `${(user + system) / 1e6} s of processor time`); // not the clock: other tests run beside it
 });
 
 // ----- layRoute -----
