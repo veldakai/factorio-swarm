@@ -10,7 +10,9 @@ type Pos = { x: number; y: number };
 export type Taker = Pos & { name: string; takes: string[] | 'any'; waiting: boolean; lacks?: string[]; here?: string[]; only?: boolean; on?: number;
   /** full: what of the items on the line a chest has no room for (told for chests only). brings: what the inserters that feed this machine from elsewhere
    *  bring, 'unknown' when one of them does not show it; not told: a reading of before. */
-  full?: string[]; brings?: string[] | 'unknown' };
+  full?: string[]; brings?: string[] | 'unknown';
+  /** A lab: packs in takes that the current research does not need; it takes them only until it holds LAB_SPARE of one. */
+  spare?: string[] };
 /** An inserter that puts items into the chest at a source: from what, at which tile, and whether it has a filter. items: what it lets through. */
 export type Feed = Pos & { name: string; from: string; at: Pos; items: string[]; filtered: boolean };
 /** A drill or inserter upstream that drops items on this line; to: where an inserter drops. filtered: whether it has a filter; fed: who fills its chest. */
@@ -30,6 +32,9 @@ export const FRONT = 3;
 export const PACKED = 4;
 /** A longer stretch fills again as fast as it is lifted: it needs a drain that stays. */
 export const LONG = 12;
+
+/** A lab takes a pack the current research does not need only while it holds fewer of it than this. */
+export const LAB_SPARE = 2;
 
 /** Short of something, and nothing it is short of lies where its inserter picks up. */
 const starved = (t: Taker) => t.waiting && !(t.here ?? []).some((i) => needs(t).includes(i));
@@ -116,9 +121,10 @@ function atDeadEnd(e: End): { jams: Way[]; waiting: Taker[] } {
     });
     if (!held.length) return [];
     for (const t of held) waiting.add(t);
-    const wanted = new Set(held.flatMap((t) => t.takes as string[]));
+    // a spare pack lab up there would take never comes back to it from a dead end
+    const wanted = new Set(held.flatMap((t) => (t.takes as string[]).filter((i) => !t.spare?.includes(i))));
     const foreign = mine.map((items, k) => items.filter((i) => !wanted.has(i) && lost(k, i)));
-    return [{ items: foreign.flat(), last: foreign.findLastIndex((i) => i.length) }];
+    return foreign.some((i) => i.length) ? [{ items: foreign.flat(), last: foreign.findLastIndex((i) => i.length) }] : [];
   });
   return { jams, waiting: e.takers.filter((t) => waiting.has(t)) };
 }
@@ -222,6 +228,10 @@ const feedText = (f: Feed) => `the ${f.name} at ${place(f)} (from the ${f.from} 
 export const sourceText = (s: Source[]) =>
   s.length ? s.slice(0, 3).map((x) => `the ${x.name} at ${place(x)}${x.from ? ` (from ${x.from}${bare(x.filtered)}${x.fed?.length ? `; the chest is filled by ${x.fed.slice(0, 2).map(feedText).join(' and ')}` : ''})` : ''}`).join(' and ') : 'somewhere not seen';
 
+/** A lane of packs the current research does not need, in front of waiting labs: another research needs them again, so
+ *  what brings them is not to be stopped, and the lasting cure is a drain. */
+export const packJam = (j: Jam) => j.waiting.every((t) => /lab$/.test(t.name)) && j.foreign.every((i) => i.endsWith('science-pack'));
+
 export const JUNK = `local P = game.get_player(A.player)
 ` + CHARTED + `local s = P.surface
 local kinds = {'transport-belt', 'underground-belt', 'splitter'}
@@ -289,6 +299,12 @@ local function full(d, items)
   for _, n in ipairs(items) do if not room[n] then l[#l + 1] = n end end
   return l
 end
+local function researched()
+  local r = P.force.current_research
+  if not r then return nil end
+  local set = {} for _, i in ipairs(r.research_unit_ingredients) do set[i.name] = true end
+  return set
+end
 local function takes(d, items)
   if d.type == 'container' or d.type == 'logistic-container' or d.type:find('belt') or d.type == 'splitter' then return 'any' end
   local set, known = {}, false
@@ -300,10 +316,19 @@ local function takes(d, items)
     if not r then return nil end -- nobody knows what it will take
     known = true
     for _, i in ipairs(r.ingredients) do if i.type == 'item' then set[i.name] = true end end
-  elseif d.type == 'lab' then known = true for _, n in ipairs(items) do if n:find('science%-pack$') then set[n] = true end end
+  elseif d.type == 'lab' then known = true
+    -- the packs of the current research; another one only while it holds fewer than LAB_SPARE. No research: all, and it does not wait
+    local need, inv = researched(), d.get_inventory(defines.inventory.lab_input)
+    for _, n in ipairs(items) do if n:find('science%-pack$') and (not need or need[n] or inv.get_item_count(n) < ${LAB_SPARE}) then set[n] = true end end
   elseif d.type:find('turret') then known = true for _, n in ipairs(items) do if prototypes.item[n].type == 'ammo' then set[n] = true end end end
   if not known then return 'any' end
   return names(set)
+end
+-- of what a lab takes, what the current research does not need
+local function spare(d, t)
+  local need, l = d.type == 'lab' and researched(), {}
+  if need and t ~= 'any' then for _, n in ipairs(t) do if not need[n] then l[#l + 1] = n end end end
+  return l
 end
 -- what it is short of now, as its window shows: ingredients below the recipe's amount, an empty fuel slot
 local function lacks(d, items)
@@ -316,6 +341,11 @@ local function lacks(d, items)
     if not r and d.type == 'furnace' then local prev = d.previous_recipe r = prev and prototypes.recipe[type(prev.name) == 'string' and prev.name or prev.name.name] end
     local input = d.get_inventory(defines.inventory.crafter_input)
     if r and input then for _, i in ipairs(r.ingredients) do if i.type == 'item' and input.get_item_count(i.name) < i.amount then set[i.name] = true end end end
+  end
+  local need = d.type == 'lab' and researched()
+  if need then
+    local inv = d.get_inventory(defines.inventory.lab_input)
+    for n in pairs(need) do if inv.get_item_count(n) == 0 then set[n] = true end end
   end
   return names(set)
 end
@@ -451,7 +481,7 @@ local function readEnd(last)
               for _, n in ipairs(t == 'any' and items or t) do if ok(n) then l[#l + 1] = n end end
               t = l
             end
-            takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = t, full = full(d, items), brings = k and (brings and names(brings) or 'unknown') or nil, lacks = lacks(d, items), here = names(here), only = only, on = k, waiting = mine[key(i.pickup_position)] == true and waits(i, d)}
+            takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = t, full = full(d, items), brings = k and (brings and names(brings) or 'unknown') or nil, lacks = lacks(d, items), spare = d.type == 'lab' and spare(d, t) or nil, here = names(here), only = only, on = k, waiting = mine[key(i.pickup_position)] == true and waits(i, d)}
           end
         end
       end
@@ -520,7 +550,7 @@ export async function beltEnds(b: Bridge, player: string): Promise<End[]> {
     whole: e.whole === true, dead: e.dead === true, unknown: list<number>(e.unknown), more: list<any>(e.more),
     tail: list<any>(e.tail).map((t) => ({ ...t, items: list<string>(t.items), ...(t.lanes ? { lanes: [list<string>(t.lanes[0]), list<string>(t.lanes[1])] as [string[], string[]] } : {}) })),
     takers: list<any>(e.takers).map((t) => ({ ...t, takes: t.takes === 'any' ? 'any' : list<string>(t.takes), lacks: list<string>(t.lacks), here: list<string>(t.here),
-      ...(t.full ? { full: list<string>(t.full) } : {}), ...(t.brings ? { brings: t.brings === 'unknown' ? 'unknown' as const : list<string>(t.brings) } : {}) })),
+      ...(t.full ? { full: list<string>(t.full) } : {}), ...(t.spare ? { spare: list<string>(t.spare) } : {}), ...(t.brings ? { brings: t.brings === 'unknown' ? 'unknown' as const : list<string>(t.brings) } : {}) })),
     sources: list<any>(e.sources).map((s) => ({ ...s, items: list<string>(s.items), ...(s.fed ? { fed: list<any>(s.fed).map((f) => ({ ...f, items: list<string>(f.items) })) } : {}) })),
   }));
 }

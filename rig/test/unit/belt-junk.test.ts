@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { judge, sourceText, LONG, PACKED, type End, type Source, type Taker } from '../../src/belt-junk.ts';
+import { judge, packJam, sourceText, LONG, PACKED, type End, type Source, type Taker } from '../../src/belt-junk.ts';
 
 const taker = (name: string, takes: Taker['takes'], waiting: boolean): Taker => ({ name, x: 0, y: 0, takes, waiting });
 const tail = (...items: string[][]) => items.map((i, k) => ({ x: 0.5 + k, y: -58, items: i }));
@@ -292,4 +292,31 @@ test('real, 2026-12-25: the belt ends of a base whose red circuits stood for hou
   for (const t of real.flatMap((e) => e.takers)) if (t.x === -99.5 && t.y === 143.5) t.full = [...circuit, ...fuel];
   // past the side-load its lanes are those of the end that joins there; the fuel begins 12 tiles from the end, behind plastic
   assert.deepEqual(told(), [{ at: [-114.5, 146.5], foreign: fuel, drain: [-104.5, 145.5, 18], short: plastic, from: [] }, steelRow, redRow]);
+});
+
+// 2026-12-25 05:40: all 29 labs stood for military packs, 90 on their belt; 4 space packs on the same lane at its last tile 19.5,117.5
+const SPACE = 'space-science-pack', MIL = 'military-science-pack';
+const labBelt = () => [[SPACE], ...Array.from({ length: 29 }, () => [MIL])].map((items, k) => ({ x: 19.5 + k, y: 117.5, items, lanes: [items, []] as [string[], string[]] }));
+/** As the read tells a lab that holds two or three space packs and no military, under a research of military alone. */
+const labs = (spare: (n: number) => boolean = () => false) => Array.from({ length: 29 }, (_, n): Taker => ({
+  name: 'lab', x: 19.5 + n, y: 120.5, takes: spare(n) ? [MIL, SPACE] : [MIL], spare: spare(n) ? [SPACE] : [], waiting: true, lacks: [MIL], here: n ? [MIL] : [SPACE], only: true, on: n }));
+const labEnd = (takers: Taker[], tail = labBelt()): End => ({ tail, takers, sources: [], dead: true, whole: true });
+
+test('real: space packs the research does not need hold 90 military behind them from 29 waiting labs', () => {
+  const [j] = judge([labEnd(labs())]);
+  assert.deepEqual([j!.foreign, j!.at, j!.from], [[SPACE], { x: 19.5, y: 117.5 }, { x: 19.5, y: 117.5 }]);
+  assert.ok(j!.waiting.length >= 1 && j!.waiting.every((t) => t.name === 'lab'));
+  assert.ok(packJam(j!));
+});
+
+test('one lab upstream still holds under two space packs: those at the end of a dead end never come back to it', () => {
+  const [j] = judge([labEnd(labs((n) => n === 20))]);
+  assert.deepEqual(j!.foreign, [SPACE]);
+});
+
+test('no jam at labs: they take the space pack, none waits, or nothing they lack is held behind', () => {
+  assert.deepEqual(judge([labEnd(labs(() => true))]), [], 'every lab holds under two: the pack is taken');
+  assert.deepEqual(judge([labEnd(labs().map((t) => ({ ...t, waiting: false, lacks: [] })))]), [], 'all labs are satisfied');
+  const none = labBelt().map((t, k) => (k ? { ...t, items: [], lanes: [[], []] as [string[], string[]] } : t));
+  assert.deepEqual(judge([labEnd(labs(), none)]), [], 'no military behind');
 });

@@ -304,3 +304,17 @@ test('a lane packed for good: report, job and offer say a drain with a filter an
   assert.ok(line.endsWith(`when it allows, cure it. ${short}`), line);
   s.end();
 });
+
+test('packs of another research before waiting labs: clear_belt, the drain as the lasting cure, no word to stop the source', async () => {
+  const r = rig();
+  r.world.ends = [{
+    tail: [{ x: 9.5, y: 180.5, items: ['space-science-pack'], lanes: [['space-science-pack'], []] }, { x: 8.5, y: 180.5, items: ['military-science-pack'], lanes: [['military-science-pack'], []] }],
+    takers: [{ name: 'lab', x: 9.5, y: 182.5, takes: ['military-science-pack'], lacks: ['military-science-pack'], waiting: true }],
+    sources: [{ name: 'inserter', x: 3.5, y: 180.5, from: 'assembling-machine-3', items: ['space-science-pack'] }],
+  }];
+  const job = await r.agent('a1')();
+  assert.match(job!.text, /First call clear_belt .*The lasting cure is a drain: put an inserter with a filter for space-science-pack and a chest at the end of the belt; another research needs these packs again, so do not stop what brings them\./);
+  assert.doesNotMatch(job!.text, /Fix the source|Stop that/);
+  assert.match(r.texts()[0]!, /lab waits\. The lasting cure is a drain/);
+  r.end();
+});
