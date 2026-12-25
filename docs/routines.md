@@ -1693,7 +1693,8 @@ plan through, the same plan needs it no more, also after a restart: the plan in 
 held. Reason for the rule: a vulcanus-ship sent to Fulgora lost its only thruster to the asteroids, without a spare.
 
 When it is held for fluids or magazines, `reason` says in one sentence how much is missing and in about how many minutes the ship makes
-it, at the rate in `per_minute` of its layout file; for any other ship at that of the slower measured ship. Numbers: [ship.md](ship.md#fuel-how-long-it-takes-and-how-little-is-too-little).
+it, at the rate in `per_minute` of its layout file; for any other ship at that of the slower measured ship. Away from Nauvis with parts that
+are only ghosts it names no time, since what makes the fluids may be missing: `platform_build` first, then `launch_rocket`. Numbers: [ship.md](ship.md#fuel-how-long-it-takes-and-how-little-is-too-little).
 
 ### Round trips
 
@@ -1707,7 +1708,7 @@ After the first start the ship flies by itself, so the plan itself must be safe.
 | Case | Behaviour |
 |---|---|
 | The ship stands over Nauvis and that stop is the first | it goes to the end of the plan, because the time would start anew: once checked, the ship leaves at once. Not when the stop waits for cargo or requests: then it waits the whole time too |
-| It waits over Nauvis by such a plan | a look says so. `start` true lets it leave at once when it is ready, else it waits on |
+| It waits over Nauvis by such a plan | a look says so. `start` true lets it leave at once when it is ready, else it waits on, whichever stop the call names first |
 | It is under way with an older plan, or one set with `go_anyway` | left as it is, `note` says that it does not wait |
 
 A new plan is read back before the switch goes to automatic; when it reads differently, the platform stays paused.
