@@ -2274,28 +2274,34 @@
           "title": "Agents draw new ghosts from the map inside a roboport square and robots build them",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "fix round 1: a drawn ghost waits only until it first stands, and only while robots exist"
+          "note": "fix round 1: a drawn ghost waits only until it first stands, and only while robots exist",
+          "loadable": true,
+          "loadableAt": "3a1bf0fd779a3554a1158464df99b35989f78e09"
         },
         {
           "id": "order-check",
           "title": "Play order shows and checks the places it names",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "show and check places named in play orders"
+          "note": "show and check places named in play orders",
+          "loadable": true,
+          "loadableAt": "3a1bf0fd779a3554a1158464df99b35989f78e09"
         },
         {
           "id": "supply-read",
           "title": "Network stock is read without get_supply_counts, which desyncs the client",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "measuring logistic network reads for desyncs, replacing get_supply_counts"
+          "note": "measuring logistic network reads for desyncs, replacing get_supply_counts",
+          "loadable": true,
+          "loadableAt": "3a1bf0fd779a3554a1158464df99b35989f78e09"
         },
         {
           "id": "held-by-turrets",
           "title": "A place held by turrets calls nobody to fight",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "measure fights, then held places call nobody"
+          "note": "a held place that is really being lost gets one agent; unarmoured agents defend places without turrets"
         },
         {
           "id": "safe-flight-plan",
@@ -2303,6 +2309,13 @@
           "state": "doing",
           "changed": "2026-12-25",
           "note": "platform_go: safe plan also with go_anyway, magazines and long wait at a measured planet"
+        },
+        {
+          "id": "belt-jam-long",
+          "title": "Wrong items at a dead belt end are found on long lines and big bases",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "judge dead ends by the takers at the end, whatever the line length; read all ends"
         }
       ]
     },

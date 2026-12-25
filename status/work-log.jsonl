@@ -1628,3 +1628,6 @@
 {"at":"2026-12-25T02:56:15.212Z","item":"robot-build","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"fix round 1: a drawn ghost waits only until it first stands, and only while robots exist"}
 {"at":"2026-12-25T03:05:40.121Z","item":"held-by-turrets","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"measure fights, then held places call nobody"}
 {"at":"2026-12-25T03:08:33.247Z","item":"safe-flight-plan","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"platform_go: safe plan also with go_anyway, magazines and long wait at a measured planet"}
+{"at":"2026-12-25T03:28:54.632Z","item":"held-by-turrets","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing: does a held place still get help when it is being lost"}
+{"at":"2026-12-25T03:40:45.853Z","item":"belt-jam-long","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"judge dead ends by the takers at the end, whatever the line length; read all ends"}
+{"at":"2026-12-25T03:47:05.381Z","item":"held-by-turrets","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"a held place that is really being lost gets one agent; unarmoured agents defend places without turrets"}
