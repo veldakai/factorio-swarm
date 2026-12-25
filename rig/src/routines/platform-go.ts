@@ -13,7 +13,7 @@ import { readSurface } from './platform-look.ts';
 import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import type { Player } from '../player.ts';
 
-export const PLATFORM_GO = { name: 'platform_go', version: 2 } as const;
+export const PLATFORM_GO = { name: 'platform_go', version: 3 } as const;
 export const GO_SECONDS = 110;
 /** A turret with fewer magazines than this keeps the platform from departing. */
 export const TURRET_MAGAZINES = 10;

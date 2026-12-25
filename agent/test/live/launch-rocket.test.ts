@@ -21,7 +21,7 @@ const call = async (name: string, input: Record<string, unknown>, signals?: Abor
   return r;
 };
 const AT = { x: 0.5, y: 0.5 };
-const launch = (o: Record<string, unknown> = {}, signals?: AbortSignal[]) => call('launch_rocket', { ...AT, target: 'new', cargo: '', count: 0, dry_run: false, ...o }, signals);
+const launch = (o: Record<string, unknown> = {}, signals?: AbortSignal[]) => call('launch_rocket', { ...AT, target: 'new', cargo: '', count: 0, dry_run: false, wait_seconds: 0, ...o }, signals);
 /** Calls again, as the agent is told to, until the rocket is launched or a call fails. */
 async function until(o: Record<string, unknown> = {}, signals?: AbortSignal[]): Promise<any> {
   const put: Record<string, number> = {};
@@ -243,5 +243,70 @@ test('a module goes in as the eleventh stack', { timeout: 200_000 }, async () =>
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(r.put_in, { 'speed-module': 1 });
   assert.equal(Object.keys(r.on_board).length, 11);
+  await plain();
+});
+
+/** Rocket parts made, and what the silo holds for the next ones. */
+const parts = (made: number, each: number) => truth(`local e = game.surfaces.nauvis.find_entities_filtered{name = 'rocket-silo'}[1] e.rocket_parts = ${made} for _, n in ipairs{'processing-unit', 'low-density-structure', 'rocket-fuel'} do if ${each} > 0 then e.get_inventory(2).insert{name = n, count = ${each}} end end return e.rocket_parts`);
+/** A changed read may not write: checksums are compared, and the client is still in the game 20 s later. */
+const inSync = async () => {
+  await truth('game.force_crc() return 1');
+  await new Promise((r) => setTimeout(r, 20_000));
+  assert.equal(await truth('return P.connected'), true);
+};
+
+test('every answer about a silo names the finished rocket first, the counter is the next one\'s', { timeout: 300_000 }, async () => {
+  await setup({ 'firearm-magazine': 200 });
+  await truth(`local q = P.force.create_space_platform{name = 'mike', planet = 'nauvis', starter_pack = '${PACK}'} q.apply_starter_pack()
+    local t = {} for x = 4, 9 do for y = 0, 5 do t[#t + 1] = {name = 'space-platform-foundation', position = {x, y}} end end q.surface.set_tiles(t)
+    q.surface.create_entity{name = 'inserter', position = {4.5, 1.5}, force = P.force, direction = 12} q.surface.create_entity{name = 'assembling-machine-2', position = {6.5, 2.5}, force = P.force, recipe = 'firearm-magazine'} return 1`);
+  const e = { name: 'rocket-silo', ...AT }, look = async () => JSON.stringify(await call('look_at', { ...e, refresh: true }));
+  assert.match(await look(), /no finished rocket/);
+  await ready();
+  console.log('parts of the next one', await parts(29, 0));
+  assert.match(await look(), /a finished rocket stands in the silo, empty/);
+  const empty = await launch({ target: 'mike', cargo: [{ item: 'firearm-magazine', count: 100 }], dry_run: true });
+  assert.match(empty.line, /^a finished rocket stands in the silo, empty: load it and launch; 29 of 50 parts made for the next rocket/);
+  assert.match(empty.advice, /1000 iron-plate becomes 250/);
+  await call('insert_into', { ...e, item: 'firearm-magazine', count: 100, exact: true, also: [] });
+  assert.match(await look(), /ready: launch now/);
+  const open = await call('open_entity', e);
+  assert.match(JSON.stringify(open.opened.rocket), /ready: launch now.*"next_rocket":"29 of 50/);
+  await p.neutral(5000);
+  const dry = await launch({ target: 'mike', dry_run: true });
+  assert.match(dry.line, /^ready: launch now, a finished rocket stands in the silo with 100 firearm-magazine in it; 29 of 50 parts made for the next rocket/);
+  assert.match((await launch({ target: 'bravo' })).reason, /^a finished rocket stands in the silo with 100 firearm-magazine in it\. no platform called bravo/);
+  assert.match((await launch({ target: 'new', dry_run: true })).line, /^target new would found ANOTHER platform; you have mike \(nauvis\)/);
+  await inSync();
+  await plain();
+});
+
+test('it stands by for the rocket: the cargo goes in first and it is launched as soon as it is up', { timeout: 400_000 }, async () => {
+  await setup({ 'firearm-magazine': 100 });
+  await truth(`P.force.create_space_platform{name = 'mike', planet = 'nauvis', starter_pack = '${PACK}'}.apply_starter_pack() return 1`);
+  await parts(35, 20);
+  const t0 = Date.now(), r = await launch({ target: 'mike', cargo: 'firearm-magazine', count: 100, wait_seconds: 300 });
+  console.log('seconds', (Date.now() - t0) / 1000);
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.launched, true);
+  assert.deepEqual(await arrived({ 'firearm-magazine': 100 }), { 'firearm-magazine': 100 });
+  await plain();
+});
+
+test('a rocket that takes longer than the wait: about how many minutes and the part it waits for, and the cargo stays in', { timeout: 300_000 }, async () => {
+  await setup({ 'firearm-magazine': 100 });
+  await truth(`P.force.create_space_platform{name = 'mike', planet = 'nauvis', starter_pack = '${PACK}'}.apply_starter_pack() return 1`);
+  await parts(2, 20);
+  const t0 = Date.now(), r = await launch({ target: 'mike', cargo: 'firearm-magazine', count: 100, wait_seconds: 60 });
+  console.log('seconds', (Date.now() - t0) / 1000);
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.line, /^assembling, come back in about \d+ (s|minutes?) \(at the rate of the last minutes; it waits for /);
+  assert.equal((await slots()).cargo['firearm-magazine'], 100);
+  // An alarm or a new order ends the wait.
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 8000);
+  const cut = await launch({ target: 'mike', cargo: 'firearm-magazine', count: 100, wait_seconds: 300 }, [stop.signal]);
+  assert.equal(cut.launched, false);
+  assert.match(cut.reason, /while you stood by for the rocket.*the same call goes on/);
   await plain();
 });

@@ -154,7 +154,7 @@ export function takesFromHub(p: Placed, s: Surface): boolean {
 
 export const MAGAZINE = 'firearm-magazine', PLATE = 'iron-plate';
 /** Why plates are the better cargo for a ship that platesFeed is true of (4 plates a magazine, 10 kg a magazine, 1 kg a plate); follows its name. */
-export const PLATES_BETTER = `makes magazines itself from the ${PLATE} in its hub: a rocket of 1000 ${PLATE} becomes 250 ${MAGAZINE} on board, one of magazines brings 100. So send ${PLATE}, and ready magazines only as many as empty guns need at once`;
+export const PLATES_BETTER = `makes magazines itself from the ${PLATE} in its hub: a rocket of 1000 ${PLATE} becomes 250 ${MAGAZINE} on board, one of magazines brings 100 (it makes about 12 a minute of them, so 20 minutes for the lot). So send ${PLATE}, and ready magazines only as many as empty guns need at once`;
 /** Whether an inserter that stands carries plates from the hub to an assembling machine that makes magazines. */
 export function platesFeed(things: Thing[]): boolean {
   const stands = things.filter((t) => !t.ghost), over = (t: Thing, x: number, y: number) => Math.abs(x - t.x) < t.w / 2 && Math.abs(y - t.y) < t.h / 2;

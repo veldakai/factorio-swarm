@@ -17,7 +17,7 @@ import { AMMO, asteroidsOver, counts, due, faces, gaps, holes, inTheWay, MAGAZIN
 import type { Orders, Proto, Surface, Thing } from './platform-look.ts';
 import type { Pos } from '../senses.ts';
 
-export const PLATFORM_BUILD = { name: 'platform_build', version: 5 } as const;
+export const PLATFORM_BUILD = { name: 'platform_build', version: 6 } as const;
 export const PLATFORM_SECONDS = 170;
 /** A layout call begins no further step after this long, so that it is back within a minute. */
 export const LAYOUT_SECONDS = 42;

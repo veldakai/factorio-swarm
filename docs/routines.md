@@ -22,7 +22,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 | `clear_nest` | 13 | working until a big biter, a medium or a big spitter is seen, for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or up to 5 spawners, 4 small and 2 medium worms, 11 together, with the parts for medium worms; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
-| `launch_rocket` | 2 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
+| `launch_rocket` | 3 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name; stands by for the rocket (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
 | `board_platform` | 1 | working: the agent rides a rocket up to a platform in orbit, its bag goes into a chest (live tested, 2.1.28); see [board_platform](#board_platform) |
 | `drop_to_planet` | 1 | working: from a platform down to the planet it stands over, Nauvis and Vulcanus (live tested, 2.1.28); see [drop_to_planet](#drop_to_planet) |
@@ -30,8 +30,8 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `chest_request` | 1 | unit tested, not tried in a client: requests of requester and buffer chests, the filter of a storage chest; see [Robots](#robots) |
 | `mall_cell` | 1 | unit tested, not tried in a client: one cell of the robot-fed mall by an imported blueprint string; see [mall_cell](#mall_cell) |
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
-| `platform_build` | 5 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
-| `platform_go` | 2 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
+| `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
+| `platform_go` | 3 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 3 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
@@ -1305,6 +1305,7 @@ rounds=120 plain=0 left_alone=0 seconds=24`.
 | `target` | `new` for a new platform, else the name of a platform in orbit here |
 | `cargo`, `count` | what the rocket shall hold for a platform by name: a list of `{item, count}`, or one item name with `count` beside it (0: all that fits). A new platform takes one starter pack by itself |
 | `dry_run` | only the state and the next step |
+| `wait_seconds` | 0 to 300: how long to stand at the silo for a rocket that is not finished yet; 0 does not wait |
 
 What the silo does (measured on 2.1.28, no modules):
 
@@ -1318,6 +1319,27 @@ What the silo does (measured on 2.1.28, no modules):
 | Flight | 20 s until the silo is free, 28 s from Create to a platform with a hub; cargo is there within half a minute after the rocket has left |
 | Mixed cargo | one ton in all, any number of kinds and stacks. Launched by hand to a platform, all of it arrives in the hub |
 | Hub nearly full | the rocket leaves only when the hub has room for the whole load, topping up stacks it has counted in. Else the click on the platform does nothing and the cargo stays in the rocket |
+
+Every answer says first whether a finished rocket stands in the silo (`line`, `reason`; also `rocket` in `look_at` and `open_entity`):
+
+| State | First words |
+|---|---|
+| Finished, cargo in it | `ready: launch now, a finished rocket stands in the silo with 100 firearm-magazine in it; 29 of 50 parts made for the next rocket` |
+| Finished, empty | `a finished rocket stands in the silo, empty: load it and launch; …` |
+| Not finished | `no finished rocket stands in the silo yet; 29 of 50 rocket parts made; still to put in: …` |
+| Target `new`, `dry_run` | `target new would found ANOTHER platform; you have …`, then the state |
+
+The counter in the game belongs to the next rocket once one is finished, so it is then named `next_rocket_parts`.
+
+With `wait_seconds` the cargo goes in first, and the rocket is launched as soon as it is up (live: 58 s of waiting, 77 s in all). The wait ends early:
+
+| When | Answer |
+|---|---|
+| The rocket takes longer than the rest of the wait, by the rate of the last 10 minutes (known after 30 s) | ok, "assembling, come back in about N minutes", and the part it waits for |
+| No part made for 60 s, or no power | refused: what is missing |
+| An attack, a chat line, a new order | `interrupted`; the same call goes on, the cargo stays in |
+
+Magazines for a ship that makes them from plates: `advice` names the better cargo, see [ship.md](ship.md#the-small-ship-cargo-ship). So do `platform_build` for that ship and `platform_go` when magazines are short.
 
 Steps: list of platforms (map open), walk, open the silo, cargo in, a stack of each part from the bag in, then, if the
 rocket is ready, click and verify; else return "assembling, come back in about N s" (the next call goes on). Launched means the new platform is in the list with its hub, or the silo showed the rocket leave. When parts, pack or power are
@@ -1441,7 +1463,7 @@ ground; the hub builds them from its stock. Plans for it: [rocket-and-platform](
 | Input | Meaning |
 |---|---|
 | `platform` | its name; may be left out when there is one |
-| `entities` | `{name, x, y, direction?, recipe?, filters?, modules?, remove?, w?, h?}`; x, y in tiles from the hub's middle (y south). An entity: its middle. Foundation: the north-west tile of a w by h rectangle. `filters`: 1 to 5 items, the only ones an inserter takes. `modules`: one name per slot, at most the machine's slots. `remove` true: take the thing of that name on that tile away. An optional field that is null counts as not given |
+| `entities` | `{name, x, y, direction?, carries?, recipe?, filters?, modules?, remove?, w?, h?}`; x, y in tiles from the hub's middle (y south). An entity: its middle. Foundation: the north-west tile of a w by h rectangle. `filters`: 1 to 5 items, the only ones an inserter takes. `modules`: one name per slot, at most the machine's slots. `remove` true: take the thing of that name on that tile away. An inserter: `carries`, the way the item travels, as in `build_plan`; its `direction` is the game's, the side it takes FROM. An optional field that is null counts as not given |
 | `layout` | the name of a ready plan in `rig/data/platforms` instead of `entities`, else empty; see [Layouts](#layouts) |
 | `dry_run` | only look; also what happens with no entities |
 
@@ -1449,7 +1471,7 @@ Result: the foundation, what stands, open ghosts, `not_placed` (parts of the pla
 stock and free slots (`line` ends in `hub: N of M slots free`; at 5 or fewer also the biggest stacks), what is needed, `send` (still to be launched: item, count, and the rockets that item alone would take), `launches` (rockets for all of it with mixed loads; `next` gives each one's `cargo` for launch_rocket) and `problems`
 (what cannot go where asked: then nothing is placed). The same plan again does only what is left. A partial delivery is built
 as far as it reaches: a collector whose foundation is not built yet is left for the next call. The stock is read while the
-cursor is on the hub, and remembered for 20 s. A machine that lacks the recipe asked for is named as open in `next`. A ghost
+cursor is on the hub, and remembered for 20 s. A machine that lacks the recipe asked for, or faces another way, is named as open in `next`. `inserters` says what each inserter of the rows takes from and puts into, also in a dry run. A ghost
 that was not taken into the hand is tried up to three times. `stands` and `ghosts` show the filter icons of inserters (at most 4, in
 alt mode); `filters` says those of the plan's inserters after setting them.
 
@@ -1461,6 +1483,7 @@ Upgrades, modules and removals, each named in `changes` (with `dry_run` as "woul
 | A lesser machine where a better one stands, or its ghost | left as it is, so an older plan undoes nothing |
 | A better machine over the ghost of a lesser one | refused: remove the ghost first |
 | `modules` | ordered slot by slot, empty slots first; modules that are in or ordered count. With the upgrade in the hub one call does both; else the old machine's slots get theirs (they stay through the upgrade) and `next` says to call again |
+| Another direction than what stands there (the row has `direction` or `carries`) | turned; an inserter gets its filters first |
 | `remove` | first of all, so another row may use the place. Another name there: nothing is done. An empty place counts as done. Not for foundation or the hub |
 | `remove` of a machine that another row upgrades in place, no better one in the hub | refused: send only the row with the better machine |
 | An inserter's upgrade without `direction` | refused, naming the way it faces. With it, a call after a stop turns the inserter back |

@@ -208,7 +208,7 @@ Not yet built by an agent, and not yet placed by `platform_build` through a real
 | | vulcanus-ship | cargo-ship |
 |---|---|---|
 | Tiles | 429 | 272 |
-| Rockets after the starter pack | 13 | 5, and a sixth with the spares |
+| Rockets after the starter pack | 13 | 5, and a sixth with the last pipes and the spares |
 | Magazines in the hub before departure | 900 | 800 |
 | Wait over Nauvis between trips | 46 to 62 min | 72 to 79 min |
 | First departure after the build | 66 min, 300 magazines sent up | 113 min, none sent up |
@@ -226,7 +226,7 @@ between plant and thruster without a pipe.
   -2   sssHHHHHHHHsss
   -1   sssHHHHHHHHsss
    0   sssHHHHHHHH.
-   1   sssHHHHHHHH.AAA
+   1   sssHHHHHHHHiAAA
    2   sssHHHHHHHHiAAA
    3  CCC.HHHHHHHH.AAA
    4  CCCi========i
@@ -248,14 +248,31 @@ between plant and thruster without a pipe.
 |---|---|---|
 | 1, the guns work | 20 space-platform-foundation, 6 gun-turret, 6 fast-inserter, 1 solar-panel, 34 firearm-magazine | 1000 |
 | 2 | 50 space-platform-foundation | 1000 |
-| 3 | 26 space-platform-foundation, 1 assembling-machine-2, 6 inserter, 1 long-handed-inserter, 1 electric-furnace, 1 crusher, 8 transport-belt, 1 asteroid-collector, 1 solar-panel | 1000 |
-| 4, magazines are made | 1 solar-panel, 49 space-platform-foundation | 1000 |
-| 5 | 17 space-platform-foundation, 1 thruster, 3 chemical-plant, 1 crusher, 2 storage-tank, 4 pipe | 1000 |
-| 6, with spares | 1 crusher, 3 pipe, 9 inserter, 1 thruster, 1 storage-tank, 5 space-platform-foundation, 6 gun-turret, 3 fast-inserter, 1 solar-panel, 10 repair-pack | 915 |
+| 3 | 26 space-platform-foundation, 1 assembling-machine-2, 7 inserter, 1 long-handed-inserter, 1 electric-furnace, 1 crusher, 8 transport-belt, 1 asteroid-collector | 1000 |
+| 4, magazines are made | 2 solar-panel, 48 space-platform-foundation | 1000 |
+| 5 | 18 space-platform-foundation, 1 thruster, 3 chemical-plant, 1 crusher, 2 storage-tank | 1000 |
+| 6, the last pipes and the spares | 1 crusher, 7 pipe, 9 inserter, 1 thruster, 1 storage-tank, 5 space-platform-foundation, 6 gun-turret, 3 fast-inserter, 1 solar-panel, 10 repair-pack | 935 |
 
-The magazines are made on board, 7.6 a minute; they decide the first departure. The 34 of
+The magazines are made on board, 7.6 a minute from chunks alone (all flights below); they decide the first departure. The 34 of
 load 1 are for the turrets, 8 more fit into load 6 at no cost. Each further rocket of 100 saves about 13 minutes: with
 four of them the ship leaves after about 60 minutes instead of 113. More does not help, then the fuel decides: `platform_go` lets it start with 22,000 of fuel and of oxidizer, not with less.
+
+More magazines, from plates: the inserter at 4.5, 1.5 carries iron-plate from the hub into the assembler. A ship built before it
+gets it with the same `platform_build` layout call, one inserter.
+
+| Cargo of one rocket | Magazines on board | |
+|---|---|---|
+| 1000 iron-plate | 250 | the better cargo; ready after about 20 minutes |
+| 100 firearm-magazine | 100 | only for guns that are empty now |
+
+| Measured on a lab server, 2.1.28 | |
+|---|---|
+| Plates from the hub | 49 a minute, about 12 magazines |
+| Magazines with chunks and plates | 18 a minute |
+| Plates that stay in the hub | none: it takes all of them. Plates for something else do not go into this hub, or `remove` the inserter first |
+| The furnace | works on meanwhile, and alone once the plates are gone |
+
+The flights below were made without this inserter.
 
 Three round trips from empty tanks, 1000 coal aboard, 10 s over Vulcanus (bullet damage 5, shooting speed 3):
 

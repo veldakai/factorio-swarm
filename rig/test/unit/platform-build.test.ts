@@ -612,7 +612,7 @@ test('the playbook says how the cargo is made and that each launch needs a new r
   const text = readFileSync(new URL('../../../playbooks/rocket-and-platform.md', import.meta.url), 'utf8');
   assert.match(text, /foundation is 20 steel-plate and 20 copper-cable, made by you with `craft` or in an assembling machine/);
   assert.match(text, /next one needs 50 new parts/);
-  assert.match(text, /the rocket is ready to launch/);
+  assert.match(text, /ready: launch now/);
   assert.equal(text.trimEnd().split('\n').length, 66);
 });
 

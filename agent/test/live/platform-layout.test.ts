@@ -109,3 +109,61 @@ test('a platform with a machine in the way: refused by name, nothing changed', {
   const s = await p.self();
   assert.deepEqual([s.render_mode, s.opened, s.cursor], ['game', 'none', null]);
 });
+
+const cargo = readLayout('cargo-ship') as Layout, FEED = { x: 4.5, y: 1.5 };
+/** The cargo ship as it stood before it had the inserter for plates, or with that inserter facing dir. */
+async function standing(dir?: number): Promise<void> {
+  await fresh();
+  const rows = cargo.groups.flatMap((g) => g.rows).filter((r) => dir !== undefined || r.x !== FEED.x || r.y !== FEED.y);
+  assert.deepEqual(await truth(`${PLATFORM} local bad, D = {}, {north = 0, east = 4, south = 8, west = 12}
+    local rows = helpers.json_to_table('${JSON.stringify(rows)}') local t = {}
+    for _, r in ipairs(rows) do if r.name == '${FOUNDATION}' then for x = r.x, r.x + (r.w or 1) - 1 do for y = r.y, r.y + (r.h or 1) - 1 do t[#t + 1] = {name = r.name, position = {x, y}} end end end end
+    q.surface.set_tiles(t)
+    for _, r in ipairs(rows) do if r.name ~= '${FOUNDATION}' then
+      local e = q.surface.create_entity{name = r.name, position = {r.x, r.y}, force = f, direction = r.x == ${FEED.x} and r.y == ${FEED.y} and ${dir ?? 0} or D[r.direction or 'north'], recipe = r.recipe}
+      if not e then bad[#bad + 1] = r.name .. r.x .. ',' .. r.y elseif r.filters then e.use_filters = true for i, n in ipairs(r.filters) do e.set_filter(i, n) end end end end
+    return bad`), {});
+  await new Promise((r) => setTimeout(r, 1500));
+}
+const plates = () => truth(`${PLATFORM} local a = q.surface.find_entities_filtered{name = 'assembling-machine-2', position = {6.5, 2.5}}[1] local i = q.surface.find_entity('inserter', {4.5, 1.5})
+  local u = q.surface.find_entities_filtered{type = 'furnace'}[1]
+  return {tick = game.tick, hub = q.hub.get_item_count('iron-plate'), mags = q.hub.get_item_count('firearm-magazine'), made = a.products_finished, input = a.get_inventory(2).get_item_count('iron-plate'), dir = i and i.direction, furnace = u.products_finished, out = u.get_output_inventory().get_item_count('iron-plate')}`);
+const row = (more: object) => ({ name: 'inserter', ...FEED, ...more });
+const rows = async (entities: unknown[], dry_run = false) => { const r = (await callTool(tools.get('platform_build')!, hands, { platform: '', layout: '', entities, dry_run }, { limitMs: 600_000 })).result as any; console.log(JSON.stringify({ ok: r.ok, reason: r.reason, changes: r.changes, inserters: r.inserters, line: r.line, next: r.next, advice: r.advice })); return r; };
+
+test('cargo-ship that stands: the layout adds the inserter for plates, and the plates of the hub become magazines', { timeout: 600_000 }, async () => {
+  await standing();
+  const ask = async (dry_run: boolean) => { const r = (await callTool(tools.get('platform_build')!, hands, { platform: '', layout: 'cargo-ship', entities: [], dry_run }, { limitMs: 600_000 })).result as any; console.log(JSON.stringify({ ok: r.ok, reason: r.reason, wrong: r.wrong, line: r.line, next: r.next, advice: r.advice })); return r; };
+  await ask(true);
+  await bring([{ item: 'inserter', count: 1 }, { item: 'iron-plate', count: 1000 }]);
+  assert.equal((await ask(false)).ok, true);
+  const start = await plates();
+  assert.equal(start.dir, 12);
+  await new Promise((r) => setTimeout(r, 60_000));
+  const end = await plates(), minutes = (end.tick - start.tick) / 3600;
+  console.log('plates', JSON.stringify({ start, end, plates_a_minute: (start.hub - end.hub) / minutes, magazines_a_minute: (end.made - start.made) / minutes }));
+  assert.ok(end.hub < start.hub && end.made > start.made);
+  // Nothing stays, and the furnace feeds it as before.
+  await truth(`${PLATFORM} q.hub.remove_item{name = 'iron-plate', count = q.hub.get_item_count('iron-plate') - 20} q.surface.find_entities_filtered{type = 'furnace'}[1].insert{name = 'iron-ore', count = 50} return 1`);
+  await new Promise((r) => setTimeout(r, 90_000));
+  const last = await plates();
+  console.log('the last plates', JSON.stringify(last));
+  assert.equal(last.hub, 0);
+  assert.ok(last.furnace > end.furnace && last.made > end.made + 5);
+});
+
+test('an inserter that carries out of the assembler into the hub is turned by the row with carries, the dry run says so first', { timeout: 300_000 }, async () => {
+  await standing(4);
+  await bring([{ item: 'iron-plate', count: 200 }]);
+  const dry = await rows([row({ carries: 'east' })], true);
+  assert.deepEqual(dry.changes, ['inserter 4.5,1.5: faces east, would be turned to west']);
+  assert.deepEqual(dry.inserters, ['inserter 4.5,1.5: takes from space-platform-hub, puts into assembling-machine-2 (firearm-magazine)']);
+  assert.equal((await plates()).dir, 4);
+  const r = await rows([row({ carries: 'east' })]);
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.changes, ['inserter 4.5,1.5: turned, it faced east, now west']);
+  await new Promise((x) => setTimeout(x, 20_000));
+  const s = await plates();
+  assert.equal(s.dir, 12);
+  assert.ok(s.hub < 200 && s.input + s.made > 0, JSON.stringify(s));
+});

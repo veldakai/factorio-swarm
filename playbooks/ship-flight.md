@@ -1,6 +1,6 @@
 ---
 name: ship-flight
-version: 7
+version: 8
 description: Load when a space platform with a thruster shall fly to another planet, or one is on its way: what it needs before it departs, how platform_go sets its plan, what to do when something goes wrong, and how you travel yourself with board_platform and drop_to_planet.
 applies: starter-base-60, builder
 ---
@@ -10,7 +10,7 @@ You fly it from the ground with `platform_go`. A platform that makes your space 
 ## Before the first flight
 1. `platform_go` with `dry_run` true: place, plan, fuel, magazines, damage. `not_ready` names what is missing. Over a planet an empty thruster and no turret keep it there; ghosts, too few magazines and half empty tanks do so over Nauvis, too few magazines and tanks under 5000 also a ready layout over Vulcanus. It also says which spare the hub lacks (thruster, foundation, pipe, storage-tank): bring it first, a ship without one that loses its thruster is stranded. Ghosts: finish them with `platform_build`, also when the thruster is one. Neither a thruster nor its ghost: it cannot fly, name another platform.
 2. Fuel and oxidizer: each thruster needs both. A measured ship with one thruster used up to 12000 of each from Nauvis to Vulcanus (15000 km) and 9000 back, 105 to 146 s a leg. It leaves Nauvis only with 22000 of each on board (a ship that is no ready layout: 12000), and a ready layout leaves Vulcanus only with 5000. When it is held, the answer says what is missing and in how many minutes the ship makes it, about an hour from empty over Nauvis: do other work that long, then call again. Over Vulcanus cargo-ship takes 20 to 90 minutes to 5000, so never arrive there empty. Elsewhere under 9000 is only a warning.
-3. Turrets: 10 magazines in each `gun-turret`, 900 in the hub (cargo-ship 800; the tool knows). `launch_rocket` brings them, 100 firearm-magazine a rocket; an assembler on board makes more. The measured ship used up to 744 on a round trip to Vulcanus, so with a lower `min_magazines` the turrets may run dry.
+3. Turrets: 10 magazines in each `gun-turret`, 900 in the hub (cargo-ship 800; the tool knows). `launch_rocket` brings them, 100 firearm-magazine a rocket; an assembler on board makes more. cargo-ship also makes them from iron-plate in its hub: 1000 iron-plate, one rocket, become 250 in 20 minutes; magazines themselves only for guns that are empty now. The measured ship used up to 744 on a round trip to Vulcanus, so with a lower `min_magazines` the turrets may run dry.
 4. A planet must be discovered by research before it can be a stop. vulcanus-ship and cargo-ship are proven for nauvis and vulcanus only: a first flight elsewhere is refused, and one to Fulgora cost us a ship. `go_anyway` true flies all the same, when losing the ship is worth it.
 5. The first flight carries nothing you would miss.
 
