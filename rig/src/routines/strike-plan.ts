@@ -54,6 +54,18 @@ export const lasersFor = (nest: Enemy[], strength = 1, /** Lasers of an earlier 
   Math.max(LASERS.least, Math.ceil((EACH * nest.reduce((n, e) => n + (e.worm ? WEIGHT[e.name ?? ''] ?? 1 : 1), 0)) / Math.sqrt(strength) - behind / 2));
 /** The strength from which on one block of the most lasers is enough. */
 export const strengthFor = (nest: Enemy[]): number => (lasersFor(nest) / LASERS.most) ** 2;
+/** The spots in as few groups as it takes so that a rectangle over the middles of each touches none of the boxes; a spot alone is a group whatever is beside it. */
+export function groupsClearOf<T extends Pos>(spots: T[], others: Box[], /** Tiles that the rectangle reaches beyond the middles, with what the pointer may miss. */ margin = 0.6): T[][] {
+  if (spots.length < 2) return spots.length ? [spots] : [];
+  const xs = spots.map((s) => s.x), ys = spots.map((s) => s.y), l = Math.min(...xs) - margin, r = Math.max(...xs) + margin, t = Math.min(...ys) - margin, b = Math.max(...ys) + margin;
+  const hit = others.find((o) => o.left_top.x < r && o.right_bottom.x > l && o.left_top.y < b && o.right_bottom.y > t);
+  if (!hit) return [spots];
+  const cut = (k: 'x' | 'y', at: number) => [spots.filter((s) => s[k] < at), spots.filter((s) => s[k] >= at)] as const;
+  const mid = (k: 'x' | 'y') => (hit.left_top[k] + hit.right_bottom[k]) / 2, larger = (c: readonly [T[], T[]]) => Math.max(c[0].length, c[1].length);
+  let best = [cut('x', mid('x')), cut('y', mid('y'))].sort((a, c) => larger(a) - larger(c))[0]!;
+  if (larger(best) === spots.length) { const k = r - l > b - t ? 'x' : 'y', list = [...spots].sort((a, c) => a[k] - c[k]), half = list.length >> 1; best = [list.slice(0, half), list.slice(half)]; }
+  return [...groupsClearOf(best[0], others, margin), ...groupsClearOf(best[1], others, margin)];
+}
 export const leastOf = (wanted: number): number => Math.ceil(wanted * GO);
 
 export type Block = { lasers: Thing[]; poles: Thing[]; box: Box; /** The two ends of the last pole line, where the ways back begin. */ ends: [Pos, Pos] };

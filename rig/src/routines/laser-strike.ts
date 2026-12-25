@@ -10,7 +10,7 @@ import { chestToFill, readRobots, type Spot } from '../robots.ts';
 import { cleanup } from '../cancel.ts';
 import { MOUSE } from '../keys.ts';
 import { knownTo, seenSoFar } from '../threats.ts';
-import { blockOf, carried, dimChunks, ENOUGH, joined, lacking, lastingWatts, LASER, LASER_WATTS, LASER_RANGE, LASERS, lasersFor, leastOf, MOST_DIM, MOST_TREES, NEST_TILES, nestAt, places, portSpots, reachOf, SPARE_POLES, strengthFor, waysBack,
+import { blockOf, carried, dimChunks, ENOUGH, groupsClearOf, joined, lacking, lastingWatts, LASER, LASER_WATTS, LASER_RANGE, LASERS, lasersFor, leastOf, MOST_DIM, MOST_TREES, NEST_TILES, nestAt, places, portSpots, reachOf, SPARE_POLES, strengthFor, waysBack,
   type Block, type Enemy, type Have, type Kind, type Power, type StandPole, type Thing } from './strike-plan.ts';
 
 export const LASER_STRIKE = { name: 'laser_strike', version: 1 } as const;
@@ -115,8 +115,9 @@ for _, e in ipairs(surf.find_entities_filtered{type = 'character', area = area})
 end
 return helpers.table_to_json(o)`;
 
+/** A ghost in the box, whoever drew it, with the square it takes. */ type GhostNow = Thing & { box: Box };
 type SpotNow = { state: 'up' | 'ghost' | ''; power?: boolean; shot?: boolean; marked?: boolean };
-type Now = { spots: SpotNow[]; foes: Enemy[]; ghosts: Thing[]; marked: number };
+type Now = { spots: SpotNow[]; foes: Enemy[]; ghosts: GhostNow[]; marked: number };
 // Of the block: what stands, hangs on the network, has power, has dealt damage (the turret's own window says so); all ghosts and crossed
 // things inside its box; worms and spawners in sight round the nest, and those known there under fog.
 export const STRIKE_NOW = `local P = game.get_player(A.player)
@@ -139,9 +140,9 @@ for i, c in ipairs(A.list) do
 end
 local b = A.box
 if b then
-  for _, e in ipairs(surf.find_entities_filtered{force = P.force, area = {{b.left_top.x, b.left_top.y}, {b.right_bottom.x, b.right_bottom.y}}, limit = 400}) do
+  for _, e in ipairs(surf.find_entities_filtered{force = P.force, area = {{b.left_top.x, b.left_top.y}, {b.right_bottom.x, b.right_bottom.y}}, limit = 2000}) do
     if shown(e) then
-      if e.type == 'entity-ghost' then o.ghosts[#o.ghosts+1] = {name = e.ghost_name, x = e.position.x, y = e.position.y}
+      if e.type == 'entity-ghost' then local q = e.selection_box o.ghosts[#o.ghosts+1] = {name = e.ghost_name, x = e.position.x, y = e.position.y, box = {left_top = {x = q.left_top.x, y = q.left_top.y}, right_bottom = {x = q.right_bottom.x, y = q.right_bottom.y}}}
       elseif e.to_be_deconstructed() then o.marked = o.marked + 1 end
     end
   end
@@ -232,38 +233,45 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
   };
   const hand = () => readStrikeHand(h);
   const PLANNER = 'deconstruction-planner';
-  /** All ghosts of the box in one go with the deconstruction planner; what stands gets no cross: a second drag with Shift takes them off again. */
-  const wipe = async (box: Box): Promise<void> => {
-    const read = () => readStrikeNow(h, [], { box: grown(box, 0.5) });
-    if (!(await read()).ghosts.length) return;
-    const drag = async (shift: boolean) => {
-      const a = await pointOf({ x: box.left_top.x - 0.3, y: box.left_top.y - 0.3 }), b = await pointOf({ x: box.right_bottom.x + 0.3, y: box.right_bottom.y + 0.3 });
+  /** The ghosts of these parts with the deconstruction planner, in one go when no other ghost lies between them, else in as many drags as leave the others
+   *  out: ghosts of somebody else stay. What stands gets no cross: a second drag with Shift takes them off again. */
+  const wipe = async (box: Box, parts: Thing[]): Promise<void> => {
+    const read = async () => {
+      const now = await readStrikeNow(h, parts, { box: grown(box, 0.5) });
+      return { mine: parts.filter((_, i) => now.spots[i]?.state === 'ghost'), others: now.ghosts.filter((g) => !parts.some((q) => q.name === g.name && dist(q, g) < 0.1)), marked: now.marked };
+    };
+    const first = await read();
+    if (!first.mine.length) return;
+    const groups = groupsClearOf(parts, first.others.map((g) => g.box)).filter((g) => g.length > 1 && g.some((q) => first.mine.includes(q)));
+    const drag = async (l: Thing[], shift: boolean) => {
+      const xs = l.map((q) => q.x), ys = l.map((q) => q.y), a = await pointOf({ x: Math.min(...xs) - 0.3, y: Math.min(...ys) - 0.3 }), b = await pointOf({ x: Math.max(...xs) + 0.3, y: Math.max(...ys) + 0.3 });
       const key = (down: boolean) => (shift ? [{ op: 'key' as const, key: 'Left Shift', down }, { op: 'wait' as const, ms: 50 }] : []);
       await h.seq([...key(true), { op: 'mouse_move', x: a.x, y: a.y }, { op: 'wait', ms: 60 }, { op: 'mouse_button', button: MOUSE.left, down: true }, { op: 'wait', ms: 60 },
         { op: 'mouse_move', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, { op: 'wait', ms: 60 }, { op: 'mouse_move', x: b.x, y: b.y }, { op: 'wait', ms: 60 }, { op: 'mouse_button', button: MOUSE.left, down: false }, { op: 'wait', ms: 60 }, ...key(false)]);
     };
-    try {
+    if (groups.length) try {
       await h.seq([{ op: 'key', key: 'Left Option', down: true }, { op: 'wait', ms: 50 }, { op: 'key', key: 'D', down: true }, { op: 'wait', ms: 50 }, { op: 'key', key: 'D', down: false }, { op: 'key', key: 'Left Option', down: false }]);
       if ((await until(hand, (n) => n === PLANNER, 800)).held) {
-        await drag(false);
-        await until(read, (n) => !n.ghosts.length, 600);
-        for (let i = 0; i < 3 && (await read()).marked; i++) { await drag(true); await until(read, (n) => !n.marked, 600); }
+        for (const g of groups) await drag(g, false);
+        await until(read, (n) => !groups.some((g) => g.some((q) => n.mine.includes(q))), 600);
+        for (let i = 0; i < 3 && (await read()).marked; i++) { for (const g of groups) await drag(g, true); await until(read, (n) => !n.marked, 600); }
       }
     } finally { await cleanup(async () => { if ((await hand()) === PLANNER) await h.tap('clear-cursor'); }, 2000); }
-    for (const g of (await read()).ghosts) await takeAway(g, true); // no planner, or one it left
+    for (const g of (await read()).mine) await takeAway(g, true); // no planner, one it left, or one with somebody else's ghost round it
   };
 
-  /** Takes the ghosts of a block and its pole lines away, and those of what falls now, until nothing fell for a few seconds. How many ghosts are left, how many lasers stand. */
+  /** Takes the ghosts of a block and its pole lines away, and those of what falls now, until nothing fell for a few seconds; only what the strike drew, by name
+   *  and place. How many of its ghosts are left, how many of its lasers stand. */
   const sweep = async (b: StrikePlace): Promise<{ left: number; stand: number }> => {
-    const n = b.lasers.length, list = [...b.lasers.map((l) => ({ name: LASER, ...l })), ...b.ways];
+    const n = b.lasers.length, block = [...b.lasers.map((l) => ({ name: LASER, ...l })), ...b.poles], list = [...block, ...b.ways];
     const look = async () => {
-      const now = await readStrikeNow(h, list, { box: b.box }), ways = b.ways.filter((_, i) => now.spots[n + i]?.state === 'ghost');
-      return { inside: now.ghosts.length, ways, left: now.ghosts.length + ways.length, stand: now.spots.slice(0, n).filter((s) => s.state === 'up').length };
+      const now = await readStrikeNow(h, list), open = list.filter((_, i) => now.spots[i]?.state === 'ghost'), ways = open.filter((t) => b.ways.includes(t));
+      return { inside: open.length - ways.length, ways, left: open.length, stand: now.spots.slice(0, n).filter((s) => s.state === 'up').length };
     };
     await showMap(grown(b.box, 6));
     let last = await look();
     for (let still = 0, end = Date.now() + SWEEP_SECONDS * 1000; ; last = await look()) {
-      if (last.inside) await wipe(b.box);
+      if (last.inside) await wipe(b.box, block);
       for (const w of last.ways) { if (!onMap(w, await h.view())) await showMap(around(w, 20)); await takeAway(w, true); }
       if (last.ways.length) await showMap(grown(b.box, 6));
       still = last.left ? 0 : still + 1;

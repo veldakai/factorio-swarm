@@ -9,7 +9,8 @@ import { laserStrike, STRIKE_SITE, type StrikeHands, type StrikeOptions, type St
 type Site = Record<string, unknown>;
 const worm = (x: number, y: number) => ({ name: 'medium-worm-turret', x, y, worm: true, range: 30 });
 const SITE = { platform: false, seen: true, units: 0, speed: 3.6, strength: 1, rate: 1, ports: [], nets: [], poles: [], foes: [worm(0, 0), worm(5, 5)], ghosts: [], lasers: [], bare: [] };
-function fake(site: Site, o: { fails?: string; health?: number | null; power?: object; dim?: (n: number) => number[]; now?: (s: { sent: string[] }) => object; hand?: string } = {}) {
+type Op = { op: string; key?: string; button?: number; down?: boolean; x?: number; y?: number };
+function fake(site: Site, o: { fails?: string; health?: number | null; power?: object; dim?: (n: number) => number[]; now?: (s: { sent: string[] }) => object; hand?: string; seq?: (ops: Op[]) => void } = {}) {
   const state = { mode: 1, sent: [] as string[] };
   const reply = (code: string): unknown => {
     if (o.fails && code.includes(o.fails)) throw new Error('lost');
@@ -31,7 +32,7 @@ function fake(site: Site, o: { fails?: string; health?: number | null; power?: o
     looks: { map: async () => { state.mode = 3; return { ok: true }; } },
     view: async () => ({ position: { x: 0, y: 0 }, zoom: 1, render_mode: state.mode === 1 ? 'game' : 'chart_zoomed_in', density: 2 }),
     toScreen: (p: { x: number; y: number }) => ({ x: 640 + p.x * 4, y: 340 + p.y * 4 }),
-    moveMouse: async () => {}, seq: async () => { state.sent.push('seq'); }, type: async () => {}, tap: async (k: string) => { state.sent.push(k); }, click: async () => { state.sent.push('click'); },
+    moveMouse: async () => {}, seq: async (ops: Op[]) => { state.sent.push('seq'); o.seq?.(ops); }, type: async () => {}, tap: async (k: string) => { state.sent.push(k); }, click: async () => { state.sent.push('click'); },
   };
   return { h: h as unknown as StrikeHands, state };
 }
@@ -119,4 +120,22 @@ test('sweep: the ghosts of the noted box go with the planner, and it is clean on
   assert.deepEqual([stays.r.ok, stays.r.clean], [false, false]);
   const dead = await run({ health: null });
   assert.deepEqual([dead.r.clean, dead.r.interrupted, dead.f.state.sent], [undefined, 'alarm', []]);
+});
+
+test('sweep: a ghost of somebody else in the box stays, does not count as left, and no drag of the planner goes over it', async () => {
+  const wall = { name: 'stone-wall', x: -15.5, y: 0.5 }, lasers = [-18, -12].flatMap((x) => [0, 3].map((y) => ({ x, y }))), place = { ...PLACE, lasers };
+  let ghosts = [wall, ...lasers.map((l) => ({ name: 'laser-turret', ...l }))], drags = 0;
+  const square = (g: { x: number; y: number }, r: number) => ({ left_top: { x: g.x - r, y: g.y - r }, right_bottom: { x: g.x + r, y: g.y + r } });
+  const f = fake({}, {
+    hand: 'deconstruction-planner',
+    now: () => ({ spots: lasers.map((l) => ({ state: ghosts.some((g) => g.name === 'laser-turret' && g.x === l.x && g.y === l.y) ? 'ghost' : '' })), foes: [], ghosts: ghosts.map((g) => ({ ...g, box: square(g, g === wall ? 0.5 : 1) })), marked: 0 }),
+    seq: (ops) => { // the planner takes every ghost under its rectangle, as the game does
+      const m = ops.filter((q) => q.op === 'mouse_move').map((q) => ({ x: (q.x! - 640) / 4, y: (q.y! - 340) / 4 })), a = m[0], b = m.at(-1);
+      if (!a || !b || m.length < 3) return;
+      drags++;
+      ghosts = ghosts.filter((g) => { const r = g.name === 'stone-wall' ? 0.5 : 1; return g.x + r < a.x || g.x - r > b.x || g.y + r < a.y || g.y - r > b.y; });
+    },
+  });
+  const r = await laserStrike(f.h, { x: 0, y: 0, action: 'sweep', place });
+  assert.deepEqual([ghosts, r.ok, r.clean, drags], [[wall], true, true, 2], r.reason);
 });

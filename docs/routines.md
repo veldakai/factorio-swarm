@@ -2888,8 +2888,9 @@ Power to spare is what steam, nuclear and the like can give, less what the base 
 they give nothing at night. Accumulators count with the energy stored in them, spread over the longest call (350 s).
 
 It gives up when, 25 s after the drawing (later when slow robots have a long flight), fewer than two thirds of the lasers
-stand with power, or none has shot. Then the deconstruction planner takes all ghosts of the block at once, and a second drag with
-Shift takes the marks off what stands. It repeats that for up to 45 s for lasers that fall later.
+stand with power, or none has shot. Then the deconstruction planner takes the ghosts of the block at once, and a second drag with
+Shift takes the marks off what stands. It repeats that for up to 45 s for lasers that fall later. Only what the strike drew goes, by
+name and place: when a ghost of somebody else lies between, the planner is drawn in several rectangles round it.
 
 A strike that is stopped (alarm, changed order, time limit, the process dies) must not leave its ghosts: robots would bring the
 lasers one by one into the fire. So with a team board the block is noted there before the first ghost (`agent/src/strike-note.ts`):
@@ -2898,8 +2899,9 @@ lasers one by one into the fire. So with a team board the block is noted there b
 | --- | --- |
 | the note cannot be written | nothing is drawn |
 | the strike held, or gave up and took all ghosts away | it goes |
-| the call was stopped, its process is gone, or it is silent for more than 30 s | the next agent on that surface clears the ghosts from the map before anything else in its next step, also under an urgent order and after a restart, without a model call; then the note goes |
-| the clearing agent is stopped, or ghosts are left | it stays; after 6 failed sweeps of the team it goes and the model is told the place |
+| the call was stopped, its process is gone, or a living process is silent for longer than the longest step of a strike (175 s) | the next agent on that surface clears the ghosts from the map before anything else in its next step, also under an urgent order and after a restart, without a model call; then the note goes |
+| the clearing agent is stopped, or ghosts are left | it stays; after 3 failed sweeps of the team (a time limit counts, an alarm does not) it is marked `given_up`, holds no agent's turn any more, and the model is told the place once |
+| it is of a game tick more than 5 s ahead of the client's | an older save was loaded: it goes, nothing is cleared |
 | no ghost is left, but lasers of a failed strike stand | it sleeps for up to an hour; when one of them falls and shows on the list of losses, its ghost is cleared too |
 
 A run without a team board (`--team`) keeps no note: there a stopped strike leaves its ghosts, and `clear_ghosts` takes them away.

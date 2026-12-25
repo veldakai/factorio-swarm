@@ -2,7 +2,7 @@
 // where a roboport goes, and what is missing, each at its boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockAt, blockOf, carried, dimChunks, joined, lacking, lastingWatts, LASER_WATTS, lasersFor, leastOf, places, portSpots, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
+import { blockAt, blockOf, carried, dimChunks, groupsClearOf, joined, lacking, lastingWatts, LASER_WATTS, lasersFor, leastOf, places, portSpots, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
 
 const MEDIUM: Kind = { name: 'medium-electric-pole', supply: 3.5, wire: 9 }, SUB: Kind = { name: 'substation', supply: 9, wire: 18 };
 const foe = (name: string, x: number, y: number): Enemy => ({ name, x, y, worm: /worm/.test(name) });
@@ -110,4 +110,16 @@ test('the chunks from which a worm reaches the box: at exactly the reach none, a
   assert.deepEqual([has(1, -1, 0), has(1.01, -1, 0), has(1.01, 1, 0), has(9, 0, -1), has(10.01, 0, -1)], [false, true, true, false, true]);
   assert.deepEqual([has(Math.hypot(1, 10), -1, -1), has(Math.hypot(1, 10) + 0.01, -1, -1)], [false, true], 'the corner by the straight way');
   assert.equal(dimChunks(box, 38).length, new Set(dimChunks(box, 38).map((c) => `${c.x},${c.y}`)).size);
+});
+
+test('drags that leave the ghosts of others out: one when none is between, never a rectangle over one, every part in one group', () => {
+  const block = blockAt({ x: -16, y: 0 }, { x: -1, y: 0 }, 23, MEDIUM), parts = [...block.lasers, ...block.poles], sq = (x: number, y: number, half: number) => ({ left_top: { x: x - half, y: y - half }, right_bottom: { x: x + half, y: y + half } });
+  assert.deepEqual([groupsClearOf(parts, []).length, groupsClearOf(parts, [sq(100, 0, 1)]).length, groupsClearOf([], [])], [1, 1, []]);
+  const xs = parts.map((p) => p.x), ys = parts.map((p) => p.y);
+  for (const half of [0.5, 1.5]) for (let x = Math.min(...xs); x <= Math.max(...xs); x++) for (let y = Math.min(...ys); y <= Math.max(...ys); y += 2) {
+    const o = sq(x, y, half), groups = groupsClearOf(parts, [o, sq(y, x, half)]);
+    assert.equal(new Set(groups.flat()).size, parts.length);
+    assert.equal(groups.flat().length, parts.length);
+    for (const g of groups) if (g.length > 1) assert.ok(Math.min(...g.map((p) => p.x)) - 0.3 >= o.right_bottom.x || Math.max(...g.map((p) => p.x)) + 0.3 <= o.left_top.x || Math.min(...g.map((p) => p.y)) - 0.3 >= o.right_bottom.y || Math.max(...g.map((p) => p.y)) + 0.3 <= o.left_top.y, `${x}, ${y}`);
+  }
 });

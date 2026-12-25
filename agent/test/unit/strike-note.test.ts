@@ -15,7 +15,8 @@ import { laserStrikeTool } from '../../src/laser-strike-tool.ts';
 import { lossTracker, QUIET_MS } from '../../src/losses.ts';
 import { useNests } from '../../src/losses-nests.ts';
 import { executeRun } from '../../src/run.ts';
-import { AGAIN_MS, isLeft, noteStrike, SILENT_MS, STRIKE_KEPT_MS, strikeSweep, TAKEN_MS, TRIES, type StrikeNote } from '../../src/strike-note.ts';
+import { ROBOT_BUILD_SECONDS } from '../../../rig/src/routines/robot-build.ts';
+import { AGAIN_MS, BEHIND_TICKS, isLeft, noteStrike, SILENT_MS, STRIKE_KEPT_MS, strikeSweep, TAKEN_MS, TRIES, type StrikeNote } from '../../src/strike-note.ts';
 import { createTracer } from '../../src/trace.ts';
 import { Turns } from '../../src/turn.ts';
 import { Waiter } from '../../src/wait.ts';
@@ -77,6 +78,7 @@ test('a running strike is left alone up to exactly the longest silence; one whos
   const held = await noteStrike({ board: w.board(), agent: 'kit' }, PLACE, 400);
   const n = (await w.notes())[0]!;
   assert.deepEqual([isLeft(n, n.seen + SILENT_MS), isLeft(n, n.seen + SILENT_MS + 1), isLeft({ ...n, pid: DEAD }, n.seen)], [false, true, true]);
+  assert.equal(isLeft(n, n.seen + ROBOT_BUILD_SECONDS * 1000), false, 'a live process that draws for as long as it may, without a beat');
   const juno = w.agent('juno');
   assert.deepEqual([await juno.step(), juno.swept.length], [undefined, 0]);
   await w.change((x) => { x.pid = DEAD; });
@@ -86,7 +88,7 @@ test('a running strike is left alone up to exactly the longest silence; one whos
   assert.deepEqual(await w.notes(), []);
 });
 
-test('a sweep that leaves ghosts keeps the note and rests; the team tries so often and no more; an alarm does not count', async (t) => {
+test('a sweep that leaves ghosts keeps the note and rests; after three tries of the team the note says so and sleeps; an alarm does not count', async (t) => {
   const w = world(t);
   await (await noteStrike({ board: w.board(), agent: 'kit' }, PLACE, 400)).end({});
   const danger = w.agent('mira', { ok: false, interrupted: 'alarm' });
@@ -97,7 +99,30 @@ test('a sweep that leaves ghosts keeps the note and rests; the team tries so oft
   for (let i = 2; i < TRIES; i++) { w.clock.t += AGAIN_MS; assert.equal(await juno.step(), undefined); }
   w.clock.t += AGAIN_MS;
   assert.match((await juno.step())!, /may still wait at 43, -121 \(2 ghosts\): laser_strike there with action clear_ghosts/);
-  assert.deepEqual([juno.swept.length, await w.notes()], [TRIES, []]);
+  const [n] = await w.notes();
+  assert.deepEqual([TRIES, juno.swept.length, n!.given_up, n!.asleep, w.board().strikesNoted()], [3, 3, '2 ghosts', w.clock.t, false]);
+  assert.equal(w.board().events().filter((e) => e.kind === 'strike_not_cleared').at(-1)!.given_up, true);
+  await w.board().losses('mira', (book) => { book.list.push({ name: 'laser-turret', x: 40, y: -122, at: w.clock.t + 1 } as never); });
+  assert.equal(w.board().strikesNoted(), false, 'no later loss holds a turn for it');
+});
+
+test('a sweep that runs out of time is a try: ghosts that nobody can take away hold the team for three sweeps, not for ever', async (t) => {
+  const w = world(t);
+  await (await noteStrike({ board: w.board(), agent: 'kit' }, PLACE, 400)).end({});
+  const juno = w.agent('juno', { ok: false, interrupted: 'timeout' }), lines: (string | undefined)[] = [];
+  for (let i = 0; i < 30; i++) { lines.push(await juno.step()); w.clock.t += 70_000 + AGAIN_MS; }
+  assert.deepEqual([juno.swept.length, w.board().strikesNoted(), lines.filter(Boolean).length], [3, false, 1]);
+  assert.match(lines[2]!, /may still wait at 43, -121 \(timeout\)/);
+});
+
+test('a client some ticks behind the one that drew leaves the note of a running strike', async (t) => {
+  const w = world(t);
+  for (const [ahead, kept] of [[1, 1], [BEHIND_TICKS, 1], [BEHIND_TICKS + 1, 0]] as const) {
+    const held = await noteStrike({ board: w.board(), agent: 'kit' }, PLACE, 500 + ahead), juno = w.agent('juno');
+    await juno.step();
+    assert.deepEqual([juno.swept.length, (await w.notes()).length], [0, kept], `${ahead} ticks`);
+    await held.end({ clean: true });
+  }
 });
 
 test('one agent clears at a time; when it is gone or takes too long another does', async (t) => {
@@ -122,7 +147,7 @@ test('a note belongs to its surface and to its game', async (t) => {
   there.surface = 'vulcanus';
   await (await noteStrike({ board: there, agent: 'kit' }, PLACE, 400)).end({});
   assert.deepEqual([there.strikesNoted(), w.board().strikesNoted()], [true, false]);
-  await (await noteStrike({ board: w.board(), agent: 'kit' }, PLACE, 501)).end({});
+  await (await noteStrike({ board: w.board(), agent: 'kit' }, PLACE, 5000)).end({});
   const juno = w.agent('juno'); // at tick 500: an older save was loaded
   await juno.step();
   assert.deepEqual([juno.swept.length, await w.notes()], [0, []]);

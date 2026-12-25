@@ -36,12 +36,12 @@ after(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 /** ghosts: of the strike's box and pole lines, east of the base; base: those of poles of the base that biters felled, which are none of ours. chests: lasers in both chests; flying: in the robots. */
-type Count = { up: number; ghosts: number; base: number; chests: number; flying: number };
-const count = (): Promise<Count> => truth(`local s, n, b, c, f = P.surface, 0, 0, 0, 0
-  for _, g in ipairs(s.find_entities_filtered{type = 'entity-ghost'}) do if g.position.x > -45 then n = n + 1 else b = b + 1 end end
+type Count = { up: number; ghosts: number; base: number; /** Ghosts of stone walls, which somebody else drew. */ walls: number; chests: number; flying: number };
+const count = (): Promise<Count> => truth(`local s, n, b, c, f, w = P.surface, 0, 0, 0, 0, 0
+  for _, g in ipairs(s.find_entities_filtered{type = 'entity-ghost'}) do if g.ghost_name == 'stone-wall' then w = w + 1 elseif g.position.x > -45 then n = n + 1 else b = b + 1 end end
   for _, q in ipairs(s.find_entities_filtered{type = 'logistic-container'}) do c = c + q.get_item_count('laser-turret') end
   for _, r in ipairs(s.find_entities_filtered{type = 'construction-robot'}) do f = f + r.get_item_count('laser-turret') end
-  return {up = s.count_entities_filtered{name = 'laser-turret'}, ghosts = n, base = b, chests = c, flying = f}`);
+  return {up = s.count_entities_filtered{name = 'laser-turret'}, ghosts = n, base = b, walls = w, chests = c, flying = f}`);
 
 type Way = { why: RegExp; start(board: string): Promise<{ stop(): Promise<void>; ended: Promise<unknown> }> };
 const inProcess = (stop: (ctl: AbortController) => Promise<void>): Way['start'] => async (board) => {
@@ -70,6 +70,13 @@ for (const [what, way] of Object.entries(WAYS)) test(`stopped by ${what} at 8 la
   for (const end = Date.now() + 120_000; c.up < 8; c = await count()) { assert.ok(!over && Date.now() < end, `never 8 lasers: ${JSON.stringify({ c, over })}`); await sleep(100); }
   // The worms stay and shell the block; their biters would go on to the base and eat the chests, which is another matter.
   await truth("local s = P.surface s.find_entities_filtered{name = 'electric-energy-interface'}[1].destroy() for _, e in ipairs(s.find_entities_filtered{type = {'unit', 'unit-spawner'}, force = 'enemy'}) do e.destroy() end return true");
+  // Somebody else has two ghosts of a wall in the block: beside its middle and in a corner.
+  const [note] = await new Board(board).strikes('test', (b) => b.list.map((n) => ({ ...n }))), { left_top: a, right_bottom: b } = note!.box;
+  const free: { x: number; y: number }[] = [], clear = (l: { x: number; y: number }[], x: number, y: number, by: number) => l.every((q) => Math.abs(q.x - x) >= by || Math.abs(q.y - y) >= by);
+  for (let x = Math.ceil(a.x) + 0.5; x < b.x; x++) for (let y = Math.ceil(a.y) + 0.5; y < b.y; y++) if (clear(note!.lasers, x, y, 1.5) && clear([...note!.poles, ...note!.ways], x, y, 1)) free.push({ x, y });
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, off = (q: { x: number; y: number }) => Math.hypot(q.x - mid.x, q.y - mid.y);
+  free.sort((p, q) => off(p) - off(q));
+  for (const q of [free[0]!, free.at(-1)!]) await truth(`assert(P.surface.create_entity{name = 'entity-ghost', inner_name = 'stone-wall', position = {${q.x}, ${q.y}}, force = P.force}) return true`);
   await call.stop();
   assert.match(JSON.stringify(await call.ended), way.why);
   const stopped = Date.now(), at = await count();
@@ -88,7 +95,7 @@ for (const [what, way] of Object.entries(WAYS)) test(`stopped by ${what} at 8 la
   console.log(`# lasers up, ghosts, in chests + in robots: ${track.join(', ')}`);
   console.log(`# ${what}: stopped with ${JSON.stringify(at)}, after ${took} s ${JSON.stringify(cleared)}: ${line}`);
   assert.equal(juno.strikesNoted(), false, 'nothing is left to clear');
-  assert.equal(cleared.ghosts, 0);
+  assert.deepEqual([cleared.ghosts, cleared.walls], [0, 2], 'the ghosts of the strike are gone, those of the wall stay');
   assert.equal((await p.view()).render_mode, 'game');
   const seen: Count[] = [];
   for (let i = 0; i < 6; i++) { await sleep(5000); seen.push(await count()); }
@@ -105,7 +112,7 @@ for (const [what, way] of Object.entries(WAYS)) test(`stopped by ${what} at 8 la
     await sleep(3000);
     const again = await count();
     console.log(`# after one more fell: ${JSON.stringify(again)}`);
-    assert.deepEqual([again.ghosts, juno.strikesNoted()], [0, false]);
+    assert.deepEqual([again.ghosts, again.walls, juno.strikesNoted()], [0, 2, false]);
   }
   const end = seen.at(-1)!;
   assert.ok(at.up + at.chests + at.flying - end.up - end.chests - end.flying <= 6, 'what the fire took after the stop');
