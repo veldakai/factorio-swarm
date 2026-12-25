@@ -70,7 +70,7 @@ test('the screen shows the lasers as working; that read never changes the game',
 });
 
 test('no armour, a place with no turret near: the fight tool walks there', { timeout: 90_000 }, async () => {
-  const far = { x: 46, y: 44 }; // 50 tiles from the nearest laser
+  const far = { x: 46, y: 40 }; // 46 tiles from the nearest laser, under 60 from the start: beyond that the map is looked at first, and shows no enemy
   const board = new Board(path.join(dir, 'far'));
   useNests(memory, board, p.name);
   noteTurrets(memory, await looks.combat());
