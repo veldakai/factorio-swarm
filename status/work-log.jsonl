@@ -1592,3 +1592,13 @@
 {"at":"2026-12-24T23:07:50.589Z","item":"cargo-ship","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"loads, rings, first departure, refusal, Lua reads"}
 {"at":"2026-12-24T23:18:07.048Z","item":"corpse-take","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"measuring how the corpse window lays out its slots"}
 {"at":"2026-12-24T23:20:58.319Z","item":"ship-fuel-hold","phase":"build","agent":"rig-typescript","model":"claude-opus-5-6","note":"platform_go holds a ship without fuel and oxidizer for the trip; schedule waits checked"}
+{"at":"2026-12-24T23:37:38.093Z","item":"corpse-take","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing take_from on a body"}
+{"at":"2026-12-24T23:37:50.246Z","item":"bodies-as-stock","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"own deaths recorded with the bag, shared on the board, named where an item is lacking"}
+{"at":"2026-12-24T23:46:18.864Z","item":"bodies-as-stock","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 009699d4: bodies named as stock, bounds, lure, state"}
+{"at":"2026-12-24T23:48:57.582Z","item":"bodies-as-stock","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"body hints: safe bodies first, warnings for repeated deaths; merge keeps newer gone records"}
+{"at":"2026-12-24T23:49:15.421Z","item":"ship-defence-first","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"loads of cargo-ship and vulcanus-ship start with guns, power and magazines"}
+{"at":"2026-12-24T23:52:02.119Z","item":"ship-fuel-hold","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing the fuel hold of platform_go"}
+{"at":"2026-12-24T23:56:20.530Z","item":"dry-drills","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"drills on empty ground: notice and move"}
+{"at":"2026-12-25T00:04:53.340Z","item":"repair-under-cover","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"cover rule for repair_area, then a lab line of turrets with waves"}
+{"at":"2026-12-25T00:15:33.181Z","item":"lasers-as-cover","phase":"build","agent":"ts-builder","model":"claude-opus-5-6","note":"one notion of working turret, laser strength measured, fall back to strongest near cover"}
+{"at":"2026-12-25T00:19:02.833Z","item":"ship-fuel-hold","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"carbon from the hub into the fuel plant of cargo-ship, measured over Vulcanus"}

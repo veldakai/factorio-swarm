@@ -2199,14 +2199,42 @@
           "title": "take_from and mine empty a character-corpse, looks say what a body holds",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "measuring how the corpse window lays out its slots"
+          "note": "reviewing take_from on a body"
         },
         {
           "id": "ship-fuel-hold",
           "title": "Ship held over nauvis until both tanks are full enough for the trip",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "platform_go holds a ship without fuel and oxidizer for the trip; schedule waits checked"
+          "note": "carbon from the hub into the fuel plant of cargo-ship, measured over Vulcanus"
+        },
+        {
+          "id": "bodies-as-stock",
+          "title": "Bodies of dead players count as stock: what each held and where",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "body hints: safe bodies first, warnings for repeated deaths; merge keeps newer gone records"
+        },
+        {
+          "id": "ship-defence-first",
+          "title": "A ship under construction defends itself from the first rocket",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "loads of cargo-ship and vulcanus-ship start with guns, power and magazines"
+        },
+        {
+          "id": "repair-under-cover",
+          "title": "repair_area goes on behind working turrets under attack, and steps back when hit",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "cover rule for repair_area, then a lab line of turrets with waves"
+        },
+        {
+          "id": "lasers-as-cover",
+          "title": "Powered laser turrets are cover like loaded gun turrets",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "one notion of working turret, laser strength measured, fall back to strongest near cover"
         }
       ]
     },
@@ -2772,6 +2800,13 @@
           "changed": "2026-12-24",
           "loadable": true,
           "loadableAt": "8f8e9e17eee033a5702a8684b5d1634ca17cdf08"
+        },
+        {
+          "id": "dry-drills",
+          "title": "Drills on empty ground are noticed and moved to rich ore",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "drills on empty ground: notice and move"
         }
       ]
     },
@@ -3115,14 +3150,18 @@
           "title": "No stray items in a chest that feeds a line, and the blocking item is named",
           "state": "doing",
           "changed": "2026-12-24",
-          "note": "last round: bring onto evening-44, own item of a chest is let in, live check"
+          "note": "last round: bring onto evening-44, own item of a chest is let in, live check",
+          "loadable": true,
+          "loadableAt": "3da79750da9ee36807fe42bfdbfca2ea8c31b738"
         },
         {
           "id": "cargo-ship",
           "title": "Small cargo ship in at most 6 rockets, with a spare thruster",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "loads, rings, first departure, refusal, Lua reads"
+          "note": "loads, rings, first departure, refusal, Lua reads",
+          "loadable": true,
+          "loadableAt": "3da79750da9ee36807fe42bfdbfca2ea8c31b738"
         },
         {
           "id": "tank-nest-parts",
