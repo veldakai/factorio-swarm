@@ -31,13 +31,14 @@ export function rememberGhosts(memory: Memory, count: number, at: { x: number; y
 }
 /** The line for the prompt while such a plan waits; undefined without one. */
 export function ghostsLine(memory: Memory, tick: number): string | undefined {
-  const g = memory.recall<{ count: number; at: { x: number; y: number }; keys?: string[] }>(KIND, 'me', { tick, wall: 0 })?.value;
+  const fact = memory.recall<{ count: number; at: { x: number; y: number }; keys?: string[] }>(KIND, 'me', { tick, wall: 0 }), g = fact?.value;
   // ghosts the team leaves unbuilt are nobody's open job
   const off = offKeys(memory, tick);
   // nor are those whose place is under fire: the plan is named by a place that is not, or not at all
   const fire = knownFire(memory, tick), where = (k: string) => { const [x, y] = k.slice(k.indexOf('@') + 1).split(',').map(Number); return { x: x!, y: y! }; };
-  const calm = g?.keys?.filter((k) => !off.has(k) && !bookOf(memory)?.left(k, tick) && !fire(where(k))) ?? [];
-  const at = g && (!fire(g.at) ? g.at : calm.length ? where(calm[0]!) : undefined);
+  const calm = g?.keys?.filter((k) => !off.has(k) && !bookOf(memory)?.left(k, tick) && !bookOf(memory)?.removedSince(k, fact!.tick) && !fire(where(k))) ?? [];
+  const firstGone = !!g?.keys?.length && !!bookOf(memory)?.removedSince(g.keys[0]!, fact!.tick);
+  const at = g && (!fire(g.at) && !firstGone ? g.at : calm.length ? where(calm[0]!) : undefined);
   const open = g ? g.count - (g.keys?.length ?? 0) + calm.length : 0;
   return at && open > 0 ? `Open job, before your goal: a player drew a plan of ghosts near ${at.x}, ${at.y} (${open} seen) and waits for it. Make or fetch the parts, all at once, and call build_ghosts there until ghosts_left is 0; if your teammate is on it, bring parts or go on with your goal.` : undefined;
 }

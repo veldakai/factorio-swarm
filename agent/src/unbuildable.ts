@@ -20,7 +20,7 @@ export const LASTING = /^(no ore under it|water in the way|cliff[\w-]* (at .* )?
 type Pos = { x: number; y: number };
 export const ghostKey = (name: string, p: Pos): string => `${name}@${p.x},${p.y}`;
 export type Failure = { name: string; at: Pos; reason: string };
-type Entry = { fails: number; since: number; tick: number; reason: string; until?: number; /** Seen gone while it rested. */ gone?: boolean; /** The last try more. */ again?: number };
+type Entry = { fails: number; since: number; tick: number; reason: string; until?: number; /** Seen gone while it rested. */ gone?: boolean; /** The last try more. */ again?: number; /** Taken off the map on purpose (remove_ghosts) at this tick: a note about it, no reason to leave one drawn anew. */ removed?: true };
 
 export type Unbuildable = {
   /** Why this ghost is left, while it is. */
@@ -33,6 +33,10 @@ export type Unbuildable = {
   retry(list: { key: string; named: boolean }[], tick: number): Promise<Set<string>>;
   /** For the ghosts in this part of the map that are gone: forgets them, or, while they rest, notes that they went. */
   gone(here: (p: Pos) => boolean, standing: Set<string>): Promise<void>;
+  /** Notes that these were taken off the map on purpose. */
+  remove(keys: string[], tick: number): Promise<void>;
+  /** This ghost was taken off the map after the tick somebody saw it. */
+  removedSince(key: string, tick: number): boolean;
 };
 
 export function unbuildable(dir: string, now: () => number = Date.now, surface?: string): Unbuildable {
@@ -49,9 +53,14 @@ export function unbuildable(dir: string, now: () => number = Date.now, surface?:
     } finally { release(); }
   };
   const otherGame = (e: Entry, tick: number) => e.tick - tick > OTHER_GAME_TICKS;
-  const resting = (e: Entry | undefined, tick: number): e is Entry => e?.until !== undefined && now() < e.until && !otherGame(e, tick);
+  const resting = (e: Entry | undefined, tick: number): e is Entry => e?.until !== undefined && !e.removed && now() < e.until && !otherGame(e, tick);
   const isDue = (e: Entry | undefined, tick: number, named: boolean) => resting(e, tick) && (named || !!e.gone) && now() - (e.again ?? -Infinity) >= AGAIN_MS;
   return {
+    remove: (keys, tick) => change((all) => {
+      for (const [k, e] of Object.entries(all)) if (e.removed && now() >= e.until!) delete all[k];
+      for (const k of keys) all[k] = { fails: 0, since: now(), tick, reason: 'taken off the map', until: now() + LASTING_MS, gone: true, removed: true };
+    }),
+    removedSince(key, tick) { const e = read()[key]; return !!e?.removed && now() < e.until! && e.tick >= tick && !otherGame(e, tick); },
     due: (key, tick, named) => isDue(read()[key], tick, named),
     async retry(list, tick) {
       return change((all) => new Set(list.filter(({ key, named }) => {
@@ -79,7 +88,7 @@ export function unbuildable(dir: string, now: () => number = Date.now, surface?:
         const given: Failure[] = [];
         for (const f of lasting) {
           const key = ghostKey(f.name, f.at);
-          let e = all[key];
+          let e = all[key]?.removed ? undefined : all[key];
           if (e?.until !== undefined && now() < e.until && !otherGame(e, tick)) continue; // left already
           if (!e || otherGame(e, tick) || now() - e.since >= LASTING_MS) e = { fails: 0, since: now(), tick, reason: f.reason };
           e = all[key] = { ...e, fails: e.fails + 1, tick: otherGame(e, tick) ? tick : Math.max(e.tick, tick), reason: f.reason };

@@ -7,6 +7,7 @@ import type { Memory } from '../../rig/src/memory.ts';
 import { REFUGE_TILES } from '../../rig/src/refuge.ts';
 import { APPROACH_MS, ARRIVE_TILES, fight, FIGHT, MAX_FIGHT_SECONDS, NEST_TILES, STILL_LOSING_MS, threatening, type FightHands, type FightResult } from '../../rig/src/routines/fight.ts';
 import { fallBackText, weigh, crowdLimit } from '../../rig/src/refuge.ts';
+import { removeText } from '../../rig/src/routines/remove-ghosts.ts';
 import { reaching, WORM_CLEAR, wormText, type Worm } from '../../rig/src/danger.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { lookAtAttack, weakTurrets, type AttackLook, type AttackLookHands } from '../../rig/src/attack-look.ts';
@@ -25,6 +26,8 @@ export const NEW_ALERT_TICKS = 30 * 60;
 export const SAME_TILES = ATTACK_TILES;
 export const SAME_TICKS = 60 * 60;
 const READ_EVERY_MS = 3000;
+/** Round a place given up to a worm: the ghosts named for remove_ghosts. */
+const GIVEN_UP_TILES = 12;
 /** A call for a place farther than this lets a short tool end first (loop.ts). */
 export const FAR_CALL_TILES = 60;
 /** The longest the notice waits for the board; then as one alone. */
@@ -366,7 +369,7 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     const body = await Promise.resolve(h.looks?.combat?.()).catch(() => undefined);
     const nothing = (ok: boolean, reason: string, worm?: Worm): ToolResult => {
       if (poll) clearInterval(poll);
-      return { ok, reason, enemies_seen: {}, enemies_left: body?.enemies.filter((e) => e.kind !== 'turret' && e.kind !== 'unit-spawner').reduce((n, e) => n + e.count, 0) ?? 0, health: body?.health ?? null, max_health: body?.maxHealth ?? 250, magazines_left: (body?.magazines ?? 0) + (body?.spare ?? 0), destroyed: [], ...(worm ? { worm, advice: wormText(worm) } : {}) } as unknown as ToolResult;
+      return { ok, reason, enemies_seen: {}, enemies_left: body?.enemies.filter((e) => e.kind !== 'turret' && e.kind !== 'unit-spawner').reduce((n, e) => n + e.count, 0) ?? 0, health: body?.health ?? null, max_health: body?.maxHealth ?? 250, magazines_left: (body?.magazines ?? 0) + (body?.spare ?? 0), destroyed: [], ...(worm ? { worm, advice: `${wormText(worm)} If robots rebuild what is shot there: ${removeText([{ x: target.x - GIVEN_UP_TILES, y: target.y - GIVEN_UP_TILES }, { x: target.x + GIVEN_UP_TILES, y: target.y + GIVEN_UP_TILES }])} ends that.` } : {}) } as unknown as ToolResult;
     };
     const place = `${Math.round(target.x)}, ${Math.round(target.y)}`;
     holds = await heldNow();

@@ -28,7 +28,7 @@ test('the place and the action reach the routine; a wrong action or place calls 
   assert.deepEqual(await s.tool.run(hands, { ...input, dry_run: 'true' }), { ok: true, line: 'x' });
   assert.deepEqual([s.got[0]!.o.action, s.got[0]!.o.x, s.got[0]!.o.y, s.got[0]!.o.dryRun], ['strike', 20, 10, true]);
   assert.deepEqual(stale, ['at', 'around', 'map', 'threats']);
-  assert.match(String((await s.tool.run(hands, { ...input, action: 'go' })).reason), /strike, take_back, clear_ghosts/);
+  assert.match(String((await s.tool.run(hands, { ...input, action: 'go' })).reason), /one of strike, take_back$/);
   assert.match(String((await s.tool.run(hands, { ...input, x: 'there' })).reason), /look_threats/);
   assert.equal(s.got.length, 1);
 });

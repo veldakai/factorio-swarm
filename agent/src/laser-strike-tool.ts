@@ -7,7 +7,7 @@ import { drawnForRobots } from './robots-wait.ts';
 import { noteStrike } from './strike-note.ts';
 import { rememberPlaced, type Tool, type ToolResult } from './tools.ts';
 
-const ACTIONS = ['strike', 'take_back', 'clear_ghosts'] as const;
+const ACTIONS = ['strike', 'take_back'] as const;
 
 type Hands = Parameters<Tool['run']>[0];
 const strikeHands = (h: Hands): StrikeHands => Object.assign(powerHands(h), { looks: h.looks }) as unknown as StrikeHands;
@@ -22,12 +22,12 @@ export const laserStrikeTool = (watch: Tool['watch'], strike: typeof laserStrike
     'You name the nest (x, y from look_threats): it counts worms and spawners on the map, works out 8 to 30 lasers in rows 16 to 20 tiles from the nearest worm with two pole lines to your network, and refuses with everything that is missing (power, idle robots, lasers, twice the poles, repair packs, old ghosts, people without armour) and the next step. ' +
     'First call it with dry_run true and bring what missing names. It needs a working roboport 35 to 50 tiles from the nest, out of the worms\' reach, with a chest that holds the parts; roboport_at names a place when there is none. ' +
     'The real call draws all at once, looks on for a minute, and takes the ghosts away again when too few lasers stand with power. Then it says what is left and the next step: a second block farther forward, or taking this one back. ' +
-    'action take_back: robots bring the lasers round x, y back into the chests for the next strike, the poles stay. action clear_ghosts: takes old ghosts of lasers and poles round x, y away.',
+    'action take_back: robots bring the lasers round x, y back into the chests for the next strike, the poles stay. Old ghosts in the way: remove_ghosts.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['action', 'x', 'y', 'dry_run'],
     properties: {
-      action: { type: 'string', enum: [...ACTIONS], description: 'strike: attack the nest at x, y. take_back: the block of lasers at x, y. clear_ghosts: ghosts of lasers and poles within 30 tiles.' },
-      x: { type: 'number', description: 'World x of the nest, the block or the ghosts.' }, y: { type: 'number', description: 'World y of it.' },
+      action: { type: 'string', enum: [...ACTIONS], description: 'strike: attack the nest at x, y. take_back: the block of lasers at x, y.' },
+      x: { type: 'number', description: 'World x of the nest or the block.' }, y: { type: 'number', description: 'World y of it.' },
       dry_run: { type: 'boolean', description: 'true: only look, say the plan and what is missing.' },
     },
   },

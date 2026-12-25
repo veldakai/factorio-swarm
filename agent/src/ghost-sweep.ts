@@ -231,6 +231,8 @@ const change = async <T>(dir: string, f: (s: State) => T): Promise<T> => {
     return out;
   } finally { release(); }
 };
+/** These ghosts ("name@x,y") were taken away on purpose: no gap with one of them is offered from the last look. */
+export const dropGaps = async (dir: string, keys: Set<string>): Promise<void> => { if (read(dir).gaps.some((g) => g.parts?.some((p) => keys.has(p)))) await change(dir, (s) => { s.gaps = s.gaps.filter((g) => !g.parts?.some((p) => keys.has(p))); }); };
 /** For the look at cut lines (line-cuts.ts): which of so many pieces of the base this agent looks at now, one a minute for the whole team; who has which gap; and places this job leaves to others. */
 export const nextPiece = (dir: string, of: number, now: number, everyMs: number): Promise<number | undefined> => (!of || now - (read(dir).linesAt ?? -Infinity) < everyMs ? Promise.resolve(undefined) : change(dir, (s) => {
   if (now - (s.linesAt ?? -Infinity) < everyMs) return undefined;

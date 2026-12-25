@@ -60,7 +60,8 @@ import { readChest } from './routines/chest-request.ts';
 import { readHand } from './routines/import-string.ts';
 import { readBare, readCell, readMallRoom, readMallSite } from './routines/mall-cell.ts';
 import { readNow, readReach } from './routines/robot-build.ts';
-import { readStrikeDim, readStrikeHand, readStrikeNear, readStrikeNow, readStrikePower, readStrikeSite } from './routines/laser-strike.ts';
+import { readStrikeDim, readStrikeNear, readStrikeNow, readStrikePower, readStrikeSite } from './routines/laser-strike.ts';
+import { readGhostsIn, readHeld } from './routines/remove-ghosts.ts';
 import * as go from './routines/platform-go.ts';
 import { readPlanets, readSilos, readTrip, readWorn } from './routines/passenger.ts';
 import * as platformLook from './routines/platform-look.ts';
@@ -174,10 +175,11 @@ export const READS: SenseRead[] = [
     return r;
   }, () => 'roboports, poles, worms and ghosts that exist'),
   read('routines/laser-strike.ts', 'readStrikeNow', (s) => readStrikeNow(hands(s), [{ name: 'laser-turret', x: Math.round(s.pos.x), y: Math.round(s.pos.y) }], { box: s.box, at: s.pos, radius: 60 }), () => 'a laser turret there, if any'),
-  read('routines/laser-strike.ts', 'readStrikeNear', async (s) => [await readStrikeNear(hands(s), s.pos, 30, ['laser-turret'], false), await readStrikeNear(hands(s), s.pos, 30, ['laser-turret'], true)], () => 'laser turrets and ghosts near, if any'),
+  read('routines/laser-strike.ts', 'readStrikeNear', (s) => readStrikeNear(hands(s), s.pos, 30, ['laser-turret']), () => 'laser turrets near, if any'),
   read('routines/laser-strike.ts', 'readStrikePower', (s) => readStrikePower(hands(s)), () => 'the open pole window, if any'),
   read('routines/laser-strike.ts', 'readStrikeDim', (s) => readStrikeDim(hands(s), [{ x: Math.floor(s.pos.x / 32), y: Math.floor(s.pos.y / 32) }, { x: 1000, y: 1000 }])),
-  read('routines/laser-strike.ts', 'readStrikeHand', (s) => readStrikeHand(hands(s)), () => 'the planner in the hand, if any'),
+  read('routines/remove-ghosts.ts', 'readHeld', (s) => readHeld(hands(s)), () => 'the planner in the hand, if any'),
+  read('routines/remove-ghosts.ts', 'readGhostsIn', (s) => readGhostsIn(hands(s), s.box), () => 'ghosts and marked things near, if any'),
   read('machines.ts', 'readOpened', (s) => readOpened(s.b, s.player), () => 'the open window, if any'),
   read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),
   read('research.ts', 'readView', (s) => readView(hands(s), 'rocket-silo')),

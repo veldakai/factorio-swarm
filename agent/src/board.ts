@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { goalIn, researchGoal, type Switch } from './research-duty.ts';
 import path from 'node:path';
 import { takeLock } from '../../rig/src/lock.ts';
-import { lapse, type Crew, type Loss, type Worker } from './losses.ts';
+import { lapse, trimLosses, type Crew, type Loss, type Worker } from './losses.ts';
 import type { Marked } from './losses-nests.ts';
 import { REFUGE_TILES, TURRET_WORTH } from '../../rig/src/refuge.ts';
 import { SIGHT_TILES } from '../../rig/src/combat.ts';
@@ -2700,6 +2700,23 @@ export class Board {
       for (const l of gone) { l.done = true; delete l.by; }
       if (gone.length) emit({ kind: 'losses_dropped', agent, x: at.x, y: at.y, radius: at.radius, count: gone.length, reason: at.reason.slice(0, 200) });
       return gone.length;
+    });
+  }
+
+  /** Ghosts taken off the map on purpose: their losses are closed, and an alert read late adds none of them. Returns how many open losses that closed. */
+  async ghostsRemoved(agent: string, ghosts: { name: string; x: number; y: number }[], tick: number): Promise<number> {
+    return this.withLock((s, emit) => {
+      this.touch(s, agent);
+      let closed = 0;
+      for (const g of ghosts) {
+        const l = (s.losses ?? []).find((o) => o.name === g.name && Math.hypot(o.x - g.x, o.y - g.y) < 0.5);
+        if (l && !l.done) { closed++; l.done = true; l.closed = 'its ghost was removed'; delete l.by; }
+        if (l) l.tick = Math.max(l.tick, tick);
+        else (s.losses ??= []).push({ name: g.name, x: g.x, y: g.y, kind: g.name, tick, at: this.now(), done: true, closed: 'its ghost was removed' });
+      }
+      if (s.losses) s.losses = trimLosses(s.losses);
+      if (ghosts.length) emit({ kind: 'ghosts_removed', agent, x: ghosts[0]!.x, y: ghosts[0]!.y, count: ghosts.length, losses: closed });
+      return closed;
     });
   }
 

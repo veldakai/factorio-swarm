@@ -11,6 +11,7 @@ import { connect, env } from './fixture.ts';
 import { NORTH, powerIs, SOUTH, strikeGround, type Base, type Nest } from './strike-fixture.ts';
 import { Looks } from '../../src/looks.ts';
 import { laserStrike, readStrikeSite, type StrikeOptions, type StrikeResult } from '../../src/routines/laser-strike.ts';
+import { removeGhosts } from '../../src/routines/remove-ghosts.ts';
 import { forgetNests, readThreats } from '../../src/threats.ts';
 import { smoke } from '../../src/sense-smoke.ts';
 
@@ -67,9 +68,9 @@ test('every refusal names what is missing, and nothing is drawn', async () => {
   await truth("local r = P.surface.find_entities_filtered{name = 'roboport'}[1] r.insert{name = 'construction-robot', count = 40} return true");
   await chest('laser-turret', 0); // the robots leave the ghosts alone
   await truth(`for i = 0, 4 do P.surface.create_entity{name = 'entity-ghost', inner_name = 'laser-turret', position = {-60 + 3 * i, 30}, force = P.force} end return true`);
-  await refuses(/5 old ghosts of laser-turret in the network would take the parts, the first at -?\d+, 30: .*clear_ghosts/); // they lie west of the block, outside the count
-  const cleared = await call({ x: -54, y: 30, action: 'clear_ghosts' });
-  assert.deepEqual([cleared.ok, cleared.taken], [true, 5], cleared.reason);
+  await refuses(/5 old ghosts of laser-turret in the network would take the parts, the first at -?\d+, 30: remove_ghosts with x1 -6[0-9], y1 2[0-9], /); // they lie west of the block, outside the count
+  const cleared = await removeGhosts(hands, { x1: -64, y1: 26, x2: -44, y2: 34 });
+  assert.deepEqual([cleared.ok, cleared.removed], [true, { 'laser-turret': 5 }], cleared.reason);
   await chest('laser-turret', 60);
   await truth(`P.character.get_inventory(defines.inventory.character_armor).clear() P.teleport({-46, 12}) return true`);
   await refuses(/you stand at -46, 12 without armour: go back or gear_up first/);

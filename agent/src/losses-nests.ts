@@ -12,6 +12,7 @@ import { tooStrongKinds } from '../../rig/src/routines/clear-nest.ts';
 import { nestReach, planRoute, SPAWNER_TILES, TURRET_TILES, WORM_MARGIN, type Danger } from '../../rig/src/safe-route.ts';
 import { tick as gameTick, type Pos } from '../../rig/src/senses.ts';
 import { MAX_NESTS } from '../../rig/src/threats.ts';
+import { removeText } from '../../rig/src/routines/remove-ghosts.ts';
 import type { Board, LossBook } from './board.ts';
 import { BITERS, DEATH_KIND, FOES_KIND, type DeathFact } from './death.ts';
 import { WIRE } from './ghost-sweep.ts';
@@ -431,7 +432,7 @@ export function newlyLeft(book: LossBook): string[] {
   }
   const text = (leave: Leave, of: Marked[]): string => {
     const what = lossLines(of.map(({ leave: _, ...l }) => l)).slice(0, 4).join('; ');
-    return leave.why === 'nest' && leave.needed ? `Lost near the nest at ${at(leave)}: ${what}. Something of ours works there: it is rebuilt once a loaded gun turret stands within ${COVER_TILES} tiles again, or by a second call of rebuild_losses there.` : leave.why === 'nest' ? `Lost to the nest at ${at(leave)}: ${what}. Nobody rebuilds it while the nest stands. If the base needs it, the nest has to go first (clear_nest, dry_run true).`
+    return leave.why === 'nest' && leave.needed ? `Lost near the nest at ${at(leave)}: ${what}. Something of ours works there: it is rebuilt once a loaded gun turret stands within ${COVER_TILES} tiles again, or by a second call of rebuild_losses there.` : leave.why === 'nest' ? `Lost to the nest at ${at(leave)}: ${what}. Nobody rebuilds it while the nest stands; robots do while its ghosts lie there: ${removeText(of)} ends that. If the base needs it, the nest has to go first (clear_nest, dry_run true).`
       : `Rebuilt twice and destroyed twice within ${AGAIN_MS / 60_000} minutes: ${what}. It is left until no attack came there for ${CALM_MS / 60_000} minutes.`;
   };
   // at one nest what is needed and what is not may lie side by side: one message, each with its own line
@@ -449,6 +450,8 @@ const NEXT: Record<PlaceLeave['why'], (l: PlaceLeave, noClear?: boolean) => stri
   death: () => 'put a loaded gun turret beside the last ones that stand, and build on from there',
   lost: () => 'put a loaded gun turret beside the last ones that stand, and build on from there',
 };
+/** Ends the circle of robots that rebuild what is shot again: said where the place is given up and nothing of ours works there. */
+const endIt = (l: PlaceLeave, of: Pos[]): string => (l.needed || l.why === 'way' || l.why === 'far' || !of.length ? '' : ` If robots rebuild it there again and again: ${removeText(of)} ends that.`);
 /**
  * A rebuild_losses call: what may be built now, and the reason for the rest. The whole reason with the next step is given once to an agent,
  * after that one short line. The second call builds only where an order names the place or a machine of ours works there.
@@ -462,15 +465,15 @@ export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: N
   const first = no.find((l) => !l.leave!.refused?.includes(agent)), l = first ?? no[0]!, leave = l.leave!;
   const ordered = no.some((o) => book.ordered?.(agent, o)), needed = no.some((o) => o.leave!.needed);
   for (const o of no) o.leave!.refused = [...new Set([...(o.leave!.refused ?? []), agent])];
-  const head = `${l.name} at ${l.x}, ${l.y}${no.length > 1 ? ` and ${no.length - 1} more` : ''} left alone: ${leave.what}`;
-  return { go: asked.filter((o) => !no.includes(o)), left: !first ? `${head}. As you were told: do not call again for it, go on with other work.`
-    : `${head}. Next step: ${NEXT[leave.why](leave, noClear)}. ${ordered ? 'An order names this place: call again and it is built all the same.' : needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}` };
+  const head = `${l.name} at ${l.x}, ${l.y}${no.length > 1 ? ` and ${no.length - 1} more` : ''} left alone: ${leave.what}`, end = endIt(leave, no.filter((o) => isSame(o.leave, leave) && !o.leave!.needed));
+  return { go: asked.filter((o) => !no.includes(o)), left: !first ? `${head}. As you were told: do not call again for it, go on with other work.${end}`
+    : `${head}. Next step: ${NEXT[leave.why](leave, noClear)}. ${ordered ? 'An order names this place: call again and it is built all the same.' : needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}${end}` };
 }
 
 // ----- ghosts -----
 
 /** The team an agent's tools ask about ghosts: set where the tools get their hands (run.ts). */
-type TeamBoard = Pick<Board, 'dir' | 'losses'> & Partial<Pick<Board, 'turretLooks' | 'laserLooks' | 'strikes'>> & { surface?: string };
+type TeamBoard = Pick<Board, 'dir' | 'losses'> & Partial<Pick<Board, 'turretLooks' | 'laserLooks' | 'strikes' | 'list' | 'closedTo' | 'message' | 'ghostsRemoved'>> & { surface?: string };
 const teams = new WeakMap<Memory, { board: TeamBoard; agent: string }>();
 export const useNests = (memory: Memory, board: TeamBoard, agent: string): void => { teams.set(memory, { board, agent }); };
 export const nestTeam = (memory: Memory) => teams.get(memory);
@@ -552,14 +555,15 @@ export function offLine<G extends Thing>(memory: Memory, tick: number, off: Off<
   const mine = places.find((p) => isSame(p[0]!.leave, leave))!, others = places.filter((p) => p !== mine);
   const also = others.slice(0, 3).map((p) => `; ${p.length} more near ${p[0]!.g.x}, ${p[0]!.g.y}: ${p[0]!.leave.what}`).join('') + (others.length > 3 ? `; ${others.slice(3).reduce((s, p) => s + p.length, 0)} more at ${others.length - 3} other places` : '');
   const head = `${g.name} at ${g.x}, ${g.y}${mine.length > 1 ? ` and ${mine.length - 1} more` : ''} left alone: ${leave.what}${also}`;
+  const end = endIt(leave, mine.filter((x) => !x.leave.needed).map((x) => x.g));
   const again = leave.needed ? 'call again and it is built all the same' : `call build_ghosts again with x ${g.x}, y ${g.y} within ${ASKED_TICKS / 3600} minutes and it is built all the same`;
   if (!dry) {
     const f = offFact(memory, tick), old = new Set(off.map((x) => key(x.g)));
     const told = off.map((x): Told => ({ ...x.leave, g: { x: x.g.x, y: x.g.y }, tick }));
     memory.remember(OFF, 'me', { ...f, told: [...f.told.filter((t) => !old.has(key(t.g))), ...told].slice(-MAX_TOLD) }, { tick, wall: Date.now() });
   }
-  if (!o) return `${head}. As you were told: go on with other work, or ${again}.`;
-  return `${head}. Next step: ${NEXT[leave.why](leave, noClearing(memory, tick))}. If it cannot wait, ${again}.`;
+  if (!o) return `${head}. As you were told: go on with other work, or ${again}.${end}`;
+  return `${head}. Next step: ${NEXT[leave.why](leave, noClearing(memory, tick))}. If it cannot wait, ${again}.${end}`;
 }
 
 // ----- the way -----

@@ -6,6 +6,7 @@
 // The notes live in board.json, so they survive a restart of any agent. A run without a team board keeps none.
 import type { StrikePlace, StrikeResult } from '../../rig/src/routines/laser-strike.ts';
 import { ROBOT_BUILD_SECONDS } from '../../rig/src/routines/robot-build.ts';
+import { removeText } from '../../rig/src/routines/remove-ghosts.ts';
 import { LASER } from '../../rig/src/routines/strike-plan.ts';
 import type { AssaultSpot, Board } from './board.ts';
 import { alive } from './lock.ts';
@@ -112,7 +113,7 @@ export function strikeSweep(o: SweepOptions): () => Promise<string | undefined> 
         if (!over) return undefined;
         n.asleep = book.now;
         n.given_up = reason;
-        return `Ghosts of a laser_strike that was stopped may still wait at ${at.x}, ${at.y} (${reason}): laser_strike there with action clear_ghosts, or the robots bring lasers into the fire one by one.`;
+        return `Ghosts of a laser_strike that was stopped may still wait at ${at.x}, ${at.y} (${reason}): ${removeText([note.box.left_top, note.box.right_bottom, ...note.ways])}, or the robots bring lasers into the fire one by one.`;
       });
     } catch (e) { rest = now() + AGAIN_MS; o.failed?.(e); return undefined; }
   };
