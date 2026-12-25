@@ -26,5 +26,5 @@ const some = (v: unknown): boolean => (typeof v === 'number' ? v > 0 : Array.isA
 const gotPart = (out: Record<string, unknown>): boolean => GAINS.some((k) => some(out[k])) || (!!out.entity && /^(placed facing|fuel:)/.test(String(out.reason)));
 
 /** This call did work: it succeeded, or it failed with part of it done, and it was no dry run or look by its arguments. */
-const worked = (c: ToolCall): boolean => WORK_TOOLS.has(c.name) && !onlyLooked(c) && !((c.name === 'pad_request' || c.name === 'chest_request') && !String(c.input.item ?? '').trim()) && (c.ok || gotPart(c.out));
+const worked = (c: ToolCall): boolean => WORK_TOOLS.has(c.name) && !onlyLooked(c) && !((c.name === 'pad_request' || c.name === 'chest_request') && !String(c.input.item ?? '').trim() && !Number(c.input.radius)) && (c.ok || gotPart(c.out));
 export const didWork = (messages: Message[]): boolean => toolCalls(messages).some(worked);

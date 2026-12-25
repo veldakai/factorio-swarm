@@ -1,5 +1,5 @@
 // Why a request of a requester or buffer chest is not filled, as a player sees it who opens the chest and looks at its logistic network: no
-// roboport covers it, the network has none of the item, only buffer chests hold it and the chest does not ask those, no robot is free.
+// roboport covers it, the network has none of the item, it lies in buffer chests only and the chest does not take from those, no robot is free.
 // Used by look_at (senses.ts HOVERED) and the place check of `swarm play order`.
 
 export type Unfilled = {

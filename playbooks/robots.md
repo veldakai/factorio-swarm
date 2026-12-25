@@ -54,7 +54,7 @@ First set: 1 roboport, 10 construction robots, 2 passive provider chests, 1 stor
 Why it is so:
 - The inserter's condition is what limits production, not the chest: never limit_chest on such a buffer chest, never lower its request.
 - The full request pulls every loose, dismantled or left-over piece back to where it is made: the base stays clean, and what came back is not made again.
-- Requesters may take from buffer chests, so a cell's product is the ingredient of the next cell.
+- Requesters with the tick "request from buffer chests" take from there, so a cell's product is the ingredient of the next cell. mall_cell and chest_request set it; for chests that stand without it: chest_request with radius 32, once per area.
 
 - Power: one substation in the middle of a group of cells (18 x 18 supplied), no small poles between them.
 - Order of items (owner): laser turret, substation, roboport and robots, modules, then belts, inserters and assembling machines.
@@ -67,5 +67,5 @@ Why it is so:
 
 ## Check
 
-- look_robots: free robots in the network, chests' contents and requests, roboports without power.
+- look_robots: few_robots names what the cell of construction-robot lacks: mend that first. Free robots in the network, chests' contents and requests, roboports without power.
 - A request not met: no free logistic robot, chest outside the logistic square, or nothing in any provider or storage chest.

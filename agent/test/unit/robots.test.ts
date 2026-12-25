@@ -12,6 +12,7 @@ import { sweepHandsOf, type SweepPlayer } from '../../src/ghost-sweep.ts';
 import { nestTeam, useNests } from '../../src/losses-nests.ts';
 import { lossTracker } from '../../src/losses.ts';
 import { rebuildTool } from '../../src/rebuild.ts';
+import { chestTool } from '../../src/chest-tool.ts';
 import { robotsOut, robotsTool } from '../../src/robots-tool.ts';
 import { DRAWN_WAIT_MS, drawnForRobots, lacksLine, leftToRobots, FORGET_MS, robotsHave, robotsLine, ROBOT_WAIT_MS } from '../../src/robots-wait.ts';
 import type { Tool } from '../../src/tools.ts';
@@ -251,4 +252,15 @@ test('look_robots says when construction robots are few, and what the cell that 
   assert.equal((await say(net(10, 0), 0)).few_robots, undefined, 'all busy, and no ghost waits');
   assert.match((await say(net(10, 0), 5, [])).few_robots!, /^network 7 has 10 construction robots, 0 free; 5 ghosts wait\. no machine in sight makes construction-robot: mall_cell$/);
   assert.match((await say(net(3, 0, [{ name: 'construction-robot', count: 30 }]), 0, [{ ...maker, lacks: [], asks: [], status: 'disabled_by_control_behavior' }])).few_robots!, /30 construction-robot lie in the chests: put them into a roboport\. .* stands \(disabled by control behavior\)/);
+});
+
+test('chest_request with radius sets only the tick, under the claims of the team; without it one chest as before', async () => {
+  const seen: unknown[] = [], one = (async (_h: unknown, o: unknown) => { seen.push(o); return { ok: true }; }) as never;
+  const many = (async (_h: unknown, o: { at: unknown; radius: number; claimed?: (b: unknown) => Promise<string | undefined> }) => { seen.push({ at: o.at, radius: o.radius, why: await o.claimed?.({ left_top: { x: 1, y: 2 }, right_bottom: { x: 3, y: 4 } }) }); return { ok: true }; }) as never;
+  const h = { looks: { changed: () => {} }, claimOn: async (r: unknown) => ({ reason: `claimed ${JSON.stringify(r)}` }) } as never, tool = chestTool(one, many), at = { name: 'requester-chest', x: 5, y: 6 };
+  await tool.run(h, { ...at, item: 'coal', count: 4 });
+  await tool.run(h, { ...at, item: '', count: 0, radius: 20 });
+  assert.deepEqual(seen, [{ name: 'requester-chest', at: { x: 5, y: 6 }, item: 'coal', count: 4 }, { at: { x: 5, y: 6 }, radius: 20, why: 'claimed [{"x1":1,"y1":2,"x2":3,"y2":4}]' }]);
+  for (const radius of [33, -1, 1.5]) assert.match((await tool.run(h, { ...at, item: '', count: 0, radius }) as { reason: string }).reason, /at most 32; nothing was changed/);
+  assert.deepEqual([seen.length, tool.deadlineSeconds!({ radius: 5 }), tool.deadlineSeconds!({})], [2, 260, 0]);
 });

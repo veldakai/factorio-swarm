@@ -257,7 +257,8 @@ if pick then
     try('power of the cell at ' .. x .. ', ' .. y, function()
       q.dark = {}
       for part, z in pairs{machine = e, feeder = f, taker = k} do
-        if z.name ~= 'entity-ghost' and (z.status == defines.entity_status.no_power or z.status == defines.entity_status.not_plugged_in_electric_network) then
+        -- one that its condition holds back does not say no_power, so the line counts too
+        if z.name ~= 'entity-ghost' and (z.status == defines.entity_status.no_power or z.status == defines.entity_status.not_plugged_in_electric_network or not z.electric_network_id and z.prototype.electric_energy_source_prototype) then
           local d, best, far = {part = part, x = z.position.x, y = z.position.y, plugged = z.electric_network_id ~= nil}, nil, nil
           for _, p in ipairs(surf.find_entities_filtered{type = 'electric-pole', force = force, area = {{d.x - 24, d.y - 24}, {d.x + 24, d.y + 24}}}) do
             local l = (p.position.x - d.x) ^ 2 + (p.position.y - d.y) ^ 2

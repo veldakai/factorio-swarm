@@ -392,8 +392,8 @@ place check of `swarm play order`. It reads only what a hover or the open window
 | Target full or satisfied, source empty | `the chest it puts into is full up to its red bar, set at 1 slot: 100 iron-plate` | no |
 
 `rig/src/request-why.ts` does the same for a request of a requester or buffer chest, while no robot is on its way with the
-item: only buffer chests hold it and the box for requests from buffer chests is off, nothing of it in the network, no
-roboport covers the chest, no robots, none free. No tool ticks that box yet.
+item: so many lie in buffer chests, but the chest does not take from them, nothing of it in the network, no
+roboport covers the chest, no robots, none free. `chest_request` sets that tick.
 
 ## Death and respawn
 

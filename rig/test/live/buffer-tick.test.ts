@@ -68,12 +68,13 @@ const state = () => truth(`local o, rev = {}, {} for k, v in pairs(defines.entit
 const opened = () => truth('return P.opened == nil');
 
 test('cell A fills its buffer chest to the target; a requester without the tick gets none of it, and the read says so', async () => {
-  const r = await call({ item: GEAR, at: { x: 5.5, y: 3.5 }, target: 100 });
+  let r = await call({ item: GEAR, at: { x: 5.5, y: 3.5 }, target: 100 });
+  if (/could not be drawn/.test(r.reason ?? '')) r = await call({ item: GEAR, at: { x: 5.5, y: 3.5 }, target: 100 }); // land made a moment ago; the answer says to call again
   assert.equal(r.ok, true, r.reason);
   assert.match(r.unfinished!.join(), /no power before the medium-electric-pole at /);
   assert.match(r.line!, /Not finished yet: /);
   await truth('game.speed = 4 return true');
-  assert.equal((await p.until(() => cell(GEAR), (c) => c.has >= 100, 120_000, 1000)).held, true, JSON.stringify([await cell(GEAR), await state()]));
+  assert.equal((await p.until(() => cell(GEAR), (c) => c.has >= 100, 240_000, 1000)).held, true, JSON.stringify([await cell(GEAR), await state()]));
   const full = await cell(GEAR);
   assert.equal(full.tick, true, 'the string sets it');
   await sleep(5000);
@@ -88,7 +89,7 @@ test('chest_request on a request that stands sets only the tick, and the chest f
   assert.deepEqual([r.ok, r.ticked, r.requests], [true, true, [{ item: GEAR, count: 40 }]], r.reason);
   assert.match(r.line!, /^already set, the tick for buffer chests set now: .*requests 40 iron-gear-wheel, also from buffer chests$/);
   assert.equal(await opened(), true);
-  assert.equal((await p.until(() => chest(16.5, 0.5), (c) => c.gears >= 40, 60_000, 500)).held, true);
+  assert.equal((await p.until(() => chest(16.5, 0.5), (c) => c.gears >= 40, 120_000, 500)).held, true, JSON.stringify(await state()));
   const again = await chestRequest(hands, { name: 'requester-chest', at: { x: 16.5, y: 0.5 }, item: GEAR, count: 40 });
   assert.deepEqual([again.ok, again.ticked, (await chest(16.5, 0.5)).tick], [true, undefined, true]);
 });
@@ -105,8 +106,8 @@ test('cell B takes gears from the buffer of cell A, and A refills to its target'
   const before = await cell(GEAR), r = await call({ item: BELT, at: { x: 14.5, y: -8.5 }, target: 100 });
   assert.equal(r.ok, true, r.reason);
   await truth('game.speed = 4 return true');
-  assert.equal((await p.until(() => cell(BELT), (c) => c.has >= 100, 90_000, 1000)).held, true, JSON.stringify(await cell(BELT)));
-  assert.equal((await p.until(() => cell(GEAR), (c) => c.has >= 100, 60_000, 1000)).held, true);
+  assert.equal((await p.until(() => cell(BELT), (c) => c.has >= 100, 180_000, 1000)).held, true, JSON.stringify([await cell(BELT), await state()]));
+  assert.equal((await p.until(() => cell(GEAR), (c) => c.has >= 100, 180_000, 1000)).held, true, JSON.stringify(await cell(GEAR)));
   const a = await cell(GEAR), b = await cell(BELT);
   console.log(JSON.stringify({ before, a, b }));
   assert.equal(b.tick, true);

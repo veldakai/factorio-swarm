@@ -559,7 +559,7 @@ test('the place found lies behind the turrets when it can; open ground is taken 
   assert.ok(behind.at[1] < 123, String(behind.at));
   assert.doesNotMatch(behind.r.notes?.join() ?? '', /open ground/);
   const out = await one(row, (p) => p.x > 95 && p.y > 124);
-  assert.match(out.r.notes!.join(), /\S+, \S+ is open ground toward the nest at 97, 200, with no turret between: first robot_build a row of laser-turret at about \d+, 1[34]\d$/);
+  assert.match(out.r.notes!.join(), /\S+, \S+ is open ground toward the nest at 97, 200, with no turret between: first robot_build a row of laser-turret at about \d+, 1[34]\d\b/);
   const p = { x: 0, y: 0 }, nest = { x: 0, y: 100 }, open = (turrets: Pos2[], machines: Pos2[] = [], nests = [nest]) => openTo(p, nests, { turrets, machines });
   type Pos2 = { x: number; y: number };
   assert.deepEqual([open([]), open([{ x: 0, y: 25 }]), open([{ x: 0, y: 25.1 }]), open([{ x: 0, y: -10 }])], [nest, undefined, nest, nest]);

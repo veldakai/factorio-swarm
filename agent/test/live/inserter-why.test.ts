@@ -81,11 +81,11 @@ test('look_at says why each inserter stands, and the filter also of one that wor
 
 test('look_at of a requester chest says why its request is not filled, and nothing once the box is ticked', async (t) => {
   const say = async (x: number, y: number) => { const r = await look('requester-chest', x, y); t.diagnostic(`${x},${y}: ${r.unfilled_requests ?? '-'}`); return r.unfilled_requests; };
-  assert.equal(await say(-12.5, -1.5), 'asks for 100 utility-science-pack (has 0): the network holds 42 utility-science-pack only in buffer chests, and its box for requests from buffer chests is off');
+  assert.equal(await say(-12.5, -1.5), 'asks for 100 utility-science-pack (has 0): 42 lie in buffer chests, but this chest does not take from them: chest_request sets the tick');
   assert.equal(await say(-12.5, 0.5), 'asks for 5 uranium-235 (has 0): nothing of it in this network');
   assert.equal(await say(11.5, 2.5), 'asks for 5 uranium-235 (has 0): no roboport covers it');
   const place = parsePlaces(`the chest at ${X - 12.5},${Y - 1.5}`);
-  assert.match(placeLine(place[0]!, (await readPlaces(p.bridge, p.name, place))[0], []), /requester-chest .*its box for requests from buffer chests is off/);
+  assert.match(placeLine(place[0]!, (await readPlaces(p.bridge, p.name, place))[0], []), /requester-chest .*this chest does not take from them: chest_request sets the tick/);
   await truth(`P.surface.find_entity('requester-chest', {${X - 12.5}, ${Y - 1.5}}).request_from_buffers = true return true`);
   await sleep(700);
   assert.equal(await say(-12.5, -1.5), undefined, 'robots are on the way');

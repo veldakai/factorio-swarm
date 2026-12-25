@@ -29,7 +29,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
 | `ship_request` | 1 | working: a standing request in a platform's hub with its planet, count and smallest load, filled by robots and rockets with nobody acting (live tested, 2.1.28); see [ship_request](#ship_request) |
 | `silo_auto` | 1 | working: the silo's box for automatic requests (live tested, 2.1.28); see [silo_auto](#silo_auto) |
-| `chest_request` | 1 | requests of a requester chest set, changed and ended in a client (2.1.28); buffer chest and storage filter unit tested only; see [Robots](#robots) |
+| `chest_request` | 2 | working (live tested, 2.1.28) for requester chests: a request with the tick for buffer chests, and the tick alone on all chests round a place. Buffer chests and the filter of a storage chest: unit tested; see [Robots](#robots) |
 | `bag_request` | 1 | working: personal logistic requests of the own character, a coded set for every agent, tools that let robots bring what they lack (live tested, 2.1.28); see [bag_request](#bag_request) |
 | `mall_cell` | 2 | working (live tested, 2.1.28): cells of the robot-fed mall by an imported blueprint string, further ones beside the first, with place and poles; see [mall_cell](#mall_cell) |
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
@@ -2875,11 +2875,28 @@ playbook for the agents is `playbooks/robots.md`.
 
 | Piece | What it does | Not yet confirmed in a client |
 | --- | --- | --- |
-| `look_robots` | Opens the map and reads each roboport (squares, robots free, contents of the network) and each logistic chest (contents, requests, filter). Robots inside, charging and repair packs only where the place is in sight. | the answer against the roboport and network windows |
+| `look_robots` | Opens the map and reads each roboport (squares, robots free, contents of the network) and each logistic chest (contents, requests, filter). Robots inside, charging and repair packs only where the place is in sight. `few_robots`: under 10 construction robots, or none free while ghosts wait, with what the cell of construction-robot lacks and why. `no_tick`: how many requester chests do not take from buffer chests. | the answer against the roboport and network windows |
 | `insert_into`, `take_from` on a roboport | A whole stack by Ctrl+click, an exact count by the drop-item key. `take_from` needs an item. | that both work on a roboport; that its window shows the 7 robot slots before the 7 repair pack slots |
 | `insert_into`, `take_from` on logistic chests | As on any chest. | a requester chest window with its request section |
-| `chest_request` | `rig/src/routines/chest-request.ts`. Request editing is shared with `pad_request` (`request-window.ts`). count 0 takes the request or filter away. | the storage chest's filter button and its selection window |
+| `chest_request` | `rig/src/routines/chest-request.ts`. Request editing is shared with `pad_request` (`request-window.ts`). count 0 takes the request or filter away. The tick for buffer chests: [below](#requests-from-buffer-chests). | the storage chest's filter button and its selection window |
 | Leaving work to robots | `rebuild_losses`, `build_ghosts` and the gap sweep leave a ghost or loss to the robots for 2 minutes (`agent/src/robots-wait.ts`), then build it by hand; ghosts drawn by `robot_build` for 30 minutes, also while the item is missing, but only while the network has construction robots, and only until the loss list notes a loss there after the drawing: from then on the place counts as any other. Where only the item is missing, the answer names the chest to fill. A broken line calls nobody for 2 minutes when the robots have the item (`losses-line.ts`); this one read opens no map, because the game itself alerts the player on the screen when robots lack material or are missing. | the call that waits: unit tested only |
+
+### Requests from buffer chests
+
+A cell of the mall keeps what it makes in a buffer chest. A requester chest takes from there only with
+the tick "Request from buffer chests" in its window.
+
+| Case | What happens |
+| --- | --- |
+| `mall_cell` | the blueprint string has the tick. A standing cell without it gets it by the next real call for its item |
+| `chest_request` with a count | sets the request and the tick; when the request stands already only the tick, and `line` says so |
+| `chest_request` with `radius` 1 to 32 | only the tick, on every requester chest in sight round `x`, `y` that asks for something: the nearest first, one window each. It stops between two chests with an enemy in sight, for something more urgent, or after 200 s, and passes over ground a teammate claims. The next call goes on |
+| It would carry in a circle | no tick, and the answer says why: an inserter takes an item the chest asks for into a buffer chest that asks for it, or into a machine that makes it |
+| Nothing taken away | a look and count 0 leave the tick as it is |
+
+The cell that fills the buffer chest makes more as soon as something is taken: its inserter counts that
+chest. `look_at` on a requester chest, an inserter that waits at one, `look_by_hand` and `look_robots`
+say when what is asked for lies only in buffer chests the chest does not take from.
 
 A place is left to the robots when it lies in the construction square of a powered roboport, its network
 has a free construction robot and its chests hold the item (each item is counted once). A roboport out of
@@ -3060,6 +3077,7 @@ A cell that only waits for robots, with the material in the network, is no reaso
 | --- | --- |
 | Which place | the one given, when free. Else on the grid of the cells that stand (5 tiles across, 6 down), the nearest first, a place without power counting as 6 tiles farther. Else any free tile |
 | Free means | no thing, ghost, ore, cliff, water, lava or shallows (Gleba, Fulgora's oil) on the 3 x 6, no claim of a teammate (asked again right before each click), no demolisher's area |
+| Behind the turrets | a place the tool finds lies, when it can, where a turret with power or magazines stands within 25 tiles on the side of each known nest (within 150 tiles), or machines of ours farther out; an open one counts as 25 tiles farther. Open ground is not refused: `notes` say it, with where to put lasers first |
 | Which poles | medium, substation or small: the kind of which there are enough, then the one that needs fewest. Only researched kinds. They start at a pole on the line of the nearest roboport: one that lights the whole cell from there, else a way |
 | What a cell makes | the machine's speed with its modules and bonus, while nothing is missing |
 
@@ -3079,6 +3097,10 @@ that place first. A click that opens no dialog is taken back (hand emptied, or a
 Then, on a client not restarted since, it takes the list: the icon there, or else it docks the
 button and tries the first two places of the bar. The window tree gives the bar's buttons no
 name, so it may still not find it and refuses.
+
+A new cell is not finished before it has power: `unfinished` names each with the pole it waits for. A cell
+that stands with a dark machine or inserter is a fault: the answer names the part, the nearest pole and
+`fix_power`.
 
 The answer has `cells` (each with its rate and state), `per_minute` (all together), `poles`, `placed`,
 `stands`, `waits` (ghosts that robots or `build_ghosts` finish) and `next`. The same call again places
