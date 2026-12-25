@@ -4,7 +4,7 @@ import './skip-waits.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { originCells, padWindow, parseTree, requestPicker, siloBox } from '../../src/layout.ts';
-import { mostSlots, obstacles, requestsOf, shipRequest, type OriginSilo, type Ship, type ShipHands } from '../../src/routines/ship-request.ts';
+import { leastFor, mostSlots, obstacles, requestsOf, shipRequest, whyWaits, type OriginSilo, type Ship, type ShipHands } from '../../src/routines/ship-request.ts';
 import { autoText, siloAuto, type SiloHands } from '../../src/routines/silo-auto.ts';
 
 const SILO: OriginSilo = { x: 1, y: 2, box: true, covered: true, robots: 10, has: { coal: 500 }, stage: 'rocket_ready', parts: 3, needed: 50 };
@@ -32,6 +32,41 @@ test('enough in the hub or on the way needs nothing; the exact number is enough;
   assert.deepEqual(says(ship({ items: [{ name: 'coal', count: 500 }], way: { coal: 500 } }, null)), []);
   assert.equal(says(ship({ items: [{ name: 'coal', count: 500 }], way: { coal: 499 } }, null)).length, 1);
   assert.deepEqual(says(ship({ silos: { vulcanus: [{ ...SILO, box: false }, SILO] } })), []);
+});
+
+const LOADS = { 'processing-unit': { load: 300, stack: 100 }, 'low-density-structure': { load: 200, stack: 50 }, coal: { load: 500, stack: 50 }, 'plastic-bar': { load: 2000, stack: 100 } };
+/** The hub that stood for ever: 1333 of 2000 plastic-bar, the rest is there. */
+const tail = (o: { least?: number; has?: Record<string, number>; coal?: number; free?: number; target?: string } = {}) => ship({ free: o.free ?? 29, loads: LOADS,
+  items: Object.entries({ 'processing-unit': 100, 'low-density-structure': 200, coal: o.coal ?? 500, 'plastic-bar': 1333 }).map(([name, count]) => ({ name, count })),
+  sections: [{ on: true, manual: true, slots: [['processing-unit', 100], ['low-density-structure', 200], ['coal', 500], ['plastic-bar', 2000]].map(([name, min], i) => ({ slot: i + 1, name: name as string, min: min as number, plain: true, from: 'vulcanus', ...(name === 'plastic-bar' && o.least ? { least: o.least } : {}) })) }],
+}, { has: o.has ?? { 'plastic-bar': 835 }, ...(o.target ? { target: o.target } : {}) });
+const open = (p: Ship) => requestsOf(p).flatMap((r) => obstacles(p, r));
+
+test('the smallest load chosen: a third of a load or a smaller count, nothing under a tenth or for a load of one', () => {
+  assert.deepEqual([[2000, 2000], [100, 300], [200, 200], [500, 500], [50, 300], [30, 300], [29, 300], [5, 2000], [4, 1], [3, 2], [5, 0]].map(([n, load]) => leastFor(n, load)), [667, 100, 67, 167, 50, 30, 0, 0, 0, 1, 0]);
+});
+
+test('a tail under a full ton is named with its numbers; with a smallest load, a full chest or a rocket shared to the brim it is none', () => {
+  assert.deepEqual(open(tail()), ['plastic-bar 1333 of 2000: the missing 667 are under a full ton and its smallest load is not set; its chests hold only 835 plastic-bar and a rocket starts with 2000 or more: bring more, or set the same request again, smallest_load 0 then sets 667']);
+  assert.deepEqual(open(tail({ least: 667 })), []);
+  assert.match(open(tail({ least: 900 }))[0], /^its chests hold only 835 plastic-bar and a rocket starts with 900 or more$/);
+  assert.deepEqual(open(tail({ has: { 'plastic-bar': 2000 } })), []);
+  // 334 missing coal and 667 plastic-bar are a ton; 333 coal fall short, but for a chest with more plastic-bar.
+  assert.deepEqual(open(tail({ coal: 166, has: { coal: 334, 'plastic-bar': 667 } })), []);
+  assert.equal(open(tail({ coal: 400, has: { coal: 100, 'plastic-bar': 667 } })).length, 2);
+  assert.deepEqual(open(tail({ coal: 400, has: { coal: 100, 'plastic-bar': 1600 } })), []);
+});
+
+test('room in the hub: with a smallest load for what the chests hold, not for a full ton', () => {
+  assert.match(open(tail({ free: 19 }))[0], /^the hub has 19 free slots and a rocket of plastic-bar needs 20 \(2000\), also with a smallest_load/);
+  assert.deepEqual(open(tail({ free: 8, least: 667 })), []);
+  assert.match(open(tail({ free: 7, least: 667 }))[0], /^the hub has 7 free slots and a rocket of plastic-bar needs 8 \(835\): nothing comes/);
+});
+
+test('why a stop waits for an item: said with the finished rocket that stands idle, silent when it comes', () => {
+  assert.match(whyWaits(tail(), 'plastic-bar'), /^the plastic-bar does not come: a finished rocket stands on vulcanus and fills no request; plastic-bar 1333 of 2000: the missing 667/);
+  assert.match(whyWaits(tail({ target: 'Other' }), 'plastic-bar'), /^the plastic-bar does not come: plastic-bar 1333/);
+  assert.deepEqual([whyWaits(tail(), 'coal'), whyWaits(tail(), 'pipe'), whyWaits(tail({ least: 667 }), 'plastic-bar'), whyWaits({ ...tail(), over: 'nauvis' }, 'plastic-bar')], ['', '', '', '']);
 });
 
 test('the hub needs room for a full load, also with a smaller one asked; open stacks count; a request without a planet is called out', () => {
@@ -83,12 +118,13 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
     if (code.includes('space_platform_state')) return { here: 'vulcanus', list: [{ index: 1, name: 'Ramon', location: 'vulcanus', state: 'paused', hub: true }] };
     if (code.includes('q.surface.name')) return { name: 'platform-1' };
     if (code.includes('tileGhosts')) return { surface: 'platform-1', hub: { x: 0, y: 0 }, tiles: [], tileGhosts: [], things: [] };
+    if (code.includes('unknown = p == nil')) return { stack: 50, weight: 2000, lift: 1_000_000 };
     if (code.includes('space_location) do')) return PLANETS.map((n) => ({ n, planet: true }));
     if (code.includes('get_logistic_sections')) {
       if (o.loseAt && s.seen.includes(o.loseAt)) throw new Error('lost');
       if (!s.hub) return {};
       const slots = s.reqs.flatMap((r, i) => (r ? [{ slot: i + 1, plain: true, ...r }] : []));
-      return { platform: o.opens ?? 'Ramon', over: 'vulcanus', size: 59, free: 40, items: [], way: {}, construction: { 'repair-pack': 50 }, loads: { coal: { load: 500, stack: 50 } }, sections: [{ on: true, manual: false, slots: {} }, { on: true, manual: true, slots }], silos: { vulcanus: [SILO] } };
+      return { platform: o.opens ?? 'Ramon', over: 'vulcanus', size: 59, free: 40, items: [], way: {}, construction: { 'repair-pack': 50 }, loads: slots.length ? { coal: { load: 500, stack: 50 } } : {}, sections: [{ on: true, manual: false, slots: {} }, { on: true, manual: true, slots }], silos: { vulcanus: [SILO] } };
     }
     return { list: [{ n: 'coal', g: 'items', go: 'c', so: 'a', o: '1', shown: true }], groups: { items: 'c' }, unknown: [] };
   };
@@ -132,8 +168,8 @@ test('a new request with its planet; the same again clicks nothing; another coun
   const f = fake(), ask = (o: object) => shipRequest(f.h, { item: 'coal', count: 1000, from: 'vulcanus', ...o });
   const r = await ask({});
   assert.equal(r.ok, true, r.reason);
-  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1000, from: 'vulcanus' }]);
-  assert.match(r.line!, /^request set: the hub of Ramon over vulcanus requests 1000 coal from vulcanus \(0 in the hub, 0 on the way\); 40 of 59 slots free$/);
+  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1000, from: 'vulcanus', least: 167 }]); // chosen by the tool
+  assert.match(r.line!, /^request set: the hub of Ramon over vulcanus requests 1000 coal from vulcanus \(0 in the hub, 0 on the way, smallest load 167\); 40 of 59 slots free$/);
   assert.match(r.note!, /also requests for ghosts and repairs 50 repair-pack: .* wait for item and count/);
   closed(f);
   const n = f.s.seen.length;
@@ -142,12 +178,26 @@ test('a new request with its planet; the same again clicks nothing; another coun
   assert.equal((await ask({ count: 1500, least: 200 })).ok, true);
   assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1500, from: 'vulcanus', least: 200 }]);
   assert.equal((await ask({ count: 1500 })).ok, true);
-  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1500, from: 'vulcanus' }]);
+  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1500, from: 'vulcanus', least: 167 }]);
   assert.match((await ask({ count: 1500, from: 'gleba' })).note!, /^it came from vulcanus before/);
-  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1500, from: 'gleba' }]);
+  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1500, from: 'gleba', least: 167 }]);
   assert.match((await ask({ count: 0 })).line!, /^there was no such request/);
   assert.match((await ask({ count: 0, from: '' })).line!, /^request taken away/);
   assert.deepEqual(f.reqs(), []);
+  closed(f);
+});
+
+test('smallest_load 0: the tool chooses and says so; a few pieces get none, with the reason; a full load asked for stays', async () => {
+  const f = fake(), ask = (count: number, least = 0) => shipRequest(f.h, { item: 'coal', count, from: 'vulcanus', least });
+  assert.match((await ask(1000)).note!, /^smallest load 167 chosen, so that the last ones come too: a rocket starts with 167 or more and takes what the chests hold, up to 500\. /);
+  assert.match((await ask(1000)).line!, /^already set/);
+  assert.match((await ask(20)).note!, /^no smallest load set, 20 are too few for a rocket of their own \(500 fill it\): they come with other requests that fill it, or when the chests hold 500\. To send them alone give smallest_load/);
+  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 20, from: 'vulcanus' }]);
+  assert.doesNotMatch((await ask(20, 20)).note!, /smallest load/);
+  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 20, from: 'vulcanus', least: 20 }]);
+  assert.equal((await ask(1000, 500)).ok, true);
+  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1000, from: 'vulcanus', least: 500 }]);
+  assert.match((await shipRequest(fake().h, { item: 'coal', count: 5, from: 'vulcanus', least: 501 })).reason!, /more than the 500 coal/); // not requested before
   closed(f);
 });
 
@@ -167,7 +217,7 @@ test('from nauvis, which a new request starts with: the list of planets is close
   for (const [count, least] of [[1000, 0], [1000, 200], [0, 0]]) {
     const r = await shipRequest(f.h, { item: 'coal', count, from: 'nauvis', least });
     assert.equal(r.ok, true, r.reason);
-    assert.deepEqual(f.reqs(), count ? [{ name: 'coal', min: 1000, from: 'nauvis', ...(least ? { least } : {}) }] : []);
+    assert.deepEqual(f.reqs(), count ? [{ name: 'coal', min: 1000, from: 'nauvis', least: least || 167 }] : []);
     closed(f);
   }
   assert.equal((await shipRequest(f.h, { item: 'coal', count: 5, from: 'nauvis', least: 100 })).ok, true);
@@ -251,7 +301,7 @@ test('no window, no parts of one', () => {
 });
 
 /** A silo window with its box. */
-function silo(o: { on?: boolean; covered?: boolean; robots?: number; deaf?: boolean; far?: boolean; lose?: boolean; cargo?: Record<string, number>; trash?: Record<string, number>; /** Reads until the cargo has moved. */ late?: number } = {}) {
+function silo(o: { on?: boolean; covered?: boolean; robots?: number; deaf?: boolean; far?: boolean; lose?: boolean; cargo?: Record<string, number>; trash?: Record<string, number>; /** Reads until the cargo has moved. */ late?: number; ready?: boolean } = {}) {
   const s = { cargo: o.cargo ?? {}, trash: { ...o.trash }, late: o.late ?? 0, on: o.on ?? false, open: false, clicks: 0, walked: false };
   const h = {
     name: 'a', window: { w: 1280, h: 720, pxPerPt: 1 }, closeMap: async () => ({ ok: true }),
@@ -264,7 +314,7 @@ function silo(o: { on?: boolean; covered?: boolean; robots?: number; deaf?: bool
       if (q.op === 'gui') return { ok: true, widgets: [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1], ['13RocketSiloGui', 228, 164, 825, 333, 1, 0, 0], ['18LogisticGuiSection', 788, 359, 250, 50, 2, 0, 1], ['N4agui8CheckBoxE', 795, 364, 240, 13, 3, 0, 2]] };
       if (o.lose) throw new Error('lost');
       if (s.open && s.on && s.late-- <= 0) { for (const [n, k] of Object.entries(s.cargo)) s.trash[n] = (s.trash[n] ?? 0) + k; s.cargo = {}; }
-      return { ok: true, result: JSON.stringify(s.open ? { x: 1, y: 2, on: s.on, asks: {}, cargo: s.cargo, trash: s.trash, covered: o.covered ?? true, robots: o.robots ?? 10 } : {}) };
+      return { ok: true, result: JSON.stringify(s.open ? { x: 1, y: 2, on: s.on, asks: {}, cargo: s.cargo, trash: s.trash, covered: o.covered ?? true, robots: o.robots ?? 10, ready: o.ready } : {}) };
     } },
   };
   return { h: h as unknown as SiloHands, s };
@@ -302,6 +352,13 @@ test('a box that does not change, no silo there and a lost read end with a reaso
   assert.match((await siloAuto(silo({ far: true }).h, { at })).reason!, /no rocket silo stands at 1, 2/);
   assert.equal((await siloAuto(lost.h, { at, on: true })).ok, false);
   assert.deepEqual([deaf.s.open, lost.s.open], [false, false]);
+});
+
+test('a finished rocket that fills no request: the look says so and where to ask', async () => {
+  const at = { x: 1, y: 2 }, r = await siloAuto(silo({ on: true, ready: true }).h, { at });
+  assert.match(r.line!, /none is being filled now, though a finished rocket stands in it$/);
+  assert.match(r.next!, /^a rocket waits here when .*: ship_request with an empty item says which$/);
+  assert.doesNotMatch((await siloAuto(silo({ on: true }).h, { at })).line!, /finished/);
 });
 
 test('what a silo with its box on does, in words', () => {

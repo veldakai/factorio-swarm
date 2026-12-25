@@ -5,21 +5,31 @@
 import { query, type Pos } from '../senses.ts';
 import { centre, originCells, originList, readTree, type RequestPicker } from '../layout.ts';
 import { MOUSE } from '../keys.ts';
-import { hubSlots, SILO } from './launch-rocket.ts';
+import { hubSlots, readKind, SILO } from './launch-rocket.ts';
 import { totals } from './orbital-drop.ts';
 import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import { editRequest, findRequest, refuse, SLOTS_LUA, type RequestHands, type Section, type Slot } from './request-window.ts';
 
-export const SHIP_REQUEST = { name: 'ship_request', version: 1 } as const;
+export const SHIP_REQUEST = { name: 'ship_request', version: 2 } as const;
 export const SHIP_REQUEST_SECONDS = 75;
 /** Slots a hub keeps free for the magazines made on board: a full one makes none, and the guns run dry. */
 const MAGAZINE_SLOTS = 5;
 
+/**
+ * The smallest load the tool sets when none is given; 0: none. Without one a rocket starts only with a full ton, and the last ones of a count that
+ * share no full rocket stay below for ever (measured: 1333 of 2000 plastic-bar, 835 more in the chests). With one it takes all the chests hold, up to
+ * a ton. A third of a load is worth a rocket; so is a smaller count, down to a tenth.
+ */
+export function leastFor(count: number, load: number): number {
+  const n = Math.min(count, Math.ceil(load / 3));
+  return n < load && n * 10 >= load ? n : 0;
+}
+
 /** Hands for the hub in remote view: no entity in reach is opened. */
 export type ShipHands = ViewHands & Omit<RequestHands, 'openEntity' | 'closeGui'>;
-export type ShipOptions = { platform?: string; /** Empty: only look. */ item?: string; /** 0 takes the request away. */ count?: number; /** The planet it comes from. */ from?: string; /** The least a rocket may start with; 0 or omitted: a full load. */ least?: number };
+export type ShipOptions = { platform?: string; /** Empty: only look. */ item?: string; /** 0 takes the request away. */ count?: number; /** The planet it comes from. */ from?: string; /** The least a rocket may start with; 0 or omitted: leastFor chooses. */ least?: number };
 /** A rocket silo on the planet of origin. box: automatic requests; covered: in the area of a roboport; robots: logistic ones of that network; has: of each requested item in its chests. */
-export type OriginSilo = { x: number; y: number; box: boolean; covered: boolean; robots: number; has: Record<string, number>; stage: string; parts: number; needed: number };
+export type OriginSilo = { x: number; y: number; box: boolean; covered: boolean; robots: number; has: Record<string, number>; stage: string; /** The platform whose request it fills now. */ target?: string; parts: number; needed: number };
 /** What one item's description says. load: how many a full rocket carries. */
 export type LoadOf = { load: number; stack: number };
 /** The open hub window. over: the planet it stands over, null under way. way: on the way up in rockets and pods. silos: by planet of origin.
@@ -65,7 +75,7 @@ for planet, items in pairs(asked) do
     local has = {}
     for n in pairs(items) do has[n] = net and net.get_item_count(n, 'providers') + net.get_item_count(n, 'storage') or 0 end
     l[#l+1] = {x = z.position.x, y = z.position.y, box = z.use_transitional_requests, covered = net ~= nil, robots = net and net.all_logistic_robots or 0, has = has,
-      stage = stage[z.rocket_silo_status] or '', parts = z.rocket_parts, needed = z.prototype.rocket_parts_required}
+      stage = stage[z.rocket_silo_status] or '', target = z.transitional_request_target and z.transitional_request_target.valid and z.transitional_request_target.name or nil, parts = z.rocket_parts, needed = z.prototype.rocket_parts_required}
   end
   o.silos[planet] = l
 end
@@ -98,16 +108,31 @@ export const requestsOf = (p: Ship): ShownRequest[] => p.sections.flatMap((s) =>
 })));
 
 const READY = /^(rocket_ready|launch|engine|arms_retract|rocket_flying)/;
-const rocketOf = (s: OriginSilo): string => (READY.test(s.stage) ? 'stands ready or is starting' : s.stage === 'building_rocket' ? `${s.parts} of ${s.needed} parts made` : 'is being raised');
+/** A finished rocket that fills no request of a platform. */
+const idle = (s: OriginSilo): boolean => s.box && s.stage === 'rocket_ready' && !s.target;
+const rocketOf = (s: OriginSilo): string => (idle(s) ? 'stands ready, fills no request now' : READY.test(s.stage) ? 'stands ready or is starting' : s.stage === 'building_rocket' ? `${s.parts} of ${s.needed} parts made` : 'is being raised');
 
-/** What one silo lacks to send the item, in the order it is to be put right. */
-function lacks(s: OriginSilo, r: ShownRequest, load: number): string[] {
+const missing = (r: ShownRequest): number => Math.max(0, r.count - r.in_hub - r.on_the_way);
+/** Whether the requests from one planet fill a ton together with what the silo's chests hold: each its missing ones, one of them more (measured). */
+function shareTon(p: Ship, s: OriginSilo, from: string): boolean {
+  const parts = requestsOf(p).filter((r) => !r.off && r.from === from && missing(r) && p.loads[r.item]?.load).map((r) => {
+    const { load } = p.loads[r.item], has = Math.min(s.has[r.item] ?? 0, load), n = Math.min(has, missing(r));
+    return n < Math.min(missing(r), r.smallest_load ?? 0) ? { n: 0, more: 0 } : { n: n / load, more: (has - n) / load };
+  });
+  return parts.reduce((n, x) => n + x.n, 0) + Math.max(0, ...parts.map((x) => x.more)) >= 0.999;
+}
+
+/** What one silo lacks to send the item, in the order it is to be put right. shared: other requests fill the rocket with it. */
+function lacks(s: OriginSilo, r: ShownRequest, load: number, shared: boolean): string[] {
   const out: string[] = [], least = r.smallest_load ?? load, has = s.has[r.item] ?? 0;
   if (!s.box) out.push(`the box for automatic requests of the silo at ${at(s)} is off: call silo_auto with x, y and on true`);
   if (!s.covered) out.push(`no roboport covers the silo at ${at(s)}: place one within 25 tiles of it`);
   else if (!s.robots) out.push(`the roboport at the silo has no logistic-robot: insert_into it, 10 or more`);
   if (s.covered && !has) out.push(`no chest in the area of its roboport holds ${r.item}: put it into a passive-provider-chest there, by inserter from the belt`);
-  else if (s.covered && has < least) out.push(`its chests hold only ${has} ${r.item} and a rocket starts with ${least} or more${r.smallest_load || !has ? '' : ': bring more, or give smallest_load'}`);
+  else if (s.covered && has < least && !shared) {
+    const tail = !r.smallest_load && missing(r) < load, own = tail ? leastFor(r.count, load) : 0;
+    out.push(`${tail ? `${r.item} ${r.in_hub} of ${r.count}: the missing ${missing(r)} are under a full ton and its smallest load is not set; ` : ''}its chests hold only ${has} ${r.item} and a rocket starts with ${least} or more${r.smallest_load || !has ? '' : own ? `: bring more, or set the same request again, smallest_load 0 then sets ${own}` : ': bring more, or give smallest_load'}`);
+  }
   return out;
 }
 
@@ -117,12 +142,19 @@ export function obstacles(p: Ship, r: ShownRequest): string[] {
   if (r.from === ANY) return [`the request of ${r.item} names no planet: every planet with an automatic silo fills it, and over a landing pad's planet the hub keeps its ${r.item}. Set it again with from`];
   if (r.in_hub + r.on_the_way >= r.count) return [];
   const { load, stack } = p.loads[r.item] ?? { load: 0, stack: 1 }, silos = p.silos[r.from] ?? [], out: string[] = [];
-  // The game wants room for a full rocket, also with a smaller smallest load (measured).
-  const takes = hubSlots({ [r.item]: load }, totals(p.items), { [r.item]: { stack } });
-  if (takes > p.free) out.push(`the hub has ${p.free} free slots and a rocket of ${r.item} needs ${takes} (${load}), also with a smallest_load: nothing comes until they are free (orbital_drop, or let the pad on the other planet take it)`);
+  // The game wants room for what the rocket takes: a full load, or with a smaller smallest load all that the chests hold up to one (measured).
+  const most = Math.max(0, ...silos.map((s) => s.has[r.item] ?? 0)), brings = r.smallest_load ? Math.min(load, Math.max(most, r.smallest_load)) : load;
+  const takes = hubSlots({ [r.item]: brings }, totals(p.items), { [r.item]: { stack } });
+  if (takes > p.free) out.push(`the hub has ${p.free} free slots and a rocket of ${r.item} needs ${takes} (${brings})${brings === load ? ', also with a smallest_load' : ''}: nothing comes until they are free (orbital_drop, or let the pad on the other planet take it)`);
   if (!silos.length) return [...out, `you have no rocket silo on ${r.from}`];
-  const each = silos.map((s) => lacks(s, r, load)), fewest = Math.min(...each.map((x) => x.length));
+  const each = silos.map((s) => lacks(s, r, load, shareTon(p, s, r.from))), fewest = Math.min(...each.map((x) => x.length));
   return [...out, ...each.find((x) => x.length === fewest)!];
+}
+/** Why the item a stop waits for does not come to the hub over the planet; '' when it comes or was never requested from there. */
+export function whyWaits(p: Ship, item: string): string {
+  const r = requestsOf(p).find((x) => x.item === item && x.from === p.over), open = r ? obstacles(p, r) : [];
+  if (!r || !open.length) return '';
+  return `the ${item} does not come: ${(p.silos[r.from] ?? []).some(idle) ? `a finished rocket stands on ${r.from} and fills no request; ` : ''}${open.join('; ')}`;
 }
 /** Slots the hub may come to: a rocket always brings a full ton, so up to a load less one comes on top of a request; other goods stay as they are. */
 export function mostSlots(p: Ship): number {
@@ -153,7 +185,8 @@ function tell(res: ShipResult, p: Ship, item?: string): void {
 
 export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipResult> {
   const res: ShipResult = { ok: false };
-  const item = (o.item ?? '').trim(), count = o.count ?? 0, from = (o.from ?? '').trim().toLowerCase(), least = o.least || undefined;
+  const item = (o.item ?? '').trim(), count = o.count ?? 0, from = (o.from ?? '').trim().toLowerCase();
+  let least = o.least || undefined;
   const remote = platformView(h, res);
   /** The platform asked for. A late click on another row can turn the view: another one's hub is neither read out nor changed. */
   let mine = '';
@@ -204,8 +237,10 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
     const open = await remote.until(read, (x) => x !== null, 2000);
     if (!open.held) remote.refuse('the hub window did not open. Next: call again');
     const before = findRequest(open.value!, item)?.slot;
-    const load = open.value!.loads[item]?.load;
+    const kind = item && count ? await readKind(h, item) : {}, load = open.value!.loads[item]?.load ?? (kind.weight ? Math.floor((kind.lift! + 0.5) / kind.weight) : 0);
     if (least && load && least > load) remote.refuse(`smallest_load ${least} is more than the ${load} ${item} a rocket lifts; nothing was changed`);
+    const chosen = !least && count > 0 && load > 0;
+    if (chosen) least = leastFor(count, load) || undefined;
     await editRequest<Ship>(h as unknown as RequestHands, {
       noun: 'hub', name: 'space-platform-hub', at: hub as Pos, item, count,
       read, tell,
@@ -217,6 +252,8 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
         fill: fill(cell, origins.length),
       },
     }, res);
+    if (res.ok && chosen) res.note = [least ? `smallest load ${least} chosen, so that the last ones come too: a rocket starts with ${least} or more and takes what the chests hold, up to ${load}`
+      : `no smallest load set, ${count} are ${load < 2 ? 'full loads' : `too few for a rocket of their own (${load} fill it)`}: they come with other requests that fill it, or when the chests hold ${load}. To send them alone give smallest_load`, res.note].filter(Boolean).join('. ');
     if (res.ok && count && before && before.from !== from) res.note = [`it came from ${before.from ?? ANY} before: a hub has one request of an item`, res.note].filter(Boolean).join('. ');
   };
   await remote.run(run, SHIP_REQUEST_SECONDS);

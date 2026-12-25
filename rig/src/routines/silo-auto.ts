@@ -11,7 +11,7 @@ export const SILO_AUTO_SECONDS = 90;
 const SILO = 'rocket-silo';
 
 /** The part of the open silo window that says what it does by itself. for: the platform whose request it fills now; asks: what it has robots bring; cargo: what is in the rocket. */
-export type Auto = { x: number; y: number; on: boolean; for: string | null; asks: Record<string, number>; cargo: Record<string, number>; /** Goods the silo put out of the rocket. */ trash: Record<string, number>; covered: boolean; robots: number };
+export type Auto = { x: number; y: number; on: boolean; for: string | null; asks: Record<string, number>; cargo: Record<string, number>; /** Goods the silo put out of the rocket. */ trash: Record<string, number>; covered: boolean; robots: number; /** A finished rocket stands in it. */ ready?: boolean };
 export const OPEN_AUTO = `local P = game.get_player(A.player)
 local e = P.opened_gui_type == defines.gui_type.entity and P.opened or nil
 if not e or not e.valid or e.type ~= 'rocket-silo' or e.force ~= P.force then return '{}' end
@@ -24,20 +24,20 @@ for _, c in ipairs(iv and iv.get_contents() or {}) do cargo[c.name] = (cargo[c.n
 local tr = e.get_inventory(defines.inventory.rocket_silo_trash)
 for _, c in ipairs(tr and tr.get_contents() or {}) do trash[c.name] = (trash[c.name] or 0) + c.count end
 local net = e.surface.find_logistic_network_by_position(e.position, P.force)
-return helpers.table_to_json{x = e.position.x, y = e.position.y, on = e.use_transitional_requests, target = t and t.valid and t.name or nil, asks = asks, cargo = cargo, trash = trash, covered = net ~= nil, robots = net and net.all_logistic_robots or 0}`;
+return helpers.table_to_json{x = e.position.x, y = e.position.y, on = e.use_transitional_requests, target = t and t.valid and t.name or nil, asks = asks, cargo = cargo, trash = trash, covered = net ~= nil, robots = net and net.all_logistic_robots or 0, ready = e.rocket_silo_status == defines.rocket_silo_status.rocket_ready}`;
 const dict = (v: unknown): Record<string, number> => (Array.isArray(v) || !v ? {} : v as Record<string, number>);
 /** The open silo window; null when none is open. */
 export async function readAuto(h: Pick<Player, 'bridge' | 'name'>): Promise<Auto | null> {
   const r = await query(h.bridge, OPEN_AUTO, { player: h.name });
   if (r.on === undefined) return null;
-  return { x: r.x, y: r.y, on: r.on, for: r.target ?? null, asks: dict(r.asks), cargo: dict(r.cargo), trash: dict(r.trash), covered: r.covered, robots: r.robots };
+  return { x: r.x, y: r.y, on: r.on, for: r.target ?? null, asks: dict(r.asks), cargo: dict(r.cargo), trash: dict(r.trash), covered: r.covered, robots: r.robots, ready: r.ready === true };
 }
 
 const words = (c: Record<string, number>): string => Object.entries(c).map(([n, k]) => `${k} ${n}`).join(', ');
 /** What the silo does by itself, in plain words; '' while its box is off. */
 export function autoText(a: Omit<Auto, 'trash'>): string {
   if (!a.on) return '';
-  if (!a.for) return 'the silo takes automatic requests of platforms; none is being filled now';
+  if (!a.for) return `the silo takes automatic requests of platforms; none is being filled now${a.ready ? ', though a finished rocket stands in it' : ''}`;
   return `the silo fills a request of ${a.for} by itself: ${words(a.cargo) || 'nothing'} in the rocket${Object.keys(a.asks).length ? ` of ${words(a.asks)}` : ''}, it starts when that is in`;
 }
 
@@ -81,6 +81,7 @@ export async function siloAuto(h: SiloHands, o: SiloAutoOptions): Promise<SiloAu
     if (a.on) {
       const lacks = [...(!a.covered ? [`no roboport covers the silo: place one within 25 tiles of ${a.x}, ${a.y}`] : !a.robots ? ['the roboport at the silo has no logistic-robot: insert_into it, 10 or more'] : [])];
       if (lacks.length) res.next = lacks.join('; ');
+      else if (!a.for && a.ready && was) res.next = 'a rocket waits here when no platform overhead requests anything, when the chests hold less than a load, or when its hub has no room: ship_request with an empty item says which';
       else if (!a.for) res.next = 'ship_request sets what the platform requests; with an empty item it says what is still missing';
     } else if (o.on === undefined) res.next = 'on "true" ticks it';
     res.ok = true;

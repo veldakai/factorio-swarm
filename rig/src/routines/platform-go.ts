@@ -11,6 +11,7 @@ import { fitZoom, FOUNDATION } from './platform-build.ts';
 import { layoutNames, PLATES_BETTER, platesFeed, readLayout, shipOf, type Layout, type Rate } from './platform-layout.ts';
 import { hurtText, hurtVitals, jammed, readSurface } from './platform-look.ts';
 import { readKind } from './launch-rocket.ts';
+import { readShip, whyWaits } from './ship-request.ts';
 import { platformView, wait, type ViewHands, type ViewResult } from './platform-view.ts';
 import type { Player } from '../player.ts';
 
@@ -662,6 +663,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
         : !known && stops.length && !o.hold && flies && s.automatic && now.at === null ? 'with start true this plan is set anew, which pauses the ship under way for about 8 s' : '';
       if (no || little || spares || unknown || loose || guns) res.note = say(no, unknown, spares, guns, little, loose);
       res.next = planned ? finish : !flies ? 'this platform cannot fly: name another platform' : say(unknown && ship ? `${unknown}; ${anyway}` : '', advice(now.at, leaves, s, ready, !!little), wrecked(ready, now.at) && holds(ready, now.at, need).length ? '' : spares, guns, little, loose); // a wreck is told once what to send up
+      const short = here && s.automatic && stop.item && (stock[stop.item] ?? 0) < stop.count! ? stop.item : '', asks = short && await readShip(h), why = asks ? whyWaits(asks, short) : '';
+      if (why) res.note = say(res.note ?? '', why);
       res.ok = true;
       return;
     }
