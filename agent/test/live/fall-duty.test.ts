@@ -17,7 +17,7 @@ const { p, truth, rcon } = await connect();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'falllive-'));
 const logFrom = fs.statSync(env.serverLog).size;
-const O = { x: 1500, y: 600 }, HOME = { x: O.x + 116, y: O.y };
+const O = { x: 1500, y: 600 }, HOME = { x: O.x + 84, y: O.y };
 after(async () => {
   await truth(`game.speed = 1 for _, e in ipairs(P.surface.find_entities_filtered{area = {{${O.x - 40}, ${O.y - 40}}, {${O.x + 40}, ${O.y + 40}}}}) do if e.valid and e.type ~= 'character' then e.destroy() end end return true`).catch(() => {});
   await p.releaseAll().catch(() => {}); await p.closeGui().catch(() => {}); p.close(); rcon.close(); fs.rmSync(dir, { recursive: true, force: true });
@@ -61,7 +61,8 @@ await truth(`game.speed = 1 local s, f = game.surfaces.nauvis, P.force s.peacefu
 const ore = () => truth(`local s = P.surface
   for _, e in ipairs(s.find_entities_filtered{type = 'mining-drill', force = P.force}) do e.destroy() end
   for x = -12, -3 do for y = -3, 3 do s.create_entity{name = 'coal', position = {${O.x} + x + 0.5, ${O.y} + y + 0.5}, amount = 48} end end
-  for _, x in ipairs{-10.5, -7.5, -4.5} do for _, k in ipairs{-1, 1} do s.create_entity{name = 'electric-mining-drill', position = {${O.x} + x, ${O.y} + 0.5 + 2 * k}, direction = k < 0 and 8 or 0, force = P.force} end end return true`);
+  for _, x in ipairs{-10.5, -7.5, -4.5} do for _, k in ipairs{-1, 1} do s.create_entity{name = 'electric-mining-drill', position = {${O.x} + x, ${O.y} + 0.5 + 2 * k}, direction = k < 0 and 8 or 0, force = P.force} end end
+  P.force.chart(s, {{${O.x - 30}, ${O.y - 30}}, {${O.x + 30}, ${O.y + 30}}}) return true`); // who built them saw the ore
 const tick = async (): Promise<number> => truth('return game.tick');
 /** Lets the game run for so many of its minutes, at speed 4. */
 async function minutes(count: number): Promise<void> {

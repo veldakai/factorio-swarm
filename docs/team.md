@@ -269,8 +269,8 @@ and gives one agent's model the job (`agent/src/drill-duty.ts`, `rig/src/dry-dri
 ## A good that runs dry, seen in the production window
 
 Nobody passes a mine 130 tiles off, but the production window (P) shows it. One agent on each planet looks at it, with no model
-call (`agent/src/fall-duty.ts`, `rig/src/ore-falls.ts` for what is dug, `rig/src/product-falls.ts` for what is made). The lines and the jobs are proven on a lab server, for a field that runs dry out of
-sight and for a power cut; the turn of a model on it is not seen live.
+call (`agent/src/fall-duty.ts`, `rig/src/ore-falls.ts` for what is dug, `rig/src/product-falls.ts` for what is made). The line for a field that runs dry out of
+sight is proven on a lab server; the jobs, the line of a field that stops alone and the one about the power are unit tested. The turn of a model on it is not seen live.
 
 | What | How |
 |---|---|
