@@ -441,8 +441,9 @@ export class Looks {
   }
 
   /** Motor, kept here so tools reach it through the looks: starts or queues technologies through the research screen. */
-  startResearch(names: string[], opts: { first?: boolean } = {}) {
-    return research.startResearchAll(this.p, names, { ...opts, made: () => this.availablePacks() });
+  startResearch(names: string[], opts: research.Place & { /** The caller has judged the packs: the production window is not looked at. */ judged?: true } = {}) {
+    const { judged, ...place } = opts;
+    return research.startResearchAll(this.p, names, { ...place, made: judged ? async () => ({ ok: true as const, packs: new Set<string>() }) : () => this.availablePacks() });
   }
 
   /** Motor: sets an assembling machine's recipe through its window and the recipe picker. */

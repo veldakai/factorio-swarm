@@ -439,7 +439,10 @@ export type Queued = {
   queued: string[]; already: string[];
   attempts?: number; layout?: 'widget' | 'table'; fallback?: string;
   /** With first on a full queue: the last entries, taken out to make room. */ removed?: string[];
+  /** The science packs of the named technologies and of what they still need. */ packs?: Record<string, string[]>;
 };
+/** first: to the front of the queue. after: with first, behind the last of these that is queued. behind: with first, this queued one stands right behind them, whatever packs it needs. */
+export type Place = { first?: boolean; after?: string[]; behind?: string };
 
 /**
  * Starts technologies, or adds them to the queue, in one visit to the screen: T, then for each one search
@@ -456,7 +459,7 @@ export type Queued = {
  * A chain with a science pack that is not available (packsAvailable) is refused; the answer names the
  * technology and the pack.
  */
-export async function startResearchAll(p: Player, names: string[], opts: { search?: string; first?: boolean; /** The look at which science packs are made (tests). */ made?: (p: Player) => Promise<Result<{ packs: Set<string> }>> } = {}): Promise<Result<Queued>> {
+export async function startResearchAll(p: Player, names: string[], opts: Place & { search?: string; /** The look at which science packs are made (tests). */ made?: (p: Player) => Promise<Result<{ packs: Set<string> }>> } = {}): Promise<Result<Queued>> {
   if (!names.length) return { ok: false, reason: 'no technology named' };
   const { key, layout: l } = await layoutOf(p);
   const ctx: Visit = { l, widgets: (await readTree(p.bridge, p.window.pxPerPt)) !== null, searchAt: null }; // widgets: the bridge can list the screen's widgets
@@ -464,8 +467,8 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
   if (!l && !ctx.widgets) return { ok: false, reason: `no research screen layout for ${key}` };
   if (ctx.fallback) noteFallback('research', ctx.fallback);
   // A technology whose science pack nobody makes would stand the labs still: looked up before anything is queued.
-  const needs = new Set<string>(), onTheWay = new Set<string>();
-  for (const name of new Set(names)) for (const c of (await techState(p, name, opts.search ?? searchText(name))).chain!) { onTheWay.add(c.name); for (const x of arr<string>(c.packs)) needs.add(x); }
+  const needs = new Set<string>(), onTheWay = new Set<string>(), packs: Record<string, string[]> = {};
+  for (const name of new Set(names)) for (const c of (await techState(p, name, opts.search ?? searchText(name))).chain!) { onTheWay.add(c.name); packs[c.name] = arr<string>(c.packs); for (const x of arr<string>(c.packs)) needs.add(x); }
   let made: Set<string> | undefined;
   if (needs.size) {
     const seen = await (opts.made ? opts.made(p) : packsAvailable(windowLook(p)));
@@ -475,7 +478,9 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
   }
   const o = await openScreen(p);
   if (!o.ok) return o;
-  const out: Queued = { current: null, queue: [], queued: [], already: [] };
+  const out: Queued = { current: null, queue: [], queued: [], already: [], packs };
+  const keep = [...(opts.after ?? []), ...(opts.behind ? [opts.behind] : [])];
+  const stays = (n: string) => onTheWay.has(n) || keep.includes(n); // never taken out to make room
   const failed: string[] = [], notFit: string[] = [];
   const clearSearch = async () => { if (ctx.searchAt) { await p.click(ctx.searchAt); ctx.searchAt = null; await sleep(250); } }; // closing the box clears the filter
   try {
@@ -488,7 +493,7 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
     const wanted: string[] = [];
     const { queue: standing } = await researchGlance(p);
     // With first, the entries that are not on the way make room, from the end of the queue.
-    let room = QUEUE_MAX - (opts.first ? standing.filter((n) => onTheWay.has(n)) : standing).length;
+    let room = QUEUE_MAX - (opts.first ? standing.filter(stays) : standing).length;
     for (const name of new Set(names)) {
       const s = await techState(p, name, opts.search ?? searchText(name));
       const why = (r: string) => failed.push(names.length > 1 ? `${name}: ${r}` : r);
@@ -514,7 +519,7 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
       if (opts.first) {
         const { queue } = await researchGlance(p);
         // The last one that is not on the way: nothing behind it needs it (the game would take that out too). Its progress is kept.
-        const last = queue.length >= QUEUE_MAX ? queue.findLast((n) => !onTheWay.has(n)) : undefined;
+        const last = queue.length >= QUEUE_MAX ? queue.findLast((n) => !stays(n)) : undefined;
         if (last) {
           const gone = await crossOut(p, ctx, last);
           if (gone.gone) (out.removed ??= []).push(last);
@@ -529,10 +534,11 @@ export async function startResearchAll(p: Player, names: string[], opts: { searc
     if (opts.first) {
       await clearSearch();
       let at = 0;
-      for (const name of wanted) { // prerequisites come first in wanted, so the game allows each move
+      if (opts.after?.length) { const { queue } = await researchGlance(p); at = 1 + Math.max(-1, ...opts.after.map((n) => queue.indexOf(n))); }
+      for (const name of [...wanted, ...(opts.behind && wanted.length ? [opts.behind] : [])]) { // prerequisites come first in wanted, so the game allows each move
         const { queue } = await researchGlance(p);
         const i = queue.indexOf(name);
-        if (i < 0) continue;
+        if (i < at) continue; // not queued, or ahead already
         if (i !== at) {
           const moved = (await dragCell(p, ctx, i, at)) && (await p.until(() => researchGlance(p), (x) => x.queue[at] === name, 1500, 100)).held;
           if (!moved) { failed.push(`could not move ${name} to the front of the queue`); break; }

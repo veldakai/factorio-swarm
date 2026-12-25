@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Player, neutralState } from '../../rig/src/player.ts';
 import { onlinePlayers, query, chatTick, tick, type Hovered, type SelfState } from '../../rig/src/senses.ts';
 import { Looks, sawInside } from '../../rig/src/looks.ts';
-import type { Flows, Frame, GraphOf } from '../../rig/src/production.ts';
+import type { Flows, Frame, GraphOf, ProductionView } from '../../rig/src/production.ts';
 import { RUNTIME, requireName } from '../../rig/src/paths.ts';
 import { loadClient, sockPath } from '../../rig/src/client.ts';
 import { parseRunArgs, type RunArgs } from './args.ts';
@@ -56,7 +56,7 @@ import { DEFAULT_MAX_SHARE } from '../../rig/src/plan-limit.ts';
 import { withoutSelfPrefix } from './self-prefix.ts';
 import { Ears, teamOf, agentList } from './ears.ts';
 import { OwnerWords } from './owner-words.ts';
-import { Board } from './board.ts';
+import { Board, HUMAN_PREFIX } from './board.ts';
 import { sweepWith } from './laser-strike-tool.ts';
 import { strikeSweep } from './strike-note.ts';
 import { boardPrompt, traceBoard, withBoard } from './board-tools.ts';
@@ -74,6 +74,7 @@ import { keptChests, PIERCING, turretAmmoDuty } from './turret-ammo.ts';
 import { ammoHandsOf } from '../../rig/src/routines/turret-ammo.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, type Switch } from './research-duty.ts';
+import { namedIn, withResearchWish } from './research-order.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
 import { drillDuty, drillHandsOf } from './drill-duty.ts';
 import { fallDuty, fallHandsOf, fallWorker } from './fall-duty.ts';
@@ -83,7 +84,7 @@ import { freshTurrets, nestsFor, outlineTurrets, turrets as teamTurrets, turrets
 import { PAST_MS, Trips } from './trips.ts';
 import { unclaimedDuty, unclaimedHandsOf } from './unclaimed-duty.ts';
 import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
-import { researchGlance } from '../../rig/src/research.ts';
+import { QUEUE_MAX, researchGlance, type ResearchView } from '../../rig/src/research.ts';
 import type { BagHands } from '../../rig/src/routines/bag-request.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf, type Upkeep, type UpkeepReport } from './upkeep.ts';
@@ -454,6 +455,13 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     // No screen is opened while the agent is called to an attack or an urgent order (a line, a new first job) waits.
     const free = () => screenFree({ self: () => hands.self(), trouble: () => recentTrouble(), ...(read ? { combat: read } : {}),
       urgent: async () => !!(await ears?.urgent()) || !!(ordersTold && (await orders?.())?.some((t) => !ordersTold!.has(t))) });
+    const near = read ? closeAlarm(read) : undefined;
+    const labCount = async () => (conn.memory && conn.tick ? machineFacts(conn.memory, await conn.tick()).filter((h) => h.type === 'lab').length : 0)
+      || (d.board && a.team ? await d.board.researchRecord((r) => Object.keys(r.labs ?? {}).length) : 0) || undefined;
+    /** What the owner wants first: the names in open orders and plans of humans (the newest first), then what the holder of an order put first. */
+    const wishes = async (known: string[]) => [...new Set([
+      ...(d.board?.read() ?? []).filter((p) => p.by.startsWith(HUMAN_PREFIX) && p.closedAt === undefined).sort((x, y) => y.at - x.at).flatMap((p) => namedIn(p.text, known)),
+      ...((d.board && a.team ? await d.board.researchRecord((r) => r.wish?.names) : undefined) ?? [])])];
     const research = conn.tick ? researchDuty({
       glance: async () => (await researchGlance(powerHands(hands) as unknown as Player)).current, // the queue is not on screen: not used
       ...(d.board ? { goal: () => d.board!.researchGoal(), unknownGoal: async (name: string) => { if (await d.board!.tellUnknownGoal(name)) await hands.chat(`I do not know a technology called ${name}.`); } } : {}),
@@ -468,7 +476,31 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         return v.ok ? [...v.packs] : undefined;
       },
       ...(d.board && a.team ? { known: async () => (await d.board!.packHold(Infinity))?.packs } : {}),
-      labs: async () => (conn.memory ? machineFacts(conn.memory, await conn.tick!()).filter((h) => h.type === 'lab').length : 0) || undefined,
+      labs: labCount,
+      wishes,
+      start: async (name, behind) => { // between two steps, by the way start_research goes; an enemy close by ends it
+        if (!hands.looks || !(await free())) return undefined;
+        const close = near?.();
+        try {
+          const c = await stoppable(() => coded(() => hands.looks.startResearch([name], { first: true, judged: true, ...(behind ? { behind } : {}) })), { hands: hands as StopHands, limitMs: 90_000,
+            ...(d.signal ? { signals: [d.signal] } : {}), ...(close ? { watch: async () => ((await close()) ? 'alarm' as const : undefined) } : {}) });
+          if (c.why) return undefined;
+          if (!c.value) throw c.error;
+          return { queue: [], ...c.value };
+        } finally { for (const k of ['research', 'technologies']) hands.looks.changed(k); }
+      },
+      put: (e) => { tracer.startSpan('research_put_first', { attributes: { 'swarm.agent': a.agent, 'swarm.research': e.name, 'swarm.research_instead': e.instead, 'swarm.research_ok': e.ok, 'swarm.research_why': e.reason.slice(0, 300) } }).end(); },
+      dark: async () => {
+        if (!conn.memory) return false;
+        const tick = await conn.tick!(), labs = conn.memory.keys('at').flatMap((k) => { const f = conn.memory!.recall<Hovered>('at', k, { tick, wall: 0 }); return f?.value.type === 'lab' && f.ageTicks <= DARK_TICKS ? [f.value.status] : []; });
+        return labs.length > 0 && labs.filter((s) => s === 'no_power' || s === 'low_power').length * 2 > labs.length;
+      },
+      maker: async (pack) => {
+        const seen = conn.memory ? machineFacts(conn.memory, await conn.tick!()).filter((h) => h.recipe === pack) : [];
+        const m = seen[0], known = !m && d.board ? new Details(d.board.dir, undefined, undefined, where.place.surface).making(pack)[0] : undefined;
+        const at = (x: number, y: number) => `${Math.round(x)}, ${Math.round(y)}`;
+        return m ? `${m.name} at ${at(m.position.x, m.position.y)} makes it${m.status ? ` (${m.status.replace(/_/g, ' ')})` : ''}` : known && `${known.name} at ${at(known.x, known.y)} makes it`;
+      },
       rates: async () => {
         if (!(await free())) return undefined;
         const v = await coded(() => hands.looks.production('10m', { refresh: true }));
@@ -491,7 +523,6 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       goals: async () => [...(charter ? [charter.text] : []), ...((await orders?.().catch(() => undefined)) ?? [])],
       trouble: () => recentTrouble(),
     }) : undefined;
-    const near = read ? closeAlarm(read) : undefined;
     // wait_until's filler (agent/src/filler.ts): the driver tells it what the open goals are. It works on every machine this agent has looked at, whoever built it.
     const focus: { f?: () => Promise<Focus | undefined>; jobs?: () => Promise<Job[]> } = {};
     const waiter = charter && conn.memory && conn.tick ? makeWaiter({ memory: conn.memory, hands: fillerHandsOf(hands), tick: conn.tick, tracer, focus: () => focus.f?.(), jobs: () => focus.jobs?.() ?? [], blocked: (p: { x: number; y: number }) => offLimits(hands, p, 10), ...(d.signal ? { signal: d.signal } : {}) }) : undefined;
@@ -504,7 +535,17 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     if (d.board && a.team && conn.memory) useNests(conn.memory, d.board, a.agent); // ghosts at a nest are left alone (losses-nests.ts)
     const body = conn.memory && (powerHands(hands).bridge as object | undefined);
     if (body) useWalkNests(body, conn.memory!); // and every walk keeps clear of the nests (walk-nests.ts)
-    const wired = d.board ? withBoard(withResearchHold(toolset(), d.board), d.board, a.agent, conn.tick, own) : undefined;
+    // start_research keeps the owner's order in front and says which packs are lacking.
+    const orderedResearch = (reg: ReturnType<typeof toolset>) => (d.board && a.team && conn.memory && conn.tick ? withResearchWish(reg, {
+      agent: a.agent, queueMax: QUEUE_MAX, wishes, labs: labCount, orders: async () => (await d.board!.orders(a.agent)).map((p) => p.text),
+      note: (w) => d.board!.researchRecord((r) => { r.wish = w; }),
+      view: () => conn.memory!.recall<ResearchView>('technologies', 'me', { tick: 0, wall: 0 })?.value,
+      supply: async () => {
+        const tick = await conn.tick!(), rows = conn.memory!.recall<ProductionView>('production_10m', 'me', { tick, wall: 0 })?.value.rows ?? [];
+        return { made: Object.fromEntries(rows.map((r) => [r.item, r.produced])), stock: (await teamPacks({ agent: a.agent, memory: conn.memory!, tick, team: d.board! })).packs };
+      },
+    }) : reg);
+    const wired = d.board ? withBoard(withResearchHold(orderedResearch(toolset()), d.board), d.board, a.agent, conn.tick, own) : undefined;
     if (d.board && a.team && a.stay && conn.memory && conn.tick) {
       const team_ = d.board, memory = conn.memory, tickNow = conn.tick;
       let baseAt: { x: number; y: number } | undefined;
@@ -771,10 +812,15 @@ export async function teamPacks(o: { agent: string; memory: Memory; tick: number
   const labs = o.team ? await o.team.researchRecord((r) => (r.labs = merge(r.labs))) : merge();
   const chests = o.labsOnly ? [] : o.team ? await teamChests(o.team, o.agent, o.memory, o.tick) : ownChests(o.memory);
   const packs: Record<string, number> = {};
-  const held = [...Object.values(labs), ...chests.filter((c) => c.tick <= o.tick && o.tick - c.tick <= CHEST_TICKS)];
+  // Packs this agent saw on a belt: with the labs at a standstill they lie there.
+  const belts = o.labsOnly ? [] : o.memory.keys('at').flatMap((k) => { const f = o.memory.recall<Hovered>('at', k, { tick: o.tick, wall: 0 }); return f && /belt$|splitter$/.test(f.value.type ?? '') && f.ageTicks <= CHEST_TICKS ? [{ items: Object.fromEntries((f.value.contents ?? []).map((c) => [c.name, c.count])) }] : []; });
+  const held = [...belts, ...Object.values(labs), ...chests.filter((c) => c.tick <= o.tick && o.tick - c.tick <= CHEST_TICKS)];
   for (const { items } of held) for (const [item, n] of Object.entries(items)) if (item.endsWith('-science-pack')) packs[item] = (packs[item] ?? 0) + n;
   return { packs, labsSeen: Object.keys(labs).length > 0 };
 }
+
+/** How long a lab seen without power counts. */
+const DARK_TICKS = 5 * 3600;
 
 /** An attack on the screen: something bites this agent, or a fresh alert is on. */
 const attackOn = (c: Combat): boolean => !!attacker(c, false) || c.alerts.some((a) => a.type !== 'turret_fire' && c.tick - a.tick <= NEW_ALERT_TICKS);
