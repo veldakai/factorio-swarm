@@ -23,6 +23,7 @@ import type { PlacedHands } from './tools.ts';
 import { attackWatch, NEW_ALERT_TICKS, noteFoes, standingOf } from './fight-tool.ts';
 import { lookAtAttack, type AttackLookHands } from '../../rig/src/attack-look.ts';
 import { lossTracker } from './losses.ts';
+import { dropGunGhosts } from './losses-lasers.ts';
 import { lineMender, type LineMender } from './losses-line.ts';
 import { cutHandsOf, cutLook, namesCuts } from './line-cuts.ts';
 import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
@@ -283,6 +284,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const jobWaits = (why: string) => { tracer.startSpan('job_waits', { attributes: { 'swarm.agent': a.agent, 'swarm.waits_why': why } }).end(); };
   let mender: LineMender | undefined; // a broken belt, pipe or pole is mended at once (losses-line.ts); built below, once the hands are
   const makeLosses = () => (!where.aboard && team && conn.losses && conn.memory ? lossTracker({ ...team, memory: conn.memory, read: conn.losses, judge: (book) => mender?.judge(book), supply: (need) => trip('parts for a rebuild', async () => armed?.supply(need)),
+    unghost: (spots) => trip('ghosts of written-off turrets', () => dropGunGhosts(hands, spots)),
     ...(read ? { arms: jobArms } : {}), waits: jobWaits,
     failed: (kind, error) => { tracer.startSpan('losses_failed', { attributes: { 'swarm.agent': a.agent, 'swarm.losses_kind': kind, 'swarm.losses_error': error } }).end(); } }) : undefined);
   let losses = makeLosses();

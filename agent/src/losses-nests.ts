@@ -16,6 +16,7 @@ import { removeText } from '../../rig/src/routines/remove-ghosts.ts';
 import type { Board, LossBook } from './board.ts';
 import { BITERS, DEATH_KIND, FOES_KIND, type DeathFact } from './death.ts';
 import { WIRE } from './ghost-sweep.ts';
+import { lasersKnown } from './losses-lasers.ts';
 import { GROUP_TILES, HOT_TILES, isListed, lossLines, ofLine, release, knownStanding, type Loss } from './losses.ts';
 
 /** This near a spawner, or this far beyond a worm's own range, nothing is rebuilt, and no way leads there (safe-route.ts). */
@@ -419,7 +420,7 @@ export function leftLines(list: Marked[]): string[] {
 }
 
 /** What the team has not been told yet, one line for each nest or place, once: belts, pipes, poles, drills and needed turrets lost to a nest, and what is not built a third time. */
-export function newlyLeft(book: LossBook, nests: Nest[] = [], noClear = false): string[] {
+export function newlyLeft(book: LossBook, nests: Nest[] = [], noClear = false, laser = false): string[] {
   const tell = (book.list as Marked[]).filter((l) => isListed(l) && (l.leave?.why === 'again' || (l.leave?.why === 'nest' && (INFRA.test(l.kind) || l.leave.needed))));
   const told = tell.filter((l) => l.leave!.said), fresh = new Map<Leave, Marked[]>();
   for (const l of tell) {
@@ -432,7 +433,7 @@ export function newlyLeft(book: LossBook, nests: Nest[] = [], noClear = false): 
   }
   const text = (leave: Leave, of: Marked[]): string => {
     const what = lossLines(of.map(({ leave: _, ...l }) => l)).slice(0, 4).join('; ');
-    return leave.why === 'nest' && leave.needed ? `Lost near the nest at ${at(leave)}: ${what}. Something of ours works there: it is rebuilt once a loaded gun turret stands within ${COVER_TILES} tiles again, or by a second call of rebuild_losses there.` : leave.why === 'nest' ? `Lost to the nest at ${at(leave)}: ${what}. Nobody rebuilds it while the nest stands. If the base needs it, the nest has to go first (clear_nest, dry_run true).${endIt(of, nests, noClear)}`
+    return leave.why === 'nest' && leave.needed ? `Lost near the nest at ${at(leave)}: ${what}. Something of ours works there: it is rebuilt once a loaded gun turret stands within ${COVER_TILES} tiles again, or by a second call of rebuild_losses there${laser ? ', which puts laser turrets in place of gun turrets' : ''}.` : leave.why === 'nest' ? `Lost to the nest at ${at(leave)}: ${what}. Nobody rebuilds it while the nest stands. If the base needs it, the nest has to go first (clear_nest, dry_run true).${endIt(of, nests, noClear)}`
       : `Rebuilt twice and destroyed twice within ${AGAIN_MS / 60_000} minutes: ${what}. It is left until no attack came there for ${CALM_MS / 60_000} minutes.`;
   };
   // at one nest what is needed and what is not may lie side by side: one message, each with its own line
@@ -442,13 +443,15 @@ export function newlyLeft(book: LossBook, nests: Nest[] = [], noClear = false): 
 
 const asks = (l: Pos) => `clear_nest with x ${Math.round(l.x)}, y ${Math.round(l.y)}, dry_run true says what the nest takes; or `;
 /** `noClear`: clear_nest refuses every nest now, so it is not named. */
-const NEXT: Record<PlaceLeave['why'], (l: PlaceLeave, noClear?: boolean) => string> = {
-  nest: (l, noClear) => l.needed ? 'something of ours works there, so put a loaded gun turret beside the last ones that stand, then rebuild from there' : `${noClear ? '' : asks(l)}move gun turrets forward from the last loaded ones, a few tiles at a time`,
+/** What goes up to hold a place: a laser turret once researched. */
+const turret = (laser?: boolean) => (laser ? 'a laser turret with power' : 'a loaded gun turret');
+const NEXT: Record<PlaceLeave['why'], (l: PlaceLeave, noClear?: boolean, laser?: boolean) => string> = {
+  nest: (l, noClear, laser) => l.needed ? `something of ours works there, so put ${turret(laser)} beside the last ones that stand, then rebuild from there` : `${noClear ? '' : asks(l)}move ${laser ? 'laser turrets with power' : 'gun turrets'} forward from the last ${laser ? 'ones' : 'loaded ones'}, a few tiles at a time`,
   way: (l, noClear) => noClear ? 'leave it and go on with other work' : `${asks(l)}leave it to an agent on the other side`,
-  again: (_, noClear) => `${noClear ? '' : 'find where the attacks come from (look_threats, then clear_nest with dry_run true), or '}build a group of loaded turrets nearer the base instead of this one`,
+  again: (_, noClear, laser) => `${noClear ? '' : 'find where the attacks come from (look_threats, then clear_nest with dry_run true), or '}build a group of ${laser ? 'laser' : 'loaded'} turrets nearer the base instead of this one`,
   far: () => 'go on with your own work; if the place is needed, ask the lead on the board for an order',
-  death: () => 'put a loaded gun turret beside the last ones that stand, and build on from there',
-  lost: () => 'put a loaded gun turret beside the last ones that stand, and build on from there',
+  death: (_, __, laser) => `put ${turret(laser)} beside the last ones that stand, and build on from there`,
+  lost: (_, __, laser) => `put ${turret(laser)} beside the last ones that stand, and build on from there`,
 };
 /** Ends the circle of robots that rebuild what is shot again. Only of what a worm or nest reaches now, and only while clear_nest refuses every nest (noClear):
  *  else the nest goes, not the place. of: what is given up there, nothing that is needed. The call named holds just what the first such worm or nest reaches. */
@@ -461,7 +464,7 @@ export function endIt(of: Thing[], nests: Nest[], noClear: boolean): string {
  * A rebuild_losses call: what may be built now, and the reason for the rest. The whole reason with the next step is given once to an agent,
  * after that one short line. The second call builds only where an order names the place or a machine of ours works there.
  */
-export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: Nest[], from?: Pos, noClear = false): { go: Loss[]; left?: string } {
+export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: Nest[], from?: Pos, noClear = false, laser = false): { go: Loss[]; left?: string } {
   judgePlaces(book, nests);
   const open = asked.filter((l) => !barred(book, agent, l));
   if (from && open.length) wayBarred(book, open, from, nests);
@@ -472,7 +475,7 @@ export function sortOut(book: LossBook, agent: string, asked: Marked[], nests: N
   for (const o of no) o.leave!.refused = [...new Set([...(o.leave!.refused ?? []), agent])];
   const head = `${l.name} at ${l.x}, ${l.y}${no.length > 1 ? ` and ${no.length - 1} more` : ''} left alone: ${leave.what}`, end = endIt(no.filter((o) => isSame(o.leave, leave) && !o.leave!.needed), nests, noClear);
   return { go: asked.filter((o) => !no.includes(o)), left: !first ? `${head}.${end} As you were told: do not call again for it, go on with other work.`
-    : `${head}. Next step: ${NEXT[leave.why](leave, noClear)}.${end} ${ordered ? 'An order names this place: call again and it is built all the same.' : needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}` };
+    : `${head}. Next step: ${NEXT[leave.why](leave, noClear, laser)}.${end} ${ordered ? 'An order names this place: call again and it is built all the same.' : needed ? 'If it cannot wait, call again and it is built all the same.' : 'Do not call again for it.'}` };
 }
 
 // ----- ghosts -----
@@ -568,7 +571,7 @@ export function offLine<G extends Thing>(memory: Memory, tick: number, off: Off<
     memory.remember(OFF, 'me', { ...f, told: [...f.told.filter((t) => !old.has(key(t.g))), ...told].slice(-MAX_TOLD) }, { tick, wall: Date.now() });
   }
   if (!o) return `${head}.${end} As you were told: go on with other work, or ${again}.`;
-  return `${head}. Next step: ${NEXT[leave.why](leave, noClear)}.${end} If it cannot wait, ${again}.`;
+  return `${head}. Next step: ${NEXT[leave.why](leave, noClear, lasersKnown(memory))}.${end} If it cannot wait, ${again}.`;
 }
 
 // ----- the way -----
