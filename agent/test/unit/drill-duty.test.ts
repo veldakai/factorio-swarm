@@ -6,12 +6,12 @@ import path from 'node:path';
 import { AGAIN_MS, drillDuty, JOB_MS, LOOK_MS, SAY_MS, type Unfinished } from '../../src/drill-duty.ts';
 import { MS_PER_TILE, OFFER_MS } from '../../src/belt-duty.ts';
 import { Board } from '../../src/board.ts';
-import type { DrillSeen } from '../../../rig/src/dry-drills.ts';
+import { dugAt, type DrillSeen } from '../../../rig/src/dry-drills.ts';
 import { Budget } from '../../src/budget.ts';
 import { runCharter } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { runTask } from '../../src/loop.ts';
-import { TASK_TIMEOUT_MS } from '../../src/run.ts';
+import { executeRun, TASK_TIMEOUT_MS } from '../../src/run.ts';
 import { ScriptedModel, calls, say } from '../../src/model.ts';
 import { buildMineTool, defaultTools } from '../../src/tools.ts';
 import { createTracer } from '../../src/trace.ts';
@@ -176,4 +176,32 @@ test('after a restart the agent is told once of the drills in its bag, with the 
   assert.equal(await a.offer(), 'Your bag holds 7 big-mining-drill of a move you began before you were started again (10 big-mining-drill round 30, 56.5 without ore). Nobody else can finish it: build_mine with move_empty true, ore coal, x 30, y 56.5 (output_side and drills do not matter) with dry_run false goes on where it stopped.');
   assert.equal(await a.offer(), undefined);
   r.end();
+});
+
+test('a whole run: what the drills dig is kept in the memory of the run, and after a flight the look asks for none of the drills of the planet left', { timeout: 60_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-run-')), real = Date.now, ctl = new AbortController(), { hands } = fakeHands(), memory = new Memory();
+  let place = { surface: 'nauvis' }, told: ((p: { surface: string }) => void) | undefined, tick = 100, late = 0;
+  const looks: { on: string; known: number }[] = [];
+  const calm = { tick: 1, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, alerts: [], turrets: [], enemies: [], friends: [] };
+  (hands as unknown as { bridge: object }).bridge = { raw: async (q: { code: string }) => {
+    if (!q.code.includes('hidden = hidden')) return { ok: true, result: JSON.stringify(calm) };
+    const known = JSON.parse(/\[==\[(.*)\]==\]/.exec(q.code)![1]!).known.length;
+    looks.push({ on: place.surface, known });
+    if (looks.length > 1) ctl.abort();
+    const seen = place.surface === 'nauvis' ? [1.5, 4.5].map((x) => ({ name: 'big-mining-drill', x, y: 2, dx: 1, dy: 0, empty: false, ore: 'coal' })) : [];
+    return { ok: true, result: JSON.stringify({ seen, hidden: [], lines: [], surface: place.surface, tick: 1 }) };
+  } };
+  const model = { id: 'claude-sonnet-5-5', call: async (...a: Parameters<ScriptedModel['call']>) => { if (looks.length) { late = 2 * LOOK_MS; told?.(place = { surface: 'vulcanus' }); } return new ScriptedModel([say('ok')]).call(...a); } } as never;
+  fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 2 } }] }));
+  const stop = setTimeout(() => ctl.abort(), 30_000);
+  Date.now = () => real() + late;
+  try {
+    await executeRun({ agent: 'juno', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 2 }, {
+      model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board: new Board(path.join(dir, 'board')),
+      connect: async () => ({ hands, close: () => {}, memory, tick: async () => (tick += 10), place: async () => place, onPlace: (f: typeof told) => { told = f; } }),
+    } as unknown as Parameters<typeof executeRun>[1]);
+  } finally { Date.now = real; clearTimeout(stop); fs.rmSync(dir, { recursive: true, force: true }); }
+  assert.deepEqual(looks.slice(0, 2), [{ on: 'nauvis', known: 0 }, { on: 'vulcanus', known: 0 }]);
+  memory.moveTo('nauvis');
+  assert.equal(dugAt(memory, { x: 4.5, y: 2 }), 'coal');
 });
