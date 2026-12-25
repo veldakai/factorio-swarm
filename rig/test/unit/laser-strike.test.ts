@@ -457,7 +457,9 @@ test('a store without a guard gets one first: its poles, its lasers, then the bl
   const at = async (n: number, on = true) => (await ready({}, {})).f && laserStrike(fake({ ...READY, lasers: guard(-45).slice(0, n).map((l) => ({ ...l, on })) }).h, { x: 0, y: 0, action: 'strike', dryRun: true });
   assert.equal((await at(6)).guard, undefined);
   assert.equal((await at(5)).guard!.spots.filter((s) => s.name === 'laser-turret').length, 3);
-  assert.equal((await at(8, false)).ok, false, 'dark lasers guard nothing, and leave no place');
+  const dark = await at(8, false);
+  assert.deepEqual([dark.ok, dark.guard], [true, undefined], 'dark lasers guard nothing and leave no place: a note, not a refusal');
+  assert.match(dark.notes!.join(), /has no guard and none fits/);
 });
 
 test('the guard counts in the supply list, and a refused dry run still says that the store has none, with the spots', async () => {
@@ -467,7 +469,7 @@ test('the guard counts in the supply list, and a refused dry run still says that
   assert.equal(r.ok, false);
   assert.match(r.missing!.join(), /laser-turret needed 16, there 15, missing 1/);
   assert.match(r.reason!, /Also the store at -45, 0 has no guard \(0 of 6 charged lasers within 15 tiles\)$/);
-  assert.match(r.next!, /^place it now, robot_build .*laser-turret -40, 0/);
+  assert.match(r.next!, /^bring all of that.*The guard alone: place it now, robot_build .*laser-turret -40, 0/);
 });
 
 test('take_back leaves the guard of a roboport that stands and names it', async () => {
@@ -476,11 +478,49 @@ test('take_back leaves the guard of a roboport that stands and names it', async 
     const f = fake({ ...READY, ports, lasers: all });
     const raw = f.h.bridge.raw.bind(f.h.bridge);
     (f.h.bridge as { raw: unknown }).raw = async (q: { op: string; code?: string }) => (q.code?.includes('want[n] = true') ? { ok: true, result: JSON.stringify(all.filter((t) => far(t, { x, y: 0 }) <= 16)) }
-      : q.code?.includes('logistic_mode') ? { ok: true, result: JSON.stringify({ chests: [], networks: [], ports: [] }) } : raw(q as never));
+      : q.code?.includes('logistic_mode') ? { ok: true, result: JSON.stringify({ chests: [{ name: 'storage-chest', position: { x: -45, y: 3 }, mode: 'storage', network: 1, contents: {} }], networks: [], ports: [] }) } : raw(q as never));
     return laserStrike(f.h, { x, y: 0, action: 'take_back', dryRun: true });
   };
   const only = await go(-45, READY.ports);
   assert.deepEqual([only.ok, only.notes], [true, ['8 lasers round the roboport at -45, 0 are the guard of the store and stay']]);
   assert.match(only.line!, /only the guard of the store/);
   assert.doesNotMatch((await go(-45, [])).line ?? '', /guard/, 'no roboport, no guard');
+  // A block beside the port is none of its guard, however near.
+  all.splice(8, 3, ...[9, 12].flatMap((x) => [0, 3, 6].map((y) => ({ name: 'laser-turret', x: -45 + x, y, marked: false }))));
+  assert.match((await go(-35, READY.ports)).line!, /^6 laser turrets would be taken back/);
+});
+
+const corners = (x: number) => [[2.5, 2.5], [-2.5, -2.5], [-2.5, 2.5], [2.5, -2.5]].map(([dx, dy]) => ({ name: 'medium-electric-pole', x: x + dx!, y: dy!, wire: 9, grid: 1 }));
+const dryAt = (site: Site, x = 0) => laserStrike(fake({ ...READY, ...site }).h, { x, y: 0, action: 'strike', dryRun: true });
+test('a raided guard: the poles that stand cover its spots, only the missing lasers are drawn', async () => {
+  const r = await dryAt({ lasers: guard(-45).slice(0, 5), poles: [...(READY.poles as object[]), ...corners(-45)] });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.guard!.spots.map((s) => s.name), ['laser-turret', 'laser-turret', 'laser-turret']);
+});
+
+test('a guard only where the store is forward and no turrets stand round it; no room for one is no refusal', async () => {
+  const boxed = { lasers: [], foes: [worm(100, 0)] };
+  const rear = await dryAt(boxed, 100);
+  assert.doesNotMatch(`${rear.reason} ${rear.notes}`, /guard/);
+  assert.equal((await dryAt({ lasers: [] })).guard !== undefined, true);
+  const armed = await dryAt({ lasers: [], turrets: GUARD_SPOTS.slice(0, 6).map((q) => ({ x: -45 + q.x, y: q.y })) });
+  assert.deepEqual([armed.ok, armed.guard], [true, undefined]);
+});
+
+test('no guard spot in the reach of a known worm', async () => {
+  for (const port of [-25, -35]) {
+    const v = living({ foes: [worm(0, 0)], port, bare: true }), r = await v.call({ x: 0, action: 'strike', dryRun: true });
+    const spots = r.guard?.spots ?? [];
+    assert.ok(spots.every((s) => far(s, { x: 0, y: 0 }) > 30), JSON.stringify(spots));
+    if (port === -35) assert.ok(spots.length > 0, r.reason);
+  }
+});
+
+test('supply for the guard or the block but not both: the guard goes up alone and the block says what it lacks', async () => {
+  const v = living({ foes: [worm(0, 0), worm(5, 5)], port: -45, bare: true, stock: { 'laser-turret': 15 } }), r = await v.call({ x: 0, action: 'strike' });
+  assert.equal(r.ok, false);
+  assert.deepEqual(v.kinds(), ['poles', 'lasers']);
+  assert.ok(v.w.batches[1]!.every((l) => inGuard(l, -45)));
+  assert.match(r.reason!, /the guard of the store at -45, 0 is up; no block is drawn/);
+  assert.match(r.missing!.join(), /laser-turret needed 8, there 7, missing 1/);
 });

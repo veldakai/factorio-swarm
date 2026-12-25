@@ -3056,10 +3056,14 @@ Lasers draw every enemy and cannot shoot without power; a substation is mostly l
 (later with a long flight), no laser is drawn and the answer says why. When a pole of the block falls while lasers wait as ghosts,
 those go off the map until it stands again (up to 3 times a call).
 
-A store goes only inside charged lasers. When fewer than 6 charged own lasers stand within 15 tiles of the roboport,
-`strike` and `creep` first draw a guard of up to 8 round it (one free tile or more between them, power first), and only
-then the first block. The supply list and `dry_run` count it, and a refused answer names the spots. `take_back` and
-`outpost` leave the nearest 8 lasers within 15 tiles of a standing roboport and say so. Proven against a fake map only.
+A forward store goes only inside turrets. Forward: a known worm or spawner within 100 tiles of the roboport
+(the store that was overrun stood 75 from its nest). When fewer than 6 own turrets that can fire (charged
+lasers, or other kinds) stand within 15 tiles of it, `strike` and `creep` first draw a guard of up to 8 lasers:
+on fixed spots round it, one free tile or more between them, out of every known worm's reach. Standing poles
+power a spot as well as new ones; poles are added only where needed. No room for a guard is a note. With
+supply for the guard or the block but not both, the guard goes up alone and the answer says what the block
+lacks. A refused answer names the guard's spots after the supply line. `take_back` and `outpost` leave the
+lasers on the guard spots of a standing roboport and say so. Proven against a fake map only.
 
 Old ghosts in the way go with [remove_ghosts](#remove_ghosts); its hands clear the ghosts of a strike too.
 

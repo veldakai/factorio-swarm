@@ -22,6 +22,8 @@ export const GO = 0.85;
 export const ENOUGH = 2 / 3;
 /** Idle robots asked for: half as many as the parts of one stage (the poles, then the lasers), and no fewer than this. Fewer only take longer. */
 export const robotsFor = (stage: number): number => Math.max(10, Math.ceil(stage / 2));
+/** A store this near to a worm or spawner is forward and gets a guard: the one that was overrun stood 75 tiles from the nest. */
+export const FORWARD = 100;
 /** The guard of a forward store: so many charged lasers this near to the roboport make one; round it so many are drawn. */
 export const GUARD = { least: 6, most: 8, tiles: 15 } as const;
 /** Places of the guard's lasers round the middle of the roboport, the best first: one free tile or more between two. */
@@ -29,8 +31,8 @@ export const GUARD_SPOTS: Pos[] = [[5, 0], [-5, 0], [0, 5], [0, -5], [5, 5], [-5
   .map(([x, y]) => ({ x: x!, y: y! }));
 /** A laser at one of the guard's places round one of these roboports. */
 export const atGuardSpot = (l: Pos, ports: Pos[]): boolean => ports.some((p) => GUARD_SPOTS.some((o) => Math.abs(l.x - p.x - o.x) < 0.1 && Math.abs(l.y - p.y - o.y) < 0.1));
-/** The lasers that guard a roboport which stands: the nearest ones within reach of a guard, up to a full guard each. */
-export const guardOf = <T extends Pos>(lasers: T[], ports: Pos[]): T[] => [...new Set(ports.flatMap((p) => lasers.filter((l) => dist(l, p) <= GUARD.tiles).sort((a, b) => dist(a, p) - dist(b, p)).slice(0, GUARD.most)))];
+/** The lasers that guard a roboport which stands: those on its guard spots. A block beside it is none. */
+export const guardOf = <T extends Pos>(lasers: T[], ports: Pos[]): T[] => lasers.filter((l) => atGuardSpot(l, ports));
 export const SPARE_POLES = 2;
 /** Up to this many lasers in two rows; the third row stands 24 tiles off the worms and shoots only what comes. */
 const TWO_ROWS = 16;
