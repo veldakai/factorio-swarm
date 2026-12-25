@@ -9,7 +9,7 @@ import { createServer, loadServer, rconCommand, serverRunning, serverStatus, sta
 import { bridgeRequest, cleanStaleClients, clientStatus, describeClean, loadClient, sockPath, parseBridge, parseProfile, parseSize, screenshot, setProfile, startClient, stopClient, windowRequest } from './client.ts';
 import { loadableLine } from './candidate.ts';
 import { addItem, allItems, isState, listItems, readMatrix, setItemState, setLoadable, withStatusLock, writeMatrix } from './matrix.ts';
-import { guardSet, guardStatus, idleWarnings, land, listTrees, run as runCmd } from './land.ts';
+import { guardSet, guardStatus, idleWarnings, land, listTrees, cleanTrees, run as runCmd } from './land.ts';
 import { measure, normRunId, priceFor, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
 import { appendLine, isPhase, isRole, matrixState, readLog, summary, workLogPath, type Summary } from './work.ts';
 
@@ -65,6 +65,8 @@ const HELP = `swarm - operator CLI for factorio-swarm
                                          commit the status files (docs/workforce.md)
   swarm guard [status|set]               report / set the pre-commit guard of the main checkout (core.hooksPath)
   swarm work tree list                   worktrees: branch, commits not landed, uncommitted files, age; warns when idle a day
+  swarm work tree clean [--yes] [--unlanded] [--ignored] [--idle-hours N]
+                                         remove landed, unused worktrees; shows only, without --yes (docs/workforce.md)
   swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]
   swarm matrix list [--state <state>]
   swarm matrix add <item-id> --track T --stage S --title "text" [--state todo]
@@ -365,14 +367,28 @@ async function labCmd(sub: string | undefined, rest: string[]): Promise<void> {
   if (!(await realSave(labArgs(a.flags)))) process.exit(1);
 }
 
-/** swarm work tree list */
+/** swarm work tree list | clean */
 function workTree(rest: string[]): void {
-  if (rest[0] !== 'list') throw new Error('usage: swarm work tree list');
+  if (rest[0] === 'clean') return treeClean(rest.slice(1));
+  if (rest[0] !== 'list') throw new Error('usage: swarm work tree list | clean [--yes] [--unlanded] [--ignored] [--idle-hours N]');
   const rows = listTrees(process.cwd());
   const age = (ms: number): string => (ms ? mins(Date.now() - ms) : '-');
   console.log(table([['WORKTREE', 'BRANCH', 'AHEAD', 'UNCOMMITTED', 'LAST COMMIT', 'IDLE'],
     ...rows.map((r) => [r.isMain ? r.path + ' (main)' : r.path, r.branch, r.ahead === null ? '-' : String(r.ahead), String(r.uncommitted), age(r.lastCommitMs), mins(r.idleMs)])]));
   for (const w of idleWarnings(rows)) console.log(w);
+}
+
+function treeClean(rest: string[]): void {
+  const a = parseArgs(rest, ['yes', 'unlanded', 'ignored']);
+  const unknown = Object.keys(a.flags).filter((f) => !['yes', 'unlanded', 'ignored', 'idle-hours'].includes(f));
+  if (a.pos.length || unknown.length) throw new Error('usage: swarm work tree clean [--yes] [--unlanded] [--ignored] [--idle-hours N]');
+  const hours = a.flags['idle-hours'];
+  const rows = cleanTrees({ cwd: process.cwd(), yes: a.flags.yes === true, unlanded: a.flags.unlanded === true, ignored: a.flags.ignored === true, idleHours: hours === undefined ? undefined : Number(hours === true ? NaN : hours) });
+  const label = { keep: 'keep', remove: 'would remove', removed: 'removed', failed: 'FAILED' };
+  for (const r of rows) console.log(`${label[r.action]}  ${path.basename(r.path)}: ${r.reason}`);
+  const count = (x: string): number => rows.filter((r) => r.action === x).length;
+  console.log(a.flags.yes === true ? `${count('removed')} removed, ${count('keep')} kept, ${count('failed')} failed` : `${count('remove')} to remove, ${count('keep')} kept; nothing changed (--yes removes)`);
+  if (count('failed')) process.exitCode = 1;
 }
 
 /** swarm land [--dry-run] */
