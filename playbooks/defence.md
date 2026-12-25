@@ -12,6 +12,7 @@ Goal: turrets on the threatened side, fed by belt, before the first attack.
 Turrets and robots defend, not you. `Attack at x, y: held by 24 turrets`, or another line that says to keep on with your work: do so.
 Do not go and look, do not `fight` there: the rows hold it, and before them worms and spitters kill you.
 Only an `ATTACK at x, y` line that says go, or a player asking, comes before your goal.
+Lasers or poles under a nest are bait, meant to be shot at: do not go there; an `ATTACK at the front` line means stand at its roboport.
 - The one called goes: `fight` there. Nobody else, unless it asks for help.
 - A place that calls again and again lacks turrets, power or robots: build 8 or more lasers with power there, by `robot_build`.
 - Without armour, hurt or just back from a death: stay behind the turrets.

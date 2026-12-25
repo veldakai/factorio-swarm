@@ -3134,11 +3134,13 @@ Not covered: whether the standing network behind the two joins is itself a singl
 | next blocks | 4 to 12 lasers (a third of what one block would take), 8 to 10 tiles ahead, each within 16 tiles of 4 charged lasers, no nearer than 12 tiles to a worm and 10 to a spawner |
 | when, in quiet | 85 % of the last block stand with power for two looks and nothing in its reach died for 20 s; the network holds the next block and half as many lasers again, twice its poles, a pack for each laser |
 | bait | worms (medium 30, big 38) outrange a laser (24). A block they hit without being hit stays, keeps them busy and shoots the biters that come. Once two thirds of it stand, the next block is drawn at once. The block that reaches the worms has its front 16 to 20 tiles from the nearest, where steps of 8 to 10 allow it |
-| supply for bait | all blocks up to and including the first that reaches a worm, a third of each block before it for losses, and their poles. It is asked before the first ghost; a later call asks for what remains |
+| supply for the first block | that block with its poles, 10 idle robots and half the repair packs of the way; the answer names what the next block and the whole nest need |
+| supply for later bait | all blocks up to and including the first that reaches a worm, a third of each block before it for losses, and their poles. It is asked before the next ghost |
+| alarms at the front | lasers, poles, walls or robots hit within 50 tiles of a known worm or nest, with every known roboport and chest farther from it: nobody is called (a place a human names: the one called stands at the roboport). `fight` does not walk into a worm's reach |
 | a third is lost | bait is mended and never given up while the network has lasers and packs; without them robots take it back. Another block is waited for up to 45 s, then its ghosts go and the call ends; the next call puts it up again before any step |
 | end | no worm or spawner of the nest is left: `outpost` and `take_back` are offered. Or the roboport's square ends: `roboport_at` names the next one, behind the front and out of reach |
 
-`missing` asks for the whole way as far as the roboport reaches. A call begins no block after 240 s; the same call again reads the
+`missing` names the whole way as far as the roboport reaches. A call begins no block after 240 s; the same call again reads the
 map and the notes of the blocks that hold and goes on. Each block has its own note.
 
 Not measured: what a bait block loses in a minute, and whether a third of it in spare lasers is enough.
