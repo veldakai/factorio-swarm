@@ -1,7 +1,9 @@
 // What is at the places an order names (swarm play order): parsed from the text, read once through a running client, one line each.
 // For the lead engineer's eyes only: the read sees what the client holds, so nothing of it goes into an order text or to an agent.
 import fs from 'node:fs';
-import { query, type Pos } from './senses.ts';
+import { FILTER_LUA, query, type Pos, type ShownFilter } from './senses.ts';
+import { WHY_LUA, whyText, type Why } from './inserter-why.ts';
+import { filterText } from './item-filter.ts';
 import type { Bridge } from './bridge.ts';
 
 export const MAX_PLACES = 12;
@@ -50,11 +52,11 @@ export function parsePlaces(text: string, max = MAX_PLACES): Place[] {
   return out.slice(0, max);
 }
 
-export type Seen = { n: string; ghost?: boolean; x: number; y: number; on: boolean; d?: string; recipe?: string; status?: string; lanes?: string[][]; fluid?: string[]; items?: { name: string; count: number }[] };
+export type Seen = { n: string; ghost?: boolean; x: number; y: number; on: boolean; d?: string; recipe?: string; status?: string; lanes?: string[][]; fluid?: string[]; items?: { name: string; count: number }[]; /** The icons on an inserter or splitter. */ filter?: ShownFilter; /** Why an inserter stands. */ why?: Why };
 export type PlaceRead = { surface: string; seen: boolean; water?: boolean; things?: Seen[]; worm?: Pos & { n: string; reach: number; dist: number }; spawners?: number; nest?: Pos };
 
 export const PLACES = `local P = game.get_player(A.player)
-local function rev(t, v) for k, x in pairs(t) do if x == v then return k end end return nil end
+${FILTER_LUA}${WHY_LUA}local function rev(t, v) for k, x in pairs(t) do if x == v then return k end end return nil end
 local function dist(p, q) return math.sqrt((p.x - q.x)^2 + (p.y - q.y)^2) end
 local SKIP = {character = true, corpse = true, ['character-corpse'] = true, fish = true, ['item-entity'] = true, ['highlight-box'] = true,
   ['construction-robot'] = true, ['logistic-robot'] = true, ['smoke-with-trigger'] = true, projectile = true, explosion = true, beam = true, stream = true, fire = true, sticker = true, ['rocket-silo-rocket'] = true, ['rocket-silo-rocket-shadow'] = true}
@@ -87,6 +89,8 @@ for _, q in ipairs(A.places) do
           end
           if not ghost then
             if e.status then t.status = rev(defines.entity_status, e.status) end
+            t.filter = shownFilter(e)
+            if e.type == 'inserter' then t.why = W.why(e) end
             if BELTS[e.type] then
               t.lanes = {}
               for l = 1, 2 do
@@ -184,7 +188,8 @@ const at = (p: Pos) => `${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10
 function thing(t: Seen, place: Pos): string {
   const lanes = t.lanes ? `[L ${t.lanes[0]?.join('+') || '-'} | R ${t.lanes[1]?.join('+') || '-'}]` : '';
   return [t.ghost ? `ghost ${t.n}` : t.n, t.x === place.x && t.y === place.y ? '' : `at ${at(t)}`, t.d ?? '', t.recipe ? `makes ${t.recipe}` : '', lanes,
-    t.fluid?.length ? `has ${t.fluid.join('+')}` : '', t.items ? (t.items.length ? `holds ${t.items.map((i) => `${i.count} ${i.name}`).join(', ')}` : 'empty') : '', t.status === 'normal' ? '' : t.status ?? ''].filter(Boolean).join(' ');
+    t.fluid?.length ? `has ${t.fluid.join('+')}` : '', t.items ? (t.items.length ? `holds ${t.items.map((i) => `${i.count} ${i.name}`).join(', ')}` : 'empty') : '', t.filter && t.why?.k !== 'filter' ? filterText(/splitter$/.test(t.n) ? 'splitter' : 'inserter', t.filter, true) : '',
+    t.why ? `stands: ${whyText(t.why)}` : t.status === 'normal' ? '' : t.status ?? ''].filter(Boolean).join(' ');
 }
 
 /** True when a worm's reach covers the place. */

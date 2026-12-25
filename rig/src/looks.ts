@@ -36,6 +36,7 @@ const notches = (factor: number) => 3 * Math.log2(factor);
 const DRAG = 0.35; // the longest drag, as a share of the window
 const DRAG_SHOW_MS = 4000; // the longest wait until the map shows a drag
 const DRAG_REST_MS = 500; // a map that moved and then rests this long somewhere else is taken as it is
+const AROUND_WHY = 50; // so many of the nearest entities are asked why they stand: look_around lists no more
 const FAR_DRAGS = 4; // a target more drags away than this is worth a turn of the wheel there and back (about 0.7 s each)
 
 /** The world rectangle a view shows (window centred on the view position). */
@@ -138,7 +139,7 @@ export class Looks {
     const key = `${posKey(v.position)}@${r2(v.zoom)}`;
     const now = await this.clock();
     const [entities, patches, modules] = await Promise.all([
-      senses.entitiesIn(this.p.bridge, this.p.name, rect),
+      senses.entitiesIn(this.p.bridge, this.p.name, rect, { why: AROUND_WHY }),
       senses.resources(this.p.bridge, this.p.name, rect),
       readModuleGroups(this.p.bridge, this.p.name, rect).catch((e) => `not read: ${(e as Error).message.slice(0, 100)}`),
     ]);

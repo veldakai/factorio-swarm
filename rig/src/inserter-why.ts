@@ -1,0 +1,222 @@
+// Why an inserter stands, in a few words, when a player could see it: the filter icon on it, what the chest, belt or machine at its ends
+// holds, the condition in its window, the power icon. The one place for this: look_at, look_around, the feed of a waiting machine
+// (feed-chest.ts, for look_at and look_by_hand) and the place check of `swarm play order` all run WHY_LUA and say whyText.
+
+export type WhyItem = { name: string; count: number };
+export type Why = {
+  /** filter: nothing at its source passes the filter. unwanted: the target cannot use what lies there. condition: a circuit or logistic condition is not met.
+   *  full: the target has no room. enough: the machine has its fill. hand: it holds what the target cannot use. bare, ghost, empty: nothing to take from. */
+  k: 'filter' | 'unwanted' | 'condition' | 'full' | 'enough' | 'hand' | 'bare' | 'ghost' | 'empty' | 'no_power' | 'unplugged' | 'no_fuel';
+  mode?: 'whitelist' | 'blacklist'; /** What the filter names. */ takes?: string[]; /** The circuit network sets the filter. */ wired?: boolean;
+  /** What it takes from and puts into, with the kind of thing. */ from?: string; fromType?: string; into?: string; intoType?: string;
+  /** What lies at its source, or in a full target: the most useful three. */ has?: WhyItem[]; /** Kinds not named in has. */ more?: number;
+  /** Slots open in front of the red bar. */ bar?: number;
+  conditions?: { by: 'circuit' | 'logistic'; a?: string; op: string; b: string }[];
+};
+
+/**
+ * Lua: local W = a table with why(inserter) (nil when it works or nothing visible says why), passes(inserter or loader, item, quality),
+ * uses(machine, item) and recipeOf(machine). Reads only; needs nothing around it.
+ */
+export const WHY_LUA = `local W = (function()
+  local S = defines.entity_status
+  local BELT = {['transport-belt'] = true, ['underground-belt'] = true, splitter = true, loader = true, ['loader-1x1'] = true}
+  local CHEST = {container = true, ['logistic-container'] = true}
+  local MACHINE = {['assembling-machine'] = true, furnace = true, ['rocket-silo'] = true}
+  local function str(v) if type(v) == 'string' or v == nil then return v end return v.name end
+  -- whether the filter of an inserter or loader lets the item through
+  local function passes(e, item, quality)
+    local mode
+    if e.type == 'inserter' then
+      if not e.use_filters then return true end
+      mode = e.inserter_filter_mode
+    else
+      mode = e.loader_filter_mode
+      if not mode or mode == 'none' then return true end
+    end
+    local hit = false
+    for i = 1, e.filter_slot_count do
+      local g = e.get_filter(i)
+      if g and str(g.name) == item then
+        local q, c = str(g.quality), g.comparator
+        if not quality or not q or c and c ~= '=' or q == quality then hit = true end
+      end
+    end
+    if mode == 'blacklist' then return not hit end
+    return hit
+  end
+  local function recipeOf(d)
+    local r = d.get_recipe()
+    if not r and d.type == 'furnace' then
+      local prev = d.previous_recipe
+      r = prev and prototypes.recipe[str(prev.name)]
+    end
+    return r
+  end
+  -- true, false, or nil when it cannot be told (a chest, a belt, a machine without a recipe): never held against the item
+  local function uses(d, item)
+    local pr, burner, t = prototypes.item[item], d.prototype.burner_prototype, d.type
+    if burner then for _, c in pairs(pr.fuel_categories or {}) do if burner.fuel_categories[c] then return true end end end
+    if t == 'lab' then
+      for _, n in ipairs(d.prototype.lab_inputs) do if n == item then return true end end
+      return false
+    elseif MACHINE[t] then
+      local r = recipeOf(d)
+      if not r then return nil end
+      for _, i in ipairs(r.ingredients) do if i.name == item then return true end end
+      if t == 'rocket-silo' then return nil end -- it may be cargo
+      return false
+    elseif t == 'ammo-turret' or t == 'artillery-turret' then return pr.type == 'ammo'
+    elseif t == 'boiler' or t == 'reactor' then return false end
+    return nil
+  end
+  -- what stands at an end of it; the second value: a ghost stands there; the third: something lies or grows there
+  local function thing(target, p, i)
+    if target then return target end
+    local ghost, any
+    for _, t in ipairs(i.surface.find_entities_filtered{position = p}) do
+      if t.type == 'entity-ghost' then ghost = t.ghost_name
+      elseif t.type == 'item-entity' then any = true
+      elseif t ~= i and t.force == i.force and t.type ~= 'character' then return t end
+    end
+    return nil, ghost, any
+  end
+  -- what an inserter could take out of it: a list, or nil when that is not read
+  local function stock(e)
+    local t, inv = e.type, nil
+    if BELT[t] then
+      local m, l = {}, {}
+      for n = 1, e.get_max_transport_line_index() do for _, c in ipairs(e.get_transport_line(n).get_contents()) do
+        local k = c.name .. '|' .. (c.quality or 'normal')
+        if not m[k] then m[k] = {name = c.name, count = 0, quality = c.quality} l[#l + 1] = m[k] end
+        m[k].count = m[k].count + c.count
+      end end
+      return l
+    elseif CHEST[t] then inv = e.get_inventory(defines.inventory.chest)
+    elseif MACHINE[t] then inv = e.get_inventory(defines.inventory.crafter_output) end
+    return inv and inv.get_contents()
+  end
+  local function told(o, l)
+    table.sort(l, function(a, b) return a.count > b.count end)
+    o.has = {}
+    for n = 1, math.min(#l, 3) do
+      local q = l[n].quality
+      o.has[n] = {name = l[n].name .. ((q and q ~= 'normal') and ' (' .. q .. ')' or ''), count = l[n].count}
+    end
+    if #l > 3 then o.more = #l - 3 end
+    return o
+  end
+  local function signal(x) return x and x.name or nil end
+  local function conditions(i)
+    local c, l = i.get_control_behavior(), {}
+    if not c then return nil end
+    local function add(by, w)
+      if w and w.fulfilled ~= true then l[#l + 1] = {by = by, a = signal(w.first_signal), op = w.comparator or '<', b = signal(w.second_signal) or tostring(w.constant or 0)} end
+    end
+    if c.circuit_enable_disable then add('circuit', c.circuit_condition) end
+    if c.connect_to_logistic_network then add('logistic', c.logistic_condition) end
+    return #l > 0 and {k = 'condition', conditions = l} or nil
+  end
+  local function why(i)
+    local st = i.status
+    if not st or st == S.working then return nil end
+    if st == S.no_power then return {k = 'no_power'} end
+    if st == S.not_plugged_in_electric_network then return {k = 'unplugged'} end
+    if st == S.no_fuel then return {k = 'no_fuel'} end
+    if st == S.disabled_by_control_behavior then return conditions(i) end
+    local d = thing(i.drop_target, i.drop_position, i)
+    local function into(o) o.into, o.intoType = d.name, d.type return o end
+    local function full()
+      local c = CHEST[d.type] and d.get_inventory(defines.inventory.chest)
+      if not c or c.count_empty_stacks(false, false) > 0 then return nil end
+      local o = told(into{k = 'full'}, c.get_contents())
+      if c.supports_bar() and c.get_bar() <= #c then o.bar = c.get_bar() - 1 end
+      return o
+    end
+    if st == S.waiting_for_space_in_destination then
+      local h = i.held_stack
+      if not d or not h.valid_for_read then return nil end
+      local one = {{name = h.name, count = h.count}}
+      if BELT[d.type] then return told(into{k = 'full'}, stock(d)) end
+      if CHEST[d.type] then return full() end
+      local u = uses(d, h.name)
+      if u == nil then return nil end
+      return told(into{k = u and 'enough' or 'hand'}, one)
+    end
+    if st ~= S.waiting_for_source_items and st ~= S.no_filter then return nil end
+    local s, ghost, lies = thing(i.pickup_target, i.pickup_position, i)
+    if not s then
+      if lies then return nil end
+      return {k = ghost and 'ghost' or 'bare', from = ghost}
+    end
+    local all = stock(s)
+    if not all then return nil end
+    local function from(o) o.from, o.fromType = s.name, s.type return o end
+    if #all == 0 then return not MACHINE[s.type] and from{k = 'empty'} or nil end
+    local pass, good, kept, wanted = {}, {}, {}, {} -- what passes the filter, and of that what the target may use; what does not, likewise
+    for _, c in ipairs(all) do
+      local u = not d or uses(d, c.name) ~= false
+      if passes(i, c.name, c.quality) then pass[#pass + 1] = c if u then good[#good + 1] = c end
+      else kept[#kept + 1] = c if u then wanted[#wanted + 1] = c end end
+    end
+    if #good == 0 then
+      if #pass > 0 and #wanted == 0 then return told(into(from{k = 'unwanted'}), pass) end
+      local o = from{k = 'filter', mode = i.inserter_filter_mode, takes = {}}
+      for n = 1, i.filter_slot_count do local g = i.get_filter(n) if g and g.name then
+        local q = str(g.quality)
+        o.takes[#o.takes + 1] = str(g.name) .. ((q and q ~= 'normal') and ' (' .. q .. ')' or '')
+      end end
+      local c = i.get_control_behavior()
+      if c and c.circuit_set_filters then o.wired = true end
+      return told(o, #wanted > 0 and wanted or kept)
+    end
+    if not d then return nil end
+    if CHEST[d.type] then return full() end
+    if not BELT[s.type] and uses(d, good[1].name) then return told(into{k = 'enough'}, good) end
+    return nil
+  end
+  return {why = why, passes = passes, uses = uses, recipeOf = recipeOf}
+end)()
+`;
+
+/** An empty Lua table arrives as {}. */
+const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const isBelt = (type?: string) => /belt|splitter|loader/.test(type ?? '');
+const place = (name?: string, type?: string) => (/container/.test(type ?? '') ? 'chest' : isBelt(type) ? 'belt' : name ?? 'thing there');
+
+/** Something is wrong with it: not that its target has enough, or that nothing has come yet. A filter that a belt passes by is no fault either: what it takes may come. */
+export const isFault = (w: Why): boolean => !['full', 'enough', 'empty'].includes(w.k) && !(w.k === 'filter' && isBelt(w.fromType));
+
+/** Whether this keeps one of the items a machine lacks out of it, as far as can be told. */
+export function keepsOut(w: Why, lacks: string[]): boolean {
+  if (!isFault(w) && w.k !== 'filter') return false;
+  if (w.k === 'hand') return false; // said by HeldUp.machines.hands
+  if (w.k !== 'filter' || !lacks.length || w.more || lacks.some((l) => l === 'fuel' || l === 'ammunition')) return true;
+  return [...list<WhyItem>(w.has).map((h) => h.name), ...list<string>(w.takes)].some((n) => lacks.includes(n));
+}
+
+/** The reason in a few words. first: items to name before others. */
+export function whyText(w: Why, first: string[] = []): string {
+  const has = [...list<WhyItem>(w.has)].sort((a, b) => Number(first.includes(b.name)) - Number(first.includes(a.name)));
+  const named = has.slice(0, 2), rest = has.length - named.length + (w.more ?? 0);
+  const items = (counts: boolean) => named.map((h) => (counts ? `${h.count} ${h.name}` : h.name)).join(', ') + (rest ? ` and ${rest} more` : '');
+  const from = place(w.from, w.fromType), into = place(w.into, w.intoType);
+  switch (w.k) {
+    case 'filter': {
+      const takes = list<string>(w.takes), lies = isBelt(w.fromType) ? `the belt carries ${items(false)}` : `the ${from} holds ${items(true)}`;
+      if (w.wired) return `its filter is set by the circuit network and lets nothing through, ${lies}`;
+      return `${takes.length ? `its filter takes ${w.mode === 'blacklist' ? 'all but' : 'only'} ${takes.join(', ')}` : 'its filter is on but empty: it takes nothing'}, ${lies}`;
+    }
+    case 'unwanted': return `the ${into} does not want ${items(false)}${w.intoType === 'furnace' ? ' now' : ''}`;
+    case 'hand': return `it holds ${items(true)}, which the ${into} does not want`;
+    case 'enough': return `the ${into} has enough ${items(false)}`;
+    case 'full': return `the ${into} it puts ${into === 'belt' ? 'onto' : 'into'} is full${w.bar === undefined ? '' : ` up to its red bar (${w.bar} slot${w.bar === 1 ? '' : 's'} open)`}${has.length ? `: ${items(into !== 'belt')}` : ''}`;
+    case 'condition': return list<NonNullable<Why['conditions']>[number]>(w.conditions).map((c) => `its ${c.by} condition is not met: ${c.a ?? 'nothing chosen'} ${c.op} ${c.b}`).join('; ');
+    case 'bare': return 'nothing stands where it takes from';
+    case 'ghost': return `only a ghost of ${w.from} stands where it takes from`;
+    case 'empty': return `the ${from} it takes from is empty`;
+    case 'no_power': return 'its network gives no power';
+    case 'unplugged': return 'no pole reaches it';
+    case 'no_fuel': return 'it has no fuel';
+  }
+}

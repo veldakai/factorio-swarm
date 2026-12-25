@@ -4,6 +4,7 @@
 // from their own screen, map or GUIs (own surface, charted chunks, own inventory and force).
 import type { Bridge } from './bridge.ts';
 import { parseGps } from './chat-text.ts';
+import { WHY_LUA, type Why } from './inserter-why.ts';
 
 export type Pos = { x: number; y: number };
 export type Box = { left_top: Pos; right_bottom: Pos };
@@ -48,6 +49,7 @@ export type Entity = {
   marked?: true; // marked for deconstruction: the red cross a player sees on it
   ghost?: string; // entity-ghost: what it is a ghost of, as its picture shows
   underground?: 'input' | 'output'; // underground belts and their ghosts: which end the picture shows
+  stands?: Why; // entitiesIn with opts.why only: why an own inserter stands (inserter-why.ts)
   dist: number; // from the query centre to the nearest point of the bounding box (0 when inside)
 };
 
@@ -321,7 +323,7 @@ export async function resources(b: Bridge, player: string, box?: Box): Promise<P
   return patches.sort((a, b) => a.resource.localeCompare(b.resource) || b.amount - a.amount);
 }
 
-const ENTITIES = PRE + `
+const ENTITIES = PRE + WHY_LUA + `
 local p, f, surf, bx = P.position, P.force, P.surface, A.box
 local es = surf.find_entities_filtered{area = {{bx.left_top.x, bx.left_top.y}, {bx.right_bottom.x, bx.right_bottom.y}}, type = A.types, name = A.names}
 local out = {}
@@ -340,14 +342,15 @@ for i = 1, math.min(#out, A.limit) do
   local e = out[i][1]
   res[i] = {name = e.name, type = e.type, position = e.position, box = e.bounding_box, direction = e.direction,
     amount = e.type == 'resource' and e.amount or nil, minable = e.minable, dist = math.sqrt(out[i][2]), marked = e.to_be_deconstructed() or nil,
-    ghost = e.type == 'entity-ghost' and e.ghost_name or nil}
+    ghost = e.type == 'entity-ghost' and e.ghost_name or nil,
+    stands = A.why and i <= A.why and e.type == 'inserter' and e.force == f and W.why(e) or nil}
 end
 return #res > 0 and J(res) or '[]'`;
 
-/** Entities inside `box` (what is on screen) from charted chunks, nearest to the player first; resource tiles only with opts.resources. */
+/** Entities inside `box` (what is on screen) from charted chunks, nearest to the player first; resource tiles only with opts.resources. why: the nearest so many are asked why they stand, when they are inserters. */
 export function entitiesIn(b: Bridge, player: string, box: Box,
-  opts: { limit?: number; types?: string[]; names?: string[]; resources?: boolean } = {}): Promise<Entity[]> {
-  return query(b, ENTITIES, { player, box, limit: opts.limit ?? 500, types: opts.types, names: opts.names, resources: opts.resources });
+  opts: { limit?: number; types?: string[]; names?: string[]; resources?: boolean; why?: number } = {}): Promise<Entity[]> {
+  return query(b, ENTITIES, { player, box, why: opts.why, limit: opts.limit ?? 500, types: opts.types, names: opts.names, resources: opts.resources });
 }
 
 /** Exactly what the hover panel (right side of the screen) shows, measured on 2.1.25 with a chest, stone furnace,
@@ -379,6 +382,8 @@ export type Hovered = {
   fluid_connections?: { flow: string; fluid?: string; pipe_tile: Pos; joined?: string }[];
   /** Inserters: what stands where the arrows point (the tile it takes from and the one it puts into); no name means empty ground. */
   ends?: { pickup: InserterEnd; drop: InserterEnd };
+  /** Inserters that stand: why, when a player can see it (inserter-why.ts). */
+  stands?: Why;
   /** Machines with module slots: how many, how many of them are empty, and the modules in the others. */
   modules?: { slots: number; empty: number; items?: Item[] };
   /** Rocket silos only: what the silo does with its rocket (a finished one stands in it for all to see) and the cargo in it, which contents has too. */
@@ -402,11 +407,22 @@ export const FILTER_LUA = `local function fname(f)
   return n
 end
 local function side(s) return s ~= 'none' and s or nil end
+-- the filter icons of an inserter as alt mode draws them, a splitter's filter and priority arrows; nil when there are none
+local function shownFilter(e)
+  if e.type == 'inserter' and e.use_filters then
+    local l = {}
+    for i = 1, e.filter_slot_count do local n = fname(e.get_filter(i)) if n and #l < ${FILTER_ICONS} then l[#l+1] = n end end
+    if #l > 0 then return {mode = e.inserter_filter_mode, items = l} end
+  elseif e.type == 'splitter' then
+    local n, o, i = fname(e.splitter_filter), side(e.splitter_output_priority), side(e.splitter_input_priority)
+    if n or o or i then return {items = n and {n} or nil, output = o, input = i} end
+  end
+end
 `;
 
 export type InserterEnd = { position: Pos; name?: string; type?: string; ghost?: true };
 
-export const HOVERED = PRE + FILTER_LUA + `
+export const HOVERED = PRE + FILTER_LUA + WHY_LUA + `
 local e = P.selected
 if not e then return '{}' end
 local t = e.type
@@ -464,16 +480,7 @@ elseif t == 'ammo-turret' then
   ammo = items(e.get_inventory(defines.inventory.turret_ammo))
 end
 local filter
-if P.game_view_settings.show_entity_info then
-  if t == 'inserter' and e.use_filters then
-    local l = {}
-    for i = 1, e.filter_slot_count do local n = fname(e.get_filter(i)) if n and #l < ${FILTER_ICONS} then l[#l+1] = n end end
-    if #l > 0 then filter = {mode = e.inserter_filter_mode, items = l} end
-  elseif t == 'splitter' then
-    local n, o, i = fname(e.splitter_filter), side(e.splitter_output_priority), side(e.splitter_input_priority)
-    if n or o or i then filter = {items = n and {n} or nil, output = o, input = i} end
-  end
-end
+if P.game_view_settings.show_entity_info then filter = shownFilter(e) end
 local ends
 if t == 'inserter' then
   local function at(p)
@@ -550,7 +557,7 @@ return J{fluid = fluid, fluid_connections = ports, name = e.name, type = t, posi
   underground = t == 'underground-belt' and e.belt_to_ground_type or nil,
   health = e.health and {now = e.health, max = e.max_health} or nil,
   amount = t == 'resource' and e.amount or nil,
-  ends = ends, limit = limit, slots = slots, filter = filter, modules = modules, rocket = rocket, contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
+  ends = ends, stands = t == 'inserter' and e.force == P.force and W.why(e) or nil, limit = limit, slots = slots, filter = filter, modules = modules, rocket = rocket, contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
 
 /** The entity under this player's cursor with what the hover panel shows, or null. */
 export async function hovered(b: Bridge, player: string): Promise<Hovered | null> {

@@ -3,6 +3,7 @@
 // its inserters and the belt they take from. Bounded to the screen, or to the box a map shows, on ground the player sees now.
 import type { Bridge } from './bridge.ts';
 import { CHARTED, query, type Box, type Pos } from './senses.ts';
+import { keepsOut, WHY_LUA, whyText, type Why } from './inserter-why.ts';
 
 /** The game window in points and its pixels per point: the look is bounded to what it shows. */
 export type Screen = { w: number; h: number; pxPerPt: number };
@@ -57,50 +58,7 @@ local function step(e, side)
   if e.type == 'underground-belt' and e.underground_belt_neighbour and (e.belt_to_ground_type == 'input') == (side == 'outputs') then l[#l + 1] = e.underground_belt_neighbour end
   return l
 end
--- whether the filter of an inserter or loader lets the item through
-local function passes(e, item)
-  local mode
-  if e.type == 'inserter' then
-    if not e.use_filters then return true end
-    mode = e.inserter_filter_mode
-  else
-    mode = e.loader_filter_mode
-    if not mode or mode == 'none' then return true end
-  end
-  local hit = false
-  for i = 1, e.filter_slot_count do
-    local g = e.get_filter(i)
-    local n = g and g.name
-    if n and (type(n) == 'string' and n or n.name) == item then hit = true end
-  end
-  if mode == 'blacklist' then return not hit end
-  return hit
-end
-local function recipeOf(d)
-  local r = d.get_recipe()
-  if not r and d.type == 'furnace' then
-    local prev = d.previous_recipe
-    r = prev and prototypes.recipe[type(prev.name) == 'string' and prev.name or prev.name.name]
-  end
-  return r
-end
--- true, false, or nil when it cannot be told (a chest, a belt, a machine without a recipe): never held against the item
-local function uses(d, item)
-  local pr, burner, t = prototypes.item[item], d.prototype.burner_prototype, d.type
-  if burner then for _, c in pairs(pr.fuel_categories or {}) do if burner.fuel_categories[c] then return true end end end
-  if t == 'lab' then
-    for _, n in ipairs(d.prototype.lab_inputs) do if n == item then return true end end
-    return false
-  elseif t == 'assembling-machine' or t == 'furnace' or t == 'rocket-silo' then
-    local r = recipeOf(d)
-    if not r then return nil end
-    for _, i in ipairs(r.ingredients) do if i.name == item then return true end end
-    if t == 'rocket-silo' then return nil end -- it may be cargo
-    return false
-  elseif t == 'ammo-turret' or t == 'artillery-turret' then return pr.type == 'ammo'
-  elseif t == 'boiler' or t == 'reactor' then return false end
-  return nil
-end
+${WHY_LUA}local passes, uses, recipeOf = W.passes, W.uses, W.recipeOf
 local function contents(e, into)
   for i = 1, e.get_max_transport_line_index() do for _, c in ipairs(e.get_transport_line(i).get_contents()) do into[c.name] = (into[c.name] or 0) + c.count end end
   return into
@@ -306,7 +264,7 @@ for _, m in ipairs(s.find_entities_filtered(A.x and {type = TYPES, force = f, po
 end
 for _, m in ipairs(machines) do
   local r, open, met, on = named(m), {m}, {[m.unit_number] = true}, {}
-  r.lines, r.hands = {}, {}
+  r.lines, r.hands, r.stands = {}, {}, {}
   local k = 1
   while open[k] and k <= 40 do -- a lab may get its packs through other labs
     local cur = open[k]
@@ -314,6 +272,8 @@ for _, m in ipairs(machines) do
     for _, i in ipairs(feeders(cur)) do
       local item, count = held(i)
       if item and uses(cur, item) == false then local h = named(i) h.item, h.count = item, count r.hands[#r.hands + 1] = h end
+      local why = W.why(i)
+      if why then local h = named(i) h.why = why r.stands[#r.stands + 1] = h end
       local from = pickOf(i)
       if from and seen(from) and not met[from.unit_number] then
         met[from.unit_number] = true
@@ -323,23 +283,23 @@ for _, m in ipairs(machines) do
     end
   end
   for n in pairs(on) do if #lines[n].foreign > 0 or #lines[n].hands > 0 then r.lines[#r.lines + 1] = n end end
-  if #r.lines > 0 or #r.hands > 0 then r.lacks = lacks(m) out[#out + 1] = r end
+  if #r.lines > 0 or #r.hands > 0 or #r.stands > 0 then r.lacks = lacks(m) out[#out + 1] = r end
 end
 return helpers.table_to_json{machines = out, lines = lines, cut = cut or nil}`;
 
 type Hand = Named & { item: string; count: number };
 export type HeldUp = {
-  machines: (Named & { lacks: string[]; /** Numbers of the lines it is fed from, from 1. */ lines: number[]; /** Inserters at it that hold what it cannot use. */ hands: Hand[] })[];
+  machines: (Named & { lacks: string[]; /** Numbers of the lines it is fed from, from 1. */ lines: number[]; /** Inserters at it that hold what it cannot use. */ hands: Hand[]; /** The inserters that feed it and stand, each with the reason a player can see. */ stands?: (Named & { why: Why })[] })[];
   lines: { foreign: { item: string; count: number; tiles: Pos[] }[]; hands: (Hand & { /** The chest it takes from and what lies there. */ from?: Named; has: string[] })[] }[];
   cut?: boolean;
 };
 
-/** The waiting machines with a foreign item on their feed: the one at a place, or all in the box a map shows. */
+/** The waiting machines with a foreign item on their feed or an inserter to them that stands for a reason to see: the one at a place, or all in the box a map shows. */
 export async function feedBack(b: Bridge, player: string, where: { at: Pos; screen: Screen } | { box: Box }): Promise<HeldUp> {
   const r = await query(b, FEED_BACK, { player, max: MAX_MACHINES, max_line: MAX_LINE, max_belts: MAX_BELTS, ...('box' in where ? { box: where.box } : { x: where.at.x, y: where.at.y, screen: where.screen }) });
   if (!r || !('machines' in r)) throw new Error('the look at what feeds the machines gave nothing');
   return {
-    machines: list<any>(r.machines).map((m) => ({ ...m, lacks: list(m.lacks), lines: list(m.lines), hands: list(m.hands) })),
+    machines: list<any>(r.machines).map((m) => ({ ...m, lacks: list(m.lacks), lines: list(m.lines), hands: list(m.hands), stands: list(m.stands) })),
     lines: list<any>(r.lines).map((l) => ({ foreign: list<any>(l.foreign).map((g) => ({ ...g, tiles: list(g.tiles) })), hands: list<any>(l.hands).map((h) => ({ ...h, has: list(h.has) })) })),
     ...(r.cut ? { cut: true } : {}),
   };
@@ -361,7 +321,7 @@ function who(ms: HeldUp['machines']): string {
   return `${what} ${ms.length === 1 ? 'waits' : 'wait'}${lacks.length ? ` for ${lacks.slice(0, 3).join(', ')}` : ''}`;
 }
 
-/** One line per blocked feed, the one that stops most machines first: who waits for what, and the foreign item with its place. */
+/** One line per blocked feed, the one that stops most machines first: who waits for what, and the foreign item or the standing inserter with its place. */
 export function heldUpLines(h: HeldUp, max = 5): string[] {
   const out: { n: number; text: string }[] = [];
   h.lines.forEach((l, i) => {
@@ -381,5 +341,8 @@ export function heldUpLines(h: HeldUp, max = 5): string[] {
   const hands = new Map<string, { hand: Hand; ms: HeldUp['machines'] }>();
   for (const m of h.machines) for (const x of m.hands) { const g = hands.get(at(x)) ?? { hand: x, ms: [] }; g.ms.push(m); hands.set(at(x), g); }
   for (const { hand: x, ms } of hands.values()) out.push({ n: ms.length, text: `${who(ms)}; the ${x.name} ${at(x)} that feeds ${ms.length === 1 ? 'it' : 'them'} holds ${some(x.count, x.item)}, which cannot go in: pick the inserter up and place it again with a filter` });
+  const still = new Map<string, { i: Named & { why: Why }; ms: HeldUp['machines'] }>();
+  for (const m of h.machines) for (const x of m.stands ?? []) if (keepsOut(x.why, m.lacks)) { const g = still.get(at(x)) ?? { i: x, ms: [] }; g.ms.push(m); still.set(at(x), g); }
+  for (const { i, ms } of still.values()) out.push({ n: ms.length, text: `${who(ms)}; the ${i.name} ${at(i)} that feeds ${ms.length === 1 ? 'it' : 'them'} stands: ${whyText(i.why, ms.flatMap((m) => m.lacks))}` });
   return out.sort((p, q) => q.n - p.n).slice(0, max).map((x) => x.text);
 }

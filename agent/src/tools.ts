@@ -87,6 +87,7 @@ import { robotBuildTool } from './robot-build-tool.ts';
 import { laserStrikeTool } from './laser-strike-tool.ts';
 import { heldUp, mixedFeed } from './feed-tool.ts';
 import { filterText, openedFilterText } from '../../rig/src/item-filter.ts';
+import { isFault, whyText } from '../../rig/src/inserter-why.ts';
 import { reaching, wormText } from '../../rig/src/danger.ts';
 import { noteWorms } from '../../rig/src/refuge.ts';
 
@@ -325,7 +326,7 @@ export const lookAround: Tool = {
   description:
     'Look at the game screen: the entities (trees, rocks, buildings, ore tiles) and ore patches inside the visible area around you, nearest first. ' +
     'Prefer it to find what to mine, walk to or build next to. Returns counts of everything seen by name, the nearest `limit` entities with positions, ' +
-    'what a player marked for deconstruction (the red cross), unclaimed items to take, bodies of dead players and what they hold, machines with empty module slots (module_slots, one line for each kind, once modules can be made), and the age of the answer; things move, so refresh after a while.',
+    'why an inserter stands when something is wrong with it (stands; more_inserters_stand: places of others, look_at them), what a player marked for deconstruction (the red cross), unclaimed items to take, bodies of dead players and what they hold, machines with empty module slots (module_slots, one line for each kind, once modules can be made), and the age of the answer; things move, so refresh after a while.',
   input_schema: schema({ limit: bounded({ type: 'integer', description: 'Most entities to list, nearest first. Default 20.' }, 1, 50), refresh }, []),
   async run(h, i) {
     const limit = (i.limit as number | undefined) ?? 20;
@@ -338,6 +339,8 @@ export const lookAround: Tool = {
       const patches = first(v.resources, 10);
       const crossed = sorted.filter((e) => e.marked).slice(0, 10);
       const ghosts = sorted.filter((e) => e.ghost);
+      // an inserter that stands for a fault says why, a few of them: the list must stay short
+      const still = list.list.filter((e) => e.stands && isFault(e.stands)), told = new Set(still.slice(0, Math.max(1, Math.round(limit / 10))));
       const slots = typeof v.modules === 'string' ? v.modules : groupLines(v.modules ?? []);
       if (ghosts.length) rememberGhosts(h.looks.memory, ghosts.length, ghosts[0]!.position, { tick, wall: Date.now() }, ghosts.map((e) => ghostKey(e.ghost!, e.position)));
       return {
@@ -345,7 +348,8 @@ export const lookAround: Tool = {
         ...(crossed.length ? { marked_for_deconstruction: crossed.map((e) => ({ name: e.name, position: pos(e.position) })) } : {}),
         area: { left_top: pos(v.rect.left_top), right_bottom: pos(v.rect.right_bottom) }, ...areas, ...unclaimed, ...bodies,
         found: v.entities.length, ...countBy(v.entities, (e) => e.name), ...(slots.length ? { module_slots: slots } : {}),
-        entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), ...facing(e.type, e.direction), distance: round(e.dist) })), entities_omitted: list.omitted,
+        entities: list.list.map((e) => ({ name: e.name, type: e.type, position: pos(e.position), ...facing(e.type, e.direction), distance: round(e.dist), ...(told.has(e) ? { stands: whyText(e.stands!) } : {}) })), entities_omitted: list.omitted,
+        ...(still.length > told.size ? { more_inserters_stand: still.slice(told.size, told.size + 5).map((e) => `${e.position.x},${e.position.y}`).join(' ') + (still.length > told.size + 5 ? ` and ${still.length - told.size - 5} more` : '') } : {}),
         patches: patches.list.map((p) => ({ resource: p.resource, tiles: p.tiles, centroid: pos(p.centroid) })), patches_omitted: patches.omitted,
       };
     });
@@ -422,6 +426,7 @@ function hoveredOut(v: Hovered): Record<string, unknown> {
   if (v.type === BODY) { delete out.contents; delete out.contents_omitted; Object.assign(out, bodyHolds(v.contents ?? [], v.slots ?? 0)); }
   if (v.modules) out.module_slots = slotsText(v.modules);
   if (v.ends) out.ends = endsText(v);
+  if (v.stands) out.stands = whyText(v.stands);
   if (v.fluid) out.fluid = v.fluid;
   if (v.fluid_connections) out.fluid_connections = v.fluid_connections.map((c) => ({ ...c, pipe_tile: pos(c.pipe_tile) }));
   return out;
@@ -547,10 +552,10 @@ const REACH_NOTE = ' A thing of ours known there is walked to from up to 800 til
 export const lookAt: Tool = {
   name: 'look_at',
   description:
-    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, the module slots of a machine (how many, what is in them, how many are empty), what lies on a belt there, what a drill drops on, the fluid in a pipe, tank or flamethrower turret (the turret also its direction), and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid, and pipe_tile, where a pipe joins it. ' +
+    'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, the module slots of a machine (how many, what is in them, how many are empty), what lies on a belt there, what a drill drops on, the filter of an inserter or splitter, why an inserter stands (stands: its filter, an item its machine does not want, a condition, a full target), the fluid in a pipe, tank or flamethrower turret (the turret also its direction), and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid, and pipe_tile, where a pipe joins it. ' +
     'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
     'If the thing is off screen it walks within reach of it first (up to 250 tiles) and says how far it walked; no need to walk_to before. A position up to 1.5 tiles off still finds the named thing.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
-    'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do. A waiting machine whose feed a foreign item blocks (in an inserter\'s hand, or where its belt ends) gets "held_up": which item, where, and what to do.',
+    'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do. A waiting machine whose feed a foreign item blocks (in an inserter\'s hand, or where its belt ends), or that an inserter stands beside, gets "held_up": which item or inserter, where, and what to do.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name expected there, for example "stone-furnace".' }, x, y, refresh }, ['x', 'y']),
   async run(h, i) {
     const r = await h.looks.at({ name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } }, { refresh: i.refresh as boolean | undefined });
