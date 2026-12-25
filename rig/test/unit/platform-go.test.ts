@@ -1586,6 +1586,8 @@ test('go_anyway with the planet first where it stands never sends an automatic s
 
 test('over Vulcanus with too little fuel the new stop waits for it itself: the ship goes on automatic, set and said again; without wires it stays paused (2026-12-25)', async () => {
   const set = async (o: Options) => { const f = fake(over('vulcanus', [CLOCK_THERE, CLOCK_HOME], { hub: 520, tank: 4100, ...o })), ask = { stops: [VULCANUS, NAUVIS], start: true }, r = await platformGo(f.h, ask), first = f.s.automatic, twice = await platformGo(f.h, ask); return { f, r, first, twice }; };
+  const look = await platformGo(fake(over('vulcanus', [CLOCK_THERE, CLOCK_HOME], { hub: 520, tank: 4100 })).h, { stops: [VULCANUS, NAUVIS], start: true, dryRun: true });
+  assert.match(look.note!, /^with start true the plan is changed where it differs, over vulcanus it goes on waiting/);
   const a = await set({});
   assert.deepEqual([a.r.ok, a.first, a.twice.ok, a.f.s.automatic, a.f.s.stops[a.f.s.current - 1].planet], [true, true, true, true, 'vulcanus'], a.r.reason ?? a.twice.reason);
   assert.deepEqual(asStop('vulcanus', a.f.s.stops[a.f.s.current - 1].conditions as never).fluid, BACK_LEAST);
