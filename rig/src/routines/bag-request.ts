@@ -93,8 +93,8 @@ function tell(res: BagResult, b: Bag): void {
   if (next) res.next = next; else delete res.next;
 }
 
-/** Sets each of want in one opening of the character window (none: only looks), the switch on first. Leaves no window open, however it ends. */
-export async function bagRequest(h: BagHands, want: Want[]): Promise<BagResult> {
+/** Sets each of want in one opening of the character window (none: only looks), the switch on first (on: also without any). Leaves no window open, however it ends. */
+export async function bagRequest(h: BagHands, want: Want[], on = want.length > 0): Promise<BagResult> {
   const res: BagResult = { ok: false }, done: string[] = [], refused: string[] = [], names = want.map((w) => w.item);
   const read = async (): Promise<Bag | null> => { const b = await readBag(h, names); return b?.open ? b : null; };
   let opened = false;
@@ -107,13 +107,13 @@ export async function bagRequest(h: BagHands, want: Want[]): Promise<BagResult> 
     const gui = await h.openInventory();
     if (!gui.ok) refuse(gui.reason);
     let b = (await read()) ?? refuse('the character window closed during the call. Next: call again');
-    if (!b.on && want.length) {
+    if (!b.on && on) {
       const t = await readTree(h.bridge, h.window.pxPerPt), at = t && personalSwitch(t);
       if (!at) refuse('the switch Personal logistics was not found in the character window. Next: tell a person');
       await h.click(centre(at!));
-      const on = await h.until(read, (x) => !!x?.on, 1500, 60);
-      if (!on.held) refuse('the switch Personal logistics did not go on. Next: call again');
-      b = on.value!;
+      const now = await h.until(read, (x) => !!x?.on, 1500, 60);
+      if (!now.held) refuse('the switch Personal logistics did not go on. Next: call again');
+      b = now.value!;
     }
     tell(res, b);
     for (const w of want) {

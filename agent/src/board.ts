@@ -22,7 +22,7 @@ import { HOME } from '../../rig/src/place.ts';
 import type { OwnerWord, PostOrder, WordState } from './owner-words.ts';
 import { wakeStrikes, type StrikeBook, type StrikeNote } from './strike-note.ts';
 import { fromElsewhere, leavePage, namesSurface, openPage, type Surfaces } from './board-surface.ts';
-import { addLoads, CARRY_OPEN_MS, CARRY_TRIES, CARRY_WRITE_MS, due, emptyBook, goalOf, MAX_PENDING, settle, type CarryBook, type CarryLoad, type NewMachine } from './carry.ts';
+import { addLoads, CARRY_OPEN_MS, CARRY_REST_MS, CARRY_TRIES, CARRY_WRITE_MS, due, emptyBook, goalOf, mallGoal, mallItems, mallKey, MAX_PENDING, settle, type CarryBook, type CarryLoad, type NewMachine } from './carry.ts';
 import { divide, placesOfTurrets, widthOf, WIDE_TILES, zoneText, type Zone } from './zones.ts';
 
 export type Rect = { x1: number; y1: number; x2: number; y2: number };
@@ -2067,6 +2067,33 @@ export class Board {
       });
       if (!written) back();
     } catch (e) { back(); throw e; }
+  }
+
+  /**
+   * Items agents ask robots for and the network never has: one line for the whole team, given out like a carry job. An open line nobody has
+   * taken yet gets the new items too; after its end its items rest for CARRY_REST_MS.
+   */
+  async mallLacks(agent: string, items: string[]): Promise<void> {
+    await this.withLock((s, emit) => {
+      this.touch(s, agent);
+      const now = this.now(), book = s.carry ??= emptyBook();
+      settle(book, s.tasks, now);
+      const notes = book.jobs.filter((j) => mallItems(j.key).length), open = notes.find((j) => j.ended === undefined);
+      const rests = new Set(notes.filter((j) => j === open || now - j.ended! < CARRY_REST_MS).flatMap((j) => mallItems(j.key)));
+      const more = items.filter((i) => !rests.has(i));
+      if (!more.length) return;
+      if (open) {
+        const t = s.tasks.find((x) => x.id === open.task);
+        if (t?.state !== 'open') return; // somebody builds: the next line has them
+        const all = [...mallItems(open.key), ...more];
+        open.key = mallKey(all); t.goal = mallGoal(all);
+        return;
+      }
+      const t: Task = { id: 't' + ++s.seq, goal: mallGoal(more), state: 'open', reason: '', by: 'team' };
+      s.tasks.push(t);
+      book.jobs.push({ task: t.id, key: mallKey(more), posted: now });
+      emit({ kind: 'task_posted', task: t.id, goal: t.goal, agent: 'team' });
+    });
   }
 
   /** The place of this load was attacked while it was made, or in the two minutes before: that is an emergency, no habit. */

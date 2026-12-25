@@ -36,7 +36,7 @@ export const WINDOWS: Record<string, number> = {
 };
 const DEFAULT_WINDOW = 600;
 /** Kinds without a place, or that name their surface themselves (a death): the same facts everywhere. */
-const EVERYWHERE = new Set(['inventory', 'weapons', 'crafting', 'research', 'technologies', 'packs', 'death', 'bodies']);
+const EVERYWHERE = new Set(['inventory', 'weapons', 'crafting', 'research', 'technologies', 'packs', 'death', 'bodies', 'bag']);
 
 type Fact = { value: unknown; tick: number; wall: number; invalid: boolean };
 /** The facts as plain data, for a file: kind, then key. Ticks and wall times are the original ones. */

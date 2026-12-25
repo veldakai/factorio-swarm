@@ -15,7 +15,7 @@ export const WORK_TOOLS: ReadonlySet<string> = new Set([
 /** Looks, windows, a stack taken into the hand, waiting and talk. walk_to: only its first end at a place of the order counts (order-pace.ts). */
 export const LOOK_TOOLS: ReadonlySet<string> = new Set([
   'glance', 'look_inventory', 'look_around', 'look_at', 'look_map', 'look_patch_richness', 'look_crafting', 'look_research', 'look_technologies', 'look_production', 'look_shore', 'look_threats', 'look_by_hand', 'gap_report', 'look_robots',
-  'open_map', 'close_map', 'close_gui', 'open_entity', 'read_opened', 'pick_item', 'walk_to', 'wait_until', 'finish_task', 'chat',
+  'bag_request', 'open_map', 'close_map', 'close_gui', 'open_entity', 'read_opened', 'pick_item', 'walk_to', 'wait_until', 'finish_task', 'chat',
   'board_list', 'board_claim_task', 'board_claim_area', 'board_release', 'board_done', 'board_request', 'board_request_met', 'board_share', 'board_plan', 'board_plan_edit', 'board_plan_remove', 'board_message',
 ]);
 

@@ -136,6 +136,13 @@ export function goalOf(c: CarryCell, s: Sum, before?: string): string {
   return `End the carrying of ${c.item} to ${c.to} at [gps=${c.x},${c.y}]: ${s.loads} loads by hand in the last hour, ${s.items} items, ${Math.round(s.seconds)} s. Build what makes it needless, the best that can be built now: ${ways(c.item, c.to).map((w, i) => `${i + 1}. ${w}`).join('; ')}.${before ? ` Given up before (data): ${JSON.stringify(before)}` : ''}`;
 }
 
+/** The job for items agents ask robots for and the network never has: the key of its note names them. One such job is open at a time. */
+const MALL = 'mall>';
+export const mallKey = (items: string[]): string => `${MALL}${items.join('+')}@`;
+/** The items of a mall job's key; none for a carry job. */
+export const mallItems = (key: string): string[] => (key.startsWith(MALL) ? key.slice(MALL.length, -1).split('+') : []);
+export const mallGoal = (items: string[]): string => `The mall lacks: ${items.join(', ')}. Agents request them and the robot network never has any: build a cell for each with mall_cell, inside the network.`;
+
 /** What the agent that has the job is told. laser: its research screen showed laser turrets researched. */
 export function jobLine(id: string, goal: string, laser: boolean): string {
   return `Your build job for the team (${id}), before fuel rounds, gathering and other filler work: ${goal}${laser && goal.includes(LASER) ? ' Laser turrets are researched: take them.' : ''} It is done when it runs and nobody carries: look that it does, then board_done ${id} done. If it cannot be built, board_done ${id} failed with what is missing. If it only needs more time, call finish_task and it goes on in your next turn.`;

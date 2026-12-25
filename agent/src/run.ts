@@ -28,6 +28,7 @@ import { cutHandsOf, cutLook, namesCuts } from './line-cuts.ts';
 import { machineFacts, scienceDuty, type ScienceDuty } from './science.ts';
 import { allTeamChests, CHEST_TICKS, mergeChests, ownChests, teamChests } from './chests.ts';
 import { bodyPlaces, namesChests } from './chest-hint.ts';
+import { bagDuty, robotsBring } from './bag-duty.ts';
 import { BagLog, teamBodies } from './bodies.ts';
 import { readLosses, type LossRead } from '../../rig/src/losses.ts';
 import { warmSeen } from '../../rig/src/seen.ts';
@@ -82,6 +83,7 @@ import { PAST_MS, Trips } from './trips.ts';
 import { unclaimedDuty, unclaimedHandsOf } from './unclaimed-duty.ts';
 import { unbuildable, useUnbuildable, currentOrder } from './unbuildable.ts';
 import { researchGlance } from '../../rig/src/research.ts';
+import type { BagHands } from '../../rig/src/routines/bag-request.ts';
 import { gearHandsOf } from '../../rig/src/routines/gear-up.ts';
 import { boardBoilerTeam, boardRoundTeam, makeUpkeep, upkeepHandsOf, type Upkeep, type UpkeepReport } from './upkeep.ts';
 import { enemiesInSight } from '../../rig/src/threats.ts';
@@ -553,7 +555,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     let drillLine: (() => Promise<string | undefined>) | undefined; // the same for drills on mined-out ground, on every planet
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), model,
-      tools: askedBeforeFinish(namesCuts(namesChests(((t) => (where.aboard ? t : armoured?.tools(t) ?? t))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
+      tools: askedBeforeFinish(namesCuts(namesChests(((t) => (where.aboard ? t : robotsBring(armoured?.tools(t) ?? t)))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
       ...(hooks ? { afterTool: hooks.afterTool } : {}), ...(hooks?.ordered ? { ordered: hooks.ordered } : {}),
       ...(ears ? { followUp: { owed: () => ears.owedText(title), clear: async () => { await hands.clearCursor().catch(() => {}); await hands.closeGui().catch(() => {}); }, settle: (said: boolean) => ears.settle(said, title), chatFailed: () => ears.chatFailed() } } : {}),
       ...(ears ? { afterModel: async (ok: boolean, tools?: string[]) => { if (ok) ears.handled(!!tools?.includes('chat')); else await ears.failed(); } } : {}),
@@ -621,6 +623,9 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       })) });
       turns.push({ name: 'unclaimed items', run: others(unclaimedDuty({ agent: a.agent, failed: duty.failed('unclaimed items'), hands: unclaimedHandsOf(powerHands(hands) as unknown as Parameters<typeof unclaimedHandsOf>[0]), waits: (to) => trips.waits(to), interrupt: newsWaits,
         chests: async () => (team_ ? allTeamChests(team_, a.agent, memory, await tick()) : ownChests(memory, true)), ...(team_ ? { board: team_ } : {}), ...(nests ? { nests: () => nests.list() } : {}) })) });
+      // robots keep the bag: everywhere, as Vulcanus has a network of its own; what they never have is told on the home board only
+      turns.push({ name: 'bag requests', run: bagDuty({ hands: powerHands(hands) as unknown as BagHands & Player, memory, tick, failed: duty.failed('bag requests'), changed: () => hands.looks.changed('inventory'),
+        ...(d.board ? { orders: async () => (await d.board!.orders(a.agent)).map((p) => p.text) } : {}), ...(team_ && where.home ? { lacks: (items) => team_.mallLacks(a.agent, items) } : {}) }) });
       return dutyChain({ book: duty, trip: (kind, work, signal) => trips.run(kind, work, signal), first: { name: 'armour', run: (signal) => armoured!.step(signal), pressing: () => armoured!.going?.() ?? false }, fuel, ...(armed ? { arms: { name: 'arms', run: (signal) => armed!.duty(signal) } } : {}), turns, stop: hands as StopHands,
         ordered: async () => !!(await d.board?.orders(a.agent))?.length,
         noFuel: async () => !!(await fighter?.drops()),
