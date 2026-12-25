@@ -2392,7 +2392,14 @@
           "title": "Requesters take from buffer chests",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "tick for requests from buffer chests: chest_request, repair, texts, cell power"
+          "note": "review: chasing not any biter, circle on a ticked chest told, honest counts, true advice, guarded nests read"
+        },
+        {
+          "id": "chest-kind-1",
+          "title": "The reason names a chest robots never fill or empty, and what the rocket lacks",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "review: a recycler fills a chest, trash unrequested empties one, a storage chest filtered for the item"
         }
       ]
     },
