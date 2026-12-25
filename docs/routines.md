@@ -16,6 +16,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `route_pipe` | 4 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
 | `build_mine` | 1 | working; unit and one live test pass (see below) |
+| `move_drills` | 1 | working (`build_mine` with `move_empty`); unit and live tests pass on Nauvis and Vulcanus (2.1.28); see [move_drills](#move_drills) |
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
@@ -433,11 +434,50 @@ ore patch, with one output belt.
 
 The result has `drills_placed`, `drills_already_there`, and `ore_total` with `estimated_hours` (estimates from the
 hovered tiles). It does not connect power, and one yellow output belt carries 900 ore a minute (30 drills). Tool options: `ore`, `x`, `y`,
-`output_side`, `drills`, `dry_run`; the routine also takes `to`, a tile the output belt is led to.
+`output_side`, `drills`, `dry_run`, `move_empty` (see [move_drills](#move_drills)); the routine also takes `to`, a tile the output belt is led to.
 
 Live (`rig/test/live/mine.test.ts`, game 2.1.25, peaceful, background profile): 14 drills on a 12 x 24 patch, two trunks joined by a
 splitter, 72 trees and a rock on it, powered by a fixture, ore on both lanes of the output tile (about 200 s). Completing a
 
+
+## move_drills
+
+`moveDrills(hands, {ore, at, dryRun})` (`rig/src/routines/move-drills.ts`, tool `build_mine` with `move_empty` true) takes up the
+electric or big mining drills that show "no minable resources" near a point and puts them back on rich ground of the same field, on a new
+belt that runs into the belt they fed. Who is told of such drills, and when: [team.md](team.md), Drills on mined-out ground.
+
+```
+D D | D D |        two drills, a gap with a pole, two drills (big drills and short wires: a pole between any two)
+>>>>>>>>>>>>>>     the new belt, on to the old one
+D D | D D |
+```
+
+| Part | How |
+|---|---|
+| Which drills | One call moves those of one kind on one line of belt, within 14 tiles of each other and 40 of the point; `notes` says when others wait. A drill without power shows no power, not empty ground: `fix_power` first |
+| Same field | The ore within 44 tiles of the point, looked at on the map |
+| Place | Each drill's whole reach (5x5, big 13x13) without another ore, and at least 60 minutes of ore. Among those the nearest to the old belt; more ore is worth a longer way up to 10 hours |
+| `minutes_of_ore` | The ore in the drill's reach, what several drills reach shared out, by its use at base speed without modules (electric 30 a minute, big 75) |
+| Ground | Water, lava, cliffs and what stands there are built round, the row's belt passes under up to 4 tiles; areas of living demolishers are left out; trees and rocks are cleared |
+| Join | `joins`: behind the first belt of the old line (both lanes), or into its side (one lane) |
+| Belts, poles | Belts of the old kind, else any kind the bag has enough of. Poles the bag has enough of: medium, small, substation, big; with none, medium ones are asked for (no wood). They are led to the network the empty drills had |
+| Dry run | From, each new place with `minutes_of_ore`, `needs`, `missing`. Nothing is started while something is missing |
+| Stopped | The same call goes on, as long as the agent's process lives; after a restart the drills are in the bag and `build_mine` or `build_plan` places them |
+| End | `status` by drill and `wrong`: each that does not work, and why. Modules come out with a drill and stay in the bag |
+| Field used up | Nothing is touched. `next_field`: where the same ore lies next, how far, known nests within 60 tiles of the straight way |
+| Not handled | Ore that needs a fluid; drills that drop into a chest or machine; burner drills |
+
+Live (game 2.1.28, own server, background profile, peaceful; `rig/test/live/move-drills.test.ts`), ten drills each, the row 9 to 12 tiles from the ore:
+
+| Case | Time | First coal in the chest | Key, mouse presses | Result |
+|---|---|---|---|---|
+| Nauvis, electric | 50 s | 63 s | 184, 61 | all work |
+| Nauvis, a row of cliffs in the field | 34 s | 46 s | 64, 62 | all work, the row lies beside the cliffs |
+| Vulcanus, big, lava in the field | 53 s | 72 s | 94, 76 | all work, the row lies beside the lava |
+| Vulcanus, the ore in a living demolisher's area | 8 s | | | refused, nothing touched |
+| Nauvis, field used up | 3 s | | | nothing touched, next field at 169 tiles and the nest near the way named |
+
+Through the tool and its guards (`agent/test/live/move-empty.test.ts`): four drills in 19 to 26 s.
 
 ## build_smelter
 

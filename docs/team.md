@@ -248,6 +248,21 @@ What agents carry by hand to the same place again and again becomes one build jo
 | End | `board_done`. Failed, or still open after 4 turns (a turn that ends in a death counts): given up, with the reason; none for the same item and kind of machine on that surface for 2 hours. Done: only new loads count there, and the next cell may get its job. Ledger and job survive a restart |
 | Turrets that refused | A gun turret that took no rounds (full, or better ones in it) is on the board as refusing. Nobody goes there with ammunition until an attack alert within 45 tiles or a look that shows it low |
 
+## Drills on mined-out ground
+
+A drill whose ground is empty stands still for good, and what lives on its belt runs dry. The team notices it on every planet
+and gives one agent's model the job (`agent/src/drill-duty.ts`, `rig/src/dry-drills.ts`). Unit tested; the job turn is not seen live.
+
+| What | How |
+|---|---|
+| Looks at | Electric and big drills on ground the force sees now, at most once a minute, between turns; those out of sight count as this agent saw them last |
+| Work | Two empty drills of a field, or half of the drills on one row of belt |
+| Says | One board line per field in 30 minutes: how many of how many drills, which ore, where |
+| Job (`--stay`) | The nearest free agent on that planet, 0.2 s per tile after the line. The text names the call: `build_mine` with `move_empty`, first as a dry run |
+| Nobody free | After 5 minutes one line before a step of an agent under an order that is no fight, once in 30 minutes. The order stays first |
+| At most | One such job in the team at a time, two tries for a field in an hour |
+| Never above | An attack, a rebuild, a belt jam, an order |
+
 ## Belts blocked by the wrong item
 
 A belt whose last tiles hold what nobody there takes stands still, and what it feeds starves.

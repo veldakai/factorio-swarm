@@ -1,6 +1,6 @@
 ---
 name: automation
-version: 4
+version: 5
 description: Load when you are about to carry, feed or craft the same thing again, when you have no task, or when something was researched: which build ends each kind of hand work, modules, chest limits, taking down dead builds.
 applies: starter-base-60, builder
 ---
@@ -59,7 +59,7 @@ Slots = what the users of the chest take in 30 minutes / stack size, up, at leas
 ## Take down what is dead
 | Dead: `pick_up_entity` | Only waiting: leave it |
 | --- | --- |
-| drill says no minable resources (ore gone) | drill or machine with a full output |
+| drill says no minable resources and its field is used up (else move it: `build_mine` with `move_empty` true) | drill or machine with a full output |
 | assembling machine without a recipe, and no plan for one | furnace or lab that only waits; machine missing an item: feed its line |
 | belt, pipe, inserter or pole that leads to and serves nothing | a belt that will be fed; a fight reserve |
 
