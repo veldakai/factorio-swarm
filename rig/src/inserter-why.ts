@@ -120,8 +120,7 @@ export const WHY_LUA = `local W = (function()
   local function why(i)
     local st = i.status
     if not st or st == S.working then return nil end
-    if st == S.no_power then return {k = 'no_power'} end
-    if st == S.not_plugged_in_electric_network then return {k = 'unplugged'} end
+    if st == S.no_power or st == S.not_plugged_in_electric_network then return {k = i.electric_network_id and 'no_power' or 'unplugged'} end
     if st == S.no_fuel then return {k = 'no_fuel'} end
     if st == S.disabled_by_control_behavior then return conditions(i) end
     local d = thing(i.drop_target, i.drop_position, i)
@@ -133,9 +132,9 @@ export const WHY_LUA = `local W = (function()
       if c.supports_bar() and c.get_bar() <= #c then o.bar = c.get_bar() - 1 end
       return o
     end
-    if st == S.waiting_for_space_in_destination then
-      local h = i.held_stack
-      if not d or not h.valid_for_read then return nil end
+    local h = st == S.waiting_for_space_in_destination and i.held_stack
+    if h and h.valid_for_read then
+      if not d then return nil end
       local one = {{name = h.name, count = h.count}}
       if BELT[d.type] then return told(into{k = 'full'}, stock(d)) end
       if CHEST[d.type] then return full() end
@@ -143,7 +142,8 @@ export const WHY_LUA = `local W = (function()
       if u == nil then return nil end
       return told(into{k = u and 'enough' or 'hand'}, one)
     end
-    if st ~= S.waiting_for_source_items and st ~= S.no_filter then return nil end
+    -- a machine that has its fill leaves the hand empty and the inserter waiting for space
+    if not h and st ~= S.waiting_for_source_items and st ~= S.no_filter then return nil end
     local s, ghost, lies = thing(i.pickup_target, i.pickup_position, i)
     if not s then
       if lies then return nil end
@@ -159,6 +159,8 @@ export const WHY_LUA = `local W = (function()
       if passes(i, c.name, c.quality) then pass[#pass + 1] = c if u then good[#good + 1] = c end
       else kept[#kept + 1] = c if u then wanted[#wanted + 1] = c end end
     end
+    local short = not h or not BELT[s.type] -- else the game says that the target has its fill, whatever passes on the belt
+    if #good == 0 and not short then return d and not CHEST[d.type] and not BELT[d.type] and into{k = 'enough'} or nil end
     if #good == 0 then
       if #pass > 0 and #wanted == 0 then return told(into(from{k = 'unwanted'}), pass) end
       local o = from{k = 'filter', mode = i.inserter_filter_mode, takes = {}}
@@ -172,7 +174,7 @@ export const WHY_LUA = `local W = (function()
     end
     if not d then return nil end
     if CHEST[d.type] then return full() end
-    if not BELT[s.type] and uses(d, good[1].name) then return told(into{k = 'enough'}, good) end
+    if (h or not BELT[s.type]) and uses(d, good[1].name) then return told(into{k = 'enough'}, good) end
     return nil
   end
   return {why = why, passes = passes, uses = uses, recipeOf = recipeOf}
@@ -184,13 +186,12 @@ const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const isBelt = (type?: string) => /belt|splitter|loader/.test(type ?? '');
 const place = (name?: string, type?: string) => (/container/.test(type ?? '') ? 'chest' : isBelt(type) ? 'belt' : name ?? 'thing there');
 
-/** Something is wrong with it: not that its target has enough, or that nothing has come yet. A filter that a belt passes by is no fault either: what it takes may come. */
-export const isFault = (w: Why): boolean => !['full', 'enough', 'empty'].includes(w.k) && !(w.k === 'filter' && isBelt(w.fromType));
+/** Something is wrong with it: not that its target has enough, or that nothing has come yet. What lies on a belt or in a machine changes by itself, so only a chest of the wrong items is a fault. */
+export const isFault = (w: Why): boolean => (w.k === 'filter' || w.k === 'unwanted' ? /container/.test(w.fromType ?? '') : !['full', 'enough', 'empty'].includes(w.k));
 
 /** Whether this keeps one of the items a machine lacks out of it, as far as can be told. */
 export function keepsOut(w: Why, lacks: string[]): boolean {
-  if (!isFault(w) && w.k !== 'filter') return false;
-  if (w.k === 'hand') return false; // said by HeldUp.machines.hands
+  if (['full', 'enough', 'empty', 'hand'].includes(w.k)) return false; // hand: said by HeldUp.machines.hands
   if (w.k !== 'filter' || !lacks.length || w.more || lacks.some((l) => l === 'fuel' || l === 'ammunition')) return true;
   return [...list<WhyItem>(w.has).map((h) => h.name), ...list<string>(w.takes)].some((n) => lacks.includes(n));
 }
@@ -209,7 +210,7 @@ export function whyText(w: Why, first: string[] = []): string {
     }
     case 'unwanted': return `the ${into} does not want ${items(false)}${w.intoType === 'furnace' ? ' now' : ''}`;
     case 'hand': return `it holds ${items(true)}, which the ${into} does not want`;
-    case 'enough': return `the ${into} has enough ${items(false)}`;
+    case 'enough': return `the ${into} has enough${has.length ? ` ${items(false)}` : ''}`;
     case 'full': return `the ${into} it puts ${into === 'belt' ? 'onto' : 'into'} is full${w.bar === undefined ? '' : ` up to its red bar (${w.bar} slot${w.bar === 1 ? '' : 's'} open)`}${has.length ? `: ${items(into !== 'belt')}` : ''}`;
     case 'condition': return list<NonNullable<Why['conditions']>[number]>(w.conditions).map((c) => `its ${c.by} condition is not met: ${c.a ?? 'nothing chosen'} ${c.op} ${c.b}`).join('; ');
     case 'bare': return 'nothing stands where it takes from';

@@ -1,0 +1,82 @@
+// Why a request of a requester or buffer chest is not filled, as a player sees it who opens the chest and looks at its logistic network: no
+// roboport covers it, the network has none of the item, only buffer chests hold it and the chest does not ask those, no robot is free.
+// Used by look_at (senses.ts HOVERED) and the place check of `swarm play order`.
+
+export type Unfilled = {
+  /** uncovered: no roboport reaches it. nowhere: nothing in the network can supply it. buffers: only buffer chests hold it, and it does not ask them.
+   *  no_robots: the network has no logistic robot. busy: none is free. */
+  k: 'uncovered' | 'nowhere' | 'buffers' | 'no_robots' | 'busy';
+  item: string; want: number; have: number;
+  /** buffers: how many the buffer chests hold. */ held?: number; /** buffers: the chest that asks is a buffer chest itself: it has no box to tick. */ buffer?: true;
+};
+
+/** Lua: local unfilled(chest): the requests nothing is on the way for, each with its reason; nil when there are none. Reads only. */
+export const UNFILLED_LUA = `local function unfilled(e)
+  local mode = e.type == 'logistic-container' and e.prototype.logistic_mode
+  if mode ~= 'requester' and mode ~= 'buffer' then return nil end
+  local function str(v) if type(v) == 'string' or v == nil then return v end return v.name end
+  local function key(n, q) return n .. ((q and q ~= 'normal') and ' (' .. q .. ')' or '') end
+  local function count(l, into) for _, c in ipairs(l or {}) do local k = key(c.name, str(c.quality)) into[k] = (into[k] or 0) + c.count end return into end
+  local have, coming, provided, out = count(e.get_inventory(defines.inventory.chest).get_contents(), {}), nil, nil, {}
+  local net = e.force.find_logistic_network_by_position(e.position, e.surface)
+  -- the network's own count of 'providers' has the buffer chests in it, so the real providers are looked into
+  local function gives(k)
+    if not provided then
+      provided = {}
+      for _, points in ipairs({net.passive_provider_points, net.active_provider_points}) do for _, p in ipairs(points) do
+        local o = p.owner
+        local inv = o.type == 'logistic-container' and o.get_inventory(defines.inventory.chest) or o.type == 'cargo-landing-pad' and o.get_inventory(defines.inventory.cargo_landing_pad_main)
+          or o.type == 'roboport' and o.get_inventory(defines.inventory.roboport_material)
+        if inv then count(inv.get_contents(), provided) end
+      end end
+    end
+    return provided[k] ~= nil
+  end
+  local sections = e.get_logistic_sections()
+  for _, x in ipairs(sections and sections.sections or {}) do
+    for i = 1, x.active and x.filters_count or 0 do
+      local f = x.get_slot(i)
+      local v, want = f.value, f.min or 0
+      local n, q = str(v), type(v) == 'table' and str(v.quality) or nil
+      if n and prototypes.item[n] then
+        local k = key(n, q)
+        local had = have[k] or 0
+        if had < want and not coming then
+          local p = e.get_logistic_point(defines.logistic_member_index.logistic_container)
+          coming = count(p and p.targeted_items_deliver, {})
+        end
+        if had < want and not coming[k] then
+          local o, id = {item = k, want = want, have = had}, q and {name = n, quality = q} or n
+          if not net then o.k = 'uncovered'
+          else
+            local all = net.get_item_count(id) - (mode == 'buffer' and had or 0) -- all but requester chests; a buffer chest's own stock is no supply
+            if all <= 0 then o.k = 'nowhere'
+            elseif not (mode == 'requester' and e.request_from_buffers) and net.get_item_count(id, 'storage') == 0 and not gives(k) then
+              o.k, o.held, o.buffer = 'buffers', all, mode == 'buffer' or nil
+            elseif net.all_logistic_robots == 0 then o.k = 'no_robots'
+            elseif net.available_logistic_robots == 0 then o.k = 'busy' end
+          end
+          if o.k then out[#out + 1] = o end
+        end
+      end
+    end
+  end
+  return #out > 0 and out or nil
+end
+`;
+
+const MAX = 3;
+/** The reasons in words, one line per reason with the items it holds for. */
+export function unfilledText(l: Unfilled[]): string {
+  const groups = new Map<string, Unfilled[]>();
+  for (const u of l) { const key = u.k === 'buffers' ? `buffers ${u.item}` : u.k; groups.set(key, [...(groups.get(key) ?? []), u]); }
+  const lines = [...groups.values()].map((g) => {
+    const u = g[0]!, items = g.slice(0, MAX).map((x) => `${x.want} ${x.item} (has ${x.have})`).join(', ') + (g.length > MAX ? ` and ${g.length - MAX} more` : '');
+    const why = {
+      uncovered: 'no roboport covers it', nowhere: `nothing of ${g.length === 1 ? 'it' : 'them'} in this network`, no_robots: 'its network has no logistic robots', busy: 'no robot free',
+      buffers: `the network holds ${u.held} ${u.item} only in ${u.buffer ? 'other buffer chests, and a buffer chest takes nothing from those' : 'buffer chests, and its box for requests from buffer chests is off'}`,
+    }[u.k];
+    return `asks for ${items}: ${why}`;
+  });
+  return lines.slice(0, MAX).join('; ') + (lines.length > MAX ? `; and ${lines.length - MAX} more` : '');
+}

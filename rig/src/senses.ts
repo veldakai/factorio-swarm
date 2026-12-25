@@ -5,6 +5,7 @@
 import type { Bridge } from './bridge.ts';
 import { parseGps } from './chat-text.ts';
 import { WHY_LUA, type Why } from './inserter-why.ts';
+import { UNFILLED_LUA, type Unfilled } from './request-why.ts';
 
 export type Pos = { x: number; y: number };
 export type Box = { left_top: Pos; right_bottom: Pos };
@@ -384,6 +385,8 @@ export type Hovered = {
   ends?: { pickup: InserterEnd; drop: InserterEnd };
   /** Inserters that stand: why, when a player can see it (inserter-why.ts). */
   stands?: Why;
+  /** Requester and buffer chests: requests nothing is on the way for, with the reason (request-why.ts). */
+  unfilled?: Unfilled[];
   /** Machines with module slots: how many, how many of them are empty, and the modules in the others. */
   modules?: { slots: number; empty: number; items?: Item[] };
   /** Rocket silos only: what the silo does with its rocket (a finished one stands in it for all to see) and the cargo in it, which contents has too. */
@@ -422,7 +425,7 @@ end
 
 export type InserterEnd = { position: Pos; name?: string; type?: string; ghost?: true };
 
-export const HOVERED = PRE + FILTER_LUA + WHY_LUA + `
+export const HOVERED = PRE + FILTER_LUA + WHY_LUA + UNFILLED_LUA + `
 local e = P.selected
 if not e then return '{}' end
 local t = e.type
@@ -557,7 +560,7 @@ return J{fluid = fluid, fluid_connections = ports, name = e.name, type = t, posi
   underground = t == 'underground-belt' and e.belt_to_ground_type or nil,
   health = e.health and {now = e.health, max = e.max_health} or nil,
   amount = t == 'resource' and e.amount or nil,
-  ends = ends, stands = t == 'inserter' and e.force == P.force and W.why(e) or nil, limit = limit, slots = slots, filter = filter, modules = modules, rocket = rocket, contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
+  ends = ends, stands = t == 'inserter' and e.force == P.force and W.why(e) or nil, unfilled = t == 'logistic-container' and e.force == P.force and unfilled(e) or nil, limit = limit, slots = slots, filter = filter, modules = modules, rocket = rocket, contents = contents, fuel = items(e.get_fuel_inventory()), ammo = ammo, drop_target = drop, mining_target = mining}`;
 
 /** The entity under this player's cursor with what the hover panel shows, or null. */
 export async function hovered(b: Bridge, player: string): Promise<Hovered | null> {
