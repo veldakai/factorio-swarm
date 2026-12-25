@@ -28,8 +28,8 @@ const MEDIUM = 'medium-electric-pole', SUBSTATION = 'substation', PACK = 'repair
 const PARTS = [LASER, MEDIUM, SUBSTATION];
 /** How far round the point the map is read. */
 const READ_TILES = 110;
-/** An attack this near the body ends the call; the place itself is under fire. */
-const BODY_TILES = 25;
+/** An attack this near the body ends the call; farther off the body is safe, the block itself is under fire. */
+const BODY_TILES = 10;
 /** Nobody without armour this near to the block. */
 const PEOPLE_TILES = 40;
 /** take_back takes what is this near to the point. */
@@ -40,6 +40,8 @@ const BEHIND_TILES = 45;
 const FEW_GHOSTS = 2;
 /** Places for the block that are tried against the ground. */
 const MOST_PLACES = 600;
+/** How the store stays full without trips. */
+const KEEP_FILLED = "packs in the roboports count. To keep the store filled without trips: a buffer-chest there with chest_request for these amounts, when the roboport's network also reaches the mall; robots build from it. They never take from a requester-chest: from that an inserter has to fill a passive-provider-chest";
 const NATURAL = /^(tree|dead-|dry-|.*-rock|rock-|.*-tree)/;
 
 /** What a strike draws: the block with its box, and the two pole lines outside it. */
@@ -47,7 +49,8 @@ export type StrikePlace = { box: Box; lasers: Pos[]; poles: Thing[]; ways: Thing
 /** sweep: takes away the ghosts of the strike at `place`, which was stopped; no player asks for it, the runtime does (agent/src/strike-note.ts). */
 export type StrikeOptions = { x: number; y: number; action: 'strike' | 'take_back' | 'sweep'; dryRun?: boolean; place?: StrikePlace;
   /** Told of the whole block before the first ghost, so that whoever comes later can take it away. A throw: nothing is drawn. */ note?: (place: StrikePlace) => Promise<void>;
-  /** Told of every ghost before the first is drawn: the team leaves them to the robots. */ drawing?: (ghosts: Spot[]) => Promise<void>; /** For tests. */ watchSeconds?: number; build?: typeof robotBuild; /** For measurements in the lab: so many lasers, whatever the rule says. */ lasers?: number };
+  /** Told of every ghost before the first is drawn: the team leaves them to the robots. */ drawing?: (ghosts: Spot[]) => Promise<void>; /** Blocks of earlier calls that held when somebody last looked (strike-note.ts): one of them that still does is gone on with. */ from?: StrikePlace[];
+  /** For tests. */ watchSeconds?: number; build?: typeof robotBuild; /** For measurements in the lab: so many lasers, whatever the rule says. */ lasers?: number };
 export type StrikeHands = RobotBuildHands;
 export type StrikeResult = ViewResult & {
   line?: string; plan?: string; rule?: string; /** What has to be there first, each with the next step. */ missing?: string[]; notes?: string[];
@@ -56,11 +59,12 @@ export type StrikeResult = ViewResult & {
   taken?: number; seconds?: number; built?: Spot[];
   /** No ghost of this strike waits any more, or it came to its end and holds. Not set: a stop came between. */ clean?: boolean;
   /** Lasers of a strike that did not hold still stand: each that falls leaves a new ghost. */ remains?: boolean;
+  /** The call was stopped, but enough lasers stand with power: the block stays, its ghosts are its mending. */ holds?: boolean;
 };
 
-type PortRead = Pos & { half: number; on: boolean; net?: number; grid?: number };
+type PortRead = Pos & { half: number; on: boolean; /** Repair packs in it: robots carry them there from the chests and take them from there. */ packs?: number; net?: number; grid?: number };
 type NetRead = { id: number; free: number; all: number; supply: Record<string, number> };
-type SiteRead = { platform: boolean; ports: PortRead[]; nets: NetRead[]; poles: (StandPole & { name: string; grid: number })[]; foes: Enemy[]; seen: boolean; ghosts: (Thing & { net: number })[]; lasers: Pos[]; bare: { name: string; x: number; y: number }[]; units: number; /** Of a construction robot, tiles a second. */ speed: number; /** Damage times speed that research gives a laser turret, 1 without. */ strength: number; /** The speed alone: every shot takes its energy. */ rate: number };
+type SiteRead = { platform: boolean; ports: PortRead[]; nets: NetRead[]; poles: (StandPole & { name: string; grid: number })[]; foes: Enemy[]; seen: boolean; ghosts: (Thing & { net: number })[]; lasers: (Pos & { /** With power. */ on?: boolean })[]; bare: { name: string; x: number; y: number }[]; units: number; /** Of a construction robot, tiles a second. */ speed: number; /** Damage times speed that research gives a laser turret, 1 without. */ strength: number; /** The speed alone: every shot takes its energy. */ rate: number };
 
 // With the map open on the nest: own roboports with their squares and power line, what their networks hold, poles, worms and spawners in
 // sight, old ghosts of the strike's parts in the squares (each belongs to the network that reaches it), and people without armour.
@@ -73,8 +77,8 @@ for _, n in ipairs(A.parts) do parts[n] = true end
 for _, e in ipairs(surf.find_entities_filtered{type = 'roboport', force = force}) do
   local p, c = e.position, e.logistic_cell
   if c and charted(p.x, p.y) then
-    local n = c.logistic_network
-    o.ports[#o.ports+1] = {x = p.x, y = p.y, half = c.construction_radius, on = c.transmitting and e.electric_network_id ~= nil, net = n and n.network_id or nil, grid = e.electric_network_id}
+    local n, mat = c.logistic_network, e.get_inventory(defines.inventory.roboport_material)
+    o.ports[#o.ports+1] = {x = p.x, y = p.y, half = c.construction_radius, packs = mat and mat.get_item_count(A.items[#A.items]) or 0, on = c.transmitting and e.electric_network_id ~= nil, net = n and n.network_id or nil, grid = e.electric_network_id}
     if n then
       nets[n.network_id] = n
       local r = c.construction_radius
@@ -91,7 +95,7 @@ for id, n in pairs(nets) do
   o.nets[#o.nets+1] = {id = id, free = n.available_construction_robots, all = n.all_construction_robots, supply = supply}
 end
 for _, e in ipairs(surf.find_entities_filtered{name = A.parts[1], force = force, area = area, limit = 300}) do
-  if shown(e) and e.electric_network_id then o.lasers[#o.lasers+1] = {x = e.position.x, y = e.position.y} end
+  if shown(e) and e.electric_network_id then o.lasers[#o.lasers+1] = {x = e.position.x, y = e.position.y, on = e.status ~= defines.entity_status.no_power} end
 end
 for _, e in ipairs(surf.find_entities_filtered{type = 'electric-pole', force = force, area = area, limit = 1500}) do
   if shown(e) then o.poles[#o.poles+1] = {name = e.name, x = e.position.x, y = e.position.y, wire = e.prototype.get_max_wire_distance(e.quality), grid = e.electric_network_id} end
@@ -246,7 +250,9 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
   };
 
   // ---------- strike: look and judge ----------
-  let main: { grid: number; net: number } | undefined, plan: Plan | undefined, nest: Enemy[] = [];
+  let main: { grid: number; net: number } | undefined, plan: Plan | undefined, nest: Enemy[] = [], onward = false;
+  /** Enough of the block's lasers stand with power, by the look at the site. */
+  const holding = (p: StrikePlace, r: SiteRead) => p.lasers.filter((l) => r.lasers.some((q) => q.on !== false && dist(l, q) < 0.1)).length >= p.lasers.length * ENOUGH;
   const look = async (): Promise<void> => {
     await guard();
     const me = (await h.view()).position;
@@ -257,6 +263,15 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     if (r.platform) refuse('this is a space platform');
     nest = nestAt(aim, r.foes);
     if (!nest.length) refuse(`no worm or spawner is known within ${NEST_TILES} tiles of ${round(aim)}${r.seen ? '' : ', and the place is not in sight'}. Next: look_threats names the nests`);
+    const held = o.from?.find((p) => holding(p, r) && nest.some((e) => p.lasers.some((l) => dist(l, e) <= LASER_RANGE)));
+    if (held) {
+      plan = { lasers: held.lasers.map((l) => ({ name: LASER, ...l })), poles: held.poles, ways: held.ways, box: held.box, ends: [middle(held.box), middle(held.box)], front: 0, joins: [], kind: { name: held.poles[0]?.name ?? MEDIUM, supply: 0, wire: 0 }, trees: 0 };
+      onward = true;
+      res.block = middle(held.box);
+      res.plan = `the block of ${held.lasers.length} lasers round ${round(res.block)} from an earlier call holds and has the nest in reach: go on from it, nothing new is drawn`;
+      res.ok = true;
+      return;
+    }
     const behind = r.lasers.filter((l) => nest.some((e) => dist(l, e) <= BEHIND_TILES)).length;
     // Aimed at its edge a large nest is no smaller: what stands near the edge comes too.
     const home0 = r.ports.length ? r.ports.reduce((a, b) => (dist(b, aim) < dist(a, aim) ? b : a)) : me, edge = nest.reduce((a, b) => (dist(b, home0) < dist(a, home0) ? b : a));
@@ -337,14 +352,16 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     if (w) { await h.tap('toggle-menu'); if (!(await until(own.screen, (s) => s.opened === 0, 4000)).held) await own.closeWindows(); }
     if (!w) refuse(`the window of the pole at ${round(pole)} did not open: the power to spare is unknown. Next: call again`);
     const old = r.ghosts.filter((g) => g.net === net!.id), few = old.length <= FEW_GHOSTS ? old : [], owed = (name: string) => few.filter((g) => g.name === name).length;
-    const have = (p: Plan): Have => ({ lasers: (net!.supply[LASER] ?? 0) - owed(LASER), poles: (net!.supply[p.kind.name] ?? 0) - owed(p.kind.name), packs: net!.supply[PACK] ?? 0, robots: net!.free - few.length, watts: lastingWatts(w!, LASER_STRIKE_SECONDS), each: LASER_WATTS * r.rate });
+    const have = (p: Plan): Have => ({ lasers: (net!.supply[LASER] ?? 0) - owed(LASER), poles: (net!.supply[p.kind.name] ?? 0) - owed(p.kind.name), packs: (net!.supply[PACK] ?? 0) + ports.reduce((s, q) => s + (q.packs ?? 0), 0), robots: net!.free - few.length, watts: lastingWatts(w!, LASER_STRIKE_SECONDS), each: LASER_WATTS * r.rate });
     const parts = (p: Plan) => p.poles.length + p.ways.length;
+    const whole = { lasers: wanted, poles: SPARE_POLES * parts(plan!), packs: wanted };
     const less = Math.max(leastOf(wanted), carried(wanted, parts(plan!), plan!.trees, have(plan!)));
     if (less < wanted) { await showMap(around(aim, 45)); plan = (await best(less)) ?? plan; }
     const p = plan!, view = await readRobots(h.bridge, h.name), chest = chestToFill(view.chests, [net!.id], LASER, homeOf(ports));
     main = { grid, net: net!.id };
     const missing: string[] = w!.satisfaction < 0.99 ? [`power: the network is short already (${Math.round(w!.satisfaction * 100)} % of what is asked): mend that first`] : [];
-    missing.push(...lacking(p.lasers.length, parts(p), p.kind.name, p.trees, have(p), { chest: chest ? `the ${chest.name} at ${chest.position.x}, ${chest.position.y}` : 'a passive-provider-chest inside the logistic square of the roboport' }));
+    missing.push(...lacking(p.lasers.length, parts(p), p.kind.name, p.trees, have(p), { chest: chest ? `the ${chest.name} at ${chest.position.x}, ${chest.position.y}` : 'a passive-provider-chest inside the logistic square of the roboport' }, { whole }));
+    if (missing.some((m) => m.startsWith('bring'))) notes.push(KEEP_FILLED);
     if (w!.solar > 0 && lastingWatts(w!, LASER_STRIKE_SECONDS) < p.lasers.length * LASER_WATTS * r.rate) notes.push(`the ${Math.round(w!.solar / 1e5) / 10} MW of the solar panels do not count: they give nothing at night. Accumulators count with what is stored in them, spread over the strike`);
     // A worm nobody sees shoots at the block too.
     await showMap(around(middle(p.box), 45));
@@ -380,7 +397,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     await showMap(grown(box, 6));
     const alive = (now: Now) => nest.filter((e) => now.foes.some((f) => dist(e, f) < 0.6));
     const read = async () => {
-      const now = await readStrikeNow(h, all, { box, grid: main!.grid, at: centre, radius: NEST_TILES + 20, known });
+      const now = await readStrikeNow(h, all, { box, ...(main ? { grid: main.grid } : {}), at: centre, radius: NEST_TILES + 20, known });
       const l = now.spots.slice(0, n);
       count = { stand: l.filter((s) => s.state === 'up').length, power: l.filter((s) => s.state === 'up' && s.power).length, shot: l.filter((s) => s.shot).length };
       res.lasers = { asked: n, stand: count.stand, with_power: count.power, have_shot: count.shot };
@@ -419,22 +436,32 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     res.ok = res.clean = true;
   };
 
+  /** A call that was stopped: enough lasers stood with power at the last look, so the block stays. */
+  const stays = (n: number, at: Pos): boolean => {
+    if (!count.stand || count.power < n * ENOUGH) return false;
+    res.holds = true;
+    res.line ??= `${count.stand} of ${n} lasers stand, ${count.power} with power`;
+    res.next = `the block round ${round(at)} holds and shoots on, robots mend it: leave its ghosts. When you are safe, make the same call again: it goes on from there`;
+    return true;
+  };
   const strike = async (): Promise<void> => {
     await own.run(look, LOOK_SECONDS);
     if (!res.ok || !plan) { res.clean = true; return; }
     const p = plan, all = [...p.poles, ...p.ways, ...p.lasers];
     if (o.dryRun) { res.clean = true; res.line = `ready: ${res.plan}`; res.next = 'call again with dry_run false'; return; }
     res.ok = false;
+    count = { stand: 0, power: 0, shot: 0 };
     try { await o.note?.(placeOf(p)); } catch (e) {
       res.clean = true;
       res.reason = `nothing was drawn: the strike could not be noted for the team (${(e as Error).message.slice(0, 120)}), and without that nobody takes its ghosts away when it is stopped. Next: call again`;
       return;
     }
-    const built: RobotBuildResult = await (o.build ?? robotBuild)(h, { entities: all.map(({ name, x, y }) => ({ name, x, y })), watchSeconds: 0, ...(o.drawing ? { drawing: o.drawing } : {}) });
+    const built: RobotBuildResult = onward ? { ok: true } : await (o.build ?? robotBuild)(h, { alertTiles: BODY_TILES, entities: all.map(({ name, x, y }) => ({ name, x, y })), watchSeconds: 0, ...(o.drawing ? { drawing: o.drawing } : {}) });
     const drawn = Date.now();
     if (!built.ok && !built.placed) { if (!built.interrupted) res.clean = true; res.reason = built.reason; if (built.next) res.next = built.next; if (built.interrupted) res.interrupted = built.interrupted; return; }
     if (built.interrupted) res.interrupted = built.interrupted;
     await own.run(() => watch(drawn), WATCH_SECONDS + 60);
+    if (!res.ok && !gaveUp && stays(p.lasers.length, middle(p.box))) return;
     if (!res.ok && !gaveUp && !res.next) res.next = `the call ended before the strike did: ghosts may wait there: ${removeText(all)} takes them away, when the lasers do not hold`;
   };
 
@@ -468,7 +495,15 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
   // ---------- the ghosts of a strike that was stopped ----------
   const sweepUp = async (): Promise<void> => {
     await guard();
-    const b = o.place!, { left, stand } = await sweep(b), at = round(middle(b.box));
+    const b = o.place!, at = round(middle(b.box)), n = b.lasers.length;
+    await showMap(grown(b.box, 6));
+    const power = (await readStrikeNow(h, b.lasers.map((l) => ({ name: LASER, ...l })))).spots.filter((s) => s.state === 'up' && s.power).length;
+    if (power && power >= n * ENOUGH) {
+      res.ok = res.clean = res.holds = true;
+      res.line = `The block of the laser_strike at ${at}, whose call was stopped, holds: ${power} of ${n} lasers stand with power. Its ghosts stay for the robots; the next laser_strike there goes on from it.`;
+      return;
+    }
+    const { left, stand } = await sweep(b);
     res.clean = !left.length;
     res.remains = stand > 0;
     if (left.length) refuse(`${left.length} ghosts of the strike at ${at} are still there`);

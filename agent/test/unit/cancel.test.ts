@@ -164,3 +164,18 @@ test('callTool: a signal given by the caller (a takeover) stops the call; alread
   assert.match(String(b.result.reason), /^not started/);
   assert.equal(runs, 1);
 });
+test('callTool: laser_strike is seen through: neither an alarm far from the body nor a plain order ends it; an enemy near the body and an URGENT order do', async () => {
+  const run = async (o: { near?: boolean; urgent?: string }) => {
+    let asked = 0;
+    const strike = tool(async (_h, _i, ctx) => { for (let i = 0; i < 60 && !ctx!.signal.aborted; i++) await sleep(20); return ctx!.signal.aborted ? { ok: false, reason: 'cut', line: '8 of 8 stand' } : { ok: true }; }, { name: 'laser_strike', nearOnly: true });
+    const c = await callTool(strike, fakeHands().hands, {}, { limitMs: 20_000, defence: { alarm: async () => { asked++; return true; } } as never, near: () => async () => !!o.near, ordered: async (inFight) => (inFight ? o.urgent : 'A new order from the owner\'s side: "NOW: plates".') });
+    assert.equal(asked, 0, 'the alarm for an attack elsewhere is not asked');
+    return c;
+  };
+  assert.deepEqual((await run({})).result, { ok: true });
+  assert.equal((await run({ near: true })).why, 'alarm');
+  const u = await run({ urgent: 'An urgent order came in: "NOW: URGENT: come home".' });
+  assert.deepEqual([u.why, u.result.interrupted, u.result.line], ['takeover', 'takeover', '8 of 8 stand']);
+  assert.match(String(u.result.reason), /come home".* laser_strike was ended for it/);
+  assert.equal(defaultTools({}).get('laser_strike')!.nearOnly, true);
+});

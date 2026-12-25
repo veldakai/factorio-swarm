@@ -16,7 +16,7 @@ import { lossTracker, QUIET_MS } from '../../src/losses.ts';
 import { useNests } from '../../src/losses-nests.ts';
 import { executeRun } from '../../src/run.ts';
 import { ROBOT_BUILD_SECONDS } from '../../../rig/src/routines/robot-build.ts';
-import { AGAIN_MS, BEHIND_TICKS, isLeft, noteStrike, SILENT_MS, STRIKE_KEPT_MS, strikeSweep, TAKEN_MS, TRIES, type StrikeNote } from '../../src/strike-note.ts';
+import { AGAIN_MS, BEHIND_TICKS, heldNear, isLeft, noteStrike, SILENT_MS, STRIKE_KEPT_MS, strikeSweep, TAKEN_MS, TRIES, wakeStrikes, type StrikeNote } from '../../src/strike-note.ts';
 import { createTracer } from '../../src/trace.ts';
 import { Turns } from '../../src/turn.ts';
 import { Waiter } from '../../src/wait.ts';
@@ -239,4 +239,27 @@ test('a whole run: a new process goes for the ghosts of a killed strike before i
     connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), tick: async () => (tick += 10) }) } as any);
   clearTimeout(stop);
   assert.equal(before, 1);
+});
+
+test('a block that holds: its note sleeps and nobody sweeps it; exactly two thirds left it sleeps on, one fewer and it is looked at; the next strike there takes its place', async (t) => {
+  const w = world(t), lasers = [0, 3, 6].map((x) => ({ x: 39 + x, y: -122 })), place = { ...PLACE, lasers }, a = w.board();
+  const n = await noteStrike({ board: a, agent: 'kit' }, place, 400);
+  await n.end({ holds: true });
+  const [note] = await w.notes(), ada = w.agent('ada', { ok: true, clean: true, holds: true, line: 'holds' });
+  assert.deepEqual([note!.holds, note!.left, note!.asleep], [true, undefined, w.clock.t]);
+  assert.equal(await ada.step(), undefined);
+  const at = w.clock.t + 1, fell = (i: number) => ({ name: 'laser-turret', ...lasers[i]!, at });
+  wakeStrikes([note!], [fell(0), fell(0)]);
+  assert.notEqual(note!.asleep, undefined, 'one of three, twice: robots mend it');
+  wakeStrikes([note!], [fell(0), fell(1)]);
+  assert.deepEqual([note!.asleep, note!.left], [undefined, true]);
+  await w.change((x) => { delete x.asleep; x.left = true; });
+  assert.equal(await ada.step(), 'holds', 'looked at: it holds, so it sleeps again');
+  assert.deepEqual([(await w.notes())[0]!.holds, (await w.notes())[0]!.left], [true, undefined]);
+  assert.deepEqual(await heldNear(a, 'kit', { x: 42, y: -160 }), [place]);
+  assert.deepEqual(await heldNear(a, 'kit', { x: 42, y: -260 }), []);
+  const again = await noteStrike({ board: a, agent: 'kit' }, place, 500);
+  assert.equal((await w.notes()).length, 1);
+  await again.end({ clean: true });
+  assert.equal((await w.notes()).length, 0);
 });

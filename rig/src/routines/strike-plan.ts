@@ -188,12 +188,15 @@ export function portSpots(nest: Enemy[], all: Enemy[], home: Pos): Pos[] {
 }
 
 export type Have = { lasers: number; poles: number; packs: number; robots: number; /** Watts the network can still give. */ watts: number; /** Watts of one laser that fires. */ each: number };
-/** What is missing for so many lasers and poles, each with the next step; empty: go. */
-export function lacking(n: number, poles: number, kind: string, trees: number, have: Have, where: { chest: string }): string[] {
+/** What the store has to hold. */
+export type Stock = { lasers: number; poles: number; packs: number };
+/** What is missing for so many lasers and poles, each with the next step; empty: go. What has to be carried there is one line: when any of it falls short of
+ *  the least, it names all that the whole job takes, so that one trip brings it. */
+export function lacking(n: number, poles: number, kind: string, trees: number, have: Have, where: { chest: string }, job: { /** The least to go. */ least?: Partial<Stock>; whole?: Partial<Stock> } = {}): string[] {
   const out: string[] = [], need = Math.ceil((n + poles + trees) * ROBOTS_PER_PART), mw = (w: number) => Math.round(w / 1e5) / 10;
-  if (have.lasers < n) out.push(`${n - have.lasers} ${LASER} (${have.lasers} of ${n}): put them into ${where.chest}`);
-  if (have.poles < SPARE_POLES * poles) out.push(`${SPARE_POLES * poles - have.poles} ${kind} (${have.poles} of ${SPARE_POLES * poles}, twice the ${poles} of the plan): put them into ${where.chest}`);
-  if (have.packs < n) out.push(`${n - have.packs} repair-pack (${have.packs} of ${n}): put them into ${where.chest}`);
+  const least: Stock = { lasers: n, poles: SPARE_POLES * poles, packs: n, ...job.least }, names = { lasers: LASER, poles: kind, packs: 'repair-pack' };
+  const keys = ['lasers', 'poles', 'packs'] as const, all = (k: typeof keys[number]) => Math.max(least[k], job.whole?.[k] ?? 0);
+  if (keys.some((k) => have[k] < least[k])) out.push(`bring in one trip into ${where.chest}: ${keys.filter((k) => have[k] < all(k)).map((k) => `${all(k) - Math.max(0, have[k])} ${names[k]} (${Math.max(0, have[k])} of ${all(k)})`).join(', ')}`);
   if (have.robots < need) out.push(`${need - have.robots} idle construction robots (${have.robots} of ${need}, ${ROBOTS_PER_PART} for each of ${n + poles + trees} parts): insert_into the roboport more, or wait until they have charged`);
   if (have.watts < n * have.each) out.push(`${mw(n * have.each - Math.max(0, have.watts))} MW power (${mw(Math.max(0, have.watts))} MW to spare, ${n} lasers draw ${mw(n * have.each)} MW while they fire): add generators first`);
   return out;

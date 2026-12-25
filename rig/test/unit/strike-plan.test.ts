@@ -74,12 +74,15 @@ test('a roboport goes out of every worm\'s reach, at most 50 tiles from the near
 test('what is missing, at the exact number and one below it', () => {
   const have = { lasers: 20, poles: 28, packs: 20, robots: 41, watts: 20 * LASER_WATTS, each: LASER_WATTS }, say = (h: Partial<typeof have>) => lacking(20, 14, 'medium-electric-pole', 0, { ...have, ...h }, { chest: 'the chest' });
   assert.deepEqual(say({}), []);
-  assert.match(say({ lasers: 19 })[0]!, /^1 laser-turret \(19 of 20\): put them into the chest/);
-  assert.match(say({ poles: 27 })[0]!, /^1 medium-electric-pole \(27 of 28, twice the 14/);
-  assert.match(say({ packs: 0 })[0]!, /^20 repair-pack/);
+  assert.deepEqual(say({ lasers: 19 }), ['bring in one trip into the chest: 1 laser-turret (19 of 20)']);
+  assert.deepEqual(say({ poles: 27 }), ['bring in one trip into the chest: 1 medium-electric-pole (27 of 28)']);
+  assert.deepEqual(say({ lasers: 19, packs: 0 }), ['bring in one trip into the chest: 1 laser-turret (19 of 20), 20 repair-pack (0 of 20)']);
+  const whole = { whole: { lasers: 30, poles: 40, packs: 25 } }, job = (h: Partial<typeof have>) => lacking(20, 14, 'medium-electric-pole', 0, { ...have, ...h }, { chest: 'the chest' }, whole);
+  assert.deepEqual(job({}), [], 'the least is enough to go');
+  assert.deepEqual(job({ packs: 19 }), ['bring in one trip into the chest: 10 laser-turret (20 of 30), 12 medium-electric-pole (28 of 40), 6 repair-pack (19 of 25)'], 'one thing short: all that the whole job takes');
   assert.match(say({ robots: 40 })[0]!, /^1 idle construction robots \(40 of 41/);
   assert.match(say({ watts: 14e6 })[0]!, /^10 MW power \(14 MW to spare, 20 lasers draw 24 MW/);
-  assert.equal(say({ lasers: 0, poles: 0, packs: 0, robots: 0, watts: -5 }).length, 5);
+  assert.equal(say({ lasers: 0, poles: 0, packs: 0, robots: 0, watts: -5 }).length, 3);
   assert.equal(carried(20, 14, 0, have), 20);
   assert.equal(carried(20, 14, 0, { ...have, robots: 36 }), 16);
   assert.equal(carried(20, 14, 0, { ...have, watts: 17.9 * LASER_WATTS }), 17);

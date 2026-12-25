@@ -146,3 +146,45 @@ test('old ghosts in the network: the call named for them holds only the kinds an
   assert.match(await said([...far, pole, ghost('laser-turret', -20, 4.5), ghost('laser-turret', -17, 7.5)]), /^6 old ghosts of laser-turret, medium-electric-pole .*: remove_ghosts with x1 -20, y1 4, x2 -17, y2 8, names "laser-turret" takes the 2 a worm reaches; let the robots finish the others$/);
   assert.match(await said([...far, pole, ghost('laser-turret', -71, 30)]), /: let the robots finish them; those nobody needs go with remove_ghosts$/);
 });
+
+/** The lasers of the block a dry run plans, all in the state given. */
+const upAll = (n: number, s: object = { state: 'up', power: true, shot: true }) => ({ spots: Array.from({ length: n }, () => s), foes: [worm(0, 0)], ghosts: [], marked: 0 });
+test('a cut after enough stand sweeps nothing and says that the block holds; one short of enough does not hold', async () => {
+  for (const [power, holds] of [[6, true], [5, undefined]] as const) { // 8 lasers: two thirds are 5.33
+    let looks = 0;
+    const o: Parameters<typeof fake>[1] = { health: 300, now: () => { if (++looks > 3) o!.health = 200; const l = upAll(60); l.spots = l.spots.map((s, i) => (i < power || i >= 8 ? s : { state: 'ghost' })); return l; } };
+    const { r, f } = await ready(o, { dryRun: false, build: builder([], { ok: true, placed: { 'laser-turret': 8 } }) });
+    assert.deepEqual([r.ok, r.holds, r.clean, r.interrupted], [false, holds, undefined, 'alarm'], r.reason);
+    assert.ok(!f.state.sent.includes('seq'), 'no planner was drawn');
+    if (holds) assert.match(r.next!, /holds and shoots on, robots mend it: leave its ghosts\..* make the same call again: it goes on from there/);
+  }
+});
+
+test('sweep: a block of which enough stand with power is left alone, its ghosts too; without power it is swept', async () => {
+  const lasers = [0, 3, 6].map((y) => ({ x: -12, y })), place = { ...PLACE, lasers }, spots = [{ state: 'up', power: true }, { state: 'up', power: true }, { state: 'ghost' }];
+  const f = fake({}, { hand: 'deconstruction-planner', now: () => ({ spots, foes: [], ghosts: [{ name: 'laser-turret', ...lasers[2] }], marked: 0 }) });
+  const r = await laserStrike(f.h, { x: 0, y: 0, action: 'sweep', place });
+  assert.deepEqual([r.ok, r.clean, r.holds, f.state.sent], [true, true, true, []], r.reason);
+  assert.match(r.line!, /holds: 2 of 3 lasers stand with power/);
+  const dark = fake({}, { hand: 'deconstruction-planner', now: () => ({ spots: spots.map((s) => ({ ...s, power: false })), foes: [], ghosts: [], marked: 0 }) });
+  assert.equal((await laserStrike(dark.h, { x: 0, y: 0, action: 'sweep', place })).holds, undefined);
+});
+
+test('the next call goes on from a block that holds and draws nothing; one that lost more than a third is no block to go on from', async () => {
+  const lasers = [-1, 2, 5].map((y) => ({ x: -18, y })), from = [{ ...PLACE, lasers }], got: string[] = [];
+  const go = async (stand: number) => { const f = fake({ ...READY, lasers: lasers.slice(0, stand).map((l) => ({ ...l, on: true })) }, { now: () => upAll(60) }); return laserStrike(f.h, { x: 0, y: 0, action: 'strike', from, watchSeconds: 2, build: builder(got, { ok: true, placed: {} }) }); };
+  const r = await go(2);
+  assert.deepEqual([r.ok, r.clean, got], [true, true, []], r.reason);
+  assert.match(r.plan!, /from an earlier call holds/);
+  await go(1);
+  assert.deepEqual(got, ['drawn']);
+});
+
+test('repair packs in the roboports of the network count, those of another network do not', async () => {
+  const none = { ...supply, 'repair-pack': 0 }, port = (READY.ports as object[])[0]!, net = { id: 1, free: 100, all: 100, supply: none };
+  const run = async (packs: number, id = 1) => laserStrike(fake({ ...READY, nets: [net], ports: [port, { ...port, x: -90, net: id, packs }] }).h, { x: 0, y: 0, action: 'strike', dryRun: true });
+  assert.equal((await run(8)).ok, true);
+  const no = await run(100, 2);
+  assert.match(no.missing!.join(), /bring in one trip into .*: 8 repair-pack \(0 of 8\)/);
+  assert.match(no.notes!.join(), /packs in the roboports count\. .* a buffer-chest .* never take from a requester-chest/);
+});

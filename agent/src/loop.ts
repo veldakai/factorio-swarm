@@ -375,6 +375,8 @@ export function toolLimitMs(o: Pick<RunTaskOptions, 'tools'>, call: Pick<ToolUse
 const FIGHTS = new Set(['fight', 'clear_nest', 'tank_nest']);
 /** An attack does not end these: the fight itself, one short line, and a claim that moves nothing. */
 const NOT_INTERRUPTED = new Set(['fight', 'clear_nest', 'chat', FINISH_TOOL]);
+/** Only a new order marked URGENT ends these: they last minutes at most and are worth little half done. A plain order is told right after. */
+const SEEN_THROUGH = new Set(['fight', 'laser_strike']);
 /** Tools that end by themselves within seconds: a call to a place far away waits for that, at most FAR_WAIT_MS. */
 const SHORT = new Set(['place', 'take_from', 'insert_into', 'craft', 'rotate', 'build_ghosts']);
 export const FAR_WAIT_MS = 10_000;
@@ -412,8 +414,7 @@ export type ToolCall = {
 export async function callTool(tool: Tool, hands: Hands, input: Record<string, unknown>, o: { limitMs: number; signals?: AbortSignal[]; settleMs?: number; clock?: StopClock; defence?: Defence; meanwhile?: () => void; near?: RunTaskOptions['near']; ordered?: RunTaskOptions['ordered']; farWaitMs?: number }): Promise<ToolCall> {
   const { defence, meanwhile, near, ordered, farWaitMs = FAR_WAIT_MS, ...rest } = o, during = FIGHTS.has(tool.name) ? meanwhile : undefined, own = tool.watch?.(hands), guard = defence && !NOT_INTERRUPTED.has(tool.name) && !tool.ownAlarm ? defence : undefined;
   const close = tool.nearOnly ? near?.() : undefined, alarm = close ?? (guard ? () => guard.alarm() : undefined);
-  const order = NOT_INTERRUPTED.has(tool.name) ? undefined : ordered;
-  const urgent = tool.name === 'fight' ? ordered : undefined; // a new attack does not end a fight, an URGENT order does
+  const through = SEEN_THROUGH.has(tool.name), order = through || NOT_INTERRUPTED.has(tool.name) ? undefined : ordered, urgent = through ? ordered : undefined;
   let endSoon: false | EndWish = false, farAt: number | undefined, cutFor: string | undefined;
   const watch = own || alarm || during || order || urgent ? async (): Promise<StopReason | undefined> => {
     during?.();
@@ -438,7 +439,7 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
   }
   if (c.settled && !c.value && c.error === undefined) return { result: { ok: false, reason: `not started: ${STOP_WORDS[c.why]}`, interrupted: c.why }, why: c.why, heeded: true };
   if (c.why === 'takeover' && cutFor) {
-    const reason = `${cutFor} The fight was ended for it${c.value ? `: ${c.value.reason}` : ''}`;
+    const reason = `${cutFor} ${tool.name === 'fight' ? 'The fight' : tool.name} was ended for it${c.value ? `: ${c.value.reason}` : ''}`;
     return { result: { ...c.value, ok: false, reason, interrupted: c.why, ...(c.open ? { left_open: c.open } : {}) } as ToolResult, why: c.why, heeded: c.settled };
   }
   const left = c.open ? { left_open: c.open } : {}, stopped = `stopped: ${STOP_WORDS[c.why]}`;

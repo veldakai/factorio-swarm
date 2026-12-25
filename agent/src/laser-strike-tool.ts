@@ -4,7 +4,7 @@ import { laserStrike, LASER_STRIKE, LASER_STRIKE_SECONDS, type StrikeHands, type
 import { powerHands } from './hands-guard.ts';
 import { nestTeam } from './losses-nests.ts';
 import { drawnForRobots } from './robots-wait.ts';
-import { noteStrike } from './strike-note.ts';
+import { heldNear, noteStrike } from './strike-note.ts';
 import { rememberPlaced, type Tool, type ToolResult } from './tools.ts';
 
 const ACTIONS = ['strike', 'take_back'] as const;
@@ -34,19 +34,21 @@ export const laserStrikeTool = (watch: Tool['watch'], strike: typeof laserStrike
   routine: { name: LASER_STRIKE.name, version: LASER_STRIKE.version },
   effect: 'global', // turrets go up far from the base and come back
   watch,
+  nearOnly: true, // an attack elsewhere does not end it: only an enemy near the body, or a hit on it
   deadlineSeconds: () => LASER_STRIKE_SECONDS + 10,
   async run(h, i): Promise<ToolResult> {
     const action = (i.action || 'strike') as (typeof ACTIONS)[number], x = Number(i.x), y = Number(i.y);
     if (!ACTIONS.includes(action)) return { ok: false, reason: `action is one of ${ACTIONS.join(', ')}` };
     if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: 'x and y are the place on the map: look_threats names the nests' };
     const team = h.looks.memory && nestTeam(h.looks.memory), strikes = team?.board.strikes?.bind(team.board);
-    let noted: Awaited<ReturnType<typeof noteStrike>> | undefined, how: Pick<StrikeResult, 'clean' | 'remains'> = {};
+    let noted: Awaited<ReturnType<typeof noteStrike>> | undefined, how: Pick<StrikeResult, 'clean' | 'remains' | 'holds'> = {};
     try {
-      const { built, clean, remains, ...r } = await strike(strikeHands(h), {
-        action, x, y, dryRun: i.dry_run === true || String(i.dry_run) === 'true', drawing: (ghosts) => drawnForRobots(h.looks, ghosts),
+      const from = action !== 'take_back' && team && strikes ? await heldNear({ strikes }, team.agent, { x, y }).catch(() => []) : [];
+      const { built, clean, remains, holds, ...r } = await strike(strikeHands(h), {
+        action, x, y, dryRun: i.dry_run === true || String(i.dry_run) === 'true', drawing: (ghosts) => drawnForRobots(h.looks, ghosts), ...(from.length ? { from } : {}),
         ...(team && strikes ? { note: async (place: StrikePlace) => { noted = await noteStrike({ board: { strikes }, agent: team.agent }, place, (await h.self()).tick); } } : {}),
       });
-      how = { clean, remains };
+      how = { clean, remains, holds };
       if (built?.length) try { // like robot_build: the agent knows what was built for it
         const clock = { tick: (await h.self()).tick, wall: Date.now() };
         for (const e of built) rememberPlaced(h.looks.memory, e.name, { x: e.x, y: e.y }, clock);

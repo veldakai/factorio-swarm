@@ -29,7 +29,7 @@ const ROOM = 1.4;
 const LIST = 12;
 
 export type RobotEntry = { name: string; x: number; y: number; direction?: string; recipe?: string };
-export type RobotBuildOptions = { entities: RobotEntry[]; dryRun?: boolean; /** For tests. */ watchSeconds?: number;
+export type RobotBuildOptions = { entities: RobotEntry[]; dryRun?: boolean; /** For tests. */ watchSeconds?: number; /** How near the body an attack ends the call, in tiles; default BODY_TILES. */ alertTiles?: number;
   /** Told of every ghost right before the first is drawn: the team leaves them to the robots. */ drawing?: (ghosts: Spot[]) => Promise<void> };
 export type RobotBuildHands = ViewHands & Pick<Player, 'type'> & { looks: Pick<Looks, 'map'> };
 export type RobotBuildResult = ViewResult & {
@@ -226,7 +226,7 @@ export function whyWaits(p: Part, r: Reach, o: { lacking: boolean; fell: boolean
 
 export async function robotBuild(h: RobotBuildHands, o: RobotBuildOptions): Promise<RobotBuildResult> {
   const res: RobotBuildResult = { ok: false }, t0 = Date.now();
-  const remote = platformView(h, res, { alertTiles: BODY_TILES }), { refuse, guard } = remote;
+  const remote = platformView(h, res, { alertTiles: o.alertTiles ?? BODY_TILES }), { refuse, guard } = remote;
 
   const parse = async (): Promise<Part[]> => {
     if (!o.entities.length) refuse('the list is empty');
