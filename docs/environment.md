@@ -84,8 +84,8 @@ Every server and client that no running `swarm play` session owns runs at nicene
 Lab servers take turns (`rig/src/lab-turns.ts`): at most 2 run at once on the machine, and none
 starts while a `swarm land` or `swarm play candidate` runs its checks. A start without a place
 prints one line saying for whom it waits, goes on when a place is free, and fails after 15
-minutes. It looks at the processes that run, so a killed run holds nobody up; games that already
-run go on. The line also names a lab server that has had no client for 20 minutes, with its age;
+minutes; who waits longest goes first. It looks at the processes that run, so a killed run holds
+nobody up; games that already run go on. The line also names a lab server that has had no client for 20 minutes, with its age;
 nothing stops it by itself. The server of a running play session never waits and is not counted.
 
 **Launch.** `swarm client start` launches the game through LaunchServices in the background
