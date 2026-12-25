@@ -1764,6 +1764,26 @@ rockets away: no silo, box off, no roboport over the silo, no robots, no chest w
 | Same item twice | the window refuses it; the tool changes the planet of the request there is |
 | Ghosts and repairs | the hub requests these by itself (50 repair-pack), so a stop `until requests_satisfied` may never end. Wait for `item` and `count` |
 
+### A ship that runs by itself
+
+Set once, then nobody acts. Measured with cargo-ship on a lab server (chests kept full, ten robots, tanks and 840 magazines filled
+in at the start): 138 minutes, five rockets, one full round and the first coal of the second, nothing lost.
+
+| Where | Setting |
+|---|---|
+| Silo on Vulcanus | `silo_auto` on, a roboport, robots, provider chests with coal and iron-plate |
+| Hub | `ship_request` coal 1000 and iron-plate 1000, both from vulcanus. Not 2000 coal: 40 of 59 slots |
+| Pad on Nauvis | `pad_request` coal 400, or what the base uses in two hours |
+| `platform_go` | `{"planet": "vulcanus", "item": "coal", "count": 1000}`, `{"planet": "nauvis", "wait_seconds": 300}`. It adds 400 magazines over Vulcanus, 800 magazines and 3300 s over Nauvis |
+
+| Part of the round | Minutes | |
+|---|---|---|
+| Over Vulcanus | 66 | coal there after 25; the rest is the wait for 400 magazines, 309 were left when the plates began to come |
+| Over Nauvis | 55 | the coal was down after 5 to 17; magazines from 191 to 856, 900 plates helped |
+| Two flights | 3 | |
+
+So 1000 coal in about two hours. More robots shorten the stay over Vulcanus, where the guns use more magazines than chunks give.
+
 | Limit | Behaviour |
 |---|---|
 | Requests of another quality | not changed |
