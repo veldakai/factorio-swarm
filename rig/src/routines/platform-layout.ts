@@ -10,7 +10,7 @@ import type { Surface, Thing } from './platform-look.ts';
 
 /** groups: in building order, foundation first. hub: what the hub holds before the ship can live from its own work. spares: for repairs on the way.
  *  A ship also has depart, the magazines in the hub for a round trip, depart_fluid, the fuel and the oxidizer for it, per_minute, what it makes of each
- *  fluid and of magazines over a planet, and proven, the planets it was flown between in the lab without a loss. */
+ *  fluid and of magazines over a planet (below 0: its guns use more than it makes), and proven, the planets it was flown between in the lab without a loss. */
 export type Rate = { fluid: number; magazines?: number };
 export type Layout = { name: string; depart?: number; depart_fluid?: number; per_minute?: Record<string, Rate>; proven?: string[]; hub: Record<string, number>; spares: Record<string, number>; groups: { name: string; rows: Entry[] }[] };
 export const LAYOUT_DIR = fileURLToPath(new URL('../../data/platforms/', import.meta.url));

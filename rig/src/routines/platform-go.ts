@@ -26,7 +26,9 @@ export const LEG_FLUID = { out: 12_000, back: 9_000 } as const;
 export const BACK_LEAST = 5_000;
 /** The slower of what the two measured ships make a minute over Nauvis: for a ship without a layout. */
 const RATE: Rate = { fluid: 350, magazines: 7 };
-/** The one place launch_rocket brings cargo up from: only there does a lack of magazines or of parts hold the platform back. */
+/** Magazines in the hub before a ready ship leaves another planet for home: a way back used up to 396 (docs/ship.md). */
+export const BACK_MAGAZINES = 400;
+/** Where a lack of parts holds the platform back; from another planet cargo comes up only when a silo stands there. */
 const HOME = 'nauvis';
 /** What a stop waits when several are given and one names no condition: without any the platform would not stop there. */
 export const DEFAULT_WAIT = 30;
@@ -62,9 +64,9 @@ export type Hover = { name: string; x: number; y: number; fluids: Record<string,
 export type Ready = { fuel: number; oxidizer: number; thrusters: { x: number; y: number; fuel: number; oxidizer: number }[]; turrets: { x: number; y: number; magazines: number }[]; hub_magazines: number; ghosts?: Record<string, number>; floor?: number; tiles?: number };
 
 /** What a departure needs: magazines in the hub, fluid (of each, tanks and thrusters) over Nauvis, and what the ship makes a minute over a planet. known: measured for this ship. */
-export type Need = { magazines: number; fluid: number; per_minute: Record<string, Rate>; known: boolean };
+export type Need = { magazines: number; fluid: number; per_minute: Record<string, Rate>; known: boolean; /** the ready layout */ layout?: string };
 export const needOf = (ship: Layout | null, magazines?: number): Need =>
-  ({ magazines: magazines ?? ship?.depart ?? HUB_MAGAZINES, fluid: ship?.depart_fluid ?? LEG_FLUID.out, per_minute: ship?.per_minute ?? { [HOME]: RATE }, known: !!ship?.per_minute });
+  ({ magazines: magazines ?? ship?.depart ?? HUB_MAGAZINES, fluid: ship?.depart_fluid ?? LEG_FLUID.out, per_minute: ship?.per_minute ?? { [HOME]: RATE }, known: !!ship?.per_minute, layout: ship?.name });
 
 type Eyes = Pick<Player, 'bridge' | 'name'>;
 export type GoHands = ViewHands & Pick<Player, 'type' | 'zoom' | 'wheel'>;
@@ -188,21 +190,24 @@ function faults(r: Ready): string[] {
   if (!r.turrets.length) out.push('no gun-turret: asteroids would break the platform');
   return out;
 }
-/** What is only a ghost, by name: only over Nauvis does this keep it, elsewhere the hub may lack the part and none can be brought. */
+/** What is only a ghost, by name: only over Nauvis does this keep it, elsewhere the hub may lack the part and no silo may stand below to bring it. */
 function unbuilt(r: Ready): string[] {
   const kinds = Object.entries(r.ghosts ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)), rest = kinds.slice(GHOST_KINDS).reduce((n, [, c]) => n + c, 0);
   const what = [...kinds.slice(0, GHOST_KINDS).map(([name, n]) => `${n} ${name}`), ...(rest ? [`${rest} other parts`] : []), ...(r.floor ? [`${r.floor} foundation tiles`] : [])];
   return what.length ? [`still ghosts: ${what.join(', ')} (platform_build finishes them when the hub has the parts)`] : [];
 }
-const hubShort = (r: Ready, need: Need): string[] => (r.hub_magazines < need.magazines ? [`the hub has ${r.hub_magazines} magazines, ${need.magazines} are needed`] : []);
-/** Too few magazines: only over Nauvis does this keep it, elsewhere none can be brought. */
-function shortage(r: Ready, need: Need): string[] {
+/** A planet other than Nauvis where this ship was measured: it makes fuel there, and what it must have for the way home is known. */
+const measured = (at: string | null, need: Need): boolean => at !== null && at !== HOME && !!need.per_minute[at];
+const hubNeed = (at: string | null, need: Need): number => (measured(at, need) ? Math.min(BACK_MAGAZINES, need.magazines) : need.magazines);
+const hubShort = (r: Ready, at: string | null, need: Need): string[] => (r.hub_magazines < hubNeed(at, need) ? [`the hub has ${r.hub_magazines} magazines, ${hubNeed(at, need)} are needed`] : []);
+/** Too few magazines: this keeps it over Nauvis and where the ship was measured (Vulcanus), over any other planet it is only said. */
+function shortage(r: Ready, place: string | null, need: Need): string[] {
   const out: string[] = [];
   for (const t of r.turrets) if (t.magazines < TURRET_MAGAZINES) out.push(`the gun-turret at ${at(t)} has ${t.magazines} magazines, ${TURRET_MAGAZINES} are needed`);
-  return [...out, ...hubShort(r, need)];
+  return [...out, ...hubShort(r, place, need)];
 }
 /** Of each fluid, what must be on board at this place: elsewhere only for a ship that was seen to make its own there, any other could be locked in. */
-const fluidNeed = (at: string | null, need: Need): number => (at === HOME ? need.fluid : at !== null && need.per_minute[at] ? BACK_LEAST : 0);
+const fluidNeed = (at: string | null, need: Need): number => (at === HOME ? need.fluid : measured(at, need) ? BACK_LEAST : 0);
 function lowTanks(r: Ready, at: string | null, need: Need): string[] {
   const n = fluidNeed(at, need);
   return r.fuel >= n && r.oxidizer >= n ? [] : [`${r.fuel} ${FUEL} and ${r.oxidizer} ${OXIDIZER} are on board, ${n} of each are needed`];
@@ -214,18 +219,23 @@ export function madeIn(r: Ready, at: string | null, need: Need): string {
   const fluids = [[n - r.fuel, FUEL], [n - r.oxidizer, OXIDIZER]] as const, magazines = at === HOME ? need.magazines - r.hub_magazines : 0;
   const missing = [...fluids, [magazines, 'magazines'] as const].filter(([k]) => k > 0).map(([k, what]) => `${k} ${what}`);
   if (!missing.length) return '';
-  const fill = Math.max(0, ...fluids.map(([k]) => Math.ceil(k / rate.fluid))), make = rate.magazines ? Math.ceil(magazines / rate.magazines) : 0;
+  const fill = Math.max(0, ...fluids.map(([k]) => Math.ceil(k / rate.fluid))), make = at === HOME && rate.magazines ? Math.ceil(magazines / rate.magazines) : 0;
   const sooner = make > fill ? ` (${fill ? `about ${fill}` : 'at once'} when launch_rocket brings the magazines)` : '';
-  return `wait about ${Math.max(fill, make)} minutes${sooner}: ${need.known ? 'at its measured rate' : 'if it works like our measured ship'} it makes the missing ${missing.join(', ')} by itself`;
+  return `wait about ${Math.max(fill, make)} minutes${sooner}: ${need.known ? 'at its measured rate' : 'if it works like our measured ship'} it makes the missing ${missing.join(', ')} by itself${at === HOME ? '' : meanwhile(r, at!, need, fill)}`;
+}
+/** What to do during a wait over Vulcanus: the guns shoot more than the ship makes, and without all its parts it takes longer. */
+function meanwhile(r: Ready, at: string, need: Need, minutes: number): string {
+  const shot = -(need.per_minute[at].magazines ?? 0), bring = hubNeed(at, need) + shot * minutes - r.hub_magazines;
+  return `, longer when platform_build with layout ${need.layout}, dry_run true, names missing parts. Its guns use about ${shot} magazines a minute more than it makes${bring > 0 ? `: bring ${bring} with launch_rocket from a silo on ${at}` : ''}`;
 }
 /** How long a stop over Nauvis fills empty tanks for the next trip, at the measured rate. */
 export const refillSeconds = (need: Need): number => Math.ceil(need.fluid / need.per_minute[HOME].fluid) * 60;
 /** All that is missing or broken. Damaged foundation is named, it holds nothing back. */
 export const notReady = (r: Ready, at: string | null = HOME, need = needOf(null)): string[] =>
-  [...faults(r), ...unbuilt(r), ...shortage(r, need), ...lowTanks(r, at, need), ...(r.tiles ? [`${r.tiles} foundation tiles are damaged`] : [])];
+  [...faults(r), ...unbuilt(r), ...shortage(r, at, need), ...lowTanks(r, at, need), ...(r.tiles ? [`${r.tiles} foundation tiles are damaged`] : [])];
 /** The part of it that keeps the platform from departing. at: the planet it is over; under way (null) nothing does, paused it would drift on among the asteroids. */
 export const holds = (r: Ready, at: string | null, need = needOf(null)): string[] =>
-  (at === null ? [] : [...faults(r), ...(at === HOME ? [...unbuilt(r), ...shortage(r, need)] : []), ...lowTanks(r, at, need)]);
+  (at === null ? [] : [...faults(r), ...(at === HOME ? unbuilt(r) : []), ...(at === HOME || measured(at, need) ? shortage(r, at, need) : []), ...lowTanks(r, at, need)]);
 
 /** Away from Nauvis: what is on board when it is less than the way back needs, or ''. at: the planet it leaves, null under way. start false keeps an automatic platform here, or, once it has left, over the next planet; '': it is paused already. */
 export function lowFuel(fuel: number, oxidizer: number, at: string | null, hold: 'here' | 'next' | ''): string {
@@ -238,7 +248,7 @@ export function lowFuel(fuel: number, oxidizer: number, at: string | null, hold:
 export function lowSpares(hub: Record<string, number>, at: string | null): string {
   if (at === null) return '';
   const none = CRITICAL_SPARES.filter((n) => !hub[n]);
-  return none.length ? `no spare ${none.join(', ')} in the hub: when asteroids break one under way, the hub cannot rebuild it and the ship may be stranded${at === HOME ? '; launch_rocket brings them up before it departs' : `; they come up only over ${HOME}`}` : '';
+  return none.length ? `no spare ${none.join(', ')} in the hub: when asteroids break one under way, the hub cannot rebuild it and the ship may be stranded${at === HOME ? '; launch_rocket brings them up before it departs' : `; launch_rocket brings them up from a silo on ${at}, or over ${HOME}`}` : '';
 }
 /** The planets of a new plan that would be a first flight into the unknown: not proven for this ship, not in the plan it has (that was let through once), and it does not stand there. Of a ship that is no ready layout: what no layout is proven for. */
 export function firstFlights(stops: Stop[], ship: Layout | null, plan: Shown[], at: string | null): string[] {
@@ -521,12 +531,12 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (planned) refuse(`the thruster of this platform is still a ghost, it cannot fly yet; nothing was changed. Next: ${finish}`);
     if (!flies) refuse('this platform has no thruster and cannot fly; nothing was changed. Next: name another platform');
     if (unknown && ship && !o.goAnyway) refuse(`${unknown}; nothing was changed. Next: stops among ${ship.proven!.join(', ')}, or the same call again: ${anyway}`);
-    // go_anyway takes the stops as they are. Elsewhere the plan is known in either order and, under way, as asked: set anew it could turn the ship round.
+    // go_anyway takes the stops as they are. The plan is known in either order (over Nauvis it waits then at its first stop) and, under way, as asked: set anew it could turn the ship round.
     const wanted = stops, home = now.at === HOME, set = (here: boolean): Stop[] => (o.goAnyway ? wanted : safeStops(wanted, need, here));
     stops = set(home);
     // Waiting at its stop over Nauvis a ready ship would sit out the hour, a paused one from the start again: set anew it leaves.
     const anew = home && o.start === true && (!s.automatic || !holds(ready, HOME, need).length) && stops[0].planet !== HOME && s.stops[s.current - 1]?.planet === HOME;
-    const known = !anew && (samePlan(stops, s.stops) || (!home && samePlan(set(true), s.stops)) || (now.at === null && samePlan(wanted, s.stops)));
+    const known = !anew && (samePlan(stops, s.stops) || samePlan(set(!home), s.stops) || (now.at === null && samePlan(wanted, s.stops)));
     if (!known) {
       await setPlan(stops, places);
       s = await plan();
@@ -543,7 +553,7 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     const note = say(go && waits ? `over ${HOME} it waits by its plan: ${madeIn(ready, over, need)}` : go && lacks.length ? `it flies ${over === null ? 'on ' : ''}although: ${lacks.join('; ')}` : '', unknown, spares, little, unsafePlan(s, need, f.at));
     if (note) res.note = note;
     if (o.start && !go) {
-      const fewer = over === HOME && ready.hub_magazines < need.magazines ? '; min_magazines (1 or more) sets how many the hub must hold' : '';
+      const fewer = held.some((x) => hubShort(ready, over, need).includes(x)) ? '; min_magazines (1 or more) sets how many the hub must hold' : '';
       refuse(`not started: ${held.join('; ')}${fewer}. The plan is set and the platform stays paused. Next: ${todo(ready, over, held)}, then call again with the same stops; ${anyway}${spares ? `. ${spares}` : ''}`);
     }
     if (go && ['no_path', 'no_schedule'].includes(f.state)) refuse(`the platform does not leave: the game says ${f.state.replaceAll('_', ' ')}. Next: call with other stops`);
@@ -551,13 +561,18 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     res.ok = true;
   };
   /** How what holds it can be put right where it is. */
-  const remedy = (over: string | null): string => (over === HOME ? 'bring what is missing' : 'put it right on board (fluids are made there, parts come out of the hub)');
+  const remedy = (over: string | null, missing: string[]): string[] => {
+    if (!missing.length) return [];
+    if (over === HOME) return ['bring what is missing'];
+    const guns = missing.filter((x) => x.includes(' magazines, ')).length;
+    return [...(guns ? [`bring magazines with launch_rocket from a silo on ${over}`] : []), ...(guns < missing.length ? ['put it right on board (fluids are made there, parts come out of the hub)'] : [])];
+  };
   /** What holds it beside the fluids and magazines it makes by itself. */
-  const others = (r: Ready, over: string | null, held: string[]): string[] => { const own = madeIn(r, over, need) ? [...lowTanks(r, over, need), ...hubShort(r, need)] : []; return held.filter((x) => !own.includes(x)); };
-  const todo = (r: Ready, over: string | null, held: string[]): string => [...(others(r, over, held).length ? [remedy(over)] : []), ...[madeIn(r, over, need)].filter(Boolean)].join(', ');
+  const others = (r: Ready, over: string | null, held: string[]): string[] => { const own = madeIn(r, over, need) ? [...lowTanks(r, over, need), ...(over === HOME ? hubShort(r, over, need) : [])] : []; return held.filter((x) => !own.includes(x)); };
+  const todo = (r: Ready, over: string | null, held: string[]): string => [...remedy(over, others(r, over, held)), ...[madeIn(r, over, need)].filter(Boolean)].join(', ');
   /** What a look says to do next. leaves: it stands over a planet and its plan takes it away by itself. little: too little fuel for a leg. */
   const advice = (place: string | null, leaves: boolean, s: Schedule, ready: Ready, little: boolean): string => {
-    const held = holds(ready, place, need), ghosts = unbuilt(ready), short = shortage(ready, need), lacks = [...faults(ready), ...ghosts, ...short, ...lowTanks(ready, place, need)];
+    const held = holds(ready, place, need), ghosts = unbuilt(ready), short = shortage(ready, place, need), lacks = [...faults(ready), ...ghosts, ...short, ...lowTanks(ready, place, need)];
     const cargo = [...(ghosts.length ? ['parts'] : []), ...(short.length ? ['magazines'] : [])].join(' and ');
     if (place === null) {
       if (!s.automatic) return 'it drifts between planets: call platform_go with stops and start true, under way nothing holds it back';
@@ -566,10 +581,10 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (leaves) {
       if (!lacks.length) return little ? 'it departs by itself' : 'nothing: it flies its plan by itself';
       if (place === HOME && !others(ready, place, held).length && waitsSafely(s, need)) return `nothing: over ${HOME} it waits by its plan. If it shall leave: ${madeIn(ready, place, need)}`;
-      return `it departs by itself although: ${lacks.join('; ')}. The same stops with start false hold it${held.length ? `, then ${todo(ready, place, held)}` : `, but ${cargo} come up only over ${HOME}`}`;
+      return `it departs by itself although: ${lacks.join('; ')}. The same stops with start false hold it${held.length ? `, then ${todo(ready, place, held)}` : `; ${cargo} come up from a silo on ${place}, or over ${HOME}`}`;
     }
     if (held.length) return `before a departure: ${held.join('; ')}${madeIn(ready, place, need) ? `. Next: ${todo(ready, place, held)}` : ''}`;
-    if (lacks.length) return `it may depart although: ${lacks.join('; ')}. Call platform_go with start true and stops, ${HOME} among them for ${cargo}`;
+    if (lacks.length) return `it may depart although: ${lacks.join('; ')}. Call platform_go with start true and stops; ${cargo} come up from a silo on ${place}, or over ${HOME}`;
     return little ? 'call platform_go with stops and start true when the tanks are filled' : 'ready: call platform_go with stops and start true';
   };
 
