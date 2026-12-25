@@ -101,7 +101,7 @@ local function cellat(x, y)
         for _, q in ipairs(s and s.sections or {}) do if q.active then for _, r in ipairs(slots(q)) do l[#l+1] = {name = r.name, count = r.min} end end end
         return l
       end)
-      if k == 'requester' then p.from_buffers = try('request from buffer chests', function() return e.request_from_buffers end) end
+      if k == 'requester' and inner(e) == 'requester-chest' then p.from_buffers = try('request from buffer chests', function() return e.request_from_buffers end) end
     end
     if k ~= 'machine' and k ~= 'requester' then
       try('control of the ' .. k, function()
