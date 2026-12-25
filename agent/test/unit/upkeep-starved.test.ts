@@ -200,3 +200,51 @@ test('a boiler seen empty and then fuelled by anybody: the belt notice once; non
     assert.equal(said.length, belt ? 0 : 1);
   }
 });
+
+test('one hour with only solid fuel known and the ask ignored: nobody walks', async () => {
+  const p = plant(['kit', 'mira', 'juno', 'otto'], 3);
+  for (const a of p.agents) see(a.memory, { name: 'iron-chest', type: 'container', position: { x: 10, y: 10 }, contents: [{ name: 'solid-fuel', count: 100 }] } as Hovered, 0);
+  for (let s = 0; s <= 3600; s += 30) {
+    p.tick.v = s * 60;
+    for (let i = 0; i < 4; i++) await p.step(i);
+  }
+  assert.equal(p.agents.reduce((n, a) => n + a.st.looked.length + a.st.roundAt.length, 0), 0);
+  assert.match((await asks(p.board)).join('|'), /solid-fuel/);
+});
+
+test('one under an order is passed over for a free one, and taken when all that can go have orders', async () => {
+  const r = await rig();
+  await r.board.addPlan('human:lead', 'NOW kit: build the smelter');
+  assert.deepEqual(await r.ask(), ['mira']);
+  const s = await rig();
+  assert.deepEqual(await s.ask(), ['kit']);
+  await s.board.addPlan('human:lead', 'NOW kit: build the smelter'); // an order that comes during the hold
+  assert.deepEqual(await s.ask(), ['mira']);
+  const all = await rig();
+  await all.board.addPlan('human:lead', 'NOW: everybody build');
+  assert.deepEqual(await all.ask(), ['kit']);
+});
+
+test('one in a laser strike is taken only when it is the only one alive there', async () => {
+  const r = await rig();
+  await r.board.strikes('kit', (book) => { book.list.push({ id: 's', by: 'kit', pid: 1, tick: 0, seen: book.now } as never); });
+  for (const n of ['mira', 'juno', 'otto']) await r.board.standing(n, { ...WHERE[n]!, alive: true, fighting: true });
+  assert.equal(await r.teams.kit!.starved!(PLANT, WHERE.kit!), false, 'the others live, though they fight');
+  for (const n of ['mira', 'juno', 'otto']) await r.board.standing(n, { ...WHERE[n]!, alive: false });
+  assert.equal(await r.teams.kit!.starved!(PLANT, WHERE.kit!), true);
+});
+
+test('35 empty boilers are one write to the board, and the same looks again are none', async () => {
+  const r = await rig();
+  const real = r.board.shortage.bind(r.board);
+  let writes = 0;
+  r.board.shortage = ((f) => { writes++; return real(f); }) as Board['shortage'];
+  const looks = (tick: number) => boilers(35).map((position) => ({ position, tick }));
+  await r.teams.kit!.ranDry!(looks(100));
+  assert.equal(writes, 1);
+  await r.teams.kit!.ranDry!(looks(100));
+  assert.equal(writes, 1);
+  await r.teams.kit!.ranDry!(looks(200));
+  assert.equal(writes, 2);
+  assert.equal((await r.teams.kit!.wereDry!()).length, 35);
+});

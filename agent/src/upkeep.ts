@@ -318,14 +318,17 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
   // The team's marks are a field on the board, not messages: the model reads those. Without a board that keeps one, this agent's own.
   const own: ShortageBox = {};
   /** Reads and changes the record of the starved plant at this place, under the board's lock. */
-  const starvedAt = <T>(plant: Pos, f: (r: Starved, page: CrewPage, now: number) => T): Promise<T> => board.shortage!((box) => {
+  const record = <T>(box: ShortageBox, plant: Pos, f: (r: Starved, page: CrewPage, now: number) => T): T => {
     const page = box as CrewPage, now = board.time?.() ?? Date.now();
     page.starved = (page.starved ?? []).filter((r) => now - r.last < Math.max(STARVED_KEEP_MS, HAND_FED_SAY_MS));
     let r = page.starved.find((r) => dist(r, plant) <= PLANT_TILES);
     if (r && now - r.last >= STARVED_KEEP_MS) Object.assign(r, { since: now, asked: {}, passed: {}, by: undefined, none: undefined });
     if (!r) page.starved.push(r = { x: plant.x, y: plant.y, since: now, last: now, asked: {}, passed: {} });
     return f(r, page, now);
-  });
+  };
+  const starvedAt = <T>(plant: Pos, f: (r: Starved, page: CrewPage, now: number) => T): Promise<T> => board.shortage!((box) => record(box, plant, f));
+  const crew = new Set([agent]); // the agents met on the record: their orders are read before it is opened
+  const noted = new Map<string, { tick: number; at: number }>(); // boiler -> the empty look written last, and when
   const marked = async <T>(f: (m: SignMarks) => T): Promise<T> => (board.shortage ? board.shortage((box) => f((box.signMarks ??= {}))) : f((own.signMarks ??= {})));
   /** The marks as of t: one further ahead comes from a game left for an older save. */
   const marksAt = (t: number): Promise<SignMarks> => marked((m) => {
@@ -392,36 +395,57 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
     ...(board.shortage ? { shortage: <T>(f: (box: ShortageBox) => T) => board.shortage!(f) } : {}),
     say: async (text, t, quiet) => { await board.message(agent, 'all', text, t, quiet); },
     ...(board.shortage ? {
-      starved: (plant: Pos, me: Pos, fuel?: boolean) => starvedAt(plant, (r, page, now): boolean | 'none' => {
+      starved: async (plant: Pos, me: Pos, fuel?: boolean) => {
+        const orders = new Map<string, boolean>();
+        const read = async () => { for (const n of crew) if (!orders.has(n)) orders.set(n, ((await board.orders?.(n))?.length ?? 0) > 0); };
+        const choose = (again: boolean) => starvedAt(plant, (r, page, now): boolean | 'none' | undefined => {
+        const met = Object.keys(page.where ?? {}).filter((n) => !crew.has(n));
+        for (const n of met) crew.add(n);
+        if (met.length && again) return undefined; // their orders first
         r.last = now;
         r.asked[agent] = now;
+        const striking = (n: string) => !!page.strikes?.some((k) => k.by === n && !k.left && now - k.seen < STARVED_SILENT_MS);
+        const living = Object.entries(page.where ?? {}).filter(([n, w]) => n !== agent && w.alive && now - w.at <= POSITION_FRESH_MS);
+        const kept = striking(agent) && living.length > 0; // a strike is left only by the one alive here
         if (now < (r.none ?? 0)) { // nobody had fuel: only one that has some goes
           if (!fuel) return 'none';
+          if (kept) return false;
           if (r.by && r.by !== agent && now < r.until!) return false; // another with fuel is on it
           r.by = agent; r.until = now + STARVED_HOLD_MS; delete r.none;
           return true;
         }
         // not fed within the hold: the next one
         if (r.by && now >= r.until!) { r.passed[r.by] = now + STARVED_KEEP_MS; delete r.by; }
-        const striking = (n: string) => !!page.strikes?.some((k) => k.by === n && !k.left && now - k.seen < STARVED_SILENT_MS);
-        const free = Object.entries(page.where ?? {}).filter(([n, w]) => n !== agent && w.alive && now - w.at <= POSITION_FRESH_MS
-          && !(w.fightingAt !== undefined && now - w.fightingAt < ANSWERED_MS) && !striking(n)).map(([name, w]) => ({ name, far: dist(w, plant) }));
+        const free = living.filter(([n, w]) => !(w.fightingAt !== undefined && now - w.fightingAt < ANSWERED_MS) && !striking(n)).map(([name, w]) => ({ name, far: dist(w, plant) }));
         const self = page.where?.[agent];
-        if (!striking(agent) && !(self?.fightingAt !== undefined && now - self.fightingAt < ANSWERED_MS)) free.push({ name: agent, far: dist(me, plant) });
+        if (!kept && !(self?.fightingAt !== undefined && now - self.fightingAt < ANSWERED_MS)) free.push({ name: agent, far: dist(me, plant) });
         const passed = (n: string) => now < (r.passed[n] ?? 0);
         if (free.length && free.every((c) => passed(c.name))) r.passed = {}; // all refused: from the nearest again
         const able = free.filter((c) => !passed(c.name)).sort((a, b) => a.far - b.far || a.name.localeCompare(b.name));
-        if (r.by && able.some((c) => c.name === r.by)) return r.by === agent;
-        const first = able.find((c) => c.name === agent || now - (r.asked[c.name] ?? r.since) < STARVED_SILENT_MS);
-        if (first?.name !== agent) return false;
+        const heard = able.filter((c) => c.name === agent || now - (r.asked[c.name] ?? r.since) < STARVED_SILENT_MS);
+        // one with an open order only when every one that could go has one
+        const unordered = heard.find((c) => !orders.get(c.name));
+        if (r.by && able.some((c) => c.name === r.by) && !(unordered && orders.get(r.by))) return r.by === agent;
+        if ((unordered ?? heard[0])?.name !== agent) return false;
         r.by = agent;
         r.until = now + STARVED_HOLD_MS;
         return true;
-      }),
+        });
+        await read();
+        const first = await choose(true);
+        if (first !== undefined) return first;
+        await read();
+        return (await choose(false))!;
+      },
       passStarved: (plant: Pos) => starvedAt(plant, (r, _, now) => { r.passed[agent] = now + STARVED_PASSED_MS; if (r.by === agent) delete r.by; }),
       noFuel: (plant: Pos) => starvedAt(plant, (r, _, now) => { r.last = now; r.none = now + STARVED_EMPTY_MS; r.until = now; }),
       ranDry: async (boilers: { position: Pos; tick: number }[]) => {
-        for (const b of boilers) await starvedAt(b.position, (r, _, now) => { r.last = now; const d = (r.dry ??= {}); d[key(b)] = { x: b.position.x, y: b.position.y, tick: Math.max(b.tick, d[key(b)]?.tick ?? 0) }; });
+        // one write for all of them, and none for looks written before (again now and then, so the record is not forgotten)
+        const at = board.time?.() ?? Date.now();
+        const news = boilers.filter((b) => { const n = noted.get(key(b)); return !n || n.tick !== b.tick || at - n.at >= STARVED_KEEP_MS / 2; });
+        if (!news.length) return;
+        await board.shortage!((box) => { for (const b of news) record(box, b.position, (r, _, now) => { r.last = now; const d = (r.dry ??= {}); d[key(b)] = { x: b.position.x, y: b.position.y, tick: Math.max(b.tick, d[key(b)]?.tick ?? 0) }; }); });
+        for (const b of news) noted.set(key(b), { tick: b.tick, at });
       },
       wereDry: () => board.shortage!((box) => ((box as CrewPage).starved ?? []).flatMap((r) => Object.values(r.dry ?? {}).map((d) => ({ position: { x: d.x, y: d.y }, tick: d.tick })))),
       beltFeeds: (p: Pos) => starvedAt(p, (r) => { delete r.dry?.[key({ position: p })]; }),
@@ -1311,7 +1335,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       empties = mine && starving().length ? starving() : [b];
       const need = empties.length > 1 ? askFor(empties.length) : needs(), wait = later();
       const { carried, took } = await way(() => takeCoal(now, need, left, s.signal, feed ? [feed.chest.position] : [], need, secsOf(seen) < BOILER_DRY_SECONDS ? need : 0));
-      if (carried <= 0 && (!fresh(seen) || (group.length > 1 && !dryToo.length))) {
+      // Last seen empty, with no coal but another fuel known: the model is asked from here, nobody walks there to look.
+      const askFromHere = !belt && seen.items <= 0 && !!fuelBesidesCoal(o.memory, b.m.position, wayIn.path);
+      if (carried <= 0 && !askFromHere && (!fresh(seen) || (group.length > 1 && !dryToo.length))) {
         const wasSeen = fresh(seen);
         if (!(await lookAtIt()) && !wasSeen) return await notSeen(took); // seen dry a moment ago is enough
         await standsAgain();
