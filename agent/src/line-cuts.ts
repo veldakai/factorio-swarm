@@ -17,7 +17,7 @@ import type { Board, LossBook } from './board.ts';
 import { cutLine, spotOf } from './cut-line.ts';
 import { gapsTaken, nextPiece, rankGaps, takeGap } from './ghost-sweep.ts';
 import { dist, isListed, knownStanding, type Cut, type Loss } from './losses.ts';
-import type { Marked } from './losses-nests.ts';
+import { judgePlaces, TeamNests, type Marked } from './losses-nests.ts';
 import { recentTrouble } from './self-defence.ts';
 import { ToolRegistry, type ToolResult } from './tools.ts';
 
@@ -48,17 +48,22 @@ const kindOf = (name: string): string | undefined => (/transport-belt$/.test(nam
 // ----- onto the list -----
 
 const key = (p: { name: string } & Pos) => `${p.name}@${p.x},${p.y}`;
-/** Puts a look's cuts onto the list of losses, takes the mark off what was looked at and cuts nothing, and returns the cuts nobody was told of. */
-export function noteCuts(book: LossBook, read: CutRead, judged: Pos[], busy: (parts: string[]) => number | undefined = () => undefined): { cut: Cut; leave?: string }[] {
-  const now = book.now, here = (p: Pos) => (l: Loss) => !l.done && dist(l, p) < 0.5, marked = new Set<Loss>(), fresh: { cut: Cut; leave?: string }[] = [];
+/** Puts a look's cuts onto the list of losses, takes the mark off what was looked at and cuts nothing, and returns the cuts nobody was told of. A cut that nothing works behind is none: an abandoned line has two ends too. */
+export function noteCuts(book: LossBook, read: CutRead, judged: Pos[], busy: (parts: string[]) => number | undefined = () => undefined): Cut[] {
+  const now = book.now, here = (p: Pos) => (l: Loss) => !l.done && dist(l, p) < 0.5, marked = new Set<Loss>(), fresh: Cut[] = [];
   for (const p of read.standing) for (const l of book.list.filter(here(p))) { l.done = true; l.closed = 'stands again'; }
   for (const c of read.cuts) {
     if (c.pieces.some((p) => !p.ghost && !book.list.some(here(p)) && book.removals.some((r) => dist(r, p) < 0.5 && now - r.at < REMOVED_MS))) continue;
-    const known = c.pieces.map((p) => book.list.find(here(p))), old = known.find((l) => l?.cut)?.cut;
-    const seen = c.still.length ? c.still : c.full ?? [], count = (l: { name: string }[]) => l.reduce<Record<string, number>>((n, x) => ({ ...n, [x.name]: (n[x.name] ?? 0) + 1 }), {});
+    const known = c.pieces.map((p) => book.list.find(here(p))), old = (known.find((l) => l?.cut?.spots.length) ?? known.find((l) => l?.cut))?.cut;
+    const seen = c.still.length ? c.still : c.full ?? [], last = !seen.length && old?.spots.length ? old : undefined; // what stood still for it keeps it a cut until it is built
+    if (!seen.length && !c.first && !last) {
+      for (const l of known) if (l?.cut && !(read.short && l.cut.first)) delete l.cut;
+      continue;
+    }
+    const count = (l: { name: string }[]) => l.reduce<Record<string, number>>((n, x) => ({ ...n, [x.name]: (n[x.name] ?? 0) + 1 }), {});
     const mid = c.pieces.reduce((a, b) => (dist(b, centre(c.pieces)) < dist(a, centre(c.pieces)) ? b : a));
-    const cut: Cut = { id: old?.id ?? key(c.pieces[0]!), line: c.line, x: mid.x, y: mid.y, gone: count(c.pieces), behind: count(seen), spots: seen.slice(0, KEPT_SPOTS).map(key), ...(c.what ? { what: c.what } : {}), ...(c.makes ? { makes: c.makes } : {}),
-      ...(!c.still.length && c.full ? { full: true } : {}), ...(c.first ? { first: true } : {}), since: Math.min(old?.since ?? now, ...known.flatMap((l) => (l ? [l.at] : []))), ...(old?.said ? { said: true } : {}) };
+    const cut: Cut = { id: old?.id ?? key(c.pieces[0]!), line: c.line, x: mid.x, y: mid.y, gone: count(c.pieces), behind: last?.behind ?? count(seen), spots: last?.spots ?? seen.slice(0, KEPT_SPOTS).map(key), ...(c.what ?? last?.what ? { what: c.what ?? last?.what } : {}), ...(c.makes ?? last?.makes ? { makes: c.makes ?? last?.makes } : {}),
+      ...((last ? last.full : !c.still.length && c.full) ? { full: true } : {}), ...(c.first ?? last?.first ? { first: true } : {}), since: Math.min(old?.since ?? now, ...known.flatMap((l) => (l ? [l.at] : []))), ...(old?.said ? { said: true } : {}) };
     const wait = busy(c.pieces.map(key));
     for (const [i, p] of c.pieces.entries()) {
       let l = known[i];
@@ -69,11 +74,11 @@ export function noteCuts(book: LossBook, read: CutRead, judged: Pos[], busy: (pa
       l.direction ??= p.direction;
       if (p.underground) l.underground ??= p.underground;
       l.cut = cut; l.cutAt = now;
+      delete l.lone; // needed however bare its place: it is judged like the others
       if (wait) l.callRest = Math.max(l.callRest ?? 0, wait);
       marked.add(l);
     }
-    const leave = known.map((l) => (l as Marked | undefined)?.leave?.why).find(Boolean);
-    if (!cut.said && cut.spots.length) { cut.said = true; fresh.push({ cut, ...(leave ? { leave } : {}) }); }
+    if (!cut.said && cut.spots.length) { cut.said = true; fresh.push(cut); }
   }
   // a line longer than one read follows says nothing about what it did not reach
   if (!read.short) for (const p of judged) for (const l of book.list.filter(here(p))) if (!marked.has(l)) delete l.cut;
@@ -173,9 +178,14 @@ export function cutLook(o: CutLookOptions): { /** Between two steps, the hands f
     const read = await o.hands.look({ left_top: { x: first.x - HALF_BOX, y: first.y - HALF_BOX }, right_bottom: { x: first.x + HALF_BOX, y: first.y + HALF_BOX } }, spots, from, more);
     if (!read || trip !== trips || (o.board.surface !== undefined && read.surface !== o.board.surface)) return;
     const taken = gapsTaken(o.board.dir);
-    const fresh = await o.board.losses(o.agent, (b) => noteCuts(b, read, spots, (parts) => { const t = taken.find((x) => x.by !== CUT_BY && x.parts.some((p) => parts.includes(p)) && now() - x.at < GAP_JOB_MS); return t && t.at + GAP_JOB_MS; }));
+    const { fresh, parts } = await o.board.losses(o.agent, (b) => {
+      const cuts = noteCuts(b, read, spots, (parts) => { const t = taken.find((x) => x.by !== CUT_BY && x.parts.some((p) => parts.includes(p)) && now() - x.at < GAP_JOB_MS); return t && t.at + GAP_JOB_MS; });
+      judgePlaces(b, new TeamNests(o.board.dir, o.board.surface).list()); // before anybody can be called: what lies near a nest is left alone
+      const cut = (b.list as Marked[]).filter((l) => l.cut && !l.done);
+      return { fresh: cuts.map((c) => ({ cut: c, leave: cut.find((l) => l.cut === c && l.leave)?.leave?.why })), parts: read.cuts.flatMap((c) => c.pieces).filter((p) => cut.some((l) => dist(l, p) < 0.5)).map(key) };
+    });
     // the gap job leaves these places to the call for broken lines
-    if (read.cuts.length) await takeGap(o.board.dir, read.cuts.flatMap((c) => c.pieces.map(key)), CUT_BY, now());
+    if (parts.length) await takeGap(o.board.dir, parts, CUT_BY, now());
     for (const f of fresh) await o.board.message(o.agent, 'all', cutLine(f.cut, now(), f.leave), read.tick, true);
   };
   return { step: () => step().catch((e) => { o.failed?.(String((e as Error)?.message ?? e).slice(0, 300)); }), moved: () => { trips++; rested.clear(); } };

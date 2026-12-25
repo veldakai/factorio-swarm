@@ -9,12 +9,12 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { GapGhost } from '../../../rig/src/ghost-gaps.ts';
 import type { CutRead, LineCut } from '../../../rig/src/line-cuts.ts';
 import { Board, type LossBook } from '../../src/board.ts';
-import { ghostSweep, takeGap } from '../../src/ghost-sweep.ts';
+import { gapsTaken, ghostSweep, takeGap } from '../../src/ghost-sweep.ts';
 import { cutLine, cutLines, LINE_CHARS } from '../../src/cut-line.ts';
 import { AGAIN_MS, cutBehind, cutLook, LOOK_MS, namesCuts, noteCuts, pieces, stillSeen, type CutHands } from '../../src/line-cuts.ts';
-import { claimGroup, KEEP_MS, MAX_KEPT, noteLosses, planOf, rebuildText, trimLosses, type Crew, type Cut, type Loss } from '../../src/losses.ts';
+import { claimGroup, JOB_TURNS, KEEP_MS, lossTracker, MAX_KEPT, noteLosses, noteRefusals, planOf, rebuildText, REST_MS, trimLosses, type Crew, type Cut, type Loss } from '../../src/losses.ts';
 import { callFor, CALL_QUIET_MS } from '../../src/losses-line.ts';
-import { judgePlaces, type Nest } from '../../src/losses-nests.ts';
+import { judgePlaces, type Marked, type Nest } from '../../src/losses-nests.ts';
 import { ToolRegistry, type Tool } from '../../src/tools.ts';
 
 const T0 = 100_000_000, MIN = 60_000;
@@ -68,19 +68,19 @@ test('the text: what is cut and where, what stands still for it, since when, at 
   const s = setup();
   await s.lose(lost('pipe-to-ground', -170.5, 150.5));
   const [f] = await s.note(read([crude]));
-  assert.equal(cutLine(f!.cut, T0), 'Pipe line cut at -170, 151 (2 pipe-to-ground gone): 4 oil-refinery at -120, 91 stand still without crude-oil for 70 min.');
+  assert.equal(cutLine(f!, T0), 'Pipe line cut at -170, 151 (2 pipe-to-ground gone): 4 oil-refinery at -120, 91 stand still without crude-oil for 70 min.');
   assert.deepEqual(await s.note(read([crude])), [], 'said once');
   const [w] = await s.note(read([wells])), [p] = await s.note(read([net]));
-  assert.equal(cutLine(w!.cut, T0 + 3 * MIN), 'Pipe line cut at -310, 300 (1 pipe gone): 5 pumpjack at -340, 311 cannot get rid of crude-oil, for 3 min.');
-  assert.equal(cutLine(p!.cut, T0), 'Power line cut at 60, 0 (1 big-electric-pole gone): 2 lab at 91, 1 without power since just now.');
-  assert.match(cutLine({ ...f!.cut, behind: { boiler: 1 } }, T0), /1 boiler at -120, 91 stands still without/);
-  const long: Cut = { ...f!.cut, behind: Object.fromEntries(['a', 'b', 'c'].map((n) => [n.repeat(60), 5])) };
+  assert.equal(cutLine(w!, T0 + 3 * MIN), 'Pipe line cut at -310, 300 (1 pipe gone): 5 pumpjack at -340, 311 cannot get rid of crude-oil, for 3 min.');
+  assert.equal(cutLine(p!, T0), 'Power line cut at 60, 0 (1 big-electric-pole gone): 2 lab at 91, 1 without power since just now.');
+  assert.match(cutLine({ ...f!, behind: { boiler: 1 } }, T0), /1 boiler at -120, 91 stands still without/);
+  const long: Cut = { ...f!, behind: Object.fromEntries(['a', 'b', 'c'].map((n) => [n.repeat(60), 5])) };
   const line = cutLine(long, T0, 'nest');
   assert.equal(line.length, LINE_CHARS);
   assert.match(line, /Not mended now: a nest is near\.$/);
-  // a cut behind which nothing is seen to stand still is on the list, and nobody is told
-  assert.deepEqual(await s.note(read([{ ...gears, still: [] }])), []);
-  assert.match(cutLines(await s.open(), T0).at(-1)!, /no machine behind it is seen standing still yet/);
+  // a cut before boilers or refineries is on the list also while nothing is seen to stand still, and nobody is told
+  assert.deepEqual(await s.note(read([{ ...gears, still: [], first: true }])), []);
+  assert.match(cutLines(await s.open(), T0).find((l) => l.startsWith('Belt cut'))!, /no machine behind it is seen standing still yet/);
   s.end();
 });
 
@@ -262,5 +262,123 @@ test('the gap job leaves a cut to the call for broken lines; whoever it sent the
   assert.equal(await t.call('juno'), undefined);
   t.clock.t += MIN; await t.stand('juno', 0, 0);
   assert.equal((await t.call('juno'))?.length, 2);
+  s.end(); t.end();
+});
+
+// ----- the abandoned coal line at y -29.5, beside a nest: nobody may be called there -----
+
+const TEAM = ['kit', 'mira', 'juno', 'otto'];
+const coal = (from: number, n: number, still: LineCut['still'] = []): LineCut => ({ line: 'belt', what: 'coal', still, pieces: Array.from({ length: n }, (_, i) => ({ name: 'transport-belt', kind: 'transport-belt', x: from + i, y: -29.5, direction: 4, ghost: true })) });
+/** Who of four agents beside the place is called. */
+const calls = async (s: ReturnType<typeof setup>, x: number) => {
+  for (const [i, a] of TEAM.entries()) await s.stand(a, x + 5 * i, -10);
+  const out: string[] = [];
+  for (const a of TEAM) if (await s.call(a)) out.push(a);
+  return out;
+};
+const writeOff = (s: ReturnType<typeof setup>, x: number) => { const file = path.join(s.dir, 'board.json'); fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), writtenOff: [{ x, y: -29.5, bare: true }] })); };
+
+test('a cut belt that nothing works behind is no cut: nobody is called or told, no gap is reserved, and its place stays written off', async () => {
+  const s = setup(), kit = looker(s, 'kit', () => [coal(-492.5, 3)]);
+  await s.stand('kit', -480, -10); writeOff(s, -491.5);
+  await s.lose(...[-492.5, -491.5, -490.5].map((x) => lost('transport-belt', x, -29.5, { near: true })));
+  await kit.step();
+  assert.deepEqual([kit.looks.length, kit.errors], [1, []]);
+  s.clock.t += 20_000;
+  assert.deepEqual(await calls(s, -480), []);
+  const list = await s.open();
+  assert.deepEqual(cutLines(list, s.clock.t), []);
+  assert.deepEqual(list.map((l) => [l.cut, l.lone]), [[undefined, true], [undefined, true], [undefined, true]]);
+  assert.deepEqual(said(s), []);
+  assert.deepEqual(gapsTaken(s.dir), []);
+  s.end();
+});
+
+test('61 ghosts of a belt that nothing works behind: none comes onto the list, also with no nest known', async () => {
+  const s = setup();
+  await s.note(read([coal(-487.5, 61)]));
+  s.clock.t += 20_000;
+  assert.deepEqual(await calls(s, -470), []);
+  const list = await s.open();
+  assert.deepEqual([cutLines(list, s.clock.t), list], [[], []]);
+  s.end();
+});
+
+test('a pipe to boilers or refineries is called for before anything has run dry; the bare belt of the same look is not', async () => {
+  const s = setup();
+  await s.note(read([coal(-492.5, 3), { ...crude, still: [] }]));
+  s.clock.t += CALL_QUIET_MS;
+  await s.stand('kit', -480, -10); await s.stand('mira', -150, 150);
+  assert.deepEqual(await s.call('mira'), ['pipe-to-ground@-170.5,150.5', 'pipe-to-ground@-169.5,150.5']);
+  assert.equal(await s.call('kit'), undefined);
+  s.end();
+});
+
+test('a cut with a machine once seen standing still behind it stays one until it is built, and keeps saying which', async () => {
+  const s = setup();
+  await s.note(read([gears]));
+  for (let i = 0; i < 2; i++) await s.note(read([{ ...gears, still: [] }]), gears.pieces);
+  s.clock.t += CALL_QUIET_MS;
+  assert.match(cutLines(await s.open(), s.clock.t)[0]!, /1 assembling-machine-2 at 21, 21 stands still without iron-plate/);
+  await s.stand('kit', 0, 0);
+  assert.equal((await s.call('kit'))?.length, 1);
+  await s.note(read([], { standing: gears.pieces }), gears.pieces);
+  assert.deepEqual(await s.open(), []);
+  s.end();
+});
+
+test('two lone belts near a nest with a machine standing still behind them: named with the reason, and nobody is called straight after the look', async () => {
+  const s = setup(), kit = looker(s, 'kit', () => [coal(-440.5, 2, [{ name: 'boiler', x: -380.5, y: -29.5 }])]);
+  await s.stand('kit', -430, -10); writeOff(s, -440.5);
+  fs.writeFileSync(path.join(s.dir, 'nests.json'), JSON.stringify({ tick: 1, nests: [{ x: -440.5, y: -66.5, worm: false }], gone: [] }));
+  await s.lose(lost('transport-belt', -440.5, -29.5, { near: true }), lost('transport-belt', -439.5, -29.5, { near: true }));
+  assert.ok((await s.open()).every((l) => l.lone));
+  await kit.step();
+  assert.deepEqual(await calls(s, -430), []);
+  assert.deepEqual(kit.errors, []);
+  assert.deepEqual((await s.open()).map((l) => (l as Marked).leave?.why), ['nest', 'nest']);
+  assert.match(String(said(s)[0]![1]), /^Belt cut at .* 1 boiler .* Not mended now: a nest is near\.$/);
+  s.end();
+});
+
+// ----- until it is built -----
+
+test('all calls and job turns used up: a cut rests and is offered again, every time; other losses are given up', async () => {
+  const s = setup();
+  await s.lose(lost('pipe-to-ground', -170.5, 150.5), lost('pipe-to-ground', -169.5, 150.5), lost('stone-furnace', 300, 0, { kind: 'furnace', at: T0 - 5 * MIN }));
+  await s.note(read([crude]));
+  await s.board.losses('lead', (b) => { for (const l of b.list) l.calls = 6; });
+  await s.stand('kit', -150, 150);
+  assert.equal(await s.call('kit'), undefined, 'no call is left');
+  const jobs = lossTracker({ board: s.board, agent: 'kit', memory: new Memory(), now: () => s.clock.t, read: async () => ({ tick: 900, position: { x: -150, y: 150 }, lost: [], hot: [], places: [] }) as never });
+  const pipes: number[] = [], furnace: number[] = [];
+  for (let round = 0; round < 4; round++) {
+    const texts: (string | undefined)[] = [];
+    for (let i = 0; i < 2 * JOB_TURNS + 2; i++) { s.clock.t += 6000; texts.push(await jobs.job()); }
+    pipes.push(texts.filter((t) => t?.includes('pipe-to-ground')).length); furnace.push(texts.filter((t) => t?.includes('stone-furnace')).length);
+    s.clock.t += REST_MS;
+  }
+  assert.deepEqual(pipes, [JOB_TURNS, JOB_TURNS, JOB_TURNS, JOB_TURNS]);
+  assert.deepEqual(furnace, [JOB_TURNS, JOB_TURNS, 0, 0]);
+  assert.ok((await s.open()).filter((l) => l.cut).every((l) => !l.left));
+  s.end();
+});
+
+test('a cut refused for good by three agents rests REST_MS and is offered again; one a saved board gave up is offered too', async () => {
+  const s = setup(), from = { x: -150, y: 150 };
+  const claim = () => s.board.losses('kit', (b) => { const g = claimGroup(b, 'kit', from); for (const l of b.list) { delete l.by; delete l.since; } return g?.length; });
+  await s.note(read([crude]));
+  await s.board.losses('lead', (b) => { for (const l of b.list) { l.at = T0 - 70 * MIN; l.tried = ['mira', 'juno']; } noteRefusals(b, 'otto', b.list.map((loss) => ({ loss, reason: 'the game does not allow it there' }))); });
+  assert.equal(await claim(), undefined);
+  s.clock.t += REST_MS - 1;
+  assert.equal(await claim(), undefined);
+  s.clock.t += 1;
+  assert.equal(await claim(), 2);
+  const t = setup();
+  await t.lose(...crude.pieces.map((p) => lost(p.name, p.x, p.y, { left: true, gaveUp: 2, near: true })));
+  await t.stand('mira', -150, 150);
+  assert.equal(await t.call('mira'), undefined);
+  await t.note(read([crude]));
+  assert.equal((await t.call('mira'))?.length, 2);
   s.end(); t.end();
 });

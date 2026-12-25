@@ -166,7 +166,7 @@ function closeSeen(open: Loss[], memory: Memory): void {
 
 /**
  * The answers of build_plan to a rebuild: what stands there or ground that does not take it closes the loss; a lasting reason
- * (LASTING) is a failed try: after tries of two agents it rests, and after one more it is offered no more. Any other reason passes:
+ * (LASTING) is a failed try: after tries of two agents it rests, and after one more it is offered no more (what cut a line rests again). Any other reason passes:
  * the loss only rests, longer each time. free: nobody stood on the spot, so "no ore under it" is about the ground.
  */
 export function noteRefusals(book: LossBook, agent: string, refused: { loss: Loss; reason: string; free?: boolean }[]): string[] {
@@ -185,7 +185,7 @@ export function noteRefusals(book: LossBook, agent: string, refused: { loss: Los
         continue;
       }
       const tried = l.tried ?? [];
-      if (tried.length >= 2) l.left = true;
+      if (tried.length >= 2) { if (l.cut) l.restUntil = book.now + REST_MS; else l.left = true; }
       else if (!tried.includes(agent)) {
         l.tried = [...tried, agent];
         if (l.tried.length === 2) l.restUntil = book.now + TRY_REST_MS;
@@ -197,7 +197,8 @@ export function noteRefusals(book: LossBook, agent: string, refused: { loss: Los
   return out;
 }
 
-const tired = (l: Loss, now: number): boolean => !!l.left || ((l.tried?.length ?? 0) >= 2 && (l.restUntil ?? 0) > now);
+/** What cut a line is never given up, also where it was before the cut was found (left): it rests, and is offered again until it is built. */
+const tired = (l: Loss, now: number): boolean => (!!l.left && !l.cut) || ((l.tried?.length ?? 0) >= 2 && (l.restUntil ?? 0) > now);
 /** Not offered: given up for good, resting after the tries of two agents, or left alone (losses-nests.ts; a way past a nest is judged for each agent). */
 export const isHeldBack = (l: Marked, now: number): boolean => tired(l, now) || (!!l.leave && l.leave.why !== 'way');
 
@@ -541,7 +542,7 @@ export function claimGroup(book: LossBook, agent: string, from: Pos, nests: Nest
 
 /** Only cheap things, with nothing else of the base known near: not worth more than one try. */
 const lone = (book: LossBook, g: Loss[]): boolean =>
-  g.every((l) => CHEAP.has(l.kind) && !l.near && !l.ends?.length && !book.turrets.some((t) => dist(t, l) <= NEAR_TILES));
+  g.every((l) => CHEAP.has(l.kind) && !l.cut && !l.near && !l.ends?.length && !book.turrets.some((t) => dist(t, l) <= NEAR_TILES));
 
 const summary = (group: Loss[]): { what: string; centre: string } => {
   const counts = new Map<string, number>();
@@ -713,7 +714,7 @@ export function lossTracker(o: LossTrackerOptions) {
             if (l.pauses) continue; // refused for a passing reason: it only rests
             l.gaveUp = (l.gaveUp ?? 0) + 1;
             if (cheap) l.done = true; // a lone scrap nobody built in its turn
-            else if (l.gaveUp >= GIVE_UPS) l.left = true;
+            else if (l.gaveUp >= GIVE_UPS && !l.cut) l.left = true;
           }
           held = { key: '', turns: 0, left: 0 };
           return undefined;

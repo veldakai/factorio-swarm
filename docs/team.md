@@ -547,7 +547,7 @@ Working: a small line destroyed by RCON came back as it stood (live, peaceful). 
 | Take off | `board_list` shows the list; its `drop` (x, y, radius 1 to 30, reason; at most 30 in one call) takes entries off. |
 | Leave the list | The thing, or another building on its tile, is seen on an agent's screen (its own, a teammate's or a human's work), or the team took it down. |
 | Spot taken | An agent's later look, or the refusal of `rebuild_losses`, shows another building covering part of the spot: closed as replaced by NAME (same thing or a better tier) or built over. Remnants and corpses are not buildings. Water or a cliff: closed as not possible; no ore under a drill too, but only when no character stood on the spot. Looks and refusals of a `build_plan` typed by the model close nothing by themselves. Unit-tested only. |
-| Failed tries | Only lasting refusals count (`LASTING` in `agent/src/losses.ts`: the game does not allow it, another end or recipe stands there, and so on). After tries of two different agents the loss rests 30 min, gets one more try, then stays a line on the board and is offered no more. |
+| Failed tries | Only lasting refusals count (`LASTING` in `agent/src/losses.ts`: the game does not allow it, another end or recipe stands there, and so on). After tries of two different agents the loss rests 30 min, gets one more try, then stays a line on the board and is offered no more (a [cut line](#cut-lines) is). |
 | Passing refusals | Everything else (bag short, no path, somebody in the way, uncharted, death, recipe not set or researched, unknown reasons) is no try. The loss is not offered for 2 min, then 10, then 30 each time. |
 | Full list | At 600 entries the oldest go in this order: done, at places written off, belts and pipes (one entry stays per 5 x 5 tiles), other things, and last machines, power things, turrets, inserters and drills. Unit-tested only. |
 | Ghosts | `rebuild_losses` with nothing on the list but ghosts in its circle says so with counts, says to call `build_ghosts` and that the job is not done. Of ghosts under fire it says instead that they wait. Unit-tested only. |
@@ -563,7 +563,7 @@ Working: a small line destroyed by RCON came back as it stood (live, peaceful). 
 | A cut line | See [Cut lines](#cut-lines): first of all jobs and calls. |
 | Reservation | A job or a `rebuild_losses` call reserves its losses. It ends when the call returns or is called off, after 60 s in which the holder neither comes 4 tiles nearer nor fetches or crafts (take from a chest, mine, gather, craft, wait, the coded trip to the stocks), after 4 min in all (a running call aside), or when the holder has been there, is over 60 tiles away and is not fetching. An agent with a human's order naming a place within 16 tiles takes it over at once. A refusal names the holder and for how long. Unit-tested only. |
 | Belt directions | From the team's memory; else from the belts that stand (seen now or remembered) where one answer fits. Otherwise the job says the direction is unknown and which belts stand beside it. |
-| Limits | 3 turns for a group, a 10 min rest, 3 more, then offered no more. Walls, poles, pipes and belts with nothing else of the base within 24 tiles get 1 turn, then a board message to `lead`. A silent holder (3 min) loses its group. Two groups joined by a new loss go to one holder. Entries last 1 h, a cut line until it is built. |
+| Limits | 3 turns for a group, a 10 min rest, 3 more, then offered no more (a [cut line](#cut-lines) is). Walls, poles, pipes and belts with nothing else of the base within 24 tiles get 1 turn, then a board message to `lead`. A silent holder (3 min) loses its group. Two groups joined by a new loss go to one holder. Entries last 1 h, a cut line until it is built. |
 
 ### Cut lines
 
@@ -578,12 +578,14 @@ line on both sides (`rig/src/line-cuts.ts`, `agent/src/line-cuts.ts`).
 | --- | --- |
 | Look | One look at the map, at most once a minute for each agent, with free hands and no biters or fresh hits within 40 tiles. It goes to a loss of a line, or to a machine seen standing still in the last 10 minutes. |
 | Look with no reason | One agent of the team a minute looks at the next 320-tile square of the base for ghosts of small gaps. So a piece counts also when nobody saw it fall. Every third look is of this kind, also while a cut is open. |
+| Something works behind it | It counts only when a machine stands still behind it or before it, or boilers, steam engines, reactors or refineries hang on it, or it split the power net. Any other cut, such as an abandoned belt, gets no mark, call, text or reservation. One that had a machine standing still stays a cut until it is built, also when a later look sees none. |
 | No ghost | One missing pipe, belt or underground end counts when the two open ends face each other. It is found from a machine that stands still behind it, not by the look with no reason. |
 | Order | First a cut in a line to boilers, steam engines, reactors or refineries, or a pole that split the net. Then other cuts, then all other losses. |
 | Text | At most 200 characters: "Pipe line cut at 48, 25 (2 pipe-to-ground gone): 1 oil-refinery at 66, 22 stands still without crude-oil since just now." A quiet board message to all, first in `to_rebuild` of `board_list`, and `cut_line` in the answers of `look_at`, `open_entity` and `read_opened` for a machine behind it. |
 | Mended | By the call for a broken line above: one agent, the same claims. The gap job below leaves it alone. |
+| Never given up | When its calls and its 3 job turns are used up, or a third try failed for good, it rests 10 min and is offered again, until it is built. This holds too for a piece given up before the cut was found. |
 | Bare places | A place the board wrote off ("Nothing of ours works at ...") does not hide a cut: what stands still for it is elsewhere. Walls and turrets there stay written off. |
-| Nests | A cut near a nest is named with the reason why nobody goes. The rules of the tables above hold. |
+| Nests | A cut near a nest is named with the reason why nobody goes. The rules of the tables above hold, from the moment the look puts it on the list. |
 | Cost | 4.3 to 5.4 ms in the client for a read that follows 1000 pieces, its limit, on 4000 pipes and belts; 0.4 ms for the ghosts of the box (2.1.28, background profile, machine under load). The gesture with the map takes about 2 s. |
 
 ### Small gaps first
