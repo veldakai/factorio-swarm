@@ -1213,3 +1213,30 @@ test('a core place still gets its defender, bare and far off', () => withBoard(a
   const stands = [{ name: 'lab', x: 2, y: 2 }, { name: 'boiler', x: 4, y: 4 }];
   assert.equal((await fallen(b, 'kit', 600, { armour: false }, stands)).call, true);
 }));
+
+/** Zones are on; the attacked place (0,0) is in zed's zone, the others have zones far off. */
+const zoned = async (b: Board) => {
+  await b.switchZones(true);
+  await b.setZone('zed', { x1: -50, y1: -50, x2: 50, y2: 50 });
+  for (const [i, n] of ['kit', 'mira'].entries()) await b.setZone(n, { x1: 2000 + 100 * i, y1: 0, x2: 2050 + 100 * i, y2: 50 });
+};
+
+test('zones: the zone agent is bare and too far off to be sent: an armoured one is called at once', () => withBoard(async (b) => {
+  await zoned(b);
+  await b.standing('zed', { ...at(250), armed: true, armour: false });
+  await b.standing('kit', { ...at(-120), armed: true, armour: true });
+  const v = await fallen(b, 'kit', -120, { armour: true });
+  assert.deepEqual([v.by, v.call], ['kit', true]);
+}));
+
+test('zones: a call to all, the nearest free one bare and too far off to be sent: the armoured one behind it is called', () => withBoard(async (b) => {
+  await zoned(b);
+  await b.standing('zed', { ...at(30), armed: true, armour: true });
+  assert.equal((await fallen(b, 'zed', 30, { armour: true })).by, 'zed');
+  await b.standing('kit', { ...at(220), armed: true, armour: false });
+  await b.standing('mira', { ...at(300), armed: true, armour: true });
+  await b.message('zed', 'all', 'need HELP here');
+  await fallen(b, 'zed', 30, { armour: true });
+  const v = await fallen(b, 'mira', 300, { armour: true });
+  assert.deepEqual([v.call, v.all], [true, 'asked for help']);
+}));

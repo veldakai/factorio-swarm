@@ -956,7 +956,7 @@ export class Board {
 
   /** The nearest that can answer and is not needed elsewhere, when none such but the zone's agent is within CALL_TILES. All held by URGENT orders: the nearest of them. */
   private fromAfar(s: State, a: Attack, owner: string): string | undefined {
-    const nearest = (urgentToo: boolean) => Object.entries(s.where ?? {}).filter(([n]) => n !== owner && !this.outside(s, a, n) && this.fit(s, a, n, urgentToo) && !this.atHome(s, a, n) && (this.postOf(s, n) ?? a) === a && (a.all || !this.busy(s, a, n, a)))
+    const nearest = (urgentToo: boolean) => this.spareBare(s, a, Object.entries(s.where ?? {}).filter(([n]) => n !== owner && !this.outside(s, a, n) && this.fit(s, a, n, urgentToo) && !this.atHome(s, a, n) && (this.postOf(s, n) ?? a) === a && (a.all || !this.busy(s, a, n, a))))
       .sort(([n, v], [m, w]) => near(v, a) - near(w, a) || (n < m ? -1 : 1))[0];
     const free = nearest(false) ?? (this.bound(s, a, owner) ? nearest(true) : undefined);
     return free && near(free[1], a) > CALL_TILES ? free[0] : undefined;
@@ -1029,7 +1029,7 @@ export class Board {
     if (this.sent(a, n)) return !this.urgent(s, a, n) && !this.atHome(s, a, n) && (this.postOf(s, n) ?? a) === a;
     if (this.atHome(s, a, n)) return false;
     if (a.by === n || a.helper === n) return true;
-    if (!forAll(a) && this.fit(s, a, owner) && !this.outside(s, a, owner)) return false;
+    if (!forAll(a) && this.fit(s, a, owner) && !this.outside(s, a, owner) && this.spareBare(s, a, [[owner, s.where![owner]!]]).length) return false;
     return near(s.where![n]!, a) <= CALL_TILES || ((forAll(a) || this.bound(s, a, owner)) && this.fromAfar(s, a, owner) === n);
   }
 
