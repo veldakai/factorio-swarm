@@ -54,7 +54,7 @@ test('one hour, three agents, one board: a drill without ore is tried twice and 
     const memory = new Memory();
     useUnbuildable(memory, unbuildable(dir, () => t));
     const h = { nearby: async () => [ghostOf(DRILL), ghostOf(PIPE)], self: async () => ({ position: { x: 0, y: 0 }, tick: t * 60 / 1000 }), chat: async (s: string) => { said.push(s); return { ok: true }; },
-      looks: { memory, inventory: async () => ({ value: [{ name: 'electric-mining-drill', count: 1 }, { name: 'pipe', count: 5 }] }) } };
+      looks: { memory, combat: async () => ({ tick: t * 60 / 1000, position: { x: 0, y: 0 }, enemies: [], turrets: [], alerts: [] }), inventory: async () => ({ value: [{ name: 'electric-mining-drill', count: 1 }, { name: 'pipe', count: 5 }] }) } };
     return { memory, call: () => tool.run(h as never, { x: -236.5, y: 98.5, dry_run: false, area: '' }, undefined as never) };
   });
   const start = t;
@@ -136,7 +136,7 @@ function restingWorld() {
     const memory = new Memory();
     useUnbuildable(memory, unbuildable(dir, () => w.t), () => board.orders(name));
     const h = { nearby: async () => w.ghosts, self: async () => ({ position: { x: 0, y: 0 }, tick: 100 }), chat: async () => ({ ok: true }),
-      looks: { memory, inventory: async () => ({ value: [{ name: DRILL.name, count: 1 }] }) } };
+      looks: { memory, combat: async () => ({ tick: 100, position: { x: 0, y: 0 }, enemies: [], turrets: [], alerts: [] }), inventory: async () => ({ value: [{ name: DRILL.name, count: 1 }] }) } };
     return () => tool.run(h as never, { x: DRILL.x, y: DRILL.y, dry_run: false, area: '' }, undefined as never) as Promise<{ ghosts_left?: number }>;
   });
   const rest = async () => { await agents[0]!(); await agents[0]!(); assert.equal(w.tries, 2); w.tries = 0; };

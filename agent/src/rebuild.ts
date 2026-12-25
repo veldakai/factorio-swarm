@@ -10,6 +10,8 @@ import { noteRefused } from './walk-nests.ts';
 import { ghostsLeft, robotsLine } from './robots-wait.ts';
 import { hold, isHeldBack, isListed, noteRefusals, planOf, release, revive, unknownLine, type Loss } from './losses.ts';
 import type { Hands, Tool, ToolResult } from './tools.ts';
+import { fireNow, underAttack } from './under-fire.ts';
+export { ENEMY_TILES, HIT_MS, underAttack } from './under-fire.ts';
 
 /** The longest the call waits for its own hand crafting. */
 const CRAFT_WAIT_MS = 60_000;
@@ -30,28 +32,10 @@ async function freeDrills(h: Hands, losses: Loss[]): Promise<Set<Loss>> {
   return free;
 }
 
-/** An enemy this near a lost thing, or a hit there this recent, and the place is still under attack. */
-export const ENEMY_TILES = 30;
-export const HIT_MS = 8_000;
-
-/** Why nothing is built there yet: what is seen and where, and the longest to wait. undefined: build. */
-export function underAttack(c: Combat, losses: Loss[], now: number): string | undefined {
-  const there = (p: { x: number; y: number }) => losses.some((l) => dist(l, p) <= ENEMY_TILES);
-  const at = (p: { x: number; y: number }) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
-  const foes = c.enemies.filter((e) => there(e.nearest));
-  if (foes.length) return `the place is still under attack: ${foes.map((e) => `${e.count} ${e.name} at ${at(e.nearest)}`).join(', ')}. Fight them (fight tool), or call again in at most 30 s`;
-  const hits = [
-    ...c.alerts.filter((a) => a.type !== 'turret_fire' && there(a)).map((a) => ({ name: a.name, x: a.x, y: a.y, ago: (c.tick - a.tick) * 1000 / 60 })),
-    ...losses.map((l) => ({ name: l.name, x: l.x, y: l.y, ago: now - l.at })),
-  ].filter((h) => h.ago < HIT_MS).sort((a, b) => a.ago - b.ago);
-  const h = hits[0];
-  return h && `the place is still under attack: ${h.name} at ${at(h)} was hit ${Math.round(h.ago / 1000)} s ago. Wait at most ${Math.ceil((HIT_MS - h.ago) / 1000)} s, then call again`;
-}
-
 const NONE = 'no open loss there';
 
 /** The list can have dropped or closed what the game still shows as ghosts: then the place is not done. */
-async function noneButGhosts(board: Board, agent: string, h: Hands, at: { x: number; y: number }, radius: number): Promise<string> {
+async function noneButGhosts(board: Board, agent: string, h: Hands, combat: Combat, at: { x: number; y: number }, radius: number): Promise<string> {
   const seen = await h.nearby(radius, { center: at, types: ['entity-ghost'], resources: false, limit: 3000 }).catch(() => undefined);
   if (!seen) return `${NONE} on the list, but the ghosts there could not be looked at: NOT done, call again`;
   const all = seen.filter((e) => e.ghost), nests = new TeamNests(board.dir, board.surface).list();
@@ -60,11 +44,14 @@ async function noneButGhosts(board: Board, agent: string, h: Hands, at: { x: num
   const { go, off } = nests.length ? await board.losses(agent, (book) => sortGhosts(book, agent, all.map((e) => ({ name: e.ghost!, ...e.position })), nests, h.looks.memory)) : { go: undefined, off: [] };
   const ghosts = go ? all.filter((e) => go.some((g) => g.name === e.ghost && dist(g, e.position) < 0.1)) : all;
   if (!ghosts.length) return `${NONE}, and the ${off.length} ghosts there are left alone: ${off[0]!.leave.what}. Go on with other work`;
-  const counts = new Map<string, number>();
-  for (const g of ghosts) counts.set(g.ghost!, (counts.get(g.ghost!) ?? 0) + 1);
-  const near = ghosts.reduce((a, b) => (dist(b.position, at) < dist(a.position, at) ? b : a)).position;
-  return `NOT done: the loss list has nothing there, but ${ghosts.length} ghosts still stand (${[...counts].map(([n, c]) => `${c} ${n}`).join(', ')}), so these things are still missing. ` +
-    `Call build_ghosts with x ${near.x}, y ${near.y}, dry_run false, area "" until ghosts_left is 0. Do not report this job or order as done before that.`;
+  // a place under fire is no work to send anybody to either
+  const things = ghosts.map((e) => ({ name: e.ghost!, ...e.position })), fire = await fireNow(h, { team: { board, agent }, combat }), hot = fire.hot(things);
+  if (hot.length === things.length) return `${NONE} on the list, and ${fire.said(hot)}`;
+  const open = ghosts.filter((_, k) => !hot.includes(things[k]!)), counts = new Map<string, number>();
+  for (const g of open) counts.set(g.ghost!, (counts.get(g.ghost!) ?? 0) + 1);
+  const near = open.reduce((a, b) => (dist(b.position, at) < dist(a.position, at) ? b : a)).position;
+  return `NOT done: the loss list has nothing there, but ${open.length} ghosts still stand (${[...counts].map(([n, c]) => `${c} ${n}`).join(', ')}), so these things are still missing. ` +
+    `Call build_ghosts with x ${near.x}, y ${near.y}, dry_run false, area "" until ghosts_left is 0. Do not report this job or order as done before that.${hot.length ? ` For the others there: ${fire.said(hot)}.` : ''}`;
 }
 
 /** build: build_plan; tests pass their own. */
@@ -111,7 +98,7 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
         for (const l of mine) { revive(l); hold(l, agent, book.now); l.running = true; }
         return mine;
       });
-      if (typeof picked === 'string') return { ok: false, reason: picked === NONE ? await noneButGhosts(board, agent, h, at, radius) : picked };
+      if (typeof picked === 'string') return { ok: false, reason: picked === NONE ? await noneButGhosts(board, agent, h, combat, at, radius) : picked };
       // a second call that builds although no way keeps clear walks as it can
       const go = async () => (!nests.length || (picked as Marked[]).some((l) => l.leave?.why === 'way') ? undefined
         : goClear(h, combat.position, picked.reduce((a, b) => (dist(b, combat.position) < dist(a, combat.position) ? b : a)), nests, ctx?.signal));

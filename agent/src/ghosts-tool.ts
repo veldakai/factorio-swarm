@@ -12,6 +12,9 @@ import { ASKED_TILES, askedAgain, clearRun, goClear, nestInWay, nestTeam, noteOf
 import type { Loss } from './losses.ts';
 import { underAttack } from './rebuild.ts';
 import { leftToRobots, robotsLine } from './robots-wait.ts';
+import { fromSafeSide } from './safe-side.ts';
+import { fireNow, knownFire } from './under-fire.ts';
+import { stopReason } from '../../rig/src/cancel.ts';
 import { spotKey } from '../../rig/src/robots.ts';
 import type { Tool, ToolResult } from './tools.ts';
 
@@ -31,8 +34,12 @@ export function ghostsLine(memory: Memory, tick: number): string | undefined {
   const g = memory.recall<{ count: number; at: { x: number; y: number }; keys?: string[] }>(KIND, 'me', { tick, wall: 0 })?.value;
   // ghosts the team leaves unbuilt are nobody's open job
   const off = offKeys(memory, tick);
-  const open = g ? g.count - (g.keys?.filter((k) => off.has(k) || bookOf(memory)?.left(k, tick)).length ?? 0) : 0;
-  return g && open > 0 ? `Open job, before your goal: a player drew a plan of ghosts near ${g.at.x}, ${g.at.y} (${open} seen) and waits for it. Make or fetch the parts, all at once, and call build_ghosts there until ghosts_left is 0; if your teammate is on it, bring parts or go on with your goal.` : undefined;
+  // nor are those whose place is under fire: the plan is named by a place that is not, or not at all
+  const fire = knownFire(memory, tick), where = (k: string) => { const [x, y] = k.slice(k.indexOf('@') + 1).split(',').map(Number); return { x: x!, y: y! }; };
+  const calm = g?.keys?.filter((k) => !off.has(k) && !bookOf(memory)?.left(k, tick) && !fire(where(k))) ?? [];
+  const at = g && (!fire(g.at) ? g.at : calm.length ? where(calm[0]!) : undefined);
+  const open = g ? g.count - (g.keys?.length ?? 0) + calm.length : 0;
+  return at && open > 0 ? `Open job, before your goal: a player drew a plan of ghosts near ${at.x}, ${at.y} (${open} seen) and waits for it. Make or fetch the parts, all at once, and call build_ghosts there until ghosts_left is 0; if your teammate is on it, bring parts or go on with your goal.` : undefined;
 }
 
 /** The ghosts in building order: from the one nearest to `from`, always on to the nearest one left, so a belt is walked along once. */
@@ -72,16 +79,42 @@ export function leftLine(given: Failure[]): string {
   return richLine(`Leaving the drawn ${first.name.replace(/-/g, ' ')} at {1} unbuilt for an hour: ${why}.${given.length > 1 ? ` The same goes for ${given.length - 1} more beside it.` : ''}`, { places: [first.at] });
 }
 
+/** The same, first walking behind the turret block at the place (safe-side.ts), but never to a place under fire. */
+export function buildGhostsBehind(plan: Tool): Tool {
+  const tool = buildGhostsTool(plan), behind = fromSafeSide(tool);
+  return {
+    ...tool,
+    async run(h, i, ctx) {
+      const place = { name: 'ghost', x: Number(i.x), y: Number(i.y) };
+      const calm = i.dry_run === true || !(await fireNow(h).then((f) => f.hot([place]).length, () => 1)); // not read: the tool says so itself
+      return (calm ? behind : tool).run(h, i, ctx);
+    },
+  };
+}
+
+/** The ghosts a running call has yet to build, by the memory of its hands: the watch ends the call when their place comes under fire. */
+type Building = { look(): Promise<string | undefined>; said?: string };
+const building = new WeakMap<Memory, Building>();
+
 /** The tool, on top of build_plan, which walks, clears, builds and checks each piece. */
 export function buildGhostsTool(plan: Tool): Tool {
   return {
     ...plan,
+    watch: (h) => {
+      const own = plan.watch?.(h);
+      return async () => {
+        const why = await own?.(), now = why ? undefined : building.get(h.looks.memory);
+        if (!now || now.said) return why;
+        return (now.said = await now.look()) ? 'alarm' : undefined;
+      };
+    },
     name: 'build_ghosts',
     description:
       'Build what a player planned as ghosts (see-through entities; look_around lists them under ghosts), exactly as drawn: belts, inserters, poles, machines. Use it when somebody asks to finish or build the ghosts at a place. ' +
       `Give a place on or near them: it takes the ghosts within ${GHOST_RADIUS} tiles, nearest to you first, up to ${MAX_ENTRIES} a call, walks along and builds as many as your bag holds. Call it again until ghosts_left is 0. ` +
       'For a big plan of several equal parts give the area of one part ("x1, y1, x2, y2"): needs, short_of and ghosts_left then count that part only, and one part stands and works before the next is begun. ' +
       'A ghost the team left unbuilt is skipped for an hour; one at a nest, or where one of the team was killed or things were just lost, is left alone and the others are built: left_alone says how many, where and why. The call again with just that place builds them too. ' +
+      'Ghosts with enemies or hits near them now, or where one of the team was killed in the last 10 minutes, wait whatever you call: not_now says why, where to stand and when to call again. ' +
       'dry_run true only counts: ghosts by name, needs and what your bag is short of, so craft or fetch that first (a transport belt: craft 2 from 1 gear and 1 plate). Returns placed, short_of, ghosts_left, failed.',
     input_schema: {
       type: 'object', additionalProperties: false, required: ['x', 'y', 'dry_run', 'area'],
@@ -101,6 +134,15 @@ export function buildGhostsTool(plan: Tool): Tool {
       const named = (g: Ghost) => places.some((p) => tilesTo(p, g) <= NAMED_TILES);
       // a resting ghost that is due for its one try more is not left out
       const leftWhy = (g: Ghost) => { const k = ghostKey(g.name, g), why = book?.left(k, tick); return why && !book!.due(k, tick, named(g)) ? why : undefined; };
+      /** Those that wait because their place is under fire (under-fire.ts). */
+      let hot: Ghost[] = [], hotSaid = '';
+      const notHot = async (list: Ghost[]): Promise<Ghost[]> => {
+        const fire = list.length ? await fireNow(h) : undefined;
+        hot = fire?.hot(list) ?? [];
+        hotSaid = hot.length ? fire!.said(hot) : '';
+        const waits = new Set(hot);
+        return i.dry_run === true ? list : list.filter((g) => !waits.has(g));
+      };
       let leftOut: Ghost[] = [], guarded: Ghost[] = [], guardedSaid = '';
       /** What the construction robots build on their own (robots-wait.ts). */
       let byRobots = 0, robotSeconds = 0, robotNote: string | undefined;
@@ -135,19 +177,24 @@ export function buildGhostsTool(plan: Tool): Tool {
         byRobots = list.length - mine.length; robotSeconds = r.seconds; robotNote = r.note;
         return mine;
       };
-      const read = async (): Promise<Ghost[]> => { whole = await all(); const here = await outside(whole.filter(inArea)); leftOut = here.filter(leftWhy); return sort(await notRobots(here.filter((g) => !leftWhy(g)))); };
-      const leftSaid = () => ({ ...(leftOut.length ? { left_unbuilt: leftOut.slice(0, 5).map((g) => `${g.name} at ${g.x}, ${g.y}: ${leftWhy(g)}`) } : {}),
+      const read = async (): Promise<Ghost[]> => { whole = await all(); const here = await outside(whole.filter(inArea)); leftOut = here.filter(leftWhy); return sort(await notHot(await notRobots(here.filter((g) => !leftWhy(g))))); };
+      const leftSaid = () => ({ ...(hot.length ? { not_now: hotSaid } : {}), ...(leftOut.length ? { left_unbuilt: leftOut.slice(0, 5).map((g) => `${g.name} at ${g.x}, ${g.y}: ${leftWhy(g)}`) } : {}),
         ...(guarded.length ? { in_demolisher_area: guardedSaid } : {}),
         ...(byRobots ? { left_to_robots: robotsLine(byRobots, robotSeconds) } : {}), ...(robotNote ? { robots: robotNote } : {}),
         ...(off.length ? { left_alone: offSaid ??= offLine(memory, tick, off, i.dry_run === true) } : {}) });
       const all = async (): Promise<Ghost[]> => (await h.nearby(GHOST_RADIUS, { center: area ? { x: (area.x1 + area.x2) / 2, y: (area.y1 + area.y2) / 2 } : { x: i.x as number, y: i.y as number }, types: ['entity-ghost'], resources: false, limit: 3000 }))
         .filter((e) => e.ghost).map((e) => ({ name: e.ghost!, x: e.position.x, y: e.position.y, direction: e.direction, ...(e.underground ? { underground: e.underground } : {}) }));
-      const ghosts = await read();
+      let ghosts: Ghost[];
+      try { ghosts = await read(); } catch (e) {
+        if (ctx?.signal?.aborted) throw e;
+        return { ok: false, reason: `could not look for ghosts and enemies there: call again (${(e as Error).message.slice(0, 80)})` };
+      }
       const c = area ? { x: (area.x1 + area.x2) / 2, y: (area.y1 + area.y2) / 2 } : { x: i.x as number, y: i.y as number };
       // well inside what was read, so a ghost missing there is gone
       await book?.gone((p) => Math.hypot(p.x - c.x, p.y - c.y) <= GHOST_RADIUS - 5, new Set(whole.map((g) => ghostKey(g.name, g)))).catch(() => {});
       const note = async (list: Ghost[]) => rememberGhosts(h.looks.memory, list.length, list[0] ?? { x: 0, y: 0 }, { tick: (await h.self()).tick, wall: Date.now() }, list.map((g) => ghostKey(g.name, g)));
       await note(whole);
+      if (!ghosts.length && hot.length) return { ok: false, reason: hotSaid, ...(byRobots ? { left_to_robots: robotsLine(byRobots, robotSeconds) } : {}) } as ToolResult;
       if (!ghosts.length && byRobots) return { ok: false, reason: robotsLine(byRobots, robotSeconds), ...leftSaid() } as ToolResult;
       if (!ghosts.length && guarded.length) return { ok: false, reason: guardedSaid } as ToolResult;
       if (!ghosts.length && off.length) return { ok: false, reason: offSaid ??= offLine(memory, tick, off, i.dry_run === true) } as ToolResult;
@@ -187,17 +234,37 @@ export function buildGhostsTool(plan: Tool): Tool {
         now = clearRun(now, nests);
         const why = nestInWay(from, now[0]!, nests) ? undefined : await goClear(h, from, now[0]!, nests, ctx?.signal);
         if (why) return { ok: false, reason: why, ghosts: ghosts.length, ...shortOf, ...leftSaid() } as ToolResult;
+        // looked at again from near by: what has come under fire since waits too
+        const fire = nests.length ? await fireNow(h) : undefined, come = fire?.hot(now) ?? [];
+        if (come.length === now.length) return { ok: false, reason: fire!.said(come), ...shortOf } as ToolResult;
+        now = now.filter((g) => !come.includes(g));
         const crowd = near.length ? underAttack(await h.looks.combat(), now.filter((g) => near.some((o) => id(o) === id(g))).map((g) => ({ ...g, kind: g.name, tick: 0, at: 0 }) as Loss), Infinity) : undefined;
         if (crowd) return { ok: false, reason: crowd, ghosts: ghosts.length, ...shortOf, ...leftSaid() } as ToolResult;
       }
       const risk = warned.find((o) => now.some((g) => id(g) === id(o.g)))?.leave;
       const warning = risk ? { warning: `${risk.why === 'nest' ? 'in reach of a nest' : 'a dangerous place'}: ${risk.what}. Built because ${warned.some((o) => again2.has(id(o.g))) ? 'you called again' : 'an order names the place'}: go no farther out, and leave when biters come` } : {};
       for (const g of now) if (accepted(g)) noteRefused(memory, g); // the walk there is allowed too (walk-nests.ts)
-      const r = await plan.run(h, { entities: now.map((g) => shownEntry(planOf(g))), anchor_x: 0, anchor_y: 0, dry_run: false, partial: true, join: true, ...(i.reason ? { reason: i.reason } : {}) }, ctx);
+      const job: Building = { look: async () => {
+        const f = await fireNow(h);
+        if (!f.hot(now).length) return undefined;
+        const still = new Set((await all()).map(id)), waits = f.hot(now.filter((g) => still.has(id(g)))); // a hit at what stands by now ends nothing
+        return waits.length ? f.said(waits) : undefined;
+      } };
+      building.set(memory, job);
+      let r: ToolResult;
+      try {
+        r = await plan.run(h, { entities: now.map((g) => shownEntry(planOf(g))), anchor_x: 0, anchor_y: 0, dry_run: false, partial: true, join: true, ...(i.reason ? { reason: i.reason } : {}) }, ctx);
+      } finally { building.delete(memory); }
+      // self-defence may have been first with its alarm
+      const cut = job.said ?? (stopReason(ctx?.signal) === 'alarm' ? await job.look().catch(() => undefined) : undefined);
       // build_plan's answer gives each place as text, "x, y"
       const failed = ((r as { failed?: { name: string; at: string; reason: string }[] }).failed ?? []).map((f): Failure => { const [x, y] = f.at.split(',').map(Number); return { name: f.name, at: { x: x!, y: y! }, reason: f.reason }; });
       const given = await book?.failed(failed, (await h.self().catch(() => ({ tick }))).tick).catch(() => []) ?? []; // the tick of the failure, not of the start
       if (given.length) await h.chat(leftLine(given)).catch(() => {});
+      if (cut) {
+        const { next: _, reason: __, ...done } = r as ToolResult & { next?: string };
+        return { ...done, ok: true, interrupted: 'alarm', not_now: cut } as ToolResult; // ok, as for every call that was stopped: nobody is told to go on with it at once
+      }
       // what was just refused for good, or rests, is nothing to call again for
       const refused = new Set(failed.filter((f) => LASTING.test(f.reason)).map((f) => ghostKey(f.name, f.at)));
       const rest = (await read().catch(() => ghosts)).filter((g) => !refused.has(ghostKey(g.name, g)) && !book?.left(ghostKey(g.name, g), tick)), left = rest.length;

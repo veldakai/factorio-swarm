@@ -10,7 +10,7 @@ function rig(ghosts: ReturnType<typeof belt>[], bag: Record<string, number>) {
   const calls: any[] = [];
   const plan = { name: 'build_plan', description: '', input_schema: {}, run: async (_h: unknown, i: any) => { calls.push(i); ghosts.splice(0, i.entities.length); return { ok: true, placed: { 'transport-belt': i.entities.length } }; } } as unknown as Tool;
   const memory = new Memory();
-  const h = { nearby: async () => [...ghosts], self: async () => ({ position: { x: 0, y: 0 }, tick: 100 }), looks: { memory, inventory: async () => ({ value: Object.entries(bag).map(([name, count]) => ({ name, count })) }) } } as any;
+  const h = { nearby: async () => [...ghosts], self: async () => ({ position: { x: 0, y: 0 }, tick: 100 }), looks: { memory, combat: async () => ({ tick: 100, position: { x: 0, y: 0 }, enemies: [], turrets: [], alerts: [] }), inventory: async () => ({ value: Object.entries(bag).map(([name, count]) => ({ name, count })) }) } } as any;
   return { tool: buildGhostsTool(plan), h, calls, memory };
 }
 

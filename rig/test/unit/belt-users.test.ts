@@ -117,6 +117,7 @@ test('build_ghosts: the second call with another reason builds', async () => {
   Object.assign(hands, { nearby: async (_r: number, o: any) => (o?.types ? [{ name: 'entity-ghost', type: 'entity-ghost', ghost: 'transport-belt', position: { x: 0.5, y: 7.5 }, direction: 8 }] : []),
     self: async () => ({ position: { x: 0, y: 0 }, tick: 100, inventory: [] }) });
   hands.looks.inventory = async () => ({ value: [{ name: 'transport-belt', count: 5 }] });
+  hands.looks.combat = async () => ({ tick: 100, position: { x: 0, y: 0 }, enemies: [], turrets: [], alerts: [] });
   const t = buildGhostsTool(buildPlanTool());
   const call = async (reason: string) => t.run(hands, { x: 0, y: 8, dry_run: false, area: '', reason } as any, {} as any);
   assert.ok(refused(await call('the ghosts wait')));

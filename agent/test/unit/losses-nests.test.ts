@@ -316,7 +316,7 @@ test('second round, 2: the job goes on for a line that feeds something, by what 
 });
 
 type Built = { x: number; y: number };
-function ghosts(all: { name: string; x: number; y: number }[], o: { from?: Built; foes?: unknown[]; nests?: Nest[]; list?: Marked[]; bookOf?: Partial<LossBook> } = {}) {
+function ghosts(all: { name: string; x: number; y: number }[], o: { from?: Built; foes?: unknown[]; /** Seen only from this near. */ sight?: number; nests?: Nest[]; list?: Marked[]; bookOf?: Partial<LossBook> } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nest-ghosts-')), memory = new Memory(), built: Built[][] = [], walked: Built[] = [];
   new TeamNests(dir).add(looked(o.nests ?? SOUTH), 100);
   const me = { ...(o.from ?? { x: -280, y: 262 }) };
@@ -327,7 +327,7 @@ function ghosts(all: { name: string; x: number; y: number }[], o: { from?: Built
   const plan = { name: 'build_plan', description: '', input_schema: {}, run: async (_h: unknown, i: { entities: Built[] }) => { built.push(i.entities.map(({ x, y }) => ({ x, y }))); all = all.filter((g) => !i.entities.some((e) => e.x === g.x && e.y === g.y)); return { ok: true }; } } as unknown as Tool;
   const h = { nearby: async () => all.map((g) => ({ name: 'entity-ghost', type: 'entity-ghost', ghost: g.name, position: { x: g.x, y: g.y }, direction: 0 })), self: async () => ({ position: { ...me }, tick: clock.tick }),
     walkTo: async (p: Built) => { walked.push({ x: p.x, y: p.y }); Object.assign(me, p); return { ok: true, position: { ...me } }; },
-    looks: { memory, combat: async () => ({ tick: 200, position: me, enemies: o.foes ?? [], alerts: [] }), inventory: async () => ({ value: [...new Set(all.map((g) => g.name))].map((name) => ({ name, count: 50 })) }) } };
+    looks: { memory, combat: async () => ({ tick: 200, position: me, enemies: (o.foes ?? []).filter((f) => Math.hypot((f as { nearest: Built }).nearest.x - me.x, (f as { nearest: Built }).nearest.y - me.y) <= (o.sight ?? Infinity)), alerts: [] }), inventory: async () => ({ value: [...new Set(all.map((g) => g.name))].map((name) => ({ name, count: 50 })) }) } };
   const tool = buildGhostsTool(plan);
   const call = async (at: Built, dry_run = false) => await tool.run(h as never, { ...at, dry_run, area: '' }, undefined as never) as unknown as { ok: boolean; reason: string; left_alone?: string; ghosts_left?: number; warning?: string; ghosts?: number };
   return { dir, board, real, memory, clock, built, walked, call, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
@@ -376,7 +376,7 @@ test('second round, 3: an order that names the place builds at once, with the wa
 
 test('second round, 3: at a needed place near a nest nothing is built into a crowd', async () => {
   const near = { name: 'pipe', x: -240, y: 297 }, o = { bookOf: { works: [{ name: 'pumpjack', x: -245, y: 297 }], turrets: [turret(-242, 290)] } };
-  const g = ghosts([near], { ...o, foes: [{ name: 'medium-biter', count: 29, nearest: { x: -230, y: 300 } }] });
+  const g = ghosts([near], { ...o, sight: 30, foes: [{ name: 'medium-biter', count: 29, nearest: { x: -230, y: 300 } }] });
   assert.match((await g.call(DEAD)).reason, /still under attack: 29 medium-biter at -230, 300/);
   assert.equal(g.built.length, 0);
   assert.ok(Math.hypot(g.walked.at(-1)!.x + 240, g.walked.at(-1)!.y - 297) < 1, 'walked near first, to see it');
@@ -772,7 +772,7 @@ test('the kinds of enemies seen are kept with the nests of the surface and known
 
 // ----- build_ghosts where one of the team was killed or things of ours fell -----
 const belt = (x: number, y: number) => ({ name: 'transport-belt', x, y });
-const killed = (g: { dir: string; real: Board }, at: Built, agoMinutes = 5) => {
+const killed = (g: { dir: string; real: Board }, at: Built, agoMinutes = 15) => {
   const m = new Memory(), now = 1_000_000;
   m.remember(DEATH_KIND, 'me', { tick: now - agoMinutes * 3600, at, enemies: { 'medium-biter': 9 }, cause: '', corpse: null }, { tick: now, wall: 0 });
   return g.real.losses('mira', (b) => new TeamNests(g.dir).add(m, now, { agent: 'mira', book: b }));
@@ -789,7 +789,7 @@ test('ghosts where a teammate was killed are left out with number, place and rea
   assert.equal(first.ok, true);
   assert.deepEqual(g.built, [[{ x: 0, y: 0 }, { x: 1, y: 0 }]]);
   assert.equal(first.ghosts_left, 0);
-  assert.match(first.left_alone!, /^transport-belt at 60, 0 and 2 more left alone: mira was killed by biters 5 min ago at 70, 0, 10 tiles from it\. Next step: .* call build_ghosts again with x 60, y 0 within 10 minutes/);
+  assert.match(first.left_alone!, /^transport-belt at 60, 0 and 2 more left alone: mira was killed by biters 15 min ago at 70, 0, 10 tiles from it\. Next step: .* call build_ghosts again with x 60, y 0 within 10 minutes/);
   const second = await g.call(HERE);
   assert.equal(second.ok, true, second.reason);
   assert.deepEqual(g.built[1]!.map((p) => p.x).sort(), [60, 61, 62]);

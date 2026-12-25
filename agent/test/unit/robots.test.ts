@@ -98,7 +98,7 @@ test('build_ghosts with a network: a covered ghost is left, then built by hand b
     const h = {
       nearby: async () => ghosts.map((g) => ({ name: 'entity-ghost', type: 'entity-ghost', ghost: g.name, position: { x: g.x, y: g.y }, direction: 0 })),
       self: async () => ({ position: { x: 0, y: 0 }, tick: 100 }), openMap: async () => ({ ok: true }), closeMap: async () => {},
-      looks: { ...a.looks, inventory: async () => ({ value: [{ name: 'inserter', count: 1 }] }) },
+      looks: { ...a.looks, combat: async () => ({ tick: 100, position: { x: 0, y: 0 }, enemies: [], turrets: [], alerts: [] }), inventory: async () => ({ value: [{ name: 'inserter', count: 1 }] }) },
     };
     return await tool.run(h as never, { x: 0, y: 0, dry_run: false }) as { ok: boolean; reason?: string };
   };
