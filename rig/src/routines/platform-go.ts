@@ -437,7 +437,7 @@ for _, z in ipairs(w and w.surface and w.surface.find_entities_filtered{type = '
   if t and t.valid and t == q then
     local n = 0
     for _, i in ipairs{defines.inventory.rocket_silo_rocket, defines.inventory.rocket_silo_trash} do local v = z.get_inventory(i) if v then n = n + v.get_item_count() end end
-    load[#load+1] = z.unit_number .. ':' .. z.rocket_silo_status .. ':' .. z.rocket_parts .. ':' .. n
+    load[#load+1] = z.unit_number .. ':' .. z.rocket_silo_status .. ':' .. n
   end
 end
 if #load > 0 then o.load = table.concat(load, ' ') end
@@ -450,7 +450,7 @@ end
 for n, k in pairs(want) do local c = math.min(k, iv.get_item_count(n)) if c > 0 then o.goods[#o.goods+1] = {item = n, count = c, stack = prototypes.item[n].stack_size} end end
 table.sort(o.goods, function(a, b) return a.item < b.item end)
 return helpers.table_to_json(o)`;
-/** load: the rockets that silos below load for the ship, their stage and what is in them; it changes as the load grows. */
+/** load: the rockets that silos below load for the ship, their stage and how much is in them, not the parts made for the next rocket; it changes as the load grows. */
 type Below = { load?: string; goods: { item: string; count: number; stack?: number }[]; way: number; tick: number; waited: number };
 export const readBelow = async (h: Eyes): Promise<Below> => { const r = await query(h.bridge, BELOW, { player: h.name }); return { ...(r.load ? { load: r.load } : {}), goods: list(r.goods), way: r.way ?? 0, tick: r.tick ?? 0, waited: r.waited ?? 0 }; };
 /** Since when nothing has gone down, by agent, platform and planet. Lost when the agent's process ends: it then counts anew. */

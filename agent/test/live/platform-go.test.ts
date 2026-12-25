@@ -392,12 +392,12 @@ test('circuit-network researched: over Nauvis it wires the tanks to the hub in t
   await new Promise((d) => setTimeout(d, 12_000)); // the tips after research
   const ask = { stops: [{ planet: 'nauvis', wait_seconds: 60 }, { planet: 'vulcanus', item: 'plastic-bar', count: 20 }], start: true }, r = await call(ask);
   assert.equal(r.ok, true, r.reason);
-  const facts = [`nauvis: time 142560, item_count ${MAG}≥800, item_count ${MAG}≥800, circuit thruster-fuel≥13000, circuit thruster-oxidizer≥13000, item_count plastic-bar=0`, `vulcanus: item_count plastic-bar≥20, item_count ${MAG}≥400`];
+  const facts = [`nauvis: time 142560, item_count ${MAG}≥800, time 7200, item_count ${MAG}≥800, circuit thruster-fuel≥13000, circuit thruster-oxidizer≥13000, item_count plastic-bar=0`, `vulcanus: item_count plastic-bar≥20, item_count ${MAG}≥400`];
   const wires = () => truth(Q + `local n = 0 for _, t in ipairs(s.find_entities_filtered{name = 'storage-tank'}) do for _, c in pairs(t.get_wire_connector(defines.wire_connector_id.circuit_red, true).connections) do if c.target.owner == q.hub then n = n + 1 end end end return n`);
   assert.deepEqual([(await server()).plan, (await server()).paused, (await server()).at, await wires()], [facts, false, 'nauvis', 2]);
   assert.equal((await call(ask)).ok, true);
   assert.deepEqual([(await server()).plan, await wires()], [facts, 2]);
   await truth(Q + `for _, t in ipairs(s.find_entities_filtered{name = 'storage-tank'}) do for f in pairs(t.get_fluid_contents()) do t.insert_fluid{name = f, amount = 2000} end end return 1`);
-  await until((s) => s.at === 'space', 20_000);
+  await until((s) => s.at === 'space', 150_000); // the 120 s in which the pad's goods go down
   await plain();
 });
