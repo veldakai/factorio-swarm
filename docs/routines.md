@@ -30,7 +30,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `ship_request` | 1 | working: a standing request in a platform's hub with its planet, count and smallest load, filled by robots and rockets with nobody acting (live tested, 2.1.28); see [ship_request](#ship_request) |
 | `silo_auto` | 1 | working: the silo's box for automatic requests (live tested, 2.1.28); see [silo_auto](#silo_auto) |
 | `chest_request` | 1 | unit tested, not tried in a client: requests of requester and buffer chests, the filter of a storage chest; see [Robots](#robots) |
-| `mall_cell` | 1 | unit tested, not tried in a client: one cell of the robot-fed mall by an imported blueprint string; see [mall_cell](#mall_cell) |
+| `mall_cell` | 2 | working (live tested, 2.1.28): cells of the robot-fed mall by an imported blueprint string, further ones beside the first, with place and poles; see [mall_cell](#mall_cell) |
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `laser_strike` | 1 | working: a nest beside a roboport falls block by block to lasers that robots place in one blow; checks, gives up cleanly, takes back (live tested, 2.1.28); see [laser_strike](#laser_strike) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
@@ -2971,34 +2971,48 @@ Not covered: whether the standing network behind the two joins is itself a singl
 
 ## mall_cell
 
-Status: unit tested against a fake game; not tried in a client. One call places one cell of the
+Status: working (live, 2.1.28: `rig/test/live/mall-more.test.ts`). One call places cells of the
 robot-fed mall as ghosts, with every setting. The pattern and its reasons are in
-`playbooks/robots.md`. Code: `rig/src/routines/mall-cell.ts`, the string in `rig/src/blueprint.ts`,
-the import in `rig/src/routines/import-string.ts`.
+`playbooks/robots.md`. Code: `rig/src/routines/mall-cell.ts`, further cells, place and poles in
+`rig/src/routines/mall-more.ts`, the string in `rig/src/blueprint.ts`, the import in
+`rig/src/routines/import-string.ts`.
 
 | Parameter | Meaning |
 | --- | --- |
 | `item` | what the cell makes |
-| `x`, `y` | middle of the machine. The cell takes 3 x 6 tiles: 1.5 to the north, 4.5 to the south (the last row stays free to walk in) |
-| `target` | the cell works while fewer than this are in its buffer chest; 0: one stack, at most 50 |
+| `x`, `y` | middle of the machine. The cell takes 3 x 6 tiles: 1.5 to the north, 4.5 to the south (the last row stays free to walk in). Both 0 or left out: the tool finds the place |
+| `cells` | how many cells of the item shall stand, 1 to 10. 0 or left out: one, and a second is refused |
+| `target` | each cell works while fewer than this are in its buffer chest; 0: one stack, at most 50 |
 | `dry_run` | true: only the map is shown at the place and the place read |
 
 | It is refused when | It is only noted when |
 | --- | --- |
-| the recipe is locked, has a fluid, makes more than one thing, or needs another machine | no pole supplies a part |
-| something stands there (pipes to ground and rail signals too; items on the ground do not count), ore or oil is there, anybody's ghosts, or water | no chest of the network holds an ingredient (`not_in_network`) |
-| the two chests are not in one roboport's logistic square | parts are neither in the network nor in the bag (`missing_parts`) |
-| the item already has a cell in sight: the answer says where | the network has no construction robots, or they do not reach all of it |
+| the recipe is locked, has a fluid, makes more than one thing, or needs another machine | no chest of the network holds an ingredient (`not_in_network`), for the first cell |
+| no place within 22 tiles is free in the network's logistic square | parts of the cell are neither in the network nor in the bag (`missing_parts`) |
+| no pole reaches the place and poles are missing, no way is free, or no robots can set them | the network has no construction robots, or they do not reach all of it |
+| the item has a cell and `cells` is left out: the answer has the rate now, and after a better machine, speed modules (each only when the network or the bag has them) and one more cell | the place given was not free: the one taken instead is named |
+| a cell that stands has no power, no material in the network, or has reached its target: more machines do not help | |
+
+A cell that only waits for robots, with the material in the network, is no reason to refuse:
+`cells` says so in its line.
+
+| Question | Answer |
+| --- | --- |
+| Which place | the one given, when free. Else on the grid of the cells that stand (5 tiles across, 6 down), the nearest first, a place without power counting as 6 tiles farther. Else any free tile |
+| Free means | no thing, ghost, ore, cliff or water on the 3 x 6, no claim of a teammate, no demolisher's area |
+| Which poles | medium, substation or small: the kind of which there are enough, then the one that needs fewest. Only researched kinds. They start at a pole on the line of the nearest roboport: one that lights the whole cell from there, else a way |
+| What a cell makes | the machine's speed with its modules and bonus, while nothing is missing |
 
 What the real call does:
 
-1. Opens the map, moves it to `x`, `y`, reads the place, and steps off it when the character stands there.
-2. Opens the game's "Import string" dialog from the shortcut bar, types the string in
+1. Opens the map, reads what stands, looks for the places and plans the poles. All refusals come here.
+2. Walks near, draws the poles with [robot_build](#robot_build), and steps off the place.
+3. Opens the game's "Import string" dialog from the shortcut bar, types the string in
    pieces of 200 characters and clicks Import. The dialog's Paste button is never clicked: it reads the
    Mac's clipboard.
-3. Reads the blueprint in the hand. When it is not the cell, nothing is placed.
-4. Reads the place again, clicks once, and reads recipe, requests, tick, wire and condition back.
-5. When something is wrong it undoes the placement (Cmd+Z) and says what is still there.
+4. Reads the blueprint in the hand. When it is not the cell, nothing is placed.
+5. For each cell: reads the place again, clicks once, and reads recipe, requests, tick, wire and condition back.
+6. When something is wrong it undoes that placement (Cmd+Z) and says what is still there.
 
 Every agent client start puts "Import string" first on the shortcut bar, and the routine clicks
 that place first. A click that opens no dialog is taken back (hand emptied, or a second click).
@@ -3006,13 +3020,21 @@ Then, on a client not restarted since, it takes the list: the icon there, or els
 button and tries the first two places of the bar. The window tree gives the bar's buttons no
 name, so it may still not find it and refuses.
 
-The answer has `placed`, `stands`, `waits` (ghosts that robots or `build_ghosts` finish) and `next`. The same call
-again places nothing: it compares the cell with the pattern and lists what differs (`problems`).
+The answer has `cells` (each with its rate and state), `per_minute` (all together), `poles`, `placed`,
+`stands`, `waits` (ghosts that robots or `build_ghosts` finish) and `next`. The same call again places
+nothing: at a cell that stands it compares the cell with the pattern and lists what differs (`problems`).
 
-Requests are one craft and a tenth: the nearest whole number, at least one more. That gives the owner's
-own cell (20, 12 and 20 became 22, 13 and 22).
+| The requester chest asks for | when |
+| --- | --- |
+| what the machine uses in a minute, at least five crafts, at most about 500 pieces, in full robot loads | the item flows on into other recipes (circuits, cable, packs), up to 100 pieces a craft |
+| five crafts, in full robot loads | the item is placed, worn or a module, up to 10 pieces a craft |
+| two crafts, in full robot loads | the same, 11 to 50 pieces |
+| one craft and a tenth, so that nothing is hoarded | the same above 50 pieces (roboport, silo; the owner's laser turret: 22, 13 and 22), or anything above 100 |
 
-Not yet confirmed in a client: that the list's order in `player-data.json` is the order on the
-bar; the places of the shortcut list's search, icon and box and of the dialog's
-two buttons in the window tree; that the game takes the string; that the click puts the machine's middle
-at `x`, `y`; the reads of a ghost's requests, wire and condition.
+A cell that stands and asks for less than half of that makes its machine wait for robots: its line in
+`cells` says so. A call for its place, or with `cells`, raises the requests at the chest
+([chest_request](#robots)) and lists them in `mended`; `dry_run` only says it. More is left alone.
+
+Not yet confirmed in a client: the way over the shortcut list (its search, icon and box), taken only
+when "Import string" is not first on the bar; a cell on Vulcanus ground beside lava and its own cliffs;
+small poles as the kind chosen; a long way of poles.

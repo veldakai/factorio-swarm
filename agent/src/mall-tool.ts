@@ -11,16 +11,16 @@ const noPlace = (i: Record<string, unknown>): boolean => !Number(i.x) && !Number
 export const mallTool = (run: typeof mallCell = mallCell): Tool => ({
   name: 'mall_cell',
   description:
-    'Build one cell of the robot-fed mall for an item: assembling machine, requester chest, buffer chest and two inserters, with recipe, requests, wire and condition all set. ' +
+    'Build a cell of the robot-fed mall for an item: assembling machine, requester and buffer chest, two inserters, with recipe, requests, wire and condition set. ' +
     'It makes the item while fewer than target are in its buffer chest, and that chest calls every loose piece back. Places ghosts; robots or build_ghosts finish them. ' +
-    'It finds a free place in the roboport\'s logistic square and draws the poles. One cell makes too few: cells 3 puts two more beside it, unless it starves. dry_run true checks place, power, recipe, ingredients and parts. The same call again places nothing twice.',
+    'Finds a free place in the roboport\'s logistic square and draws the poles. One makes too few: cells 3 puts two more beside it, unless it starves. dry_run true checks place, power, ingredients and parts. The same call again places nothing twice.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['item', 'x', 'y', 'cells', 'target', 'dry_run'],
     properties: {
       item: { type: 'string', description: 'What it makes, e.g. laser-turret.' },
       x: zeroWhenMissing(loose({ type: 'number', description: 'Middle of the machine. x and y 0: the tool finds the place.' })),
       y: zeroWhenMissing(loose({ type: 'number', description: 'Middle of the machine; the chests stand 3 tiles south of it.' })),
-      cells: zeroWhenMissing(loose({ type: 'integer', description: `How many cells of the item shall stand, up to ${MAX_CELLS}. 0: one.` })),
+      cells: zeroWhenMissing(loose({ type: 'integer', description: `Cells of the item that shall stand, up to ${MAX_CELLS}. 0: one.` })),
       target: loose({ type: 'integer', description: `Make it while there are fewer than this. 0: one stack, at most ${TARGET}.` }),
       dry_run: { type: 'boolean', description: 'true: only look.' },
     },

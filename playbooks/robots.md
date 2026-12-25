@@ -1,6 +1,6 @@
 ---
 name: robots
-version: 5
+version: 6
 description: Load once construction or logistic robotics is researched, and before building anything with roboports or robots. Parts, where roboports go, construction and repair first, then the mall by logistic chests.
 applies: starter-base-60, builder
 ---
@@ -41,12 +41,12 @@ First set: 1 roboport, 10 construction robots, 2 passive provider chests, 1 stor
 
 ## Then the mall by logistic chests: the owner's cell
 
-One cell per item, all inside one roboport's 50 x 50. Offsets from the middle of the machine; copy it exactly:
+`mall_cell` builds it, inside one roboport's 50 x 50; one makes too few: `cells` 3. By hand copy it exactly, from the middle of the machine:
 
 | Part | At | Setting |
 | --- | --- | --- |
 | assembling machine | 0, 0 | recipe of the item |
-| requester chest | -1, +3 | each ingredient of one craft plus a tenth (laser turret: 22 steel, 13 battery, 22 circuit); "request from buffer chests" on |
+| requester chest | -1, +3 | goods that flow: a minute of work, at least five crafts (advanced circuit: 16, 16, 32); dear things: one craft plus a tenth (laser turret: 22 steel, 13 battery, 22 circuit); "request from buffer chests" on |
 | inserter chest to machine | -1, +2 | red wire to the buffer chest; works only while item < target (50, or one stack) |
 | buffer chest | +1, +3 | requests its own item, a full chest of it (48 stacks); contents readable on the wire |
 | inserter machine to buffer chest | +1, +2 | none |
