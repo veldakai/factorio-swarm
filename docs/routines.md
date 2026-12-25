@@ -3177,8 +3177,10 @@ old ghosts of these parts in the network, somebody without armour within 40 tile
 of the chunks from which a worm could hit the block out of sight (up to a quarter is a note that names them). Also refused: no
 roboport in reach (`roboport_at` names a place), a pole line that cannot join, no free ground (up to 4 trees are cleared).
 
-Power to spare is what steam, nuclear and the like can give, less what the base asks for. Solar panels count as nothing, because
-they give nothing at night. Accumulators count with the energy stored in them, spread over 350 s.
+Power to spare is what steam, nuclear and the like can give, plus the least the solar panels give in the next 120 s (all of it by
+day, less in dusk, nothing when night falls in that time), less what the base asks for (the lower of two readings 2 s apart).
+Accumulators count with the energy stored in them, spread over 350 s. When the sun at full strength would cover what is missing,
+the answer says how many minutes to wait instead of asking for generators. The sun part is unit tested only.
 
 It gives up when, 25 s after the drawing (later when slow robots have a long flight), fewer than two thirds of the lasers
 stand with power, or none has shot. Then the deconstruction planner takes the ghosts of the block at once, and a second drag with

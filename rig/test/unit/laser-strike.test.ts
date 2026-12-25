@@ -74,13 +74,16 @@ const READY: Site = {
 };
 const ready = (o: Parameters<typeof fake>[1], more: Partial<StrikeOptions> = {}) => { const f = fake(READY, o); return laserStrike(f.h, { x: 0, y: 0, action: 'strike', dryRun: true, ...more }).then((r) => ({ r, f })); };
 
-test('solar power is not lasting power: enough at noon is refused, accumulators count with what is in them', async () => {
+const day = (daytime: number) => ({ daytime, dusk: 0.25, evening: 0.45, morning: 0.55, dawn: 0.75, ticks_per_day: 25000 });
+
+test('solar power counts by day, at night the call says to wait for the sun; accumulators count with what is in them', async () => {
   assert.equal((await ready({})).r.ok, true, (await ready({})).r.reason);
-  const noon = (await ready({ power: { steady: 0, solar: 400e6, max: 400e6 } })).r;
-  assert.match((noon.missing ?? []).join(), /MW power \(0 MW to spare, \d lasers draw [\d.]+ MW while they fire\): add generators first/);
-  assert.match(noon.notes!.join(), /the 400 MW of the solar panels do not count/);
+  assert.equal((await ready({ power: { steady: 0, solar: 400e6, day: day(0) } })).r.ok, true);
+  const night = (await ready({ power: { steady: 0, solar: 0, peak: 400e6, day: day(0.5) } })).r;
+  assert.match((night.missing ?? []).join(), /MW power \(0 MW to spare, \d lasers draw [\d.]+ MW while they fire\): wait about \d+ minutes, the sun then brings 400 MW/);
+  assert.doesNotMatch((night.missing ?? []).join(), /add generators/);
   assert.match((await ready({ power: { steady: 5e6, solar: 0, max: 400e6, demand: 1e6, stored: 350e6 } })).r.missing!.join(), /\(5 MW to spare/);
-  assert.equal((await ready({ power: { steady: 0, solar: 400e6, stored: 5e9 } })).r.ok, true);
+  assert.equal((await ready({ power: { steady: 0, solar: 400e6, stored: 5e9, day: day(0.5) } })).r.ok, true);
 });
 
 test('chunks in reach of a worm that are not in sight: up to a quarter are named, more and nothing is drawn', async () => {

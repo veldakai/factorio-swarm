@@ -10,7 +10,7 @@ import { CLEAR, platformView, wait, type ViewResult } from './platform-view.ts';
 import { chestToFill, readRobots, type Spot } from '../robots.ts';
 import { ghostHands, removeText } from './remove-ghosts.ts';
 import { knownTo, seenSoFar } from '../threats.ts';
-import { blockAt, blockOf, carried, CREEP, creepFront, creepPlaces, creepWay, dimChunks, ENOUGH, groupsClearOf, joined, lacking, lastingWatts, nearerPorts, PORT_GAIN, LASER, LASER_WATTS, LASER_RANGE, LASERS, lasersFor, leastOf, robotsFor, MOST_DIM, MOST_TREES, NEST_TILES, nestAt, nextPorts, outranged, places, portSpots, reachOf, shotAt, SPARE_LASERS, SPARE_POLES, stepLasers, strengthFor, wave, waysBack,
+import { blockAt, blockOf, carried, CREEP, creepFront, creepPlaces, creepWay, dimChunks, ENOUGH, groupsClearOf, joined, lacking, lastingWatts, lowestSolar, SOLAR_SECONDS, sunAfter, nearerPorts, PORT_GAIN, LASER, LASER_WATTS, LASER_RANGE, LASERS, lasersFor, leastOf, robotsFor, MOST_DIM, MOST_TREES, NEST_TILES, nestAt, nextPorts, outranged, places, portSpots, reachOf, shotAt, SPARE_LASERS, SPARE_POLES, stepLasers, strengthFor, wave, waysBack,
   atGuardSpot, FORWARD, GUARD, GUARD_SPOTS, guardOf,
   type Block, type Enemy, type Have, type Kind, type Power, type StandPole, type Thing } from './strike-plan.ts';
 
@@ -218,12 +218,15 @@ if A.at then
   end
 end
 return helpers.table_to_json(o)`;
-// The open window of the pole: what the network can give and what it asks for, by kind, and the charge of its accumulators.
+// The open window of the pole: what the network can give and what it asks for, by kind, and the charge of its accumulators. The time of day, as
+// the light shows it, and at night the number of the force's panels here.
 export const STRIKE_POWER = `local P = game.get_player(A.player)
 local e = P.opened_gui_type == defines.gui_type.entity and P.opened or nil
 if not e or not e.valid or e.type ~= 'electric-pole' or not e.electric_network then return 'null' end
 local f = e.electric_network.parent_network.flow_last_tick
-return helpers.table_to_json{satisfaction = f.consumption_satisfaction, steady = (f.primary_output + f.secondary_output) * 60, solar = f.solar_output * 60, demand = (f.primary_demand + f.secondary_demand) * 60, stored = f.accumulator_energy}`;
+local s, peak = P.surface, nil
+if f.solar_output == 0 then peak = s.count_entities_filtered{type = 'solar-panel', force = P.force} * 60000 * s.get_property('solar-power') / 100 end
+return helpers.table_to_json{peak = peak, day = {daytime = s.daytime, dusk = s.dusk, evening = s.evening, morning = s.morning, dawn = s.dawn, ticks_per_day = s.ticks_per_day}, satisfaction = f.consumption_satisfaction, steady = (f.primary_output + f.secondary_output) * 60, solar = f.solar_output * 60, demand = (f.primary_demand + f.secondary_demand) * 60, stored = f.accumulator_energy}`;
 // Which of these chunks the open map shows under fog, or not at all.
 export const STRIKE_DIM = `local P = game.get_player(A.player)
 local o = {}
@@ -553,14 +556,16 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     const grid = ports.find((p) => dist(p, homeOf(ports)) < 0.1)!.grid!, pole = r.poles.filter((p) => p.grid === grid).sort((a, b) => dist(a, plan!.joins[0]!) - dist(b, plan!.joins[0]!))[0]!;
     await showMap(around(pole, 20));
     await h.click(await pointOf(pole));
-    const w = (await until(() => readStrikePower(h), (x) => x !== null, 1500)).value;
+    let w = (await until(() => readStrikePower(h), (x) => x !== null, 1500)).value;
+    // Charging lasers make the demand jump: two readings in the same window, the lower demand counts.
+    if (w) { await wait(2000); const again = await readStrikePower(h); if (again) w = { ...w, demand: Math.min(w.demand, again.demand) }; }
     // One Escape, then wait: a game that answers late takes a second one for the map itself, and every map key after it is out of step (measured).
     if (w) { await h.tap('toggle-menu'); if (!(await until(own.screen, (s) => s.opened === 0, 4000)).held) await own.closeWindows(); }
     if (!w) refuse(`the window of the pole at ${round(pole)} did not open: the power to spare is unknown. Next: call again`);
     // What fell of the blocks of this creep is their mending, not in the way.
     const ours = (g: Pos) => creeping && (front.some((l) => dist(l, g) <= BLOCK_TILES) || [...steps, ...(o.from ?? [])].some((b) => [...b.lasers, ...b.poles, ...b.ways].some((t) => dist(t, g) < 0.1)));
     const old = r.ghosts.filter((q) => q.net === net!.id && !ours(q) && !atGuardSpot(q, r.ports)), few = old.length <= FEW_GHOSTS ? old : [], owed = (name: string) => few.filter((g) => g.name === name).length;
-    const have = (p: Plan): Have => ({ lasers: (net!.supply[LASER] ?? 0) + (net!.flying ?? 0) - owed(LASER), poles: (net!.supply[p.kind.name] ?? 0) - owed(p.kind.name), packs: (net!.supply[PACK] ?? 0) + ports.reduce((s, q) => s + (q.packs ?? 0), 0), robots: net!.free - few.length, watts: lastingWatts(w!, FIRE_SECONDS), each: LASER_WATTS * r.rate });
+    const have = (p: Plan): Have => ({ lasers: (net!.supply[LASER] ?? 0) + (net!.flying ?? 0) - owed(LASER), poles: (net!.supply[p.kind.name] ?? 0) - owed(p.kind.name), packs: (net!.supply[PACK] ?? 0) + ports.reduce((s, q) => s + (q.packs ?? 0), 0), robots: net!.free - few.length, watts: lastingWatts(w!, FIRE_SECONDS), each: LASER_WATTS * r.rate, sun: (short) => sunAfter(w!, short) });
     const parts = (p: Plan) => p.poles.length + p.ways.length;
     // A creep asks for its whole way at once, and for half as many lasers again: they replace what falls.
     const sum = (l: Block[]) => l.reduce((k, b) => k + b.lasers.length, 0), polesOf = (l: Block[]) => l.reduce((k, b) => k + b.poles.length + 2, 0), spare = (k: number) => Math.ceil(k * (1 + SPARE_LASERS)), thirds = (l: { lasers: Pos[] }[]) => l.reduce((k, b) => k + Math.ceil(b.lasers.length / 3), 0);
@@ -632,7 +637,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       : `So the store holds ${next.length + 1} blocks and the mending, ${least!.lasers} lasers, before the next ghost`}`);
     if (creeping && outranged(p.lasers, r.foes).length) p.bait = true;
     if (supplied.some((m) => m.startsWith('bring'))) notes.push(creeping ? KEEP_FILLED : `packs in the roboports count. ${KEEP_FILLED}`);
-    if (w!.solar > 0 && lastingWatts(w!, FIRE_SECONDS) < p.lasers.length * LASER_WATTS * r.rate) notes.push(`the ${Math.round(w!.solar / 1e5) / 10} MW of the solar panels do not count: they give nothing at night. Accumulators count with what is stored in them, spread over the strike`);
+    if (w!.solar > 0 && lastingWatts(w!, FIRE_SECONDS) < p.lasers.length * LASER_WATTS * r.rate) notes.push(`of the ${Math.round(w!.solar / 1e5) / 10} MW of the solar panels ${Math.round(lowestSolar(w!) / 1e5) / 10} MW count: the least they give in the next ${SOLAR_SECONDS / 60} minutes. Accumulators count with what is stored in them, spread over the strike`);
     // A worm nobody sees shoots at the block too.
     await showMap(around(middle(p.box), 45));
     const reach = Math.max(reachOf({ x: 0, y: 0, worm: true }), ...r.foes.filter((f) => f.worm).map(reachOf)), chunks = dimChunks(p.box, reach), dim = await readStrikeDim(h, chunks);

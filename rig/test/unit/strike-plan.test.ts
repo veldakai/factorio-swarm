@@ -2,7 +2,7 @@
 // where a roboport goes, and what is missing, each at its boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ahead, blockAt, blockOf, carried, creepWay, nextPorts, shotAt, stepLasers, dimChunks, groupsClearOf, joined, lacking, lastingWatts, LASER_WATTS, lasersFor, leastOf, nearerPorts, onward, outside, places, portSpots, reachOf, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
+import { ahead, blockAt, blockOf, carried, creepWay, nextPorts, shotAt, stepLasers, dimChunks, groupsClearOf, joined, lacking, lastingWatts, leastSun, lowestSolar, sunAfter, LASER_WATTS, lasersFor, leastOf, nearerPorts, onward, outside, places, portSpots, reachOf, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
 
 const MEDIUM: Kind = { name: 'medium-electric-pole', supply: 3.5, wire: 9 }, SUB: Kind = { name: 'substation', supply: 9, wire: 18 };
 const foe = (name: string, x: number, y: number): Enemy => ({ name, x, y, worm: /worm/.test(name) });
@@ -108,7 +108,34 @@ test('taking a block back takes this block, also with a laser fallen or over sub
   assert.deepEqual(blockOf([], { x: 0, y: 0 }), []);
 });
 
-test('power that lasts: the panels give nothing, the accumulators what is stored over the length of a strike', () => {
+const day = (daytime: number) => ({ daytime, dusk: 0.25, evening: 0.45, morning: 0.55, dawn: 0.75, ticks_per_day: 25000 });
+
+test('the least sun of the next 120 s: noon, just before dusk, dusk, night, dawn', () => {
+  assert.equal(leastSun(day(0.9)), 1, 'full sun, dusk far off');
+  assert.ok(Math.abs(leastSun(day(0)) - (0.45 - 0.288) / 0.2) < 1e-9, 'noon: dusk is 104 s off on Nauvis');
+  assert.equal(leastSun(day(0.6), 0.6, 0), leastSun(day(0.6)), 'a rising sun is least now');
+  assert.ok(Math.abs(leastSun(day(0.1)) - (0.45 - 0.388) / 0.2) < 1e-9, 'just before dusk: what is left 120 s on');
+  assert.equal(leastSun(day(0.3)), 0, 'evening falls inside the 120 s');
+  assert.equal(leastSun(day(0.2)), 0, 'a short night inside the 120 s');
+  assert.ok(Math.abs(leastSun(day(0.3), 0.3, 25) - (0.45 - 0.36) / 0.2) < 1e-9, 'dusk');
+  assert.equal(leastSun(day(0.5)), 0);
+  assert.ok(Math.abs(leastSun(day(0.65)) - 0.5) < 1e-9, 'dawn');
+});
+
+test('noon of the live base: 20 lasers are allowed; at night the wait for the sun is named', () => {
+  const p = { satisfaction: 1, steady: 55.8e6, solar: 32e6, demand: 29e6, stored: 0, day: day(0) };
+  assert.equal(Math.round(lowestSolar(p) / 1e5), 259);
+  const have = { lasers: 20, poles: 28, packs: 20, robots: 41, watts: lastingWatts(p, 350), each: LASER_WATTS };
+  assert.deepEqual(lacking(20, 14, 'medium-electric-pole', 0, have, { chest: 'the chest' }), []);
+  const night = { ...p, solar: 0, peak: 32e6, day: day(0.5) }, sun = (s: number) => sunAfter(night, s);
+  assert.deepEqual(sun(20e6), { minutes: 2, watts: 32e6 });
+  assert.equal(sun(33e6), null, 'not even full sun covers it');
+  assert.equal(sunAfter({ ...night, peak: undefined }, 1e6), null, 'panels unknown');
+  assert.match(lacking(20, 14, 'medium-electric-pole', 0, { ...have, watts: 4e6, sun }, { chest: 'the chest' })[0]!, /: wait about 2 minutes, the sun then brings 32 MW$/);
+  assert.match(lacking(40, 14, 'medium-electric-pole', 0, { ...have, lasers: 40, packs: 40, watts: 4e6, sun }, { chest: 'the chest' })[0]!, /add generators first$/);
+});
+
+test('power that lasts: without the time of day no panel counts, the accumulators what is stored over the length of a strike', () => {
   const p = { satisfaction: 1, steady: 30e6, solar: 500e6, demand: 20e6, stored: 0 };
   assert.equal(lastingWatts(p, 350), 10e6);
   assert.equal(lastingWatts({ ...p, stored: 3500e6 }, 350), 20e6);

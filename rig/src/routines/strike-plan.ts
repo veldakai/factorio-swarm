@@ -330,7 +330,8 @@ export function nextPorts(front: Pos[], all: Enemy[], home: Pos, squares: Square
   return out;
 }
 
-export type Have = { lasers: number; poles: number; packs: number; robots: number; /** Watts the network can still give. */ watts: number; /** Watts of one laser that fires. */ each: number };
+export type Have = { lasers: number; poles: number; packs: number; robots: number; /** Watts the network can still give. */ watts: number; /** Watts of one laser that fires. */ each: number; /** When the sun brings so many watts more; null: it does not. */ sun?: (short: number) => Sun | null };
+export type Sun = { minutes: number; /** Of the panels at full strength. */ watts: number };
 /** What the store has to hold. */
 export type Stock = { lasers: number; poles: number; packs: number };
 /** What is missing for so many lasers and poles, each with the next step; empty: go. What has to be carried there is one line: when any of it falls short of
@@ -342,13 +343,41 @@ export function lacking(n: number, poles: number, kind: string, trees: number, h
   const keys = (['lasers', 'poles', 'packs'] as const).filter((k) => k !== 'packs' || least.packs > 0), there = (k: typeof keys[number]) => Math.max(0, have[k]);
   if (keys.some((k) => have[k] < least[k])) out.push(`bring in one trip into ${where.chest}: ${keys.map((k) => `${names[k]} needed ${least[k]}, there ${there(k)}, missing ${Math.max(0, least[k] - there(k))} (whole nest ${Math.max(least[k], job.whole?.[k] ?? 0)})`).join('; ')}`);
   if (have.robots < need) out.push(`${need - have.robots} idle construction robots (${have.robots} of ${need}: half of the ${stage} parts of one stage, at least 10; more are not needed, fewer only take longer): insert_into the roboport more, or wait until they have charged`);
-  if (have.watts < n * have.each) out.push(`${mw(n * have.each - Math.max(0, have.watts))} MW power (${mw(Math.max(0, have.watts))} MW to spare, ${n} lasers draw ${mw(n * have.each)} MW while they fire): add generators first`);
+  const later = have.watts < n * have.each ? have.sun?.(n * have.each - have.watts) : null;
+  if (have.watts < n * have.each) out.push(`${mw(n * have.each - Math.max(0, have.watts))} MW power (${mw(Math.max(0, have.watts))} MW to spare, ${n} lasers draw ${mw(n * have.each)} MW while they fire): ${later ? `wait about ${later.minutes} minutes, the sun then brings ${mw(later.watts)} MW` : 'add generators first'}`);
   return out;
 }
 /** What the window of a pole says of its network: watts, and joules in the accumulators. */
-export type Power = { satisfaction: number; /** Of steam, nuclear and all else that runs day and night. */ steady: number; /** What the panels give now. */ solar: number; demand: number; stored: number };
-/** Watts the network can give on top of its demand for so many seconds, whatever the hour: nothing of the panels, of the accumulators only what is in them. */
-export const lastingWatts = (p: Power, seconds: number): number => p.steady + p.stored / seconds - p.demand;
+export type Power = { satisfaction: number; /** Of steam, nuclear and all else that runs day and night. */ steady: number; /** What the panels give now. */ solar: number; demand: number; stored: number; /** The surface's clock; absent: no panel counts. */ day?: Day; /** Peak watts of the force's panels, read only when they give nothing. */ peak?: number };
+/** daytime 0 is noon; full sun from dawn over 0 to dusk, none from evening to morning, linear between. */
+export type Day = { daytime: number; dusk: number; evening: number; morning: number; dawn: number; ticks_per_day: number };
+/** So long the panels have to give what is counted of them: a block fires for seconds, a creep step takes one or two minutes. */
+export const SOLAR_SECONDS = 120;
+const sunAt = (d: Day, t: number): number => {
+  const x = t % 1;
+  return x <= d.dusk || x >= d.dawn ? 1 : x < d.evening ? (d.evening - x) / (d.evening - d.dusk) : x <= d.morning ? 0 : (x - d.morning) / (d.dawn - d.morning);
+};
+/** The least strength of the sun, 0 to 1, in the seconds from this time of day. A night that falls inside gives 0, however short it is. */
+export function leastSun(d: Day, at = d.daytime, seconds = SOLAR_SECONDS): number {
+  const span = (seconds * 60) / d.ticks_per_day, toNight = (d.evening - (at % 1) + 1) % 1;
+  return toNight <= span ? 0 : Math.min(sunAt(d, at), sunAt(d, at + span));
+}
+/** The least the panels give in the next SOLAR_SECONDS. */
+export const lowestSolar = (p: Power): number => {
+  const now = p.day ? sunAt(p.day, p.day.daytime) : 0;
+  return now > 0 ? (p.solar * leastSun(p.day!)) / now : 0;
+};
+/** When the panels give so many watts more than lowestSolar counts now, for SOLAR_SECONDS on end. Null: not within a day, or the panels are unknown. */
+export function sunAfter(p: Power, short: number): Sun | null {
+  const d = p.day;
+  if (!d) return null;
+  const now = sunAt(d, d.daytime), full = now > 0 && p.solar > 0 ? p.solar / now : (p.peak ?? 0), need = lowestSolar(p) + short;
+  if (full < need) return null;
+  for (let s = 1; s <= d.ticks_per_day / 60; s++) if (full * leastSun(d, d.daytime + (s * 60) / d.ticks_per_day) >= need) return { minutes: Math.ceil(s / 60), watts: full };
+  return null;
+}
+/** Watts the network can give on top of its demand: of the panels the least of the next SOLAR_SECONDS, of the accumulators what is in them. */
+export const lastingWatts = (p: Power, seconds: number): number => p.steady + lowestSolar(p) + p.stored / seconds - p.demand;
 /** More than this share of the chunks in reach out of sight: the place is not known well enough for a strike. */
 export const MOST_DIM = 1 / 4;
 /** The chunks (as chunk coordinates) from which a worm that shoots so far may hit something in the box. */
