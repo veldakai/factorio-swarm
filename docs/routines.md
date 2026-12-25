@@ -1898,7 +1898,7 @@ A new plan is read back before the switch goes to automatic; when it reads diffe
 | Not used by the tool | the other nine conditions, OR, interrupts, unload box, the arrow that sends it to a stop at once |
 | Pause on the way | slows from 126 to 12 km/s in 6 s, then drifts on at 10 km/s |
 | New plan on the way | taken at once; with another first stop it would turn round |
-| Repair by the hub | with `repair-pack` in it, about 12 health a second, one pack for 300 health: a thruster (300) from 33 to 100 percent in 17 s. Without a pack nothing is repaired |
+| Repair by the hub | with `repair-pack` in it, about 12 health a second, one part after the other, the thruster before hub and chemical plant: a thruster (300 health) from 33 to 100 percent in 17 s with 3 to 4 packs. Without a pack nothing is repaired |
 | Paused thrust and automatic again over a planet | "time passed" of the stop starts anew: held 50 s after 25 of 40 s, it left 50 s later |
 | Test platform (83 t, 1 thruster) | Nauvis to Vulcanus, 15000 km: about 100 s, up to 180 km/s, 6500 of each fluid |
 | Vulcanus ship (1 thruster), five round trips on a lab server | at most 12037 of each fluid from Nauvis, 8875 back; up to 744 magazines a round trip, with those from belt and turrets |

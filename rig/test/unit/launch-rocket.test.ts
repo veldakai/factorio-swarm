@@ -614,6 +614,6 @@ test('a full hub: no magazine fits in; a damaged thruster is named with the repa
   assert.match(full.warning!, /^damage: thruster at 33 percent, without a thruster the ship cannot fly\. The hub repairs .* it holds none, send 20 to 50 with the next rocket \(launch_rocket\)\. hub full \(59 of 59 slots\), no firearm-magazine fits in: .* is 3400 electronic-circuit/);
   for (const [cargo, hub] of [[[{ item: 'repair-pack', count: 20 }], {}], [[], { 'repair-pack': 1 }]] as const) {
     const r = await launchRocket(hands({ ...toMike, things: hurt, bag: { 'repair-pack': 20 }, hub: { stock: hub, free: 50, size: 59 } }).h, { at, target: 'mike', cargo: [...cargo], dryRun: true });
-    assert.match(r.warning!, /with repair-pack in it, about 12 health a second$/);
+    assert.match(r.warning!, /with repair-pack in it, about 12 health a second, one part after the other$/);
   }
 });

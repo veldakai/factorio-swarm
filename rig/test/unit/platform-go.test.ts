@@ -907,6 +907,6 @@ test('a vital part under half of its health is named with its percent, and the r
   const r = await platformGo(fake({ ...WAITING, things: at }).h, { dryRun: true });
   assert.equal(r.warning, 'damage: thruster at 33 percent, hub at 49 percent, magazine machine at 20 percent, chemical-plant at 12 and 40 percent, without a thruster the ship cannot fly. The hub repairs by itself with repair-pack in it: it holds none, send 20 to 50 with the next rocket (launch_rocket)');
   const packs = await platformGo(fake({ ...WAITING, things: at.slice(1, 2), cargo: [['repair-pack', 20, 1]] }).h, { stops: SEND, start: true });
-  assert.equal(packs.warning, 'damage: hub at 49 percent. The hub repairs by itself with repair-pack in it, about 12 health a second');
+  assert.equal(packs.warning, 'damage: hub at 49 percent. The hub repairs by itself with repair-pack in it, about 12 health a second, one part after the other');
   assert.equal((await platformGo(fake({ ...WAITING, things: things(['thruster', 0.5]) }).h, { dryRun: true })).warning, undefined);
 });

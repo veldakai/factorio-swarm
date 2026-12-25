@@ -286,7 +286,7 @@ test('hold over Vulcanus, no turning on the way, a later stop changed on the way
   await flown((s) => s.at === 'space', 40_000);
   console.log(`left ${((Date.now() - t0) / 1000).toFixed(0)} s after the hold of 50 s`);
   // Under way to Nauvis.
-  await flown((s) => s.at === 'space' && s.speed > 50 && s.way < 0.8, 90_000);
+  await flown((s) => s.at === 'space' && s.speed > 50 && s.way < 0.6, 90_000); // past a third: the way back is more than half of the way on
   await hub(10);
   const was = await server(), back = { stops: [{ planet: 'vulcanus', wait_seconds: 900 }], start: true };
   for (const go_anyway of [false, true]) {
@@ -308,6 +308,7 @@ test('100 magazines over Vulcanus with an old plan of 60 s: the safe plan is set
   await cargoShip();
   await truth(Q + `q.paused = true if q.space_location == nil or q.space_location.name ~= 'vulcanus' then q.space_location = 'vulcanus' end return 1`);
   await supply({ hub: 100 });
+  await truth(Q + `for _, f in ipairs{'thruster-fuel', 'thruster-oxidizer'} do s.find_entities_filtered{name = 'thruster'}[1].insert_fluid{name = f, amount = 500} end return 1`);
   await truth(Q + `q.schedule = {current = 2, records = {{station = 'nauvis', wait_conditions = {{type = 'time', ticks = 1800}}}, {station = 'vulcanus', wait_conditions = {{type = 'time', ticks = 3600}}}}} q.paused = false return 1`);
   await new Promise((d) => setTimeout(d, 1000));
   const stops = [NAUVIS, { planet: 'vulcanus', wait_seconds: 600 }], look = await call({ stops, start: true, dry_run: true });
@@ -318,7 +319,7 @@ test('100 magazines over Vulcanus with an old plan of 60 s: the safe plan is set
   await new Promise((d) => setTimeout(d, 65_000));
   assert.equal((await server()).at, 'vulcanus', 'the 60 s of the old plan send it nowhere');
   // The same with min_magazines and hold: the stop itself waits for them.
-  await truth(Q + 'q.paused = false return 1');
+  await truth(Q + `q.schedule = {current = 2, records = {{station = 'nauvis', wait_conditions = {{type = 'time', ticks = 1800}}}, {station = 'vulcanus', wait_conditions = {{type = 'time', ticks = 36000}}}}} q.paused = false return 1`);
   await new Promise((d) => setTimeout(d, 1000));
   const held = await call({ stops: [{ planet: 'vulcanus', wait_seconds: 700 }], hold: true, min_magazines: 570 }), h = await server();
   assert.equal(held.ok, true, held.reason);
@@ -329,8 +330,9 @@ test('100 magazines over Vulcanus with an old plan of 60 s: the safe plan is set
 });
 
 test('a full hub is said with what to send down, and a start with a gun under 5 magazines is refused', { timeout: 200_000 }, async () => {
+  await truth(Q + `q.paused = true if q.space_location == nil or q.space_location.name ~= 'nauvis' then q.space_location = 'nauvis' end return 1`);
   await supply({ hub: 100, turrets: [20, 4] });
-  const fill = (free: number) => truth(Q + `local h = q.hub.get_inventory(1) h.remove{name = 'plastic-bar', count = 100000} h.remove{name = 'electronic-circuit', count = 100000} h.insert{name = 'electronic-circuit', count = 2000} h.insert{name = 'plastic-bar', count = 100000} h.remove{name = 'plastic-bar', count = ${free} * 100} h.sort_and_merge() return {h.count_empty_stacks(), #h}`);
+  const fill = (free: number) => truth(Q + `local h = q.hub.get_inventory(1) h.remove{name = 'plastic-bar', count = 100000} h.remove{name = 'electronic-circuit', count = 100000} h.insert{name = 'electronic-circuit', count = 2000} h.insert{name = 'plastic-bar', count = 100000} if ${free} > 0 then h.remove{name = 'plastic-bar', count = ${free} * 100} end h.sort_and_merge() return {h.count_empty_stacks(), #h}`);
   assert.equal((await fill(0))[0], 0);
   await new Promise((d) => setTimeout(d, 1000));
   const full = await call({ dry_run: true });
@@ -355,7 +357,7 @@ test('a damaged thruster: named with its percent; without repair-pack in the hub
   assert.ok(Math.abs(still[0] - 0.33) < 0.001, JSON.stringify(still));
   await truth(Q + `q.hub.insert{name = 'repair-pack', count = 20} return 1`);
   const seen = await call({ dry_run: true });
-  assert.match(seen.warning, /with repair-pack in it, about 12 health a second$/);
+  assert.match(seen.warning, /with repair-pack in it, about 12 health a second, one part after the other$/);
   const t0 = Date.now(), whole = await p.until(health, (x: any) => x[0] === 1, 40_000, 500);
   console.log(`whole ${((Date.now() - t0) / 1000).toFixed(0)} s after the look: ${JSON.stringify([still, whole.value])}`);
   assert.ok(whole.held, JSON.stringify(whole.value));

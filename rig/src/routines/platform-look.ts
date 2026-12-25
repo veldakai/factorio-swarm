@@ -185,7 +185,7 @@ export function hurtVitals(things: Thing[]): string[] {
 }
 /** The same as a warning with the way out, or ''. packs: repair-pack in the hub or on their way to it. */
 export const hurtText = (hurt: string[], packs: number): string => (!hurt.length ? ''
-  : `damage: ${hurt.join(', ')}${hurt.some((x) => x.startsWith('thruster')) ? ', without a thruster the ship cannot fly' : ''}. The hub repairs by itself with ${REPAIR} in it${packs ? ', about 12 health a second' : ': it holds none, send 20 to 50 with the next rocket (launch_rocket)'}`);
+  : `damage: ${hurt.join(', ')}${hurt.some((x) => x.startsWith('thruster')) ? ', without a thruster the ship cannot fly' : ''}. The hub repairs by itself with ${REPAIR} in it${packs ? ', about 12 health a second, one part after the other' : ': it holds none, send 20 to 50 with the next rocket (launch_rocket)'}`);
 
 const PROTOS = `local P = game.get_player(A.player)
 local s
