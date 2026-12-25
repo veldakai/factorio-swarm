@@ -82,13 +82,16 @@ type Asked = { name: string; count: number }[];
 export const tooLittle = (asks: Asked, want: Asked): { name: string; count: number; want: number }[] =>
   want.flatMap((w) => { const count = asks.filter((a) => a.name === w.name).reduce((n, a) => n + a.count, 0); return count * 2 < w.count ? [{ name: w.name, count, want: w.count }] : []; });
 
+/** The requester chest of a cell takes from buffer chests, for there the other cells keep what they make; not when it asks for what its own cell makes: robots would carry that from its buffer chest round and back. */
+export const takesFromBuffers = (c: Pick<CellSpec, 'item' | 'requests'>): boolean => !c.requests.some((r) => r.name === c.item);
+
 const filter = (name: string, count: number, k: number): Filter => ({ index: k + 1, name, quality: 'normal', comparator: '=', count });
 
 export function cellBlueprint(c: CellSpec, version: string): Blueprint {
   const names = partNames(c.machine);
   const settings: Record<PartKey, Partial<BlueprintEntity>> = {
     machine: { recipe: c.recipe, recipe_quality: 'normal' },
-    requester: { request_filters: { sections: [{ index: 1, filters: c.requests.map((r, k) => filter(r.name, r.count, k)) }], request_from_buffers: true } },
+    requester: { request_filters: { sections: [{ index: 1, filters: c.requests.map((r, k) => filter(r.name, r.count, k)) }], ...(takesFromBuffers(c) ? { request_from_buffers: true } : {}) } },
     feeder: { control_behavior: { circuit_enabled: true, circuit_condition: { first_signal: { name: c.item }, constant: c.target, comparator: '<' } } },
     buffer: { request_filters: { sections: [{ index: 1, filters: [filter(c.item, c.full, 0)] }] }, control_behavior: { read_contents: true } },
     taker: {},
@@ -127,7 +130,8 @@ export function cellFaults(s: CellState, c: CellSpec, better: string[] = []): st
     const want = k === 'requester' ? c.requests : k === 'buffer' ? [{ name: c.item, count: c.full }] : null;
     const sized = k === 'requester' && better.length > 0 && !tooLittle(p.requests ?? [], c.requests).length && (p.requests ?? []).every((r) => c.requests.some((w) => w.name === r.name));
     if (want && !sized && list(p.requests) !== list(want)) say(k, `requests ${list(p.requests)} instead of ${list(want)}`);
-    if (k === 'requester' && !p.from_buffers) say(k, '"request from buffer chests" is off');
+    if (k === 'requester' && !p.from_buffers && takesFromBuffers(c)) say(k, '"request from buffer chests" is off');
+    if (k === 'requester' && p.from_buffers && !takesFromBuffers(c)) say(k, `"request from buffer chests" is on, and it asks for ${c.item} itself: robots carry it round`);
     if (k === 'buffer' && p.reads === false) say(k, 'its contents are not read onto the wire');
     if (k === 'feeder') {
       const w = p.condition, is = w?.on ? `${w.signal ?? 'nothing'} ${w.comparator ?? '?'} ${w.constant ?? '?'}` : 'none', should = `${c.item} < ${c.target}`;

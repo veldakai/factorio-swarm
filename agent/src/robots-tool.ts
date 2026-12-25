@@ -25,6 +25,7 @@ export function robotsOut(v: RobotView): ToolResult {
       ...(c.requests ? { requests: Object.fromEntries(c.requests.map((r) => [r.name, r.count])) } : {}),
       ...(c.filter ? { filter: c.filter } : {}), ...(c.from_buffers === undefined ? {} : { from_buffers: c.from_buffers }),
     })),
+    ...(() => { const off = v.chests.filter((c) => c.from_buffers === false && c.requests?.length); return off.length ? { no_tick: `${off.length} requester chests do not take from buffer chests, where the mall cells keep what they make (first at ${at(off[0]!.position)}): chest_request with radius sets the tick on all of them round a place` } : {}; })(),
     ...(v.omitted.ports || v.omitted.chests ? { omitted: v.omitted } : {}),
   };
 }

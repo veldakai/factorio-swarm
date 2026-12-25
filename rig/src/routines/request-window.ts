@@ -1,6 +1,6 @@
 // The logistic requests in an entity window (a cargo landing pad, a requester or buffer chest) or the own character's, set, changed and
 // cleared by hand, and the item pick of a selection window. pad-request.ts, chest-request.ts, ship-request.ts (a hub) and bag-request.ts share it.
-// Measured on 2.1.28 in the windows of a pad and a hub; a requester chest's and the character's are built of the same parts (the character's counts the most to keep, too).
+// Measured on 2.1.28 in the windows of a pad, a hub and a requester chest; the character's is built of the same parts (it counts the most to keep, too).
 import { query, type Pos } from '../senses.ts';
 import { centre, lastTreeError, originList, padWindow, readTree, requestPicker, type Rect, type RequestPicker, type Tree } from '../layout.ts';
 import { guessCell, inOrder, readItems } from '../item-filter.ts';
@@ -110,6 +110,8 @@ export type Edit<P> = {
   /** After a request stands and was hovered: waits for what follows from it (a pod being ordered). */
   settled?: (p: P) => boolean;
   finish?: (res: Answer, p: P) => void;
+  /** Something more to set in the open window, after the request stands or, with an empty item, was looked at. */
+  last?: (res: Answer, p: P) => Promise<void>;
   /** A platform's hub, seen in remote view: the caller has it open and closes it, and a request has more to it than item and count. */
   hub?: {
     /** Which request of the item is meant. */
@@ -264,6 +266,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
       } else if (!r) delete res.next;
       res.line = `${had && same ? 'already set' : !clear ? 'request set' : had ? 'request taken away' : 'there was no such request'}: ${res.line}`;
     }
+    await o.last?.(res, p);
     res.ok = true;
   } catch (e) {
     res.ok = false;

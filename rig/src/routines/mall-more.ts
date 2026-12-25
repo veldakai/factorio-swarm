@@ -21,7 +21,10 @@ export type Standing = {
   /** In its buffer chest, and what its inserter's condition stops at. */ have?: number; target?: number;
   /** Ingredients of which chest and machine together hold less than one craft. */ lacks?: string[];
   /** What its requester chest asks for. */ asks?: { name: string; count: number }[];
+  /** Whether that chest takes from buffer chests (the tick in its window). */ buffers?: boolean;
+  /** Parts that stand without power, each with the nearest pole of a line. */ dark?: Dark[];
 };
+export type Dark = { part: 'machine' | 'feeder' | 'taker'; x: number; y: number; /** A pole reaches it, but its line gives none. */ plugged?: boolean; pole?: { name: string; x: number; y: number } };
 export type Rate = { energy: number; amount: number; bonus: number };
 export type Stock = { supply: Record<string, number>; bag: Record<string, number> };
 export type Kinds = Record<string, { speed: number; slots: number }>;
@@ -43,17 +46,26 @@ export const small = (c: Standing, s: Work) => (c.ghost || !c.speed || !c.asks |
 export const ofOneCraft = (c: Standing, s: Work): boolean =>
   !!s.recipe && c.asks?.length === s.recipe.ingredients.length && s.recipe.ingredients.every((i) => c.asks!.some((a) => a.name === i.name && a.count === requestFor(i.amount)));
 export const smallText = (c: Standing, s: Work): string => `its requester chest asks for only ${small(c, s).map((x) => `${x.count} ${x.name} (${x.want} keep it at work)`).join(', ')}`;
+const PART_WORDS = { machine: 'machine', feeder: 'inserter to the machine', taker: 'inserter to the buffer chest' } as const;
+/** Which parts have no power, and the pole it hangs on. */
+export function darkText(l: Dark[]): string {
+  const parts = l.map((d) => `${PART_WORDS[d.part]} at ${spotOf(d)}`).join(', '), at = l.find((d) => d.plugged) ?? l[0]!, p = at.pole;
+  return `no power at the ${parts}: ${at.plugged ? `its line gives none${p ? ` (${p.name} at ${spotOf(p)})` : ''}` : p ? `no pole reaches ${l.length > 1 ? 'them' : 'it'}, the nearest is the ${p.name} at ${spotOf(p)}` : 'no pole stands within 24 tiles'}`;
+}
+/** Its requester chest asks for something and does not take from buffer chests, where the other cells keep what they make. */
+export const noTick = (c: Standing, item: string): boolean => c.buffers === false && !!c.asks?.length && !c.asks.some((a) => a.name === item);
 /** Why more cells would not help: this one stands still for want of power, material or buyers, and the next one would too. */
 export function standsStill(c: Standing, s: Work): { why: string; next: string } | undefined {
   if (c.ghost) return undefined;
+  if (c.dark?.length) { const d = c.dark[0]!; return { why: `is not finished: ${darkText(c.dark)}`, next: `fix_power with ${d.part === 'machine' ? c.name : 'inserter'} at ${spotOf(d)}` }; }
   if (DARK.includes(c.status ?? '')) return { why: c.status === 'low_power' ? 'has too little power' : 'has no power', next: `fix_power with ${c.name} at ${spotOf(c)}` };
   if (c.target !== undefined && (c.have ?? 0) >= c.target) return { why: `has reached its target (${c.have} in its chest, target ${c.target})`, next: 'take them from its buffer chest, or raise the condition of its inserter' };
   const none = (c.lacks ?? []).filter((n) => (s.supply[n] ?? 0) < (s.recipe?.ingredients.find((i) => i.name === n)?.amount ?? 1));
   return none.length ? { why: `has no material: the network holds no ${none.join(', ')}`, next: `bring or make more ${none.join(', ')}` } : undefined;
 }
 /** How a cell is, in words. With the material in the network it only waits for robots: a second chest and machine help there. */
-export const stateOf = (c: Standing, s: Work): string =>
-  (c.ghost ? 'drawn and not built yet' : standsStill(c, s)?.why ?? (c.lacks?.length && c.status !== 'working' ? `waits for robots to bring ${c.lacks.join(', ')}` : 'at work')) + (small(c, s).length ? `; ${smallText(c, s)}` : '');
+export const stateOf = (c: Standing, s: Work, item = ''): string =>
+  (c.ghost ? 'drawn and not built yet' : standsStill(c, s)?.why ?? (c.lacks?.length && c.status !== 'working' ? `waits for robots to bring ${c.lacks.join(', ')}` : 'at work')) + (small(c, s).length ? `; ${smallText(c, s)}` : '') + (noTick(c, item) ? '; its requester chest does not take from buffer chests' : '');
 
 /** More of the item from the cells that stand, where the material is there, and by one more cell; each with the rate afterwards. */
 export function waysToMore(cells: Standing[], r: Rate, k: Kinds, speeds: Record<string, number>, s: Work): string {

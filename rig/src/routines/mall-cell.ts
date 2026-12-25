@@ -8,7 +8,7 @@ import { query, type Box, type Pos } from '../senses.ts';
 import { cellBlueprint, cellFaults, cellOf, CELL, encodeBlueprint, GROUND, INSERTER, MIDDLE, partNames, PARTS, REQUESTER, BUFFER, type CellSpec, type CellState, type PartKey } from '../blueprint.ts';
 import { cleanup, endWanted, runningSignal } from '../cancel.ts';
 import { importString, readHand, type ImportHands } from './import-string.ts';
-import { allSpots, choose, gridSpots, groundOf, isLit, makes, planPoles, poleBox, POLES, ofOneCraft, SEARCH, small, SPEEDS, spotOf, standsStill, stateOf, wanted, waysToMore, type Kinds, type Pole, type PoleKind, type Rate, type Standing } from './mall-more.ts';
+import { allSpots, choose, darkText, gridSpots, groundOf, isLit, makes, noTick, planPoles, poleBox, POLES, ofOneCraft, SEARCH, small, SPEEDS, spotOf, standsStill, stateOf, wanted, waysToMore, type Dark, type Kinds, type Pole, type PoleKind, type Rate, type Standing } from './mall-more.ts';
 import { chestRequest } from './chest-request.ts';
 import { robotBuild, type RobotBuildHands } from './robot-build.ts';
 import { guardedPlaces } from '../build.ts';
@@ -72,7 +72,8 @@ export type Site = {
 export type MallResult = {
   ok: boolean; reason?: string; line?: string; next?: string; placed?: string[]; stands?: string[]; waits?: string[];
   problems?: string[]; notes?: string[]; missing_parts?: Record<string, number>; not_in_network?: string[]; cell?: Record<string, unknown>;
-  /** The cells of the item, each with what it makes a minute, and all of them together. */ cells?: string[]; per_minute?: number; poles?: string[]; /** Requests that were too small and are not any more. */ mended?: string[];
+  /** The cells of the item, each with what it makes a minute, and all of them together. */ cells?: string[]; per_minute?: number; poles?: string[]; /** Requests that were too small and are not any more, and ticks for buffer chests set. */ mended?: string[];
+  /** New cells whose machine or inserters have no power yet, each with the pole they wait for. */ unfinished?: string[];
 };
 
 const CELL_LUA = SLOTS_LUA + `local P = game.get_player(A.player)
@@ -251,6 +252,21 @@ if pick then
     local n = surf.find_logistic_network_by_position(a.position, force)
     q.net = n and n.network_id or nil
     o.cells[#o.cells+1] = q
+    -- the icon of no power on machine and inserters, and the nearest pole
+    try('power of the cell at ' .. x .. ', ' .. y, function()
+      q.dark = {}
+      for part, z in pairs{machine = e, feeder = f, taker = k} do
+        if z.name ~= 'entity-ghost' and (z.status == defines.entity_status.no_power or z.status == defines.entity_status.not_plugged_in_electric_network) then
+          local d, best, far = {part = part, x = z.position.x, y = z.position.y, plugged = z.electric_network_id ~= nil}, nil, nil
+          for _, p in ipairs(surf.find_entities_filtered{type = 'electric-pole', force = force, area = {{d.x - 24, d.y - 24}, {d.x + 24, d.y + 24}}}) do
+            local l = (p.position.x - d.x) ^ 2 + (p.position.y - d.y) ^ 2
+            if not far or l < far then best, far = p, l end
+          end
+          if best then d.pole = {name = best.name, x = best.position.x, y = best.position.y} end
+          q.dark[#q.dark+1] = d
+        end
+      end
+    end)
     if q.ghost then return end
     -- what the machine's hover panel, its slots and the two chests show
     try('state of the cell at ' .. x .. ', ' .. y, function()
@@ -263,7 +279,7 @@ if pick then
       local w = c and c.circuit_enable_disable and c.circuit_condition
       if w and w.first_signal and nameof(w.first_signal) == A.item and w.comparator == '<' then q.target = w.constant end
       local put, box = e.get_inventory(defines.inventory.crafter_input), a.get_inventory(defines.inventory.chest)
-      q.lacks, q.asks = {}, {}
+      q.lacks, q.asks, q.buffers = {}, {}, a.request_from_buffers
       for _, l in ipairs(a.get_logistic_sections().sections) do if l.active then for _, i in ipairs(slots(l)) do q.asks[#q.asks+1] = {name = i.name, count = i.min} end end end
       for _, i in ipairs(r.ingredients) do
         if i.type ~= 'fluid' and box.get_item_count(i.name) + (put and put.get_item_count(i.name) or 0) < i.amount then q.lacks[#q.lacks+1] = i.name end
@@ -322,6 +338,7 @@ const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const table = <T>(v: unknown): Record<string, T> => (v && !Array.isArray(v) ? (v as Record<string, T>) : {});
 /** Lua's empty table comes as {} for a list: the lists of a cell's parts are put right. */
 const cellIn = (v: unknown): CellState => Object.fromEntries(Object.entries(table<Record<string, unknown>>(v)).map(([k, p]) => [k, { ...p, ...('requests' in p ? { requests: arr(p.requests) } : {}), ...('red' in p ? { red: arr(p.red) } : {}) }])) as CellState;
+const DARK_ORDER: Dark['part'][] = ['machine', 'feeder', 'taker'];
 type Eyes = Pick<Player, 'bridge' | 'name'>;
 const args = (h: Eyes, at: Pos) => ({ player: h.name, x: at.x, y: at.y, parts: CELL, stray: STRAY });
 
@@ -333,7 +350,7 @@ export async function readMallSite(h: Eyes, item: string, at: Pos): Promise<Site
   const r = await query(h.bridge, SITE, { ...args(h, at), item, ground: GROUND, machines: MACHINES, requester: REQUESTER, buffer: BUFFER, stock: [...MACHINES, REQUESTER, BUFFER, INSERTER, ...POLES, ...SPEEDS], speeds: SPEEDS });
   return {
     ...r, blocks: arr(r.blocks), ores: arr(r.ores), ghosts: arr(r.ghosts), near: arr(r.near), unreached: arr(r.unreached), unpowered: arr(r.unpowered), unread: arr(r.unread),
-    cells: arr<Standing>(r.cells).map((c) => ({ ...c, ...(c.lacks ? { lacks: arr<string>(c.lacks), asks: arr<{ name: string; count: number }>(c.asks) } : {}) })), kinds: table(r.kinds), speeds: table(r.speeds),
+    cells: arr<Standing>(r.cells).map((c) => ({ ...c, ...(c.lacks ? { lacks: arr<string>(c.lacks), asks: arr<{ name: string; count: number }>(c.asks) } : {}), ...(c.dark ? { dark: arr<Dark>(c.dark).sort((a, b) => DARK_ORDER.indexOf(a.part) - DARK_ORDER.indexOf(b.part)) } : {}) })), kinds: table(r.kinds), speeds: table(r.speeds),
     supply: table(r.supply), bag: table(r.bag), cell: cellIn(r.cell), ...(r.recipe ? { recipe: { ...r.recipe, machines: arr(r.recipe.machines), ingredients: arr(r.recipe.ingredients) } } : {}),
   };
 }
@@ -386,7 +403,7 @@ export function mallPlan(s: Site, item: string, at: Pos, asked: number, cells?: 
     if (s.water) place.push(`${s.water} tiles there are water or the like`);
   }
   if (!s.network) place.push(`the two chests are not inside one roboport's logistic square${s.port ? ` (the nearest roboport, at ${s.port.x}, ${s.port.y}, carries ${s.port.half} tiles to each side)` : ': you have no roboport here'}`);
-  if (here && s.unpowered.length) notes.push(`no power at the ${s.unpowered.map((k) => ({ machine: 'machine', feeder: 'inserter to the machine', taker: 'inserter to the buffer chest' } as Record<string, string>)[k]).join(', ')}: fix_power`);
+  if (here && s.unpowered.length && !s.cells.some((c) => far(c, at) < 0.1 && c.dark?.length)) notes.push(`no power at the ${s.unpowered.map((k) => ({ machine: 'machine', feeder: 'inserter to the machine', taker: 'inserter to the buffer chest' } as Record<string, string>)[k]).join(', ')}: fix_power`);
   const absent = s.network ? r.ingredients.map((i) => i.name).filter((n) => !s.supply[n]) : [];
   if (absent.length) notes.push(`no provider, storage or buffer chest of the network holds ${absent.join(', ')}: the cell stands still until one does`);
   const need = partsNeeded(machine, here ? s.cell : {}), missing: Record<string, number> = {};
@@ -428,22 +445,27 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
   const count = (s: Site, added: Pos[] = [], machine = ''): void => {
     const rate = s.recipe!.rate, all: Standing[] = [...s.cells.filter((c) => !added.some((p) => far(p, c) < 0.1)), ...added.map((p) => ({ name: machine, ...p, ghost: true }))];
     if (!all.length) return;
-    res.cells = all.map((c) => `${c.name} at ${spotOf(c)}: up to ${makes(c, rate, s.kinds)} a minute, ${stateOf(c, s)}`);
+    res.cells = all.map((c) => `${c.name} at ${spotOf(c)}: up to ${makes(c, rate, s.kinds)} a minute, ${stateOf(c, s, item)}`);
     res.per_minute = Math.round(10 * all.reduce((n, c) => n + makes(c, rate, s.kinds), 0)) / 10;
   };
   const bad = async (b: Box, what: { name: string; position: Pos }[]) => (await o.claimed?.(b)) ?? (await guardedPlaces(h.bridge, h.name, what)).find(Boolean);
 
-  /** Raises the requests of cells that ask for too little, at their chests. */
-  const mend = async (s: Site, cells: Standing[]): Promise<void> => {
-    for (const c of cells.filter((x) => small(x, s).length)) {
+  /** Raises the requests of cells that ask for too little (raise), and sets the tick for buffer chests where it lacks, at their chests. */
+  const mend = async (s: Site, raise: (c: Standing) => boolean, meant: (c: Standing) => boolean): Promise<void> => {
+    for (const c of s.cells) {
+      const todo = raise(c) ? small(c, s) : [], tick = !c.ghost && noTick(c, item) && meant(c);
+      if (!todo.length && !tick) continue;
       const chest = { x: c.x + CELL.requester.x, y: c.y + CELL.requester.y }, held = await o.claimed?.(groundOf(c));
       if (held) { (res.notes ??= []).push(`the requests of the cell at ${spotOf(c)} stay too small: ${held}`); continue; }
       const me = (await h.self()).position;
       if (far(me, chest) > REACH) { const w = await h.walkTo({ x: chest.x, y: chest.y + 2 }, 3, WALK_MS); if (!w.ok) { (res.notes ??= []).push(`the requests of the cell at ${spotOf(c)} stay too small: ${w.reason}`); continue; } }
-      for (const q of small(c, s)) {
+      if (!todo.length) todo.push({ ...c.asks![0]!, want: c.asks![0]!.count }); // the same request again: only the tick is set
+      for (const q of todo) {
         if (endWanted()) refuse('stopped while the requests were raised: something else came first. Next: call again');
         const r = await (o.request ?? chestRequest)(h, { name: REQUESTER, at: chest, item: q.name, count: q.want });
-        if (r.ok) { (res.mended ??= []).push(`${q.name} ${q.count} to ${q.want} at ${spotOf(chest)}`); c.asks = [...c.asks!.filter((a) => a.name !== q.name), { name: q.name, count: q.want }]; }
+        if (r.ticked) { (res.mended ??= []).push(`tick for buffer chests at ${spotOf(chest)}`); c.buffers = true; }
+        if (r.ok && q.want === q.count) { if (!r.ticked) (res.notes ??= []).push(`the requester chest at ${spotOf(chest)} takes nothing from buffer chests: ${r.line}`); }
+        else if (r.ok) { (res.mended ??= []).push(`${q.name} ${q.count} to ${q.want} at ${spotOf(chest)}`); c.asks = [...c.asks!.filter((a) => a.name !== q.name), { name: q.name, count: q.want }]; }
         else (res.notes ??= []).push(`the request for ${q.name} at ${spotOf(chest)} stays ${q.count}: ${r.reason}`);
       }
     }
@@ -507,26 +529,30 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
     if (spec && at) res.cell = { machine: spec.machine, recipe: spec.recipe, at: spotOf(at), target: spec.target, requests: Object.fromEntries(spec.requests.map((r) => [r.name, r.count])), full_chest: spec.full };
     const said = p.here && !!spec && !!given && !places.length && !(p.stop.length && (o.cells ?? 1) > s.cells.length);
     if (!o.dryRun && spec && (said || !p.stop.length)) {
-      await mend(s, s.cells.filter((c) => (given && far(c, given) < 0.1) || (!said && ofOneCraft(c, s)))); // others were set by somebody
+      const own = (c: Standing) => !!given && far(c, given) < 0.1;
+      await mend(s, (c) => own(c) || (!said && ofOneCraft(c, s)), (c) => own(c) || !said); // requests of another size were set by somebody
       if (res.mended) { count(s); if (said) s.cell = (await readCell(h, given!)).cell; }
     }
     if (said && spec && given) { // nothing is placed over it: only said how it is, and its requests raised
       const has = s.cell.feeder?.condition, target = has?.on && has.constant && (!o.target || has.constant === o.target) ? has.constant : spec.target; // no target named, or it is the only one that had it: the one it has
-      const faults = cellFaults(s.cell, { ...spec, target }, MACHINES);
+      const faults = cellFaults(s.cell, { ...spec, target }, MACHINES), self = s.cells.find((c) => far(c, given) < 0.1), dark = self?.dark?.length ? standsStill(self, s) : undefined;
+      if (dark) faults.push(dark.why.replace(/^is /, ''));
       report(res, s.cell, given, s, p);
       if (s.unread.length) (res.notes ??= []).push(`not read: ${s.unread.join('; ')}`);
       res.problems = [...faults, ...p.stop, ...p.place];
       res.ok = !res.problems.length;
-      res.line = `the cell of ${item} is here already${faults.length ? ', but not as it should be' : ''}; ${res.mended ? 'its requests were raised, nothing else changed' : 'nothing was changed'}`;
-      if (!res.ok) { res.reason = `${res.line}: ${res.problems.join('; ')}`; res.next = o.dryRun && s.cells.some((c) => far(c, given) < 0.1 && small(c, s).length) ? 'call again with dry_run false: it raises the requests' : 'set the recipe with set_recipe and the requests with chest_request; for a wrong wire or condition take the five parts up and call again'; }
+      res.line = `the cell of ${item} is here already${faults.length ? ', but not as it should be' : ''}; ${res.mended ? 'its requests were mended, nothing else changed' : 'nothing was changed'}`;
+      if (!res.ok) { res.reason = `${res.line}: ${res.problems.join('; ')}`; res.next = o.dryRun && self && (small(self, s).length || noTick(self, item)) ? `call again with dry_run false: ${small(self, s).length ? 'it raises the requests' : 'it sets the tick for buffer chests'}` : dark ? dark.next : 'set the recipe with set_recipe and the requests with chest_request; for a wrong wire or condition take the five parts up and call again'; }
       if (!res.problems.length) delete res.problems;
       return res;
     }
     if (p.stop.length || !spec) { res.problems = p.stop; if (p.next) res.next = p.next; refuse(`${nothing}${p.stop.join('; ')}`); }
     if (!places.length || !at) { // as many stand as were asked for
       const still = s.cells.flatMap((c) => standsStill(c, s) ?? [])[0];
-      res.ok = true;
-      res.line = `${s.cells.length} cells of ${item} stand already, ${o.cells} were asked for; ${res.mended ? 'requests were raised, nothing else changed' : 'nothing was changed'}`;
+      const dim = s.cells.filter((c) => c.dark?.length);
+      res.ok = !dim.length;
+      res.line = `${s.cells.length} cells of ${item} stand already, ${o.cells} were asked for; ${res.mended ? 'requests were mended, nothing else changed' : 'nothing was changed'}`;
+      if (dim.length) { res.problems = dim.map((c) => `the one at ${spotOf(c)} ${standsStill(c, s)!.why}`); res.reason = `${res.line}; ${res.problems.join('; ')}`; }
       res.next = still?.next ?? 'nothing: they work by themselves';
       return res;
     }
@@ -561,7 +587,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       if (!r.ok) { if (r.next) res.next = r.next; refuse(`no cell was placed: its poles could not be drawn: ${r.reason}`); }
       if (r.bring?.length) (res.notes ??= []).push(`for the poles bring ${r.bring.join('; ')}`);
     }
-    const stands: string[] = [], waits: string[] = [];
+    const stands: string[] = [], waits: string[] = [], unfinished: string[] = [];
     let emptied: { ok: boolean; reason?: string } = { ok: true };
     for (const [k, at] of places.entries()) {
       const middle = { x: at.x + MIDDLE.x, y: at.y + MIDDLE.y };
@@ -608,11 +634,16 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       res.placed = [...(res.placed ?? []), ...PARTS.map((q) => `${is.cell[q]!.name} ${at.x + CELL[q].x}, ${at.y + CELL[q].y}`)];
       report(res, is.cell, at, s, p);
       stands.push(...res.stands!); waits.push(...res.waits!);
+      if (now.unpowered.length) {
+        const q = [...poles].sort((a, b) => far(a, at) - far(b, at))[0];
+        unfinished.push(`${spotOf(at)}: ${q ? `no power before the ${q.name} at ${spotOf(q)} stands` : 'no power before the poles drawn there stand'}`);
+      }
     }
     res.ok = true;
     Object.assign(res, { stands, waits });
     count(s, places, spec!.machine);
-    res.line = `${places.length === 1 ? `the cell of ${item} is placed at ${where}: works` : `${places.length} cells of ${item} are placed at ${where}: each works`} while there are ${limit}, its chest calls in up to ${spec!.full}${total > 1 ? `; ${total} cells then make ${res.per_minute} a minute together` : ''}`;
+    if (unfinished.length) { res.unfinished = unfinished; res.next = `${res.next}, then call again at ${spotOf(places[0]!)} with cells ${total} and dry_run true: it says what has no power`; }
+    res.line = `${places.length === 1 ? `the cell of ${item} is placed at ${where}: works` : `${places.length} cells of ${item} are placed at ${where}: each works`} while there are ${limit}, its chest calls in up to ${spec!.full}${total > 1 ? `; ${total} cells then make ${res.per_minute} a minute together` : ''}${unfinished.length ? `. Not finished yet: ${unfinished.join('; ')}` : ''}`;
     if (!emptied.ok) res.next = `clear the hand (${emptied.reason}), then ${res.next}`;
   } catch (e) {
     res.ok = false;

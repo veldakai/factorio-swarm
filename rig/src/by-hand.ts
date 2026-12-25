@@ -27,6 +27,7 @@ export type Part = {
   brings?: string[];
   /** Items a chest or landing pad may get by itself, but it cannot be told: asked for and not to be had now, or in the pad without a request. */
   maybe?: string[];
+  /** Of maybe: what lies in buffer chests of the network only, while the requester chest has not the tick to take from those. */ untick?: string[];
   /** Modules in its slots. */
   modules?: number;
 };
@@ -168,7 +169,7 @@ local function provided(net)
 end
 -- what comes to a part from where this read does not list the parts (Part.brings), and what may (Part.maybe)
 local function brings(e, o)
-  local t, out, maybe = e.type, {}, {}
+  local t, out, maybe, untick = e.type, {}, {}, {}
   if t == 'transport-belt' or t == 'underground-belt' or t == 'splitter' then
     local seen = {}
     for l = 1, e.get_max_transport_line_index() do for _, c in ipairs(e.get_transport_line(l).get_contents()) do seen[item(c.name)] = true end end
@@ -196,13 +197,13 @@ local function brings(e, o)
       for i = 1, x.active and x.filters_count or 0 do
         local n = iname(x.get_slot(i).value)
         if n and prototypes.item[n] then
-          if comes(n) then out[item(n)] = true else maybe[item(n)] = true end
+          if comes(n) then out[item(n)] = true else maybe[item(n)] = true if mode == 'requester' and net and not buffers and net.get_item_count(n) > 0 then untick[item(n)] = true end end
         end
       end
     end
   end
   for n in pairs(out) do maybe[n] = nil end
-  o.brings, o.maybe = keys(out), keys(maybe)
+  o.brings, o.maybe, o.untick = keys(out), keys(maybe), keys(untick)
 end
 local status = {}
 for k, v in pairs(defines.entity_status) do status[v] = k end
@@ -378,7 +379,7 @@ export function assess(r: HandRead): MachineState[] {
         if (out) ends.push({ why: 'a belt runs in from outside the area looked at (look with a larger radius)', at: out, unknown: true });
         const from = line.flatMap((b) => into.get(b.id) ?? []);
         const maybe = p.maybe?.some(need.wanted);
-        if (maybe) ends.push({ why: p.type === 'cargo-landing-pad' ? 'a landing pad that asks for it and holds none, or holds it without a request' : 'a chest that asks robots for it, but their network has no robots or holds none', at: p, unknown: true });
+        if (maybe) ends.push({ why: p.type === 'cargo-landing-pad' ? 'a landing pad that asks for it and holds none, or holds it without a request' : p.untick?.some(need.wanted) ? 'a requester chest that asks for it and does not take from buffer chests, where it lies: chest_request sets the tick' : 'a chest that asks robots for it, but their network has no robots or holds none', at: p, unknown: true });
         if (!from.length && !out && !maybe) {
           ends.push({ why: BELTS.includes(p.type) ? 'a belt that nothing feeds' : p.type === 'cargo-landing-pad' ? 'a landing pad that holds none of it and has no request for it' : `${a(CHESTS.includes(p.type) ? 'chest' : p.name)} that only hands fill`, at: line[line.length - 1] });
         }

@@ -417,6 +417,13 @@ export function trashSlots(t: Tree): Rect[] {
   return inv ? descendants(t, inv.i).filter((w) => w.cls === 'InventoryGuiSlot').map((w) => w.rect) : [];
 }
 
+/** The box 'Request from buffer chests' of a requester chest's open window: the lower of the two above the sections (measured, 2.1.28; the upper one is 'Trash unrequested'). Null when there are not just the two. */
+export function bufferBox(t: Tree): Rect | null {
+  const part = t.widgets.find((w) => w.cls === 'ItemLogisticGui' && !ancestry(t, w.i).includes('CharacterGui'));
+  const boxes = part ? descendants(t, part.i).filter((w) => w.cls === 'agui::CheckBox' && !ancestry(t, w.i).includes('LogisticGuiSection') && shown(w)).sort((a, b) => a.rect.y - b.rect.y) : [];
+  return boxes.length === 2 ? boxes[1]!.rect : null;
+}
+
 export type RequestPicker = { search: Rect; field: Rect | null; tabs: Rect[]; cells: Rect[]; /** The number asked for (left of the slider), the most to keep (right of it, not in a hub's) and the green check. */ low: Rect; high?: Rect; ok: Rect;
   /** A platform hub's only: the box 'Custom minimum payload' with its number, and the button of the planet to import from. */ orbital?: { box: Rect; least: Rect; planet: Rect } };
 /** The selection window of a request slot, when open: like the filter one, with the least and the most to keep and a check mark. */

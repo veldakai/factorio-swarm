@@ -74,7 +74,7 @@ export function unfilledText(l: Unfilled[]): string {
     const u = g[0]!, items = g.slice(0, MAX).map((x) => `${x.want} ${x.item} (has ${x.have})`).join(', ') + (g.length > MAX ? ` and ${g.length - MAX} more` : '');
     const why = {
       uncovered: 'no roboport covers it', nowhere: `nothing of ${g.length === 1 ? 'it' : 'them'} in this network`, no_robots: 'its network has no logistic robots', busy: 'no robot free',
-      buffers: `the network holds ${u.held} ${u.item} only in ${u.buffer ? 'other buffer chests, and a buffer chest takes nothing from those' : 'buffer chests, and its box for requests from buffer chests is off'}`,
+      buffers: u.buffer ? `the network holds ${u.held} ${u.item} only in other buffer chests, and a buffer chest takes nothing from those` : `${u.held} lie in buffer chests, but this chest does not take from them: chest_request sets the tick`,
     }[u.k];
     return `asks for ${items}: ${why}`;
   });
