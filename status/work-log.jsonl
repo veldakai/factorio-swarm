@@ -1610,3 +1610,8 @@
 {"at":"2026-12-25T01:17:13.707Z","item":"dry-drills","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"live check of 8b2f971e: lines of belt kept 10 minutes"}
 {"at":"2026-12-25T01:23:13.952Z","item":"lasers-as-cover","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing: does counting lasers as cover make anything worse"}
 {"at":"2026-12-25T01:27:49.960Z","item":"lasers-as-cover","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"fix brief 1: lasers never open ground near a nest or death; power loss drops them; magazines kept"}
+{"at":"2026-12-25T01:37:07.778Z","item":"lasers-as-cover","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"round two: same picture main against branch, power loss, live desync"}
+{"at":"2026-12-25T01:39:31.384Z","item":"ghosts-under-fire","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings: hits count within 15 tiles, fresh deaths stop rebuild_losses, cheaper watch, safer wording"}
+{"at":"2026-12-25T01:44:33.543Z","item":"lasers-as-cover","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"lasers count only in fights, fall-back and self-defence: trips and drives read guns only"}
+{"at":"2026-12-25T01:45:22.880Z","item":"ghosts-under-fire","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 0f2420e0 and 7eaf2da9"}
+{"at":"2026-12-25T01:47:46.101Z","item":"ghosts-under-fire","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"a hit alone does not hold a ghost where 3 loaded turrets stand within 18 tiles"}

@@ -2208,7 +2208,9 @@
           "title": "Ship held over nauvis until both tanks are full enough for the trip",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "reviewing the fixes after 9bf39acf"
+          "note": "reviewing the fixes after 9bf39acf",
+          "loadable": true,
+          "loadableAt": "7aa7774de1618096272e5e12f53fb617562c66b2"
         },
         {
           "id": "bodies-as-stock",
@@ -2224,7 +2226,9 @@
           "title": "A ship under construction defends itself from the first rocket",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "review of the defence-first ship loads"
+          "note": "review of the defence-first ship loads",
+          "loadable": true,
+          "loadableAt": "7aa7774de1618096272e5e12f53fb617562c66b2"
         },
         {
           "id": "repair-under-cover",
@@ -2238,14 +2242,14 @@
           "title": "Powered laser turrets are cover like loaded gun turrets",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "fix brief 1: lasers never open ground near a nest or death; power loss drops them; magazines kept"
+          "note": "lasers count only in fights, fall-back and self-defence: trips and drives read guns only"
         },
         {
           "id": "ghosts-under-fire",
           "title": "No building in a place under attack or right after a death there",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "ghosts-under-fire-1 built, in review"
+          "note": "a hit alone does not hold a ghost where 3 loaded turrets stand within 18 tiles"
         },
         {
           "id": "broken-lines",
@@ -2824,7 +2828,9 @@
           "title": "Drills on empty ground are noticed and moved to rich ore",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "live check of 8b2f971e: lines of belt kept 10 minutes"
+          "note": "live check of 8b2f971e: lines of belt kept 10 minutes",
+          "loadable": true,
+          "loadableAt": "7aa7774de1618096272e5e12f53fb617562c66b2"
         }
       ]
     },
