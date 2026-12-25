@@ -688,7 +688,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
   const reader = (p: Plan) => {
     const isThis = (b: StrikePlace) => sameBlock(b, p), before = steps.filter((b) => !isThis(b));
     const all = [...p.lasers, ...p.poles, ...p.ways], n = p.lasers.length, list = [...all, ...before.flatMap((b) => b.lasers.map((l) => ({ name: LASER, ...l })))];
-    const centre = nest.length ? { x: nest.reduce((s, e) => s + e.x, 0) / nest.length, y: nest.reduce((s, e) => s + e.y, 0) / nest.length } : aim;
+    const centre = nest.length ? { x: nest.reduce((s, foe) => s + foe.x, 0) / nest.length, y: nest.reduce((s, foe) => s + foe.y, 0) / nest.length } : aim;
     const alive = (now: Now) => nest.filter((e) => now.foes.some((f) => dist(e, f) < 0.6));
     return async () => {
       const now = await readStrikeNow(h, list, { box: p.box, ...(main ? { grid: main.grid } : {}), at: centre, radius: NEST_TILES + 20, known, ...(creeping ? { units: true } : {}) });
