@@ -117,7 +117,7 @@ test('under the fog no drill is dry, whatever the map shows round it: the field 
 const row = (x: number, dry: number, of: number, sight = true): Mine[] => Array.from({ length: of }, (_, i) => ({ name: 'electric-mining-drill', x: x + 3 * i, y: 0, ores: i < dry ? [] : ['coal'], ...(sight ? { seen: i < dry ? 'empty' as const : 'other' as const } : {}) }));
 const looker = (memory = new Memory()) => ({ memory, see: (...m: Mine[][]) => fieldFalls({ mines: m.flat(), tick: 1 }, memory, 1) });
 
-test('a field that delivered and does not now is told until the team knows it, and again after it delivered in between; one first met dry and one with a single dry drill are not', () => {
+test('a field that delivered and does not now is told, as known once the team was told, and as new after it delivered in between; one first met dry and one with a single dry drill are not', () => {
   const { memory, see } = looker(), clock = { tick: 1, wall: 1 };
   assert.deepEqual(see(row(0, 0, 10), row(100, 0, 4), row(200, 5, 8)).fell, [], 'the first look');
   assert.deepEqual(see(row(0, 4, 10), row(100, 1, 4), row(200, 6, 8)).fell, []);
@@ -126,16 +126,33 @@ test('a field that delivered and does not now is told until the team knows it, a
   assert.deepEqual(r.runs, [{ good: 'coal', x: 104.5, y: 0 }]);
   assert.equal(see(row(0, 6, 10), row(100, 1, 4)).fell.length, 1, 'nobody said it yet');
   fieldSaid(memory, r.fell[0]!, clock);
-  assert.deepEqual(see(row(0, 10, 10), row(100, 1, 4)).fell, []);
+  assert.deepEqual(see(row(0, 10, 10), row(100, 1, 4)).fell.map((f) => [f.known, f.moved, f.empty.length]), [[true, undefined, 10]]);
   assert.deepEqual(see(row(0, 0, 10)).fell, []);
-  assert.equal(see(row(0, 10, 10)).fell.length, 1, 'fallen again');
+  assert.deepEqual(see(row(0, 10, 10)).fell.map((f) => f.known), [undefined], 'fallen again');
 });
 
 test('two fields of one ore: that the first was said does not hide the second', () => {
   const { memory, see } = looker();
   see(row(0, 0, 6), row(48, 0, 6));
   fieldSaid(memory, see(row(0, 6, 6), row(48, 0, 6)).fell[0]!, { tick: 1, wall: 1 });
-  assert.deepEqual(see(row(0, 6, 6), row(48, 6, 6)).fell.map((f) => f.at.x), [55.5]);
+  assert.deepEqual(see(row(0, 6, 6), row(48, 6, 6)).fell.map((f) => [f.at.x, f.known]), [[7.5, true], [55.5, undefined]]);
+});
+
+test('a field that was not there when another fell and delivers now: the drills work elsewhere; one that was there says nothing', () => {
+  const { see } = looker();
+  see(row(0, 0, 6), row(100, 0, 6));
+  assert.equal(see(row(0, 6, 6), row(100, 0, 6)).fell[0]!.moved, undefined);
+  assert.equal(see(row(0, 6, 6), row(100, 0, 6), row(200, 2, 4, false)).fell[0]!.moved, undefined, 'nobody saw it deliver');
+  assert.equal(see(row(0, 6, 6), row(100, 0, 6), row(200, 0, 4)).fell[0]!.moved, true);
+});
+
+test('what was seen empty is empty at a look into the fog, when it is half of the field; less says nothing', async () => {
+  const state = async (dry: number) => {
+    const { memory, see } = looker();
+    see(row(0, dry, 6));
+    return (await lookAtFields(hands(Array.from({ length: 6 }, (_, i) => drill(3 * i, undefined, 'good')), (d) => d).h, 'coal', memory)).map((l) => [l.state, l.count, l.of]);
+  };
+  assert.deepEqual([await state(3), await state(2)], [[['dry', 3, 3]], [['unseen', 6, 6]]]);
 });
 
 test('under the fog a field does not stop because the map shows no ore; what was seen empty stays empty there; without power is told as dark', () => {

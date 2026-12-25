@@ -5,9 +5,9 @@
 // wrong and where, and the nearest free agent gets the job; who is under an order gets one line. Without power there is one line about the power and no
 // job here. What was said is on the board: it holds over a restart.
 // Drills without ore that somebody can see are the drill duty's (drill-duty.ts); neither takes a field the other has.
-import { fallsOf, fieldFalls, fieldSaid, GOODS, lookAtFields, rateNow, readMines, type Digger, type Fall, type FieldFall, type FieldHands, type FieldLook, type Gate } from '../../rig/src/ore-falls.ts';
+import { fallsOf, fieldFalls, fieldSaid, GOODS, judgeField, lookAtFields, rateNow, readMines, type Digger, type Fall, type FieldFall, type FieldHands, type FieldLook, type Gate } from '../../rig/src/ore-falls.ts';
 import { isWanted, productFall, productNow, PRODUCTS, whyFell, type Steps, type Why } from '../../rig/src/product-falls.ts';
-import { DRILLS, FIELD_GAP } from '../../rig/src/dry-drills.ts';
+import { DRILLS, EMPTY, FIELD_GAP } from '../../rig/src/dry-drills.ts';
 import type { Flows, GraphOf } from '../../rig/src/production.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import type { Memory } from '../../rig/src/memory.ts';
@@ -34,6 +34,8 @@ export const STEP_LOOKS = 2;
 /** After all fell at once, one good alone is not told of for this long: they do not come back in the same minute. A product that
  *  nobody lacks, and a good that fell for want of power, are not looked at on the map again for as long. */
 export const REST_MS = 10 * 60_000;
+/** A field that stands is said again after this, while a machine stands for want of the good and no new field delivers; so many times. */
+export const AGAIN_MS = 20 * 60_000, AGAIN = 3;
 /** At this share of the old rate a product is back. */
 const BACK = 0.75;
 const RAW = new Set([...GOODS.items, ...GOODS.fluids]);
@@ -48,7 +50,7 @@ export type FallHands = {
   why(good: string, steps: Steps, gate: Gate): Promise<Why | undefined>;
   /** Whether a machine in sight stands for want of the good. */
   wanted(good: string, gate: Gate): Promise<boolean>;
-  /** The fields that stopped and were not said, and those seen to deliver. */
+  /** The fields that stopped, and those seen to deliver. */
   mines(): Promise<{ fell: FieldFall[]; runs: (Pos & { good: string })[]; dark: boolean }>;
   /** The team knows of this field now. */
   said(f: FieldFall): Promise<void>;
@@ -88,22 +90,24 @@ function whyLine(w: Why): string {
 
 /** cause: the good that is short in the end, itself for a raw one. text: of a product, how it hangs together. */
 type Report = { at: number; before: number; cause: string; text?: string; field?: { at: Pos; count: number; of: number; name: string; state: string; guess: boolean; rest: string } };
-type Story = { report?: Report; /** When it was over. */ ended?: number; /** Who went there for that report and has not said that he is done. */ on?: { agent: string; at: number }; went: boolean; offered: boolean; over: boolean };
+type Story = { report?: Report; /** How often it was said since it was over, and first when. */ times: number; first: number; /** When it was over. */ ended?: number; /** Who went there for that report and has not said that he is done. */ on?: { agent: string; at: number }; went: boolean; offered: boolean; over: boolean };
+/** The state that a line tells of. */
+const stateOf = (text: string) => Object.keys(SAYS).find((k) => text.startsWith(SAYS[k]!)) ?? 'other';
 /** What the board says, by what it is about. */
 function stories(board: Pick<Board, 'events'>): Map<string, Story> {
   const all = new Map<string, Story>();
   for (const m of board.events('message')) {
     const x = String(m.text).match(LINE);
     if (!x) continue;
-    const key = x[1] ?? POWER, text = x[3]!, s = all.get(key) ?? { went: false, offered: false, over: false };
+    const key = x[1] ?? POWER, text = x[3]!, s = all.get(key) ?? { times: 0, first: 0, went: false, offered: false, over: false };
     all.set(key, s);
     const f = text.match(FIELD);
     if (/^over/.test(text)) { s.over = true; s.ended = m.at; }
     else if (/ goes there\.$/.test(text)) { s.on = { agent: text.slice(0, -' goes there.'.length), at: m.at }; s.went = true; }
     else if (/ is done there\.$/.test(text)) delete s.on;
     else if (/^offered to /.test(text)) s.offered = true;
-    else Object.assign(s, { over: false, went: false, offered: false, report: { at: m.at, before: Number(text.match(/, (\d+) (?:before|at best)/)?.[1] ?? 0), cause: text.match(CAUSE)?.[1] ?? goodOf(key), ...(CAUSE.test(text) ? { text } : {}),
-      ...(f ? { field: { at: { x: +f[1]!, y: +f[2]! }, count: +f[3]!, of: +f[4]!, name: f[5]!, state: Object.keys(SAYS).find((k) => f[6]!.startsWith(SAYS[k]!)) ?? 'other', guess: /nobody knows/.test(f[6]!), rest: f[6]! } } : {}) } });
+    else Object.assign(s, { times: s.over ? 1 : s.times + 1, first: s.over || !s.times ? m.at : s.first, over: false, went: false, offered: false, report: { at: m.at, before: Number(text.match(/, (\d+) (?:before|at best)/)?.[1] ?? 0), cause: text.match(CAUSE)?.[1] ?? goodOf(key), ...(CAUSE.test(text) ? { text } : {}),
+      ...(f ? { field: { at: { x: +f[1]!, y: +f[2]! }, count: +f[3]!, of: +f[4]!, name: f[5]!, state: stateOf(f[6]!), guess: /nobody knows/.test(f[6]!), rest: f[6]! } } : {}) } });
   }
   return all;
 }
@@ -214,13 +218,22 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
     }
     if (running(story(ALL), REST_MS)) return; // what is left of a fall of everything that was named
     for (const f of mines.fell) {
-      const key = `${f.good} field at ${place(f.at)}`, made = graph[f.good]?.made ?? [];
+      const own = fieldStory(f), key = own?.[0] ?? `${f.good} field at ${place(f.at)}`, s = own?.[1], made = graph[f.good]?.made ?? [];
       if (now() < (quiet.get(key) ?? 0) || !graph[f.good]?.used.some((v) => v > 0)) continue;
-      if (f.diggers.some((d) => fieldNamed(o.board, d, FIELD_GAP, now()) || named(f.good, d, FIELD_GAP, true))) { await o.hands.said(f); continue; }
+      if (f.diggers.some((d) => fieldNamed(o.board, d, FIELD_GAP, now()) || (!s && named(f.good, d, FIELD_GAP, 'dry')))) { await o.hands.said(f); continue; }
+      if (s && (now() - s.report!.at < AGAIN_MS || s.times > AGAIN || (s.on && now() - s.on.at < JOB_MS))) { await o.hands.said(f); continue; }
+      if (s || f.known) {
+        if (f.moved) continue;
+        const wanted = await o.hands.wanted(f.good, gate);
+        if (gone()) return;
+        if (!wanted) { rest(key, REST_MS); continue; }
+      }
       const l = (await o.hands.fields(f.good, gate, f.diggers))[0];
       if (gone()) return;
+      // what was seen empty stays empty: also when nobody sees it at this moment, or only those that work
+      const dry: FieldLook | undefined = l?.state === 'dry' ? l : ['unseen', 'working'].includes(l?.state ?? '') && f.empty.length >= f.diggers.length / 2 ? { ...judgeField(f.empty.map((d) => ({ ...d, status: EMPTY }))), of: f.diggers.length } : undefined;
       if (l?.state === 'power') { rest(key, REST_MS); await dark(l, f.good); }
-      else if (l?.state === 'dry') { await say(key, `this one stopped, ${Math.round(rateNow(graph[f.good]))} a minute in all, ${Math.round(made.reduce((n, v) => n + v, 0) / made.length)} before. ${fieldLine(l)}`); await o.hands.said(f); }
+      else if (dry) { await say(key, `${s ? `still so after ${Math.round((now() - s.first) / 60_000)} min` : 'this one stopped'}, ${Math.round(rateNow(graph[f.good]))} a minute in all, ${Math.round(made.reduce((n, v) => n + v, 0) / made.length)} before. ${fieldLine(dry)}`); await o.hands.said(f); }
       else rest(key, REST_MS);
     }
     for (const f of falls) {
@@ -242,7 +255,7 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (stands) { await dark(stands, f.good); continue; }
       const line = whyLine(w), at = line.match(FIELD), key = `${end.good} ${at?.[1]} ${at?.[2]}`, same = lines.get(key);
       if (same) same.also.push(f.good);
-      else if (!at || !named(end.good, { x: +at[1]!, y: +at[2]! }, SAME_FIELD)) lines.set(key, { f, line, also: [] });
+      else if (!at || !named(end.good, { x: +at[1]!, y: +at[2]! }, SAME_FIELD, stateOf(at[6]!))) lines.set(key, { f, line, also: [] });
       else rest(f.good, SAY_MS);
     }
     for (const { f, line, also } of lines.values()) {
@@ -251,8 +264,11 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
     }
   }
 
-  /** Whether a line that is not over already names that good as short within so many tiles. seen: a line of a field out of sight does not count. */
-  const named = (cause: string, at: Pos, tiles: number, seen = false) => [...stories(o.board).values()].some((s) => running(s) && s.report!.cause === cause && s.report!.field && !(seen && s.report!.field.state === 'unseen') && Math.hypot(s.report!.field.at.x - at.x, s.report!.field.at.y - at.y) <= tiles);
+  /** What the board says of this field alone, when that is not over. */
+  const fieldStory = (f: FieldFall) => [...stories(o.board)].flatMap(([key, s]) => { const at = key.match(/^([a-z-]+) field at (-?[\d.]+), (-?[\d.]+)$/), far = at && at[1] === f.good ? Math.hypot(+at[2]! - f.at.x, +at[3]! - f.at.y) : Infinity; return s.report && !s.over && far <= SAME_FIELD ? [{ far, own: [key, s] as const }] : []; }).sort((a, b) => a.far - b.far)[0]?.own;
+  /** Whether a line that is not over already says so of that good within so many tiles: that the field is empty, or the same state. One that says less
+   *  (out of sight, at work) hides nothing that came after it. */
+  const named = (cause: string, at: Pos, tiles: number, state: string) => [...stories(o.board).values()].some((s) => running(s) && s.report!.cause === cause && s.report!.field && ['dry', state].includes(s.report!.field.state) && Math.hypot(s.report!.field.at.x - at.x, s.report!.field.at.y - at.y) <= tiles);
 
   /** The board line of a fall; undefined: it is none, empty: nothing to say this time. later: another good fell before it. cut: the power is or was down. */
   async function cause(f: Fall, looks: FieldLook[], later: boolean, cut: boolean, gate: Gate): Promise<string | undefined> {
@@ -262,8 +278,8 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
     // beside them; or they stand for want of the good that fell before it (calcite, when the coal it is used with is gone)
     if (!looks.length || (full && (later || f.usedMinutes > f.minutes))) return undefined;
     const rate = `${f.now} a minute, ${f.before} before, for ${f.minutes} min.`;
-    if (stands) return named(f.good, stands.at, SAME_FIELD) ? undefined : `${rate} ${fieldLine(stands)}`;
-    if (cut) return undefined;
+    if (stands) return named(f.good, stands.at, SAME_FIELD, stateOf(SAYS[stands.state] ?? '')) ? undefined : `${rate} ${fieldLine(stands)}`;
+    if (cut || (unseen && named(f.good, unseen.at, SAME_FIELD, 'dry'))) return undefined;
     if (f.rising && !unseen) return ''; // it came back by itself
     const l = full ?? unseen ?? looks[0]!, hit = await attackSince(f.minutes, l.at);
     if (hit) return `${rate} An attack at ${place(hit)} began with it, near the field at ${place(l.at)}.`;
