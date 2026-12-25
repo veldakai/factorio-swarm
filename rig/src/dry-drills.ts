@@ -23,7 +23,7 @@ const ORE_NEAR = 40;
 export type DrillSeen = { name: string; x: number; y: number; /** The tile it drops on. */ drop: Pos; empty: boolean; /** The ore it digs, or for an empty one the ore it dug: what its belt carries, else the nearest ore. */ ore?: string };
 export type EmptyField = { ore: string; at: Pos; drills: DrillSeen[]; /** Drills on the same rows of belt, the empty ones included. */ of: number };
 
-// Own drills on ground this player sees now.
+// Own drills on ground this player sees now, and those of A.known that lie under the fog: what he saw last is what he knows.
 export const DRY_DRILLS = `local P = game.get_player(A.player)
 ${CHARTED}local s, out = P.surface, {}
 for _, e in ipairs(s.find_entities_filtered{name = A.names, force = P.force}) do
@@ -48,11 +48,15 @@ for _, e in ipairs(s.find_entities_filtered{name = A.names, force = P.force}) do
     out[#out + 1] = o
   end
 end
-return helpers.table_to_json(out)`;
+local hidden = {}
+for i, k in ipairs(A.known) do if not P.force.is_chunk_visible(s, chunk(k.x, k.y)) then hidden[#hidden + 1] = i end end
+return helpers.table_to_json{seen = out, hidden = hidden}`;
 
-export async function readDrills(b: Bridge, player: string): Promise<DrillSeen[]> {
-  const r: unknown = await query(b, DRY_DRILLS, { player, names: Object.keys(DRILLS), near: ORE_NEAR });
-  return (Array.isArray(r) ? r : []).map((d) => ({ name: d.name, x: d.x, y: d.y, drop: { x: d.dx, y: d.dy }, empty: d.empty === true, ...(d.ore ? { ore: String(d.ore) } : {}) }));
+/** The drills in sight, and of those given (an earlier answer) the ones out of sight now, as they were. */
+export async function readDrills(b: Bridge, player: string, known: DrillSeen[] = []): Promise<DrillSeen[]> {
+  const r = await query(b, DRY_DRILLS, { player, names: Object.keys(DRILLS), near: ORE_NEAR, known: known.map((d) => ({ x: d.x, y: d.y })) });
+  const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []); // an empty Lua table arrives as {}
+  return [...list<{ name: string; x: number; y: number; dx: number; dy: number; empty: boolean; ore?: string }>(r.seen).map((d): DrillSeen => ({ name: d.name, x: d.x, y: d.y, drop: { x: d.dx, y: d.dy }, empty: d.empty === true, ...(d.ore ? { ore: d.ore } : {}) })), ...list<number>(r.hidden).map((i) => known[i - 1]!)];
 }
 
 /** Splits a list into groups whose members are joined, each to some other of its group. */

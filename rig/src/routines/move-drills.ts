@@ -12,6 +12,8 @@ import { DIRS, tileOf, turn, vec, opposite, type Dir } from '../build.ts';
 import { clusters, DRILLS, EMPTY, FIELD_GAP } from '../dry-drills.ts';
 import type { Player } from '../player.ts';
 import type { Looks } from '../looks.ts';
+import { readPlace } from '../place.ts';
+import { inAreas } from '../demolishers.ts';
 import { CHARTED, query, resources, type Pos } from '../senses.ts';
 import { seenSoFar } from '../threats.ts';
 import { BELT, billOf, boxAround, buildParts, copyGround, lacking, lookGround, mark, NATURAL, parts, routeBelt, said, showBox, TAKEN, UNDER, type Built, type Ground, type RouteHands } from './belt-route.ts';
@@ -219,7 +221,7 @@ function nextRow(look: MoveLook, g: Ground, share: Uint8Array, targets: Target[]
   };
   const taken = table((i) => (g.cells[i]! & TAKEN ? 1 : 0)), ore = table((i) => look.ore[i]! / (share[i]! + 1)), other = table((i) => look.other[i]!);
   const least = MIN_MINUTES * rate;
-  type Column = { u: number; sides: number[] };
+  type Column = { u: number; sides: number[]; /** Ore under the poorer of its drills. */ poor: number };
   type Try = { flow: Dir; v: number; cols: Column[]; phase: number; cost: number; head: Pos };
   const best = new Map<string, Try>();
   let anyOre = false;
@@ -235,28 +237,32 @@ function nextRow(look: MoveLook, g: Ground, share: Uint8Array, targets: Target[]
         for (let k = 0; ; k++) {
           const u = phase + Math.floor(k / group) * period + (k % group) * S + half;
           if (u + half >= U - 1) break;
+          let poor = Infinity;
           const sides = open(u) ? [-1, 1].filter((s) => {
             const c = v + s * (half + 1);
             if (c - half < 0 || c + half >= V || rect(taken, u - half, c - half, u + half, c + half)) return false;
             const under = rect(ore, u - reach, c - reach, u + reach, c + reach);
             if (under > 0) anyOre = true;
-            return under >= least && !rect(other, u - reach, c - reach, u + reach, c + reach);
+            if (under < least || rect(other, u - reach, c - reach, u + reach, c + reach)) return false;
+            poor = Math.min(poor, under);
+            return true;
           }) : [];
-          cols.push({ u, sides });
+          cols.push({ u, sides, poor });
         }
         for (let i = 0; i < cols.length; i++) {
           if (!cols[i]!.sides.length) continue;
-          let n = 0, shut = 0, dives = 0, end = -1;
+          let n = 0, shut = 0, dives = 0, end = -1, poor = Infinity;
           const use: Column[] = [];
           for (let j = i; j < cols.length && n < count; j++) {
             const c = cols[j]!;
             for (let u = j === i ? c.u : cols[j - 1]!.u + half + 1; u <= c.u + half; u++) { if (open(u)) { if (shut) dives++; shut = 0; } else if (++shut > UNDERPASS) break; }
             if (shut > UNDERPASS) break;
             if (!c.sides.length || shut) continue;
-            use.push({ u: c.u, sides: c.sides.slice(0, count - n) }); n += Math.min(c.sides.length, count - n); end = c.u;
+            use.push({ ...c, sides: c.sides.slice(0, count - n) }); poor = Math.min(poor, c.poor); n += Math.min(c.sides.length, count - n); end = c.u;
           }
           if (!n || !open(end + half + 1)) continue;
-          const u1 = use[0]!.u, head = tile(end + half + 1, v), sum = rect(ore, u1 - reach, v - (half + 1) - reach, end + reach, v + half + 1 + reach), minutes = sum / (n * rate);
+          // the drills share the ore under all of them, and the poorest one runs dry first
+          const u1 = use[0]!.u, head = tile(end + half + 1, v), sum = rect(ore, u1 - reach, v - (half + 1) - reach, end + reach, v + half + 1 + reach), minutes = Math.min(sum / n, poor) / rate;
           if (minutes < MIN_MINUTES) continue;
           const way = Math.min(...targets.map((t) => Math.abs(t.to.x - 0.5 - g.x - head.x) + Math.abs(t.to.y - 0.5 - g.y - head.y) + (t.into === 'side' ? 15 : 0)));
           const cost = way + (end - u1) / 2 + 40 * (count - n) + 10 * dives + 60 * Math.max(0, Math.log2(RICH_MINUTES / minutes));
@@ -266,6 +272,8 @@ function nextRow(look: MoveLook, g: Ground, share: Uint8Array, targets: Target[]
       }
     }
   }
+  const a = look.ground.guarded;
+  if (!best.size && a && look.ore.some((n, i) => n > 0 && inAreas(a, { x: g.x + (i % W) + 0.5, y: g.y + Math.floor(i / W) + 0.5 }))) return { ok: false, usedUp: true, reason: 'the ore left there lies in the area of a living demolisher: kill_demolisher frees it' };
   if (!best.size) return { ok: false, usedUp: true, reason: anyOre ? `what is left of this field is under ${MIN_MINUTES} minutes of ore a drill, or has no room for drills beside a belt` : 'no ore of this kind is left within reach of these drills' };
 
   // ----- the likely ones in full: belt, way to the old belt, poles -----
@@ -431,6 +439,7 @@ export async function moveDrills(h: MoveHands, o: MoveOptions): Promise<MoveResu
     if (!me.reach) return done({ reason: 'no character' });
     const closed = await h.closeGui();
     if (!closed.ok) return done({ reason: closed.reason });
+    await readPlace(h.bridge, h.name); // the areas of demolishers go by the planet the body is on
     let kept = h.looks.memory.recall<Saved>(KIND, o.ore, { tick: 0, wall: 0 })?.value;
     if (kept?.done || (kept && far(kept.at, o.at) > AT_NEAR)) kept = undefined;
     const keep = async (s: Saved) => h.looks.memory.remember(KIND, o.ore, s, { tick: (await h.self()).tick, wall: now() });
@@ -454,7 +463,7 @@ export async function moveDrills(h: MoveHands, o: MoveOptions): Promise<MoveResu
       if (!p.ok) {
         if (!p.usedUp) return done({ reason: p.reason });
         const f = await nextField();
-        return done({ reason: `the ${o.ore} field at ${at(o.at)} is used up: ${p.reason}`, ...(f ? { next_field: f } : {}), next: f
+        return done({ reason: `no place for these drills on the ${o.ore} field at ${at(o.at)}: ${p.reason}`, ...(f ? { next_field: f } : {}), next: f
           ? `the next ${o.ore} lies ${f.tiles} tiles away at ${f.at}${f.nests_on_the_way.length ? `, nests near the way: ${f.nests_on_the_way.join('; ')}` : ', no nest known near the way'}: pick these drills up, build_mine there and route_belt its output to the old belt`
           : `no other ${o.ore} is on the map: explore` });
       }
@@ -478,12 +487,15 @@ export async function moveDrills(h: MoveHands, o: MoveOptions): Promise<MoveResu
 
     // ----- 2. take the drills up, the nearest first, then what grows on the new ground -----
     let here = (await h.self()).position;
+    const missed = new Set<Pos>();
     for (const left = [...wish.leave]; left.length;) {
       if (signal?.aborted) return stopped(stopReason(signal)!);
       if (now() > deadline - 10_000) return done({ ok: true, next: `time ran out: ${again}` });
       const p = left.sort((x, y) => far(x, here) - far(y, here)).shift()!, r = await h.pickUpEntity({ name: kind, position: p });
       if (!r.ok) {
         if (r.reason === 'not found') continue; // up already
+        if (signal?.aborted) return stopped(stopReason(signal)!);
+        if (/nothing clicked/.test(r.reason) && !missed.has(p)) { missed.add(p); left.push(p); continue; } // the hover came late (a planet just made): once more
         return done({ reason: `the ${kind} at ${at(p)} could not be taken up: ${r.reason}`, next: again });
       }
       here = p; res.picked_up++;

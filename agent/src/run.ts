@@ -71,6 +71,7 @@ import { ammoHandsOf } from '../../rig/src/routines/turret-ammo.ts';
 import { repairHandsOf } from '../../rig/src/routines/repair-area.ts';
 import { researchDuty, closeAlarm, SAY_AGAIN_MS, withResearchHold, type Stuck, type Switch } from './research-duty.ts';
 import { beltDuty, beltHandsOf, beltJob, beltOffer } from './belt-duty.ts';
+import { drillDuty, drillHandsOf } from './drill-duty.ts';
 import { ghostSweep, sweepHandsOf, type SweepPlayer } from './ghost-sweep.ts';
 import { TeamNests, useNests } from './losses-nests.ts';
 import { freshTurrets, nestsFor, outlineTurrets, turrets as teamTurrets, turretsSeen, turretsShown, useWalkNests } from './walk-nests.ts';
@@ -538,6 +539,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     // What the agent works on, in plain words, for the chat answer: the title line of the goal text (never a charter or unit id).
     let title: string | undefined;
     let jamLine: (() => Promise<string | undefined>) | undefined; // beltOffer, made with a charter's duties below
+    let drillLine: (() => Promise<string | undefined>) | undefined; // the same for drills on mined-out ground, on every planet
     const taskOpts = (goal: string, t: Tracer, hooks?: TaskHooks): RunTaskOptions => ({
       agent: a.agent, goal, system: systemNow(), playbooks: [...loaded, ...[combatBook()].flatMap((p) => p ?? [])].map(playbookId).sort(), model,
       tools: askedBeforeFinish(namesChests(((t) => (where.aboard ? t : armoured?.tools(t) ?? t))(((t) => mender?.tools(t) ?? t)(wired ? wired.tools : toolset())), d.board && a.team ? { board: d.board, agent: a.agent } : undefined), hooks?.finish && ((claim) => hooks.finish!(claim, a.maxSteps))), hands, budget, tracer: t, maxSteps: a.maxSteps, timeoutMs: TASK_TIMEOUT_MS, uncounted: () => duty.heldFor(), ...(guard ? { defence: guard } : {}), ...(near ? { near } : {}), ...(duringFight ? { duringFight } : {}),
@@ -548,7 +550,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         const call = await attack?.line(), fresh = await newOrders(), order = hooks?.ordered ? undefined : fresh, board = await wired?.beforeStep(), heard = await ears?.poll();
         if (call) await mender?.drop(); // an attack goes first (as does an urgent order, which the board knows): the next nearest mends the line
         const mended = await mendLine(signal);
-        return [where.news(), call, mended, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await research?.job(), call || !where.home || await fighter?.drops() ? undefined : await jamLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
+        return [where.news(), call, mended, losses?.told(), await armLines(call, [order, heard], signal), order, board, heard, call || fresh || heard || !where.home || await fighter?.drops() ? undefined : await research?.job(), call || !where.home || await fighter?.drops() ? undefined : await jamLine?.().catch(() => undefined), call || where.aboard || await fighter?.drops() ? undefined : await drillLine?.().catch(() => undefined), await hooks?.beforeStep?.(signal)].filter(Boolean).join('\n') || undefined; // orders and chat before a walk
       } } : {}),
     });
     // A question that names this agent (or asks all of us directly) is owed a chat answer: when the model's call had it and used no chat tool, one
@@ -617,6 +619,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       // a reported jam is a job for the model (belt-duty.ts); the hands only look
       const jamLook = team_ ? { agent: a.agent, board: team_, tick: conn.tick, hands: beltHandsOf(powerHands(hands) as unknown as Parameters<typeof beltHandsOf>[0]) } : undefined;
       const jam = jamLook ? beltJob(jamLook) : undefined;
+      const dry = team_ ? drillDuty({ agent: a.agent, board: team_, tick: conn.tick, hands: drillHandsOf(powerHands(hands) as unknown as Parameters<typeof drillHandsOf>[0]) }) : undefined;
+      drillLine = dry?.offer;
       // under an order it is no job: one line before a step
       const sweep = team_ ? ghostSweep({ agent: a.agent, board: team_, memory: conn.memory, hands: sweepHandsOf(powerHands(hands) as unknown as SweepPlayer), arms: jobArms, waits: jobWaits }) : undefined;
       // a gap close by comes first, then the jam
@@ -655,7 +659,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         ...(conn.lifeHands && conn.memory && conn.tick ? { death: makeDeathWatch({ agent: a.agent, hands: bodyHands(conn.lifeHands), memory: conn.memory, clock: { tick: conn.tick }, say: async (t: string) => { await hands.chat(t); }, ...(team_ ? { share: async () => teamBodies(team_, a.agent, conn.memory!, await conn.tick!()) } : {}) }) } : {}),
         refuelRound: () => coded(() => refuelRound(hands as unknown as RefuelHands, { reserve: 0 })), // the final check asks for working machines, not for coal in the bag
         ...(d.signal ? { signal: d.signal } : {}),
-        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(sweep ? { gaps: async () => (where.home ? sweep.job() : undefined) } : {}),
+        ...(attack ? { attack } : {}), ...(orders ? { orders, orderPlace: (id) => { const from = board!.placesElsewhere(id); return from && orderFrom(from, where.place, board!.read().find((p) => p.id === id)?.text); }, posted: async () => (await board!.posted(a.agent)).map((p) => `${p.id}: ${p.text}`), fighting: () => recentTrouble(), orderEnded: (id, claim, text) => board!.orderTaskEnded(id, a.agent, claim, text), orderRunning: (id) => { doing.running(id); return board!.orderRunning(a.agent, id); }, orderNotes: (id) => (board!.read().find((p) => p.id === id)?.notes ?? []).map((n) => (n.by === a.agent ? n.line : `${n.by}: ${n.line}`)) } : {}), ...(team && conn.losses && conn.memory ? { mend: async () => { await losses?.fresh(); await mendLine(d.signal); return losses?.job(); } } : {}), ...(mender ? { lineCalled: () => mender!.called() } : {}), ...(science ? { science: async () => (where.home ? science!.job() : undefined) } : {}), ...(research ? { research: async () => (where.home ? research.job() : undefined) } : {}), ...(jam ? { jam: async () => (where.home ? jam() : undefined) } : {}), ...(dry ? { drills: async () => (where.aboard ? undefined : dry.job()) } : {}), ...(sweep ? { gaps: async () => (where.home ? sweep.job() : undefined) } : {}),
         away: () => where.away(),
         ...(fighter ? { combat: fighter } : {}),
         ...(team ? { team, mine: mine ?? placedByMe(conn.memory) } : {}),

@@ -102,6 +102,8 @@ export type DriverOptions = {
   gaps?: () => Promise<{ text: string; done(): Promise<void> } | undefined>;
   /** The job of clearing a reported belt jam (agent/src/belt-duty.ts), when it is this agent's. Stay mode only. */
   jam?: () => Promise<{ text: string; done(): Promise<void> } | undefined>;
+  /** The job of moving drills off mined-out ground (agent/src/drill-duty.ts), when it is this agent's; on every planet. Stay mode only. */
+  drills?: () => Promise<{ text: string; done(): Promise<void> } | undefined>;
   /** The team's job for the step that holds science back (agent/src/science.ts), when it is this agent's. Stay mode only. */
   science?: () => Promise<ScienceJob | undefined>;
   /** The job of filling the research queue (agent/src/research-duty.ts), when it is this agent's turn. Stay mode only. */
@@ -937,6 +939,8 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (text) { await assist('help', { kind: 'model', job: 'generic', text }, { 'swarm.team_rebuild': true }); return true; }
     const jam = o.stay && !killed ? await o.jam?.().catch(() => undefined) : undefined;
     if (jam) { await assist('help', { kind: 'model', job: 'generic', text: jam.text, done: () => jam.done() }, { 'swarm.team_belt_jam': true }); return true; }
+    const dry = o.stay && !killed ? await o.drills?.().catch(() => undefined) : undefined;
+    if (dry) { await assist('help', { kind: 'model', job: 'generic', text: dry.text, done: () => dry.done() }, { 'swarm.team_dry_drills': true }); return true; }
     const research = o.stay && !killed ? await o.research?.().catch(() => undefined) : undefined;
     if (research) await assist('help', { kind: 'model', job: 'generic', text: research }, { 'swarm.team_research_queue': true });
     return !!research;

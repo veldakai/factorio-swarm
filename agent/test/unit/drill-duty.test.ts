@@ -1,0 +1,119 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { AGAIN_MS, drillDuty, LOOK_MS, SAY_MS } from '../../src/drill-duty.ts';
+import { MS_PER_TILE, OFFER_MS } from '../../src/belt-duty.ts';
+import { Board } from '../../src/board.ts';
+import type { DrillSeen } from '../../../rig/src/dry-drills.ts';
+import { Budget } from '../../src/budget.ts';
+import { runCharter } from '../../src/driver.ts';
+import type { Charter } from '../../src/goals.ts';
+import { runTask } from '../../src/loop.ts';
+import { ScriptedModel, calls, say } from '../../src/model.ts';
+import { buildMineTool, defaultTools } from '../../src/tools.ts';
+import { createTracer } from '../../src/trace.ts';
+import { Memory } from '../../../rig/src/memory.ts';
+import { fakeHands } from './helpers.ts';
+
+/** n empty coal drills and one that works, on one row of belt. */
+const row = (n: number, x = 10): DrillSeen[] => Array.from({ length: n + 1 }, (_, i) => ({ name: 'big-mining-drill', x: x + 5 * i, y: 56.5, drop: { x: Math.floor(x + 5 * i), y: 59 }, empty: i < n, ore: 'coal' }));
+
+function rig() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drill-duty-'));
+  let at = 100_000_000;
+  const board = new Board(dir, { now: () => at });
+  const world = { drills: row(10), trouble: false };
+  const agent = (name: string, x = 30) => drillDuty({ agent: name, board, now: () => at, trouble: () => world.trouble, tick: async () => 1,
+    hands: { drills: async () => world.drills, self: async () => ({ position: { x, y: 56.5 } }), combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never } });
+  return { board, world, agent, texts: () => board.events('message').map((m) => String(m.text)), pass: (ms: number) => { at += ms; }, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('ten of eleven coal drills are empty: one job with the whole call in it, one agent, and the board knows', async () => {
+  const r = rig();
+  const job = await r.agent('a1').job();
+  assert.match(job!.text, /10 of 11 coal drills round 3\d, 56.5 stand on ground with no ore left/);
+  assert.match(job!.text, /build_mine with move_empty true, ore coal, x 3\d, y 56.5 .*first with dry_run true/);
+  assert.match(r.texts()[0]!, /^Empty drills at 3\d, 56.5: 10 of 11 coal drills stand on ground with no ore left\.$/);
+  r.pass(LOOK_MS);
+  assert.equal(await r.agent('a2').job(), undefined, 'a1 holds the one job');
+  r.world.drills = [];
+  await job!.done();
+  assert.match(r.texts().at(-1)!, /: moved\.$/);
+  r.end();
+});
+
+test('one empty drill of many is no work, and nothing is said', async () => {
+  const r = rig();
+  r.world.drills = [...row(1), ...row(0, 15), ...row(0, 25)];
+  assert.equal(await r.agent('a1').job(), undefined);
+  assert.equal(r.texts().length, 0);
+  r.end();
+});
+
+test('a field nobody can help gets two tries an hour, also across restarts and when its middle moves', async () => {
+  const r = rig(), at: number[] = [];
+  for (let minute = 0; minute < 120; minute++) {
+    r.world.drills = row(4 + (minute % 6));
+    const job = await r.agent(minute % 2 ? 'a1' : 'a2').job(); // a fresh duty each time, as after a restart
+    if (job) { at.push(minute); await job.done(); }
+    r.pass(60_000);
+  }
+  assert.deepEqual(at, [1, 2, 61, 62]); // the first look reports it, some tiles off; the job comes with the next
+  assert.ok(r.texts().some((t) => /still there after try 2; left for an hour\.$/.test(t)));
+  r.end();
+});
+
+test('the nearer agent may take it first; in trouble nobody does', async () => {
+  const r = rig(), far = r.agent('a1', 630);
+  assert.equal(await far.job(), undefined);
+  r.world.trouble = true;
+  assert.equal(await r.agent('a2').job(), undefined);
+  r.world.trouble = false;
+  r.pass(610 * MS_PER_TILE);
+  assert.ok(await far.job());
+  r.end();
+});
+
+test('under an order: no job, and after OFFER_MS one line that leaves the order first, once in SAY_MS; none under a fight', async () => {
+  const r = rig(), a = r.agent('a1');
+  await r.board.addPlan('human:pat', 'NOW: build a wall in the north');
+  assert.equal(await a.job(), undefined);
+  assert.equal(await a.offer(), undefined, 'just reported');
+  assert.equal(r.texts().length, 1);
+  r.pass(OFFER_MS + 40 * MS_PER_TILE);
+  assert.match((await a.offer())!, /nobody is free\. Your order stays first; when it allows, call build_mine with move_empty true/);
+  r.pass(LOOK_MS);
+  assert.equal(await a.offer(), undefined);
+  r.pass(SAY_MS);
+  assert.ok(await a.offer());
+  r.pass(AGAIN_MS);
+  await r.board.addPlan('human:pat', 'NOW: attack the nest');
+  assert.equal(await a.offer(), undefined);
+  r.end();
+});
+
+test('a stay run takes the job as a model turn, also on another planet', async () => {
+  const prompts: string[] = [], ctl = new AbortController();
+  const model = new ScriptedModel([calls([['finish_task', { status: 'done', reason: 'moved' }]]), say('ok')]);
+  const charter = { name: 'c', version: 1, text: 'Wood.', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 2 } }] } as unknown as Charter;
+  let tick = 100, done = 0;
+  await runCharter({
+    agent: 'mira', charter, memory: new Memory(), events: [], tracer: createTracer({ sink: () => {} }), clock: { tick: async () => (tick += 10) }, signal: ctl.signal,
+    stay: { chatWaiting: async () => false, helpEveryMs: 1e12, waitMs: 0 }, sleep: async () => {}, away: () => ({ surface: 'vulcanus', aboard: false, text: 'You are on Vulcanus.' }),
+    drills: async () => ({ text: 'Move empty drills: THE JOB', done: async () => { done++; ctl.abort(); } }),
+    runOne: async (goal, t) => { prompts.push(goal); if (prompts.length > 3) ctl.abort(); return runTask({ agent: 'mira', goal, system: 'S', model, tools: defaultTools(), hands: fakeHands().hands, budget: new Budget({ capUsdPerHour: 100 }), tracer: t, maxSteps: 2, timeoutMs: 5000 }); },
+  } as Parameters<typeof runCharter>[0]);
+  assert.match(prompts[0]!, /^Move empty drills: THE JOB/);
+  assert.equal(done, 1);
+});
+
+test('build_mine with move_empty runs move_drills: with no character it says so and builds nothing', async () => {
+  const f = fakeHands(), hands = f.hands;
+  (hands as { self: unknown }).self = async () => ({ tick: 1, position: { x: 0, y: 0 }, reach: null, inventory: [], opened: 'none' });
+  const r = await buildMineTool().run(hands, { ore: 'coal', x: 0, y: 0, output_side: 'north', drills: 4, move_empty: true, dry_run: false });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'no character');
+  assert.equal(r.picked_up, 0);
+});

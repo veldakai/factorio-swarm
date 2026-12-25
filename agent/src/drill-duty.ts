@@ -1,0 +1,104 @@
+// Drills on mined-out ground (rig/src/dry-drills.ts) as work for the team on that planet, handed out as belt jams are (belt-duty.ts): a look
+// between tasks, one board line per field, then the job for the model of the nearest free agent. Who is under an order gets one line instead.
+// The job is one tool call: build_mine with move_empty. How often a field was tried goes by the board, so it holds over a restart.
+import { emptyFields, readDrills, type DrillSeen, type EmptyField } from '../../rig/src/dry-drills.ts';
+import type { Player } from '../../rig/src/player.ts';
+import { readCombat, type Combat } from '../../rig/src/combat.ts';
+import { underAttack } from '../../rig/src/routines/repair-area.ts';
+import type { Pos } from '../../rig/src/senses.ts';
+import { FIGHT, MS_PER_TILE, OFFER_MS } from './belt-duty.ts';
+import type { Board } from './board.ts';
+import { recentTrouble } from './self-defence.ts';
+
+/** How often one agent looks. */
+export const LOOK_MS = 60_000;
+/** A field is tried this often in AGAIN_MS, then left until that time is over. */
+export const TRIES = 2;
+export const AGAIN_MS = 60 * 60_000;
+/** A field is reported, and offered to somebody under an order, at most this often. */
+export const SAY_MS = 30 * 60_000;
+/** Empty drills this near to an earlier place are the same field: its middle moves as more of them run dry. */
+export const SAME_TILES = 30;
+const JOB_KEY = 'drill-job', JOB_MS = 15 * 60_000, SAY_KEY = 'drill-report';
+
+export type DrillHands = {
+  /** The drills in sight; of those given, the ones out of sight as they were. */
+  drills(known: DrillSeen[]): Promise<DrillSeen[]>;
+  self(): Promise<{ position: Pos }>;
+  combat(): Promise<Combat>;
+};
+export const drillHandsOf = (p: Pick<Player, 'bridge' | 'name' | 'self'>): DrillHands => ({ drills: (known) => readDrills(p.bridge, p.name, known), self: () => p.self(), combat: () => readCombat(p.bridge, p.name) });
+
+export type DrillDutyOptions = {
+  agent: string; hands: DrillHands; tick: () => Promise<number>;
+  board: Pick<Board, 'claimFuel' | 'message' | 'events' | 'orders'>;
+  trouble?: () => boolean; now?: () => number;
+};
+export type DrillJob = { text: string; done(): Promise<void> };
+
+const LINE = /^Empty drills at (-?[\d.]+), (-?[\d.]+): (.*)$/;
+const place = (p: Pos) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
+const count = (f: EmptyField) => `${f.drills.length} of ${f.of} ${f.ore} drills`;
+/** What the board says about this field. */
+function history(board: DrillDutyOptions['board'], f: EmptyField, now: number) {
+  const said = board.events('message').flatMap((m) => { const x = String(m.text).match(LINE); return x && Math.hypot(+x[1]! - f.at.x, +x[2]! - f.at.y) <= SAME_TILES ? [{ at: m.at, text: x[3]! }] : []; });
+  const last = (re: RegExp) => said.filter((m) => re.test(m.text)).at(-1)?.at;
+  return { tries: said.filter((m) => / moves them /.test(m.text) && now - m.at < AGAIN_MS).length, reported: last(/ no ore left/), first: said.find((m) => / no ore left/.test(m.text) && now - m.at < AGAIN_MS)?.at, offered: last(/^offered /) };
+}
+
+const call = (f: EmptyField) => `build_mine with move_empty true, ore ${f.ore}, x ${place(f.at).replace(', ', ', y ')} (output_side and drills do not matter)`;
+export const jobText = (f: EmptyField): string => [
+  `Move empty drills before your goal. You alone have this job: ${count(f)} round ${place(f.at)} stand on ground with no ore left, and what lives on their belt runs dry.`,
+  `Call ${call(f)}: first with dry_run true. It shows where they go, the minutes of ore under each, and what your bag is short of: get that, then the same call with dry_run false, again until it names nothing under next.`,
+  'When there is no place left on this field, it names the next one: do what its next says when no nest lies on the way, else tell the others with board_message.',
+  'Then call finish_task with status done, or failed with the reason.',
+].join('\n');
+
+export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due and this agent is the one to take it. No model call and no walking here. */ job(): Promise<DrillJob | undefined>; /** For an agent under an order: one line about a field nobody took for OFFER_MS. */ offer(): Promise<string | undefined> } {
+  const trouble = o.trouble ?? recentTrouble, now = o.now ?? Date.now;
+  let known: DrillSeen[] = [], looked = -Infinity;
+  const look = async () => emptyFields(known = await o.hands.drills(known));
+  /** The fields this agent may take now, nearest first; what is new goes on the board. */
+  const due = async (wait: number): Promise<{ fields: { f: EmptyField; tries: number; offered?: number }[]; tick: number }> => {
+    looked = now();
+    const fields = await look(), tick = await o.tick(), out = [];
+    if (!fields.length) return { fields: [], tick };
+    const me = (await o.hands.self()).position, far = (f: EmptyField) => Math.hypot(f.at.x - me.x, f.at.y - me.y);
+    for (const f of fields.sort((a, b) => far(a) - far(b))) {
+      let h = history(o.board, f, now());
+      if (h.reported === undefined || now() - h.reported >= SAY_MS) {
+        if (!(await o.board.claimFuel(o.agent, [SAY_KEY], LOOK_MS)).length) continue; // somebody is saying it
+        await o.board.message(o.agent, 'all', `Empty drills at ${place(f.at)}: ${count(f)} stand on ground with no ore left.`, tick, true);
+        await o.board.claimFuel(o.agent, [SAY_KEY], 0);
+        h = history(o.board, f, now());
+      }
+      if (h.tries < TRIES && now() - (h.first ?? now()) >= wait + far(f) * MS_PER_TILE) out.push({ f, tries: h.tries, ...(h.offered === undefined ? {} : { offered: h.offered }) });
+    }
+    return { fields: out, tick };
+  };
+  return {
+    job: async () => {
+      if (trouble() || now() - looked < LOOK_MS || (await o.board.orders(o.agent)).length || underAttack(await o.hands.combat())) return undefined;
+      const { fields: [x], tick } = await due(0);
+      if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], JOB_MS)).length) return undefined;
+      const say = (rest: string) => o.board.message(o.agent, 'all', `Empty drills at ${place(x.f.at)}: ${rest}`, tick, true);
+      await say(`${o.agent} moves them (try ${x.tries + 1} of ${TRIES}).`);
+      return { text: jobText(x.f), done: async () => {
+        try {
+          const still = (await look()).find((f) => f.ore === x.f.ore && Math.hypot(f.at.x - x.f.at.x, f.at.y - x.f.at.y) <= SAME_TILES);
+          await say(!still ? 'moved.' : `${still.drills.length} still there after try ${x.tries + 1}${x.tries + 1 < TRIES ? '' : '; left for an hour'}.`);
+        } finally { await o.board.claimFuel(o.agent, [JOB_KEY], 0); }
+      } };
+    },
+    offer: async () => {
+      if (trouble() || now() - looked < LOOK_MS) return undefined;
+      const orders = await o.board.orders(o.agent);
+      if (!orders.length || orders.some((p) => FIGHT.test(p.text)) || underAttack(await o.hands.combat())) return undefined;
+      const { fields, tick } = await due(OFFER_MS), x = fields.find((y) => y.offered === undefined || now() - y.offered >= SAY_MS);
+      if (!x || !(await o.board.claimFuel(o.agent, [JOB_KEY], LOOK_MS)).length) return undefined;
+      await o.board.message(o.agent, 'all', `Empty drills at ${place(x.f.at)}: offered to ${o.agent}.`, tick, true);
+      await o.board.claimFuel(o.agent, [JOB_KEY], 0);
+      return `${count(x.f)} round ${place(x.f.at)} stand on ground with no ore left and nobody is free. Your order stays first; when it allows, call ${call(x.f)}, first with dry_run true.`;
+    },
+  };
+}

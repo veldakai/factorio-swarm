@@ -37,6 +37,7 @@ import type { Player as GearPlayer } from '../../rig/src/player.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { layPipe, ROUTE_PIPE, PIPE_MAX_SECONDS, PIPE_MAX_RUN } from '../../rig/src/routines/pipe-route.ts';
+import { moveDrills, type MoveHands } from '../../rig/src/routines/move-drills.ts';
 import { buildMine, MAX_DRILLS as MINE_MAX, MIN_DRILLS as MINE_MIN, MINE, MINE_SECONDS } from '../../rig/src/routines/mine.ts';
 import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
 import { ASSEMBLERS, ASSEMBLERS_SECONDS, buildAssemblers, MACHINES, MAX_LABS, MAX_MACHINES, type ClaimGround, type RowFlow, type RowSummary, type Source } from '../../rig/src/routines/assembler-row.ts';
@@ -1261,6 +1262,22 @@ export const routePipeTool = (interrupted?: () => Promise<boolean>): Tool => cha
   },
 }, ['inventory', 'around', 'at']);
 
+/** The parts a mine was built of, as this agent's own. */
+async function notePlaced(h: Hands, built: PlanEntry[]): Promise<void> {
+  try {
+    const clock = { tick: (await h.self()).tick, wall: Date.now() };
+    for (const e of built) h.looks.memory.remember('placed', `${e.name}@${e.x},${e.y}`, { name: e.name, position: { x: e.x, y: e.y } }, clock);
+  } catch { /* they stand; the note is only a memory */ }
+}
+
+/** build_mine with move_empty: the drills on mined-out ground there. */
+async function moveEmpty(h: Hands, i: Record<string, unknown>, ctx?: ToolContext): Promise<ToolResult> {
+  const r = await actWith(h, 'no ore is left under these drills: they go to rich ground of the same field', () => moveDrills(mineHands(h) as unknown as MoveHands, { ore: i.ore as string, at: { x: i.x as number, y: i.y as number }, dryRun: i.dry_run === true, ...ctx }));
+  await notePlaced(h, r.built);
+  const { built: _, failed, notes, picked_up, placed, cleared, needs, missing, ...rest } = r, some = (o?: object) => !!o && Object.keys(o).length > 0;
+  return { ...rest, ...(i.dry_run === true ? { dry_run: true } : { picked_up, placed }), ...(some(needs) ? { needs } : {}), ...(some(missing) ? { missing } : {}), ...(some(cleared) ? { cleared } : {}), ...(notes.length ? { notes } : {}), ...failedOut(failed) } as ToolResult;
+}
+
 /** The build_mine tool: electric drills along belts on an ore patch. */
 export const buildMineTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'build_mine',
@@ -1270,12 +1287,14 @@ export const buildMineTool = (interrupted?: () => Promise<boolean>): Tool => cha
     'drills is the number of NEW drills: drills that stand on the patch already are not counted. Only the same call again, with the same arguments, counts its own drills and completes a half-built mine. ' +
     'Ask first with dry_run true: needs (all parts), missing (what your bag lacks: nothing is built then), output (the last belt tile and the way it runs), ore_per_minute, and ore_total with estimated_hours (estimated from the hovered tiles). drills_placed and drills_already_there say what happened. ' +
     'After building it walks past the drills and returns drills_by_status, wrong (each drill that does not work, where it drops, the nearest pole when it has no power) and output_lanes. ' +
-    'It does not connect power: join its poles to the electric network, then route_belt the output, then turrets.',
+    'It does not connect power: join its poles to the electric network, then route_belt the output, then turrets. ' +
+    'With move_empty true it moves drills instead (electric or big): those near x, y that show no minable resources go to the nearest rich ground of the same field, joined to the belt they fed, with power. dry_run lists each new place with minutes_of_ore; with no place left on the field it names next_field and the nests on the way.',
   input_schema: schema({
     ore: { type: 'string', description: 'Ore name, for example "iron-ore".' },
     x: { type: 'number', description: 'World x of a point on the patch (its centroid).' }, y: { type: 'number', description: 'World y of it.' },
     output_side: { ...direction, description: 'The side the output belt leaves to.' },
     drills: bounded({ type: 'integer', description: 'How many drills.' }, MINE_MIN, MINE_MAX),
+    move_empty: { type: 'boolean', description: 'true: move the empty drills near x, y; output_side and drills do not count. false: build a new mine.' },
     dry_run: { type: 'boolean', description: 'true: only plan and count, build nothing.' },
   }),
   routine: { name: MINE.name, version: MINE.version },
@@ -1286,14 +1305,11 @@ export const buildMineTool = (interrupted?: () => Promise<boolean>): Tool => cha
   async run(h, i, ctx) {
     const off = await offTheDrawing(h, 'elsewhere');
     if (off) return { ok: false, reason: off };
+    if (i.move_empty === true) return moveEmpty(h, i, ctx);
     const r = await buildMine(mineHands(h), {
       ore: i.ore as string, at: { x: i.x as number, y: i.y as number }, side: i.output_side as (typeof DIRS)[number], drills: i.drills as number, dryRun: i.dry_run === true, ...ctx,
     });
-    const mem = h.looks.memory;
-    try {
-      const clock = { tick: (await h.self()).tick, wall: Date.now() };
-      for (const e of r.built) mem.remember('placed', `${e.name}@${e.x},${e.y}`, { name: e.name, position: { x: e.x, y: e.y } }, clock);
-    } catch { /* they stand; the note is only a memory */ }
+    await notePlaced(h, r.built);
     const some = (o: Record<string, number>) => Object.keys(o).length > 0;
     return {
       ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}),
