@@ -54,7 +54,7 @@ test('the slots the requests can take: one load less one on top of each, beside 
 type Req = { name: string; min: number; from?: string; least?: number };
 const PLANETS = ['nauvis', 'vulcanus', 'gleba'];
 /** A hub window with its fixed and its own section, the selection window and the list of planets. */
-function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Reads until a window is gone after Escape. */ slow?: number; /** The hub that opens belongs to this platform. */ opens?: string; /** A late click on another row: the view shows its surface from this look on. */ lateAfter?: number } = {}) {
+function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Reads until a window is gone after Escape. */ slow?: number; /** The hub that opens belongs to this platform. */ opens?: string; /** A late click on another row: the view shows its surface from this look on. */ lateAfter?: number; /** The check mark takes no click. */ deafCheck?: boolean } = {}) {
   const s = { looks: 0, hubClicks: 0, mode: 1, hub: false, closing: 0, menu: false, reqs: [...(o.reqs ?? [])] as (Req | null)[], pick: null as null | { slot: number; name: string; low: string; least: string; box: boolean; from: string; focus: string; text: string; field: boolean; planets: boolean }, seen: [] as string[] };
   const gui = () => {
     const w: unknown[][] = [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1]];
@@ -72,7 +72,7 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
       add('N4agui8CheckBoxE', 530, 633, 115, 13, 2, win); add('N4agui6SliderE', 530, 650, 173, 13, 2, win); add('N4agui9TextFieldE', 708, 648, 50, 18, 2, win);
       add('12ChooseButton', 530, 668, 25, 25, 2, win); add('10IconButton', 763, 675, 18, 18, 2, win); add('9SearchBar', 753, 318, 15, 15, 2, win);
       if (s.pick.field) add('N4agui9TextFieldE', 680, 318, 65, 18, 3, add('11SearchPopup', 678, 318, 70, 18, 2, win));
-      if (s.pick.planets) { const l = add('13SelectListGui', 530, 490, 280, 178, 1, 0); for (let i = 0; i < PLANETS.length + (o.wrongPlanets ? 1 : 0); i++) add('10SimpleSlot', 545 + 25 * i, 523, 25, 25, 2, l); }
+      if (s.pick.planets) { const l = add('13SelectListGui', 530, 490, 280, 178, 1, 0); for (let i = 0; i < PLANETS.length + (o.wrongPlanets ? 1 : 0); i++) add('10SimpleSlot', 545 + 25 * i, 523, 25, 25, 2, l); add('11CloseButton', 788, 495, 15, 15, 2, l); }
     }
     return { ok: true, widgets: w };
   };
@@ -94,10 +94,11 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
   };
   const press = (x: number, y: number, right: boolean) => {
     const p = s.pick;
-    if (p?.planets) { const n = PLANETS[Math.floor((x - 545) / 25)]; if (n) { p.from = n; p.planets = false; s.seen.push(n); } return; }
+    // As the game does it (2.1.28): the planet that is chosen already takes no click, and a click beside the list only closes the list.
+    if (p?.planets) { const n = y >= 523 && y < 548 ? PLANETS[Math.floor((x - 545) / 25)] : undefined; if (!n) p.planets = false; else if (n !== p.from) { p.from = n; p.planets = false; s.seen.push(n); } return; }
     if (p) {
       if (y > 665 && x < 560) p.planets = true;
-      else if (y > 665) { s.reqs[p.slot] = { name: p.name, min: Number(p.low), from: p.from || undefined, ...(p.box ? { least: Number(p.least) } : {}) }; s.pick = null; s.seen.push('set'); }
+      else if (y > 665) { if (o.deafCheck) return; s.reqs[p.slot] = { name: p.name, min: Number(p.low), from: p.from || undefined, ...(p.box ? { least: Number(p.least) } : {}) }; s.pick = null; s.seen.push('set'); }
       else if (y > 645) { p.focus = 'least'; if (right) p.least = ''; }
       else if (y > 631) p.box = !p.box;
       else if (y > 600) { p.focus = 'low'; if (right) p.low = ''; }
@@ -108,7 +109,7 @@ function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean; /** Re
     if (!s.hub) { if (s.mode === 3 && x > 600) { s.hub = true; s.hubClicks++; } return; }
     const i = Math.floor((x - 515) / 25), r = s.reqs[i];
     if (y < 288 || y > 313) return;
-    if (right) { s.reqs[i] = null; s.seen.push('cleared'); } else s.pick = { slot: i, name: r?.name ?? '', low: String(r?.min ?? ''), least: String(r?.least ?? 500), box: !!r?.least, from: r?.from ?? '', focus: '', text: '', field: false, planets: false };
+    if (right) { s.reqs[i] = null; s.seen.push('cleared'); } else s.pick = { slot: i, name: r?.name ?? '', low: String(r?.min ?? ''), least: String(r?.least ?? 500), box: !!r?.least, from: r ? r.from ?? '' : 'nauvis', focus: '', text: '', field: false, planets: false };
   };
   const h = {
     name: 'a', window: { w: 1280, h: 720, pxPerPt: 1 },
@@ -158,6 +159,36 @@ test('an empty item only looks; no planet, a wrong one, too large a smallest loa
   assert.match((await shipRequest(f.h, { item: 'coal', count: 5, from: 'mars' })).reason!, /^mars is no planet/);
   assert.match((await shipRequest(f.h, { item: 'coal', count: 5, from: 'vulcanus', least: 501 })).reason!, /more than the 500 coal/);
   assert.deepEqual(f.s.seen, []);
+  closed(f);
+});
+
+test('from nauvis, which a new request starts with: the list of planets is closed before the check mark', async () => {
+  const f = fake();
+  for (const [count, least] of [[1000, 0], [1000, 200], [0, 0]]) {
+    const r = await shipRequest(f.h, { item: 'coal', count, from: 'nauvis', least });
+    assert.equal(r.ok, true, r.reason);
+    assert.deepEqual(f.reqs(), count ? [{ name: 'coal', min: 1000, from: 'nauvis', ...(least ? { least } : {}) }] : []);
+    closed(f);
+  }
+  assert.equal((await shipRequest(f.h, { item: 'coal', count: 5, from: 'nauvis', least: 100 })).ok, true);
+  assert.equal((await shipRequest(f.h, { item: 'coal', count: 5, from: 'gleba' })).ok, true);
+  assert.equal((await shipRequest(f.h, { item: 'coal', count: 5, from: 'nauvis' })).ok, true); // back to the first planet of the list
+  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 5, from: 'nauvis' }]);
+});
+
+test('a window that takes nothing: the answer says what was seen, the second failure in a row another way, a success starts anew', async () => {
+  const o = { deafCheck: true }, f = fake(o); // failures are counted by agent: one of its own
+  (f.h as any).name = 'b';
+  const ask = () => shipRequest(f.h, { platform: 'Ramon', item: 'coal', count: 700, from: 'gleba' });
+  const first = await ask();
+  assert.match(first.reason!, /^the selection window did not take coal: the search for "coal" showed 1 item in the tab items and its cell was clicked, the selection window is still open, the hub has no request of coal\. Next: call again$/);
+  const second = await ask();
+  assert.match(second.reason!, /no request of coal\. This failed 2 times in a row\. Next: by hand: silo_auto at the silo with on "false", launch_rocket to Ramon with this cargo, then silo_auto with on "true"$/);
+  assert.match((await shipRequest(f.h, { platform: 'Ramon', item: 'coal', count: 700, from: 'mars' })).reason!, /^mars is no planet/);
+  o.deafCheck = false;
+  assert.equal((await ask()).ok, true);
+  o.deafCheck = true;
+  assert.match((await shipRequest(f.h, { platform: 'Ramon', item: 'coal', count: 800, from: 'gleba' })).reason!, /^the selection window did not take the number: .*still open, the hub requests 700 coal from gleba\. Next: call again$/);
   closed(f);
 });
 

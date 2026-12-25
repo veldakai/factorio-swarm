@@ -1766,6 +1766,8 @@ rockets away: no silo, box off, no roboport over the silo, no robots, no chest w
 | Planet named | nothing comes over any other planet, also from a silo with its box on and the goods beside it |
 | No planet | every planet fills the hub up, and the pad there gets nothing. So the tool asks for one |
 | Same item twice | the window refuses it; the tool changes the planet of the request there is |
+| List of planets | a new request starts with nauvis. A click on another planet closes the list within 10 ms; on the one already chosen it does nothing, and the next click only closes the list. So the tool closes it by its cross |
+| Slow client | works with frames of 150 ms: a new request then takes 10 to 19 s instead of 4 |
 | Ghosts and repairs | the hub requests these by itself (50 repair-pack), so a stop `until requests_satisfied` may never end. Wait for `item` and `count` |
 
 ### A ship that runs by itself
@@ -1792,6 +1794,7 @@ So 1000 coal in about two hours. More robots shorten the stay over Vulcanus, whe
 |---|---|
 | Requests of another quality | not changed |
 | The list of planets shows another number of places than expected | nothing is chosen |
+| The window does not take the request | the answer says what the search showed, which window is open and what the hub requests; from the second failure in a row (counted until the agent restarts) it names the way by hand: box off, `launch_rocket`, box on |
 | The view or the open hub is another platform's | refused, nothing changed there; the same call again |
 | A stop in the middle | windows and view closed, the answer says what the hub requests then |
 

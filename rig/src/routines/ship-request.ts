@@ -3,7 +3,7 @@
 // Sets, changes or clears the request by mouse, reads it back from the open hub window and says what deliveries still lack.
 // Measured on 2.1.28 (docs/routines.md, ship_request).
 import { query, type Pos } from '../senses.ts';
-import { centre, originCells, readTree, type RequestPicker } from '../layout.ts';
+import { centre, originCells, originList, readTree, type RequestPicker } from '../layout.ts';
 import { MOUSE } from '../keys.ts';
 import { hubSlots, SILO } from './launch-rocket.ts';
 import { totals } from './orbital-drop.ts';
@@ -88,6 +88,8 @@ table.sort(l, function(a, b) if a.o ~= b.o then return a.o < b.o end return a.n 
 return helpers.table_to_json(l)`;
 export const readOrigins = async (h: Pick<ShipHands, 'bridge'>): Promise<{ n: string; planet: boolean }[]> => list(await query(h.bridge, ORIGINS, {}));
 
+/** Failures in a row, by agent, platform and item. Lost when the agent's process ends: it then counts anew. */
+const failures = new Map<string, number>();
 const ANY = 'any planet';
 const held = (p: Ship, item: string): number => totals(p.items)[item] ?? 0;
 const at = (s: { x: number; y: number }): string => `${s.x}, ${s.y}`;
@@ -169,7 +171,15 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
       const got = (await h.until(async () => { const t = await readTree(h.bridge, h.window.pxPerPt); return t && originCells(t); }, (x) => x?.length === cells, 1500, 80)).value;
       if (got?.length !== cells) refuse(`the list of planets shows ${got?.length ?? 'no'} places, not the ${cells} expected: chose nothing. Next: tell a person`);
       await h.click(centre(got![cell]));
-      await wait(200);
+      // A click on the planet that is chosen already (a new request starts with nauvis) does nothing: the list stays open, and the next click
+      // would only close it. Another planet closes it within a frame or two (10 ms measured).
+      const list = async () => { const t = await readTree(h.bridge, h.window.pxPerPt); return t ? originList(t) : undefined; };
+      const gone = (l: Awaited<ReturnType<typeof list>>): boolean => l === null;
+      const left = await h.until(list, gone, 700, 60);
+      if (!left.held) {
+        await h.click(centre(left.value?.close ?? refuse('the list of planets stays open and shows no cross: chose nothing. Next: call again')));
+        if (!(await h.until(list, gone, 1500, 60)).held) refuse('the list of planets did not close: chose nothing. Next: call again');
+      }
     }
     if (was?.least === least) return;
     if (!was?.least !== !least) { await h.click(centre(w.box)); await wait(120); }
@@ -210,5 +220,12 @@ export async function shipRequest(h: ShipHands, o: ShipOptions): Promise<ShipRes
     if (res.ok && count && before && before.from !== from) res.note = [`it came from ${before.from ?? ANY} before: a hub has one request of an item`, res.note].filter(Boolean).join('. ');
   };
   await remote.run(run, SHIP_REQUEST_SECONDS);
+  const key = [h.name, res.platform, item].join('|'), again = /Next: call again$/;
+  if (res.ok) failures.delete(key);
+  else if (count && !res.interrupted && again.test(res.reason ?? '')) {
+    const n = (failures.get(key) ?? 0) + 1;
+    failures.set(key, n);
+    if (n > 1) res.reason = res.reason!.replace(again, `This failed ${n} times in a row. Next: by hand: silo_auto at the silo with on "false", launch_rocket to ${res.platform} with this cargo, then silo_auto with on "true"`);
+  }
   return res;
 }

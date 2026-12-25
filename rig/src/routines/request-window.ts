@@ -2,7 +2,7 @@
 // hand, and the item pick of a selection window. pad-request.ts, chest-request.ts and ship-request.ts (a platform's hub) share it.
 // Measured on 2.1.28 in the windows of a pad and a hub; a chest's is built of the same parts and still has to be confirmed in a client.
 import { query, type Pos } from '../senses.ts';
-import { centre, lastTreeError, padWindow, readTree, requestPicker, type Rect, type RequestPicker, type Tree } from '../layout.ts';
+import { centre, lastTreeError, originList, padWindow, readTree, requestPicker, type Rect, type RequestPicker, type Tree } from '../layout.ts';
 import { guessCell, inOrder, readItems } from '../item-filter.ts';
 import { MOUSE } from '../keys.ts';
 import { shownName } from '../shown-names.ts';
@@ -133,6 +133,15 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
   /** The request stands as asked for. */
   const stands = (p: P): boolean => { const r = find(p); return (r?.slot.min ?? 0) === count && (!r || !o.hub || o.hub.right(r.slot)); };
 
+  /** What the search showed, for the words of a failure. */
+  let searched = '';
+  /** What a click that did not work left on screen, in words. */
+  const seen = async (): Promise<string> => {
+    const t = await tree(), p = await o.read().catch(() => null), r = p && find(p);
+    return [searched, t && originList(t) ? 'the list of planets is open over the selection window' : t && requestPicker(t) ? 'the selection window is still open' : 'the selection window is closed',
+      !p ? `the ${noun} window cannot be read` : r ? `the ${noun} requests ${r.slot.min} ${item}${r.slot.from ? ` from ${r.slot.from}` : ''}` : `the ${noun} has no request of ${item}`].filter(Boolean).join(', ');
+  };
+
   /** The button of a request slot, checked against what the window should show. */
   const button = async (p: P, section: number, slot?: number): Promise<{ at: Rect; slot: number }> => {
     const t = await tree(), w = t && padWindow(t);
@@ -165,7 +174,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
     for (let k = 0; k < 2 && !stands(p); k++) {
       const r = find(p)!;
       await open((await button(p, r.section, r.slot.slot)).at);
-      if (!await confirm(count, r.slot)) refuse('the selection window did not take the number. Next: call again');
+      if (!await confirm(count, r.slot)) refuse(`the selection window did not take the number: ${await seen()}. Next: call again`);
       p = (await until(stands)).value;
     }
     return p;
@@ -191,7 +200,9 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
       const before = new Set(p.sections[section].slots.map((x) => x.slot));
       const cells = await searchAndClick(h, picker as (ms: number, ok?: (c: Cells) => boolean) => Promise<Cells | null>, first, item, found, cell);
       wrong = b.at;
-      if (!await confirm(cells === 1 ? count : o.hub ? 0 : 1)) refuse(`the selection window did not take ${item}. Next: call again`);
+      const tab = found.list.find((x) => x.n === item)?.g;
+      searched = `the search for "${shownName(item)}" showed ${cells} item${cells === 1 ? '' : 's'}${tab ? ` in the tab ${tab}` : ''} and ${cells === 1 ? 'its' : 'a'} cell was clicked`;
+      if (!await confirm(cells === 1 ? count : o.hub ? 0 : 1)) refuse(`the selection window did not take ${item}: ${await seen()}. Next: call again`);
       p = (await until((x) => x.sections[section].slots.some((y) => !before.has(y.slot)))).value;
       if (find(p)) { wrong = null; return stands(p) ? p : change(p); }
       const got = p.sections[section].slots.find((y) => !before.has(y.slot));

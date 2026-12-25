@@ -423,9 +423,13 @@ export function requestPicker(t: Tree): RequestPicker | null {
 }
 
 /** The cells of the small list of planets that the planet button of a hub's request opens, or null when it is not open. */
-export function originCells(t: Tree): Rect[] | null {
+export const originCells = (t: Tree): Rect[] | null => originList(t)?.cells ?? null;
+/** The same list with the cross that closes it. */
+export function originList(t: Tree): { cells: Rect[]; close: Rect | null } | null {
   const win = dialog(t, (c) => c === 'SelectListGui');
-  return win ? descendants(t, win.i).filter((w) => w.cls === 'SimpleSlot' && shown(w)).map((w) => w.rect) : null;
+  if (!win) return null;
+  const all = descendants(t, win.i);
+  return { cells: all.filter((w) => w.cls === 'SimpleSlot' && shown(w)).map((w) => w.rect), close: all.find((w) => w.cls === 'CloseButton')?.rect ?? null };
 }
 
 // ---------- shortcut bar and the import dialog ----------
