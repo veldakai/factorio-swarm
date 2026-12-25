@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { connect } from '../../../rig/test/live/fixture.ts';
+import { noteDug } from '../../../rig/src/dry-drills.ts';
 import { Looks } from '../../../rig/src/looks.ts';
 import { Board } from '../../src/board.ts';
 import { guardTools } from '../../src/board-tools.ts';
@@ -35,6 +36,7 @@ await truth(`local s, f = game.surfaces.nauvis, P.force s.peaceful_mode = true s
   for x = -20, 10 do for y = -30, -9 do s.create_entity{name = 'coal', position = {${O.x} + x + 0.5, ${O.y} + y + 0.5}, amount = 3000} end end
   f.chart(s, box) P.insert{name = 'transport-belt', count = 100} P.insert{name = 'medium-electric-pole', count = 20} return true`);
 await new Promise((r) => setTimeout(r, 3000));
+noteDug(looks.memory, [-4.5, -1.5].flatMap((x) => [-1, 1].map((k) => ({ x: O.x + x, y: O.y + 0.5 + 2 * k, ore: 'coal' }))), { tick: 0, wall: 0 }); // as this agent saw them dig
 
 test('through both guards: the dry run lists the places, the same call moves the drills, they are its own', { timeout: 200_000 }, async (t) => {
   const input = { ore: 'coal', x: O.x - 3, y: O.y, output_side: 'south', drills: 4, move_empty: true, dry_run: true, reason: '' };

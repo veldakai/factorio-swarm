@@ -257,10 +257,13 @@ and gives one agent's model the job (`agent/src/drill-duty.ts`, `rig/src/dry-dri
 |---|---|
 | Looks at | Electric and big drills on ground the force sees now, at most once a minute, between turns; those out of sight count as this agent saw them last |
 | Work | Two empty drills of a field, or half of the drills on one row of belt |
+| Ore | That of the whole connected line of belt; on an empty line, what this agent last saw the drills dig. With several ores on the line, or none known, there is no job: nothing may bring another ore onto a belt |
+| Another planet | The drills known of the one left are forgotten; a job that ends elsewhere says nothing |
 | Says | One board line per field in 30 minutes: how many of how many drills, which ore, where |
 | Job (`--stay`) | The nearest free agent on that planet, 0.2 s per tile after the line. The text names the call: `build_mine` with `move_empty`, first as a dry run |
 | Nobody free | After 5 minutes one line before a step of an agent under an order that is no fight, once in 30 minutes. The order stays first |
-| At most | One such job in the team at a time, two tries for a field in an hour |
+| At most | One such job on a planet at a time, held for 45 minutes (a task ends after 30) or until its turn is over; two tries for a field in an hour |
+| Restart in the middle of a move | The agent is told once, before a step: how many drills of the move are in its bag, where they stood, and the call that goes on |
 | Never above | An attack, a rebuild, a belt jam, an order |
 
 ## Belts blocked by the wrong item

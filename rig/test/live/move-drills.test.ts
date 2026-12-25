@@ -1,12 +1,13 @@
 // Live: move_drills. Ten drills on the mined-out edge of a field, a belt to a chest: they are taken up and stand again on the rich ground, and
 // coal arrives in the chest. On Nauvis with electric drills and a cliff in the field, on Vulcanus with big drills and lava in it, and on a field
-// that is used up. Needs a server of its own: it makes the land it needs, and reads the whole game's checksum at the end.
+// that is used up. A working line of iron with copper nearer to its empty drills stays a line of iron. Needs a server of its own: it makes the land it needs, and reads the whole game's checksum at the end.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from './fixture.ts';
-import { moveDrills } from '../../src/routines/move-drills.ts';
-import { emptyFields, readDrills } from '../../src/dry-drills.ts';
+import { moveDrills, unfinishedMoves } from '../../src/routines/move-drills.ts';
+import { emptyFields, noteDug, readDrills } from '../../src/dry-drills.ts';
 import { Looks } from '../../src/looks.ts';
+import { Memory } from '../../src/memory.ts';
 import { seedNests } from '../../src/threats.ts';
 import { readPlace } from '../../src/place.ts';
 import type { Step } from '../../src/bridge.ts';
@@ -22,7 +23,7 @@ const raw = p.bridge.raw.bind(p.bridge);
 const count = (s: Step & { down?: boolean; steps?: Step[] }): void => { if (s.op === 'seq') { for (const x of s.steps ?? []) count(x); return; } if (s.down === false) return; if (s.op === 'key') keys++; if (s.op === 'mouse_button') clicks++; };
 p.bridge.raw = ((req: Step, ...a: []) => { count(req); return raw(req, ...a); }) as typeof p.bridge.raw;
 
-type Site = { planet: string; o: { x: number; y: number }; kind: string; /** Lua on x, y relative to the row: the ore on a tile, or nil. */ ore: string; more?: string };
+type Site = { planet: string; o: { x: number; y: number }; kind: string; /** Lua on x, y relative to the row: the ore on a tile, or nil. */ ore: string; more?: string; /** The player never saw them dig. */ unknown?: boolean };
 /** Flat land, ten drills without ore on both sides of a belt that runs east to the origin, an inserter and a chest at its end, power. */
 async function make(s: Site): Promise<void> {
   const size = s.kind === 'big-mining-drill' ? 5 : 3, { x, y } = s.o;
@@ -52,6 +53,9 @@ async function make(s: Site): Promise<void> {
       if n and s.get_tile(q).name == land then s.create_entity{name = 'coal', position = q, amount = n, enable_cliff_removal = false} end end end
     f.chart(s, box)
     for n, c in pairs{['transport-belt'] = 200, ['underground-belt'] = 10, ['medium-electric-pole'] = 40} do P.insert{name = n, count = c} end return true`);
+  const { memory } = hands.looks, half = (size - 1) / 2; // what this player saw them dig while there was ore
+  memory.moveTo(s.planet);
+  if (!s.unknown) noteDug(memory, [0, 1, 2, 3, 4].flatMap((i) => [-1, 1].map((k) => ({ x: x - 5 * size + i * size + half + 0.5, y: y + 0.5 + k * (half + 1), ore: 'coal' }))), { tick: 0, wall: 0 });
   await settle(s.planet === 'nauvis' ? 3000 : 6000); // a look at the areas of demolishers holds for 5 s
 }
 const chest = (s: Site): Promise<number> => truth(`return P.surface.find_entities_filtered{name = 'steel-chest', position = {${s.o.x} + 1.5, ${s.o.y} + 0.5}}[1].get_item_count('coal')`);
@@ -70,7 +74,7 @@ async function moves(s: Site, t: { diagnostic(m: string): void }): Promise<void>
   await make(s);
   const blocked = await inTheWay(s);
   assert.equal(blocked > 0, !!s.more, 'the cliffs or the lava of the site');
-  const here = async () => emptyFields(await readDrills(p.bridge, p.name)).filter((f) => Math.hypot(f.at.x - s.o.x, f.at.y - s.o.y) < 60); // other sites leave theirs
+  const here = async () => emptyFields(await readDrills(p.bridge, p.name, [], hands.looks.memory)).filter((f) => Math.hypot(f.at.x - s.o.x, f.at.y - s.o.y) < 60); // other sites leave theirs
   const fields = await here();
   assert.equal(fields.length, 1, JSON.stringify(fields));
   assert.equal(fields[0]!.drills.length, 10);
@@ -138,5 +142,80 @@ test('a field used up: nothing is touched and the next field is named', async (t
   assert.equal(r.picked_up, 0);
   assert.ok(r.next_field, r.next);
   assert.deepEqual(r.next_field.nests_on_the_way, ['2 at 380, 930']);
+  await sameGame();
+});
+test('a working line of iron, its first drills empty, copper nearer to them than iron: the job is iron, a call for copper touches nothing, no copper comes', async (t) => {
+  const s: Site = { planet: 'nauvis', o: { x: 300, y: 1200 }, kind: 'electric-mining-drill', unknown: true, ore: 'return nil', more: `
+    local function lay(name, x1, y1, x2, y2, n) for a = x1, x2 do for b = y1, y2 do s.create_entity{name = name, position = {300 + a + 0.5, 1200 + b + 0.5}, amount = n} end end end
+    lay('iron-ore', -8, -4, 0, 4, 20000) lay('copper-ore', -40, -14, -16, -8, 9000) lay('iron-ore', -40, -40, 10, -18, 9000)
+    for _, e in ipairs(s.find_entities_filtered{type = 'mining-drill', area = {{291, 1190}, {301, 1210}}}) do -- one placed without ore does not wake for ore laid later
+      local c = {name = e.name, position = e.position, direction = e.direction, force = f} e.destroy() s.create_entity(c)
+    end` };
+  await make(s);
+  await settle(8000);
+  const { memory } = hands.looks, near = (q: { x: number; y: number }) => Math.hypot(q.x - s.o.x, q.y - s.o.y) < 60;
+  const drills = (await readDrills(p.bridge, p.name, [], memory)).filter(near), first = drills.filter((d) => d.empty);
+  assert.deepEqual([drills.length, first.length], [10, 4]);
+  assert.equal(await truth(`local n = 0 for _, d in ipairs{${first.map((d) => `{${d.drop.x + 0.5}, ${d.drop.y + 0.5}}`).join(', ')}} do local b = P.surface.find_entities_filtered{type = 'transport-belt', position = d}[1] n = n + #b.get_transport_line(1).get_contents() + #b.get_transport_line(2).get_contents() end return n`), 0, 'nothing lies where the empty drills drop');
+  const [f] = emptyFields(drills);
+  assert.deepEqual([f!.ore, f!.drills.length, f!.of], ['iron-ore', 4, 10]);
+  for (const dryRun of [true, false]) {
+    const r = await moveDrills(hands, { ore: 'copper-ore', at: f!.at, dryRun });
+    t.diagnostic(JSON.stringify(r));
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, /not of copper-ore alone: iron-ore is on it/);
+    assert.match(r.next!, /check what the belt feeds/);
+    assert.equal(r.picked_up, 0);
+  }
+  const r = await moveDrills(hands, { ore: f!.ore, at: f!.at });
+  t.diagnostic(JSON.stringify({ ...r, built: undefined }));
+  assert.ok(r.ok, r.reason);
+  assert.deepEqual([r.picked_up, r.wrong], [4, []]);
+  await settle(45_000);
+  const all: Record<string, number> = await truth(`local o = {iron = 0, copper = 0} local function add(l) for _, c in ipairs(l) do if c.name == 'iron-ore' then o.iron = o.iron + c.count elseif c.name == 'copper-ore' then o.copper = o.copper + c.count end end end
+    add(P.surface.find_entities_filtered{name = 'steel-chest', position = {301.5, 1200.5}}[1].get_inventory(1).get_contents())
+    for _, b in ipairs(P.surface.find_entities_filtered{type = {'transport-belt', 'underground-belt'}, position = {300, 1200}, radius = 60}) do for i = 1, b.get_max_transport_line_index() do add(b.get_transport_line(i).get_contents()) end end return o`);
+  t.diagnostic(`in the chest and on the belts: ${JSON.stringify(all)}`);
+  assert.equal(all.copper, 0);
+  assert.ok(all.iron! > 0);
+
+  // The whole line runs dry: what they were seen digging tells the ore; who never saw it gets no job and no move.
+  assert.ok((await readDrills(p.bridge, p.name, [], memory)).filter(near).every((d) => d.ore === 'iron-ore'));
+  await truth(`for _, e in ipairs(P.surface.find_entities_filtered{name = 'iron-ore', position = {300, 1200}, radius = 70}) do e.destroy() end
+    for _, b in ipairs(P.surface.find_entities_filtered{type = {'transport-belt', 'underground-belt'}, position = {300, 1200}, radius = 60}) do b.clear_items_inside() end return true`);
+  await settle(8000);
+  await truth(`for _, b in ipairs(P.surface.find_entities_filtered{type = {'transport-belt', 'underground-belt'}, position = {300, 1200}, radius = 60}) do b.clear_items_inside() end return true`);
+  await settle(2000);
+  const dry = (await readDrills(p.bridge, p.name, [], memory)).filter(near);
+  assert.ok(dry.length === 10 && dry.every((d) => d.empty && d.ore === 'iron-ore'), JSON.stringify(dry));
+  const stranger = Object.assign(Object.create(p), { looks: new Looks(p) }) as typeof hands;
+  assert.equal(emptyFields((await readDrills(p.bridge, p.name, [], stranger.looks.memory)).filter(near)).length, 0);
+  const no = await moveDrills(stranger, { ore: 'copper-ore', at: f!.at });
+  t.diagnostic(JSON.stringify(no));
+  assert.match(no.reason!, /is not known/);
+  assert.equal(no.picked_up, 0);
+  await sameGame();
+});
+test('stopped with drills in the bag, the process started again: the kept plan is known and the same call ends it', async (t) => {
+  const s: Site = { planet: 'nauvis', o: { x: 300, y: 1500 }, kind: 'electric-mining-drill', ore: 'if x >= -40 and x <= 10 and y >= -40 and y <= -9 then return 3000 end' };
+  await make(s);
+  const want = { ore: 'coal', at: { x: s.o.x - 8, y: s.o.y } }, ctl = new AbortController();
+  const bag = (): Promise<number> => truth("return P.get_main_inventory().get_item_count('electric-mining-drill')");
+  const watch = setInterval(() => { void bag().then((n) => { if (n >= 3) ctl.abort(); }).catch(() => {}); }, 200);
+  const cut = await moveDrills(hands, { ...want, signal: ctl.signal }).finally(() => clearInterval(watch));
+  const held = await bag();
+  t.diagnostic(`stopped after ${cut.picked_up} drills, ${held} in the bag: ${JSON.stringify({ interrupted: cut.interrupted, next: cut.next })}`);
+  assert.ok(cut.interrupted && held >= 3);
+  const memory = new Memory();
+  memory.restore(JSON.parse(JSON.stringify(hands.looks.memory.snapshot()))); // as resume.ts saves and loads it
+  const again = Object.assign(Object.create(p), { looks: new Looks(p, memory) }) as typeof hands;
+  const [open] = unfinishedMoves(memory).filter((m) => m.ore === 'coal');
+  assert.deepEqual([open!.at, open!.kind], [want.at, s.kind]);
+  const r = await moveDrills(again, { ore: open!.ore, at: open!.at });
+  t.diagnostic(JSON.stringify({ ...r, built: undefined }));
+  assert.ok(r.ok && !r.interrupted, r.reason);
+  assert.deepEqual([r.status, r.wrong], [{ working: 10 }, []]);
+  assert.equal(await bag(), 0);
+  assert.deepEqual(unfinishedMoves(memory).filter((m) => m.ore === 'coal'), []);
   await sameGame();
 });

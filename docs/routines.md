@@ -454,20 +454,21 @@ D D | D D |
 
 | Part | How |
 |---|---|
+| Which ore | Only drills whose whole connected line of belt is known to be of `ore` alone: by what lies on the line, what its working drills dig and, on an empty line, what this agent last saw its drills dig (kept over a restart). A line with another ore on it, with several, or of an ore nobody knows is refused, the dry run too, and nothing is touched: `next` says to check what the belt feeds |
 | Which drills | One call moves those of one kind on one line of belt, within 14 tiles of each other and 40 of the point; `notes` says when others wait. A drill without power shows no power, not empty ground: `fix_power` first |
 | Same field | The ore within 44 tiles of the point, looked at on the map |
 | Place | Each drill's whole reach (5x5, big 13x13) without another ore, and at least 60 minutes of ore. Among those the nearest to the old belt; more ore is worth a longer way up to 10 hours |
-| `minutes_of_ore` | The ore in the drill's reach, what several drills reach shared out, by its use at base speed without modules (electric 30 a minute, big 75) |
+| `minutes_of_ore` | The ore in the drill's reach, what several drills reach shared out, by its use at base speed without modules (electric 30 a minute, big 75). `notes` names the places where that sharing leaves less than 60 minutes |
 | Ground | Water, lava, cliffs and what stands there are built round, the row's belt passes under up to 4 tiles; areas of living demolishers are left out; trees and rocks are cleared |
 | Join | `joins`: behind the first belt of the old line (both lanes), or into its side (one lane) |
 | Belts, poles | Belts of the old kind, else any kind the bag has enough of. Poles the bag has enough of: medium, small, substation, big; with none, medium ones are asked for (no wood). They are led to the network the empty drills had |
 | Dry run | From, each new place with `minutes_of_ore`, `needs`, `missing`. Nothing is started while something is missing |
-| Stopped | The same call goes on, as long as the agent's process lives; after a restart the drills are in the bag and `build_mine` or `build_plan` places them |
+| Stopped | The same call goes on, also after a restart of an agent that resumes (`--resume`, on with `--stay`): the plan is in its memory, and it is told once ([team.md](team.md)) |
 | End | `status` by drill and `wrong`: each that does not work, and why. Modules come out with a drill and stay in the bag |
 | Field used up | Nothing is touched. `next_field`: where the same ore lies next, how far, known nests within 60 tiles of the straight way |
 | Not handled | Ore that needs a fluid; drills that drop into a chest or machine; burner drills |
 
-Live (game 2.1.28, own server, background profile, peaceful; `rig/test/live/move-drills.test.ts`), ten drills each, the row 9 to 12 tiles from the ore:
+Live (game 2.1.28, own server, background profile, peaceful; `rig/test/live/move-drills.test.ts`), a row of ten drills, 9 to 17 tiles from the ore:
 
 | Case | Time | First coal in the chest | Key, mouse presses | Result |
 |---|---|---|---|---|
@@ -476,6 +477,8 @@ Live (game 2.1.28, own server, background profile, peaceful; `rig/test/live/move
 | Vulcanus, big, lava in the field (3 runs) | 50 to 64 s | 69 to 83 s | 92 to 224, 76 | all work, the row lies beside the lava |
 | Vulcanus, the ore in a living demolisher's area | 8 s | | | refused, nothing touched |
 | Nauvis, field used up | 3 s | | | nothing touched, next field at 169 tiles and the nest near the way named |
+| A working line of iron, its first 4 drills empty, copper nearer than iron | 30 s | | | a call for copper is refused; the call for iron moves the 4; 485 iron and no copper in the chest and on the belts 45 s later |
+| Stopped with 3 of 10 drills in the bag, gone on with from the saved memory | 49 s | | | all work, none left in the bag |
 
 Through the tool and its guards (`agent/test/live/move-empty.test.ts`): four drills in 19 to 26 s.
 

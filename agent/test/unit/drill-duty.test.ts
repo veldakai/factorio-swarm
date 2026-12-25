@@ -123,7 +123,10 @@ test('the job is held for longer than a task lasts: a second agent gets nothing 
   const r = rig();
   assert.ok(JOB_MS > TASK_TIMEOUT_MS);
   assert.ok(await r.agent('a1').job());
-  r.pass(29 * 60_000);
+  await r.board.endFuel('a1', []); // a fuel round between two steps of the task drops all claims of its agent
+  r.pass(LOOK_MS);
+  assert.equal(await r.agent('a2').job(), undefined);
+  r.pass(28 * 60_000);
   assert.equal(await r.agent('a2').job(), undefined);
   r.pass(JOB_MS - 29 * 60_000 - 1);
   assert.equal(await r.agent('a2').job(), undefined);

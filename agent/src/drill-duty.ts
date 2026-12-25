@@ -52,11 +52,13 @@ export type DrillJob = { text: string; done(): Promise<void> };
 const LINE = /^Empty drills at (-?[\d.]+), (-?[\d.]+): (.*)$/;
 const place = (p: Pos) => `${Math.round(p.x * 10) / 10}, ${Math.round(p.y * 10) / 10}`;
 const count = (f: EmptyField) => `${f.drills.length} of ${f.of} ${f.ore} drills`;
-/** What the board says about this field. */
+/** What the board says about this field. mover: who said that it moves the drills and has not said how that ended. It counts beside the claim,
+ *  because the end of a fuel round (Board.endFuel) drops every claim of its agent, this one too. */
 function history(board: DrillDutyOptions['board'], f: EmptyField, now: number) {
   const said = board.events('message').flatMap((m) => { const x = String(m.text).match(LINE); return x && Math.hypot(+x[1]! - f.at.x, +x[2]! - f.at.y) <= SAME_TILES ? [{ at: m.at, text: x[3]! }] : []; });
   const last = (re: RegExp) => said.filter((m) => re.test(m.text)).at(-1)?.at;
-  return { tries: said.filter((m) => / moves them /.test(m.text) && now - m.at < AGAIN_MS).length, reported: last(/ no ore left/), first: said.find((m) => / no ore left/.test(m.text) && now - m.at < AGAIN_MS)?.at, offered: last(/^offered /) };
+  const end = said.findLastIndex((m) => /^moved\.| still there after try /.test(m.text)), taken = said.slice(end + 1).findLast((m) => now - m.at < JOB_MS && / moves them \(try /.test(m.text));
+  return { mover: taken?.text.split(' moves them ')[0], tries: said.filter((m) => / moves them /.test(m.text) && now - m.at < AGAIN_MS).length, reported: last(/ no ore left/), first: said.find((m) => / no ore left/.test(m.text) && now - m.at < AGAIN_MS)?.at, offered: last(/^offered /) };
 }
 
 const call = (f: { ore: string; at: Pos }) => `build_mine with move_empty true, ore ${f.ore}, x ${place(f.at).replace(', ', ', y ')} (output_side and drills do not matter)`;
@@ -97,6 +99,7 @@ export function drillDuty(o: DrillDutyOptions): { /** The job, when one is due a
         await o.board.claimFuel(o.agent, [SAY_KEY], 0);
         h = history(o.board, f, now());
       }
+      if (h.mover !== undefined && h.mover !== o.agent) continue;
       if (h.tries < TRIES && now() - (h.first ?? now()) >= wait + far(f) * MS_PER_TILE) out.push({ f, tries: h.tries, ...(h.offered === undefined ? {} : { offered: h.offered }) });
     }
     return { fields: out, tick };
