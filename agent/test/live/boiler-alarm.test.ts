@@ -37,6 +37,8 @@ test('destroyed and rebuilt on a solid-fuel belt: no alarm; the belt cut: one li
     row()
     mk('infinity-pipe', ${bx - 2}, ${by - 0.5}, D.north).set_infinity_pipe_filter{name = 'water', percentage = 1, mode = 'at-least'}
     for _, x in ipairs({${XS.join(', ')}}) do mk('steam-engine', x, ${by + 3.5}, D.north) end
+    mk('substation', ${bx + 0.5}, ${by + 8}, D.north)
+    local load = mk('electric-energy-interface', ${bx + 4.5}, ${by + 8}, D.north) load.power_production = 0 load.electric_buffer_size = 1000000 load.power_usage = 2000000 / 60 -- the boilers work: one with its steam full counts as fuelled
     for x = 0, 5 do mk('transport-belt', ${bx} + x, ${by - 2.5}, D.west) end
     mk('underground-belt', ${bx + 6}, ${by - 2.5}, D.west, {type = 'output'}) mk('underground-belt', ${CUT.x}, ${CUT.y}, D.west, {type = 'input'})
     for x = 11, 14 do mk('transport-belt', ${bx} + x, ${by - 2.5}, D.west) end
@@ -63,7 +65,7 @@ test('destroyed and rebuilt on a solid-fuel belt: no alarm; the belt cut: one li
   };
   const hover = async () => { for (const x of XS) { const r = await looks.at({ name: 'boiler', position: { x, y: by } }, { refresh: true }); assert.ok(r.ok, JSON.stringify(r)); } };
   try {
-    await sleep(25_000);
+    for (const end = Date.now() + 120_000; Date.now() < end && !(await fuels()).every((n) => n >= 3);) await sleep(2000); // the first fuel comes down the belt
     const seen = await looks.around({ refresh: true });
     assert.ok(seen.ok);
     await hover();
@@ -87,14 +89,15 @@ test('destroyed and rebuilt on a solid-fuel belt: no alarm; the belt cut: one li
       for _, e in ipairs(s.find_entities_filtered{area = ${AREA}, type = {'entity-ghost', 'corpse'}}) do e.destroy() end
       for _, b in ipairs(s.find_entities_filtered{area = {{${bx - 1}, ${by - 3}}, {${bx + 7}, ${by - 2}}}, type = {'transport-belt', 'underground-belt'}}) do for i = 1, b.get_max_transport_line_index() do b.get_transport_line(i).clear() end end
       for _, i in ipairs(s.find_entities_filtered{name = 'burner-inserter', area = {{${bx - 1}, ${by - 2}}, {${bx + 7}, ${by - 1}}}}) do i.held_stack.clear() end
-      for _, b in ipairs(s.find_entities_filtered{name = 'boiler', area = ${AREA}}) do b.get_fuel_inventory().clear() b.burner.remaining_burning_fuel = 0 end return true`);
+      for _, b in ipairs(s.find_entities_filtered{name = 'boiler', area = ${AREA}}) do b.get_fuel_inventory().clear() b.burner.remaining_burning_fuel = 0 end
+      for _, e in ipairs(s.find_entities_filtered{name = {'boiler', 'steam-engine'}, area = ${AREA}}) do e.clear_fluid_inside() end return true`);
     await truth(`P.surface.find_entities_filtered{name = 'underground-belt', position = {${CUT.x}, ${CUT.y}}, radius = 0.4}[1].die('enemy') return true`);
     for (let i = 0; i < 3; i++) { await burnt(); await sleep(1000); } // what the inserters still held too
     await hover();
     const lines = await play(110);
     console.log('after the cut', JSON.stringify(lines));
     assert.equal(lines.length, 1);
-    assert.match(lines[0]!, new RegExp(`^the boiler at .* \\(and .*\\) is dry; the underground-belt at ${CUT.x}, ${CUT.y} on the way of its fuel is gone: build it again \\(rebuild_losses\\); `.replaceAll('.5', '\\.5')));
+    assert.match(lines[0]!, new RegExp(`^the boiler at .* \\(and .*\\) is dry(: power is (down|short))?; the underground-belt at ${CUT.x}, ${CUT.y} on the way of its fuel is gone: build it again \\(rebuild_losses\\); `.replaceAll('.5', '\\.5')));
     assert.match(lines[0]!, /take about \d+ solid-fuel from the steel-chest at/);
     const dry = (await board.list('lead')).messages.map((m) => m.text).filter((t) => t.startsWith('boiler-dry'));
     assert.equal(dry.length, 1, JSON.stringify(dry));

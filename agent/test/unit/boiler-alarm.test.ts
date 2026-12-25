@@ -141,6 +141,17 @@ test('the inserter rebuilt after the last screen that showed it gone: the feed i
   assert.deepEqual(a.fills, []);
 });
 
+test('a feed that no memory holds, rebuilt beside an empty boiler: the screen of the moment shows it before anything is said', async () => {
+  const board = new Board(memDir('alarm-')), world = { tick: T, fuel: 0, lies: true, screen: plant() };
+  const a = agent('mira', board, world);
+  screen(a.memory, T - 180, LINE); // boilers and inserters destroyed
+  see(a.memory, boiler(-168.5, 'no_fuel', 0), T);
+  const r = (await a.up.step())!;
+  assert.match(r.line, /fuel lies before its inserter/);
+  assert.equal(r.quiet, true);
+  assert.deepEqual(await posts(board), []);
+});
+
 test('no feed at all: an old look only sends somebody to look; seen dry it is said, and power is down only when a machine was seen without', async () => {
   for (const dark of [false, true]) {
     const board = new Board(memDir('alarm-')), world = { tick: T, fuel: 0 };

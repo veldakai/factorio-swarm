@@ -1028,9 +1028,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         dryToo = saw.filter((x) => x !== it && x.items <= 0);
         return !!it;
       };
-      const wayIn = belt && fuelWay(o.memory, [b.m.position]); // before a new screen takes the place of the one that showed a lost piece
-      /** Next to the boiler: a feed that an older screen showed gone may stand again. */
-      const standsAgain = async (): Promise<void> => { if (belt?.torn) { await o.hands.screen?.().catch(() => {}); belt = beltFeedOf(b) ?? belt; } };
+      const wayIn = fuelWay(o.memory, [b.m.position]); // before a new screen takes the place of the one that showed a lost piece
+      /** Next to the boiler: a feed that an older screen showed gone, or that nobody saw yet, may stand now. */
+      const standsAgain = async (): Promise<void> => { if (!belt || belt.torn) { await o.hands.screen?.().catch(() => {}); belt = beltFeedOf(b) ?? belt; } };
       /** The look shows that nothing is due. */
       const fine = () => (belt && !belt.torn ? seen.items >= 3 : lastsSeconds(seen.items, rate) >= BOILER_SOON_SECONDS);
       const looked = (what: string): UpkeepReport => ({ ran: true, ok: true, quiet: true, line: `looked at the boiler at ${where}: ${what}`, detail: { boiler: true, look: 'was it dry' } });
@@ -1039,10 +1039,11 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       /** Finds why the belt does not feed it; true: it does, the boiler was only just seen empty. */
       const filling = async (): Promise<boolean> => {
         if (!belt || fine() || cause) return false;
-        cause = await beltCause(b.m, belt, wayIn!, tick);
+        cause = await beltCause(b.m, belt, wayIn.arms.length ? wayIn : fuelWay(o.memory, [b.m.position]), tick);
         return cause === 'filling';
       };
       const FILLS = 'fuel lies before its inserter, which fills it now';
+      if (fresh(seen)) await standsAgain();
       if (belt) {
         if ((seen.items >= 3 || seen.ageSeconds > BOILER_SOON_SECONDS) && !fresh(seen) && !(await lookAtIt())) return looked('not seen');
         if (fresh(seen)) await standsAgain();
@@ -1074,7 +1075,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       if (carried <= 0) {
         boilerNextAt = wait;
         const dry = secsOf(seen);
-        const other = fuelBesidesCoal(o.memory, b.m.position, wayIn?.path);
+        const other = fuelBesidesCoal(o.memory, b.m.position, wayIn.path);
         const much = other ? Math.ceil(need * o.burn.joules('coal') / o.burn.joules(other.item)) : need;
         const bring = other ? `no coal is known: take about ${much} ${other.item} from the ${other.name} at ${at(other.position)}` : `about ${need} coal are needed: bring coal`;
         const too = dry <= 0 && dryToo.length ? ` (and ${dryToo.map((x) => at(x.m.position)).join('; ')})` : '';
