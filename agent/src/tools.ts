@@ -1606,8 +1606,9 @@ export const fixPowerTool = (interrupted?: () => Promise<boolean>): Tool => chan
   description:
     'Find out why a machine has no power (no_power, not connected) and mend it, all in one call: use it instead of looking at poles one by one. It looks at the machine, opens the map, follows the pole line back to the steam engine and names the break. ' +
     'It mends a gap in the pole line and a machine no pole reaches (places small poles, made by hand first when your bag holds wood and copper) and an empty boiler (coal from your bag); then it looks at the machine again. ' +
-    'Returns cause, did (what it placed or put in) and the status now. Fails with what is missing (poles, coal), or says when it is not a repair: no engine or no water (call setup_power), or more machines than the engine feeds. Stopped or out of time: call it again, it goes on.',
-  input_schema: schema({ name: { type: 'string', description: 'The machine without power, for example "electric-mining-drill".' }, x, y }),
+    'Called on a boiler, steam-engine or offshore-pump it looks why no steam comes: it turns every boiler of the plant that stands the wrong way round, puts coal in an empty one, and names the tile where a pipe is missing or that no pump is joined; also lists the other boilers that do not run. ' +
+    'Returns cause, did (what it placed or put in) and the status now. Fails with what is missing (poles, coal), or says when it is not a repair: no engine (call setup_power), no water and why, or more machines than the engine feeds. Stopped or out of time: call it again, it goes on.',
+  input_schema: schema({ name: { type: 'string', description: 'The machine without power, for example "electric-mining-drill", or a boiler, steam-engine or offshore-pump that does not run.' }, x, y }),
   routine: { name: FIX_POWER.name, version: FIX_POWER.version },
   // Where the poles go is not known before the look: the machine is judged here, every pole and the coal again by the guarded hands.
   effect: { cells: (i) => [{ x1: Number(i.x) - 1, y1: Number(i.y) - 1, x2: Number(i.x) + 1, y2: Number(i.y) + 1 }] },

@@ -26,9 +26,10 @@ const ctx = await connect();
 const { p, truth } = ctx;
 const looks = new Looks(p);
 const hands = Object.assign(p, { looks });
+const ghostsBefore: boolean = await truth('return P.force.create_ghost_on_entity_death');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rebuild-direction-'));
 after(async () => {
-  await truth(`P.force.create_ghost_on_entity_death = true return true`).catch(() => {});
+  await truth(`P.force.create_ghost_on_entity_death = ${ghostsBefore} return true`).catch(() => {});
   await p.releaseAll().catch(() => {}); await p.closeGui().catch(() => {}); p.close(); ctx.rcon.close(); fs.rmSync(root, { recursive: true, force: true });
 });
 const settle = (ms = 1000) => new Promise((r) => setTimeout(r, ms));
@@ -46,7 +47,7 @@ const EXTRA = [['chemical-plant', -1.5, -7.5], ['underground-belt', -12.5, -8.5]
 async function scene(ghosts: boolean): Promise<void> {
   await truth(`local s, f, d = P.surface, P.force, defines.direction
     f.research_all_technologies() f.create_ghost_on_entity_death = ${ghosts}
-    P.opened = nil P.clear_cursor() P.get_main_inventory().clear()
+    P.opened = nil P.clear_cursor() P.get_main_inventory().clear() P.remove_alert{} -- those of an earlier test file
     for _, e in ipairs(s.find_entities_filtered{area = ${area}}) do if e.type ~= 'character' then e.destroy() end end
     local t = {} for x = ${X(-22)}, ${X(25)} do for y = ${Y(-16)}, ${Y(19)} do t[#t+1] = {name = x >= ${X(12)} and y < ${Y(4)} and 'water' or 'grass-1', position = {x, y}} end end s.set_tiles(t)
     P.teleport({${X(-6)}, ${Y(-6)}})
@@ -194,7 +195,7 @@ test('fix_power on a boiler, an engine and a pump: wrongly turned boilers are tu
 
 test('every kind with a direction or a setting comes back from its ghost as it stood', async (t) => {
   await truth(`local s, f, d = P.surface, P.force, defines.direction
-    f.create_ghost_on_entity_death = true P.clear_cursor() P.get_main_inventory().clear()
+    f.create_ghost_on_entity_death = true P.clear_cursor() P.get_main_inventory().clear() P.remove_alert{}
     for _, e in ipairs(s.find_entities_filtered{area = ${area}}) do if e.type ~= 'character' then e.destroy() end end
     P.teleport({${X(-4)}, ${Y(0)}})
     local function mk(name, x, y, dir, more) local q = {name = name, position = {${o.x} + x, ${o.y} + y}, direction = dir or d.north, force = f} for k, v in pairs(more or {}) do q[k] = v end

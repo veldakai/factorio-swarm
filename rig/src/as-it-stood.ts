@@ -76,9 +76,11 @@ export async function readStood(b: Bridge, player: string, places: (Pos & { name
   return out;
 }
 
-/** The way the row faces: of its working things, else of all, and only when these agree. */
+/** Statuses of a thing that gets what it needs. */
+const RUNS = /^(working|normal|full_output|low_power|waiting_for_.*)$/;
+/** The way the row faces: of its running things, else of all, and only when these agree. */
 export function rowFacing(row: StoodPlace['row']): { direction: number; like: Pos } | undefined {
-  const works = row.filter((r) => r.status === 'working'), of = works.length ? works : row, first = of[0];
+  const works = row.filter((r) => RUNS.test(r.status ?? '')), of = works.length ? works : row, first = of[0];
   return first && of.every((r) => r.direction === first.direction) ? { direction: first.direction, like: { x: first.x, y: first.y } } : undefined;
 }
 

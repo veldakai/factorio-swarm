@@ -39,7 +39,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
 | `kill_demolisher` | 1 | working against a small demolisher with 100 gun turrets, damage 5 and shooting speed 4 (live tested, 2.1.28); medium and big ones are refused; see [kill_demolisher](#kill_demolisher) |
-| `fix_power` | 2 | working for a gap in the pole line and an empty boiler (live tested); the other causes are unit tested only (see below) |
+| `fix_power` | 3 | working for a gap in the pole line, an empty boiler and a steam plant without water (live tested); the other causes are unit tested only (see below) |
 
 ## gather
 
@@ -201,7 +201,7 @@ Not verified: two engines in a live game, a layout with pipes in a live game, se
 ## fix_power
 
 Finds out why a machine has no power and mends it in one call. Tool: `fix_power {name, x, y}`.
-Working: a gap in the pole line and an empty boiler, live. Unit tested only: every other row below.
+Working: a gap in the pole line, an empty boiler and the plant called by itself, live. Unit tested only: every other row below.
 
 1. Walks to the machine and hovers it. It has power: it says so and stops.
 2. Opens the map over the machine and the nearest pump, boiler or engine the agent remembers. With none remembered, or no
@@ -216,8 +216,26 @@ Working: a gap in the pole line and an empty boiler, live. Unit tested only: eve
 | The line is broken: its poles hold no engine | names the two nearest poles across the gap and the distance, puts as few poles as fit evenly into it |
 | The engine hangs on no pole | poles from the engine to the line |
 | The boiler has no fuel | up to 20 coal from the bag |
-| No water, no boiler, no engine, or the engine is not joined | says so and names `setup_power` |
+| A boiler stands the wrong way round | turns it (see the plant below) |
+| No water | says why, with the tile (see the plant below) |
+| No boiler, no engine, or the engine is not joined | says so and names `setup_power` |
+| Boilers of the plant do not run while others do | names them and the next step |
 | More machines than the engines feed | says so |
+
+**The plant.** Called on a boiler, steam engine or offshore pump it looks at the plant itself (`rig/src/routines/fix-plant.ts`): it
+opens the map 40 tiles round it (110 when the water comes from farther off) and reads boilers, engines, pumps and the pipe runs
+(`rig/src/plant.ts`).
+
+| Cause | How it is seen | What it does |
+|---|---|---|
+| Boiler the wrong way round | its steam side joins nothing, and turned by half a circle it would meet an engine that waits (without an engine: the water line) | turns every such boiler within 32 tiles with R, waits up to 10 s for water |
+| Gap in the pipe | the run of the boiler and the one with the pump end at one tile, or point at each other over at most 12 tiles | names the missing tiles; places nothing |
+| Not joined, or no pump | no pump on its run | names the nearest pump, or that none is on the map |
+| No fuel | empty and nothing burning | up to 20 coal from the bag |
+| No engine at its steam side | the steam side joins nothing | says so |
+
+It ends ok once the engine has steam. `also` lists the other boilers within 32 tiles that do not run, and why. Live
+(`agent/test/live/rebuild-direction.test.ts`, 2.1.28): four boilers turned in 3 s, a missing pipe, a missing pump, an empty boiler.
 
 Which poles: small ones where the bag has them or wood, missing ones are made by hand. Else medium, then big ones, from the bag only. Off
 Nauvis an answer never asks for small poles. (Larger kinds: unit tested only.) They are never put in front of a drill or inserter. Returns `cause`,
