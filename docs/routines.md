@@ -1920,7 +1920,7 @@ After the first start the ship flies by itself, so the plan itself must be safe.
 | Over Nauvis, tanks not wired: time passed | at least as long as empty tanks take to fill: cargo-ship 33 min, vulcanus-ship 63 min, any other ship 35 min |
 | Over a planet in `per_minute` of the ready layout (Vulcanus): item count, firearm-magazine | at least 400, or `min_magazines` when that is less; beside what the call asked |
 | The same planet, tanks wired to the hub | also 6,000 of fuel and of oxidizer: the most one leg used from there (5,400) and a reserve |
-| The same planet, a stop that waits for cargo or requests | at the latest 1200 s after it came, or `wait_seconds` when that is more, it leaves without the rest, as soon as magazines and fuel are there: goods nobody makes would hold it until its guns are empty. `note` says so |
+| The same planet, a stop that waits for cargo or requests | at the latest 1200 s after it came, or `wait_seconds` when that is more, it leaves without the rest, as soon as magazines and fuel are there: goods nobody makes would hold it until its guns are empty. `note` says so. It also goes as soon as only 440 to 400 magazines are left, whatever is on board: its guns use 8 a minute more than it makes, and under 400 no condition would let it go any more |
 | The same planet, a stop that names nothing: time passed | 600 s; `note` proposes `item` and `count`. A shorter `wait_seconds` is kept, `note` says it is too short to load |
 
 | Case | Behaviour |
@@ -1934,6 +1934,7 @@ After the first start the ship flies by itself, so the plan itself must be safe.
 | The groups are still off (the agent was killed, a click was lost) | `runtime/ships.json` names them: the next `platform_go` or `ship_request` of any agent, also a look, ticks them and `note` says so. A group a person switched off stays off |
 | `start` without `go_anyway` would send it off while a silo below loads a rocket for it | refused, with the seconds left: until the load has not grown for 180 s, or 600 s in all, as the calls saw it. Then the same stops let it go. `go_anyway` does at once |
 | It waits over Vulcanus | its guns shoot more than it makes, so the wait for magazines ends only when some come up. `note` (and `next` of a look) says the rate, how many minutes those in the hub last, and what to send: iron-plate when the layout has an inserter for it from the hub, else magazines |
+| It stands there with under 400 magazines | it cannot leave by itself. `warning` of every answer, also of a look or a refusal, begins with ALARM: how many minutes those on board last, and how much iron-plate to load. Only a call sees it: the game tells nobody |
 | The plan was set with a `min_magazines` under what the ship needs | a look names both numbers and does not ask to set it anew |
 | It is under way with an older plan | left as it is, `note` names the stops that do not wait safely, over Nauvis or Vulcanus |
 | It waits over Nauvis with an older plan whose Vulcanus stop does not wait for magazines | the same stops set it anew; not ready, it is then paused until the next call |
@@ -1952,7 +1953,7 @@ tank, hub) and reads it back. The stop over Nauvis is then one of two groups, wh
 | Case | Behaviour |
 |---|---|
 | `start` over Nauvis while something is missing | automatic: it leaves by itself when the facts are there |
-| Not researched, out of reach, or the wire does not hold | the plan waits by the clock, `note` says why. A plan by facts that is in force stays; when its wire or tank is lost the ship leaves no planet by itself, `note` says so, and `go_anyway` sends it off |
+| Not researched, out of reach, or the wire does not hold | the plan waits by the clock, `note` says why. A plan by facts that is in force stays; when a wire is lost the ship leaves no planet by itself: a look says which tank, and the same stops with `start` true over a planet draw it again. When the tank is lost, `note` says so, and `go_anyway` sends it off |
 | Wires | drawn only over a planet, after every check that may refuse. Q empties the hand once and is not pressed again before the client shows it: with an empty hand it would pick what is under the cursor, and the next click would not open the hub. When one does not hold, those of this call are taken away again, or the answer names the one that stands |
 | A plan by the clock is in force | over any planet the same stops with `start` true make it one by facts |
 | The same round again over Vulcanus, or over Nauvis by facts | changed in place: the stop where the ship stands is kept or made stricter, it does not leave. Only conditions that differ are touched; a stop is taken out and added again when it has one too many. `go_anyway` sends it off |

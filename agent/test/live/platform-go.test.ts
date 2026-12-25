@@ -253,7 +253,7 @@ test('a ready ship: go_anyway leaves at once with the safe plan, both conditions
   const r = await call({ stops: [{ planet: 'nauvis', wait_seconds: 60 }, { planet: 'vulcanus', wait_seconds: 10, item: 'plastic-bar', count: 20 }], start: true, min_magazines: 400, go_anyway: true });
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.layout, 'cargo-ship');
-  assert.deepEqual((await server()).plan, [`vulcanus: time 72000, item_count ${MAG}≥400, item_count plastic-bar≥20, item_count ${MAG}≥400`, `nauvis: time 118800, item_count ${MAG}≥400`]);
+  assert.deepEqual((await server()).plan, [`vulcanus: time 72000, item_count ${MAG}≥400, item_count ${MAG}≤440, item_count ${MAG}≥400, item_count plastic-bar≥20, item_count ${MAG}≥400`, `nauvis: time 118800, item_count ${MAG}≥400`]);
   assert.match(r.note, /^it flies although: .* 13000 of each are needed/);
   await flown((s) => s.at === 'space', 30_000);
   await truth(Q + `local h = q.hub.get_inventory(1) h.insert{name = 'plastic-bar', count = 20} h.remove{name = '${MAG}', count = 542} return 1`);
@@ -393,7 +393,7 @@ test('circuit-network researched: over Nauvis it wires the tanks to the hub in t
   await new Promise((d) => setTimeout(d, 12_000)); // the tips after research
   const ask = { stops: [{ planet: 'nauvis', wait_seconds: 60 }, { planet: 'vulcanus', item: 'plastic-bar', count: 20 }], start: true }, r = await call(ask);
   assert.equal(r.ok, true, r.reason);
-  const facts = [`nauvis: time 142560, item_count ${MAG}≥800, circuit thruster-fuel≥10000, circuit thruster-oxidizer≥10000, time 7200, item_count ${MAG}≥800, circuit thruster-fuel≥13000, circuit thruster-oxidizer≥13000, item_count plastic-bar=0`, `vulcanus: time 72000, item_count ${MAG}≥400, circuit thruster-fuel≥6000, circuit thruster-oxidizer≥6000, item_count plastic-bar≥20, item_count ${MAG}≥400, circuit thruster-fuel≥6000, circuit thruster-oxidizer≥6000`];
+  const facts = [`nauvis: time 142560, item_count ${MAG}≥800, circuit thruster-fuel≥10000, circuit thruster-oxidizer≥10000, time 7200, item_count ${MAG}≥800, circuit thruster-fuel≥13000, circuit thruster-oxidizer≥13000, item_count plastic-bar=0`, `vulcanus: time 72000, item_count ${MAG}≥400, circuit thruster-fuel≥6000, circuit thruster-oxidizer≥6000, item_count ${MAG}≤440, item_count ${MAG}≥400, circuit thruster-fuel≥6000, circuit thruster-oxidizer≥6000, item_count plastic-bar≥20, item_count ${MAG}≥400, circuit thruster-fuel≥6000, circuit thruster-oxidizer≥6000`];
   const wires = () => truth(Q + `local n = 0 for _, t in ipairs(s.find_entities_filtered{name = 'storage-tank'}) do for _, c in pairs(t.get_wire_connector(defines.wire_connector_id.circuit_red, true).connections) do if c.target.owner == q.hub then n = n + 1 end end end return n`);
   assert.deepEqual([(await server()).plan, (await server()).paused, (await server()).at, await wires()], [facts, false, 'nauvis', 2]);
   assert.equal((await call(ask)).ok, true);
