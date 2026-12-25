@@ -1,5 +1,6 @@
 // Work isolation: `swarm land` (rebase a worktree branch onto main, check it, fast-forward main), the guard that keeps
-// commits out of the main checkout, and `swarm work tree list`. Every git call has a timeout.
+// commits out of the main checkout, and `swarm work tree list` and
+// `swarm work tree clean`. Every git call has a timeout.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -217,4 +218,182 @@ export const IDLE_WARN_MS = 24 * 3600_000;
 /** The warning lines for worktrees untouched for a day. */
 export function idleWarnings(rows: TreeRow[]): string[] {
   return rows.filter((r) => !r.isMain && r.idleMs >= IDLE_WARN_MS).map((r) => `warning: ${path.basename(r.path)} (${r.branch}) untouched for ${Math.floor(r.idleMs / 3600_000)}h with ${r.ahead ?? 0} unlanded commit(s) and ${r.uncommitted} uncommitted file(s): land it or remove it (git worktree remove)`);
+}
+
+// ----- swarm work tree clean: remove the worktrees whose work has landed and that nobody uses -----
+// Few processes (many short-lived ones can freeze this Mac): everything is read with one git call each and decided
+// in memory; git status runs only for a tree that no cheap fact has ruled out. One after the other.
+
+export type CleanOpts = { cwd: string; yes?: boolean; unlanded?: boolean; ignored?: boolean; idleHours?: number; now?: number };
+export type CleanRow = { path: string; action: 'keep' | 'remove' | 'removed' | 'failed'; reason: string };
+export const CLEAN_IDLE_HOURS = 2;
+
+/** stdout of a git call that has to succeed. */
+function read(cwd: string, args: string[], input?: string): string {
+  const r = spawnSync('git', args, { cwd, input, encoding: 'utf8', timeout: GIT_MS, maxBuffer: 512 << 20, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  if (r.status !== 0 || r.error) throw new Error(`git ${args[0]} failed in ${cwd}: ${r.error?.message ?? r.stderr}`);
+  return r.stdout;
+}
+/** Commit hash to patch id, for the non-merge commits git log selects. An empty commit has none. */
+function patchIds(main: string, range: string[]): Map<string, string> {
+  const log = read(main, ['log', '-p', '--no-merges', '--no-color', '--no-ext-diff', '--no-textconv', '--full-index', '--format=commit %H', ...range]);
+  return new Map(lines(read(main, ['patch-id', '--stable'], log)).map((l) => { const [id, hash] = l.split(' '); return [hash, id]; }));
+}
+
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; } };
+
+/** Which of these locks are held by a process that still runs. A pid with another start time was reused and does not count. */
+function liveLocks(cwd: string, reasons: string[]): Set<string> {
+  const held = reasons.map((reason) => ({ reason, m: /\bpid (\d+)(?: start ([^)]+))?/.exec(reason) })).filter((h) => h.m && alive(Number(h.m[1])));
+  const timed = held.filter((h) => h.m![2]);
+  const started = new Map<string, number>();
+  if (timed.length) {
+    const ps = run('ps', ['-o', 'pid=,lstart=', '-p', timed.map((h) => h.m![1]).join(',')], cwd, { env: { TZ: 'UTC', LC_ALL: 'C' } });
+    for (const l of lines(ps.out)) { const m = /^(\d+)\s+(.+)$/.exec(l); if (m) started.set(m[1], Date.parse(m[2] + ' UTC')); }
+  }
+  return new Set(held.filter(({ m }) => {
+    const at = started.get(m![1]);
+    if (!m![2] || at === undefined) return true; // no start time to compare: in use
+    // the lock may give the time in UTC or in local time
+    return [Date.parse(m![2] + ' UTC'), Date.parse(m![2])].some((t) => Number.isNaN(t) || Math.abs(t - at) < 2000);
+  }).map((h) => h.reason));
+}
+
+/** The trees play sessions run from (session.json root, else the running supervisor's command line, as candidate.ts reads it). */
+function sessionTrees(main: string): Map<string, string> {
+  const dir = path.join(main, 'runtime/play');
+  const out = new Map<string, string>();
+  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    const file = path.join(dir, name, 'session.json');
+    if (!fs.existsSync(file)) continue;
+    // a file that cannot be read stops the whole command: its tree is unknown
+    const s = JSON.parse(fs.readFileSync(file, 'utf8')) as { root?: string; supervisor?: number };
+    let tree = s.root;
+    if (!tree && s.supervisor && s.supervisor > 0 && alive(s.supervisor)) tree = /(\/[^ ]+)\/rig\/src\/cli\.ts/.exec(run('ps', ['-ww', '-o', 'command=', '-p', String(s.supervisor)], main).out)?.[1];
+    if (tree) out.set(real(tree), name);
+  }
+  return out;
+}
+
+/** Ignored entries of git status that hold something: a non-empty file outside node_modules and .DS_Store. */
+function holds(p: string): boolean {
+  const base = path.basename(p);
+  if (base === 'node_modules' || base === '.DS_Store') return false;
+  const st = fs.lstatSync(p, { throwIfNoEntry: false });
+  if (st?.isDirectory()) return fs.readdirSync(p).some((f) => holds(path.join(p, f)));
+  return !!st?.isFile() && st.size > 0;
+}
+
+/** One git status: where HEAD is, the uncommitted or untracked paths, and the ignored paths with content. */
+function treeState(tree: string): { head: string; dirty: string[]; ignored: string[] } {
+  const out = read(tree, ['status', '--porcelain=v2', '--branch', '-z', '--no-renames', '--untracked-files=normal', '--ignored']).split('\0').filter(Boolean);
+  return {
+    head: out.find((e) => e.startsWith('# branch.oid '))?.slice(13) ?? '',
+    dirty: out.filter((e) => /^[12u?] /.test(e)).map((e) => e.startsWith('? ') ? e.slice(2) : e.split(' ').slice(e[0] === 'u' ? 10 : 8).join(' ')),
+    ignored: out.filter((e) => e.startsWith('! ')).map((e) => e.slice(2)).filter((f) => holds(path.join(tree, f))),
+  };
+}
+
+const some = (files: string[]): string => files.slice(0, 3).join(', ') + (files.length > 3 ? ` and ${files.length - 3} more` : '');
+/** Why git status keeps a tree, or undefined. */
+function stateReason(st: ReturnType<typeof treeState>, head: string, ignoredOk: boolean): string | undefined {
+  if (st.dirty.length) return `uncommitted: ${some(st.dirty)}`;
+  if (st.head !== head) return 'HEAD moved while this ran';
+  if (st.ignored.length && !ignoredOk) return `ignored files (--ignored removes them): ${some(st.ignored)}`;
+  return undefined;
+}
+
+/** Every worktree but the main checkout, with what happens to it. Without yes nothing changes. */
+export function cleanTrees(o: CleanOpts): CleanRow[] {
+  const now = o.now ?? Date.now();
+  const idleHours = o.idleHours ?? CLEAN_IDLE_HOURS;
+  if (!(idleHours >= 0)) throw new Error('--idle-hours needs a number of hours, 0 or more');
+  const [top, common] = lines(read(o.cwd, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']));
+  const own = real(top);
+  const main = real(path.dirname(common));
+  const trees = read(main, ['worktree', 'list', '--porcelain']).split(/\n\n+/).flatMap((block) => {
+    const wt = /^worktree (.+)$/m.exec(block)?.[1];
+    const head = /^HEAD ([0-9a-f]+)$/m.exec(block)?.[1];
+    return wt && head ? [{ path: wt, head, branch: /^branch refs\/heads\/(.+)$/m.exec(block)?.[1], lock: /^locked(?: (.*))?$/m.exec(block) ? (/^locked (.*)$/m.exec(block)?.[1] ?? '') : undefined }] : [];
+  });
+  const mainTree = trees.find((t) => real(t.path) === main);
+  if (!mainTree?.branch) throw new Error('the main checkout has no branch checked out');
+  const base = mainTree.branch;
+  const others = trees.filter((t) => t !== mainTree);
+  if (!others.length) return [];
+
+  const heads = [...new Set(others.map((t) => t.head))];
+  const committed = new Map(lines(read(main, ['log', '--no-walk', '--format=%H %ct', ...heads])).map((l) => { const [h, t] = l.split(' '); return [h, Number(t) * 1000]; }));
+  // the commits the trees have beyond main; a head that is not among them is reachable from main
+  const beyond = new Map(lines(read(main, ['log', '--format=%H %at %P', ...heads, `^refs/heads/${base}`])).map((l) => { const [h, at, ...parents] = l.split(' '); return [h, { at: Number(at) * 1000, parents }]; }));
+  const ahead = (head: string): string[] => {
+    const seen = new Set<string>(), todo = [head];
+    for (let h = todo.pop(); h; h = todo.pop()) {
+      const c = beyond.get(h);
+      if (c && !seen.has(h)) { seen.add(h); todo.push(...c.parents); }
+    }
+    return [...seen];
+  };
+  let mine = new Map<string, string>(), onMain = new Set<string>();
+  if (beyond.size) {
+    mine = patchIds(main, [...heads, `^refs/heads/${base}`]);
+    // a commit reaches main as the same patch only after it was written
+    const since = new Date(Math.min(...[...beyond.values()].map((c) => c.at)) - 24 * 3600_000);
+    onMain = new Set(patchIds(main, [`--since=${since.toISOString()}`, `refs/heads/${base}`]).values());
+  }
+  /** Commits whose patch is not on main; a merge or an empty commit has no patch and counts. */
+  const unlanded = (head: string): number => ahead(head).filter((h) => !onMain.has(mine.get(h) ?? '')).length;
+
+  const sessions = sessionTrees(main);
+  const live = liveLocks(main, others.flatMap((t) => t.lock ? [t.lock] : []));
+  const rows: CleanRow[] = [];
+  for (const t of others) {
+    const row = (action: CleanRow['action'], reason: string): void => { rows.push({ path: t.path, action, reason }); };
+    const keep = (reason: string): void => row('keep', reason);
+    const dir = real(t.path);
+    if (dir === own) { keep('the tree this command runs in'); continue; }
+    if (!dir.startsWith(path.join(main, '.claude/worktrees') + path.sep)) { keep('outside .claude/worktrees'); continue; }
+    if (!fs.existsSync(t.path)) { keep('its directory is gone (git worktree prune)'); continue; }
+    const session = sessions.get(dir);
+    if (session !== undefined) { keep(`tree of play session ${session}`); continue; }
+    if (t.lock !== undefined && !/\bpid \d+/.test(t.lock)) { keep(`locked${t.lock ? ': ' + t.lock : ''}`); continue; }
+    if (t.lock !== undefined && live.has(t.lock)) { keep(`in use: ${t.lock}`); continue; }
+    const made = fs.statSync(path.join(t.path, '.git'), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    const idleMs = now - Math.max(committed.get(t.head) ?? 0, made);
+    const idle = `idle ${Math.max(0, Math.floor(idleMs / 3600_000))} h`;
+    if (idleMs < idleHours * 3600_000) { keep(`${idle}, under ${idleHours} h`); continue; }
+    const left = unlanded(t.head);
+    if (left && !o.unlanded) { keep(`not landed: ${left} commit(s)`); continue; }
+    if (left && idleMs < IDLE_WARN_MS) { keep(`not landed: ${left} commit(s), ${idle}, under ${IDLE_WARN_MS / 3600_000} h`); continue; }
+    const why = `${left ? `not landed: ${left} commit(s)` : 'landed'}, ${idle}`;
+    try {
+      const kept = stateReason(treeState(t.path), t.head, !!o.ignored);
+      if (kept) keep(kept);
+      else if (!o.yes) row('remove', why);
+      else row('removed', why + removeTree(main, t, { left: left > 0, inMain: !beyond.has(t.head), base, ignored: !!o.ignored }));
+    } catch (e) { row('failed', (e as Error).message.trim()); }
+  }
+  return rows;
+}
+
+/** Removes one tree without force and returns what else was done. Throws when the tree stays or its branch cannot be deleted. */
+function removeTree(main: string, t: { path: string; head: string; branch?: string; lock?: string }, o: { left: boolean; inMain: boolean; base: string; ignored: boolean }): string {
+  const changed = stateReason(treeState(t.path), t.head, o.ignored);
+  if (changed) throw new Error(`not removed, ${changed}`);
+  let done = '';
+  // a detached head with commits of its own must stay reachable
+  if (o.left && !t.branch && !read(main, ['for-each-ref', '--count=1', '--contains', t.head, 'refs/heads', 'refs/tags']).trim()) {
+    const name = `archive/detached-${t.head.slice(0, 8)}`;
+    read(main, ['branch', name, t.head]);
+    if (read(main, ['rev-parse', '--verify', `refs/heads/${name}`]).trim() !== t.head) throw new Error(`not removed, ${name} does not hold ${t.head}`);
+    done = `; kept as branch ${name}`;
+  }
+  if (t.lock !== undefined) read(main, ['worktree', 'unlock', t.path]);
+  read(main, ['worktree', 'remove', t.path]);
+  if (t.branch && t.branch !== o.base) {
+    if (!o.inMain) return done + `; branch ${t.branch} stays`;
+    try { read(main, ['branch', '-d', t.branch]); } catch (e) { throw new Error(`tree removed, branch ${t.branch} not deleted: ${(e as Error).message.trim()}`); }
+    done += `; branch ${t.branch} deleted`;
+  }
+  return done;
 }
