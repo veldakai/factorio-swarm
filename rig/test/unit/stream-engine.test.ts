@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -38,7 +39,7 @@ async function rig(over: { shot?: (input: string) => string | undefined; engine?
   const engine = new StreamEngine({
     layoutPath, connect: () => ObsWs.connect({ url: obs.url }, 2000),
     clients: async () => Object.entries(wins()).map(([agent, window]) => ({ agent, running: true, profile: 'watch', window })),
-    ps: async () => '', play: () => { const agents = (over.agents ?? (() => ['mira', 'kit']))(); return { agents, alive: true, session: { owners: ['wellczech'], paused: false, startedAt: new Date().toISOString(), agents: agents.map((name) => ({ name, state: 'running' })) } as any }; }, goal: () => 'Mine iron', control: 'http://127.0.0.1:4470', tickMs: 50, settleMs: 0, ...over.engine,
+    ps: async () => '', play: () => { const agents = (over.agents ?? (() => ['mira', 'kit']))(); return { agents, alive: true, session: { owners: ['wellczech'], paused: false, startedAt: new Date().toISOString(), agents: agents.map((name) => ({ name, state: 'running' })) } as any }; }, goal: () => 'Mine iron', control: 'http://127.0.0.1:4470', tickMs: 50, settleMs: 0, boardServer: 'http://127.0.0.1:1', ...over.engine,
   });
   engine.start();
   return { engine, m, obs, layoutPath, program: () => program, stop: async () => { engine.stop(); await obs.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
@@ -173,19 +174,32 @@ test('engine: check reports the microphone (present, muted, level) with the perm
 test('engine: check says when the Board page is blank, drawn, or cannot be known', async () => {
   const png = (rows: (y: number) => number[]) => { const raw = Buffer.concat(Array.from({ length: 20 }, (_, y) => Buffer.from([0, ...rows(y)]))), chunk = (t: string, d: Buffer) => { const n = Buffer.alloc(4); n.writeUInt32BE(d.length); return Buffer.concat([n, Buffer.from(t, 'latin1'), d, Buffer.alloc(4)]); }, h = Buffer.alloc(13); h.writeUInt32BE(20, 0); h.writeUInt32BE(20, 4); h[8] = 8; h[9] = 6; return 'data:image/png;base64,' + Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', h), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]).toString('base64'); };
   let shot: string | undefined = png(() => Array(80).fill(0));
-  const r = await rig({ shot: (n) => (n === 'swarm-board' ? shot : undefined) });
+  let status = 200;
+  const news = http.createServer((q, s) => { s.writeHead(q.url === '/board.json' ? status : 500).end('{}'); });
+  await new Promise<void>((ok) => news.listen(0, '127.0.0.1', ok));
+  const boardServer = `http://127.0.0.1:${(news.address() as { port: number }).port}`;
+  const r = await rig({ shot: (n) => (n === 'swarm-board' ? shot : undefined), engine: { boardServer } });
   try {
     await until('the page is made', () => r.m.inputs.has('swarm-board') && r.engine.state().obs.onAir !== undefined);
     const check = async () => (await r.engine.run({ cmd: 'check' })).message;
     assert.match(await check(), /board    BLANK: the page of this server shows nothing in OBS\. Restart this control server/);
     shot = png((y) => Array(80).fill(y > 9 ? 255 : 90));
-    assert.match(await check(), /board    drawn/);
+    assert.match(await check(), /board    drawn$/m);
+    status = 404;
+    assert.match(await check(), /board    NO NEWS: the page is drawn, but the tile server \(http:\/\/127\.0\.0\.1:\d+\) answers 404 for the board's news\. It runs older code: restart the tile server$/m);
+    status = 503;
+    assert.match(await check(), /board    NO NEWS: .* answers 503 for the board's news\. Look at its log$/m);
+    news.close(); news.closeAllConnections();
+    assert.match(await check(), /board    NO NEWS: .* cannot be reached\. Restart the tile server$/m);
+    fs.writeFileSync(r.layoutPath, layoutText({ ...r.engine.layout, board: { url: 'http://127.0.0.1:3030/d/x' } }));
+    await until('a page of the owner', () => r.engine.layout.board.url !== '');
+    assert.match(await check(), /board    drawn$/m, 'a page that is not ours has no such news');
     shot = undefined;
     assert.match(await check(), /board    not known: no picture/);
     r.obs.send({ eventType: 'CurrentProgramSceneChanged', eventIntent: 4, eventData: { sceneName: 'My own' } });
     await until('own scene', () => r.engine.state().obs.onAir === 'My own');
     assert.match(await check(), /board    not known: OBS paints it only while a scene of ours is on air \(now My own\)/);
-  } finally { await r.stop(); }
+  } finally { news.close(); news.closeAllConnections(); await r.stop(); }
 });
 
 test('engine: a window is bound only after it has existed for settleMs (a capture bound to a brand new window stays black)', async () => {

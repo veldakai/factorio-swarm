@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import { ObsWs } from './obsws.ts';
 import { DEFAULT_LAYOUT, displayLabel, feedsOf, focusFeed, frameFeeds, framesOf, hasOverlay, layoutText, parseLayout, stepFocus, tilesFor, MAX_AGENTS, SCENE_OVERLAYS, type Canvas, type Feed, type Layout } from './layout.ts';
+import { TILE_SERVER } from './board-page.ts';
 import { BOARD, desiredState, feedInput, reconcile, WINDOWS, type Desired } from './plan.ts';
 import { CODE, judgeCode, type CodeVerdict } from './code.ts';
 import { agentLine, capturable, ownerGameRunning, ownerWindow, type ClientWindow, type PlaySession, type WindowItem } from './feeds.ts';
@@ -54,6 +55,8 @@ export type EngineDeps = {
   log?: (line: string) => void;
   /** How often the window titles are read while the Code scene is on air. Default 250. */
   codeEveryMs?: number;
+  /** The server our Board page asks for /board.json (check only). Default: the tile server. */
+  boardServer?: string;
   /** Whether the Factorio Swarm profile folder is complete (check only). */
   profileComplete?: () => boolean;
 };
@@ -591,15 +594,32 @@ export class StreamEngine implements Engine {
     return lines.join('\n');
   }
 
-  /** The page of the Board scene: drawn, or blank. It is painted while a scene of ours is on air (parked outside the canvas), so blank means that it does not work. */
+  /** The page of the Board scene: its picture in OBS, and for our own page whether its news arrive (without them it is drawn too: it says that it waits). */
   private async boardLine(c: ObsWs): Promise<string> {
-    const own = !this.layout.board.url;
     if (!this.layout.scenes.includes('Board')) return 'board    not in the layout';
-    if (!this.layout.scenes.includes(this.onAir)) return `board    not known: OBS paints it only while a scene of ours is on air (now ${this.onAir || 'unknown'})`;
+    const [seen, lack] = await Promise.all([this.boardPicture(c), this.layout.board.url ? '' : this.boardLack()]);
+    return 'board    ' + (!lack ? seen : seen === 'drawn' ? `NO NEWS: the page is drawn, but ${lack}` : `${seen}. Also, ${lack}`);
+  }
+
+  /** Why our own page gets no news, or ''. */
+  private async boardLack(): Promise<string> {
+    const server = this.deps.boardServer ?? TILE_SERVER;
+    try {
+      const r = await fetch(server + '/board.json', { signal: AbortSignal.timeout(2500) });
+      await r.body?.cancel();
+      if (r.status === 200) return '';
+      return `the tile server (${server}) answers ${r.status} for the board's news. ${r.status === 404 ? 'It runs older code: restart the tile server' : 'Look at its log'}`;
+    } catch (e) { return `the tile server (${server}) ${(e as Error).name === 'TimeoutError' ? 'gave no answer within 2.5 s' : 'cannot be reached'}. Restart the tile server`; }
+  }
+
+  /** Drawn, or blank. It is painted while a scene of ours is on air (parked outside the canvas), so blank means that it does not work. */
+  private async boardPicture(c: ObsWs): Promise<string> {
+    const own = !this.layout.board.url;
+    if (!this.layout.scenes.includes(this.onAir)) return `not known: OBS paints it only while a scene of ours is on air (now ${this.onAir || 'unknown'})`;
     try {
       const r = await c.request('GetSourceScreenshot', { sourceName: BOARD, imageFormat: 'png', imageWidth: 480, imageHeight: 270 }, 3000);
-      return isFlat(decodePng(dataUriBytes(r.imageData))) ? `board    BLANK: the page ${own ? 'of this server' : this.layout.board.url} shows nothing in OBS. ${own ? 'Restart this control server: OBS then loads the page again' : 'Look whether its server answers, or set board.url to "" in the layout file for our own page'}` : 'board    drawn';
-    } catch (e) { return `board    not known: no picture of ${BOARD} (${(e as Error).message})`; }
+      return isFlat(decodePng(dataUriBytes(r.imageData))) ? `BLANK: the page ${own ? 'of this server' : this.layout.board.url} shows nothing in OBS. ${own ? 'Restart this control server: OBS then loads the page again' : 'Look whether its server answers, or set board.url to "" in the layout file for our own page'}` : 'drawn';
+    } catch (e) { return `not known: no picture of ${BOARD} (${(e as Error).message})`; }
   }
 
   /** The microphone: present, muted or not, and whether a level was seen within 2 s. */

@@ -79,6 +79,22 @@ test('the board of a session: words of the why strip while fresh, the open order
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a ship name once seen in a trace stays known when the trace is empty: replaced in every text, its lines still found; not in another game', () => {
+  const dir = runtime(), other = runtime();
+  const trace = 'traces/20260101-000000/juno.jsonl', event = JSON.stringify({ kind: 'message', agent: 'juno', text: 'Zephyrine needs iron', at: now - min }) + '\n';
+  try {
+    for (const d of [dir, other]) fs.appendFileSync(path.join(d, 'games/s/events.jsonl'), event);
+    fs.writeFileSync(path.join(dir, trace), JSON.stringify({ name: 'tool platform_go', endTimeUnixNano: String(now - 1000) + '000000', attributes: { 'swarm.tool.arguments': '{"platform":"Zephyrine"}', 'swarm.tool.ok': true } }));
+    assert.equal(boardView(now, dir).ship?.text, 'The ship needs iron');
+    fs.writeFileSync(path.join(dir, trace), '');
+    const v = boardView(now, dir);
+    assert.equal(v.ship?.text, 'The ship needs iron');
+    assert.equal(v.events[0].text, 'The ship needs iron');
+    assert.doesNotMatch(JSON.stringify(v), /Zephyrine/);
+    assert.equal(boardView(now, other).ship, undefined, 'another game knows nothing of it');
+  } finally { for (const d of [dir, other]) fs.rmSync(d, { recursive: true, force: true }); }
+});
+
 /** Runs the page's script with just enough of a document; answers: what /board.json gives at each poll. */
 async function run(answers: (object | undefined)[]) {
   const all = new Map<string, any>(), node = (): any => ({ style: {}, hidden: false, className: '', textContent: '', kids: [] as any[], append(...x: any[]) { this.kids.push(...x); }, replaceChildren() { this.kids = []; } });

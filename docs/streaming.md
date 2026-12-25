@@ -99,7 +99,7 @@ All return in well under a second (3 to 70 ms measured) and are safe while live.
 | Command | Does |
 | --- | --- |
 | `swarm stream status` | OBS, canvas, scene on air, each feed's state (live, down, black) and its line |
-| `swarm stream check` | The same, plus which agent clients are in a capturable profile, the profile (and whether it is incomplete), the page of the Board scene (`drawn`, `BLANK`, or `not known` while a scene of your own is on air) and the microphone: present, muted or not, level seen within 2 s. No level: check the macOS microphone permission for OBS and the device's own mute |
+| `swarm stream check` | The same, plus which agent clients are in a capturable profile, the profile (and whether it is incomplete), the page of the Board scene (`drawn`; `NO NEWS`: drawn, but the tile server does not give our page its content; `BLANK`; or `not known` while a scene of your own is on air) and the microphone: present, muted or not, level seen within 2 s. No level: check the macOS microphone permission for OBS and the device's own mute |
 | `swarm stream overview \| grid \| board \| starting \| brb` | Put that scene on air |
 | `swarm stream code` | Put the Code scene on air (about 0.5 s: the window's title is read twice first) and say whether the window or its card is shown. `status` and `check` have a `code` line: `ready`, `live`, `black`, `missing` or `HIDDEN`, why, and whether several windows match |
 | `swarm stream focus NAME\|owner\|next\|prev` | Focus scene with that game full screen |
@@ -167,9 +167,19 @@ ship, and the last five events of the hour.
 | --- | --- |
 | Page | `/board` of the control server. Its address changes with every start of that server, so OBS loads it again by itself, also when it was opened before the server was up |
 | Content | `/board.json` of the tile server (port 3031), asked every 3 s. It reads the files of the running session and asks no model; what an agent does is the line of the why strip while younger than 4 minutes, else one made by code |
-| Privacy | The filter of the why strip, and the owners' names. A line that does not pass is left out; so are an order's sentences with a place in numbers |
+| Privacy | The filter of the why strip, the owners' names and the ships' names. A ship's name is known once an agent used the ship, until the tile server restarts. A line that does not pass is left out; so are an order's sentences with a place in numbers |
 | Tile server silent | The board stays and says *no news since 17:05* after 20 s. Never an answer: *The board is on its way*. No session: *The team is not playing now* |
 | Painted before the cut | OBS paints a page only while an item of it is in the scene on air. So the page is an item in all our scenes, just outside the canvas in the others, as the overlay pages are |
+
+To put new board code on a running streamed session, in this order:
+
+| Step | Do | Why |
+| --- | --- | --- |
+| 1 | Land the change, then `./swarm play candidate --name S` ([play.md](play.md#orders-and-loading-into-a-running-session-lead-engineer)) | The session runs its own checkout, not `main` |
+| 2 | `./swarm play reload --name S --to HASH` | Moves that checkout and restarts the control server (`/board`) if the session runs it; one started by hand you restart yourself. Not the tile server |
+| 3 | [Restart the tile server](#all-day-with-nobody-at-the-machine) | It serves `/board.json` from the session's checkout: before the reload it would start with the old code again |
+| 4 | Set `board.url` to `""` in `runtime/stream/layout.json` while Board is off air | OBS loads our page instead of the old one |
+| 5 | `./swarm stream check` | The `board` line says `drawn` |
 
 Measured on OBS 32.1.2: a page that is an item of the Board scene only is loaded at once, but off air it is `hidden`, gets no
 animation frame and its picture is transparent (a viewer of images may show that as white). A picture of it taken off air says

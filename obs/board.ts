@@ -97,13 +97,23 @@ function agentRow(f: AgentFacts, line: Shown | undefined, say: Say, now: number,
   return { agent: c.agent, place: c.place, role: c.role, doing: c.doing, why: c.why, order, state: !f.alive ? 'dead' : f.fighting ? 'fighting' : c.by === 'none' ? 'quiet' : '' };
 }
 
+/** The ship names seen in the traces, per game, for the life of this process: a trace tail reaches back about 35 minutes, and a ship that
+ *  nobody touched since is still talked about. Not kept over a restart: then a name is known again once an agent uses that ship. */
+const shipsSeen = new Map<string, Set<string>>();
+function shipNames(game: string, facts: AgentFacts[]): string[] {
+  const seen = shipsSeen.get(game) ?? new Set<string>();
+  shipsSeen.set(game, seen);
+  for (const a of facts.flatMap((f) => f.actions)) if (typeof a.args.platform === 'string' && a.args.platform.length > 2) seen.add(a.args.platform);
+  return [...seen];
+}
+
 export function boardView(now = Date.now(), runtime = RUNTIME): BoardView {
   const s = session(runtime);
   if (!s) return { at: now, session: false, agents: [], events: [] };
   const dir = path.join(runtime, 'games', s.server);
   const facts = gather(s, now, runtime);
   const names = [...banned(), ...(s.owners ?? [])];
-  const ships = [...new Set(facts.flatMap((f) => f.actions.map((a) => a.args.platform)).filter((p): p is string => typeof p === 'string' && p.length > 2))];
+  const ships = shipNames(dir, facts);
   const say = sayer(names, ships);
   const events = tail(path.join(dir, 'events.jsonl'), 1_000_000).flatMap((l): Rec[] => { try { return l ? [JSON.parse(l)] : []; } catch { return []; } });
   const deaths = facts.flatMap((f) => f.notes.filter((n) => n.kind === 'death').map((n): Rec => ({ kind: 'died', agent: f.agent, at: n.t, text: n.text })));
