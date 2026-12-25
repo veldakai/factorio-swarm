@@ -263,9 +263,9 @@ export const creepPlaces = (o: { nest: Enemy[]; all: Enemy[]; /** creepFront of 
   (o.front.length >= CREEP.cover ? ((l, w = outranged(o.front, o.all)) => (w.length ? l.map((b) => ({ b, k: answers(b, w) })).sort((x, y) => x.k - y.k).map(({ b }) => b) : l))(ahead(o.nest, o.all, o.front, o.squares, stepLasers(o.full), o.kind))
     : (o.full > LASERS.most ? outside : places)(o.nest, o.all, o.home, o.squares, Math.min(LASERS.most, o.full), o.kind));
 
-/** idle: it reaches nothing. bait: worms it does not reach shoot at it, after what it kills is dead. */
+/** idle: it reaches no worm, or, when none lives, nothing. bait: worms it does not reach shoot at it, after what it kills is dead. */
 export type WayBlock = Placed & { idle: boolean; bait: boolean };
-/** How many blocks from the next one on the store must carry before the next is drawn: up to the first that reaches something, and one more where the
+/** How many blocks from the next one on the store must carry before the next is drawn: up to the first that is not idle, and one more where the
  *  next is bait. 0: the next would be bait with none after it in these squares that reaches anything. */
 export function wave(blocks: WayBlock[]): number {
   const hits = blocks.findIndex((b) => !b.idle), first = blocks[0];
@@ -282,7 +282,7 @@ export function creepWay(o: { nest: Enemy[]; all: Enemy[]; charged: Pos[]; home:
   while (left.length && blocks.length < MOST_STEPS) {
     const b = creepPlaces({ ...o, nest: left, all, front: creepFront(charged, left, all) })[0];
     if (!b) break;
-    const idle = !all.some((e) => shotAt(b.lasers, e));
+    const worms = all.filter((e) => e.worm), idle = !(worms.length ? worms : all).some((e) => shotAt(b.lasers, e));
     charged.push(...b.lasers);
     [left, all] = [alive(left), alive(all)];
     blocks.push({ ...b, idle, bait: outranged(b.lasers, all).length > 0 });
@@ -304,12 +304,12 @@ export type Have = { lasers: number; poles: number; packs: number; robots: numbe
 /** What the store has to hold. */
 export type Stock = { lasers: number; poles: number; packs: number };
 /** What is missing for so many lasers and poles, each with the next step; empty: go. What has to be carried there is one line: when any of it falls short of
- *  the least, it names all that the whole job takes, so that one trip brings it. */
+ *  the least, it names for all of it what is needed, there and missing, and what the whole job takes. */
 export function lacking(n: number, poles: number, kind: string, trees: number, have: Have, where: { chest: string }, job: { /** The least to go. */ least?: Partial<Stock>; whole?: Partial<Stock>; /** Parts robots carry besides. */ besides?: number } = {}): string[] {
   const out: string[] = [], load = n + poles + trees + (job.besides ?? 0), need = Math.ceil(load * ROBOTS_PER_PART), mw = (w: number) => Math.round(w / 1e5) / 10;
   const least: Stock = { lasers: n, poles: SPARE_POLES * poles, packs: n, ...job.least }, names = { lasers: LASER, poles: kind, packs: 'repair-pack' };
-  const keys = ['lasers', 'poles', 'packs'] as const, all = (k: typeof keys[number]) => Math.max(least[k], job.whole?.[k] ?? 0);
-  if (keys.some((k) => have[k] < least[k])) out.push(`bring in one trip into ${where.chest}: ${keys.filter((k) => have[k] < all(k)).map((k) => `${all(k) - Math.max(0, have[k])} ${names[k]} (${Math.max(0, have[k])} of ${all(k)})`).join(', ')}`);
+  const keys = ['lasers', 'poles', 'packs'] as const, there = (k: typeof keys[number]) => Math.max(0, have[k]);
+  if (keys.some((k) => have[k] < least[k])) out.push(`bring in one trip into ${where.chest}: ${keys.map((k) => `${names[k]} needed ${least[k]}, there ${there(k)}, missing ${Math.max(0, least[k] - there(k))} (whole nest ${Math.max(least[k], job.whole?.[k] ?? 0)})`).join('; ')}`);
   if (have.robots < need) out.push(`${need - have.robots} idle construction robots (${have.robots} of ${need}, ${ROBOTS_PER_PART} for each of ${load} parts): insert_into the roboport more, or wait until they have charged`);
   if (have.watts < n * have.each) out.push(`${mw(n * have.each - Math.max(0, have.watts))} MW power (${mw(Math.max(0, have.watts))} MW to spare, ${n} lasers draw ${mw(n * have.each)} MW while they fire): add generators first`);
   return out;

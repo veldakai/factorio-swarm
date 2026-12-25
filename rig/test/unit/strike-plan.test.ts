@@ -73,13 +73,14 @@ test('a roboport goes out of every worm\'s reach, at most 50 tiles from the near
 
 test('what is missing, at the exact number and one below it', () => {
   const have = { lasers: 20, poles: 28, packs: 20, robots: 41, watts: 20 * LASER_WATTS, each: LASER_WATTS }, say = (h: Partial<typeof have>) => lacking(20, 14, 'medium-electric-pole', 0, { ...have, ...h }, { chest: 'the chest' });
+  const one = (...v: number[][]) => `bring in one trip into the chest: ${['laser-turret', 'medium-electric-pole', 'repair-pack'].map((n, i) => { const [need, there, missing, whole] = v[i]!; return `${n} needed ${need}, there ${there}, missing ${missing} (whole nest ${whole})`; }).join('; ')}`;
   assert.deepEqual(say({}), []);
-  assert.deepEqual(say({ lasers: 19 }), ['bring in one trip into the chest: 1 laser-turret (19 of 20)']);
-  assert.deepEqual(say({ poles: 27 }), ['bring in one trip into the chest: 1 medium-electric-pole (27 of 28)']);
-  assert.deepEqual(say({ lasers: 19, packs: 0 }), ['bring in one trip into the chest: 1 laser-turret (19 of 20), 20 repair-pack (0 of 20)']);
+  assert.deepEqual(say({ lasers: 19 }), [one([20, 19, 1, 20], [28, 28, 0, 28], [20, 20, 0, 20])]);
+  assert.deepEqual(say({ poles: 27 }), [one([20, 20, 0, 20], [28, 27, 1, 28], [20, 20, 0, 20])]);
+  assert.deepEqual(say({ lasers: 19, packs: 0 }), [one([20, 19, 1, 20], [28, 28, 0, 28], [20, 0, 20, 20])]);
   const whole = { whole: { lasers: 30, poles: 40, packs: 25 } }, job = (h: Partial<typeof have>) => lacking(20, 14, 'medium-electric-pole', 0, { ...have, ...h }, { chest: 'the chest' }, whole);
   assert.deepEqual(job({}), [], 'the least is enough to go');
-  assert.deepEqual(job({ packs: 19 }), ['bring in one trip into the chest: 10 laser-turret (20 of 30), 12 medium-electric-pole (28 of 40), 6 repair-pack (19 of 25)'], 'one thing short: all that the whole job takes');
+  assert.deepEqual(job({ packs: 19 }), [one([20, 20, 0, 30], [28, 28, 0, 40], [20, 19, 1, 25])], 'one thing short: all amounts, of the least and of the whole job');
   assert.match(say({ robots: 40 })[0]!, /^1 idle construction robots \(40 of 41/);
   assert.match(say({ watts: 14e6 })[0]!, /^10 MW power \(14 MW to spare, 20 lasers draw 24 MW/);
   assert.equal(say({ lasers: 0, poles: 0, packs: 0, robots: 0, watts: -5 }).length, 3);
@@ -139,6 +140,14 @@ test('the nest of 13 spawners gets a creep: the first block out of every worm\'s
     assert.ok(blocks.length >= 3, `${blocks.length} blocks`);
     assert.deepEqual(left, []);
     assert.equal(blocks[0]!.lasers.length, 30);
+    // The store is asked up to the first block that reaches a worm: every block before it counts as idle, whatever spawners it reaches.
+    const seen: { x: number; y: number }[] = [];
+    let living = STRONG.filter((e) => e.worm);
+    for (const b of blocks) {
+      assert.equal(b.idle, living.length > 0 ? !living.some((w) => shotAt(b.lasers, w)) : b.idle);
+      seen.push(...b.lasers);
+      living = living.filter((w) => !shotAt(seen, w));
+    }
     for (const p of [...blocks[0]!.lasers, ...blocks[0]!.poles]) for (const w of STRONG) if (w.worm) assert.ok(dist(p, w) >= w.range! + 2);
     for (let i = 1; i < blocks.length; i++) {
       const b = blocks[i]!, last = blocks[i - 1]!.lasers, before = blocks.slice(0, i).flatMap((q) => q.lasers);

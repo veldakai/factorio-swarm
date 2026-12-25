@@ -50,7 +50,7 @@ test('no nest there, no roboport, a nest too strong: each says so and the next s
   const r = await strike({ poles: [{ name: 'medium-electric-pole', x: -90, y: 0, wire: 9, grid: 1 }] });
   assert.match(r.reason!, /no working roboport reaches .* build a roboport at -36, 0, outside every worm's reach/);
   assert.deepEqual(r.roboport_at, { x: -36, y: 0 });
-  assert.match((await strike({ foes: Array.from({ length: 18 }, (_, i) => worm(i, 0)) })).reason!, /too strong for one block: 32 lasers for 18 medium-worm-turret, .* research laser damage .* make 1\.2 times/);
+  assert.match((await strike({ foes: Array.from({ length: 18 }, (_, i) => worm(i, 0)) })).reason!, /too strong for one block: 32 lasers for 18 medium-worm-turret, .* making 1\.2 times together .* no reason to wait\. Next: call laser_strike with action creep/);
 });
 
 test('a read that fails and a body in danger end the call, the map is closed', async () => {
@@ -187,7 +187,7 @@ test('repair packs in the roboports of the network count, those of another netwo
   const run = async (packs: number, id = 1) => laserStrike(fake({ ...READY, nets: [net], ports: [port, { ...port, x: -90, net: id, packs }] }).h, { x: 0, y: 0, action: 'strike', dryRun: true });
   assert.equal((await run(8)).ok, true);
   const no = await run(100, 2);
-  assert.match(no.missing!.join(), /bring in one trip into .*: 8 repair-pack \(0 of 8\)/);
+  assert.match(no.missing!.join(), /bring in one trip into .*repair-pack needed 7, there 0, missing 7 \(whole nest 8\)/);
   assert.match(no.notes!.join(), /packs in the roboports count\. .* a buffer-chest .* never take from a requester-chest/);
 });
 
@@ -199,7 +199,7 @@ const STRONG = [
 ];
 const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 /** A map that lives: what is drawn stands at once and hangs on the network (unless dark), lasers kill what enough of them reach. */
-function living(o: { foes?: object[]; half?: number; port?: number; dark?: boolean; stock?: object; things?: (T & { ghost?: boolean })[]; look?: (w: { things: (T & { ghost?: boolean })[]; batches: T[][]; looks: number }) => void } = {}) {
+function living(o: { foes?: object[]; half?: number; port?: number; dark?: boolean; stock?: object; flying?: () => number; things?: (T & { ghost?: boolean })[]; look?: (w: { things: (T & { ghost?: boolean })[]; batches: T[][]; looks: number }) => void } = {}) {
   const x0 = o.port ?? -60, w = { things: [...(o.things ?? [])], batches: [] as T[][], looks: 0, foes: [...(o.foes ?? STRONG)] as typeof STRONG, places: [] as StrikePlace[] };
   const grid = [-6, 0, 6].map((y) => ({ name: 'medium-electric-pole', x: x0 + 2.5, y: y + 0.5, wire: 9, grid: 1 }));
   const isLaser = (t: T) => t.name === 'laser-turret', at = (l: T[], t: T) => l.find((q) => q.name === t.name && far(q, t) < 0.1);
@@ -217,7 +217,7 @@ function living(o: { foes?: object[]; half?: number; port?: number; dark?: boole
     const under = w.things.find((t) => far(t, pointer) < 0.5);
     if (code.includes('cursor_ghost')) return ok({ surface: 'nauvis', mode: f.state.mode, zoom: 1, opened: 0, ghost: null, tick: 1, ...(under ? { selected: under.ghost ? 'entity-ghost' : under.name, at: { x: under.x, y: under.y } } : {}) });
     if (code.includes('A.parts')) return ok({ ...SITE, foes: w.foes, lasers: lasers.map((l) => ({ ...l, on: !o.dark })), ghosts: w.things.filter((t) => t.ghost).map((t) => ({ ...t, net: 1 })), poles: [...grid, ...up.filter((t) => !isLaser(t)).map((t) => ({ ...t, wire: 9, grid: 1 }))],
-      ports: [{ x: x0, y: 0, half: o.half ?? 55, on: true, net: 1, grid: 1, packs: 40 }], nets: [{ id: 1, free: 200, all: 200, supply: { 'laser-turret': 300, 'medium-electric-pole': 400, 'repair-pack': 300, ...o.stock } }] });
+      ports: [{ x: x0, y: 0, half: o.half ?? 55, on: true, net: 1, grid: 1, packs: 40 }], nets: [{ id: 1, free: 200, all: 200, flying: o.flying?.(), supply: { 'laser-turret': 300, 'medium-electric-pole': 400, 'repair-pack': 300, ...o.stock } }] });
     if (code.includes('damage_dealt')) {
       w.looks++;
       o.look?.(w);
@@ -258,7 +258,7 @@ test('a pole of the block that fell is mended before any laser: the waiting lase
 
 test('the nest too strong for one block falls by creep in one call or several: the first block out of every worm\'s reach, each block noted, then outpost and take_back', async () => {
   const no = await living().call({ action: 'strike' });
-  assert.match(no.reason!, /too strong for one block: .* Next: action creep at the same place/);
+  assert.match(no.reason!, /too strong for one block: .* Next: call laser_strike with action creep at the same place/);
   const v = living({ half: 100 });
   const dry = await v.call({ dryRun: true });
   assert.equal(dry.ok, true, dry.reason);
@@ -314,7 +314,10 @@ test('a new call finds the front block short of a third by the map alone and men
 test('what a creep asks for: once for the whole way, half as many lasers again, a pack for each', async () => {
   const r = await living({ half: 100, stock: { 'laser-turret': 40 } }).call({ dryRun: true }), sum = Number(r.notes!.join().match(/blocks, (\d+) lasers/)![1]);
   assert.equal(r.missing!.length, 1);
-  assert.match(r.missing![0]!, new RegExp(`^bring in one trip into .*: ${Math.ceil(sum * 1.5) - 40} laser-turret \\(40 of ${Math.ceil(sum * 1.5)}\\)$`));
+  const [, need, missing] = r.missing![0]!.match(/^bring in one trip into .*: laser-turret needed (\d+), there 40, missing (\d+) \(whole nest \d+\); medium-electric-pole needed \d+, there 400, missing 0 \(whole nest \d+\); repair-pack needed \d+, there 340, missing 0 \(whole nest \d+\)$/)!.map(Number);
+  assert.equal(missing, need! - 40);
+  assert.match(r.missing![0]!, new RegExp(`\\(whole nest ${Math.ceil(sum * 1.5)}\\)`));
+  assert.match(r.notes!.join(), new RegExp(`for the whole nest, as far as the roboport reaches: ${Math.ceil(sum * 1.5)} laser-turret, \\d+ medium-electric-pole, ${sum} repair-pack`));
 });
 
 test('where the square of the roboport ends the creep names the place of the next one', async () => {
@@ -353,7 +356,7 @@ test('no next wave with too little supply: said before the first block; in the m
   const early = living({ half: 100, stock: { 'laser-turret': 50 } }), no = await early.call();
   assert.equal(early.w.batches.length, 0);
   assert.match(no.notes!.join(), /the store holds 3 blocks and the mending, (\d+) lasers, before the first ghost/);
-  assert.match(no.missing!.join(), /laser-turret \(50 of/);
+  assert.match(no.missing!.join(), /laser-turret needed \d+, there 50, missing \d+/);
   for (const left of [10, 0]) {
     const stock = { 'laser-turret': 300 }, v = bait(0, { stock }, () => { stock['laser-turret'] = left; }), r = await v.call({ creepSeconds: 3000 });
     assert.equal(r.ok, false);
@@ -372,4 +375,51 @@ test('bait that lost more than a third is no block given up: its ghosts stay, al
   const sweep = async (stock: object) => laserStrike(living({ half: 100, things: v.w.things, stock }).f.h, { x: 0, y: 0, action: 'sweep', place: second });
   assert.equal((await sweep({})).holds, true);
   assert.equal((await sweep({ 'laser-turret': 0 })).holds, undefined);
+});
+
+test('a pole stage that was stopped after some poles stood draws no laser', async () => {
+  const v = living({ foes: [worm(0, 0), worm(5, 5)], port: -45 }), batches: T[][] = [];
+  const build = (async (_h: unknown, b: { entities: T[] }) => { batches.push(b.entities); return { ok: false, placed: { 'medium-electric-pole': 2 }, interrupted: 'alarm', reason: 'stopped by an alarm' }; }) as unknown as StrikeOptions['build'];
+  for (const action of ['strike', 'creep'] as const) {
+    batches.length = 0;
+    const r = await v.call({ x: 0, action, build });
+    assert.deepEqual([r.ok, r.clean, r.interrupted, batches.length], [false, undefined, 'alarm', 1], action);
+    assert.ok(batches[0]!.every((t) => t.name !== 'laser-turret'));
+  }
+});
+
+test('a creep starts only with all blocks up to the first that reaches the worms in the store, and a later call asks for what remains', async () => {
+  const needed = async (more: Parameters<typeof living>[0], o: Partial<StrikeOptions> = {}) => {
+    const r = await living({ half: 100, ...more }).call({ dryRun: true, ...o });
+    return { r, need: Number(r.missing?.join().match(/laser-turret needed (\d+)/)?.[1]) };
+  };
+  const { need } = await needed({ stock: { 'laser-turret': 0 } });
+  assert.ok(need > 30, `${need}: more than the first block, which reaches no worm`);
+  assert.equal((await needed({ stock: { 'laser-turret': need } })).r.ok, true);
+  const short = (await needed({ stock: { 'laser-turret': need - 1 } })).r;
+  assert.match(short.missing!.join(), new RegExp(`laser-turret needed ${need}, there ${need - 1}, missing 1 \\(whole nest \\d+\\)`));
+  assert.match(short.notes!.join(), /for the whole nest, as far as the roboport reaches: \d+ laser-turret/);
+  const first = living({ half: 100 });
+  await first.call({ creepSeconds: 1 });
+  const rest = (await needed({ things: first.w.things, stock: { 'laser-turret': 0 } }, { from: first.w.places })).need;
+  assert.ok(rest > 0 && rest < need, `${rest} of ${need}`);
+});
+
+test('lasers that robots carry are not missing: no refusal when mending, and bait is not taken back', async () => {
+  const first = living({ half: 100 });
+  await first.call({ creepSeconds: 1 });
+  const place = first.w.places[0]!, things = [...place.lasers.slice(11).map((l) => ({ name: 'laser-turret', ...l })), ...place.poles, ...place.ways];
+  const mend = await living({ half: 100, things, stock: { 'laser-turret': 0 }, flying: () => 11 }).call({ from: [place], dryRun: true });
+  assert.match(mend.plan ?? mend.reason!, /^mending first: /);
+  let flying = 0;
+  const stock = { 'laser-turret': 300 }, v = bait(0, { stock, flying: () => flying }, () => { stock['laser-turret'] = 0; flying = 300; }), r = await v.call({ creepSeconds: 3000 });
+  assert.doesNotMatch(r.reason ?? '', /take them back|bring in one trip/);
+  assert.equal(r.taken, undefined);
+});
+
+test('a held block with one laser that reaches the nest is not gone on with: a new one is planned', async () => {
+  const lasers = [{ x: -23, y: 0 }, { x: -30, y: 0 }, { x: -30, y: 3 }, { x: -30, y: 6 }], from = [{ ...PLACE, lasers }];
+  const r = await laserStrike(fake({ ...READY, lasers: lasers.map((l) => ({ ...l, on: true })) }).h, { x: 0, y: 0, action: 'strike', from, dryRun: true });
+  assert.equal(r.ok, true, r.reason);
+  assert.match(r.plan!, /^\d+ laser-turret in 2 rows/);
 });
