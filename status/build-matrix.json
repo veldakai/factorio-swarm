@@ -2386,6 +2386,13 @@
           "note": "second review of ship-turn-2 96061505",
           "loadable": true,
           "loadableAt": "deca68ba1596bd17889aad81b29d1994bd9ef5e4"
+        },
+        {
+          "id": "buffer-tick-1",
+          "title": "Requesters take from buffer chests",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "tick for requests from buffer chests: chest_request, repair, texts, cell power"
         }
       ]
     },
