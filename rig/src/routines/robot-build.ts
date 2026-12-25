@@ -197,8 +197,9 @@ export function check(parts: Part[], sites: Site[], r: Reach, view: Pick<RobotVi
   const away = (f: Foe) => Math.min(...parts.map((p) => dist(p, f)));
   const worms = r.foes.filter((f) => f.worm && away(f) <= (f.range ?? 0)), nests = r.foes.filter((f) => !f.worm && away(f) <= NEST_TILES);
   if (worms.length + nests.length) {
-    const first = [...worms, ...nests].sort((a, b) => away(a) - away(b))[0]!;
-    notes.push(`in danger: ${said(count([...worms, ...nests]))} reach the place, the nearest ${first.name} at ${Math.round(first.x)}, ${Math.round(first.y)}, ${Math.round(away(first))} tiles from it. Robots build there all the same, some may be shot; do not walk there`);
+    const byDistance = (l: Foe[]) => [...l].sort((a, b) => away(a) - away(b)), first = byDistance([...worms, ...nests])[0]!, worm = byDistance(worms)[0];
+    const shoots = !worm ? '' : worm === first ? `; it shoots ${worm.range} tiles far` : `; the nearest worm, a ${worm.name}, is ${Math.round(away(worm))} tiles from it and shoots ${worm.range} tiles far`;
+    notes.push(`in danger: ${said(count([...worms, ...nests]))} reach the place, the nearest ${first.name} at ${Math.round(first.x)}, ${Math.round(first.y)}, ${Math.round(away(first))} tiles from it${shoots}. Robots build there all the same, some may be shot; do not walk there`);
   }
   return { stop, notes, todo, lack, trees };
 }

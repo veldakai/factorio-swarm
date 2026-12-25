@@ -211,7 +211,8 @@ export function lineMender(o: LineMenderOptions) {
   return {
     /** Under the board's lock, after every read of the losses: is this agent called, is a chat line due? */
     judge(book: Book): void {
-      // what the robots have in their chests they build: for the first minutes nobody is called for it
+      // what the robots have in their chests they build: for the first minutes nobody is called for it. Read without opening the map:
+      // the game itself alerts the player on the screen when robots lack material or are missing
       const fresh = book.list.filter((l) => isListed(l) && l.robots?.fell !== l.at && book.now - l.at < ROBOT_WAIT_MS), have = fresh.length ? robotsHave(h.looks, fresh, book.now) : undefined;
       if (have) for (const l of fresh) l.robots = { fell: l.at, until: have.has(l) ? l.at + ROBOT_WAIT_MS : 0 };
       if (busy()) { called = false; for (const l of book.list) if (l.by === agent && l.call && !l.running) release(l); } else called = !!callFor(book, agent);

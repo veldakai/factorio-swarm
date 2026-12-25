@@ -12,7 +12,8 @@ import { buildable, chestToFill, itemOf, networksAt, readRobots, spotKey, type R
 
 /** How long a place is left to the robots before it is built by hand after all. */
 export const ROBOT_WAIT_MS = 120_000;
-/** Ghosts drawn for the robots (robot_build) are theirs this long, also while the network lacks the item: nobody walks into the fire for them. */
+/** Ghosts drawn for the robots (robot_build) are theirs this long, also while the network lacks the item: nobody walks into the fire for them.
+ *  Only until they first stand, and only while the network has construction robots. */
 export const DRAWN_WAIT_MS = 30 * 60_000;
 /** A place nobody asked about for this long is forgotten, so a later loss there waits afresh. Far longer than the 5 minutes
  *  between two ghost sweeps: a ghost that still stands is asked about again before that. */
@@ -107,8 +108,14 @@ export async function leftToRobots(h: RobotHands, spots: Spot[], now: number = D
   }
   const view = state.view!.view;
   try {
+    const fell = await lossesOf(h.looks); // before the waits are locked: never the board's lock inside theirs
     return await onWaits(h.looks, state.seen, (seen): Left => {
       for (const [k, v] of Object.entries(seen)) if (now - v.last > FORGET_MS) delete seen[k];
+      // a drawn one is judged as new once it stood and was lost again, and when no robot can come any more
+      for (const s of spots) {
+        const w = seen[spotKey(s)];
+        if (w?.drawn && (fell.some((l) => l.at > w.since && l.name === s.name && Math.hypot(l.x - s.x, l.y - s.y) < 0.5) || !reached(view, s))) delete seen[spotKey(s)];
+      }
       const waiting = spots.filter((s) => seen[spotKey(s)]);
       const fresh = buildable(view, spots.filter((s) => !seen[spotKey(s)]));
       for (const s of fresh) seen[spotKey(s)] = { since: now, last: now };
@@ -117,8 +124,6 @@ export async function leftToRobots(h: RobotHands, spots: Spot[], now: number = D
       for (const s of [...waiting, ...fresh]) {
         const w = seen[spotKey(s)]!;
         w.last = now;
-        // no working roboport over a drawn one any more: no robot comes
-        if (w.drawn && !reached(view, s)) delete w.drawn;
         const wait = w.drawn ? DRAWN_WAIT_MS : ROBOT_WAIT_MS;
         if (now - w.since < wait) { left.add(spotKey(s)); first = Math.min(first, w.since + wait - now); }
       }
@@ -130,8 +135,14 @@ export async function leftToRobots(h: RobotHands, spots: Spot[], now: number = D
   }
 }
 
-/** A roboport of a network reaches the place; one out of sight counts too: without power it would be in no network. */
-const reached = (v: RobotView, s: Spot): boolean => v.ports.some((p) => p.network !== undefined && p.on !== false && Math.abs(p.position.x - s.x) <= p.construction && Math.abs(p.position.y - s.y) <= p.construction);
+/** The team's loss list: what was destroyed where, and when it was noted. */
+async function lossesOf(looks: object): Promise<(Spot & { at: number })[]> {
+  const memory = (looks as { memory?: Memory }).memory, team = memory && nestTeam(memory);
+  return team ? team.board.losses(team.agent, (book) => book.list.map(({ name, x, y, at }) => ({ name, x, y, at }))) : [];
+}
+
+/** A roboport of a network that has construction robots, free or not, reaches the place; one out of sight counts too: without power it would be in no network. */
+const reached = (v: RobotView, s: Spot): boolean => v.ports.some((p) => p.on !== false && v.networks.some((n) => n.id === p.network && n.construction.all > 0) && Math.abs(p.position.x - s.x) <= p.construction && Math.abs(p.position.y - s.y) <= p.construction);
 
 type Sees = RobotHands & { nearby(radius: number, o: { center: { x: number; y: number }; types: string[]; resources: false; limit: number }): Promise<{ ghost?: string; position: { x: number; y: number } }[]> };
 

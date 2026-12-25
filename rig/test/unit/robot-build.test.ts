@@ -50,7 +50,12 @@ test('a nest near is no reason to refuse, it is said; a worm counts at exactly i
   const p = [part('laser-turret', 10, 0)], worm = (x: number) => look(p, { foes: [{ name: 'big-worm-turret', x, y: 0, worm: true, range: 38 }] });
   assert.deepEqual(worm(48).stop, []);
   assert.match(worm(48).notes.join(' '), /in danger: 1 big-worm-turret .* do not walk there/);
+  assert.match(worm(48).notes.join(' '), /big-worm-turret at 48, 0, 38 tiles from it; it shoots 38 tiles far\. Robots/);
   assert.doesNotMatch(worm(48.1).notes.join(' '), /in danger/);
+  // a nest is nearer, and of two worms the nearest gives the range
+  const foes = [{ name: 'biter-spawner', x: 20, y: 0, worm: false }, { name: 'big-worm-turret', x: 45, y: 0, worm: true, range: 38 }, { name: 'medium-worm-turret', x: 30, y: 0, worm: true, range: 30 }];
+  assert.match(look(p, { foes }).notes.join(' '), /the nearest biter-spawner at 20, 0, 10 tiles from it; the nearest worm, a medium-worm-turret, is 20 tiles from it and shoots 30 tiles far\./);
+  assert.doesNotMatch(look(p, { foes: foes.slice(0, 1) }).notes.join(' '), /shoots/);
 });
 
 test('what stands is skipped, a tree is cleared, another ghost or thing stops, gun turrets are said to stay empty', () => {

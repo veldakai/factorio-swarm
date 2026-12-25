@@ -9,7 +9,9 @@ import { charterSig } from '../../src/beliefs.ts';
 import { Board } from '../../src/board.ts';
 import { buildGhostsTool } from '../../src/ghosts-tool.ts';
 import { sweepHandsOf, type SweepPlayer } from '../../src/ghost-sweep.ts';
-import { useNests } from '../../src/losses-nests.ts';
+import { nestTeam, useNests } from '../../src/losses-nests.ts';
+import { lossTracker } from '../../src/losses.ts';
+import { rebuildTool } from '../../src/rebuild.ts';
 import { robotsOut, robotsTool } from '../../src/robots-tool.ts';
 import { DRAWN_WAIT_MS, drawnForRobots, lacksLine, leftToRobots, FORGET_MS, robotsHave, robotsLine, ROBOT_WAIT_MS } from '../../src/robots-wait.ts';
 import type { Tool } from '../../src/tools.ts';
@@ -136,6 +138,69 @@ test('ghosts drawn for the robots are left to them by the whole team for DRAWN_W
   await drawnForRobots(agent('ada').looks, [pipe], 0);
   view = { ...VIEW, ports: [{ ...VIEW.ports[0]!, on: false }] };
   assert.equal((await left('dan', ROBOT_WAIT_MS)).left.size, 0);
+});
+
+/** What a drawn pipe is to the team: lost at the given ms by the loss list, asked about with this view. */
+function drawnPipe(t: TestContext) {
+  const agent = team(t, []), pipe = SPOTS[1]!, ada = agent('ada'), start = Date.now(), at = (ms: number) => t.mock.timers.setTime(start + ms);
+  const { board } = nestTeam(ada.memory)!;
+  return {
+    board: board as Board, ada, pipe, at,
+    draw: () => drawnForRobots(ada.looks, [pipe]),
+    lose: (tick: number) => lossTracker({ board: board as Board, agent: 'ada', memory: ada.memory, now: () => Date.now(),
+      read: async () => ({ tick, position: { x: 0, y: 0 }, lost: [{ ...pipe, kind: 'pipe', tick }], hot: [], places: [] }) }).scan(),
+    left: async (view: RobotView, name = 'bo') => leftToRobots(agent(name), [pipe], Date.now(), async () => view),
+  };
+}
+const net = (more: Partial<RobotView['networks'][number]>): RobotView => ({ ...VIEW, networks: [{ ...VIEW.networks[0]!, ...more }] });
+const PIPES = net({ items: [{ name: 'pipe', count: 5 }] });
+
+test('a drawn one that stood and was lost again: without the item it is work for the hands at once, and rebuild_losses builds it', async (t) => {
+  const d = drawnPipe(t);
+  await d.draw();
+  d.at(299_000);
+  assert.equal((await d.left(VIEW)).left.size, 1);
+  d.at(300_000);
+  await d.lose(18_000);
+  d.at(360_000);
+  assert.equal((await d.left(VIEW, 'cy')).left.size, 0);
+  let built = 0;
+  const h = { self: async () => ({ crafting: [] }), craft: async () => ({ ok: true }), nearby: async () => [{ ghost: 'pipe', position: { x: 4, y: 4 } }],
+    looks: { ...d.ada.looks, combat: async () => ({ tick: 21_600, position: { x: 0, y: 0 }, enemies: [], turrets: [], alerts: [] }), inventory: async () => ({ ok: true, value: [{ name: 'pipe', count: 5 }] }), changed: () => {} } };
+  const r = await rebuildTool(d.board, 'ada', (async () => { built++; return { ok: true, placed: [{ index: 0 }], already: [], rotated: [], missing: {}, failed: [] }; }) as never).run(h as never, { x: 4, y: 4, radius: 10 });
+  assert.deepEqual([r.ok, built], [true, 1], JSON.stringify(r));
+});
+
+test('a drawn one that stood and was lost again waits ROBOT_WAIT_MS when the item is there; drawn once more it is the robots\' again', async (t) => {
+  const d = drawnPipe(t);
+  await d.draw();
+  d.at(300_000);
+  await d.lose(18_000);
+  const l = await d.left(PIPES);
+  assert.deepEqual([l.left.size, l.seconds], [1, ROBOT_WAIT_MS / 1000]);
+  d.at(300_000 + ROBOT_WAIT_MS - 1);
+  assert.equal((await d.left(PIPES)).left.size, 1);
+  d.at(300_000 + ROBOT_WAIT_MS);
+  assert.equal((await d.left(PIPES)).left.size, 0);
+  await d.draw();
+  d.at(300_000 + 2 * ROBOT_WAIT_MS);
+  assert.equal((await d.left(VIEW)).left.size, 1);
+});
+
+test('a loss noted before the drawing, or in the same moment, ends no wait', async (t) => {
+  const d = drawnPipe(t);
+  await d.lose(18_000);
+  await d.draw();
+  d.at(ROBOT_WAIT_MS);
+  assert.equal((await d.left(VIEW)).left.size, 1);
+});
+
+test('a drawn one is left only while its network has construction robots, busy ones count', async (t) => {
+  const d = drawnPipe(t);
+  await d.draw();
+  d.at(1000);
+  assert.equal((await d.left(net({ construction: { free: 0, all: 4 } }))).left.size, 1);
+  assert.equal((await d.left(net({ construction: { free: 0, all: 0 } }))).left.size, 0);
 });
 
 test('what the network lacks is said with the chest to put it into: never one that requests, is filtered for something else, or is of another network', () => {
