@@ -42,6 +42,11 @@ test('a kind that is named is taken whatever the bag holds', async () => {
   assert.deepEqual([electric.drill, electric.drills, 'big_drills_missing' in electric], ['electric-mining-drill', 14, false]);
 });
 
+test('the drills field says that it counts electric drills', () => {
+  const text = (buildMineTool().input_schema as any).properties.drills.description as string;
+  assert.ok(text.startsWith('Mine size in ELECTRIC drills, whichever kind is built: 15 builds 3 big ones. Not the number of big drills.'), text);
+});
+
 test('where a big drill drops, turned with its direction', () => {
   const at = { x: 0.5, y: 0.5 };
   assert.deepEqual((['north', 'east', 'south', 'west'] as const).map((d) => dropTile('big-mining-drill', at, d)), [{ x: 0.5, y: -2.5 }, { x: 3.5, y: 0.5 }, { x: 0.5, y: 3.5 }, { x: -2.5, y: 0.5 }]);

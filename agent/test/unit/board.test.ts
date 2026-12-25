@@ -154,6 +154,20 @@ test('the guard: place checks the body of the entity, not the centre; exact boun
   done(dir);
 });
 
+test('the guard: a big mining drill is 5 wide, so its outer ring counts at the edge of a claim', async () => {
+  const dir = tmp();
+  const b = new Board(dir);
+  await b.claimArea('b2', R(10, 0, 20, 10), 'their drill');
+  const { hands, calls } = fakeHands();
+  const reg = guardTools(defaultTools(), b, 'b1');
+  const place = (x: number) => reg.get('place')!.run(hands, { item: 'big-mining-drill', x, y: 5 }) as Promise<any>;
+  // half 2.5 plus margin 0.5 = 3 from the centre
+  assert.equal((await place(7)).refused, true, 'the ring touches the claim at x = 10');
+  assert.equal(calls.filter((c) => c[0] === 'place').length, 0);
+  assert.equal((await place(6.9)).ok, true);
+  done(dir);
+});
+
 test('the guard: no position, a non-finite one, or an unclassified tool is refused; the others of the registry run', async () => {
   const dir = tmp();
   const b = new Board(dir);

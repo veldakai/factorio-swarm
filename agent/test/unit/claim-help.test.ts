@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Board } from '../../src/board.ts';
 import { guardTools } from '../../src/board-tools.ts';
-import { guardHands } from '../../src/hands-guard.ts';
+import { guardHands, sizeOf } from '../../src/hands-guard.ts';
 import { Ownership, type OwnershipMode } from '../../src/ownership.ts';
 import { defaultTools } from '../../src/tools.ts';
 import { fakeHands } from './helpers.ts';
@@ -41,6 +41,17 @@ test("the holder's open request: the partner places the furnace inside the claim
   const reg = defaultTools();
   const g = guardTools(reg, r.board, 'a1');
   assert.equal(((await g.get('place')!.run(r.h, { item: 'stone-furnace', x: 20, y: 20 })) as any).ok, true);
+  r.done();
+});
+
+test('a big mining drill is judged by all of its 5 by 5 tiles at the edge of a claim', async () => {
+  const r = await rig();
+  // half of 5 plus the margin of 0.5: 3 from its centre
+  const clear = await r.h.place('big-mining-drill', { x: -3.1, y: 10 }), placed = r.f.calls.length;
+  assert.equal(clear.ok, true, clear.reason);
+  assert.equal((await r.h.place('big-mining-drill', { x: -3, y: 30 })).refused, true);
+  assert.equal(r.f.calls.filter((c, i) => i >= placed && c[0] === 'place').length, 0);
+  assert.equal(sizeOf('big-mining-drill'), 5);
   r.done();
 });
 

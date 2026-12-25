@@ -448,6 +448,64 @@ test('a finished big mine of any number is not unfinished', () => {
   }
 });
 
+/** What stands, with every tile under it taken in the ground, as the game shows it. */
+const standingOn = (patch: (x: number, y: number) => boolean, list: MinePlan['drills'], amounts = true): MineSurvey => {
+  const w = survey([[IRON, patch]], list.flatMap(footprint).map((k) => k.split(',').map(Number) as [number, number]), asStood(list));
+  return amounts ? rich(w) : w;
+};
+const places = (list: { x: number; y: number }[]) => list.map((d) => `${d.x},${d.y}`).sort();
+const strip = rect(-5, -1, 5, 1), narrow = rect(-3, -30, 3, 30);
+
+test('a big mine without its last drill is completed after a restart, to the number it was planned with', () => {
+  const seen = new Set<string>();
+  for (const side of SIDES) for (const [name, patch, asked, amounts] of [['long', long, [14, 16, 20, 30], true], ['long', long, [14, 16], false], ['narrow', narrow, [10, 25], true], ['strip', strip, [16, 30], true]] as const) for (const drills of asked) {
+    const bare = survey([[IRON, patch]]), first = chosen(amounts ? rich(bare) : bare, { side, drills, ...(name === 'strip' ? { drill: BIG } : {}) }, undefined, 6).plan;
+    assert.equal(first.drill, BIG);
+    for (const poles of [true, false]) {
+      const w = standingOn(patch, [...first.belts, ...first.drills.slice(0, -1), ...(poles ? first.poles : [])], amounts), says = `${name}, ${side}, ${drills} asked, poles ${poles}, amounts ${amounts}`;
+      const r = chosen(w, { side, drills }, undefined, 1);
+      assert.deepEqual([r.mine, r.plan.drill], ['completed', BIG], says);
+      assert.deepEqual(places(r.plan.drills), places(first.drills), says);
+      assert.deepEqual(r.plan.output, first.output, says);
+      works(r.plan, w);
+      // An even number shows the same ground as an odd one that is whole: the answer says what was taken for true.
+      if (first.trunks === 1 && first.drills.length % 2 === 0) assert.match(r.plan.notes.join(' '), /assumed: the empty drill place at .* is a lost or unbuilt drill, because \d big mining drills stand and this call plans \d/, says);
+      seen.add(`${first.drills.length} of ${bigFor(drills)}`).add(`${first.trunks} belts`);
+    }
+  }
+  for (const s of ['2 of 2', '3 of 3', '4 of 4', '5 of 5', '6 of 6', '4 of 6', '2 belts']) assert.ok(seen.has(s), `${s} was not among ${[...seen].join(', ')}`);
+});
+
+test('14 asked, 1 or 2 of the 3 big drills stand: exactly the missing ones are wanted', () => {
+  for (const side of SIDES) for (const poles of [true, false]) for (const n of [1, 2]) {
+    const first = chosen(rich(survey([[IRON, long]])), { side }, undefined, 3).plan;
+    const r = chosen(standingOn(long, [...first.belts, ...first.drills.slice(0, n), ...(poles ? first.poles : [])]), { side }, undefined, 3 - n);
+    assert.equal(r.mine, 'completed');
+    assert.deepEqual(places(r.plan.drills), places(first.drills), `${side}, ${n} stand, poles ${poles}`);
+  }
+});
+
+test('a finished big mine of an odd number gets no drill more: not by the same call, nor one for another number', () => {
+  for (const side of SIDES) for (const [drills, n] of [[14, 3], [25, 5]] as const) {
+    const first = chosen(rich(survey([[IRON, long]])), { side, drills }, undefined, 6).plan, whole = standingOn(long, entriesOf(first));
+    assert.equal(first.drills.length, n);
+    const r = planMine(whole, { ...wish, side, drills: n, drill: BIG, finish: true });
+    assert.ok(!r.ok && r.reason === 'nothing unfinished' && r.odd, `${n}, ${side}`);
+    // Only the poles are gone: they alone are wanted.
+    const dark = chosen(standingOn(long, [...first.belts, ...first.drills]), { side, drills }, undefined, 0);
+    assert.equal(dark.mine, 'completed');
+    assert.deepEqual(places(dark.plan.drills), places(first.drills));
+    assert.deepEqual(places(dark.plan.poles), places(first.poles));
+  }
+  // Room for more: a separate mine, and the answer says the old one was taken as finished.
+  const field = rect(-20, -20, 20, 20), three = chosen(rich(survey([[IRON, field]])), {}, undefined, 3).plan;
+  for (const o of [{ drills: 14 }, { drills: 30 }, { drills: 16, drill: ELECTRIC }]) {
+    const r = chosen(standingOn(field, entriesOf(three)), o, undefined, 6);
+    assert.equal(r.mine, 'new', JSON.stringify(o));
+    assert.match(r.say.join(' '), /assumed: the mine of big mining drills that stands here is finished with an odd number of them/);
+  }
+});
+
 test('the same call again keeps its big plan when the bag is empty; a plan of which nothing stands gives way to big drills that came', () => {
   const w = rich(survey([[IRON, long]])), big = chosen(w, {}, undefined, 3), saved = { plan: big.plan, completes: false };
   const half = withStanding(long, asStood([...big.plan.belts, big.plan.drills[0]]), () => 5000), r = chosen(half, {}, saved, 0);

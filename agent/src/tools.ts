@@ -1321,7 +1321,7 @@ export const buildMineTool = (interrupted?: () => Promise<boolean>): Tool => cha
     ore: { type: 'string', description: 'Ore name, for example "iron-ore".' },
     x: { type: 'number', description: 'World x of a point on the patch (its centroid).' }, y: { type: 'number', description: 'World y of it.' },
     output_side: { ...direction, description: 'The side the output belt leaves to.' },
-    drills: bounded({ type: 'integer', description: 'How many drills, counted in electric ones (30 ore a minute each).' }, MINE_MIN, MINE_MAX),
+    drills: bounded({ type: 'integer', description: 'Mine size in ELECTRIC drills, whichever kind is built: 15 builds 3 big ones. Not the number of big drills.' }, MINE_MIN, MINE_MAX),
     drill: { type: 'string', description: 'auto: big mining drills when the bag holds enough of them, else electric ones. An unfinished mine is completed with the kind it has.', enum: ['auto', BIG, ELECTRIC] },
     move_empty: { type: 'boolean', description: 'true: move the empty drills near x, y; output_side and drills do not count. false: build a new mine.' },
     dry_run: { type: 'boolean', description: 'true: only plan and count, build nothing.' },
