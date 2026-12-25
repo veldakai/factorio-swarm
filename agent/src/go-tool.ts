@@ -51,7 +51,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       }),
       start: loose({ type: 'boolean', description: 'true: fly by the plan. false: paused.' }),
       min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart. 0: what its layout needs, else ${HUB_MAGAZINES}; fewer only with go_anyway.` }),
-      go_anyway: loose({ type: 'boolean', description: 'true: depart now whatever is missing, also to a planet this ship was not proven for. Later stops wait as always. Between planets it turns round only if its magazines last for the way back or that way is at most half of the way on.' }),
+      go_anyway: loose({ type: 'boolean', description: 'true: depart now whatever is missing (name the next planet first), only not while the landing pad below still takes goods; also to a planet this ship was not proven for. Later stops wait as always. Between planets it turns round only if its magazines last for the way back or that way is at most half of the way on.' }),
       hold: zeroWhenMissing(loose({ type: 'boolean', description: 'true: never sends it off, only adds to what it waits for where it is now: stops is that one planet with the new wait, min_magazines counts too. The whole wait of that stop starts anew, over nauvis the long one, and what you add stays for later trips. The rest of the plan stays, start is not used.' })),
       dry_run: loose({ type: 'boolean', description: 'true: only look.' }),
     },

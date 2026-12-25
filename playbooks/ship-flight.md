@@ -21,7 +21,7 @@ Stops are flown to in their order, then again from the first, for ever. Over a p
 ```
 | Want | Call (turning back on the way is refused: let it land, then set the new plan) |
 | --- | --- |
-| Depart | `stops` as above, `start` true. The answer reads the plan back |
+| Depart | `stops` as above, `start` true. The answer reads the plan back. Refused while the pad below takes goods: call again after the seconds it names. To leave now: also `go_anyway` true, the next planet as first stop |
 | One way | a single stop: it flies there and stays |
 | Hold it back (on automatic it departs by itself, ready or not) | the same `stops`, `start` false. Do it over a planet: between planets it drifts on at 10 km/s among asteroids |
 | Keep it longer where it waits | that planet as the only stop with the new wait, `hold` true. The whole wait of that stop starts anew, and the new wait stays for later trips. `start` true with other stops sends it off |

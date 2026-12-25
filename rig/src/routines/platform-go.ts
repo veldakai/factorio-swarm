@@ -2,7 +2,7 @@
 // set its flight plan in the hub window, and let it depart or pause it. A platform that is not ready does not depart. Only mouse and keyboard;
 // every step is read back from the open window. However a call ends, it leaves the remote view. Measured on 2.1.28 (docs/routines.md, platform_go).
 import { query, type Pos } from '../senses.ts';
-import { centre, scheduleList, scheduleNumber, schedulePane, schedulePart, signalPicker, type ConditionRow, type SchedulePane, type SchedulePart, type Tree } from '../layout.ts';
+import { ancestry, centre, descendants, scheduleList, scheduleNumber, schedulePane, schedulePart, signalPicker, type ConditionRow, type SchedulePane, type SchedulePart, type Tree } from '../layout.ts';
 import { guessCell, inOrder, readItems } from '../item-filter.ts';
 import { KEYS, MOUSE } from '../keys.ts';
 import { shownName } from '../shown-names.ts';
@@ -417,6 +417,20 @@ export function sameWay(asked: Stop[], shown: Shown[], i: number): Stop[] | null
 /** A plan touched while a silo below loads a rocket for the ship: the game shows no schedule until that rocket has come, then the stop goes on, its clock from the start (measured). */
 const loading = (f: Flight, s: Schedule): boolean => f.state === 'no_schedule' && f.at !== null && s.stops[s.current - 1]?.planet === f.at;
 const LOADING = 'the game shows no schedule while a silo below loads a rocket for the ship: the plan goes on when it has come. When its cargo is not to be had: take that request away, then call with start false and with start true';
+/** Whether each request group of the open hub window is ticked, in their order there. */
+const GROUPS = `local P = game.get_player(A.player)
+local e = P.opened_gui_type == defines.gui_type.entity and P.opened or nil
+if not e or not e.valid or e.type ~= 'space-platform-hub' or e.force ~= P.force then return '[]' end
+local groups = {}
+for _, s in ipairs(e.get_logistic_sections().sections) do if s.is_manual then groups[#groups+1] = s.active end end
+return #groups > 0 and helpers.table_to_json(groups) or '[]'`;
+const readGroups = async (h: Eyes): Promise<boolean[]> => list(await query(h.bridge, GROUPS, { player: h.name }));
+/** The boxes of those groups that are in sight, top to bottom. */
+const groupBoxes = (t: Tree) => {
+  const hub = t.widgets.find((w) => w.cls === 'SpacePlatformHubGui');
+  return !hub ? [] : descendants(t, hub.i).filter((w) => w.cls === 'agui::CheckBox' && !!w.clip && w.clip.h >= w.rect.h / 2 && ancestry(t, w.i).includes('LogisticGuiSection')).map((w) => w.rect).sort((a, b) => a.y - b.y);
+};
+
 /** What the landing pads below still ask for and the open hub holds, how much is on its way down to them, and how long the wait at this stop has lasted, in ticks. */
 const BELOW = SLOTS_LUA + `local P = game.get_player(A.player)
 local e = P.opened_gui_type == defines.gui_type.entity and P.opened or nil
@@ -431,15 +445,15 @@ for _, z in ipairs(w and w.surface and w.surface.find_entities_filtered{name = '
   for _, s in ipairs(z.get_logistic_sections().sections) do if s.active then for _, x in ipairs(slots(s)) do if prototypes.item[x.name] then asks[x.name] = (asks[x.name] or 0) + x.min end end end end
   for n, k in pairs(asks) do want[n] = (want[n] or 0) + math.max(0, k - has.get_item_count(n) - (way[n] or 0)) end
 end
-for n, k in pairs(want) do local c = math.min(k, iv.get_item_count(n)) if c > 0 then o.goods[#o.goods+1] = {item = n, count = c} end end
+for n, k in pairs(want) do local c = math.min(k, iv.get_item_count(n)) if c > 0 then o.goods[#o.goods+1] = {item = n, count = c, stack = prototypes.item[n].stack_size} end end
 table.sort(o.goods, function(a, b) return a.item < b.item end)
 return helpers.table_to_json(o)`;
-type Below = { goods: { item: string; count: number }[]; way: number; tick: number; waited: number };
+type Below = { goods: { item: string; count: number; stack?: number }[]; way: number; tick: number; waited: number };
 export const readBelow = async (h: Eyes): Promise<Below> => { const r = await query(h.bridge, BELOW, { player: h.name }); return { goods: list(r.goods), way: r.way ?? 0, tick: r.tick ?? 0, waited: r.waited ?? 0 }; };
 /** Since when nothing has gone down, by agent, platform and planet. Lost when the agent's process ends: it then counts anew. */
 const unloads = new Map<string, { left: number; at: number; seen: number }>();
-/** Measured, see docs/routines.md. */
-const unloadSeconds = (b: Below): number => 60;
+/** Until all of it has left the hub: a pod takes 10 stacks of one item, three go at a time, the next ones when those have landed after some 20 s (measured). */
+export const unloadSeconds = (b: Below): number => 22 * Math.ceil(b.goods.reduce((n, x) => n + Math.ceil(x.count / ((x.stack ?? 100) * 10)), 0) / 3);
 const STUCK_TICKS = 3600, FORGET_TICKS = 36_000;
 /** For how many ticks these goods have stood still in the hub, as seen by the calls of this agent. */
 export function standsStill(key: string, b: Below): number {
@@ -1000,7 +1014,9 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     s = await setSwitch(go);
     const slowed = flew && go ? `to set the plan the ship was paused under way for about ${Math.max(1, Math.round((Date.now() - t0) / 1000))} s and lost speed` : '';
     if (go) await until(flight, (f) => !f.paused && f.state !== 'paused', 1000);
-    const f = await flight();
+    let f = await flight();
+    const blocked = (x: Flight): boolean => x.state === 'no_schedule' && x.at !== null && s.stops[s.current - 1]?.planet !== x.at;
+    if (go && blocked(f) && await freed()) { s = await plan(); f = (await until(flight, (x) => !x.paused && x.state !== 'paused' && !blocked(x), 2000)).value ?? await flight(); }
     tell(f, s);
     res.line = `${known ? 'the plan was set already' : 'plan set'}${go ? ', automatic' : ', paused'}. ${res.line}`;
     const little = low(over, !go ? '' : f.at === null ? 'next' : 'here'); // it may have left within this call
@@ -1014,9 +1030,29 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
       const fewer = held.some((x) => hubShort(ready, over, need).includes(x)) ? '; min_magazines under that needs go_anyway' : '';
       refuse(`not started: ${held.join('; ')}${fewer}. The plan is set and the platform stays paused. Next: ${todo(ready, over, held)}, then call again with the same stops; ${anyway}${spares && !wrecked(ready, over) ? `. ${spares}` : ''}`);
     }
-    if (go && !loading(f, s) && ['no_path', 'no_schedule'].includes(f.state)) refuse(`the platform does not leave: the game says ${f.state.replaceAll('_', ' ')}. Next: call with other stops`);
+    if (go && !loading(f, s) && ['no_path', 'no_schedule'].includes(f.state)) refuse(blocked(f) ? `the plan is set and automatic, but it has not left ${f.at} yet: a rocket launched for it is on its way up, or is being loaded. Next: look again with dry_run true in half a minute; it leaves by itself when that has come` : `the platform does not leave: the game says ${f.state.replaceAll('_', ' ')}. Next: call with other stops`);
     res.next = say(go ? 'call platform_go with dry_run true to see where it is' : 'call again with the same stops and start true to let it fly', little);
     res.ok = true;
+  };
+  /** A silo loads a rocket for the requests of the ship, and the game starts no touched plan before that has come (measured: "no schedule", for ever when the cargo is
+   *  not to be had). With the requests off for the moment of the switch it goes. A rocket on its way up still holds the ship. */
+  const freed = async (): Promise<boolean> => {
+    const on = await readGroups(h), boxes = groupBoxes((await tree())!), mine = on.flatMap((x, k) => (x ? [k] : []));
+    if (!mine.length || boxes.length !== on.length) return false;
+    const flip = async (want: boolean): Promise<boolean> => {
+      for (const k of mine) if ((await readGroups(h))[k] !== want) await h.click(centre(boxes[k]));
+      return (await until(() => readGroups(h), (g) => mine.every((k) => g[k] === want), 1500)).held;
+    };
+    try {
+      if (!(await flip(false))) return false;
+      half = true;
+      await setSwitch(false);
+      await setSwitch(true);
+      half = false;
+    } finally {
+      if (!(await flip(true))) refuse('the requests of the hub could not be switched on again: tick the box of their group in the hub window (ship_request)');
+    }
+    return true;
   };
   /** hold: the stop where it is waits longer. The other stops stay as they are, and the switch ends as it was. min: min_magazines of the call, for this stop too. */
   const holdHere = async (now: Flight, s: Schedule, want: Stop | undefined, count: number, stock: Record<string, number>, hub: number, min?: number): Promise<void> => {
