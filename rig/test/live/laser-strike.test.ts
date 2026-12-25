@@ -11,6 +11,7 @@ import { connect, env } from './fixture.ts';
 import { NORTH, SOUTH, strikeGround, type Base, type Nest } from './strike-fixture.ts';
 import { Looks } from '../../src/looks.ts';
 import { laserStrike, readStrikeSite, type StrikeOptions, type StrikeResult } from '../../src/routines/laser-strike.ts';
+import { forgetNests, readThreats } from '../../src/threats.ts';
 import { smoke } from '../../src/sense-smoke.ts';
 
 const { p, rcon, truth } = await connect();
@@ -23,7 +24,7 @@ after(async () => {
   await truth(`P.teleport({${home.x}, ${home.y}}, '${home.surface}') if game.surfaces['${name}'] then game.delete_surface('${name}') end return true`).catch(() => {});
   p.close(); rcon.close();
 });
-const ground = async (nest: Nest, base: Base = {}) => { await strikeGround(truth, name, nest, base); await p.until(() => p.self(), (s) => s.surface === name, 10_000); await p.until(() => readStrikeSite(hands, AIM, []), (s) => s.foes.length >= nest.spawners, 20_000); };
+const ground = async (nest: Nest, base: Base = {}) => { forgetNests(p.bridge, () => true); await strikeGround(truth, name, nest, base); await p.until(() => p.self(), (s) => s.surface === name, 10_000); };
 const call = async (o: Partial<StrikeOptions> = {}): Promise<StrikeResult> => {
   const r = await laserStrike(hands, { ...AIM, action: 'strike', ...o });
   assert.equal((await p.view()).render_mode, 'game', 'the map stayed open');
@@ -73,7 +74,11 @@ test('every refusal names what is missing, and nothing is drawn', async () => {
 });
 
 test('no roboport in reach: the answer names a free place 35 to 50 tiles off, out of the worms\' reach; a wide water: the pole line does not join', async () => {
+  // Nothing gives sight there: the nest is known from a look at the threats, as look_threats keeps it, and then lies under fog.
   await ground(SOUTH, { port: false });
+  await truth('P.force.chart(P.surface, {{-40, -40}, {60, 60}}) return true');
+  await p.until(() => readThreats(p.bridge, p.name, { left_top: { x: -40, y: -40 }, right_bottom: { x: 60, y: 60 } }), (t) => t.nests.length >= 11, 10_000);
+  await p.until(() => readStrikeSite(hands, AIM, []), (s) => !s.seen && !s.foes.length, 60_000);
   const at = (await refuses(/no working roboport reaches .* build a roboport at -?\d+, -?\d+, outside every worm's reach/)).roboport_at!;
   const d = await truth(`local o, ok = {}, P.surface.can_place_entity{name = 'roboport', position = {${at.x}, ${at.y}}, force = P.force} for _, w in ipairs(P.surface.find_entities_filtered{type = 'turret', force = 'enemy'}) do o[#o + 1] = {d = math.sqrt((w.position.x - ${at.x}) ^ 2 + (w.position.y - ${at.y}) ^ 2), range = w.prototype.attack_parameters.range} end return {ok = ok, worms = o}`);
   assert.equal(d.ok, true);
