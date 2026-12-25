@@ -33,6 +33,6 @@ test('a lab process really runs at the low priority', () => {
   const child = spawn('sleep', ['20'], { stdio: 'ignore' });
   try {
     giveWay(child.pid!, { server: 'no-such-play-session' });
-    assert.equal(os.getPriority(child.pid!), LAB_NICE);
+    assert.ok(os.getPriority(child.pid!) >= LAB_NICE); // more when the test itself runs under nice
   } finally { child.kill(); }
 });
