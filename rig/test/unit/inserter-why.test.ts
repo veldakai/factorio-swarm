@@ -20,9 +20,9 @@ local function enc(v)
   elseif type(v) == 'string' then return string.format('%q', v) end
   return tostring(v)
 end
-local ST = {} for n, k in ipairs{'working', 'waiting_for_source_items', 'waiting_for_space_in_destination', 'no_power', 'not_plugged_in_electric_network', 'no_fuel', 'no_filter', 'disabled_by_control_behavior'} do ST[k] = n end
+local ST = {} for n, k in ipairs{'full_output', 'item_ingredient_shortage', 'no_ammo', 'working', 'waiting_for_source_items', 'waiting_for_space_in_destination', 'no_power', 'not_plugged_in_electric_network', 'no_fuel', 'no_filter', 'disabled_by_control_behavior'} do ST[k] = n end
 defines = {entity_status = ST, inventory = {chest = 1, crafter_output = 2, cargo_landing_pad_main = 3, roboport_material = 4}, logistic_member_index = {logistic_container = 0}}
-prototypes = {recipe = {}, item = setmetatable({}, {__index = function(_, n) return {type = n:find('magazine') and 'ammo' or 'item', fuel_categories = n == 'coal' and {'chemical'} or nil} end})}
+prototypes = {recipe = {}, quality = {normal = {level = 0}, uncommon = {level = 1}, rare = {level = 2}}, item = setmetatable({}, {__index = function(_, n) return {type = (n:find('magazine') or n == 'rocket') and 'ammo' or 'item', ammo_category = {name = n == 'rocket' and 'rocket' or 'bullet'}, fuel_categories = n == 'coal' and {'chemical'} or nil} end})}
 local MAYBE = {pickup_target = 1, drop_target = 1, electric_network_id = 1, previous_recipe = 1}
 local function strict(t) return setmetatable(t, {__index = function(_, k) if MAYBE[k] then return nil end error((t.name or '?') .. ' has no member ' .. k) end}) end
 local function items(l) local o = {} for _, x in ipairs(l) do o[#o+1] = {name = x[1], count = x[2], quality = x[3] or 'normal'} end return o end
@@ -31,14 +31,16 @@ local function inv(l, free, bar, size) return setmetatable({get_contents = funct
 local F = {name = 'player'}
 local function chest(l, free, bar) return strict{name = 'iron-chest', type = 'container', force = F, prototype = {}, get_inventory = function() return inv(l, free, bar) end} end
 local function belt(l) return strict{name = 'transport-belt', type = 'transport-belt', force = F, prototype = {}, get_max_transport_line_index = function() return 1 end, get_transport_line = function() return {get_contents = function() return items(l) end} end} end
-local function machine(wants, t, out) return strict{name = t == 'furnace' and 'stone-furnace' or 'assembling-machine-1', type = t or 'assembling-machine', force = F, prototype = {}, get_inventory = function() return inv(out or {}) end,
-  get_recipe = function() local o = {} for _, n in ipairs(wants) do o[#o+1] = {name = n} end return {ingredients = o} end} end
+local function turret(st) return strict{name = 'gun-turret', type = 'ammo-turret', force = F, status = ST[st or 'working'], prototype = {attack_parameters = {ammo_categories = {'bullet'}}}} end
+local function pad(l) return strict{name = 'cargo-landing-pad', type = 'cargo-landing-pad', force = F, prototype = {}, get_inventory = function(n) assert(n == 3) return inv(l) end} end
+local function machine(wants, t, out, st) return strict{status = ST[st or 'working'], name = t == 'furnace' and 'stone-furnace' or 'assembling-machine-1', type = t or 'assembling-machine', force = F, prototype = {}, get_inventory = function() return inv(out or {}) end,
+  get_recipe = function() local o = {} for _, n in ipairs(wants) do o[#o+1] = {name = n} end return {ingredients = o}, {name = 'normal'} end} end
 local ground = {}
 local function ins(st, from, to, o)
   o = o or {}
   local f = o.filter
   return strict{name = 'inserter', type = 'inserter', force = F, status = ST[st], pickup_target = from, drop_target = to, pickup_position = {x = 0, y = 0}, drop_position = {x = 2, y = 0}, electric_network_id = o.net,
-    surface = {find_entities_filtered = function() return ground end}, held_stack = o.hand and {valid_for_read = true, name = o.hand, count = 1} or {valid_for_read = false},
+    surface = {find_entities_filtered = function() return ground end}, held_stack = o.hand and {valid_for_read = true, name = o.hand, count = 1, quality = {name = 'normal'}} or {valid_for_read = false},
     use_filters = f ~= nil, inserter_filter_mode = f and f.mode or 'whitelist', filter_slot_count = 5, get_filter = function(i) return f and f[i] end, get_control_behavior = function() return o.control end}
 end
 `;
@@ -53,7 +55,7 @@ test('its filter does not match what lies there: whitelist, blacklist, empty, by
   assert.equal(by("{mode = 'blacklist', {name = 'processing-unit'}}"), 'its filter takes all but processing-unit, the chest holds 43 processing-unit');
   assert.equal(says(`return W.why(ins('no_filter', chest({{'coal', 3}}), chest({}), {filter = {mode = 'whitelist'}}))`), 'its filter is on but empty: it takes nothing, the chest holds 3 coal');
   assert.equal(by("{mode = 'whitelist', {name = 'coal', quality = 'rare', comparator = '='}}", "{{'coal', 3}}", 'chest({})'), 'its filter takes only coal (rare), the chest holds 3 coal');
-  assert.equal(by("{mode = 'whitelist', {name = 'coal', quality = 'rare', comparator = '<'}}", "{{'coal', 3}}", 'chest({})'), undefined, 'a comparison is not judged');
+  assert.equal(by("{mode = 'whitelist', {name = 'coal', quality = 'rare', comparator = '<'}}", "{{'coal', 3}}", 'chest({})'), undefined, 'normal is below rare');
   assert.equal(by("{mode = 'whitelist', {name = 'plastic-bar'}}", undefined, undefined, ', control = {circuit_set_filters = true}'), 'its filter is set by the circuit network and lets nothing through, the chest holds 43 processing-unit');
   assert.equal(by("{mode = 'whitelist', {name = 'plastic-bar'}}", "{{'wood', 90}, {'coal', 50}, {'processing-unit', 4}}"), 'its filter takes only plastic-bar, the chest holds 4 processing-unit', 'what the machine wants is named');
   assert.equal(says(`return W.why(ins(${SRC}, belt{{'iron-plate', 4}}, chest({}), {filter = {mode = 'whitelist', {name = 'coal'}}}))`), 'its filter takes only coal, the belt carries iron-plate');
@@ -68,15 +70,54 @@ test('the source holds only what the target cannot use', { skip }, () => {
 
 test('a condition that is not met is named as the window shows it, and only that one', { skip }, () => {
   const on = (control: string) => says(`return W.why(ins('disabled_by_control_behavior', nil, nil, {control = ${control}}))`);
-  const met = "{first_signal = {name = 'coal'}, comparator = '>', constant = 5, fulfilled = true}", not = "{first_signal = {name = 'iron-plate'}, comparator = '<', constant = 10, fulfilled = false}";
-  assert.equal(on(`{circuit_enable_disable = true, circuit_condition = ${not}, connect_to_logistic_network = true, logistic_condition = ${met}}`), 'its circuit condition is not met: iron-plate < 10');
+  const met = "{first_signal = {name = 'coal'}, comparator = '>', constant = 5, fulfilled = true}", not = "{first_signal = {name = 'iron-plate'}, comparator = '>', constant = 10, fulfilled = false}";
+  assert.equal(on(`{circuit_enable_disable = true, circuit_condition = ${not}, connect_to_logistic_network = true, logistic_condition = ${met}}`), 'its circuit condition is not met: iron-plate > 10');
   assert.equal(on(`{circuit_enable_disable = false, circuit_condition = ${not}, connect_to_logistic_network = true, logistic_condition = {first_signal = {name = 'coal'}, second_signal = {name = 'wood'}, comparator = '=', fulfilled = false}}`), 'its logistic condition is not met: coal = wood');
   assert.equal(on('nil'), undefined);
 });
 
+test('a condition that only caps the stock is no fault: said as a limit, never offered as what keeps a machine waiting', { skip }, () => {
+  const on = (w: string, more = '') => why(`return W.why(ins('disabled_by_control_behavior', nil, nil, {control = {circuit_enable_disable = true, connect_to_logistic_network = ${more ? 'true' : 'false'}, circuit_condition = ${w}, logistic_condition = ${more || 'nil'}}}))`)!;
+  const belts = on("{first_signal = {name = 'transport-belt'}, comparator = '<', constant = 100, fulfilled = false}");
+  assert.equal(whyText(belts), 'stock limit reached (100 transport-belt)');
+  assert.deepEqual([isFault(belts), keepsOut(belts, ['iron-plate']), keepsOut(belts, [])], [false, false, false]);
+  assert.equal(whyText(on("{first_signal = {name = 'coal'}, comparator = '≤', constant = 5, fulfilled = false}")), 'stock limit reached (5 coal)');
+  for (const [w, text] of [["{first_signal = {type = 'virtual', name = 'signal-A'}, comparator = '<', constant = 100}", 'signal-A < 100'], ["{first_signal = {name = 'coal'}, comparator = '<', constant = 0}", 'coal < 0'], ["{first_signal = {name = 'coal'}, second_signal = {name = 'wood'}, comparator = '<'}", 'coal < wood']] as const) {
+    assert.equal(whyText(on(w)), `its circuit condition is not met: ${text}`);
+    assert.equal(isFault(on(w)), true);
+  }
+  assert.equal(on("{first_signal = {name = 'coal'}, comparator = '<', constant = 5}", "{first_signal = {name = 'wood'}, comparator = '>', constant = 5}").k, 'condition', 'another one is not met too');
+});
+
+test('a machine that starves never has enough: quality and ammunition category are compared, and its own status counts', { skip }, () => {
+  assert.equal(says(`return W.why(ins(${SRC}, chest{{'rocket', 9}}, turret('no_ammo')))`), 'the gun-turret does not want rocket');
+  assert.equal(says(`return W.why(ins(${SRC}, chest{{'firearm-magazine', 9}}, turret()))`), 'the gun-turret has enough firearm-magazine');
+  assert.equal(says(`return W.why(ins(${SRC}, chest{{'firearm-magazine', 9}}, turret('no_ammo')))`), undefined);
+  assert.equal(says(`return W.why(ins(${SRC}, chest{{'iron-plate', 9, 'uncommon'}}, machine({'iron-plate'}, nil, nil, 'item_ingredient_shortage')))`), 'the assembling-machine-1 does not want iron-plate (uncommon)');
+  assert.equal(says(`return W.why(ins(${FULL}, chest{{'iron-plate', 9}}, machine({'iron-plate'}, nil, nil, 'item_ingredient_shortage')))`), undefined);
+  assert.equal(says(`return W.why(ins(${FULL}, belt{{'iron-ore', 2}}, machine({'iron-plate'}, nil, nil, 'item_ingredient_shortage')))`), 'the assembling-machine-1 does not want iron-ore');
+});
+
+test('waiting for space means the target has its fill, also over an empty belt; a machine whose own output is full says so', { skip }, () => {
+  assert.equal(says(`return W.why(ins(${FULL}, belt{}, turret()))`), 'the gun-turret has enough');
+  assert.equal(says(`return W.why(ins(${SRC}, belt{}, turret()))`), 'the belt it takes from is empty');
+  assert.equal(says(`return W.why(ins(${FULL}, belt{}, turret('no_ammo')))`), 'the belt it takes from is empty');
+  assert.equal(says(`return W.why(ins(${FULL}, belt{{'iron-ore', 2}}, machine({'iron-ore'}, 'furnace', nil, 'full_output')))`), 'the stone-furnace has enough iron-ore: its own output is full');
+});
+
+test('a filter that names only a quality is no empty one; a landing pad is read', { skip }, () => {
+  const by = (filter: string, src: string) => says(`return W.why(ins(${SRC}, ${src}, chest({}), {filter = ${filter}}))`);
+  assert.equal(by("{mode = 'whitelist', {quality = 'uncommon', comparator = '='}}", "chest{{'iron-plate', 9}}"), 'its filter takes only items of quality uncommon, the chest holds 9 iron-plate');
+  assert.equal(by("{mode = 'whitelist', {quality = 'uncommon', comparator = '='}}", "chest{{'iron-plate', 9, 'uncommon'}}"), undefined);
+  assert.equal(by("{mode = 'whitelist', {quality = 'uncommon', comparator = '≥'}}", "chest{{'iron-plate', 9}}"), 'its filter takes only items of quality ≥uncommon, the chest holds 9 iron-plate');
+  assert.equal(by("{mode = 'blacklist', {quality = 'normal', comparator = '='}}", "chest{{'iron-plate', 9}}"), 'its filter takes all but items of quality normal, the chest holds 9 iron-plate');
+  assert.equal(by("{mode = 'whitelist', {name = 'coal'}}", "pad{{'plastic-bar', 7}}"), 'its filter takes only coal, the cargo-landing-pad holds 7 plastic-bar');
+  assert.equal(by("{mode = 'whitelist', {name = 'coal'}}", 'pad{}'), 'the cargo-landing-pad it takes from is empty');
+});
+
 test('a full target: with its red bar, a belt, a machine that has its fill', { skip }, () => {
   assert.equal(says(`return W.why(ins(${FULL}, chest{{'coal', 9}}, chest({{'coal', 100}}, 0), {hand = 'coal'}))`), 'the chest it puts into is full: 100 coal');
-  assert.equal(says(`return W.why(ins(${FULL}, chest{{'coal', 9}}, chest({{'coal', 100}}, 0, 3)))`), 'the chest it puts into is full up to its red bar (2 slots open): 100 coal');
+  assert.equal(says(`return W.why(ins(${FULL}, chest{{'coal', 9}}, chest({{'coal', 100}}, 0, 3)))`), 'the chest it puts into is full up to its red bar, set at 2 slots: 100 coal');
   assert.equal(says(`return W.why(ins(${FULL}, chest{{'coal', 9}}, belt{{'coal', 4}, {'wood', 1}}, {hand = 'coal'}))`), 'the belt it puts onto is full: coal, wood');
   assert.equal(says(`return W.why(ins(${FULL}, chest{{'copper-plate', 9}}, machine{'copper-plate'}))`), 'the assembling-machine-1 has enough copper-plate');
   assert.equal(says(`return W.why(ins(${SRC}, chest{{'coal', 9}}, chest({}, 1)))`), undefined, 'room left: nothing visible says why');

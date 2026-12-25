@@ -68,9 +68,9 @@ test('look_at says why each inserter stands, and the filter also of one that wor
   assert.equal((await say(4.5, -4.5)).stands, FILTER);
   assert.equal((await say(-6.5, -5.5)).stands, 'the assembling-machine-1 does not want iron-plate');
   assert.equal((await say(-11.5, -5.5)).stands, 'the assembling-machine-1 has enough copper-plate');
-  assert.match((await say(-9.5, 3.5)).stands, /^the chest it puts into is full up to its red bar \(1 slot open\): 100 iron-plate$/);
+  assert.match((await say(-9.5, 3.5)).stands, /^the chest it puts into is full up to its red bar, set at 1 slot: 100 iron-plate$/);
   assert.equal((await say(-9.5, 5.5)).stands, 'nothing stands where it takes from');
-  assert.equal((await say(-9.5, 7.5)).stands, 'its circuit condition is not met: iron-plate < 10');
+  assert.equal((await say(-9.5, 7.5)).stands, 'stock limit reached (10 iron-plate)');
   assert.equal((await say(-4.5, 3.5)).stands, 'its filter is on but empty: it takes nothing, the chest holds 100 iron-plate');
   assert.equal((await say(-4.5, 5.5)).stands, 'its filter takes all but iron-plate, the chest holds 100 iron-plate');
   assert.equal((await say(8.5, 5.5)).stands, 'no pole reaches it');

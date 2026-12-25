@@ -385,9 +385,10 @@ place check of `swarm play order`. It reads only what a hover or the open window
 | --- | --- | --- |
 | Filter | `its filter takes only plastic-bar, the chest holds 43 processing-unit` | from a chest only |
 | Item the target cannot use | `the assembling-machine-1 does not want iron-plate` | from a chest only |
-| Circuit or logistic condition | `its circuit condition is not met: iron-plate < 10` | yes |
+| Circuit or logistic condition | `its circuit condition is not met: iron-plate > 10` | yes |
+| Condition that only caps the stock (`<` a number of an item) | `stock limit reached (100 transport-belt)` | no |
 | No power, no fuel, no source | `no pole reaches it`, `nothing stands where it takes from` | yes |
-| Target full or satisfied, source empty | `the chest it puts into is full up to its red bar (1 slot open): 100 iron-plate` | no |
+| Target full or satisfied, source empty | `the chest it puts into is full up to its red bar, set at 1 slot: 100 iron-plate` | no |
 
 `rig/src/request-why.ts` does the same for a request of a requester or buffer chest, while no robot is on its way with the
 item: only buffer chests hold it and the box for requests from buffer chests is off, nothing of it in the network, no

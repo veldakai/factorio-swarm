@@ -412,9 +412,10 @@ end
 local function side(s) return s ~= 'none' and s or nil end
 -- the filter icons of an inserter as alt mode draws them, a splitter's filter and priority arrows; nil when there are none
 local function shownFilter(e)
+  local function icon(f) return fname(f) or f and not f.name and f.quality and 'items of quality ' .. ((f.comparator and f.comparator ~= '=') and f.comparator or '') .. (type(f.quality) == 'string' and f.quality or f.quality.name) or nil end
   if e.type == 'inserter' and e.use_filters then
     local l = {}
-    for i = 1, e.filter_slot_count do local n = fname(e.get_filter(i)) if n and #l < ${FILTER_ICONS} then l[#l+1] = n end end
+    for i = 1, e.filter_slot_count do local n = icon(e.get_filter(i)) if n and #l < ${FILTER_ICONS} then l[#l+1] = n end end
     if #l > 0 then return {mode = e.inserter_filter_mode, items = l} end
   elseif e.type == 'splitter' then
     local n, o, i = fname(e.splitter_filter), side(e.splitter_output_priority), side(e.splitter_input_priority)
