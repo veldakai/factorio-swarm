@@ -7,11 +7,11 @@ export type Nest = { spawners: number; worms: Record<string, number>; units?: Re
 /** As in the owner's game on 2026-12-25: the southern nest that fell, the northern one that did not. */
 export const SOUTH: Nest = { spawners: 5, worms: { 'big-worm-turret': 2, 'medium-worm-turret': 4 }, units: { 'big-biter': 5, 'big-spitter': 5 } };
 export const NORTH: Nest = { spawners: 13, worms: { 'big-worm-turret': 4, 'medium-worm-turret': 8 }, units: { 'big-biter': 11, 'big-spitter': 15 } };
-export type Base = { robots?: number; lasers?: number; poles?: number; substations?: number; packs?: number; /** Megawatts the network can make. */ power?: number; port?: boolean };
+export type Base = { robots?: number; lasers?: number; poles?: number; substations?: number; packs?: number; /** Megawatts the network can make. */ power?: number; port?: boolean; /** Laser research: levels of damage and of shooting speed; [4, 3] is 3.36 times. */ research?: [number, number]; /** Water between base and nest, wider than a wire. */ moat?: boolean };
 
 /** The nearest worm of every nest stands at 0, 0: the others lie east of it. */
 export async function strikeGround(truth: Truth, name: string, nest: Nest, base: Base = {}): Promise<void> {
-  const b = { robots: 60, lasers: 60, poles: 100, substations: 0, packs: 100, power: 200, port: true, ...base };
+  const b = { robots: 60, lasers: 60, poles: 100, substations: 0, packs: 100, power: 200, port: true, research: [0, 0], moat: false, ...base };
   await truth(`local old = game.surfaces['${name}'] if old then P.teleport({0, 0}, 'nauvis') game.delete_surface(old) end return true`);
   await new Promise((r) => setTimeout(r, 1000));
   await truth(`P.opened = nil P.clear_cursor()
@@ -24,6 +24,8 @@ export async function strikeGround(truth: Truth, name: string, nest: Nest, base:
     for _, n in ipairs{'laser-turret', 'medium-electric-pole', 'electric-energy-distribution-2', 'construction-robotics', 'logistic-robotics', 'military', 'laser', 'repair-pack'} do local q = f.technologies[n] if q then q.researched = true end end
     f.technologies['electric-energy-distribution-1'].researched = true
     for _, n in ipairs{'laser-turret', 'medium-electric-pole', 'substation', 'roboport', 'repair-pack', 'radar'} do if f.recipes[n] then f.recipes[n].enabled = true end end
+    for i = 1, 6 do f.technologies['laser-weapons-damage-' .. i].researched = i <= ${b.research[0]} f.technologies['laser-shooting-speed-' .. i].researched = i <= ${b.research[1]} end
+    if ${b.moat} then local w = {} for x = -42, -31 do for y = -120, 119 do w[#w + 1] = {name = 'water', position = {x, y}} end end s.set_tiles(w) end
     game.forces.enemy.set_evolution_factor(0.8, s)
     game.map_settings.enemy_expansion.enabled = false
     for i = 1, 2 do f.technologies['worker-robots-speed-' .. i].researched = true end -- the owner's robots flew 50 tiles in under 12 s

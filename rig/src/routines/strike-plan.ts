@@ -16,8 +16,8 @@ const SPAWNER_TILES = 10;
 export const NEST_TILES = 40;
 /** Fewer lasers than this are shot down one by one; more than this no robots bring at once and no list holds with its poles. */
 export const LASERS = { least: 8, most: 30 } as const;
-/** So much of the full number is still a strike (measured without research on a nest that asks for 20: 20 held, 13 fell). */
-export const GO = 0.8;
+/** So much of the full number is still a strike (measured without research on a nest that asks for 23: 20 held three times, 13 fell twice). */
+export const GO = 0.85;
 /** So much of the block has to stand and have power, or it is given up. */
 export const ENOUGH = 2 / 3;
 export const ROBOTS_PER_PART = 1.2;
@@ -49,9 +49,11 @@ export const nestAt = (aim: Pos, all: Enemy[]): Enemy[] => all.filter((e) => dis
 /** Lasers for each point of a nest while nothing of laser damage or speed is researched. */
 const EACH = 1.75;
 /** How many lasers: a spawner or worm is one point, a big worm two, a behemoth four; 1.75 lasers for each point, fewer as research
- *  makes them stronger (strength: damage times speed, 1 without research). Every spawner keeps about 7 biters by it, and those come first. */
-export const lasersFor = (nest: Enemy[], strength = 1): number =>
-  Math.min(LASERS.most, Math.max(LASERS.least, Math.ceil((EACH * nest.reduce((n, e) => n + (e.worm ? WEIGHT[e.name ?? ''] ?? 1 : 1), 0)) / strength)));
+ *  makes them stronger, by the root of it (strength: damage times speed, 1 without research): fewer lasers also mean fewer that are shot at. More than LASERS.most: too strong for one block. Every spawner keeps about 7 biters by it, and those come first. */
+export const lasersFor = (nest: Enemy[], strength = 1, /** Lasers of an earlier block that stand near: half of them count. */ behind = 0): number =>
+  Math.max(LASERS.least, Math.ceil((EACH * nest.reduce((n, e) => n + (e.worm ? WEIGHT[e.name ?? ''] ?? 1 : 1), 0)) / Math.sqrt(strength) - behind / 2));
+/** The strength from which on one block of the most lasers is enough. */
+export const strengthFor = (nest: Enemy[]): number => (lasersFor(nest) / LASERS.most) ** 2;
 export const leastOf = (wanted: number): number => Math.ceil(wanted * GO);
 
 export type Block = { lasers: Thing[]; poles: Thing[]; box: Box; /** The two ends of the last pole line, where the ways back begin. */ ends: [Pos, Pos] };
@@ -164,7 +166,7 @@ export function portSpots(nest: Enemy[], all: Enemy[], home: Pos): Pos[] {
   return out;
 }
 
-export type Have = { lasers: number; poles: number; packs: number; robots: number; /** Watts the network can still give. */ watts: number };
+export type Have = { lasers: number; poles: number; packs: number; robots: number; /** Watts the network can still give. */ watts: number; /** Watts of one laser that fires. */ each: number };
 /** What is missing for so many lasers and poles, each with the next step; empty: go. */
 export function lacking(n: number, poles: number, kind: string, trees: number, have: Have, where: { chest: string }): string[] {
   const out: string[] = [], need = Math.ceil((n + poles + trees) * ROBOTS_PER_PART), mw = (w: number) => Math.round(w / 1e5) / 10;
@@ -172,9 +174,9 @@ export function lacking(n: number, poles: number, kind: string, trees: number, h
   if (have.poles < SPARE_POLES * poles) out.push(`${SPARE_POLES * poles - have.poles} ${kind} (${have.poles} of ${SPARE_POLES * poles}, twice the ${poles} of the plan): put them into ${where.chest}`);
   if (have.packs < n) out.push(`${n - have.packs} repair-pack (${have.packs} of ${n}): put them into ${where.chest}`);
   if (have.robots < need) out.push(`${need - have.robots} idle construction robots (${have.robots} of ${need}, ${ROBOTS_PER_PART} for each of ${n + poles + trees} parts): insert_into the roboport more, or wait until they have charged`);
-  if (have.watts < n * LASER_WATTS) out.push(`${mw(n * LASER_WATTS - Math.max(0, have.watts))} MW power (${mw(Math.max(0, have.watts))} MW to spare, ${n} lasers draw ${mw(n * LASER_WATTS)} MW while they fire): add generators first`);
+  if (have.watts < n * have.each) out.push(`${mw(n * have.each - Math.max(0, have.watts))} MW power (${mw(Math.max(0, have.watts))} MW to spare, ${n} lasers draw ${mw(n * have.each)} MW while they fire): add generators first`);
   return out;
 }
 /** The most lasers these stocks carry, at most the wanted number. */
 export const carried = (wanted: number, poles: number, trees: number, have: Have): number =>
-  Math.min(wanted, have.lasers, have.packs, Math.floor(have.robots / ROBOTS_PER_PART) - poles - trees, Math.floor(have.watts / LASER_WATTS));
+  Math.min(wanted, have.lasers, have.packs, Math.floor(have.robots / ROBOTS_PER_PART) - poles - trees, Math.floor(have.watts / have.each));

@@ -2,19 +2,20 @@
 // where a roboport goes, and what is missing, each at its boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockAt, carried, joined, lacking, LASER_WATTS, lasersFor, leastOf, places, portSpots, stands, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
+import { blockAt, carried, joined, lacking, LASER_WATTS, lasersFor, leastOf, places, portSpots, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
 
 const MEDIUM: Kind = { name: 'medium-electric-pole', supply: 3.5, wire: 9 }, SUB: Kind = { name: 'substation', supply: 9, wire: 18 };
 const foe = (name: string, x: number, y: number): Enemy => ({ name, x, y, worm: /worm/.test(name) });
 const NEST = [foe('big-worm-turret', 0, 0), foe('big-worm-turret', 17, 14), ...[[14, -7], [24, -19], [7, 24], [21, 12]].map(([x, y]) => foe('medium-worm-turret', x!, y!)), ...[[17, -10], [18, -21], [27, -10], [26, 0], [9, 11]].map(([x, y]) => foe('biter-spawner', x!, y!))];
 const PORT = { x: -50, y: 0, half: 55 }, dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
-test('the number of lasers grows with spawners and worms, big worms count twice, research makes it smaller, 8 to 30', () => {
+test('the number of lasers grows with spawners and worms, big worms count twice, research and a block behind make it smaller, at least 8', () => {
   assert.equal(lasersFor(NEST), 23); // 13 points
-  assert.equal(lasersFor(NEST, 2), 12);
+  assert.equal(lasersFor(NEST, 4), 12);
   assert.equal(lasersFor(NEST.slice(2, 4)), 8);
-  assert.equal(lasersFor([...NEST, ...NEST]), 30);
-  assert.deepEqual([leastOf(20), leastOf(23)], [16, 19]);
+  assert.deepEqual([lasersFor([...NEST, ...NEST]), lasersFor(NEST, 1, 15)], [46, 16]); // more than one block; the block behind helps
+  assert.ok(Math.abs(strengthFor([...NEST, ...NEST]) - (46 / 30) ** 2) < 1e-9);
+  assert.deepEqual([leastOf(20), leastOf(23)], [17, 20]);
 });
 
 test('in every size and kind of pole each laser lies in the square of a pole, nothing overlaps, and no lost pole of the block splits it', () => {
@@ -71,7 +72,7 @@ test('a roboport goes out of every worm\'s reach, at most 50 tiles from the near
 });
 
 test('what is missing, at the exact number and one below it', () => {
-  const have = { lasers: 20, poles: 28, packs: 20, robots: 41, watts: 20 * LASER_WATTS }, say = (h: Partial<typeof have>) => lacking(20, 14, 'medium-electric-pole', 0, { ...have, ...h }, { chest: 'the chest' });
+  const have = { lasers: 20, poles: 28, packs: 20, robots: 41, watts: 20 * LASER_WATTS, each: LASER_WATTS }, say = (h: Partial<typeof have>) => lacking(20, 14, 'medium-electric-pole', 0, { ...have, ...h }, { chest: 'the chest' });
   assert.deepEqual(say({}), []);
   assert.match(say({ lasers: 19 })[0]!, /^1 laser-turret \(19 of 20\): put them into the chest/);
   assert.match(say({ poles: 27 })[0]!, /^1 medium-electric-pole \(27 of 28, twice the 14/);
