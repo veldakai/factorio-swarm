@@ -560,9 +560,31 @@ Working: a small line destroyed by RCON came back as it stood (live, peaceful). 
 | Remember | What an agent builds or looks at (direction, recipe, underground end) is kept for the team in `runtime/games/SERVER/layout.json`: 2500 things (under 100 KB). When full, the oldest goes first in this order: things with no recipe or direction that matters, plain belts, the rest, things with a recipe, written at most every 10 s by each agent. A recipe set with `set_recipe` is remembered too. Filters and chest contents are not kept. |
 | Job | One agent gets the nearest group as a model turn before its goal, as counts and a place: "destroyed 14 transport-belt, 1 assembling-machine-1 (iron-gear-wheel) round 13, 160". Parts of a line come first: belts, pipes, pumps and poles, then drills and pumpjacks, then inserters (how many machines hang on a line is not looked up). Then a turret of a defence line (turrets within 12 tiles) that lost more than half of them; then turrets open 3 min, the longest first; covered newer turrets last; the machine known nearest (within 32 tiles) is named as probably standing still. Outside the loaded turrets it is for an armed agent: see [routines.md](routines.md). |
 | Rebuild | `rebuild_losses` (x, y, radius) builds them back in one `build_plan` (a pipe-to-ground opening the side it did; a part whose facing nobody knows is named with what stands beside it, never guessed; wrecks say nothing), crafts what the bag lacks, leaves what stands as it faces, marks them done, and names what is missing or unknown. It refuses while an enemy is on the screen within 30 tiles of a lost thing or something of ours there was hit in the last 8 s, saying what and how long to wait at most. |
+| A cut line | See [Cut lines](#cut-lines): first of all jobs and calls. |
 | Reservation | A job or a `rebuild_losses` call reserves its losses. It ends when the call returns or is called off, after 60 s in which the holder neither comes 4 tiles nearer nor fetches or crafts (take from a chest, mine, gather, craft, wait, the coded trip to the stocks), after 4 min in all (a running call aside), or when the holder has been there, is over 60 tiles away and is not fetching. An agent with a human's order naming a place within 16 tiles takes it over at once. A refusal names the holder and for how long. Unit-tested only. |
 | Belt directions | From the team's memory; else from the belts that stand (seen now or remembered) where one answer fits. Otherwise the job says the direction is unknown and which belts stand beside it. |
-| Limits | 3 turns for a group, a 10 min rest, 3 more, then offered no more. Walls, poles, pipes and belts with nothing else of the base within 24 tiles get 1 turn, then a board message to `lead`. A silent holder (3 min) loses its group. Two groups joined by a new loss go to one holder. Entries last 1 h. |
+| Limits | 3 turns for a group, a 10 min rest, 3 more, then offered no more. Walls, poles, pipes and belts with nothing else of the base within 24 tiles get 1 turn, then a board message to `lead`. A silent holder (3 min) loses its group. Two groups joined by a new loss go to one holder. Entries last 1 h, a cut line until it is built. |
+
+### Cut lines
+
+Working with one agent on a lab server: two destroyed pipe-to-ground and one missing pipe in a
+crude line were named with the refinery behind them and mended, and the text went. Not yet tried
+in a whole agent run or with several agents.
+
+A cut line is a pipe, belt, underground or pole line with a lost or missing piece and the same
+line on both sides (`rig/src/line-cuts.ts`, `agent/src/line-cuts.ts`).
+
+| What | How |
+| --- | --- |
+| Look | One look at the map, at most once a minute for each agent, with free hands and no biters or fresh hits within 40 tiles. It goes to a loss of a line, or to a machine seen standing still in the last 10 minutes. |
+| Look with no reason | One agent of the team a minute looks at the next 320-tile square of the base for ghosts of small gaps. So a piece counts also when nobody saw it fall. Every third look is of this kind, also while a cut is open. |
+| No ghost | One missing pipe, belt or underground end counts when the two open ends face each other. It is found from a machine that stands still behind it, not by the look with no reason. |
+| Order | First a cut in a line to boilers, steam engines, reactors or refineries, or a pole that split the net. Then other cuts, then all other losses. |
+| Text | At most 200 characters: "Pipe line cut at 48, 25 (2 pipe-to-ground gone): 1 oil-refinery at 66, 22 stands still without crude-oil since just now." A quiet board message to all, first in `to_rebuild` of `board_list`, and `cut_line` in the answers of `look_at`, `open_entity` and `read_opened` for a machine behind it. |
+| Mended | By the call for a broken line above: one agent, the same claims. The gap job below leaves it alone. |
+| Bare places | A place the board wrote off ("Nothing of ours works at ...") does not hide a cut: what stands still for it is elsewhere. Walls and turrets there stay written off. |
+| Nests | A cut near a nest is named with the reason why nobody goes. The rules of the tables above hold. |
+| Cost | 4.3 to 5.4 ms in the client for a read that follows 1000 pieces, its limit, on 4000 pipes and belts; 0.4 ms for the ghosts of the box (2.1.28, background profile, machine under load). The gesture with the map takes about 2 s. |
 
 ### Small gaps first
 

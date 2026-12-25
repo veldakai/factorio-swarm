@@ -4,7 +4,7 @@
 import type { Bridge } from './bridge.ts';
 import { CHARTED, query, type Box, type Pos } from './senses.ts';
 
-/** Pipes and belts followed in one read, all lines together: what keeps it under 10 ms (docs/agent-runtime.md). */
+/** Pipes and belts followed in one read, all lines together: what keeps it under 10 ms (docs/team.md, Cut lines). */
 export const MAX_STEPS = 1000;
 /** Lost pieces and standing machines one read starts from. */
 export const MAX_SPOTS = 40, MAX_STARTS = 6;
