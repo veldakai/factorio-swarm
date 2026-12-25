@@ -1473,7 +1473,7 @@ const over = (at: string | null, stops: FakeStop[], o: Options = {}): Options =>
 const LOADED: Options = { loading: true, groups: [true, false], below: under(1000, '7:7:334') }, ONLY: FakeStop = { planet: 'vulcanus', conditions: [magazines(400)] };
 /** The plan of the version before the wired tanks: by the clock. */
 const CLOCK_THERE: FakeStop = { planet: 'vulcanus', conditions: [time(600), magazines(400)] }, CLOCK_HOME: FakeStop = { planet: 'nauvis', conditions: [time(1980), magazines(800)] };
-/** The long ones build a plan from nothing: every sixth change of theirs is taken, all with FSWARM_ALL_STOPS=1 (35 s instead of 8). */
+/** The long ones build a plan from nothing: every sixth change of theirs is taken, all with FSWARM_ALL_STOPS=1. */
 const ORDERS: [string, Options, GoOptions][] = [
   ['go_anyway over Vulcanus where it stands, by time', over('vulcanus', [BACK, FACTS]), { stops: [{ planet: 'vulcanus', wait_seconds: 900 }, NAUVIS], start: true, goAnyway: true }],
   ['go_anyway over Nauvis where it stands, few magazines, cargo on board', over('nauvis', [FACTS, BACK], { hub: 150, cargo: [[PLASTIC.item!, 700, 7]] }), { stops: [NAUVIS, V_PLASTIC(800)], start: true, goAnyway: true }],
@@ -1498,7 +1498,7 @@ const ORDERS: [string, Options, GoOptions][] = [
 ];
 /** Whether a stop waits for what it shall: no condition is missing or half set. */
 const whole = (stops: FakeStop[]): boolean => stops.length < 2 || stops.every((x) => x.conditions.length > 0 && !asStop(x.planet, x.conditions as never).other);
-/** Which changes of an order are tried: a sixth of a long one, all with FSWARM_ALL_STOPS=1. */
+/** FSWARM_ALL_STOPS=1 tries every change of every order, also in pairs: some 20 minutes. Else samples, half a minute. */
 const ALL = process.env.FSWARM_ALL_STOPS === '1';
 test('every order stopped at any input, by a chat line or a killed agent, and given again: the ship ends as if it had not been stopped, its request groups on (2026-12-25)', async () => {
   const wrong: string[] = [];
@@ -1555,7 +1555,8 @@ test('a hold after any other stopped order never sets a half-set plan going: it 
     for (const how of ['chat', 'killed'] as const) for (const n of steps.filter((_, k) => ALL || k % 6 === (how === 'chat' ? 1 : 4))) for (const wait of [{ wait_seconds: 7200 }, { item: MAG, count: 901 }]) {
       const f = make(), id = `${name}, ${how} at ${n}, hold ${Object.keys(wait)[0]}`;
       await stoppedAt(f, call, n, how);
-      const cut = !f.s.automatic, before = structuredClone(f.s.stops), r = await platformGo(f.h, { stops: [{ planet: at, ...wait }], hold: true });
+      // Stopped while it still drew the wire, an order has touched no plan yet.
+      const cut = !f.s.automatic && (!!options.automatic || f.s.history.length > 0), before = structuredClone(f.s.stops), r = await platformGo(f.h, { stops: [{ planet: at, ...wait }], hold: true });
       if (f.s.automatic && !whole(f.s.stops)) wrong.push(`${id}: automatic with a half-set plan: ${r.plan}`);
       if (cut && !call.hold) {
         asks++;
