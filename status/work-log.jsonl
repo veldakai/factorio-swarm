@@ -1753,3 +1753,8 @@
 {"at":"2026-12-25T20:18:10.973Z","item":"long-belt-2","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of ac89281e"}
 {"at":"2026-12-25T20:19:48.124Z","item":"ship-sinks-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"magazine reserve so a cargo ship stays over the other planet"}
 {"at":"2026-12-25T20:23:40.382Z","item":"ship-sinks-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of f45e6260"}
+{"at":"2026-12-25T20:50:12.078Z","item":"creep-short-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"creep starts smaller when short of lasers"}
+{"at":"2026-12-25T20:52:54.930Z","item":"creep-short-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of 6c68ead2"}
+{"at":"2026-12-25T20:54:48.912Z","item":"creep-short-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"review fixes: never offer a needed laser for mining"}
+{"at":"2026-12-25T20:58:02.060Z","item":"creep-short-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of c8da23a5: laser mining advice"}
+{"at":"2026-12-25T20:58:39.843Z","item":"creep-short-1","phase":"fix","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"answer never offers lasers shielding store, roboport or front"}

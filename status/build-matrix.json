@@ -2513,7 +2513,16 @@
           "title": "Cargo ship does not fly home empty: enough magazines to stay at the silo",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "review of f45e6260"
+          "note": "review of f45e6260",
+          "loadable": true,
+          "loadableAt": "9d687a9d530209136aa4fa54a894edd915312574"
+        },
+        {
+          "id": "creep-short-1",
+          "title": "Laser creep short of lasers starts smaller and says where lasers stand",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "answer never offers lasers shielding store, roboport or front"
         }
       ]
     },
