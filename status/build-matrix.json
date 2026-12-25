@@ -2242,21 +2242,30 @@
           "title": "Powered laser turrets are cover like loaded gun turrets",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "lasers count only in fights, fall-back and self-defence: trips and drives read guns only"
+          "note": "third round: laser cover against main"
         },
         {
           "id": "ghosts-under-fire",
           "title": "No building in a place under attack or right after a death there",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "a hit alone does not hold a ghost where 3 loaded turrets stand within 18 tiles"
+          "note": "a hit alone does not hold a ghost where 3 loaded turrets stand within 18 tiles",
+          "loadable": true,
+          "loadableAt": "6501381b63a28cb78b13af02235842e4d8a31b45"
         },
         {
           "id": "broken-lines",
           "title": "A cut pipe, belt or pole line is the first loss and names what stands still behind it",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "builder runs on broken-lines-1"
+          "note": "fix round 1: only cuts something works behind, offered until built, judged at once"
+        },
+        {
+          "id": "rocket-loads",
+          "title": "Silo answers name the finished rocket, launch_rocket waits, ship makes magazines from sent plates",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "Silo answers name the finished rocket, launch_rocket waits, ship assembler fed with plates from the hub"
         }
       ]
     },

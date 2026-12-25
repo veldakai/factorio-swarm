@@ -1615,3 +1615,7 @@
 {"at":"2026-12-25T01:44:33.543Z","item":"lasers-as-cover","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"lasers count only in fights, fall-back and self-defence: trips and drives read guns only"}
 {"at":"2026-12-25T01:45:22.880Z","item":"ghosts-under-fire","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 0f2420e0 and 7eaf2da9"}
 {"at":"2026-12-25T01:47:46.101Z","item":"ghosts-under-fire","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"a hit alone does not hold a ghost where 3 loaded turrets stand within 18 tiles"}
+{"at":"2026-12-25T01:58:31.015Z","item":"broken-lines","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing branch broken-lines-1"}
+{"at":"2026-12-25T02:09:43.916Z","item":"lasers-as-cover","phase":"review","agent":"work-reviewer","model":"claude-opus-5-6","note":"third round: laser cover against main"}
+{"at":"2026-12-25T02:09:45.648Z","item":"broken-lines","phase":"fix","agent":"implementer","model":"claude-opus-5-6","note":"fix round 1: only cuts something works behind, offered until built, judged at once"}
+{"at":"2026-12-25T02:14:47.124Z","item":"rocket-loads","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"Silo answers name the finished rocket, launch_rocket waits, ship assembler fed with plates from the hub"}
