@@ -313,7 +313,7 @@ test('hold over Vulcanus, no turning on the way, a later stop changed on the way
   }
   const later = await call({ stops: [{ planet: 'nauvis', wait_seconds: 10 }, { planet: 'vulcanus', wait_seconds: 900 }], start: true });
   assert.equal(later.ok, true, later.reason);
-  assert.deepEqual((await server()).plan, [`nauvis: time 198000, item_count ${MAG}≥800`, `vulcanus: time 54000, item_count ${MAG}≥400`]);
+  assert.deepEqual((await server()).plan, [`nauvis: time 118800, item_count ${MAG}≥800`, `vulcanus: time 54000, item_count ${MAG}≥400`]);
   await flown((s) => s.at === 'nauvis', 200_000);
   await truth('game.force_crc() return true');
   await new Promise((d) => setTimeout(d, 3000));
@@ -381,5 +381,23 @@ test('a damaged thruster: named with its percent; without repair-pack in the hub
   assert.equal((await call({ dry_run: true })).warning, undefined);
   await truth('game.force_crc() return true');
   await new Promise((d) => setTimeout(d, 3000));
+  await plain();
+});
+
+test('circuit-network researched: over Nauvis it wires the tanks to the hub in the real window; the plan waits for fluids, magazines and the cargo gone, and the ship leaves by itself when they are there', { timeout: 300_000 }, async () => {
+  await cargoShip();
+  await truth(Q + `P.force.technologies['circuit-network'].researched = true q.paused = true if q.space_location == nil or q.space_location.name ~= 'nauvis' then q.space_location = 'nauvis' end return 1`);
+  await supply({ fuel: 12_000, oxidizer: 12_000, hub: 800 });
+  await truth(Q + `for _, f in ipairs{'thruster-fuel', 'thruster-oxidizer'} do s.find_entities_filtered{name = 'thruster'}[1].insert_fluid{name = f, amount = 500} end local h = q.hub.get_inventory(1) h.remove{name = 'plastic-bar', count = 1000} return 1`);
+  await new Promise((d) => setTimeout(d, 12_000)); // the tips after research
+  const ask = { stops: [{ planet: 'nauvis', wait_seconds: 60 }, { planet: 'vulcanus', item: 'plastic-bar', count: 20 }], start: true }, r = await call(ask);
+  assert.equal(r.ok, true, r.reason);
+  const facts = [`nauvis: time 198000, item_count ${MAG}≥800, item_count ${MAG}≥800, circuit thruster-fuel≥13000, circuit thruster-oxidizer≥13000, item_count plastic-bar=0`, `vulcanus: item_count plastic-bar≥20, item_count ${MAG}≥400`];
+  const wires = () => truth(Q + `local n = 0 for _, t in ipairs(s.find_entities_filtered{name = 'storage-tank'}) do for _, c in pairs(t.get_wire_connector(defines.wire_connector_id.circuit_red, true).connections) do if c.target.owner == q.hub then n = n + 1 end end end return n`);
+  assert.deepEqual([(await server()).plan, (await server()).paused, (await server()).at, await wires()], [facts, false, 'nauvis', 2]);
+  assert.equal((await call(ask)).ok, true);
+  assert.deepEqual([(await server()).plan, await wires()], [facts, 2]);
+  await truth(Q + `for _, t in ipairs(s.find_entities_filtered{name = 'storage-tank'}) do for f in pairs(t.get_fluid_contents()) do t.insert_fluid{name = f, amount = 2000} end end return 1`);
+  await until((s) => s.at === 'space', 20_000);
   await plain();
 });

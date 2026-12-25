@@ -1828,7 +1828,7 @@ in at the start): 138 minutes, five rockets, one full round and the first coal o
 | Silo on Vulcanus | `silo_auto` on, a roboport, robots, provider chests with coal and iron-plate |
 | Hub | `ship_request` coal 1000 and iron-plate 1000, both from vulcanus. Not 2000 coal: 40 of 59 slots |
 | Pad on Nauvis | `pad_request` coal 400, or what the base uses in two hours |
-| `platform_go` | `{"planet": "vulcanus", "item": "coal", "count": 1000}`, `{"planet": "nauvis", "wait_seconds": 300}`. It adds 400 magazines over Vulcanus, 800 magazines and 3300 s over Nauvis |
+| `platform_go` | `{"planet": "vulcanus", "item": "coal", "count": 1000}`, `{"planet": "nauvis", "wait_seconds": 300}`. It adds 400 magazines over Vulcanus; over Nauvis 800 magazines, 13,000 of each fluid and the coal unloaded, at the latest after 3300 s |
 
 | Part of the round | Minutes | |
 |---|---|---|
@@ -1893,7 +1893,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | A thruster without fuel or oxidizer, no `gun-turret` | plan set, stays paused | plan set, stays paused | flies on, `note` |
 | Parts or foundation that are only ghosts (named) | plan set, stays paused | departs, `note`: the hub may lack the part there | flies on, `note` |
 | A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 400 in the hub or 10 in a turret: plan set, stays paused; `next`: `launch_rocket` from a silo there. Only the hub is short and it waits by its plan: it waits on. Else departs, `note` | flies on, `note` |
-| Too little fuel or oxidizer in tanks and thrusters | under `depart_fluid` of the layout file (22000), 12000 for any other ship: plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 5000: plan set, stays paused. Else under 9000: departs, `note` | under 9000: flies on, `note` |
+| Too little fuel or oxidizer in tanks and thrusters | under `depart_fluid` of the layout file (vulcanus-ship 22000, cargo-ship 13000), 12000 for any other ship: plan set, stays paused; with [wired tanks](#wired-tanks) automatic, it waits by its plan | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 5000: plan set, stays paused. Else under 9000: departs, `note` | under 9000: flies on, `note` |
 | A turret under 5 magazines and a hub without room for one | plan set, stays paused; `next`: `orbital_drop` first | the same | flies on |
 | Damaged foundation | departs, `note` | departs, `note` | flies on, `note` |
 | No spare `thruster`, `space-platform-foundation`, `pipe` or `storage-tank` in the hub | departs, `note`; a look says it in `next` too | the same | not said |
@@ -1915,19 +1915,38 @@ After the first start the ship flies by itself, so the plan itself must be safe.
 | Set by the tool | Value |
 |---|---|
 | Over Nauvis: item count, firearm-magazine | at least `min_magazines`; beside another item to wait for as a condition of its own |
-| Over Nauvis: time passed | at least as long as empty tanks take to fill: cargo-ship 55 min, vulcanus-ship 63 min, any other ship 35 min |
+| Over Nauvis, tanks wired to the hub | the facts under [Wired tanks](#wired-tanks) |
+| Over Nauvis, tanks not wired: time passed | at least as long as empty tanks take to fill: cargo-ship 33 min, vulcanus-ship 63 min, any other ship 35 min |
 | Over a planet in `per_minute` of the ready layout (Vulcanus): item count, firearm-magazine | at least 400, or `min_magazines` when that is less; beside what the call asked |
 | The same planet, a stop that names nothing: time passed | 600 s; `note` proposes `item` and `count`. A shorter `wait_seconds` is kept, `note` says it is too short to load |
 
 | Case | Behaviour |
 |---|---|
-| The ship stands over Nauvis and that stop is the first | it goes to the end of the plan, because the time would start anew: once checked, the ship leaves at once. Not when the stop waits for cargo or requests: then it waits the whole time too |
+| The ship stands over Nauvis, tanks not wired, and that stop is the first | it goes to the end of the plan, because the time would start anew: once checked, the ship leaves at once. Not when the stop waits for cargo or requests: then it waits the whole time too |
 | It waits over Nauvis by such a plan | a look says so. `start` true lets it leave at once when it is ready, else it waits on, whichever stop the call names first |
 | `go_anyway` and `start` where it waits, over Nauvis or Vulcanus | that stop goes to the end, it leaves at once. Not when the stop waits for cargo or requests |
 | It waits over Vulcanus | its guns shoot more than it makes, so the wait for magazines ends only when some come up. `note` (and `next` of a look) says the rate, how many minutes those in the hub last, and what to send: iron-plate when the layout has an inserter for it from the hub, else magazines |
 | The plan was set with a `min_magazines` under what the ship needs | a look names both numbers and does not ask to set it anew |
 | It is under way with an older plan | left as it is, `note` names the stops that do not wait safely, over Nauvis or Vulcanus |
 | It waits over Nauvis with an older plan whose Vulcanus stop does not wait for magazines | the same stops set it anew; not ready, it is then paused until the next call |
+
+### Wired tanks
+
+No wait condition sees the tanks, but a hub sends what a red wire brings it to the plan. So with two stops or more, circuit-network
+researched and every tank within reach of the hub's wires, the tool draws a red wire from each tank to the hub as a player does (Alt+R,
+tank, hub) and reads it back. The stop over Nauvis is then one of two groups, whichever holds first:
+
+| Group | Holds when |
+|---|---|
+| Facts | `depart` magazines in the hub; `depart_fluid` of fuel and of oxidizer; nothing left of each item another stop names; up to 3 loads the hub requests from nauvis on board (not iron-plate and magazines: they are eaten on the way) |
+| At the latest | 3300 s, or `wait_seconds` when that is more, and `depart` magazines: a full landing pad or a request nobody serves does not hold it for ever |
+
+| Case | Behaviour |
+|---|---|
+| `start` over Nauvis while something is missing | automatic: it leaves by itself when the facts are there |
+| Not researched, out of reach, or the wire does not hold | the plan waits by the clock, `note` says why |
+| A plan by the clock is in force, away from Nauvis | left as it is, `note`: over Nauvis the same stops with `start` true |
+| "All requests satisfied" | not used by itself: a request for iron-plate from any planet never holds, the magazine machine eats it |
 
 ### Staying longer, and turning round
 
@@ -1945,8 +1964,8 @@ A new plan is read back before the switch goes to automatic; when it reads diffe
 | Measured (2.1.28, 1280 x 720 window) | Fact |
 |---|---|
 | Stops offered | the planets discovered, in the game's order |
-| Wait conditions offered | 12: all requests satisfied, any request not satisfied, any request zero, circuit, damage taken, inactivity, item count, passenger not present, passenger present, request not satisfied, request satisfied, time passed. No fluid count: only a wired circuit condition could see the tanks |
-| Not used by the tool | the other nine conditions, OR, interrupts, unload box, the arrow that sends it to a stop at once |
+| Wait conditions offered | 12: all requests satisfied, any request not satisfied, any request zero, circuit, damage taken, inactivity, item count, passenger not present, passenger present, request not satisfied, request satisfied, time passed. No fluid count: only the circuit condition sees them, over a wire |
+| Not used by the tool | the other eight conditions, interrupts, unload box, the arrow that sends it to a stop at once |
 | Pause on the way | slows from 126 to 12 km/s in 6 s, then drifts on at 10 km/s |
 | New plan on the way | taken at once; with another first stop it would turn round |
 | Repair by the hub | with `repair-pack` in it, about 12 health a second, one part after the other, the thruster before hub and chemical plant: a thruster (300 health) from 33 to 100 percent in 17 s with 3 to 4 packs. Without a pack nothing is repaired |
