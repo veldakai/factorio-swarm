@@ -12,6 +12,8 @@ import { writeLate } from './after-act.ts';
 import { BoardBusy, BoardFile, changedTexts, EventLog, own, stateOf, type Fields } from './board-file.ts';
 import { lapse, trimLosses, type Crew, type Loss, type Worker } from './losses.ts';
 import { TeamNests, type Marked } from './losses-nests.ts';
+import { reaching, WORM_CLEAR } from '../../rig/src/danger.ts';
+import { atGuardSpot } from '../../rig/src/routines/strike-plan.ts';
 import { REFUGE_TILES, TURRET_WORTH } from '../../rig/src/refuge.ts';
 import { SIGHT_TILES } from '../../rig/src/combat.ts';
 import { covered, TURRET_TILES } from '../../rig/src/safe-route.ts';
@@ -174,6 +176,12 @@ export const SAID_MS = 10 * 60_000;
  */
 export const FRONT_TILES = 50;
 const AT_THE_FRONT = /^(laser-turret|([a-z]+-electric-pole)|substation|([a-z-]*wall)|gate|construction-robot|logistic-robot)$/;
+/**
+ * A base's edge is no front once this many lasers, walls and poles were destroyed there within FRONT_FALL_MS and another building of a
+ * base stands within FRONT_BASE_TILES. A front with no base that loses as many gets one line on the board.
+ */
+export const FRONT_FALLS = 10, FRONT_FALL_MS = 5 * 60_000, FRONT_BASE_TILES = 40;
+const FELL_AT_THE_FRONT = /^(laser-turret|([a-z]+-electric-pole)|substation|([a-z-]*wall)|gate)$/;
 /** What may stand beside it without making the place part of the base: the creep's own power and roboports. */
 const OF_THE_FRONT = /electric-pole|^substation$|^roboport$/;
 /** What makes a place worth going to: it makes, powers, researches or looks. Turrets, walls, belts, small poles and empty chests do not. */
@@ -258,7 +266,7 @@ type SentBack = Pos & { agent: string; off: boolean; turrets: string[]; with: st
  * nobody: none goes; 'area': this agent's order keeps it from alarms there
  * (by is '' for all these); 'far': nobody who could go is near enough (inReach), fit and with a safe way (ready); 'over': the attack has ended, whoever answered it.
  */
-export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; /** The attack this agent was to walk to has ended. */ over?: boolean; /** over: something was destroyed there. */ lost?: boolean; /** over: nobody called is left to do the round there, this agent does it. */ round?: boolean; nobody?: 'held' | 'lone' | 'bare' | 'front' | 'zone' | 'area' | 'over' | 'far'; /** nobody 'held': by so many working turrets, when that is why. */ guns?: number; /** nobody 'zone': whose zone it is. */ zone?: string; /** It was sent back from there: not called again yet. */ sentBack?: boolean; /** Its turrets hold it, or may, and this agent, the nearest or the one called, has a look at it on the map first (lookingAt). */ look?: boolean; /** The place is at the front: stand here, never past it. */ stand?: Pos; /** Called although the place is outside the areas its order names: nobody whose place it is can come ('theirs'), or it is nobody's. */ outside?: 'theirs' | 'nobody' };
+export type AttackVerdict = { by: string; call: boolean; others: boolean; all?: CallAll; id?: string; large?: Size; /** The attack this agent was to walk to has ended. */ over?: boolean; /** over: something was destroyed there. */ lost?: boolean; /** over: nobody called is left to do the round there, this agent does it. */ round?: boolean; nobody?: 'held' | 'lone' | 'bare' | 'front' | 'zone' | 'area' | 'over' | 'far'; /** nobody 'held': by so many working turrets, when that is why. */ guns?: number; /** nobody 'zone': whose zone it is. */ zone?: string; /** It was sent back from there: not called again yet. */ sentBack?: boolean; /** Its turrets hold it, or may, and this agent, the nearest or the one called, has a look at it on the map first (lookingAt). */ look?: boolean; /** The place is at the front: stand here, never past it. */ stand?: Pos; /** At the front, and no roboport or chest is out of every worm's reach: no walk. */ noStand?: boolean; /** Called although the place is outside the areas its order names: nobody whose place it is can come ('theirs'), or it is nobody's. */ outside?: 'theirs' | 'nobody' };
 /** A call that stands on the board: for agents whose alert is old or who were only told who answers. */
 /** An alert's place, with what this agent remembers standing round it (worked: game tick it was last seen working). */
 export type AttackPlace = Pos & { name?: string; tick?: number; /** How long ago the last hit was: the game lists an alert for 10 s after it. */ ageMs?: number; stands?: (Pos & { name?: string; worked?: number })[] };
@@ -1608,8 +1616,8 @@ export class Board {
     if (!a.by && !all) return { by: '', call: false, others, id: attackId(a), nobody: a.off ?? (this.holds(s, a) ? 'held' : 'far'), ...(a.alone && !a.looked && this.alive(s, a)[0]?.[0] === agent ? { look: true } : {}) };
     const call = !spared && (a.by === agent || !!all), out = call && !!a.spare?.includes(agent) && this.outside(s, a, agent);
     const look = call && !a.looked && near(s.where?.[agent] ?? a, a) > QUIET_TILES && this.lasersThere(s, a);
-    const stand = call ? this.front(s, a) : undefined;
-    return { by: a.by, call, others, id: attackId(a), ...(stand ? { stand } : {}), ...(look && !stand ? { look } : {}), ...(all ? { all } : {}), ...(out ? { outside: this.present(s).some((n) => !this.outside(s, a, n)) ? 'theirs' : 'nobody' } : {}), ...size(a) };
+    const front = call ? this.front(s, a) : undefined;
+    return { by: a.by, call, others, id: attackId(a), ...(front ? (front.stand ? { stand: front.stand } : { noStand: true }) : {}), ...(look && !front ? { look } : {}), ...(all ? { all } : {}), ...(out ? { outside: this.present(s).some((n) => !this.outside(s, a, n)) ? 'theirs' : 'nobody' } : {}), ...size(a) };
   }
 
   /** Can be sent there: fit, and with a safe way (FIT_HEALTH, WAY_TILES). Who is called already stays called. */
@@ -1804,21 +1812,47 @@ export class Board {
     return [...(s.fuelFacts ?? []), ...(s.stocks ?? []), ...(s.chests ?? []), ...this.builtHere(s).filter((b) => !/turret/.test(b.name))];
   }
 
-  /** The roboport (else chest) behind a place at the front (see FRONT_TILES), where a body may stand; undefined: the place is not at the front. */
-  private front(s: State, a: Attack): Pos | undefined {
-    const hit = [...(a.hurt ?? []), ...(a.lost ?? []).map((l) => l.b)].map((h) => h.split('@')[0]!);
-    if (!hit.length || !hit.every((n) => AT_THE_FRONT.test(n))) return undefined;
-    const nest = new TeamNests(this.dir, this.surface).list().sort((p, q) => near(p, a) - near(q, a))[0];
+  /** Lasers, walls and poles destroyed within FRONT_BASE_TILES of the place in the last FRONT_FALL_MS, over every attack there. */
+  private fallenAtFront(s: State, a: Attack): number {
+    const now = this.now(), gone = (s.attacks ?? []).flatMap((b) => b.lost ?? []).concat(a.lost ?? [])
+      .filter((l) => now - l.at <= FRONT_FALL_MS && FELL_AT_THE_FRONT.test(l.b.split('@')[0]!) && near(spotOf(l.b), a) <= FRONT_BASE_TILES);
+    return new Set(gone.map((l) => l.b)).size;
+  }
+
+  /**
+   * A place at the front (see FRONT_TILES); undefined: it is not. stand: the roboport (else chest) behind it that no known worm reaches.
+   * guard: a laser of the forward store's guard is hit (atGuardSpot): answered, at the roboport.
+   */
+  private front(s: State, a: Attack): { stand?: Pos; guard?: boolean } | undefined {
+    const hit = [...(a.hurt ?? []), ...(a.lost ?? []).map((l) => l.b)];
+    if (!hit.length || !hit.every((h) => AT_THE_FRONT.test(h.split('@')[0]!))) return undefined;
+    const team = new TeamNests(this.dir, this.surface), byDistance = (p: Pos, q: Pos) => near(p, a) - near(q, a);
+    const nest = team.current(a.hit?.tick ?? 0).sort(byDistance)[0];
     if (!nest || near(nest, a) > FRONT_TILES) return undefined;
-    const spots = this.spots(a), close = (p: Pos) => spots.some((q) => near(p, q) <= LONE_TILES);
+    const spots = this.spots(a), close = (p: Pos, tiles: number) => spots.some((q) => near(p, q) <= tiles);
     const seen = [...(a.stands ?? []), ...(a.hurt ?? [])].map((t) => ({ name: t.split('@')[0]!, ...spotOf(t) }));
-    const based = [...seen, ...this.working(s, a.hit?.tick ?? 0), ...(s.losses ?? []).filter((l) => !l.done)];
-    if (based.some((t) => productive(t.name) && !OF_THE_FRONT.test(t.name) && close(t))) return undefined;
+    const based = [...seen, ...this.working(s, a.hit?.tick ?? 0), ...(s.losses ?? []).filter((l) => !l.done)].filter((t) => productive(t.name) && !OF_THE_FRONT.test(t.name));
+    if (based.some((t) => close(t, LONE_TILES))) return undefined;
+    if (this.fallenAtFront(s, a) >= FRONT_FALLS && based.some((t) => close(t, FRONT_BASE_TILES))) return undefined;
     const ports = [...seen, ...Object.keys(s.works ?? {}).map((t) => ({ name: t.split('@')[0]!, ...spotOf(t) }))].filter((t) => t.name === 'roboport');
     const behind: Pos[] = [...ports, ...(s.chests ?? []), ...(s.stocks ?? [])];
-    if (!behind.length || behind.some((b) => near(b, nest) <= near(a, nest))) return undefined;
-    const { x, y } = (ports.length ? ports : behind).sort((p, q) => near(p, a) - near(q, a))[0]!;
-    return { x, y };
+    const guard = hit.some((h) => h.startsWith('laser-turret@') && atGuardSpot(spotOf(h), ports));
+    if (!guard && (!behind.length || behind.some((b) => near(b, nest) <= near(a, nest)))) return undefined;
+    const worms = team.list().filter((n) => n.worm), safe = (ports.length ? ports : behind).filter((p) => !reaching(p, worms, WORM_CLEAR)).sort(byDistance)[0];
+    return { ...(safe ? { stand: { x: safe.x, y: safe.y } } : {}), ...(guard ? { guard } : {}) };
+  }
+
+  /** One line to the team for a front that loses as many as a whole block, the same place not again within SAID_MS. */
+  private sayFront(s: State, a: Attack, emit: (e: Omit<BoardEvent, 'at'>) => void) {
+    const fell = this.fallenAtFront(s, a);
+    if (fell < FRONT_FALLS) return;
+    s.said = (s.said ?? []).filter((p) => this.now() - p.at < SAID_MS);
+    if (s.said.some((p) => near(p, a) <= FRONT_BASE_TILES)) return;
+    s.said.push({ x: a.x, y: a.y, at: this.now() });
+    const text = `The laser front at ${Math.round(a.x)}, ${Math.round(a.y)} has lost ${fell} lasers, walls or poles in a few minutes. Nobody goes: its worms reach there.`;
+    s.messages.push({ id: ++s.seq, from: 'board', to: 'all', text, tick: null, at: this.now(), quiet: true });
+    if (s.messages.length > MAX_MESSAGES) s.messages.splice(0, s.messages.length - MAX_MESSAGES);
+    emit({ kind: 'message', agent: 'board', to: 'all', text, tick: null });
   }
 
   /** A turret the team knows, alone: nothing else was hit and nothing else of the team (building, claim, agent, loss) is within LONE_TILES. */
@@ -1935,12 +1969,16 @@ export class Board {
     const bareSpots = new Set((s.attacks ?? []).flatMap((b) => (b.lost ?? []).filter(bareLoss).map((l) => l.b)));
     // a lone belt, pipe or pole here does not make this place part of a breaking elsewhere
     if (!fallen.some((b) => !INFRA.test(b.split('@')[0]!))) everywhere.length = 0;
+    const asked = this.asked(s, a); // first: a defender that asks for help lifts the silence of the front
+    if (asked) { a.help = true; a.all ??= 'asked for help'; a.seenAt = Math.max(a.seenAt ?? 0, asked + OVER_MS); } // asking: not over yet, and time to hear it
     const place = this.worth(s, a), wanted = this.wanted(s, a), danger = !!a.danger || !!a.all;
     const at = (p: Pos) => this.spots(a).some((q) => near(p, q) <= LONE_TILES);
     const written = (s.writtenOff ?? []).some((p) => p.bare && at(p)), before = a.off;
     if (place.things) a.kept = true;
     // the front comes before what else the place has: the answerer's death there would only call the next one
-    a.off = !wanted && this.front(s, a) ? 'front' : wanted || danger || a.kept ? undefined : this.lone(s, a) ? 'lone' : a.stands?.length || written ? 'bare' : undefined;
+    // never over a human's word, a character that was hit or a call for help; the guard of the forward store is answered
+    const front = this.front(s, a);
+    a.off = front && !front.guard && !wanted && !danger && !a.help ? 'front' : wanted || danger || a.kept || front?.guard ? undefined : this.lone(s, a) ? 'lone' : a.stands?.length || written ? 'bare' : undefined;
     // written off until now: whoever is picked is told at once
     if (before && !a.off) { a.later = true; a.at = now; a.hitAt ??= now; }
     // the place works after all, or a human asks for it: what was left there counts again
@@ -1965,15 +2003,13 @@ export class Board {
     else if (a.holding) { delete a.holding; a.hitAt = now; a.later = true; } // the usual rule, its time from now
     if (foes > LARGE_FOES || everywhere.filter((b) => /turret@/.test(b) && !bareSpots.has(b)).length >= BREAK_TURRETS || buildings(everywhere) >= BREAK_BUILDINGS) a.large = true;
     // one agent answers; a second one when that one asked for help or died, when the harm goes on although it is there or should be, or for a crowd
-    const asked = this.asked(s, a);
-    if (asked) { a.help = true; a.all ??= 'asked for help'; a.seenAt = Math.max(a.seenAt ?? 0, asked + OVER_MS); } // asking: not over yet, and time to hear it
     if (a.all && !was) emit({ kind: 'attack_help', agent: a.by, x: a.x, y: a.y, why: a.all });
     if (lone || block || alone) { delete a.large; delete a.two; }
     else if (a.all || foes > LARGE_FOES || ((a.arrivedAt === undefined ? !!a.by && !this.inTime(a) : now - a.arrivedAt >= SECOND_MS) && this.attended(s, a) && !a.quiet && now - Math.max(a.hitLast ?? 0, a.stillAt ?? 0) < OVER_MS)) a.two = true;
     const breach = !lone && !block && !alone && this.breach(s, a);
     if (alone) delete a.hitAt; // nobody is expected to hurry
     a.core = !lone && !block && !alone && place.core && !(strong && !lostTurrets && !a.two && !breach);
-    if (lone) { if (a.off !== 'front') this.writeOff(s, a, emit); a.by = ''; delete a.hitAt; delete a.helper; delete a.late; }
+    if (lone) { if (a.off !== 'front') this.writeOff(s, a, emit); else this.sayFront(s, a, emit); a.by = ''; delete a.hitAt; delete a.helper; delete a.late; }
     else if (a.by && !a.all && this.spared(s, a, a.by)) { a.by = ''; a.unpicked = true; } // its order came after it was picked
     const zone = this.zoneOf(s, a);
     if (a.by && zone !== undefined && a.by !== zone && this.atHome(s, a, a.by)) { a.by = ''; a.unpicked = true; } // its own zone needs it now

@@ -119,7 +119,7 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
     : v.all && (v.all === 'second' || v.by !== me) ? `${WHY[v.all]?.(v.by) ?? 'You are called to it'}: go and fight (fight tool).` // a board file may hold a call of older code
     : 'You are the nearest and answer it for the team: go and fight (fight tool). If you need the others, send board_message with the word help.';
   const out = v?.outside ? ` The place is outside the area your order gives you for alarms. You are called because something has fallen there and ${v.outside === 'nobody' ? 'it is in nobody\'s area' : 'nobody whose area it is can come now'}.` : '';
-  if (v?.stand) return `ATTACK at the front, ${at}: ${todo.replace(/: go and fight \(fight tool\)\./, ':').replace(/go and fight \(fight tool\)\. ?/, '')} Do not go there: a nest's worms reach it. Stand at the roboport at ${Math.round(v.stand.x)}, ${Math.round(v.stand.y)}, never past it.`;
+  if (v?.stand || v?.noStand) return `ATTACK at the front, ${at}: ${todo.replace(/: go and fight \(fight tool\)\./, ':').replace(/go and fight \(fight tool\)\. ?/, '')} Do not go there: a nest's worms reach it. ${v.stand ? `Stand at the roboport at ${Math.round(v.stand.x)}, ${Math.round(v.stand.y)}, never past it.` : 'No roboport is out of their reach: do not walk, keep on with your work.'}`;
   return `ATTACK at ${at}: ${what} ${Math.max(0, Math.round((c.tick - a.tick) / 60))} s ago${seen ? `, ${seen} seen` : ''}. ${todo}${out}${v?.large ? sizeText(v.large) : ''} When it is over, ${ROUND}.`;
 }
 

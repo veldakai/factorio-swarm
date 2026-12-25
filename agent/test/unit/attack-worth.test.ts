@@ -164,3 +164,74 @@ test('front: a place a human names is answered, and the one called is told to st
   assert.deepEqual(v.stand, { x: STORE.x, y: STORE.y });
   assert.match(attackText({ type: HIT, name: 'laser-turret', ...BAIT, tick: 200 }, { tick: 200, enemies: [] }, v.by, v), /Stand at the roboport at -658, -200, never past it/);
 }));
+
+test('front: a character hit there and a defender asking for help are not silenced', async () => {
+  await withBoard(async (b) => {
+    await hitAt(b, BAIT, 'laser-turret', [STORE]);
+    const v = await b.answerAttack('kit', { ...BAIT, name: 'character', tick: 201, stands: [STORE] }, HIT, { x: -660, y: -195, alive: true, armed: true });
+    assert.ok(v.by && !v.nobody, JSON.stringify(v));
+  });
+  await withBoard(async (b, clock) => {
+    const at = { x: -677, y: -240 }, me = { x: -660, y: -195, alive: true, armed: true };
+    const first = await b.answerAttack('kit', { ...at, name: 'laser-turret', tick: 200, stands: [STORE] }, HIT, me);
+    assert.ok(first.call, 'no nest known yet');
+    clock.t += 1000;
+    await b.message('kit', 'all', 'need help');
+    new TeamNests(b.dir).saw([{ ...NEST, worm: true }], 200);
+    clock.t += 1000;
+    const after = await b.answerAttack('kit', { ...at, name: 'laser-turret', tick: 260, stands: [STORE] }, HIT, me);
+    assert.notEqual(after.nobody, 'front');
+    assert.ok(after.call, JSON.stringify(after));
+  });
+});
+
+test('front: with the only roboport inside a worm\'s reach the one called gets no stand and no walk', () => withBoard(async (b) => {
+  await b.postHuman(HUMAN_PREFIX + 'alex', 'kit', ['hold the place at -697, -280']);
+  const port = { name: 'roboport', x: -697, y: -270 }; // 33 tiles from a big worm
+  new TeamNests(b.dir).saw([{ x: -697, y: -303, worm: true, name: 'big-worm-turret' }], 100);
+  const v = (await hitAt(b, { x: -697, y: -280 }, 'laser-turret', [port])).find((x) => x.call)!;
+  assert.deepEqual([v.stand, v.noStand], [undefined, true], JSON.stringify(v));
+  assert.match(attackText({ type: HIT, name: 'laser-turret', ...BAIT, tick: 200 }, { tick: 200, enemies: [] }, v.by, v), /do not walk/);
+}));
+
+const fall = async (b: Board, n: number, at: { x: number; y: number }, stands: { name: string; x: number; y: number }[]) => {
+  const out: AttackVerdict[] = [];
+  for (let i = 0; i < n; i++) out.push(...await hitAt(b, { x: at.x + i, y: at.y }, i % 2 ? 'stone-wall' : 'laser-turret', stands, DEAD));
+  return out;
+};
+test('front: ten lasers and walls destroyed beside a base building within 40 tiles are answered; nine, or no base, are not', async () => {
+  const drill = { name: 'electric-mining-drill', x: BAIT.x, y: BAIT.y + 32 };
+  for (const [n, stands, called] of [[9, [STORE, drill], false], [10, [STORE, drill], true], [10, [STORE], false]] as const) await withBoard(async (b) => {
+    const v = await fall(b, n, BAIT, [...stands]);
+    assert.equal(v.some((x) => x.call), called, `${n} ${stands.length}`);
+  });
+});
+
+test('front: a front that loses a whole block says so once on the board', () => withBoard(async (b) => {
+  await fall(b, 12, BAIT, [STORE]);
+  const said = (await b.list('juno')).messages.filter((m) => m.from === 'board' && /laser front/.test(m.text));
+  assert.equal(said.length, 1, JSON.stringify(said));
+}));
+
+test('front: a guard laser of the forward store is answered, at its roboport', () => withBoard(async (b) => {
+  const port = { name: 'roboport', x: -677, y: -255 };
+  const v = await hitAt(b, { x: port.x, y: port.y - 5 }, 'laser-turret', [port]);
+  const called = v.find((x) => x.call);
+  assert.ok(called, JSON.stringify(v));
+  assert.deepEqual(called.stand, { x: port.x, y: port.y });
+}));
+
+test('front: a nest the newest map look still charts is remembered as seen then', () => withBoard(async (b) => {
+  const memory = new Memory(), nests = new TeamNests(b.dir);
+  memory.remember('threats', 'me', { nests: [{ ...NEST, worm: true }] }, { tick: 400_000, wall: Date.now() });
+  nests.add(memory, 400_100);
+  assert.deepEqual([nests.current(400_100).length, nests.current(400_000 + 216_000 + 3600).length, nests.list().length], [1, 0, 1]);
+}));
+
+test('front: a remembered nest silences only when a look showed it within the hour', async () => {
+  for (const [tick, front] of [[200 + 216_000 - 3600, true], [200 + 216_000 + 3600, false]] as const) await withBoard(async (b) => {
+    new TeamNests(b.dir).saw([{ ...NEST, worm: true }], 100);
+    const v = await b.answerAttack('kit', { ...BAIT, name: 'laser-turret', tick, stands: [STORE] }, HIT, { x: -660, y: -195, alive: true, armed: true });
+    assert.equal(v.nobody === 'front', front, JSON.stringify(v));
+  });
+});
