@@ -13,7 +13,7 @@ import { runCharter } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { FINISHED_MS, researchDuty } from '../../src/research-duty.ts';
 import { Team } from '../../src/team.ts';
-import { AGAIN_MS, betterThan, COUNT_EVERY_MS, nextReview, readBatch, readDecision, readUntil, REVIEW, REVIEW_EVERY_MS, standing, UPGRADE_TURN_MS, USE, USE_REST_MS, USE_TRIES, type Facts, type TechBook } from '../../src/tech-use.ts';
+import { AGAIN_MS, betterThan, COUNT_EVERY_MS, kindOf, nextReview, readBatch, readDecision, readUntil, REVIEW, reviewGoal, REVIEW_EVERY_MS, standing, UPGRADE_TURN_MS, USE, USE_REST_MS, USE_TRIES, useGoal, type Facts, type TechBook } from '../../src/tech-use.ts';
 import { createTracer } from '../../src/trace.ts';
 
 const MIN = 60_000, data = loadGameData();
@@ -234,11 +234,26 @@ test('what a batch came to is read from many wordings', () => {
   for (const x of ['the biters are there', '0 swapped', 'not built in 4 turns: no word of it', 'no turns left', '20 swapped, no stone furnaces here any more']) assert.equal(read(x).waits, false, x);
 });
 
+test('0 ends an upgrade only when it counts the old machines, in figures or as "none"', () => {
+  const left = (x: string, item = 'steel-furnace') => readBatch(x, item, data).left;
+  for (const x of ['20 swapped, 0 left in the bag', '20 swapped, none left in my bag', '0 left in the steel chest', '20 swapped, bag: 0 left', '20 swapped, steel: 0 left', '20 swapped, steel-plate left: 0', '0 left in this row', '20 swapped, steel furnaces: none left', 'none swapped, no steel, none left', '20 swapped, no furnaces left', '20 swapped, nothing to swap with']) assert.equal(left(x), undefined, x);
+  for (const x of ['186 left, 0 left in the bag', '186 left; 14 left in the bag', '20 swapped, 186 left, none left in the chest', '186 left, no steel left']) assert.equal(left(x), 186, x);
+  for (const x of ['No old ones left', '20 swapped, no old ones left', 'none left standing', '6 swapped, none left', 'all swapped, none of the old ones left', 'no stone furnaces left', 'stone-furnace: 0 left', 'iron field: 0 left', '0 left in the whole factory', '6 swapped, left: none', '0 left at 10, 20']) assert.equal(left(x), 0, x);
+});
+
 test('a decision is read after a lead-in, never out of NOT NOW', () => {
   const read = (x: string) => readDecision(x, ['steel-furnace', 'electric-furnace'], data);
   for (const x of ['USE steel-furnace: iron field', 'Decision: USE steel-furnace', '**USE steel-furnace** at 3, 4', 'use steel-furnace at the iron field', 'We decided to USE steel furnaces', 'I looked at the field. USE steel-furnace', 'Decision: use 206 steel-furnace', 'steel-furnace, decision: USE it at 3, 4', 'There is no bottleneck: USE steel-furnace; electric-furnace NOT NOW', 'Verdict - USE the steel-furnace'])
     assert.deepEqual(read(x), { item: 'steel-furnace' }, x);
   for (const x of ['NOT NOW steel-furnace: use electric-furnace', 'NOT NOW: later USE steel-furnace', 'Decision: NOT NOW, we USE stone', 'no use for steel-furnace', 'Do not use steel-furnace', 'not yet: use steel-furnace when there is steel', 'We use steel-furnace everywhere already', 'The use of beacon costs too much', 'Decision: to use beacon we need 20 circuits, so NOT NOW beacon', 'done'])
+    assert.equal(read(x), undefined, x);
+});
+
+test('USE is read clause by clause: another item behind a NOT NOW counts; nothing and none are no USE', () => {
+  const read = (x: string) => readDecision(x, ['steel-furnace', 'electric-furnace'], data);
+  for (const x of ['NOT NOW electric-furnace: circuits go into modules; USE steel-furnace: at 10, 20', 'NOT NOW electric-furnace: scarce. USE steel-furnace at 10, 20', 'electric-furnace NOT NOW; but USE steel-furnace: here', 'NOT NOW electric-furnace: too dear, USE 206 steel furnaces at 10, 20', 'use steel-furnace: at 10, 20; NOT NOW electric-furnace: scarce'])
+    assert.deepEqual(read(x), { item: 'steel-furnace' }, x);
+  for (const x of ['USE nothing', 'USE none', 'Decision: USE nothing: steel-furnace has to wait', 'USE none of them', 'NOT NOW steel-furnace: scarce; USE steel-furnace later', 'NOT NOW: steel is short; USE steel-furnace when there is steel', 'NOT NOW steel-furnace: scarce; we USE stone', 'NOT NOW steel-furnace: scarce; USE stone-furnace', 'To use steel-furnace we need 20 bricks; NOT NOW steel-furnace', 'There are too few bricks to use steel-furnace; NOT NOW'])
     assert.equal(read(x), undefined, x);
 });
 
@@ -264,6 +279,68 @@ test('unlocks of one kind are one review; what replaces nothing that stands is l
   // on another planet
   assert.deepEqual(all(['heavy-armor', 'speed-module', 'lamp'], f({ 'stone-furnace': 9 }, {}, { away: true }), []), [['speed-module']]);
   assert.deepEqual(all(['speed-module'], f({}, {}, { away: true })), [], 'nothing stands there');
+});
+
+test('an unlock outdone by a better one that is researched too is not asked for when it replaces nothing', () => {
+  const f: Facts = { stands: new Map(), stock: new Map() }, both = ['speed-module', 'speed-module-2'], ask = (said: TechBook['said'], first: string[]) => nextReview({ first, said }, both, f, data, 0);
+  for (const first of [[], both]) {
+    assert.deepEqual(ask({}, first)!.chances.map((c) => c.item), ['speed-module-2']);
+    assert.equal(ask({ 'speed-module-2': { text: 'x', again: 1 } }, first), undefined);
+  }
+});
+
+test('a technology that unlocks several kinds shows all of them in its one review', () => {
+  const f = (stands: Record<string, number> = {}): Facts => ({ stands: new Map(Object.entries(stands)), stock: new Map() });
+  const several = Object.values(data.techs).filter((t) => new Set((t.gives ?? []).map((i) => kindOf(data.tiers[i]!))).size > 1);
+  assert.equal(several.length, 18);
+  for (const t of several) {
+    const r = nextReview({ first: [], said: {} }, [t.name], f(), data, 0)!, text = reviewGoal(r, f(), data);
+    assert.deepEqual(r.chances.map((c) => c.item).sort(), [...t.gives!].sort(), t.name);
+    for (const i of t.gives!) assert.match(text, new RegExp(`\\n- (also new: .*)?${i}\\b`), `${t.name}: ${i}`);
+  }
+  const old = (more: Record<string, number>) => nextReview({ first: ['tesla-weapons'], said: {} }, ['tesla-weapons'], f({ 'laser-turret': 40, ...more }), data, 0)!.chances.map((c) => c.item);
+  assert.deepEqual(old({}), ['tesla-turret', 'teslagun', 'tesla-ammo'], 'researched before the start: what replaces something first');
+  assert.deepEqual(old({ teslagun: 1 }), ['tesla-turret', 'tesla-ammo'], 'what is in use is left out');
+  const gear = Object.values(data.techs).filter((t) => t.gives?.some((i) => data.tiers[i]!.use === 'gear')).map((t) => t.name), g = nextReview({ first: gear, said: {} }, gear, f(), data, 0)!;
+  for (const c of g.chances) assert.ok(reviewGoal(g, f(), data).includes(c.item), `${c.item}: a long list names the rest`);
+});
+
+test('a new kind of machine that does the work of one that stands is reviewed once, on every planet, also when it was researched before the start', () => {
+  const kinds = ['foundry', 'electromagnetic-plant', 'cryogenic-plant', 'recycling', 'biochamber'], others = ['oil-processing', 'uranium-processing', 'rocket-silo', 'space-platform'], known = [...kinds, ...others];
+  for (const away of [false, true]) {
+    const asked = (stands: Record<string, number>) => { const book = { first: known, said: {} as TechBook['said'] }, out: string[] = []; for (let r; (r = nextReview(book, known, { stands: new Map(Object.entries(stands)), stock: new Map(), ...(away ? { away } : {}) }, data, 0));) { out.push(...r.techs); for (const t of r.techs) book.said[t] = { text: 'x', again: 1 }; } return out.sort(); };
+    assert.deepEqual(asked({ 'assembling-machine-2': 30, 'stone-furnace': 9, 'chemical-plant': 4 }), [...kinds].sort(), `away ${away}`);
+    assert.deepEqual(asked({ 'assembling-machine-2': 30, foundry: 1, 'electromagnetic-plant': 1, 'cryogenic-plant': 1, recycler: 1, biochamber: 1, 'chemical-plant': 4 }), [], 'in use already');
+    assert.deepEqual(asked({ 'stone-furnace': 9, 'steel-chest': 5 }).filter((x) => others.includes(x)), []);
+  }
+  const f: Facts = { stands: new Map([['assembling-machine-2', 30]]), stock: new Map() };
+  assert.match(reviewGoal(nextReview({ first: ['foundry'], said: {} }, ['foundry'], f, data, 0)!, f, data), /\n- foundry: none remembered in use; does work that assembling-machine-2 does now; one costs/);
+});
+
+test('an upgrade job without any stock remembered says so, and to look in the chests', () => {
+  const u = { tech: 'advanced-material-processing', text: 'USE steel-furnace: here', item: 'steel-furnace' }, goal = (stock: Record<string, number>) => useGoal(u, { stands: new Map([['stone-furnace', 206]]), stock: new Map(Object.entries(stock)) }, data);
+  assert.match(goal({}), /; 0 seen, look in the chests first\.$/);
+  assert.match(goal({ coal: 50 }), /0 seen, look in the chests first/);
+  assert.doesNotMatch(goal({ 'steel-plate': 1 }), /look in the chests first/);
+});
+
+test('a board whose techs or review have another shape never stops the jobs: it is converted or left out', async () => {
+  const known = ['advanced-material-processing', 'effect-transmission'], stands = { 'stone-furnace': 206 };
+  const run = async (techs: unknown) => {
+    const s = setup(), file = path.join(s.dir, 'board.json');
+    await s.say(known, stands); await s.end('done', 'NOT NOW steel-furnace: x'); await s.board.mallLacks('a1', ['pipe']);
+    s.clock.t += REVIEW_EVERY_MS;
+    const id = (await s.jobs())[0]!.id, b = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(file, JSON.stringify({ ...b, techs: JSON.parse(JSON.stringify(techs).replaceAll('ENDED', id)) }));
+    const board = s.open();
+    for (let i = 0; i < 3; i++) { await s.say(known, stands, board); const j = await board.carryJob('a1', true); if (j) await board.complete(j.id, 'a1', 'done', 'NOT NOW beacon: y'); s.clock.t += REVIEW_EVERY_MS; }
+    const out = s.book(); s.over(); return out as TechBook;
+  };
+  const old = await run({ first: known, said: { 'effect-transmission': 'NOT NOW beacon: power' }, at: 1e8, uses: [], review: { task: 'ENDED', tech: 'advanced-material-processing' } });
+  assert.equal(old.said['advanced-material-processing']!.text, 'NOT NOW steel-furnace: x', 'an ended review of one tech is decided');
+  assert.equal(typeof old.said['effect-transmission']!.text, 'string');
+  for (const bad of ['x', 5, null, [], {}, { first: 'x', said: [], at: 'x', uses: {}, review: 'x', job: [] }, { first: [1], said: { a: 1, b: null, c: { text: 1 }, d: { text: 'x', again: 1, until: 5 } }, uses: [null, 'x', { tech: 'a' }, { tech: 'a', text: 'b', with: 5 }, { tech: 'a', text: 'b', wake: 5 }], review: { task: 'ENDED', techs: 'x' }, job: { task: 'ENDED' } }])
+    assert.ok(Array.isArray((await run(bad)).uses), JSON.stringify(bad));
 });
 
 test('a review names the cost, the stock and the item that is short; belts only with a place', async () => {
@@ -346,10 +423,10 @@ const charter = { name: 'c', version: 1, text: 'T', profile: {}, goals: [{ id: '
 type Play = { known: string[]; stands: Record<string, number>; stock: Record<string, number>; answer: (what: string, goal: string) => string | undefined };
 /**
  * Play of agents without a part of their own: every turn costs two minutes and one runOne (one model task). Without play it is two agents for
- * an hour, whose upgrade can never be finished; with it four for two hours, with a job for what is carried by hand always open.
+ * an hour, whose upgrade can never be finished; with it four for three hours, with a job for what is carried by hand always open.
  */
 const hour = async (o: { order?: boolean; every?: boolean; none?: boolean; science?: boolean; play?: Play } = {}) => {
-  const s = setup(), from = s.clock.t, turns: { agent: string; what: string; goal: string; min: number }[] = [], ctl = new AbortController();
+  const s = setup(), from = s.clock.t, end = (o.play ? 180 : 60) * MIN, turns: { agent: string; what: string; goal: string; min: number }[] = [], ctl = new AbortController();
   if (o.play) await s.chest(o.play.stock);
   const unit = await s.board.ensureTask('wood-part: Wood part', 'team');
   await s.board.claimTask(unit.id, 'juno');
@@ -359,7 +436,7 @@ const hour = async (o: { order?: boolean; every?: boolean; none?: boolean; scien
     if (waiting.size < names.length) return;
     const [next, w] = [...waiting].sort(([, a], [, b]) => a.at - b.at)[0]!;
     s.clock.t = w.at;
-    if (s.clock.t - from >= (o.play ? 120 : 60) * MIN) { ctl.abort(); for (const x of waiting.values()) x.go(); return; }
+    if (s.clock.t - from >= end) { ctl.abort(); for (const x of waiting.values()) x.go(); return; }
     waiting.delete(next); w.go();
   });
   await Promise.all(names.map(async (agent) => {
@@ -380,7 +457,7 @@ const hour = async (o: { order?: boolean; every?: boolean; none?: boolean; scien
         if (o.play) await board.mallLacks(agent, [`part-${turns.length}`]);
         await pass(agent, 2 * MIN);
         const said = o.play?.answer(kind, goal);
-        if (said && id && s.clock.t - from < 120 * MIN) await board.complete(id, agent, said.startsWith('waits') ? 'failed' : 'done', said);
+        if (said && id && s.clock.t - from < end) await board.complete(id, agent, said.startsWith('waits') ? 'failed' : 'done', said);
         if (o.play) return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', claim: { status: 'done', reason: 'ok' }, messages: [] } as any;
         if (what === 'review') { await board.complete(id!, agent, 'done', o.every || goal.includes('advanced-material-processing-2:') ? 'USE steel-furnace: iron field; instead of stone-furnace; 206; steel' : 'NOT NOW x: the bottleneck is elsewhere'); }
         return { kind: 'done', steps: 1, costUsd: 0, text: 'ok', claim: { status: 'blocked', reason: 'no steel' }, messages: [] } as any;
@@ -399,9 +476,9 @@ test('an hour with an upgrade that can never be finished: a few turns, then it r
   assert.equal(n('use'), CARRY_TRIES);
   const kinds = r.turns.filter((t) => t.what === 'review').map((t) => /technology ([^:]+):/.exec(t.goal)![1]!);
   assert.equal(new Set(kinds).size, kinds.length, 'each kind once');
-  assert.ok(kinds.length <= 15, 'one in 4 minutes');
-  assert.ok(worst('use') <= worst('review') * CARRY_TRIES);
-  assert.equal(worst('review'), n('review'));
+  assert.equal(n('review'), 3, 'one in 4 minutes, until nothing is left to ask');
+  assert.equal(worst('review'), 3);
+  assert.equal(worst('use'), 3 * CARRY_TRIES);
   assert.equal(new Set(r.turns.filter((t) => t.what === 'use').map((t) => t.agent)).size, 1);
   assert.match(r.said[0].why, /not built in 4 turns/);
   assert.equal(r.said[0].failed, 1, 'one failed batch, whatever its turns');
@@ -423,7 +500,7 @@ test('a stopped science line gets the free turns before any review or upgrade', 
 
 /** What a long game has: all that needs no pack of Gleba, Fulgora or Aquilo, those that give something first. */
 const LATE = Object.values(data.techs).filter((t) => !t.packs.some(([p]) => /agricultural|electromagnetic|cryogenic|promethium/.test(p)) && !/^(agriculture|biochamber|bioflux|recycling|heating-tower|cryogenic-plant|electromagnetic-plant)$/.test(t.name)).sort((a, b) => Number(!!b.gives) - Number(!!a.gives) || (a.name < b.name ? -1 : 1)).slice(0, 90).map((t) => t.name);
-test('two hours of four agents with the numbers of the real factory: what matters is reviewed in the first, the first upgrade that the stock covers begins at once', async () => {
+test('three hours of four agents with the numbers of the real factory: what matters is reviewed in the first, the first upgrade that the stock covers begins at once, the third is free', async () => {
   let left = 206, turn = 0;
   const r = await hour({ play: {
     known: LATE, stands: { 'stone-furnace': 206, 'assembling-machine-1': 64, 'transport-belt': 10421, 'electric-mining-drill': 124, 'gun-turret': 627, inserter: 1239 },
@@ -451,5 +528,7 @@ test('two hours of four agents with the numbers of the real factory: what matter
   const asked = reviews.filter((t) => t.min <= 58).map((t) => /technology ([^:]+):/.exec(t.goal)![1]!).join();
   for (const x of ['advanced-material-processing', 'laser-turret', 'automation-2', 'fast-inserter', 'big-mining-drill', 'speed-module', 'effect-transmission', 'construction-robotics', 'cliff-explosives', 'power-armor', 'logistics-2']) assert.ok(asked.includes(x), `${x} in the first hour`);
   assert.match(reviews.at(-1)!.goal, /technology advanced-material-processing-2:.*\n- electric-furnace/, 'what was reviewed with the steel furnace is asked for after it');
+  assert.match(reviews.filter((t) => t.min <= 58).at(-1)!.goal, /\n- fast-transport-belt /, 'belts last');
+  assert.deepEqual(r.turns.filter((t) => t.min >= 120 && (t.what === 'review' || t.what === 'use')), [], 'nothing is due in the third hour');
   assert.ok(of('carry').length > use.length, 'what is carried by hand goes on');
 });

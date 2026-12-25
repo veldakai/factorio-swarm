@@ -14,6 +14,8 @@ import type { PlanModel } from '../../src/planner.ts';
 import { AnthropicModel, ScriptedModel, calls, say } from '../../src/model.ts';
 import { fakeHands } from './helpers.ts';
 import { takeLock } from '../../src/lock.ts';
+import { Board } from '../../src/board.ts';
+import { loadGameData } from '../../../rig/src/gamedata.ts';
 
 const args = { agent: 'a1', goal: 'g', model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 5 };
 
@@ -149,6 +151,25 @@ test('a second run for the same agent is refused at once, a stale lock is taken 
     const bad = deps(dir, new ScriptedModel([]));
     await executeRun(args, bad.d).catch(() => {});
     assert.equal(fs.existsSync(lock), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the board learns from the run which items its tools name: "until a tool for it exists" (tech-use.ts)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-run-'));
+  try {
+    const clock = { t: 1e9 }, board = new Board(path.join(dir, 'board'), { now: () => clock.t }), look = () => ({ stands: new Map<string, number>() }), known = ['cliff-explosives'];
+    assert.equal(board.toolFor('steel-furnace'), false, 'before a run');
+    await executeRun(args, { ...deps(dir, new ScriptedModel([say('all done')])).d, board });
+    assert.equal(board.toolFor('steel-furnace'), true);
+    assert.equal(board.toolFor('cliff-explosives'), false);
+    const reviews = async () => (await board.allTasks('lead')).length;
+    await board.newTech('a1', known, look, loadGameData);
+    await board.complete((await board.carryJob('a1', true))!.id, 'a1', 'done', 'NOT NOW cliff-explosives: nothing throws them, until a tool for it exists');
+    clock.t += 10 * 60_000;
+    await board.newTech('a1', known, look, loadGameData);
+    assert.equal(await reviews(), 1, 'no tool names it');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

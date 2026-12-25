@@ -269,19 +269,19 @@ What agents carry by hand to the same place again and again becomes one build jo
 
 ## New technology is used
 
-What was researched is reviewed and then put to use (`agent/src/tech-use.ts`). Unit tested, with a simulated two
+What was researched is reviewed and then put to use (`agent/src/tech-use.ts`). Unit tested, with a simulated three
 hours of four agents; not yet played.
 
 | Part | What happens |
 | --- | --- |
 | Noticed | From the list of finished technologies at an agent's last look at the technology screen; no read of its own. When a technology of the queue is over and the team's last look is 15 minutes old, the research duty looks once more |
-| Which | What is better than a kind of which 5 or more are remembered; modules, beacons, cliff explosives, robots and gear also when they replace nothing. What was researched since the team first looked also when it is just new to the factory |
+| Which | What is better than a kind of which 5 or more are remembered; modules, beacons, cliff explosives, robots and gear also when they replace nothing. What was researched since the team first looked also when it is just new to the factory. A new kind of machine that is no better one of an older kind, when it makes recipes of a machine that stands, or takes apart what that one makes (foundry, electromagnetic plant, cryogenic plant, biochamber, recycler) and none is in use: on every planet, also when it was researched long ago |
 | Better | From the game's prototypes (`tiers` and `gives` in `data/gamedata.json`): `next_upgrade`, or the same kind with a higher speed, range, supply or tier that does all the old one did. The same group and size swaps in place, others are rebuilt. Never a turret that must be loaded for one that need not, nor an electric inserter for a burner inserter (it starts the boilers after a blackout) |
 | Order | Newly researched first. Then what saves fuel, ends hand loads or widens the step research waits for, covered by the chests before not covered; then new things; then older tiers that limit nothing; belts last |
 | How many stand, what is in stock | What the team remembers of its looks (layout store, this agent's memory, chests that feed nothing), so at least that many. Modules in slots are not counted |
-| Review | One board task for one agent; unlocks of one kind (belts, inserters, furnaces, gear and so on) together. At most one in 4 minutes, a newly researched one at once. The text gives the cost of one and of all, the stock seen and what is short. It ends with "USE item: where (x, y); ..." or "NOT NOW item: why, until ITEM >= NUMBER" (or "until a tool for it exists"), kept under `techs` in `board.json` |
+| Review | One board task for one agent; unlocks of one kind (belts, inserters, furnaces, gear and so on) together; a technology that unlocks several kinds shows all of them that are not in use. At most one in 4 minutes, a newly researched one at once. The text gives the cost of one and of all, the stock seen and what is short. It ends with "USE item: where (x, y); ..." or "NOT NOW item: why, until ITEM >= NUMBER" (or "until a tool for it exists"), kept under `techs` in `board.json`. Read clause by clause: "NOT NOW x: why; USE y: where" is a USE of y, "USE nothing" is none |
 | Asked again | When the condition of a NOT NOW comes true, else after 24 hours. After a USE is finished, the others of its kind at once |
-| Upgrade job | A USE becomes the one upgrade job, about 20 machines a batch; for belts only with a place. "N swapped, M left" posts the next batch at once, only "0 left" ends it. "waits for ITEM" is no try: it goes on when the chests hold enough for a batch, else after 2 hours. A batch that moves nothing or gives no count rests for 2 hours; after 3 in a row the use is given up for 24 hours |
+| Upgrade job | A USE becomes the one upgrade job, about 20 machines a batch; for belts only with a place. "N swapped, M left" posts the next batch at once, only "0 left" or "none left" of the old machines ends it, not "0 left in the bag". With none of its parts seen in a chest the job says to look there first. "waits for ITEM" is no try: it goes on when the chests hold enough for a batch, else after 2 hours. A batch that moves nothing or gives no count rests for 2 hours; after 3 in a row the use is given up for 24 hours |
 | Who | An agent without an open order and not in the combat role. A review comes first, then one upgrade batch an hour, then the jobs of the section above, then further batches. Turret jobs and a stopped science line come before all of them |
 | Planets | Each planet has its own list, counts and upgrade job, for the agents that stand on it. Gear is reviewed on Nauvis only. Not aboard a platform |
 

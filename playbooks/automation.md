@@ -9,21 +9,21 @@ applies: starter-base-60, builder
 ## The rule
 1. Done means it kept its rate for 10 minutes without a hand load. The same carry again within an hour means: build the machine.
 2. First remove the need (lasers, a cleared nest, electric machines), then automate the carry that is left.
-3. Newly researched, whatever it is: decide where it helps the factory that stands (section Upgrades), use it there now, and replace the older kind step by step. Nothing to do: widen the bottleneck, then scale, then rebuild better.
+3. Newly researched: decide where it helps the factory that stands (section Upgrades), use it there now, and replace the older kind step by step. Nothing to do: widen the bottleneck, then scale, then rebuild better.
 4. Stock is a buffer: limit a chest to what its users take in about 30 minutes (reserves for a fight exempt); take down what is dead.
 5. By hand is right only: turret empty under attack (load, then build), less hand work left than the build takes (first parts, one-off repair, first machines of a planet), a step that is not short.
 
 ## Hand work, and the build that ends it
 | By hand | Build | Parts | Room; power | Needs |
 | --- | --- | --- | --- | --- |
-| magazines into gun turrets | laser-turret, no ammunition | 20 steel-plate, 20 electronic-circuit, 12 battery each | 2x2; 24 kW idle, 1.2 MW firing | `laser-turret` |
+| magazines into gun turrets | laser-turret | 20 steel-plate, 20 electronic-circuit, 12 battery each | 2x2; 24 kW idle, 1.2 MW firing | `laser-turret` |
 | (only solar power) | per 10 lasers 5 accumulator and 6 solar-panel to stand by; at night 4 steam engines (900 kW) per 3 lasers firing | accumulator: 2 iron-plate, 5 battery; panel: 5 steel, 15 circuit, 5 copper | 2x2; 3x3 (60 kW peak) | `electric-energy-accumulators` |
 | science packs into labs | `build_assemblers` with labs at the row's end; inserters hand packs lab to lab | lab: 10 circuit, 10 gear, 4 belt | 3x3; 60 kW | |
 | rocket parts into the silo | requester chest and inserter for each part, `chest_request` | chest: 1 steel-chest, 3 green, 1 red circuit | 1 tile; inside a roboport's 50x50 | `logistic-system` |
 | mall parts from machine to machine | requester chest in, passive provider out (playbook robots) | roboport: 45 steel, 45 gear, 45 red circuit | 4x4; 50 kW, 5 MW charging | `logistic-system` |
 | fuel into burner drills | `pick_up_entity`, then `build_mine` | big mining drills from Vulcanus first (one for five electric ones); else electric drill: 3 circuit, 5 gear, 10 iron-plate | big 5x5, 300 kW; electric 3x3, 90 kW (burner 2x2) | |
 | fuel into burner inserters | leave those at boilers: they start power again after a blackout; others: `upgrade` with inserter | 1 circuit, 1 gear, 1 iron-plate | same tile; electric | |
-| fuel into furnaces | coal by belt; `upgrade` with steel-furnace (half the fuel); no fuel: electric-furnace, rebuilt | section Upgrades | same 2x2; 3x3, 180 kW | |
+| fuel into furnaces | coal by belt; `upgrade` with steel-furnace; no fuel: electric-furnace, rebuilt | section Upgrades | same 2x2; 3x3, 180 kW | |
 | coal into boilers (27 a minute each) | `build_coal_feed` (burner drills, no power needed) | it lists them with `dry_run` | belt from the patch | |
 | packs out of the landing pad | inserter from the pad, `set_filter` on it, `route_belt` to the labs; `pad_request` once | pad: 200 concrete, 25 steel, 10 processing-unit | pad 8x8, no power | |
 
@@ -41,7 +41,7 @@ applies: starter-base-60, builder
 | inserter | fast-inserter, then bulk-inserter | turns 0.84, 2.4, 2.4 a second; bulk takes more at a time | fast: 2 electronic-circuit, 2 iron-plate; bulk: 15 gear, 15 electronic-circuit, 1 advanced-circuit | `upgrade` where a machine waits for its inserter; bulk at chests and trains |
 | electric-mining-drill | big-mining-drill | speed 0.5 to 2.5, half the ore used, reach 5x5 to 13x13, 4 slots | 20 tungsten-carbide, 10 electric-engine-unit, 10 advanced-circuit, 200 molten-iron, made on Vulcanus only; 300 kW | every new field, then fields that run low; 5x5: rebuild |
 | module | tier 2 | speed +20 to +30 %, productivity +4 to +6 %, efficiency -30 to -40 % | 4 of tier 1, 5 advanced-circuit, 5 processing-unit | full slots at the bottleneck and in labs; empty slots get tier 1 first |
-| gun-turret | laser-turret | range 18 to 24, health 400 to 1000, no ammunition | table above | where attacks come and power has room; the gun stays until the laser has power |
+| gun-turret | laser-turret | range 18 to 24, no ammunition | table above | where attacks come and power has room; the gun stays until the laser has power |
 | small, medium pole | substation | supply 5x5, 7x7 to 18x18 | 10 steel-plate, 5 advanced-circuit, 6 copper-cable | new blocks on an 18-tile grid; old ones when rebuilt. Big poles stay for long lines |
 | build bent round a cliff | cliff-explosives | takes away cliffs within 1.5 tiles | 10 explosives, 10 calcite, 1 grenade, 1 barrel | when a straight build needs the ground; no tool throws them yet: ask the human |
 | heavy-armor | power-armor and gear | exoskeleton +30 % speed; energy-shield; personal-roboport | armour: 40 processing-unit, 20 electric-engine-unit, 40 steel-plate | one set a player, after rocket parts and modules; `gear_up` wears it |
@@ -50,7 +50,7 @@ applies: starter-base-60, builder
 - The old one is mostly a part of the new one: swapped ones go back to the mall cell.
 - One kind at a time, about 20 machines a batch, until 0 are left. Orders, defence and a stopped science line come first.
 - It takes a scarce item from what needs it more: wait, and say for which item.
-- Power first: the added kW against what the network has left (click a pole).
+- Power first: the added kW against what the network has left.
 
 ## Moving items by hand
 Ask once with the whole number (`insert_into`, `take_from`), never in portions; no count (or 0) is all. Round numbers (a stack, half a stack) are one click; `exact` true only when just that many matter.

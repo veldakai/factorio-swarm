@@ -25,7 +25,7 @@ import type { OwnerWord, PostOrder, WordState } from './owner-words.ts';
 import { wakeStrikes, type StrikeBook, type StrikeNote } from './strike-note.ts';
 import { fromElsewhere, leavePage, namesSurface, openPage, type Surfaces } from './board-surface.ts';
 import { addLoads, CARRY_OPEN_MS, CARRY_REST_MS, CARRY_TRIES, CARRY_WRITE_MS, due, emptyBook, goalOf, mallGoal, mallItems, mallKey, MAX_PENDING, settle, type CarryBook, type CarryLoad, type NewMachine } from './carry.ts';
-import { COUNT_EVERY_MS, isTechGoal, limitsOf, nextReview, nextUse, REVIEW, REVIEW_EVERY_MS, reviewGoal, settleTech, techKey, UPGRADE_TURN_MS, useGoal, type Data, type Facts, type Making, type TechBook } from './tech-use.ts';
+import { COUNT_EVERY_MS, isTechGoal, limitsOf, nextReview, nextUse, readBook, REVIEW, REVIEW_EVERY_MS, reviewGoal, settleTech, techKey, UPGRADE_TURN_MS, useGoal, type Data, type Facts, type Making, type TechBook } from './tech-use.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { divide, placesOfTurrets, widthOf, WIDE_TILES, zoneText, type Zone } from './zones.ts';
 
@@ -2200,6 +2200,7 @@ export class Board {
   /** What became of the build jobs of either book. */
   private settleJobs(s: State): void {
     if (s.carry) settle(s.carry, s.tasks, this.now());
+    if (s.techs !== undefined && !(s.techs = readBook(s.techs))) delete s.techs;
     if (s.techs) settleTech(s.techs, s.tasks, this.now(), () => ({ d: this.gameData ??= loadGameData(), facts: this.techFacts(s) }));
   }
 
@@ -2224,7 +2225,7 @@ export class Board {
    */
   async newTech(agent: string, researched: string[], look: () => { stands: Map<string, number>; making?: Making }, data: () => Data): Promise<void> {
     if (!researched.length) return;
-    const root = this.peeking(), page = this.surface === HOME ? root : (root.surfaces?.[this.surface] ?? {}) as Partial<State>, was = page.techs, now = this.now(), d = this.gameData ??= data();
+    const root = this.peeking(), page = this.surface === HOME ? root : (root.surfaces?.[this.surface] ?? {}) as Partial<State>, was = readBook(page.techs), now = this.now(), d = this.gameData ??= data();
     const gone = (j?: { task: string }) => !!j && !root.tasks?.some((t) => t.id === j.task), facts = () => this.techFacts({ ...page, packHold: root.packHold }, seen ??= look());
     let seen: ReturnType<typeof look> | undefined, review = false;
     const paced = (book: TechBook) => now - book.at >= REVIEW_EVERY_MS;
@@ -2241,8 +2242,8 @@ export class Board {
     facts();
     await this.withLock((s, emit) => {
       this.touch(s, agent);
-      const book = s.techs ??= { first: [...researched], said: {}, at: -REVIEW_EVERY_MS, uses: [] };
       this.settleJobs(s);
+      const book = s.techs ??= { first: [...researched], said: {}, at: -REVIEW_EVERY_MS, uses: [] };
       const carry = s.carry ??= emptyBook(), f = this.techFacts(s, seen);
       const post = (goal: string, tech: string, posted: number) => {
         const t: Task = { id: 't' + ++s.seq, goal, state: 'open', reason: '', by: 'team' };

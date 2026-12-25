@@ -31,6 +31,17 @@ export type Facts = {
   /** Not Nauvis: only what replaces something there, or helps any factory. */ away?: boolean;
 };
 
+/** The book as the board holds it; entries of another shape are left out, but for a decision said as a bare text and a review of one tech. */
+export function readBook(b: any): TechBook | undefined {
+  const obj = (x: any): boolean => !!x && typeof x === 'object' && !Array.isArray(x), text = (x: any): boolean => typeof x === 'string', list = (x: any): string[] => (Array.isArray(x) ? x.filter(text) : []);
+  const when = (x: any): boolean => x === undefined || (obj(x) && (text(x.tool) || (text(x.item) && Number.isFinite(x.count)))), at: number = Number.isFinite(b?.at) ? b.at : 0;
+  if (!obj(b)) return undefined;
+  const said = Object.entries<any>(obj(b.said) ? b.said : {}).map(([t, s]) => [t, text(s) ? { text: s, again: at + AGAIN_MS } : s]).filter(([, s]) => obj(s) && text(s.text) && Number.isFinite(s.again) && when(s.until));
+  const uses = (Array.isArray(b.uses) ? b.uses : []).filter((u: any) => obj(u) && text(u.tech) && text(u.text) && when(u.wake) && (u.with === undefined || Array.isArray(u.with)));
+  const techs = obj(b.review) && text(b.review.task) ? list(b.review.techs ?? [b.review.tech]) : [];
+  return { first: list(b.first), said: Object.fromEntries(said), at, uses, ...(techs.length ? { review: { task: b.review.task, techs } } : {}), ...(obj(b.job) && text(b.job.task) && text(b.job.tech) ? { job: b.job } : {}), ...(Number.isFinite(b.turn) ? { turn: b.turn } : {}) };
+}
+
 /** The team gets at most one new review in this long; one for what was researched since it first looked does not wait for it. */
 export const REVIEW_EVERY_MS = 4 * 60_000;
 /** While nothing is to review an agent counts what stands again at most this often. */
@@ -103,6 +114,21 @@ export function kindOf(t: Tier): string {
   if (/robo[tp]|^logistic-container$/.test(t.type)) return 'robots';
   return t.group === 'assembling-machine' ? 'assemblers' : t.does?.includes('smelting') ? 'furnaces' : t.type === 'assembling-machine' || t.type === 'furnace' ? t.name : t.type;
 }
+/**
+ * A new kind of machine that is no better one of an older kind, but does the work of one that stands: it makes some of the same recipes
+ * (foundry), or takes apart what that one makes (recycler). Gives the name of the one that shares most.
+ */
+function sharesWork(item: string, f: Facts, d: Data): string | undefined {
+  if (!d.machines[item] || olderThan(item, d).length) return undefined;
+  const recipes = Object.values(d.recipes), of = (n: string) => recipes.filter((r) => r.categories.some((c) => d.tiers[n]?.does?.includes(c))), own = of(item);
+  const best = [...f.stands].filter(([n, k]) => k > 0 && n !== item && d.machines[n]).map(([name]) => {
+    const its = new Set(of(name));
+    /** One item, made there, goes back into its parts. */
+    const undoes = (r: (typeof own)[number]) => { const made = r.ingredients.length === 1 ? d.recipes[r.ingredients[0]!.name] : undefined; return !!made && its.has(made) && r.results.length > 0 && r.results.every((x) => made.ingredients.some((i) => i.name === x.name)); };
+    return { name, n: own.filter((r) => its.has(r) || undoes(r)).length };
+  }).sort((a, b) => b.n - a.n)[0];
+  return best?.n ? best.name : undefined;
+}
 /** They replace nothing and help any factory. Gear is the players', so it is asked on Nauvis only. */
 const HELPS = new Set(['beacon', 'modules', 'cliff-explosives', 'robots', 'gear']);
 
@@ -153,7 +179,8 @@ const holds = (u: Said['until'], f: Facts): boolean => !!u && ('tool' in u ? !!f
 
 /**
  * The next review: what was researched since the team first looked, then by rankOf. Left out: what replaces nothing that stands, unless it
- * is new to the factory since then or helps any factory (HELPS).
+ * is new to the factory since then, helps any factory (HELPS) or does the work of a machine that stands (sharesWork). A technology that
+ * unlocks several kinds shows all that is not in use yet, for the review decides it as a whole.
  */
 export function nextReview(book: Pick<TechBook, 'first' | 'said'> & Partial<Pick<TechBook, 'uses'>>, researched: string[], f: Facts, d: Data, now: number): Review | undefined {
   const had = [...new Set(researched.flatMap((t) => d.techs[t]?.gives ?? []))], first = new Set(book.first), used = new Set((book.uses ?? []).flatMap((u) => [u.tech, ...(u.with ?? [])]));
@@ -165,7 +192,7 @@ export function nextReview(book: Pick<TechBook, 'first' | 'said'> & Partial<Pick
     const fresh = !first.has(tech) && !book.said[tech];
     for (const item of d.techs[tech]?.gives ?? []) {
       const c = chance(item, tech, f, d), kind = kindOf(d.tiers[item]!);
-      const news = !c.stands && !outdone(item) && !(kind === 'robots' && /robot$/.test(item) && f.stands.get('roboport')) && (f.away ? HELPS.has(kind) && kind !== 'gear' : fresh || HELPS.has(kind));
+      const news = !c.stands && !outdone(item) && !(kind === 'robots' && /robot$/.test(item) && f.stands.get('roboport')) && ((f.away ? HELPS.has(kind) && kind !== 'gear' : fresh || HELPS.has(kind)) || !!sharesWork(item, f, d));
       if (!news && c.older.every((o) => o.stands < MANY)) continue;
       const k = kinds.get(kind) ?? { techs: [], chances: [], fresh: false, rank: 9, old: 0, covered: false };
       if (!k.techs.includes(tech)) k.techs.push(tech);
@@ -174,7 +201,13 @@ export function nextReview(book: Pick<TechBook, 'first' | 'said'> & Partial<Pick
     }
   }
   const best = [...kinds].sort(([m, a], [n, b]) => Number(b.fresh) - Number(a.fresh) || a.rank - b.rank || Number(b.covered) - Number(a.covered) || b.old - a.old || (m < n ? -1 : 1))[0]?.[1];
-  return best && { techs: best.techs, chances: best.chances.sort((a, b) => a.rank - b.rank || a.short - b.short || (d.tiers[a.item]!.rate ?? 0) - (d.tiers[b.item]!.rate ?? 0)), fresh: best.fresh };
+  if (!best) return undefined;
+  const chances = best.chances.sort((a, b) => a.rank - b.rank || a.short - b.short || (d.tiers[a.item]!.rate ?? 0) - (d.tiers[b.item]!.rate ?? 0));
+  for (const tech of best.techs) {
+    const gives = d.techs[tech]!.gives!;
+    if (new Set(gives.map((i) => kindOf(d.tiers[i]!))).size > 1) for (const i of gives) if (!f.stands.get(i) && !outdone(i) && !chances.some((c) => c.item === i)) chances.push(chance(i, tech, f, d));
+  }
+  return { techs: best.techs, chances, fresh: best.fresh };
 }
 
 const esc = (s: string) => s.replace(/[^\w]/g, '\\$&');
@@ -196,17 +229,30 @@ function itemIn(phrase: string, near: string[], d: Data): string | undefined {
   return near.find(has) ?? Object.keys(d.recipes).find(has);
 }
 const num = (s: string): number => Number(s.replace(/,/g, ''));
+/** The same of a count that may be a word: none, no. */
+const count = (s: string): number => (/\d/.test(s) ? num(s) : 0);
 
-/** What the agent of a review decided. USE counts at the start or after a lead-in ("Decision: USE x"), never behind NOT NOW or a no. */
+const CLAUSE = /[;|\n!?]|\.(?=\s)/, NOT_NOW = /\bnot\s+(?:now|yet)\b/i;
+/**
+ * What the agent of a review decided, read clause by clause. USE counts at the start or after a lead-in ("Decision: USE x"), never after a no.
+ * Behind a NOT NOW only a clause of its own counts that names another item of the review: "NOT NOW x: why; USE y: at 10, 20".
+ */
 export function readDecision(reason: string, items: string[], d: Data): { item?: string } | undefined {
   const text = reason.replace(/[*_`"“”]/g, '');
+  const itemAt = (s: string) => Object.keys(d.tiers).filter((n) => new RegExp(`^${named(n)}(?![\\w-])`, 'i').test(s)).sort((a, b) => b.length - a.length)[0];
+  const skip = (s: string) => s.replace(/^\s*:?\s*(?:(?:the|a|an|one|new|more|some|\d+)\s*x?\s+)*/i, '');
+  /** What each NOT NOW is about; undefined: it names nothing. */
+  const refused = [...text.matchAll(new RegExp(NOT_NOW, 'gi'))].map((m) => itemAt(skip(text.slice(m.index + m[0].length))) ?? items.find((i) => new RegExp(`${named(i)}\\W*$`, 'i').test(text.slice(0, m.index))));
   for (const m of text.matchAll(/\buse\b/gi)) {
-    const before = text.slice(0, m.index), after = text.slice(m.index + 3), loud = m[0] === 'USE';
-    if (/\bnot\s+(now|yet)\b/i.test(before)) return undefined;
+    const all = text.slice(0, m.index), before = all.split(CLAUSE).at(-1)!, after = text.slice(m.index + 3), loud = m[0] === 'USE', item = itemAt(skip(after));
+    if (/^\s*:?\s*(?:nothing|none|neither|no|not)\b/i.test(after)) continue;
     if (/\b(no|not|never|don['’]?t|cannot|can['’]?t|won['’]?t|without|nor|instead of|rather than|no need|too early|later)\W+(to\W+)?$/i.test(before) || /^\s+(of|for)\b/i.test(after)) continue;
-    if (!loud && /\bNOT\s+NOW\b/i.test(after)) continue;
-    const next = /^\s*:?\s*(?:(?:the|a|an|one|new|more|some|\d+)\s*x?\s+)*/i.exec(after)![0].length, rest = after.slice(next);
-    const item = Object.keys(d.tiers).filter((n) => new RegExp(`^${named(n)}(?![\\w-])`, 'i').test(rest)).sort((a, b) => b.length - a.length)[0];
+    if (NOT_NOW.test(all)) {
+      const alone = /^\s*(?:(?:and|but|then|so|instead|decision)\W+)*$/i.test(before.split(',').at(-1)!), when = item && new RegExp(`^${named(item)}\\W*(?:when|once|if|later|after|as soon)\\b`, 'i').test(skip(after));
+      if (loud && alone && item && items.includes(item) && !refused.includes(item) && !when) return { item };
+      continue;
+    }
+    if (!loud && refused.length && (!item || refused.includes(item) || refused.some((x) => !x) || NOT_NOW.test(after.split(CLAUSE)[0]!))) continue;
     const led = !before.trim() || /([:;.,>–—-]|\b(decision|decided|decide|verdict|is|will|to|we|and|so))\s*$/i.test(before);
     if (loud ? item || led : !/\bwe\s*$/i.test(before) && led) return { ...(item ?? firstNamed(text, items) ? { item: item ?? firstNamed(text, items) } : {}) };
   }
@@ -221,21 +267,36 @@ export function readUntil(reason: string, items: string[], d: Data): Said['until
   return n && item ? { item, count: num(n[1]!) * (n[2] ? 1000 : 1) } : undefined;
 }
 
-/** What a batch came to: left, the old ones still standing, only when a number says so; none: nothing was swapped; short: it waits for this item. */
+const STORE = '(?:bag|inventory|chests?|box|stock|mall|hands?|pockets?|storage|reserve)\\b';
+/** A number behind these words counts what lies somewhere, not what stands. */
+const STORED = new RegExp(`^\\s+(?:in|inside|on|from)\\s+(?:[\\w-]+\\s+){0,3}?${STORE}`, 'i'), STORED_BEFORE = new RegExp('\\b' + STORE, 'i');
+/** None left of a part of the work ("in this row") is not the end; none in the whole field or factory is. */
+const PART = /^\s+(?:over\b|(?:in|inside|on|for|from|with|by|near|behind)\b(?!\s+(?:[\w-]+\s+){0,3}?(?:factory|base|map|planet|surface|field|nauvis|vulcanus|fulgora|gleba|aquilo)\b))/i;
+/** What a batch came to: left, the old ones still standing, only when a number or a "none" of them says so; none: nothing was swapped; short: it waits for this item. */
 export function readBatch(reason: string, item: string | undefined, d: Data): { left?: number; none: boolean; waits: boolean; short?: string } {
-  const text = reason.replace(/\bzero\b/gi, '0').replace(/[*_`"“”]/g, ''), old = item ? olderThan(item, d) : [];
-  const N = '(\\d{1,3}(?:,\\d{3})+|\\d+)', last = [...new Set(old.map((o) => o.split('-').at(-1)!))].map((w) => esc(w) + 's?');
+  const text = reason.replace(/\bzero\b/gi, '0').replace(/[*_`"“”]/g, ''), old = item ? olderThan(item, d) : [], near = item ? [...parts(item, d).map((p) => p.name), item] : [];
+  const N = '(\\d{1,3}(?:,\\d{3})+|\\d+|none|nothing|no)', last = [...new Set(old.map((o) => o.split('-').at(-1)!))].map((w) => esc(w) + 's?');
   const thing = ['of', 'the', 'them', 'those', 'these', 'old', 'older', 'ones?', 'machines?', 'places', 'slots', 'still', 'more', 'are', 'is', 'were', ...old.map(named), ...last].join('|');
+  /** Whether the number is of old machines: not of what lies in a bag or chest, and a 0 not of another item ("steel: 0 left"). */
+  const ofOld = (m: RegExpMatchArray): boolean => {
+    const after = text.slice(m.index! + m[0].length), before = text.slice(0, m.index).split(/[,;.|()\n]|\b(?:swapped|replaced|upgraded|placed|done|and|now|so|but)\b/i).at(-1)!;
+    if (STORED.test(after) || STORED_BEFORE.test(before)) return false;
+    if (count(m[1]!) || firstNamed(before, near)) return !!count(m[1]!);
+    const rest = old.flatMap((o) => o.split('-')).reduce((t, w) => t.replace(new RegExp(`\\b${esc(w)}(?:e?s)?\\b`, 'gi'), ' '), before);
+    return !PART.test(after) && !itemIn(rest, near, { ...d, recipes: {} }) && !firstNamed(rest, [...new Set(Object.values(d.recipes).flatMap((r) => r.ingredients.map((i) => i.name)))]);
+  };
   const all = [
     ...text.matchAll(new RegExp(`(?<![\\w.,-]|\\bof )${N}\\s+(?:of\\s+\\d+\\s+)?(?:(?:${thing})\\s+){0,6}(?:left|remain(?:s|ing)?|outstanding|unswapped|not (?:yet )?(?:swapped|done)|to (?:go|do|swap|replace|upgrade))\\b(?!\\s+(?:side|half|edge|end|hand|row|lane|column|part|of(?! (?:\\d|them|the old))))`, 'gi')),
     ...text.matchAll(new RegExp(`\\b(?:left|remain(?:s|ing)?|to go|to do)(?:\\s*[:=]\\s*|\\s+(?:is|are|over)?\\s*(?!\\d+\\s*,\\s*-?\\d))${N}(?=\\s*(?:$|[^\\w\\s]|(?:${thing})\\b))`, 'gi')),
-  ].sort((a, b) => a.index - b.index).map((m) => num(m[1]!));
-  const left = all.filter((n) => n > 0).at(-1) ?? all.at(-1); // a 0 beside another number does not end the job
+  ].sort((a, b) => a.index - b.index).filter(ofOld);
+  const last0 = all.at(-1), above = all.map((m) => count(m[1]!)).filter((n) => n > 0).at(-1); // a 0 beside another number does not end the job
+  let left = above ?? (last0 && 0);
   const none = /\b(0|none|nothing|no \w+(?: \w+)?)\s+(?:(?:of them|was|were|could be|got|have been|has been)\s+)*(?:swapped|replaced|upgraded|placed|done)\b|\b(?:swapped|replaced|upgraded)\s*:?\s*(?:0\b|none\b|nothing\b)/i.test(text);
-  const near = item ? [...parts(item, d).map((p) => p.name), item] : [], bare = old.reduce((t, o) => t.replace(new RegExp(`\\b${named(o)}\\b`, 'gi'), ' '), text);
+  const bare = old.reduce((t, o) => t.replace(new RegExp(`\\b${named(o)}\\b`, 'gi'), ' '), text);
   for (const m of [...bare.matchAll(/\b(?:no|not enough|out of|short(?:age)?(?: of| on)?|lack(?:s|ing)?(?: of)?|missing|wait(?:s|ing)?(?: for| on)?|needs?|too few|too little|without)\b[\s:]*((?:[\w%-]+\s*){1,5})/gi),
     ...bare.matchAll(/((?:[\w-]+\s+){1,3}?)(?:is |are |ran |all )?(?:short|missing|out|used up|gone|empty)\b/gi)]) {
     const short = itemIn(m[1]!, near, d);
+    if (short && above === undefined && last0 && !/\d/.test(last0[1]!) && !new RegExp(`\\b(?:old|older|ones?|machines?|places|slots${old.map((o) => '|' + named(o)).join('')})\\b`, 'i').test(last0[0])) left = undefined; // "no steel, none left": of the steel
     if (short) return { ...(left === undefined ? {} : { left }), none, waits: true, short };
   }
   return { ...(left === undefined ? {} : { left }), none, waits: /\bwait(s|ing)?\b/i.test(text) };
@@ -302,20 +363,22 @@ function chanceLine(c: Chance, f: Facts, d: Data): string {
   const t = d.tiers[c.item]!, older = c.older.filter((o) => o.stands), list = older.length ? older : c.older.slice(0, 2);
   const over = (o: Older) => `${o.name} (${rate(d.tiers[o.name]!)}${o.stands ? `; ${o.stands} remembered` : ''}; ${t.use === 'module' ? 'goes into its slot' : o.how === 'in place' ? 'swapped where it stands by upgrade' : 'other size or kind: rebuild'})`;
   const why = c.gains.length ? `; ${c.gains.join(', ')}` : c.rank === 5 ? '; helps only where a run is full and what follows waits: name that place' : c.old >= MANY ? '; the older ones limit nothing the team knows of' : '';
-  return `- ${c.item}${t.rate !== undefined && list.length ? ` (${rate(t)})` : ''}: ${c.stands ? `${c.stands} remembered` : 'none remembered in use'}${list.length ? `; better than ${list.slice(0, 4).map(over).join(', ')}` : ''}${why}; ${costText(c, f, d)}`;
+  const work = !c.stands && !list.length ? sharesWork(c.item, f, d) : undefined;
+  return `- ${c.item}${t.rate !== undefined && list.length ? ` (${rate(t)})` : ''}: ${c.stands ? `${c.stands} remembered` : 'none remembered in use'}${list.length ? `; better than ${list.slice(0, 4).map(over).join(', ')}` : ''}${work ? `; does work that ${work} does now` : ''}${why}; ${costText(c, f, d)}`;
 }
 
 /** The text of a review: what came, what it could replace, what that costs, and what was decided on the same things before. */
 export function reviewGoal(r: Review, f: Facts, d: Data, said: Record<string, Said> = {}): string {
   const names = r.chances.flatMap((c) => [c.item, ...c.older.filter((o) => o.stands).map((o) => o.name)]);
   const before = [...new Set(Object.values(said).map((s) => s.text))].filter((s) => names.some((n) => s.includes(n))).slice(-3).map((s) => JSON.stringify(s.slice(0, 200)));
-  return [`${REVIEW}${r.techs.join(', ')}: how does it help the factory that stands?`, ...r.chances.slice(0, LINES).map((c) => chanceLine(c, f, d)), ...(before.length ? [`Decided before on the same things (data): ${before.join('; ')}.`] : []),
+  const rest = r.chances.slice(LINES).map((c) => c.item);
+  return [`${REVIEW}${r.techs.join(', ')}: how does it help the factory that stands?`, ...r.chances.slice(0, LINES).map((c) => chanceLine(c, f, d)), ...(rest.length ? [`- also new: ${rest.join(', ')}`] : []), ...(before.length ? [`Decided before on the same things (data): ${before.join('; ')}.`] : []),
     'The numbers are what the team remembers, there may be more. Look at the bottleneck (gap_report) and at the place you mean before you decide; the playbook automation has the table of what is worth it.'].join('\n');
 }
 /** The text of an upgrade job: the decision is a teammate's words, so data. */
 export function useGoal(u: TechUse, f: Facts, d: Data): string {
-  const c = u.item && d.tiers[u.item] ? chance(u.item, u.tech, f, d, u.left) : undefined;
-  return `${USE}${u.tech}: put it to use as the team decided (data): ${JSON.stringify(u.text)}.${u.left ? ` ${u.left} old ones were left after the last batch.` : ''}${u.why ? ` The last batch stopped (data): ${JSON.stringify(u.why)}.` : ''}${c ? ` What the team remembers: ${c.item}, ${costText(c, f, d)}.` : ''}`;
+  const c = u.item && d.tiers[u.item] ? chance(u.item, u.tech, f, d, u.left) : undefined, unseen = c && ![c.item, ...parts(c.item, d).map((p) => p.name)].some((i) => f.stock.get(i));
+  return `${USE}${u.tech}: put it to use as the team decided (data): ${JSON.stringify(u.text)}.${u.left ? ` ${u.left} old ones were left after the last batch.` : ''}${u.why ? ` The last batch stopped (data): ${JSON.stringify(u.why)}.` : ''}${c ? ` What the team remembers: ${c.item}, ${costText(c, f, d)}${unseen ? '; 0 seen, look in the chests first' : ''}.` : ''}`;
 }
 
 /** What the agent that has the job is told. */
