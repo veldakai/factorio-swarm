@@ -202,7 +202,7 @@ const STRONG = [
 ];
 const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 /** A map that lives: what is drawn stands at once and hangs on the network (unless dark), lasers kill what enough of them reach. */
-function living(o: { foes?: object[]; half?: number; port?: number; dark?: boolean; stock?: object; flying?: () => number; /** No guard stands round the roboport. */ bare?: boolean; things?: (T & { ghost?: boolean })[]; look?: (w: { things: (T & { ghost?: boolean })[]; batches: T[][]; looks: number }) => void } = {}) {
+function living(o: { foes?: object[]; half?: number; port?: number; dark?: boolean; stock?: object; flying?: () => number; /** Construction robots of the network. */ robots?: () => number; /** Nothing dies. */ immortal?: boolean; /** No guard stands round the roboport. */ bare?: boolean; things?: (T & { ghost?: boolean })[]; look?: (w: { things: (T & { ghost?: boolean })[]; batches: T[][]; looks: number }) => void } = {}) {
   const x0 = o.port ?? -60, w = { things: [...(o.bare ? [] : guard(o.port ?? -60).map(({ x, y }) => ({ name: 'laser-turret', x, y }))), ...(o.things ?? [])] as (T & { ghost?: boolean })[], batches: [] as T[][], looks: 0, foes: [...(o.foes ?? STRONG)] as typeof STRONG, places: [] as StrikePlace[] };
   const grid = [-6, 0, 6].map((y) => ({ name: 'medium-electric-pole', x: x0 + 2.5, y: y + 0.5, wire: 9, grid: 1 }));
   const isLaser = (t: T) => t.name === 'laser-turret', at = (l: T[], t: T) => l.find((q) => q.name === t.name && far(q, t) < 0.1);
@@ -220,12 +220,12 @@ function living(o: { foes?: object[]; half?: number; port?: number; dark?: boole
     const under = w.things.find((t) => far(t, pointer) < 0.5);
     if (code.includes('cursor_ghost')) return ok({ surface: 'nauvis', mode: f.state.mode, zoom: 1, opened: 0, ghost: null, tick: 1, ...(under ? { selected: under.ghost ? 'entity-ghost' : under.name, at: { x: under.x, y: under.y } } : {}) });
     if (code.includes('A.parts')) return ok({ ...SITE, foes: w.foes, lasers: lasers.map((l) => ({ ...l, on: !o.dark })), ghosts: w.things.filter((t) => t.ghost).map((t) => ({ ...t, net: 1 })), poles: [...grid, ...up.filter((t) => !isLaser(t)).map((t) => ({ ...t, wire: 9, grid: 1 }))],
-      ports: [{ x: x0, y: 0, half: o.half ?? 55, on: true, net: 1, grid: 1, packs: 40 }], nets: [{ id: 1, free: 200, all: 200, flying: o.flying?.(), supply: { 'laser-turret': 300, 'medium-electric-pole': 400, 'repair-pack': 300, ...o.stock } }] });
+      ports: [{ x: x0, y: 0, half: o.half ?? 55, on: true, net: 1, grid: 1, packs: 40 }], nets: [{ id: 1, free: 200, all: o.robots?.() ?? 200, flying: o.flying?.(), supply: { 'laser-turret': 300, 'medium-electric-pole': 400, 'repair-pack': 300, ...o.stock } }] });
     if (code.includes('damage_dealt')) {
       w.looks++;
       o.look?.(w);
       const now = w.things.filter((t) => !t.ghost && isLaser(t));
-      w.foes = w.foes.filter((e) => !shotAt(now, e));
+      if (!o.immortal) w.foes = w.foes.filter((e) => !shotAt(now, e));
       return ok({ spots: (a().list as T[]).map((t) => { const q = at(w.things, t) as { ghost?: boolean } | undefined; return q ? { state: q.ghost ? 'ghost' : 'up', power: !q.ghost && !o.dark, shot: true } : { state: '' }; }), foes: w.foes, ghosts: w.things.filter((t) => t.ghost).map((t) => ({ ...t, box: { left_top: { x: t.x - 1, y: t.y - 1 }, right_bottom: { x: t.x + 1, y: t.y + 1 } } })), marked: 0, units: 0 });
     }
     return raw(r as never);
@@ -552,4 +552,38 @@ test('where creep asks for a new roboport it says in the same line that its guar
   assert.match(edge.next!, /square of the roboport ends here: .*\. The guard alone: place it now, robot_build .*laser-turret/);
   assert.match(edge.notes!.join(), /the store at -60, 0 has no guard \([0-5] of 6 charged lasers within 15 tiles\)/);
   assert.ok(edge.guard!.spots.length);
+});
+
+test('bait is mended while the call has lost a third of its construction robots at most; past that its ghosts go and it says so', async () => {
+  for (const [left, redrawn] of [[100, true], [99, false]] as const) {
+    let robots = 150;
+    const v = bait(6, { robots: () => robots }, () => { robots = left; }), r = await v.call({ creepSeconds: 200 });
+    assert.equal(/it is not redrawn any more/.test(r.reason ?? ''), !redrawn, r.reason ?? r.line);
+    assert.equal(v.w.things.filter((t) => t.ghost).length, redrawn ? 6 : 0);
+    if (!redrawn) assert.match(r.reason!, /51 of the 150 construction robots/);
+  }
+});
+
+/** Live on 2026-12-25, moved so that the roboport at -658, -220 is at 0, 0: the front block at y -273 and -270, a medium worm and a spawner beyond its range. */
+const LIVE = { block: [-53, -50].flatMap((y) => [-29, -26, -23, -20, -17, -14].map((x) => ({ x, y }))), worm: { ...worm(-47, -70), range: 30 }, spawner: { name: 'biter-spawner', x: -29, y: -80, worm: false } };
+const liveCreep = async (foes: object[], immortal = false) => {
+  const place: StrikePlace = { box: { left_top: { x: -30, y: -54 }, right_bottom: { x: -13, y: -49 } }, lasers: LIVE.block, poles: [], ways: [] };
+  // a square of 31: no block fits nearer, as live, where the square ended 2 tiles beyond the block
+  const v = living({ port: 0, half: 31, foes, immortal, things: LIVE.block.map((l) => ({ name: 'laser-turret', ...l })) });
+  return { v, r: await v.call({ x: -37, y: -75, from: [place], creepSeconds: 3000 }) };
+};
+test('creep where nothing is in the front block\'s range ends at once with the place of the next roboport', async () => {
+  const { v, r } = await liveCreep([LIVE.worm, LIVE.spawner]);
+  assert.match(r.next!, /square of the roboport ends here: robot_build a roboport at /, r.reason ?? r.next);
+  assert.ok(r.roboport_at);
+  assert.deepEqual([v.w.looks, v.w.batches.length], [0, 0]);
+});
+test('creep waits for what the front block shoots at only while the nest gets smaller', async () => {
+  const near = { name: 'biter-spawner', x: -22, y: -70, worm: false };
+  const { v, r } = await liveCreep([LIVE.worm, LIVE.spawner, near], true);
+  assert.match(r.next!, /square of the roboport ends here/, r.reason ?? r.next);
+  assert.ok(v.w.looks > 0 && v.w.batches.length === 0);
+  const dies = await liveCreep([LIVE.worm, LIVE.spawner, near]);
+  assert.ok(!dies.v.w.foes.some((e) => e.x === near.x), 'it died while waited for');
+  assert.match(dies.r.next!, /square of the roboport ends here/, dies.r.reason ?? dies.r.next);
 });

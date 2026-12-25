@@ -297,6 +297,8 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
   /** Blocks this creep noted; why it draws no further one; the front block lost too much and is put up again. */
   const steps: StrikePlace[] = [];
   let over: 'dead' | 'edge' | 'busy' | undefined, mends = false;
+  /** What was left of the nest when the call began to wait for the front block; construction robots of the network when the call began. */
+  let waitedFor: number | undefined, robots: number | undefined;
   /** Bait the network can mend no more: it goes back into the chests. rushing: bait stands, the next block goes up now. */
   let retreat: StrikePlace[] = [], rushing = false;
   /** Enough of the block's lasers stand with power, by the look at the site. */
@@ -352,6 +354,16 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       retreat = baits.filter((b) => !r.foes.some((e) => shotAt(b.lasers, e)));
       return retreat.length ? `${said(under)} shoot at ${retreat.length} blocks that cannot reach them, and the network has nothing left to mend them: robots take them back. ` : '';
     };
+    // Robots that mend bait die in the worms' fire: after a third of those the call began with, nothing more is redrawn.
+    const fleet = r.nets.find((n) => n.id === r.ports.filter((p) => p.on && p.net !== undefined).sort((a, b) => dist(a, aim) - dist(b, aim))[0]?.net)?.all;
+    robots ??= fleet;
+    const waste = foremost && baits.length && robots && fleet !== undefined && (robots - fleet) * 3 > robots ? baits.filter((b) => !holding(b, r) || r.ghosts.some((g) => g.name === LASER && b.lasers.some((l) => dist(l, g) < 0.1))) : [];
+    if (waste.length) {
+      for (const b of waste) { await showMap(grown(b.box, 6)); await wipe(b.box, b.lasers.map((l) => ({ name: LASER, ...l }))); }
+      stayAt();
+      res.block = middle(foremost!.box);
+      refuse(`${robots! - fleet!} of the ${robots} construction robots this call began with are lost mending bait under ${said(under)}: it is not redrawn any more, its ghosts are taken away. Next: call a nest from a side the worms do not reach, or action take_back at ${round(res.block!)}`);
+    }
     if (foremost) {
       const b = holding(foremost, r) ? undefined : foremost;
       if (b) {
@@ -478,8 +490,9 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       stayAt();
       res.block = middle({ left_top: last, right_bottom: last });
       res.ok = true;
-      if (nest.some((e) => shotAt(front, e))) { over = 'busy'; plan = planOf(foremost!); return; }
-      const spots = [...nextPorts(near, r.foes, homeOf(live), live), ...portSpots(nest, r.foes, last)], ok = spots.length ? await canPlace(h.bridge, h.name, spots.map((p) => ({ name: 'roboport', position: p, direction: 'north' }))) : [];
+      // Waiting is worth it only for what the front block itself shoots at, and only while the nest gets smaller.
+      const block = front.filter((l) => foremost!.lasers.some((q) => dist(q, l) < 0.1));
+      if (nest.some((e) => shotAt(block, e)) && (waitedFor === undefined || nest.length < waitedFor)) { waitedFor = nest.length; over = 'busy'; plan = planOf(foremost!); return; }      const spots = [...nextPorts(near, r.foes, homeOf(live), live), ...portSpots(nest, r.foes, last)], ok = spots.length ? await canPlace(h.bridge, h.name, spots.map((p) => ({ name: 'roboport', position: p, direction: 'north' }))) : [];
       const at = spots[ok.findIndex((x) => x.ok)];
       if (at) res.roboport_at = at;
       over = 'edge';
