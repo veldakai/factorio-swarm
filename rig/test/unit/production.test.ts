@@ -6,7 +6,7 @@ import { Looks } from '../../src/looks.ts';
 
 type State = { opened: string; chat: boolean; cursor: string | null; frame: number; made: number; used: number; noLists: boolean; surface: string; queries: any[]; read: unknown };
 type Fake = { p: any; log: string[]; state: State };
-const ITEMS = { x: 314.5, y: 83 };
+const ITEMS = { x: 314.5, y: 83 }, FLUIDS = { x: 367.5, y: 83 };
 const button = (i: number) => ({ x: 322.5 + i * 79, y: 53 }); // the centre of the i-th frame button
 /** What the bridge's gui op lists of the window (2 pixels a point): frame buttons, tabs, the lists of things made and used. */
 function guiReply(s: State) {
@@ -19,7 +19,8 @@ function guiReply(s: State) {
     const bar = add(win, 'agui::HorizontalFlow');
     for (let i = 0; i < 9; i++) add(bar, 'agui::TextButton', [(button(i).x - 38) * 2, 88, 152, 36], i === s.frame);
     const tabs = add(win, 'agui::TabbedPane');
-    add(add(tabs, 'agui::Table'), 'agui::Tab', [(ITEMS.x - 26) * 2, 144, 104, 44]);
+    const bar2 = add(tabs, 'agui::Table');
+    for (const t of [ITEMS, FLUIDS]) add(bar2, 'agui::Tab', [(t.x - 26) * 2, 144, 104, 44]);
     if (!s.noLists) for (const n of [s.made, s.used]) {
       const list = add(add(add(tabs, 'agui::VerticalScrollPane'), 'agui::VerticalFlow'), 'agui::Table');
       for (let i = 0; i < n; i++) add(list, 'FlowDataFrame', [578, 498 + i * 70, 696, 70]);
@@ -123,6 +124,29 @@ test('look: a surface that changes between the rows seen and the statistics fail
   assert.deepEqual(state.queries.map((q) => q.surface), ['nauvis']);
   assert.ok(code.indexOf('P.surface.name ~= A.surface') > 0 && code.indexOf('P.surface.name ~= A.surface') < code.indexOf('get_item_production_statistics('));
   assert.equal(state.opened, 'none');
+});
+
+test('look with graphs: the Fluids tab is clicked after the items were read, both graphs come back, and the window is closed', async () => {
+  const { p, log, state } = fake();
+  const flow = { made: [1, 2], used: [0, 1] };
+  Object.defineProperty(state, 'read', { get: () => (state.queries.at(-1).fluids ? { open: true, rows: [], graph: { 'crude-oil': flow } } : { open: true, rows: [], graph: { coal: flow } }) });
+  const looks = new Looks(p), r = await looks.production('1h', { graph: { items: ['coal'], fluids: ['crude-oil'] } });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(r.value.graph, { coal: flow, 'crude-oil': flow });
+  assert.deepEqual(state.queries.map((q) => [q.graph, q.fluids ?? false, q.per]), [[['coal'], false, 5], [['crude-oil'], true, 5]]);
+  assert.deepEqual(log.filter((x) => x.startsWith('click')).at(-1), `click ${FLUIDS.x},${FLUIDS.y}`);
+  assert.equal(state.opened, 'none');
+  const again = await looks.production('1h');
+  assert.ok(again.ok && again.remembered && again.value.graph === undefined, 'the graph is not remembered');
+});
+
+test('the statistics of fluids are asked for only when a pumpjack holds what it pumped (asking creates them: a desync)', async () => {
+  const { p } = fake(), raw = p.bridge.raw;
+  let code = '';
+  p.bridge.raw = async (r: { op: string; code: string }) => { if (r.op === 'lua' && r.code.includes('get_fluid_production_statistics')) code = r.code; return raw(r); };
+  await lookProduction(p, '1h');
+  const proof = code.indexOf('if not pumped then return');
+  assert.ok(proof > 0 && proof < code.indexOf('P.force.get_fluid_production_statistics('));
 });
 
 test('readWindow: nothing when the window is not open', async () => {

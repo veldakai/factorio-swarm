@@ -100,6 +100,7 @@ Which items a read meets depends on the base, so do not call it with a list of w
 `count_empty_stacks(false, false)` (without the arguments it counts the slots behind a chest's red bar too), then read the slots.
 Never ask Lua for an object the game creates on first use (measured, 2.1.28): `get_item_production_statistics` of a surface
 where the force made nothing, `get_pollution` of a chunk that does not exist. First prove it exists (a row in the window, `get_chunks`).
+The statistics of fluids are held to be alike, not measured: they are asked for only while an own pumpjack holds what it pumped.
 Never call `get_supply_counts` of a logistic network: it changes the network, and the client drops out at the next full checksum
 (measured, 2.1.28), which also comes when a player joins. Ask `get_item_count(item)` of the network, with `'storage'` or `'providers'` for
 a part of it; `'providers'` has the buffer chests in it, and requester chests are never counted.

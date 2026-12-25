@@ -22,6 +22,7 @@ const WRITES_IN_LUA = ['destroy', 'die', 'clear', 'remove', 'print', 'mine', 'ch
 const SAFE: Record<string, [number, string]> = {
   'rig/src/routines/gather.ts can_insert': [1, 'only what hands gather (ore, coal, stone, calcite, wood, what rocks give): no durability, ammunition or health; ore is measured in docs/bridge.md'],
   'rig/src/production.ts get_item_production_statistics': [1, 'only after a row was seen in the production window, so they exist (rig/test/live/fresh-map.test.ts)'],
+  'rig/src/production.ts get_fluid_production_statistics': [1, 'only while an own pumpjack holds what it pumped, so they exist (rig/test/live/fresh-map.test.ts, and a full check on a copy of the real save)'],
   'rig/src/threats.ts get_pollution': [1, 'only for chunks get_chunks gave, so they exist (rig/test/live/fresh-map.test.ts)'],
 };
 /** The operator's Lua: sent to the server over RCON, never to a client. */

@@ -266,6 +266,25 @@ and gives one agent's model the job (`agent/src/drill-duty.ts`, `rig/src/dry-dri
 | Restart in the middle of a move | The agent is told once, before a step: how many drills of the move are in its bag, where they stood, and the call that goes on |
 | Never above | An attack, a rebuild, a belt jam, an order |
 
+## A raw good that runs dry far away
+
+Nobody passes a mine 130 tiles off, but the production window (P) shows it. One agent on each planet looks at it, with no model
+call (`agent/src/fall-duty.ts`, `rig/src/ore-falls.ts`). The line and the job are proven on a lab server, for a dry field out of
+sight and a field without power; the turn of a model on it is not seen live.
+
+| What | How |
+|---|---|
+| Looks at | The graphs of the last hour, at most every 3 minutes for the team on that planet, also in the middle of a task: coal, stone, iron ore, copper ore, calcite, tungsten ore (Items), crude oil, sulfuric acid (Fluids). Left out when the agent has a window open or something in hand, or during a fight |
+| A fall | The mean of the last 3 minutes is under half of the mean of the hour. Before that it was dug for 15 minutes at 10 a minute or more, and used in half of those minutes. A new mine, hand work and a good used now and then are none |
+| Then | Opens the map at up to 3 fields of that good and reads the drills, pumpjacks and pumps in sight. Under the fog only their place is known. A field whose drills have no known ore under them comes last and is called a guess |
+| No fall | Drills wait with a full output and the users stopped first or at the same time: they need none |
+| Says | One board line per good in 30 minutes: rate now, rate before, for how long, where, how many drills or pumpjacks stand and why. "over" when half of the old rate is back; a new fall after that is said at once |
+| All at once | Every steady good fell within 2 minutes: one line names the power cut or the attack, and there is no job |
+| Job (`--stay`) | The nearest free agent, 0.2 s per tile after the line. No ore: `build_mine` with `move_empty`. No power: `fix_power`. Full output while the users go short: follow the belt or pipe, `clear_belt`. Out of sight: walk there, then one of the three |
+| Nobody free | After 5 minutes one line before a step of an agent under an order that is no fight |
+| Beside the drill duty | A field one of the two has given out is not given out by the other |
+| Not seen | The rate is that of the whole planet: a field that dies while others dig more than half is no fall. A dip shorter than 3 minutes can fall between two looks |
+
 ## Belts blocked by the wrong item
 
 A belt whose last tiles hold what nobody there takes stands still, and what it feeds starves.

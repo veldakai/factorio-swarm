@@ -137,21 +137,24 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       if (!due(told.get(f.good)) || now() < (quiet.get(f.good) ?? 0)) continue;
       const line = await cause(f);
       if (trip !== trips) return;
-      if (line) await say(f.good, line); else quiet.set(f.good, now() + SAY_MS);
+      if (line) await say(f.good, line); else if (line === undefined) quiet.set(f.good, now() + SAY_MS);
     }
   }
 
-  /** The board line of a fall; undefined: it is none. */
+  /** The board line of a fall; undefined: it is none, empty: nothing to say this time. */
   async function cause(f: Fall): Promise<string | undefined> {
     const looks = await o.hands.fields(f.good);
     if (!looks.length) return undefined; // nothing digs it here: by hand, or made
     const stands = looks.filter((l) => SAYS[l.state] === undefined ? l.state !== 'working' && !l.guess : l.state === 'dry' || (l.state === 'power' && !l.guess)).sort((a, b) => b.count - a.count)[0];
     const unseen = looks.find((l) => l.state === 'unseen'), full = looks.find((l) => l.state === 'full' && !l.guess);
+    // the users stopped first and drills wait with a full output: nobody needs more, whatever stands empty beside them
+    if (full && f.usedMinutes > f.minutes && stands?.state !== 'power') return undefined;
     const rate = `${f.now} a minute, ${f.before} before, for ${f.minutes} min.`;
     if (stands) return `${rate} ${fieldLine(stands)}`;
+    if (f.rising && !unseen) return ''; // it came back by itself
     const l = full ?? unseen ?? looks[0]!, hit = await attackSince(f.minutes, l.at);
     if (hit) return `${rate} An attack at ${place(hit)} began with it, near the field at ${place(l.at)}.`;
-    // full belts: the users stopped first, or with it, and need none. Only when they went on for a while does something hold it up on the way.
+    // a full belt: the users stopped with it and need none. Only when they went on for a while does something hold it up on the way.
     if (full) return f.minutes > f.usedMinutes ? `${rate} ${fieldLine(full)}` : undefined;
     return unseen && f.usedMinutes > f.minutes + 1 ? undefined : `${rate} ${fieldLine(l)}`;
   }
