@@ -32,7 +32,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 4 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
-| `base_layout` | 3 | working: stages A, B and the iron half of C of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
+| `base_layout` | 4 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
 | `kill_demolisher` | 1 | working against a small demolisher with 100 gun turrets, damage 5 and shooting speed 4 (live tested, 2.1.28); medium and big ones are refused; see [kill_demolisher](#kill_demolisher) |
@@ -363,7 +363,7 @@ Unit tests of going on: `rig/test/unit/pipe-resume.test.ts`.
 | Never under a standing pipe-to-ground on the same axis | It would pair with the wrong end |
 | A pair is built whole: an end whose other end could not be built is taken up again (`taken_up`). After a call that was cut off the next call does it. Only one this player placed (last user in the tooltip); a teammate's stays and is named when there is no other way | Nothing goes on from a lone end |
 | Not begun when a part still to be built lies in the area of a living demolisher (`route_belt` too), also on a remembered path | Half a line up to its edge helps nobody |
-| Off the ground that groups of a ready base still need (`route_belt` too): all groups at the anchors that `base_layout` remembers on this surface, and the ends of their other lines (`rig/src/routines/reserved.ts`). When there is no other way the first call (or a dry run) names the groups in `crosses` and builds nothing; the same call again goes across. That it was told is kept with the memory, over a restart too | A line used to take the ground of the next group |
+| Off the ground that groups of a ready base still need (`route_belt` too): all groups at the anchors that `base_layout` remembers on this surface, those that go on from them (`beside`), and the ends of their other lines (`rig/src/routines/reserved.ts`). When there is no other way the first call (or a dry run) names the groups in `crosses` and builds nothing; the same call again goes across. That it was told is kept with the memory, over a restart too | A line used to take the ground of the next group |
 | Belts are passed underground; water, cliffs and buildings are gone round or under | |
 
 ### Building and the result (route_pipe and route_belt)
@@ -1412,7 +1412,7 @@ memory is saved every 5 s: after a kill within that time of the first part the p
 | A machine whose recipe is not unlocked stops the whole group, with what unlocks it (`unlock` in the file). A row marked `later` is placed without its recipe; the same call sets it once it is unlocked | On Vulcanus the base itself unlocks its recipes |
 | Before it places anything it opens the map and waits, up to 75 s, until the map shows within 0.5 s of the key | See "Late input" below |
 | The place of an anchor is where most parts of its groups stand, within 6 tiles of x, y or of the place remembered; the answer says when that differs, and a call that builds saves it. The check, the lines and `next` go by it, for the anchors at the other ends of the lines too | Groups of one anchor join tile on tile: one built a tile off gets nothing. A remembered place can be a tile off |
-| Parts say where a place is from three of two kinds on, or when a group too small for that stands whole. Fewer, left at the place remembered, are named in a note and x, y counts | One pole left behind would hold the new mine at the old place |
+| Parts say where a place is from three of two kinds on, or when a group too small for that stands whole. Belts, pipes and poles alone do not count where the rows have anything else, and what belongs to another anchor's place is left out. Fewer, left at the place remembered, are named in a note and x, y counts | One pole left behind would hold the new mine at the old place. An acid line fitted a cell of the plastic block by chance, six tiles off, and the cell was built there |
 | While groups stand at two places near each other, the one remembered stays when it has at least half as many parts as the other | The groups built later are the ones a tile off |
 | Another well right under x, y is a place of its own | Two geysers can lie close together |
 | Every answer gives the ends of the anchor's lines in world coordinates; with its last group those of the whole stage, laid or open | They are not worked out by the caller |
@@ -1421,6 +1421,8 @@ memory is saved every 5 s: after a kill within that time of the first part the p
 | Whether a machine works is told only where its chunk is in sight, as the hover shows it; else `not_in_sight` | The player cannot know it from the map |
 | The search for big poles pauses about every 20 ms of work | On wide land it takes seconds, and the agent has to go on hearing and seeing |
 | Land that is not charted is never proposed | The player cannot know it |
+| A geyser is proposed only when the tile where its pipe begins and the next one are free | A cliff before the pumpjack leaves no way for the pipe |
+| Lines to groups that are only wanted sometimes (`when`) and have no place are left out, and so is a line where two groups meet | There is nothing to lay |
 | No place in the area of a living demolisher | It destroys the whole group. Read only for charted chunks and only for areas the game draws on the map: red with stripes |
 | Parts of the anchor's groups that stand as planned do not block their place in a search. From three parts of two kinds on it counts as begun and comes first | A base that was begun goes on there, also for an agent that remembers nothing |
 | When only own things are in the way `next` names them to pick up; when the land is not charted it says where to walk; "another place" is for lava, cliffs, demolisher areas and the like | The place itself is good |
@@ -1440,9 +1442,13 @@ The `find` field of an anchor in the file says what the search looks for:
 | `ore`, `share` | The ore, and the least share of the tiles under the drills that has it |
 | `free`, `no_ore` | A rectangle round the anchor without cliffs, lava and own things, and without these ores |
 | `ways` | Shortest sum of the ways to `lava` or an ore, each from a tile of the group |
+| `beside` | An anchor and x, y from it: that place comes first, both groups meet there without a line; only the group itself has to fit. Without the other place the search is refused. The search for the other one says how many such groups fit beside each place and prefers room for them |
 | none | The nearest ground where the rows fit |
 
-Version 3: the place, the power link, the line states and the check of a stage are unit tested (`rig/test/unit/base-layout-stage-d.test.ts`).
+A group in the file with `like` has the rows of the group it names. `from_bag` on a group with `instead_of`: it is the choice only when the
+bag has all its machines.
+
+The place, the power link, the line states and the check of a stage are unit tested (`rig/test/unit/base-layout-stage-d.test.ts`).
 Seen live on stage D set up by script on flattened land (2.1.28): the check with the chemistry remembered a tile off and a coal mine
 94 tiles from the network and out of sight, and the join of that mine. Lines laid by hand and joined were not checked live.
 
@@ -1463,6 +1469,8 @@ Measured (2.1.28, background client, stage A and B on one map, the rest on anoth
 | a call when all stands; `find` | | 1 to 3 s; 12 s for `plastic`, with its power, the places at the other ends of its lines and all lines of the stage |
 | the check of stage D, 8 groups standing | | 12 to 20 s |
 | `coal-mine` stands, joined by 4 big poles | | 32 to 38 s |
+| `plastic-cell-1` | 112 | 105 s |
+| `cell-coal-1`, `cell-calcite`, each with 4 big poles | 31, 24 | 62 s, 65 s |
 
 ## platform_build
 

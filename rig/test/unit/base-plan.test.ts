@@ -55,6 +55,13 @@ test('a well: a rich one where all groups fit comes first, then a rich one that 
   assert.match(r.places[2]!.why, /less than the 240 %/);
 });
 
+test('a well with a cliff before the end of its pipe is not proposed; one that stands already is', () => {
+  const rows: Group['rows'] = [{ name: 'well', x: 0, y: 0 }], b = base({ w: { is: '', choose: '', find: { on: 'geyser' } } }, [group('acid', 'w', rows)], [{ what: 'pipe', from: 'w 1,-2', to: 'the plant' }]);
+  const find = (cliff: number, own?: Thing[]) => { const l = land(40, 40, (x, y) => (x === 21 && y === cliff ? L_BLOCKED : 0)); l.wells.push({ name: 'geyser', x: 20.5, y: 20.5, yield: 100 }); if (own) l.own = own; return findPlaces(b, b.stages[0]!.groups[0]!, { x: 20, y: 20 }, l, PROTOS).places.length; };
+  assert.deepEqual([find(18), find(17), find(16)], [0, 0, 1]); // the end, the tile after it, the one after that
+  assert.equal(find(17, [{ name: 'well', x: 20.5, y: 20.5 }]), 1);
+});
+
 const BLOCK = base({ b: { is: '', choose: '', find: { free: [-3, -3, 6, 3], no_ore: ['calcite'], ways: [{ to: 'lava', from: [0, 4] }, { to: 'calcite', from: [0, -4] }] } } }, [group('iron', 'b', [{ name: 'shed', x: 0, y: 0 }])]);
 const iron = BLOCK.stages[0]!.groups[0]!;
 /** Lava in the south, calcite in the north, 40 x 60. */

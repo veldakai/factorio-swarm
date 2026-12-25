@@ -12,6 +12,7 @@ sends them home.
 | Landing to ten packs, then stage C running alone | our game's: no turbine, the six Vulcanus technologies still open | exactly trips 1 and 2 | 11 and 2024 |
 | Landing to the first foundry in its shop, groups by calls of `base_layout` through a client, hand work by input from a script | our game's | exactly trip 1 | 555123 |
 | Stages A to C, E and F | everything, with turbines | no limit | 4; the concrete works and the silo of E on one, the silo with parts put in by script |
+| Stage G, the plastic block: every group, line and pole by the tools through a client, on a map where stage D's plastic stood too | everything but bonuses for drills, inserters and plastic | power, stage D and the end of the plastic belt set by script; all parts in the bag | surface seed 1249844128 |
 | Stage D: groups, pole lines, belts and the acid pipe by the tools through a client, in the order below | as in our game, without bonuses for drills and inserters | stage C, its lava and the big power poles of the block set by script; all parts in the bag | surface seeds 3143066402 (the pipe tool was mended before the last call) and 31337 |
 
 | Stage | What stands | Output, measured |
@@ -23,6 +24,7 @@ sends them home.
 | D plastic and structures | twelve drills, two pumpjacks, two refineries, six chemical plants, one foundry, four steam engines | a minute, over 20 minutes: 37 plastic, 11 structures, 3 rocket fuel; without the rocket fuel 30 plastic |
 | E way home | concrete works, rocket silo | a rocket from 41 of each part, 220 s after they are in; it carried 1000 packs to a platform |
 | F science | two more foundries, six big mining drills, coal, acid | 22 packs a minute on all four seeds, with turbines; 1,524 packs in 70 minutes. The same with engines and modules on one seed, fed by script |
+| G plastic block | per cell two refineries, five chemical plants, ten drills on coal; eight on calcite and the geysers for all | a minute, over 20 minutes: 60 plastic from one cell, 180 from three |
 
 The minutes are the script's: it walks straight lines with a fifth added, mines and crafts at the game's speed, and moves
 items in half a second, with the steel axe researched. An agent will need longer.
@@ -303,6 +305,71 @@ What a rocket silo and one rocket take:
 | 50 structures, 50 rocket fuel | stage D: 5 minutes, 17 minutes; carried from their chests to those of `silo-feed` |
 | 50 processing units | the ship, 167 kg |
 
+## Stage G: a plastic block of its own
+
+60 plastic a minute for each cell, one to three cells, on free ground anywhere. It shares nothing with stage D but the power
+network, and both can stand in one base. The first cell runs alone; the next one meets it in the south, where belts, pipe
+and power join without a line. All lines enter and leave at the north end of the first cell, so they stay when the block grows.
+
+| Group | Parts | Iron plates, steel | Circuits | A minute |
+|---|---|---|---|---|
+| `plastic-cell-1`, `-2`, `-3` | 2 refineries, 5 chemical plants, 1 substation, 55 belts, 41 pipe pieces, 8 inserters (3 long-handed, 2 fast); 17 x 18 tiles | 350, 65 | 57, and 5 advanced | 60 plastic each |
+| `cell-coal-1`, `-2`, `-3` | 10 electric drills, 3 poles, 18 belts; 18 x 7 tiles | 233, 6 | 30 | 300 coal each |
+| `cell-coal-big` instead of all three | 6 big drills, 2 poles, 18 belts; only when the bag has them | | | 900 coal (five minutes, set by script) |
+| `cell-calcite` | 8 electric drills, 2 poles, 14 belts | 185, 4 | 24 | 240 calcite, enough for three cells |
+| `cell-acid-1` to `-5` | 1 pumpjack, 1 pole | 32, 7 | 5 | 6 acid for each percent of the geyser |
+
+A refinery takes 10 stone bricks too. All of it can be made on Vulcanus; the 5 advanced circuits are for the substation.
+The first cell with its coal, calcite and two geysers: 830 iron plates, 90 steel, 121 circuits, without the lines.
+
+| Raw goods a minute | One cell | Three cells |
+|---|---|---|
+| coal | 270 | 810: one belt, both sides full |
+| calcite | 68 | 204 |
+| acid | 2,600, a geyser of 435 % | 7,800, geysers of 1,300 % together |
+| power | about 3 MW with its drills (calculated) | 8.2 MW |
+
+Of the acid three quarters become steam and then the water of the crackers.
+
+```
+  0 ^.+++w.vv.e++++++
+  1 ^OOOOO.vv.OOOOO.n
+  2 ^OOOOO.vv.OOOOO..
+  3 ^OOOOOfvvlOOOOO..
+  4 ^OOOOOlvvlOOOOO..
+  5 ^OOOOO.vviOOOOO..
+  6 ^+++.+wvv....e+..
+  7 ^+.CCC.vv........
+  8 ^+wCCC.vveCCC....
+  9 ^+.CCC.vv.CCC....
+ 10 ^+.+...vv.CCC+...
+ 11 ^CCCSS.vv...++..s
+ 12 ^CCCSS.vv.CCC...+
+ 13 ^CCC...vviCCC...+
+ 14 ^..+...vv.CCC...+
+ 15 ^..CCC.vv...+++++
+ 16 ^<fCCCivv.......+
+ 17 ^..CCC.vv.......+
+```
+
+O refineries, C chemical plants (from the top: water, heavy oil, light oil, steam, plastic), S substation, + pipe, n e s w pipe-to-ground,
+arrows belts (coal, calcite beside it, plastic at the west edge), i f l inserters (l long-handed). The middle (0, 0) is the head of the coal belt.
+
+| Line | From, to | Tiles in the lab |
+|---|---|---|
+| coal | first mine 17, 2 to cell 0, -1 | 94 |
+| calcite | mine 13, 2 to cell 1, -1 | 240 |
+| acid | first geyser 1, -2 to cell 9, -1; the others end beside its pipe | 98; 13, 41, 30, 5 |
+| plastic | cell -7, -1 to where it is wanted | |
+
+| Question | Measured |
+|---|---|
+| Time to build | a cell 100 to 125 s, a mine 60 to 70 s, a geyser 20 to 60 s |
+| Too little power | the rate falls for all cells: 142 plastic when the network ran short |
+| The brake | the refineries: both run all the time, the crackers too. The plastic plant works half the time, the steam plant a sixth |
+| Too little acid | the last cells stand first: with 604 % for three cells the steam plants of the second and third ran dry |
+| Plastic is not taken | after 10 minutes every machine stood still, full; nothing overflows. Taken again: full rate from the second minute on, by itself |
+
 ## Demolishers
 
 | Question | Answer |
@@ -427,6 +494,7 @@ The small ones of stage B stand among the engines and are fed by hand.
 | Stage F with our research | the machines in the block ran on engines and modules; the mine, its lines and the fight ran only with everything researched and turbines, and the drills were not made from trip 2 |
 | Stage D by an agent | one agent built all groups alone (24 Dec 2026), two of them one tile off, two lines short of their ends and the far groups without poles; `base_layout` now prevents or names each, checked by a replay in a unit test only. In the lab the calls were typed by a script; nobody took the parts out of the block's chests. Stage C was put there by script with lava from a script's pipe |
 | `silo-feed` | checked by the unit test of the layout only; no silo was fed by it |
+| Stage G by an agent | the calls were typed by a script; `cell-coal-big` was not built by the tool. Cells that do not meet, with lines between them, were not built either |
 | A second geyser for stage D | its pipe found no way on one seed: the end lay between a steam engine and the first line |
 | Other research for the fight | fought at bullet damage 5 with shooting speed 3 and 4 only; for the rest `kill_demolisher` reckons |
 | The place where the cargo lands | the script starts with trip 1 in the bag at the landing point and fetches trip 2 there |

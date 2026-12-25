@@ -19,7 +19,7 @@
     "metallurgic-science-pack": "make one tungsten plate"
   },
   "game": "2.1.28",
-  "tested": "stages A to C with the live game's research (no steam-turbine, the six Vulcanus technologies open) and exactly the cargo of trips 1 and 2: seeds 11 and 2024. Stage D without silo-feed: surface seeds 3143066402 and 31337, groups and lines by the tools through a client, stage C and its lava by script. Stages A to C, E and F with turbines and everything researched: seeds 11, 2024, 777001 and 4242, bullet damage 5, shooting speed 3. Server script, default map settings",
+  "tested": "stages A to C with the live game's research (no steam-turbine, the six Vulcanus technologies open) and exactly the cargo of trips 1 and 2: seeds 11 and 2024. Stage D without silo-feed: surface seeds 3143066402 and 31337, groups and lines by the tools through a client, stage C and its lava by script. Stage G: surface seed 1249844128 beside a standing stage D, all groups and lines by the tools through a client, cell-coal-big by script. Stages A to C, E and F with turbines and everything researched: seeds 11, 2024, 777001 and 4242, bullet damage 5, shooting speed 3. Server script, default map settings",
   "runs_note": "tiles and pieces: measured on the four seeds in that order; from and to name an anchor and a place relative to it",
   "anchors": {
     "geyser": {
@@ -1201,7 +1201,7 @@
         {"what":"big-electric-pole","from":"nearest big pole of the network","to":"cell-coal-1 2,1, cell-calcite 2,1, cell-acid-1 2,-1 and cell-1 -2.5,11.5"}
       ],
       "before": "power to spare: 3 MW for each cell with its drills. Nothing of stage D is needed",
-      "makes": "60 plastic a minute for each cell"
+      "makes": "measured a minute over 20 minutes: 60 plastic from one cell, 180 from three; for each cell 270 coal, 68 calcite and 2600 acid; 8.2 MW for all three with their drills"
     }
   ],
   "cargo": {
