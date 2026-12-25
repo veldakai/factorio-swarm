@@ -2,6 +2,7 @@
 // A marked machine is left out of hand-fuelling until looks show it without fuel for more than two game minutes: then the feed is
 // broken, that is said (at most every 10 minutes), and the machine may be fuelled by hand. Kept in Memory (kind 'fed'), so it survives a restart.
 import type { Clock, Memory } from './memory.ts';
+import { loadGameData } from './gamedata.ts';
 import type { Box, Hovered, Pos } from './senses.ts';
 import { screensOf, SeenIndex, SeenIndexes, standingThings, type Screen, type Thing as Seen } from './seen.ts';
 
@@ -91,7 +92,14 @@ export function brokenFeeds(memory: Memory, now: Clock): string[] {
 
 const INSERTER = /^(burner-|fast-|bulk-|stack-|long-handed-)?inserter$/;
 const SOURCE = /(transport-belt|underground-belt|splitter|chest|furnace|assembling-machine-\d|mining-drill)$/;
-export const FUEL = /^(coal|wood|solid-fuel|rocket-fuel|nuclear-fuel)$/;
+let burnable: Map<string, number> | undefined;
+/** What a boiler burns, with its joules: every item of its fuel category, from the game's data. */
+const fuels = (): Map<string, number> => {
+  if (burnable) return burnable;
+  const d = loadGameData(), takes = d.power.boiler.fuelCategories;
+  return (burnable = new Map(Object.entries(d.fuels).filter(([, x]) => takes.includes(x.category)).map(([n, x]) => [n, x.joules])));
+};
+export const isFuel = (item: string): boolean => fuels().has(item);
 /** The side an inserter picks up from, by its direction (16 directions, north is up). */
 const SIDE: Record<number, Pos> = { 0: { x: 0, y: -1 }, 4: { x: 1, y: 0 }, 8: { x: 0, y: 1 }, 12: { x: -1, y: 0 } };
 type Thing = { name: string; position: Pos; box?: Box };
@@ -146,7 +154,7 @@ const endsOf = (i: Seen): { from: Pos; to: Pos } | undefined => {
   const r = i.name.startsWith('long-handed') ? 2 : 1, p = i.position;
   return { from: { x: p.x + v.x * r, y: p.y + v.y * r }, to: { x: p.x - v.x * r * 1.2, y: p.y - v.y * r * 1.2 } };
 };
-const holdsFuel = (t: Seen) => [...t.holds].some((c) => FUEL.test(c));
+const holdsFuel = (t: Seen) => [...t.holds].some((c) => isFuel(c));
 
 /**
  * Whether a destroyed belt, splitter, inserter or drill belonged to the fuel supply of these boilers, as far as this agent remembers
@@ -203,11 +211,11 @@ function lastLook(memory: Memory, m: FedMachine): Hovered | undefined {
   return out?.value;
 }
 
-/** A fuel other than coal that was seen lying somewhere: in a chest, else on a belt, else in the plant that makes it; the nearest. not: pieces that do not count. */
+/** A fuel other than coal, worth half as much or more, that was seen lying somewhere: in a chest, else on a belt, else in the plant that makes it; the nearest. not: pieces that do not count. */
 export function fuelBesidesCoal(memory: Memory, from: Pos, not?: ReadonlySet<Seen>): (FedMachine & { item: string }) | undefined {
   const rank = [/chest$/, BELTS, /chemical-plant$/];
   const all = [...standingThings(memory).things()].flatMap((t) => {
-    const item = not?.has(t) ? undefined : [...t.holds].find((c) => c !== 'coal' && FUEL.test(c)), r = rank.findIndex((x) => x.test(t.name));
+    const item = not?.has(t) ? undefined : [...t.holds].filter((c) => c !== 'coal' && (fuels().get(c) ?? 0) >= fuels().get('coal')! / 2).sort((a, b) => fuels().get(b)! - fuels().get(a)!)[0], r = rank.findIndex((x) => x.test(t.name));
     return item && r >= 0 ? [{ t, item, r, d: Math.hypot(t.position.x - from.x, t.position.y - from.y) }] : [];
   }).sort((a, b) => a.r - b.r || a.d - b.d);
   const best = all.find((x) => !gone(memory, x.t));
@@ -266,6 +274,6 @@ export function suppliedByInserter(memory: Memory, m: FedMachine): boolean {
     const sources = things.near(pickup, HALF, SOURCE).filter((t) => !same(t, m) && covers(t, pickup));
     // What was seen at the pickup carries no fuel: a belt or chest of ore, a drill on ore. Unseen or empty says nothing.
     const seen = sources.flatMap((t) => [...t.holds]);
-    return sources.length > 0 && (!seen.length || seen.some((c) => FUEL.test(c))) && !goneFrom(screens, i);
+    return sources.length > 0 && (!seen.length || seen.some((c) => isFuel(c))) && !goneFrom(screens, i);
   });
 }

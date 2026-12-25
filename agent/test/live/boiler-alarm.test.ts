@@ -11,7 +11,7 @@ import { connect, arena } from '../../../rig/test/live/fixture.ts';
 import { Looks } from '../../../rig/src/looks.ts';
 import { refuelRound, burnOf, type RefuelHands } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
-import { FUEL } from '../../../rig/src/fed.ts';
+import { isFuel } from '../../../rig/src/fed.ts';
 import { tick as readTick } from '../../../rig/src/senses.ts';
 import { Board } from '../../src/board.ts';
 import { boardBoilerTeam, makeUpkeep, type UpkeepHands } from '../../src/upkeep.ts';
@@ -30,7 +30,7 @@ const MK = `local s, f, D = P.surface, P.force, defines.direction
 const fuels = (): Promise<number[]> => truth(`local out = {} for _, x in ipairs({${XS.join(', ')}}) do local b = P.surface.find_entities_filtered{name = 'boiler', position = {x, ${by}}, radius = 0.6}[1] out[#out + 1] = b and b.get_fuel_inventory().get_item_count('solid-fuel') or -1 end return out`);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-test('destroyed and rebuilt on a solid-fuel belt: no alarm; the belt cut: one line with the place', { timeout: 420_000 }, async () => {
+test('destroyed and rebuilt on a solid-fuel belt: no alarm; the belt cut: one line with the place', { timeout: 520_000 }, async () => {
   await clear();
   await truth(`${MK}
     local tiles = {} for x = ${Math.floor(bx) - 6}, ${Math.floor(bx) + 22} do for y = ${by - 8}, ${by + 12} do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end s.set_tiles(tiles)
@@ -52,7 +52,7 @@ test('destroyed and rebuilt on a solid-fuel belt: no alarm; the belt cut: one li
     walkTo: (pos, reach, ms) => p.walkTo(pos, reach, ms), takeFrom: async () => { puts.push('take'); return { ok: false, reason: 'none' }; },
     round: (r) => { if (!r.lookOnly) puts.push('fuel'); return refuelRound(hands as unknown as RefuelHands, { reserve: 0, burn, ...r }); },
     look: async (e) => { await looks.at({ name: e.name, position: e.position }, { refresh: true }); }, screen: () => looks.around({ refresh: true }),
-    beltCoal: async (b) => { const r = await looks.at({ name: b.name, position: b.position }, { refresh: true }); return r.ok ? !!r.value.contents?.some((i) => FUEL.test(i.name)) : undefined; },
+    beltCoal: async (b) => { const r = await looks.at({ name: b.name, position: b.position }, { refresh: true }); return r.ok ? !!r.value.contents?.some((i) => isFuel(i.name)) : undefined; },
     changed: (k) => looks.changed(k),
   };
   const board = new Board(dir), tick = () => readTick(p.bridge);
@@ -102,5 +102,16 @@ test('destroyed and rebuilt on a solid-fuel belt: no alarm; the belt cut: one li
     const dry = (await board.list('lead')).messages.map((m) => m.text).filter((t) => t.startsWith('boiler-dry'));
     assert.equal(dry.length, 1, JSON.stringify(dry));
     assert.deepEqual(puts, []);
+
+    // the belt stands again: 5 solid fuel are no proof, the inserter that moves fuel from the belt is
+    await truth(`${MK} mk('underground-belt', ${CUT.x}, ${CUT.y}, D.west, {type = 'input'}) return true`);
+    for (const end = Date.now() + 90_000; Date.now() < end && !(await fuels()).every((n) => n >= 3);) await sleep(1000);
+    await sleep(3000);
+    await hover();
+    await play(5);
+    const after = (await board.list('lead')).messages.map((m) => m.text).filter((t) => /^boiler-(dry|fed)/.test(t));
+    console.log('after the repair', JSON.stringify(after));
+    assert.equal(after.length, 1);
+    assert.match(after[0]!, /^boiler-fed .*: a look shows fuel, and its feed works: bring nothing$/);
   } finally { console.log('every report\n' + all.join('\n')); }
 });

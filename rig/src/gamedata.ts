@@ -93,10 +93,10 @@ export function reduce(raw: Raw, version: string): GameData {
     resources[r.name] = res;
   }
   const fuels: GameData['fuels'] = {};
-  for (const group of Object.values<Raw>(raw)) {
+  for (const [kind, group] of Object.entries<Raw>(raw)) {
     if (!group || typeof group !== 'object') continue;
     for (const p of Object.values<Raw>(group)) {
-      if (p && typeof p === 'object' && p.fuel_value) fuels[p.name] = { joules: energy(p.fuel_value), category: p.fuel_category ?? 'chemical' };
+      if (p && typeof p === 'object' && p.fuel_value) fuels[p.name] = { joules: energy(p.fuel_value), category: kind === 'fluid' ? 'fluid' : arr(p.fuel_categories)[0] ?? p.fuel_category ?? 'chemical' };
     }
   }
   const burnt: Record<string, string> = {};

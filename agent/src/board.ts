@@ -2828,17 +2828,19 @@ export class Board {
 
   /**
    * Notes what a look at a boiler saw, and since when every look found it fed (3 coal or more). An older look than the noted one is dropped.
-   * One that shows fuel takes the boiler-dry lines from before it off the board; true: there were some.
+   * holds: the fuel lasts, or its feed was seen to work: the boiler-dry lines from before the look go off the board.
+   * Returns what became of such lines: 'open' (they stand), 'gone', undefined (there were none).
    */
-  async boilerLook(position: Pos, coal: number, tick: number): Promise<boolean> {
+  async boilerLook(position: Pos, coal: number, tick: number, holds = false): Promise<'open' | 'gone' | undefined> {
     return this.withLock((s) => {
       const all = (s.boilerLooks ??= {}), key = `${position.x},${position.y}`, was = all[key];
-      if (was && was.tick >= tick && was.tick - tick < 3600) return false; // further ahead: a game left for an older save
-      const since = coal < 3 ? undefined : was && was.tick < tick ? (was.fedSince ?? tick) : tick;
+      if (was && was.tick > tick && was.tick - tick < 3600) return undefined; // further ahead: a game left for an older save
+      const since = coal < 3 ? undefined : was && was.tick <= tick ? (was.fedSince ?? tick) : tick;
       all[key] = { position, coal, tick, ...(since !== undefined ? { fedSince: since } : {}) };
-      const void_ = coal < 3 ? [] : s.messages.filter((m) => m.text.startsWith(`boiler-dry ${key}:`) && (m.tick ?? 0) <= tick);
-      if (void_.length) s.messages = s.messages.filter((m) => !void_.includes(m));
-      return void_.length > 0;
+      const void_ = s.messages.filter((m) => m.text.startsWith(`boiler-dry ${key}:`) && (m.tick ?? 0) <= tick);
+      if (!void_.length || !holds) return void_.length ? 'open' : undefined;
+      s.messages = s.messages.filter((m) => !void_.includes(m));
+      return 'gone';
     });
   }
 

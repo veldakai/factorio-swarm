@@ -4,9 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { memDir } from './mem-disk.ts';
 import { Memory } from '../../../rig/src/memory.ts';
-import { coalSupply, fuelBesidesCoal } from '../../../rig/src/fed.ts';
+import { coalSupply, fuelBesidesCoal, isFuel } from '../../../rig/src/fed.ts';
 import type { Hovered, Pos } from '../../../rig/src/senses.ts';
-import { burnOf, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
+import { boilerRate, burnOf, type RefuelResult } from '../../../rig/src/routines/refuel.ts';
 import { loadGameData } from '../../../rig/src/gamedata.ts';
 import { makeUpkeep, boardBoilerTeam, FILL_TICKS, QUICK_GAP_TICKS, type UpkeepHands } from '../../src/upkeep.ts';
 import { Board } from '../../src/board.ts';
@@ -25,14 +25,16 @@ const boiler = (x: number, status: string, n: number, item = 'solid-fuel') => ({
 const screen = (m: Memory, tick: number, entities: Ent[], key = 'plant') => m.remember('around', key, { rect: { left_top: { x: -205, y: 90 }, right_bottom: { x: -97, y: 150 } }, resources: [], entities }, { tick, wall: 0 });
 
 /** An agent of the team; world: what a hover shows now. */
-function agent(name: string, board: Board, world: { tick: number; fuel: number; item?: string; lies?: boolean; screen?: Ent[]; coal?: number; me?: Pos }) {
+function agent(name: string, board: Board, world: { tick: number; fuel: number; item?: string; lies?: boolean; screen?: Ent[]; coal?: number; me?: Pos; /** Why no machine can be reached. */ unseen?: string; /** What a hover shows of an inserter. */ arm?: string }) {
   const memory = new Memory(), looks: number[] = [], fills: number[] = [];
   const now = (x: number) => see(memory, boiler(x, world.fuel ? 'full_output' : 'no_fuel', world.fuel, world.item), world.tick);
   const hands: UpkeepHands = {
     guiOpen: async () => false, cursor: async () => null, position: async () => world.me ?? { x: -160, y: 121 }, carried: async () => world.coal ?? 0,
-    walkTo: async () => ({ ok: true }), takeFrom: async () => ({ ok: false, reason: 'nothing' }), changed: () => {}, look: async () => {},
+    walkTo: async () => ({ ok: true }), takeFrom: async () => ({ ok: false, reason: 'nothing' }), changed: () => {}, look: async (e) => { if (world.arm && /inserter$/.test(e.name)) see(memory, { ...e, status: world.arm }, world.tick); },
     screen: async () => { if (world.screen) screen(memory, world.tick, world.screen); }, beltCoal: async () => world.lies,
     round: async (r) => {
+      if (world.unseen === 'throws') throw new Error('bridge timeout');
+      if (world.unseen) return { ok: true, item: 'coal', target: r.target, reserve: 0, carried: 0, left: world.coal ?? 0, machines: [], unreachable: r.machines.map((m) => ({ name: m.name, x: m.position.x, y: m.position.y, reason: world.unseen })), seconds: 1, routine: 'refuel_round', version: 7 } as RefuelResult;
       for (const m of r.machines) { (r.lookOnly ? looks : fills).push(m.position.x); now(m.position.x); }
       return { ok: true, item: 'coal', target: r.target, reserve: 0, carried: 0, left: 0, machines: r.machines.map((m) => ({ name: m.name, x: m.position.x, y: m.position.y, had: world.fuel, added: 0, now: world.fuel })), unreachable: [], seconds: 1, routine: 'refuel_round', version: 7 } as RefuelResult;
     },
@@ -99,7 +101,7 @@ test('just rebuilt and still empty, fuel on the belt: nothing is said while the 
 
 test('the belt is torn: one line for the team with the place, and the fuel that is there instead of coal; a look with fuel takes it back', async () => {
   const board = new Board(memDir('alarm-')), left = plant().filter((e) => e.position.x !== -160.5);
-  const world = { tick: T, fuel: 0, lies: false, screen: left };
+  const world: Parameters<typeof agent>[2] = { tick: T, fuel: 0, lies: false, screen: left };
   const team = ['kit', 'otto'].map((n) => {
     const a = agent(n, board, world);
     screen(a.memory, T - 6000, plant());
@@ -116,9 +118,20 @@ test('the belt is torn: one line for the team with the place, and the fuel that 
   const dry = (await posts(board)).filter((t) => t.startsWith('boiler-dry -168.5,125:'));
   assert.equal(dry.length, 1);
   assert.match(dry[0]!, /seen dry; the transport-belt at -160\.5, 122\.5 .* is gone/);
-  world.tick += 600; world.fuel = 5; world.screen = plant(); world.lies = true;
-  see(otto!.memory, boiler(-168.5, 'working', 5), world.tick);
-  await otto!.up.step();
+  // the plant draws 1.8 MW: 5 solid fuel last half a minute, and the belt is still torn: the line stays
+  for (let i = 0; i < 40; i++) see(otto!.memory, { name: 'lab', position: { x: 300 + 3 * i, y: 0 }, status: 'working' }, T);
+  world.tick += 600; world.fuel = 5;
+  const look = async () => { see(otto!.memory, boiler(-168.5, 'working', 5), world.tick); await otto!.up.step(); };
+  const told = async () => (await posts(board)).filter((t) => /^boiler-(dry|fed) -168/.test(t));
+  await look();
+  assert.deepEqual((await told()).map((t) => t.slice(0, 11)), ['boiler-dry ']);
+  // the belt stands again with fuel on it, but the inserter does not move
+  world.tick += 600; world.screen = plant(); world.lies = true; world.arm = 'no_fuel';
+  await look();
+  assert.deepEqual((await told()).map((t) => t.slice(0, 11)), ['boiler-dry ']);
+  world.tick += 600; world.arm = 'working';
+  await look();
+  assert.match((await told())[0]!, /its feed works: bring nothing$/);
   assert.deepEqual((await posts(board)).filter((t) => /^boiler-(dry|fed) -168/.test(t)).map((t) => t.slice(0, 11)), ['boiler-fed ']);
 });
 
@@ -183,4 +196,85 @@ test('a lost belt that carried solid fuel is part of the supply; the other fuel 
   assert.equal(fuelBesidesCoal(m, { x: 0, y: 0 })?.name, 'transport-belt');
   see(m, { name: 'steel-chest', position: { x: 90, y: 50 }, contents: [{ name: 'solid-fuel', count: 5 }] as never }, 10);
   assert.deepEqual(fuelBesidesCoal(m, { x: 0, y: 0 }), { name: 'steel-chest', position: { x: 90, y: 50 }, item: 'solid-fuel' });
+});
+
+test('a dry boiler that nobody can look at: after the second failed look it is told as not seen, with the reason; seen dry later it is told again', async () => {
+  for (const [name, unseen, torn, coal] of [['no feed', 'no way through the wall', false, 0], ['torn belt', 'no way through the wall', true, 0], ['fuel in the bag', 'no way through the wall', false, 50], ['the round breaks', 'throws', false, 0], ['the fill breaks', 'throws', false, 50]] as const) {
+    const board = new Board(memDir('alarm-')), world: Parameters<typeof agent>[2] = { tick: T, fuel: 0, unseen, coal, lies: false };
+    const a = agent('kit', board, world), why = unseen === 'throws' ? 'bridge timeout' : unseen;
+    if (torn) { screen(a.memory, T - 90_000, plant()); screen(a.memory, T - 80_000, plant().filter((e) => e.type !== 'burner-inserter')); world.screen = plant().filter((e) => e.type !== 'burner-inserter'); }
+    see(a.memory, boiler(-168.5, 'working', 5, 'coal'), T - 72_000);
+    const first = await a.said(20);
+    if (!coal) assert.deepEqual(first, [], name + ': one failed look may be chance');
+    assert.deepEqual((await posts(board)).filter((t) => /^boiler-dry/.test(t)), [], name);
+    const lines = await a.said(60);
+    if (!coal) { assert.equal(lines.length, 1, name); assert.match(lines[0]!, /^the boiler at -168\.5, 125 was not seen \(/, name); assert.ok(lines[0]!.includes(why), name); assert.doesNotMatch(lines[0]!, / is dry/); }
+    const dry = (await posts(board)).filter((t) => /^boiler-dry/.test(t));
+    assert.equal(dry.length, 1, name + JSON.stringify(dry));
+    assert.match(dry[0]!, /^boiler-dry -168\.5,125: not seen, reckoned dry /, name);
+    assert.ok(dry[0]!.includes(why), name);
+    // somebody gets there
+    delete world.unseen; world.coal = 0; world.tick += 600;
+    see(a.memory, boiler(-168.5, 'no_fuel', 0), world.tick);
+    assert.match((await a.said(100)).join('|'), /the boiler at -168\.5, 125 is dry/, name);
+    assert.equal((await posts(board)).filter((t) => /^boiler-dry -168\.5,125: seen dry/.test(t)).length, 1, name);
+  }
+});
+
+test('seen dry this moment, and the look at the rest of its row fails: told at once as seen', async () => {
+  const board = new Board(memDir('alarm-')), a = agent('kit', board, { tick: T, fuel: 0, unseen: 'no way' });
+  for (const x of XS.slice(0, 2)) see(a.memory, boiler(x, 'no_fuel', 0), T);
+  assert.match((await a.said(1))[0]!, /^the boiler at -168\.5, 125 \(and -165\.5, 125\) is dry; bring coal/);
+  assert.match((await posts(board)).join('|'), /boiler-dry -168\.5,125: seen dry/);
+});
+
+test('a boiler that is not there any more is no dry boiler', async () => {
+  const board = new Board(memDir('alarm-')), a = agent('kit', board, { tick: T, fuel: 0, unseen: 'nothing there any more' });
+  see(a.memory, boiler(-168.5, 'working', 5, 'coal'), T - 72_000);
+  assert.deepEqual(await a.said(200), []);
+  assert.deepEqual(await posts(board), []);
+});
+
+test('a dry line is taken back by fuel for 3 minutes, not by less', async () => {
+  for (const [seconds, stays] of [[179, true], [180, false]] as const) {
+    const board = new Board(memDir('alarm-')), team = boardBoilerTeam(board, 'kit', async () => T + 600);
+    const b = { name: 'boiler', position: { x: -10.5, y: 125 } };
+    await team.report(b, { short: { runsDryInSeconds: 0, wanted: 'bring coal' } });
+    const a = agent('otto', board, { tick: T + 1200, fuel: 0 });
+    see(a.memory, boiler(-10.5, 'working', 0), T + 1200);
+    const rate = boilerRate(a.memory, { tick: T + 1200, wall: 0 }, burn);
+    see(a.memory, boiler(-10.5, 'working', seconds * rate, 'coal'), T + 1200);
+    await a.up.step();
+    const all = (await posts(board)).filter((t) => /^boiler-(dry|fed)/.test(t));
+    assert.equal(all.some((t) => t.startsWith('boiler-dry')), stays, `${seconds} s`);
+    if (!stays) { assert.match(all[0]!, /^boiler-fed -10\.5,125: a look shows fuel for about 3 min/); assert.doesNotMatch(all[0]!, /bring nothing/); }
+  }
+});
+
+test('what a boiler burns comes from the game data: carbon counts, a nuclear cell and a fluid do not', async () => {
+  for (const i of ['coal', 'carbon', 'spoilage', 'wood', 'solid-fuel', 'tree-seed']) assert.ok(isFuel(i), i);
+  for (const i of ['uranium-fuel-cell', 'fusion-power-cell', 'nutrients', 'thruster-fuel', 'iron-plate']) assert.ok(!isFuel(i), i);
+  const board = new Board(memDir('alarm-')), a = agent('kit', board, { tick: T, fuel: 50, item: 'carbon' });
+  see(a.memory, boiler(-10.5, 'working', 50, 'carbon'), T);
+  assert.deepEqual(await a.said(60), []);
+  assert.deepEqual([a.looks, a.fills, await posts(board)], [[], [], []]);
+});
+
+test('a chest-fed boiler seen dry a minute ago: its inserter is named', async () => {
+  const a = agent('kit', new Board(memDir('alarm-')), { tick: T, fuel: 0 });
+  see(a.memory, { name: 'iron-chest', position: { x: -10.5, y: 122.5 }, contents: [{ name: 'coal', count: 200 }] }, T - 3600);
+  see(a.memory, { name: 'burner-inserter', position: { x: -10.5, y: 123.5 }, status: 'working' }, T - 3600);
+  see(a.memory, boiler(-10.5, 'no_fuel', 0), T - 3600);
+  assert.match((await a.up.step())!.line, /^the boiler at -10\.5, 125 was seen dry 60 s ago although its feed chest at -10\.5, 122\.5 .*look at the burner-inserter at -10\.5, 123\.5/);
+});
+
+test('an inserter without fuel or power before a full belt will not fill the boiler: said at once', async () => {
+  for (const arm of ['no_fuel', 'no_power']) {
+    const a = agent('juno', new Board(memDir('alarm-')), { tick: T, fuel: 0, lies: true, screen: plant(), arm });
+    screen(a.memory, T - 60, plant());
+    see(a.memory, boiler(-168.5, 'no_fuel', 0), T);
+    const r = (await a.up.step())!;
+    assert.ok(!r.quiet);
+    assert.ok(r.line.includes(`the burner-inserter at -168.5, 123.5 does not put it in (${arm})`), r.line);
+  }
 });
