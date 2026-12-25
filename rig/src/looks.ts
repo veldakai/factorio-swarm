@@ -8,6 +8,7 @@ import type { Player, Result, View } from './player.ts';
 import * as senses from './senses.ts';
 import type { Box, Entity, Hovered, Item, Patch, Pos, SelfState } from './senses.ts';
 import { MOUSE } from './keys.ts';
+import { readStrikeDim } from './routines/laser-strike.ts';
 import { readModuleGroups, type ModuleGroup } from './module-slots.ts';
 import { readCombat, type Combat } from './combat.ts';
 import * as research from './research.ts';
@@ -211,6 +212,43 @@ export class Looks {
   }
 
   // ---------- the map ----------
+
+  /**
+   * The hover panel of something far off, read on the map as a player does instead of walking there: only where the map shows the
+   * place in sight now (not under fog). Opens the map, pans and zooms in until it shows the things themselves, hovers, closes.
+   * 'nothing there' is an answer about the place; any other reason says the map did not show it.
+   */
+  async atOnMap(target: { name?: string; position: Pos }): Promise<Seen<Hovered>> {
+    const o = await this.p.openMap();
+    if (!o.ok) return o;
+    try {
+      const chunk = { x: Math.floor(target.position.x / 32), y: Math.floor(target.position.y / 32) };
+      if ((await readStrikeDim(this.p, [chunk])).length) return { ok: false, reason: 'not in sight on the map' };
+      const there = await this.panTo(target.position);
+      if (!there.ok) return there;
+      for (let i = 0; i < 8; i++) {
+        const v = await this.p.view();
+        if (v.render_mode === 'chart_zoomed_in' && v.zoom >= MIN_HOVER_ZOOM) break;
+        const z = await this.p.zoom(1);
+        if (!z.ok) return { ok: false, reason: 'cannot zoom the map in far enough' };
+      }
+      const v = await this.p.view();
+      if (v.render_mode !== 'chart_zoomed_in' || v.zoom < MIN_HOVER_ZOOM) return { ok: false, reason: 'cannot zoom the map in far enough' };
+      const pan = await this.panTo(target.position);
+      if (!pan.ok) return pan;
+      const r = await this.p.until(async () => {
+        await this.p.moveMouse(this.p.toScreen(target.position, await this.p.view()));
+        await sleep(60);
+        return senses.hovered(this.p.bridge, this.p.name);
+      }, (h) => h !== null && (target.name === undefined || (h.name === target.name && Math.hypot(h.position.x - target.position.x, h.position.y - target.position.y) < 0.5)), 1000);
+      if (!r.held || !r.value) return { ok: false, reason: 'nothing there' };
+      const key = `${r.value.name}@${posKey(r.value.position)}`;
+      this.atAlias.set(posKey(target.position), key);
+      return this.fresh('at', key, r.value, await this.clock());
+    } finally {
+      await this.p.closeMap().catch(() => {});
+    }
+  }
 
   /**
    * Opens the map, zooms so `area` fits and pans to it by dragging, reads the ore patches inside the visible

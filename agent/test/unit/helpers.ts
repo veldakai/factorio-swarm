@@ -59,7 +59,7 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
     seq: async () => ({}),
     until: async (read: Fn, pred: Fn) => { const v = await read(); return { held: pred(v), value: v }; },
   };
-  const values: Record<Exclude<LookKey, 'changed' | 'memory' | 'weapons' | typeof MOTOR_LOOKS[number]>, [string, () => unknown]> = {
+  const values: Record<Exclude<LookKey, 'changed' | 'memory' | 'weapons' | 'atOnMap' | typeof MOTOR_LOOKS[number]>, [string, () => unknown]> = {
     inventory: ['inventory', () => [{ name: 'wood', count: 4 }, { name: 'stone', count: 9 }, { name: 'wood', count: 1 }]],
     around: ['around', () => ({ rect: { left_top: { x: -10, y: -6 }, right_bottom: { x: 10, y: 6 } }, entities: [
       { name: 'iron-ore', type: 'resource', position: { x: 10.04, y: 5.06 }, box: {}, direction: 0, amount: 300, minable: true, dist: 9.9 },
@@ -95,6 +95,8 @@ export function fakeHands(over: Partial<Record<MotorKey, Fn>> = {}, looksOver: P
   for (const m of MOTOR_LOOKS) {
     looks[m] = async (...a: any[]) => { calls.push(['looks.' + m, ...a]); return looksOver[m] ? looksOver[m]!(...a) : motorOut[m]; };
   }
+  // By default the map shows nothing in sight, so a look at something off screen walks.
+  looks.atOnMap = async (...a: any[]) => { calls.push(['looks.atOnMap', ...a]); return looksOver.atOnMap ? looksOver.atOnMap(...a) : { ok: false, reason: 'not in sight on the map' }; };
   for (const [name, [kind, make]] of Object.entries(values)) {
     looks[name] = async (...a: any[]) => {
       calls.push(['looks.' + name, ...a]);

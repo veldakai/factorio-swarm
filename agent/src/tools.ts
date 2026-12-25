@@ -17,7 +17,7 @@ import type { ResearchView } from '../../rig/src/research.ts';
 import type { Memory, Clock, Recalled } from '../../rig/src/memory.ts';
 import { forgetEntity } from './known.ts';
 import { lostOfPlants } from './losses.ts';
-import { nestTeam } from './losses-nests.ts';
+import { nestTeam, whyOff } from './losses-nests.ts';
 import { markFed, unfed } from '../../rig/src/fed.ts';
 import { runningSignal, type StopReason } from '../../rig/src/cancel.ts';
 import { gatherClear } from './gather-nests.ts';
@@ -107,7 +107,7 @@ type Motor = Pick<Player, 'self' | 'walkTo' | 'mine' | 'nearby' | 'pickItem' | '
   | 'openEntity' | 'opened' | 'insertInto' | 'takeFrom' | 'pickFromSlot' | 'putInSlot' | 'stashInto' | 'releaseAll'
   | 'rotateEntity' | 'replaceEntity' | 'pickUpEntity' | 'view' | 'toScreen' | 'toWorld' | 'name' | 'window' | 'clearCursor'>;
 /** The looks tools use: the part of Looks that answers, remembers and is told what changed. */
-export type LooksHands = Pick<Looks, 'inventory' | 'weapons' | 'around' | 'at' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
+export type LooksHands = Pick<Looks, 'inventory' | 'weapons' | 'around' | 'at' | 'atOnMap' | 'map' | 'richness' | 'crafting' | 'research' | 'changed'
   | 'technologies' | 'availablePacks' | 'startResearch' | 'setRecipe' | 'feedLab' | 'production' | 'memory' | 'shore' | 'shoreNearest' | 'reach'
   | 'powerPole' | 'powerIcon' | 'power' | 'combat'>;
 /** What a tool may touch: the motor primitives plus the looks. The loop calls releaseAll when it abandons a primitive. */
@@ -478,6 +478,8 @@ const MS_PER_TILE = 130;
 /** A refusal for distance is told once: the same again, from the same spot to about the same place within this time, is brief. */
 const FAR_AGAIN_MS = 20_000;
 const farTold = new WeakMap<object, { from: { x: number; y: number }; to: { x: number; y: number }; at: number }>();
+/** A walk only to look or open that is shorter than this goes, nests or not. */
+export const NEAR_LOOK_TILES = 25;
 /** How close such a walk stops to the target: on screen and well inside reach (about 10 tiles). */
 export const WALK_FIRST_TOLERANCE = 4;
 /** look_at walks farther: it only looks, and 250 tiles is under half of the walk's own time limit at running speed. */
@@ -489,9 +491,10 @@ export const WALK_SECONDS = 110;
  * A tool that needs its target on screen or in reach: when it fails for that reason (`why`), walk to within reach of the target with
  * the walk primitive (same path finding and timeout), then do the job once more. The result says how far it walked. A walk that fails
  * fails the tool with the walk's reason and where it got to; a target more than maxTiles away is not walked to, unless it is a
- * thing of ours within OWN_WALK_MAX_TILES with no known nest that the way cannot go round.
+ * thing of ours within OWN_WALK_MAX_TILES with no known nest that the way cannot go round. shy (look_at, open_entity): no walk of
+ * NEAR_LOOK_TILES or more into or past a known nest or worm, by the test of the coded trips.
  */
-export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK_FIRST_MAX_TILES): Tool {
+export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK_FIRST_MAX_TILES, shy = false): Tool {
   const whys = Array.isArray(why) ? why : [why];
   return {
     ...tool,
@@ -523,6 +526,8 @@ export function walkingFirst(tool: Tool, why: string | string[], maxTiles = WALK
         farTold.set(h, { from, to, at: Date.now() });
         return { ok: false, reason: `too far to walk first: ${Math.round(far)} tiles ${refuse}; walk_to a nearer place, then try again`, distance: round(far), ...hint };
       }
+      const danger = shy && far >= NEAR_LOOK_TILES ? whyOff(to, from, nestsFor(h)) : undefined;
+      if (danger) return { ok: false, reason: `not walked there: ${danger}. Look from where you are instead: look_map or look_robots; a place the map shows in sight, look_at reads there without a walk`, distance: round(far) };
       recallNests(h.looks);
       const started = Date.now();
       // A short walk keeps the walk's own cap; a long one gets all of it.
@@ -568,11 +573,17 @@ export const lookAt: Tool = {
   description:
     'Hover the cursor over something on screen and read its hover panel: name, type, status, health, contents of a chest, fuel, ore amount, the module slots of a machine (how many, what is in them, how many are empty), what lies on a belt there, what a drill drops on, the filter of an inserter or splitter, why an inserter stands (stands: its filter, an item its machine does not want, a condition, a full target), why robots do not fill a requester or buffer chest (unfilled_requests), the fluid in a pipe, tank or flamethrower turret (the turret also its direction), and for a machine with fluid connections (pumpjack, refinery, chemical plant) each one as fluid_connections: in or out, its fluid, and pipe_tile, where a pipe joins it. ' +
     'Prefer it to inspect one entity or ore tile without opening it. Give the position from look_around and, to be sure, the name. ' +
-    'If the thing is off screen it walks within reach of it first (up to 250 tiles) and says how far it walked; no need to walk_to before. A position up to 1.5 tiles off still finds the named thing.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
+    'If the thing is off screen and the map shows the place in sight now (radar, roboport, turret), it is read on the map, without walking ("seen_on_map"). Otherwise it walks within reach of it first (up to 250 tiles) and says how far it walked; no need to walk_to before. It does not walk ' + NEAR_LOOK_TILES + ' tiles or more into or past a known nest or worm. A position up to 1.5 tiles off still finds the named thing.' + REACH_NOTE + ' Fails with "nothing there", or with the walk\'s reason. Returns the age of the answer. ' +
     'A machine that needs electricity and has none gets a first field "power" that says why (outside every pole\'s supply area, with the nearest pole and a spot for a new one, or connected but nothing produces power) and what to do. A waiting machine whose feed a foreign item blocks (in an inserter\'s hand, or where its belt ends), or that an inserter stands beside, gets "held_up": which item or inserter, where, and what to do.',
   input_schema: schema({ name: { type: 'string', description: 'Entity name expected there, for example "stone-furnace".' }, x, y, refresh }, ['x', 'y']),
   async run(h, i) {
-    const r = await h.looks.at({ name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } }, { refresh: i.refresh as boolean | undefined });
+    const target = { name: i.name as string | undefined, position: { x: i.x as number, y: i.y as number } };
+    const r = await h.looks.at(target, { refresh: i.refresh as boolean | undefined });
+    if (!r.ok && REACH_WHYS.some((w) => r.reason.includes(w))) {
+      // Far off and in sight: the map shows it, so nobody has to go there. A map that did not show it leaves the walk.
+      const m = await h.looks.atOnMap(target);
+      if (m.ok || m.reason === 'nothing there') return { ...seen(m, hoveredOut), seen_on_map: true };
+    }
     if (!r.ok && i.name && /nothing there/.test(r.reason)) forgetEntity(h.looks.memory, i.name as string, { x: i.x as number, y: i.y as number }); // seen gone: goals stop counting it
     const out: ToolResult = seen(r, hoveredOut);
     if (!r.ok || !out.ok) return out;
@@ -2551,9 +2562,9 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   // Shadows the module's tool, so the list below needs no wrapper on its own line (that line is shared with other items).
   const repairTool = fromSafeSide(plainRepair());
   return new ToolRegistry().add(...[
-    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
+    glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES, true), lookMap, lookPatchRichness, lookCrafting, lookResearch,
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(longBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), robotsTool(),
-    walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
+    walkingFirst(openEntity, REACH_WHYS, WALK_FIRST_MAX_TILES, true), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
     lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), shipRequestTool(), keepingOtherLooks(walkingFirst(siloAutoTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), bagTool(), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)), robotBuildTool(chatOrDeath(opts.interrupted)), laserStrikeTool(chatOrDeath()), removeGhostsTool(chatOrDeath()), // chat does not cut a strike: it ends by itself within minutes
     driveTool(chatOrDeath()), tankNestTool(opts.assaultInterrupted ?? opts.interrupted), demolisherTool(opts.interrupted), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),
