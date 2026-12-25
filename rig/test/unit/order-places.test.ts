@@ -28,6 +28,14 @@ test('parsePlaces caps at 12 and keeps the planet and the words before', () => {
   assert.match(p!.before, /inserter at $/);
 });
 
+test('parsePlaces: a planet named in passing counts in its own sentence only', () => {
+  const planets = (t: string) => parsePlaces(t).map((p) => p.planet);
+  assert.deepEqual(planets('Vulcanus: circuits run on nauvis again. Collect them from 76.5,108.5.'), ['vulcanus']);
+  assert.deepEqual(planets('Vulcanus: take 1.5,2.5. On nauvis the pad is at 26,138. Then go to 3.5,4.5.'), ['vulcanus', 'nauvis', 'vulcanus']);
+  assert.deepEqual(planets('Nauvis: go to 1.5,2.5.\nVulcanus: wait. Then go to 3.5,4.5.'), ['nauvis', 'vulcanus']);
+  assert.deepEqual(planets('go to 1.5,2.5'), [undefined]);
+});
+
 const belt = (items: string[]): Seen => ({ n: 'transport-belt', x: 4.5, y: 1.5, on: true, d: 'north', lanes: [items, []] });
 
 test('mismatch warns about another thing, material or nothing to take', () => {

@@ -40,7 +40,10 @@ export function parsePlaces(text: string, max = MAX_PLACES): Place[] {
   let from = 0;
   for (const f of found) {
     const before = text.slice(from, f.at).split(/[.;!?]\s|\n/).at(-1)!;
-    const planet = (planets.filter((p) => p.index < f.at).at(-1) ?? planets[0])?.[1]?.toLowerCase();
+    // a planet named in passing counts in its own sentence only; elsewhere the last heading ("Vulcanus: ...") does, else the first one named
+    const own = planets.filter((p) => p.index < f.at && !/[.;!?]\s|\n/.test(text.slice(p.index, f.at)));
+    const heading = planets.filter((p) => p.index < f.at && text[p.index + p[0].length] === ':').at(-1);
+    const planet = (own.at(-1) ?? heading ?? planets[0])?.[1]?.toLowerCase();
     for (const p of f.pos) if (!out.some((o) => o.x === p.x && o.y === p.y && o.planet === planet)) out.push({ ...p, before, ...(planet ? { planet } : {}) });
     from = f.end;
   }
