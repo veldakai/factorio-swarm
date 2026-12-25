@@ -1,0 +1,222 @@
+// ship_request and silo_auto: the request with its planet and smallest load is set, changed and cleared in the hub's window, what keeps
+// rockets away is said in the order to put it right, the silo's box is ticked, and no window or view stays open however a call ends.
+import './skip-waits.ts';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { originCells, padWindow, parseTree, requestPicker, siloBox } from '../../src/layout.ts';
+import { mostSlots, obstacles, requestsOf, shipRequest, type OriginSilo, type Ship, type ShipHands } from '../../src/routines/ship-request.ts';
+import { autoText, siloAuto, type SiloHands } from '../../src/routines/silo-auto.ts';
+
+const SILO: OriginSilo = { x: 1, y: 2, box: true, covered: true, robots: 10, has: { coal: 500 }, stage: 'rocket_ready', parts: 3, needed: 50 };
+const ship = (o: Partial<Ship> = {}, silo: Partial<OriginSilo> | null = {}): Ship => ({
+  platform: 'Ramon', over: 'vulcanus', size: 59, free: 30, items: [], way: {}, construction: {}, loads: { coal: { load: 500, stack: 50 } },
+  sections: [{ on: true, manual: false, slots: [] }, { on: true, manual: true, slots: [{ slot: 1, name: 'coal', min: 1000, plain: true, from: 'vulcanus' }] }],
+  silos: { vulcanus: silo ? [{ ...SILO, ...silo }] : [] }, ...o,
+});
+const says = (p: Ship) => obstacles(p, requestsOf(p)[0]);
+
+test('what keeps a request away: silo, box, roboport, robots, chest, too few for a load; nothing when all is there', () => {
+  assert.deepEqual(says(ship()), []);
+  assert.deepEqual(says(ship({}, null)), ['you have no rocket silo on vulcanus']);
+  assert.match(says(ship({}, { box: false }))[0], /box for automatic requests of the silo at 1, 2 is off: call silo_auto/);
+  assert.match(says(ship({}, { covered: false, robots: 0, has: {} })).join('; '), /^no roboport covers the silo at 1, 2: place one within 25 tiles of it$/);
+  assert.match(says(ship({}, { robots: 0 }))[0], /no logistic-robot/);
+  assert.match(says(ship({}, { has: {} }))[0], /no chest in the area of its roboport holds coal/);
+  assert.match(says(ship({}, { has: { coal: 499 } }))[0], /hold only 499 coal and a rocket starts with 500 or more: bring more, or give smallest_load/);
+  const least = ship({}, { has: { coal: 200 } });
+  least.sections[1].slots[0].least = 200;
+  assert.deepEqual(says(least), []);
+});
+
+test('enough in the hub or on the way needs nothing; the exact number is enough; of two silos the readier one counts', () => {
+  assert.deepEqual(says(ship({ items: [{ name: 'coal', count: 500 }], way: { coal: 500 } }, null)), []);
+  assert.equal(says(ship({ items: [{ name: 'coal', count: 500 }], way: { coal: 499 } }, null)).length, 1);
+  assert.deepEqual(says(ship({ silos: { vulcanus: [{ ...SILO, box: false }, SILO] } })), []);
+});
+
+test('the hub needs room for a full load, also with a smaller one asked; open stacks count; a request without a planet is called out', () => {
+  assert.deepEqual(says(ship({ free: 10 })), []);
+  assert.match(says(ship({ free: 9 }))[0], /9 free slots and a rocket of coal needs 10 \(500\), also with a smallest_load/);
+  assert.deepEqual(says(ship({ free: 9, items: [{ name: 'coal', count: 1 }], sections: [{ on: true, manual: true, slots: [{ slot: 1, name: 'coal', min: 1000, plain: true, from: 'vulcanus' }] }] })), ['the hub has 9 free slots and a rocket of coal needs 10 (500), also with a smallest_load: nothing comes until they are free (orbital_drop, or let the pad on the other planet take it)']);
+  const any = ship();
+  delete any.sections[1].slots[0].from;
+  assert.match(says(any)[0], /names no planet: every planet with an automatic silo fills it/);
+  const off = ship();
+  off.sections[1].on = false;
+  assert.match(says(off)[0], /switched off/);
+});
+
+test('the slots the requests can take: one load less one on top of each, beside what else is in the hub', () => {
+  assert.equal(mostSlots(ship({ free: 59 })), 30); // 1499 coal
+  assert.equal(mostSlots(ship({ free: 39, items: [{ name: 'coal', count: 250 }] })), 45); // 15 slots of other goods
+});
+
+type Req = { name: string; min: number; from?: string; least?: number };
+const PLANETS = ['nauvis', 'vulcanus', 'gleba'];
+/** A hub window with its fixed and its own section, the selection window and the list of planets. */
+function fake(o: { reqs?: Req[]; loseAt?: string; wrongPlanets?: boolean } = {}) {
+  const s = { mode: 1, hub: false, reqs: [...(o.reqs ?? [])] as (Req | null)[], pick: null as null | { slot: number; name: string; low: string; least: string; box: boolean; from: string; focus: string; text: string; field: boolean; planets: boolean }, seen: [] as string[] };
+  const gui = () => {
+    const w: unknown[][] = [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1]];
+    const add = (cls: string, x: number, y: number, ww: number, h: number, depth: number, parent: number) => w.push([cls, x, y, ww, h, depth, 0, parent]) - 1;
+    if (s.mode === 3 && !s.hub) add('N11SurfaceList13SurfaceButtonE', 10, 100, 150, 18, 1, 0);
+    if (s.hub) {
+      const part = add('15ItemLogisticGui', 515, 195, 250, 238, 2, add('19SpacePlatformHubGui', 228, 165, 825, 330, 1, 0));
+      for (const y of [238, 288]) { const sec = add('18LogisticGuiSection', 515, y - 25, 250, 50, 3, part); for (let i = 0; i < 10; i++) add('26ChooseOrbitalRequestButton', 515 + 25 * i, y, 25, 25, 4, sec); }
+      add('N4agui10TextButtonE', 518, 317, 245, 18, 3, part);
+    }
+    if (s.pick) {
+      const win = add('23OrbitalRequestSelectGui', 515, 313, 280, 395, 1, 0);
+      if (!s.pick.text || 'coal'.includes(s.pick.text)) add('10SimpleSlot', 530, 390, 25, 25, 2, win);
+      add('N4agui9TextFieldE', 530, 613, 50, 18, 2, win); add('N4agui12DoubleSliderE', 585, 615, 118, 13, 2, win); add('N4agui9TextFieldE', 708, 613, 50, 18, 2, win);
+      add('N4agui8CheckBoxE', 530, 633, 115, 13, 2, win); add('N4agui6SliderE', 530, 650, 173, 13, 2, win); add('N4agui9TextFieldE', 708, 648, 50, 18, 2, win);
+      add('12ChooseButton', 530, 668, 25, 25, 2, win); add('10IconButton', 763, 675, 18, 18, 2, win); add('9SearchBar', 753, 318, 15, 15, 2, win);
+      if (s.pick.field) add('N4agui9TextFieldE', 680, 318, 65, 18, 3, add('11SearchPopup', 678, 318, 70, 18, 2, win));
+      if (s.pick.planets) { const l = add('13SelectListGui', 530, 490, 280, 178, 1, 0); for (let i = 0; i < PLANETS.length + (o.wrongPlanets ? 1 : 0); i++) add('10SimpleSlot', 545 + 25 * i, 523, 25, 25, 2, l); }
+    }
+    return { ok: true, widgets: w };
+  };
+  const lua = (code: string): unknown => {
+    if (code.includes('physical_position')) return { health: 300, now: 0, alerts: [] };
+    if (code.includes('cursor_ghost')) return { surface: s.mode === 3 ? 'platform-1' : 'vulcanus', mode: s.mode, zoom: 0.5, opened: s.hub ? 1 : 0, tick: 1 };
+    if (code.includes('space_platform_state')) return { here: 'vulcanus', list: [{ index: 1, name: 'Ramon', location: 'vulcanus', state: 'paused', hub: true }] };
+    if (code.includes('q.surface.name')) return { name: 'platform-1' };
+    if (code.includes('tileGhosts')) return { surface: 'platform-1', hub: { x: 0, y: 0 }, tiles: [], tileGhosts: [], things: [] };
+    if (code.includes('space_location) do')) return PLANETS.map((n) => ({ n, planet: true }));
+    if (code.includes('get_logistic_sections')) {
+      if (o.loseAt && s.seen.includes(o.loseAt)) throw new Error('lost');
+      if (!s.hub) return {};
+      const slots = s.reqs.flatMap((r, i) => (r ? [{ slot: i + 1, plain: true, ...r }] : []));
+      return { platform: 'Ramon', over: 'vulcanus', size: 59, free: 40, items: [], way: {}, construction: { 'repair-pack': 50 }, loads: { coal: { load: 500, stack: 50 } }, sections: [{ on: true, manual: false, slots: {} }, { on: true, manual: true, slots }], silos: { vulcanus: [SILO] } };
+    }
+    return { list: [{ n: 'coal', g: 'items', go: 'c', so: 'a', o: '1', shown: true }], groups: { items: 'c' }, unknown: [] };
+  };
+  const press = (x: number, y: number, right: boolean) => {
+    const p = s.pick;
+    if (p?.planets) { const n = PLANETS[Math.floor((x - 545) / 25)]; if (n) { p.from = n; p.planets = false; s.seen.push(n); } return; }
+    if (p) {
+      if (y > 665 && x < 560) p.planets = true;
+      else if (y > 665) { s.reqs[p.slot] = { name: p.name, min: Number(p.low), from: p.from || undefined, ...(p.box ? { least: Number(p.least) } : {}) }; s.pick = null; s.seen.push('set'); }
+      else if (y > 645) { p.focus = 'least'; if (right) p.least = ''; }
+      else if (y > 631) p.box = !p.box;
+      else if (y > 600) { p.focus = 'low'; if (right) p.low = ''; }
+      else if (y > 388) p.name = 'coal';
+      else { p.field = true; p.focus = 'text'; }
+      return;
+    }
+    if (!s.hub) { if (s.mode === 3 && x > 600) s.hub = true; return; }
+    const i = Math.floor((x - 515) / 25), r = s.reqs[i];
+    if (y < 288 || y > 313) return;
+    if (right) { s.reqs[i] = null; s.seen.push('cleared'); } else s.pick = { slot: i, name: r?.name ?? '', low: String(r?.min ?? ''), least: String(r?.least ?? 500), box: !!r?.least, from: r?.from ?? '', focus: '', text: '', field: false, planets: false };
+  };
+  const h = {
+    name: 'a', window: { w: 1280, h: 720, pxPerPt: 1 },
+    bridge: { raw: async (q: { op: string; code?: string }) => (q.op === 'gui' ? gui() : { ok: true, result: JSON.stringify(lua(q.code ?? '')) }) },
+    openMap: async () => { s.mode = 3; return { ok: true }; },
+    closeMap: async () => { s.mode = 1; s.hub = false; s.pick = null; return { ok: true }; },
+    releaseAll: async () => {}, moveMouse: async () => {}, seq: async () => {},
+    tap: async () => { if (s.pick?.planets) s.pick.planets = false; else if (s.pick) s.pick = null; else s.hub = false; },
+    view: async () => ({ position: { x: 0, y: 0 }, zoom: 0.5, render_mode: 'chart_zoomed_in', density: 2 }),
+    toScreen: () => ({ x: 640, y: 360 }),
+    click: async (at: { x: number; y: number }, button = 1) => press(at.x, at.y, button === 3),
+    type: async (t: string) => { const p = s.pick; if (p?.focus) (p as any)[p.focus] += t; },
+    until: async (read: () => Promise<unknown>, ok: (v: any) => boolean) => { for (let i = 0; ; i++) { const value = await read(); if (ok(value) || i > 3) return { held: ok(value), value }; } },
+  };
+  return { h: h as unknown as ShipHands, s, reqs: () => s.reqs.filter(Boolean) };
+}
+const closed = (f: ReturnType<typeof fake>) => assert.deepEqual([f.s.mode, f.s.hub, f.s.pick], [1, false, null]);
+
+test('a new request with its planet; the same again clicks nothing; another count, planet and smallest load change it; 0 clears it', async () => {
+  const f = fake(), ask = (o: object) => shipRequest(f.h, { item: 'coal', count: 1000, from: 'vulcanus', ...o });
+  const r = await ask({});
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1000, from: 'vulcanus' }]);
+  assert.match(r.line!, /^request set: the hub of Ramon over vulcanus requests 1000 coal from vulcanus \(0 in the hub, 0 on the way\); 40 of 59 slots free$/);
+  assert.match(r.note!, /also requests for ghosts and repairs 50 repair-pack: .* wait for item and count/);
+  closed(f);
+  const n = f.s.seen.length;
+  assert.match((await ask({})).line!, /^already set/);
+  assert.equal(f.s.seen.length, n);
+  assert.equal((await ask({ count: 1500, least: 200 })).ok, true);
+  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1500, from: 'vulcanus', least: 200 }]);
+  assert.equal((await ask({ count: 1500 })).ok, true);
+  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1500, from: 'vulcanus' }]);
+  assert.match((await ask({ count: 1500, from: 'gleba' })).note!, /^it came from vulcanus before/);
+  assert.deepEqual(f.reqs(), [{ name: 'coal', min: 1500, from: 'gleba' }]);
+  assert.match((await ask({ count: 0 })).line!, /^there was no such request/);
+  assert.match((await ask({ count: 0, from: '' })).line!, /^request taken away/);
+  assert.deepEqual(f.reqs(), []);
+  closed(f);
+});
+
+test('an empty item only looks; no planet, a wrong one, too large a smallest load are refused with nothing changed', async () => {
+  const f = fake({ reqs: [{ name: 'coal', min: 1000, from: 'vulcanus' }] });
+  const r = await shipRequest(f.h, {});
+  assert.deepEqual([r.ok, r.requests, f.s.seen], [true, [{ item: 'coal', count: 1000, from: 'vulcanus', in_hub: 0, on_the_way: 0 }], []]);
+  assert.match((await shipRequest(f.h, { item: 'coal', count: 5 })).reason!, /^name the planet the item comes from: nauvis, vulcanus, gleba; nothing was changed/);
+  assert.match((await shipRequest(f.h, { item: 'coal', count: 5, from: 'mars' })).reason!, /^mars is no planet/);
+  assert.match((await shipRequest(f.h, { item: 'coal', count: 5, from: 'vulcanus', least: 501 })).reason!, /more than the 500 coal/);
+  assert.deepEqual(f.s.seen, []);
+  closed(f);
+});
+
+test('a list of planets that looks different is not clicked; a read that fails in the middle leaves the view', async () => {
+  const f = fake({ wrongPlanets: true });
+  assert.match((await shipRequest(f.h, { item: 'coal', count: 5, from: 'vulcanus' })).reason!, /the list of planets shows 4 places, not the 3 expected: chose nothing/);
+  assert.deepEqual(f.reqs(), []);
+  closed(f);
+  const g = fake({ loseAt: 'vulcanus' });
+  assert.equal((await shipRequest(g.h, { item: 'coal', count: 5, from: 'vulcanus' })).ok, false);
+  closed(g);
+});
+
+test('no window, no parts of one', () => {
+  const none = parseTree({ widgets: [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1]] }, 1);
+  assert.deepEqual([padWindow(none), requestPicker(none), originCells(none), siloBox(none)], [null, null, null, null]);
+});
+
+/** A silo window with its box. */
+function silo(o: { on?: boolean; covered?: boolean; robots?: number; deaf?: boolean; far?: boolean; lose?: boolean } = {}) {
+  const s = { on: o.on ?? false, open: false, clicks: 0, walked: false };
+  const h = {
+    name: 'a', window: { w: 1280, h: 720, pxPerPt: 1 }, closeMap: async () => ({ ok: true }),
+    nearby: async () => (o.far ? [] : [{ name: 'rocket-silo', position: { x: 1, y: 2 }, reachable: s.walked }]),
+    walkTo: async () => { s.walked = true; return { ok: true }; },
+    openEntity: async () => { s.open = true; return { ok: true, opened: {} }; }, closeGui: async () => { s.open = false; return { ok: true }; },
+    click: async (at: { x: number; y: number }) => { s.clicks++; if (!o.deaf && at.x > 795 && at.y > 364 && at.y < 377) s.on = !s.on; },
+    until: async (read: () => Promise<unknown>, ok: (v: any) => boolean) => { for (let i = 0; ; i++) { const value = await read(); if (ok(value) || i > 3) return { held: ok(value), value }; } },
+    bridge: { raw: async (q: { op: string }) => {
+      if (q.op === 'gui') return { ok: true, widgets: [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1], ['13RocketSiloGui', 228, 164, 825, 333, 1, 0, 0], ['18LogisticGuiSection', 788, 359, 250, 50, 2, 0, 1], ['N4agui8CheckBoxE', 795, 364, 240, 13, 3, 0, 2]] };
+      if (o.lose) throw new Error('lost');
+      return { ok: true, result: JSON.stringify(s.open ? { x: 1, y: 2, on: s.on, asks: {}, cargo: {}, covered: o.covered ?? true, robots: o.robots ?? 10 } : {}) };
+    } },
+  };
+  return { h: h as unknown as SiloHands, s };
+}
+
+test('the box is ticked and read back, left alone when it is as asked, only looked at without on; the window closes', async () => {
+  const f = silo(), at = { x: 1, y: 2 };
+  assert.match((await siloAuto(f.h, { at })).line!, /its box for automatic requests is off/);
+  assert.equal(f.s.clicks, 0);
+  assert.deepEqual([(await siloAuto(f.h, { at, on: true })).automatic, f.s.on, f.s.open], [true, true, false]);
+  assert.match((await siloAuto(f.h, { at, on: true })).line!, /^nothing to change/);
+  assert.equal(f.s.clicks, 1);
+  assert.equal((await siloAuto(f.h, { at, on: false })).automatic, false);
+  assert.match((await siloAuto(silo({ covered: false, robots: 0 }).h, { at, on: true })).next!, /^no roboport covers the silo: place one within 25 tiles of 1, 2$/);
+  assert.match((await siloAuto(silo({ robots: 0 }).h, { at, on: true })).next!, /no logistic-robot/);
+});
+
+test('a box that does not change, no silo there and a lost read end with a reason and a closed window', async () => {
+  const deaf = silo({ deaf: true }), lost = silo({ lose: true }), at = { x: 1, y: 2 };
+  assert.match((await siloAuto(deaf.h, { at, on: true })).reason!, /the box did not change/);
+  assert.match((await siloAuto(silo({ far: true }).h, { at })).reason!, /no rocket silo stands at 1, 2/);
+  assert.equal((await siloAuto(lost.h, { at, on: true })).ok, false);
+  assert.deepEqual([deaf.s.open, lost.s.open], [false, false]);
+});
+
+test('what a silo with its box on does, in words', () => {
+  const a = { x: 1, y: 2, on: true, for: 'Ramon', asks: { coal: 500 }, cargo: { coal: 120 }, covered: true, robots: 10 };
+  assert.equal(autoText(a), 'the silo fills a request of Ramon by itself: 120 coal in the rocket of 500 coal, it starts when that is in');
+  assert.match(autoText({ ...a, for: null }), /none is being filled now/);
+  assert.equal(autoText({ ...a, on: false }), '');
+});

@@ -143,9 +143,10 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
     if (!m.ok) refuse(`the remote view did not open: ${m.reason}. Next: close_gui, then call again`);
     if ((await screen()).surface === surface) return;
     const rows = (await until(tree, (t) => !!t?.widgets.some((w) => w.cls === 'SurfaceList::SurfaceButton'), 1500)).value?.widgets.filter((w) => w.cls === 'SurfaceList::SurfaceButton' && w.clip) ?? [];
-    for (const r of rows.reverse()) { // platforms are listed below the planets
+    rows.reverse(); // platforms are listed below the planets
+    for (const ms of [700, 2500]) for (const r of rows) { // once more with patience: a slow server shows the surface late
       await h.click(centre(r.rect));
-      if ((await until(screen, (s) => s.surface === surface, 700)).held) return;
+      if ((await until(screen, (s) => s.surface === surface, ms)).held) return;
     }
     refuse('the platform was not found in the list of surfaces of the remote view. Next: tell a person');
   };

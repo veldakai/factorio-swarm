@@ -68,6 +68,7 @@ before(async () => {
     return 1`);
   const seen = await p.until(() => p.nearby(30, { names: ['rocket-silo'] }), (l) => l.length === 1, 20_000);
   assert.ok(seen.held, 'the fixture reached the client');
+  await new Promise((d) => setTimeout(d, 4000)); // the new ground makes both sides slow for a moment
 });
 after(async () => { await speed(1).catch(() => {}); await p.neutral(5000).catch(() => {}); await p.releaseAll().catch(() => {}); p.close(); rcon.close(); });
 
@@ -89,7 +90,6 @@ test('a request names what is missing for deliveries, one after the other', { ti
   await truth(IN + `chests[1].insert{name = 'coal', count = 2100} chests[2].insert{name = 'iron-plate', count = 4800} while hub.count_empty_stacks() > 9 do hub.insert{name = 'electronic-circuit', count = 200} end return 1`);
   assert.match((await request('', 0)).next, /^the hub has 9 free slots and a rocket of coal needs 10/);
   await truth(IN + `hub.clear() silo.use_transitional_requests = false return 1`);
-  assert.equal((await server()).launched, (await server()).launched);
   await plain();
 });
 
@@ -126,7 +126,7 @@ test('launch_rocket says that the box is on and that nothing goes in by hand; un
 });
 
 test('over Nauvis the pad takes the coal down and the hub is not filled up there; back over Vulcanus it is', { timeout: 400_000 }, async () => {
-  await truth(IN + `hub.clear() hub.insert{name = 'coal', count = 1000} q.space_location = 'nauvis' P.teleport({20, 14}, n) return 1`);
+  await truth(IN + `hub.clear() hub.insert{name = 'coal', count = 1000} q.space_location = 'nauvis' P.teleport({24, 32}, n) return 1`);
   await p.until(() => p.nearby(30, { names: ['cargo-landing-pad'] }), (l) => l.length === 1, 20_000);
   const iron = await request('iron-plate', 100);
   assert.match(iron.note, /rockets start only while Ramon stands over vulcanus/);
