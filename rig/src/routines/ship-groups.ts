@@ -8,6 +8,7 @@ import path from 'node:path';
 import { ancestry, centre, descendants, type Rect, type Tree } from '../layout.ts';
 import { readJson, RUNTIME, writeJson } from '../paths.ts';
 import type { Player } from '../player.ts';
+import type { Shown } from './platform-go.ts';
 import { query } from '../senses.ts';
 
 type Hands = Pick<Player, 'bridge' | 'name' | 'click'>;
@@ -31,8 +32,9 @@ export function groupBoxes(t: Tree): Rect[] {
   return !hub ? [] : descendants(t, hub.i).filter((w) => w.cls === 'agui::CheckBox' && !!w.clip && w.clip.h >= w.rect.h / 2 && ancestry(t, w.i).includes('LogisticGuiSection')).map((w) => w.rect).sort((a, b) => a.y - b.y);
 }
 
-/** The ship is paused by a call that has not finished. on: that call wanted it on automatic. to: the planet it flew to. */
-export type Paused = { on: boolean; to?: string };
+/** The ship is paused by a call that has not finished. on: that call wanted it on automatic. to: the planet it flew to. hold: that call was a hold, which touches only the
+ *  stop where the ship stands: the rest of its plan is whole. was: the plan it had over a planet, from the stop where it stood on; ran: on automatic. */
+export type Paused = { on: boolean; to?: string; hold?: true; was?: Shown[]; ran?: boolean };
 /** emptied: a silo was emptied for this stay and loads again. */
 type Records = Record<string, { off?: number[]; load?: { text: string; tick: number; since?: number }; paused?: Paused; emptied?: true }>;
 /** Ticks a rocket's load has stood still, and since the plan waits for it in all. */
