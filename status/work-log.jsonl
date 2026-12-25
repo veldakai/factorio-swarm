@@ -1635,3 +1635,18 @@
 {"at":"2026-12-25T03:58:53.476Z","item":"held-by-turrets","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"checking the fix round 758e84f6..99a5d6ad"}
 {"at":"2026-12-25T04:03:03.048Z","item":"belt-lane-waste","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"judge packed foreign lanes at dead ends, lasting drain advice"}
 {"at":"2026-12-25T04:03:12.389Z","item":"laser-strike","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"laser_strike tool: rows, checks, blow, watch, take back"}
+{"at":"2026-12-25T04:18:31.940Z","item":"read-on-real-save","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"finding the Lua call that desynced a client on the real save, on a copy"}
+{"at":"2026-12-25T04:26:56.610Z","item":"worthless-place","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"worthless places call nobody"}
+{"at":"2026-12-25T04:40:36.002Z","item":"worthless-place","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing worthless-place-1: false silence, order of rules, live reads"}
+{"at":"2026-12-25T04:47:01.477Z","item":"worthless-place","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"version 2: a place is given up only when everything there is proven scrap"}
+{"at":"2026-12-25T04:47:05.005Z","item":"worthless-place","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"version 2: a place is given up only when everything there is proven scrap (the line before named a wrong agent type)"}
+{"at":"2026-12-25T05:10:02.692Z","item":"plastic-block","phase":"review","agent":"work-reviewer","model":"claude-opus-5-6","note":"reviewing plastic-block-1 at 47c76b7f: placing tool, reads, numbers, texts, back-up of fluids"}
+{"at":"2026-12-25T05:13:10.499Z","item":"read-on-real-save","phase":"review","agent":"review-work","model":"claude-opus-5-6","note":"review read-real-save-1: packed lanes, drain job, real-save command"}
+{"at":"2026-12-25T05:14:22.378Z","item":"belt-lab-lane","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"labs take only the current research's packs; drain text"}
+{"at":"2026-12-25T05:21:06.077Z","item":"ship-turn-guard","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"platform_go: no turning in flight, min_magazines guard, hold at the stop"}
+{"at":"2026-12-25T05:23:44.481Z","item":"laser-strike","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of laser_strike 112ca32f"}
+{"at":"2026-12-25T05:40:21.267Z","item":"laser-strike","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings: ghosts after a stop, solar as lasting power, strike lasers as assault spots, sight of worm reach"}
+{"at":"2026-12-25T05:44:41.927Z","item":"ship-turn-guard","phase":"review","agent":"work-reviewer","model":"claude-opus-5-6","note":"review of ship-turn-1 f3f24c06: stuck ships, hold, refusals, texts"}
+{"at":"2026-12-25T05:44:47.710Z","item":"plastic-block","phase":"review","agent":"work-reviewer","model":"claude-opus-5-6","note":"review of 47c76b7f done: ACCEPT WITH FIXES, load yes; verdict with the lead"}
+{"at":"2026-12-25T05:46:12.172Z","item":"ship-turn-guard","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"review findings 1-5, hub full and damage warnings"}
+{"at":"2026-12-25T05:47:31.699Z","item":"plastic-block","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"four review findings on plastic-block, on branch plastic-block-2 (recorded after the fix commit)"}

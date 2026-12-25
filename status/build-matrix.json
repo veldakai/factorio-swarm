@@ -2304,7 +2304,8 @@
           "state": "doing",
           "changed": "2026-12-25",
           "note": "checking the fix round 758e84f6..99a5d6ad",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "0e408559a225bde5d1f35ddccd5baaf54d0ee932"
         },
         {
           "id": "safe-flight-plan",
@@ -2320,14 +2321,16 @@
           "title": "Wrong items at a dead belt end are found on long lines and big bases",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "judge dead ends by the takers at the end, whatever the line length; read all ends"
+          "note": "judge dead ends by the takers at the end, whatever the line length; read all ends",
+          "loadable": true,
+          "loadableAt": "0e408559a225bde5d1f35ddccd5baaf54d0ee932"
         },
         {
           "id": "plastic-block",
           "title": "Plastic block for Vulcanus: 180 a minute in cells",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "a plastic block of its own for Vulcanus: 180 a minute in cells"
+          "note": "four review findings on plastic-block, on branch plastic-block-2 (recorded after the fix commit)"
         },
         {
           "id": "belt-lane-waste",
@@ -2341,7 +2344,39 @@
           "title": "laser_strike: robots place lasers beside a nest in one blow",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "laser_strike tool: rows, checks, blow, watch, take back"
+          "note": "review findings: ghosts after a stop, solar as lasting power, strike lasers as assault spots, sight of worm reach"
+        },
+        {
+          "id": "read-on-real-save",
+          "title": "A read is proven on a copy of the real save before agents use it",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "review read-real-save-1: packed lanes, drain job, real-save command",
+          "loadable": false
+        },
+        {
+          "id": "worthless-place",
+          "title": "A place without worth calls nobody",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "version 2: a place is given up only when everything there is proven scrap (the line before named a wrong agent type)",
+          "loadable": false
+        },
+        {
+          "id": "belt-lab-lane",
+          "title": "Labs take only the current research's packs; a lane of other packs is a jam cured by a drain",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "labs take only the current research's packs; drain text",
+          "loadable": true,
+          "loadableAt": "0e408559a225bde5d1f35ddccd5baaf54d0ee932"
+        },
+        {
+          "id": "ship-turn-guard",
+          "title": "A ship in flight is not turned round, and can be held at its stop",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "review findings 1-5, hub full and damage warnings"
         }
       ]
     },
