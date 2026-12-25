@@ -25,7 +25,7 @@ const SAFE: Record<string, [number, string]> = {
   'rig/src/threats.ts get_pollution': [1, 'only for chunks get_chunks gave, so they exist (rig/test/live/fresh-map.test.ts)'],
 };
 /** The operator's Lua: sent to the server over RCON, never to a client. */
-const OPERATOR = ['rig/src/eval/', 'rig/src/play-map.ts', 'rig/src/play-run.ts'];
+const OPERATOR = ['rig/src/eval/', 'rig/src/play-map.ts', 'rig/src/play-run.ts', 'rig/src/real-save.ts'];
 
 const bare = (src: string) => src.replace(/(^|[\s({,;:=|&<])\/\*[\s\S]*?\*\//g, '$1').replace(/(^|\s)\/\/[^\n]*/g, '$1');
 /** The contents of the string and template literals that hold Lua. */

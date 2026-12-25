@@ -298,6 +298,7 @@ export const EXCEPTIONS: Record<string, string> = {
   ...Object.fromEntries(['aim', 'pickItem', 'takeFromAmmoSlot', 'place', 'rotateEntity', 'replaceEntity', 'craftOpen', 'guiSlot', 'putInSlot', 'putFromBag', 'enemyNear',
     'handOut', 'loadGun', 'putCarried', 'ammoSlots', 'unslotPart', 'have', 'bagSlots', 'freeSlots', 'stackSize', 'slotFinder', 'moveStacks', 'slotWithRoom']
     .map((m) => [`player.ts:Player.${m}`, METHOD])),
+  'real-save.ts:readsOf': 'operator tool: runs the Lua of the file it is given',
   'machines.ts:findSlot': 'needs an open window and the gui op; its one query is MAIN_SIZE',
   'recipes.ts:setRecipeOnScreen': 'sends input; its read is INFO',
   'recipes.ts:setRecipeByTable': 'sends input; its read is INFO',

@@ -72,7 +72,7 @@ export async function freePorts(): Promise<{ port: number; rconPort: number }> {
   throw new Error('no free port pair found');
 }
 
-export type CreateOpts = { seed?: number; port?: number; mapGenSettings?: string; mapSettings?: string; autoPause?: boolean; gamePassword?: string };
+export type CreateOpts = { seed?: number; port?: number; mapGenSettings?: string; mapSettings?: string; autoPause?: boolean; gamePassword?: string; /** A save file: the server gets a copy of it instead of a new map. */ save?: string };
 
 /** Creates the save. Map files are Factorio's own: map-gen settings (peaceful mode lives there) and map settings (enemy expansion). autoPause false keeps the game running with nobody online (evaluation servers). */
 export async function createServer(name: string, opts: CreateOpts): Promise<ServerInfo> {
@@ -129,6 +129,11 @@ function makeMap(info: ServerInfo, opts: CreateOpts, dir: string): ServerInfo {
     game_password: opts.gamePassword ?? '',
   });
   fs.mkdirSync(path.join(dir, 'saves'), { recursive: true });
+  if (opts.save !== undefined) {
+    fs.copyFileSync(opts.save, path.join(dir, `saves/${name}.zip`));
+    writeJson(path.join(dir, 'server.json'), info);
+    return info;
+  }
   const args = ['-c', path.join(dir, 'config/config.ini'), '--create', path.join(dir, `saves/${name}.zip`)];
   if (opts.seed !== undefined) args.push('--map-gen-seed', String(opts.seed));
   for (const [flag, file] of [['--map-gen-settings', opts.mapGenSettings], ['--map-settings', opts.mapSettings]] as const) {

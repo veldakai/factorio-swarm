@@ -279,7 +279,14 @@ local function isBox(m) return m.type == 'container' or m.type == 'logistic-cont
 local function full(d, items)
   local inv, l = isBox(d) and d.get_inventory(defines.inventory.chest), {}
   if not inv then return nil end
-  for _, n in ipairs(items) do if not inv.can_insert{name = n} then l[#l + 1] = n end end
+  -- a free slot (not one behind the red bar) takes anything; else a slot with a stack that is not whole takes more of its item
+  if inv.count_empty_stacks(false, false) > 0 then return l end
+  local room = {}
+  for k = 1, inv.supports_bar() and math.min(#inv, inv.get_bar() - 1) or #inv do
+    local t = inv[k]
+    if t.valid_for_read and t.quality.name == 'normal' and t.count < t.prototype.stack_size then room[t.name] = true end
+  end
+  for _, n in ipairs(items) do if not room[n] then l[#l + 1] = n end end
   return l
 end
 local function takes(d, items)

@@ -50,6 +50,9 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm status
   swarm sense smoke [--client NAME] [name ...]
                                          run the reads of rig/src on a running client (default a1); reads only, exit 1 on a failure
+  swarm lab real-save [--run FILE [--only]] [--server first | --save FILE] [--spots 8]
+                                         run all reads (and those of FILE, .lua or .ts) on a copy of the newest save with one
+                                         client of its own, a full checksum after each; names the read that desyncs (docs/bridge.md)
   swarm agent run <agent> (--goal "text" | --charter NAME) [--model ID] [--cap DOLLARS_PER_HOUR] [--max-steps N] [--playbook NAME]... [--owner PLAYER]... [--billing subscription|api] [--max-share PERCENT]
                                          one model-driven task in the agent's running client (needs credentials)
   swarm play start --owner YOUR_INGAME_NAME [--agents 2] [--seed N | --pick-map [N]] [--bind local|lan] [--no-auto-pause] [--billing subscription|api] [--max-share PERCENT] [--dry-run] [--stream] | status | stop | reload [--to HASH] [--agents name,name] [--remove NAME] [--stream | --no-stream]
@@ -354,6 +357,14 @@ async function senseCmd(sub: string | undefined, rest: string[]): Promise<void> 
   }
 }
 
+/** swarm lab real-save [--run FILE [--only]] [--server first | --save FILE] [--spots 8] */
+async function labCmd(sub: string | undefined, rest: string[]): Promise<void> {
+  const a = parseArgs(rest, ['only']);
+  if (sub !== 'real-save' || a.pos.length) throw new Error('usage: swarm lab real-save [--run FILE [--only]] [--server first | --save FILE] [--spots 8]');
+  const { labArgs, realSave } = await import('./real-save.ts');
+  if (!(await realSave(labArgs(a.flags)))) process.exit(1);
+}
+
 /** swarm work tree list */
 function workTree(rest: string[]): void {
   if (rest[0] !== 'list') throw new Error('usage: swarm work tree list');
@@ -439,6 +450,7 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'client') await client(sub, rest);
   else if (cmd === 'status') await status();
   else if (cmd === 'sense') await senseCmd(sub, rest);
+  else if (cmd === 'lab') await labCmd(sub, rest);
   else if (cmd === 'matrix') await withStatusLock(() => matrix(sub, rest));
   else if (cmd === 'work' && sub === 'tree') workTree(rest);
   else if (cmd === 'work') await withStatusLock(() => work(sub, rest));
