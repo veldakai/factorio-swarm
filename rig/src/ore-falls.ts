@@ -203,9 +203,11 @@ const isPump = (d: Digger) => /pump/.test(d.name);
 
 /** The fields where the good is dug, the largest first; then those where nobody knows what was dug: the ore may be gone to the last bit. */
 export function fieldsFor(all: Digger[], knownAs: (d: Digger) => boolean | undefined): { diggers: Digger[]; guess: boolean }[] {
-  const mine = all.flatMap((d) => { const good = d.ore ? d.ore === 'good' : knownAs(d); return good === false ? [] : [{ d, good: good === true }]; });
+  const others: Digger[] = [], mine = all.flatMap((d) => { const good = d.ore ? d.ore === 'good' : knownAs(d); if (good === false) others.push(d); return good === false ? [] : [{ d, good: good === true }]; });
   return clusters(mine, (a, b) => Math.hypot(a.d.x - b.d.x, a.d.y - b.d.y) <= (isPump(a.d) && isPump(b.d) ? PUMP_GAP : FIELD_GAP))
     .map((l) => ({ diggers: l.map((m) => m.d), guess: !l.some((m) => m.good) }))
+    // beside drills of another ore they dug that one
+    .filter((f) => !f.guess || !others.some((o) => f.diggers.some((d) => Math.hypot(o.x - d.x, o.y - d.y) <= FIELD_GAP)))
     .sort((a, b) => Number(a.guess) - Number(b.guess) || b.diggers.length - a.diggers.length);
 }
 

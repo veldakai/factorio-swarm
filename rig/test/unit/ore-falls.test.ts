@@ -74,6 +74,7 @@ test('fields: drills round a known ore belong to it, those over another ore do n
   const all = [drill(0, undefined, 'good'), drill(5), drill(10, undefined, 'other'), drill(200), drill(205), drill(210), drill(400), drill(500, undefined, 'good', 'pumpjack'), drill(530, undefined, 'good', 'pumpjack')];
   const f = fieldsFor(all, (d) => (d.x === 400 ? false : undefined));
   assert.deepEqual(f.map((x) => [x.guess, x.diggers.map((d) => d.x).sort((a, b) => a - b)]), [[false, [0, 5]], [false, [500, 530]], [true, [200, 205, 210]]]);
+  assert.deepEqual(fieldsFor([drill(0), drill(5), drill(12, undefined, 'other')], () => undefined), [], 'beside drills of another ore they dug that one');
   assert.deepEqual(fieldsFor([drill(0), drill(5)], () => true).map((x) => x.guess), [false], 'this agent saw them dig it');
 });
 
