@@ -2558,7 +2558,16 @@
           "title": "Attack alarm sends an agent without armour 600 tiles out: the no-armour exception looks at the short list, not the team",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "review fixes: dropped bare agents no longer block others"
+          "note": "review fixes: dropped bare agents no longer block others",
+          "loadable": true,
+          "loadableAt": "1ef731ffed5804fb0490522b5f23126202c4fc86"
+        },
+        {
+          "id": "strike-solar-1",
+          "title": "laser_strike counts no solar power: at noon it sees 22 MW to spare where 58 are",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "reviewing ea64ecee"
         }
       ]
     },
