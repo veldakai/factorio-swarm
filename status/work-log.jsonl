@@ -1602,3 +1602,11 @@
 {"at":"2026-12-25T00:04:53.340Z","item":"repair-under-cover","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"cover rule for repair_area, then a lab line of turrets with waves"}
 {"at":"2026-12-25T00:15:33.181Z","item":"lasers-as-cover","phase":"build","agent":"ts-builder","model":"claude-opus-5-6","note":"one notion of working turret, laser strength measured, fall back to strongest near cover"}
 {"at":"2026-12-25T00:19:02.833Z","item":"ship-fuel-hold","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"carbon from the hub into the fuel plant of cargo-ship, measured over Vulcanus"}
+{"at":"2026-12-25T00:19:59.449Z","item":"ship-defence-first","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"review of the defence-first ship loads"}
+{"at":"2026-12-25T00:32:36.553Z","item":"dry-drills","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing move_empty of build_mine and the handout"}
+{"at":"2026-12-25T00:45:52.905Z","item":"dry-drills","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"ore from the whole belt line, planet change clears lines, claim outlives the job"}
+{"at":"2026-12-25T01:03:40.971Z","item":"ship-fuel-hold","phase":"review","agent":"work-reviewer","model":"claude-opus-5-6","note":"reviewing the fixes after 9bf39acf"}
+{"at":"2026-12-25T01:05:46.445Z","item":"dry-drills","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"second round: cost on a copy of the real base, ore choice, the three findings"}
+{"at":"2026-12-25T01:17:13.707Z","item":"dry-drills","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"live check of 8b2f971e: lines of belt kept 10 minutes"}
+{"at":"2026-12-25T01:23:13.952Z","item":"lasers-as-cover","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing: does counting lasers as cover make anything worse"}
+{"at":"2026-12-25T01:27:49.960Z","item":"lasers-as-cover","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"fix brief 1: lasers never open ground near a nest or death; power loss drops them; magazines kept"}

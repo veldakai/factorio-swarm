@@ -2197,30 +2197,34 @@
         {
           "id": "corpse-take",
           "title": "take_from and mine empty a character-corpse, looks say what a body holds",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
-          "note": "reviewing take_from on a body"
+          "note": "live since the reload of 25 Dec 01:25",
+          "loadable": true,
+          "loadableAt": "955f9e3fbf5c1125c3f913fb196747d528ac707d"
         },
         {
           "id": "ship-fuel-hold",
           "title": "Ship held over nauvis until both tanks are full enough for the trip",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "carbon from the hub into the fuel plant of cargo-ship, measured over Vulcanus"
+          "note": "reviewing the fixes after 9bf39acf"
         },
         {
           "id": "bodies-as-stock",
           "title": "Bodies of dead players count as stock: what each held and where",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
-          "note": "body hints: safe bodies first, warnings for repeated deaths; merge keeps newer gone records"
+          "note": "live since the reload of 25 Dec 01:25",
+          "loadable": true,
+          "loadableAt": "955f9e3fbf5c1125c3f913fb196747d528ac707d"
         },
         {
           "id": "ship-defence-first",
           "title": "A ship under construction defends itself from the first rocket",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "loads of cargo-ship and vulcanus-ship start with guns, power and magazines"
+          "note": "review of the defence-first ship loads"
         },
         {
           "id": "repair-under-cover",
@@ -2234,7 +2238,21 @@
           "title": "Powered laser turrets are cover like loaded gun turrets",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "one notion of working turret, laser strength measured, fall back to strongest near cover"
+          "note": "fix brief 1: lasers never open ground near a nest or death; power loss drops them; magazines kept"
+        },
+        {
+          "id": "ghosts-under-fire",
+          "title": "No building in a place under attack or right after a death there",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "ghosts-under-fire-1 built, in review"
+        },
+        {
+          "id": "broken-lines",
+          "title": "A cut pipe, belt or pole line is the first loss and names what stands still behind it",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "builder runs on broken-lines-1"
         }
       ]
     },
@@ -2806,7 +2824,7 @@
           "title": "Drills on empty ground are noticed and moved to rich ore",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "drills on empty ground: notice and move"
+          "note": "live check of 8b2f971e: lines of belt kept 10 minutes"
         }
       ]
     },
@@ -3148,9 +3166,9 @@
         {
           "id": "feeder-chests",
           "title": "No stray items in a chest that feeds a line, and the blocking item is named",
-          "state": "doing",
-          "changed": "2026-12-24",
-          "note": "last round: bring onto evening-44, own item of a chest is let in, live check",
+          "state": "done",
+          "changed": "2026-12-25",
+          "note": "live since the reload of 25 Dec 01:25",
           "loadable": true,
           "loadableAt": "3da79750da9ee36807fe42bfdbfca2ea8c31b738"
         },
