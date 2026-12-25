@@ -41,8 +41,8 @@ export const OUT_LEAST = 12_000;
 export const CARGO_WAIT = 1_200;
 /** So many magazines over what the way home needs, some five minutes of its guns, a stop for cargo lets the ship go: later it could no more, and would wait there until they are gone. */
 export const SINK = 40;
-/** The most magazines a way out was measured to use: cargo-ship left with 800 and arrived with 510 to 590 (docs/ship.md). */
-export const OUT_MAGAZINES = 290;
+/** The most magazines a way out was measured to use: 321 with the rounds in belt and turrets, 264 from the hub on 2026-12-25 (docs/ship.md, table of legs). */
+export const OUT_MAGAZINES = 321;
 /** So long a ship that goes for cargo can stay over the other planet before its guns have it at the way out by sinking magazines. */
 export const STAY_MINUTES = 10;
 /** The slower of what the two measured ships make a minute over Nauvis: for a ship without a layout. */
