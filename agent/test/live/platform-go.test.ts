@@ -156,6 +156,16 @@ test('ready: it leaves, a pause and another start on the way, it arrives and com
   await new Promise((d) => setTimeout(d, 5000));
   const s = await server();
   assert.deepEqual([s.at, s.paused], ['nauvis', false], 'it waits by itself');
+  // The same with the stop over Nauvis first, as a call from elsewhere sets it: low tanks, the same stops, start: nothing is set anew, nothing paused.
+  await truth(Q + `q.schedule = {current = 1, records = {
+    {station = 'nauvis', wait_conditions = {{type = 'time', ticks = 126000}, {type = 'item_count', compare_type = 'and', condition = {first_signal = {type = 'item', name = '${MAG}'}, comparator = '≥', constant = 900}}}},
+    {station = 'vulcanus', wait_conditions = {{type = 'time', ticks = 1800}}}}} q.paused = false return 1`);
+  await new Promise((d) => setTimeout(d, 1000));
+  const same = await call({ stops: [NAUVIS, VULCANUS], start: true }), first = await server();
+  assert.equal(same.ok, true, same.reason);
+  assert.match(same.line, /^the plan was set already, automatic/);
+  assert.match(same.note, /^over nauvis it waits by its plan: wait about \d+ minutes/);
+  assert.deepEqual([first.plan, first.current, first.paused, first.at], [[HOME, 'vulcanus: time 1800'], 1, false, 'nauvis']);
   await truth('game.force_crc() return true');
   await new Promise((d) => setTimeout(d, 3000));
   assert.equal((await p.self()).render_mode, 'game', 'the client is still in the game');
