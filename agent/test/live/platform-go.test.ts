@@ -117,6 +117,22 @@ test('no thruster: it cannot fly; a ghost of one: platform_build is the next ste
   await truth(Q + `s.create_entity{name = 'thruster', position = {0, 8.5}, force = P.force} for _, x in ipairs{-3, 3} do s.create_entity{name = 'gun-turret', position = {x, -6}, force = P.force} end return 1`);
 });
 
+test('hub, magazine machine and chemical plant under half of their health are named too, others are not', { timeout: 100_000 }, async () => {
+  const made = await truth(Q + `local tiles = {} for x = -8, -3 do for y = 11, 16 do tiles[#tiles+1] = {name = 'space-platform-foundation', position = {x, y}} end end s.set_tiles(tiles)
+    P.force.technologies['military-science-pack'].researched = true
+    local o = {} for _, w in ipairs{{'chemical-plant', -6.5, 12.5, 0.4}, {'assembling-machine-2', -6.5, 15.5, 0.3}, {'inserter', -3.5, 12.5, 0.1}} do local e = s.create_entity{name = w[1], position = {w[2], w[3]}, force = P.force} if w[1] == 'assembling-machine-2' then e.set_recipe('firearm-magazine') end e.health = e.max_health * w[4] o[#o+1] = e.health end
+    q.hub.health = q.hub.max_health * 0.45 return o`);
+  assert.equal(made.length, 3);
+  await new Promise((d) => setTimeout(d, 1000));
+  const r = await call({ dry_run: true });
+  assert.match(r.warning, /^damage: /);
+  for (const x of ['chemical-plant at 40 percent', 'magazine machine at 30 percent', 'hub at 45 percent']) assert.ok(r.warning.includes(x), r.warning);
+  assert.doesNotMatch(r.warning, /inserter/);
+  await truth(Q + `for _, e in ipairs(s.find_entities_filtered{name = {'chemical-plant', 'assembling-machine-2', 'inserter'}}) do e.destroy() end q.hub.health = q.hub.max_health return 1`);
+  await new Promise((d) => setTimeout(d, 1000));
+  assert.equal((await call({ dry_run: true })).warning, undefined);
+});
+
 test('wrong input changes nothing', { timeout: 200_000 }, async () => {
   const was = await server();
   assert.match((await call({ stops: [{ planet: 'pluto' }], start: true })).reason, /pluto is not a place you can fly to; known: nauvis, vulcanus/);
