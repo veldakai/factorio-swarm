@@ -307,6 +307,9 @@ damage 5, shooting speed 3; one run each):
 | Made on board from the third load on | 34 to 60 in 8 minutes |
 | So the turrets | are empty for part of the time until the ship leaves. 20 magazines go up with each load. More of them lose fewer tiles, but cost rockets: with the guns first and nothing made on board yet, 20, 40 and 60 a load lost 66, 53 and 28 tiles in the first ten loads, and only with 20 did the ship stand by then |
 
+vulcanus-ship is not one to build there: its guns hang on a belt round the ship and need two loads. In the same test (guns first, 12 rockets) it lost 81
+tiles, 9 turrets, 6 belts and an inserter, and shot little before the ninth load; its old order was not measured.
+
 ## Checks
 
 | Check | Command |
