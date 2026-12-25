@@ -405,7 +405,7 @@ A creep's block under a nest is bait, meant to be shot at, so nobody goes. Code:
 | What | Rule |
 | --- | --- |
 | Front | Only lasers, poles, walls or the creep's robots are hit, a worm or nest that a look showed within the last hour stands within 50 tiles, and every known roboport and chest is farther from it than the place |
-| Not a front | A place a human names, a character that was hit, a defender that asks for help, a working building within 25 tiles, or 10 lasers, walls and poles destroyed there in 5 minutes with a building of a base within 40 tiles |
+| Not a front | A place a human names, a character that was hit, anyone within 60 tiles of it that asks for help, a working building within 25 tiles, or 10 lasers, walls and poles destroyed there in 5 minutes with a building of a base within 40 tiles |
 | Guard of the store | A hit laser on a guard spot round a roboport is answered, at the roboport |
 | The one called | Told to stand at a roboport or chest that no known worm reaches. With none it gets no stand and does not walk |
 | Heavy losses | A front without a base that loses 10 in 5 minutes gets one line on the board; still nobody goes |
