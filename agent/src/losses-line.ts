@@ -11,9 +11,10 @@ import type { Board, LossBook } from './board.ts';
 import { CHEST_TICKS, teamChests, type Chest } from './chests.ts';
 import { cutLine } from './cut-line.ts';
 import { goClear, TeamNests } from './losses-nests.ts';
-import { dist, groups, hold, HOT_TILES, isHeldBack, isListed, lineRank, lossLines, ofLine, planOf, release, type Crew, type Loss, type Worker } from './losses.ts';
+import { byRobots, dist, groups, hold, HOT_TILES, isHeldBack, isListed, lineRank, lossLines, ofLine, planOf, release, type Crew, type Loss, type Worker } from './losses.ts';
 import { buildBack, underAttack, type BuildBack } from './rebuild.ts';
 import { ToolRegistry, type Hands, type Tool } from './tools.ts';
+import { ROBOT_WAIT_MS, robotsHave } from './robots-wait.ts';
 import { TURRETS_HOLD, TURRET_TILES } from './under-fire.ts';
 
 /** The attack counts as over this long after the last loss, hit or biter seen near the place. */
@@ -69,7 +70,7 @@ export function callFor(book: Book, agent: string): Loss[] | undefined {
   }
   if (book.list.some((l) => !l.done && l.by === agent && l.running)) return undefined;
   const due = groups(book.list.filter((l) => open(book, l)))
-    .filter((g) => g.every((l) => (l.callRest ?? 0) <= book.now && (l.calls ?? 0) <= CALL_RESTS_MS.length && (!l.by || l.by === agent || book.absent(l.by))))
+    .filter((g) => g.every((l) => !byRobots(l, book.now) && (l.callRest ?? 0) <= book.now && (l.calls ?? 0) <= CALL_RESTS_MS.length && (!l.by || l.by === agent || book.absent(l.by))))
     .sort((a, b) => Math.min(...a.map(lineRank)) - Math.min(...b.map(lineRank)) || b.length - a.length);
   const taken = new Set<string>(); // the nearest goes to the first place, the next place is for somebody else
   for (const g of due) {
@@ -81,7 +82,7 @@ export function callFor(book: Book, agent: string): Loss[] | undefined {
     const elsewhere = (w: Worker) => Number(w.attacks.some((a) => away(g, a) > HOT_TILES)); // called to an attack at another place
     const order = (book.who ?? []).filter((w) => fit(book, w) && !taken.has(w.name))
       .sort((a, b) => failed(a) - failed(b) || elsewhere(a) - elsewhere(b) || away(g, a) - away(g, b) || a.name.localeCompare(b.name));
-    const turn = order.findIndex((w) => w.name === agent), since = book.now - Math.max(from, ...g.map((l) => l.callRest ?? 0));
+    const turn = order.findIndex((w) => w.name === agent), since = book.now - Math.max(from, ...g.map((l) => Math.max(l.callRest ?? 0, l.robots?.fell === l.at ? l.robots.until : 0)));
     if (turn >= 0 && since >= turn * NEXT_AGENT_MS) {
       for (const l of book.list) if (l.by === agent) release(l); // a rebuild job of its own waits: anybody may take it
       for (const l of g) { hold(l, agent, book.now); l.call = true; }
@@ -210,6 +211,9 @@ export function lineMender(o: LineMenderOptions) {
   return {
     /** Under the board's lock, after every read of the losses: is this agent called, is a chat line due? */
     judge(book: Book): void {
+      // what the robots have in their chests they build: for the first minutes nobody is called for it
+      const fresh = book.list.filter((l) => isListed(l) && l.robots?.fell !== l.at && book.now - l.at < ROBOT_WAIT_MS), have = fresh.length ? robotsHave(h.looks, fresh, book.now) : undefined;
+      if (have) for (const l of fresh) l.robots = { fell: l.at, until: have.has(l) ? l.at + ROBOT_WAIT_MS : 0 };
       if (busy()) { called = false; for (const l of book.list) if (l.by === agent && l.call && !l.running) release(l); } else called = !!callFor(book, agent);
       late = overdue(book).length > 0;
     },

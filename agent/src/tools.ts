@@ -81,6 +81,7 @@ import { setFilterTool } from './filter-tool.ts';
 import { robotsTool } from './robots-tool.ts';
 import { chestTool } from './chest-tool.ts';
 import { mallTool } from './mall-tool.ts';
+import { robotBuildTool } from './robot-build-tool.ts';
 import { heldUp, mixedFeed } from './feed-tool.ts';
 import { filterText, openedFilterText } from '../../rig/src/item-filter.ts';
 import { reaching, wormText } from '../../rig/src/danger.ts';
@@ -1121,6 +1122,7 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
   name: 'build_plan',
   description:
     `Build a list of up to ${MAX_ENTRIES} entities in one call (a row of furnaces with inserters, belts and poles): much faster than one place call each. ` +
+    'You walk there and build from your bag: for a place in danger or far away inside a roboport\'s square use robot_build. ' +
     'Checks everything first (names, free ground, items in your bag, entries overlapping each other) and starts only when all of it can be built, unless partial is true. ' +
     `Then walks, clears up to ${MAX_CLEAR} trees and rocks, builds, sets recipes and checks each one. What already stands right is skipped and a wrong direction is turned, so call it again with the same list to finish a plan. ` +
     'It never replaces what stands in the way: that is reported. Positions are entity centres in tiles: an entity with an even side sits on a whole number on that axis and one with an odd side on .5 (others are moved and listed in moved), e.g. relative to the anchor: burner drill (10,0) south, inserter (10.5,2.5) north, furnace (11,4). ' +
@@ -2050,7 +2052,7 @@ export const finishTask: Tool = {
 // ---------- what the agent built, and fuel rounds ----------
 
 /** Something was placed here: it is remembered, and a feed mark of what stood here before is over. */
-function rememberPlaced(memory: Looks['memory'] | Memory, name: string, position: { x: number; y: number }, clock: { tick: number; wall: number }): void {
+export function rememberPlaced(memory: Looks['memory'] | Memory, name: string, position: { x: number; y: number }, clock: { tick: number; wall: number }): void {
   unfed(memory as Memory, { name, position });
   memory.remember('placed', `${name}@${position.x},${position.y}`, { name, position }, clock);
 }
@@ -2457,7 +2459,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
     walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), robotsTool(),
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
-    lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)),
+    lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)), robotBuildTool(chatOrDeath(opts.interrupted)),
     driveTool(chatOrDeath()), tankNestTool(opts.assaultInterrupted ?? opts.interrupted), demolisherTool(opts.interrupted), boardTool(chatOrDeath(opts.interrupted)), dropTool(chatOrDeath(opts.interrupted)),
   ].map(nearTarget).map(told));
 }

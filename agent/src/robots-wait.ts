@@ -8,10 +8,12 @@ import type { Memory } from '../../rig/src/memory.ts';
 import { surfaceFile } from '../../rig/src/place.ts';
 import { nestTeam } from './losses-nests.ts';
 import type { Bridge } from '../../rig/src/bridge.ts';
-import { buildable, readRobots, spotKey, type RobotView, type Spot } from '../../rig/src/robots.ts';
+import { buildable, chestToFill, itemOf, networksAt, readRobots, spotKey, type RobotView, type Spot } from '../../rig/src/robots.ts';
 
 /** How long a place is left to the robots before it is built by hand after all. */
 export const ROBOT_WAIT_MS = 120_000;
+/** Ghosts drawn for the robots (robot_build) are theirs this long, also while the network lacks the item: nobody walks into the fire for them. */
+export const DRAWN_WAIT_MS = 30 * 60_000;
 /** A place nobody asked about for this long is forgotten, so a later loss there waits afresh. Far longer than the 5 minutes
  *  between two ghost sweeps: a ghost that still stands is asked about again before that. */
 export const FORGET_MS = 60 * 60_000;
@@ -23,9 +25,9 @@ export type RobotHands = {
   openMap?: () => Promise<{ ok: boolean }>;
   closeMap?: () => Promise<unknown>;
 };
-type Seen = Record<string, { since: number; last: number }>;
+type Seen = Record<string, { since: number; last: number; /** Drawn for the robots by robot_build. */ drawn?: boolean }>;
 /** Per agent run (keyed by its Looks): the last read, and the waits of an agent without a team. */
-type State = { seen: Seen; view?: { at: number; view: RobotView } };
+type State = { seen: Seen; view?: { at: number; view: RobotView }; reading?: Promise<void> };
 const states = new WeakMap<object, State>();
 
 /** Runs f on the waits: the team's file under its lock, or the agent's own without a team. */
@@ -43,6 +45,41 @@ async function onWaits<T>(looks: object, own: Seen, f: (seen: Seen) => T): Promi
     fs.renameSync(`${file}.${process.pid}.tmp`, file);
     return out;
   } finally { release(); }
+}
+
+/** Which of these the robots would build on their own, by the last read of the networks; undefined while there is none: one is begun, ask again.
+ *  For the losses, whose own read is just as quiet: nobody's hands are taken for it. */
+export function robotsHave(looks: object, spots: Spot[], now: number = Date.now(), read: Read = readRobots): Set<Spot> | undefined {
+  const eyes = (looks as { p?: { bridge?: Bridge; name?: string } }).p;
+  if (!eyes?.bridge || !eyes.name) return undefined;
+  let state = states.get(looks);
+  if (!state) states.set(looks, state = { seen: {} });
+  const s = state;
+  if (s.view && now - s.view.at <= READ_MS) return new Set(buildable(s.view.view, spots));
+  s.reading ??= read(eyes.bridge, eyes.name).then((view) => { s.view = { at: Date.now(), view }; }, () => {}).finally(() => { s.reading = undefined; });
+  return undefined;
+}
+
+/** Before robot_build draws: the whole team leaves these ghosts to the robots. */
+export async function drawnForRobots(looks: object, spots: Spot[], now: number = Date.now()): Promise<void> {
+  let state = states.get(looks);
+  if (!state) states.set(looks, state = { seen: {} });
+  await onWaits(looks, state.seen, (seen) => { for (const s of spots) seen[spotKey(s)] = { since: now, last: now, drawn: true }; });
+}
+
+/** What the robots would build there if a chest of their network held it, and the chest to put it into; undefined when nothing lacks. */
+export function lacksLine(view: RobotView, spots: Spot[]): string | undefined {
+  const lack = new Map<string, { n: number; nets: number[]; at: Spot }>(), has = new Set(buildable(view, spots));
+  for (const s of spots) {
+    const nets = networksAt(view, s).filter((n) => n.construction.free > 0);
+    if (has.has(s) || !nets.length) continue;
+    const item = itemOf(s.name), l = lack.get(item) ?? { n: 0, nets: nets.map((n) => n.id), at: s };
+    l.n++;
+    lack.set(item, l);
+  }
+  if (!lack.size) return undefined;
+  const each = [...lack].slice(0, 4).map(([item, l]) => { const c = chestToFill(view.chests, l.nets, item, l.at); return `${l.n} ${item}${c ? ` into the ${c.name} at ${c.position.x}, ${c.position.y}` : ''}`; });
+  return `robots reach this place and build it once their network holds the parts. Instead of building by hand you can put ${each.join(', ')}`;
 }
 
 export type Left = { left: Set<string>; seconds: number; note?: string };
@@ -80,14 +117,21 @@ export async function leftToRobots(h: RobotHands, spots: Spot[], now: number = D
       for (const s of [...waiting, ...fresh]) {
         const w = seen[spotKey(s)]!;
         w.last = now;
-        if (now - w.since < ROBOT_WAIT_MS) { left.add(spotKey(s)); first = Math.min(first, w.since + ROBOT_WAIT_MS - now); }
+        // no working roboport over a drawn one any more: no robot comes
+        if (w.drawn && !reached(view, s)) delete w.drawn;
+        const wait = w.drawn ? DRAWN_WAIT_MS : ROBOT_WAIT_MS;
+        if (now - w.since < wait) { left.add(spotKey(s)); first = Math.min(first, w.since + wait - now); }
       }
-      return { left, seconds: left.size ? Math.ceil(first / 1000) : 0 };
+      const lacks = lacksLine(view, spots.filter((s) => !left.has(spotKey(s))));
+      return { left, seconds: left.size ? Math.ceil(first / 1000) : 0, ...(lacks ? { note: lacks } : {}) };
     });
   } catch (e) {
     return { ...none, note: `the robot waits of the team could not be kept (${(e as Error).message.slice(0, 80)}): built by hand` };
   }
 }
+
+/** A roboport of a network reaches the place; one out of sight counts too: without power it would be in no network. */
+const reached = (v: RobotView, s: Spot): boolean => v.ports.some((p) => p.network !== undefined && p.on !== false && Math.abs(p.position.x - s.x) <= p.construction && Math.abs(p.position.y - s.y) <= p.construction);
 
 type Sees = RobotHands & { nearby(radius: number, o: { center: { x: number; y: number }; types: string[]; resources: false; limit: number }): Promise<{ ghost?: string; position: { x: number; y: number } }[]> };
 
@@ -100,5 +144,7 @@ export async function ghostsLeft(h: Sees, center: { x: number; y: number }, radi
   return { ...r, spots: spots.filter((s) => r.left.has(spotKey(s))) };
 }
 
-export const robotsLine = (n: number, seconds: number): string =>
+export const robotsLine = (n: number, seconds: number): string => seconds * 1000 > ROBOT_WAIT_MS
+  ? `${n} of them were drawn for your construction robots: leave them to the robots and do other work. robot_build with the same list says what they wait for`
+  :
   `${n} of them are left to your construction robots (in range, item in the network): do other work and call again in ${seconds} s; what still stands then is built by hand`;

@@ -111,7 +111,7 @@ export const spotKey = (s: Spot): string => `${s.name}@${s.x},${s.y}`;
 /** The chest to put an item into so that the robots of these networks can take it: one that holds it already, else the nearest to `from`. */
 export function chestToFill(chests: Chest[], networks: number[], item: string, from: Pos): Chest | undefined {
   const holds = (c: Chest) => Number(c.items?.some((i) => i.name === item) ?? false), far = (c: Chest) => Math.hypot(c.position.x - from.x, c.position.y - from.y);
-  return chests.filter((c) => (c.mode === 'passive-provider' || (c.mode === 'storage' && (!c.filter || c.filter === item))) && c.items && c.network !== undefined && networks.includes(c.network))
+  return chests.filter((c) => (c.mode === 'passive-provider' || (c.mode === 'storage' && (!c.filter || c.filter === item))) && c.network !== undefined && networks.includes(c.network))
     .sort((a, b) => holds(b) - holds(a) || far(a) - far(b))[0];
 }
 

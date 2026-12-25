@@ -50,7 +50,8 @@ export type Reach = {
   ports: Port[]; nets: Net[]; poles: { x: number; y: number; half: number; wire: number }[]; foes: Foe[]; units: number;
 };
 
-// With the map open on the place: the own roboports (their squares are drawn on the map), what the networks that reach the plan hold and
+// With the map open on the place: the own roboports (their squares are drawn on the map, and one without power is in no network, which the
+// list of networks shows from anywhere), what the networks that reach the plan hold and
 // how many of their robots are free, ghosts and poles there, worms and spawners in sight.
 export const REACH = `local P = game.get_player(A.player)
 ${CHARTED}local surf, force = P.surface, P.force
@@ -60,7 +61,7 @@ for _, e in ipairs(surf.find_entities_filtered{type = 'roboport', force = force}
   local p, c = e.position, e.logistic_cell
   if c and charted(p.x, p.y) then
     local n = c.logistic_network
-    local q = {x = p.x, y = p.y, half = c.construction_radius, on = force.is_chunk_visible(surf, chunk(p.x, p.y)) and c.transmitting or false, net = n and n.network_id or nil}
+    local q = {x = p.x, y = p.y, half = c.construction_radius, on = c.transmitting, net = n and n.network_id or nil}
     o.ports[#o.ports+1] = q
     if n and q.on then near[#near+1] = {q, n} end
   end
@@ -150,9 +151,9 @@ export function outOfReach(parts: Pick<Part, 'name' | 'x' | 'y'>[], r: Pick<Reac
   const out = parts.filter((p) => !works.some((q) => covers(q, p)));
   if (!out.length) return r.nets.some((n) => n.all > 0) ? undefined : `the network of the roboport at ${works[0]!.x}, ${works[0]!.y} has no construction robots: insert_into that roboport some construction-robot first`;
   const dark = r.ports.find((q) => !works.includes(q) && covers(q, out[0]!));
-  if (dark) return `the roboport at ${dark.x}, ${dark.y} would reach ${spot(out[0]!)}, but it has no power or is out of sight: mend that first`;
+  if (dark) return `the roboport at ${dark.x}, ${dark.y} would reach ${spot(out[0]!)}, but it has no power: mend that first`;
   const far = (p: Pos) => works.reduce((a, q) => { const d = beyond(q, p); return !a || d < a.d ? { q, d } : a; }, undefined as { q: Port; d: number } | undefined);
-  if (!works.length) return `none of your ${r.ports.length} roboports works (no power, or out of sight), the first stands at ${r.ports[0]!.x}, ${r.ports[0]!.y}`;
+  if (!works.length) return `none of your ${r.ports.length} roboports has power, the first stands at ${r.ports[0]!.x}, ${r.ports[0]!.y}`;
   const worst = out.map((p) => ({ p, n: far(p)! })).sort((a, b) => b.n.d - a.n.d)[0]!, { q, d } = worst.n;
   return `${out.length} of ${parts.length} places lie outside every construction square, the farthest ${spot(worst.p)}: ${d} tiles beyond the square of the nearest roboport, at ${q.x}, ${q.y} (${q.half} tiles to each side). Move the plan ${d} tiles nearer to it, or build another roboport there first`;
 }
@@ -193,7 +194,7 @@ export function check(parts: Part[], sites: Site[], r: Reach, view: Pick<RobotVi
   const own = parts.filter((p) => p.proto.supplyArea).map((p) => ({ x: p.x, y: p.y, half: p.proto.supplyArea! }));
   const dark = parts.filter((p, i) => r.spots[i]!.electric && ![...own, ...r.poles].some((q) => p.box.left_top.x < q.x + q.half && p.box.right_bottom.x > q.x - q.half && p.box.left_top.y < q.y + q.half && p.box.right_bottom.y > q.y - q.half));
   if (dark.length) notes.push(`no power: no pole reaches ${dark.slice(0, 3).map(spot).join('; ')}${dark.length > 3 ? ` and ${dark.length - 3} more` : ''}. Add poles to the list and call again`);
-  notes.push(...poleGaps([...parts.filter((p) => p.proto.wireReach).map((p) => ({ position: { x: p.x, y: p.y }, wire: p.proto.wireReach! })),
+  notes.push(...poleGaps([...parts.filter((p) => p.proto.supplyArea && p.proto.wireReach).map((p) => ({ position: { x: p.x, y: p.y }, wire: p.proto.wireReach! })),
     ...r.poles.filter((q) => !parts.some((p) => dist(p, q) < 0.5)).map((q) => ({ position: { x: q.x, y: q.y }, wire: q.wire, standing: true }))]));
   const away = (f: Foe) => Math.min(...parts.map((p) => dist(p, f)));
   const worms = r.foes.filter((f) => f.worm && away(f) <= (f.range ?? 0)), nests = r.foes.filter((f) => !f.worm && away(f) <= NEST_TILES);
@@ -284,7 +285,7 @@ export async function robotBuild(h: RobotBuildHands, o: RobotBuildOptions): Prom
       { op: 'mouse_move', x: at.x, y: at.y }, { op: 'key', key: 'Left Shift', down: true }, { op: 'wait', ms: 60 }, { op: 'mouse_button', button: MOUSE.left, down: true }, { op: 'wait', ms: 40 },
       { op: 'mouse_button', button: MOUSE.left, down: false }, { op: 'wait', ms: 40 }, { op: 'key', key: 'Left Shift', down: false },
     ]) : h.click(at));
-    const { put, setFacing, setRecipe } = ghostHand<Part>(h, remote, thingAt, press);
+    const { put, turn, facing, setFacing, setRecipe } = ghostHand<Part>(h, remote, thingAt, press);
     const failed: string[] = [], drawn: Part[] = [];
     if (c.todo.length) await o.drawing?.(parts.filter((p) => c.todo.includes(p) || r.spots[p.index]?.ghost).map(({ name, x, y }) => ({ name, x, y })));
     if (c.todo.length) await remote.emptyHand();
@@ -294,9 +295,23 @@ export async function robotBuild(h: RobotBuildHands, o: RobotBuildOptions): Prom
       if (why) { failed.push(why); continue; }
       drawn.push(p);
       res.placed = count(drawn);
+      // The first ghost of a kind may come out of the hand another way round: the hand is turned and clicks once more, before a robot is there.
+      let t = p.rotates ? await thingAt(p) : undefined;
+      for (let i = 0; t && t.dir !== p.dir && i < 4; i++) {
+        await turn(Math.max(1, ((p.dir - t.dir + 16) % 16) / 4));
+        facing.set(p.item, p.dir);
+        await press(await remote.pointOf(p), p);
+        t = (await remote.until(() => thingAt(p), (x) => x?.dir === p.dir, 500)).value;
+      }
     }
     await remote.emptyHand();
-    for (const p of drawn) for (const why of [await setFacing(p), p.recipe ? await setRecipe(p) : null]) if (why) failed.push(why);
+    /** What is not set yet. Under a tree a ghost cannot be clicked: once more at the end, when it stands. A recipe somebody set stays. */
+    const settle = async (): Promise<string[]> => {
+      const out: string[] = [], is = await readNow(h, parts);
+      for (const [i, p] of parts.entries()) if (is[i]) for (const why of [drawn.includes(p) ? await setFacing(p) : null, p.recipe && !is[i]!.recipe ? await setRecipe(p) : null]) if (why) out.push(why);
+      return out;
+    };
+    let unset = await settle();
 
     // ----- watch the robots -----
     const stood = new Set<Part>(), end = Date.now() + (o.watchSeconds ?? WATCH_SECONDS) * 1000;
@@ -306,6 +321,10 @@ export async function robotBuild(h: RobotBuildHands, o: RobotBuildOptions): Prom
     const idle = () => { const left = { ...c.lack }; return open().every((p) => (left[p.item] ?? 0) > 0 && left[p.item]!-- > 0); };
     const watch = () => { for (const p of up()) stood.add(p); res.built = up().map(({ name, x, y }) => ({ name, x, y })); };
     for (watch(); !idle() && Date.now() < end; watch()) { await guard(); await wait(1000); now = await readNow(h, parts); }
+    if (unset.length) unset = await settle();
+    now = await readNow(h, parts);
+    watch();
+    failed.push(...unset);
     r = await reach();
     const waits = open(), gone = parts.filter((_, i) => !now[i] && !failed.length);
     res.stands = count(up());
