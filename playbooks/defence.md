@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 20
+version: 21
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -9,8 +9,12 @@ applies: starter-base-60, builder
 Goal: turrets on the threatened side, fed by belt, before the first attack.
 
 ## When biters attack
-An `ATTACK at x, y` line, or a player saying so, comes before your goal.
-- The nearest agent goes: `fight` there, and says so. The other brings magazines or loaded turrets.
+Turrets and robots defend, not you. `Attack at x, y: held by 24 turrets`, or another line that says to keep on with your work: do so.
+Do not go and look, do not `fight` there: the rows hold it, and before them worms and spitters kill you.
+Only an `ATTACK at x, y` line that says go, or a player asking, comes before your goal.
+- The one called goes: `fight` there. Nobody else, unless it asks for help.
+- A place that calls again and again lacks turrets, power or robots: build 8 or more lasers with power there, by `robot_build`.
+- Without armour, hurt or just back from a death: stay behind the turrets.
 - A large attack: call `fight` at the loaded turrets the line names, not at a place among the enemy. `fight` does not walk into more than about 15 small or 2 medium biters in the open.
 - Carry a gun with 10 or more magazines. Alone against many: stay near your turrets.
 - Never go about without armour. Heavy armour (100 copper, 50 steel) comes by itself after a respawn when the team's chests hold the plates; `gear_up` makes it and the submachine gun from your bag.

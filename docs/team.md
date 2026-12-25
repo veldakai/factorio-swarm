@@ -309,9 +309,31 @@ goes on 30 s after it got there, or at once for more than 40 enemies. After it t
 one round of repair there and goes back to its order. The table is in
 [agent-runtime.md](agent-runtime.md) (**Attack notice**). Unit tested and replayed, not tried in a game.
 
+## A place held by turrets
+
+Eight or more working turrets hold a place on their own: robots and the turrets do that work, a player
+before the rows only dies. Code: `guarded` in `agent/src/board.ts`. Unit tested; the reads are proven
+live with laser turrets, the calls not yet in a game with an attack.
+
+| What | Rule |
+| --- | --- |
+| Held | 8 working turrets reach the attacked place: gun turrets (18 tiles) with 5 magazines, by the rule in the next section, and laser turrets (24 tiles) with power |
+| Then | Every agent gets one line, `Attack at x, y: held by 24 turrets. Keep on with your work.` No work is interrupted, no job and no round of repair is given, who was on the way turns back, `fight` there ends ok without a walk |
+| Still held | While the odd turret falls: up to 2, or a quarter of those that stand, in 2 minutes. Also when a worm shoots from out of reach: that nest is for the combat role |
+| One agent is called at once | More fall than that, fewer than 8 work (magazines used up, power gone), a machine of ours falls or is hit where no turret reaches, more enemies are seen than 15 small biters for each turret, or an agent called there asked for help. From there on the usual rules |
+| How lasers are known | From agents' screens and map looks, shared on the board. A destroyed one goes by its alert. Not seen for 3 minutes: the nearest agent looks on the map once, between two steps. A call to a place with lasers whose state nobody knows is looked at on the map first, and dropped when they hold |
+| Not known | A laser cut off from its grid shows at once, one on a dead grid only after its store is empty (35 s idle, 2.1.28). Low power counts as power |
+
+Why 8: in 60 attacks of the night of 2026-12-24 (6.5 h, 4 agents) three of four lost at most 2 turrets and
+showed at most 9 biters. Nine big ones are worth 90 small ones, which is 6 turrets; lines of 7 were
+overrun earlier.
+
+An agent without armour, under 95 % health or less than a minute after a death is not sent while
+another is whole. With nobody whole (an early base has no armour) the nearest goes and stands behind the turrets.
+
 ## Turrets that need nobody
 
-A place that loaded turrets hold calls no agent. Unit tested and replayed over recorded attacks;
+For places with fewer turrets than that. A place that loaded turrets hold calls no agent. Unit tested and replayed over recorded attacks;
 not tried in a game. Code: `alone` and `strain` in `agent/src/board.ts`.
 
 | What | Rule |

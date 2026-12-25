@@ -675,6 +675,9 @@ within 9 tiles and goes 8 tiles toward a further one (`rig/src/routines/aim.ts`)
 
 | When | It does |
 | --- | --- |
+| The tool, for a place the board says is [held by turrets](team.md#a-place-held-by-turrets) | ok without a walk; on the way there it turns back |
+| The tool, for a place that a worm the team knows reaches (its range plus 3 tiles) | fights from behind the nearest turret within 40 tiles that is out of that reach; none: refused, the worm is named. No walk passes through that reach either |
+| The tool, without armour, under 95 % health or within a minute of a death | stands only behind the turrets, also when it is quiet there; a place before them with none within 40 tiles is refused |
 | The tool, for a place at or before the outermost loaded turrets of a group (3 or more in all), one of them within 40 tiles of it | fights from 5 tiles behind the turret nearest to the place and closes in on nothing from there. Quiet there, but the place was not on the screen, or no enemy was seen and shots or damage within 40 tiles of it go on: it walks on to the place and fights there. Not for a place within 18 tiles of a known nest: it goes there at once (`agent/src/fight-tool.ts`; unit-tested only) |
 | Enemy further than 13 tiles | walks closer, round buildings on screen, never into a worm's reach; worms are not walked up to or counted as targets |
 | Not moved and no enemy hurt for 3 s | tries the east, south, west, north side of the enemy in turn; the result's `blocked` says what was in the way |

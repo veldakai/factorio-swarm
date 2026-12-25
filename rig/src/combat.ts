@@ -137,7 +137,7 @@ for _, e in ipairs(guns) do
   if #out.turrets < 24 and seen(e.position) then
     local loaded, laser = false, e.type == 'electric-turret'
     if e.type == 'ammo-turret' then loaded = not e.get_inventory(defines.inventory.turret_ammo).is_empty()
-    elseif laser then loaded = not (e.status == defines.entity_status.no_power or e.status == defines.entity_status.not_plugged_in_electric_network) end
+    elseif laser then loaded = e.electric_network_id ~= nil and e.status ~= defines.entity_status.no_power end -- cut off it says low_power for 35 s, then no_power (measured, 2.1.28)
     local okh, bar = pcall(function() return e.get_health_ratio() end)
     out.turrets[#out.turrets+1] = {x = e.position.x, y = e.position.y, loaded = loaded, laser = laser or nil, empty = e.type == 'ammo-turret' and not loaded or nil, health = okh and bar or nil}
   end
