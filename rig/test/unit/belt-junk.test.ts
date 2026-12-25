@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judge, sourceText, type End, type Taker } from '../../src/belt-junk.ts';
+import fs from 'node:fs';
+import { judge, sourceText, LONG, PACKED, type End, type Source, type Taker } from '../../src/belt-junk.ts';
 
 const taker = (name: string, takes: Taker['takes'], waiting: boolean): Taker => ({ name, x: 0, y: 0, takes, waiting });
 const tail = (...items: string[][]) => items.map((i, k) => ({ x: 0.5 + k, y: -58, items: i }));
@@ -212,4 +213,83 @@ test('more of the same item further up is named by stretches, the lifted tiles n
   const [j] = judge([{ ...long(pipes, acid()), more: [at(0), at(1), at(40), at(41), at(42, 'wood'), at(300)] }]);
   assert.deepEqual(j!.more, [{ from: { x: 41.5, y: -58 }, to: { x: 40.5, y: -58 } }, { from: { x: 300.5, y: -58 }, to: { x: 300.5, y: -58 } }]);
   assert.equal(judge([long(pipes, acid())])[0]!.more, undefined);
+});
+
+// a lane packed up to a starving machine with what nobody takes: nothing it lacks can come on it, seen behind or not
+const fuel = ['solid-fuel'], plastic = ['plastic-bar'], CIRCUIT = [...cable, ...circuit, ...plastic];
+const redCircuit = (n: number, over: Partial<Taker> = {}): Taker => on('assembling-machine-2', CIRCUIT, plastic, { x: 4 * n, on: n, here: [...circuit, ...fuel], only: false, brings: cable, ...over });
+const full = (n: number, l = circuit, r = fuel) => lanes(...Array.from({ length: n }, () => [l, r] as [string[], string[]]));
+const chest = (n: number, over: Partial<Taker> = {}): Taker => ({ ...on('iron-chest', []), takes: 'any', x: 99, on: n, full: [], ...over });
+
+test('packed: fuel up to the end of a circuit belt, the plastic nowhere to be seen', () => {
+  const [j] = judge([end(full(30), redCircuit(0), redCircuit(8))]);
+  assert.deepEqual([j!.foreign, j!.at.x, j!.from.x, j!.waiting.length, j!.drain], [fuel, 0.5, 29.5, 2, { at: { x: 0.5, y: -58 }, tiles: 30 }]);
+  assert.equal(judge([end(full(30), redCircuit(0, { only: true, brings: undefined }))]).length, 1, 'fed from this line alone');
+  assert.equal(judge([end(full(30, []), redCircuit(0))]).length, 1, 'nothing on the other lane');
+});
+
+test('packed: what keeps it silent', () => {
+  const t = full(30);
+  const at = (k: number, l: string[], r: string[]) => [...t.slice(0, k), { ...lanes([l, r])[0]!, x: 0.5 + k }, ...t.slice(k + 1)];
+  quiet(
+    end(t, redCircuit(0, { waiting: false })),
+    end(t, redCircuit(0, { lacks: [] })), // it waits for a fluid
+    end(t, redCircuit(0, { brings: [...cable, ...plastic] })),
+    end(t, redCircuit(0, { brings: 'unknown' })), // its other inserter does not show what it brings
+    end(t, redCircuit(0, { takes: [...cable, ...circuit] })), // the filter of its inserter lets no plastic through
+    end(t, redCircuit(0), chest(0)), // a chest with room
+    end(t, redCircuit(0), chest(0, { takes: fuel })), // the drain
+    end(t, redCircuit(4), chest(2, { full: circuit })),
+    end(at(2, circuit, []), redCircuit(4)), // a gap: the lane moves
+    end(at(9, plastic, fuel), redCircuit(0)), // plastic comes on the other lane
+    end(t, redCircuit(0), on('boiler', fuel, [], { x: 70 })), // the fuel lane of a boiler further up
+    { ...end(t, redCircuit(0)), unknown: [0] },
+    { ...end(t, redCircuit(0)), dead: false },
+  );
+});
+
+test('packed: a stub of 3 tiles is silent, 4 are told; a full chest frees nothing; the machine past the packed tiles is not held', () => {
+  quiet(end(full(PACKED - 1), redCircuit(0)));
+  assert.equal(judge([end(full(PACKED), redCircuit(0))]).length, 1);
+  assert.equal(judge([end(full(30), redCircuit(4), chest(2, { full: fuel }))]).length, 1);
+  const half = [...full(5), ...full(5, circuit, []).map((x, k) => ({ ...x, x: 5.5 + k }))];
+  assert.equal(judge([end(half, redCircuit(4))]).length, 1, 'its pickup tile is the last packed one');
+  quiet(end(half, redCircuit(5)));
+});
+
+test('packed: a drain from 13 tiles on; tiles a chest further up empties do not count', () => {
+  assert.equal(judge([end(full(LONG), redCircuit(0))])[0]!.drain, undefined);
+  assert.equal(judge([end(full(LONG + 1), redCircuit(0))])[0]!.drain!.tiles, LONG + 1);
+  const [j] = judge([end(full(30), redCircuit(1), chest(4))]);
+  assert.deepEqual([j!.from.x, j!.drain], [3.5, undefined]);
+  // an item a machine further up uses is lifted as before, not drained for good
+  const mixed = lanes(...Array.from({ length: 20 }, () => [pipe, []] as [string[], string[]]), [plate, []]);
+  const [old] = judge([long(mixed, acid())]);
+  assert.deepEqual([old!.foreign, old!.drain], [pipe, undefined]);
+});
+
+test('the source of a packed lane is followed through its chest, also when the chest is empty now', () => {
+  const fed = (item: string, x: number) => ({ name: 'inserter', x, y: 8, from: 'transport-belt', at: { x, y: 9 }, items: [item], filtered: false });
+  const s: Source = { name: 'inserter', x: 3, y: 4, from: 'iron-chest', items: [], filtered: false, fed: [fed('solid-fuel', 5), fed('stone', 6)] };
+  const [j] = judge([{ ...end(full(30), redCircuit(0)), sources: [s, { ...s, x: 40, fed: [fed('stone', 7)] }] }]);
+  assert.equal(sourceText(j!.sources), 'the inserter at 3, 4 (from iron-chest, no filter; the chest is filled by the inserter at 5, 8 (from the transport-belt at 5, 9, no filter))');
+});
+
+test('real, 2026-12-25: the belt ends of a base whose red circuits stood for hours', () => {
+  // cut from the reading of all 51 ends; it does not tell yet that the chest at -99.5, 143.5 was full, and names fluids among what a machine takes
+  type Cut = Omit<End, 'tail' | 'takers' | 'sources'> & { tail: (string | number)[][]; takers: Taker[]; sources: Source[] };
+  const split = (s: unknown) => String(s).split('+').filter(Boolean);
+  const real = (JSON.parse(fs.readFileSync(new URL('./fixtures/belt-ends-2026-12-25.json', import.meta.url), 'utf8')) as Cut[]).map((e): End => ({
+    ...e,
+    tail: e.tail.map(([x, y, ...l]) => ({ x: Number(x), y: Number(y), items: [...new Set(l.flatMap(split))], ...(l.length === 2 ? { lanes: [split(l[0]), split(l[1])] as [string[], string[]] } : {}) })),
+    takers: e.takers.map((t) => ({ ...t, takes: t.takes === 'any' ? 'any' : t.takes.filter((i) => !/^(water|sulfuric-acid|petroleum-gas)$/.test(i)) })),
+  }));
+  const told = () => judge(real).map((j) => ({ at: [j.at.x, j.at.y], foreign: j.foreign, drain: [j.drain?.at.x, j.drain?.at.y, j.drain?.tiles], short: [...new Set(j.waiting.flatMap((t) => t.lacks!))], from: j.sources.map((s) => s.x) }));
+  // the low density machines at -29.5, 148.5 stand behind the same fuel on their plastic lane
+  const steelRow = { at: [-29.5, 148.5], foreign: fuel, drain: [-30.5, 148.5, 15], short: ['electronic-circuit', 'plastic-bar'], from: [] };
+  const redRow = { at: [25.5, 157.5], foreign: fuel, drain: [25.5, 157.5, 30], short: plastic, from: [-19.5] };
+  assert.deepEqual(told(), [steelRow, redRow]);
+  for (const t of real.flatMap((e) => e.takers)) if (t.x === -99.5 && t.y === 143.5) t.full = [...circuit, ...fuel];
+  // past the side-load its lanes are those of the end that joins there; the fuel begins 12 tiles from the end, behind plastic
+  assert.deepEqual(told(), [{ at: [-114.5, 146.5], foreign: fuel, drain: [-104.5, 145.5, 18], short: plastic, from: [] }, steelRow, redRow]);
 });

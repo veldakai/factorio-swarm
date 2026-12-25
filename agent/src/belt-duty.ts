@@ -107,14 +107,11 @@ const furtherUp = (j: Jam) => j.more?.length
   ? `${j.more.slice(0, 3).map((m) => (m.from.x === m.to.x && m.from.y === m.to.y ? '' : `${m.from.x}, ${m.from.y} to `) + `${m.to.x}, ${m.to.y}`).join(' and ')}${j.more.length > 3 ? ` and ${j.more.length - 3} more places` : ''}`
   : undefined;
 /** What is put up where a lane is packed for good, in short: clear_belt would only make room for more of the same. */
-const drainShort = (j: Jam) => `${j.foreign.join(', ')} fills ${j.drain!.tiles} tiles or more, so clearing does not last: ${drainPlace(j)} put an inserter with a filter for ${j.foreign.join(', ')} that empties the belt into a chest, and set a filter on ${opens(j)}`;
-const drainPlace = (j: Jam) => (j.drain!.at.x === j.at.x && j.drain!.at.y === j.at.y
-  ? `at the end of the belt (a free tile ahead of its last tile ${where(j)}, or beside it)` : `beside the belt at ${j.drain!.at.x}, ${j.drain!.at.y}`);
+const drainShort = (j: Jam) => `Clearing does not last, it is ${j.drain!.tiles} tiles or more: put an inserter with a filter for ${j.foreign.join(', ')} and a chest ${atEnd(j) ? 'at the end of the belt' : `beside the belt at ${j.drain!.at.x}, ${j.drain!.at.y}`}, and ${openOnes(j).length ? `a filter on what lets it in: ${sourceText(j.sources)}` : j.sources.length ? `stop ${sourceText(j.sources)}` : 'a filter on the inserter that lets it in (not seen)'}`;
+const atEnd = (j: Jam) => j.drain!.at.x === j.at.x && j.drain!.at.y === j.at.y;
+const drainPlace = (j: Jam) => (atEnd(j) ? `at the end of the belt (a free tile ahead of its last tile ${where(j)}, or beside it)` : `beside the belt at ${j.drain!.at.x}, ${j.drain!.at.y}`);
 /** The inserters without a filter that let it in: the one that fills the chest first, or the chest fills up with it. */
-const opens = (j: Jam) => {
-  const open = j.sources.flatMap((s) => [...(s.fed ?? []), s]).filter((s) => /inserter/.test(s.name) && s.filtered !== true);
-  return open.length ? open.slice(0, 4).map((s) => `the ${s.name} at ${s.x}, ${s.y}`).join(' and ') : 'the inserter that lets it in';
-};
+const openOnes = (j: Jam) => j.sources.flatMap((s) => [...(s.fed ?? []), s]).filter((s) => /inserter/.test(s.name) && s.filtered !== true);
 /** What the waiting machines are short of. */
 const missing = (j: Jam) => [...new Set(j.waiting.flatMap((t) => t.lacks ?? []))].filter((i) => !j.foreign.includes(i)).join(', ');
 const blocked = (j: Jam) => `Belt blocked at ${where(j)}:`;
@@ -124,7 +121,7 @@ async function tell(board: TellBoard, agent: string, jams: Jam[], tick: number, 
   const jam = jams.find((j) => !sent.some((m) => String(m.text).startsWith(blocked(j)) && now - m.at < SAY_MS));
   if (!jam || !(await board.claimFuel(agent, [CLAIM_KEY], CLAIM_MS)).length) return;
   const waits = [...new Set(jam.waiting.map((t) => t.name))].join(' and ');
-  await board.message(agent, 'all', `${blocked(jam)} ${jam.foreign.join(', ')} stands there, ${waits} waits; likely from ${sourceText(jam.sources)}.${jam.drain ? ` ${drainShort(jam)}.` : furtherUp(jam) ? ` More of it further up on the line: ${furtherUp(jam)}.` : ''}`, tick, true);
+  await board.message(agent, 'all', `${blocked(jam)} ${jam.foreign.join(', ')} stands there, ${waits} waits${jam.drain ? `. ${drainShort(jam)}.` : `; likely from ${sourceText(jam.sources)}.`}${!jam.drain && furtherUp(jam) ? ` More of it further up on the line: ${furtherUp(jam)}.` : ''}`, tick, true);
 }
 
 /** What the board says of the jobs at a place: how many are spent, when the last one failed, whether it is gone now and whether it came back.
@@ -186,7 +183,7 @@ export function beltOffer(o: BeltJobOptions): () => Promise<string | undefined> 
       if (!(await o.board.claimFuel(o.agent, [OFFER_KEY], LOOK_MS)).length) return undefined;
       await o.board.message(o.agent, 'all', `${start}to ${o.agent}.`, tick, true);
       await o.board.claimFuel(o.agent, [OFFER_KEY], 0);
-      return `Belt blocked at ${where(j)} and nobody is free: ${j.foreign.join(', ')} stands there. Your order stays first; when it allows, ${j.drain ? `do not clear it: ${drainShort(j)}.` : `${clearCall(j)}.${furtherUp(j) ? ` ${clearMore(j)}` : ''}`}`;
+      return `Belt blocked at ${where(j)} and nobody is free: ${j.foreign.join(', ')} stands there. Your order stays first; when it allows, ${j.drain ? `cure it. ${drainShort(j)}.` : `${clearCall(j)}.${furtherUp(j) ? ` ${clearMore(j)}` : ''}`}`;
     }
     return undefined;
   };
@@ -203,8 +200,9 @@ export function jobText(j: Jam, back: boolean): string {
       `Cure a belt jam before your goal. You alone have this job: ${names} fills the belt over ${j.drain.tiles} tiles or more, up to ${where(j)}, and ${waits} waits${missing(j) ? ` for ${missing(j)}` : ''}.${back ? ' It jammed here before.' : ''}`,
       'Do not use clear_belt here: so long a stretch fills again. It needs a drain that stays.',
       `The drain: ${drainPlace(j)} place an inserter that takes from the belt and drops into a chest, with set_filter for ${names} only. See that it has power and leave it there.`,
-      j.sources.length
-        ? `The source: ${sourceText(j.sources)}. With set_filter let ${opens(j)} pass only what this line needs${missing(j) ? ` (${missing(j)} is missing)` : ''}; begin with one that fills a chest, and take the ${names} out of that chest.`
+      openOnes(j).length
+        ? `The source: ${sourceText(j.sources)}. With set_filter let ${openOnes(j).slice(0, 4).map((s) => `the ${s.name} at ${s.x}, ${s.y}`).join(' and ')} pass only what this line needs${missing(j) ? ` (${missing(j)} is missing)` : ''}; begin with one that fills a chest, and take the ${names} out of that chest.`
+        : j.sources.length ? `The source: ${sourceText(j.sources)}. Stop it (turn, move or take up what drops ${names}).`
         : `The source was not seen: look upstream for an inserter without a filter that puts ${names} on this line, or fills a chest that feeds it, and give it a filter with set_filter for what the line needs${missing(j) ? ` (${missing(j)} is missing)` : ''}.`,
       last,
     ].join('\n');
@@ -316,7 +314,7 @@ export function beltDuty(o: BeltDutyOptions): (signal?: AbortSignal) => Promise<
       const names = jam.foreign.join(', '), source = sourceText(jam.sources);
       if (jam.drain || await lately(jam)) {
         skip.set(where(jam), tick + SKIP_TICKS);
-        const goal = jam.drain ? `Cure the jam on the belt that ends at ${where(jam)}: ${drainShort(jam)}. ${jam.waiting[0]!.name} waits. It comes from ${source}.` : `Stop the source of ${names} on the belt that ends at ${where(jam)}: it clogged twice in 20 minutes and ${jam.waiting[0]!.name} waits. It comes from ${source}. Change that, then clear_belt from ${jam.from.x}, ${jam.from.y} to ${where(jam)}.`;
+        const goal = jam.drain ? `Cure the jam on the belt that ends at ${where(jam)}: ${jam.waiting[0]!.name} waits. ${drainShort(jam)}.` : `Stop the source of ${names} on the belt that ends at ${where(jam)}: it clogged twice in 20 minutes and ${jam.waiting[0]!.name} waits. It comes from ${source}. Change that, then clear_belt from ${jam.from.x}, ${jam.from.y} to ${where(jam)}.`;
         const open = o.board ? (await o.board.allTasks(o.agent)).some((t) => (t.state === 'open' || t.state === 'claimed') && t.goal.includes(`ends at ${where(jam!)}:`)) : false;
         if (!open) await o.board?.post(goal, o.agent);
         return report(`Belt: ${goal}`, false, false);

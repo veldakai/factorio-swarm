@@ -135,3 +135,15 @@ test('one holder: a teammate with the claim keeps the others off', async () => {
   assert.equal(r.cleared.length, 0);
   fs.rmSync(r.dir, { recursive: true, force: true });
 });
+
+test('clearing on, a lane packed over 13 tiles: a team task for the drain, once, and nothing is lifted', async () => {
+  const r = rig(), ore = ['iron-ore'];
+  r.hands.ends = async () => [{ ...jam, dead: true, whole: true, tail: Array.from({ length: 13 }, (_, k) => ({ x: 0.5 + k, y: -58, items: ore, lanes: [ore, []] })),
+    takers: [{ name: 'boiler', x: 0, y: -56, takes: ['coal'], lacks: ['coal'], only: true, on: 0, waiting: true }] }];
+  assert.match((await r.duty())!.line, /Cure the jam on the belt that ends at 0.5, -58: boiler waits\. Clearing does not last.*filter for iron-ore and a chest at the end of the belt, and a filter on what lets it in: the inserter at 9, -58/);
+  r.pass(SKIP_TICKS);
+  await r.duty();
+  assert.equal(r.cleared.length, 0);
+  assert.equal((await r.board.allTasks('bj1')).filter((t) => t.state === 'open').length, 1);
+  fs.rmSync(r.dir, { recursive: true, force: true });
+});

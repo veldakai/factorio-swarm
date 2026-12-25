@@ -273,11 +273,13 @@ The team looks for it between model steps, with no model call. It reports it (on
 quiet board line per place in 30 minutes (what stands where, who waits, the likely
 source) and gives one agent's model the job of clearing it (`agent/src/belt-duty.ts`,
 `rig/src/belt-junk.ts`). Coded clearing is switched off (`CLEARS`); the last three rows
-of the first table apply only when it is on. The job and the line to a busy agent are unit tested, not seen live.
+of the first table apply only when it is on. The packed lane, its source and the chests are proven on a lab server; the job and the line to a busy agent are unit tested, not seen live.
 
 | Job (`--stay`, team) | How |
 |---|---|
 | Says | Which items, from which tile to which, which machines wait, the likely source, and where more of the same lies further up on the line (to be cleared first, while the belt stands). A known source is to be stopped first, else `clear_belt` comes first. What comes off goes into a chest that holds the same item, else stays in the bag |
+| Says for a long stretch | More than 12 tiles in a row of an item no machine on the line uses: no `clear_belt`, it would fill again. Instead a drain that stays (an inserter with a filter for the item and a chest, at the dead end or beside the first tile that holds it) and a filter on the inserters that let it in, the one that fills the chest first. The board line and the line to a busy agent say the same in short |
+| The source | The inserter or drill that drops the item on the line, and whether the inserter has a filter. For one that empties a chest also who fills that chest, from which belt, though the chest is empty now |
 | Who | The nearest free agent: each may take it 0.2 s per tile of distance after the report. Looked for at most once a minute, between turns |
 | Never above | An attack, a rebuild after one, or an owner's `NOW` order |
 | At most | One jam job in the team at a time |
@@ -287,9 +289,10 @@ of the first table apply only when it is on. The job and the line to a busy agen
 | What | How |
 |---|---|
 | Looks at | Every belt end (and end into the side of a line) with items where a machine waits, on ground the force sees now: the items, and the machines the inserters along the whole line (up to 400 tiles, every branch behind a splitter) feed, what they lack. Read in pieces: 830 ends on 32,000 belts took 0.8 s in 158 reads of 5 ms; a line with 162 waiting machines 13 to 18 ms, once 35 ms (game 2.1.28, background client; the game kept 60 ticks a second) |
-| Dead end | What lies there cannot go back, so only the inserters at its tile or nearer to the end count, however long the line is and whatever hangs on it further up. Blocked: from the end up to the pickup tile of a starving machine a lane holds only what none of those takes, and what the machine lacks lies behind it. Silent with a chest, a machine without a recipe or an inserter not seen among those |
+| Dead end | What lies there cannot go back, so only the inserters at its tile or nearer to the end count, however long the line is and whatever hangs on it further up. Blocked: from the end up to the pickup tile of a starving machine a lane holds only what none of those takes, and what the machine lacks lies behind it. Silent with a chest that has room, a machine without a recipe or an inserter not seen among those |
+| Packed lane | At a dead end, also when the lacked item is seen nowhere: a lane without a gap from the end past the pickup tile of a starving machine, there 4 tiles or more of only items that no machine on the line uses and no chest at or nearer to the end has room for. The lacked item must be one only this line can bring: silent when another inserter of the machine brings it or does not show what it brings, when it lies on the other lane, or when the inserter's filter keeps it out. A lane that joins from the side is judged on through the join |
 | Blocked | On one lane, an item no machine on the whole line takes is within 3 tiles of the end, and behind it on that lane lies what a machine or boiler upstream or downstream of the end starves for. A lane that is full from the end up to where an inserter drops from a chest (or for the 30 tiles read) counts what lies in that chest as held behind. Or a wanted item stands at the end of the wrong lane (copper on the gear lane). Machines on another splitter branch count as takers, never as starved |
-| Not told | Which lane is which past a splitter or a side-load: nothing behind it counts. A needed item not seen held behind (not built, not arrived yet) is no jam |
+| Not told | Which lane is which past a splitter or a side-load: nothing behind it counts. A needed item not seen held behind (not built, not arrived yet) is no jam, but for a packed lane |
 | Not judged, but for a dead end as above | A line not followed to its start, with a taker not known or with a machine that has no recipe; lines into a chest or another belt; ends that feed nothing |
 | Wrong lane | Only at a dead end, on a straight run, when every starving machine is fed from this line alone and the item it lacks lies further back on that lane, and no machine that is not starving takes the standing item. Otherwise left alone |
 | Who and when | One agent at a time, about every 2.5 minutes, after fuel, arms, gear and repair; not in a fight; jams within 100 tiles |

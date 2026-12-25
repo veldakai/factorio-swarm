@@ -271,3 +271,36 @@ test('a dead end of a line longer than is read: report, job and offer, each with
   assert.match((await offer())!, /nobody is free: pipe stands there.*call clear_belt .*to_y 142.5\. More of it lies further up/);
   s.end();
 });
+
+test('a lane packed for good: report, job and offer say a drain with a filter and the inserter that lets it in, not clear_belt', async () => {
+  const x = (k: number) => 25.5 - k, fuel = 'solid-fuel';
+  const packed: End = {
+    whole: true, dead: true,
+    tail: Array.from({ length: 30 }, (_, k) => ({ x: x(k), y: 180.5, items: ['electronic-circuit', fuel], lanes: [['electronic-circuit'], [fuel]] })),
+    takers: [{ name: 'assembling-machine-2', x: 25.5, y: 183.5, takes: ['copper-cable', 'electronic-circuit', 'plastic-bar'], lacks: ['plastic-bar'], here: ['electronic-circuit', fuel], only: false, brings: ['copper-cable'], waiting: true, on: 0 }],
+    sources: [{ name: 'inserter', x: -19.5, y: 154.5, from: 'iron-chest', items: [fuel], filtered: false, fed: [{ name: 'inserter', x: -19.5, y: 152.5, from: 'transport-belt', at: { x: -19.5, y: 151.5 }, items: [fuel, 'plastic-bar'], filtered: false }] }],
+  };
+  const r = rig();
+  r.world.ends = [packed];
+  const agent = r.agent('a1');
+  await agent();
+  r.pass(LOOK_MS);
+  const text = (await agent())?.text ?? '';
+  const short = 'Clearing does not last, it is 30 tiles or more: put an inserter with a filter for solid-fuel and a chest at the end of the belt, and a filter on what lets it in: the inserter at -19.5, 154.5 (from iron-chest, no filter; the chest is filled by the inserter at -19.5, 152.5 (from the transport-belt at -19.5, 151.5, no filter)).';
+  assert.equal(r.texts()[0], `Belt blocked at 25.5, 180.5: solid-fuel stands there, assembling-machine-2 waits. ${short}`);
+  assert.match(text, /solid-fuel fills the belt over 30 tiles or more, up to 25.5, 180.5, and assembling-machine-2 at 25.5, 183.5 waits for plastic-bar/);
+  assert.match(text, /Do not use clear_belt here/);
+  assert.match(text, /set_filter for solid-fuel only/);
+  assert.match(text, /let the inserter at -19.5, 152.5 and the inserter at -19.5, 154.5 pass only what this line needs \(plastic-bar is missing\)/);
+  assert.doesNotMatch(text, /call clear_belt/);
+  r.end();
+  const s = rig();
+  s.world.ends = [packed];
+  await s.board.addPlan('human:pat', 'NOW: build the silo');
+  const offer = s.offer('a1');
+  assert.equal(await offer(), undefined);
+  s.pass(OFFER_MS + LOOK_MS);
+  const line = (await offer())!;
+  assert.ok(line.endsWith(`when it allows, cure it. ${short}`), line);
+  s.end();
+});

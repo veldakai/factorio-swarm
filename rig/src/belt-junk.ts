@@ -172,10 +172,10 @@ function packed(e: End, ends: End[]): { jams: Way[]; waiting: Taker[] } {
   return { jams, waiting: e.takers.filter((t) => waiting.has(t)) };
 }
 
-/** The first stretch of more than LONG tiles in a row that hold the foreign items, when no machine on the line uses them. */
-function drainOf(e: End, foreign: string[]): Jam['drain'] {
+/** The first stretch of more than LONG tiles in a row that are to be lifted, when no machine on the line uses them. */
+function drainOf(e: End, foreign: string[], last: number): Jam['drain'] {
   if (e.takers.some((t) => !isChest(t) && (t.takes as string[]).some((i) => foreign.includes(i)))) return undefined;
-  const has = e.tail.map((t) => t.items.some((i) => foreign.includes(i)));
+  const has = e.tail.slice(0, last + 1).map((t) => t.items.some((i) => foreign.includes(i)));
   const first = has.indexOf(true), end = has.indexOf(false, first), tiles = (end < 0 ? has.length : end) - first;
   return tiles > LONG ? { at: { x: e.tail[first]!.x, y: e.tail[first]!.y }, tiles } : undefined;
 }
@@ -210,7 +210,7 @@ export function judge(ends: End[]): Jam[] {
     // only the stretch that holds foreign items is lifted
     const last = Math.max(...jams.map((j) => j.last));
     const at = e.tail[0]!, from = e.tail[last]!;
-    const more = furtherUp(e, foreign, last), drain = drainOf(e, foreign);
+    const more = furtherUp(e, foreign, last), drain = drainOf(e, foreign, last);
     out.push({ at: { x: at.x, y: at.y }, from: { x: from.x, y: from.y }, foreign, waiting, sources: sourcesOf(e, foreign), ...(more.length ? { more } : {}), ...(drain ? { drain } : {}) });
   }
   return out;
@@ -444,11 +444,12 @@ local function readEnd(last)
               for _, n in ipairs(t == 'any' and items or t) do if ok(n) then l[#l + 1] = n end end
               t = l
             end
-            takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = t, full = k and full(d, items) or nil, brings = k and (brings and names(brings) or 'unknown') or nil, lacks = lacks(d, items), here = names(here), only = only, on = k, waiting = mine[key(i.pickup_position)] == true and waits(i, d)}
+            takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = t, full = full(d, items), brings = k and (brings and names(brings) or 'unknown') or nil, lacks = lacks(d, items), here = names(here), only = only, on = k, waiting = mine[key(i.pickup_position)] == true and waits(i, d)}
           end
         end
       end
     end
+    work = work + 8 * #takers -- each looks round its machine
     if #takers > 0 then
       for _, d in ipairs(s.find_entities_filtered{type = 'mining-drill', area = box(up)}) do
         if seen(d) and d.mining_target and upon[key(d.drop_position)] then sources[#sources + 1] = {name = d.name, x = d.position.x, y = d.position.y, items = {d.mining_target.name}} end
@@ -477,7 +478,7 @@ if not chunks then
     if P.force.is_chunk_visible(s, c) and s.count_entities_filtered{area = c.area, type = kinds, force = P.force, limit = 1} > 0 then chunks[#chunks + 1] = {x = c.x, y = c.y} end
   end
 end
--- A.budget belts a read, a walked line counted by its length; the next read goes on behind the chunks done, at belt from
+-- A.budget belts a read, a walked line counted by its length and its takers; the next read goes on behind the chunks done, at belt from
 local c, at, work = 1, A.from, 0
 while chunks[c] and work < A.budget do
   local cx, cy = chunks[c].x, chunks[c].y
