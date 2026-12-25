@@ -2330,21 +2330,25 @@
           "title": "Plastic block for Vulcanus: 180 a minute in cells",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "four review findings on plastic-block, on branch plastic-block-2 (recorded after the fix commit)"
+          "note": "four review findings on plastic-block, on branch plastic-block-2 (recorded after the fix commit)",
+          "loadable": true,
+          "loadableAt": "ddb0b29fa71e9f8176bdc5bfb10e6cbbf3da9ef9"
         },
         {
           "id": "belt-lane-waste",
           "title": "A belt lane packed with items nobody takes is reported, with a drain that lasts",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "judge packed foreign lanes at dead ends, lasting drain advice"
+          "note": "judge packed foreign lanes at dead ends, lasting drain advice",
+          "loadable": true,
+          "loadableAt": "ddb0b29fa71e9f8176bdc5bfb10e6cbbf3da9ef9"
         },
         {
           "id": "laser-strike",
           "title": "laser_strike: robots place lasers beside a nest in one blow",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "review findings: ghosts after a stop, solar as lasting power, strike lasers as assault spots, sight of worm reach"
+          "note": "laser-strike-3 at head, fixes done"
         },
         {
           "id": "read-on-real-save",
@@ -2352,7 +2356,8 @@
           "state": "doing",
           "changed": "2026-12-25",
           "note": "review read-real-save-1: packed lanes, drain job, real-save command",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "ddb0b29fa71e9f8176bdc5bfb10e6cbbf3da9ef9"
         },
         {
           "id": "worthless-place",
@@ -2369,14 +2374,14 @@
           "changed": "2026-12-25",
           "note": "labs take only the current research's packs; drain text",
           "loadable": true,
-          "loadableAt": "0e408559a225bde5d1f35ddccd5baaf54d0ee932"
+          "loadableAt": "ddb0b29fa71e9f8176bdc5bfb10e6cbbf3da9ef9"
         },
         {
           "id": "ship-turn-guard",
           "title": "A ship in flight is not turned round, and can be held at its stop",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "review findings 1-5, hub full and damage warnings"
+          "note": "second review of ship-turn-2 96061505"
         }
       ]
     },
