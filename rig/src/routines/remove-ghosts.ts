@@ -4,10 +4,10 @@
 // rectangle; a look afterwards proves that no cross came on anything, and one that did is taken off again. laser_strike clears its ghosts with
 // the same hands (ghostHands). Plain code, no model; only mouse and keyboard, every read is of the open map.
 import { query, CHARTED, type Box, type Pos } from '../senses.ts';
-import { platformView, type ViewResult } from './platform-view.ts';
+import { platformView, wait, type ViewResult } from './platform-view.ts';
 import type { RobotBuildHands } from './robot-build.ts';
 import { groupsClearOf, type Thing } from './strike-plan.ts';
-import { cleanup } from '../cancel.ts';
+import { cleanup, rest } from '../cancel.ts';
 import { MOUSE } from '../keys.ts';
 
 export const REMOVE_GHOSTS = { name: 'remove_ghosts', version: 1 } as const;
@@ -22,6 +22,8 @@ const WORK_MS = 85_000;
 const BODY_TILES = 25;
 /** The game takes a thing away when the right button is held on it this long (measured 2.1.28: 150 ms is too short, 400 enough). */
 const HOLD_MS = 1200;
+/** One stroke with the planner, the taking off of any cross it made and the look afterwards: this runs to its end also when the call is stopped. */
+const UNDO_MS = 3000;
 const PLANNER = 'deconstruction-planner';
 /** The call that takes the ghosts at these places away, ready to copy. */
 export const removeText = (at: Pos[]): string => {
@@ -66,59 +68,85 @@ export function ghostHands(h: GhostHands, own: Own) {
     const done = await until(gone, (g) => g, HOLD_MS).finally(() => h.seq([{ op: 'mouse_button', button: MOUSE.right, down: false }]));
     return done.held;
   };
-  const drag = async (l: Pos[], shift: boolean, by = 0.3) => {
-    const xs = l.map((q) => q.x), ys = l.map((q) => q.y), a = await pointOf({ x: Math.min(...xs) - by, y: Math.min(...ys) - by }), b = await pointOf({ x: Math.max(...xs) + by, y: Math.max(...ys) + by });
+  /** As until, for what runs in a cleanup: a stop does not end it. */
+  const settle = async <T>(read: () => Promise<T>, ok: (v: T) => boolean, ms: number): Promise<boolean> => {
+    for (const end = Date.now() + ms; ; await rest(60)) { const v = await read(); if (ok(v) || Date.now() > end) return ok(v); }
+  };
+  type Stroke = { a: Pos; b: Pos };
+  const over = async (l: Pos[], by = 0.3): Promise<Stroke> => {
+    const xs = l.map((q) => q.x), ys = l.map((q) => q.y);
+    return { a: await pointOf({ x: Math.min(...xs) - by, y: Math.min(...ys) - by }), b: await pointOf({ x: Math.max(...xs) + by, y: Math.max(...ys) + by }) };
+  };
+  /** One drag; with Shift it takes crosses off. */
+  const drag = ({ a, b }: Stroke, shift: boolean) => {
     const key = (down: boolean) => (shift ? [{ op: 'key' as const, key: 'Left Shift', down }, { op: 'wait' as const, ms: 50 }] : []);
-    await h.seq([...key(true), { op: 'mouse_move', x: a.x, y: a.y }, { op: 'wait', ms: 60 }, { op: 'mouse_button', button: MOUSE.left, down: true }, { op: 'wait', ms: 60 },
-      { op: 'mouse_move', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, { op: 'wait', ms: 60 }, { op: 'mouse_move', x: b.x, y: b.y }, { op: 'wait', ms: 60 }, { op: 'mouse_button', button: MOUSE.left, down: false }, { op: 'wait', ms: 60 }, ...key(false)]);
+    return [...key(true), { op: 'mouse_move' as const, x: a.x, y: a.y }, { op: 'wait' as const, ms: 60 }, { op: 'mouse_button' as const, button: MOUSE.left, down: true }, { op: 'wait' as const, ms: 60 },
+      { op: 'mouse_move' as const, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, { op: 'wait' as const, ms: 60 }, { op: 'mouse_move' as const, x: b.x, y: b.y }, { op: 'wait' as const, ms: 60 }, { op: 'mouse_button' as const, button: MOUSE.left, down: false }, { op: 'wait' as const, ms: 60 }, ...key(false)];
   };
   const withPlanner = async (work: () => Promise<void>): Promise<void> => {
     try {
       await h.seq([{ op: 'key', key: 'Left Option', down: true }, { op: 'wait', ms: 50 }, { op: 'key', key: 'D', down: true }, { op: 'wait', ms: 50 }, { op: 'key', key: 'D', down: false }, { op: 'key', key: 'Left Option', down: false }]);
-      if ((await until(() => readHeld(h), (n) => n === PLANNER, 800)).held) await work();
+      if (await settle(() => readHeld(h), (n) => n === PLANNER, 800)) await work();
     } finally { await cleanup(async () => { if ((await readHeld(h)) === PLANNER) await h.tap('clear-cursor'); }, 2000); }
   };
+  /** Takes the crosses under these strokes off, the planner in the hand, until read() finds no more than `most`. */
+  const uncross = async (l: Stroke[], read: () => Promise<{ marked: number }>, most = 0): Promise<number> => {
+    let n = (await read()).marked;
+    for (let i = 0; i < 3 && n > most; i++) {
+      for (const s of l) await h.seq(drag(s, true));
+      await settle(read, (r) => (n = r.marked) <= most, 600);
+    }
+    return n;
+  };
+  /** Takes crosses off again that an earlier call left at these places. */
+  const takeOff = async (at: Pos[], read: () => Promise<{ marked: number }>): Promise<void> => {
+    const l: Stroke[] = [];
+    for (const p of at) l.push(await over([p], DOT));
+    await withPlanner(async () => { await uncross(l, read); });
+  };
   /** The ghosts of these parts: with the planner in as few drags as leave out what read().keep names, one that lies alone among it by right-click.
-   *  Under the crown of a tree the pointer finds only the tree: there the planner draws a dot, and the next dot with Shift takes the cross off the tree in the
-   *  same breath. Any other cross on something that stands is taken off again by the same drag with Shift. stop: begin no further one. */
+   *  Under the crown of a tree the pointer finds only the tree: there the planner draws a dot. Every stroke is followed in the same breath by the same one
+   *  with Shift, so what was built there in that moment, or the tree, keeps no cross; nothing that stops the call comes between. stop: begin no further one. */
   const wipe = async (parts: Part[], read: () => Promise<WipeNow>, stop: () => boolean = () => false): Promise<void> => {
     const first = await read();
     if (!first.mine.length) return;
     const isMine = (n: WipeNow, q: Thing) => n.mine.some((m) => same(m, q));
     const groups = groupsClearOf(parts, first.keep).filter((g) => g.length > 1 && g.some((q) => isMine(first, q)));
-    const uncross = async (over: Pos[][]) => {
-      for (let i = 0; i < 3 && (await read()).marked; i++) { for (const g of over) await drag(g, true); await until(read, (n) => !n.marked, 600); }
+    let others = 0; // crosses that do not come off: somebody else's, made in the meantime
+    const undo = async (s: Stroke) => { others = Math.max(others, await uncross([s], read, others)); };
+    const strike = async (of: Thing[], s: Stroke) => {
+      await wait(0); // a stopped call begins none
+      await cleanup(async () => {
+        await h.seq([...drag(s, false), ...drag(s, true)]);
+        await settle(read, (n) => !of.some((q) => isMine(n, q)), 600);
+        await undo(s);
+      }, UNDO_MS);
     };
-    if (groups.length) await withPlanner(async () => {
-      for (const g of groups) { await guard(); await drag(g, false); }
-      await until(read, (n) => !groups.some((g) => g.some((q) => isMine(n, q))), 600);
-      await uncross(groups);
-    });
-    const alone: Pos[][] = []; // no planner, one it left, or one among other things
+    if (groups.length) await withPlanner(async () => { for (const g of groups) { await guard(); await strike(g, await over(g)); } });
     const now = await read(), part = (q: Thing): Part => parts.find((o) => same(o, q)) ?? q;
-    for (const q of now.mine) {
+    for (const q of now.mine) { // no planner, one it left, or one among other things
       if (stop()) break;
       const at = part(q).box ? freePoint(part(q), now.keep) : q;
-      if (at) { await takeAway(q, 'entity-ghost', async () => !isMine(await read(), q), at); alone.push([q]); }
+      if (!at) continue;
+      const s = await over([q]);
+      let went = false;
+      try { went = await takeAway(q, 'entity-ghost', async () => !isMine(await read(), q), at); } finally {
+        await cleanup(async () => {
+          if (!went) await rest(200); // the press may still be on its way to the server
+          if ((await read()).marked > others) await withPlanner(() => undo(s));
+        }, UNDO_MS);
+      }
     }
     // Those the pointer did not find: a dot where nothing else lies, or over a tree.
-    const rest = await read(), dots = rest.mine.flatMap((q) => {
-      const p = part(q), at = p.box && freePoint(p, rest.keep), over = rest.keep.filter((k) => touches(k, q, DOT + 0.05));
-      return at ? [{ q, at, tree: false }] : p.box && over.every((k) => rest.trees?.includes(k)) ? [{ q, at: { x: q.x, y: q.y }, tree: true }] : [];
+    const left = await read(), dots = left.mine.flatMap((q) => {
+      const p = part(q), at = p.box && freePoint(p, left.keep), under = left.keep.filter((k) => touches(k, q, DOT + 0.05));
+      return at ? [{ q, at }] : p.box && under.every((k) => left.trees?.includes(k)) ? [{ q, at: { x: q.x, y: q.y } }] : [];
     });
     if (dots.length && !stop()) await withPlanner(async () => {
-      for (const { q, at, tree } of dots) {
-        if (stop()) break;
-        await guard();
-        await drag([at], false, DOT);
-        if (tree) await drag([at], true, DOT);
-        alone.push([q]);
-      }
-      await until(read, (n) => !dots.some((d) => isMine(n, d.q)) && !n.marked, 600);
+      for (const { q, at } of dots) { if (stop()) break; await guard(); await strike([q], await over([at], DOT)); }
     });
-    if (alone.length && (await read()).marked) await withPlanner(() => uncross(alone));
   };
-  return { takeAway, wipe };
+  return { takeAway, takeOff, wipe };
 }
 
 // ---------- the routine ----------
@@ -157,8 +185,15 @@ export async function readGhostsIn(h: Pick<GhostHands, 'bridge' | 'name'>, box: 
   return { ghosts: arr(r.ghosts), stands: arr(r.stands), marked: arr(r.marked) };
 }
 
+/** Crosses a call made and did not see gone again, by client, for the next call, which must not take them for old ones. keys: which; without them no look was
+ *  possible and it is any in the box that is not among the old. */
+type Doubt = { surface: string; box: Box; old: Set<string>; keys?: Set<string> };
+const doubts = new WeakMap<object, Doubt[]>();
+const within = (b: Box, p: Pos) => p.x >= b.left_top.x && p.x <= b.right_bottom.x && p.y >= b.left_top.y && p.y <= b.right_bottom.y;
+
 const count = (l: { name: string }[]): Record<string, number> => { const o: Record<string, number> = {}; for (const t of l) o[t.name] = (o[t.name] ?? 0) + 1; return o; };
 const said = (l: { name: string }[]): string => Object.entries(count(l)).map(([n, c]) => `${c} ${n}`).join(', ');
+const places = (l: Thing[]) => `${l.slice(0, 5).map((t) => `${t.x}, ${t.y}`).join(' and ')}${l.length > 5 ? ` and ${l.length - 5} more` : ''}`;
 const where = (t: Pos) => `${t.x}, ${t.y}`;
 const key = (t: Thing) => `${t.name}@${t.x},${t.y}`;
 
@@ -166,7 +201,7 @@ export async function removeGhosts(h: GhostHands, o: RemoveOptions): Promise<Rem
   const res: RemoveResult = { ok: false }, t0 = Date.now();
   const own = platformView(h, res, { alertTiles: BODY_TILES }), { refuse, guard } = own, hands = ghostHands(h, own);
   const area: Box = { left_top: { x: Math.min(o.x1, o.x2), y: Math.min(o.y1, o.y2) }, right_bottom: { x: Math.max(o.x1, o.x2), y: Math.max(o.y1, o.y2) } };
-  const inside = (p: Pos) => p.x >= area.left_top.x && p.x <= area.right_bottom.x && p.y >= area.left_top.y && p.y <= area.right_bottom.y;
+  const inside = (p: Pos) => within(area, p);
   const showMap = async (box: Box, near: boolean) => {
     const m = await h.looks.map(box, { refresh: true, keepOpen: true });
     if (!m.ok) refuse(`the map did not show the place (${m.reason}). Next: call again`);
@@ -174,7 +209,7 @@ export async function removeGhosts(h: GhostHands, o: RemoveOptions): Promise<Rem
   };
   const why = new Map<string, Thing[]>(), leave = (reason: string, t: Thing) => { const l = why.get(reason); if (l) l.push(t); else why.set(reason, [t]); };
   const gone: Thing[] = [];
-  let before = new Set<string>(), checked = 0, looked = false;
+  let before = new Set<string>(), checked = 0, looked = false, unseen: Box | undefined, off = '', surface = '';
   const crossed = new Map<string, Thing>();
   /** What came of these ghosts, and whether anything has a cross now that had none. */
   const tally = async (box: Box, list: GhostSeen[], late: () => boolean) => {
@@ -186,8 +221,12 @@ export async function removeGhosts(h: GhostHands, o: RemoveOptions): Promise<Rem
     }
     looked = true;
     checked += now.stands.length;
-    for (const m of now.marked) if (!before.has(key(m))) crossed.set(key(m), m);
+    const bad = now.marked.filter((m) => !before.has(key(m)));
+    for (const m of bad) crossed.set(key(m), m);
+    return bad;
   };
+  const doubt = (d: Doubt) => { doubts.set(h.bridge, [...(doubts.get(h.bridge) ?? []), d].slice(-50)); return d; };
+  const sure = (...l: Doubt[]) => { doubts.set(h.bridge, (doubts.get(h.bridge) ?? []).filter((d) => !l.includes(d))); };
 
   await own.run(async () => {
     const w = area.right_bottom.x - area.left_top.x, d = area.right_bottom.y - area.left_top.y;
@@ -196,7 +235,26 @@ export async function removeGhosts(h: GhostHands, o: RemoveOptions): Promise<Rem
     const wide = { left_top: { x: area.left_top.x - 2, y: area.left_top.y - 2 }, right_bottom: { x: area.right_bottom.x + 2, y: area.right_bottom.y + 2 } };
     await showMap(wide, false);
     const first = await readGhostsIn(h, wide), all = first.ghosts.filter((g) => inside(g));
-    before = new Set(first.marked.map(key));
+    surface = (await own.screen()).surface;
+    const open = (doubts.get(h.bridge) ?? []).filter((d) => d.surface === surface);
+    const ours = first.marked.filter((m) => open.some((d) => (d.keys ? d.keys.has(key(m)) : within(d.box, m) && !d.old.has(key(m)))));
+    before = new Set(first.marked.filter((m) => !ours.includes(m)).map(key));
+    if (o.dryRun) for (const m of ours) crossed.set(key(m), m);
+    else if (ours.length) {
+      const old = first.stands.filter((t) => before.has(key(t))).map((t) => t.box), spot = (m: Thing): Pos => freePoint(first.stands.find((t) => same(t, m)) ?? m, old) ?? m;
+      const still = async () => { const n = await readGhostsIn(h, wide); return n.marked.filter((m) => ours.some((q) => same(q, m))); };
+      for (const m of ours) {
+        await showMap({ left_top: { x: m.x - 10, y: m.y - 10 }, right_bottom: { x: m.x + 10, y: m.y + 10 } }, true);
+        await cleanup(() => hands.takeOff([spot(m)], async () => ({ marked: (await still()).filter((q) => same(q, m)).length })), UNDO_MS);
+      }
+      const left = await still(), went = ours.filter((m) => !left.some((q) => same(q, m)));
+      sure(...open);
+      if (left.length) doubt({ surface, box: wide, old: before, keys: new Set(left.map(key)) });
+      for (const m of left) crossed.set(key(m), m);
+      if (went.length) off = `the cross an earlier call left on ${said(went)} at ${places(went)} is off again`;
+      looked = true;
+      await showMap(wide, false);
+    }
     if (!all.length) refuse('no ghosts in that area: they are gone or built already, or the place is another one');
     const others = o.names?.length ? all.filter((g) => !o.names!.includes(g.name)) : [], wanted = all.filter((g) => !others.includes(g));
     for (const g of others) leave('not among the names you gave', g);
@@ -227,20 +285,40 @@ export async function removeGhosts(h: GhostHands, o: RemoveOptions): Promise<Rem
       };
       await guard();
       await showMap(box, true);
-      try { await hands.wipe(parts, read, late); } finally { await cleanup(() => tally(box, cell, late), 3000); }
+      const open = doubt({ surface, box, old: before }); // until a look has shown what came of it
+      unseen = box;
+      try { await hands.wipe(parts, read, late); } finally {
+        await cleanup(async () => {
+          const bad = await tally(box, cell, late).catch(() => undefined);
+          if (!bad) return;
+          unseen = undefined;
+          sure(open);
+          if (bad.length) doubt({ ...open, keys: new Set(bad.map(key)) });
+        }, UNDO_MS);
+      }
+      if (unseen) refuse('the look after the last stroke failed');
     }
     res.ok = true;
   }, REMOVE_SECONDS);
 
   if (why.size) res.left = [...why].map(([reason, l]) => `${said(l)}, the first at ${where(l[0]!)}: ${reason}`);
-  if (looked) {
+  const bad = [...crossed.values()];
+  if (looked && !(off && !gone.length && !why.size)) {
     res.gone = gone;
     res.removed = count(gone);
     res.line = `${gone.length} ghost${gone.length === 1 ? '' : 's'} removed${gone.length ? ` (${said(gone)})` : ''}`;
-    const bad = [...crossed.values()];
-    res.check = bad.length ? `${said(bad)} has a cross that was not there before, the first at ${where(bad[0]!)}` : `looked again: none of the ${checked} other things there has a new cross`;
-    if (bad.length) { res.ok = false; res.reason ??= `${res.check}. Next: tell the others and a human, robots take it away`; }
-    else if (res.ok && !gone.length) { res.ok = false; res.reason = 'no ghost was removed, see left. Next: call again'; }
+  }
+  const check = [
+    bad.length ? `${said(bad)} has a cross that was not there before, at ${places(bad)}` : '',
+    unseen ? `not looked again round ${Math.round((unseen.left_top.x + unseen.right_bottom.x) / 2)}, ${Math.round((unseen.left_top.y + unseen.right_bottom.y) / 2)}: whether something there has a new cross is not known` : '',
+    off || (looked && !bad.length && !unseen ? `looked again: none of the ${checked} other things there has a new cross` : ''),
+  ].filter(Boolean).join('; ');
+  if (check) res.check = check;
+  if (bad.length || unseen) {
+    res.ok = false;
+    res.reason = `${res.reason ? `${res.reason}. Besides: ` : ''}${check}. Next: call again${o.dryRun ? ' with dry_run false' : ''}, it takes the cross off; when it stays, tell the others and a human, robots take the thing away`;
+  } else if (looked) {
+    if (res.ok && !gone.length) { res.ok = false; res.reason = 'no ghost was removed, see left. Next: call again'; }
     else if ([...why.keys()].some((k) => /call again|not taken/.test(k))) res.next ??= 'call again for what is left';
   }
   res.seconds = Math.round((Date.now() - t0) / 1000);

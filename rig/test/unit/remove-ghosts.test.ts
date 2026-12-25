@@ -2,13 +2,16 @@
 // there, with Shift it takes crosses off, the right button takes the ghost under the pointer. No rectangle ever goes over something that stands.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { inputStop, Cancelled, stoppable, type StopReason } from '../../src/cancel.ts';
 import { GHOSTS_IN, MOST_SIDE, removeGhosts, removeText, type GhostHands, type RemoveOptions } from '../../src/routines/remove-ghosts.ts';
 
 type T = { name: string; x: number; y: number; r?: number };
 type Op = { op: string; x?: number; y?: number; button?: number; down?: boolean; key?: string };
 const boxOf = (t: T, r = t.r ?? 1) => ({ left_top: { x: t.x - r, y: t.y - r }, right_bottom: { x: t.x + r, y: t.y + r } });
-/** health null: a dead body. sly: a thing the read does not show until the planner went over it (built by a robot in that moment). */
-function fake(map: { ghosts: T[]; stands?: T[]; marked?: T[] }, o: { health?: number | null; sly?: T; stuck?: T; fails?: () => boolean; hidden?: T } = {}) {
+/** health null: a dead body. sly: a thing the read does not show until the planner went over it (built by a robot in that moment). onMark: in the moment a cross
+ *  is made. numb: Shift takes no cross off. As the real hands: a stopped call sends nothing outside its cleanup. */
+type Fake = { health?: number | null; sly?: T; stuck?: T; fails?: () => boolean; hidden?: T; onMark?: () => void; numb?: boolean };
+function fake(map: { ghosts: T[]; stands?: T[]; marked?: T[] }, o: Fake = {}) {
   const st = { ghosts: [...map.ghosts], stands: [...(map.stands ?? [])], marked: [...(map.marked ?? [])], mode: 1, hand: false as string | false, mouse: { x: 0, y: 0 }, drags: 0, undone: 0, clicks: 0, held: new Set<string>() };
   const zoom = 8;
   const world = () => ({ x: (st.mouse.x - 640) / zoom, y: (st.mouse.y - 340) / zoom });
@@ -28,6 +31,8 @@ function fake(map: { ghosts: T[]; stands?: T[]; marked?: T[] }, o: { health?: nu
     return [];
   };
   let from: { x: number; y: number } | undefined;
+  const gate = () => { const s = inputStop(); if (s) throw s; };
+  const cross = (l: T[]) => { st.marked.push(...l); if (l.length) o.onMark?.(); };
   const h = {
     name: 'a', window: { w: 1280, h: 720, pxPerPt: 2 },
     bridge: { raw: async (r: { op: string; code?: string }) => (r.op === 'gui' ? { ok: false, error: 'no' } : { ok: true, result: JSON.stringify(reply(r.code ?? '')) }) },
@@ -35,27 +40,28 @@ function fake(map: { ghosts: T[]; stands?: T[]; marked?: T[] }, o: { health?: nu
     looks: { map: async () => { st.mode = 3; return { ok: true }; } },
     view: async () => ({ position: { x: 0, y: 0 }, zoom: 1, render_mode: st.mode === 1 ? 'game' : 'chart_zoomed_in', density: 2 }),
     toScreen: (p: { x: number; y: number }) => ({ x: 640 + p.x * zoom, y: 340 + p.y * zoom }),
-    moveMouse: async (p: { x: number; y: number }) => { st.mouse = p; }, type: async () => {}, tap: async (k: string) => { if (k === 'clear-cursor') st.hand = false; }, click: async () => {},
+    moveMouse: async (p: { x: number; y: number }) => { gate(); st.mouse = p; }, type: async () => {}, tap: async (k: string) => { gate(); if (k === 'clear-cursor') st.hand = false; }, click: async () => {},
     seq: async (ops: Op[]) => {
+      gate();
       for (const q of ops) {
         if (q.op === 'key') { if (q.down) st.held.add(q.key!); else st.held.delete(q.key!); if (q.key === 'D' && q.down && st.held.has('Left Option')) st.hand = 'deconstruction-planner'; }
         if (q.op === 'mouse_move') st.mouse = { x: q.x!, y: q.y! };
         if (q.op !== 'mouse_button') continue;
         const w = world(), left = q.button !== 3;
         if (q.down) st.held.add(`b${q.button}`); else st.held.delete(`b${q.button}`);
-        if (!left) { const g = q.down ? under() : undefined; if (g && g !== o.stuck) { st.clicks++; st.ghosts = st.ghosts.filter((t) => t !== g); } continue; }
+        if (!left) { const g = q.down ? under() : undefined; if (g && g !== o.stuck) { st.clicks++; st.ghosts = st.ghosts.filter((t) => t !== g); if (g === o.sly) { st.stands.push(g); cross([g]); } } continue; }
         if (q.down) { from = w; continue; }
         if (!from || !st.hand) continue;
         const a = from, hit = (t: T) => t.x + (t.r ?? 1) >= a.x && t.x - (t.r ?? 1) <= w.x && t.y + (t.r ?? 1) >= a.y && t.y - (t.r ?? 1) <= w.y;
-        if (st.held.has('Left Shift')) { st.undone++; st.marked = st.marked.filter((t) => !hit(t)); continue; }
+        if (st.held.has('Left Shift')) { st.undone++; if (!o.numb) st.marked = st.marked.filter((t) => !hit(t)); continue; }
         st.drags++;
         if (o.sly && hit(o.sly)) { st.stands.push(o.sly); }
         st.ghosts = st.ghosts.filter((t) => !hit(t) || t === o.stuck);
-        st.marked.push(...st.stands.filter((t) => hit(t) && !st.marked.includes(t)));
+        cross(st.stands.filter((t) => hit(t) && !st.marked.includes(t)));
       }
     },
   };
-  return { h: h as unknown as GhostHands, st };
+  return { h: h as unknown as GhostHands, st, o };
 }
 const AREA = { x1: -30, y1: -30, x2: 30, y2: 30 };
 const run = async (map: Parameters<typeof fake>[0], o: Parameters<typeof fake>[1] = {}, more: Partial<RemoveOptions> = {}) => {
@@ -74,7 +80,7 @@ test('ghosts in the open go with one drag; the area counts to its edge, what lie
 test('ghosts among standing turrets, walls, trees and items: no drag goes over one, those alone are right-clicked, nothing gets a cross', async () => {
   const stands = [laser(-10, 3), wall(-4, 0), { name: 'tree-01', x: 3, y: 1.5, r: 0.6 }, { name: 'item-on-ground', x: 11.5, y: 0, r: 0.2 }];
   const { r, st } = await run({ ghosts: [laser(-10, 0), laser(-7, 0), laser(-7, 3), laser(0, 0), laser(3, 4), laser(10, 0), laser(13, 0)], stands });
-  assert.deepEqual([r.ok, st.ghosts, st.marked, st.undone, st.stands.length], [true, [], [], 0, 4], r.reason);
+  assert.deepEqual([r.ok, st.ghosts, st.marked, st.stands.length], [true, [], [], 4], r.reason);
   assert.ok(st.drags >= 1 && st.clicks >= 1);
   assert.match(r.check!, /none of the 4 other/);
 });
@@ -122,6 +128,43 @@ test('refused with a reason: no ghosts, an area too large, a dead body; a read t
   const cut = await run({ ghosts: [laser(0, 0), laser(3, 0)] }, { fails: () => ++n > 2 });
   assert.equal(cut.r.ok, false);
   assert.match(cut.r.reason!, /lost/);
+});
+
+for (const why of ['alarm', 'died', 'chat', 'timeout'] as StopReason[]) test(`stopped (${why}) in the moment a cross is made: it is taken off all the same, on a turret, on a tree and after a right-click`, async () => {
+  const pole = { name: 'medium-electric-pole', x: 0, y: 0, r: 0.5 }, tree = { name: 'tree-02', x: 0, y: 0.5, r: 1.3 }, built = laser(-7, 0);
+  for (const [map, sly] of [[{ ghosts: [laser(-10, 0), laser(-4, 0), laser(20, 20)] }, built], [{ ghosts: [pole, laser(20, 20)], stands: [tree] }, undefined], [{ ghosts: [built, laser(20, 20)], stands: [wall(-7, 4), wall(6, 10)] }, built]] as [Parameters<typeof fake>[0], T | undefined][]) {
+    const ctl = new AbortController(), f = fake(map, { ...(sly ? { sly } : {}), onMark: () => ctl.abort(new Cancelled(why)) });
+    let r: Awaited<ReturnType<typeof removeGhosts>> | undefined;
+    await stoppable(async () => { r = await removeGhosts(f.h, AREA); }, { hands: f.h as never, limitMs: 20_000, signals: [ctl.signal] });
+    assert.ok(ctl.signal.aborted, 'the cross was made');
+    assert.deepEqual([r!.ok, r!.interrupted, f.st.marked, f.st.hand, f.st.mode], [false, why, [], false, 1], r!.reason);
+    assert.match(r!.check!, /none of the \d+ other things there has a new cross/);
+  }
+});
+
+test('a cross that does not come off is a failure with its place, also when the call was stopped; the next call takes it for no old one', async () => {
+  const f = fake({ ghosts: [laser(-10, 0), laser(-4, 0)], stands: [wall(-20, -20)], marked: [wall(-20, -20)] }, { sly: laser(-7, 0), numb: true });
+  const first = await removeGhosts(f.h, AREA);
+  assert.equal(first.ok, false);
+  assert.match(first.reason!, /1 laser-turret has a cross that was not there before, at -7, 0/);
+  const again = await removeGhosts(f.h, AREA);
+  assert.equal(again.ok, false);
+  assert.match(again.reason!, /laser-turret .*at -7, 0/, 'no ghosts are left, the cross is still named');
+  assert.match((await removeGhosts(f.h, { ...AREA, dryRun: true })).reason!, /laser-turret .*at -7, 0/);
+  f.o.numb = false;
+  const third = await removeGhosts(f.h, AREA);
+  assert.deepEqual([f.st.marked.map((t) => t.name), third.check], [['stone-wall'], 'the cross an earlier call left on 1 laser-turret at -7, 0 is off again']);
+});
+
+test('no look after the last stroke: the answer does not claim that nothing has a cross, and the next call makes it good', async () => {
+  let cut = false;
+  const f = fake({ ghosts: [laser(-10, 0), laser(-4, 0)] }, { sly: laser(-7, 0), numb: true, fails: () => cut, onMark: () => { cut = true; } });
+  const r = await removeGhosts(f.h, AREA);
+  assert.equal(r.ok, false);
+  assert.match(r.check!, /^not looked again round -7, 0/);
+  cut = f.o.numb = false;
+  await removeGhosts(f.h, AREA);
+  assert.deepEqual(f.st.marked, []);
 });
 
 test('the call that is named elsewhere has the area ready to copy; the read asks for no write', () => {
