@@ -70,6 +70,7 @@ const NATURAL = /^(tree|dead-|dry-|.*-rock|rock-|.*-tree)/;
 
 /** What a strike draws: the block with its box, and the two pole lines outside it. */
 export type StrikePlace = { box: Box; lasers: Pos[]; poles: Thing[]; ways: Thing[];
+  /** Construction robots of the network when the creep that noted it began: a later call counts the losses from there. */ robots?: number;
   /** Worms it cannot reach shoot at it. It stays on purpose while the nest lives, keeps them busy and is mended as long as the network has lasers. */ bait?: boolean };
 /** sweep: takes away the ghosts of the strike at `place`, which was stopped; no player asks for it, the runtime does (agent/src/strike-note.ts). */
 export type StrikeOptions = { x: number; y: number; action: 'strike' | 'creep' | 'take_back' | 'outpost' | 'sweep'; dryRun?: boolean; place?: StrikePlace;
@@ -363,7 +364,8 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     };
     // Robots that mend bait die in the worms' fire: after a third of those the call began with, nothing more is redrawn.
     const fleet = r.nets.find((n) => n.id === r.ports.filter((p) => p.on && p.net !== undefined).sort((a, b) => dist(a, aim) - dist(b, aim))[0]?.net)?.all;
-    robots ??= fleet;
+    const noted_ = (o.from ?? []).flatMap((b) => (b.robots === undefined ? [] : [b.robots]));
+    robots ??= noted_.length && fleet !== undefined ? Math.max(fleet, ...noted_) : fleet;
     const waste = foremost && baits.length && robots && fleet !== undefined && (robots - fleet) * 3 > robots ? baits.filter((b) => !holding(b, r) || r.ghosts.some((g) => g.name === LASER && b.lasers.some((l) => dist(l, g) < 0.1))) : [];
     if (waste.length) {
       for (const b of waste) { await showMap(grown(b.box, 6)); await wipe(b.box, b.lasers.map((l) => ({ name: LASER, ...l }))); }
@@ -912,7 +914,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       res.ok = rushing = false;
       idleFrom = undefined;
       if (unguarded && !await raise(unguarded)) break;
-      if (!again) { if (!await noted(at)) break; steps.push(at); }
+      if (!again) { if (!await noted({ ...at, ...(robots === undefined ? {} : { robots }) })) break; steps.push(at); }
       if (!await place(p, () => hold(p), STEP_SECONDS + 2 * MEND_SECONDS + SWEEP_SECONDS + 15) || !res.ok) break;
       if (Date.now() >= until) break;
     }

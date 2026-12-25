@@ -564,6 +564,16 @@ test('bait is mended while the call has lost a third of its construction robots 
   }
 });
 
+test('the lost robots are counted from the noted block, not anew at each call', async () => {
+  let robots = 150;
+  const v = bait(6, { robots: () => robots }, () => { robots = 120; });
+  await v.call({ creepSeconds: 200 });
+  assert.ok(v.w.places.length && v.w.places.every((p) => p.robots === 150), JSON.stringify(v.w.places.map((p) => p.robots)));
+  robots = 99;
+  const r = await v.call({ from: v.w.places, creepSeconds: 200 });
+  assert.match(r.reason ?? '', /51 of the 150 construction robots/, r.line);
+});
+
 /** Live on 2026-12-25, moved so that the roboport at -658, -220 is at 0, 0: the front block at y -273 and -270, a medium worm and a spawner beyond its range. */
 const LIVE = { block: [-53, -50].flatMap((y) => [-29, -26, -23, -20, -17, -14].map((x) => ({ x, y }))), worm: { ...worm(-47, -70), range: 30 }, spawner: { name: 'biter-spawner', x: -29, y: -80, worm: false } };
 const liveCreep = async (foes: object[], immortal = false) => {

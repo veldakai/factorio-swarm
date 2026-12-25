@@ -247,7 +247,7 @@ test('a nest a drive has just seen is on the team\'s list at once, also where on
   fs.writeFileSync(key, JSON.stringify({ ...s, gone: ['445,-235', '1,1'] }));
   await w.known.saw!([{ x: 445, y: -235, worm: false }, { x: 10, y: 10, worm: true }], 1200);
   const now = JSON.parse(fs.readFileSync(key, 'utf8'));
-  assert.deepEqual(now.nests, [{ x: 10, y: 10, worm: true, name: 'big-worm-turret' }, { x: 445, y: -235, worm: false }]);
+  assert.deepEqual(now.nests, [{ x: 10, y: 10, worm: true, name: 'big-worm-turret', last: 0 }, { x: 445, y: -235, worm: false, last: 0 }]);
   assert.deepEqual(now.gone, ['1,1']);
   const other = new Memory(), bridge = {};
   useNests(other, new Board(w.dir), 'kit');

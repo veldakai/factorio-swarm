@@ -228,6 +228,26 @@ test('front: a nest the newest map look still charts is remembered as seen then'
   assert.deepEqual([nests.current(400_100).length, nests.current(400_000 + 216_000 + 3600).length, nests.list().length], [1, 0, 1]);
 }));
 
+test('front: a nest a look did not reach is not seen anew by it', () => withBoard(async (b) => {
+  const memory = new Memory(), nests = new TeamNests(b.dir);
+  memory.remember('threats', 'me', { nests: [{ ...NEST, worm: true, last: 100 }] }, { tick: 400_000, wall: Date.now() });
+  nests.add(memory, 400_100);
+  assert.deepEqual([nests.current(400_100).length, nests.list().length], [0, 1]);
+}));
+
+test('front: help called from within 60 tiles of a silent front is answered, from farther it is not', async () => {
+  for (const [tiles, lifted] of [[60, true], [61, false]] as const) await withBoard(async (b, clock) => {
+    assert.ok((await hitAt(b, BAIT, 'laser-turret', [STORE])).every((v) => v.nobody === 'front'));
+    await b.standing('pax', { x: BAIT.x, y: BAIT.y + tiles, alive: true, armed: true });
+    clock.t += 1000;
+    await b.message('pax', 'all', 'need help here');
+    clock.t += 1000;
+    const after = await hitAt(b, BAIT, 'laser-turret', [STORE]);
+    assert.equal(after.some((v) => v.nobody !== 'front'), lifted, `${tiles} ${JSON.stringify(after)}`);
+    if (lifted) assert.ok(after.some((v) => v.call), JSON.stringify(after));
+  });
+});
+
 test('front: a remembered nest silences only when a look showed it within the hour', async () => {
   for (const [tick, front] of [[200 + 216_000 - 3600, true], [200 + 216_000 + 3600, false]] as const) await withBoard(async (b) => {
     new TeamNests(b.dir).saw([{ ...NEST, worm: true }], 100);

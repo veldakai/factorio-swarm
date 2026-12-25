@@ -95,7 +95,7 @@ function settle(book: StrikeBook, n: StrikeNote, how: How): void {
 const HELD_TILES = 100;
 export const heldNear = (board: Pick<Board, 'strikes'>, agent: string, at: { x: number; y: number }): Promise<StrikePlace[]> =>
   board.strikes(agent, (book) => book.list.filter((n) => n.holds && n.asleep !== undefined && Math.hypot((n.box.left_top.x + n.box.right_bottom.x) / 2 - at.x, (n.box.left_top.y + n.box.right_bottom.y) / 2 - at.y) <= HELD_TILES)
-    .map(({ box, lasers, poles, ways, bait }) => ({ box, lasers, poles, ways, ...(bait ? { bait } : {}) })));
+    .map(({ box, lasers, poles, ways, bait, robots }) => ({ box, lasers, poles, ways, ...(bait ? { bait } : {}), ...(robots === undefined ? {} : { robots }) })));
 
 /** The block round the point is taken back: nothing goes on from it any more. */
 export const forgetHeld = (board: Pick<Board, 'strikes'>, agent: string, at: { x: number; y: number }): Promise<void> =>

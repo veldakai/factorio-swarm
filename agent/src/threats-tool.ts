@@ -96,7 +96,8 @@ export const hasLasers = (memory: Memory): boolean => {
 
 const spotOf = (line: string) => { const [, x, y] = /at (-?\d+), (-?\d+)/.exec(line)!; return { x: Number(x), y: Number(y) }; };
 
-type Remembered = { lines: string[]; radius: number; nests?: Parameters<typeof seedNests>[1] };
+/** last: the game tick of the look that had the nest, for one the newest look did not reach. */
+type Remembered = { lines: string[]; radius: number; nests?: (Parameters<typeof seedNests>[1][number] & { last?: number })[] };
 
 /** Before a walk: after a restart the nests under fog are those the agent's memory holds. */
 export function recallNests(looks: unknown): void {
@@ -158,7 +159,7 @@ export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => (
         const read = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
         const lines = threatLines(assess(read, from), radius, book());
         const { left_top: a, right_bottom: z } = shown.value.rect;
-        const beyond = (old?.value.nests ?? []).filter((n) => n.x < a.x || n.x >= z.x || n.y < a.y || n.y >= z.y);
+        const beyond = (old?.value.nests ?? []).filter((n) => n.x < a.x || n.x >= z.x || n.y < a.y || n.y >= z.y).map((n) => ({ ...n, last: n.last ?? old!.tick }));
         looks.memory.remember('threats', 'me', { lines, radius, nests: [...beyond, ...read.nests] }, now); // the nests survive a restart here
         return { ok: true, lines: noCircle(lines, looks.p.bridge, await hasTank(h), hasLasers(looks.memory)), age_ticks: 0, remembered: false };
       } catch (e) {

@@ -66,6 +66,17 @@ test('look_threats shows the map, reads, closes it, and remembers for some minut
   assert.equal((await lookThreats.run(f.hands, {})).remembered, false);
 });
 
+test('a remembered nest outside what the look reached keeps the time it was seen', async () => {
+  const f = fake(), far = { x: 50_000, y: 0, worm: true };
+  f.memory.remember('threats', 'me', { lines: [], radius: 1, nests: [far] }, { tick: 100, wall: 0 });
+  const nests = () => f.memory.recall<{ nests: unknown[] }>('threats', 'me', { tick: f.st.tick, wall: 0 })!.value.nests;
+  for (let i = 0; i < 2; i++) {
+    f.st.tick += REMEMBER_TICKS + 1;
+    await lookThreats.run(f.hands, {});
+    assert.deepEqual(nests(), [{ ...far, last: 100 }]);
+  }
+});
+
 test('a read that fails closes the map and says why', async () => {
   const f = fake({ fail: true });
   const r = await lookThreats.run(f.hands, {});

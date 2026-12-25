@@ -175,6 +175,8 @@ export const SAID_MS = 10 * 60_000;
  * (38 tiles) reaches what a body at the place would stand in; a base wall from 50 tiles on is answered as any other.
  */
 export const FRONT_TILES = 50;
+/** Anybody this near a place the front keeps silent may call for help there, and it is answered. */
+export const FRONT_HELP_TILES = 60;
 const AT_THE_FRONT = /^(laser-turret|([a-z]+-electric-pole)|substation|([a-z-]*wall)|gate|construction-robot|logistic-robot)$/;
 /**
  * A base's edge is no front once this many lasers, walls and poles were destroyed there within FRONT_FALL_MS and another building of a
@@ -1969,7 +1971,9 @@ export class Board {
     const bareSpots = new Set((s.attacks ?? []).flatMap((b) => (b.lost ?? []).filter(bareLoss).map((l) => l.b)));
     // a lone belt, pipe or pole here does not make this place part of a breaking elsewhere
     if (!fallen.some((b) => !INFRA.test(b.split('@')[0]!))) everywhere.length = 0;
-    const asked = this.asked(s, a); // first: a defender that asks for help lifts the silence of the front
+    const front = this.front(s, a);
+    // a silent front has nobody called: whoever stands near it may ask
+    const asked = this.asked(s, a) ?? (front && !front.guard ? this.askedNear(s, a) : undefined); // first: a defender that asks for help lifts the silence of the front
     if (asked) { a.help = true; a.all ??= 'asked for help'; a.seenAt = Math.max(a.seenAt ?? 0, asked + OVER_MS); } // asking: not over yet, and time to hear it
     const place = this.worth(s, a), wanted = this.wanted(s, a), danger = !!a.danger || !!a.all;
     const at = (p: Pos) => this.spots(a).some((q) => near(p, q) <= LONE_TILES);
@@ -1977,7 +1981,6 @@ export class Board {
     if (place.things) a.kept = true;
     // the front comes before what else the place has: the answerer's death there would only call the next one
     // never over a human's word, a character that was hit or a call for help; the guard of the forward store is answered
-    const front = this.front(s, a);
     a.off = front && !front.guard && !wanted && !danger && !a.help ? 'front' : wanted || danger || a.kept || front?.guard ? undefined : this.lone(s, a) ? 'lone' : a.stands?.length || written ? 'bare' : undefined;
     // written off until now: whoever is picked is told at once
     if (before && !a.off) { a.later = true; a.at = now; a.hitAt ??= now; }
@@ -2050,6 +2053,13 @@ export class Board {
     if (by !== undefined && !a.gone?.includes(a.by)) (a.gone ??= []).push(a.by);
     if (helper !== undefined) { (a.gone ??= []).push(a.helper!); (a.late ??= []).push(a.helper!); delete a.helper; }
     return by === undefined && helper === undefined ? undefined : Math.max(by ?? 0, helper ?? 0);
+  }
+
+  /** When anybody within FRONT_HELP_TILES of the place last asked for help, since the attack began. */
+  private askedNear(s: State, a: Attack): number | undefined {
+    const close = (n: string) => { const w = s.where?.[n]; return !!w && this.now() - w.at <= POSITION_FRESH_MS && near(w, a) <= FRONT_HELP_TILES; };
+    const times = [...s.requests, ...s.messages].filter((m) => m.at >= a.at && HELP_RE.test(m.text) && close(m.from)).map((m) => m.at);
+    return times.length ? Math.max(...times) : undefined;
   }
 
   /** Its turrets hold it: nothing lost, no crowd, and a recent look says so. */

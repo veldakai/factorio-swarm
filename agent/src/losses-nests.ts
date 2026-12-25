@@ -65,7 +65,7 @@ export const DEATH_TILES = 30, DEATH_FULL_MS = 30 * 60_000, DEATH_MS = 60 * 60_0
 export const deathTiles = (ageMs: number): number => (ageMs < 0 || ageMs >= DEATH_MS ? 0 : DEATH_TILES * Math.min(1, 1 - (ageMs - DEATH_FULL_MS) / (DEATH_MS - DEATH_FULL_MS) / 2));
 const MAX_GONE = 2000;
 
-const onMap = (memory: Memory): Nest[] => memory.recall<{ nests?: Nest[] }>('threats', 'me', { tick: 0, wall: 0 })?.value.nests ?? [];
+const onMap = (memory: Memory): (Nest & { last?: number })[] => memory.recall<{ nests?: (Nest & { last?: number })[] }>('threats', 'me', { tick: 0, wall: 0 })?.value.nests ?? [];
 const onScreen = (memory: Memory): { tick: number; nests: Nest[] } => {
   const f = memory.recall<{ entities?: { name: string; position: Pos }[] }>(FOES_KIND, 'fight', { tick: 0, wall: 0 });
   return { tick: f?.tick ?? 0, nests: (f?.value.entities ?? []).filter((e) => /-worm-turret$|-spawner$/.test(e.name)).map((e) => ({ x: e.position.x, y: e.position.y, name: e.name, worm: /worm/.test(e.name) })) };
@@ -130,7 +130,7 @@ export class TeamNests {
     const gone = new Set(s.gone), all = new Map(s.nests.map((n) => [key(n), n]));
     if (this.mine && map.size < MAX_NESTS) for (const k of this.mine.keys()) if (!map.has(k)) { gone.add(k); all.delete(k); }
     this.mine = map;
-    for (const [k, n] of map) if (!gone.has(k)) { const name = n.name ?? all.get(k)?.name; all.set(k, { x: n.x, y: n.y, worm: n.worm, last: last(k, mapTick), ...(name ? { name } : {}) }); }
+    for (const [k, n] of map) if (!gone.has(k)) { const name = n.name ?? all.get(k)?.name; all.set(k, { x: n.x, y: n.y, worm: n.worm, last: last(k, n.last ?? mapTick), ...(name ? { name } : {}) }); }
     for (const n of seen.nests) {
       const k = key(n), old = all.get(k);
       if (old && old.screen === undefined) all.set(k, { ...old, name: n.name!, last: last(k, seen.tick) });
