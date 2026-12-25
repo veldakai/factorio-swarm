@@ -656,13 +656,21 @@ test('a creep under way that lacks a few lasers of its wave draws the next block
   assert.match(no.missing!.join(), new RegExp(`laser-turret needed ${need}, there ${n - 1}`));
 });
 
-test('lasers missing: own lasers near that nothing needs are named, nearest first, three groups at most; the guard of the store, the front and what reaches a nest are not', async () => {
-  const ring = [...rows(7, -68, -9)], old = rows(28, -150, 0), more = [...rows(2, -60, 60), ...rows(1, -60, -90)];
+test('lasers missing: own lasers near are named as candidates with what to keep, nearest first, three groups at most; the guard of the store, the front and what reaches a nest are not', async () => {
+  const ring = [...rows(7, -62, -9)], old = rows(28, -45, -55), more = [...rows(2, -60, 40), ...rows(1, 50, 60)];
   const { r } = await underWay(0, [...ring, ...old, ...more]);
-  const text = r.reason!.match(/mine the lasers that stand near and nothing needs: (.*?); bring what is still missing/)![1]!;
-  assert.deepEqual([...text.matchAll(/(\d+) laser-turret, the nearest at (-?\d+), (-?\d+)/g)].map((m) => Number(m[1])), [7, 2, 28]);
+  const text = r.reason!.match(/candidates to mine before any trip home \(keep any that guard drills, belts, walls, a power line or an outpost\): (.*?); bring what is still missing/)![1]!;
+  assert.deepEqual([...text.matchAll(/(\d+) laser-turret, the nearest at (-?\d+), (-?\d+)/g)].map((m) => Number(m[1])), [7, 28, 2]);
   assert.ok(r.notes!.join().includes(text));
-  assert.doesNotMatch((await underWay(0)).r.reason!, /mine the lasers/);
+  assert.doesNotMatch((await underWay(0)).r.reason!, /candidates to mine/);
+});
+
+test('a candidate stands at most 70 tiles from the point on both axes: a laser farther out may face a nest that was not read', async () => {
+  // The point is 8, 0.
+  for (const [x, y, named] of [[78, 0, true], [79, 0, false], [-62, 40, true], [-63, 40, false], [8, 70, true], [8, 71, false], [8, -70, true], [8, -71, false]] as const) {
+    const { r } = await underWay(0, rows(1, x, y));
+    assert.equal(r.reason!.includes(`1 laser-turret, the nearest at ${x}, ${y}`), named, `${x}, ${y}: ${r.reason}`);
+  }
 });
 
 test('a block alone is drawn from 6 lasers on, never 5, and never one that worms outrange', async () => {

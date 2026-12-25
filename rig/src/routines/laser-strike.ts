@@ -45,6 +45,8 @@ const MEDIUM = 'medium-electric-pole', SUBSTATION = 'substation', PACK = 'repair
 const PARTS = [LASER, MEDIUM, SUBSTATION];
 /** How far round the point the map is read. */
 const READ_TILES = 110;
+/** A laser is offered for mining only this near to the point on both axes: farther out it may face a nest beyond the read. */
+const CANDIDATE_TILES = READ_TILES - 40;
 /** An attack this near the body ends the call; farther off the body is safe, the block itself is under fire. */
 const BODY_TILES = 10;
 /** Nobody without armour this near to the block. */
@@ -60,27 +62,29 @@ const FEW_GHOSTS = 2;
 /** Places for the block that are tried against the ground. */
 const MOST_PLACES = 600;
 /** How the store stays full without trips. */
-/** Own lasers that stand near and nothing needs: not of the front or a block named, on each roboport not the best of its guard, out of the reach of
- *  every known worm and spawner. Grouped, the nearest to the store first; said as what to do before a trip home. */
-function spareLasers(r: SiteRead, home: Pos, used: Pos[]): string {
+/** Own lasers that may be mined: not of the front or a block named, on each roboport not the best of its guard, out of the reach of every known worm
+ *  and spawner, and far enough inside the read that a nest in their reach was read. What else one guards (drills, belts, walls) is not read, so they
+ *  are only candidates. Grouped, the nearest to the store first. */
+function laserCandidates(r: SiteRead, aim: Pos, home: Pos, used: Pos[]): string {
+  const inside = (l: Pos) => Math.abs(l.x - aim.x) <= CANDIDATE_TILES && Math.abs(l.y - aim.y) <= CANDIDATE_TILES;
   const kept = [...used];
   for (const port of r.ports) {
     const near = r.lasers.filter((l) => dist(l, port) <= GUARD.tiles);
     const rank = (l: Pos & { on?: boolean }) => (l.on === false ? 2000 : 0) + (atGuardSpot(l, [port]) ? 0 : 1000) + dist(l, port);
     kept.push(...near.sort((a, b) => rank(a) - rank(b)).slice(0, GUARD.most));
   }
-  let free = r.lasers.filter((l) => !kept.some((k) => dist(k, l) < 0.1) && r.foes.every((f) => dist(f, l) > Math.max(LASER_RANGE, f.worm ? reachOf(f) : 0))).sort((a, b) => dist(a, home) - dist(b, home));
+  let free = r.lasers.filter((l) => inside(l) && !kept.some((k) => dist(k, l) < 0.1) && r.foes.every((f) => dist(f, l) > Math.max(LASER_RANGE, f.worm ? reachOf(f) : 0))).sort((a, b) => dist(a, home) - dist(b, home));
   const groups: string[] = [];
-  while (free.length && groups.length < SPARE_GROUPS) {
+  while (free.length && groups.length < CANDIDATE_GROUPS) {
     const group = [free[0]!];
     for (let i = 0; i < group.length; i++) group.push(...free.filter((l) => !group.includes(l) && dist(l, group[i]!) <= BLOCK_TILES));
     free = free.filter((l) => !group.includes(l));
     groups.push(`${group.length} ${LASER}, the nearest at ${group[0]!.x}, ${group[0]!.y}`);
   }
-  return groups.length ? `before any trip home mine the lasers that stand near and nothing needs: ${groups.join('; ')}` : '';
+  return groups.length ? `candidates to mine before any trip home (keep any that guard drills, belts, walls, a power line or an outpost): ${groups.join('; ')}` : '';
 }
-/** So many groups of spare lasers are named. */
-const SPARE_GROUPS = 3;
+/** So many groups of candidates are named. */
+const CANDIDATE_GROUPS = 3;
 /** A creep's bait dies with the robots that would mend it under fire. */
 const NO_PACKS = 'for a creep keep repair packs out of the roboport and the store until the nest is dead; bait is replaced, not mended';
 /** So long a creep waits between two stages for robots that fly or charge, when its network has this many at all. */
@@ -405,7 +409,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
         const has = (net?.supply[LASER] ?? 0) + (net?.flying ?? 0);
         if (has < gone) {
           res.missing = [`bring in one trip into the chest of the roboport: ${gone - has} ${LASER} (${has} of ${gone})`];
-          const take = spareLasers(r, port ?? me, [...front, ...b.lasers]);
+          const take = laserCandidates(r, aim, port ?? me, [...front, ...b.lasers]);
           if (take) (res.notes ??= []).push(take);
           refuse(`${goBack()}mending comes first: ${b.lasers.length - dark} of ${b.lasers.length} lasers of the front block round ${round(res.block)} stand with power, and the network lacks ${gone - has} ${LASER}. Next: ${take ? `${take}; bring what is still missing` : 'bring them'}, then call again`);
         }
@@ -652,7 +656,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     }
     // Only robots lack: between two stages of a creep they are waited for.
     if (creeping && missing.length === 1 && h_.robots < robotsFor(job.stage) && (net!.all >= IDLE_FLEET)) idle = { net: net!.id, need: robotsFor(job.stage) + few.length };
-    const take = short || inNet < need.lasers ? spareLasers(r, homeOf(ports), [...front, ...p.lasers, ...baits.flatMap((b) => b.lasers)]) : '';
+    const take = short || inNet < need.lasers ? laserCandidates(r, aim, homeOf(ports), [...front, ...p.lasers, ...baits.flatMap((b) => b.lasers)]) : '';
     if (take && !notes.includes(take)) { notes.push(take); res.notes = notes; }
     if (missing.length) { res.missing = missing; refuse(`${stayed}not ready, nothing was drawn: ${missing[0]}${missing.length > 1 ? ` (and ${missing.length - 1} more, see missing)` : ''}. Next: ${take && inNet < need.lasers ? `${take}; bring what is still missing` : 'bring all of that'}, then call again`); }
     res.ok = true;
