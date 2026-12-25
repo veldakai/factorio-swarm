@@ -7,7 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lookAtAttack } from './attack-look.ts';
 import { readByHand } from './by-hand.ts';
-import { sockPath, startClient, stopClient, loadClient, clientRunning } from './client.ts';
+import { sockPath, startClient, stopClient, loadClient, clientRunning, clientNameRunning, listClients } from './client.ts';
 import { onShutdown } from './eval/shutdown.ts';
 import { Looks } from './looks.ts';
 import { readPlaces } from './order-places.ts';
@@ -18,7 +18,7 @@ import { sleep, withTimeout } from './proc.ts';
 import { Rcon } from './rcon.ts';
 import { readCell, readMallSite } from './routines/mall-cell.ts';
 import { READS, smoke, type Outcome, type SenseRead } from './sense-smoke.ts';
-import { createServer, loadServer, startServer } from './server.ts';
+import { createServer, loadServer, serverStatus, startServer } from './server.ts';
 import { query, type Pos } from './senses.ts';
 
 const MARKER = 'real-save.json';
@@ -137,22 +137,70 @@ export function labArgs(flags: Record<string, string | true>): LabArgs {
   return { save: text('save'), server: text('server') ?? 'first', run: text('run'), only: flags.only === true, spots };
 }
 
+/** A client being started is stoppable once its record is written; waits for that, or for the start to end. */
+export async function recorded(starting: Promise<unknown>, isRecorded: () => boolean, ms = 30_000): Promise<void> {
+  let ended = false;
+  void starting.catch(() => {}).then(() => { ended = true; });
+  for (const end = Date.now() + ms; !ended && !isRecorded() && Date.now() < end;) await sleep(100);
+}
+
+export type Sweep = {
+  servers(): string[]; clients(): string[];
+  /** The marker of a server made by this command; undefined for any other. */ marker(name: string): { owner?: number } | undefined;
+  alive(pid: number): boolean; serverRunning(name: string): boolean; clientRunning(name: string): boolean;
+  stopClient(name: string): Promise<unknown>; discard(name: string): Promise<unknown>;
+};
+/** What a run that was killed left: rsv-* names only. A run whose process lives is left alone. When that process is gone, what it started
+ *  is stopped and removed; without its pid on record, only what no longer runs is removed. */
+export async function sweep(io: Sweep, say: (l: string) => void): Promise<void> {
+  const servers = io.servers(), clients = io.clients();
+  for (const name of new Set([...servers, ...clients].filter((n) => /^rsv-[a-z0-9]+$/.test(n)))) {
+    const marker = servers.includes(name) ? io.marker(name) : undefined;
+    if (servers.includes(name) && !marker) continue;
+    if (marker?.owner !== undefined && io.alive(marker.owner)) continue;
+    const ownerGone = marker?.owner !== undefined;
+    try {
+      if (clients.includes(name)) {
+        if (!ownerGone && io.clientRunning(name)) continue;
+        await io.stopClient(name);
+        say(`left over from an earlier run: client ${name} removed`);
+      }
+      if (marker && (ownerGone || !io.serverRunning(name))) {
+        await io.discard(name);
+        say(`left over from an earlier run: server ${name} removed`);
+      }
+    } catch (e) { say(`left over from an earlier run: ${name} not removed: ${(e as Error).message}`); }
+  }
+}
+const sweepIo = (): Sweep => ({
+  servers: () => serverStatus().map((s) => s.name),
+  clients: () => listClients().map((c) => c.agent),
+  marker: (n) => readJson<{ owner?: number }>(path.join(serverDir(n), MARKER)),
+  alive: (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } },
+  serverRunning: (n) => serverStatus().some((s) => s.name === n && s.running),
+  clientRunning: clientNameRunning,
+  stopClient,
+  discard: (n) => discardServer(n, MARKER),
+});
+
 /** Starts the copy with one client, runs the reads, and takes both away again. True when nothing desynced and nothing failed. */
 export async function realSave(o: LabArgs, say: (l: string) => void = console.log): Promise<boolean> {
   const save = o.save ? path.resolve(o.save) : newestSave(path.join(serverDir(o.server), 'saves'));
   if (!fs.existsSync(save)) throw new Error(`no save ${save}`);
   const given = o.run ? await readsOf(o.run) : [];
   const id = Date.now().toString(36).slice(-6), server = `rsv-${id}`, agent = `rsv-${id}`;
-  let player: Player | undefined, rcon: Rcon | undefined, made = false, closing: Promise<void> | undefined;
+  await sweep(sweepIo(), say);
+  let player: Player | undefined, rcon: Rcon | undefined, made = false, closing: Promise<void> | undefined, starting: Promise<unknown> | undefined;
   const close = () => (closing ??= (async () => {
     player?.close(); rcon?.close();
+    if (starting) await recorded(starting, () => fs.existsSync(path.join(clientDir(agent), 'client.json')));
     if (fs.existsSync(path.join(clientDir(agent), 'client.json'))) await stopClient(agent).catch((e: Error) => say(`client ${agent} not stopped: ${e.message}`));
     if (made) await discardServer(server, MARKER).catch((e: Error) => say(`server ${server} not removed: ${e.message}`));
   })());
   const off = onShutdown(close);
   try {
     fs.mkdirSync(serverDir(server), { recursive: true });
-    writeJson(path.join(serverDir(server), MARKER), { by: 'swarm lab real-save', save });
+    writeJson(path.join(serverDir(server), MARKER), { by: 'swarm lab real-save', save, owner: process.pid });
     made = true;
     await createServer(server, { save });
     const info = await startServer(server, false);
@@ -176,7 +224,8 @@ export async function realSave(o: LabArgs, say: (l: string) => void = console.lo
       player?.close();
       if (readJson(path.join(clientDir(agent), 'client.json'))) await stopClient(agent);
       from = fs.statSync(serverLog).size;
-      await startClient(agent, `127.0.0.1:${loadServer(server).port}`, { size: '1280x720', attached: false });
+      if (closing) throw new Error('stopped');
+      await (starting = startClient(agent, `127.0.0.1:${loadServer(server).port}`, { size: '1280x720', attached: false }));
       player = await Player.connect(sockPath(agent), agent);
       const up = await player.ready();
       if (!up.ok) throw new Error(up.reason);

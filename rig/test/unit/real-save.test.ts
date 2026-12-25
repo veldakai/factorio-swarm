@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CRC_MS, hunt, labArgs, newestSave, readsOf, type Lab, type Step } from '../../src/real-save.ts';
+import { CRC_MS, hunt, labArgs, newestSave, readsOf, recorded, sweep, type Lab, type Step } from '../../src/real-save.ts';
 
 const LAG = 700;
 /** A game whose client a bad read breaks; the next checksum shows it. once: that read breaks it the first time only. */
@@ -82,4 +82,22 @@ test('options: defaults, --only needs a file, the bounds of --spots, an unknown 
   assert.deepEqual(labArgs({}), { save: undefined, server: 'first', run: undefined, only: false, spots: 8 });
   assert.equal(labArgs({ run: 'f.ts', only: true, spots: '1' }).spots, 1);
   for (const bad of [{ only: true }, { spots: '0' }, { spots: '9' }, { sopts: '3' }] as Record<string, string | true>[]) assert.throws(() => labArgs(bad));
+});
+
+test('a killed run leaves nothing: what it started is removed, a run that lives is left alone, a starting client is waited for', async () => {
+  const done: string[] = [];
+  const owners: Record<string, { owner?: number }> = { 'rsv-dead': { owner: 1 }, 'rsv-live': { owner: 2 }, 'rsv-old': {}, 'rsv-oldup': {} };
+  await sweep({
+    servers: () => [...Object.keys(owners), 'rsv-foreign', 'first'],
+    clients: () => ['rsv-dead', 'rsv-live', 'rsv-old', 'rsv-orphan', 'rsv-orphanup', 'mira'],
+    marker: (n) => owners[n], alive: (pid) => pid === 2,
+    serverRunning: (n) => n !== 'rsv-old', clientRunning: (n) => n === 'rsv-dead' || n === 'rsv-orphanup',
+    stopClient: async (n) => { done.push('client ' + n); }, discard: async (n) => { done.push('server ' + n); },
+  }, () => {});
+  assert.deepEqual(done, ['client rsv-dead', 'server rsv-dead', 'client rsv-old', 'server rsv-old', 'client rsv-orphan']);
+  let written = false;
+  const start = new Promise<void>(() => {});
+  setTimeout(() => { written = true; }, 150);
+  await recorded(start, () => written, 5000);
+  assert.ok(written);
 });
