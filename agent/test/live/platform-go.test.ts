@@ -19,7 +19,7 @@ const NAUVIS = { planet: 'nauvis', wait_seconds: 30 }, VULCANUS = { planet: 'vul
 /** The stop over Nauvis as the tool sets it for a ship without a layout: 35 minutes and 900 magazines. */
 const HOME = `nauvis: time 126000, item_count ${MAG}≥900`;
 const call = async (input: Record<string, unknown>, signals?: AbortSignal[]) => {
-  const t0 = Date.now(), r = (await callTool(tool, hands, { platform: '', stops: [], start: false, min_magazines: 0, go_anyway: false, dry_run: false, ...input }, { limitMs: 130_000, ...(signals ? { signals } : {}) })).result as any;
+  const t0 = Date.now(), r = (await callTool(tool, hands, { platform: '', stops: [], start: false, min_magazines: 0, go_anyway: false, dry_run: false, ...input }, { limitMs: 200_000, ...(signals ? { signals } : {}) })).result as any;
   console.log(`${((Date.now() - t0) / 1000).toFixed(1)} s`, JSON.stringify(r));
   return r;
 };
@@ -193,10 +193,11 @@ test('another plan on the way, with an item to wait for and the requests of the 
   await call({ stops: [VULCANUS, NAUVIS], start: true });
   await until((s) => s.at === 'space' && s.way > 0.05, 90_000);
   const plan = [{ planet: 'nauvis', wait_seconds: 45, item: MAG, count: 1000 }, { planet: 'vulcanus', until: 'requests_satisfied' }];
-  const was = await server(), no = await call({ stops: plan, start: true });
-  assert.match(no.reason, /it is not turned round: it flies to vulcanus, \d+ km to go/);
-  assert.deepEqual((await server()).plan, was.plan);
-  const r = await call({ stops: plan, start: true, go_anyway: true }); // of this ship nobody knows what a way back takes
+  const no = await call({ stops: plan, start: true, go_anyway: true }), on = await server();
+  assert.equal(no.ok, true, no.reason);
+  assert.match(no.line, /^the ship is already under way to vulcanus, only what its stops wait for was changed/);
+  assert.deepEqual([on.plan[on.current - 1].split(':')[0], on.at, on.paused], ['vulcanus', 'space', false]);
+  const r = await call({ stops: plan, start: true, turn_round: true }); // of this ship nobody knows what a way back takes
   assert.equal(r.ok, true, r.reason);
   const s = await server();
   assert.deepEqual([s.plan, s.paused, s.current], [[`nauvis: time 126000, item_count ${MAG}≥1000`, 'vulcanus: all_requests_satisfied '], false, 1]);
@@ -252,7 +253,7 @@ test('a ready ship: go_anyway leaves at once with the safe plan, both conditions
   const r = await call({ stops: [{ planet: 'nauvis', wait_seconds: 60 }, { planet: 'vulcanus', wait_seconds: 10, item: 'plastic-bar', count: 20 }], start: true, min_magazines: 400, go_anyway: true });
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.layout, 'cargo-ship');
-  assert.deepEqual((await server()).plan, [`vulcanus: time 600, item_count plastic-bar≥20, item_count ${MAG}≥400`, `nauvis: time 118800, item_count ${MAG}≥400`]);
+  assert.deepEqual((await server()).plan, [`vulcanus: time 72000, item_count ${MAG}≥400, item_count plastic-bar≥20, item_count ${MAG}≥400`, `nauvis: time 118800, item_count ${MAG}≥400`]);
   assert.match(r.note, /^it flies although: .* 13000 of each are needed/);
   await flown((s) => s.at === 'space', 30_000);
   await truth(Q + `local h = q.hub.get_inventory(1) h.insert{name = 'plastic-bar', count = 20} h.remove{name = '${MAG}', count = 542} return 1`);
@@ -305,9 +306,9 @@ test('hold over Vulcanus, no turning on the way, a later stop changed on the way
   await flown((s) => s.at === 'space' && s.speed > 50 && s.way < 0.6, 90_000); // past a third: the way back is more than half of the way on
   await hub(10);
   const was = await server(), back = { stops: [{ planet: 'vulcanus', wait_seconds: 900 }], start: true };
-  for (const go_anyway of [false, true]) {
-    const r = await call({ ...back, go_anyway });
-    assert.match(r.reason, go_anyway ? /km to vulcanus take about \d+ magazines, so go_anyway does not turn it either/ : /it is not turned round: it flies to nauvis, \d+ km to go, has 10 magazines and lands in about \d+ s; turning round to vulcanus costs as many shots as flying on/);
+  for (const turn_round of [false, true]) {
+    const r = await call({ ...back, go_anyway: true, turn_round });
+    assert.match(r.reason, turn_round ? /km to vulcanus take about \d+ magazines, so turn_round does not turn it either/ : /it is not turned round: it flies to nauvis, \d+ km to go, has 10 magazines and lands in about \d+ s; turning round to vulcanus costs as many shots as flying on/);
     const s = await server();
     assert.deepEqual([s.plan, s.current, s.paused], [was.plan, was.current, false]);
   }
@@ -392,7 +393,7 @@ test('circuit-network researched: over Nauvis it wires the tanks to the hub in t
   await new Promise((d) => setTimeout(d, 12_000)); // the tips after research
   const ask = { stops: [{ planet: 'nauvis', wait_seconds: 60 }, { planet: 'vulcanus', item: 'plastic-bar', count: 20 }], start: true }, r = await call(ask);
   assert.equal(r.ok, true, r.reason);
-  const facts = [`nauvis: time 142560, item_count ${MAG}≥800, time 7200, item_count ${MAG}≥800, circuit thruster-fuel≥13000, circuit thruster-oxidizer≥13000, item_count plastic-bar=0`, `vulcanus: item_count plastic-bar≥20, item_count ${MAG}≥400`];
+  const facts = [`nauvis: time 142560, item_count ${MAG}≥800, circuit thruster-fuel≥10000, circuit thruster-oxidizer≥10000, time 7200, item_count ${MAG}≥800, circuit thruster-fuel≥13000, circuit thruster-oxidizer≥13000, item_count plastic-bar=0`, `vulcanus: time 72000, item_count ${MAG}≥400, circuit thruster-fuel≥6000, circuit thruster-oxidizer≥6000, item_count plastic-bar≥20, item_count ${MAG}≥400, circuit thruster-fuel≥6000, circuit thruster-oxidizer≥6000`];
   const wires = () => truth(Q + `local n = 0 for _, t in ipairs(s.find_entities_filtered{name = 'storage-tank'}) do for _, c in pairs(t.get_wire_connector(defines.wire_connector_id.circuit_red, true).connections) do if c.target.owner == q.hub then n = n + 1 end end end return n`);
   assert.deepEqual([(await server()).plan, (await server()).paused, (await server()).at, await wires()], [facts, false, 'nauvis', 2]);
   assert.equal((await call(ask)).ok, true);

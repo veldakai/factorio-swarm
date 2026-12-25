@@ -31,9 +31,9 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
   name: 'platform_go',
   description:
     'Fly your space platform from the ground: set its flight plan and let it depart or pause it. Says where it is, speed, plan, fuel, magazines, damage and what is missing; it does not depart unready, nor to a planet its layout was never flown to. ' +
-    'hold true keeps it longer where it is. dry_run true or no stops: only look. New stops replace the old plan; repeated for ever in their order; a round trip also waits over nauvis for magazines and fuel, over vulcanus for the magazines home. Steps: playbook ship-flight.',
+    'hold true keeps it longer where it is. dry_run true or no stops: only look. New stops replace the old plan; repeated for ever in their order; a round trip also waits over nauvis for magazines and fuel, over vulcanus for magazines and fuel home. Steps: playbook ship-flight.',
   input_schema: {
-    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'go_anyway', 'hold', 'dry_run'],
+    type: 'object', additionalProperties: false, required: ['platform', 'stops', 'start', 'min_magazines', 'go_anyway', 'turn_round', 'hold', 'dry_run'],
     properties: {
       platform: { type: 'string', description: 'Empty when there is one.' },
       stops: loose({
@@ -42,7 +42,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
           type: 'object', additionalProperties: false, required: ['planet'],
           properties: {
             planet: { type: 'string', description: 'e.g. nauvis, vulcanus.' },
-            wait_seconds: { type: 'integer', description: `Stay so long; over nauvis with wired tanks only the latest. The stop names nothing to wait for: ${LOAD_WAIT} where rockets load a ready ship (vulcanus), else ${DEFAULT_WAIT}.` },
+            wait_seconds: { type: 'integer', description: `Stay so long; over nauvis with wired tanks, and over vulcanus beside item or until, only the latest: then it leaves without the rest once magazines and fuel are there (vulcanus at least 1200). The stop names nothing to wait for: ${LOAD_WAIT} where rockets load a ready ship (vulcanus), else ${DEFAULT_WAIT}.` },
             item: { type: 'string', description: 'Also wait until the hub holds count of it: the way to wait for cargo.' },
             count: { type: 'integer', description: 'For item.' },
             until: { type: 'string', enum: ['', 'requests_satisfied'], description: 'Also wait until the hub has all it requests.' },
@@ -51,7 +51,8 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
       }),
       start: loose({ type: 'boolean', description: 'true: fly by the plan. false: paused.' }),
       min_magazines: loose({ type: 'integer', description: `Magazines the hub must hold to depart. 0: what its layout needs, else ${HUB_MAGAZINES}; fewer only with go_anyway.` }),
-      go_anyway: loose({ type: 'boolean', description: 'true: depart now whatever is missing (name the next planet first), only not while the landing pad below still takes goods; also to a planet this ship was not proven for. Later stops wait as always. Between planets it turns round only if its magazines last for the way back or that way is at most half of the way on.' }),
+      go_anyway: loose({ type: 'boolean', description: 'true: depart now whatever is missing (name the next planet first), only not while the landing pad below still takes goods; also to a planet this ship was not proven for. Later stops wait as always. It does not turn a ship between planets.' }),
+      turn_round: zeroWhenMissing(loose({ type: 'boolean', description: 'true: a ship between planets flies back to the first stop named. It pauses for about 8 s, the way so far is lost, a whole crossing costs about 400 magazines. Only if its magazines last for the way back or that way is at most half of the way on.' })),
       hold: zeroWhenMissing(loose({ type: 'boolean', description: 'true: never sends it off, only adds to what it waits for where it is now: stops is that one planet with the new wait, min_magazines counts too. The whole wait of that stop starts anew, over nauvis the long one, and what you add stays for later trips. The rest of the plan stays, start is not used.' })),
       dry_run: loose({ type: 'boolean', description: 'true: only look.' }),
     },
@@ -67,7 +68,7 @@ export const goTool = (watch: Tool['watch'], go: typeof platformGo = platformGo)
     if (min !== undefined && !(Number.isInteger(min) && min >= 0)) return { ok: false, reason: '"min_magazines" must be a whole number; nothing was changed' };
     try {
       return await go(powerHands(h) as unknown as GoHands, {
-        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}), ...(String(i.hold) === 'true' ? { hold: true } : {}),
+        platform: String(i.platform ?? '').trim() || undefined, stops: read.stops, start: String(i.start) === 'true', dryRun: String(i.dry_run) === 'true', ...(min === undefined ? {} : { minMagazines: min }), ...(String(i.go_anyway) === 'true' ? { goAnyway: true } : {}), ...(String(i.turn_round) === 'true' ? { turnRound: true } : {}), ...(String(i.hold) === 'true' ? { hold: true } : {}),
       }) as unknown as ToolResult;
     } finally {
       for (const k of ['at', 'map']) h.looks.changed(k);

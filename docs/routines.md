@@ -36,7 +36,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `laser_strike` | 1 | working: a nest beside a roboport falls block by block to lasers that robots place in one blow; checks, gives up cleanly, takes back (live tested, 2.1.28); see [laser_strike](#laser_strike) |
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
-| `platform_go` | 9 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
+| `platform_go` | 10 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 4 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
@@ -1871,7 +1871,8 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `start` | true: automatic. false: paused thrust |
 | `min_magazines` | what the hub must hold to depart; 0: `depart` of the ship's layout file (vulcanus-ship 900, cargo-ship 800), 900 for any other ship; to leave a planet in `per_minute` of the layout (Vulcanus) 400. A number holds the ship over any planet. One under what the ship needs there is refused without `go_anyway`; in the plan it never lowers a wait then. The answer names the number used, in the field of the same name |
 | `hold` | true: stay longer where it is. `stops` is that one planet with the new wait, `start` is not used, see [Staying longer](#staying-longer-and-turning-round) |
-| `go_anyway` | true: departs now, whatever the table below holds back, also to a planet the ship was not proven for. Only without a thruster it does not. The plan is the safe one all the same: later stops wait |
+| `go_anyway` | true: departs now, whatever the table below holds back, also to a planet the ship was not proven for. Only without a thruster it does not. The plan is the safe one all the same: later stops wait. It does not turn a ship between planets |
+| `turn_round` | true: a ship between planets flies back to the first stop named, see [Staying longer](#staying-longer-and-turning-round) |
 | `dry_run` | only look |
 
 | Result | Seen where |
@@ -1893,7 +1894,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | A thruster without fuel or oxidizer, no `gun-turret` | plan set, stays paused | plan set, stays paused | flies on, `note` |
 | Parts or foundation that are only ghosts (named) | plan set, stays paused | departs, `note`: the hub may lack the part there | flies on, `note` |
 | A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 400 in the hub or 10 in a turret: plan set, stays paused; `next`: `launch_rocket` from a silo there. Only the hub is short and it waits by its plan: it waits on. Else departs, `note` | flies on, `note` |
-| Too little fuel or oxidizer in tanks and thrusters | under `depart_fluid` of the layout file (vulcanus-ship 22000, cargo-ship 13000), 12000 for any other ship: plan set, stays paused; with [wired tanks](#wired-tanks) automatic, it waits by its plan | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 5000: plan set, stays paused. Else under 9000: departs, `note` | under 9000: flies on, `note` |
+| Too little fuel or oxidizer in tanks and thrusters | under `depart_fluid` of the layout file (vulcanus-ship 22000, cargo-ship 13000), 12000 for any other ship: plan set, stays paused; with [wired tanks](#wired-tanks) automatic, it waits by its plan | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 6000: plan set, stays paused; with wired tanks automatic, when its stop there waits for them. Else under 9000: departs, `note` | under 9000: flies on, `note` |
 | A turret under 5 magazines and a hub without room for one | plan set, stays paused; `next`: `orbital_drop` first | the same | flies on |
 | Damaged foundation | departs, `note` | departs, `note` | flies on, `note` |
 | No spare `thruster`, `space-platform-foundation`, `pipe` or `storage-tank` in the hub | departs, `note`; a look says it in `next` too | the same | not said |
@@ -1918,6 +1919,8 @@ After the first start the ship flies by itself, so the plan itself must be safe.
 | Over Nauvis, tanks wired to the hub | the facts under [Wired tanks](#wired-tanks) |
 | Over Nauvis, tanks not wired: time passed | at least as long as empty tanks take to fill: cargo-ship 33 min, vulcanus-ship 63 min, any other ship 35 min |
 | Over a planet in `per_minute` of the ready layout (Vulcanus): item count, firearm-magazine | at least 400, or `min_magazines` when that is less; beside what the call asked |
+| The same planet, tanks wired to the hub | also 6,000 of fuel and of oxidizer: the most one leg used from there (5,400) and a reserve |
+| The same planet, a stop that waits for cargo or requests | at the latest 1200 s after it came, or `wait_seconds` when that is more, it leaves without the rest, as soon as magazines and fuel are there: goods nobody makes would hold it until its guns are empty. `note` says so |
 | The same planet, a stop that names nothing: time passed | 600 s; `note` proposes `item` and `count`. A shorter `wait_seconds` is kept, `note` says it is too short to load |
 
 | Case | Behaviour |
@@ -1927,9 +1930,9 @@ After the first start the ship flies by itself, so the plan itself must be safe.
 | `go_anyway` and `start` where it waits, over Nauvis or Vulcanus | that stop goes to the end, it leaves at once. Not when the stop waits for cargo or requests |
 | The same order again at its goal: `go_anyway`, the first stop named is the one where it stands, on automatic | the plan in force is just what the tool would set now: nothing is changed, "done already", what is still unloading, and when it leaves. It is another one (longer, or by the clock): the new one is set, the ship stays and leaves by it, `note` names the old one. To send it off now, name the next stop first |
 | `start` would send it off while the landing pad below asks for goods the hub holds | refused, also with `go_anyway`, with the list and the seconds. When nothing has gone down for 60 s, as the calls of this agent saw it (the pad is full), `go_anyway` lets it leave |
-| `go_anyway` while a silo below loads a rocket for the ship | the game shows "no schedule" and never starts it. The tool switches the request groups of the hub off, thrust to paused and automatic, and the groups on again, also when the call is stopped: it leaves. A rocket already on its way up holds it until it has come, `reason` says so |
+| A plan set, or only changed, while a silo below loads a rocket for the ship | the game shows "no schedule" and never takes the plan up, also not when the rocket has come. The tool switches the request groups of the hub off, thrust to paused and automatic, and the groups on again, also when the call is stopped. The ship waits or leaves by its plan, the rocket is loaded again. One already on its way up must come first: the call waits up to 50 s for it, then `reason` says to call again |
 | The groups are still off (the agent was killed, a click was lost) | `runtime/ships.json` names them: the next `platform_go` or `ship_request` of any agent, also a look, ticks them and `note` says so. A group a person switched off stays off |
-| A plan set where the ship stands, while the load of a rocket for it does not grow | `note` says for how long. After 180 s, as the calls saw it, the same stops with `start` true let the ship go on by its plan, in the same way |
+| `start` without `go_anyway` would send it off while a silo below loads a rocket for it | refused, with the seconds left: until the load has not grown for 180 s, or 600 s in all, as the calls saw it. Then the same stops let it go. `go_anyway` does at once |
 | It waits over Vulcanus | its guns shoot more than it makes, so the wait for magazines ends only when some come up. `note` (and `next` of a look) says the rate, how many minutes those in the hub last, and what to send: iron-plate when the layout has an inserter for it from the hub, else magazines |
 | The plan was set with a `min_magazines` under what the ship needs | a look names both numbers and does not ask to set it anew |
 | It is under way with an older plan | left as it is, `note` names the stops that do not wait safely, over Nauvis or Vulcanus |
@@ -1944,15 +1947,15 @@ tank, hub) and reads it back. The stop over Nauvis is then one of two groups, wh
 | Group | Holds when |
 |---|---|
 | Facts | 120 s, in which all a full hub holds for the landing pad goes down (measured; a clock, the plan cannot see the pad); `depart` magazines in the hub; `depart_fluid` of fuel and of oxidizer; nothing left of each item another stop names; up to 8 loads the hub requests from nauvis on board (not iron-plate and magazines: they are eaten on the way; `note` names any others) |
-| At the latest | a full refill of the layout and a fifth (cargo-ship 2376 s, vulcanus-ship 4536 s), or `wait_seconds` when that is more, and `depart` magazines: a full landing pad or a request nobody serves does not hold it for ever |
+| At the latest | a full refill of the layout and a fifth (cargo-ship 2376 s, vulcanus-ship 4536 s), or `wait_seconds` when that is more, `depart` magazines, and 10,000 of fuel and of oxidizer (one leg and a reserve): a full landing pad or a request nobody serves does not hold it for ever, empty tanks do |
 
 | Case | Behaviour |
 |---|---|
 | `start` over Nauvis while something is missing | automatic: it leaves by itself when the facts are there |
-| Not researched, out of reach, or the wire does not hold | the plan waits by the clock, `note` says why. A plan by facts that is in force stays |
+| Not researched, out of reach, or the wire does not hold | the plan waits by the clock, `note` says why. A plan by facts that is in force stays; when its wire or tank is lost the ship leaves no planet by itself, `note` says so, and `go_anyway` sends it off |
 | Wires | drawn only over a planet, after every check that may refuse. Q empties the hand once and is not pressed again before the client shows it: with an empty hand it would pick what is under the cursor, and the next click would not open the hub. When one does not hold, those of this call are taken away again, or the answer names the one that stands |
 | A plan by the clock is in force | over any planet the same stops with `start` true make it one by facts |
-| The same round again over Vulcanus, or over Nauvis by facts | changed in place: the stop where the ship stands is kept or made stricter, the other stops are set anew, it does not leave. `go_anyway` sends it off |
+| The same round again over Vulcanus, or over Nauvis by facts | changed in place: the stop where the ship stands is kept or made stricter, it does not leave. Only conditions that differ are touched; a stop is taken out and added again when it has one too many. `go_anyway` sends it off |
 | `hold` over Nauvis | goes above both groups: seconds raise the latest time too, an item or the requests lift it to a day |
 | "All requests satisfied" | not used by itself: a request for iron-plate from any planet never holds, the magazine machine eats it |
 
@@ -1963,8 +1966,9 @@ tank, hub) and reads it back. The stop over Nauvis is then one of two groups, wh
 | `hold` where it waits | the new wait is added to that stop, or its number raised; nothing it waits for is dropped or lowered, the other stops stay, the switch ends as it was. `min_magazines` is added in the same way. A higher count is one click; anything else pauses the ship for some seconds and the whole time of the stop counts anew from then, over Nauvis the long one. The new wait stays for later trips. The answer says both |
 | `hold` under way, for another planet, with an item the hub holds already, or beside conditions the tool does not know | refused, nothing is changed |
 | `start` true while it waits away from Nauvis, the new plan begins elsewhere and the hub is under the number needed | its plan holds it there (a single stop, or it waits for more magazines than the hub has and at least 400): refused, nothing is changed: "the hub has 473 of 570 magazines, and its plan lets it leave with 500". Else the new plan is set and the ship paused. A look with the same stops says it before |
-| Between planets, a plan whose first stop is not the one it flies to | refused, nothing is changed: how far, how many magazines, when it lands |
-| The same with `go_anyway` | it turns only when the hub holds enough for the way back, at 400 magazines for a whole crossing (measured: up to 396), or when the way back is at most half of the way on. For a ship that is no ready layout nobody knows, it turns |
+| Between planets, the same round, whichever stop the call names first, also with `go_anyway` | "the ship is already under way to nauvis": it flies on, only what its stops wait for changes |
+| Between planets, another round whose first stop is not the one it flies to | refused, nothing is changed: how far, how many magazines, when it lands, and what turning costs |
+| Either with `turn_round` | it turns only when the hub holds enough for the way back, at 400 magazines for a whole crossing (measured: up to 396), or when the way back is at most half of the way on. For a ship that is no ready layout nobody knows, it turns |
 | Between planets, the stop it flies to stays the first | later stops and waits may change. The ship is paused meanwhile, about 8 s, and slows from 157 to 4 km/s; `note` says so, a look beforehand |
 
 A new plan is read back before the switch goes to automatic; when it reads differently, the platform stays paused.
@@ -1974,7 +1978,7 @@ A new plan is read back before the switch goes to automatic; when it reads diffe
 | Stops offered | the planets discovered, in the game's order |
 | A rocket launched for the ship | the ship waits for it: its plan let it go while the rocket rose, it left 26 s later with the cargo aboard. A rocket still in the silo does not hold it |
 | Goods for the pad | three pods at a time, 10 stacks of one item each; the next three go when those have landed, about 22 s later |
-| Plan touched over a planet while a silo loads a rocket for the ship | the game shows "no schedule" until that rocket has come, then the stop goes on, its clock from the start. With the request away, start false and start true do the same |
+| Plan touched over a planet while a silo loads a rocket for the ship | the game shows "no schedule", also long after that rocket has come (45 s and more, seen for 2 min in a real game). Paused and automatic while it is loaded or rises change nothing; once it has come, or with the request groups off, they start the stop |
 | A half-loaded rocket when the request groups go off | its cargo moves into the silo's trash (326 iron-plate, seen on a copy of a real game) and stays there; the rocket stays ready. When the ship asks for that item again, robots bring the cargo from the trash back into the rocket: nothing is lost |
 | Wait conditions offered | 12: all requests satisfied, any request not satisfied, any request zero, circuit, damage taken, inactivity, item count, passenger not present, passenger present, request not satisfied, request satisfied, time passed. No fluid count: only the circuit condition sees them, over a wire |
 | Not used by the tool | the other eight conditions, interrupts, unload box, the arrow that sends it to a stop at once |

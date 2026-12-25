@@ -42,6 +42,19 @@ test('go_anyway is handed on only when it is true, as text too', async () => {
   assert.deepEqual(got.map((o) => o.goAnyway), [true, true, undefined, undefined]);
 });
 
+test('turn_round is handed on only when it is true; a call without it is valid; its text names the cost, and go_anyway turns nothing', async () => {
+  const got: { turnRound?: boolean }[] = [], t = goTool(undefined, (async (_h: unknown, o: { turnRound?: boolean }) => { got.push(o); return { ok: true }; }) as never);
+  for (const more of [{ turn_round: true }, { turn_round: 'true' }, { turn_round: false }, {}]) {
+    const input = { platform: '', stops: [{ planet: 'nauvis' }], start: true, min_magazines: 0, dry_run: false, go_anyway: true, hold: false, ...more };
+    assert.equal(validateInput(t.input_schema, input), null);
+    await t.run({ looks: { changed: () => {} } } as never, input);
+  }
+  assert.deepEqual(got.map((o) => o.turnRound), [true, true, undefined, undefined]);
+  const said = (k: string): string => String((t.input_schema.properties[k] as { description?: string }).description);
+  assert.match(said('turn_round'), /pauses for about 8 s, the way so far is lost, a whole crossing costs about 400 magazines/);
+  assert.match(said('go_anyway'), /does not turn a ship between planets/);
+});
+
 test('the playbook is short, names only fields the tool has, and the starter charter lets agents load it', () => {
   const p = loadPlaybook('ship-flight');
   assert.ok(p.body.split('\n').length + 6 <= 40);

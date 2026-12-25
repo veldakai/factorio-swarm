@@ -30,7 +30,9 @@ export function groupBoxes(t: Tree): Rect[] {
   return !hub ? [] : descendants(t, hub.i).filter((w) => w.cls === 'agui::CheckBox' && !!w.clip && w.clip.h >= w.rect.h / 2 && ancestry(t, w.i).includes('LogisticGuiSection')).map((w) => w.rect).sort((a, b) => a.y - b.y);
 }
 
-type Records = Record<string, { off?: number[]; load?: { text: string; tick: number } }>;
+type Records = Record<string, { off?: number[]; load?: { text: string; tick: number; since?: number } }>;
+/** Ticks a rocket's load has stood still, and since the plan waits for it in all. */
+export type Load = { still: number; all: number };
 /** FSWARM_SHIPS_FILE moves it (unit tests). */
 const file = (): string => process.env.FSWARM_SHIPS_FILE ?? path.join(RUNTIME, 'ships.json');
 const records = (): Records => readJson<Records>(file()) ?? {};
@@ -42,13 +44,16 @@ function put(key: string, part: Records[string]): void {
 }
 export const recordOff = (key: string, off: number[] | undefined): void => put(key, { off });
 export const leftOff = (key: string): number[] => records()[key]?.off ?? [];
-/** For how many ticks this load has stood still, as the calls saw it. anew: the count begins now. */
-export function loadStill(key: string, text: string | null, tick: number, anew = false): number {
-  const was = records()[key]?.load;
-  if (text === null) { if (was) put(key, { load: undefined }); return 0; }
-  if (!anew && was?.text === text && was.tick <= tick) return tick - was.tick;
-  put(key, { load: { text, tick } });
-  return 0;
+/** For how many ticks this load has stood still and has held the ship in all, as the calls saw it. anew: the count begins now. */
+export function loadStill(key: string, text: string | null, tick: number, anew = false): Load {
+  const was = records()[key]?.load, none = { still: 0, all: 0 };
+  if (text === null) { if (was) put(key, { load: undefined }); return none; }
+  if (anew || !was || was.tick > tick) { put(key, { load: { text, tick, since: tick } }); return none; }
+  // Less in it than before, or not looked at for an hour: another rocket.
+  const inside = (x: string): number => x.split(' ').reduce((n, r) => n + Number(r.split(':')[2] ?? 0), 0), same = was.text === text;
+  const since = !same && (inside(text) < inside(was.text) || tick - was.tick > 216_000) ? tick : was.since ?? was.tick;
+  if (!same) put(key, { load: { text, tick, since } });
+  return { still: same ? tick - was.tick : 0, all: tick - since };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
