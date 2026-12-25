@@ -192,6 +192,8 @@ export type Found = { x: number; y: number; why: string };
 export const PLACES = 3;
 /** Tiles between two places offered: closer ones are the same choice. */
 export const APART = 12;
+/** Tiles farther that a place may be, for each group more that can join on to it there. */
+const NO_ROOM = 30;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** Up to three places for a group by its anchor's rule, best first, or in none why there is no such place. */
@@ -240,7 +242,15 @@ export function findPlaces(base: Base, group: Group, near: Pos, l: Land, protos:
     const ways = (rule.ways ?? []).map((w) => { const n = l.ores.indexOf(w.to) + 1; return { ...w, d: waysTo(l, w.to === 'lava' ? (i) => !!(l.cells[i]! & L_LAVA) : (i) => n > 0 && l.ore[i] === n) }; });
     const drills = rule.ore ? footprint(group.rows.filter((r) => /mining-drill$/.test(r.name)), protos) : [];
     const under4: [number, number, number, number] = drills.length ? [Math.min(...drills.map((t) => t.x)), Math.min(...drills.map((t) => t.y)), Math.max(...drills.map((t) => t.x)), Math.max(...drills.map((t) => t.y))] : area;
-    const next = joins && tileAt(joins), size = (under4[2] - under4[0] + 1) * (under4[3] - under4[1] + 1);
+    const next = joins && tileAt(joins), box = (t: Pos[]): typeof area => [Math.min(...t.map((p) => p.x)), Math.min(...t.map((p) => p.y)), Math.max(...t.map((p) => p.x)), Math.max(...t.map((p) => p.y))];
+    // The groups that join on to this one, and those that join on to them: where they are to stand, seen from here.
+    const more: { name: string; box: typeof area }[] = [];
+    for (let from = group.anchor, dx = 0, dy = 0, e; (e = Object.entries(base.anchors).find(([, r]) => r.find?.beside?.[0] === from)); [from] = e) {
+      const [, x, y] = e[1].find!.beside!, g = base.stages.flatMap((s) => s.groups).find((o) => o.anchor === e![0])!;
+      dx += x; dy += y;
+      more.push({ name: g.name, box: box(footprint(g.rows, protos).map((t) => ({ x: t.x + dx, y: t.y + dy }))) });
+    }
+    const size = (under4[2] - under4[0] + 1) * (under4[3] - under4[1] + 1);
     for (let y = l.y; y < l.y + l.h; y++) for (let x = l.x; x < l.x + l.w; x++) {
       const a = { x, y }, at = ([x0, y0, x1, y1]: typeof area) => [x + x0, y + y0, x + x1, y + y1] as const;
       const share = rule.ore ? ore(...at(under4)) / size : 1;
@@ -251,10 +261,12 @@ export function findPlaces(base: Base, group: Group, near: Pos, l: Land, protos:
       if (!fits(a, has)) continue;
       const long = ways.map((w) => { const tx = x + w.from[0], ty = y + w.from[1]; return tx < l.x || ty < l.y || tx >= l.x + l.w || ty >= l.y + l.h ? -1 : w.d[(ty - l.y) * l.w + tx - l.x]!; });
       if (long.some((n) => n < 0)) continue;
-      if (meets) { good.push({ ...a, score: -1, why: () => `it meets the ${rule.beside![0]} there: belts, pipes and power join without a line${rocks(a)}` }); continue; }
-      good.push({ ...a, score: ways.length ? long.reduce((p, n) => p + n, 0) + dist(a, here) / 1000 : dist(a, here), why: () => [
+      const none = more.findIndex((m) => { const [p, q, r, t] = at(m.box); return p < l.x || q < l.y || r >= l.x + l.w || t >= l.y + l.h || bits.some(([, sum]) => sum(p, q, r, t)) || (id > 0 && ore(p, q, r, t) < (rule.share ?? 0) * (r - p + 1) * (t - q + 1)); }), room = none < 0 ? more.length : none;
+      const also = more.length ? `, ${room ? `${more.slice(0, room).map((m) => m.name).join(' and ')} fit beside it too` : ''}${room && room < more.length ? ', ' : ''}${room < more.length ? `no room beside it for ${more[room]!.name}` : ''}` : '';
+      if (meets) { good.push({ ...a, score: -1, why: () => `it meets the ${rule.beside![0]} there: belts, pipes and power join without a line${also}${rocks(a)}` }); continue; }
+      good.push({ ...a, score: ways.length ? long.reduce((p, n) => p + n, 0) + dist(a, here) / 1000 : dist(a, here) + (more.length - room) * NO_ROOM, why: () => [
         ...(rule.free ? [`x ${area[0]} to ${area[2]}, y ${area[1]} to ${area[3]} round it is free`] : []), ...(rule.ore ? [`${Math.round(share * 100)} % of the tiles under the drills are ${rule.ore}`] : []),
-        ...ways.map((w, i) => `${long[i]} tiles to the ${w.to}`), far(a)].join(', ') + rocks(a) });
+        ...ways.map((w, i) => `${long[i]} tiles to the ${w.to}`), far(a)].join(', ') + also + rocks(a) });
     }
   } else {
     for (let y = l.y; y < l.y + l.h; y++) for (let x = l.x; x < l.x + l.w; x++) if (fits({ x, y }, under(l, tiles, { x, y }))) good.push({ x, y, score: dist({ x, y }, here), why: () => `the group fits, ${far({ x, y })}${rocks({ x, y })}` });
