@@ -42,7 +42,7 @@ async function forget(h: Hands, gone: Thing[]): Promise<void> {
   await dropGaps(team.board.dir, new Set(keys));
   const count: Record<string, number> = {};
   for (const g of gone) count[g.name] = (count[g.name] ?? 0) + 1;
-  await team.board.message?.(team.agent, 'all', `Took ${gone.length} ghosts off the map round ${middle(gone)} (${Object.entries(count).map(([n, c]) => `${c} ${n}`).join(', ')}): the place is given up, do not rebuild it.`, tick, true);
+  await team.board.message?.(team.agent, 'all', `Took ${gone.length} ghost${gone.length === 1 ? '' : 's'} off the map round ${middle(gone)} (${Object.entries(count).map(([n, c]) => `${c} ${n}`).join(', ')}): the place is given up, do not rebuild it.`, tick, true);
 }
 
 export const removeGhostsTool = (watch: Tool['watch'], remove: typeof removeGhosts = removeGhosts): Tool => ({

@@ -206,7 +206,7 @@ export async function removeGhosts(h: GhostHands, o: RemoveOptions): Promise<Rem
       const stands = first.stands.filter(inside);
       res.would_remove = count(list);
       if (stands.length) res.stands = count(stands);
-      res.line = list.length ? `${list.length} ghosts would go (${said(list)})${stands.length ? '; what stands there stays' : ''}` : 'none of the ghosts there would go, see left';
+      res.line = list.length ? `${list.length} ghost${list.length === 1 ? '' : 's'} would go (${said(list)})${stands.length ? '; what stands there stays' : ''}` : 'none of the ghosts there would go, see left';
       if (list.length) res.next = 'call again with dry_run false';
       res.ok = true;
       return;
@@ -236,7 +236,7 @@ export async function removeGhosts(h: GhostHands, o: RemoveOptions): Promise<Rem
   if (looked) {
     res.gone = gone;
     res.removed = count(gone);
-    res.line = `${gone.length} ghosts removed${gone.length ? ` (${said(gone)})` : ''}`;
+    res.line = `${gone.length} ghost${gone.length === 1 ? '' : 's'} removed${gone.length ? ` (${said(gone)})` : ''}`;
     const bad = [...crossed.values()];
     res.check = bad.length ? `${said(bad)} has a cross that was not there before, the first at ${where(bad[0]!)}` : `looked again: none of the ${checked} other things there has a new cross`;
     if (bad.length) { res.ok = false; res.reason ??= `${res.check}. Next: tell the others and a human, robots take it away`; }
