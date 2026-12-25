@@ -143,6 +143,8 @@ export type Tool = {
   routine?: { name: string; version: number };
   /** What the tool does to the shared world, for the team board's guard (agent/src/board-tools.ts keeps the table for older tools). A new tool that changes the world declares where; none declared means the guard refuses it. */
   effect?: Effect;
+  /** The call names no place: the routine finds one and asks for each itself whether it is claimed. */
+  findsPlace?: (input: Record<string, unknown>) => boolean;
   /**
    * The longest this call may take for these arguments, margin included. The loop's deadline for the call is never shorter than this
    * (agent/src/loop.ts toolLimitMs). A tool whose routine can run past the loop's default (120 s) must declare it.

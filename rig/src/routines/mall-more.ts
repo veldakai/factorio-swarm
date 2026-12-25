@@ -33,17 +33,19 @@ export const perMinute = (speed: number, bonus: number, r: Rate): number => r1((
 export const makes = (c: Standing, r: Rate, k: Kinds): number => perMinute(c.speed ?? k[c.name]?.speed ?? 0, c.bonus ?? r.bonus, r);
 
 const DARK = ['no_power', 'low_power', 'not_plugged_in_electric_network'];
-/** Why this cell stands still so that a second one beside it would too. sure: one look is enough; else robots may be on their way. */
-export function standsStill(c: Standing, s: Stock): { why: string; next: string; sure: boolean } | undefined {
+/** The site of a cell, as far as its work goes. */
+export type Work = Stock & { recipe?: { ingredients: { name: string; amount: number }[] } };
+/** Why more cells would not help: this one stands still for want of power, material or buyers, and the next one would too. */
+export function standsStill(c: Standing, s: Work): { why: string; next: string } | undefined {
   if (c.ghost) return undefined;
-  if (DARK.includes(c.status ?? '')) return { why: c.status === 'low_power' ? 'has too little power' : 'has no power', next: `fix_power with ${c.name} at ${spotOf(c)}`, sure: true };
-  if (c.target !== undefined && (c.have ?? 0) >= c.target) return { why: `has reached its target (${c.have} in its chest, target ${c.target})`, next: 'take them from its buffer chest, or raise the condition of its inserter', sure: true };
-  const none = (c.lacks ?? []).filter((n) => !s.supply[n]);
-  if (none.length) return { why: `has no material: the network holds no ${none.join(', ')}`, next: `bring or make more ${none.join(', ')}`, sure: true };
-  if (c.lacks?.length && c.status !== 'working') return { why: `waits for robots to bring ${c.lacks.join(', ')}`, next: 'look_robots: too few free logistic robots', sure: false };
-  if (c.status === 'full_output') return { why: 'is full: nothing takes its product out', next: `look_at the inserter at ${c.x + CELL.taker.x}, ${c.y + CELL.taker.y}`, sure: false };
-  return undefined;
+  if (DARK.includes(c.status ?? '')) return { why: c.status === 'low_power' ? 'has too little power' : 'has no power', next: `fix_power with ${c.name} at ${spotOf(c)}` };
+  if (c.target !== undefined && (c.have ?? 0) >= c.target) return { why: `has reached its target (${c.have} in its chest, target ${c.target})`, next: 'take them from its buffer chest, or raise the condition of its inserter' };
+  const none = (c.lacks ?? []).filter((n) => (s.supply[n] ?? 0) < (s.recipe?.ingredients.find((i) => i.name === n)?.amount ?? 1));
+  return none.length ? { why: `has no material: the network holds no ${none.join(', ')}`, next: `bring or make more ${none.join(', ')}` } : undefined;
 }
+/** How a cell is, in words. With the material in the network it only waits for robots: a second chest and machine help there. */
+export const stateOf = (c: Standing, s: Work): string =>
+  (c.ghost ? 'drawn and not built yet' : standsStill(c, s)?.why ?? (c.lacks?.length && c.status !== 'working' ? `waits for robots to bring ${c.lacks.join(', ')}` : 'at work'));
 
 /** More of the item from the cells that stand, where the material is there, and by one more cell; each with the rate afterwards. */
 export function waysToMore(cells: Standing[], r: Rate, k: Kinds, speeds: Record<string, number>, s: Stock): string {

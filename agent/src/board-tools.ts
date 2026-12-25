@@ -153,7 +153,7 @@ export function guardTools(reg: ToolRegistry, board: Board, agent: string): Tool
         if (!eff) return { ok: false, reason: `refused: ${tool.name} is not classified for the board (it must declare whether it changes the world and where)`, refused: true };
         // fetching and making parts keeps the loss reservations it holds (losses.ts)
         if (PREPARES.has(tool.name)) await board.losses(agent, (book) => prepared(book.list, agent, book.now)).catch(() => {});
-        if (eff === 'read' || eff === 'global') return tool.run(h, i);
+        if (eff === 'read' || eff === 'global' || tool.findsPlace?.(i)) return tool.run(h, i);
         const f = await footprint(eff, tool, h, i);
         if ('reason' in f) return { ok: false, reason: f.reason, refused: true };
         let near: string | undefined;

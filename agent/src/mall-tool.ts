@@ -6,7 +6,7 @@ import { powerHands, type GuardedHands } from './hands-guard.ts';
 import { drawnForRobots } from './robots-wait.ts';
 
 /** No place named: 0 and 0, or nothing. */
-const noPlace = (i: Record<string, unknown>) => !Number(i.x) && !Number(i.y) && !Number.isNaN(Number(i.x ?? 0)) && !Number.isNaN(Number(i.y ?? 0));
+const noPlace = (i: Record<string, unknown>): boolean => !Number(i.x) && !Number(i.y) && !Number.isNaN(Number(i.x ?? 0)) && !Number.isNaN(Number(i.y ?? 0));
 
 export const mallTool = (run: typeof mallCell = mallCell): Tool => ({
   name: 'mall_cell',
@@ -27,7 +27,8 @@ export const mallTool = (run: typeof mallCell = mallCell): Tool => ({
   },
   routine: { name: MALL_CELL.name, version: MALL_CELL.version },
   // Of a place the tool finds itself the routine asks (claimed).
-  effect: { cells: (i) => { if (noPlace(i)) return []; const x = Math.floor(Number(i.x)) + 0.5, y = Math.floor(Number(i.y)) + 0.5; return [{ x1: x + GROUND.x1, y1: y + GROUND.y1, x2: x + GROUND.x2, y2: y + GROUND.y2 }]; } },
+  findsPlace: noPlace,
+  effect: { cells: (i) => { const x = Math.floor(Number(i.x)) + 0.5, y = Math.floor(Number(i.y)) + 0.5; return [{ x1: x + GROUND.x1, y1: y + GROUND.y1, x2: x + GROUND.x2, y2: y + GROUND.y2 }]; } },
   deadlineSeconds: (i) => 150 + 15 * Math.min(MAX_CELLS, Math.max(0, Number(i.cells) || 0)),
   async run(h, i): Promise<ToolResult> {
     const x = Number(i.x), y = Number(i.y), target = i.target === undefined || i.target === null || i.target === '' ? 0 : Number(i.target);

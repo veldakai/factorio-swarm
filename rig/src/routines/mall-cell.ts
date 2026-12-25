@@ -8,7 +8,7 @@ import { query, type Box, type Pos } from '../senses.ts';
 import { cellBlueprint, cellFaults, cellOf, CELL, encodeBlueprint, GROUND, INSERTER, MIDDLE, partNames, PARTS, requestFor, REQUESTER, BUFFER, type CellSpec, type CellState, type PartKey } from '../blueprint.ts';
 import { cleanup, endWanted, runningSignal } from '../cancel.ts';
 import { importString, readHand, type ImportHands } from './import-string.ts';
-import { allSpots, choose, gridSpots, groundOf, isLit, makes, planPoles, poleBox, POLES, SEARCH, SPEEDS, spotOf, standsStill, waysToMore, type Kinds, type Pole, type PoleKind, type Rate, type Standing } from './mall-more.ts';
+import { allSpots, choose, gridSpots, groundOf, isLit, makes, planPoles, poleBox, POLES, SEARCH, SPEEDS, spotOf, standsStill, stateOf, waysToMore, type Kinds, type Pole, type PoleKind, type Rate, type Standing } from './mall-more.ts';
 import { robotBuild, type RobotBuildHands } from './robot-build.ts';
 import { guardedPlaces } from '../build.ts';
 import { pause, refuse, SLOTS_LUA } from './request-window.ts';
@@ -32,8 +32,6 @@ const SHOWN = 32;
 const PANNED = 3;
 /** Cells of one item a call may ask for. */
 export const MAX_CELLS = 10;
-/** A machine that waits for robots is looked at this often before it counts as standing still. */
-const LOOKS = 3, LOOK_MS = 1500;
 const CLOSE_MS = 4000;
 /** The same for a stopped call: what import-string.ts leaves of the time a stop gives. */
 const STOPPED_MS = 500;
@@ -338,7 +336,7 @@ export async function readMallSite(h: Eyes, item: string, at: Pos): Promise<Site
 
 export type Room = { free: boolean[]; poles: Pole[]; kinds: Record<string, PoleKind> };
 /** at: the middle of what the map shows. net: only places in this network. */
-export async function readRoom(h: Eyes, at: Pos, list: Pos[], net?: number): Promise<Room> {
+export async function readMallRoom(h: Eyes, at: Pos, list: Pos[], net?: number): Promise<Room> {
   const r = await query(h.bridge, ROOM, { ...args(h, at), ground: GROUND, spots: list, shown: SHOWN, kinds: POLES, ...(net === undefined ? {} : { net }) });
   return { free: arr(r.free), poles: arr(r.poles), kinds: table(r.kinds) };
 }
@@ -374,7 +372,7 @@ export function mallPlan(s: Site, item: string, at: Pos, asked: number, cells?: 
   if (s.cells.length && (cells === undefined ? !here : cells > s.cells.length)) { // more machines do not help one that starves
     const still = s.cells.flatMap((c) => { const w = standsStill(c, s); return w ? [{ c, w }] : []; })[0], has = `${item} already has ${s.cells.length > 1 ? `${s.cells.length} cells` : 'a cell'}: ${spots(s.cells)}`;
     if (still) { stop.push(`${has}; the one at ${spotOf(still.c)} ${still.w.why}: more machines do not help`); next = still.w.next; }
-    else if (cells === undefined) { const ways = waysToMore(s.cells, r.rate, s.kinds, s.speeds, s); stop.push(`${has}, ${ways}`); next = ways; }
+    else if (cells === undefined) { const ways = waysToMore(s.cells, r.rate, s.kinds, s.speeds, s); stop.push(`${has}, ${ways}`); next = `one of these; call again with cells ${s.cells.length + 1} for one more beside it`; }
   }
   if (!here) {
     if (s.blocks.length) place.push(`the place is not free: ${spots(s.blocks)}`);
@@ -425,7 +423,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
   const count = (s: Site, added: Pos[] = [], machine = ''): void => {
     const rate = s.recipe!.rate, all: Standing[] = [...s.cells.filter((c) => !added.some((p) => far(p, c) < 0.1)), ...added.map((p) => ({ name: machine, ...p, ghost: true }))];
     if (!all.length) return;
-    res.cells = all.map((c) => `${c.name} at ${spotOf(c)}: ${makes(c, rate, s.kinds)} a minute${c.ghost ? ', drawn and not built yet' : `, ${standsStill(c, s)?.why ?? 'at work'}`}`);
+    res.cells = all.map((c) => `${c.name} at ${spotOf(c)}: up to ${makes(c, rate, s.kinds)} a minute, ${stateOf(c, s)}`);
     res.per_minute = Math.round(10 * all.reduce((n, c) => n + makes(c, rate, s.kinds), 0)) / 10;
   };
   const bad = async (b: Box, what: { name: string; position: Pos }[]) => (await o.claimed?.(b)) ?? (await guardedPlaces(h.bridge, h.name, what)).find(Boolean);
@@ -437,15 +435,6 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       const me = snapped((await h.self()).position), start = given ?? me;
       await show(start);
       let s = await readMallSite(h, item, start), p = mallPlan(s, item, start, o.target ?? 0, o.cells);
-      // A machine may only be between two loads: it counts as standing still when no look sees it work.
-      const worked = new Set<string>(), idle = () => s.cells.filter((c) => standsStill(c, s)?.sure === false && !worked.has(spotOf(c)));
-      for (let k = 1; k < LOOKS && idle().length; k++) {
-        for (const c of s.cells) if (!standsStill(c, s)) worked.add(spotOf(c));
-        await pause(LOOK_MS);
-        s = await readMallSite(h, item, start);
-      }
-      for (const c of s.cells) if (worked.has(spotOf(c)) && standsStill(c, s)?.sure === false) Object.assign(c, { status: 'working', lacks: [] });
-      p = mallPlan(s, item, start, o.target ?? 0, o.cells);
       const need = (o.cells ?? 1) - s.cells.length, none = { s, p, places: [], poles: [] };
       if (!p.spec || p.stop.length || (p.here ? need <= 0 || o.cells === undefined : need <= 0)) return none;
 
@@ -455,13 +444,13 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       const from = snapped(places[0] ?? by ?? (port && !s.network ? { x: square(start.x, port.x, port.half), y: square(start.y, port.y, port.half) } : start));
       await show(from);
       const net = s.cells.find((c) => c.net !== undefined)?.net ?? s.network?.id, machine = p.spec.machine;
-      let room = await readRoom(h, from, [], net), kept: string | undefined;
+      let room = await readMallRoom(h, from, [], net), kept: string | undefined;
       const claimed = (q: Pos) => bad(groundOf(q), [{ name: machine, position: q }]);
       for (const spotsOf of [() => gridSpots([...s.cells, ...places], { at: from, tiles: SEARCH }), () => allSpots(from, SEARCH, [...s.cells, ...places])]) {
         if (places.length >= need) break;
         const list = spotsOf();
         if (!list.length) continue;
-        room = await readRoom(h, from, list, net);
+        room = await readMallRoom(h, from, list, net);
         const c = await choose(list.filter((_, i) => room.free[i]), need - places.length, [...s.cells, ...places], from, (q) => isLit(q, room.poles), claimed);
         places.push(...c.places);
         kept ??= c.kept;
@@ -475,7 +464,7 @@ export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult
       for (const q of power.poles) { const why = await bad(poleBox(q, room.kinds[q.name]!.width), [{ name: q.name, position: q }]); if (why) power.why ??= `the way of the poles is closed at ${spotOf(q)}: ${why}`; }
       const first = places[0]!, instead = given && !p.here && p.place.length ? `${spotOf(given)} was not taken: ${p.place.join('; ')}` : undefined;
       if (first !== given) { // the plan is for the place chosen
-        s = { ...await readMallSite(h, item, first), cells: s.cells }; // the state of the cells was judged above
+        s = { ...await readMallSite(h, item, first), cells: s.cells }; // judged above
         p = mallPlan(s, item, first, o.target ?? 0, o.cells);
       }
       return { s, p, places, poles: power.poles, ...(power.why ? { dark: power.why } : {}), ...(instead ? { instead } : {}) };

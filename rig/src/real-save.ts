@@ -16,7 +16,8 @@ import { discardServer } from './play-map.ts';
 import { Player } from './player.ts';
 import { sleep, withTimeout } from './proc.ts';
 import { Rcon } from './rcon.ts';
-import { readCell, readMallSite } from './routines/mall-cell.ts';
+import { readBare, readCell, readMallSite, readMallRoom } from './routines/mall-cell.ts';
+import { allSpots, groundOf, SEARCH } from './routines/mall-more.ts';
 import { READS, smoke, type Outcome, type SenseRead } from './sense-smoke.ts';
 import { createServer, loadServer, serverStatus, startServer } from './server.ts';
 import { query, type Pos } from './senses.ts';
@@ -244,6 +245,8 @@ export async function realSave(o: LabArgs, say: (l: string) => void = console.lo
       ...cells.flatMap((c): SenseRead[] => [
         { file: 'routines/mall-cell.ts', name: `readCell at ${c.x}, ${c.y}`, run: (s) => readCell({ bridge: s.b, name: s.player } as Player, c) },
         { file: 'routines/mall-cell.ts', name: `readMallSite at ${c.x}, ${c.y}`, run: (s) => readMallSite({ bridge: s.b, name: s.player } as Player, 'inserter', c) },
+        { file: 'routines/mall-cell.ts', name: `readMallRoom at ${c.x}, ${c.y}`, run: (s) => readMallRoom({ bridge: s.b, name: s.player } as Player, c, allSpots(c, SEARCH, [c])) },
+        { file: 'routines/mall-cell.ts', name: `readBare at ${c.x}, ${c.y}`, run: (s) => readBare({ bridge: s.b, name: s.player } as Player, [groundOf(c), groundOf({ x: c.x + 5, y: c.y })]) },
       ]),
     ];
     const big = (p: Pos): SenseRead => ({ file: 'by-hand.ts', name: 'readByHand, 160 tiles', run: (s) => readByHand(s.b, s.player, { left_top: { x: p.x - 80, y: p.y - 80 }, right_bottom: { x: p.x + 80, y: p.y + 80 } }) });

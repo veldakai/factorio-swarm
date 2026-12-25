@@ -58,7 +58,7 @@ import { readOrigins, readShip } from './routines/ship-request.ts';
 import { readAuto } from './routines/silo-auto.ts';
 import { readChest } from './routines/chest-request.ts';
 import { readHand } from './routines/import-string.ts';
-import { readCell, readMallSite } from './routines/mall-cell.ts';
+import { readBare, readCell, readMallRoom, readMallSite } from './routines/mall-cell.ts';
 import { readNow, readReach } from './routines/robot-build.ts';
 import { readStrikeDim, readStrikeHand, readStrikeNear, readStrikeNow, readStrikePower, readStrikeSite } from './routines/laser-strike.ts';
 import * as go from './routines/platform-go.ts';
@@ -159,6 +159,13 @@ export const READS: SenseRead[] = [
     if (r.unread.length) throw new Error(r.unread.join('; '));
     return r;
   }, () => 'chests, wires and conditions only where a mall cell stands'),
+  read('routines/mall-cell.ts', 'readMallRoom', async (s) => {
+    const at = { x: Math.floor(s.pos.x) + 0.5, y: Math.floor(s.pos.y) + 0.5 }, list = [-15, -8, 0, 8, 15].flatMap((x) => [-15, -8, 0, 8, 15].map((y) => ({ x: at.x + x, y: at.y + y })));
+    const r = await readMallRoom(hands(s), at, list);
+    if (r.free.length !== list.length) throw new Error(`readMallRoom answered ${r.free.length} of ${list.length} places`);
+    return r;
+  }, () => 'roboports and poles that exist'),
+  read('routines/mall-cell.ts', 'readBare', (s) => readBare(hands(s), [s.box])),
   read('routines/robot-build.ts', 'readReach', (s) => readReach(hands(s), [{ name: 'laser-turret', item: 'laser-turret', x: Math.round(s.pos.x), y: Math.round(s.pos.y), box: { left_top: { x: s.pos.x - 1, y: s.pos.y - 1 }, right_bottom: { x: s.pos.x + 1, y: s.pos.y + 1 } } }]), () => 'roboports, poles and worms that exist'),
   read('routines/robot-build.ts', 'readNow', (s) => readNow(hands(s), [{ name: s.machine?.name ?? 'laser-turret', x: s.machine?.position.x ?? s.pos.x, y: s.machine?.position.y ?? s.pos.y }]), () => 'the thing or ghost there, if any'),
   read('routines/laser-strike.ts', 'readStrikeSite', async (s) => {

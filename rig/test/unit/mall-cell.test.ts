@@ -320,7 +320,7 @@ test('cells 3 beside one that works: two more on its grid, east of the cliff, po
   const at = Object.keys(g.s.cells).map((k) => k.split(',').map(Number));
   for (const [x, y] of at) { assert.equal(Math.abs(x! - 96.5) % 5, 0); assert.equal(Math.abs(y! - 118.5) % 6, 0); assert.ok(x! > 95); }
   assert.deepEqual([r.cells!.length, r.per_minute], [3, 22.5]);
-  assert.match(r.cells![0]!, /^assembling-machine-2 at 96\.5, 118\.5: 7\.5 a minute, at work$/);
+  assert.match(r.cells![0]!, /^assembling-machine-2 at 96\.5, 118\.5: up to 7\.5 a minute, at work$/);
   assert.match(r.line!, /2 cells of advanced-circuit are placed at .*3 cells then make 22\.5 a minute together/);
   assert.equal(g.s.typed.filter((x) => x.startsWith('0')).length, 1, 'the string is typed once');
   assert.ok(r.poles!.length && g.s.seen.findIndex((x) => x.startsWith('poles')) < g.s.seen.indexOf('type'), 'poles come first');
@@ -336,11 +336,11 @@ test('without cells a second one is refused with the rate now and the ways to mo
   assert.equal(r.reason, 'nothing was placed: advanced-circuit already has a cell: assembling-machine-2 at 96.5, 118.5, 7.5 a minute now. For more, a minute then: upgrade it to assembling-machine-3: 12.5; insert_into 2 speed-module: 10.5; call again with cells 2: 15');
 });
 
-test('a cell that stands still is not doubled: no material, no power, target reached; one seen at work once is', async () => {
+test('a cell that stands still is not doubled: no material, no power, target reached; one that waits for robots is', async () => {
   const cases: [Partial<Standing>, Partial<Site>, RegExp][] = [
     [{ status: 'item_ingredient_shortage', lacks: ['plastic-bar'] }, { supply: { ...stock, 'plastic-bar': 0 } }, /96\.5, 118\.5 has no material: the network holds no plastic-bar: more machines do not help/],
     [{ status: 'working', lacks: ['plastic-bar'] }, { supply: { ...stock, 'plastic-bar': 0 } }, /has no material/],
-    [{ status: 'item_ingredient_shortage', lacks: ['plastic-bar'] }, {}, /waits for robots to bring plastic-bar/],
+    [{ status: 'item_ingredient_shortage', lacks: ['plastic-bar'] }, { supply: { ...stock, 'plastic-bar': 1 } }, /has no material/], // one craft takes 2
     [{ status: 'no_power' }, {}, /has no power/],
     [{ status: 'low_power' }, {}, /too little power/],
     [{ have: 200 }, {}, /has reached its target \(200 in its chest, target 200\)/],
@@ -353,16 +353,9 @@ test('a cell that stands still is not doubled: no material, no power, target rea
     assert.deepEqual([g.s.placed, g.s.seen], [0, ['map']]);
   }
   assert.equal((await three(vulcanus({ stand: [{ ...CASE, have: 199 }] }))).ok, true, 'one below its target it works');
-  const g = vulcanus({ stand: [{ ...CASE }] }), raw = g.h.bridge.raw.bind(g.h.bridge);
-  let looks = 0;
-  g.h.bridge.raw = (async (q: { op: string; code?: string }) => {
-    const a = await raw(q as never) as unknown as { result: string };
-    if (!q.code?.endsWith(SITE)) return a;
-    const site = JSON.parse(a.result) as Site;
-    if (++looks !== 2) Object.assign(site.cells[0]!, { status: 'item_ingredient_shortage', lacks: ['plastic-bar'] });
-    return { ok: true, result: JSON.stringify(site) };
-  }) as never;
-  assert.equal((await three(g, { dryRun: true })).ok, true, 'between two loads');
+  const slow = await three(vulcanus({ stand: [{ ...CASE, status: 'item_ingredient_shortage', lacks: ['plastic-bar'] }] }), { dryRun: true });
+  assert.equal(slow.ok, true, 'the network has the material: another chest brings more of it');
+  assert.match(slow.cells![0]!, /waits for robots to bring plastic-bar$/);
 });
 
 test('the given place is not free, or none is given: the next free one is taken and named', async () => {
