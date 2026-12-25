@@ -53,7 +53,7 @@ const biters = (e: Combat['enemies']) => e.filter((x) => x.kind !== 'unit-spawne
 export const standingOf = (c: Combat, fighting = false): Standing => {
   const { worth } = weigh(c, c.position), weak = weakTurrets({ turrets: c.turrets ?? [] });
   const foesAt = biters(c.enemies).flatMap((e): { x: number; y: number }[] => (e.groups?.length ? e.groups : [e.nearest])).slice(0, 8).map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
-  return { x: c.position.x, y: c.position.y, alive: c.health !== null, armed: c.loadedSlot !== null, foes: threatening(c.enemies).length > 0, fighting, health: (c.health ?? 0) / c.maxHealth, ...(c.armour === null ? { armour: false } : {}), magazines: c.magazines + c.spare, gun: c.gun, enemies: biters(c.enemies).reduce((n, e) => n + e.count, 0), ...(worth ? { worth } : {}), ...(weak.length ? { weak } : {}), ...(foesAt.length ? { foesAt } : {}) };
+  return { x: c.position.x, y: c.position.y, alive: c.health !== null, armed: c.loadedSlot !== null, foes: threatening(c.enemies).length > 0, fighting, health: (c.health ?? 0) / c.maxHealth, ...(c.armour === undefined ? {} : { armour: c.armour !== null }), magazines: c.magazines + c.spare, gun: c.gun, enemies: biters(c.enemies).reduce((n, e) => n + e.count, 0), ...(worth ? { worth } : {}), ...(weak.length ? { weak } : {}), ...(foesAt.length ? { foesAt } : {}) };
 };
 
 /** The newest attack alert that is new and not told yet. */
