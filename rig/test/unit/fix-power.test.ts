@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { aroundMe, bridgeGap, fixPower, hasPower, nearestPair, type FixHands } from '../../src/routines/fix-power.ts';
 import { Cancelled } from '../../src/cancel.ts';
-import { fixPlant, type SteamNet, type Source } from '../../src/routines/fix-plant.ts';
+import { fixPlant, steamTrouble, type SteamNet, type Source } from '../../src/routines/fix-plant.ts';
 import type { Boiler, Plant } from '../../src/plant.ts';
 
 type XY = { x: number; y: number };
@@ -19,7 +19,7 @@ type Pole = XY & { name?: string };
 const kindOf = (p: Pole) => KIND[p.name ?? 'small-electric-pole']!;
 const DRILL = { name: 'electric-mining-drill', position: P(79.5, -12.5) };
 
-function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boolean; bag?: Record<string, number>; engine?: boolean; low?: boolean; blocked?: (p: XY) => boolean; claimed?: boolean; /** The engine is not joined to the boiler. */ loose?: boolean; boiler?: boolean; over?: Record<string, unknown>; surface?: string; /** What makes the steam on the engine's pipe, when not the boiler. */ pipe?: unknown[]; /** Poles of other kinds beside those of poles. */ large?: Pole[] } = {}) {
+function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boolean; bag?: Record<string, number>; engine?: boolean; low?: boolean; blocked?: (p: XY) => boolean; claimed?: boolean; /** The engine is not joined to the boiler. */ loose?: boolean; boiler?: boolean; over?: Record<string, unknown>; surface?: string; /** What makes the steam on the engine's pipe, when not the boiler. */ pipe?: unknown[]; /** A second engine that works. */ second?: boolean; /** Poles of other kinds beside those of poles. */ large?: Pole[] } = {}) {
   const st = { pos: P(70, -10), poles: [...(o.poles ?? [...WEST, ...EAST]).map(([x, y]) => P(x, y)), ...(o.large ?? [])] as Pole[], coal: o.coal ?? 5, bag: { 'small-electric-pole': 5, ...(o.bag ?? {}) } as Record<string, number>,
     selected: null as null | { name: string; position: XY }, log: [] as string[], maps: [] as any[], boxes: [] as any[], releases: 0 };
   const drill = { ...DRILL, position: o.drill ?? DRILL.position };
@@ -49,7 +49,8 @@ function world(o: { poles?: number[][]; drill?: XY; coal?: number; water?: boole
       const ids = lineOf();
       const poles = st.poles.map((p, i) => ({ name: p.name ?? 'small-electric-pole', position: P(p.x, p.y), network: ids[i] })).filter((p) => inside(p.position, A.box));
       const seesPlant = o.engine !== false && inside(engine.position, A.box);
-      return { poles: poles.length ? poles : {}, engines: seesPlant ? [{ ...engine, box: box(engine.position, 1.25, 2.35), network: netOf(engine.position, 1.25, 2.35), status: steam() ? 'working' : 'no_input_fluid' }] : {},
+      return { poles: poles.length ? poles : {}, engines: seesPlant ? [{ ...engine, box: box(engine.position, 1.25, 2.35), network: netOf(engine.position, 1.25, 2.35), status: steam() ? 'working' : 'no_input_fluid' },
+        ...(o.second ? [{ ...engine, position: P(-13.5, -61.5), box: box(P(-13.5, -61.5), 1.25, 2.35), network: netOf(engine.position, 1.25, 2.35), status: 'working' }] : [])] : {},
         boilers: seesPlant && o.boiler !== false ? [boiler] : {}, machine: { box: box(drill.position, 1.4), network: netOf(drill.position, 1.4) } };
     }
     if (code.includes('local start = S.find_entities_filtered')) return { engines: [{ ...engine, ...engine.position, steam: steam() ? 100 : 0 }], sources: o.pipe ?? (o.boiler !== false && !o.loose ? [{ ...boiler, ...boiler.position, type: 'boiler' }] : {}) };
@@ -273,14 +274,14 @@ test('on Nauvis small poles stay the first choice, and what the answer asks for 
 const ENGINE = { name: 'steam-engine', type: 'generator', position: P(98.5, 14.5) };
 const ACID: Source = { name: 'chemical-plant', type: 'assembling-machine', x: 97.5, y: 34.5, recipe: 'acid-neutralisation', needs: [{ name: 'calcite' }, { name: 'sulfuric-acid', fluid: true }] };
 
-function steamPlant(o: { sources?: Source[]; /** Steam in the asked engine and in another one, look by look. */ looks?: [number, number?][]; status?: string; surface?: string; leaves?: boolean; contents?: { name: string; count: number }[] } = {}) {
+function steamPlant(o: { /** The status by the x of the source hovered. */ statusAt?: Record<number, string>; sources?: Source[]; /** Steam in the asked engine and in another one, look by look. */ looks?: [number, number?][]; status?: string; surface?: string; leaves?: boolean; contents?: { name: string; count: number }[] } = {}) {
   const st = { reads: 0, hovered: [] as string[], causes: [] as string[], maps: 0 };
   const looks = o.looks ?? [[0]];
   const net = (): SteamNet => { const [a, b] = looks[Math.min(st.reads, looks.length - 1)]!; return { engines: [{ name: 'steam-engine', ...ENGINE.position, steam: a }, ...(b === undefined ? [] : [{ name: 'steam-engine', x: 102.5, y: 14.5, steam: b }])], sources: o.sources ?? [ACID], ...(o.leaves ? { leaves: true } : {}) }; };
   const run = () => fixPlant({
     h: { name: 'a1', self: async () => ({ surface: o.surface ?? 'vulcanus', inventory: [] }) } as any,
     map: async (area) => { st.maps++; return { rect: area }; }, left: () => 60_000, because: (c) => st.causes.push(c), did: [], pumps: [], now: Date.now, gapMs: 0,
-    look: async (e) => { st.hovered.push(`${e.name} ${e.position.x},${e.position.y}`); return { v: { name: e.name, type: 'assembling-machine', position: e.position, status: o.status ?? 'fluid_ingredient_shortage', contents: o.contents } }; },
+    look: async (e) => { st.hovered.push(`${e.name} ${e.position.x},${e.position.y}`); return { v: { name: e.name, type: 'assembling-machine', position: e.position, status: o.statusAt?.[e.position.x] ?? o.status ?? 'fluid_ingredient_shortage', contents: o.contents } }; },
     read: async () => ({ boilers: [], engines: [{ name: 'steam-engine', ...ENGINE.position, box: box(ENGINE.position, 1.25, 2.35), steam: looks[0]![0], ports: [] }], pumps: [], runs: [] }),
     steam: async () => { const n = net(); st.reads++; return n; },
   }, ENGINE);
@@ -306,10 +307,10 @@ test('a source that is joined, an engine that works or a pipe that goes on: neve
 });
 
 test('a pipe with no source at all: acid-neutralisation where there is no water, a boiler elsewhere', async () => {
-  for (const surface of ['vulcanus', 'platform-1']) {
-    const r = await steamPlant({ sources: [], surface }).run();
-    assert.ok(!r.ok && /acid-neutralisation/.test(r.reason) && !BUILD.test(r.reason), JSON.stringify(r));
-  }
+  const v = await steamPlant({ sources: [], surface: 'vulcanus' }).run();
+  assert.ok(!v.ok && /acid-neutralisation/.test(v.reason) && !BUILD.test(v.reason), JSON.stringify(v));
+  const p = await steamPlant({ sources: [], surface: 'platform-1' }).run();
+  assert.ok(!p.ok && /heat exchanger.*solar/.test(p.reason) && !/acid/.test(p.reason) && !BUILD.test(p.reason), JSON.stringify(p));
   const r = await steamPlant({ sources: [], surface: 'nauvis' }).run();
   assert.ok(!r.ok && /place a boiler/.test(r.reason), JSON.stringify(r));
 });
@@ -318,7 +319,7 @@ test('engines with steam at one look and none at the next: the source is too sma
   for (const status of ['working', 'fluid_ingredient_shortage']) {
     const w = steamPlant({ status, looks: [[0, 100], [100, 0], [100, 100]] }), r = await w.run();
     assert.ok(!r.ok && /too small/.test(r.reason) && /chemical-plant at 97\.5, 34\.5/.test(r.reason), JSON.stringify(r));
-    assert.equal(w.st.reads, 3);
+    assert.equal(w.st.reads, 2);
   }
   const fine = steamPlant({ looks: [[100, 100]] }), r = await fine.run();
   assert.ok(r.ok, JSON.stringify(r));
@@ -330,4 +331,49 @@ test('from a dark machine: engines fed by a chemical plant, the answer names it 
     const w = world({ poles: [...WEST, [8.5, -43.5], ...EAST], coal: 0, boiler, surface: 'vulcanus', pipe: [{ ...ACID, x: -16.5, y: -40.5 }] }), r = await w.go();
     assert.ok(!r.ok && /chemical-plant at -16\.5, -40\.5 .* too little sulfuric-acid/.test(r.reason) && !BUILD.test(r.reason), JSON.stringify(r));
   }
+});
+
+test('a boiler just fuelled from a belt warms up: dry then wet is no source that is too small', async () => {
+  let reads = 0;
+  const engine = () => ({ name: 'steam-engine', ...ENGINE.position, box: box(ENGINE.position, 1.25, 2.35), steam: reads++ ? 100 : 0, ports: [] });
+  const boiler: Boiler = { name: 'boiler', x: 98.5, y: 18, direction: 0, box: box(P(98.5, 18), 1.29, 0.79), water: 200, steam: 0, fuel: 5, ports: [], out: [{ x: 98.5, y: 16.5, dx: 0, dy: -1, to: 'steam-engine' }], run: 1 };
+  const r = await fixPlant({
+    h: { name: 'a1', self: async () => ({ surface: 'nauvis', inventory: [] }) } as any,
+    map: async (area) => ({ rect: area }), left: () => 60_000, because: () => {}, did: [], pumps: [], now: Date.now, gapMs: 0,
+    look: async (e) => ({ v: { name: e.name, type: 'boiler', position: e.position, status: 'working' } }),
+    read: async () => ({ boilers: [boiler], engines: [engine()], pumps: [], runs: [] }),
+    steam: async () => ({ engines: [{ name: 'steam-engine', ...ENGINE.position, steam: 100 }], sources: [{ name: 'boiler', type: 'boiler', x: 98.5, y: 18 }] }),
+  }, ENGINE);
+  assert.ok(r.ok, JSON.stringify(r));
+});
+
+test('a starved fourth source is hovered and named', async () => {
+  const sources = [1, 2, 3, 4].map((i) => ({ ...ACID, x: 90 + i }));
+  const w = steamPlant({ sources, statusAt: { 91: 'working', 92: 'working', 93: 'working' } }), r = await w.run();
+  assert.ok(!r.ok && /at 94, 34\.5 .* too little sulfuric-acid/.test(r.reason), JSON.stringify(r));
+  assert.equal(w.st.hovered.length, 4);
+});
+
+test('the time running out is passed on; a pipe that cannot be read is said', async () => {
+  class OutOfTime extends Error {}
+  const call = (more: Record<string, unknown>) => steamTrouble({ h: {} as any, left: () => 60_000, because: () => {}, look: async () => ({ why: 'no' }), map: async (rect) => ({ rect }), gapMs: 0, steam: async () => ({ engines: [{ name: 'steam-engine', x: 0, y: 0, steam: 0 }], sources: [] }), ...more }, box(P(0, 0), 40), { name: 'steam-engine', x: 0, y: 0 }, true);
+  let n = 0;
+  await assert.rejects(call({ left: () => { if (n++) throw new OutOfTime(); return 60_000; } }), OutOfTime);
+  const r = await call({ steam: async () => { throw new Error('bridge timeout'); } });
+  assert.match(r!.reason, /could not be read/);
+});
+
+test('four boilers on one header, one of them far off: the near one still gets coal', async () => {
+  const header = [-58, -90, -93, -96].map((y) => ({ name: 'boiler', type: 'boiler', x: -16.5, y }));
+  const w = world({ poles: [...WEST, [8.5, -43.5], ...EAST], coal: 0, bag: { coal: 30 }, pipe: header }), r = await w.go();
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.ok(w.st.log.includes('insert boiler 20'), w.st.log.join());
+});
+
+test('one dry engine among working ones: the answer of a plain plant, unless its steam comes from no boiler', async () => {
+  const o = { poles: [...WEST, [8.5, -43.5], ...EAST], loose: true, second: true, surface: 'nauvis' };
+  const plain = await world({ ...o, pipe: [{ name: 'boiler', type: 'boiler', x: -16.5, y: -90 }] }).go();
+  assert.ok(!plain.ok && plain.reason === 'too little power: build one more boiler and steam engine, or take machines off the line', JSON.stringify(plain));
+  const acid = await world({ ...o, pipe: [{ ...ACID, x: -16.5, y: -40.5 }] }).go();
+  assert.ok(!acid.ok && /chemical-plant at -16\.5, -40\.5/.test(acid.reason) && !BUILD.test(acid.reason), JSON.stringify(acid));
 });

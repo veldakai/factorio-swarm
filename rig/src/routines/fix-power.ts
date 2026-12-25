@@ -380,9 +380,9 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
         let pipe: SteamNet | undefined;
         try { pipe = await readSteam(h, rect, e.position); }
         catch (err) { if (err instanceof Cancelled) throw err; }
-        if (!boilers.length || pipe?.sources.some((s) => s.type !== 'boiler' || !boilers.some((b) => dist(b.position, s) < 0.5))) {
-          const t = await steamTrouble(plantCall(), rect, { ...e.position, name: e.name }, true);
-          return fail(t!.reason);
+        if (!boilers.length || pipe?.sources.some((s) => s.type !== 'boiler')) {
+          const t = await steamTrouble(plantCall(), rect, { ...e.position, name: e.name }, true, pipe);
+          return fail(t?.reason ?? 'the steam engine has steam again: call fix_power again');
         }
         const plant = await boilersNear(e.position);
         let fed = false, dry: string | undefined, no = '';
@@ -425,16 +425,16 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
           because(`too little power: ${plural(plant.faults.length, 'boiler')} of the plant ${plant.faults.length === 1 ? 'does' : 'do'} not run: ${plant.faults.slice(0, 4).map((x) => x.why).join('; ')}`);
           return fail(`${f.next}, or call fix_power with name ${f.boiler.name}, x ${r1(f.boiler.x)}, y ${r1(f.boiler.y)}`);
         }
-        const empty = mine.find((e) => NO_STEAM.test(e.status ?? ''));
-        if (!plant.turned && empty) {
-          const t = await steamTrouble(plantCall(), rect, { ...empty.position, name: empty.name }, true);
-          return fail(t!.reason);
-        }
         if (!plant.turned) {
+          const empty = mine.find((e) => NO_STEAM.test(e.status ?? ''));
           let pipe: SteamNet | undefined;
-          try { pipe = await readSteam(h, rect, mine[0]!.position); }
+          try { pipe = await readSteam(h, rect, (empty ?? mine[0]!).position); }
           catch (err) { if (err instanceof Cancelled) throw err; }
           const piped = pipe?.sources.find((s) => s.type !== 'boiler');
+          if (empty && piped) { // one dry engine among working ones, fed from elsewhere: why that gives none
+            const t = await steamTrouble(plantCall(), rect, { ...empty.position, name: empty.name }, true, pipe);
+            if (t) return fail(t.reason);
+          }
           because(`the line is whole and ${plural(mine.length, 'steam engine')} on it runs (${mine.map((e) => e.status ?? 'status unknown').join(', ')}): more machines hang on it than it can feed (one engine feeds about 10 electric mining drills)`);
           return fail(piped || !plant.boilers.length
             ? `too little power: ${piped ? `add steam like the ${piped.name} at ${at(piped)} makes it` : 'add to what makes the steam'} and one more steam engine, or take machines off the line`

@@ -19,6 +19,7 @@ import { readUnclaimed } from './unclaimed.ts';
 import { readLosses } from './losses.ts';
 import { readStood } from './as-it-stood.ts';
 import { readPlant } from './plant.ts';
+import { readSteam } from './routines/fix-plant.ts';
 import { readCuts } from './line-cuts.ts';
 import { readMakers as readRobotMakers, readRobots } from './robots.ts';
 import { readOpened } from './machines.ts';
@@ -151,6 +152,10 @@ export const READS: SenseRead[] = [
   read('line-cuts.ts', 'readCuts', (s) => readCuts(s.b, s.player, { box: s.box, spots: [{ name: 'pipe', kind: 'pipe', ...s.pos }], starts: [s.pos] })),
   read('as-it-stood.ts', 'readStood', (s) => readStood(s.b, s.player, s.box, [s.inserter, s.machine, belt(s)].map((e) => ({ ...sample(s, e, 'inserter'), row: true })).map(({ name, position, row }) => ({ name, ...position, row }))), no('machine')),
   read('plant.ts', 'readPlant', (s) => readPlant(s.b, s.player, s.box), () => 'the boilers, engines and offshore pumps near, if any'),
+  read('routines/fix-plant.ts', 'readSteam', async (s) => {
+    const p = await readPlant(s.b, s.player, s.box);
+    return readSteam({ bridge: s.b, name: s.player }, s.box, p.engines[0] ?? s.pos);
+  }, () => 'a steam engine near'),
   read('losses.ts', 'readLosses', (s) => readLosses(s.b, s.player, [{ name: 'gun-turret', ...s.pos }])),
   read('robots.ts', 'readRobots', (s) => readRobots(s.b, s.player), () => 'the roboports and logistic chests that exist'),
   read('routines/chest-request.ts', 'readChest', (s) => readChest(hands(s)), () => 'the open logistic chest, if any'),

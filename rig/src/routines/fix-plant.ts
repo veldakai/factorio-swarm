@@ -67,7 +67,7 @@ while q[h] do
 end
 return helpers.table_to_json(out)`;
 
-const MAX_PIPE = 4000, MAX_SOURCES = 3, PIPE_LOOKS = 3, PIPE_GAP_MS = 3000;
+const MAX_PIPE = 1500, MAX_SOURCES = 8, PIPE_READS = 2, PIPE_GAP_MS = 3000;
 
 /** The steam pipe of the engine at this place, as far as the map shown goes. */
 export async function readSteam(h: Pick<Player, 'bridge' | 'name'>, box: Box, engine: Pos): Promise<SteamNet> {
@@ -97,37 +97,43 @@ export type SteamCall = Pick<PlantCall, 'h' | 'left' | 'because' | 'look' | 'sig
 /**
  * Why a steam engine has no steam, told from its pipe: what makes the steam and why it gives none, or that it is too small (engines that
  * have steam at one look and none at the next). Only a pipe that leads to no source at all gets the advice to build one. sawDry: the
- * caller has seen the engine without steam. undefined: every engine on the pipe has steam and none was seen without.
+ * caller has seen the engine without steam. first: the pipe as the caller has just read it in rect; it counts as one of the two reads.
+ * undefined: every engine on the pipe has steam at the last look and none ran dry between the looks.
  */
-export async function steamTrouble(c: SteamCall, rect: Box, engine: Pos & { name: string }, sawDry: boolean): Promise<{ reason: string } | undefined> {
+export async function steamTrouble(c: SteamCall, rect: Box, engine: Pos & { name: string }, sawDry: boolean, first?: SteamNet): Promise<{ reason: string } | undefined> {
   const who = `the ${engine.name} at ${at(engine)}`;
   const read = c.steam ?? ((r: Box, p: Pos) => readSteam(c.h, r, p));
   const unread = { reason: `the steam pipe of ${who} could not be read: call fix_power again, and place no boiler before that` };
-  let box = rect, net: SteamNet;
-  const looks: SteamNet[] = [];
-  try {
-    c.left();
-    net = await read(box, engine);
-    if (!net.sources.length && net.leaves) {
-      const g = await c.map({ left_top: { x: engine.x - HALVES[1]!, y: engine.y - HALVES[1]! }, right_bottom: { x: engine.x + HALVES[1]!, y: engine.y + HALVES[1]! } });
-      if (!('why' in g)) net = await read((box = g.rect), engine);
-    }
-    looks.push(net);
-    if (!net.engines.length) { c.because(`${who} has no steam`); return unread; }
-    if (!sawDry && net.engines.every((e) => e.steam > 0)) return undefined;
-    while (looks.length < PIPE_LOOKS) {
-      await rest(Math.min(c.gapMs ?? PIPE_GAP_MS, c.left()), c.signal);
-      looks.push(await read(box, engine));
-    }
-  } catch (e) {
-    if (e instanceof Cancelled) throw e;
-    c.because(`${who} has no steam`);
-    return unread;
+  let box = rect, reads = first ? 1 : 0;
+  /** One read of the pipe; undefined when it could not be read. Only the read's own error is caught: the time and a stop pass on. */
+  const readPipe = async (): Promise<SteamNet | undefined> => {
+    reads++;
+    try { return await read(box, engine); }
+    catch (e) { if (e instanceof Cancelled) throw e; return undefined; }
+  };
+  const fail = () => { c.because(`${who} has no steam`); return unread; };
+  c.left();
+  let net = first ?? await readPipe();
+  if (net && !net.sources.length && net.leaves) {
+    const g = await c.map({ left_top: { x: engine.x - HALVES[1]!, y: engine.y - HALVES[1]! }, right_bottom: { x: engine.x + HALVES[1]!, y: engine.y + HALVES[1]! } });
+    if (!('why' in g)) { box = g.rect; net = await readPipe(); }
   }
-  const seen = looks.flatMap((l) => l.engines), key = (e: Pos) => `${e.x},${e.y}`;
-  const wet = new Set(seen.filter((e) => e.steam > 0).map(key)), dry = new Set(seen.filter((e) => !(e.steam > 0)).map(key));
-  if (sawDry) dry.add(key(engine));
-  const flaps = [...wet].some((k) => dry.has(k));
+  if (!net?.engines.length) return fail();
+  if (!sawDry && net.engines.every((e) => e.steam > 0)) return undefined;
+  const looks: SteamNet[] = [net];
+  while (reads < PIPE_READS) {
+    await rest(Math.min(c.gapMs ?? PIPE_GAP_MS, c.left()), c.signal);
+    const next = await readPipe();
+    if (!next) return fail();
+    looks.push(next);
+  }
+  const key = (e: Pos) => `${e.x},${e.y}`, wet = new Set<string>();
+  let flaps = false; // wet and then dry on the same engine; dry and then wet is a plant that warms up
+  for (const e of looks.flatMap((l) => l.engines)) {
+    if (e.steam > 0) wet.add(key(e));
+    else flaps ||= wet.has(key(e));
+  }
+  if (!flaps && looks.at(-1)!.engines.every((e) => e.steam > 0)) return undefined;
   const small = flaps ? 'the source of the steam is too small (engines on the pipe have steam at one look and none at the next)' : '';
 
   if (!net.sources.length) {
@@ -136,7 +142,9 @@ export async function steamTrouble(c: SteamCall, rect: Box, engine: Pos & { name
     const me = await c.h.self();
     c.because(`${who} gets no steam and no boiler stands beside it: its pipe leads to nothing that makes steam`);
     return { reason: me.aboard || /^(vulcanus$|platform-)/.test(me.surface ?? '')
-      ? 'there is no water here, so place no boiler: join a chemical plant with the recipe acid-neutralisation (sulfuric-acid and calcite give steam) to the pipe of the engine'
+      ? me.surface === 'vulcanus' && !me.aboard
+        ? 'there is no water here, so place no boiler: join a chemical plant with the recipe acid-neutralisation (sulfuric-acid and calcite give steam) to the pipe of the engine'
+        : 'place no boiler on a platform: join a heat exchanger to the pipe of the engine, or use solar panels'
       : 'place a boiler with its steam side at an end of the engine, or call setup_power' };
   }
   let named: { s: Source; lack?: string; unseen?: string } | undefined;

@@ -242,16 +242,16 @@ opens the map 40 tiles round it (110 when the water comes from farther off) and 
 | Engine with no boiler beside it | its pipe is followed on the map shown (110 tiles when it goes on) | see the steam pipe below |
 
 **The steam pipe.** Steam may come by pipe from a boiler farther off, a heat exchanger, or a chemical plant or other machine
-with a recipe that gives steam. The pipe of the starved engine is read (`STEAM_PIPE` in `fix-plant.ts`), and up to 3 sources are
-hovered. Unit tested only; not verified in a game.
+with a recipe that gives steam. The pipe of the starved engine is read (`STEAM_PIPE` in `fix-plant.ts`, at most 1500 pieces), and
+sources are hovered until one shows a reason, at most 8. Unit tested only; not verified in a game.
 
 | Pipe | Answer |
 |---|---|
 | A source that shows a reason | its name, place and recipe, and why: no power, fuel, water or heat, or too little of an ingredient (acid, calcite) |
 | A source that shows no reason | look again in half a minute, or add to it when other engines on the pipe have steam |
-| Engines with steam at one look and none at the next (3 looks, 3 s apart, only with an engine seen without steam) | the source is too small |
+| Engines with steam at one look and none at the next (wet then dry between 2 reads, 3 s apart; a plant that warms up does not count) | the source is too small |
 | No source, but the pipe goes on, or another engine on it has steam | follow the pipe; never a new boiler |
-| No source at all | a boiler or `setup_power`; on Vulcanus or a platform the recipe `acid-neutralisation` instead |
+| No source at all | a boiler or `setup_power`; on Vulcanus the recipe `acid-neutralisation`, on a platform a heat exchanger or solar panels |
 
 It ends ok once the engine has steam. `also` lists the other boilers within 32 tiles that do not run, and why. Live
 (`agent/test/live/rebuild-direction.test.ts`, 2.1.28): four boilers turned in 3 s, a missing pipe, a missing pump, an empty boiler.
