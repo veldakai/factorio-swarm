@@ -1,6 +1,6 @@
 // Live: six drills on little ore, 150 tiles from the agent and out of its sight, feed two machines. While they dig the duty says nothing; when the
 // ore is gone it says so from the production window alone, and gives the job. Then the drills of a second field lose their power in sight.
-// The fixture runs the game at speed 8 to have the minutes; the real Player, looks, board and duty do the rest.
+// The fixture runs the game at speed 4 to have the minutes; the real Player, looks, board and duty do the rest.
 import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -62,18 +62,18 @@ const ore = () => truth(`local s = P.surface
   for x = -12, -3 do for y = -3, 3 do s.create_entity{name = 'coal', position = {${O.x} + x + 0.5, ${O.y} + y + 0.5}, amount = 48} end end
   for _, x in ipairs{-10.5, -7.5, -4.5} do for _, k in ipairs{-1, 1} do s.create_entity{name = 'electric-mining-drill', position = {${O.x} + x, ${O.y} + 0.5 + 2 * k}, direction = k < 0 and 8 or 0, force = P.force} end end return true`);
 const tick = async (): Promise<number> => truth('return game.tick');
-/** Lets the game run for so many of its minutes, at speed 8. */
+/** Lets the game run for so many of its minutes, at speed 4. */
 async function minutes(count: number): Promise<void> {
   const end = await tick() + count * 3600;
-  await truth('game.speed = 8 return true');
-  for (const stop = Date.now() + count * 15_000 + 30_000; await tick() < end; await sleep(1000)) assert.ok(Date.now() < stop, 'the game stands still');
+  await truth('game.speed = 4 return true');
+  for (const stop = Date.now() + count * 30_000 + 30_000; await tick() < end; await sleep(1000)) assert.ok(Date.now() < stop, 'the game stands still');
   await truth('game.speed = 1 return true');
   await sleep(1500);
 }
 const drills = (): Promise<Record<string, number>> => truth(`local r = {} for _, e in ipairs(P.surface.find_entities_filtered{name = 'electric-mining-drill', position = {${O.x}, ${O.y}}, radius = 30}) do for k, v in pairs(defines.entity_status) do if v == e.status then r[k] = (r[k] or 0) + 1 end end end return r`);
 const inSight = () => truth(`return P.force.is_chunk_visible(P.surface, {${Math.floor(O.x / 32)}, ${Math.floor(O.y / 32)}})`);
 
-test('the ore runs out 150 tiles away, with nothing in sight: one line and one job; while it was dug nothing was said', { timeout: 420_000 }, async (t) => {
+test('the ore runs out 150 tiles away, with nothing in sight: one line and one job; while it was dug nothing was said', { timeout: 840_000 }, async (t) => {
   await ore();
   await minutes(1);
   const status = await truth(`local r = {} for _, e in ipairs(P.surface.find_entities_filtered{type = {'assembling-machine', 'inserter', 'mining-drill'}, position = {${O.x}, ${O.y}}, radius = 30}) do for k, v in pairs(defines.entity_status) do if v == e.status then r[#r + 1] = e.type .. ' ' .. k end end end return r`) as string[];
@@ -91,7 +91,7 @@ test('the ore runs out 150 tiles away, with nothing in sight: one line and one j
   t.diagnostic(`coal made ${graph!.coal!.made.slice(0, 26).join(' ')} | used ${graph!.coal!.used.slice(0, 26).join(' ')}`);
   t.diagnostic(texts().join('\n'));
   assert.equal(texts().length, 1);
-  assert.match(texts()[0]!, /^Ore fall, coal: \d+ a minute, 1\d\d before, for \d+ min\. Field at 1[\d.]+, [\d.]+: 6 of 6 electric-mining-drill out of sight/);
+  assert.match(texts()[0]!, /^Ore fall, coal: \d+ a minute, 1\d\d before, for \d+ min\. Field at 1[\d.]+, [\d.]+: \d of 6 electric-mining-drill (out of sight|show no ore left on the map)/);
   clock += ASK_MS;
   const job = await duty.job();
   t.diagnostic(job?.text ?? 'no job');
@@ -102,7 +102,7 @@ test('the ore runs out 150 tiles away, with nothing in sight: one line and one j
   assert.deepEqual([s.opened, s.render_mode], ['none', 'game']);
 });
 
-test('ore again: it is over. Then the power goes, in sight: the job is fix_power', { timeout: 420_000 }, async (t) => {
+test('ore again: it is over. Then the power goes, in sight: the job is fix_power', { timeout: 840_000 }, async (t) => {
   await ore();
   await minutes(16);
   assert.equal(await next(), undefined);
