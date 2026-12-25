@@ -632,3 +632,49 @@ test('between two stages a creep waits for idle robots, not for ever and not in 
     assert.equal(v.w.batches.length, 2);
   }
 });
+
+// 2026-12-25, 20:41 to 20:47: a creep under way wanted 33 lasers for its whole wave with 32 in the store, and lasers stood unused near by.
+const SPAWNERS = [-12, -4, 4, 12].flatMap((y) => [0, 6, 12, 18, 24].map((x) => ({ name: 'biter-spawner', x, y, worm: false })));
+const rows = (n: number, x: number, y: number) => Array.from({ length: n }, (_, i) => ({ name: 'laser-turret', x: x - 3 * Math.floor(i / 7), y: y + 3 * (i % 7) }));
+const underWay = async (stock: number, more: ReturnType<typeof rows> = [], foes = SPAWNERS) => {
+  const v = living({ foes, half: 100, things: [...rows(14, -28, -9), ...more], stock: { 'laser-turret': stock } });
+  return { v, r: await v.call({ x: 8, dryRun: true }) };
+};
+
+test('a creep under way that lacks a few lasers of its wave draws the next block alone and says what was left out; a block that is not whole is refused', async () => {
+  const full = (await underWay(0)).r, need = Number(full.missing!.join().match(/laser-turret needed (\d+)/)![1]), n = Number(full.plan!.match(/^(\d+) laser-turret/)![1]);
+  assert.ok(n >= 6 && need > n, `${n} of ${need}`);
+  assert.equal((await underWay(need)).r.notes!.join().includes('drawn with what is there'), false);
+  for (const stock of [need - 1, n]) {
+    const { r } = await underWay(stock);
+    assert.equal(r.ok, true, r.reason);
+    assert.match(r.notes!.join(), new RegExp(`this block of ${n} laser-turret alone, the store holds ${stock}\\. Left out: ${need - n} laser-turret`));
+    assert.equal(r.plan, full.plan);
+  }
+  const no = (await underWay(n - 1)).r;
+  assert.equal(no.ok, false);
+  assert.match(no.missing!.join(), new RegExp(`laser-turret needed ${need}, there ${n - 1}`));
+});
+
+test('lasers missing: own lasers near that nothing needs are named, nearest first, three groups at most; the guard of the store, the front and what reaches a nest are not', async () => {
+  const ring = [...rows(7, -68, -9)], old = rows(28, -150, 0), more = [...rows(2, -60, 60), ...rows(1, -60, -90)];
+  const { r } = await underWay(0, [...ring, ...old, ...more]);
+  const text = r.reason!.match(/mine the lasers that stand near and nothing needs: (.*?); bring what is still missing/)![1]!;
+  assert.deepEqual([...text.matchAll(/(\d+) laser-turret, the nearest at (-?\d+), (-?\d+)/g)].map((m) => Number(m[1])), [7, 2, 28]);
+  assert.ok(r.notes!.join().includes(text));
+  assert.doesNotMatch((await underWay(0)).r.reason!, /mine the lasers/);
+});
+
+test('a block alone is drawn from 6 lasers on, never 5, and never one that worms outrange', async () => {
+  for (const [spawners, n] of [[10, 6], [8, 5]] as const) {
+    const foes = SPAWNERS.slice(0, spawners), full = (await underWay(0, [], foes)).r, need = Number(full.missing!.join().match(/laser-turret needed (\d+)/)![1]);
+    assert.match(full.plan!, new RegExp(`^${n} laser-turret`));
+    assert.equal((await underWay(need - 1, [], foes)).r.ok, n >= 6, `${n} lasers, ${need - 1} of ${need}`);
+  }
+  const first = living({ half: 100 });
+  await first.call({ creepSeconds: 1 });
+  const bait = async (stock: number) => living({ half: 100, things: [...first.w.things], stock: { 'laser-turret': stock } }).call({ from: first.w.places, dryRun: true });
+  const need = Number((await bait(0)).missing!.join().match(/laser-turret needed (\d+)/)![1]), r = await bait(need - 1);
+  assert.ok(need > 13, `${need}`);
+  assert.equal(r.ok, false, r.notes?.join());
+});

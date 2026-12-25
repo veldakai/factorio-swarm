@@ -60,6 +60,27 @@ const FEW_GHOSTS = 2;
 /** Places for the block that are tried against the ground. */
 const MOST_PLACES = 600;
 /** How the store stays full without trips. */
+/** Own lasers that stand near and nothing needs: not of the front or a block named, on each roboport not the best of its guard, out of the reach of
+ *  every known worm and spawner. Grouped, the nearest to the store first; said as what to do before a trip home. */
+function spareLasers(r: SiteRead, home: Pos, used: Pos[]): string {
+  const kept = [...used];
+  for (const port of r.ports) {
+    const near = r.lasers.filter((l) => dist(l, port) <= GUARD.tiles);
+    const rank = (l: Pos & { on?: boolean }) => (l.on === false ? 2000 : 0) + (atGuardSpot(l, [port]) ? 0 : 1000) + dist(l, port);
+    kept.push(...near.sort((a, b) => rank(a) - rank(b)).slice(0, GUARD.most));
+  }
+  let free = r.lasers.filter((l) => !kept.some((k) => dist(k, l) < 0.1) && r.foes.every((f) => dist(f, l) > Math.max(LASER_RANGE, f.worm ? reachOf(f) : 0))).sort((a, b) => dist(a, home) - dist(b, home));
+  const groups: string[] = [];
+  while (free.length && groups.length < SPARE_GROUPS) {
+    const group = [free[0]!];
+    for (let i = 0; i < group.length; i++) group.push(...free.filter((l) => !group.includes(l) && dist(l, group[i]!) <= BLOCK_TILES));
+    free = free.filter((l) => !group.includes(l));
+    groups.push(`${group.length} ${LASER}, the nearest at ${group[0]!.x}, ${group[0]!.y}`);
+  }
+  return groups.length ? `before any trip home mine the lasers that stand near and nothing needs: ${groups.join('; ')}` : '';
+}
+/** So many groups of spare lasers are named. */
+const SPARE_GROUPS = 3;
 /** A creep's bait dies with the robots that would mend it under fire. */
 const NO_PACKS = 'for a creep keep repair packs out of the roboport and the store until the nest is dead; bait is replaced, not mended';
 /** So long a creep waits between two stages for robots that fly or charge, when its network has this many at all. */
@@ -382,7 +403,12 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
         res.block = middle(b.box);
         stayAt();
         const has = (net?.supply[LASER] ?? 0) + (net?.flying ?? 0);
-        if (has < gone) { res.missing = [`bring in one trip into the chest of the roboport: ${gone - has} ${LASER} (${has} of ${gone})`]; refuse(`${goBack()}mending comes first: ${b.lasers.length - dark} of ${b.lasers.length} lasers of the front block round ${round(res.block)} stand with power, and the network lacks ${gone - has} ${LASER}. Next: bring them, then call again`); }
+        if (has < gone) {
+          res.missing = [`bring in one trip into the chest of the roboport: ${gone - has} ${LASER} (${has} of ${gone})`];
+          const take = spareLasers(r, port ?? me, [...front, ...b.lasers]);
+          if (take) (res.notes ??= []).push(take);
+          refuse(`${goBack()}mending comes first: ${b.lasers.length - dark} of ${b.lasers.length} lasers of the front block round ${round(res.block)} stand with power, and the network lacks ${gone - has} ${LASER}. Next: ${take ? `${take}; bring what is still missing` : 'bring them'}, then call again`);
+        }
         plan = planOf(b);
         res.plan = `mending first: ${dark} of ${b.lasers.length} lasers of the front block round ${round(res.block)} are gone or dark`;
         mends = res.ok = true;
@@ -541,9 +567,10 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     // Where bait stands or will stand: all blocks up to the one that reaches the worms, and what the bait loses meanwhile. Else the block and half as many again.
     const waiting = r.ghosts.filter((g) => g.net === net!.id && g.name === LASER && ours(g)).length, mending = Math.max(waiting, thirds(baits)) + thirds(blocks.slice(0, next.length)), packsBehind = baits.reduce((k, b) => k + b.lasers.length, 0);
     // The first block is drawn with that block alone in the store, and half the packs: it is bait that the biters come to, and what follows it is named.
-    const opening = !!way && !stepping, inStore = opening ? [] : next;
+    const opening = !!way && !stepping;
+    let inStore = opening ? [] : next;
     const all = plan!.lasers.length + sum(next) + packsBehind;
-    const least = !way ? undefined : opening ? { lasers: plan!.lasers.length, poles: poled, packs: Math.ceil(all / 2) }
+    let least = !way ? undefined : opening ? { lasers: plan!.lasers.length, poles: poled, packs: Math.ceil(all / 2) }
       : { lasers: Math.max(plan!.lasers.length + sum(next) + mending, baits.length ? 0 : spare(plan!.lasers.length)), poles: poled + after(next), packs: all };
     const less = creeping ? wanted : Math.max(leastOf(wanted), carried(wanted, parts(plan!), plan!.trees, have(plan!)));
     if (less < wanted) { await showMap(around(aim, 45)); plan = (await best(less)) ?? plan; }
@@ -554,6 +581,12 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     let gl = g?.lasers.length ?? 0, gp = g ? g.poles.length + g.ways.length : 0;
     if (g?.why) { notes.push(noRoom(g)); gl = gp = 0; }
     const own_ = g && !g.why ? g : undefined;
+    // A creep under way that lacks lasers for the whole wave draws its next block alone, when that one is whole, no smaller than a guard and no
+    // worm outranges it (bait needs the blocks after it). What the bait in front needs for mending stays asked for.
+    const mend = Math.max(waiting, thirds(baits)), inNet = have(p).lasers;
+    const short = !!least && !opening && inNet < least.lasers + gl && inNet >= p.lasers.length + mend + gl && p.lasers.length >= GUARD.least && !outranged(p.lasers, r.foes).length;
+    const leftOut = short ? least!.lasers - p.lasers.length - mend : 0;
+    if (short) { least = { lasers: p.lasers.length + mend, poles: poled, packs: least!.packs }; inStore = []; }
     // Block by block: a substation as long as the store has one, medium poles only for the blocks that have none.
     const sub = kindOf(SUBSTATION), medium = kindOf(MEDIUM), polesFor = (n: number, k: Kind) => blockAt({ x: 0, y: 0 }, { x: 0, y: 1 }, n, k).poles.length;
     const stored = (name: string) => Math.max(0, (net!.supply[name] ?? 0) - owed(name));
@@ -564,9 +597,9 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       if (subs >= one_) subs -= one_;
       else mediums += !big_ ? (i === 0 ? SPARE_POLES * parts(p) : b.poles.length + 2) : polesFor(b.lasers.length, medium) + 2;
     }
-    const short = mediums > stored(MEDIUM), isSub = p.kind.name === SUBSTATION;
-    const poleName = !short ? p.kind.name : isSub ? `${SUBSTATION} (or as substitute ${mediums} ${MEDIUM}, there ${stored(MEDIUM)})` : `${SUBSTATION} (${asked}), or as substitute ${MEDIUM}`;
-    const poles_ = isSub ? { there: stored(SUBSTATION), need: short ? asked : Math.min(asked, stored(SUBSTATION)) } : { there: stored(MEDIUM), need: mediums };
+    const fewPoles = mediums > stored(MEDIUM), isSub = p.kind.name === SUBSTATION;
+    const poleName = !fewPoles ? p.kind.name : isSub ? `${SUBSTATION} (or as substitute ${mediums} ${MEDIUM}, there ${stored(MEDIUM)})` : `${SUBSTATION} (${asked}), or as substitute ${MEDIUM}`;
+    const poles_ = isSub ? { there: stored(SUBSTATION), need: fewPoles ? asked : Math.min(asked, stored(SUBSTATION)) } : { there: stored(MEDIUM), need: mediums };
     // The guard comes out of the same store, before the block.
     const same = own_?.kind.name === p.kind.name ? gp : 0, besides = least ? Math.max(waiting, thirds(baits)) : 0;
     whole.lasers += gl; whole.packs += gl; whole.poles += same;
@@ -576,7 +609,8 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     if (own_ && !same && stored(own_.kind.name) < gp) supplied.push(`bring for the guard of the store: ${own_.kind.name} needed ${gp}, there ${stored(own_.kind.name)}`);
     missing.push(...supplied);
     if (way) notes.push(`the way as far as the roboport reaches: ${1 + rest.length} blocks, ${total} lasers, ${Math.round((total * LASER_WATTS * r.rate) / 1e5) / 10} MW when all fire at once${way.left.length ? `; ${said(way.left)} stand beyond it and need the next roboport` : ''}`);
-    if (next.length) notes.push(`worms outrange a laser: a block on the way is bait that keeps them busy, and the next one follows at once in its cover. ${opening
+    if (short) notes.push(`drawn with what is there: this block of ${p.lasers.length} ${LASER} alone, the store holds ${inNet}. Left out: ${leftOut} ${LASER} for ${next.length ? `the ${next.length} blocks after it (${sum(next)}) and their mending` : 'the spare that replaces what falls'}; bring them before the next stage`);
+    else if (next.length) notes.push(`worms outrange a laser: a block on the way is bait that keeps them busy, and the next one follows at once in its cover. ${opening
       ? `This first block is drawn with ${p.lasers.length} lasers in the store; the next one needs ${next[0]!.lasers.length} more, the blocks up to the one that reaches the worms ${sum(next)} more`
       : `So the store holds ${next.length + 1} blocks and the mending, ${least!.lasers} lasers, before the next ghost`}`);
     if (creeping && outranged(p.lasers, r.foes).length) p.bait = true;
@@ -618,7 +652,9 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     }
     // Only robots lack: between two stages of a creep they are waited for.
     if (creeping && missing.length === 1 && h_.robots < robotsFor(job.stage) && (net!.all >= IDLE_FLEET)) idle = { net: net!.id, need: robotsFor(job.stage) + few.length };
-    if (missing.length) { res.missing = missing; refuse(`${stayed}not ready, nothing was drawn: ${missing[0]}${missing.length > 1 ? ` (and ${missing.length - 1} more, see missing)` : ''}. Next: bring all of that, then call again`); }
+    const take = short || inNet < need.lasers ? spareLasers(r, homeOf(ports), [...front, ...p.lasers, ...baits.flatMap((b) => b.lasers)]) : '';
+    if (take && !notes.includes(take)) { notes.push(take); res.notes = notes; }
+    if (missing.length) { res.missing = missing; refuse(`${stayed}not ready, nothing was drawn: ${missing[0]}${missing.length > 1 ? ` (and ${missing.length - 1} more, see missing)` : ''}. Next: ${take && inNet < need.lasers ? `${take}; bring what is still missing` : 'bring all of that'}, then call again`); }
     res.ok = true;
   };
 
