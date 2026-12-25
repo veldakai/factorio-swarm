@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { FOUNDATION, needs, normalize, type Entry } from '../../src/routines/platform-build.ts';
-import { counts, gaps, holes, inTheWay, layoutNames, missing, mustBeEmpty, PACK_TILES, progress, readLayout, rockets, takesFromHub, type Layout } from '../../src/routines/platform-layout.ts';
+import { asteroidsOver, counts, due, gaps, holes, inTheWay, layoutNames, missing, mustBeEmpty, PACK_TILES, progress, readLayout, rockets, silent, silentText, stages, takesFromHub, type Layout } from '../../src/routines/platform-layout.ts';
 import type { Proto, Surface, Thing } from '../../src/routines/platform-look.ts';
 
 /** Width, height and kilograms on 2.1.28. */
@@ -48,7 +48,7 @@ test('the ship: its floor has no holes and leaves open where an inserter throws 
   assert.deepEqual(inTheWay(whole, surface()), []);
 });
 
-test('the ship from nothing: 13 rockets within a ton, foundation first, magazines last', () => {
+test('the ship from nothing: 13 rockets within a ton, the guns first, most magazines last', () => {
   const items = lack(surface(), { [FOUNDATION]: 10 }), list = rockets(items, grams);
   assert.equal(list.reduce((n, r) => n + r.rockets, 0), 13);
   for (const r of list) {
@@ -56,23 +56,77 @@ test('the ship from nothing: 13 rockets within a ton, foundation first, magazine
     assert.ok(kg <= 1000 && Math.abs(kg - r.kg) < 0.1, JSON.stringify(r));
     assert.equal(new Set(r.cargo.map((c) => c.item)).size, r.cargo.length, 'a kind twice in one rocket');
   }
-  assert.deepEqual(list[0], { rockets: 6, kg: 1000, cargo: [{ item: FOUNDATION, count: 50 }] });
+  // Its guns hang on a belt round the ship: two rockets.
+  assert.deepEqual(list[0], { rockets: 1, kg: 1000, cargo: [{ item: FOUNDATION, count: 50 }] });
+  assert.deepEqual(Object.fromEntries(list[1].cargo.map((c) => [c.item, c.count])), { [FOUNDATION]: 7, 'gun-turret': 6, 'fast-inserter': 8, 'transport-belt': 28, 'solar-panel': 1, 'firearm-magazine': 28 });
   assert.deepEqual(list.at(-1)!.cargo.map((c) => c.item), ['firearm-magazine']);
-  const first = (item: string) => list.findIndex((r) => r.cargo.some((c) => c.item === item));
-  for (const i of ['inserter', 'fast-inserter', 'long-handed-inserter']) assert.ok(first(i) >= first('chemical-plant') && first(i) >= first('storage-tank'), i);
   const make = counts(items);
   assert.deepEqual([make[FOUNDATION], make['firearm-magazine'], make['gun-turret'], make.inserter], [319 + 13, 300, 8, 15]);
 });
 
-test('the cargo ship from nothing: 5 rockets for the ship, foundation first, and a sixth with the rest of the spares and a thruster', () => {
-  const cargo = readLayout('cargo-ship') as Layout, all = cargo.groups.map((g) => ({ name: g.name, things: normalize(g.rows, protos).plan.things })), p = normalize(cargo.groups.flatMap((g) => g.rows), protos).plan;
-  assert.deepEqual(holes([...PACK_TILES, ...p.tiles]), []);
-  assert.deepEqual(inTheWay(p, surface()), []);
-  const items = missing(cargo, all, needs(p, surface(), protos), (n) => n, { [FOUNDATION]: 10 }, surface(), grams), list = rockets(items, grams);
-  assert.deepEqual(list.map((r) => [r.rockets, r.kg]), [[3, 1000], [1, 1000], [1, 1000], [1, 575]]);
-  assert.deepEqual(list[0].cargo, [{ item: FOUNDATION, count: 50 }]);
+const cargo = readLayout('cargo-ship') as Layout, small = cargo.groups.map((g) => ({ name: g.name, things: normalize(g.rows, protos).plan.things })), cargoPlan = normalize(cargo.groups.flatMap((g) => g.rows), protos).plan;
+const cargoLack = (s: Surface, stock: Record<string, number>, danger = false) => missing(cargo, small, needs(cargoPlan, s, protos), (n) => n, stock, s, grams, {}, danger);
+const kinds = (l: { name: string }[]) => counts(l.map((p) => ({ item: p.name, count: 1 })));
+
+test('the cargo ship from nothing: 5 rockets for the ship and a sixth with the spares; the first brings all that the guns need', () => {
+  assert.deepEqual(holes([...PACK_TILES, ...cargoPlan.tiles]), []);
+  assert.deepEqual(inTheWay(cargoPlan, surface()), []);
+  const items = cargoLack(surface(), { [FOUNDATION]: 10 }), list = rockets(items, grams);
+  assert.equal(list.reduce((n, r) => n + r.rockets, 0), 6);
+  assert.ok(list.every((r) => r.kg <= 1000));
+  assert.deepEqual(list[0], { rockets: 1, kg: 1000, cargo: [{ item: FOUNDATION, count: 20 }, { item: 'gun-turret', count: 6 }, { item: 'fast-inserter', count: 6 }, { item: 'solar-panel', count: 1 }, { item: 'firearm-magazine', count: 34 }] });
   assert.equal(list.at(-1)!.cargo.find((c) => c.item === 'thruster')!.count, 1);
-  assert.deepEqual([counts(items).thruster, counts(items)[FOUNDATION], counts(items)['firearm-magazine']], [2, 167, undefined]);
+  assert.deepEqual([counts(items).thruster, counts(items)[FOUNDATION], counts(items)['firearm-magazine']], [2, 167, 34]);
+});
+
+test('the stages: guns with what reloads them, then what makes magazines, then the rest; each floor hangs together and has no hole', () => {
+  const [guns, line, rest] = stages(cargoPlan.things);
+  assert.deepEqual(kinds(guns), { 'gun-turret': 6, 'fast-inserter': 6, 'solar-panel': 1 });
+  assert.deepEqual(kinds(line), { 'assembling-machine-2': 1, inserter: 6, 'long-handed-inserter': 1, 'electric-furnace': 1, crusher: 1, 'transport-belt': 8, 'asteroid-collector': 1, 'solar-panel': 2 });
+  assert.equal(line.find((p) => p.name === 'crusher')!.recipe, 'metallic-asteroid-crushing');
+  assert.equal(guns.length + line.length + rest.length, cargoPlan.things.length);
+  assert.deepEqual(kinds(stages(whole.things)[0]), { 'gun-turret': 6, 'fast-inserter': 8, 'transport-belt': 28, 'solar-panel': 1 });
+  for (const p of [cargoPlan, whole]) {
+    let s = surface();
+    for (let i = 0; i < 2; i++) {
+      const now = due(p.tiles, p.things, s), have = new Set(PACK_TILES.map(String));
+      assert.ok(now.tiles.length < p.tiles.length && now.things.length < p.things.length);
+      for (let n = -1; n !== have.size;) { n = have.size; for (const [x, y] of now.tiles) if ([[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].some((t) => have.has(String(t)))) have.add(String([x, y])); }
+      assert.ok(now.tiles.every((t) => have.has(String(t))), 'a floor that touches nothing');
+      assert.deepEqual(holes([...PACK_TILES, ...now.tiles]), []);
+      assert.ok(now.tiles.every((t) => p.tiles.some((u) => String(u) === String(t)) || PACK_TILES.some((u) => String(u) === String(t))), 'floor that the plan has not');
+      const last = now.tiles.findLast((t) => ![...PACK_TILES, ...s.tiles].some((u) => String(u) === String(t)))!, short = [...PACK_TILES, ...now.tiles.filter((t) => t !== last)];
+      assert.equal(due(p.tiles, p.things, { ...s, tiles: short }).things.length, now.things.length, 'one tile short');
+      s = { ...s, tiles: [...PACK_TILES, ...now.tiles] };
+    }
+    assert.equal(due(p.tiles, p.things, s).things.length, p.things.length);
+  }
+  const plain = cargoPlan.things.filter((p) => p.name !== 'gun-turret');
+  assert.deepEqual(due(cargoPlan.tiles, plain, surface()), { tiles: cargoPlan.tiles, things: plain }); // no guns: all at once
+});
+
+test('a ship half built over Vulcanus, hub empty: the next load is what the guns lack, counted from what stands', () => {
+  // As on 2026-12-25: 241 tiles, two turrets, six fast inserters, the thruster, one chemical plant, no panel.
+  const stands = cargoPlan.things.filter((p, _, all) => p.name === 'fast-inserter' || p.name === 'thruster' || all.filter((q) => q.name === p.name).indexOf(p) < (({ 'gun-turret': 2, 'chemical-plant': 1 } as Record<string, number>)[p.name] ?? 0));
+  const s = surface({ tiles: [...PACK_TILES, ...cargoPlan.tiles.slice(0, 141)], tileGhosts: cargoPlan.tiles.slice(141), things: [HUB, ...cargoPlan.things.map((p) => ({ name: p.name, ghost: !stands.includes(p), x: p.x, y: p.y, dir: p.dir, w: p.w, h: p.h }))] });
+  assert.equal(s.tiles.length, 241);
+  const list = rockets(cargoLack(s, {}, true), grams), first = counts(list[0].cargo);
+  assert.deepEqual([first['gun-turret'], first['solar-panel'], first['firearm-magazine'], first['fast-inserter'], first.thruster], [4, 2, 20, undefined, undefined]);
+  assert.ok(list.every((r) => r.kg <= 1000));
+  assert.equal(counts(cargoLack(s, { 'firearm-magazine': 19 }, true))['firearm-magazine'], 1);
+  assert.equal(counts(cargoLack(s, { 'firearm-magazine': 20 }, true))['firearm-magazine'], undefined);
+  assert.equal(counts(cargoLack(s, {}))['firearm-magazine'], undefined); // over nauvis none are shot away
+});
+
+test('silent guns: no magazine or no power, only with a turret that stands and only over a planet with asteroids', () => {
+  const t = thing({ name: 'gun-turret', x: 6, y: -4 }), i = thing({ name: 'fast-inserter', x: 4.5, y: -3.5 }), sun = thing({ name: 'solar-panel', x: 5.5, y: -1.5 });
+  assert.deepEqual(silent(surface({ things: [HUB, t, i] }), {}), { magazines: true, power: true });
+  assert.deepEqual(silent(surface({ things: [HUB, t, i, { ...sun, ghost: true }] }), { 'firearm-magazine': 1 }), { magazines: false, power: true });
+  assert.deepEqual(silent(surface({ things: [HUB, t, i, sun] }), {}, { 'firearm-magazine': 3 }), { magazines: false, power: false });
+  assert.deepEqual(silent(surface({ things: [HUB, { ...t, ghost: true }, i] }), {}), { magazines: false, power: false });
+  assert.deepEqual(['nauvis', 'vulcanus', null].map(asteroidsOver), [false, true, false]);
+  assert.equal(silentText({ magazines: true, power: true }, 'nauvis'), '');
+  assert.equal(silentText({ magazines: false, power: true }, 'vulcanus'), 'the guns fall silent and asteroids come over vulcanus: no power for the inserters');
 });
 
 test('what the hub holds comes off; spares count only beyond what the open parts take', () => {

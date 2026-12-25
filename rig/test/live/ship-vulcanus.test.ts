@@ -66,7 +66,7 @@ test('the ship flies its round trips by its schedule, supplies itself and loses 
 });
 
 test('built over a planet with asteroids, a rocket every ' + MINUTES + ' minutes', { skip: OVER && SHIPS[asked] ? false : 'set FSWARM_SHIP and FSWARM_BUILD_OVER', timeout: 1_200_000 }, async () => {
-  const name = NAME + '-build';
+  const name = NAME + '-' + OVER;
   if (!fs.existsSync(path.join(serverDir(name), 'server.json'))) await createServer(name, { seed: 4242, autoPause: false });
   assert.ok(!serverRunning(loadServer(name)), name + ' runs already: someone else uses it');
   running = name;
@@ -75,7 +75,7 @@ test('built over a planet with asteroids, a rocket every ' + MINUTES + ' minutes
   try {
     await lab.lua(S.research(S.TECHS));
     await lab.lua(S.FRESH.replace("planet = 'nauvis'", "planet = '" + OVER + "'"));
-    const steps = await S.underway(lab, readLayout(asked) as Layout, MINUTES, 60);
+    const steps = await S.underway(lab, readLayout(asked) as Layout, OVER, MINUTES, 60);
     console.table(steps.map(({ load, lost, turrets, ...s }) => ({ ...s, lost: Object.values(lost).reduce((a, b) => a + b, 0), turrets: turrets.length })));
   } finally { lab.close(); await stop(); }
 });

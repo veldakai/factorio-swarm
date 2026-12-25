@@ -12,11 +12,11 @@ import { filterText, readItems, setItemFilter, type FilterHands } from '../item-
 import { FILTER_ICONS } from '../senses.ts';
 import type { Player } from '../player.ts';
 import { howMany, LIFT, readKind } from './launch-rocket.ts';
-import { counts, faces, gaps, holes, inTheWay, PACK_TILES, missing, progress, rockets, takesFromHub, type Layout, type Rocket } from './platform-layout.ts';
+import { asteroidsOver, counts, due, faces, gaps, holes, inTheWay, MAGAZINE, PACK_TILES, missing, progress, rockets, silent, silentText, takesFromHub, type Layout, type Rocket } from './platform-layout.ts';
 import type { Orders, Proto, Surface, Thing } from './platform-look.ts';
 import type { Pos } from '../senses.ts';
 
-export const PLATFORM_BUILD = { name: 'platform_build', version: 4 } as const;
+export const PLATFORM_BUILD = { name: 'platform_build', version: 5 } as const;
 export const PLATFORM_SECONDS = 170;
 /** A layout call begins no further step after this long, so that it is back within a minute. */
 export const LAYOUT_SECONDS = 42;
@@ -121,7 +121,7 @@ export function moduleSteps(want: string[], t: Orders | undefined): { item: stri
 }
 const countText = (names: string[]): string => [...new Set(names)].map((n) => `${names.filter((x) => x === n).length} ${n}`).join(', ');
 /** The row of a collector that hangs over empty space: the one it faces (measured on 2.1.28: its tile rules). */
-const overhang = (p: Placed) => (x: number, y: number): boolean => {
+export const overhang = (p: Placed) => (x: number, y: number): boolean => {
   if (!p.collector) return false;
   const dx = x + 0.5 - p.x, dy = y + 0.5 - p.y;
   return p.dir === 0 ? dy < -0.5 : p.dir === 8 ? dy > 0.5 : p.dir === 4 ? dx > 0.5 : dx < -0.5;
@@ -597,6 +597,8 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
 
   /** How many things the plan still takes away. */
   let going = 0;
+  /** The planet the platform is over; null on its way. */
+  let over: string | null = null;
   /** What became of the plan's upgrades and modules, or (looked: nothing was done) what would. */
   const orders = (s: Surface, plan: Plan, looked: boolean): string[] => plan.things.flatMap((p) => {
     const t = s.things.find((x) => sameSpot(x, p)), at = `${p.name} ${p.x},${p.y}`, out: string[] = [];
@@ -650,6 +652,15 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     // An inserter in the hub before the ghost has its filters would be built without them.
     const edge = plan.things.filter((p) => { const t = s.things.find((x) => sameSpot(x, p)); return (!t || (t.ghost && !filtersShown(t, p.filters ?? []))) && spills(p, plan, s); }).map((p) => `${p.name} ${p.x},${p.y}`);
     if (edge.length) res.next = `launch no inserter yet: first ${res.problems ? 'solve what problems says, then ' : ''}${again}, which gives the ghost of ${edge.join(', ')} its filters. Launch inserters after that`;
+    res.next = armFirst(s, stock) + res.next;
+  };
+
+  /** What to send before all else when guns stand that cannot shoot. */
+  const armFirst = (s: Surface, stock: Record<string, number>): string => {
+    const why = silent(s, stock), text = silentText(why, over);
+    if (!text) return '';
+    const n = Math.min(100, 10 * s.things.filter((t) => !t.ghost && t.name === 'gun-turret').length);
+    return `${text}. Send first: ${[why.magazines ? `launch_rocket, target ${res.platform}, cargo [{"item":"firearm-magazine","count":${n}}]` : '', why.power ? 'a solar-panel, with a row for it here' : ''].filter(Boolean).join(', and ')}. After that: `;
   };
 
   /** Zooms so that all these places are on the screen. */
@@ -669,9 +680,9 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const end = Date.now() + (o.seconds ?? LAYOUT_SECONDS) * 1000, late = () => Date.now() > end;
     res.layout = layout.name;
     await guard();
-    const { surface: surfaceName } = await remote.enter(o.platform);
+    const { surface: surfaceName, platform: { location } } = await remote.enter(o.platform);
     let s = await platform();
-    const rows = layout.groups.flatMap((g) => g.rows), extras = Object.keys({ ...layout.spares, ...layout.hub });
+    const rows = layout.groups.flatMap((g) => g.rows), extras = Object.keys({ ...layout.spares, ...layout.hub, [MAGAZINE]: 0 });
     const protos = await look.readProtos(h, [...new Set([FOUNDATION, ...rows.map((r) => r.name), ...extras, ...s.things.map((t) => t.name)])], surfaceName);
     const grams: Record<string, number> = Object.fromEntries([...protos.values()].map((p) => [p.item, p.weight]));
     for (const item of extras) grams[item] ||= (await readKind(h, item)).weight ?? 0;
@@ -700,22 +711,27 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
       // The hub first: what it builds between the two looks is then not taken for missing.
       const stock = await stockOf(surfaceName, s.hub!, true), onBelts: Record<string, number> = {};
       s = await platform();
-      for (const item of Object.keys(layout.hub)) onBelts[item] = await look.readOnBelts(h, item);
-      const at = progress(groups, plan.tiles, s), lack = missing(layout, groups, needs(plan, s, protos), itemOf, stock, s, grams, onBelts), list = rockets(lack, grams), n = list.reduce((a, r) => a + r.rockets, 0);
+      for (const item of new Set([...Object.keys(layout.hub), ...plan.things.flatMap((p) => (p.filters && takesFromHub(p, s) ? p.filters : []))])) onBelts[item] = await look.readOnBelts(h, item);
+      const at = progress(groups, plan.tiles, s), lack = missing(layout, groups, needs(plan, s, protos), itemOf, stock, s, grams, onBelts, asteroidsOver(location)), list = rockets(lack, grams), n = list.reduce((a, r) => a + r.rockets, 0);
       res.finished = at.built === at.total && !at.wrong.length;
       res.line = `${res.finished ? 'finished: ' : ''}${at.line}`;
       if (at.wrong.length) { res.wrong = at.wrong.slice(0, 12); res.line += `; ${at.wrong.length} not as the layout says`; }
       if (res.slots) res.line += `; ${look.hubLine(res.slots, stock)}`;
       if (failed.length || locked.length) res.problems = [...(locked.length ? [`not researched yet, so left out: ${locked.join(', ')}`] : []), ...failed].slice(0, 12);
       if (o.dryRun) { res.loads = list; res.make = counts(lack); }
-      // What only waits for its floor to be built is no work for this moment.
-      const work = at.open.filter((p) => free(p) && (!p.collector || floorBuilt(p, s))).length + at.bare + at.wrong.filter((w) => !locked.some((n) => w.endsWith(` ${n}`))).length;
-      const again = `platform_build with layout ${layout.name} and dry_run false`, later = at.open.length ? `, then ${again}` : '';
+      // What waits for its turn (the guns come first) or only for its floor to be built is no work for this moment.
+      const now = due(plan.tiles, plan.things, s), floor = new Set([...s.tiles, ...s.tileGhosts].map(([x, y]) => key(x, y))), bare = now.tiles.filter(([x, y]) => !floor.has(key(x, y))).length;
+      const work = at.open.filter((p) => now.things.includes(p) && free(p) && (!p.collector || floorBuilt(p, s))).length + bare + at.wrong.filter((w) => !locked.some((n) => w.endsWith(` ${n}`))).length;
+      const again = `platform_build with layout ${layout.name} and dry_run false`, later = at.open.length || at.bare ? `, then ${again}` : '';
       const load = list.length ? `launch_rocket, target ${res.platform}, cargo ${JSON.stringify(list[0].cargo)}${list[0].rockets > 1 ? ` (${list[0].rockets} such rockets)` : ''}; ${n} rockets still to send${o.dryRun ? ' (loads, in this order)' : ', dry_run true lists them'}` : '';
+      const alarm = silentText(silent(s, stock, onBelts), location);
       res.next = work ? `call ${again}${load ? '. After that send up: ' + load : ''}`
         : load ? `send up: ${load}${later}`
         : !res.finished ? `the hub is building from its stock: look again with dry_run true in a minute${later}`
         : 'the platform stands as planned: give it its flight plan with platform_go (playbook ship-flight)';
+      // What the guns lack is the first load of the list.
+      const bald = now.things.some((p) => { const t = p.filters && s.things.find((x) => sameSpot(x, p)); return p.filters && (!t || !filtersShown(t, p.filters)); });
+      if (alarm) res.next = `${alarm}. ${load && !bald ? `Send first: ${load}. Then ${again}` : res.next}`;
       if (locked.length) res.next += `. Research first what opens ${locked.join(', ')} (start_research)`;
     };
 
@@ -733,11 +749,12 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const before = progress(groups, plan.tiles, s);
     res.placed = 0;
     if (before.bare || before.open.length || before.wrong.length) {
+      const now = due(plan.tiles, plan.things, s);
       await showAll([...plan.tiles.map(([x, y]) => ({ x: x + 0.5, y: y + 0.5 })), ...plan.things]);
-      await paint(plan.tiles, late);
+      await paint(now.tiles, late);
       const filtered = new Set<Placed>();
       let stuck = false;
-      for (const g of groups) {
+      for (const g of groups.map((x) => ({ things: x.things.filter((p) => now.things.includes(p)) }))) {
         if (late() || stuck) break;
         // An inserter for the hub is laid with its back to it, gets its filters, and is turned to it then.
         s = await platform();
@@ -775,7 +792,8 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
 
   const run = async (): Promise<void> => {
     await guard();
-    const { surface: surfaceName } = await remote.enter(o.platform);
+    const { surface: surfaceName, platform: at } = await remote.enter(o.platform);
+    over = at.location;
     let s = await platform();
     const entries = o.entities ?? [];
     const names = [...new Set([FOUNDATION, ...entries.flatMap((e) => [e.name, ...(e.modules ?? [])]), ...s.things.flatMap((t) => [t.name, ...(t.upgrade ? [t.upgrade] : []), ...(t.orders ?? []).filter(Boolean)])])];

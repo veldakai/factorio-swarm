@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { loadServer } from '../../src/server.ts';
 import { Rcon } from '../../src/rcon.ts';
 import { floorBuilt, needs, normalize, type Entry, type Placed } from '../../src/routines/platform-build.ts';
-import { missing, rockets, type Item, type Layout } from '../../src/routines/platform-layout.ts';
+import { asteroidsOver, due, MAGAZINE, missing, rockets, type Item, type Layout } from '../../src/routines/platform-layout.ts';
 import type { Proto, Surface } from '../../src/routines/platform-look.ts';
 
 export type Row = { name: string; x: number; y: number; w?: number; h?: number; direction?: string; recipe?: string; filters?: string[] };
@@ -188,7 +188,7 @@ const protosOf = (names: string[]) => `local o = {} for _, n in ipairs(helpers.j
       collector = e ~= nil and e.type == 'asteroid-collector', reach = e and e.type == 'inserter' and {pick = e.inserter_pickup_position, drop = e.inserter_drop_position} or nil}
   end return o`;
 /** Runs the game for so long, then holds it still. Sums up the tiles that went. */
-const RUN = (ticks: number, speed: number) => `storage.till = game.tick + ${ticks} storage.gone = storage.gone or 0 storage.floor = q.surface.count_tiles_filtered{name = 'space-platform-foundation'}
+const RUN = (ticks: number, speed: number) => `storage.till = game.tick + ${ticks} storage.floor = q.surface.count_tiles_filtered{name = 'space-platform-foundation'}
   script.on_nth_tick(20, function() for _, q in pairs(f_ship.platforms) do if q.surface then
     local n = q.surface.count_tiles_filtered{name = 'space-platform-foundation'} if n < storage.floor then storage.gone = storage.gone + storage.floor - n end storage.floor = n end end
     if game.tick >= storage.till then game.tick_paused = true end end)
@@ -197,16 +197,21 @@ const LOOK = `local s = ship_snap(q) return {still = game.tick_paused, tick = ga
 export type Step = { load: string; tiles: number; tilesLost: number; things: number; lost: Record<string, number>; hub: number; turrets: number[]; used: number; made: number };
 /** Builds a layout as an agent does, over a planet: all ghosts first, then one rocket after the other with game minutes between them, each
  *  the first of those that are missing at that moment. Magazines are counted by the hub, the turrets and the game's own statistics. */
-export async function underway(lab: Lab, layout: Layout, minutes: number, speed: number, most = 12): Promise<Step[]> {
-  const rows = layout.groups.flatMap((g) => g.rows), names = [...new Set(['space-platform-foundation', 'firearm-magazine', ...rows.map((r) => r.name), ...Object.keys({ ...layout.spares, ...layout.hub })])];
+export async function underway(lab: Lab, layout: Layout, planet: string, minutes: number, speed: number, most = 12): Promise<Step[]> {
+  const rows = layout.groups.flatMap((g) => g.rows), names = [...new Set(['space-platform-foundation', MAGAZINE, ...rows.map((r) => r.name), ...Object.keys({ ...layout.spares, ...layout.hub })])];
   const protos = new Map((await lab.lua<Proto[]>(protosOf(names))).map((p) => [p.name, p]));
   const grams = Object.fromEntries([...protos.values()].map((p) => [p.item, p.weight])), plan = normalize(rows, protos).plan;
   const groups = layout.groups.map((g) => ({ name: g.name, things: normalize(g.rows, protos).plan.things }));
   const look = async () => { const r = await lab.lua<Surface & { stock: Record<string, number> }>(SURFACE); for (const k of ['tiles', 'tileGhosts', 'things'] as const) if (!Array.isArray(r[k])) r[k] = []; return r; };
   const lay = (things: Placed[]) => ghosts(things.map((p) => ({ name: p.name, x: p.x, y: p.y, direction: ['north', 'east', 'south', 'west'][p.dir / 4], recipe: p.recipe, filters: p.filters }))).replace('if not q.surface.can_place_entity(at)', 'if false');
-  await lab.lua(ghosts(plan.tiles.map(([x, y]) => ({ name: 'space-platform-foundation', x, y }) as Entry)));
-  await lab.lua(lay(plan.things.filter((p) => !p.collector)));
+  const order = async () => { // what platform_build lays in a call
+    const s = await look(), now = due(plan.tiles, plan.things, s), floor = new Set([...s.tiles, ...s.tileGhosts].map(String));
+    await lab.lua(ghosts(now.tiles.filter((t) => !floor.has(String(t))).map(([x, y]) => ({ name: 'space-platform-foundation', x, y }) as Entry)));
+    await lab.lua(lay(now.things.filter((p) => !s.things.some((t) => t.name === p.name && t.x === p.x && t.y === p.y) && (!p.collector || floorBuilt(p, s)))));
+  };
+  await order();
   await lab.lua(WATCH);
+  await lab.lua('storage.gone = 0 return 1'); // the save may hold an earlier run
   await lab.lua(fill({ 'space-platform-foundation': 10 }));
   const steps: Step[] = [];
   const run = async (ticks: number) => {
@@ -221,13 +226,11 @@ export async function underway(lab: Lab, layout: Layout, minutes: number, speed:
   await run(300);
   for (let n = 1; n <= most; n++) {
     let s = await look();
-    const need: Item[] = missing(layout, groups, needs(plan, s, protos), (x) => x, s.stock, s, grams), next = rockets(need, grams)[0];
-    if (!next) break;
+    const need: Item[] = missing(layout, groups, needs(plan, s, protos), (x) => x, s.stock, s, grams, {}, asteroidsOver(planet)), next = rockets(need, grams)[0];
+    if (!next || next.cargo.every((c) => [MAGAZINE, 'repair-pack', 'pipe'].includes(c.item))) break; // it stands, with its spares
     await lab.lua(fill(Object.fromEntries(next.cargo.map((c) => [c.item, c.count]))));
     await run(1200);
-    s = await look();
-    const open = plan.things.filter((p) => p.collector && !s.things.some((t) => t.name === p.name && t.x === p.x && t.y === p.y) && floorBuilt(p, s));
-    if (open.length) await lab.lua(lay(open));
+    await order();
     const end = await run(minutes * 3600 - 1200);
     s = await look();
     steps.push({ load: next.kg + ' kg: ' + next.cargo.map((c) => c.count + ' ' + c.item).join(', '), tiles: end.tiles, tilesLost: end.tilesLost, things: s.things.filter((t) => !t.ghost).length - 1, lost: end.lost, hub: end.hub, turrets: end.turrets, used: end.used, made: end.made });

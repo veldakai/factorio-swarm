@@ -18,6 +18,7 @@ const PROTOS = new Map([
   proto('asteroid-collector', 3, 3, { collector: true, weight: 100000 }), proto('iron-chest', 1, 1, { refused: 'gravity 0' }),
   proto('assembling-machine-1', 3, 3, { better: ['assembling-machine-2', 'assembling-machine-3'] }), proto('assembling-machine-2', 3, 3, { slots: 2, better: ['assembling-machine-3'] }), proto('assembling-machine-3', 3, 3, { slots: 4 }),
   proto('burner-inserter', 1, 1, { reach: { pick: [0, -1], drop: [0, 1.2] }, better: ['inserter'] }), proto('speed-module', 0, 0, { module: true }),
+  proto('gun-turret', 2, 2), proto('solar-panel', 3, 3, { rotates: false }),
 ]);
 const floor = (x0: number, y0: number, x1: number, y1: number): [number, number][] =>
   Array.from({ length: (x1 - x0 + 1) * (y1 - y0 + 1) }, (_, i) => [x0 + (i % (x1 - x0 + 1)), y0 + Math.floor(i / (x1 - x0 + 1))]);
@@ -85,7 +86,7 @@ test('the zoom keeps the plan clear of the side panels and the hotbar', () => {
 const WALL = { key: 'entity_under_attack 5 0', d: 5, fresh: true };
 
 /** A game that answers the reads by their Lua, with a remote view that opens on M, a cursor that selects the hub and a ghost cursor. */
-type FakeOptions = { camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; free?: number; builds?: boolean; hand?: string; tileGhosts?: [number, number][]; things?: Surface['things']; locked?: string[]; noSelect?: boolean; full?: boolean; blind?: boolean };
+type FakeOptions = { over?: string; camera?: { x: number; y: number }; deaf?: boolean; now?: number; health?: number | null; shield?: number; alerts?: { key: string; d?: number; fresh: boolean; tick?: number }[]; opens?: boolean; cells?: string[]; throwAt?: string; stock?: Record<string, number>; free?: number; builds?: boolean; hand?: string; tileGhosts?: [number, number][]; things?: Surface['things']; locked?: string[]; noSelect?: boolean; full?: boolean; blind?: boolean };
 function fake(o: FakeOptions = {}) {
   const state = { mode: 1, surface: 'nauvis', opened: 0, ghost: 'inserter' as string | null, selected: false, window: null as Surface['things'][number] | null };
   const things = o.things ?? [];
@@ -109,8 +110,9 @@ function fake(o: FakeOptions = {}) {
     if (lua.includes('not r.enabled')) return o.locked ?? [];
     if (lua.includes('A.label')) { sent.push('cells'); return { names: o.cells ?? [], tab: 0, first: true }; }
     if (lua.includes('cursor_ghost')) { const t = o.blind ? undefined : things.find(hit); return { ...state, selected: t && (t.ghost ? 'entity-ghost' : t.name), at: t && { x: t.x, y: t.y }, zoom: 0.5, tick: 1 }; }
-    if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'one', location: 'nauvis', state: 'waiting_at_station', hub: true }] };
+    if (lua.includes('space_platform_state')) return { here: 'nauvis', list: [{ index: 1, name: 'one', location: o.over ?? 'nauvis', state: 'waiting_at_station', hub: true }] };
     if (lua.includes('items_to_place_this') && lua.includes('A.names')) return [...PROTOS.values()];
+    if (lua.includes('lift_weight')) return lua.includes('firearm-magazine') ? { unknown: false, stack: 100, weight: 10000, lift: 1e6 } : [];
     if (lua.includes('q.surface.name')) return { name: 'platform-1' };
     if (lua.includes('hub_main')) { sent.push('stock'); return state.selected ? { stock: o.stock ?? {}, ...(o.free === undefined ? {} : { free: o.free, size: 59 }) } : {}; }
     if (lua.includes('tileGhosts')) return { surface: state.surface, hub: { x: 0, y: 0 }, tiles: floor(-5, -5, 4, 4), tileGhosts: o.tileGhosts ?? [], things };
@@ -737,4 +739,28 @@ test('an attack while a layout is built ends the call; what stands stays for the
   o.alerts = [];
   f.h.click = click;
   assert.equal((await platformBuild(f.h, { layout: others() })).finished, true);
+});
+
+const TURRET_ROW = { name: 'gun-turret', ghost: false, x: 6, y: -4, dir: 0, w: 2, h: 2 }, FEEDER = { name: 'inserter', ghost: false, x: 4.5, y: -3.5, dir: 12, w: 1, h: 1 };
+const armed = (): Layout => layout({ groups: [
+  { name: 'foundation', rows: [{ name: FOUNDATION, x: 5, y: -5, w: 2, h: 2 }, { name: FOUNDATION, x: 5, y: 0, w: 2, h: 3 }] },
+  { name: 'filtered', rows: [{ name: 'inserter', x: 4.5, y: -3.5, direction: 'west', filters: ['firearm-magazine'] }] },
+  { name: 'others', rows: [{ name: 'gun-turret', x: 6, y: -4 }, { name: 'solar-panel', x: 5.5, y: 1.5 }] },
+] });
+
+test('guns that cannot shoot over a planet with asteroids come before the ordinary next step; over nauvis nothing is said', async () => {
+  const filter = { mode: 'whitelist' as const, items: ['firearm-magazine'] }, tileGhosts = floor(5, 0, 6, 2), things = () => [HUB_ROW, { ...TURRET_ROW }, { ...FEEDER, filter }];
+  const say = async (over: string, stock: Record<string, number>) => (await platformBuild(fake({ over, stock, tileGhosts, things: things() }).h, { layout: armed(), dryRun: true })).next!;
+  const bare = await say('vulcanus', {});
+  assert.match(bare, /^the guns fall silent and asteroids come over vulcanus: no magazine in the hub, no power for the inserters\. (Send first: launch_rocket, target one, cargo \[|call platform_build)/);
+  assert.match(bare, /cargo \[[^\]]*"solar-panel","count":1\}[^\]]*"firearm-magazine","count":20\}/);
+  assert.match(await say('vulcanus', { 'firearm-magazine': 1 }), /^the guns fall silent and asteroids come over vulcanus: no power for the inserters\./);
+  assert.doesNotMatch(await say('nauvis', {}), /silent/);
+});
+
+test('the same for a plan of single rows: what to send first, then the ordinary next step', async () => {
+  const r = await platformBuild(fake({ over: 'vulcanus', things: [HUB_ROW, { ...TURRET_ROW }, { ...FEEDER }] }).h, { dryRun: true, entities: [] });
+  assert.match(r.next!, /Send first: launch_rocket, target one, cargo \[\{"item":"firearm-magazine","count":10\}\], and a solar-panel, with a row for it here\. After that: nothing is open$/);
+  const fine = await platformBuild(fake({ over: 'vulcanus', things: [HUB_ROW] }).h, { dryRun: true, entities: [] });
+  assert.equal(fine.next, 'nothing is open');
 });

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { covered, filtersShown, FOUNDATION, key, sameSpot, type Entry, type Placed, type Plan } from './platform-build.ts';
+import { covered, filtersShown, FOUNDATION, key, overhang, sameSpot, type Entry, type Placed, type Plan } from './platform-build.ts';
 import { howMany, LIFT } from './launch-rocket.ts';
 import type { Surface, Thing } from './platform-look.ts';
 
@@ -29,6 +29,7 @@ export function shipOf(thrusters: { x: number; y: number }[], hub = { x: 0, y: 0
 }
 
 const HUB = 'space-platform-hub';
+const HUB_TILES: [number, number][] = Array.from({ length: 64 }, (_, i) => [(i % 8) - 4, Math.floor(i / 8) - 4]);
 const spot = (t: { name: string; x: number; y: number }) => `${t.name} ${t.x},${t.y}`;
 /** The tiles beside a thing that have to stay empty space, by the game's placement rules (read on 2.1.28): four rows from a
  *  collector's middle on, and 90 tiles behind a thruster. */
@@ -149,21 +150,126 @@ export function takesFromHub(p: Placed, s: Surface): boolean {
   return s.things.some((t) => t.name === HUB && covered(t).some(([a, b]) => key(a, b) === from));
 }
 
+export const MAGAZINE = 'firearm-magazine';
+const TURRET = 'gun-turret', PANEL = 'solar-panel', BELT = 'transport-belt';
+/** One solar panel feeds so many fast inserters that reload guns: one is enough for the six of cargo-ship over Vulcanus (measured on 2.1.28). */
+const RELOADERS_A_PANEL = 8;
+const next = (p: Placed, [x, y]: [number, number]): string => {
+  const [dx, dy] = p.dir === 4 ? [-y, x] : p.dir === 8 ? [-x, -y] : p.dir === 12 ? [y, -x] : [x, y];
+  return key(Math.floor(p.x + dx), Math.floor(p.y + dy));
+};
+/** These things and all that carries something to them: inserters with what they take from, belts from end to end with the collectors and
+ *  the hub's inserters that fill them, and what clears such a belt. A machine that only gives back to the belt is not followed. */
+function fedBy(seeds: Placed[], things: Placed[]): Placed[] {
+  const part = new Set(seeds), at = new Map<string, Placed | 'hub'>(things.flatMap((p) => covered(p).map(([x, y]): [string, Placed] => [key(x, y), p])));
+  for (const [x, y] of HUB_TILES) at.set(key(x, y), 'hub');
+  const belt = (p: Placed | 'hub' | undefined) => p !== undefined && p !== 'hub' && p.name === BELT, has = (p: Placed | 'hub' | undefined) => p !== undefined && p !== 'hub' && part.has(p);
+  for (let n = -1; n !== part.size;) {
+    n = part.size;
+    for (const p of things) {
+      if (belt(p)) {
+        const to = at.get(next(p, [0, -1]));
+        if (belt(to) && (has(p) || has(to))) part.add(p).add(to as Placed);
+      }
+      if (!p.reach || part.has(p)) continue;
+      const from = at.get(next(p, p.reach.pick)), to = at.get(next(p, p.reach.drop));
+      const feeds = has(to) && (!belt(to) || from === 'hub' || has(from) || (from as Placed | undefined)?.collector);
+      const clears = has(from) && (belt(from) ? !to : to === 'hub');
+      if (!feeds && !clears) continue;
+      part.add(p);
+      if (from && from !== 'hub') part.add(from);
+    }
+  }
+  return [...part];
+}
+/** What a layout with gun turrets is built from first, so that it can defend itself where asteroids come (measured over Vulcanus: a bare
+ *  floor loses about 20 tiles in 8 minutes, and the more the bigger it is): the turrets with what reloads them and one solar panel, then what makes
+ *  magazines on board with the other panels, then the rest. A layout without turrets has one stage. */
+export function stages(things: Placed[]): Placed[][] {
+  const turrets = things.filter((p) => p.name === TURRET);
+  if (!turrets.length) return [things];
+  const pack = new Set(PACK_TILES.map(([x, y]) => key(x, y))), bare = (p: Placed) => covered(p).filter(([x, y]) => !pack.has(key(x, y))).length;
+  const guns = fedBy(turrets, things), panels = things.filter((p) => p.name === PANEL).sort((a, b) => bare(a) - bare(b));
+  guns.push(...panels.slice(0, Math.ceil(guns.filter((p) => p.reach).length / RELOADERS_A_PANEL)));
+  const maker = things.filter((p) => p.recipe === MAGAZINE);
+  const line = maker.length ? [...fedBy(maker, things), ...panels].filter((p) => !guns.includes(p)) : [];
+  return [...[guns, line].filter((l) => l.length), things.filter((p) => !guns.includes(p) && !line.includes(p))];
+}
+/** The floor these things stand on, with the tiles that it shuts in. */
+const floorOf = (things: Placed[]): [number, number][] => {
+  const floor = new Map(things.flatMap((p) => covered(p).filter(([x, y]) => !overhang(p)(x, y))).map((t) => [key(...t), t]));
+  return [...floor.values(), ...holes([...PACK_TILES, ...floor.values()])];
+};
+/** What to lay now: the first stages up to the one whose floor does not stand yet. The hub lays open floor in no order (measured on
+ *  2.1.28), so with all of it on order at once the floor of the guns comes last as often as first. */
+export function due(tiles: [number, number][], things: Placed[], s: Surface): { tiles: [number, number][]; things: Placed[] } {
+  const built = new Set(s.tiles.map(([x, y]) => key(x, y))), now: Placed[] = [], all = stages(things);
+  for (const stage of all.slice(0, -1)) {
+    now.push(...stage);
+    const floor = floorOf(now);
+    if (floor.some(([x, y]) => !built.has(key(x, y)))) return { tiles: floor, things: now };
+  }
+  return { tiles, things };
+}
+/** Where no asteroid does harm to a platform that stands still. */
+const CALM = ['nauvis'];
+/** Whether a platform over this planet is shot at by asteroids; on its way (null) no rocket reaches it. */
+export const asteroidsOver = (location: string | null): boolean => location !== null && !CALM.includes(location);
+const AMMO = [MAGAZINE, 'piercing-rounds-magazine', 'uranium-rounds-magazine'], POWER = [PANEL, 'accumulator', 'steam-turbine', 'steam-engine', 'fusion-generator'];
+/** What keeps the guns that stand from shooting: no magazine in the hub (what is in the turrets is soon gone), inserters without any power. */
+export function silent(s: Surface, stock: Record<string, number>, onBelts: Record<string, number> = {}): { magazines: boolean; power: boolean } {
+  const stands = s.things.filter((t) => !t.ghost), guns = stands.some((t) => t.name === TURRET);
+  return {
+    magazines: guns && !AMMO.some((a) => (stock[a] ?? 0) + (onBelts[a] ?? 0) > 0),
+    power: guns && stands.some((t) => t.name.endsWith('inserter')) && !stands.some((t) => POWER.includes(t.name)),
+  };
+}
+/** The same in words, or '' where nothing comes. */
+export const silentText = (why: { magazines: boolean; power: boolean }, location: string | null): string => (asteroidsOver(location) && (why.magazines || why.power)
+  ? `the guns fall silent and asteroids come over ${location}: ${[why.magazines ? 'no magazine in the hub' : '', why.power ? 'no power for the inserters' : ''].filter(Boolean).join(', ')}` : '');
+
 /** An inserter fills a gun turret up to this many magazines; so many of a kind at least are worth sending while inserters carry it about. */
 const TURRET_HOLDS = 10, IN_HANDS = 20;
+/** Where asteroids come, a hub with fewer magazines than this gets them with the next rocket. */
+const UNDERWAY = 20;
 export type Item = { item: string; count: number };
-/** What the hub lacks, in the order it is needed: foundation, then each kind with the last group that uses it (an inserter
- *  after the machines), the spares, and what the hub starts with. need: what the open parts take (needs in platform-build.ts). */
-export function missing(layout: Layout, groups: { name: string; things: Placed[] }[], need: Record<string, number>, itemOf: (name: string) => string, stock: Record<string, number>, s: Surface, grams: Record<string, number>, onBelts: Record<string, number> = {}): Item[] {
+/** What the hub lacks, in the order it is needed: the stages of a layout with guns one by one, magazines with the first; of the rest foundation,
+ *  then each kind with the last group that uses it (an inserter after the machines); the spares, and what the hub starts with.
+ *  danger: asteroids come where the platform is. need: what the open parts take (needs in platform-build.ts). */
+export function missing(layout: Layout, groups: { name: string; things: Placed[] }[], need: Record<string, number>, itemOf: (name: string) => string, stock: Record<string, number>, s: Surface, grams: Record<string, number>, onBelts: Record<string, number> = {}, danger = false): Item[] {
   const stage = (item: string) => (item === FOUNDATION ? -1 : groups.findLastIndex((g) => g.things.some((p) => itemOf(p.name) === item)));
-  const out: Item[] = Object.entries(need).map(([item, n]) => ({ item, count: n - (stock[item] ?? 0) }))
-    .sort((a, b) => stage(a.item) - stage(b.item) || (grams[b.item] ?? 0) - (grams[a.item] ?? 0));
+  const things = groups.flatMap((g) => g.things), built = new Set(s.tiles.map(([x, y]) => key(x, y))), left = { ...need }, held = { ...stock };
+  /** So many of what is needed, less what the hub holds; the rest stays for the later stages. */
+  const take = (item: string, n: number): Item[] => {
+    const now = Math.min(n, left[item] ?? 0), has = Math.min(now, held[item] ?? 0);
+    left[item] = (left[item] ?? 0) - now;
+    held[item] = (held[item] ?? 0) - has;
+    return now > has ? [{ item, count: now - has }] : [];
+  };
+  const out: Item[] = [], all = stages(things), sofar: Placed[] = [];
+  const guns = things.filter((p) => p.name === TURRET).length, lies = guns ? (stock[MAGAZINE] ?? 0) + (onBelts[MAGAZINE] ?? 0) : 0;
+  let magazines = 0;
+  all.slice(0, -1).forEach((part, i) => {
+    sofar.push(...part);
+    const count: Record<string, number> = { [FOUNDATION]: floorOf(sofar).filter(([x, y]) => !built.has(key(x, y))).length };
+    for (const p of part) if (!s.things.some((t) => !t.ghost && sameSpot(t, p))) count[itemOf(p.name)] = (count[itemOf(p.name)] ?? 0) + 1;
+    const items = Object.entries(count).flatMap(([item, n]) => take(item, n));
+    // With the first guns: magazines as far as their rockets have room. Later only where they are shot away.
+    if (!i) {
+      const g = items.reduce((n, x) => n + x.count * (grams[x.item] || LIFT), 0), room = Math.floor((Math.ceil(g / LIFT) * LIFT - g) / (grams[MAGAZINE] || LIFT));
+      magazines = Math.max(0, (!s.things.some((t) => !t.ghost && t.name === TURRET) ? Math.min(guns * TURRET_HOLDS, room) : danger ? UNDERWAY : 0) - lies);
+      items.push({ item: MAGAZINE, count: magazines });
+    }
+    out.push(...items);
+  });
+  out.push(...Object.keys(left).flatMap((item) => take(item, left[item])).sort((a, b) => stage(a.item) - stage(b.item) || (grams[b.item] ?? 0) - (grams[a.item] ?? 0)));
   const extra = (list: Record<string, number>) => Object.entries(list).map(([item, n]) => ({ item, count: n - Math.max(0, (stock[item] ?? 0) - (need[item] ?? 0)) })).sort((a, b) => (grams[b.item] ?? 0) - (grams[a.item] ?? 0));
   out.push(...extra(layout.spares));
   // Once an inserter carries an item out of the hub, what lies on the belt and in the turrets counts too; what is in the hands of inserters is not worth a rocket.
   const works = (item: string) => groups.some((g) => g.things.some((p) => p.filters?.includes(item) && takesFromHub(p, s) && s.things.some((t) => !t.ghost && sameSpot(t, p))));
   const turrets = s.things.filter((t) => !t.ghost && t.name === 'gun-turret').length;
   for (const x of extra(layout.hub)) {
+    if (x.item === MAGAZINE) x.count -= magazines;
     if (!works(x.item)) { out.push(x); continue; }
     const lies = onBelts[x.item] ?? 0, count = x.count - lies - (lies ? turrets * TURRET_HOLDS : 0);
     if (count >= IN_HANDS) out.push({ ...x, count });
