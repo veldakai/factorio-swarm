@@ -11,11 +11,14 @@ import { Board } from '../../src/board.ts';
 import { ghostsLine, rememberGhosts } from '../../src/ghosts-tool.ts';
 import { offLine, sortOut, TeamNests, useNests, type Marked, type Nest } from '../../src/losses-nests.ts';
 import { noteLosses } from '../../src/losses.ts';
+import { drawnForRobots } from '../../src/robots-wait.ts';
 import { removeGhostsTool } from '../../src/remove-ghosts-tool.ts';
 import { validateInput } from '../../src/tools.ts';
 import { unbuildable, useUnbuildable } from '../../src/unbuildable.ts';
 
 type G = { name: string; x: number; y: number };
+/** The board's list of what fell knows these: nobody drew them. */
+const fell = (board: Board, ...l: G[]) => board.losses('kit', (book) => { book.list.push(...l.map((g) => loss(g))); });
 const laser = (x: number, y: number): G => ({ name: 'laser-turret', x, y });
 const loss = (g: G, tick = 100): Marked => ({ ...g, kind: 'electric-turret', tick, at: Date.now() });
 const input = { x1: 27, y1: 243, x2: 15, y2: 218, names: '', dry_run: false };
@@ -29,7 +32,7 @@ async function setup(f: (s: { dir: string; board: Board; memory: Memory; hands: 
     const tool = (ghosts: G[], got: RemoveOptions[] = []) => removeGhostsTool(undefined, (async (_h: unknown, o: RemoveOptions) => {
       got.push(o);
       const spared = await o.spare!(ghosts), gone = ghosts.filter((g) => !spared.has(g));
-      return { ok: true, line: 'x', left: [...spared.values()], gone: o.dryRun ? [] : gone };
+      return { ok: true, line: 'x', left: [...spared.values()], spared: [...spared.keys()], gone: o.dryRun ? [] : gone };
     }) as never);
     await f({ dir, board, memory, hands, tool });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -46,7 +49,7 @@ test('the area in any order and the names reach the routine; numbers that are no
 
 test('the losses of the ghosts that went are closed for the whole team, a late alert adds none, one line is told', () => setup(async ({ board, hands, tool }) => {
   const [a, b, other] = [laser(20, 220), laser(20, 223), laser(60, 220)];
-  await board.losses('kit', (book) => { book.list.push(loss(a), loss(other)); });
+  await board.losses('kit', (book) => { book.list.push(loss(a), loss(other), { ...loss(b), done: true }); });
   const r = await tool([a, b]).run(hands, input);
   assert.deepEqual([r.ok, 'gone' in r], [true, false]);
   const open = () => board.losses('kit', (book) => book.list.filter((l) => !l.done).map((l) => l.x));
@@ -68,6 +71,7 @@ test('a dry run tells nobody and closes nothing', () => setup(async ({ board, ha
 test('ghosts in a claim of a teammate stay, and go only when named with an area inside the claim', () => setup(async ({ board, hands, tool }) => {
   const claimed = await board.claimArea('kit', { x1: 14, y1: 217, x2: 28, y2: 230 }, 'new wall');
   assert.equal(claimed.ok, true);
+  await fell(board, laser(20, 220));
   const left = async (i: object) => ((await tool([laser(20, 220)]).run(hands, { ...input, dry_run: true, ...i })) as { left?: string[] }).left!;
   assert.match((await left({}))[0]!, /^kit has claimed 14, 217 to 28, 230 for "new wall"/);
   assert.equal((await left({ names: 'laser-turret' })).length, 1, 'the area reaches out of the claim');
@@ -76,16 +80,53 @@ test('ghosts in a claim of a teammate stay, and go only when named with an area 
 }));
 
 test('an open drawing whose ghosts were taken away is no job any more for a teammate; one drawn anew is', () => setup(async ({ dir, hands, tool }) => {
+  const near = { ...input, x1: 19, y1: 219, x2: 21, y2: 221, names: 'laser-turret' }; // a human's drawing, named as such
   const mate = new Memory(), key = (g: G) => `${g.name}@${g.x},${g.y}`, [a, b] = [laser(20, 220), laser(50, 220)];
   useUnbuildable(mate, unbuildable(dir));
   rememberGhosts(mate, 2, a, { tick: 400, wall: 0 }, [a, b].map(key));
   assert.match(ghostsLine(mate, 450)!, /near 20, 220 \(2 seen\)/);
-  await tool([a]).run(hands, input);
+  await tool([a]).run(hands, near);
   assert.match(ghostsLine(mate, 510)!, /near 50, 220 \(1 seen\)/);
-  await tool([b]).run(hands, input);
+  await tool([b]).run(hands, { ...near, x1: 49, x2: 51 });
   assert.equal(ghostsLine(mate, 510), undefined);
   rememberGhosts(mate, 1, a, { tick: 700, wall: 0 }, [key(a)]);
   assert.match(ghostsLine(mate, 710)!, /near 20, 220 \(1 seen\)/);
+}));
+
+test('what a teammate drew for the robots stays, and what a human drew, each counted by whose it is; losses, own drawings and what an assault left go', () => setup(async ({ board, memory, hands, tool }) => {
+  const mate = new Memory(), lost = laser(16, 220), kits = [laser(20, 220), laser(23, 220)], mine = laser(16, 230), pole = { name: 'medium-electric-pole', x: 25, y: 240 }, wall = { name: 'stone-wall', x: 25, y: 241 }, spot = laser(26, 225), human = [pole, wall];
+  useNests(mate, board, 'kit');
+  await fell(board, lost);
+  await drawnForRobots({ memory: mate }, kits);
+  await drawnForRobots({ memory }, [mine]);
+  await board.strikes('kit', (book) => { book.assault.push({ ...spot, until: book.now + 1e6 }); });
+  const all = [lost, ...kits, mine, ...human, spot], call = async (i: object, ghosts = all) => (await tool(ghosts).run(hands, { ...input, dry_run: true, ...i })) as unknown as { left: string[]; spared: G[] };
+  const wide = await call({ names: 'laser-turret, medium-electric-pole, stone-wall' });
+  assert.deepEqual(wide.spared, [...kits, ...human]);
+  assert.match(wide.left[0]!, /^kit drew them for the robots.* ask kit.* remove_ghosts with x1 20, y1 220, x2 23, y2 220, names "laser-turret"$/);
+  assert.match(wide.left[2]!, /^a human's drawing, it seems: .* remove_ghosts with x1 25, y1 240, x2 25, y2 241, names "medium-electric-pole, stone-wall"$/);
+  // only their own area and their names together take them
+  const area = { x1: 20, y1: 220, x2: 23, y2: 220 }, h = { x1: 25, y1: 240, x2: 25, y2: 241 };
+  assert.deepEqual((await call({ ...area, names: 'laser-turret' }, kits)).spared, []);
+  assert.equal((await call({ ...area, names: '' }, kits)).spared.length, 2, 'not named');
+  assert.equal((await call({ ...area, x1: 16, names: 'laser-turret' }, kits)).spared.length, 2, 'a wider area');
+  assert.deepEqual((await call({ ...h, names: 'medium-electric-pole, stone-wall' }, human)).spared, []);
+  assert.equal((await call({ ...h, names: '' }, human)).spared.length, 2);
+  assert.equal((await call({ ...area, names: 'laser-turret' }, [...kits, laser(21, 220)])).spared.length, 3, 'no such drawing of kit: a human put one between');
+}));
+
+test('a drawing that stood and fell again is a loss, not the teammate\'s drawing any more; one an agent plans there is known; without a file of waits nothing breaks', () => setup(async ({ board, memory, hands, tool }) => {
+  const mate = new Memory(), g = laser(20, 220);
+  useNests(mate, board, 'kit');
+  const spared = async (ghosts: G[]) => ((await tool(ghosts).run(hands, { ...input, dry_run: true })) as unknown as { spared: G[] }).spared.length;
+  await fell(board, g);
+  assert.equal(await spared([g]), 0);
+  await drawnForRobots({ memory: mate }, [g], Date.now() + 1000);
+  assert.equal(await spared([g]), 1, 'drawn after it fell');
+  await board.losses('kit', (book) => { book.list[0]!.at = Date.now() + 2000; });
+  assert.equal(await spared([g]), 0, 'fell after it was drawn');
+  memory.remember('placed', 'laser-turret@24,220', { name: 'laser-turret', position: { x: 24, y: 220 } }, { tick: 1, wall: 0 });
+  assert.deepEqual([await spared([laser(24, 220)]), await spared([laser(27, 220)])], [0, 1], 'what this agent put there itself');
 }));
 
 const worm: Nest[] = [{ x: 8, y: 270, worm: true, name: 'big-worm-turret' }]; // reaches 38 tiles

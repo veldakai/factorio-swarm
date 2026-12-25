@@ -9,7 +9,7 @@ import type { Board, LossBook } from './board.ts';
 import { Details, factsOf, wreck, WRECK, type Detail } from './details.ts';
 import { armedFor, armedMate, ArmsRest, ARMS_REST_MS, hasGun, leadsOutside, loadedTurrets, OWN_ROUNDS, type Arms } from './arms-first.ts';
 import { cutLine } from './cut-line.ts';
-import { barred, feeding, fellAgain, judgePlaces, leftLines, newlyLeft, noteFeeds, TeamNests, wayBarred, type Marked, type Nest } from './losses-nests.ts';
+import { barred, feeding, fellAgain, judgePlaces, leftLines, newlyLeft, noClearing, noteFeeds, TeamNests, wayBarred, type Marked, type Nest } from './losses-nests.ts';
 
 /** A loss farther than this from everything the noting agent knows of the base does not count. */
 export const FAR_TILES = 150;
@@ -666,7 +666,7 @@ export function lossTracker(o: LossTrackerOptions) {
         const near = nests.list();
         noteFeeds(book, near, o.memory, fed);
         judgePlaces(book, near);
-        left = newlyLeft(book);
+        left = newlyLeft(book, near, noClearing(o.memory, r.tick));
         for (const l of book.list) if (l.lone && !l.done && !l.told) { l.told = true; unnamed.push(l); }
         o.judge?.(book);
       });

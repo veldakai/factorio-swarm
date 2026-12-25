@@ -8,7 +8,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { connect, env } from './fixture.ts';
 import { strikeGround } from './strike-fixture.ts';
+import os from 'node:os';
+import { Board } from '../../../agent/src/board.ts';
+import { useNests } from '../../../agent/src/losses-nests.ts';
+import { removeGhostsTool } from '../../../agent/src/remove-ghosts-tool.ts';
+import { drawnForRobots } from '../../../agent/src/robots-wait.ts';
+import { Cancelled, stoppable } from '../../src/cancel.ts';
 import { Looks } from '../../src/looks.ts';
+import { Memory } from '../../src/memory.ts';
 import { readGhostsIn, removeGhosts, type RemoveOptions } from '../../src/routines/remove-ghosts.ts';
 import { smoke } from '../../src/sense-smoke.ts';
 
@@ -97,6 +104,77 @@ test('ghosts in the open go with the planner in one drag, also over a floor, whi
   assert.ok(r.seconds! < 15, `took ${r.seconds} s`);
   await sleep(500);
   assert.equal(await truth("return P.surface.count_entities_filtered{type = 'deconstructible-tile-proxy'}"), 0);
+});
+
+const SOUTH = { x1: -42, y1: 44, x2: -18, y2: 60 }, SOUTH_LUA = '{{-46, 42}, {-14, 64}}';
+/** Clears the southern ground and puts these there; the chest holds nothing the robots could build with. */
+const south = async (lua: string, ghosts: number) => {
+  await truth(`local s, f = P.surface, P.force
+    for _, c in ipairs(s.find_entities_filtered{name = 'passive-provider-chest'}) do c.get_inventory(defines.inventory.chest).clear() end
+    for _, e in ipairs(s.find_entities_filtered{area = ${SOUTH_LUA}}) do if e.type ~= 'construction-robot' then e.destroy() end end
+    local function ghost(n, x, y) s.create_entity{name = 'entity-ghost', inner_name = n, position = {x, y}, force = f} end
+    ${lua} return true`);
+  await p.until(() => readGhostsIn(p, { left_top: { x: -42, y: 44 }, right_bottom: { x: -18, y: 60 } }), (g) => g.ghosts.length === ghosts, 5000);
+};
+const crosses = () => truth(`local o = {} for _, e in ipairs(P.surface.find_entities_filtered{area = ${SOUTH_LUA}, to_be_deconstructed = true}) do o[#o + 1] = e.name end return o`).then((l) => (Array.isArray(l) ? l : [])) as Promise<string[]>;
+type Ops = { op: string; key?: string }[];
+const handsWith = (seq: (ops: Ops) => Promise<unknown>) => new Proxy(hands, { get: (t, k) => { if (k === 'seq') return seq; const v = Reflect.get(t, k, t) as unknown; return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v; } });
+const isStroke = (ops: Ops) => ops.filter((o) => o.op === 'mouse_button').length >= 2 && ops.some((o) => o.op === 'mouse_move');
+
+test('stopped by an alarm in the moment of the stroke: a turret built there just now and a tree keep no cross', async () => {
+  for (const [lua, real] of [["ghost('laser-turret', -38, 50) ghost('laser-turret', -30, 50)", "P.surface.create_entity{name = 'laser-turret', position = {-34, 50}, force = P.force}"], ["s.create_entity{name = 'tree-02', position = {-30, 50.5}} ghost('medium-electric-pole', -30.5, 49.5)", '']] as const) {
+    await south(lua, lua.split('ghost(').length - 1);
+    const ctl = new AbortController(), stop = handsWith(async (ops) => {
+      if (!isStroke(ops) || ctl.signal.aborted) return p.seq(ops as never);
+      if (real) await truth(`${real} return true`);
+      setTimeout(() => ctl.abort(new Cancelled('alarm')), 330); // the first drag is just over
+      return p.seq(ops as never);
+    });
+    let r: Awaited<ReturnType<typeof removeGhosts>> | undefined;
+    await stoppable(async () => { r = await removeGhosts(stop, SOUTH); }, { hands: p, limitMs: 60_000, signals: [ctl.signal] });
+    console.log(JSON.stringify({ ...r, gone: undefined }));
+    assert.ok(ctl.signal.aborted, 'no stroke was made');
+    await sleep(500);
+    assert.deepEqual([await crosses(), r?.interrupted], [[], 'alarm'], JSON.stringify(r));
+    assert.equal(await truth(`return P.surface.count_entities_filtered{area = ${SOUTH_LUA}, name = {'laser-turret', 'tree-02'}}`), 1, 'it stands');
+    assert.equal((await p.view()).render_mode, 'game', 'the map stayed open');
+  }
+});
+
+test('a cross that did not come off is named with its place, and the next call takes it off', async () => {
+  await south("ghost('laser-turret', -38, 50) ghost('laser-turret', -30, 50)", 2);
+  let first = true;
+  const numb = handsWith(async (ops) => {
+    if (first && isStroke(ops)) { first = false; await truth("P.surface.create_entity{name = 'laser-turret', position = {-34, 50}, force = P.force} return true"); }
+    return p.seq(ops.filter((o) => o.key !== 'Left Shift') as never); // Shift does not get through
+  });
+  const r = await removeGhosts(numb, SOUTH);
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /1 laser-turret has a cross that was not there before, at -34, 50/, JSON.stringify(r));
+  assert.deepEqual(await crosses(), ['laser-turret']);
+  const again = await call(SOUTH);
+  assert.match(again.check!, /^the cross an earlier call left on 1 laser-turret at -34, 50 is off again/, JSON.stringify(again));
+  assert.deepEqual(await crosses(), []);
+});
+
+test('the tool with a team: what fell goes, what a teammate drew for the robots and what a human drew stays and is counted; named, it goes', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ghosts-live-')), mate = new Memory();
+  try {
+    const board = new Board(dir, { surface: name } as never), at = (n: string, x: number, y: number) => ({ name: n, x, y });
+    useNests(hands.looks.memory, board, 'mira'); useNests(mate, board, 'kit');
+    const lost = [at('laser-turret', -40, 50), at('laser-turret', -37, 50)], kits = [at('laser-turret', -31, 50), at('laser-turret', -28, 50)], human = [at('gun-turret', -22, 56), at('gun-turret', -20, 56)];
+    await south([...lost, ...kits, ...human].map((g) => `ghost('${g.name}', ${g.x}, ${g.y})`).join(' '), 6);
+    await board.losses('kit', (b) => { b.list.push(...lost.map((g) => ({ ...g, kind: 'electric-turret', tick: 1, at: Date.now() }))); });
+    await drawnForRobots({ memory: mate }, kits);
+    const tool = removeGhostsTool(undefined), run = async (o: object) => { const r = await tool.run(hands as never, { ...SOUTH, names: '', dry_run: false, ...o }) as unknown as { ok: boolean; removed?: object; left?: string[]; reason?: string }; console.log(JSON.stringify(r)); return r; };
+    const r = await run({});
+    assert.deepEqual([r.ok, r.removed], [true, { 'laser-turret': 2 }], r.reason);
+    assert.match(r.left!.join(' | '), /2 laser-turret, the first at -31, 50: kit drew them for the robots/);
+    assert.match(r.left!.join(' | '), /2 gun-turret, the first at -22, 56: a human's drawing/);
+    assert.equal((await run({ x1: -31, y1: 50, x2: -28, y2: 50 })).ok, false, 'not named');
+    assert.deepEqual((await run({ x1: -31, y1: 50, x2: -28, y2: 50, names: 'laser-turret' })).removed, { 'laser-turret': 2 });
+    assert.deepEqual((await run({ x1: -22, y1: 56, x2: -20, y2: 56, names: 'gun-turret' })).removed, { 'gun-turret': 2 });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('every read passes on this client, and there is no desync', async () => {

@@ -26,7 +26,7 @@ export type RobotHands = {
   openMap?: () => Promise<{ ok: boolean }>;
   closeMap?: () => Promise<unknown>;
 };
-type Seen = Record<string, { since: number; last: number; /** Drawn for the robots by robot_build. */ drawn?: boolean }>;
+type Seen = Record<string, { since: number; last: number; /** Drawn for the robots by robot_build or laser_strike. */ drawn?: boolean; /** The agent that drew it. */ by?: string }>;
 /** Per agent run (keyed by its Looks): the last read, and the waits of an agent without a team. */
 type State = { seen: Seen; view?: { at: number; view: RobotView }; /** Read without the map open: roboports out of sight are unknown in it. */ quiet?: { at: number; view: RobotView }; reading?: Promise<void> };
 const states = new WeakMap<object, State>();
@@ -65,7 +65,16 @@ export function robotsHave(looks: object, spots: Spot[], now: number = Date.now(
 export async function drawnForRobots(looks: object, spots: Spot[], now: number = Date.now()): Promise<void> {
   let state = states.get(looks);
   if (!state) states.set(looks, state = { seen: {} });
-  await onWaits(looks, state.seen, (seen) => { for (const s of spots) seen[spotKey(s)] = { since: now, last: now, drawn: true }; });
+  const memory = (looks as { memory?: Memory }).memory, by = memory && nestTeam(memory)?.agent;
+  await onWaits(looks, state.seen, (seen) => { for (const s of spots) seen[spotKey(s)] = { since: now, last: now, drawn: true, ...(by ? { by } : {}) }; });
+}
+/** What the team has drawn for the robots, by spotKey: since when and by whom (unknown in an older file). */
+export async function drawnGhosts(looks: object): Promise<Map<string, { since: number; by?: string }>> {
+  return onWaits(looks, states.get(looks)?.seen ?? {}, (seen) => new Map(Object.entries(seen).filter(([, v]) => v.drawn).map(([k, { since, by }]) => [k, { since, ...(by ? { by } : {}) }])));
+}
+/** These ghosts were taken away: nothing is drawn there any more. */
+export async function undrawn(looks: object, spots: Spot[]): Promise<void> {
+  await onWaits(looks, states.get(looks)?.seen ?? {}, (seen) => { for (const s of spots) delete seen[spotKey(s)]; });
 }
 
 /** What the robots would build there if a chest of their network held it, and the chest to put it into; undefined when nothing lacks. */
