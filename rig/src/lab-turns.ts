@@ -1,13 +1,12 @@
-// Turns for lab games: at most LAB_SERVERS servers that no running play session owns run at once on this machine, and none starts while a
+// Turns for lab games: at most LAB_SERVERS servers that swarm play did not make run at once on this machine, and none starts while a
 // swarm land or swarm play candidate runs its checks. Who runs is read from the process list at every look, so nothing a killed process
-// leaves behind holds anybody up. A play session's own server never waits and is never counted.
+// leaves behind holds anybody up. A play session's server never waits, is never counted and never named.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { lockDir, takeLock } from './lock.ts';
-import { BIN, serverDir } from './paths.ts';
-import { niceFor, runningPlays, startsPlay, type Play } from './priority.ts';
+import { BIN, readJson, serverDir } from './paths.ts';
 import { sleep } from './proc.ts';
 
 const MINUTE = 60_000;
@@ -36,14 +35,25 @@ export async function processes(): Promise<Proc[]> {
   return parsePs(stdout);
 }
 
-export type LabServer = { name: string; pid: number; port: number; ageMs: number };
-/** The running servers that no running play session owns. */
-export function labServers(procs: Proc[], plays: Play[]): LabServer[] {
+/** The server directory was made by swarm play, whatever became of the session: its supervisor may have crashed while the owner's game goes on. */
+export const isPlayServer = (dir: string): boolean => fs.existsSync(path.join(dir, 'play-session.json'));
+
+export type LabServer = { name: string; dir: string; pid: number; port: number; ageMs: number };
+/** The running servers that are no play session's. The directory is that of the command line. */
+export function labServers(procs: Proc[], isPlay: (dir: string) => boolean = isPlayServer): LabServer[] {
   return procs.flatMap((p) => {
     if (!p.command.startsWith(BIN + ' ')) return [];
-    const m = /\/([^/]+)\/config\/config\.ini --start-server-load-latest .*--port (\d+)/.exec(p.command);
-    return m && niceFor({ server: m[1] }, plays) ? [{ name: m[1], pid: p.pid, port: Number(m[2]), ageMs: p.ageMs }] : [];
+    const m = / -c (\/.*\/([^/]+))\/config\/config\.ini --start-server-load-latest .*--port (\d+)/.exec(p.command);
+    return m && !isPlay(m[1]) ? [{ name: m[2], dir: m[1], pid: p.pid, port: Number(m[3]), ageMs: p.ageMs }] : [];
   });
+}
+
+/** The run a process belongs to: the topmost of the unbroken line of node processes above it (a test file, its runner), itself at least. A shell
+ *  ends the line, so two builders of one session are two runs. */
+export function runOf(procs: Proc[], pid: number): Proc | undefined {
+  let top: Proc | undefined;
+  for (let p = procs.find((x) => x.pid === pid); p && (!top || /^\S*node(?: |$)/.test(p.command)); p = procs.find((x) => x.pid === top!.ppid)) top = p;
+  return top;
 }
 
 export type Heavy = { what: string; pid: number; ageMs: number };
@@ -89,12 +99,14 @@ function ahead(dir: string, mine: string): string[] {
 }
 
 export type TurnIo = {
-  procs(): Promise<Proc[]>; plays(procs: Proc[]): Play[]; serverLog(name: string): string;
+  procs(): Promise<Proc[]>; isPlay(dir: string): boolean; pid: number;
+  /** The run (runOf) that started the server in dir. */ holder(dir: string): number | undefined; serverLog(name: string): string;
   lock(): Promise<() => void>; queue: string; now(): number; sleep(ms: number): Promise<void>; say(line: string): void;
 };
 const realIo: TurnIo = {
   procs: processes,
-  plays: (procs) => runningPlays(undefined, (pid, needle) => procs.some((p) => p.pid === pid && p.command.includes(needle))),
+  isPlay: isPlayServer, pid: process.pid,
+  holder: (dir) => readJson<{ holder?: number }>(path.join(dir, 'server.json'))?.holder,
   serverLog: (name) => { try { return fs.readFileSync(path.join(serverDir(name), 'server.out'), 'utf8'); } catch { return ''; } },
   lock: () => takeLock(lockDir('lab', 'start'), { what: 'the start of another lab server', timeoutMs: MINUTE }),
   queue: path.join(path.dirname(lockDir('lab', 'start')), 'lab-queue'), now: Date.now, sleep, say: (l) => console.error(l),
@@ -106,10 +118,12 @@ export class NoTurnError extends Error {}
 let starting: Promise<unknown> = Promise.resolve();
 
 /** Runs start (which must have started the server's process when it returns) as soon as the server name may run, and says in one line for whom it waits. Look and
- *  start are one step under a lock that is held only for that moment, so two starts never both take the last place. */
-export async function labTurn<T>(name: string, start: () => T, io: Partial<TurnIo> = {}): Promise<T> {
-  if (startsPlay(name)) return start();
+ *  start are one step under a lock that is held only for that moment, so two starts never both take the last place.
+ *  A run that holds one server gets its second beside the full number and before the queue, one such at a time: two runs that each hold one
+ *  and want another would else wait for each other. start gets the pid of its run, to be kept with the server. */
+export async function labTurn<T>(name: string, start: (holder?: number) => T, io: Partial<TurnIo> = {}): Promise<T> {
   const d: TurnIo = { ...realIo, ...io };
+  if (d.isPlay(serverDir(name))) return start();
   const began = d.now(), end = began + TURN_MS;
   const ticket = `${String(began).padStart(15, '0')}-${process.pid}-${name}`;
   let said = '';
@@ -120,17 +134,18 @@ export async function labTurn<T>(name: string, start: () => T, io: Partial<TurnI
       try {
         let procs: Proc[];
         try { procs = await d.procs(); } catch (e) { return { why: `the process list could not be read (${(e as Error).message.split('\n')[0]})`, key: 'ps', idle: '' }; }
-        const plays = d.plays(procs);
-        if (plays.some((p) => p.name === name)) return { value: start() };
-        const labs = labServers(procs, plays), heavy = heavyRuns(procs);
+        const labs = labServers(procs, d.isPlay), heavy = heavyRuns(procs);
+        const run = runOf(procs, d.pid);
+        const held = labs.filter((s) => run && d.holder(s.dir) === run.pid && run.ageMs >= s.ageMs); // a younger run only has the pid of the one that started it
+        const second = held.length === 1 && labs.length <= LAB_SERVERS;
         const idle = labs.map((s) => ({ s, ms: idleMs(s, procs, d.serverLog(s.name), d.now()) })).filter((x) => x.ms >= IDLE_MS)
-          .map(({ s, ms }) => `; ${s.name} (up ${span(s.ageMs)}) has had no client for ${span(ms)}: if it is yours, ./swarm server stop ${s.name}`).join('');
+          .map(({ s, ms }) => `; ${s.name} (up ${span(s.ageMs)}) has had no client for ${span(ms)}: ask its owner`).join('');
         const before = ahead(d.queue, ticket);
-        const full = labs.length >= LAB_SERVERS ? labs : [], queued = !full.length && labs.length + before.length >= LAB_SERVERS ? before : [];
+        const full = !second && labs.length >= LAB_SERVERS ? labs : [], queued = !second && !full.length && labs.length + before.length >= LAB_SERVERS ? before : [];
         if (!full.length && !queued.length && !heavy.length) {
           if (said) d.say(`lab server ${name}: its turn after ${span(d.now() - began)}`);
           else if (idle) d.say(`lab server ${name} starts${idle}`);
-          return { value: start() };
+          return { value: start(run?.pid) };
         }
         fs.writeFileSync(path.join(d.queue, ticket), '');
         const why = [

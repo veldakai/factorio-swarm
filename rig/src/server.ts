@@ -12,7 +12,7 @@ import { giveWay } from './priority.ts';
 import { Rcon } from './rcon.ts';
 import { lockDir, takeLock } from './lock.ts';
 
-export type ServerInfo = { name: string; port: number; rconPort: number; rconPassword: string; seed?: number; pid?: number };
+export type ServerInfo = { name: string; port: number; rconPort: number; rconPassword: string; seed?: number; pid?: number; /** The run that started a lab server (lab-turns.ts). */ holder?: number };
 
 export const BASE_GAME_PORT = 34297;
 export const BASE_RCON_PORT = 27115;
@@ -152,7 +152,7 @@ function makeMap(info: ServerInfo, opts: CreateOpts, dir: string): ServerInfo {
 /** lan: false binds 127.0.0.1, true binds 0.0.0.0, a string binds that address (an IPv4 literal). A lab server waits for its turn (lab-turns.ts). */
 export async function startServer(name: string, lan: boolean | string): Promise<ServerInfo> {
   stoppedServer(name); // a wrong name or a running server fails now, not after the wait
-  const { info, dir, out, offset } = await labTurn(name, () => spawnServer(name, lan));
+  const { info, dir, out, offset } = await labTurn(name, (holder) => spawnServer(name, lan, holder));
   giveWay(info.pid!, { server: name });
   await waitFor('server to reach InGame', () => fs.readFileSync(out, 'utf8').slice(offset).includes('to(InGame)'), 60_000, () => isRunning(info.pid, dir));
   return info;
@@ -165,8 +165,8 @@ function stoppedServer(name: string): ServerInfo {
 }
 
 /** Starts the process. The server is read again here: while it waited it can have been removed, or started by somebody else. */
-function spawnServer(name: string, lan: boolean | string): { info: ServerInfo; dir: string; out: string; offset: number } {
-  const info = stoppedServer(name);
+function spawnServer(name: string, lan: boolean | string, holder?: number): { info: ServerInfo; dir: string; out: string; offset: number } {
+  const info = { ...stoppedServer(name), holder };
   const dir = serverDir(name);
   const out = path.join(dir, 'server.out');
   const offset = fs.existsSync(out) ? fs.statSync(out).size : 0;

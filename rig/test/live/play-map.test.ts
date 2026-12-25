@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { TURN_MS } from '../../src/lab-turns.ts';
 import { createServer, loadServer, rconCommand, serverRunning, startServer } from '../../src/server.ts';
 import { serverDir, writeJson } from '../../src/paths.ts';
 import { discardServer, mapLine, mapVerdict, scanServer, MAP_RADIUS } from '../../src/play-map.ts';
@@ -12,7 +13,7 @@ import { discardServer, mapLine, mapVerdict, scanServer, MAP_RADIUS } from '../.
 const NAME = 'pm';
 const SEED = 1411052488;
 
-test('map report on a throwaway server', { timeout: 240_000 }, async () => {
+test('map report on a throwaway server', { timeout: TURN_MS + 240_000 }, async () => {
   if (fs.existsSync(path.join(serverDir(NAME), 'server.json'))) await discardServer(NAME, 'play-map.json');
   await createServer(NAME, { seed: SEED, autoPause: false });
   writeJson(path.join(serverDir(NAME), 'play-map.json'), { by: 'live test' });

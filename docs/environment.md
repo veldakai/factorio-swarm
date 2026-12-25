@@ -85,9 +85,11 @@ Lab servers take turns (`rig/src/lab-turns.ts`): at most 2 run at once on the ma
 starts while a `swarm land` or `swarm play candidate` runs its checks. A start without a place
 prints one line saying for whom it waits, goes on when a place is free, and fails after 15
 minutes; who waits longest goes first. It looks at the processes that run, so a killed run holds
-nobody up; games that already run go on. The line also names a lab server that has had no
-client for 20 minutes, with its age; nothing stops it by itself. The server of a running play
-session never waits and is not counted.
+nobody up; games that already run go on. A run (a test and what it started) that holds one
+server gets its second at once, as a third on the machine, so two such runs never block each
+other. The line also names a lab server that has had no client for 20 minutes, with its age:
+ask its owner. A server made by `swarm play` (`play-session.json` in its directory) never
+waits, is not counted and is not named, also when its supervisor is gone.
 
 **Launch.** `swarm client start` launches the game through LaunchServices in the background
 (`open -n -g`, the bridge passed with `--env`). A game started directly by a process of the

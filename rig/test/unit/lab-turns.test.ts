@@ -5,9 +5,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { IDLE_MS, NoTurnError, TURN_MS, heavyRuns, idleMs, labServers, labTurn, parsePs, type Proc, type TurnIo } from '../../src/lab-turns.ts';
+import { IDLE_MS, LAB_SERVERS, NoTurnError, TURN_MS, heavyRuns, idleMs, isPlayServer, labServers, labTurn, parsePs, runOf, type Proc, type TurnIo } from '../../src/lab-turns.ts';
 import { BIN, ROOT } from '../../src/paths.ts';
-import { startsPlay, type Play } from '../../src/priority.ts';
 
 const MIN = 60_000;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-turns-'));
@@ -18,16 +17,16 @@ const serverCmd = (name: string, port: number): string => `${BIN} -c /r/servers/
 const server = (name: string, pid: number, ageMs = 5 * MIN): Proc => ({ pid, ppid: 1, ageMs, command: serverCmd(name, 30000 + pid) });
 const land = (pid: number, child: string): Proc[] => [
   { pid, ppid: 1, ageMs: 30 * MIN, command: '/opt/homebrew/bin/node ./rig/src/cli.ts land' }, { pid: pid + 1, ppid: pid, ageMs: 4 * MIN, command: child }];
-const first: Play = { name: 'first', server: { port: 30001 } };
+const played = (dir: string): boolean => path.basename(dir) === 'first';
 
 let n = 0;
 const T0 = 1_000_000;
 /** A machine whose process list changes with time: at(ms since start). The clock moves only by sleeping. */
-function machine(at: (ms: number) => Proc[], o: { plays?: Play[]; log?: string } = {}) {
+function machine(at: (ms: number) => Proc[], o: { log?: string } = {}) {
   let now = T0;
   const lines: string[] = [];
   const io: Partial<TurnIo> = {
-    procs: async () => at(now - T0), plays: () => o.plays ?? [first], serverLog: () => o.log ?? '', lock: async () => () => {}, queue: path.join(tmp, `queue-${n++}`),
+    procs: async () => at(now - T0), isPlay: played, holder: () => undefined, serverLog: () => o.log ?? '', lock: async () => () => {}, queue: path.join(tmp, `queue-${n++}`),
     now: () => now, sleep: async (ms) => { now += ms; }, say: (l) => { lines.push(l); },
   };
   return { io, lines, time: () => now - T0 };
@@ -41,7 +40,7 @@ test('ps rows: age from every form of etime', () => {
 test('lab servers: not the played one, no client, no shell that only names one', () => {
   const procs = [server('first', 1), server('labx', 2), { pid: 3, ppid: 1, ageMs: 0, command: `${BIN} -c /r/clients/a/config/config.ini --mp-connect 127.0.0.1:30002 --disable-audio` },
     { pid: 4, ppid: 1, ageMs: 0, command: '/bin/zsh -c ' + serverCmd('fake', 5) }];
-  assert.deepEqual(labServers(procs, [first]), [{ name: 'labx', pid: 2, port: 30002, ageMs: 5 * MIN }]);
+  assert.deepEqual(labServers(procs, played), [{ name: 'labx', dir: '/r/servers/labx', pid: 2, port: 30002, ageMs: 5 * MIN }]);
 });
 
 test('with one lab server beside the played game the next starts at once and says nothing', async () => {
@@ -82,16 +81,64 @@ test('a landing or a candidate holds lab starts up only while its checks run and
   await assert.rejects(labTurn('c', () => 0, machine(() => land(50, 'npm test')).io), /waited 15 min for the checks of swarm land/);
 });
 
-test('the server of a running play session never waits, however full the machine is', async () => {
+test('the server of a play session never waits, however full the machine is', async () => {
   const m = machine(() => [server('a', 2), server('b', 3), server('c', 4), ...land(50, 'npm test')]);
   assert.equal(await labTurn('first', () => 'up', m.io), 'up');
   assert.equal(m.time(), 0); assert.deepEqual(m.lines, []);
-  // its own supervisor is known by the session file alone, without a process list
-  fs.mkdirSync(path.join(tmp, 'play/first'), { recursive: true });
-  fs.writeFileSync(path.join(tmp, 'play/first/session.json'), JSON.stringify({ name: 'first', supervisor: process.pid }));
-  assert.equal(startsPlay('first', path.join(tmp, 'play')), true);
-  fs.writeFileSync(path.join(tmp, 'play/first/session.json'), JSON.stringify({ name: 'first', supervisor: process.pid + 1 }));
-  assert.equal(startsPlay('first', path.join(tmp, 'play')), false); assert.equal(startsPlay('none', path.join(tmp, 'play')), false);
+});
+
+test('a server made by swarm play stays the owner\'s when its supervisor is gone: not counted, not named, its start does not wait', async () => {
+  const dir = path.join(tmp, 'servers/owned'); // its directory is all there is: no session runs
+  fs.mkdirSync(dir, { recursive: true });
+  const row: Proc = { ...server('x', 1, 300 * MIN), command: serverCmd('owned', 30001).replaceAll('/r/', tmp + '/') };
+  assert.deepEqual(labServers([row]).map((x) => x.name), ['owned']); // without the marker it is a lab
+  fs.writeFileSync(path.join(dir, 'play-session.json'), '{}');
+  assert.deepEqual(labServers([row]), []);
+  const io = { isPlay: isPlayServer };
+  const m = machine(() => [row, server('a', 2)]);
+  assert.equal(await labTurn('b', () => 'one place is free', { ...m.io, ...io }), 'one place is free');
+  assert.equal(m.time(), 0); assert.deepEqual(m.lines, []); // idle for hours, and not a word about it
+  const before = process.env.FSWARM_SERVERS_ROOT;
+  process.env.FSWARM_SERVERS_ROOT = path.join(tmp, 'servers');
+  try {
+    const full = machine(() => [server('a', 2), server('b', 3), ...land(50, 'npm test')]);
+    assert.equal(await labTurn('owned', () => 'up', { ...full.io, ...io }), 'up'); // also a plain swarm server start
+    assert.equal(full.time(), 0); assert.deepEqual(full.lines, []);
+  } finally { if (before === undefined) delete process.env.FSWARM_SERVERS_ROOT; else process.env.FSWARM_SERVERS_ROOT = before; }
+});
+
+test('a run is the line of node processes above a start; a shell ends it', () => {
+  const p = (pid: number, ppid: number, command: string): Proc => ({ pid, ppid, ageMs: 0, command });
+  const procs = [p(1, 0, '/sbin/launchd'), p(5, 1, 'claude'), p(6, 5, '/bin/zsh -c node --test x'), p(7, 6, 'node --test x'), p(8, 7, '/opt/node/bin/node x.test.ts'), p(9, 8, 'node ./rig/src/cli.ts server start a'), p(10, 5, '/bin/zsh -c y'), p(11, 10, 'node y')];
+  assert.deepEqual([9, 8, 7, 11, 99].map((x) => runOf(procs, x)?.pid), [7, 7, 7, 11, undefined]);
+});
+
+test('two runs that hold one server each and want a second do not block each other', async () => {
+  const run = (pid: number, ageMs = 20 * MIN): Proc => ({ pid, ppid: 1, ageMs, command: 'node --test ' + pid });
+  const holders: Record<string, number> = { a1: 100, b1: 200 };
+  const io = (pid: number) => ({ pid, holder: (dir: string) => holders[path.basename(dir)] });
+  const both = [run(100), run(200), server('a1', 2), server('b1', 3)];
+  // the first gets a third place at once, also before one that queues; the start learns its run
+  const a = machine(() => both);
+  fs.mkdirSync(a.io.queue!, { recursive: true }); fs.writeFileSync(path.join(a.io.queue!, `000000000000001-${process.pid}-other`), '');
+  assert.equal(await labTurn('a2', (h) => h, { ...a.io, ...io(100) }), 100);
+  assert.equal(a.time(), 0);
+  // the other waits only until that run ends
+  holders.a2 = 100;
+  const b = machine((ms) => (ms < 5 * MIN ? [...both, server('a2', 4)] : [run(200), server('b1', 3)]));
+  await labTurn('b2', () => 0, { ...b.io, ...io(200) });
+  assert.ok(b.time() >= 5 * MIN && b.time() < 6 * MIN);
+  // no third for one run, nothing for a run that holds none, nor for a new one with the pid of a dead holder
+  await assert.rejects(labTurn('a3', () => 0, { ...machine(() => [run(100), server('a1', 2), server('a2', 4)]).io, ...io(100) }), NoTurnError);
+  await assert.rejects(labTurn('c1', () => 0, { ...machine(() => [...both, run(300)]).io, ...io(300) }), NoTurnError);
+  await assert.rejects(labTurn('d1', () => 0, { ...machine(() => [run(100, MIN), server('a1', 2), server('b1', 3)]).io, ...io(100) }), NoTurnError);
+});
+
+test('no live test puts the wait for a turn under its own limit; the evaluation doc names the number of servers', () => {
+  const live = path.join(ROOT, 'rig/test/live');
+  for (const f of fs.readdirSync(live).filter((x) => x.endsWith('.ts'))) assert.doesNotMatch(fs.readFileSync(path.join(live, f), 'utf8'), /'server', 'start'/, f + ': use startServer, whose limit counts from the start of the server');
+  assert.match(fs.readFileSync(path.join(live, 'ready.test.ts'), 'utf8'), /await startServer\(server, false\);\n\}, \{ timeout: TURN_MS \+ /);
+  assert.ok(fs.readFileSync(path.join(ROOT, 'docs/evaluation.md'), 'utf8').includes(`but ${LAB_SERVERS} lab servers run at once on the machine`));
 });
 
 test('a process list that cannot be read is no free place', async () => {
@@ -102,7 +149,7 @@ test('a process list that cannot be read is no free place', async () => {
 });
 
 test('idle time counts from the last client that left in this run; 0 while one is there or on its way', () => {
-  const now = Date.parse('2026-12-25T12:00:00'), s = { name: 'a', pid: 2, port: 30002, ageMs: 180 * MIN };
+  const now = Date.parse('2026-12-25T12:00:00'), s = { name: 'a', dir: '/r/servers/a', pid: 2, port: 30002, ageMs: 180 * MIN };
   const old = '   0.0 2026-12-25 01:00:00; Factorio 2.1.28\n2026-12-25 01:05:00 [JOIN] z joined the game\n';
   const run = old + '   0.0 2026-12-25 09:00:00; Factorio 2.1.28\n';
   assert.equal(idleMs(s, [], run, now), 180 * MIN); // nobody came in this run
@@ -116,7 +163,8 @@ test('a lab server without a client for 20 minutes is named with its age, also w
   const at = (age: number) => machine(() => [server('old', 2, age)]);
   const m = at(IDLE_MS);
   await labTurn('c', () => 0, m.io);
-  assert.deepEqual(m.lines, ['lab server c starts; old (up 20 min) has had no client for 20 min: if it is yours, ./swarm server stop old']);
+  assert.deepEqual(m.lines, ['lab server c starts; old (up 20 min) has had no client for 20 min: ask its owner']);
+  assert.ok(!m.lines.join().includes('stop'));
   const young = at(IDLE_MS - 1000);
   await labTurn('c', () => 0, young.io);
   assert.deepEqual(young.lines, []);
@@ -152,7 +200,7 @@ test('two starts at the same moment, in one process and in two, never both take 
   };
   const code = `import fs from 'node:fs'; import { labTurn } from ${JSON.stringify(path.join(ROOT, 'rig/src/lab-turns.ts'))};
 export const go = (list, pid) => { let late = 0; return labTurn('n' + pid, () => { const l = JSON.parse(fs.readFileSync(list, 'utf8')); l.push({ ...l[0], pid }); fs.writeFileSync(list, JSON.stringify(l)); return 'started'; },
-  { procs: async () => { const l = JSON.parse(fs.readFileSync(list, 'utf8')); await new Promise((r) => setTimeout(r, 200)); return l; }, plays: () => [], serverLog: () => '', say: () => {}, sleep: async () => { late = 1e9; }, now: () => Date.now() + late }).catch(() => 'no'); };
+  { procs: async () => { const l = JSON.parse(fs.readFileSync(list, 'utf8')); await new Promise((r) => setTimeout(r, 200)); return l; }, isPlay: () => false, holder: () => undefined, serverLog: () => '', say: () => {}, sleep: async () => { late = 1e9; }, now: () => Date.now() + late }).catch(() => 'no'); };
 if (process.argv[2]) console.log(await go(process.argv[2], Number(process.argv[3])));`;
   const script = path.join(tmp, 'go.ts');
   fs.writeFileSync(script, code);

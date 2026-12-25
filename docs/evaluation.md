@@ -22,7 +22,7 @@ recorded model replies through the loop with a fake player). Live tests are in
 | Command | Does |
 | --- | --- |
 | `swarm eval check` | validates every case file |
-| `swarm eval run --level action\|behaviour\|milestone [--case ID] [--seed N[,N]] [--slots N \| --slot ev1[,ev3]] [--budget USD] [--billing subscription\|api] [--keep]` | runs a level; `--budget` and `--billing` are required at level 3; default 3 slots, at most 8; exit 1 unless all pass |
+| `swarm eval run --level action\|behaviour\|milestone [--case ID] [--seed N[,N]] [--slots N \| --slot ev1[,ev3]] [--budget USD] [--billing subscription\|api] [--keep]` | runs a level; `--budget` and `--billing` are required at level 3; asks for 3 slots by default, at most 8, but 2 lab servers run at once on the machine ([environment.md](environment.md)): a further slot waits up to 15 minutes, then leaves its seeds to the others; exit 1 unless all pass |
 | `swarm eval ab --case ID --playbook NAME --budget USD --billing subscription\|api` | the same milestone case on the same seeds, without and with a playbook |
 | `swarm eval gate stage-1` | level 1 and free level 2 on development and held-out seeds; lists the other rows as NOT BUILT; spends nothing |
 | `swarm eval seeds screen --from N --count 60` / `choose` / `list` | screens maps and writes `eval/seeds.json` once; `list` hides held-out numbers |
