@@ -365,11 +365,25 @@ test('every ten minutes one line: which duty ran how often and how long, and whi
   assert.match(String(lines()[1]!.attributes['swarm.duty_line']), /^fuel 0 of 2, 6 s; arms 0 of 2, 0 s; .*no turn: none$/);
 });
 
+/**
+ * The timers of one run under the mocked clock: only they are cleared. A stopped run leaves its task behind (driver.ts, a kill), which may clear its
+ * timers when the next run has begun, and the mock of Node would then take away whichever timer of that run has the same place in the queue.
+ */
+function ownTimers(): void {
+  const made = new WeakSet<object>(), g = globalThis as unknown as Record<string, (...a: unknown[]) => object>;
+  for (const [set, clear] of [['setTimeout', 'clearTimeout'], ['setInterval', 'clearInterval']] as const) {
+    const start = g[set]!, end = g[clear]!;
+    g[set] = (...a) => { const t = start(...a); made.add(t); return t; };
+    g[clear] = (t) => (t && made.has(t as object) ? end(t) : {});
+  }
+}
+
 /** A run of one agent in a team under an order, one task of up to `steps` model steps 31 s apart; what it traced and what the model read. */
 async function teamRun(o: { steps: number; hands?: object; conn?: object; pump?: boolean; board?: (b: Board) => unknown }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'duty-run-'));
   mock.timers.enable({ apis: o.pump ? ['Date', 'setTimeout', 'setInterval'] : ['Date'], now: 1_800_000_000_000 });
   let on = !!o.pump;
+  if (on) ownTimers();
   if (on) void (async () => { while (on) { await new Promise((r) => setImmediate(r)); if (on) mock.timers.tick(50); } })();
   try {
     const board = new Board(path.join(dir, 'board'));

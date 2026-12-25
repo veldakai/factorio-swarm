@@ -112,6 +112,29 @@ test('a read comes after what this process asked for before it, also when nobody
   assert.deepEqual([(await b.allTasks('a1')).length, (await b.list('a1')).messages.length], [1, 1]);
 });
 
+test('a read keeps its place: what this process asked for after it is not in its answer', async (t) => {
+  const b = new Board(tmp(t));
+  await b.heartbeat('a1');
+  const one = b.post('one'), read = b.allTasks('a1'), two = b.post('two');
+  assert.deepEqual((await read).map((x) => x.goal), ['one']);
+  assert.deepEqual([(await one).id, (await two).id], ['t1', 't2']);
+});
+
+test('a read that was answered while a write waits for another process leaves the queue as it is: the writes come in the order they were asked for', { timeout: 60_000 }, async (t) => {
+  const dir = tmp(t), b = new Board(dir);
+  await b.heartbeat('a2');
+  const c = start(dir, 'hold', 'p1');
+  t.after(() => c.kill());
+  await new Promise((r) => c.stdout.once('data', r));
+  const one = b.post('one'), read = b.allTasks('a2');
+  assert.deepEqual(await read, []);
+  const two = b.post('two'), later = b.allTasks('a2');
+  assert.deepEqual(await later, []);
+  c.stdin.end();
+  assert.deepEqual([(await one).id, (await two).id], ['t1', 't2']);
+  assert.deepEqual((await b.allTasks('a2')).map((x) => x.goal), ['one', 'two']);
+});
+
 test('a claim that has run out is gone from a read too, and its end is logged once', async (t) => {
   const st = { now: 1e9 }, b = new Board(tmp(t), { now: () => st.now });
   await b.claimArea('a1', { x1: 0, y1: 0, x2: 2, y2: 2 }, 'mine');
