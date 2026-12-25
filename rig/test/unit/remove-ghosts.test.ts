@@ -168,6 +168,6 @@ test('no look after the last stroke: the answer does not claim that nothing has 
 });
 
 test('the call that is named elsewhere has the area ready to copy; the read asks for no write', () => {
-  assert.equal(removeText([{ x: 15.5, y: 218 }, { x: 27, y: 242.5 }]), 'remove_ghosts with x1 14, y1 217, x2 28, y2 244');
+  assert.equal(removeText([laser(15.5, 218), laser(20, 230), wall(27, 242.5)]), 'remove_ghosts with x1 15, y1 218, x2 27, y2 243, names "laser-turret, stone-wall"');
   assert.doesNotMatch(GHOSTS_IN, /order_|cancel_|can_insert/);
 });

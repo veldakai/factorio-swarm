@@ -113,7 +113,7 @@ export function strikeSweep(o: SweepOptions): () => Promise<string | undefined> 
         if (!over) return undefined;
         n.asleep = book.now;
         n.given_up = reason;
-        return `Ghosts of a laser_strike that was stopped may still wait at ${at.x}, ${at.y} (${reason}): ${removeText([note.box.left_top, note.box.right_bottom, ...note.ways])}, or the robots bring lasers into the fire one by one.`;
+        return `Ghosts of a laser_strike that was stopped may still wait at ${at.x}, ${at.y} (${reason}): ${removeText([...note.lasers.map((l) => ({ name: LASER, ...l })), ...note.poles, ...note.ways])}, or the robots bring lasers into the fire one by one.`;
       });
     } catch (e) { rest = now() + AGAIN_MS; o.failed?.(e); return undefined; }
   };

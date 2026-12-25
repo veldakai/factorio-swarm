@@ -286,6 +286,17 @@ test('no turret out of the worm\'s reach: refused, no walk, and the worm is name
   assert.match(r.advice!, /big-worm at 15, 253 reaches 38 tiles/);
 }));
 
+test('a worm nobody can clear: the refusal names the call for what fell in its reach there, by kind; where it can be cleared, or nothing fell, none', () => withBoard(async (b, _clock, dir) => {
+  const at = { x: 15, y: 214 }, advice = async () => (await fightAt(b, { dir, guns: 0, at })).r.advice!;
+  const loss = (name: string, x: number, y: number) => ({ name, x, y, kind: name, tick: 100, at: Date.now() });
+  new TeamNests(dir).addKinds({ 'behemoth-biter': 400 }, 400);
+  assert.doesNotMatch(await advice(), /remove_ghosts/, 'nothing fell there');
+  await b.losses('kit', (book) => { book.list.push(loss('laser-turret', 16, 217), loss('laser-turret', 19, 220), loss('stone-wall', 17, 209), loss('gun-turret', 40, 230)); });
+  assert.match(await advice(), /big-worm at 15, 253 reaches 38 tiles.* remove_ghosts with x1 16, y1 217, x2 19, y2 220, names "laser-turret" ends that\.$/);
+  fs.rmSync(path.join(dir, 'nests.json'));
+  assert.doesNotMatch(await advice(), /remove_ghosts/, 'clear_nest takes it');
+}));
+
 test('the reach plus 3 tiles: at 41 refused, beyond it walked to', () => withBoard(async (_b, _clock, dir) => {
   assert.equal((await fightAt(undefined, { dir, guns: 0, at: { x: 15, y: 212.5 } })).walks, 0);
   assert.ok((await fightAt(undefined, { dir, guns: 0, at: { x: 15, y: 211.5 } })).walks > 0);

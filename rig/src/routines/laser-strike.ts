@@ -225,11 +225,11 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
 
   /** Takes the ghosts of a block and its pole lines away, and those of what falls now, until nothing fell for a few seconds; only what the strike drew, by name
    *  and place. How many of its ghosts are left, how many of its lasers stand. */
-  const sweep = async (b: StrikePlace): Promise<{ left: number; stand: number }> => {
+  const sweep = async (b: StrikePlace): Promise<{ left: Thing[]; stand: number }> => {
     const n = b.lasers.length, block = [...b.lasers.map((l) => ({ name: LASER, ...l })), ...b.poles], list = [...block, ...b.ways];
     const look = async () => {
       const now = await readStrikeNow(h, list), open = list.filter((_, i) => now.spots[i]?.state === 'ghost'), ways = open.filter((t) => b.ways.includes(t));
-      return { inside: open.length - ways.length, ways, left: open.length, stand: now.spots.slice(0, n).filter((s) => s.state === 'up').length };
+      return { inside: open.length - ways.length, ways, left: open, stand: now.spots.slice(0, n).filter((s) => s.state === 'up').length };
     };
     await showMap(grown(b.box, 6));
     let last = await look();
@@ -237,11 +237,11 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       if (last.inside) await wipe(b.box, block);
       for (const w of last.ways) { if (!onMap(w, await h.view())) await showMap(around(w, 20)); await takeAway(w, true); }
       if (last.ways.length) await showMap(grown(b.box, 6));
-      still = last.left ? 0 : still + 1;
+      still = last.left.length ? 0 : still + 1;
       if (still >= (last.stand ? 8 : 2) || Date.now() >= end) break;
       await wait(1000);
     }
-    const { left, stand } = last.left ? await look() : last;
+    const { left, stand } = last.left.length ? await look() : last;
     return { left, stand };
   };
 
@@ -354,7 +354,10 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       if (dim.length > chunks.length * MOST_DIM) missing.push(`sight: ${where}: unknown worms may stand there. Put a radar beside the roboport, or a roboport nearer, and wait until the map shows them`);
       else notes.push(`${where}: a worm there would not be known`);
     }
-    if (old.length > FEW_GHOSTS) missing.push(`${old.length} old ghosts of ${[...new Set(old.map((g) => g.name))].join(', ')} in the network would take the parts, the first at ${round(old[0]!)}: ${removeText(old)}, or let the robots finish them`);
+    if (old.length > FEW_GHOSTS) {
+      const foe = r.foes.find((f) => f.worm && old.some((g) => dist(f, g) <= reachOf(f))), shot = foe ? old.filter((g) => dist(foe, g) <= reachOf(foe)) : [];
+      missing.push(`${old.length} old ghosts of ${[...new Set(old.map((g) => g.name))].join(', ')} in the network would take the parts, the first at ${round(old[0]!)}: ${shot.length ? `${removeText(shot)} takes the ${shot.length} a worm reaches${shot.length < old.length ? '; let the robots finish the others' : ''}` : 'let the robots finish them; those nobody needs go with remove_ghosts'}`);
+    }
     const near = r.bare.filter((b) => p.lasers.some((l) => dist(l, b) < PEOPLE_TILES) || r.foes.some((f) => f.worm && dist(f, b) < reachOf(f)));
     for (const b of near) missing.push(`${b.name === h.name ? 'you stand' : `${b.name} stands`} at ${round(b)} without armour: ${b.name === h.name ? 'go back or gear_up' : 'ask in chat to go back'} first`);
     res.block = middle(p.box);
@@ -401,11 +404,11 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     if (gaveUp) {
       const then = { ...res.lasers! };
       const { left: open, stand } = await sweep(placeOf(p));
-      res.clean = !open;
+      res.clean = !open.length;
       res.remains = stand > 0;
       res.lasers = { ...res.lasers!, stand };
       res.line = `given up: ${Math.round(judge)} s after the drawing only ${then.with_power} of ${n} lasers stood with power, ${then.have_shot} had shot (at most ${best} at once)`;
-      res.next = `${open ? `${open} ghosts are still there: ${removeText([box.left_top, box.right_bottom])}` : 'all remaining ghosts were taken away'}${stand ? `; ${stand} lasers still stand: action take_back at ${round(middle(box))}, their ghosts would call robots when they fall` : ''}. Look why (robots, power, a wave of biters), then strike again when dry_run finds all ready`;
+      res.next = `${open.length ? `${open.length} ghosts are still there: ${removeText(open)}` : 'all remaining ghosts were taken away'}${stand ? `; ${stand} lasers still stand: action take_back at ${round(middle(box))}, their ghosts would call robots when they fall` : ''}. Look why (robots, power, a wave of biters), then strike again when dry_run finds all ready`;
       refuse(`the strike did not hold: ${then.with_power} of ${n} lasers stood with power`);
     }
     const next = last.left.length ? last.left.reduce((a, b) => (dist(b, middle(box)) < dist(a, middle(box)) ? b : a)) : undefined, at = round(middle(box));
@@ -432,7 +435,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     if (!built.ok && !built.placed) { if (!built.interrupted) res.clean = true; res.reason = built.reason; if (built.next) res.next = built.next; if (built.interrupted) res.interrupted = built.interrupted; return; }
     if (built.interrupted) res.interrupted = built.interrupted;
     await own.run(() => watch(drawn), WATCH_SECONDS + 60);
-    if (!res.ok && !gaveUp && !res.next) res.next = `the call ended before the strike did: ghosts may wait there: ${removeText([p.box.left_top, p.box.right_bottom, ...p.ways])} takes them away, when the lasers do not hold`;
+    if (!res.ok && !gaveUp && !res.next) res.next = `the call ended before the strike did: ghosts may wait there: ${removeText(all)} takes them away, when the lasers do not hold`;
   };
 
   // ---------- take back ----------
@@ -466,9 +469,9 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
   const sweepUp = async (): Promise<void> => {
     await guard();
     const b = o.place!, { left, stand } = await sweep(b), at = round(middle(b.box));
-    res.clean = !left;
+    res.clean = !left.length;
     res.remains = stand > 0;
-    if (left) refuse(`${left} ghosts of the strike at ${at} are still there`);
+    if (left.length) refuse(`${left.length} ghosts of the strike at ${at} are still there`);
     res.line = `The ghosts of the laser_strike at ${at}, which was stopped, are taken away${stand ? `; ${stand} of its lasers still stand: action take_back at ${at}, or their ghosts call robots when they fall` : ''}.`;
     res.ok = true;
   };

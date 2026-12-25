@@ -9,7 +9,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { RemoveOptions } from '../../../rig/src/routines/remove-ghosts.ts';
 import { Board } from '../../src/board.ts';
 import { ghostsLine, rememberGhosts } from '../../src/ghosts-tool.ts';
-import { sortOut, useNests, type Marked } from '../../src/losses-nests.ts';
+import { offLine, sortOut, TeamNests, useNests, type Marked, type Nest } from '../../src/losses-nests.ts';
 import { noteLosses } from '../../src/losses.ts';
 import { removeGhostsTool } from '../../src/remove-ghosts-tool.ts';
 import { validateInput } from '../../src/tools.ts';
@@ -88,9 +88,24 @@ test('an open drawing whose ghosts were taken away is no job any more for a team
   assert.match(ghostsLine(mate, 710)!, /near 20, 220 \(1 seen\)/);
 }));
 
-test('a place left alone for a worm names the call with the area of its losses, the first time and after that', () => setup(async ({ board }) => {
-  const lost = [laser(16, 225), laser(26, 242)];
-  const worm = [{ x: 8, y: 270, worm: true, name: 'big-worm-turret' }];
-  const say = () => board.losses('mira', (book) => { if (!book.list.length) book.list.push(...lost.map((l) => loss(l))); return sortOut(book, 'mira', book.list, worm).left!; });
-  for (let i = 0; i < 2; i++) assert.match(await say(), /If robots rebuild it there again and again: remove_ghosts with x1 15, y1 224, x2 27, y2 243 ends that\. /);
+const worm: Nest[] = [{ x: 8, y: 270, worm: true, name: 'big-worm-turret' }]; // reaches 38 tiles
+const nestless = (l: Marked, why: 'again' | 'nest'): Marked => ({ ...l, ...(why === 'again' ? { falls: [Date.now(), Date.now()] } : {}) });
+test('a place no agent can clear names the call: the kinds and the area of just what the worm reaches, the first time and after that', () => setup(async ({ board, memory }) => {
+  const lost = [laser(16, 225), { name: 'stone-wall', x: 30, y: 226 }, laser(26, 242), { name: 'gun-turret', x: 20, y: 240.5 }], call = /If robots rebuild it there again and again: remove_ghosts with x1 20, y1 240, x2 26, y2 242, names "laser-turret, gun-turret" ends that\./;
+  const say = (noClear: boolean) => board.losses('mira', (book) => { if (!book.list.length) book.list.push(...lost.map((l) => loss(l))); return sortOut(book, 'mira', book.list, worm, undefined, noClear).left!; });
+  for (let i = 0; i < 2; i++) assert.match(await say(true), call);
+  assert.doesNotMatch(await say(false), /remove_ghosts/, 'the nest can be cleared');
+  const off = lost.map((g) => ({ g, leave: { why: 'nest' as const, x: 8, y: 270, what: 'near a worm' } })), ghosts = () => offLine(memory, 500, off, true);
+  await board.losses('mira', () => new TeamNests(board.dir).saw(worm, 400));
+  assert.doesNotMatch(ghosts(), /remove_ghosts/);
+  await board.losses('mira', () => new TeamNests(board.dir).addKinds({ 'behemoth-biter': 400 }, 400));
+  assert.match(ghosts(), call);
+}));
+
+test('no worm or nest reaches the place: rebuilt twice in vain, lost lately or a death there names no removal', () => setup(async ({ board, memory }) => {
+  const again = await board.losses('mira', (book) => { book.list.push(nestless(loss(laser(16, 100)), 'again')); return sortOut(book, 'mira', book.list, worm, undefined, true).left!; });
+  assert.match(again, /left alone: /);
+  assert.doesNotMatch(again, /remove_ghosts/);
+  await board.losses('mira', () => { const n = new TeamNests(board.dir); n.saw(worm, 400); n.addKinds({ 'behemoth-biter': 400 }, 400); });
+  for (const why of ['lost', 'death'] as const) assert.doesNotMatch(offLine(memory, 500, [{ g: laser(16, 100), leave: { why, x: 16, y: 100, what: 'things fell there' } }], true), /remove_ghosts/);
 }));

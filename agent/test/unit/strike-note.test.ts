@@ -98,7 +98,7 @@ test('a sweep that leaves ghosts keeps the note and rests; after three tries of 
   assert.deepEqual([await juno.step(), await juno.step(), juno.swept.length], [undefined, undefined, 1], 'it rests');
   for (let i = 2; i < TRIES; i++) { w.clock.t += AGAIN_MS; assert.equal(await juno.step(), undefined); }
   w.clock.t += AGAIN_MS;
-  assert.match((await juno.step())!, /may still wait at 43, -121 \(2 ghosts\): remove_ghosts with x1 -?\d+, y1 -?\d+, x2 -?\d+, y2 -?\d+, or the robots/);
+  assert.match((await juno.step())!, /may still wait at 43, -121 \(2 ghosts\): remove_ghosts with x1 -?\d+, y1 -?\d+, x2 -?\d+, y2 -?\d+, names "laser-turret, [a-z-]+", or the robots/);
   const [n] = await w.notes();
   assert.deepEqual([TRIES, juno.swept.length, n!.given_up, n!.asleep, w.board().strikesNoted()], [3, 3, '2 ghosts', w.clock.t, false]);
   assert.equal(w.board().events().filter((e) => e.kind === 'strike_not_cleared').at(-1)!.given_up, true);

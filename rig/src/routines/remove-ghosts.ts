@@ -25,10 +25,10 @@ const HOLD_MS = 1200;
 /** One stroke with the planner, the taking off of any cross it made and the look afterwards: this runs to its end also when the call is stopped. */
 const UNDO_MS = 3000;
 const PLANNER = 'deconstruction-planner';
-/** The call that takes the ghosts at these places away, ready to copy. */
-export const removeText = (at: Pos[]): string => {
-  const xs = at.map((p) => p.x), ys = at.map((p) => p.y);
-  return `remove_ghosts with x1 ${Math.floor(Math.min(...xs)) - 1}, y1 ${Math.floor(Math.min(...ys)) - 1}, x2 ${Math.ceil(Math.max(...xs)) + 1}, y2 ${Math.ceil(Math.max(...ys)) + 1}`;
+/** The call that takes just these ghosts away, ready to copy: their kinds, and no more ground than they lie on. */
+export const removeText = (of: Thing[]): string => {
+  const xs = of.map((p) => p.x), ys = of.map((p) => p.y);
+  return `remove_ghosts with x1 ${Math.floor(Math.min(...xs))}, y1 ${Math.floor(Math.min(...ys))}, x2 ${Math.ceil(Math.max(...xs))}, y2 ${Math.ceil(Math.max(...ys))}, names "${[...new Set(of.map((t) => t.name))].join(', ')}"`;
 };
 
 export type GhostHands = RobotBuildHands;

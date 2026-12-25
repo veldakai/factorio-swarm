@@ -68,7 +68,7 @@ test('every refusal names what is missing, and nothing is drawn', async () => {
   await truth("local r = P.surface.find_entities_filtered{name = 'roboport'}[1] r.insert{name = 'construction-robot', count = 40} return true");
   await chest('laser-turret', 0); // the robots leave the ghosts alone
   await truth(`for i = 0, 4 do P.surface.create_entity{name = 'entity-ghost', inner_name = 'laser-turret', position = {-60 + 3 * i, 30}, force = P.force} end return true`);
-  await refuses(/5 old ghosts of laser-turret in the network would take the parts, the first at -?\d+, 30: remove_ghosts with x1 -6[0-9], y1 2[0-9], /); // they lie west of the block, outside the count
+  await refuses(/5 old ghosts of laser-turret in the network would take the parts, the first at -?\d+, 30: let the robots finish them; those nobody needs go with remove_ghosts/); // they lie west of the block, outside the count
   const cleared = await removeGhosts(hands, { x1: -64, y1: 26, x2: -44, y2: 34 });
   assert.deepEqual([cleared.ok, cleared.removed], [true, { 'laser-turret': 5 }], cleared.reason);
   await chest('laser-turret', 60);

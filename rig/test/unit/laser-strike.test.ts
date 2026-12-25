@@ -139,3 +139,10 @@ test('sweep: a ghost of somebody else in the box stays, does not count as left, 
   const r = await laserStrike(f.h, { x: 0, y: 0, action: 'sweep', place });
   assert.deepEqual([ghosts, r.ok, r.clean, drags], [[wall], true, true, 2], r.reason);
 });
+
+test('old ghosts in the network: the call named for them holds only the kinds and the area of those a worm reaches; none in reach, no area is named', async () => {
+  const ghost = (name: string, x: number, y: number) => ({ name, x, y, net: 1 }), pole = ghost('medium-electric-pole', -80, 20), far = [0, 3, 6].map((x) => ghost('laser-turret', -80 + x, 30));
+  const said = async (ghosts: object[]) => ((await laserStrike(fake({ ...READY, ghosts }).h, { x: 0, y: 0, action: 'strike', dryRun: true })).missing ?? []).find((m) => /old ghosts/.test(m))!;
+  assert.match(await said([...far, pole, ghost('laser-turret', -20, 4.5), ghost('laser-turret', -17, 7.5)]), /^6 old ghosts of laser-turret, medium-electric-pole .*: remove_ghosts with x1 -20, y1 4, x2 -17, y2 8, names "laser-turret" takes the 2 a worm reaches; let the robots finish the others$/);
+  assert.match(await said([...far, pole, ghost('laser-turret', -71, 30)]), /: let the robots finish them; those nobody needs go with remove_ghosts$/);
+});

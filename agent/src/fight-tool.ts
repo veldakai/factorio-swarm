@@ -7,7 +7,7 @@ import type { Memory } from '../../rig/src/memory.ts';
 import { REFUGE_TILES } from '../../rig/src/refuge.ts';
 import { APPROACH_MS, ARRIVE_TILES, fight, FIGHT, MAX_FIGHT_SECONDS, NEST_TILES, STILL_LOSING_MS, threatening, type FightHands, type FightResult } from '../../rig/src/routines/fight.ts';
 import { fallBackText, weigh, crowdLimit } from '../../rig/src/refuge.ts';
-import { removeText } from '../../rig/src/routines/remove-ghosts.ts';
+import { endIt, nestTeam, noClearing } from './losses-nests.ts';
 import { reaching, WORM_CLEAR, wormText, type Worm } from '../../rig/src/danger.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { lookAtAttack, weakTurrets, type AttackLook, type AttackLookHands } from '../../rig/src/attack-look.ts';
@@ -367,9 +367,15 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     try { if (h.looks?.memory && !nestsFor(h as unknown as Parameters<typeof nestsFor>[0]).some((n) => off(n) <= NEST_TILES)) post = behindLine(target, [...await teamTurrets(h.looks.memory), ...known], POST_WITHIN); } catch { /* a busy board: as without turrets */ }
     // Where a worm the team knows reaches it does not stand: behind the nearest turret out of that reach, or it does not go at all.
     const body = await Promise.resolve(h.looks?.combat?.()).catch(() => undefined);
-    const nothing = (ok: boolean, reason: string, worm?: Worm): ToolResult => {
+    /** What fell round the place, as the board knows it: the call that ends its rebuilding, when nobody can clear the worm. */
+    const fallenThere = async (worm: Worm): Promise<string> => {
+      const memory = h.looks?.memory, team = memory && nestTeam(memory);
+      if (!team || !body) return '';
+      try { return endIt(await team.board.losses(team.agent, (b) => b.list.filter((l) => !l.done && off(l) <= GIVEN_UP_TILES)), [{ ...worm, worm: true }], noClearing(memory, body.tick)); } catch { return ''; } // a busy board
+    };
+    const nothing = (ok: boolean, reason: string, worm?: Worm, more = ''): ToolResult => {
       if (poll) clearInterval(poll);
-      return { ok, reason, enemies_seen: {}, enemies_left: body?.enemies.filter((e) => e.kind !== 'turret' && e.kind !== 'unit-spawner').reduce((n, e) => n + e.count, 0) ?? 0, health: body?.health ?? null, max_health: body?.maxHealth ?? 250, magazines_left: (body?.magazines ?? 0) + (body?.spare ?? 0), destroyed: [], ...(worm ? { worm, advice: `${wormText(worm)} If robots rebuild what is shot there: ${removeText([{ x: target.x - GIVEN_UP_TILES, y: target.y - GIVEN_UP_TILES }, { x: target.x + GIVEN_UP_TILES, y: target.y + GIVEN_UP_TILES }])} ends that.` } : {}) } as unknown as ToolResult;
+      return { ok, reason, enemies_seen: {}, enemies_left: body?.enemies.filter((e) => e.kind !== 'turret' && e.kind !== 'unit-spawner').reduce((n, e) => n + e.count, 0) ?? 0, health: body?.health ?? null, max_health: body?.maxHealth ?? 250, magazines_left: (body?.magazines ?? 0) + (body?.spare ?? 0), destroyed: [], ...(worm ? { worm, advice: `${wormText(worm)}${more}` } : {}) } as unknown as ToolResult;
     };
     const place = `${Math.round(target.x)}, ${Math.round(target.y)}`;
     holds = await heldNow();
@@ -380,7 +386,7 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     const bad = body && notWhole(body, h.looks?.memory?.recall<DeathFact>(DEATH_KIND, 'me', { tick: body.tick, wall: 0 })?.value), before = !post && (beyondLine(target, guns) ?? 0) > 0;
     if (!atNest && (hit || (bad && before))) {
       post = guns.filter((t) => off(t) <= POST_WITHIN).sort((a, b) => off(a) - off(b)).map((t) => behindTurret(t, target)).find((p) => !reaching(p, worms, WORM_CLEAR));
-      if (!post && hit) return nothing(false, 'not walking there: a worm reaches that place', hit); // no turrets near and no worm: it goes to the place, whole or not, or nobody would
+      if (!post && hit) return nothing(false, 'not walking there: a worm reaches that place', hit, await fallenThere(hit)); // no turrets near and no worm: it goes to the place, whole or not, or nobody would
     }
     const stays = (!!bad && !!post) || !!reaching(target, worms, WORM_CLEAR); // at the post, also when it is quiet there
     const seconds = Math.max(Number(i.max_seconds) || 60, 10), begun = Date.now();
