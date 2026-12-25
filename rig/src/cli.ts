@@ -10,6 +10,7 @@ import { bridgeRequest, cleanStaleClients, clientStatus, describeClean, loadClie
 import { loadableLine } from './candidate.ts';
 import { addItem, allItems, isState, listItems, readMatrix, setItemState, setLoadable, withStatusLock, writeMatrix } from './matrix.ts';
 import { guardSet, guardStatus, idleWarnings, land, listTrees, cleanTrees, run as runCmd } from './land.ts';
+import { cleanBranches } from './branch-clean.ts';
 import { measure, normRunId, priceFor, sumTokens, type Attribution, type Row, type Tokens } from './usage.ts';
 import { appendLine, isPhase, isRole, matrixState, readLog, summary, workLogPath, type Summary } from './work.ts';
 
@@ -67,6 +68,8 @@ const HELP = `swarm - operator CLI for factorio-swarm
   swarm work tree list                   worktrees: branch, commits not landed, uncommitted files, age; warns when idle a day
   swarm work tree clean [--yes] [--unlanded] [--ignored] [--idle-hours N]
                                          remove landed, unused worktrees; shows only, without --yes (docs/workforce.md)
+  swarm work branch clean [--yes] [--idle-hours N]
+                                         delete stale branches after a bundle backup; shows only, without --yes
   swarm matrix set <item-id> <todo|doing|done|blocked> [--note "text"]
   swarm matrix list [--state <state>]
   swarm matrix add <item-id> --track T --stage S --title "text" [--state todo]
@@ -378,12 +381,34 @@ function workTree(rest: string[]): void {
   for (const w of idleWarnings(rows)) console.log(w);
 }
 
+/** --idle-hours as given: NaN, which the command refuses, for anything but a number of 0 or more. */
+function idleHoursFlag(v: unknown): number | undefined {
+  if (v === undefined) return undefined;
+  return typeof v === 'string' && /^\s*(\d+(\.\d*)?|\.\d+)\s*$/.test(v) ? Number(v) : NaN;
+}
+
+/** swarm work branch clean */
+function branchClean(rest: string[]): void {
+  const usage = 'usage: swarm work branch clean [--yes] [--idle-hours N]';
+  if (rest[0] !== 'clean') throw new Error(usage);
+  const a = parseArgs(rest.slice(1), ['yes']);
+  if (a.pos.length || Object.keys(a.flags).some((f) => !['yes', 'idle-hours'].includes(f))) throw new Error(usage);
+  const { rows, bundle } = cleanBranches({ cwd: process.cwd(), yes: a.flags.yes === true, idleHours: idleHoursFlag(a.flags['idle-hours']) });
+  for (const r of rows.filter((x) => x.kind !== 'unlanded')) console.log(`${{ keep: 'keep', remove: 'would remove', removed: 'removed' }[r.action]}  ${r.branch}: ${r.reason}`);
+  const unlanded = rows.filter((x) => x.kind === 'unlanded');
+  if (unlanded.length) console.log('unlanded work, to finish or drop:');
+  for (const r of unlanded) console.log(`  ${r.branch}: ${r.reason}`);
+  if (bundle) console.log(`backup: ${bundle}\nrestore one: git fetch ${bundle} refs/heads/NAME:refs/heads/NAME`);
+  if (rows.some((x) => x.action === 'removed' && x.reason === 'fully in main')) console.log('a branch that was fully in main is in no bundle: its commit is in main');
+  const count = (x: string): number => rows.filter((r) => r.action === x).length;
+  console.log(a.flags.yes === true ? `${count('removed')} removed, ${count('keep')} kept` : `${count('remove')} to remove, ${count('keep')} kept; nothing changed (--yes removes)`);
+}
+
 function treeClean(rest: string[]): void {
   const a = parseArgs(rest, ['yes', 'unlanded', 'ignored']);
   const unknown = Object.keys(a.flags).filter((f) => !['yes', 'unlanded', 'ignored', 'idle-hours'].includes(f));
   if (a.pos.length || unknown.length) throw new Error('usage: swarm work tree clean [--yes] [--unlanded] [--ignored] [--idle-hours N]');
-  const hours = a.flags['idle-hours'];
-  const rows = cleanTrees({ cwd: process.cwd(), yes: a.flags.yes === true, unlanded: a.flags.unlanded === true, ignored: a.flags.ignored === true, idleHours: hours === undefined ? undefined : typeof hours === 'string' && /^\s*(\d+(\.\d*)?|\.\d+)\s*$/.test(hours) ? Number(hours) : NaN });
+  const rows = cleanTrees({ cwd: process.cwd(), yes: a.flags.yes === true, unlanded: a.flags.unlanded === true, ignored: a.flags.ignored === true, idleHours: idleHoursFlag(a.flags['idle-hours']) });
   const label = { keep: 'keep', remove: 'would remove', removed: 'removed', failed: 'FAILED' };
   for (const r of rows) console.log(`${label[r.action]}  ${path.basename(r.path)}: ${r.reason}`);
   const count = (x: string): number => rows.filter((r) => r.action === x).length;
@@ -469,6 +494,7 @@ async function main(argv: string[]): Promise<void> {
   else if (cmd === 'lab') await labCmd(sub, rest);
   else if (cmd === 'matrix') await withStatusLock(() => matrix(sub, rest));
   else if (cmd === 'work' && sub === 'tree') workTree(rest);
+  else if (cmd === 'work' && sub === 'branch') branchClean(rest);
   else if (cmd === 'work') await withStatusLock(() => work(sub, rest));
   else if (cmd === 'land') await landCmd(sub ? [sub, ...rest] : rest);
   else if (cmd === 'guard') guardCmd(sub);
@@ -487,7 +513,7 @@ async function main(argv: string[]): Promise<void> {
 }
 
 main(process.argv.slice(2)).then(
-  () => process.exit(0),
+  () => process.exit(process.exitCode ?? 0),
   (e: Error) => {
     console.error(`swarm: ${e.message}`);
     process.exit(1);
