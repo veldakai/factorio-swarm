@@ -1,41 +1,56 @@
 // mall_cell: one cell of the robot-fed mall for any item, exactly as the owner drew it (rig/src/blueprint.ts): machine, requester chest,
 // buffer chest and two inserters with recipe, requests, red wire and condition. It makes the cell's blueprint string, brings it into
 // the hand (import-string.ts), checks what the game read from it, clicks it down as ghosts and reads every setting back; a wrong
-// placement is undone. Construction robots or build_ghosts then finish it. Only mouse and keyboard; the reads are done with the map
-// open or the place on screen. Proven against a fake only.
-import { query, type Pos } from '../senses.ts';
+// placement is undone. Construction robots or build_ghosts then finish it. With `cells` it puts further cells of the item beside those
+// that stand; it finds the free place itself and draws the poles first (mall-more.ts). Only mouse and keyboard; the reads are done with
+// the map open or the place on screen.
+import { query, type Box, type Pos } from '../senses.ts';
 import { cellBlueprint, cellFaults, cellOf, CELL, encodeBlueprint, GROUND, INSERTER, MIDDLE, partNames, PARTS, requestFor, REQUESTER, BUFFER, type CellSpec, type CellState, type PartKey } from '../blueprint.ts';
 import { cleanup, endWanted, runningSignal } from '../cancel.ts';
-import { importString, type ImportHands } from './import-string.ts';
+import { importString, readHand, type ImportHands } from './import-string.ts';
+import { allSpots, choose, gridSpots, groundOf, isLit, makes, planPoles, poleBox, POLES, SEARCH, SPEEDS, spotOf, standsStill, waysToMore, type Kinds, type Pole, type PoleKind, type Rate, type Standing } from './mall-more.ts';
+import { robotBuild, type RobotBuildHands } from './robot-build.ts';
+import { guardedPlaces } from '../build.ts';
 import { pause, refuse, SLOTS_LUA } from './request-window.ts';
 import { MOUSE, KEYS } from '../keys.ts';
 import type { Looks } from '../looks.ts';
 import type { Player } from '../player.ts';
 
-export const MALL_CELL = { name: 'mall_cell', version: 1 } as const;
+export const MALL_CELL = { name: 'mall_cell', version: 2 } as const;
 /** The owner's target when the stack is not smaller. */
 export const TARGET = 50;
 /** Tried in this order: the first one the network or the bag holds, else the first. */
 export const MACHINES = ['assembling-machine-2', 'assembling-machine-3'];
 /** A place farther than this is walked to by the tool's wrapper first (it reads 'out of reach'). */
-const NEAR = 30;
+const NEAR = 30, WALK_MS = 45_000;
 const REACH = 9;
 /** Ghosts this near are compared before and after the click, so that a cell beside its place is found and undone. */
 const STRAY = 10;
-/** Tiles the map shows round the cell's ground. */
-const SHOWN = 10;
+/** Tiles the map shows to each side: the search (SEARCH), a cell at its end, and poles round it. */
+const SHOWN = 32;
+/** The map stays where it is while the middle of the search is this near to the middle shown. */
+const PANNED = 3;
+/** Cells of one item a call may ask for. */
+export const MAX_CELLS = 10;
+/** A machine that waits for robots is looked at this often before it counts as standing still. */
+const LOOKS = 3, LOOK_MS = 1500;
 const CLOSE_MS = 4000;
 /** The same for a stopped call: what import-string.ts leaves of the time a stop gives. */
 const STOPPED_MS = 500;
 const closing = () => (runningSignal()?.aborted ? STOPPED_MS : CLOSE_MS);
 
-export type MallHands = ImportHands & { looks: Pick<Looks, 'map'> } & Pick<Player, 'self' | 'view' | 'toScreen' | 'moveMouse' | 'seq' | 'closeMap' | 'standForClick' | 'walkTo' | 'releaseAll'>;
-export type MallOptions = { item: string; at: Pos; /** 0: one stack, at most TARGET. */ target?: number; dryRun?: boolean };
+export type MallHands = ImportHands & RobotBuildHands & { looks: Pick<Looks, 'map'> } & Pick<Player, 'self' | 'view' | 'toScreen' | 'moveMouse' | 'seq' | 'closeMap' | 'standForClick' | 'walkTo' | 'releaseAll'>;
+export type MallOptions = {
+  item: string; /** Left out: beside the cells of the item that stand, else near the player. */ at?: Pos; /** 0: one stack, at most TARGET. */ target?: number; dryRun?: boolean;
+  /** How many cells of the item shall stand. Left out: one, and a second is refused with the ways to more. */ cells?: number;
+  /** Why this ground is not to be built on: a teammate's claim. */ claimed?: (b: Box) => Promise<string | undefined>;
+  drawing?: Parameters<typeof robotBuild>[1]['drawing']; /** For tests. */ draw?: typeof robotBuild;
+};
 
 type Thing = { name: string; x: number; y: number };
 export type Site = {
   version: string; visible: boolean; item: boolean; stack: number; full: number;
-  recipe?: { name: string; enabled: boolean; machines: string[]; fluid: boolean; products: number; surface?: string; ingredients: { name: string; amount: number }[] };
+  recipe?: { name: string; enabled: boolean; machines: string[]; fluid: boolean; products: number; surface?: string; /** Seconds for one craft, pieces of the item from it, and the force's bonus. */ rate: Rate; ingredients: { name: string; amount: number }[] };
   /** The item has recipes, but none for an assembling machine. */
   otherwise?: string[];
   blocks: Thing[]; ores: Thing[]; ghosts: Thing[]; near: Thing[]; water: number;
@@ -49,13 +64,16 @@ export type Site = {
   supply: Record<string, number>; bag: Record<string, number>;
   cell: CellState;
   /** Machines with this recipe that already have both chests of a cell. */
-  cells: Thing[];
+  cells: Standing[];
+  /** Speed and module slots of the machines a cell may have, and what each speed module adds. */
+  kinds: Kinds; speeds: Record<string, number>;
   /** What could not be read. */
   unread: string[];
 };
 export type MallResult = {
   ok: boolean; reason?: string; line?: string; next?: string; placed?: string[]; stands?: string[]; waits?: string[];
   problems?: string[]; notes?: string[]; missing_parts?: Record<string, number>; not_in_network?: string[]; cell?: Record<string, unknown>;
+  /** The cells of the item, each with what it makes a minute, and all of them together. */ cells?: string[]; per_minute?: number; poles?: string[];
 };
 
 const CELL_LUA = SLOTS_LUA + `local P = game.get_player(A.player)
@@ -114,15 +132,30 @@ local function ghostsnear(r)
   for _, e in ipairs(surf.find_entities_filtered{area = {{A.x - r, A.y - r}, {A.x + r, A.y + r}}, name = 'entity-ghost'}) do l[#l+1] = {name = e.ghost_name, x = e.position.x, y = e.position.y} end
   return l
 end
+-- what lies on a piece of ground that a cell or a pole could not be built on
+local function ground(area, o)
+for _, e in ipairs(surf.find_entities_filtered{area = area}) do
+  local at = {name = e.name, x = e.position.x, y = e.position.y}
+  if e.name == 'entity-ghost' or e.name == 'tile-ghost' then at.name = e.ghost_name o.ghosts[#o.ghosts+1] = at
+  elseif e.type == 'resource' then o.ores[#o.ores+1] = at
+  elseif e.type ~= 'character' then
+    local m = e.prototype.collision_mask
+    local l = m and m.layers or {}
+    -- pipe-to-ground and rail signals have only is_lower_object of these; items on the ground have it too and are no obstacle
+    if l.object or l.is_object or l.player or (l.is_lower_object and e.type ~= 'item-entity') then o.blocks[#o.blocks+1] = at end
+  end
+end
+o.water = #surf.find_tiles_filtered{area = area, collision_mask = 'player'}
+end
+local function chunk(x, y) return {math.floor(x / 32), math.floor(y / 32)} end
 `;
 /** The cell at a place as it stands or is drawn, with every setting, and the ghosts round it. */
 export const CELL_READ = CELL_LUA + `return helpers.table_to_json{cell = cellat(A.x, A.y), near = ghostsnear(A.stray), unread = unread}`;
 
 export const SITE = CELL_LUA + `local G = A.ground
-local o = {version = helpers.game_version, stack = 0, full = 0, blocks = {}, ores = {}, ghosts = {}, near = ghostsnear(A.stray), water = 0, unreached = {}, unpowered = {}, supply = {}, bag = {}, cells = {}}
+local o = {version = helpers.game_version, stack = 0, full = 0, blocks = {}, ores = {}, ghosts = {}, near = ghostsnear(A.stray), water = 0, unreached = {}, unpowered = {}, supply = {}, bag = {}, cells = {}, kinds = {}, speeds = {}}
 local item = prototypes.item[A.item]
 o.item = item ~= nil
-local function chunk(x, y) return {math.floor(x / 32), math.floor(y / 32)} end
 o.visible = true
 for _, c in ipairs{{G.x1, G.y1}, {G.x2, G.y1}, {G.x1, G.y2}, {G.x2, G.y2}} do if not force.is_chunk_visible(surf, chunk(A.x + c[1], A.y + c[2])) then o.visible = false end end
 if not item then return helpers.table_to_json(o) end
@@ -148,9 +181,11 @@ local function look(r)
 end
 for _, r in pairs(force.recipes) do look(r) end
 if pick then
-  local q = {name = pick.name, enabled = pick.enabled, machines = machines(pick), fluid = false, products = #pick.products, ingredients = {}}
+  local q = {name = pick.name, enabled = pick.enabled, machines = machines(pick), fluid = false, products = #pick.products, ingredients = {}, rate = {energy = pick.energy, amount = 1, bonus = pick.productivity_bonus or 0}}
   for _, i in ipairs(pick.ingredients) do if i.type == 'fluid' then q.fluid = true else q.ingredients[#q.ingredients+1] = {name = i.name, amount = i.amount} end end
-  for _, p in ipairs(pick.products) do if p.type == 'fluid' then q.fluid = true end end
+  for _, p in ipairs(pick.products) do if p.type == 'fluid' then q.fluid = true elseif p.name == A.item then q.rate.amount = (p.amount or (p.amount_min + p.amount_max) / 2) * (p.probability or 1) end end
+  for _, m in ipairs(q.machines) do local e = prototypes.entity[m] o.kinds[m] = {speed = e.get_crafting_speed(), slots = e.module_inventory_size or 0} end
+  for _, n in ipairs(A.speeds) do local i = prototypes.item[n] o.speeds[n] = i and i.module_effects and i.module_effects.speed or nil end
   for _, c in ipairs(pick.prototype.surface_conditions or {}) do
     local v = surf.get_property(c.property)
     if v and (v < c.min or v > c.max) then q.surface = c.property .. ' ' .. v end
@@ -160,19 +195,7 @@ elseif #other > 0 then o.otherwise = other end
 if not o.visible then return helpers.table_to_json(o) end
 
 -- the ground
-local area = {{A.x + G.x1 + 0.05, A.y + G.y1 + 0.05}, {A.x + G.x2 - 0.05, A.y + G.y2 - 0.05}}
-for _, e in ipairs(surf.find_entities_filtered{area = area}) do
-  local at = {name = e.name, x = e.position.x, y = e.position.y}
-  if e.name == 'entity-ghost' or e.name == 'tile-ghost' then at.name = e.ghost_name o.ghosts[#o.ghosts+1] = at
-  elseif e.type == 'resource' then o.ores[#o.ores+1] = at
-  elseif e.type ~= 'character' then
-    local m = e.prototype.collision_mask
-    local l = m and m.layers or {}
-    -- pipe-to-ground and rail signals have only is_lower_object of these; items on the ground have it too and are no obstacle
-    if l.object or l.is_object or l.player or (l.is_lower_object and e.type ~= 'item-entity') then o.blocks[#o.blocks+1] = at end
-  end
-end
-o.water = #surf.find_tiles_filtered{area = area, collision_mask = 'player'}
+ground({{A.x + G.x1 + 0.05, A.y + G.y1 + 0.05}, {A.x + G.x2 - 0.05, A.y + G.y2 - 0.05}}, o)
 
 -- robots
 local function spot(k) return {x = A.x + A.parts[k].x, y = A.y + A.parts[k].y} end
@@ -219,13 +242,78 @@ if pick then
     local r = e.get_recipe()
     if not r or r.name ~= pick.name then return end
     local a, b = partat('requester', e.position.x, e.position.y), partat('buffer', e.position.x, e.position.y)
-    if a and b and inner(a) == A.requester and inner(b) == A.buffer then o.cells[#o.cells+1] = {name = inner(e), x = e.position.x, y = e.position.y} end
+    if not (a and b and inner(a) == A.requester and inner(b) == A.buffer) then return end
+    local x, y = e.position.x, e.position.y
+    local f, k = partat('feeder', x, y), partat('taker', x, y)
+    local q = {name = inner(e), x = x, y = y, ghost = false}
+    for _, p in ipairs{e, a, b, f or e, k or e} do if p.name == 'entity-ghost' then q.ghost = true end end
+    local n = surf.find_logistic_network_by_position(a.position, force)
+    q.net = n and n.network_id or nil
+    o.cells[#o.cells+1] = q
+    if q.ghost then return end
+    -- what the machine's hover panel, its slots and the two chests show
+    try('state of the cell at ' .. x .. ', ' .. y, function()
+      for s, v in pairs(defines.entity_status) do if v == e.status then q.status = s end end
+      q.speed, q.bonus = e.crafting_speed, e.productivity_bonus
+      local m = e.get_module_inventory()
+      if m then q.slots, q.empty = #m, m.count_empty_stacks() end
+      q.have = b.get_inventory(defines.inventory.chest).get_item_count(A.item)
+      local c = f and f.get_control_behavior()
+      local w = c and c.circuit_enable_disable and c.circuit_condition
+      if w and w.first_signal and nameof(w.first_signal) == A.item and w.comparator == '<' then q.target = w.constant end
+      local put, box = e.get_inventory(defines.inventory.crafter_input), a.get_inventory(defines.inventory.chest)
+      q.lacks = {}
+      for _, i in ipairs(r.ingredients) do
+        if i.type ~= 'fluid' and box.get_item_count(i.name) + (put and put.get_item_count(i.name) or 0) < i.amount then q.lacks[#q.lacks+1] = i.name end
+      end
+    end)
   end
   for _, e in ipairs(surf.find_entities_filtered{type = 'assembling-machine', force = force}) do cell(e) end
   for _, e in ipairs(surf.find_entities_filtered{ghost_type = 'assembling-machine', force = force}) do cell(e) end
 end
 o.cell = cellat(A.x, A.y)
 o.unread = unread
+return helpers.table_to_json(o)`;
+
+/** Which of these places on the map are free for a cell and in the logistic square of one network, and the poles and pole kinds there are. */
+export const ROOM = CELL_LUA + `local G = A.ground
+local o = {free = {}, poles = {}, kinds = {}, stock = {}}
+local function clear(area) local g = {blocks = {}, ores = {}, ghosts = {}} ground(area, g) return #g.blocks + #g.ores + #g.ghosts + g.water == 0 end
+for i, c in ipairs(A.spots) do
+  local a, b = A.parts.requester, A.parts.buffer
+  local n = surf.find_logistic_network_by_position({c.x + a.x, c.y + a.y}, force)
+  local m = n and surf.find_logistic_network_by_position({c.x + b.x, c.y + b.y}, force)
+  o.free[i] = m ~= nil and m.network_id == n.network_id and (not A.net or n.network_id == A.net)
+    and force.is_chunk_visible(surf, chunk(c.x + G.x1, c.y + G.y1)) and force.is_chunk_visible(surf, chunk(c.x + G.x2, c.y + G.y2))
+    and clear{{c.x + G.x1 + 0.05, c.y + G.y1 + 0.05}, {c.x + G.x2 - 0.05, c.y + G.y2 - 0.05}}
+end
+-- the line that feeds the nearest roboport is the network's; poles that are only drawn yet will join it
+local port, best
+for _, e in ipairs(surf.find_entities_filtered{type = 'roboport', force = force}) do
+  local d = (e.position.x - A.x) ^ 2 + (e.position.y - A.y) ^ 2
+  if e.logistic_cell and (not best or d < best) then best, port = d, e end
+end
+local area, line = {{A.x - A.shown, A.y - A.shown}, {A.x + A.shown, A.y + A.shown}}, port and port.electric_network_id
+local function pole(name, p, q)
+  local k = prototypes.entity[name]
+  o.poles[#o.poles+1] = {name = name, x = p.x, y = p.y, half = k.get_supply_area_distance(q), wire = k.get_max_wire_distance(q)}
+end
+for _, e in ipairs(surf.find_entities_filtered{type = 'electric-pole', force = force, area = area}) do
+  if e.electric_network_id and (not line or e.electric_network_id == line) then pole(e.name, e.position, e.quality) end
+end
+for _, e in ipairs(surf.find_entities_filtered{ghost_type = 'electric-pole', force = force, area = area}) do pole(e.ghost_name, e.position, e.quality) end
+for _, n in ipairs(A.kinds) do
+  local k, r = prototypes.entity[n], force.recipes[n]
+  if k and r and r.enabled then o.kinds[n] = {half = k.get_supply_area_distance(), wire = k.get_max_wire_distance(), width = k.tile_width} end
+end
+return helpers.table_to_json(o)`;
+/** Which of these rectangles nothing stands on. */
+export const BARE = CELL_LUA + `local o = {}
+for i, b in ipairs(A.boxes) do
+  local g = {blocks = {}, ores = {}, ghosts = {}}
+  ground({{b.left_top.x + 0.05, b.left_top.y + 0.05}, {b.right_bottom.x - 0.05, b.right_bottom.y - 0.05}}, g)
+  o[i] = #g.blocks + #g.ores + #g.ghosts + g.water == 0
+end
 return helpers.table_to_json(o)`;
 
 const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
@@ -240,14 +328,24 @@ export async function readCell(h: Eyes, at: Pos): Promise<Pick<Site, 'cell' | 'n
   return { cell: cellIn(r.cell), near: arr(r.near), unread: arr(r.unread) };
 }
 export async function readMallSite(h: Eyes, item: string, at: Pos): Promise<Site> {
-  const r = await query(h.bridge, SITE, { ...args(h, at), item, ground: GROUND, machines: MACHINES, requester: REQUESTER, buffer: BUFFER, stock: [...MACHINES, REQUESTER, BUFFER, INSERTER] });
+  const r = await query(h.bridge, SITE, { ...args(h, at), item, ground: GROUND, machines: MACHINES, requester: REQUESTER, buffer: BUFFER, stock: [...MACHINES, REQUESTER, BUFFER, INSERTER, ...POLES, ...SPEEDS], speeds: SPEEDS });
   return {
-    ...r, blocks: arr(r.blocks), ores: arr(r.ores), ghosts: arr(r.ghosts), near: arr(r.near), unreached: arr(r.unreached), unpowered: arr(r.unpowered), cells: arr(r.cells), unread: arr(r.unread),
+    ...r, blocks: arr(r.blocks), ores: arr(r.ores), ghosts: arr(r.ghosts), near: arr(r.near), unreached: arr(r.unreached), unpowered: arr(r.unpowered), unread: arr(r.unread),
+    cells: arr<Standing>(r.cells).map((c) => ({ ...c, ...(c.lacks ? { lacks: arr<string>(c.lacks) } : {}) })), kinds: table(r.kinds), speeds: table(r.speeds),
     supply: table(r.supply), bag: table(r.bag), cell: cellIn(r.cell), ...(r.recipe ? { recipe: { ...r.recipe, machines: arr(r.recipe.machines), ingredients: arr(r.recipe.ingredients) } } : {}),
   };
 }
 
+export type Room = { free: boolean[]; poles: Pole[]; kinds: Record<string, PoleKind> };
+/** at: the middle of what the map shows. net: only places in this network. */
+export async function readRoom(h: Eyes, at: Pos, list: Pos[], net?: number): Promise<Room> {
+  const r = await query(h.bridge, ROOM, { ...args(h, at), ground: GROUND, spots: list, shown: SHOWN, kinds: POLES, ...(net === undefined ? {} : { net }) });
+  return { free: arr(r.free), poles: arr(r.poles), kinds: table(r.kinds) };
+}
+export const readBare = async (h: Eyes, boxes: Box[]): Promise<boolean[]> => (boxes.length ? arr<boolean>(await query(h.bridge, BARE, { ...args(h, boxes[0]!.left_top), boxes })) : []);
+
 const spots = (l: Thing[]) => `${l.slice(0, 4).map((t) => `${t.name} at ${t.x}, ${t.y}`).join('; ')}${l.length > 4 ? ` and ${l.length - 4} more` : ''}`;
+const far = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const same = (a: Thing, b: Thing) => a.name === b.name && Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1;
 /** What the cell takes to build: each part once more than stands. */
 function partsNeeded(machine: string, cell: CellState): Record<string, number> {
@@ -256,10 +354,10 @@ function partsNeeded(machine: string, cell: CellState): Record<string, number> {
   return out;
 }
 
-export type MallPlan = { spec?: CellSpec; /** Why nothing can be placed. */ stop: string[]; notes: string[]; missing: Record<string, number>; absent: string[]; /** The cell is there already, whole or in part. */ here: boolean };
-/** What the read of the place means for this cell: pure. */
-export function mallPlan(s: Site, item: string, at: Pos, asked: number): MallPlan {
-  const stop: string[] = [], notes: string[] = [], r = s.recipe, none: MallPlan = { stop, notes, missing: {}, absent: [], here: false };
+export type MallPlan = { spec?: CellSpec; /** Why nothing can be placed. */ stop: string[]; /** Why not at this place. */ place: string[]; /** What to do about it. */ next?: string; notes: string[]; missing: Record<string, number>; absent: string[]; /** The cell is there already, whole or in part. */ here: boolean };
+/** What the read of the place means for this cell: pure. cells: how many shall stand, undefined when nobody said. */
+export function mallPlan(s: Site, item: string, at: Pos, asked: number, cells?: number): MallPlan {
+  const stop: string[] = [], place: string[] = [], notes: string[] = [], r = s.recipe, none: MallPlan = { stop, place, notes, missing: {}, absent: [], here: false };
   if (!s.item) { stop.push(`no such item: ${item}`); return none; }
   if (!r) { stop.push(s.otherwise?.length ? `${item} is not made in an assembling machine (its recipe: ${s.otherwise.slice(0, 3).join(', ')})` : `no recipe makes ${item}`); return none; }
   if (!r.enabled) stop.push(`the recipe ${r.name} is not unlocked yet`);
@@ -272,23 +370,29 @@ export function mallPlan(s: Site, item: string, at: Pos, asked: number): MallPla
   if (!Number.isInteger(target) || target < 1 || target > s.full) stop.push(`target is a whole number from 1 to ${s.full}, or 0 for ${Math.min(s.stack, TARGET)}`);
   const spec: CellSpec = { item, recipe: r.name, machine, target, requests: r.ingredients.map((i) => ({ name: i.name, count: requestFor(i.amount) })), full: s.full };
   const here = s.cells.some((c) => Math.abs(c.x - at.x) < 0.1 && Math.abs(c.y - at.y) < 0.1);
-  if (!here) {
-    if (s.cells.length) stop.push(`${item} already has a cell: ${spots(s.cells)}`);
-    if (s.blocks.length) stop.push(`the place is not free: ${spots(s.blocks)}`);
-    if (s.ores.length) stop.push(`ore there: ${[...new Set(s.ores.map((o) => o.name))].join(', ')}`);
-    if (s.ghosts.length) stop.push(`somebody has ghosts there, they are never overwritten: ${spots(s.ghosts)}`);
-    if (s.water) stop.push(`${s.water} tiles there are water or the like`);
+  let next: string | undefined;
+  if (s.cells.length && (cells === undefined ? !here : cells > s.cells.length)) { // more machines do not help one that starves
+    const still = s.cells.flatMap((c) => { const w = standsStill(c, s); return w ? [{ c, w }] : []; })[0], has = `${item} already has ${s.cells.length > 1 ? `${s.cells.length} cells` : 'a cell'}: ${spots(s.cells)}`;
+    if (still) { stop.push(`${has}; the one at ${spotOf(still.c)} ${still.w.why}: more machines do not help`); next = still.w.next; }
+    else if (cells === undefined) { const ways = waysToMore(s.cells, r.rate, s.kinds, s.speeds, s); stop.push(`${has}, ${ways}`); next = ways; }
   }
-  if (!s.network) stop.push(`the two chests are not inside one roboport's logistic square${s.port ? ` (the nearest roboport, at ${s.port.x}, ${s.port.y}, carries ${s.port.half} tiles to each side)` : ': you have no roboport here'}`);
-  if (s.unpowered.length) notes.push(`no power at the ${s.unpowered.map((k) => ({ machine: 'machine', feeder: 'inserter to the machine', taker: 'inserter to the buffer chest' } as Record<string, string>)[k]).join(', ')}: place a pole beside the cell`);
+  if (!here) {
+    if (s.blocks.length) place.push(`the place is not free: ${spots(s.blocks)}`);
+    if (s.ores.length) place.push(`ore there: ${[...new Set(s.ores.map((o) => o.name))].join(', ')}`);
+    if (s.ghosts.length) place.push(`somebody has ghosts there, they are never overwritten: ${spots(s.ghosts)}`);
+    if (s.water) place.push(`${s.water} tiles there are water or the like`);
+  }
+  if (!s.network) place.push(`the two chests are not inside one roboport's logistic square${s.port ? ` (the nearest roboport, at ${s.port.x}, ${s.port.y}, carries ${s.port.half} tiles to each side)` : ': you have no roboport here'}`);
+  if (here && s.unpowered.length) notes.push(`no power at the ${s.unpowered.map((k) => ({ machine: 'machine', feeder: 'inserter to the machine', taker: 'inserter to the buffer chest' } as Record<string, string>)[k]).join(', ')}: fix_power`);
   const absent = s.network ? r.ingredients.map((i) => i.name).filter((n) => !s.supply[n]) : [];
   if (absent.length) notes.push(`no provider, storage or buffer chest of the network holds ${absent.join(', ')}: the cell stands still until one does`);
-  const need = partsNeeded(machine, s.cell), missing: Record<string, number> = {};
+  const need = partsNeeded(machine, here ? s.cell : {}), missing: Record<string, number> = {};
+  for (const n of Object.keys(need)) need[n] = need[n]! * (here ? 1 : Math.max(1, (cells ?? 1) - s.cells.length));
   for (const [n, c] of Object.entries(need)) { const lack = c - (s.supply[n] ?? 0) - (s.bag[n] ?? 0); if (lack > 0) missing[n] = lack; }
   if (Object.keys(missing).length) notes.push(`parts neither in the network nor in your bag: ${Object.entries(missing).map(([n, c]) => `${c} ${n}`).join(', ')}`);
   if (s.network && !s.network.all) notes.push('the network has no construction robots: build_ghosts finishes the cell');
   else if (s.unreached.length) notes.push(`robots do not reach all of it (outside the construction square: ${s.unreached.join(', ')}): build_ghosts finishes the cell`);
-  return { spec, stop, notes, missing, absent, here };
+  return { spec, stop, place, ...(next ? { next } : {}), notes, missing, absent, here };
 }
 
 /** The cell as it is now, into the answer: what stands, what waits, and what comes next. */
@@ -300,96 +404,195 @@ function report(res: MallResult, cell: CellState, at: Pos, s: Site, p: MallPlan)
   const lack = Object.entries(p.missing).map(([n, c]) => `${c} ${n}`).join(', ');
   res.next = [
     lack && res.waits.length ? `make or fetch ${lack}` : '',
-    s.unpowered.length ? 'place a pole beside the cell' : '',
+    s.unpowered.length && !res.poles?.length ? `fix_power with ${cell.machine?.name ?? p.spec!.machine} at ${at.x}, ${at.y}` : '',
     res.waits.length ? (robots && !lack ? `robots build it; what still waits after 2 minutes: ${byHand}` : byHand) : '',
     p.absent.length ? `bring ${p.absent.join(', ')} into a provider or storage chest of the network` : '',
   ].filter(Boolean).join(', then ') || 'nothing: the cell works by itself';
 }
 
 export async function mallCell(h: MallHands, o: MallOptions): Promise<MallResult> {
-  const res: MallResult = { ok: false }, item = o.item.trim();
-  const at = { x: Math.floor(o.at.x) + 0.5, y: Math.floor(o.at.y) + 0.5 }; // a machine of 3 tiles has its middle on a tile's middle
-  let clicked = false, busy = false;
-  /** The read of the place, with the map panned to it. */
-  const look = async (): Promise<Site> => {
+  const res: MallResult = { ok: false }, item = o.item.trim(), snapped = (p: Pos): Pos => ({ x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 }); // a machine of 3 tiles has its middle on a tile's middle
+  const given = o.at && snapped(o.at);
+  let clicked = false, busy = false, shown: Pos | undefined;
+  /** The map panned to a place. It stays open until the looks are done. */
+  const show = async (at: Pos): Promise<void> => {
+    if (shown && Math.max(Math.abs(shown.x - at.x), Math.abs(shown.y - at.y)) <= PANNED) return;
+    const m = await h.looks.map({ left_top: { x: at.x - SHOWN, y: at.y - SHOWN }, right_bottom: { x: at.x + SHOWN, y: at.y + SHOWN } }, { refresh: true, keepOpen: true });
+    if (!m.ok) refuse(`the map did not show the place: ${m.reason}`);
+    shown = at;
+  };
+  /** Each cell in words, and what all of them make a minute. */
+  const count = (s: Site, added: Pos[] = [], machine = ''): void => {
+    const rate = s.recipe!.rate, all: Standing[] = [...s.cells.filter((c) => !added.some((p) => far(p, c) < 0.1)), ...added.map((p) => ({ name: machine, ...p, ghost: true }))];
+    if (!all.length) return;
+    res.cells = all.map((c) => `${c.name} at ${spotOf(c)}: ${makes(c, rate, s.kinds)} a minute${c.ghost ? ', drawn and not built yet' : `, ${standsStill(c, s)?.why ?? 'at work'}`}`);
+    res.per_minute = Math.round(10 * all.reduce((n, c) => n + makes(c, rate, s.kinds), 0)) / 10;
+  };
+  const bad = async (b: Box, what: { name: string; position: Pos }[]) => (await o.claimed?.(b)) ?? (await guardedPlaces(h.bridge, h.name, what)).find(Boolean);
+
+  type Plan = { s: Site; p: MallPlan; places: Pos[]; poles: { name: string; x: number; y: number }[]; dark?: string; instead?: string };
+  /** What stands, where the cells go and how they get power: everything that is read before something is touched. */
+  const plan = async (): Promise<Plan> => {
     try {
-      const m = await h.looks.map({ left_top: { x: at.x + GROUND.x1 - SHOWN, y: at.y + GROUND.y1 - SHOWN }, right_bottom: { x: at.x + GROUND.x2 + SHOWN, y: at.y + GROUND.y2 + SHOWN } }, { refresh: true, keepOpen: true });
-      if (!m.ok) refuse(`the map did not show the place: ${m.reason}`);
-      return await readMallSite(h, item, at);
+      const me = snapped((await h.self()).position), start = given ?? me;
+      await show(start);
+      let s = await readMallSite(h, item, start), p = mallPlan(s, item, start, o.target ?? 0, o.cells);
+      // A machine may only be between two loads: it counts as standing still when no look sees it work.
+      const worked = new Set<string>(), idle = () => s.cells.filter((c) => standsStill(c, s)?.sure === false && !worked.has(spotOf(c)));
+      for (let k = 1; k < LOOKS && idle().length; k++) {
+        for (const c of s.cells) if (!standsStill(c, s)) worked.add(spotOf(c));
+        await pause(LOOK_MS);
+        s = await readMallSite(h, item, start);
+      }
+      for (const c of s.cells) if (worked.has(spotOf(c)) && standsStill(c, s)?.sure === false) Object.assign(c, { status: 'working', lacks: [] });
+      p = mallPlan(s, item, start, o.target ?? 0, o.cells);
+      const need = (o.cells ?? 1) - s.cells.length, none = { s, p, places: [], poles: [] };
+      if (!p.spec || p.stop.length || (p.here ? need <= 0 || o.cells === undefined : need <= 0)) return none;
+
+      // ----- where -----
+      const places = given && !p.here && !p.place.length ? [given] : [], port = s.port, square = (v: number, m: number, half: number) => Math.min(m + half - 6, Math.max(m - half + 6, v));
+      const by = [...s.cells].sort((a, b) => far(a, start) - far(b, start))[0];
+      const from = snapped(places[0] ?? by ?? (port && !s.network ? { x: square(start.x, port.x, port.half), y: square(start.y, port.y, port.half) } : start));
+      await show(from);
+      const net = s.cells.find((c) => c.net !== undefined)?.net ?? s.network?.id, machine = p.spec.machine;
+      let room = await readRoom(h, from, [], net), kept: string | undefined;
+      const claimed = (q: Pos) => bad(groundOf(q), [{ name: machine, position: q }]);
+      for (const spotsOf of [() => gridSpots([...s.cells, ...places], { at: from, tiles: SEARCH }), () => allSpots(from, SEARCH, [...s.cells, ...places])]) {
+        if (places.length >= need) break;
+        const list = spotsOf();
+        if (!list.length) continue;
+        room = await readRoom(h, from, list, net);
+        const c = await choose(list.filter((_, i) => room.free[i]), need - places.length, [...s.cells, ...places], from, (q) => isLit(q, room.poles), claimed);
+        places.push(...c.places);
+        kept ??= c.kept;
+      }
+      if (places.length < need) {
+        p.stop.push(`${places.length ? `only ${places.length} of ${need} places are free` : 'no free place'} within ${SEARCH} tiles of ${spotOf(from)} in the network's logistic square${kept ? ` (${kept})` : ''}`, ...(places.length ? [] : p.place));
+        p.next = places.length ? `call again with cells ${s.cells.length + places.length}` : 'clear ground there, or build another roboport and call again with a place beside it';
+        return none;
+      }
+      const power = await planPoles(places, room.poles, room.kinds, s, async (boxes) => readBare(h, boxes));
+      for (const q of power.poles) { const why = await bad(poleBox(q, room.kinds[q.name]!.width), [{ name: q.name, position: q }]); if (why) power.why ??= `the way of the poles is closed at ${spotOf(q)}: ${why}`; }
+      const first = places[0]!, instead = given && !p.here && p.place.length ? `${spotOf(given)} was not taken: ${p.place.join('; ')}` : undefined;
+      if (first !== given) { // the plan is for the place chosen
+        s = { ...await readMallSite(h, item, first), cells: s.cells }; // the state of the cells was judged above
+        p = mallPlan(s, item, first, o.target ?? 0, o.cells);
+      }
+      return { s, p, places, poles: power.poles, ...(power.why ? { dark: power.why } : {}), ...(instead ? { instead } : {}) };
     } finally { await cleanup(() => h.closeMap(), closing()); } // also after a failed look: keepOpen leaves it open
   };
+
   try {
-    if (![at.x, at.y].every(Number.isFinite)) refuse('x and y are the middle of the machine');
-    const s = await look(), p = mallPlan(s, item, at, o.target ?? 0), spec = p.spec;
+    if (given && ![given.x, given.y].every(Number.isFinite)) refuse('x and y are the middle of the machine');
+    if (o.cells !== undefined && !(Number.isInteger(o.cells) && o.cells >= 1 && o.cells <= MAX_CELLS)) refuse(`cells is a whole number from 1 to ${MAX_CELLS}`);
+    const { s, p, places, poles, dark, instead } = await plan(), spec = p.spec, at = places[0] ?? given;
+    const nothing = o.dryRun ? '' : 'nothing was placed: ';
+    if (instead) p.notes.push(instead);
     if (p.notes.length) res.notes = p.notes;
     if (Object.keys(p.missing).length) res.missing_parts = p.missing;
     if (p.absent.length) res.not_in_network = p.absent;
-    if (spec) res.cell = { machine: spec.machine, recipe: spec.recipe, at: `${at.x}, ${at.y}`, target: spec.target, requests: Object.fromEntries(spec.requests.map((r) => [r.name, r.count])), full_chest: spec.full };
-    if (p.here && spec) { // nothing is placed over it: only said how it is
+    if (spec && s.cells.length) count(s);
+    if (spec && at) res.cell = { machine: spec.machine, recipe: spec.recipe, at: spotOf(at), target: spec.target, requests: Object.fromEntries(spec.requests.map((r) => [r.name, r.count])), full_chest: spec.full };
+    if (p.here && spec && given && !places.length && !(p.stop.length && (o.cells ?? 1) > s.cells.length)) { // nothing is placed over it: only said how it is
       const has = s.cell.feeder?.condition, target = !o.target && has?.on && has.constant ? has.constant : spec.target; // no target named: the one it has
       const faults = cellFaults(s.cell, { ...spec, target }, MACHINES);
-      report(res, s.cell, at, s, p);
+      report(res, s.cell, given, s, p);
       if (s.unread.length) (res.notes ??= []).push(`not read: ${s.unread.join('; ')}`);
-      res.problems = [...faults, ...p.stop];
+      res.problems = [...faults, ...p.stop, ...p.place];
       res.ok = !res.problems.length;
       res.line = `the cell of ${item} is here already${faults.length ? ', but not as it should be' : ''}; nothing was changed`;
       if (!res.ok) { res.reason = `${res.line}: ${res.problems.join('; ')}`; res.next = 'set the recipe with set_recipe and the requests with chest_request; for a wrong wire or condition take the five parts up and call again'; }
       if (!res.problems.length) delete res.problems;
       return res;
     }
-    if (p.stop.length || !spec) { res.problems = p.stop; refuse(`${o.dryRun ? '' : 'nothing was placed: '}${p.stop.join('; ')}`); }
+    if (p.stop.length || !spec) { res.problems = p.stop; if (p.next) res.next = p.next; refuse(`${nothing}${p.stop.join('; ')}`); }
+    if (!places.length || !at) { // as many stand as were asked for
+      const still = s.cells.flatMap((c) => standsStill(c, s) ?? [])[0];
+      res.ok = true;
+      res.line = `${s.cells.length} cells of ${item} stand already, ${o.cells} were asked for; nothing was changed`;
+      res.next = still?.next ?? 'nothing: they work by themselves';
+      return res;
+    }
+    const total = s.cells.length + places.length, where = places.map(spotOf).join('; ');
+    if (poles.length) res.poles = poles.map((q) => `${q.name} ${spotOf(q)}`);
+    if (dark) { res.next = 'make or bring the poles, then call again'; refuse(`${nothing}${dark}`); }
+    if (poles.length && !s.network!.all) { res.next = `build_plan with these poles: ${res.poles!.join('; ')}; then call again`; refuse(`${nothing}no pole reaches the place and the network has no construction robots to set them`); }
     if (o.dryRun) {
       res.ok = true;
-      res.line = `free: a cell of ${item} fits at ${at.x}, ${at.y}${p.notes.length ? ', see notes' : ', with power, robots, parts and ingredients'}`;
+      count(s, places, spec!.machine);
+      res.line = `free: ${places.length === 1 ? `a cell of ${item} fits` : `${places.length} cells of ${item} fit`} at ${where}${poles.length ? `, with ${poles.length} new ${poles[0]!.name}` : ''}${p.notes.length ? ', see notes' : ', with power, robots, parts and ingredients'}`;
       res.next = 'call again with dry_run false';
       return res;
     }
 
-    const me = (await h.self()).position, middle = { x: at.x + MIDDLE.x, y: at.y + MIDDLE.y };
-    if (Math.hypot(me.x - at.x, me.y - at.y) > NEAR) { res.reason = 'out of reach'; return res; } // the wrapper walks there and calls again
-    if (endWanted()) refuse('nothing was placed: something else came first. Next: call again');
-    // Robots do not build where somebody stands.
-    if (me.x > at.x + GROUND.x1 - 0.5 && me.x < at.x + GROUND.x2 + 0.5 && me.y > at.y + GROUND.y1 - 0.5 && me.y < at.y + GROUND.y2 + 0.5) await h.walkTo({ x: at.x, y: at.y + GROUND.y2 + 2 }, 1, 15_000);
-    const stand = await h.standForClick(middle, REACH);
-    if (!stand.ok) refuse(`nothing was placed: no spot to click the place from (${stand.reason})`);
+    const me = (await h.self()).position;
+    if (Math.hypot(me.x - at.x, me.y - at.y) > NEAR) {
+      if (at === given) { res.reason = 'out of reach'; return res; } // the wrapper walks there and calls again
+      const w = await h.walkTo({ x: at.x, y: at.y + GROUND.y2 + 3 }, 6, WALK_MS);
+      if (!w.ok) refuse(`nothing was placed: on the way to ${spotOf(at)}: ${w.reason}`);
+    }
+    if (poles.length) { // power first: a cell without it is what nobody notices
+      const r = await (o.draw ?? robotBuild)(h, { entities: poles, watchSeconds: 0, ...(o.drawing ? { drawing: o.drawing } : {}) });
+      if (!r.ok) { if (r.next) res.next = r.next; refuse(`no cell was placed: its poles could not be drawn: ${r.reason}`); }
+      if (r.bring?.length) (res.notes ??= []).push(`for the poles bring ${r.bring.join('; ')}`);
+    }
+    const stands: string[] = [], waits: string[] = [];
+    let emptied: { ok: boolean; reason?: string } = { ok: true };
+    for (const [k, at] of places.entries()) {
+      const middle = { x: at.x + MIDDLE.x, y: at.y + MIDDLE.y };
+      if (endWanted()) refuse('nothing was placed: something else came first. Next: call again');
+      // Robots do not build where somebody stands.
+      const now0 = (await h.self()).position;
+      if (now0.x > at.x + GROUND.x1 - 0.5 && now0.x < at.x + GROUND.x2 + 0.5 && now0.y > at.y + GROUND.y1 - 0.5 && now0.y < at.y + GROUND.y2 + 0.5) await h.walkTo({ x: at.x, y: at.y + GROUND.y2 + 2 }, 1, 15_000);
+      const stand = await h.standForClick(middle, REACH);
+      if (!stand.ok) refuse(`nothing was placed: no spot to click the place from (${stand.reason})`);
 
-    busy = true;
-    const held = cellOf((await importString(h, encodeBlueprint(cellBlueprint(spec!, s.version)))).entities);
-    const wrong = [...cellFaults(held.cell, spec!), ...(held.extra ? [`${held.extra} parts too many`] : [])];
-    if (wrong.length) refuse(`nothing was placed: the blueprint in the hand is not the cell: ${wrong.join('; ')}. Next: tell a person`);
-    // The place once more, now on screen: somebody may have built there meanwhile.
-    const now = await readMallSite(h, item, at), taken = [...now.blocks, ...now.ghosts];
-    if (taken.length || now.cells.length) refuse(`nothing was placed: meanwhile there is ${spots(taken.length ? taken : now.cells)}`);
-    await h.moveMouse(h.toScreen(middle, await h.view()));
-    await pause(200);
-    const v = await h.view(); // the camera follows the body, so the point is worked out again right before the click
-    if (v.render_mode !== 'game') refuse('nothing was placed: the map is open. Next: close_map, then call again');
-    clicked = true;
-    await h.click(h.toScreen(middle, v));
-    const kinds = Object.values(partNames(spec!.machine)); // what a teammate draws near meanwhile is not taken for ours
-    const fresh = (n: Pick<Site, 'near'>) => n.near.filter((g) => kinds.includes(g.name) && !now.near.some((b) => same(b, g)));
-    const got = await h.until(() => readCell(h, at), (c) => PARTS.every((k) => !!c.cell[k]) || fresh(c).length >= PARTS.length, 2500, 100);
-    const emptied = await h.clearCursor();
-    busy = false;
-    const is = await readCell(h, at), faults = cellFaults(is.cell, spec!);
-    if (is.unread.length) (res.notes ??= []).push(`not read, look at it yourself: ${is.unread.join('; ')}`);
-    if (faults.length) {
-      const mine = fresh(is), built = PARTS.filter((k) => is.cell[k]).length;
-      if (!mine.length && !built) refuse('the game did not place the cell (something is in the way that was not seen). Nothing stands there. Next: another place');
-      const left = await undo(h, at, now.near);
-      res.problems = faults;
-      report(res, left.cell, at, s, p);
-      refuse(`the cell came out wrong (${got.held ? '' : 'not all of it showed; '}${faults.join('; ')}); ${left.gone ? 'it was undone' : `undone in part, still there: ${spots(left.rest)}`}. Next: tell a person`);
+      busy = true;
+      if (!k || (await readHand(h)).name !== 'blueprint') { // it stays in the hand from one cell to the next
+        const held = cellOf((await importString(h, encodeBlueprint(cellBlueprint(spec!, s.version)))).entities);
+        const wrong = [...cellFaults(held.cell, spec!), ...(held.extra ? [`${held.extra} parts too many`] : [])];
+        if (wrong.length) refuse(`nothing was placed: the blueprint in the hand is not the cell: ${wrong.join('; ')}. Next: tell a person`);
+      }
+      // The place once more, now on screen: somebody may have built there meanwhile.
+      const now = await readMallSite(h, item, at), taken = [...now.blocks, ...now.ghosts];
+      if (taken.length || now.cells.length > s.cells.length + k) refuse(`nothing was placed: meanwhile there is ${spots(taken.length ? taken : now.cells)}`);
+      await h.moveMouse(h.toScreen(middle, await h.view()));
+      await pause(200);
+      const v = await h.view(); // the camera follows the body, so the point is worked out again right before the click
+      if (v.render_mode !== 'game') refuse('nothing was placed: the map is open. Next: close_map, then call again');
+      clicked = true;
+      await h.click(h.toScreen(middle, v));
+      const kinds = Object.values(partNames(spec!.machine)); // what a teammate draws near meanwhile is not taken for ours
+      const fresh = (n: Pick<Site, 'near'>) => n.near.filter((g) => kinds.includes(g.name) && !now.near.some((b) => same(b, g)));
+      const got = await h.until(() => readCell(h, at), (c) => PARTS.every((q) => !!c.cell[q]) || fresh(c).length >= PARTS.length, 2500, 100);
+      const last = k === places.length - 1;
+      if (last) { emptied = await h.clearCursor(); busy = false; }
+      const is = await readCell(h, at), faults = cellFaults(is.cell, spec!);
+      if (is.unread.length) (res.notes ??= []).push(`not read, look at it yourself: ${is.unread.join('; ')}`);
+      if (faults.length) {
+        if (!last) { await h.clearCursor(); busy = false; }
+        const mine = fresh(is), built = PARTS.filter((q) => is.cell[q]).length;
+        if (!mine.length && !built) refuse('the game did not place the cell (something is in the way that was not seen). Nothing stands there. Next: another place');
+        const left = await undo(h, at, now.near);
+        res.problems = faults;
+        report(res, left.cell, at, s, p);
+        refuse(`the cell came out wrong (${got.held ? '' : 'not all of it showed; '}${faults.join('; ')}); ${left.gone ? 'it was undone' : `undone in part, still there: ${spots(left.rest)}`}. Next: tell a person`);
+      }
+      clicked = false;
+      res.placed = [...(res.placed ?? []), ...PARTS.map((q) => `${is.cell[q]!.name} ${at.x + CELL[q].x}, ${at.y + CELL[q].y}`)];
+      report(res, is.cell, at, s, p);
+      stands.push(...res.stands!); waits.push(...res.waits!);
     }
     res.ok = true;
-    res.placed = PARTS.map((k) => `${is.cell[k]!.name} ${at.x + CELL[k].x}, ${at.y + CELL[k].y}`);
-    report(res, is.cell, at, s, p);
-    res.line = `the cell of ${item} is placed at ${at.x}, ${at.y}: works while there are fewer than ${spec!.target}, its chest calls in up to ${spec!.full}`;
+    Object.assign(res, { stands, waits });
+    count(s, places, spec!.machine);
+    res.line = `${places.length === 1 ? `the cell of ${item} is placed at ${where}: works` : `${places.length} cells of ${item} are placed at ${where}: each works`} while there are fewer than ${spec!.target}, its chest calls in up to ${spec!.full}${total > 1 ? `; ${total} cells then make ${res.per_minute} a minute together` : ''}`;
     if (!emptied.ok) res.next = `clear the hand (${emptied.reason}), then ${res.next}`;
   } catch (e) {
     res.ok = false;
     res.reason = (e as Error).message;
     if (clicked && busy) res.reason += '. The cell was clicked down and not checked: call again with the same place, it looks and places nothing twice';
+    if (res.placed?.length) res.reason = `placed so far: ${res.placed.length / PARTS.length} (see placed), then: ${res.reason}`;
   } finally {
     // A stopped call leaves no blueprint in the hand and no map open; the dialog was closed where it was opened.
     if (!res.ok && busy) await cleanup(async () => { await h.releaseAll(); await h.clearCursor(); }, closing()).catch(() => { res.next = 'the hand may still hold a blueprint: call close_gui, then clear the hand'; });

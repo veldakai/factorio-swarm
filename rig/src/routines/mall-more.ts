@@ -1,0 +1,151 @@
+// The further cells of mall_cell: what the cells of an item make a minute and why one stands still, a free place beside them on the same
+// grid, and the poles that lead the network's power there. Pure, but for one read of the ground the map shows.
+import type { Box, Pos } from '../senses.ts';
+import { CELL, GROUND } from '../blueprint.ts';
+import { covers, polePath } from './power.ts';
+import { boxGap } from '../pole-geometry.ts';
+
+/** From cell to cell: two tiles between the machines for a pole or a substation, the row to walk in below the chests. */
+export const PITCH = { x: 5, y: 6 } as const;
+/** A free place is looked for this far round the cells that stand. */
+export const SEARCH = 22;
+/** The kinds the tool sets, the first of equally few. Power for a new block comes from substations where they are at hand: they need the fewest. */
+export const POLES = ['medium-electric-pole', 'substation', 'small-electric-pole'];
+export const SPEEDS = ['speed-module-3', 'speed-module-2', 'speed-module'];
+
+/** A machine with the item's recipe and both chests of a cell, as its hover panel and the chests show it. */
+export type Standing = {
+  name: string; x: number; y: number; net?: number;
+  /** Not all of it is built. */ ghost?: boolean;
+  status?: string; speed?: number; bonus?: number; slots?: number; empty?: number;
+  /** In its buffer chest, and what its inserter's condition stops at. */ have?: number; target?: number;
+  /** Ingredients of which chest and machine together hold less than one craft. */ lacks?: string[];
+};
+export type Rate = { energy: number; amount: number; bonus: number };
+export type Stock = { supply: Record<string, number>; bag: Record<string, number> };
+export type Kinds = Record<string, { speed: number; slots: number }>;
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+export const held = (s: Stock, n: string): number => (s.supply[n] ?? 0) + (s.bag[n] ?? 0);
+export const spotOf = (p: Pos): string => `${p.x}, ${p.y}`;
+export const perMinute = (speed: number, bonus: number, r: Rate): number => r1((60 * speed * r.amount * (1 + bonus)) / r.energy);
+/** What a cell makes a minute while nothing is missing. */
+export const makes = (c: Standing, r: Rate, k: Kinds): number => perMinute(c.speed ?? k[c.name]?.speed ?? 0, c.bonus ?? r.bonus, r);
+
+const DARK = ['no_power', 'low_power', 'not_plugged_in_electric_network'];
+/** Why this cell stands still so that a second one beside it would too. sure: one look is enough; else robots may be on their way. */
+export function standsStill(c: Standing, s: Stock): { why: string; next: string; sure: boolean } | undefined {
+  if (c.ghost) return undefined;
+  if (DARK.includes(c.status ?? '')) return { why: c.status === 'low_power' ? 'has too little power' : 'has no power', next: `fix_power with ${c.name} at ${spotOf(c)}`, sure: true };
+  if (c.target !== undefined && (c.have ?? 0) >= c.target) return { why: `has reached its target (${c.have} in its chest, target ${c.target})`, next: 'take them from its buffer chest, or raise the condition of its inserter', sure: true };
+  const none = (c.lacks ?? []).filter((n) => !s.supply[n]);
+  if (none.length) return { why: `has no material: the network holds no ${none.join(', ')}`, next: `bring or make more ${none.join(', ')}`, sure: true };
+  if (c.lacks?.length && c.status !== 'working') return { why: `waits for robots to bring ${c.lacks.join(', ')}`, next: 'look_robots: too few free logistic robots', sure: false };
+  if (c.status === 'full_output') return { why: 'is full: nothing takes its product out', next: `look_at the inserter at ${c.x + CELL.taker.x}, ${c.y + CELL.taker.y}`, sure: false };
+  return undefined;
+}
+
+/** More of the item from the cells that stand, where the material is there, and by one more cell; each with the rate afterwards. */
+export function waysToMore(cells: Standing[], r: Rate, k: Kinds, speeds: Record<string, number>, s: Stock): string {
+  const c = cells[0]!, now = cells.reduce((n, x) => n + makes(x, r, k), 0), out: string[] = [], own = k[c.name]?.speed ?? 0, speed = c.speed ?? own;
+  const better = Object.keys(k).filter((m) => k[m]!.speed > own && held(s, m) > 0).sort((a, b) => k[b]!.speed - k[a]!.speed)[0];
+  if (better && own) out.push(`upgrade it to ${better}: ${r1(now + makes({ ...c, speed: (speed * k[better]!.speed) / own }, r, k) - makes(c, r, k))}`);
+  const module = SPEEDS.find((m) => speeds[m] && held(s, m) > 0), n = module ? Math.min(c.empty ?? 0, held(s, module)) : 0;
+  if (n) out.push(`insert_into ${n} ${module}: ${r1(now + makes({ ...c, speed: speed + own * n * speeds[module!]! }, r, k) - makes(c, r, k))}`);
+  out.push(`call again with cells ${cells.length + 1}: ${r1(now + perMinute(own, r.bonus, r))}`);
+  return `${r1(now)} a minute now. For more, a minute then: ${out.join('; ')}`;
+}
+
+// ---------- the place ----------
+
+const far = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const nearest = (p: Pos, l: Pos[]) => Math.min(...l.map((q) => far(p, q)));
+/** The two would touch or leave no tile for a pole between them. */
+const tooNear = (a: Pos, b: Pos) => Math.abs(a.x - b.x) < PITCH.x && Math.abs(a.y - b.y) < PITCH.y;
+/** Places on the grid of the cells round them, nearest first. */
+export function gridSpots(round: Pos[], within: { at: Pos; tiles: number }): Pos[] {
+  const out = new Map<string, Pos>();
+  for (const c of round) for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+    const p = { x: c.x + i * PITCH.x, y: c.y + j * PITCH.y };
+    if (far(p, within.at) <= within.tiles && !round.some((q) => tooNear(p, q))) out.set(spotOf(p), p);
+  }
+  return [...out.values()].sort((a, b) => nearest(a, round) - nearest(b, round) || a.y - b.y || a.x - b.x);
+}
+/** Every tile round a point, nearest first. */
+export function allSpots(at: Pos, tiles: number, round: Pos[]): Pos[] {
+  const out: Pos[] = [];
+  for (let i = -tiles; i <= tiles; i++) for (let j = -tiles; j <= tiles; j++) {
+    const p = { x: at.x + i, y: at.y + j };
+    if (far(p, at) <= tiles && !round.some((q) => tooNear(p, q))) out.push(p);
+  }
+  return out.sort((a, b) => far(a, at) - far(b, at));
+}
+/** A place without power counts as this many tiles farther. */
+const DARK_TILES = 6;
+/** The nearest of the free places that go beside each other; bad says why one is not to be used (a claim). */
+export async function choose(free: Pos[], n: number, round: Pos[], at: Pos, lit: (p: Pos) => boolean, bad: (p: Pos) => Promise<string | undefined>): Promise<{ places: Pos[]; kept?: string }> {
+  const places: Pos[] = [], out = new Set<Pos>();
+  let kept: string | undefined;
+  for (let tries = 0; places.length < n && tries < n + 20; tries++) {
+    const near = [...round, ...places], cost = (p: Pos) => (near.length ? nearest(p, near) : far(p, at)) + (lit(p) ? 0 : DARK_TILES);
+    const p = free.filter((q) => !out.has(q) && !near.some((c) => tooNear(q, c))).sort((a, b) => cost(a) - cost(b))[0];
+    if (!p) break;
+    out.add(p);
+    const why = await bad(p);
+    if (why) kept = why; else places.push(p);
+  }
+  return { places, ...(kept ? { kept } : {}) };
+}
+
+// ---------- power ----------
+
+export type Pole = { name: string; x: number; y: number; half: number; wire: number };
+export type PoleKind = { half: number; wire: number; width: number };
+const HALF = { machine: 1.5, feeder: 0.4, taker: 0.4 } as const;
+const partBoxes = (at: Pos): Box[] => (['feeder', 'taker', 'machine'] as const).map((k) => {
+  const x = at.x + CELL[k].x, y = at.y + CELL[k].y, h = HALF[k];
+  return { left_top: { x: x - h, y: y - h }, right_bottom: { x: x + h, y: y + h } };
+});
+const lights = (p: Pole, b: Box) => covers(p, p.half, b);
+/** Machine and both inserters lie in the square of a pole. */
+export const isLit = (at: Pos, poles: Pole[]): boolean => partBoxes(at).every((b) => poles.some((p) => lights(p, b)));
+export const groundOf = (p: Pos): Box => ({ left_top: { x: p.x + GROUND.x1, y: p.y + GROUND.y1 }, right_bottom: { x: p.x + GROUND.x2, y: p.y + GROUND.y2 } });
+export const poleBox = (p: Pos, width: number): Box => ({ left_top: { x: p.x - width / 2, y: p.y - width / 2 }, right_bottom: { x: p.x + width / 2, y: p.y + width / 2 } });
+const apart = (a: Box, b: Box) => a.left_top.x >= b.right_bottom.x || b.left_top.x >= a.right_bottom.x || a.left_top.y >= b.right_bottom.y || b.left_top.y >= a.right_bottom.y;
+/** Taken off the wire's reach: the ways are counted between tile middles (as in fix-power.ts). */
+const SLACK = 0.1;
+
+export type PolePlan = { poles: { name: string; x: number; y: number }[]; /** Why the cells would stand without power. */ why?: string };
+/** The poles that join these cells to the poles of the network: one kind, of which there are enough, the one that needs fewest. */
+export async function planPoles(places: Pos[], poles: Pole[], kinds: Record<string, PoleKind>, stock: Stock, free: (b: Box[]) => Promise<boolean[]>): Promise<PolePlan> {
+  if (places.every((p) => isLit(p, poles))) return { poles: [] };
+  if (!poles.length) return { poles: [], why: 'no pole of the network is within sight of the place: lead the power line there first' };
+  const cells = places.map(groundOf), plans: { name: string; spots: Pos[]; lack: number }[] = [];
+  for (const name of POLES) {
+    const k = kinds[name];
+    if (!k) continue;
+    const even = k.width % 2 === 0, on = (p: Pos) => (even ? { x: p.x - 0.5, y: p.y - 0.5 } : p), all = [...poles], spots: Pos[] = [];
+    let whole = true;
+    for (const at of places) {
+      const from = (b: Box) => [...all].sort((a, c) => boxGap(a, b) - boxGap(c, b))[0]!;
+      const parts = partBoxes(at);
+      // The farther inserter first: a pole that reaches it mostly has the rest too.
+      for (const b of [...parts.slice(0, 2).sort((a, c) => boxGap(from(c), c) - boxGap(from(a), a)), parts[2]!]) {
+        if (all.some((p) => lights(p, b))) continue;
+        const f = from(b), dot = poleBox(f, 0.2);
+        const way = await polePath({ engines: [dot], consumer: b, keepOut: cells, supply: k.half - (even ? 0.5 : 0), wire: Math.min(k.wire, f.wire) - SLACK - (even ? 0.75 : 0), max: 14, existing: [{ x: f.x, y: f.y }] }, async (tiles) => {
+          const boxes = tiles.map((t) => poleBox(on(t), k.width)), bare = await free(boxes);
+          return boxes.map((x, i) => bare[i]! && cells.every((c) => apart(x, c)) && spots.every((q) => apart(x, poleBox(q, k.width))));
+        });
+        if (!way) { whole = false; break; }
+        for (const p of way.map(on)) { spots.push(p); all.push({ name, ...p, half: k.half, wire: k.wire }); }
+      }
+      if (!whole) break;
+    }
+    if (whole && places.every((p) => isLit(p, all))) plans.push({ name, spots, lack: Math.max(0, spots.length - held(stock, name)) });
+  }
+  const best = plans.sort((a, b) => a.lack - b.lack || a.spots.length - b.spots.length)[0];
+  if (!best) return { poles: [], why: 'no way for poles from the nearest one of the network to the place' };
+  const list = best.spots.map((p) => ({ name: best.name, ...p }));
+  return best.lack ? { poles: list, why: `no pole reaches the place, and ${best.lack} of ${list.length} ${best.name} are neither in the network nor in your bag (they go to ${best.spots.map(spotOf).join('; ')})` } : { poles: list };
+}

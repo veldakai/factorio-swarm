@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cellOf, cellBlueprint, CELL, decodeBlueprint, PARTS, type Blueprint, type CellState } from '../../src/blueprint.ts';
 import { HAND } from '../../src/routines/import-string.ts';
-import { CELL_READ, mallCell, mallPlan, SITE, type MallHands, type Site } from '../../src/routines/mall-cell.ts';
+import { BARE, CELL_READ, mallCell, mallPlan, ROOM, SITE, type MallHands, type MallOptions, type Site } from '../../src/routines/mall-cell.ts';
+import type { Pole, Standing } from '../../src/routines/mall-more.ts';
 import { stoppable } from '../../src/cancel.ts';
 
 const ITEM = 'laser-turret', AT = { x: 20.5, y: 10.5 }, ME = { x: 20.5, y: 18 };
@@ -15,13 +16,15 @@ type Set = {
   first?: boolean; onBar?: boolean; iconOpens?: boolean; importFails?: boolean; noMap?: boolean; me?: { x: number; y: number }; site?: Partial<Site>;
   /** Changes the blueprint the game understood, or what comes down at the click. */
   held?: (b: Blueprint) => void; down?: (b: Blueprint) => void; shift?: number; noUndo?: boolean;
+  /** Cells that stand; places the ground is free at, besides none; the poles of the network. */
+  stand?: Standing[]; free?: (p: { x: number; y: number }) => boolean; poles?: Pole[];
   /** Runs before every input op. */
   input?: (what: string) => void;
 };
 function game(o: Set = {}) {
   const s = {
     list: false, field: false, search: '', onBar: o.onBar ?? o.first ?? false, listOpens: 0, dialog: false, text: '', focus: '', hand: null as Blueprint | null, map: false,
-    ghosts: [] as { name: string; x: number; y: number }[], shown: [] as { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } }[], cell: {} as CellState, pasted: 0, placed: 0, undone: 0, alt: true, keys: new Set<string>(), typed: [] as string[], seen: [] as string[],
+    ghosts: [] as { name: string; x: number; y: number }[], shown: [] as { left_top: { x: number; y: number }; right_bottom: { x: number; y: number } }[], cells: {} as Record<string, CellState>, pasted: 0, placed: 0, undone: 0, alt: true, keys: new Set<string>(), typed: [] as string[], seen: [] as string[],
   };
   const me = { ...(o.me ?? ME) };
   const act = (what: string) => { s.seen.push(what); o.input?.(what); };
@@ -45,17 +48,22 @@ function game(o: Set = {}) {
     }
     return { ok: true, widgets: w };
   };
-  const site = (): Site => ({
+  const cellAt = (p: { x: number; y: number }) => s.cells[`${p.x},${p.y}`] ?? {};
+  const site = (at: { x: number; y: number }): Site => ({
     version: '2.1.28', visible: true, item: true, stack: 50, full: 2400,
-    recipe: { name: ITEM, enabled: true, machines: ['assembling-machine-2', 'assembling-machine-3'], fluid: false, products: 1, ingredients: [{ name: 'steel-plate', amount: 20 }, { name: 'battery', amount: 12 }, { name: 'electronic-circuit', amount: 20 }] },
-    blocks: [], ores: [], ghosts: s.ghosts.filter((g) => Math.abs(g.x - AT.x) < 1.5 && g.y > AT.y - 1.5 && g.y < AT.y + 4.5), near: s.ghosts, water: 0, network: { id: 1, free: 5, all: 5 }, unreached: [], port: { x: 0, y: 0, half: 25 }, unpowered: [],
-    supply: { 'steel-plate': 100, battery: 100, 'electronic-circuit': 100, 'assembling-machine-2': 1, 'requester-chest': 1, 'buffer-chest': 1, inserter: 2 }, bag: {}, cell: s.cell,
-    cells: s.cell.requester && s.cell.buffer ? [{ name: 'assembling-machine-2', ...AT }] : [], unread: [], ...o.site,
+    recipe: { name: ITEM, enabled: true, machines: ['assembling-machine-2', 'assembling-machine-3'], fluid: false, products: 1, rate: { energy: 20, amount: 1, bonus: 0 }, ingredients: [{ name: 'steel-plate', amount: 20 }, { name: 'battery', amount: 12 }, { name: 'electronic-circuit', amount: 20 }] },
+    blocks: [], ores: [], ghosts: s.ghosts.filter((g) => Math.abs(g.x - at.x) < 1.5 && g.y > at.y - 1.5 && g.y < at.y + 4.5), near: s.ghosts, water: 0, network: { id: 1, free: 5, all: 5 }, unreached: [], port: { x: 0, y: 0, half: 25 }, unpowered: [],
+    supply: { 'steel-plate': 100, battery: 100, 'electronic-circuit': 100, 'assembling-machine-2': 1, 'requester-chest': 1, 'buffer-chest': 1, inserter: 2 }, bag: {}, cell: cellAt(at),
+    cells: [...(o.stand ?? []), ...Object.entries(s.cells).filter(([, c]) => c.requester && c.buffer).map(([k]) => ({ name: 'assembling-machine-2', x: Number(k.split(',')[0]), y: Number(k.split(',')[1]), ghost: true }))],
+    kinds: { 'assembling-machine-2': { speed: 0.75, slots: 2 }, 'assembling-machine-3': { speed: 1.25, slots: 4 } }, speeds: { 'speed-module': 0.2 }, unread: [], ...o.site,
   });
   const lua = (code: string): unknown => {
+    const A = JSON.parse(/\[==\[(.*?)\]==\]/s.exec(code)?.[1] ?? '{}');
+    if (code.endsWith(ROOM)) return { free: A.spots.map(o.free ?? (() => false)), poles: o.poles ?? [{ name: 'substation', x: 24, y: 12, half: 9, wire: 18 }], kinds: { 'medium-electric-pole': { half: 3.5, wire: 9, width: 1 }, substation: { half: 9, wire: 18, width: 2 } } };
+    if (code.endsWith(BARE)) return A.boxes.map(() => true);
     if (code.endsWith(HAND)) return s.hand ? { name: 'blueprint', temporary: true, entities: s.hand.entities.map((e) => ({ ...e, wires: s.hand!.wires.filter((w) => w[0] === e.entity_number) })) } : {};
-    if (code.endsWith(SITE)) return site();
-    if (code.endsWith(CELL_READ)) return { cell: s.cell, near: s.ghosts, unread: {} };
+    if (code.endsWith(SITE)) return site(A);
+    if (code.endsWith(CELL_READ)) return { cell: cellAt(A), near: s.ghosts, unread: {} };
     throw new Error('an unknown read');
   };
   const put = (x: number, y: number) => {
@@ -64,9 +72,8 @@ function game(o: Set = {}) {
     s.placed++;
     const mx = Math.floor(x) + 0.5 + (o.shift ?? 0), my = Math.floor(y - 1) + 0.5; // the middle of the parts' box is one tile south of the machine
     for (const e of b.entities) s.ghosts.push({ name: e.name, x: mx + e.position.x - 0.5, y: my + e.position.y - 0.5 });
-    if (mx !== AT.x || my !== AT.y) return;
-    s.cell = cellOf(b.entities, b.wires).cell;
-    for (const k of PARTS) if (s.cell[k]) s.cell[k]!.ghost = true;
+    const cell = s.cells[`${mx},${my}`] = cellOf(b.entities, b.wires).cell;
+    for (const k of PARTS) if (cell[k]) cell[k]!.ghost = true;
   };
   const inside = (x: number, y: number, r: number[]) => x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
   const press = (x: number, y: number) => {
@@ -106,14 +113,14 @@ function game(o: Set = {}) {
     seq: async (steps: { op: string; key?: string; down?: boolean }[]) => {
       for (const x of steps) if (x.op === 'key') { if (x.down) s.keys.add(x.key!); else s.keys.delete(x.key!); act(`key ${x.key} ${x.down}`); }
       s.undone++;
-      if (!o.noUndo) { s.ghosts = s.ghosts.slice(0, -5); s.cell = {}; }
+      if (!o.noUndo) { s.ghosts = s.ghosts.slice(0, -5); delete s.cells[Object.keys(s.cells).at(-1)!]; }
     },
     releaseAll: async () => { s.keys.clear(); },
     until: async (read: () => Promise<unknown>, ok: (v: any) => boolean) => { for (let i = 0; ; i++) { const value = await read(); if (ok(value) || i > 3) return { held: ok(value), value }; } },
   };
   return { h: h as unknown as MallHands, s, me };
 }
-const run = (g: ReturnType<typeof game>, more: object = {}) => mallCell(g.h, { item: ITEM, at: { x: 20, y: 10 }, ...more });
+const run = (g: ReturnType<typeof game>, more: Partial<MallOptions> = {}) => mallCell(g.h, { item: ITEM, at: { x: 20, y: 10 }, ...more });
 const tidy = (g: ReturnType<typeof game>) => assert.deepEqual([g.s.dialog, g.s.list, g.s.hand, g.s.map, g.s.keys.size, g.s.pasted], [false, false, null, false, 0, 0], 'no window, hand, map or key left, the clipboard button never touched');
 
 test('the cell is placed with every setting, once; the same call again places nothing', async () => {
@@ -134,12 +141,11 @@ test('the cell is placed with every setting, once; the same call again places no
 });
 
 test('a dry run clicks and types nothing and says what is missing', async () => {
-  const g = game({ site: { unpowered: ['machine'], supply: { 'steel-plate': 5 }, bag: { inserter: 1 } } });
+  const g = game({ site: { supply: { 'steel-plate': 5 }, bag: { inserter: 1 } } });
   const r = await run(g, { dryRun: true });
   assert.equal(r.ok, true);
   assert.deepEqual(r.not_in_network, ['battery', 'electronic-circuit']);
   assert.deepEqual(r.missing_parts, { 'assembling-machine-2': 1, 'requester-chest': 1, inserter: 1, 'buffer-chest': 1 });
-  assert.match(r.notes!.join(' '), /no power at the machine/);
   assert.deepEqual(g.s.seen, ['map']);
   tidy(g);
 });
@@ -293,4 +299,125 @@ test('a call stopped while it types closes the dialog, empties the hand and send
 test('the parts lie where the owner drew them', () => {
   assert.deepEqual(CELL, { machine: { x: 0, y: 0, direction: 0 }, requester: { x: -1, y: 3, direction: 0 }, feeder: { x: -1, y: 2, direction: 8 }, buffer: { x: 1, y: 3, direction: 0 }, taker: { x: 1, y: 2, direction: 0 } });
   assert.equal(cellBlueprint({ item: ITEM, recipe: ITEM, machine: 'assembling-machine-3', target: 50, full: 2400, requests: [] }, '2.1.28').entities[0].name, 'assembling-machine-3');
+});
+
+// ---------- further cells ----------
+
+/** The case of 2026-12-25 on Vulcanus: one cell of advanced circuits at 96.5, 118.5, a cliff west of it, three wanted. */
+const CASE: Standing = { name: 'assembling-machine-2', x: 96.5, y: 118.5, net: 1, ghost: false, status: 'working', speed: 0.75, bonus: 0, slots: 2, empty: 2, have: 12, target: 200, lacks: [] };
+const CASE_ITEM = 'advanced-circuit';
+const recipe = { name: CASE_ITEM, enabled: true, machines: ['assembling-machine-2', 'assembling-machine-3'], fluid: false, products: 1, rate: { energy: 6, amount: 1, bonus: 0 }, ingredients: [{ name: 'electronic-circuit', amount: 2 }, { name: 'plastic-bar', amount: 2 }, { name: 'copper-cable', amount: 4 }] };
+const stock = { 'electronic-circuit': 90, 'plastic-bar': 90, 'copper-cable': 90, 'assembling-machine-2': 3, 'requester-chest': 3, 'buffer-chest': 3, inserter: 6 };
+const POLE: Pole = { name: 'medium-electric-pole', x: 94, y: 116.5, half: 3.5, wire: 9 };
+/** East of the cliff only. */
+const east = (p: { x: number; y: number }) => p.x > 95;
+const vulcanus = (o: Set = {}) => game({ me: { x: 99.5, y: 126 }, stand: [CASE], free: east, poles: [{ ...POLE, x: 98.5, y: 118.5 }], ...o, site: { recipe, supply: { ...stock, 'medium-electric-pole': 5 }, ...o.site } });
+const three = (g: ReturnType<typeof game>, more: Partial<MallOptions> = {}) => mallCell(g.h, { item: CASE_ITEM, target: 200, cells: 3, draw: async (_h, d) => { g.s.seen.push(`poles ${d.entities.map((e) => `${e.name} ${e.x},${e.y}`).join(' ')}`); return { ok: true }; }, ...more });
+
+test('cells 3 beside one that works: two more on its grid, east of the cliff, powered first, one import', async () => {
+  const g = vulcanus(), r = await three(g);
+  assert.deepEqual([r.ok, r.reason, g.s.placed], [true, undefined, 2]);
+  const at = Object.keys(g.s.cells).map((k) => k.split(',').map(Number));
+  for (const [x, y] of at) { assert.equal(Math.abs(x! - 96.5) % 5, 0); assert.equal(Math.abs(y! - 118.5) % 6, 0); assert.ok(x! > 95); }
+  assert.deepEqual([r.cells!.length, r.per_minute], [3, 22.5]);
+  assert.match(r.cells![0]!, /^assembling-machine-2 at 96\.5, 118\.5: 7\.5 a minute, at work$/);
+  assert.match(r.line!, /2 cells of advanced-circuit are placed at .*3 cells then make 22\.5 a minute together/);
+  assert.equal(g.s.typed.filter((x) => x.startsWith('0')).length, 1, 'the string is typed once');
+  assert.ok(r.poles!.length && g.s.seen.findIndex((x) => x.startsWith('poles')) < g.s.seen.indexOf('type'), 'poles come first');
+  tidy(g);
+  const again = await three(g);
+  assert.deepEqual([again.ok, g.s.placed], [true, 2]);
+  assert.match(again.line!, /3 cells of advanced-circuit stand already, 3 were asked for; nothing was changed/);
+});
+
+test('without cells a second one is refused with the rate now and the ways to more', async () => {
+  const r = await three(vulcanus({ site: { supply: { ...stock, 'assembling-machine-3': 1, 'speed-module': 9 } } }), { cells: undefined, at: { x: 96.5, y: 110.5 } });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'nothing was placed: advanced-circuit already has a cell: assembling-machine-2 at 96.5, 118.5, 7.5 a minute now. For more, a minute then: upgrade it to assembling-machine-3: 12.5; insert_into 2 speed-module: 10.5; call again with cells 2: 15');
+});
+
+test('a cell that stands still is not doubled: no material, no power, target reached; one seen at work once is', async () => {
+  const cases: [Partial<Standing>, Partial<Site>, RegExp][] = [
+    [{ status: 'item_ingredient_shortage', lacks: ['plastic-bar'] }, { supply: { ...stock, 'plastic-bar': 0 } }, /96\.5, 118\.5 has no material: the network holds no plastic-bar: more machines do not help/],
+    [{ status: 'working', lacks: ['plastic-bar'] }, { supply: { ...stock, 'plastic-bar': 0 } }, /has no material/],
+    [{ status: 'item_ingredient_shortage', lacks: ['plastic-bar'] }, {}, /waits for robots to bring plastic-bar/],
+    [{ status: 'no_power' }, {}, /has no power/],
+    [{ status: 'low_power' }, {}, /too little power/],
+    [{ have: 200 }, {}, /has reached its target \(200 in its chest, target 200\)/],
+  ];
+  for (const [state, site, why] of cases) for (const cells of [3, undefined]) {
+    const g = vulcanus({ stand: [{ ...CASE, ...state }], site }), r = await three(g, { cells });
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, why);
+    assert.ok(r.next);
+    assert.deepEqual([g.s.placed, g.s.seen], [0, ['map']]);
+  }
+  assert.equal((await three(vulcanus({ stand: [{ ...CASE, have: 199 }] }))).ok, true, 'one below its target it works');
+  const g = vulcanus({ stand: [{ ...CASE }] }), raw = g.h.bridge.raw.bind(g.h.bridge);
+  let looks = 0;
+  g.h.bridge.raw = (async (q: { op: string; code?: string }) => {
+    const a = await raw(q as never) as unknown as { result: string };
+    if (!q.code?.endsWith(SITE)) return a;
+    const site = JSON.parse(a.result) as Site;
+    if (++looks !== 2) Object.assign(site.cells[0]!, { status: 'item_ingredient_shortage', lacks: ['plastic-bar'] });
+    return { ok: true, result: JSON.stringify(site) };
+  }) as never;
+  assert.equal((await three(g, { dryRun: true })).ok, true, 'between two loads');
+});
+
+test('the given place is not free, or none is given: the next free one is taken and named', async () => {
+  const cliff = { blocks: [{ name: 'cliff-vulcanus', x: 20, y: 14.5 }] };
+  const g = game({ free: (p) => p.x === 24.5 && p.y === 10.5, poles: [{ name: 'substation', x: 24, y: 12, half: 9, wire: 18 }] }), raw = g.h.bridge.raw.bind(g.h.bridge);
+  g.h.bridge.raw = (async (q: { op: string; code?: string }) => { // the cliff lies at the place given only
+    const a = await raw(q as never) as unknown as { result: string };
+    return q.code?.endsWith(SITE) && q.code.includes('"x":20.5') ? { ok: true, result: JSON.stringify({ ...JSON.parse(a.result), ...cliff }) } : a;
+  }) as never;
+  const r = await run(g);
+  assert.deepEqual([r.ok, r.reason, Object.keys(g.s.cells)], [true, undefined, ['24.5,10.5']]);
+  assert.match(r.notes!.join(), /20\.5, 10\.5 was not taken: the place is not free: cliff-vulcanus at 20, 14\.5/);
+  assert.match(r.line!, /placed at 24\.5, 10\.5/);
+  const none = game({ free: (p) => p.x === 24.5 && p.y === 10.5 }), n = await run(none, { at: undefined });
+  assert.deepEqual([n.ok, Object.keys(none.s.cells)], [true, ['24.5,10.5']]);
+});
+
+test('ground a teammate claims is passed over', async () => {
+  const g = vulcanus(), r = await three(g, { cells: 2, claimed: async (b) => (b.left_top.y === 117 ? 'claimed by kit' : undefined) });
+  assert.equal(r.ok, true, r.reason);
+  assert.ok(Object.keys(g.s.cells).every((k) => !k.endsWith(',118.5')));
+});
+
+test('no pole for the way: nothing is placed and what is missing is named, in a dry run too', async () => {
+  for (const dryRun of [true, false]) {
+    const g = vulcanus({ poles: [{ ...POLE, x: 80 }], site: { supply: { ...stock, 'medium-electric-pole': 1 } } }), r = await three(g, { dryRun });
+    assert.equal(r.ok, false);
+    assert.match(r.reason!, /no pole reaches the place, and \d+ of \d+ (medium-electric-pole|substation) are neither in the network nor in your bag \(they go to /);
+    assert.deepEqual([g.s.placed, g.s.seen.filter((x) => x !== 'map')], [0, []]);
+  }
+  const g = vulcanus({ poles: [] }), r = await three(g);
+  assert.match(r.reason!, /no pole of the network is within sight/);
+  const b = vulcanus({ site: { network: { id: 1, free: 0, all: 0 } } }), s = await three(b);
+  assert.match(s.reason!, /no construction robots to set them/);
+  assert.match(s.next!, /^build_plan with these poles: medium-electric-pole /);
+  assert.equal(b.s.placed, 0);
+});
+
+test('the poles could not be drawn: no cell is placed', async () => {
+  const g = vulcanus(), r = await three(g, { draw: async () => ({ ok: false, reason: 'an enemy is near' }) });
+  assert.match(r.reason!, /no cell was placed: its poles could not be drawn: an enemy is near/);
+  assert.equal(g.s.placed, 0);
+});
+
+test('the second cell comes down wrong: it is undone, the first stays and is told', async () => {
+  let n = 0;
+  const g = vulcanus({ down: (b) => { if (++n === 2) b.wires = []; } }), r = await three(g);
+  assert.match(r.reason!, /^placed so far: 1 \(see placed\), then: the cell came out wrong .*it was undone/);
+  assert.deepEqual([Object.keys(g.s.cells).length, g.s.undone, r.placed!.length], [1, 1, 5]);
+  tidy(g);
+});
+
+test('cells: 1 to 10', async () => {
+  for (const [cells, ok] of [[0, false], [1, true], [10, true], [11, false], [1.5, false]] as const) {
+    const g = vulcanus({ free: () => true, site: { supply: { ...stock, 'medium-electric-pole': 99 } } });
+    assert.equal((await three(g, { cells, dryRun: true })).ok, ok, String(cells));
+  }
 });
