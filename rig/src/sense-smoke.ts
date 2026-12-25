@@ -20,7 +20,7 @@ import { readLosses } from './losses.ts';
 import { readStood } from './as-it-stood.ts';
 import { readPlant } from './plant.ts';
 import { readCuts } from './line-cuts.ts';
-import { readMakers, readRobots } from './robots.ts';
+import { readMakers as readRobotMakers, readRobots } from './robots.ts';
 import { readOpened } from './machines.ts';
 import { readModuleFit, readModuleGroups } from './module-slots.ts';
 import { AIM, AMMO_SLOTS, CRAFTABLE, ENEMY_CLOSE, MAIN_SIZE, Player, SELECTED_GUN, SLOTS } from './player.ts';
@@ -171,7 +171,7 @@ export const READS: SenseRead[] = [
     return r;
   }, () => 'roboports and poles that exist'),
   read('routines/mall-cell.ts', 'readRing', (s) => readRing(hands(s), s.pos), () => 'turrets and machines that stand near'),
-  read('robots.ts', 'readMakers', (s) => readMakers(s.b, s.player), () => 'what makes construction robots, if anything'),
+  read('robots.ts', 'readMakers', (s) => readRobotMakers(s.b, s.player), () => 'what makes construction robots, if anything'),
   read('routines/mall-cell.ts', 'readBare', (s) => readBare(hands(s), [s.box])),
   read('routines/robot-build.ts', 'readReach', (s) => readReach(hands(s), [{ name: 'laser-turret', item: 'laser-turret', x: Math.round(s.pos.x), y: Math.round(s.pos.y), box: { left_top: { x: s.pos.x - 1, y: s.pos.y - 1 }, right_bottom: { x: s.pos.x + 1, y: s.pos.y + 1 } } }]), () => 'roboports, poles and worms that exist'),
   read('routines/robot-build.ts', 'readNow', (s) => readNow(hands(s), [{ name: s.machine?.name ?? 'laser-turret', x: s.machine?.position.x ?? s.pos.x, y: s.machine?.position.y ?? s.pos.y }]), () => 'the thing or ghost there, if any'),
