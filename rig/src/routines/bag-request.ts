@@ -20,7 +20,7 @@ export type Bag = {
   /** The character window is open. */ open: boolean;
   sections: Section[]; bag: Record<string, number>; trash: Record<string, number>; free: number;
   /** The robot network the character stands in: its logistic robots, and what it holds of the items asked about. */
-  net?: { free: number; all: number; has: Record<string, number> };
+  net?: { id: number; free: number; all: number; has: Record<string, number> };
   /** Of the items asked about: those not researched yet, and how many make a stack. */
   locked: string[]; stack: Record<string, number>;
 };
@@ -48,7 +48,7 @@ for _, s in ipairs(ls and ls.sections or {}) do
   o.sections[#o.sections+1] = {on = s.active, manual = s.is_manual, slots = l}
 end
 local n = c.surface.find_logistic_network_by_position(c.position, c.force)
-if n then o.net = {free = n.available_logistic_robots, all = n.all_logistic_robots, has = {}} end
+if n then o.net = {id = n.network_id, free = n.available_logistic_robots, all = n.all_logistic_robots, has = {}} end
 for name in pairs(names) do
   local p = prototypes.item[name]
   if p then

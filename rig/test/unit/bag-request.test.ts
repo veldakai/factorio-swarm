@@ -34,7 +34,7 @@ function fake(o: { on?: boolean; unlocked?: boolean; reqs?: (Req | null)[]; hide
     if (code.includes('character_trash')) {
       if (o.character === false) return {};
       const slots = s.reqs.flatMap((r, i) => (r ? [{ slot: i + 1, name: r.item, min: r.min, ...(r.max === null ? {} : { max: r.max }), plain: true }] : []));
-      return { unlocked: o.unlocked ?? true, on: s.on, open: s.open, sections: [{ on: true, manual: true, slots }], bag: { inserter: 3 }, trash: [], free: 80, locked: [], stack: {}, net: { free: 4, all: 10, has: Object.fromEntries((at.names ?? []).map((n) => [n, 7])) } };
+      return { unlocked: o.unlocked ?? true, on: s.on, open: s.open, sections: [{ on: true, manual: true, slots }], bag: { inserter: 3 }, trash: [], free: 80, locked: [], stack: {}, net: { id: 1, free: 4, all: 10, has: Object.fromEntries((at.names ?? []).map((n) => [n, 7])) } };
     }
     return { list: ITEMS.map((n) => ({ n, g: 'items', go: 'c', so: 'a', o: n, shown: true })), groups: { items: 'c' } };
   };
@@ -145,9 +145,9 @@ test('a sense that throws in the middle: no error escapes, the window closes', a
 const bag = (o: Partial<Bag>): Bag => ({ unlocked: true, on: true, open: false, sections: [{ on: true, manual: true, slots: [{ slot: 1, name: 'pipe', min: 20, max: 50, plain: true }] }], bag: {}, trash: {}, free: 50, locked: [], stack: {}, ...o });
 test('why nothing comes, in words: no network, no robots, none held; nothing when the bag is full', () => {
   assert.match(bagNeeds(bag({})), /no robot network/);
-  assert.match(bagNeeds(bag({ net: { free: 0, all: 0, has: {} } })), /no logistic robots/);
-  assert.match(bagNeeds(bag({ net: { free: 1, all: 1, has: { pipe: 0 } } })), /holds no pipe/);
-  assert.equal(bagNeeds(bag({ net: { free: 1, all: 1, has: { pipe: 5 } } })), '');
+  assert.match(bagNeeds(bag({ net: { id: 1, free: 0, all: 0, has: {} } })), /no logistic robots/);
+  assert.match(bagNeeds(bag({ net: { id: 1, free: 1, all: 1, has: { pipe: 0 } } })), /holds no pipe/);
+  assert.equal(bagNeeds(bag({ net: { id: 1, free: 1, all: 1, has: { pipe: 5 } } })), '');
   assert.equal(bagNeeds(bag({ bag: { pipe: 20 } })), '');
   assert.deepEqual(requestsOf(bag({})), { pipe: { min: 20, max: 50 } });
 });

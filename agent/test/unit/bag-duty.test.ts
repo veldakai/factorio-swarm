@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import type { Bag, Want } from '../../../rig/src/routines/bag-request.ts';
-import { BAG_SET, bagDuty, dueRequests, KEEP_FREE, LACK_TICKS, LOAN_TICKS, mallMakes, neverHad, noteAsked, noteLacks, PER_TURN, robotsBring } from '../../src/bag-duty.ts';
+import { ASK_ABOVE, askOnce, BAG_SET, bagDuty, dueRequests, KEEP_FREE, LACK_TICKS, LOAN_TICKS, mallMakes, neverHad, noteAsked, noteLacks, PER_TURN, REST_BELOW, robotsBring } from '../../src/bag-duty.ts';
 import { bagTool } from '../../src/bag-tool.ts';
 import { Board } from '../../src/board.ts';
 import { CARRY_REST_MS, mallItems, mallKey } from '../../src/carry.ts';
@@ -18,14 +18,14 @@ const NAMES = BAG_SET.map((w) => w.item);
 const slotsOf = (l: Want[]) => l.map((w, i) => ({ slot: i + 1, name: w.item, min: w.min, ...(w.max === null ? {} : { max: w.max }), plain: true }));
 const bagOf = (reqs: readonly Want[] = [], o: Partial<Bag> = {}): Bag => ({
   unlocked: true, on: true, open: false, sections: [{ on: true, manual: true, slots: slotsOf([...reqs]) }], bag: {}, trash: {}, free: 90, locked: [], stack: Object.fromEntries(NAMES.map((n) => [n, 50])),
-  net: { free: 5, all: 10, has: Object.fromEntries(NAMES.map((n) => [n, 1000])) }, ...o,
+  net: { id: 1, free: 5, all: 10, has: Object.fromEntries(NAMES.map((n) => [n, 1000])) }, ...o,
 });
 const none = new Set<string>();
 
-test('the set holds nothing that is worn, shot or put into a machine, and the most is over the least', () => {
+test('the set holds nothing that is worn, shot or put into a machine, and the most is four times the least', () => {
   for (const w of BAG_SET) {
     assert.doesNotMatch(w.item, /armor|armour|gun|rifle|launcher|magazine|shell|rocket|grenade|module|shield|battery/);
-    assert.ok(w.max! > w.min, w.item);
+    assert.equal(w.max, 4 * w.min, w.item);
   }
 });
 
@@ -35,25 +35,57 @@ test('a bare bag gets the whole set; what stands, is locked or was ended by the 
   noteAsked(m, 'pipe', false);
   const own = { item: 'inserter', min: 5, max: null };
   assert.deepEqual(dueRequests(bagOf([own], { locked: ['requester-chest'] }), m, none, 0).map((w) => w.item), NAMES.filter((i) => !['pipe', 'inserter', 'requester-chest'].includes(i)));
-  noteAsked(m, 'pipe', true);
-  assert.ok(dueRequests(bagOf(), m, none, 0).some((w) => w.item === 'pipe'));
+  assert.ok(dueRequests(bagOf(), new Memory(), none, 0).some((w) => w.item === 'pipe'));
 });
 
 test('KEEP_FREE slots stay free: at the boundary one item more or none', () => {
   assert.deepEqual(dueRequests(bagOf([], { free: KEEP_FREE }), new Memory(), none, 0), []);
   assert.deepEqual(dueRequests(bagOf([], { free: KEEP_FREE + 1 }), new Memory(), none, 0).map((w) => w.item), ['medium-electric-pole']);
-  assert.ok(dueRequests(bagOf([], { free: KEEP_FREE, bag: { inserter: 20 } }), new Memory(), none, 0).some((w) => w.item === 'inserter'), 'what the bag holds takes no slot');
+  assert.ok(dueRequests(bagOf([], { free: KEEP_FREE, bag: { inserter: 5 } }), new Memory(), none, 0).some((w) => w.item === 'inserter'), 'what the bag holds takes no slot');
 });
 
 test('an item the order names has no limit while it does, and gets it back afterwards', () => {
-  const m = new Memory(), pipes = BAG_SET.find((w) => w.item === 'pipe')!;
-  assert.deepEqual(dueRequests(bagOf(BAG_SET), m, new Set(['pipe']), 0), [{ item: 'pipe', min: 20, max: null }]);
-  m.remember('bag', 'loan:pipe', { was: { min: 20, max: 100 }, until: 1000 }, { tick: 0, wall: 0 });
+  const m = new Memory(), pipes = BAG_SET.find((w) => w.item === 'pipe')!, was = { min: 10, max: 40 };
+  assert.deepEqual(dueRequests(bagOf(BAG_SET), m, new Set(['pipe']), 0), [{ item: 'pipe', min: 10, max: null }]);
+  m.remember('bag', 'loan:pipe', { was, until: 1000 }, { tick: 0, wall: 0 });
   const lifted = BAG_SET.map((w) => (w === pipes ? { ...w, max: null } : w));
   assert.deepEqual(dueRequests(bagOf(lifted), m, none, 999), []);
   assert.deepEqual(dueRequests(bagOf(lifted), m, new Set(['pipe']), 1000), [], 'still named: longer');
   assert.deepEqual(dueRequests(bagOf(lifted), m, none, 1000), []);
   assert.deepEqual(dueRequests(bagOf(lifted), m, none, 1000 + LOAN_TICKS), [pipes]);
+});
+
+/** The network holds n of everything. */
+const holding = (n: (w: Want) => number, o: Partial<Bag> = {}): Partial<Bag> => ({ net: { id: 1, free: 5, all: 10, has: Object.fromEntries(BAG_SET.map((w) => [w.item, n(w)])) }, ...o });
+const resting = BAG_SET.map((w) => ({ ...w, min: 0 }));
+
+test('the set asks only of plenty: from five times the least on, rests below, and asks again above eight times', () => {
+  const m = new Memory(), due = (reqs: Want[], n: (w: Want) => number, named = none) => dueRequests(bagOf(reqs, holding(n)), m, named, 0);
+  assert.deepEqual(due([], (w) => REST_BELOW * w.min), [...BAG_SET]);
+  assert.deepEqual(due([], (w) => REST_BELOW * w.min - 1), resting, 'only the surplus is taken');
+  assert.deepEqual(due([...BAG_SET], (w) => REST_BELOW * w.min), []);
+  assert.deepEqual(due([...BAG_SET], (w) => REST_BELOW * w.min - 1), resting);
+  assert.deepEqual(due(resting, (w) => ASK_ABOVE * w.min), [], 'no flapping in between');
+  assert.deepEqual(due(resting, (w) => ASK_ABOVE * w.min + 1), [...BAG_SET]);
+  assert.deepEqual(due([], () => 0, new Set(NAMES)), [], 'named by the order and scarce: neither brought nor taken away');
+});
+
+test('what the agent asked for itself is not bound by the stock, nor changed', () => {
+  const m = new Memory(), own = { item: 'pipe', min: 10, max: 40 };
+  noteAsked(m, 'pipe', true);
+  assert.ok(!dueRequests(bagOf([own], holding(() => 0)), m, new Set(['pipe']), 0).some((w) => w.item === 'pipe'));
+});
+
+test('a request raised for a job goes back once the bag has it; what is over the most stays a while', () => {
+  const was = { min: 10, max: 40 }, due = (min: number, have: number, tick = 0) => {
+    const m = new Memory();
+    m.remember('bag', 'loan:pipe', { was, until: 1000, job: true }, { tick: 0, wall: 0 });
+    return dueRequests(bagOf(BAG_SET.map((w) => (w.item === 'pipe' ? { item: 'pipe', min, max: null } : w)), { bag: { pipe: have } }), m, none, tick);
+  };
+  assert.deepEqual(due(30, 29), []);
+  assert.deepEqual(due(30, 30), [{ item: 'pipe', ...was }]);
+  assert.deepEqual(due(60, 60), [{ item: 'pipe', min: 10, max: null }]);
+  assert.deepEqual(due(30, 2, 1000), [{ item: 'pipe', ...was }], 'given up');
 });
 
 /** The duty over a bag whose requests the fake sets. */
@@ -83,11 +115,19 @@ test('the duty sets a few in each turn until the set stands, tells the model onc
 });
 
 test('outside a network, without robots, without the research, in trouble or with a window open it touches nothing', async () => {
-  for (const o of [{ bag: { net: undefined } }, { bag: { net: { free: 0, all: 0, has: {} } } }, { bag: { unlocked: false } }, { trouble: true }, { opened: 'entity' }]) {
+  for (const o of [{ bag: { net: undefined } }, { bag: { net: { id: 1, free: 0, all: 0, has: {} } } }, { bag: { unlocked: false } }, { trouble: true }, { opened: 'entity' }]) {
     const d = duty(o as never);
     assert.equal(await d.step(), undefined);
     assert.deepEqual(d.s.calls, []);
   }
+});
+
+test('who only passes through a network changes nothing: the set waits for the second look at the same one', async () => {
+  const net = { id: 1, free: 1, all: 1, has: {} as Record<string, number> }, d = duty({ reqs: [...BAG_SET], bag: { net } });
+  await d.step(); net.id = 2; await d.step(); net.id = 1; await d.step();
+  assert.deepEqual([d.s.calls, d.memory.keys('baglack')], [[], []]);
+  await d.step();
+  assert.equal(d.s.calls.length, 1);
 });
 
 test('after a death the switch is off while the requests stand: it goes on again', async () => {
@@ -105,8 +145,8 @@ test('an item that cannot be set rests and holds up none of the others', async (
 });
 
 test('what the network never has goes to the board after LACK_TICKS, once; what it had once does not', async () => {
-  const d = duty({ reqs: [...BAG_SET], bag: { net: { free: 1, all: 1, has: { ...Object.fromEntries(NAMES.map((n) => [n, 9])), pipe: 0 } } } });
-  await d.step(); d.s.tick += LACK_TICKS - 1; await d.step();
+  const d = duty({ reqs: [...BAG_SET], bag: { net: { id: 1, free: 1, all: 1, has: { ...Object.fromEntries(NAMES.map((n) => [n, 999])), pipe: 49 } } } });
+  await d.step(); await d.step(); d.s.tick += LACK_TICKS - 1; await d.step();
   assert.deepEqual(d.s.lacks, []);
   d.s.tick += 1; await d.step(); await d.step();
   assert.deepEqual(d.s.lacks, [['pipe']]);
@@ -115,9 +155,9 @@ test('what the network never has goes to the board after LACK_TICKS, once; what 
 });
 
 test('what a tool lacked once is looked for again: the board hears of it only while the network still has none; plates are no mall job', async () => {
-  const has: Record<string, number> = Object.fromEntries(NAMES.map((n) => [n, 9])), d = duty({ reqs: [...BAG_SET], bag: { net: { free: 1, all: 1, has } } });
-  noteLacks(d.memory, bagOf([], { net: { free: 1, all: 1, has: {} } }), ['pipe', 'laser-turret', 'iron-plate'], d.s.tick);
-  d.s.tick += LACK_TICKS; await d.step();
+  const has: Record<string, number> = Object.fromEntries(NAMES.map((n) => [n, 999])), d = duty({ reqs: [...BAG_SET], bag: { net: { id: 1, free: 1, all: 1, has } } });
+  noteLacks(d.memory, bagOf([], { net: { id: 1, free: 1, all: 1, has: {} } }), ['pipe', 'laser-turret', 'iron-plate'], d.s.tick);
+  await d.step(); d.s.tick += LACK_TICKS; await d.step();
   assert.deepEqual(d.s.lacks, [['laser-turret']], 'pipes and plates are there by now');
   assert.deepEqual(['medium-electric-pole', 'electronic-circuit', 'iron-plate', 'wood', 'processing-unit'].map((i) => mallMakes(i)), [true, true, false, false, false]);
 });
@@ -137,7 +177,7 @@ test('a dry run or many pieces: the answer says how to ask; none in the network:
   assert.match(String((await a.tool.run(a.f.hands, { dry_run: true })).reason), /need 3\. Robots bring 3 medium-electric-pole: bag_request medium-electric-pole 3$/);
   const b = wrapped({ ok: true, missing: { pipe: 500 } }, bagOf());
   assert.match(String((await b.tool.run(b.f.hands, {})).by_robots), /bag_request pipe 500/);
-  const c = wrapped(MISSING, bagOf([], { net: { free: 1, all: 1, has: { 'medium-electric-pole': 0 } } }));
+  const c = wrapped(MISSING, bagOf([], { net: { id: 1, free: 1, all: 1, has: { 'medium-electric-pole': 0 } } }));
   assert.deepEqual(await c.tool.run(c.f.hands, {}), MISSING);
   assert.deepEqual(c.f.memory.keys('baglack'), ['medium-electric-pole']);
   const d = wrapped(MISSING, bagOf([], { net: undefined }));
@@ -146,18 +186,27 @@ test('a dry run or many pieces: the answer says how to ask; none in the network:
 });
 
 test('bag_request: loose numbers reach the routine; no number, or a most under the least, changes nothing', async () => {
-  const got: Want[][] = [], f = fakeHands();
-  const t = bagTool((async (_h: unknown, w: Want[]) => { got.push(w); return { ok: true }; }) as never);
+  const got: Want[][] = [], jobs: unknown[] = [], f = fakeHands();
+  const t = bagTool((async (_h: unknown, w: Want[]) => { got.push(w); return { ok: true }; }) as never, (async (_h: unknown, _m: unknown, item: string, n: number) => { jobs.push([item, n]); return { ok: true }; }) as never);
   assert.equal(validateInput(t.input_schema, { item: 'pipe', count: '20', most: '' }), null);
   await t.run(f.hands, { item: ' pipe ', count: '20', most: 50 });
   await t.run(f.hands, { item: 'pipe', count: 20, most: 0 });
   await t.run(f.hands, { item: '', count: '', most: '' });
   await t.run(f.hands, { item: 'pipe', count: 0, most: 0 });
-  assert.deepEqual(got, [[{ item: 'pipe', min: 20, max: 50 }], [{ item: 'pipe', min: 20, max: null }], [], [{ item: 'pipe', min: 0, max: null }]]);
+  assert.deepEqual(got, [[{ item: 'pipe', min: 20, max: 50 }], [], [{ item: 'pipe', min: 0, max: null }]]);
+  assert.deepEqual(jobs, [['pipe', 20]], 'without a most: once');
   assert.deepEqual(f.memory.keys('bag'), ['ended:pipe'], 'the set does not bring it back');
   for (const bad of [{ count: '', most: 0 }, { count: 5, most: 'x' }, { count: 5, most: 4 }]) assert.equal((await t.run(f.hands, { item: 'pipe', ...bad })).ok, false);
   assert.equal((await t.run(f.hands, { item: 'pipe', count: 5, most: 5 })).ok, true);
-  assert.equal(got.length, 5);
+  assert.equal(got.length, 4);
+});
+
+test('asked for once: what the bag holds already or has no room for opens no window', async () => {
+  const at = (o: Partial<Bag>) => { const w = wrapped(MISSING, bagOf([], o)); return askOnce(w.f.hands as never, w.f.memory, 'pipe', 200, 0).then((r) => [r, w.f.memory.keys('bag')] as const); };
+  assert.match(String((await at({ bag: { pipe: 200 } }))[0].line), /holds 200 pipe already/);
+  const full = await at({ free: 3 });
+  assert.match(String(full[0].reason), /no room for 200 pipe: 3 slots/);
+  assert.deepEqual(full[1], []);
 });
 
 test('the mall line: one for the team, new items join it while nobody has it, its items rest after its end', async () => {

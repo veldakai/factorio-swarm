@@ -1,5 +1,5 @@
-// Live: robots keep the bag. The set comes by itself in a network of 10 robots, the surplus is taken away, a request is changed and ended by the
-// tool, a call that lacks something gets it brought, a load taken on purpose stays, robots follow a walking player, and after a death the
+// Live: robots keep the bag. The set comes by itself in a network of 10 robots and rests where the stock is small, the surplus is taken away, a
+// request is changed and ended by the tool, a call that lacks something gets it brought, a load taken on purpose stays, robots follow a walking player, and after a death the
 // switch goes on again. The full checksum at the end shows that no read changed the client's game. RCON is for the fixture and the truth.
 import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { connect, env } from '../../../rig/test/live/fixture.ts';
 import { Looks } from '../../../rig/src/looks.ts';
-import { BAG_SET, bagDuty, robotsBring } from '../../src/bag-duty.ts';
+import { ASK_ABOVE, BAG_SET, bagDuty, REST_BELOW, robotsBring } from '../../src/bag-duty.ts';
 import { Board } from '../../src/board.ts';
 import { guardHands, powerHands } from '../../src/hands-guard.ts';
 import { callTool } from '../../src/loop.ts';
@@ -67,11 +67,12 @@ const lacks: string[][] = [];
 const step = bagDuty({ hands: powerHands(hands) as never, memory: looks.memory, tick: async () => (await p.self()).tick, lacks: async (l) => { lacks.push(l); }, trouble: () => false, failed: (e) => { throw e; } });
 
 test('the set comes by itself, the bag fills with what the network has, and then the duty rests', async () => {
+  assert.equal(await step(), undefined, 'the first look at a network changes nothing');
   const t0 = Date.now(), said: string[] = [];
   for (let i = 0; i < 8; i++) { const r = await step(); if (!r) break; assert.ok(r.ok, r.line); if (!r.quiet) said.push(r.line); }
   console.log(`the set stood after ${Math.round((Date.now() - t0) / 1000)} s`);
   const s = await state();
-  assert.deepEqual(s.reqs, Object.fromEntries(BAG_SET.map((w) => [w.item, [w.min, w.max]])));
+  assert.deepEqual(s.reqs, Object.fromEntries(BAG_SET.map((w) => [w.item, [STOCK[w.item] ? w.min : 0, w.max]])));
   assert.deepEqual([s.on, s.opened, said.length], [true, false, 1]);
   const had = BAG_SET.filter((w) => STOCK[w.item]);
   const full = await until((x) => had.every((w) => (x.bag[w.item] ?? 0) >= w.min), 60_000);
@@ -81,8 +82,24 @@ test('the set comes by itself, the bag fills with what the network has, and then
 
 test('the surplus is taken away, down to the most', async () => {
   await truth("P.insert{name = 'inserter', count = 150} return true");
-  const r = await until((x) => x.bag.inserter === 50 && !x.trash.inserter, 60_000);
+  const r = await until((x) => x.bag.inserter === 20 && !x.trash.inserter, 60_000);
   assert.ok(r.held, JSON.stringify([r.value.bag, r.value.trash]));
+});
+
+test('below five times the least the item rests, and it is asked for again above eight times', async () => {
+  const least = BAG_SET.find((w) => w.item === 'inserter')!.min;
+  /** The step's outcome and the request with n inserters in the network. */
+  const at = async (n: number) => {
+    await truth(`for _, c in ipairs(P.surface.find_entities_filtered{name = {'passive-provider-chest', 'storage-chest'}}) do
+      c.get_inventory(defines.inventory.chest).remove{name = 'inserter', count = 1000} if c.name == 'passive-provider-chest' then c.insert{name = 'inserter', count = ${n}} end end return true`);
+    await sleep(500);
+    const r = await step();
+    return [!!r, (await state()).reqs.inserter];
+  };
+  assert.deepEqual(await at(REST_BELOW * least), [false, [5, 20]]);
+  assert.deepEqual(await at(REST_BELOW * least - 1), [true, [0, 20]]);
+  assert.deepEqual(await at(ASK_ABOVE * least), [false, [0, 20]]);
+  assert.deepEqual(await at(ASK_ABOVE * least + 1), [true, [5, 20]]);
 });
 
 test('the tool changes a request and ends one; the duty does not bring back what was ended', async () => {
@@ -94,8 +111,7 @@ test('the tool changes a request and ends one; the duty does not bring back what
   assert.equal((await state()).reqs.pipe, undefined);
   assert.equal(await step(), undefined);
   const look = await run('bag_request', { item: '', count: 0, most: 0 });
-  assert.match(String(look.line), /20 to 50 inserter \(has 50, network \d+\)/);
-  assert.match(String(look.next), /the network here holds no /);
+  assert.match(String(look.line), /5 to 20 inserter \(has 20, network \d+\)/);
 });
 
 test('a craft that lacks what the network has: robots bring it within the call, no request stays, the same call then works', async () => {
@@ -107,18 +123,25 @@ test('a craft that lacks what the network has: robots bring it within the call, 
   assert.ok((await run('craft', { recipe: 'stone-wall', count: 2 })).ok);
 });
 
+test('asked for once: brought within the call, and no request stays', async () => {
+  const r = await run('bag_request', { item: 'stone-brick', count: 10, most: 0 });
+  assert.match(String(r.line), /^robots brought it/, JSON.stringify(r));
+  const s = await state();
+  assert.deepEqual([s.bag['stone-brick'], s.reqs['stone-brick'], s.opened], [10, undefined, false]);
+});
+
 test('a load taken on purpose stays in the bag', async () => {
   const r = await run('take_from', { name: 'steel-chest', x: 3.5, y: 8.5, item: 'transport-belt', count: 400, reason: '' });
   assert.ok(r.ok, JSON.stringify(r));
   await sleep(2000);
   const s = await state();
-  assert.ok(s.bag['transport-belt']! >= 480, JSON.stringify(s.bag));
+  assert.ok(s.bag['transport-belt']! >= 400, JSON.stringify(s.bag));
   assert.equal(s.trash['transport-belt'], undefined);
-  assert.deepEqual(s.reqs['transport-belt'], [100, null]);
+  assert.deepEqual(s.reqs['transport-belt'], [50, null]);
 });
 
 test('robots follow a player who walks inside the network', async () => {
-  assert.ok((await run('bag_request', { item: 'concrete', count: 40, most: 0 })).ok);
+  assert.ok((await run('bag_request', { item: 'concrete', count: 40, most: 80 })).ok);
   const walked = p.walkTo({ x: -20, y: 18 }, 1, 20_000);
   const r = await until((x) => (x.bag.concrete ?? 0) >= 40, 40_000);
   assert.ok((await walked).ok);
@@ -134,7 +157,7 @@ test('after a death the requests stand and the switch is off: the duty puts it o
   const s = await state();
   assert.deepEqual([s.on, s.reqs], [false, before]);
   assert.ok((await step())?.ok);
-  assert.ok((await until((x) => x.on && (x.bag['medium-electric-pole'] ?? 0) >= 20, 40_000)).held);
+  assert.ok((await until((x) => x.on && (x.bag['medium-electric-pole'] ?? 0) >= 10, 40_000)).held);
 });
 
 test('no read changed the game of the client', async () => {

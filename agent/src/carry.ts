@@ -141,7 +141,7 @@ const MALL = 'mall>';
 export const mallKey = (items: string[]): string => `${MALL}${items.join('+')}@`;
 /** The items of a mall job's key; none for a carry job. */
 export const mallItems = (key: string): string[] => (key.startsWith(MALL) ? key.slice(MALL.length, -1).split('+') : []);
-export const mallGoal = (items: string[]): string => `The mall lacks: ${items.join(', ')}. Agents request them and the robot network never has any: build a cell for each with mall_cell, inside the network.`;
+export const mallGoal = (items: string[]): string => `The mall lacks: ${items.join(', ')}. Agents ask robots for them and the network has none or too few to share: build a cell for each with mall_cell, inside the network.`;
 
 /** What the agent that has the job is told. laser: its research screen showed laser turrets researched. */
 export function jobLine(id: string, goal: string, laser: boolean): string {
