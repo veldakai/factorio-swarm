@@ -506,6 +506,11 @@ export async function moveDrills(h: MoveHands, o: MoveOptions): Promise<MoveResu
     res.built = all;
     for (const l of [all.slice(0, plan.belts.length), all.slice(plan.belts.length, plan.belts.length + plan.poles.length), all.slice(plan.belts.length + plan.poles.length)].flatMap((x) => parts(x, 20))) {
       await buildParts(h, l, { deadline, now, signal, into: b, size: 20 });
+      // Only the mouse missed: the drills are in the bag by now, so the same parts again (what stands is kept).
+      for (let n = 0; n < 2 && b.stop?.why === 'failed' && b.failed.length && b.failed.every((f) => /nothing clicked/.test(f.reason)); n++) {
+        b.stop = null; b.failed.length = 0;
+        await buildParts(h, l, { deadline, now, signal, into: b, size: 20 });
+      }
       if (b.stop?.why === 'interrupted') return stopped(b.stop.interrupted!);
       if (b.stop?.why === 'time') return done({ ok: true, next: `time ran out: ${again}` });
       if (b.stop) {

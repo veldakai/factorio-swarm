@@ -48,7 +48,7 @@ async function make(s: Site): Promise<void> {
     ${s.more ?? ''}
     for a = -60, 60 do for b = -60, 30 do local n = (function(x, y) ${s.ore} end)(a, b)
       local q = {${x} + a + 0.5, ${y} + b + 0.5}
-      if n and s.get_tile(q).name == land then s.create_entity{name = 'coal', position = q, amount = n} end end end
+      if n and s.get_tile(q).name == land then s.create_entity{name = 'coal', position = q, amount = n, enable_cliff_removal = false} end end end
     f.chart(s, box)
     for n, c in pairs{['transport-belt'] = 200, ['underground-belt'] = 10, ['medium-electric-pole'] = 40} do P.insert{name = n, count = c} end return true`);
   await settle(s.planet === 'nauvis' ? 3000 : 6000); // a look at the areas of demolishers holds for 5 s
@@ -62,9 +62,15 @@ async function sameGame(): Promise<void> {
   assert.ok((await p.self()).reach);
 }
 
+/** Cliffs and lava tiles in the field. */
+const inTheWay = (s: Site): Promise<number> => truth(`local box = {{${s.o.x - 60}, ${s.o.y - 60}}, {${s.o.x + 60}, ${s.o.y}}} return P.surface.count_entities_filtered{type = 'cliff', area = box} + P.surface.count_tiles_filtered{name = 'lava', area = box}`);
+
 async function moves(s: Site, t: { diagnostic(m: string): void }): Promise<void> {
   await make(s);
-  const fields = emptyFields(await readDrills(p.bridge, p.name));
+  const blocked = await inTheWay(s);
+  assert.equal(blocked > 0, !!s.more, 'the cliffs or the lava of the site');
+  const here = async () => emptyFields(await readDrills(p.bridge, p.name)).filter((f) => Math.hypot(f.at.x - s.o.x, f.at.y - s.o.y) < 60); // other sites leave theirs
+  const fields = await here();
   assert.equal(fields.length, 1, JSON.stringify(fields));
   assert.equal(fields[0]!.drills.length, 10);
   assert.equal(fields[0]!.ore, 'coal');
@@ -93,7 +99,8 @@ async function moves(s: Site, t: { diagnostic(m: string): void }): Promise<void>
   const states: Record<string, number> = await truth(`local o = {} for _, e in ipairs(P.surface.find_entities_filtered{name = '${s.kind}', position = {${s.o.x}, ${s.o.y}}, radius = 90}) do for k, v in pairs(defines.entity_status) do if v == e.status then o[k] = (o[k] or 0) + 1 end end end return o`);
   t.diagnostic('drills: ' + JSON.stringify(states));
   assert.equal((states.working ?? 0) + (states.waiting_for_space_in_destination ?? 0), 10);
-  assert.equal(emptyFields(await readDrills(p.bridge, p.name)).length, 0);
+  assert.equal((await here()).length, 0);
+  assert.equal(await inTheWay(s), blocked, 'cliffs and lava are as before');
   await sameGame();
 }
 
