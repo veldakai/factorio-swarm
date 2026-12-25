@@ -79,14 +79,20 @@ export const hasTank = async (h: Pick<Hands, 'self' | 'looks'>): Promise<boolean
 };
 
 /** The advice to clear a nest, turned round once clear_nest refuses every nest: else the two send each other in a circle. tank: one is at hand. */
-export function noCircle(lines: string[], owner: object, tank = false): string[] {
+export function noCircle(lines: string[], owner: object, tank = false, lasers = false): string[] {
   const surface = placeNow(owner).surface;
   if (!tooStrong(owner, surface)) {
     if (!mediumSeen(owner, surface)) return lines;
     return lines.map((l) => (l.startsWith('The small nest at ') ? l.replace('spare magazines', `${MEDIUM_PIERCING} ${PIERCING} (medium biters or spitters were seen on this map)`) : l));
   }
-  return lines.map((l) => (l.startsWith('The small nest at ') ? `${l.slice(0, l.indexOf(' is near enough'))} is near, but do not clear it: ${tooStrongKinds(seenKinds(owner, surface)).join(' and ')} seen on this map and clear_nest refuses; ${tank ? `${tankStep(spotOf(l))}.` : 'a tank is what clears it.'} Hold that side with gun turrets (playbook defence).` : l));
+  return lines.map((l) => (l.startsWith('The small nest at ') ? `${l.slice(0, l.indexOf(' is near enough'))} is near, but do not clear it: ${tooStrongKinds(seenKinds(owner, surface)).join(' and ')} seen on this map and clear_nest refuses; ${lasers ? `call laser_strike at ${at(spotOf(l))} with dry_run true.` : `${tank ? `${tankStep(spotOf(l))}.` : 'a tank is what clears it.'} Hold that side with gun turrets (playbook defence).`}` : l));
 }
+
+/** Whether the last look at the research screen showed robots and laser turrets researched. */
+const hasLasers = (memory: Memory): boolean => {
+  const done = memory.recall<{ researched?: string[] }>('technologies', 'me', { tick: 0, wall: 0 })?.value.researched ?? [];
+  return done.includes('laser-turret') && done.includes('construction-robotics');
+};
 
 const spotOf = (line: string) => { const [, x, y] = /at (-?\d+), (-?\d+)/.exec(line)!; return { x: Number(x), y: Number(y) }; };
 
@@ -141,7 +147,7 @@ export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => (
     const now: Clock = { tick: await tick(looks.p.bridge), wall: Date.now() };
     const old = looks.memory.recall<Remembered>('threats', 'me', now);
     recallNests(looks);
-    if (old && !old.invalid && old.ageTicks <= REMEMBER_TICKS) return { ok: true, lines: noCircle(old.value.lines, looks.p.bridge, await hasTank(h)), age_ticks: old.ageTicks, remembered: true };
+    if (old && !old.invalid && old.ageTicks <= REMEMBER_TICKS) return { ok: true, lines: noCircle(old.value.lines, looks.p.bridge, await hasTank(h), hasLasers(looks.memory)), age_ticks: old.ageTicks, remembered: true };
     if (old) looks.memory.invalidate('threats', 'me');
     let from = (await h.self()).position;
     let why = 'the map did not open';
@@ -154,7 +160,7 @@ export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => (
         const { left_top: a, right_bottom: z } = shown.value.rect;
         const beyond = (old?.value.nests ?? []).filter((n) => n.x < a.x || n.x >= z.x || n.y < a.y || n.y >= z.y);
         looks.memory.remember('threats', 'me', { lines, radius, nests: [...beyond, ...read.nests] }, now); // the nests survive a restart here
-        return { ok: true, lines: noCircle(lines, looks.p.bridge, await hasTank(h)), age_ticks: 0, remembered: false };
+        return { ok: true, lines: noCircle(lines, looks.p.bridge, await hasTank(h), hasLasers(looks.memory)), age_ticks: 0, remembered: false };
       } catch (e) {
         why = e instanceof Error ? e.message : String(e);
         break;

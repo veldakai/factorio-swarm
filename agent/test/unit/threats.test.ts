@@ -143,6 +143,12 @@ test('once clear_nest refuses every nest, look_threats does not advise clearing 
   assert.match(tank, /The small nest at 210, 5 .* is near, but do not clear it: medium-spitter seen on this map and clear_nest refuses; your tank is at hand: call tank_nest at 210, 5 with dry_run true, it clears up to 30 spawners and worms together\./);
   f.memory.remember('threats', 'me', { lines: small, radius: 320 }, { tick: f.st.tick, wall: Date.now() });
   assert.doesNotMatch((await lookThreats.run(f.hands, {}) as unknown as { lines: string[] }).lines.join(' '), /near enough to clear/);
+  const lasers = noCircle(small, bridge, true, true).join('\n');
+  assert.match(lasers, /clear_nest refuses; call laser_strike at 210, 5 with dry_run true\./);
+  assert.doesNotMatch(lasers, /tank|gun turrets \(playbook defence\)/);
+  f.memory.remember('technologies', 'me', { researched: ['laser-turret', 'construction-robotics'] }, { tick: f.st.tick, wall: Date.now() });
+  assert.match((await lookThreats.run(f.hands, {}) as unknown as { lines: string[] }).lines.join(' '), /call laser_strike at 210, 5 with dry_run true/);
+  f.memory.remember('technologies', 'me', { researched: ['laser-turret'] }, { tick: f.st.tick, wall: Date.now() });
   Object.assign(f.hands, { self: async () => ({ position: origin, inventory: [{ name: 'tank', count: 1 }] }) });
   assert.match((await lookThreats.run(f.hands, {}) as unknown as { lines: string[] }).lines.join(' '), /call tank_nest at 210, 5/, 'a tank in the bag is at hand');
 });
