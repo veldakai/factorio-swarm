@@ -518,7 +518,11 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     const whole = way ? { lasers: spare(total), poles: poled + after(rest), packs: total } : { lasers: wanted, poles: poled, packs: wanted };
     // Where bait stands or will stand: all blocks up to the one that reaches the worms, and what the bait loses meanwhile. Else the block and half as many again.
     const waiting = r.ghosts.filter((g) => g.net === net!.id && g.name === LASER && ours(g)).length, mending = Math.max(waiting, thirds(baits)) + thirds(blocks.slice(0, next.length)), packsBehind = baits.reduce((k, b) => k + b.lasers.length, 0);
-    const least = !way ? undefined : { lasers: Math.max(plan!.lasers.length + sum(next) + mending, baits.length ? 0 : spare(plan!.lasers.length)), poles: poled + after(next), packs: plan!.lasers.length + sum(next) + packsBehind };
+    // The first block is drawn with that block alone in the store, and half the packs: it is bait that the biters come to, and what follows it is named.
+    const opening = !!way && !stepping, inStore = opening ? [] : next;
+    const all = plan!.lasers.length + sum(next) + packsBehind;
+    const least = !way ? undefined : opening ? { lasers: plan!.lasers.length, poles: poled, packs: Math.ceil(all / 2) }
+      : { lasers: Math.max(plan!.lasers.length + sum(next) + mending, baits.length ? 0 : spare(plan!.lasers.length)), poles: poled + after(next), packs: all };
     const less = creeping ? wanted : Math.max(leastOf(wanted), carried(wanted, parts(plan!), plan!.trees, have(plan!)));
     if (less < wanted) { await showMap(around(aim, 45)); plan = (await best(less)) ?? plan; }
     const p = plan!, view = await readRobots(h.bridge, h.name), chest = chestToFill(view.chests, [net!.id], LASER, homeOf(ports));
@@ -532,7 +536,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     const sub = kindOf(SUBSTATION), medium = kindOf(MEDIUM), polesFor = (n: number, k: Kind) => blockAt({ x: 0, y: 0 }, { x: 0, y: 1 }, n, k).poles.length;
     const stored = (name: string) => Math.max(0, (net!.supply[name] ?? 0) - owed(name));
     let subs = stored(SUBSTATION) - (own_?.kind.name === SUBSTATION ? gp : 0), asked = 0, mediums = 0;
-    for (const [i, b] of [p, ...next].entries()) {
+    for (const [i, b] of [p, ...inStore].entries()) {
       const big_ = p.kind.name === SUBSTATION, one_ = i === 0 && big_ ? parts(p) : polesFor(b.lasers.length, sub);
       asked += one_;
       if (subs >= one_) subs -= one_;
@@ -545,12 +549,14 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     const same = own_?.kind.name === p.kind.name ? gp : 0, besides = least ? Math.max(waiting, thirds(baits)) : 0;
     whole.lasers += gl; whole.packs += gl; whole.poles += same;
     const need = { lasers: (least?.lasers ?? p.lasers.length) + gl, packs: (least?.packs ?? p.lasers.length) + gl, poles: poles_.need + same };
-    const where = { chest: chest ? `the ${chest.name} at ${chest.position.x}, ${chest.position.y}` : 'a passive-provider-chest inside the logistic square of the roboport' }, job = { besides, stage: Math.max(p.lasers.length + besides, parts(p) + p.trees) };
+    const where = { chest: chest ? `the ${chest.name} at ${chest.position.x}, ${chest.position.y}` : 'a passive-provider-chest inside the logistic square of the roboport' }, job = { besides, stage: opening ? 1 : Math.max(p.lasers.length + besides, parts(p) + p.trees) }; // 1: the fewest robots there are (10) do for the opening
     supplied.push(...lacking(p.lasers.length + gl, parts(p) + same, poleName, p.trees, { ...have(p), poles: poles_.there }, where, { ...job, whole, least: need }));
     if (own_ && !same && stored(own_.kind.name) < gp) supplied.push(`bring for the guard of the store: ${own_.kind.name} needed ${gp}, there ${stored(own_.kind.name)}`);
     missing.push(...supplied);
     if (way) notes.push(`the way as far as the roboport reaches: ${1 + rest.length} blocks, ${total} lasers, ${Math.round((total * LASER_WATTS * r.rate) / 1e5) / 10} MW when all fire at once${way.left.length ? `; ${said(way.left)} stand beyond it and need the next roboport` : ''}`);
-    if (next.length) notes.push(`worms outrange a laser: a block on the way is bait that keeps them busy, and the next one follows at once in its cover. So the store holds ${next.length + 1} blocks and the mending, ${least!.lasers} lasers, before the first ghost`);
+    if (next.length) notes.push(`worms outrange a laser: a block on the way is bait that keeps them busy, and the next one follows at once in its cover. ${opening
+      ? `This first block is drawn with ${p.lasers.length} lasers in the store; the next one needs ${next[0]!.lasers.length} more, the blocks up to the one that reaches the worms ${sum(next)} more`
+      : `So the store holds ${next.length + 1} blocks and the mending, ${least!.lasers} lasers, before the next ghost`}`);
     if (creeping && outranged(p.lasers, r.foes).length) p.bait = true;
     if (supplied.some((m) => m.startsWith('bring'))) notes.push(KEEP_FILLED);
     if (w!.solar > 0 && lastingWatts(w!, FIRE_SECONDS) < p.lasers.length * LASER_WATTS * r.rate) notes.push(`the ${Math.round(w!.solar / 1e5) / 10} MW of the solar panels do not count: they give nothing at night. Accumulators count with what is stored in them, spread over the strike`);

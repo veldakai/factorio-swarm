@@ -318,10 +318,10 @@ test('a new call finds the front block short of a third by the map alone and men
 });
 
 test('what a creep asks for: once for the whole way, half as many lasers again, a pack for each', async () => {
-  const r = await living({ half: 100, stock: { 'laser-turret': 40 } }).call({ dryRun: true }), sum = Number(r.notes!.join().match(/blocks, (\d+) lasers/)![1]);
+  const r = await living({ half: 100, stock: { 'laser-turret': 5 } }).call({ dryRun: true }), sum = Number(r.notes!.join().match(/blocks, (\d+) lasers/)![1]);
   assert.equal(r.missing!.length, 1);
-  const [, need, missing] = r.missing![0]!.match(/^bring in one trip into .*: laser-turret needed (\d+), there 40, missing (\d+) \(whole nest \d+\); medium-electric-pole needed \d+, there 400, missing 0 \(whole nest \d+\); repair-pack needed \d+, there 340, missing 0 \(whole nest \d+\)$/)!.map(Number);
-  assert.equal(missing, need! - 40);
+  const [, need, missing] = r.missing![0]!.match(/^bring in one trip into .*: laser-turret needed (\d+), there 5, missing (\d+) \(whole nest \d+\); medium-electric-pole needed \d+, there 400, missing 0 \(whole nest \d+\); repair-pack needed \d+, there 340, missing 0 \(whole nest \d+\)$/)!.map(Number);
+  assert.equal(missing, need! - 5);
   assert.match(r.missing![0]!, new RegExp(`\\(whole nest ${Math.ceil(sum * 1.5)}\\)`));
   assert.match(r.notes!.join(), new RegExp(`for the whole nest, as far as the roboport reaches: ${Math.ceil(sum * 1.5)} laser-turret, \\d+ medium-electric-pole, ${sum} repair-pack`));
 });
@@ -370,10 +370,10 @@ test('a block that worms outrange is bait: the next wave is drawn in its cover w
 });
 
 test('no next wave with too little supply: said before the first block; in the middle the bait stays and is mended, and goes back only when nothing is left to mend it with', async () => {
-  const early = living({ half: 100, stock: { 'laser-turret': 50 } }), no = await early.call();
+  const early = living({ half: 100, stock: { 'laser-turret': 10 } }), no = await early.call();
   assert.equal(early.w.batches.length, 0);
-  assert.match(no.notes!.join(), /the store holds 3 blocks and the mending, (\d+) lasers, before the first ghost/);
-  assert.match(no.missing!.join(), /laser-turret needed \d+, there 50, missing \d+/);
+  assert.match(no.notes!.join(), /This first block is drawn with \d+ lasers in the store; the next one needs \d+ more/);
+  assert.match(no.missing!.join(), /laser-turret needed \d+, there 10, missing \d+/);
   for (const left of [10, 0]) {
     const stock = { 'laser-turret': 300 }, v = bait(0, { stock }, () => { stock['laser-turret'] = left; }), r = await v.call({ creepSeconds: 3000 });
     assert.equal(r.ok, false);
@@ -405,21 +405,25 @@ test('a pole stage that was stopped after some poles stood draws no laser', asyn
   }
 });
 
-test('a creep starts only with all blocks up to the first that reaches the worms in the store, and a later call asks for what remains', async () => {
+test('a creep draws the bait as soon as the store has that one block: 33 lasers with far more needed up to the reaching block; 10 are refused with the list', async () => {
   const needed = async (more: Parameters<typeof living>[0], o: Partial<StrikeOptions> = {}) => {
     const r = await living({ half: 100, ...more }).call({ dryRun: true, ...o });
     return { r, need: Number(r.missing?.join().match(/laser-turret needed (\d+)/)?.[1]) };
   };
-  const { need } = await needed({ stock: { 'laser-turret': 0 } });
-  assert.ok(need > 30, `${need}: more than the first block, which reaches no worm`);
+  const { r: none, need } = await needed({ stock: { 'laser-turret': 0 } });
+  assert.ok(need > 10 && need <= 30, `${need}: the first block alone`);
+  const drawn = (await needed({ stock: { 'laser-turret': 33 } })).r;
+  assert.equal(drawn.ok, true, drawn.missing?.join());
+  const [, next, upTo] = drawn.notes!.join().match(/the next one needs (\d+) more, the blocks up to the one that reaches the worms (\d+) more/)!.map(Number);
+  assert.ok(need + upTo! > 33 && next! > 0, `${need} + ${upTo}: more than the store has`);
+  assert.match(drawn.notes!.join(), /for the whole nest, as far as the roboport reaches: \d+ laser-turret/);
   assert.equal((await needed({ stock: { 'laser-turret': need } })).r.ok, true);
-  const short = (await needed({ stock: { 'laser-turret': need - 1 } })).r;
-  assert.match(short.missing!.join(), new RegExp(`laser-turret needed ${need}, there ${need - 1}, missing 1 \\(whole nest \\d+\\)`));
-  assert.match(short.notes!.join(), /for the whole nest, as far as the roboport reaches: \d+ laser-turret/);
+  for (const stock of [10, need - 1]) assert.match((await needed({ stock: { 'laser-turret': stock } })).r.missing!.join(), new RegExp(`laser-turret needed ${need}, there ${stock}, missing ${need - stock} \\(whole nest \\d+\\)`));
+  assert.match(none.missing!.join(), /repair-pack needed \d+/);
   const first = living({ half: 100 });
   await first.call({ creepSeconds: 1 });
   const rest = (await needed({ things: first.w.things, stock: { 'laser-turret': 0 } }, { from: first.w.places })).need;
-  assert.ok(rest > 0 && rest < need, `${rest} of ${need}`);
+  assert.ok(rest > 0, `${rest}`);
 });
 
 test('lasers that robots carry are not missing: no refusal when mending, and bait is not taken back', async () => {
