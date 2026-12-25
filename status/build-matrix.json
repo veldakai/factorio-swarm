@@ -2206,7 +2206,7 @@
         {
           "id": "ship-fuel-hold",
           "title": "Ship held over nauvis until both tanks are full enough for the trip",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "reviewing the fixes after 9bf39acf",
           "loadable": true,
@@ -2224,7 +2224,7 @@
         {
           "id": "ship-defence-first",
           "title": "A ship under construction defends itself from the first rocket",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "review of the defence-first ship loads",
           "loadable": true,
@@ -2240,14 +2240,14 @@
         {
           "id": "lasers-as-cover",
           "title": "Powered laser turrets are cover like loaded gun turrets",
-          "state": "doing",
+          "state": "blocked",
           "changed": "2026-12-25",
-          "note": "third round: laser cover against main"
+          "note": "shelved after three rejected rounds: the lab shows no fewer deaths with it, and it leads agents nearer to nests; branch lasers-as-cover-3"
         },
         {
           "id": "ghosts-under-fire",
           "title": "No building in a place under attack or right after a death there",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "a hit alone does not hold a ghost where 3 loaded turrets stand within 18 tiles",
           "loadable": true,
@@ -2256,16 +2256,53 @@
         {
           "id": "broken-lines",
           "title": "A cut pipe, belt or pole line is the first loss and names what stands still behind it",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
-          "note": "fix round 1: only cuts something works behind, offered until built, judged at once"
+          "note": "fix round 1: only cuts something works behind, offered until built, judged at once",
+          "loadable": true,
+          "loadableAt": "e3d96bc0b69f4b4d0ed7f811f8f44ed14e757f3a"
         },
         {
           "id": "rocket-loads",
           "title": "Silo answers name the finished rocket, launch_rocket waits, ship makes magazines from sent plates",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "Silo answers name the finished rocket, launch_rocket waits, ship assembler fed with plates from the hub"
+          "note": "launch after a wait: re-read platforms and cargo, name missing parts, optional wait"
+        },
+        {
+          "id": "robot-build",
+          "title": "Agents draw new ghosts from the map inside a roboport square and robots build them",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "fix round 1: a drawn ghost waits only until it first stands, and only while robots exist"
+        },
+        {
+          "id": "order-check",
+          "title": "Play order shows and checks the places it names",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "show and check places named in play orders"
+        },
+        {
+          "id": "supply-read",
+          "title": "Network stock is read without get_supply_counts, which desyncs the client",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "measuring logistic network reads for desyncs, replacing get_supply_counts"
+        },
+        {
+          "id": "held-by-turrets",
+          "title": "A place held by turrets calls nobody to fight",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "measure fights, then held places call nobody"
+        },
+        {
+          "id": "safe-flight-plan",
+          "title": "platform_go sets a plan that never turns round with too few magazines or cargo",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "platform_go: safe plan also with go_anyway, magazines and long wait at a measured planet"
         }
       ]
     },
@@ -2835,7 +2872,7 @@
         {
           "id": "dry-drills",
           "title": "Drills on empty ground are noticed and moved to rich ore",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "live check of 8b2f971e: lines of belt kept 10 minutes",
           "loadable": true,
