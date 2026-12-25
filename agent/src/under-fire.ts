@@ -19,6 +19,9 @@ export const ENEMY_TILES = 30;
 export const HIT_MS = 8_000;
 /** For what waits by fireNow a hit counts only this near: behind a line that holds, the work goes on. */
 const HIT_TILES = 15;
+/** With this many loaded turrets standing this near, a hit alone holds nothing up: the turrets hold. Also for losses-line.ts. */
+export const TURRETS_HOLD = 3;
+export const TURRET_TILES = 18;
 /** So long after one of the team was killed within ENEMY_TILES of a ghost it is not built. */
 export const DEATH_HOLD_MS = 10 * 60_000;
 /** The line for open ghosts leaves out a place this long after enemies or a hit were last seen there: attacks come in waves. */
@@ -88,7 +91,11 @@ export async function fireNow(h: Sees, o: { team?: Team; combat?: Combat; kept?:
   const old = o.kept?.known, known = old && Date.now() - old.at < BOARD_MS ? old : await readTeam(memory, team), { turrets, nests } = known;
   if (o.kept) o.kept.known = known;
   const deaths = teamDeaths(memory, team?.board.surface ?? HOME, known, c.tick);
-  const attack = (g: Thing[]) => underAttack(c, g.map((t) => ({ ...t, kind: t.name, tick: 0, at: 0 })), Infinity, HIT_TILES)?.split('. ')[0];
+  // each turret once, and what the screen shows of one goes before its note on the board
+  const seen = c.turrets ?? [], loaded: Pos[] = [...seen.filter((t) => t.loaded), ...turrets.filter((t) => !seen.some((s) => dist(s, t) < 0.5))];
+  const held = (t: Thing) => loaded.filter((g) => dist(g, t) <= TURRET_TILES).length >= TURRETS_HOLD;
+  const why = (g: Thing[], of: Partial<Combat>) => underAttack({ ...c, ...of }, g.map((t) => ({ ...t, kind: t.name, tick: 0, at: 0 })), Infinity, HIT_TILES)?.split('. ')[0];
+  const attack = (g: Thing[]) => why(g, { alerts: [] }) ?? why(g.filter((t) => !held(t)), { enemies: [] });
   const died = (g: Thing[]) => deaths.filter((d) => g.some((t) => dist(d, t) <= ENEMY_TILES)).sort((a, b) => a.ago - b.ago)[0];
   return {
     hot: (things) => things.filter((t) => attack([t]) || died([t])),
@@ -99,7 +106,7 @@ export async function fireNow(h: Sees, o: { team?: Team; combat?: Combat; kept?:
       if (memory) hold(memory, c.tick, trouble.map((p) => ({ x: p.x, y: p.y, until: Date.now() + (dead && dist(p, dead) < 1 ? DEATH_HOLD_MS - dead.ago : LULL_MS) })));
       const why = [now, dead && `${dead.by === 'you' ? 'you were' : `${dead.by} was`} killed at ${at(dead)} ${Math.max(0, Math.round(dead.ago / 60_000))} min ago`].filter(Boolean).join('; ');
       const minutes = dead ? Math.max(1, Math.ceil((DEATH_HOLD_MS - dead.ago) / 60_000)) : 1, first = things[0]!;
-      return `not now: ${why}. ${things.length} ghost${things.length > 1 ? 's' : ''} there wait${things.length > 1 ? '' : 's'} (${first.name} at ${first.x}, ${first.y}), also when an order names the place. ${waitAt(c, trouble, turrets, nests)}. Go on with other work, call again in ${minutes} min, and report them as waiting, not as done`;
+      return `not now: ${why}. ${things.length} ghost${things.length > 1 ? 's' : ''} there wait${things.length > 1 ? '' : 's'} (${first.name} at ${first.x}, ${first.y}), also when an order names the place. ${waitAt(c, trouble, turrets, nests)}. Go on with other work, call again in ${minutes} min, and report them as waiting, not as done. A single one within reach of where you stand can be set with place`;
     },
   };
 }

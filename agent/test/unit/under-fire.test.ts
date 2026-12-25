@@ -16,6 +16,7 @@ import type { Loss } from '../../src/losses.ts';
 import { rebuildTool } from '../../src/rebuild.ts';
 import { noteAttackSide } from '../../src/safe-side.ts';
 import type { Tool } from '../../src/tools.ts';
+import { fireNow } from '../../src/under-fire.ts';
 import { ghostKey } from '../../src/unbuildable.ts';
 
 type Pos = { x: number; y: number };
@@ -26,7 +27,7 @@ const MIN = 3600; // ticks
 
 function world(o: { ghosts?: (Pos & { name: string })[]; from?: Pos; guns?: Pos[]; bag?: Record<string, number> } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'under-fire-')), memory = new Memory(), board = new Board(dir);
-  const w = { ghosts: [...(o.ghosts ?? LASERS)], me: { ...(o.from ?? { x: -396, y: -38 }) }, tick: 1_000_000, enemies: [] as unknown[], alerts: [] as unknown[], built: [] as Pos[], walked: [] as Pos[], perPieceMs: 0, broken: false };
+  const w = { ghosts: [...(o.ghosts ?? LASERS)], me: { ...(o.from ?? { x: -396, y: -38 }) }, tick: 1_000_000, enemies: [] as unknown[], alerts: [] as unknown[], turrets: [] as unknown[], built: [] as Pos[], walked: [] as Pos[], perPieceMs: 0, broken: false };
   useNests(memory, board, 'otto');
   const plan = { name: 'build_plan', description: '', input_schema: {}, run: async (_h: unknown, i: { entities: (Pos & { name: string })[] }, ctx?: { signal: AbortSignal }) => {
     for (const [k, e] of i.entities.entries()) {
@@ -43,7 +44,7 @@ function world(o: { ghosts?: (Pos & { name: string })[]; from?: Pos; guns?: Pos[
     self: async () => ({ position: { ...w.me }, tick: w.tick }), releaseAll: async () => {},
     walkTo: async (p: Pos) => { w.walked.push({ x: p.x, y: p.y }); Object.assign(w.me, { x: p.x, y: p.y }); return { ok: true, position: { ...w.me } }; },
     looks: { memory, changed: () => {}, inventory: async () => ({ ok: true, value: Object.entries(o.bag ?? { 'laser-turret': 50, 'transport-belt': 50 }).map(([name, count]) => ({ name, count })) }),
-      combat: async () => { if (w.broken) throw new Error('no answer'); return { tick: w.tick, position: { ...w.me }, enemies: w.enemies, turrets: [], alerts: w.alerts }; } },
+      combat: async () => { if (w.broken) throw new Error('no answer'); return { tick: w.tick, position: { ...w.me }, enemies: w.enemies, turrets: w.turrets, alerts: w.alerts }; } },
   } as never;
   const ask = (at: Pos) => ({ ...at, dry_run: false, area: '' });
   return { w, dir, board, memory, h, plan, build: async (at: Pos = LASERS[0]!) => await buildGhostsBehind(plan).run(h, ask(at)) as Out, live: async (at: Pos = LASERS[0]!) => (await callTool(buildGhostsTool(plan), h, ask(at), { limitMs: 5000 })).result as Out,
@@ -145,6 +146,89 @@ test('behind a line that is hit the work goes on: a ghost 15 tiles from the hit 
   assert.deepEqual([r.ok, s.w.built], [true, [{ x: 12, y: 184 }]]);
   assert.match(r.not_now!, /stone-wall at 12, 200 was hit 0 s ago\. 1 ghost there waits \(transport-belt at 12, 185\)/);
   s.end();
+});
+
+// the ghost of a turret 2 tiles behind a wall that is hit every 3 s
+const GUN = { name: 'gun-turret', x: 12, y: 198 };
+const row = (y: number, loaded = true) => [8, 12, 16].map((x) => ({ x, y, loaded, ...(loaded ? {} : { empty: true }) }));
+function line(turrets: unknown[]) {
+  const s = world({ ghosts: [GUN], from: { x: 12, y: 192 }, bag: { 'gun-turret': 5 } });
+  s.w.turrets = turrets;
+  /** The next hit, 3 s after the last, and a call 1 s after it. */
+  const call = async () => { s.w.tick += 180; s.w.alerts = [hit({ x: 12, y: 200 }, s.w.tick - 60, 'stone-wall')]; return await s.build(GUN); };
+  return { ...s, call };
+}
+
+test('a line hit every 3 s that 3 loaded turrets within 18 tiles hold is rebuilt; with 2, with empty ones or with 3 at 18.5 tiles it waits', async () => {
+  const side = (d: number) => [-1, 0, 1].map((k) => ({ x: 12 + d * Math.sin(k / 10), y: 198 - d * Math.cos(k / 10), loaded: true }));
+  for (const [what, turrets] of [['3 near', row(194)], ['3 at 17.99', side(17.99)], ['one at exactly 18', [...row(194).slice(1), { x: 12, y: 180, loaded: true }]]] as const) {
+    const s = line([...turrets]), r = await s.call();
+    assert.deepEqual([r.ok, s.w.built, r.not_now, r.ghosts_left], [true, [{ x: 12, y: 198 }], undefined, 0], `${what}: ${r.reason}`);
+    s.end();
+  }
+  for (const [what, turrets] of [['2', row(194).slice(1)], ['3 empty', row(194, false)], ['2 and an empty one', [...row(194).slice(1), row(194, false)[0]]], ['3 at 18.5', side(18.5)]] as const) {
+    const s = line([...turrets]);
+    for (let k = 0; k < 3; k++) assert.match((await s.call()).reason!, /^not now: the place is still under attack: stone-wall at 12, 200 was hit 1 s ago\. 1 ghost there waits .* A single one within reach of where you stand can be set with place$/, what);
+    assert.deepEqual(s.w.built, [], what);
+    s.end();
+  }
+});
+
+test('turrets the board knows count too, each place once; one the screen shows empty does not', async () => {
+  for (const [screen, noted, built] of [[row(194).slice(1), row(194).slice(0, 1), true], [row(194).slice(1), row(194).slice(1), false], [[...row(194).slice(1), row(194, false)[0]], row(194), false]] as const) {
+    const s = line([...screen]);
+    await s.board.turretLooks('mira', noted.map(({ x, y }) => ({ x, y, ammo: 10, tick: s.w.tick })));
+    const r = await s.call();
+    assert.deepEqual([r.ok, s.w.built.length], [built, built ? 1 : 0], r.reason);
+    s.end();
+  }
+});
+
+test('an enemy within 30 tiles or a death there 4 minutes ago holds whatever turrets stand there, and the hit is not named as the reason', async () => {
+  const foe = line(row(194));
+  foe.w.enemies = [{ name: 'big-biter', kind: 'unit', count: 1, nearest: { x: 12, y: 228 }, distance: 36 }];
+  const why = (await foe.call()).reason!;
+  assert.match(why, /^not now: the place is still under attack: 1 big-biter at 12, 228\. 1 ghost/);
+  assert.doesNotMatch(why, /was hit/);
+  foe.w.enemies = [{ name: 'big-biter', kind: 'unit', count: 1, nearest: { x: 12, y: 228.5 }, distance: 36.5 }];
+  assert.equal((await foe.call()).ok, true, 'farther than 30 tiles');
+  foe.end();
+  for (const [turrets, says] of [[row(194), false], [row(194).slice(1), true]] as const) {
+    const s = line([...turrets]), died = s.w.tick - 4 * MIN;
+    await s.board.bodies('mira', () => [{ x: 12, y: 190, surface: 'nauvis', items: {}, tick: died, died, by: 'mira', gone: true }]);
+    const reason = (await s.call()).reason!;
+    assert.match(reason, /mira was killed at 12, 190 4 min ago/);
+    assert.equal(/was hit/.test(reason), says, reason);
+    assert.deepEqual(s.w.built, []);
+    s.end();
+  }
+});
+
+test('said names only the hit at a ghost that waits for it: not a newer one at a held ghost that waits for a death', async () => {
+  const s = line(row(194)), bare = { name: 'gun-turret', x: 60, y: 198 };
+  await s.board.bodies('mira', () => [{ x: 12, y: 180, surface: 'nauvis', items: {}, tick: s.w.tick, died: s.w.tick, by: 'mira', gone: true }]);
+  s.w.alerts = [hit({ x: 12, y: 200 }, s.w.tick - 60, 'stone-wall'), hit({ x: 60, y: 200 }, s.w.tick - 180, 'pipe')];
+  const f = await fireNow(s.h);
+  assert.deepEqual(f.hot([GUN, bare]), [GUN, bare]);
+  const said = f.said([GUN, bare]);
+  assert.match(said, /pipe at 60, 200 was hit 3 s ago; mira was killed/);
+  assert.doesNotMatch(said, /stone-wall/);
+  s.end();
+});
+
+test('a hit while it builds does not end the call where 3 loaded turrets hold, and does with 2', async () => {
+  for (const n of [3, 2]) {
+    const s = world({ ghosts: Array.from({ length: 12 }, (_, k) => ({ name: 'transport-belt', x: 6.5 + k, y: 198.5 })), from: { x: 6, y: 192 } });
+    s.w.turrets = row(194).slice(0, n);
+    s.w.perPieceMs = 100;
+    let during = -1;
+    setTimeout(() => { during = s.w.built.length; s.w.alerts = [hit({ x: 12, y: 200 }, s.w.tick, 'stone-wall')]; }, 200);
+    const r = await s.live({ x: 6.5, y: 198.5 });
+    assert.ok(during >= 0 && during < 5, `${during} built at the hit`);
+    if (n === 3) assert.deepEqual([r.ok, r.interrupted, r.not_now, s.w.built.length], [true, undefined, undefined, 12]);
+    else { assert.equal(r.interrupted, 'alarm'); assert.match(r.not_now!, /stone-wall at 12, 200 was hit/); assert.ok(s.w.built.length < 12, `${s.w.built.length}`); }
+    s.end();
+  }
 });
 
 test('rebuild_losses builds no listed loss within 30 tiles of a death under 10 minutes old: a nest there, an order for it and a second call change nothing', async () => {

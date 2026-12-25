@@ -13,12 +13,12 @@ import { goClear, TeamNests } from './losses-nests.ts';
 import { dist, groups, hold, HOT_TILES, isHeldBack, isListed, lineRank, lossLines, ofLine, planOf, release, type Crew, type Loss, type Worker } from './losses.ts';
 import { buildBack, underAttack, type BuildBack } from './rebuild.ts';
 import { ToolRegistry, type Hands, type Tool } from './tools.ts';
+import { TURRETS_HOLD, TURRET_TILES } from './under-fire.ts';
 
 /** The attack counts as over this long after the last loss, hit or biter seen near the place. */
 export const CALL_QUIET_MS = 15_000;
 /** With this many loaded turrets standing this near, hits and biters do not count: the turrets hold. */
-export const TURRETS_HOLD = 3;
-export const TURRET_TILES = 18;
+export { TURRETS_HOLD, TURRET_TILES };
 /** The nearest agent is called first; when it takes no notice, after each such time the next nearest may go too. */
 export const NEXT_AGENT_MS = 15_000;
 /** Pauses after a call that mended nothing: the first, the second and so on. After the last one the place is left to the rebuild job. */
