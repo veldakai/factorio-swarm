@@ -3,7 +3,7 @@
 // the most. Measured on 2.1.28 (docs/routines.md, bag_request): requests outlive death, the switch does not; what is over the most goes to
 // the trash slots at once, also outside every network, and stays there until robots fetch it.
 import { query } from '../senses.ts';
-import { centre, personalSwitch, readTree } from '../layout.ts';
+import { centre, personalSwitch, readTree, trashSlots } from '../layout.ts';
 import { cleanup, runningSignal, SETTLE_MS } from '../cancel.ts';
 import type { Player } from '../player.ts';
 import { editRequest, refuse, SLOTS_LUA, type Answer, type RequestHands, type Section } from './request-window.ts';
@@ -20,7 +20,7 @@ export type Bag = {
   /** The character window is open. */ open: boolean;
   sections: Section[]; bag: Record<string, number>; trash: Record<string, number>; free: number;
   /** The robot network the character stands in: its logistic robots, and what it holds of the items asked about. */
-  net?: { id: number; free: number; all: number; has: Record<string, number> };
+  net?: { id: number; free: number; all: number; has: Record<string, number>; /** The platform a silo in this network is having its rocket loaded for. */ loads?: string };
   /** Of the items asked about: those not researched yet, and how many make a stack. */
   locked: string[]; stack: Record<string, number>;
 };
@@ -48,7 +48,12 @@ for _, s in ipairs(ls and ls.sections or {}) do
   o.sections[#o.sections+1] = {on = s.active, manual = s.is_manual, slots = l}
 end
 local n = c.surface.find_logistic_network_by_position(c.position, c.force)
-if n then o.net = {id = n.network_id, free = n.available_logistic_robots, all = n.all_logistic_robots, has = {}} end
+if n then o.net = {id = n.network_id, free = n.available_logistic_robots, all = n.all_logistic_robots, has = {}}
+  for _, e in ipairs(c.surface.find_entities_filtered{name = 'rocket-silo', force = P.force}) do
+    local t, m = e.transitional_request_target, c.surface.find_logistic_network_by_position(e.position, P.force)
+    if t and t.valid and m and m.network_id == n.network_id then o.net.loads = t.name end
+  end
+end
 for name in pairs(names) do
   local p = prototypes.item[name]
   if p then
@@ -93,6 +98,54 @@ function tell(res: BagResult, b: Bag): void {
   if (next) res.next = next; else delete res.next;
 }
 
+/** Clicks the switch of the open character window and reads it back. */
+async function flip(h: BagHands, read: () => Promise<Bag | null>, on: boolean): Promise<Bag> {
+  const t = await readTree(h.bridge, h.window.pxPerPt), at = t && personalSwitch(t);
+  if (!at) refuse('the switch Personal logistics was not found in the character window. Next: tell a person');
+  await h.click(centre(at!));
+  const now = await h.until(read, (x) => x?.on === on, 1500, 60);
+  return now.held ? now.value! : refuse(`the switch Personal logistics did not go ${on ? 'on' : 'off'}. Next: call again`);
+}
+const TRASH = `local P = game.get_player(A.player)
+local o, iv = {}, P.get_inventory(defines.inventory.character_trash)
+for i = 1, iv and #iv or 0 do if iv[i].valid_for_read then o[#o+1] = i end end
+return #o > 0 and helpers.table_to_json(o) or '[]'`;
+/** The own trash slots that hold something, by number. */
+export const readTrash = (h: Pick<Player, 'bridge' | 'name'>): Promise<number[]> => query(h.bridge, TRASH, { player: h.name });
+/** Takes everything out of the own trash slots back into the bag, as far as it has room; with the switch on it would go straight back. Leaves no window open. */
+export async function trashToBag(h: BagHands & Pick<Player, 'ctrlClick'>): Promise<Answer> {
+  const read = () => readTrash(h);
+  try {
+    const gui = await h.openInventory();
+    if (!gui.ok) refuse(gui.reason);
+    const t = await readTree(h.bridge, h.window.pxPerPt), at = t ? trashSlots(t) : [], full = await read();
+    if (full.some((i) => !at[i - 1])) refuse('the trash slots were not found in the character window: clicked nothing. Next: tell a person');
+    for (const i of full) {
+      await h.ctrlClick(centre(at[i - 1]!));
+      if (!(await h.until(read, (l) => !l.includes(i), 1000, 60)).held) refuse('the bag took no more out of the trash slots');
+    }
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, reason: (e as Error).message };
+  } finally {
+    await cleanup(async () => { await h.closeGui(); }, runningSignal()?.aborted ? SETTLE_MS - 300 : CLOSE_MS).catch(() => {});
+  }
+}
+/** Switches personal logistics off, with the requests left as they are: robots bring nothing more. Leaves no window open. */
+export async function bagOff(h: BagHands): Promise<Answer> {
+  const read = async (): Promise<Bag | null> => { const b = await readBag(h); return b?.open ? b : null; };
+  try {
+    const gui = await h.openInventory();
+    if (!gui.ok) refuse(gui.reason);
+    if ((await read())?.on) await flip(h, read, false);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, reason: (e as Error).message };
+  } finally {
+    await cleanup(async () => { await h.closeGui(); }, runningSignal()?.aborted ? SETTLE_MS - 300 : CLOSE_MS).catch(() => {});
+  }
+}
+
 /** Sets each of want in one opening of the character window (none: only looks), the switch on first (on: also without any). Leaves no window open, however it ends. */
 export async function bagRequest(h: BagHands, want: Want[], on = want.length > 0): Promise<BagResult> {
   const res: BagResult = { ok: false }, done: string[] = [], refused: string[] = [], names = want.map((w) => w.item);
@@ -107,14 +160,7 @@ export async function bagRequest(h: BagHands, want: Want[], on = want.length > 0
     const gui = await h.openInventory();
     if (!gui.ok) refuse(gui.reason);
     let b = (await read()) ?? refuse('the character window closed during the call. Next: call again');
-    if (!b.on && on) {
-      const t = await readTree(h.bridge, h.window.pxPerPt), at = t && personalSwitch(t);
-      if (!at) refuse('the switch Personal logistics was not found in the character window. Next: tell a person');
-      await h.click(centre(at!));
-      const now = await h.until(read, (x) => !!x?.on, 1500, 60);
-      if (!now.held) refuse('the switch Personal logistics did not go on. Next: call again');
-      b = now.value!;
-    }
+    if (!b.on && on) b = await flip(h, read, true);
     tell(res, b);
     for (const w of want) {
       const one: BagResult = { ok: false };

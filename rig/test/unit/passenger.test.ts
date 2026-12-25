@@ -17,18 +17,24 @@ const ground: Trip = { surface: 'nauvis', planet: 'nauvis', x: 1, y: 2, unlocked
 const aboard = (location: string | null, leg?: Leg): Trip => ({ surface: 'platform-1', planet: null, x: 0, y: 0, unlocked: true, aboard: { name: 'mike', location, ...(leg ? { leg } : {}) } });
 const LEG: Leg = { from: 'nauvis', to: 'vulcanus', length: 15000, distance: 0.6, speed: 1, target: 'vulcanus', state: 'on_the_path' };
 
-type World = { trips?: Trip[]; bag?: Record<string, number>; ammo?: Record<string, number>; trash?: Record<string, number>; open?: () => Opened; crafting?: unknown[]; silos?: unknown[]; platforms?: unknown[]; chest?: boolean; planets?: unknown; room?: number; silosThere?: number; fail?: string; /** The controls aboard and how many rows the list of planets has: 0 is closed, a click on the button opens it. lost: clicks without effect; filling: how many reads show one row only. */ gui?: { rows: number; lost?: number; filling?: number; /** Reads of the window that fail: the numbers of them, from 1. */ blind?: number[] } };
+type World = { trips?: Trip[]; bag?: Record<string, number>; ammo?: Record<string, number>; trash?: Record<string, number>; open?: () => Opened; crafting?: unknown[]; silos?: unknown[]; platforms?: unknown[]; chest?: boolean; planets?: unknown; room?: number; silosThere?: number; fail?: string; /** Requests stand and personal logistics are on. */ robots?: boolean; /** The controls aboard and how many rows the list of planets has: 0 is closed, a click on the button opens it. lost: clicks without effect; filling: how many reads show one row only. */ gui?: { rows: number; lost?: number; filling?: number; /** Reads of the window that fail: the numbers of them, from 1. */ blind?: number[] } };
 /** The widgets of the remote view aboard, with the list of planets when it is open. */
 const view = (rows: number): unknown[][] => [['agui::TopContainer', 0, 0, 1280, 720, 0, 0, -1], ['RemoteViewGui', 1118, 270, 150, 35, 1, 0, 0],
   ['agui::TextButton', 1118, 288, 130, 18, 2, 0, 1], ['IconButton', 1250, 288, 18, 18, 2, 1, 1], ['agui::TextButton', 1118, 270, 130, 18, 2, 2, 1], ['IconButton', 1250, 270, 18, 18, 2, 3, 1],
   ...(rows ? [['DropToPlanetSelectionGui', 1107, 400, 173, 200, 1, 1, 0], ['agui::ListBox', 1115, 410, 158, 180, 2, 0, 6], ...Array.from({ length: rows }, (_, i) => ['agui::TextButton', 1115, 410 + i * 18, 158, 18, 3, i, 7])] : [])];
+/** The character window: the switch, and three trash slots. */
+const OWN = [['TopContainer', 0, 0, 1280, 720, 0, 0, -1], ['ControllerGui', 227, 96, 825, 467, 1, 0, 0], ['ItemLogisticGui', 515, 126, 250, 325, 2, 0, 1], ['agui::CheckBox', 515, 126, 76, 12, 3, 0, 2],
+  ['InventoryGui', 515, 456, 250, 92, 2, 1, 1], ...[0, 1, 2].map((i) => ['InventoryGuiSlot', 515 + 25 * i, 473, 25, 25, 3, i, 4])];
 function hands(o: World = {}) {
   const log: string[] = [], trips = [...(o.trips ?? [ground])], bag = { ...(o.bag ?? {}) }, ammo = { ...(o.ammo ?? {}) };
+  let trash = { ...(o.trash ?? {}) }, on = !!o.robots, own = false; // own: the character window is open
   let hand: { name: string; count: number } | null = null, room = o.room ?? Infinity, looks = 0;
   const reply = (code: string): unknown => {
     if (o.fail && code.includes(o.fail)) throw new Error('the sense broke');
     if (code.includes('unlock_travel_to_space_platforms')) { return trips.length > 1 ? trips.shift()! : trips[0]; }
-    if (code.includes('character_trash')) return { armour: { 'heavy-armor': 1 }, guns: { pistol: 1 }, ammo, trash: o.trash ?? [] };
+    if (code.includes('valid_for_read')) return Object.keys(trash).map((_, i) => i + 1);
+    if (code.includes('get_requester_point')) return o.robots === undefined ? {} : { unlocked: true, on, open: own, free: 9, sections: [{ on: true, manual: true, slots: [{ slot: 1, name: 'pipe', min: 9, plain: true }] }], trash, net: { id: 1, free: 1, all: 1 } };
+    if (code.includes('character_trash')) return { armour: { 'heavy-armor': 1 }, guns: { pistol: 1 }, ammo, trash };
     if (code.includes('is_space_location_unlocked')) return o.planets ?? { names: ['nauvis', 'vulcanus'], silos: o.silosThere ?? 0 };
     if (code.includes('A.silo')) return o.silos ?? [{ x: 0.5, y: 0.5 }];
     if (code.includes('force.platforms')) return { here: 'nauvis', list: o.platforms ?? [{ index: 1, name: 'mike', location: 'nauvis', state: 'paused', hub: true }, { index: 2, name: 'zulu', location: 'vulcanus', state: 'paused', hub: true }] };
@@ -36,16 +42,16 @@ function hands(o: World = {}) {
   };
   const h = {
     name: 'a', window: { w: 1280, h: 720, pxPerPt: 1 },
-    bridge: { raw: async (q: { op: string; code?: string }) => (q.op === 'lua' ? { ok: true, result: JSON.stringify(reply(q.code!)) } : o.gui?.blind?.includes(++looks) ? { ok: false, error: 'timed out' } : o.gui ? { ok: true, widgets: view(o.gui.rows && o.gui.filling ? (o.gui.filling--, 1) : o.gui.rows) } : { ok: false, error: 'unknown op' }) },
+    bridge: { raw: async (q: { op: string; code?: string }) => (q.op === 'lua' ? { ok: true, result: JSON.stringify(reply(q.code!)) } : own ? { ok: true, widgets: OWN } : o.gui?.blind?.includes(++looks) ? { ok: false, error: 'timed out' } : o.gui ? { ok: true, widgets: view(o.gui.rows && o.gui.filling ? (o.gui.filling--, 1) : o.gui.rows) } : { ok: false, error: 'unknown op' }) },
     self: async () => ({ inventory: Object.entries(bag).map(([name, count]) => ({ name, count })), crafting: o.crafting ?? [], cursor: hand }),
     nearby: async (_r: number, q: { names?: string[] }) => (q.names ? [{ name: 'rocket-silo', position: { x: 0.5, y: 0.5 }, reachable: true }] : o.chest === false ? [] : [{ name: 'steel-chest', position: { x: 5.5, y: 5.5 }, reachable: true }]),
-    walkTo: async () => ({ ok: true }), openMap: async () => ({ ok: true }), closeMap: async () => { log.push('closeMap'); return { ok: true }; }, closeGui: async () => ({ ok: true }),
+    walkTo: async () => ({ ok: true }), openMap: async () => ({ ok: true }), closeMap: async () => { log.push('closeMap'); return { ok: true }; }, closeGui: async () => { own = false; return { ok: true }; }, openInventory: async () => { own = true; return { ok: true }; },
     openEntity: async () => { log.push('open'); return { ok: true, opened: (o.open ?? silo)() }; },
     insertInto: async (_e: unknown, item: string, n: number) => { const k = Math.min(n, room); room -= k; bag[item] -= k; if (!bag[item]) delete bag[item]; log.push(`put ${k} ${item}`); return k ? { ok: true, moved: k, ...(k < n ? { why: 'the steel-chest is full' } : {}) } : { ok: false, moved: 0, reason: 'the steel-chest is full' }; },
     takeFromAmmoSlot: async (item: string) => { hand = { name: item, count: ammo[item] }; delete ammo[item]; return { ok: true, count: hand.count }; },
     select: async () => ({ ok: true, at: { x: 0, y: 0 }, screen: { x: 0, y: 0 } }), aim: async () => ({ ok: true, screen: { x: 0, y: 0 } }),
-    ctrlClick: async () => { log.push(`hand ${hand!.count} ${hand!.name}`); hand = null; }, clearCursor: async () => { hand = null; return { ok: true }; },
-    click: async (p: { x: number; y: number }) => { log.push(`click ${Math.round(p.x)},${Math.round(p.y)}`); if (o.gui?.lost) o.gui.lost--; else if (o.gui && !o.gui.rows) o.gui.rows = 2; },
+    ctrlClick: async () => { if (own) { const [n, k] = Object.entries(trash)[0]; log.push(`trash ${k} ${n}`); bag[n] = k; delete trash[n]; return; } log.push(`hand ${hand!.count} ${hand!.name}`); hand = null; }, clearCursor: async () => { hand = null; return { ok: true }; },
+    click: async (p: { x: number; y: number }) => { if (own) { on = !on; log.push(`switch ${on ? 'on' : 'off'}`); return; } log.push(`click ${Math.round(p.x)},${Math.round(p.y)}`); if (o.gui?.lost) o.gui.lost--; else if (o.gui && !o.gui.rows) o.gui.rows = 2; },
     until: async (read: () => Promise<unknown>, pred: (v: unknown) => boolean) => { let value = await read(); for (let i = 0; i < 5 && !pred(value); i++) value = await read(); return { held: pred(value), value }; },
   };
   return { h: h as unknown as TravelHands, log, bag };
@@ -66,7 +72,7 @@ test('every refusal before boarding names the next step and puts nothing away', 
     [{ open: () => silo({ cargo: { coal: 3 } }) }, 'mike', /holds cargo \(3 coal\)\. Next: take it out with take_from/],
     [{ open: () => silo({ status: 'no_power' }) }, 'mike', /Next: call fix_power/],
     [{ crafting: [{}] }, 'mike', /still crafting.*Next: wait until it is done, or cancel_craft/],
-    [{ trash: { stone: 4 } }, 'mike', /trash slots hold 4 stone.*Next: /],
+    [{ trash: { stone: 4 }, chest: false, bag: {} }, 'mike', /you carry 4 stone.*Next: place a chest/],
     [{ chest: false }, 'mike', /no chest stands at 5\.5, 5\.5, and you carry 5 coal.*Next: place a chest near the silo at 0\.5, 0\.5/],
     [{ trips: [aboard('vulcanus')] }, 'zulu', /aboard mike, which stands over vulcanus, not zulu\. Next: drop_to_planet/],
     [{ trips: [{ ...ground, pod: { state: 'descending', planet: 'nauvis' } }] }, 'mike', /dropping to nauvis, down in about 10 s\. Next: call again on the ground/],
@@ -106,6 +112,17 @@ test('bag first, then the weapon slots; a full chest ends the call with what is 
   assert.ok(!full.log.some((l) => l.startsWith('click')));
   const many = await board({ bag: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`item-${i}`, 9 - i])) }, 'mike', true);
   assert.match(many.r.line!, /go 9 item-0, .*2 item-7 and 1 more kinds; you keep on/);
+});
+
+test('robots stop before the bag is emptied, and the trash slots go into the chest through the bag; a dry run switches nothing', async () => {
+  const w = { robots: true, bag: { coal: 5 }, trash: { stone: 4 } }, moves = (l: string[]) => l.filter((x) => /^(put|switch|trash)/.test(x));
+  const dry = await board(w, 'mike', true);
+  assert.match(dry.r.line!, /go 5 coal, 4 stone;/);
+  assert.deepEqual(moves(dry.log), []);
+  const go = await board(w);
+  assert.deepEqual(moves(go.log), ['switch off', 'put 5 coal', 'trash 4 stone', 'put 4 stone']);
+  assert.deepEqual(go.r.left_in_chest!.items, { coal: 5, stone: 4 });
+  assert.deepEqual(moves((await board({ ...w, robots: false, trash: {} })).log), ['put 5 coal'], 'off already');
 });
 
 test('called again in the rocket it waits until aboard; stopped there it says where you are, and touches no window', async () => {

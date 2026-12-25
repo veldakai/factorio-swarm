@@ -3,13 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { bagNeeds, bagRequest, readBag, requestsOf, type Bag, type BagHands } from '../../src/routines/bag-request.ts';
-import { parseTree, personalSwitch } from '../../src/layout.ts';
+import { bagNeeds, bagOff, bagRequest, readBag, requestsOf, trashToBag, type Bag, type BagHands } from '../../src/routines/bag-request.ts';
+import { parseTree, personalSwitch, trashSlots } from '../../src/layout.ts';
 
 type Req = { item: string; min: number; max: number | null };
 const ITEMS = ['inserter', 'iron-plate', 'pipe'];
-function fake(o: { on?: boolean; unlocked?: boolean; reqs?: (Req | null)[]; hides?: string[]; character?: boolean } = {}) {
-  const s = { open: false, on: o.on ?? true, reqs: [...(o.reqs ?? [])] as (Req | null)[], slot: -1, picked: '', low: '', high: '', touched: false, field: false, text: '', focus: '', clicks: 0, opens: 0, maxZero: false };
+function fake(o: { on?: boolean; unlocked?: boolean; reqs?: (Req | null)[]; hides?: string[]; character?: boolean; /** The trash slots that hold something, and how many of them the bag has room for. */ trash?: number[]; room?: number } = {}) {
+  const s = { open: false, on: o.on ?? true, reqs: [...(o.reqs ?? [])] as (Req | null)[], slot: -1, picked: '', low: '', high: '', touched: false, field: false, text: '', focus: '', clicks: 0, opens: 0, maxZero: false, trash: [...(o.trash ?? [])], room: o.room ?? 99 };
   const cells = () => ITEMS.filter((i) => !o.hides?.includes(i) && s.text && i.replace(/-/g, ' ').includes(s.text));
   const gui = () => {
     const w: unknown[][] = [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1]];
@@ -19,6 +19,8 @@ function fake(o: { on?: boolean; unlocked?: boolean; reqs?: (Req | null)[]; hide
       add('N4agui8CheckBoxE', 515, 126, 76, 12, 3, part); add('N4agui8CheckBoxE', 596, 126, 151, 12, 3, part);
       const sec = add('18LogisticGuiSection', 515, 143, 250, 50, 3, part);
       add('N4agui8CheckBoxE', 522, 149, 88, 12, 4, sec);
+      const inv = add('12InventoryGui', 515, 456, 250, 92, 2, win);
+      for (let i = 0; i < 30; i++) add('16InventoryGuiSlot', 515 + 25 * (i % 10), 473 + 25 * Math.floor(i / 10), 25, 25, 3, inv);
       for (let i = 0; i < 10; i++) add('35ChooseLogisticRequestAndTrashButton', 515 + 25 * i, 168, 25, 25, 4, sec);
     }
     if (s.slot >= 0) {
@@ -31,6 +33,7 @@ function fake(o: { on?: boolean; unlocked?: boolean; reqs?: (Req | null)[]; hide
     return { ok: true, widgets: w };
   };
   const lua = (code: string, at: { names?: string[] }): unknown => {
+    if (code.includes('valid_for_read')) return s.trash;
     if (code.includes('character_trash')) {
       if (o.character === false) return {};
       const slots = s.reqs.flatMap((r, i) => (r ? [{ slot: i + 1, name: r.item, min: r.min, ...(r.max === null ? {} : { max: r.max }), plain: true }] : []));
@@ -73,6 +76,7 @@ function fake(o: { on?: boolean; unlocked?: boolean; reqs?: (Req | null)[]; hide
     openInventory: async () => { s.open = true; s.opens++; return { ok: true }; },
     closeGui: async () => { s.open = false; s.slot = -1; return { ok: true }; },
     click: async (at: { x: number; y: number }, button = 1) => press(at.x, at.y, button),
+    ctrlClick: async (at: { x: number; y: number }) => { s.clicks++; const i = Math.floor((at.x - 515) / 25) + 10 * Math.floor((at.y - 473) / 25) + 1; if (s.trash.includes(i) && s.room-- > 0) s.trash = s.trash.filter((x) => x !== i); },
     moveMouse: async () => {},
     tap: async () => { if (s.field) s.field = false; else s.slot = -1; },
     type: async (t: string) => { if (s.focus === 'search') s.text += t; else if (s.focus === 'high') s.high += t; else s.low += t; },
@@ -116,6 +120,27 @@ test('the switch goes on with a request, or when asked; a look leaves it', async
   closed(f.s);
 });
 
+test('switched off the requests stay as they are; off already nothing is clicked', async () => {
+  const f = fake({ reqs: [{ item: 'pipe', min: 20, max: 50 }] });
+  assert.deepEqual(await bagOff(f.h), { ok: true });
+  assert.deepEqual([f.s.on, stands(f.s), f.s.clicks], [false, [{ item: 'pipe', min: 20, max: 50 }], 1]);
+  closed(f.s);
+  assert.deepEqual([await bagOff(f.h), f.s.on, f.s.clicks], [{ ok: true }, false, 1]);
+  (f.h as any).click = async () => {};
+  f.s.on = true;
+  assert.match((await bagOff(f.h)).reason!, /did not go off\. Next: /);
+  closed(f.s);
+});
+
+test('the trash slots go back into the bag, only those that hold something; a full bag ends it', async () => {
+  const f = fake({ on: false, trash: [1, 12] });
+  assert.deepEqual([await trashToBag(f.h as never), f.s.trash, f.s.clicks], [{ ok: true }, [], 2]);
+  closed(f.s);
+  const full = fake({ on: false, trash: [1, 2, 3], room: 1 });
+  assert.match((await trashToBag(full.h as never)).reason!, /the bag took no more/);
+  assert.deepEqual([full.s.trash, full.s.open], [[2, 3], false]);
+});
+
 test('an item the window does not show fails alone; the others are set and every window closes', async () => {
   const f = fake({ hides: ['inserter'] });
   const r = await bagRequest(f.h, [{ item: 'inserter', min: 1, max: null }, { item: 'pipe', min: 5, max: null }]);
@@ -157,4 +182,7 @@ test('the switch is found in the character window of a client, and nowhere else'
   const t = parseTree({ widgets: f.trees['character-researched'] }, 2);
   assert.deepEqual(personalSwitch(t), { x: 515, y: 126, w: 76.5, h: 12.5 });
   assert.equal(personalSwitch(parseTree({ widgets: f.trees.character }, 2)), null);
+  assert.equal(trashSlots(parseTree({ widgets: f.trees.character }, 2)).length, 0);
+  const trash = trashSlots(t);
+  assert.ok(trash.length >= 10 && trash.length % 10 === 0 && trash.every((r) => r.x >= 515 && r.y > 450), JSON.stringify(trash.length));
 });

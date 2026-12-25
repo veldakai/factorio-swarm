@@ -625,7 +625,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
         chests: async () => (team_ ? allTeamChests(team_, a.agent, memory, await tick()) : ownChests(memory, true)), ...(team_ ? { board: team_ } : {}), ...(nests ? { nests: () => nests.list() } : {}) })) });
       // robots keep the bag: everywhere, as Vulcanus has a network of its own; what they never have is told on the home board only
       turns.push({ name: 'bag requests', run: bagDuty({ hands: powerHands(hands) as unknown as BagHands & Player, memory, tick, failed: duty.failed('bag requests'), changed: () => hands.looks.changed('inventory'),
-        ...(d.board ? { orders: async () => (await d.board!.orders(a.agent)).map((p) => p.text) } : {}), ...(team_ && where.home ? { lacks: (items) => team_.mallLacks(a.agent, items) } : {}) }) });
+        ...(team_ && where.home ? { lacks: (items) => team_.mallLacks(a.agent, items) } : {}) }) });
       return dutyChain({ book: duty, trip: (kind, work, signal) => trips.run(kind, work, signal), first: { name: 'armour', run: (signal) => armoured!.step(signal), pressing: () => armoured!.going?.() ?? false }, fuel, ...(armed ? { arms: { name: 'arms', run: (signal) => armed!.duty(signal) } } : {}), turns, stop: hands as StopHands,
         ordered: async () => !!(await d.board?.orders(a.agent))?.length,
         noFuel: async () => !!(await fighter?.drops()),

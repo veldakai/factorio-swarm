@@ -24,7 +24,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
 | `launch_rocket` | 4 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name; stands by for the rocket; says when the silo loads by itself (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
-| `board_platform` | 1 | working: the agent rides a rocket up to a platform in orbit, its bag goes into a chest (live tested, 2.1.28); see [board_platform](#board_platform) |
+| `board_platform` | 2 | working: the agent rides a rocket up to a platform in orbit, its bag goes into a chest (live tested, 2.1.28); see [board_platform](#board_platform) |
 | `drop_to_planet` | 1 | working: from a platform down to the planet it stands over, Nauvis and Vulcanus (live tested, 2.1.28); see [drop_to_planet](#drop_to_planet) |
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
 | `ship_request` | 1 | working: a standing request in a platform's hub with its planet, count and smallest load, filled by robots and rockets with nobody acting (live tested, 2.1.28); see [ship_request](#ship_request) |
@@ -1678,7 +1678,9 @@ under way, need no order.
 
 Steps: the list of platforms and the own silos (map open; the silo nearest to the chest is used), the silo's window, then the bag and
 the weapon slots into the chest, the silo's window again, `Travel to space platform`, the platform's row, the flight. Everything
-is checked before anything is put away. The answer says what is worn, and `left_in_chest` where the things lie.
+is checked before anything is put away. Before that personal logistics are switched off, or robots would fill the bag again: they get 30 s
+to empty the trash slots, and what is left there goes into the chest too. The coded bag duty switches them on again in the next network
+with robots ([bag_request](#bag_request)). The answer says what is worn, and `left_in_chest` where the things lie.
 
 | Measured (2.1.28) | Fact |
 |---|---|
@@ -1689,7 +1691,7 @@ is checked before anything is put away. The answer says what is worn, and `left_
 
 | Case | Behaviour |
 |---|---|
-| Not unlocked, no such platform here, no silo, no rocket ready, cargo in the rocket, something in the crafting queue or trash slots, no chest there | refused with the next step |
+| Not unlocked, no such platform here, no silo, no rocket ready, cargo in the rocket, something in the crafting queue, no chest there | refused with the next step |
 | No order names the journey | refused with nothing done: ask a person in chat for the order |
 | Another agent of the team is boarding at the silo | refused before anything is put away. A lock beside the team's board keeps the silo from the first check until the call ends; one of a dead process does not count. A human, or `launch_rocket`, can still take the rocket meanwhile |
 | The chest is full | what fits lies in it; the answer names what is still carried and asks for another chest |
@@ -2889,16 +2891,17 @@ full checksum (`game.force_crc()`, measured 2.1.28). `get_contents` is safe.
 
 ## bag_request
 
-Status: live tested on 2.1.28 (`agent/test/live/bag-request.test.ts`). Robots of the network an agent stands in fill its bag
-and take the surplus. The routine `rig/src/routines/bag-request.ts` sets requests by mouse in the character window with the
+Status: live tested on 2.1.28 (`agent/test/live/bag-request.test.ts`). Robots of the network an agent stands in bring what its bag
+lacks. The routine `rig/src/routines/bag-request.ts` sets requests by mouse in the character window with the
 editing of `pad_request` (`request-window.ts`); what agents do with it is in `agent/src/bag-duty.ts`.
 
 | Piece | What it does |
 | --- | --- |
 | Tool `bag_request` | A number without a most: brought once, for a job. With a most: a standing request. Both 0 end it; an empty item only looks. Puts the switch "Personal logistics" on. Says what bag and network hold of each, and why nothing comes: no network, no robots, none in it |
-| The set (`BAG_SET`) | A duty of [the coded duties](#the-coded-duties) sets 16 building parts by itself in a network with robots (from the second look at the same one on), 8 per turn, and leaves 20 slots free. The most is four times the least. It puts the switch on again after a death. What the agent set or ended itself stays so |
-| Only of plenty | With less than 5 times the least in the network an item of the set rests: least 0, robots only take the surplus. Above 8 times it is asked for again. What a job asks for is not bound by this |
-| No limit for a while | An item an open order names, or one `take_from` or `craft` brings more of than its most, loses its limit; the duty gives it back 20 game minutes later, not while the order names it |
+| The set (`BAG_SET`) | A duty of [the coded duties](#the-coded-duties) asks for 16 building parts by itself in a network with robots (from the second look at the same one on), 8 per turn, and leaves 20 slots free. It has a least and no most: robots take nothing away. It puts the switch on again after a death or a landing. What the agent set or ended itself stays so |
+| Only of plenty | With less than 5 times the least in the network the request of an item is cleared; it is asked for again above 8 times. What a job asks for is not bound by this |
+| Rockets first | While a silo of the network has its rocket loaded for a platform, or fewer than half of the robots are free, the set asks for nothing new; during the loading its requests the bag does not meet are cleared too |
+| A most | Only `bag_request` sets one, for the agent itself. What is over it goes at once, also what a job carries. A call that needs more than it says so |
 | A tool lacks something | The network has all of it, at most 3 kinds and 200 pieces: robots bring exactly what is missing within the call (up to 40 s), the request goes back to what it was, then the same call is made again. More, or a dry run: the answer names the `bag_request` |
 | The network lacks it | None there (an item of the set: less than 5 times the least) at every look for 10 game minutes and made by an assembling machine without fluid: one board task for the team, "The mall lacks: ...", given out like a job of `carry.ts` (home planet only) |
 
@@ -2909,7 +2912,8 @@ editing of `pad_request` (`request-window.ts`); what agents do with it is in `ag
 | A death | the requests stand, the switch is off |
 | Another planet (character moved there by command, no rocket flown) | requests and switch stand |
 | Over the most | into the trash slots at once, also outside every network, and there until robots come; not with the switch off |
-| An emptied field for the most | counts as 0: all of the item would go. No limit is therefore set by a new request |
+| Trash slots with the switch off | robots fetch them all the same: 130 plates in 3 s |
+| An emptied field for the most | counts as 0: all of the item would go. A most is therefore taken off by a new request |
 | Walking inside the network | robots follow and deliver |
 
 ## robot_build

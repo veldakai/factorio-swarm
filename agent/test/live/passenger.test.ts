@@ -9,10 +9,12 @@ import path from 'node:path';
 import { connect, env } from '../../../rig/test/live/fixture.ts';
 import { Looks } from '../../../rig/src/looks.ts';
 import { tick } from '../../../rig/src/senses.ts';
+import { readBag, type BagHands } from '../../../rig/src/routines/bag-request.ts';
+import { bagDuty } from '../../src/bag-duty.ts';
 import { readTrip } from '../../../rig/src/routines/passenger.ts';
 import { Board } from '../../src/board.ts';
 import { withBoard } from '../../src/board-tools.ts';
-import { noBoardHands } from '../../src/hands-guard.ts';
+import { noBoardHands, powerHands } from '../../src/hands-guard.ts';
 import { connectPlayer } from '../../src/run.ts';
 import { callTool } from '../../src/loop.ts';
 import { defaultTools } from '../../src/tools.ts';
@@ -63,6 +65,7 @@ async function setup(bag: Record<string, number>, o: { tech?: boolean; rocket?: 
     for _, c in ipairs{{${CHEST.x}, ${CHEST.y}}, {${SECOND.x}, ${SECOND.y}}} do s.create_entity{name = 'steel-chest', position = c, force = f} end
     e.rocket_parts = 49 if ${o.rocket !== false} then for _, n in ipairs{'processing-unit', 'low-density-structure', 'rocket-fuel'} do e.get_inventory(2).insert{name = n, count = 2} end end
     local c, d = P.character, defines.inventory
+    local g = c.get_logistic_sections().sections[1] for i = 1, g and g.filters_count or 0 do g.clear_slot(i) end c.get_inventory(d.character_trash).clear()
     P.get_main_inventory().clear() for _, i in ipairs{d.character_armor, d.character_guns, d.character_ammo} do c.get_inventory(i).clear() end
     c.get_inventory(d.character_armor).insert{name = 'heavy-armor', count = 1} c.get_inventory(d.character_guns).insert{name = 'submachine-gun', count = 1}
     c.get_inventory(d.character_ammo).insert{name = 'firearm-magazine', count = 30}
@@ -142,6 +145,68 @@ test('up to a platform over Nauvis and down again, the bag in the chest', { time
   assert.deepEqual([g.surface, g.hub, g.pod], ['nauvis', 'none', false]);
   assert.ok(Math.hypot(g.x - d.position.x, g.y - d.position.y) < 0.5);
   await plain();
+});
+
+/** A robot network round the silo, with these goods in it and requests of the character's own set: [item, least, most]. */
+const network = (goods: Record<string, number>, asks: [string, number, number?][], robots = 10) => truth(`local f, s, c = P.force, P.surface, P.character
+  if not f.technologies['logistic-robotics'].researched then f.technologies['logistic-robotics'].researched = true end f.character_logistic_requests = true
+  local port = s.create_entity{name = 'roboport', position = {14, 12}, force = f} port.energy = 1e8 port.insert{name = 'logistic-robot', count = ${robots}}
+  local box = s.create_entity{name = 'passive-provider-chest', position = {12.5, 5.5}, force = f} s.create_entity{name = 'storage-chest', position = {14.5, 5.5}, force = f}
+  for n, k in pairs(helpers.json_to_table('${JSON.stringify(goods)}')) do box.insert{name = n, count = k} end
+  for i, q in ipairs(helpers.json_to_table('${JSON.stringify(asks)}')) do c.get_logistic_sections().sections[1].set_slot(i, {value = {type = 'item', name = q[1], quality = 'normal'}, min = q[2], max = q[3]}) end
+  c.get_requester_point().enabled = true return 1`);
+const requests = () => truth(`local c, o = P.character, {asks = {_ = 0}, trash = {_ = 0}} o.on = c.get_requester_point().enabled
+  for _, x in ipairs(c.get_logistic_sections().sections) do for i = 1, x.filters_count do local f = x.get_slot(i) if f.value then o.asks[f.value.name] = f.min end end end
+  for _, x in ipairs(c.get_inventory(defines.inventory.character_trash).get_contents()) do o.trash[x.name] = x.count end return o`);
+const duty = () => bagDuty({ hands: powerHands(hands) as unknown as BagHands & typeof p, memory: hands.looks.memory, tick: () => tick(p.bridge), trouble: () => false, failed: (e) => { throw e; } });
+
+test('a silo inside a robot network: robots stop, the trash goes, it boards with an empty bag, and after the landing the duty switches them on', { timeout: 300_000 }, async () => {
+  await setup({ coal: 70, pipe: 60 });
+  await network({ inserter: 200, 'iron-plate': 800 }, [['inserter', 5], ['iron-plate', 50], ['pipe', 0, 10]]);
+  assert.ok((await p.until(server, (s) => s.bag.inserter === 5 && s.bag['iron-plate'] === 50, 30_000, 500)).held, 'the bag was filled');
+  const r = await board();
+  assert.equal(r.ok, true, r.reason);
+  const s = await server(), q = await requests();
+  assert.deepEqual([s.hub, s.bag, s.ammo, q.on, q.trash], ['mike', {}, {}, false, { _: 0 }]);
+  assert.deepEqual(q.asks, { _: 0, inserter: 5, 'iron-plate': 50, pipe: 0 });
+  assert.equal(s.chests[0].coal, 70);
+  const d = await drop();
+  assert.equal(d.ok, true, d.reason);
+  await truth("P.teleport({0, 14}, P.surface) return 1");
+  await new Promise((done) => setTimeout(done, 1000));
+  assert.equal((await requests()).on, false);
+  assert.ok((await duty()())?.ok);
+  assert.ok((await p.until(server, (x) => x.bag.inserter === 5, 30_000, 500)).held);
+  assert.equal((await requests()).on, true);
+});
+
+test('trash outside every network goes into the chest too', { timeout: 200_000 }, async () => {
+  await setup({ coal: 20 });
+  await truth("local t = P.character.get_inventory(defines.inventory.character_trash) t.insert{name = 'iron-plate', count = 130} t.insert{name = 'pipe', count = 7} return 1");
+  await new Promise((done) => setTimeout(done, 500));
+  const r = await board();
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual((await server()).chests[0], { coal: 20, 'iron-plate': 130, pipe: 7, 'firearm-magazine': 30 });
+});
+
+test('while robots load the rocket for a ship the coded requests rest, and they come once it is over', { timeout: 200_000 }, async () => {
+  await setup({});
+  await network({ 'iron-plate': 2000, inserter: 200, pipe: 200 }, [], 2);
+  await truth(`for _, q in pairs(P.force.platforms) do if q.name == 'mike' then q.hub.get_logistic_sections().add_section().set_slot(1, {value = {type = 'item', name = 'iron-plate', quality = 'normal'}, min = 1000, import_from = 'nauvis'}) end end
+    P.surface.find_entities_filtered{name = 'rocket-silo'}[1].use_transitional_requests = true return 1`);
+  const loads = await p.until(async () => (await readBag(p))?.net?.loads, (x) => x === 'mike', 30_000, 500);
+  assert.ok(loads.held, JSON.stringify(await readBag(p)));
+  const step = duty();
+  await step(); await step();
+  assert.deepEqual((await requests()).asks, { _: 0 });
+  await truth("P.character.get_logistic_sections().sections[1].set_slot(1, {value = {type = 'item', name = 'pipe', quality = 'normal'}, min = 10}) return 1");
+  await new Promise((done) => setTimeout(done, 300));
+  assert.ok((await step())?.ok);
+  assert.deepEqual((await requests()).asks, { _: 0 }, 'one that stood is cleared');
+  await truth("P.surface.find_entities_filtered{name = 'rocket-silo'}[1].use_transitional_requests = false return 1");
+  assert.ok((await p.until(() => readBag(p), (b) => !!b?.net && !b.net.loads && b.net.free === b.net.all, 60_000, 500)).held);
+  assert.ok((await step())?.ok);
+  assert.deepEqual((await requests()).asks, { _: 0, inserter: 5, pipe: 10, 'iron-plate': 50 });
 });
 
 test('down to Vulcanus, which has no way back; under way it says how long', { timeout: 300_000 }, async () => {

@@ -8,16 +8,19 @@ import { describe, listOrder, readPart, readPlatforms, SILO, siloState, words, t
 import { readPlaces } from './platform-go.ts';
 import { Cancelled, cleanup, type StopReason } from '../cancel.ts';
 import { Refused, wait } from './platform-view.ts';
+import { bagOff, readBag, trashToBag, type BagHands } from './bag-request.ts';
 import type { Player } from '../player.ts';
 import type { Entity, Pos } from '../senses.ts';
 
-export const BOARD = { name: 'board_platform', version: 1 } as const;
+export const BOARD = { name: 'board_platform', version: 2 } as const;
 export const DROP = { name: 'drop_to_planet', version: 1 } as const;
-/** What a call may take: two walks, emptying a full bag, the flight. */
-export const BOARD_SECONDS = 240;
+/** What a call may take: two walks, robots emptying the trash slots, emptying a full bag, the flight. */
+export const BOARD_SECONDS = 280;
 export const DROP_SECONDS = 60;
 const FLIGHT_MS = 70_000;
 const LANDING_MS = 45_000;
+/** So long robots get to empty the trash slots. */
+const TRASH_MS = 30_000;
 /** Seconds from the click to standing there (measured), and what is left of them by the state of the pod. */
 const UP: Record<string, number> = { awaiting_launch: 36, ascending: 28, surface_transition: 9, descending: 8, parking: 2 };
 const DOWN: Record<string, number> = { awaiting_launch: 19, ascending: 17, surface_transition: 11, descending: 10, parking: 1 };
@@ -167,7 +170,7 @@ export const wayBack = (planet: string, silos: number): string => (silos
   ? `the way back up is your rocket silo there`
   : `there is no way back from ${planet} until a rocket silo of yours stands there and has made a rocket`);
 
-export type TravelHands = Pick<Player, 'self' | 'nearby' | 'walkTo' | 'openEntity' | 'insertInto' | 'takeFromAmmoSlot' | 'select' | 'aim' | 'ctrlClick' | 'clearCursor' | 'closeGui' | 'openMap' | 'closeMap' | 'click' | 'until' | 'bridge' | 'name' | 'window'>;
+export type TravelHands = Pick<Player, 'self' | 'nearby' | 'walkTo' | 'openEntity' | 'insertInto' | 'takeFromAmmoSlot' | 'select' | 'aim' | 'ctrlClick' | 'clearCursor' | 'closeGui' | 'openMap' | 'closeMap' | 'click' | 'until' | 'bridge' | 'name' | 'window'> & BagHands;
 export type TravelResult = {
   ok: boolean; reason?: string; interrupted?: StopReason;
   /** One line for a person. */
@@ -262,7 +265,7 @@ export async function boardPlatform(h: TravelHands, o: { platform: string; chest
     recipe ??= await readPart(h, r.opened.recipe ?? 'rocket-part');
     return siloState(r.opened, recipe);
   };
-  /** Bag first, then what the weapon slots hold: filling the gun up is what a transfer of magazines does by itself. */
+  /** Bag first, the trash slots through the bag, then what the weapon slots hold: filling the gun up is what a transfer of magazines does by itself. */
   const stow = async (chest: Entity): Promise<string | undefined> => {
     let why: string | undefined;
     const put = (item: string, n: number) => {
@@ -270,7 +273,12 @@ export async function boardPlatform(h: TravelHands, o: { platform: string; chest
       res.left_in_chest = { chest: chest.name, planet: res.planet ?? null, ...chest.position, items: stowed };
     };
     for (let round = 0; round < 3; round++) {
-      const bag = bagOf((await h.self()).inventory);
+      let bag = bagOf((await h.self()).inventory);
+      if (!Object.keys(bag).length && Object.keys((await readWorn(h)).trash).length) {
+        const out = await trashToBag(h);
+        if (!out.ok) return `your trash slots: ${out.reason}`;
+        bag = bagOf((await h.self()).inventory);
+      }
       if (!Object.keys(bag).length) break;
       for (const [item, n] of Object.entries(bag)) {
         const r = await h.insertInto(chest, item, n) as { ok: boolean; reason?: string; why?: string; moved?: number; interrupted?: StopReason };
@@ -337,14 +345,22 @@ export async function boardPlatform(h: TravelHands, o: { platform: string; chest
     if (fault) refuse(`${fault} (nothing was put away)`);
     await h.closeGui();
 
+    if (!o.dryRun) {
+      // robots would fill the bag again while it is emptied; the bag duty switches it on again in the next network with robots
+      const b = await readBag(h);
+      if (b?.on && b.sections.some((s) => s.slots.length)) {
+        const off = await bagOff(h);
+        if (!off.ok) refuse(`personal logistics could not be switched off: ${off.reason} (nothing was put away)`);
+      }
+      if (b?.net?.all && Object.keys(b.trash).length) await h.until(() => readWorn(h), (w) => !Object.keys(w.trash).length, TRASH_MS, 500);
+    }
     const self = await h.self(), worn = await readWorn(h);
     loaded = Object.keys(worn.ammo);
     if (self.crafting.length) refuse('you are still crafting, and what is made would land in your bag. Next: wait until it is done, or cancel_craft, then call again');
-    if (Object.keys(worn.trash).length) refuse(`your trash slots hold ${words(worn.trash)}, and the game takes no passenger with items there. Next: wait until robots have fetched it, or tell a person`);
     if (self.cursor) await h.clearCursor();
     const bag = bagOf(self.inventory), carried = { ...bag };
     if (self.cursor && !bag[self.cursor.name]) carried[self.cursor.name] = self.cursor.count;
-    for (const [n, k] of Object.entries(worn.ammo)) carried[n] = (carried[n] ?? 0) + k;
+    for (const [n, k] of [...Object.entries(worn.ammo), ...Object.entries(worn.trash)]) carried[n] = (carried[n] ?? 0) + k;
     let chest: Entity | undefined;
     if (Object.keys(carried).length) {
       chest = (await h.nearby(1.5, { center: o.chest, reach: true, limit: 8 })).filter((e) => /chest/.test(e.name))
@@ -364,9 +380,9 @@ export async function boardPlatform(h: TravelHands, o: { platform: string; chest
       await goTo(chest, 'the chest');
       const why = await stow(chest);
       await h.closeGui();
-      const left = bagOf((await h.self()).inventory), ammo = (await readWorn(h)).ammo;
-      if (Object.keys(left).length || Object.keys(ammo).length) {
-        refuse(`not boarded: you still carry ${some({ ...ammo, ...left })}${why ? ` (${why})` : ''}. Next: call again with the x, y of another chest that has room`);
+      const left = bagOf((await h.self()).inventory), { ammo, trash } = await readWorn(h), still = { ...ammo, ...trash, ...left };
+      if (Object.keys(still).length) {
+        refuse(`not boarded: you still carry ${some(still)}${why ? ` (${why})` : ''}. Next: call again with the x, y of another chest that has room`);
       }
     }
 

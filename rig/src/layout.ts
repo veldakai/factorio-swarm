@@ -410,6 +410,13 @@ export function personalSwitch(t: Tree): Rect | null {
   return b?.rect ?? null;
 }
 
+/** The trash slots of the character window: the slot table below the requests, in the order of the slots. */
+export function trashSlots(t: Tree): Rect[] {
+  const win = windows(t).find((w) => w.cls === 'ControllerGui'), all = win ? descendants(t, win.i) : [], part = all.find((w) => w.cls === 'ItemLogisticGui');
+  const inv = part && all.find((w) => w.cls === 'InventoryGui' && w.parent === part.parent);
+  return inv ? descendants(t, inv.i).filter((w) => w.cls === 'InventoryGuiSlot').map((w) => w.rect) : [];
+}
+
 export type RequestPicker = { search: Rect; field: Rect | null; tabs: Rect[]; cells: Rect[]; /** The number asked for (left of the slider), the most to keep (right of it, not in a hub's) and the green check. */ low: Rect; high?: Rect; ok: Rect;
   /** A platform hub's only: the box 'Custom minimum payload' with its number, and the button of the planet to import from. */ orbital?: { box: Rect; least: Rect; planet: Rect } };
 /** The selection window of a request slot, when open: like the filter one, with the least and the most to keep and a check mark. */
