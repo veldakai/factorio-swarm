@@ -2915,17 +2915,18 @@ what is shot again. Code: `rig/src/routines/remove-ghosts.ts`, `agent/src/remove
 | Look | Opens the map there; `dry_run` says what would go, what stays and why, and closes it |
 | Ghosts with nothing else between them | The deconstruction planner (Alt+D) in one drag |
 | Ghosts among standing things, trees, rocks, items or other ghosts | Several drags round those, or a right-click on the single ghost |
-| Proof | A second look: `check` says whether anything that stands has a cross it had not before. One that came is taken off at once by the same drag with Shift |
+| Proof | A second look: `check` says whether anything that stands has a cross it had not before. Every drag is followed in the same breath by the same one with Shift, which takes off what came on a tree or on something built just then; an alarm or an order in between does not stop that. A cross that stays is a failure with its place, and the next call takes it off |
 
 | What stays | Why |
 | --- | --- |
 | ghosts of other names than `names` | only when names are given |
 | ghosts in a teammate's claim | unless the call names them and its area lies in the claim |
 | ghosts of a laser_strike a teammate is making now | robots are on their way with the parts |
+| ghosts a teammate drew for the robots, ghosts a human drew | unless the call names them and its area holds nothing else; `left` says how many of whom, with that call. A human's is what is no loss on the board, no agent's drawing or plan and nothing this agent put there |
 
 The board closes the losses of the ghosts that went, a late alert adds none, gaps and open drawings with them are no job any
-more, and the others get one line. `rebuild_losses`, `build_ghosts` and `fight` name the call with its area where they leave a
-place to a worm or nest.
+more, and the others get one line. `rebuild_losses`, `build_ghosts` and `fight` name the call where a worm or nest reaches the place and
+`clear_nest` refuses every nest, with the kinds and the area of just the ghosts in that reach.
 
 ## laser_strike
 
