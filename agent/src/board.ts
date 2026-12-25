@@ -593,16 +593,24 @@ export class Board {
 
   /** One operation, after those this process asked for before, but a read does not wait for a write that waits for the lock. quick: tried first, without the lock. */
   private async withLock<T>(f: (s: State, emit: (e: Omit<BoardEvent, 'at'>) => void) => T, quick?: () => { out: T } | undefined, surface = this.surface): Promise<T> {
-    const ahead = quick && queues.get(this.dir);
-    if (ahead && await Promise.race([ahead.then(() => false, () => false), stallOf(this.dir).wait.then(() => true)])) {
-      this.lax = true;
-      try { const now = quick!(); if (now) return now.out; } finally { this.lax = false; }
-    }
     const prev = queues.get(this.dir), first = prev ? undefined : quick?.();
     if (first) return first.out;
-    const run = (prev ?? Promise.resolve()).catch(() => {}).then(() => { const now = prev && quick?.(); return now ? now.out : this.locked(f, surface); });
+    let begun = false, answered = false;
+    const run = (prev ?? Promise.resolve()).catch(() => {}).then(() => {
+      if (answered) return undefined as T; // its caller has it already
+      begun = true;
+      const now = prev && quick?.();
+      return now ? now.out : this.locked(f, surface);
+    });
+    // a read has its place in the queue from the start: what is asked for after it never comes before it
     queues.set(this.dir, run);
-    try { return await run; } finally { if (queues.get(this.dir) === run) { queues.delete(this.dir); unstall(this.dir); } }
+    const end = () => { if (queues.get(this.dir) === run) { queues.delete(this.dir); unstall(this.dir); } };
+    run.then(end, end);
+    if (prev && quick && await Promise.race([run.then(() => false, () => false), stallOf(this.dir).wait.then(() => true)]) && !begun) {
+      this.lax = true;
+      try { const now = quick(); if (now) { answered = true; return now.out; } } finally { this.lax = false; }
+    }
+    return run;
   }
 
   private async locked<T>(f: (s: State, emit: (e: Omit<BoardEvent, 'at'>) => void) => T, surface: string): Promise<T> {
