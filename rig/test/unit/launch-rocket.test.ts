@@ -1,7 +1,7 @@
 // launch_rocket against fake hands: what is missing, what comes next, every refusal launches nothing, a failing sense ends it cleanly.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countParts, describe, foundsText, hubSlots, kindsOf, lacking, launchRocket, listOrder, nextStep, comeBack, planLoad, scarce, secondsLeft, siloState, STARTER_PACK, type Kind, type LaunchHands, type PartRecipe, type Platform } from '../../src/routines/launch-rocket.ts';
+import { changedCargo, countParts, describe, foundsText, hubSlots, kindsOf, lacking, launchRocket, listOrder, nextStep, comeBack, planLoad, scarce, secondsLeft, siloState, STARTER_PACK, type Kind, type LaunchHands, type PartRecipe, type Platform } from '../../src/routines/launch-rocket.ts';
 import { destinationRows, newPlatformButton, parseTree, siloButtons } from '../../src/layout.ts';
 import { Cancelled } from '../../src/cancel.ts';
 import { readFileSync } from 'node:fs';
@@ -499,6 +499,71 @@ test('a silo that makes nothing is watched for a minute, then named with what to
   assert.equal(r.ok, false);
   assert.ok(w.passed() >= 60 && w.passed() < 70, String(w.passed()));
   assert.match(r.reason!, /^not launched, no finished rocket stands in the silo yet; .*29 of 50 rocket parts made.*bring 21 processing-unit/);
+});
+
+/** A rocket that is up after 50 s of waiting, in a window with its launch buttons; from second 20 on the world is another one. */
+function changing(t: Parameters<typeof feeding>[0], x: number, then: { platforms?: Platform[]; cargo?: Record<string, number> }) {
+  const w = feeding(t, x, { parts: 45, every: 10 }), raw = w.h.bridge.raw.bind(w.h.bridge), open = w.h.openEntity as unknown as () => Promise<{ opened: Opened }>;
+  w.h.bridge.raw = (async (q: { op: string; code?: string }) => (q.op !== 'lua' ? { ok: true, widgets: [['agui::TopContainer', 0, 0, 1280, 720, 0, 0, -1], ['RocketSiloGui', 100, 100, 200, 300, 1, 0, 0], ['agui::Frame', 100, 100, 200, 300, 2, 0, 1],
+    ...[0, 1, 2].map((i) => ['agui::TextButton', 110, 110 + i * 20, 100, 18, 3, i, 2])] }
+    : then.platforms && w.passed() >= 20 && q.code!.includes('force.platforms') && !q.code!.includes('q.surface.name') ? { ok: true, result: JSON.stringify({ here: 'nauvis', list: then.platforms }) } : raw(q as never))) as never;
+  w.h.openEntity = (async () => { const r = await open(); if (then.cargo && w.passed() >= 20) r.opened.inventories.cargo = inv(then.cargo); return r; }) as never;
+  return w;
+}
+const zulu: Platform = { ...mike, index: 2, name: 'zulu' };
+
+test('the wait is over and the world as it was: Deliver cargo is clicked', async (t) => {
+  const w = changing(t as never, 110, {}), r = await launchRocket(w.h, { at, ...MAGS, waitSeconds: 120 });
+  assert.ok(w.log.includes('click'), r.reason);
+  assert.match(r.reason!, /the list of destinations shows 0 rows/);
+});
+
+for (const [what, x, then, why] of [
+  ['the target leaves and another platform arrives', 111, { platforms: [{ ...mike, location: null }, zulu] }, /the platforms in orbit have changed, clicked nothing: no platform called mike is in orbit here. Next: name a platform in orbit here: zulu/],
+  ['a second platform of that name arrives', 112, { platforms: [mike, { ...zulu, name: 'mike' }] }, /clicked nothing: 2 platforms are called mike/],
+  ['the cargo is swapped', 113, { cargo: { 'iron-plate': 100 } }, /the rocket holds 100 iron-plate, not 100 firearm-magazine as planned: clicked nothing. Next: /],
+  ['the cargo is partly removed', 114, { cargo: { 'firearm-magazine': 99 } }, /the rocket holds 99 firearm-magazine, not 100 firearm-magazine as planned: clicked nothing. Next: /],
+] as const) {
+  test(`during the wait ${what}: nothing is clicked, nothing launched`, async (t) => {
+    const w = changing(t as never, x, then as never), r = await launchRocket(w.h, { at, ...MAGS, waitSeconds: 120 });
+    assert.ok(w.passed() >= 50, String(w.passed()));
+    assert.deepEqual([r.ok, r.launched, w.log.filter((l) => l === 'click')], [false, false, []]);
+    assert.match(r.reason!, why);
+    if ('platforms' in then) assert.deepEqual(r.platforms!.map((p) => p.name), then.platforms.map((p) => p.name));
+  });
+}
+
+test('empty cargo sends what the rocket held before the wait and nothing else; a new platform takes exactly one pack', async (t) => {
+  const w = changing(t as never, 115, {}), open = w.h.openEntity as unknown as () => Promise<{ opened: Opened }>;
+  w.h.openEntity = (async () => { const r = await open(); r.opened.inventories.cargo = inv(w.passed() >= 20 ? { pipe: 5, coal: 1 } : { pipe: 5 }); return r; }) as never;
+  const r = await launchRocket(w.h, { at, target: 'mike', waitSeconds: 120 });
+  assert.match(r.reason!, /the rocket holds 5 pipe, 1 coal, not 5 pipe as planned/);
+  assert.ok(!w.log.includes('click'));
+  const two = hands({ open: () => silo({ stage: 'rocket_ready', cargo: { [STARTER_PACK]: 2 } }) });
+  assert.match((await launchRocket(two.h, { at, target: 'new' })).reason!, /holds 2 space-platform-starter-pack, not 1 space-platform-starter-pack as planned/);
+  assert.equal(changedCargo({ pipe: 5 }, { pipe: 5, coal: 0 }), null); // a kind the plan found no room or no piece for
+  assert.match(changedCargo({ pipe: 6 }, { pipe: 5 })!, /holds 6 pipe, not 5 pipe/);
+});
+
+test('20 parts made by hand feeding, then nothing: the rate holds for less than a minute, and every answer names what to bring', async () => {
+  let second = 0, parts = 0;
+  const { h } = hands({ platforms: [mike], bag: {}, tick: () => 1000 + second * 60, open: () => silo({ parts, cargo: { pipe: 5 } }) });
+  h.nearby = (async () => [{ name: 'rocket-silo', position: { x: 120, y: 0.5 }, reachable: true }]) as never;
+  const call = (s: number) => { second = s; return launchRocket(h, { at, target: 'mike' }); };
+  await call(-60);
+  parts = 20;
+  for (const s of [0, 59]) {
+    const r = await call(s);
+    assert.equal(r.ok, true, r.reason);
+    assert.match(r.next!, /bring 30 processing-unit, 30 low-density-structure, 30 rocket-fuel, unless inserters feed the silo/);
+    assert.doesNotMatch(r.next!, /by itself/);
+  }
+  for (const s of [60, 300, 590]) {
+    const r = await call(s);
+    assert.equal(r.ok, false, String(s));
+    assert.match(r.reason!, /^not launched, .*20 of 50 rocket parts made.*bring 30 processing-unit, 30 low-density-structure, 30 rocket-fuel/);
+    assert.doesNotMatch(JSON.stringify(r), /by itself|come back in/);
+  }
 });
 
 test('an attack ends the wait: nothing is clicked, and the same call goes on', async (t) => {

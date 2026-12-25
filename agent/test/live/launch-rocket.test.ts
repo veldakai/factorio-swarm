@@ -310,3 +310,33 @@ test('a rocket that takes longer than the wait: about how many minutes and the p
   assert.match(cut.reason, /while you stood by for the rocket.*the same call goes on/);
   await plain();
 });
+
+for (const [what, change, why] of [
+  ['the target leaves and another platform arrives', `for _, q in pairs(P.force.platforms) do q.space_location = q.name == 'mike' and 'vulcanus' or 'nauvis' end`, /no platform called mike is in orbit here. Next: name a platform in orbit here: zulu/],
+  ['the cargo is swapped', `c.clear() c.insert{name = 'iron-plate', count = 100}`, /the rocket holds 100 iron-plate, not 100 firearm-magazine as planned/],
+  ['the cargo is partly removed', `c.remove{name = 'firearm-magazine', count = 40}`, /the rocket holds 60 firearm-magazine, not 100 firearm-magazine as planned/],
+] as const) {
+  test(`during the wait ${what}: the finished rocket stays, no launch button is clicked`, { timeout: 300_000 }, async () => {
+    await setup({ 'firearm-magazine': 100 });
+    await truth(`for _, n in ipairs{'mike', 'zulu'} do P.force.create_space_platform{name = n, planet = 'nauvis', starter_pack = '${PACK}'}.apply_starter_pack() end
+      for _, q in pairs(P.force.platforms) do if q.name == 'zulu' then q.space_location = 'vulcanus' end end return 1`);
+    await parts(44, 10);
+    const before = (await server()).launched;
+    let changed = false;
+    const changing = p.until(slots, (s: any) => s.cargo['firearm-magazine'] === 100, 60_000, 500).then(async (r) => {
+      assert.ok(r.held, 'the cargo went in before the wait');
+      await truth(`local c = game.surfaces.nauvis.find_entities_filtered{name = 'rocket-silo'}[1].get_inventory(9) ${change} return 1`);
+      changed = true;
+    });
+    const r = await launch({ target: 'mike', cargo: 'firearm-magazine', count: 100, wait_seconds: 120 });
+    await changing;
+    assert.ok(changed && r.waited_seconds > 5, String(r.waited_seconds));
+    assert.deepEqual([r.ok, r.launched], [false, false]);
+    assert.match(r.reason, why);
+    assert.match(r.reason, /clicked nothing/);
+    assert.equal(await truth(`return game.surfaces.nauvis.find_entities_filtered{name = 'rocket-silo'}[1].rocket_silo_status == defines.rocket_silo_status.rocket_ready`), true);
+    assert.equal((await server()).launched, before);
+    await inSync();
+    await plain();
+  });
+}

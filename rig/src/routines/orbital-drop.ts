@@ -93,6 +93,9 @@ export function landing(planet: string, l: Landing): string {
   if (l.pads.length) return `the cargo landing pad on ${planet} at ${l.pads.map(at).join(' or ')}`;
   return `a place near the spawn point of ${planet}${l.spawn ? ` (${at(l.spawn)})` : ''}, as you have no cargo landing pad there`;
 }
+/** The hub lacks the item: a platform sends down by itself what a landing pad requests, so it may be there already. */
+export const mayBeDown = (item: string, l: Landing): string => (item && l.pads.length
+  ? `${item} may be in the ${PAD} at ${at(l.pads[0])} already: a ship sends down by itself what the pad requests (pad_request with an empty item shows what the pad holds)` : '');
 /** How to get at what came down. */
 export const pickUp = (planet: string, l: Landing): string => (l.pads.length
   ? `take_from the ${PAD} at ${at(l.pads[0])}`
@@ -147,11 +150,11 @@ export async function orbitalDrop(h: DropHands, o: DropOptions): Promise<DropRes
     const state = `hub of ${platform.name} over ${planet}: ${b.free} of ${b.size} slots free, holds ${words(res.hub!)}; drop slots: ${b.drop.length ? words(res.drop_slots!) : 'empty'}`;
     if (o.dryRun) {
       res.line = `${state}. A pod would land in ${landing(planet, land)}`;
-      res.next = has ? `call orbital_drop with dry_run false to send ${item} down` : 'call orbital_drop with an item the hub holds and dry_run false';
+      res.next = has ? `call orbital_drop with dry_run false to send ${item} down` : ['call orbital_drop with an item the hub holds and dry_run false', mayBeDown(item, land)].filter(Boolean).join('; ');
       res.ok = true;
       return;
     }
-    if (!has) refuse(`${item ? `no ${item} in the ${state}` : `no item named; ${state}`}. Next: call again with an item the hub holds`);
+    if (!has) refuse(`${item ? `no ${item} in the ${state}` : `no item named; ${state}`}. Next: ${[mayBeDown(item, land), 'call again with an item the hub holds'].filter(Boolean).join('; or ')}`);
 
     // Full drop slots that no pod takes stay so for minutes: said before anything is clicked. A pod about to leave gets a moment.
     if (b.drop.length >= b.dropSize && !(await until(hub, (x) => x.drop.length < x.dropSize, POD_MS)).held) {

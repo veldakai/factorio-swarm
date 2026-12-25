@@ -118,6 +118,24 @@ test('launch_rocket takes one item name with a count, or a list, as objects or a
   assert.deepEqual(cargoList([{ item: 'pipe', count: 0 }], 0), { cargo: [{ item: 'pipe', count: 0 }] });
 });
 
+test('launch_rocket without wait_seconds, as before the field: it passes and does not wait; another missing field is refused', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'list-args-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const old = { x: 0, y: 0, target: 'mike', cargo: [], count: 0, dry_run: false }, waits: unknown[] = [];
+  const tool = rocketTool({} as never, (async (_h: unknown, o: { waitSeconds?: number }) => { waits.push(o.waitSeconds); return { ok: true, launched: false }; }) as never);
+  for (const { input_schema: schema } of [tool, withBoard(defaultTools(), new Board(dir), 'a1').tools.get('launch_rocket')!]) {
+    assert.ok(schema.required.includes('wait_seconds'));
+    assert.equal(validateInput(schema, old), null);
+    for (const k of Object.keys(old)) assert.equal(validateInput(schema, Object.fromEntries(Object.entries(old).filter(([n]) => n !== k))), `missing "${k}"`);
+    assert.match(validateInput(schema, { ...old, wait_seconds: 'long' })!, /must be an integer/);
+  }
+  const full = { looks: { changed: () => {} } } as never;
+  await tool.run(full, old);
+  await tool.run(full, { ...old, wait_seconds: 40 });
+  assert.deepEqual(waits, [0, 40]);
+  assert.equal(tool.deadlineSeconds!(old), tool.deadlineSeconds!({ ...old, wait_seconds: 0 }));
+});
+
 test('platform_build takes an inserter by the way it carries: the game direction is the side it takes from', async () => {
   const { t, got } = tool(), row = { name: 'inserter', x: 4.5, y: 1.5 };
   assert.equal((await t.run(hands, { platform: '', layout: '', dry_run: false, entities: [{ ...row, carries: 'east' }, { ...row, carries: 'east', direction: 'west' }, { ...row, direction: 'west', carries: null }] })).ok, true);

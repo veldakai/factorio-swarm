@@ -168,11 +168,15 @@ function bounded<T extends Prop>(p: T, min: number, max: number): T {
 const looseProps = new WeakSet<Prop>();
 export const loose = <T extends Prop>(p: T): T => { looseProps.add(p); return p; };
 
+/** Properties the schema requires (the budget of optional ones is spent) whose absence the tool reads as 0: a call without one passes. */
+const zeroProps = new WeakSet<Prop>();
+export const zeroWhenMissing = <T extends Prop>(p: T): T => { zeroProps.add(p); return p; };
+
 /** Checks input against the schema subset we use. Returns a one-line problem, or null. */
 export function validateInput(schema: Schema, input: unknown): string | null {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return 'arguments must be an object';
   const o = input as Record<string, unknown>;
-  for (const k of schema.required) if (!(k in o)) return `missing "${k}"`;
+  for (const k of schema.required) if (!(k in o) && !zeroProps.has(schema.properties[k])) return `missing "${k}"`;
   for (const [k, v] of Object.entries(o)) {
     const p = schema.properties[k];
     if (!p && k === 'reason') continue; // many tools ask for a reason: one given to a tool that does not is no mistake worth a turn

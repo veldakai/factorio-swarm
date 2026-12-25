@@ -150,6 +150,13 @@ test('a dry run clicks no slot', async () => {
   ended(f);
 });
 
+test('the hub lacks the item and a landing pad stands there: the answer says that it may be in the pad already', async () => {
+  const main = many(CHUNK, 3), pads = [{ x: 9, y: 9 }], why = /space-science-pack may be in the cargo-landing-pad at 9, 9 already: a ship sends down by itself what the pad requests/;
+  assert.match((await orbitalDrop(fake({ main, pads }).h, { item: SCIENCE })).reason!, why);
+  assert.match((await orbitalDrop(fake({ main, pads }).h, { item: SCIENCE, dryRun: true })).next!, why);
+  for (const r of [await orbitalDrop(fake({ main }).h, { item: SCIENCE }), await orbitalDrop(fake({ main, pads }).h, { item: '' }), await orbitalDrop(fake({ main, pads }).h, { item: CHUNK, dryRun: true })]) assert.doesNotMatch(JSON.stringify(r), /already/);
+});
+
 test('refusals move nothing, name the next step and leave the view', async () => {
   const cases: [FakeOptions, string, RegExp][] = [
     [{ main: many(CHUNK, 3) }, 'coal', /^no coal in the hub of Ramon over nauvis: .*holds 3 metallic.*Next: /],

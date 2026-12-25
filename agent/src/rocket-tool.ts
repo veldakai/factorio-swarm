@@ -1,7 +1,7 @@
 // The launch_rocket tool: the silo's state, cargo, the launch and the platform it makes (rig/src/routines/launch-rocket.ts).
 import { launchRocket, LAUNCH, LAUNCH_SECONDS, MAX_WAIT_SECONDS, NEW_PLATFORM, STARTER_PACK, type Cargo, type LaunchHands } from '../../rig/src/routines/launch-rocket.ts';
 import { powerHands } from './hands-guard.ts';
-import { loose, type Tool, type ToolResult } from './tools.ts';
+import { loose, zeroWhenMissing, type Tool, type ToolResult } from './tools.ts';
 
 const FORM = '[{"item": "speed-module", "count": 4}, {"item": "pipe", "count": 100}]';
 const unjson = (v: unknown): unknown => {
@@ -26,7 +26,7 @@ export function cargoList(cargo: unknown, count?: unknown): { cargo: Cargo[] } |
 const waitOf = (v: unknown): number => Math.min(Math.max(Number(v) || 0, 0), MAX_WAIT_SECONDS);
 
 /** The tool; watch stops it for a chat line or a death. */
-export const rocketTool = (watch: NonNullable<Tool['watch']>): Tool => ({
+export const rocketTool = (watch: NonNullable<Tool['watch']>, launch: typeof launchRocket = launchRocket): Tool => ({
   name: 'launch_rocket',
   description:
     'Launch a rocket from a standing rocket-silo. Walks to it, opens it and says first whether a finished rocket stands there and what is in it ("ready: launch now"), then the parts made for the next one, what is missing, and your space platforms. ' +
@@ -48,7 +48,7 @@ export const rocketTool = (watch: NonNullable<Tool['watch']>): Tool => ({
       }),
       count: { type: 'integer', description: 'With cargo as one name: how many in all, 0 for as many as fit. With a list: 0.' },
       dry_run: { type: 'boolean', description: 'true: only look and report.' },
-      wait_seconds: { type: 'integer', description: `How long to stand by at the silo for a rocket that is not finished, up to ${MAX_WAIT_SECONDS}; 0: not at all.` },
+      wait_seconds: zeroWhenMissing({ type: 'integer', description: `How long to stand by at the silo for a rocket that is not finished, up to ${MAX_WAIT_SECONDS}; 0: not at all.` }),
     },
   },
   routine: { name: LAUNCH.name, version: LAUNCH.version },
@@ -59,7 +59,7 @@ export const rocketTool = (watch: NonNullable<Tool['watch']>): Tool => ({
     const read = cargoList(i.cargo, i.count);
     if ('error' in read) return { ok: false, reason: read.error };
     try {
-      return await launchRocket(powerHands(h) as unknown as LaunchHands, {
+      return await launch(powerHands(h) as unknown as LaunchHands, {
         at: { x: Number(i.x), y: Number(i.y) }, target: String(i.target).trim() || NEW_PLATFORM, dryRun: i.dry_run === true,
         cargo: read.cargo, waitSeconds: waitOf(i.wait_seconds),
       }) as unknown as ToolResult;

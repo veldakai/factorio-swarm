@@ -1336,8 +1336,14 @@ With `wait_seconds` the cargo goes in first, and the rocket is launched as soon 
 | When | Answer |
 |---|---|
 | The rocket takes longer than the rest of the wait, by the rate of the last 10 minutes (known after 30 s) | ok, "assembling, come back in about N minutes", and the part it waits for |
-| No part made for 60 s, or no power | refused: what is missing |
+| No part made for 60 s of game time, or no power | refused: what is missing. A call without a wait does the same: the rate of before counts no more |
 | An attack, a chat line, a new order | `interrupted`; the same call goes on, the cargo stays in |
+
+While parts are missing that the bag lacks, `next` says what to bring, unless inserters feed the silo.
+
+Just before the first launch click it reads platforms and cargo once more. It clicks nothing when the platform named is not the
+only one of its name in orbit here, or when the rocket holds another kind or count than planned (empty cargo: than at the start
+of the call; `new`: than one starter pack). The reason names both.
 
 Magazines for a ship that makes them from plates: `advice` names the better cargo, see [ship.md](ship.md#the-small-ship-cargo-ship). So do `platform_build` for that ship and `platform_go` when magazines are short.
 
@@ -1602,7 +1608,7 @@ Result: `sent`, what the hub still holds, its free slots, where the pods land an
 
 | Limit | Behaviour |
 |---|---|
-| The platform is travelling, the item is not in the hub | refused with the next step, nothing moved |
+| The platform is travelling, the item is not in the hub | refused with the next step, nothing moved. With a landing pad on the planet it adds that the item may be there already: a ship sends down by itself what the pad requests |
 | Moving takes over 35 s, or no pod takes the full drop slots | the call ends and says what is left |
 | The drop slots are full already and stay so for 12 s | refused with nothing clicked; says to call again in about 2 minutes |
 | A stop or an alarm in the middle | what is in the drop slots goes down all the same; the answer says how much |
