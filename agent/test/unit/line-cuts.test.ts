@@ -6,11 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
+import type { GapGhost } from '../../../rig/src/ghost-gaps.ts';
 import type { CutRead, LineCut } from '../../../rig/src/line-cuts.ts';
 import { Board, type LossBook } from '../../src/board.ts';
-import { ghostSweep, openGaps, takeGap } from '../../src/ghost-sweep.ts';
+import { ghostSweep, takeGap } from '../../src/ghost-sweep.ts';
 import { cutLine, cutLines, LINE_CHARS } from '../../src/cut-line.ts';
-import { AGAIN_MS, cutBehind, cutLook, LOOK_MS, namesCuts, noteCuts, stillSeen, type CutHands } from '../../src/line-cuts.ts';
+import { AGAIN_MS, cutBehind, cutLook, LOOK_MS, namesCuts, noteCuts, pieces, stillSeen, type CutHands } from '../../src/line-cuts.ts';
 import { claimGroup, KEEP_MS, MAX_KEPT, noteLosses, planOf, rebuildText, trimLosses, type Crew, type Cut, type Loss } from '../../src/losses.ts';
 import { callFor, CALL_QUIET_MS } from '../../src/losses-line.ts';
 import { judgePlaces, type Nest } from '../../src/losses-nests.ts';
@@ -72,6 +73,7 @@ test('the text: what is cut and where, what stands still for it, since when, at 
   const [w] = await s.note(read([wells])), [p] = await s.note(read([net]));
   assert.equal(cutLine(w!.cut, T0 + 3 * MIN), 'Pipe line cut at -310, 300 (1 pipe gone): 5 pumpjack at -340, 311 cannot get rid of crude-oil, for 3 min.');
   assert.equal(cutLine(p!.cut, T0), 'Power line cut at 60, 0 (1 big-electric-pole gone): 2 lab at 91, 1 without power since just now.');
+  assert.match(cutLine({ ...f!.cut, behind: { boiler: 1 } }, T0), /1 boiler at -120, 91 stands still without/);
   const long: Cut = { ...f!.cut, behind: Object.fromEntries(['a', 'b', 'c'].map((n) => [n.repeat(60), 5])) };
   const line = cutLine(long, T0, 'nest');
   assert.equal(line.length, LINE_CHARS);
@@ -156,12 +158,12 @@ test('a known cut stays on the list after an hour and in a full list; its job sa
 
 // ----- the look -----
 
-function looker(s: ReturnType<typeof setup>, agent: string, cuts: () => LineCut[], more: { opened?: string; enemies?: unknown[]; memory?: Memory } = {}) {
-  const looks: { spots: { name: string }[]; starts: unknown[] }[] = [], memory = more.memory ?? new Memory();
+function looker(s: ReturnType<typeof setup>, agent: string, cuts: () => LineCut[], more: { opened?: string; enemies?: unknown[]; alerts?: unknown[]; ghosts?: GapGhost[]; memory?: Memory } = {}) {
+  const looks: { x: number; y: number; spots: { name: string }[]; starts: unknown[] }[] = [], memory = more.memory ?? new Memory();
   const hands: CutHands = {
     self: async () => ({ position: { x: 0, y: 0 }, tick: 40_000 + (s.clock.t - T0) * 60 / 1000, opened: more.opened ?? 'none', cursor: null }),
-    combat: async () => ({ tick: 0, alerts: [], enemies: more.enemies ?? [], health: 1 }) as never,
-    look: async (_b, spots, starts) => { looks.push({ spots, starts }); return read(cuts()); },
+    combat: async () => ({ tick: 0, alerts: more.alerts ?? [], enemies: more.enemies ?? [], health: 1 }) as never,
+    look: async (b, spots, starts, pick) => { looks.push({ x: (b.left_top.x + b.right_bottom.x) / 2, y: (b.left_top.y + b.right_bottom.y) / 2, spots: [...spots, ...pick(more.ghosts ?? [])], starts }); return read(cuts()); },
   };
   const errors: string[] = [];
   return { looks, memory, errors, ...cutLook({ agent, hands, memory, board: s.board, now: () => s.clock.t, trouble: () => false, failed: (e) => errors.push(e) }) };
@@ -192,12 +194,12 @@ test('nobody looks without a reason; a loss is one, and one agent of the team lo
 test('a machine seen standing still is a reason, for ten minutes once; not with a window open or biters there', async () => {
   const s = setup(), memory = new Memory();
   const see = (x: number, status: string, tick = 40_000) => memory.remember('at', `r${x}`, { name: 'oil-refinery', type: 'assembling-machine', position: { x, y: 0.5 }, status }, { tick, wall: T0 });
-  see(0.5, 'fluid_ingredient_shortage'); see(6.5, 'fluid_ingredient_shortage'); see(100.5, 'working'); see(200.5, 'fluid_ingredient_shortage', 1);
+  see(0.5, 'fluid_ingredient_shortage'); see(6.5, 'fluid_ingredient_shortage'); see(1000.5, 'working'); see(2000.5, 'fluid_ingredient_shortage', 1);
   assert.deepEqual(stillSeen(memory, 40_000).length, 1, 'one of a kind and place, no old look, none that works');
-  for (const more of [{ opened: 'entity' }, { enemies: [{ name: 'small-biter', count: 1, nearest: { x: 1, y: 1 } }] }]) { const k = looker(s, 'kit', () => [], { memory, ...more }); await k.step(); assert.equal(k.looks.length, 0, JSON.stringify(more)); }
-  const kit = looker(s, 'kit', () => [], { memory });
+  for (const more of [{ opened: 'entity' }, { enemies: [{ name: 'small-biter', kind: 'unit', count: 1, distance: 5, nearest: { x: 1, y: 1 } }] }, { alerts: [{ type: 'entity_under_attack', name: 'gun-turret', x: 39, y: 0, tick: 0 }] }]) { const k = looker(s, 'kit', () => [], { memory, ...more }); await k.step(); assert.equal(k.looks.length, 0, JSON.stringify(more)); }
+  const kit = looker(s, 'kit', () => [], { memory, alerts: [{ type: 'entity_under_attack', name: 'gun-turret', x: 41, y: 0, tick: 0 }] });
   await kit.step();
-  assert.equal(kit.looks[0]!.starts.length, 1);
+  assert.equal(kit.looks[0]?.starts.length, 1, 'a fight at another end of the base holds nothing up');
   s.clock.t += AGAIN_MS - 1000; see(0.5, 'fluid_ingredient_shortage', 75_000); await kit.step();
   assert.equal(kit.looks.length, 1);
   s.clock.t += 11_000; await kit.step();
@@ -206,20 +208,52 @@ test('a machine seen standing still is a reason, for ten minutes once; not with 
   s.end();
 });
 
-test('a place of the gap job: its ghosts are a reason too, a cut is left to the call for broken lines, and who has the job there already goes alone', async () => {
-  const s = setup(), kit = looker(s, 'kit', () => [crude]);
-  const parts = ['pipe-to-ground@-170.5,150.5', 'pipe-to-ground@-169.5,150.5'];
-  const gap = { rank: 2, dark: 0, x: -169.5, y: 150.5, need: { 'pipe-to-ground': 2 }, area: { left_top: { x: -171, y: 150 }, right_bottom: { x: -169, y: 151 } }, parts, sig: 'a', found: 0 };
-  fs.writeFileSync(path.join(s.dir, 'ghost-sweep.json'), JSON.stringify({ lookedAt: T0, tick: 1, gaps: [gap], taken: [] }));
-  assert.deepEqual(openGaps(s.dir, T0), [parts]);
+const ghost = (name: string, x: number, y: number, direction = 0): GapGhost => ({ name, type: name, x, y, direction });
+
+test('nobody saw it fall: one agent of the team looks each minute at the next piece of the base, and the ghosts of small gaps there are looked at', async () => {
+  const s = setup(), base = () => { const m = new Memory(); m.remember('around', 'a', { entities: [[-120.5, 90.5], [-114.5, 90.5], [-108.5, 90.5], [300.5, 90.5], [306.5, 90.5], [312.5, 90.5], [900.5, 90.5]].map(([x, y]) => ({ name: 'oil-refinery', type: 'assembling-machine', position: { x, y }, status: 'working' })) }, { tick: 40_000, wall: T0 }); return m; };
+  const drawing = Array.from({ length: 20 }, (_, i) => ghost('pipe', -100.5 + i, 200.5));
+  const ghosts = [ghost('pipe-to-ground', -170.5, 150.5, 4), ghost('pipe-to-ground', -169.5, 150.5, 12), ...drawing];
+  const kit = looker(s, 'kit', () => [crude], { memory: base(), ghosts }), mira = looker(s, 'mira', () => [], { memory: base() });
+  assert.deepEqual(pieces([{ x: 1, y: 1 }, { x: 2, y: 2 }]), [], 'two things are no base');
+  await kit.step(); await mira.step();
+  assert.deepEqual([kit.errors, mira.errors], [[], []]);
+  assert.deepEqual([kit.looks.length, mira.looks.length], [1, 0]);
+  assert.deepEqual(kit.looks[0], { x: -160, y: 160, starts: [], spots: kit.looks[0]!.spots });
+  assert.deepEqual(kit.looks[0]!.spots.map((x) => x.name), ['pipe-to-ground', 'pipe-to-ground'], 'a drawing is no gap');
+  assert.equal((await s.open()).filter((l) => l.cut).length, 2);
+  assert.match(String(said(s)[0]![1]), /^Pipe line cut at -170, 151/);
+  s.clock.t += CALL_QUIET_MS; await s.stand('kit', 0, 0);
+  assert.equal((await s.call('kit'))?.length, 2, 'and it is mended by the call for broken lines');
+  s.clock.t += LOOK_MS - CALL_QUIET_MS; await mira.step(); s.clock.t += LOOK_MS; await mira.step();
+  assert.equal(mira.looks.at(-1)!.x, 160, 'then the next piece of the base');
+  s.end();
+});
+
+test('the night of 2026-12-24: the board wrote the place off as bare, 17 tiles from the pipes; the cut line is on the list and called for all the same', async () => {
+  const s = setup(), file = path.join(s.dir, 'board.json');
+  await s.stand('kit', -100, 100);
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), writtenOff: [{ x: -183.9, y: 140.4, bare: true }] }));
+  await s.lose(lost('pipe-to-ground', -170.5, 150.5, { ends: [{ name: 'pipe-to-ground', x: -180.5, y: 150.5 }] }), lost('pipe-to-ground', -169.5, 150.5), lost('stone-wall', -180.5, 140.5));
+  assert.equal(await s.call('kit'), undefined, 'written off with the place: nobody was ever called');
+  assert.ok((await s.open()).every((l) => l.lone));
+  const kit = looker(s, 'kit', () => [crude]);
   await kit.step();
   assert.deepEqual(kit.looks[0]!.spots.map((x) => x.name), ['pipe-to-ground', 'pipe-to-ground']);
-  assert.deepEqual(openGaps(s.dir, T0), []);
-  const sweep = ghostSweep({ agent: 'mira', board: s.board, memory: new Memory(), now: () => s.clock.t, trouble: () => false, hands: { self: async () => ({ position: { x: 0, y: 0 }, opened: 'none', cursor: null }), combat: async () => ({ tick: 100, alerts: [], enemies: [] }) as never, bag: async () => ({ 'pipe-to-ground': 9 }), look: async () => [] } });
-  assert.equal(await sweep.job(), undefined);
-  s.clock.t += CALL_QUIET_MS; await s.stand('kit', 0, 0);
+  assert.deepEqual((await s.open()).filter((l) => l.lone).map((l) => l.name), ['stone-wall'], 'walls there stay written off');
+  await s.stand('kit', -100, 100);
   assert.equal((await s.call('kit'))?.length, 2);
-  // the other way round: mira was given the gap before anybody saw that it is a cut
+  s.end();
+});
+
+test('the gap job leaves a cut to the call for broken lines; whoever it sent there already goes alone', async () => {
+  const s = setup(), parts = ['pipe-to-ground@-170.5,150.5', 'pipe-to-ground@-169.5,150.5'];
+  const gap = { rank: 2, dark: 0, x: -169.5, y: 150.5, need: { 'pipe-to-ground': 2 }, area: { left_top: { x: -171, y: 150 }, right_bottom: { x: -169, y: 151 } }, parts, sig: 'a', found: 0 };
+  fs.writeFileSync(path.join(s.dir, 'ghost-sweep.json'), JSON.stringify({ lookedAt: T0 + 60_000, tick: 1, gaps: [gap], taken: [] }));
+  await s.lose(lost('pipe-to-ground', -170.5, 150.5));
+  const sweep = () => ghostSweep({ agent: 'mira', board: s.board, memory: new Memory(), now: () => s.clock.t, trouble: () => false, hands: { self: async () => ({ position: { x: 0, y: 0 }, opened: 'none', cursor: null }), combat: async () => ({ tick: 100, alerts: [], enemies: [] }) as never, bag: async () => ({ 'pipe-to-ground': 9 }), look: async () => [] } }).job();
+  await looker(s, 'kit', () => [crude]).step();
+  assert.equal(await sweep(), undefined);
   const t = setup(), juno = looker(t, 'juno', () => [crude]);
   await takeGap(t.dir, parts, 'mira', T0);
   await t.lose(lost('pipe-to-ground', -170.5, 150.5));

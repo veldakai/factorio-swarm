@@ -14,7 +14,7 @@ export type GapGhost = {
 /** More ghosts than this are not read: that is a drawing, not a gap. */
 export const MAX_GHOSTS = 1500;
 
-const GHOST_GAPS = `local P = game.get_player(A.player)
+export const GHOST_GAPS = `local P = game.get_player(A.player)
 ${CHARTED}
 local S, f, bx = P.surface, P.force, A.box
 local want = {['electric-pole'] = true, ['transport-belt'] = true, ['underground-belt'] = true, splitter = true, pipe = true, ['pipe-to-ground'] = true}

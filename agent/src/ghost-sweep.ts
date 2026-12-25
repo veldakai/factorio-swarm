@@ -191,7 +191,7 @@ export const sweepHandsOf = (h: SweepPlayer): SweepHands => ({
 
 type Taken = { parts: string[]; by: string; at: number };
 type Known = Gap & { found: number; tries?: number; said?: boolean; /** when the last try was given out */ tried?: number };
-type State = { lookedAt: number; tick: number; gaps: Known[]; taken: Taken[] };
+type State = { /** The look at cut lines: when, and which piece of the base. */ linesAt?: number; piece?: number; lookedAt: number; tick: number; gaps: Known[]; taken: Taken[] };
 export type SweepOptions = {
   agent: string;
   hands: SweepHands;
@@ -231,8 +231,12 @@ const change = async <T>(dir: string, f: (s: State) => T): Promise<T> => {
     return out;
   } finally { release(); }
 };
-/** For the look at cut lines (line-cuts.ts): the ghosts ("name@x,y") of each gap nobody has, who has which, and a place this job leaves to others. */
-export const openGaps = (dir: string, now: number): string[][] => { const s = read(dir); return s.gaps.filter((g) => !taken(s, g, now)).map((g) => g.parts); };
+/** For the look at cut lines (line-cuts.ts): which of so many pieces of the base this agent looks at now, one a minute for the whole team; who has which gap; and places this job leaves to others. */
+export const nextPiece = (dir: string, of: number, now: number, everyMs: number): Promise<number | undefined> => (!of || now - (read(dir).linesAt ?? -Infinity) < everyMs ? Promise.resolve(undefined) : change(dir, (s) => {
+  if (now - (s.linesAt ?? -Infinity) < everyMs) return undefined;
+  s.linesAt = now;
+  return (s.piece = ((s.piece ?? -1) + 1) % of);
+}));
 export const gapsTaken = (dir: string): Taken[] => read(dir).taken;
 export const takeGap = (dir: string, parts: string[], by: string, now: number): Promise<void> => change(dir, (s) => { s.taken = [...s.taken.filter((t) => t.by !== by || !same(t.parts, parts)), { parts, by, at: now }]; });
 

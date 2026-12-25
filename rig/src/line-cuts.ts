@@ -5,7 +5,7 @@ import type { Bridge } from './bridge.ts';
 import { CHARTED, query, type Box, type Pos } from './senses.ts';
 
 /** Pipes and belts followed in one read, all lines together: what keeps it under 10 ms (docs/agent-runtime.md). */
-export const MAX_STEPS = 1500;
+export const MAX_STEPS = 1000;
 /** Lost pieces and standing machines one read starts from. */
 export const MAX_SPOTS = 40, MAX_STARTS = 6;
 
@@ -330,7 +330,10 @@ local function pipeCut(g, o)
   end
   for r in pairs(runs) do for _, a in ipairs(r.at) do
     local m, b = a[1], a[2]
-    if m.status == es.full_output then still(m, full, fon)
+    local out = true -- a machine full of what it makes stands still for this line only where it gives into it
+    for _, c in ipairs(links(m, b)) do if c.flow_direction == 'input' then out = false end end
+    if not out and (m.type == 'boiler' or m.type == 'generator' or m.type == 'reactor' or m.name:find('refinery')) then o.still.first = true end -- also before it has run dry
+    if m.status == es.full_output then if out then still(m, full, fon) end
     elseif SHORT[m.status] then
       local ok, w = pcall(function() return m.get_fluid_filter(b) end)
       w = ok and w and w.name or o.what

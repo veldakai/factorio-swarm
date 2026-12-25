@@ -17,9 +17,10 @@ const at = (p: Pos) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
 export function cutLine(c: Cut, now: number, leave?: string): string {
   const min = Math.floor((now - c.since) / 60_000), since = min < 1 ? 'since just now' : `for ${min} min`;
   const where = c.spots[0] ? ` at ${at(spotOf(c.spots[0]))}` : '';
+  const one = Object.values(c.behind).reduce((s, n) => s + n, 0) === 1;
   const still = !c.spots.length ? `no machine behind it is seen standing still yet, ${since}`
     : c.full ? `${some(c.behind)}${where} cannot get rid of ${c.what ?? 'what they make'}, ${since}`
-    : c.line === 'pole' ? `${some(c.behind)}${where} without power ${since}` : `${some(c.behind)}${where} stand still without ${c.what ?? 'what it brings'} ${since}`;
+    : c.line === 'pole' ? `${some(c.behind)}${where} without power ${since}` : `${some(c.behind)}${where} ${one ? 'stands' : 'stand'} still without ${c.what ?? 'what it brings'} ${since}`;
   const tail = leave ? ` Not mended now: ${LEFT[leave] ?? leave}.` : '';
   return `${LINE[c.line]} cut at ${at(c)} (${some(c.gone)} gone): ${still}.`.slice(0, LINE_CHARS - tail.length) + tail;
 }

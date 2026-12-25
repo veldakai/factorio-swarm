@@ -1,9 +1,11 @@
 // A cut line is the first loss of the team: a piece of pipe, belt or pole that is gone while the same line stands on both sides of it. Where a
-// loss, a ghost of the gap job or a machine seen standing still gives a reason, one agent looks at the map there (rig/src/line-cuts.ts), at most
-// once a minute, with free hands and no model call. The pieces go onto the list of losses with what stands still for them (Loss.cut): they rank
+// loss or a machine seen standing still gives a reason, one agent looks at the map there (rig/src/line-cuts.ts), at most once a minute, with free
+// hands and no model call. With no reason one agent of the team looks each minute at the next piece of the base for ghosts of lines, so that a
+// piece counts also when nobody saw it fall, or when the board wrote its place off as bare. The pieces go onto the list of losses with what stands still for them (Loss.cut): they rank
 // before everything else (losses.ts), and the call that mends broken lines (losses-line.ts) sends one agent. The team hears one line.
 import { loadGameData } from '../../rig/src/gamedata.ts';
-import { SHORT_OF, readCuts, type CutRead } from '../../rig/src/line-cuts.ts';
+import { ghostGaps, type GapGhost } from '../../rig/src/ghost-gaps.ts';
+import { MAX_SPOTS, SHORT_OF, readCuts, type CutRead } from '../../rig/src/line-cuts.ts';
 import { readCombat, type Combat } from '../../rig/src/combat.ts';
 import type { Looks } from '../../rig/src/looks.ts';
 import type { Memory } from '../../rig/src/memory.ts';
@@ -13,8 +15,8 @@ import { screensOf } from '../../rig/src/seen.ts';
 import type { Box, Pos } from '../../rig/src/senses.ts';
 import type { Board, LossBook } from './board.ts';
 import { cutLine, spotOf } from './cut-line.ts';
-import { gapsTaken, openGaps, takeGap } from './ghost-sweep.ts';
-import { dist, isListed, type Cut, type Loss } from './losses.ts';
+import { gapsTaken, nextPiece, rankGaps, takeGap } from './ghost-sweep.ts';
+import { dist, isListed, knownStanding, type Cut, type Loss } from './losses.ts';
 import type { Marked } from './losses-nests.ts';
 import { recentTrouble } from './self-defence.ts';
 import { ToolRegistry, type ToolResult } from './tools.ts';
@@ -29,12 +31,16 @@ const STILL_TICKS = 36_000;
 const SAME_TILES = 24;
 /** Half a side of the map looked at. */
 const HALF_BOX = 192;
+/** The base is looked over in squares of this side, each with a margin; one with fewer known buildings is no part of it. */
+const PIECE_TILES = 320, PIECE_THINGS = 3;
 /** What an agent took down itself is no cut for this long: it may be at work there. */
 const REMOVED_MS = 10 * 60_000;
 /** Whom the gap job gave a place has this long before anybody else is called there. */
 const GAP_JOB_MS = 5 * 60_000;
 /** The board and the memory are asked for a reason at most this often. */
 const ASK_MS = 10_000;
+/** A hit this near is an attack on this agent. */
+const HERE_TILES = 40;
 const KEPT_SPOTS = 12, HINT_MS = 300;
 
 const kindOf = (name: string): string | undefined => (/transport-belt$/.test(name) ? 'transport-belt' : /underground-belt$/.test(name) ? 'underground-belt' : /splitter$/.test(name) ? 'splitter' : /electric-pole$|^substation$/.test(name) ? 'electric-pole' : /^(pipe|pipe-to-ground|pump|storage-tank)$/.test(name) ? name : undefined);
@@ -91,19 +97,26 @@ export function stillSeen(memory: Memory, tick: number): (Pos & { name: string }
   return out;
 }
 
+/** The middles of the squares in which the team has buildings. */
+export function pieces(base: Pos[]): Pos[] {
+  const n = new Map<string, number>();
+  for (const p of base) { const k = `${Math.floor(p.x / PIECE_TILES)},${Math.floor(p.y / PIECE_TILES)}`; n.set(k, (n.get(k) ?? 0) + 1); }
+  return [...n].filter(([, c]) => c >= PIECE_THINGS).map(([k]) => k).sort().map((k) => { const [x, y] = k.split(',').map(Number); return { x: (x! + 0.5) * PIECE_TILES, y: (y! + 0.5) * PIECE_TILES }; });
+}
+
 type Spot = Pos & { name: string; kind: string; direction?: number; underground?: string };
 export type CutHands = {
   self(): Promise<{ position: Pos; tick: number; opened: string; cursor: unknown }>;
   combat(): Promise<Combat>;
-  /** Opens the map over the box, reads the lines in what it shows, and closes it. */
-  look(box: Box, spots: Spot[], starts: Pos[]): Promise<CutRead | undefined>;
+  /** Opens the map over the box, reads the ghosts of lines there and then the lines, from the spots, the starts and what `more` picks of the ghosts, and closes it. */
+  look(box: Box, spots: Spot[], starts: Pos[], more: (ghosts: GapGhost[]) => Spot[]): Promise<CutRead | undefined>;
 };
 export const cutHandsOf = (h: Pick<Player, 'self' | 'bridge' | 'name' | 'closeMap'> & { looks: Pick<Looks, 'map'> }): CutHands => ({
   self: () => h.self(), combat: () => readCombat(h.bridge, h.name),
-  look: async (box, spots, starts) => {
+  look: async (box, spots, starts, more) => {
     try {
       const m = await h.looks.map(box, { refresh: true, keepOpen: true });
-      return m.ok ? await readCuts(h.bridge, h.name, { box: m.value.rect, spots, starts }) : undefined;
+      return m.ok ? await readCuts(h.bridge, h.name, { box: m.value.rect, spots: [...spots, ...more(await ghostGaps(h.bridge, h.name, m.value.rect))], starts }) : undefined;
     } finally { await h.closeMap(); }
   },
 });
@@ -115,35 +128,49 @@ export type CutLookOptions = {
 };
 export function cutLook(o: CutLookOptions): { /** Between two steps, the hands free: looks when there is a reason and it is due. */ step(): Promise<void>; /** The agent is on another surface. */ moved(): void } {
   const now = o.now ?? Date.now, trouble = o.trouble ?? recentTrouble;
-  let looked = -Infinity, asked = -Infinity, trips = 0;
+  let looked = -Infinity, asked = -Infinity, trips = 0, looks = 0;
   const rested = new Map<string, number>(); // machines and ghosts looked at from: when
   const rests = (k: string) => now() - (rested.get(k) ?? -Infinity) < AGAIN_MS;
-  const due = (l: Marked, t: number) => isListed(l) && !!kindOf(l.name) && t - (l.cutAt ?? -Infinity) >= (l.cut && !l.leave ? LOOK_MS : AGAIN_MS);
+  // also what the board counts as lone: a line cut at a bare place stops what stands elsewhere
+  const due = (l: Marked, t: number) => !l.done && !!kindOf(l.name) && t - (l.cutAt ?? -Infinity) >= (l.cut && !l.leave ? LOOK_MS : AGAIN_MS);
   const step = async (): Promise<void> => {
     if (now() - looked < LOOK_MS || now() - asked < ASK_MS || trouble()) return;
     asked = now();
     const trip = trips, me = await o.hands.self();
-    const lost = await o.board.losses(o.agent, (b) => ({ due: b.list.some((l) => due(l, b.now)), behind: b.list.flatMap((l) => (l.cut && !l.done ? l.cut.spots.map(spotOf) : [])) }));
+    const lost = await o.board.losses(o.agent, (b) => ({ due: b.list.some((l) => due(l, b.now)), behind: b.list.flatMap((l) => (l.cut && !l.done ? l.cut.spots.map(spotOf) : [])), base: [...b.anchors, ...(b.works ?? []), ...b.list].map(({ x, y }) => ({ x, y })) }));
     const starts = stillSeen(o.memory, me.tick).filter((m) => !rests(key(m)) && !lost.behind.some((p) => dist(p, m) < 1));
-    const gaps = openGaps(o.board.dir, now()).flatMap((parts) => parts.map((p): Spot => ({ name: p.slice(0, p.indexOf('@')), kind: kindOf(p.slice(0, p.indexOf('@'))) ?? '', ...spotOf(p) }))).filter((s) => s.kind && !rests(key(s)));
-    if ((!lost.due && !starts.length && !gaps.length) || me.opened !== 'none' || me.cursor) return;
+    if (me.opened !== 'none' || me.cursor) return;
     const combat = await o.hands.combat();
-    if (combat.enemies.length || underAttack(combat)) return; // no map before the eyes then
-    looked = now();
+    // no map before the eyes while biters are here; a fight at another end of the base holds nothing up
+    if (underAttack({ ...combat, alerts: combat.alerts.filter((a) => dist(a, me.position) <= HERE_TILES) })) return;
     // taken up under the lock: a teammate that asks now finds them looked at
     let first: Pos | undefined;
     const near = (p: Pos) => Math.max(Math.abs(p.x - first!.x), Math.abs(p.y - first!.y)) < HALF_BOX;
-    const spots: Spot[] = await o.board.losses(o.agent, (b) => {
+    const over = (looks + 1) % 3 === 0; // a cut nobody can mend does not keep the rest of the base from being looked over
+    const spots: Spot[] = !lost.due || over ? [] : await o.board.losses(o.agent, (b) => {
       const l = b.list.filter((x) => due(x, b.now)).sort((x, y) => Number(!!y.cut) - Number(!!x.cut) || dist(x, me.position) - dist(y, me.position));
-      first = l[0] ?? starts[0] ?? gaps[0];
-      const mine = first ? l.filter(near).slice(0, 30) : [];
+      first = l[0];
+      const mine = first ? l.filter(near).slice(0, MAX_SPOTS - 10) : [];
       for (const x of mine) x.cutAt = b.now;
       return mine.map(({ name, kind, x, y, direction, underground }) => ({ name, kind, x, y, ...(direction === undefined ? {} : { direction }), ...(underground ? { underground } : {}) }));
     });
-    if (!first) return;
-    const from = starts.filter(near).slice(0, 6), ghosts = gaps.filter(near).slice(0, 10);
-    for (const m of [...from, ...ghosts]) rested.set(key(m), now());
-    const read = await o.hands.look({ left_top: { x: first.x - HALF_BOX, y: first.y - HALF_BOX }, right_bottom: { x: first.x + HALF_BOX, y: first.y + HALF_BOX } }, [...spots, ...ghosts], from);
+    if (!over) first ??= starts[0];
+    if (!first) { // no reason: the next piece of the base, one a minute for the team
+      const all = pieces([...lost.base, ...knownStanding(o.memory)]), i = await nextPiece(o.board.dir, all.length, now(), LOOK_MS);
+      if (i === undefined) { if (over) looks++; return; }
+      first = all[i]!;
+    }
+    looked = now(); looks++;
+    const from = starts.filter(near).slice(0, 6);
+    for (const m of from) rested.set(key(m), now());
+    /** The ghosts of small gaps; a big group is a drawing. */
+    const more = (ghosts: GapGhost[]): Spot[] => {
+      const out = rankGaps(ghosts).flatMap((g) => g.parts.map((p): Spot => { const name = p.slice(0, p.indexOf('@')); return { name, kind: kindOf(name) ?? '', ...spotOf(p) }; }))
+        .filter((s) => s.kind && !rests(key(s)) && !spots.some((x) => dist(x, s) < 0.5)).slice(0, MAX_SPOTS - spots.length);
+      for (const s of out) rested.set(key(s), now());
+      return out;
+    };
+    const read = await o.hands.look({ left_top: { x: first.x - HALF_BOX, y: first.y - HALF_BOX }, right_bottom: { x: first.x + HALF_BOX, y: first.y + HALF_BOX } }, spots, from, more);
     if (!read || trip !== trips || (o.board.surface !== undefined && read.surface !== o.board.surface)) return;
     const taken = gapsTaken(o.board.dir);
     const fresh = await o.board.losses(o.agent, (b) => noteCuts(b, read, spots, (parts) => { const t = taken.find((x) => x.by !== CUT_BY && x.parts.some((p) => parts.includes(p)) && now() - x.at < GAP_JOB_MS); return t && t.at + GAP_JOB_MS; }));
