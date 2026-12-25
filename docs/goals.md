@@ -13,7 +13,7 @@ Code: `agent/src/goals.ts`. Charters: `charters/NAME.json`.
 | `burner-city-3` | 2 | trial | burner-city, burner-power | burner-city-2 plus steam power and a lab at work; lab-working stays done once the lab ran 12 s |
 | `electric-start-1` | 5 | next: `starter-base-60`; **draft**, not played on main | burner-city, burner-power, electric-start | burner-city-3 plus electric mining drills, an assembling machine, an inserter (`inserter-working` is a duty goal); `drill-feeds-belt` also takes a wooden, iron or steel chest under the drill (v5); no rate goal (hand-crafting counts in the production window) |
 | `starter-base-60` | 16 | **draft**, first played 2026-12-22 | road-to-the-edge, smelting-array, electric-start, defence, mall, oil-and-blue-science, rocket-and-platform, ship-flight, vulcanus-base | After electric-start-1: iron and copper plates, first turrets, the mall, turrets fed by belt, then 60 red and 60 green science a minute, by way of 30. A working build is checked with `runs_itself`, not by counting machines; rate goals, no layout prescribed |
-| `automated-base-1` | 1 | follows `starter-base-60`; unit tested, **not played** | road-to-the-edge, robots, defence, mall, oil-and-blue-science, rocket-and-platform, ship-flight, vulcanus-base, smelting-array | A base with a rocket silo, robots and Vulcanus: labs fed with every pack from the landing pad and the stock chests, then plastic at 120 a minute with coal by belt and modules in its plants, laser turrets on the raided sides, the silo by robots, 6 mall machines in the human's robot cell (requester and buffer chest; the human's own count), limits on 40 chests that a machine fills and spent drills gone (more than 10 only after asking in chat), yellow and purple science, the ship to Fulgora and on |
+| `automated-base-1` | 1 | follows `starter-base-60`; unit tested, **not played** | road-to-the-edge, robots, defence, mall, oil-and-blue-science, rocket-and-platform, ship-flight, vulcanus-base, smelting-array | A base with a rocket silo, robots and Vulcanus: labs fed with every pack from the landing pad and the stock chests, then plastic at 120 a minute on [any planet](#any-planet) with coal by belt and modules in its plants, and its arrival on Nauvis by ship and robots, laser turrets on the raided sides, the silo by robots, 6 mall machines in the human's robot cell (requester and buffer chest; the human's own count), limits on 40 chests that a machine fills and spent drills gone (more than 10 only after asking in chat), yellow and purple science, the ship to Fulgora and on |
 | `science-line-1` | 3 | **draft**, trial (one 40 minute run, see below) | burner-city, burner-power, electric-start, science-line | Stage after electric-start-1 (started on a game where it is complete): second engine, a coal feed for the boiler (`boiler-feed`: burner inserter, chest of 100+ coal, inserter working as a duty goal), 7 electric drills into furnaces, a two-machine red line with a chest, 2 labs, red-only research (gun-turret, logistic-science-pack, steel-processing, military), 2 armed gun turrets, green science and military-2. Gaps: see [science-line-1](#science-line-1) |
 
 ## Stages
@@ -206,6 +206,19 @@ When nobody needs more:
   `per_minute`, against the remembered look. It returns `bottlenecks` (the first short item whose own inputs are fine:
   go and look at its machines) and `unmeasured` (inputs the window listed no flow for). It makes no gesture; with no
   fresh look it says which `look_production` to make.
+
+### Any planet
+
+A `rate`, or a `runs_itself` or `has_modules` check with an `item`, is a goal about making that item, wherever that is
+(`agent/src/planets.ts`). Not one with `sustainMinutes`, which is judged by looks on the spot. Unit tested; not yet played.
+
+| Part | Rule |
+| --- | --- |
+| Known | The production window shows the planet the player is on, and an agent looks at no other. So each agent puts on the board what its own looks showed of the charter's items on every planet it was on, at most every 30 s |
+| Rate | The sum over all planets. A look on another planet counts for 2 game hours; the reason names each part and its age |
+| `runs_itself`, `has_modules` | Met when the machines of one planet meet it alone, looks of `runs_itself` at most 2 game hours old there |
+| Who works it | The planet whose line makes the most of the item, 10 a minute or more. Agents on Nauvis are then not given the goal, nor its raw goods as a job; an agent on that planet with nothing else to do is given it. It is looked at again with the [blocked goals](agent-runtime.md#blocked-goals) |
+| All other checks | About Nauvis, by what was seen there. `plastic-arrives` is one: a requester or buffer chest there holds plastic. That nobody put it in is in the title only: the check cannot tell |
 
 What the window cannot tell: which machine is slow or why (it shows totals, not places), rates of an item that has
 not flowed in the frame (no row), anything older than the frame, and net stock. Fluids, electricity and kill

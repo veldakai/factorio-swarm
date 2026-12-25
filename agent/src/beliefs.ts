@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import type { Memory } from '../../rig/src/memory.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import type { Chest } from './chests.ts';
+import type { Planets } from './planets.ts';
 import { brokenIn, drains, entityNames, evaluate, goalLatch, lookAgeSeconds, next, rollUp, tasksOf, unknownIn, type Charter, type GameEvent, type Goal, type LookSample, type Results, type Verdict } from './goals.ts';
 
 /** One goal as this agent's own looks show it: the verdict at the last evaluation, when and why it was first done, and the age in seconds of the newest look behind it. */
@@ -60,11 +61,11 @@ export class Beliefs {
   /** The planner replaced the tree: the records of the goals it kept stay. */
   setCharter(c: Charter): void { this.charter = c; this.nodes = flatten(c.goals); }
 
-  /** Reads Memory once and writes every record. final: a final check (reckoned fuel keeps its margin). chests: what the team saw in chests. */
-  evaluate(tick: number, final = false, chests?: Chest[]): void {
+  /** Reads Memory once and writes every record. final: a final check (reckoned fuel keeps its margin). chests: what the team saw in chests. planets: what it knows is made on which planet. */
+  evaluate(tick: number, final = false, chests?: Chest[], planets?: Planets): void {
     const { memory, events } = this.o;
     this.tick = tick;
-    const read = evaluate(this.charter, { memory, events, tick, since: this.since, looks: this.looks, final, ...(chests ? { chests } : {}) });
+    const read = evaluate(this.charter, { memory, events, tick, since: this.since, looks: this.looks, final, ...(chests ? { chests } : {}), ...(planets ? { planets } : {}) });
     const visit = (g: Goal): boolean => {
       const kids = (g.children ?? []).map(visit), now = read.get(g.id)!, age = g.check && lookAgeSeconds(memory, { tick, wall: 0 }, g.check);
       const b: Belief = { ...this.records.get(g.id), now, age };

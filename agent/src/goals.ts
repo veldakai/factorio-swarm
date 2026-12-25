@@ -9,6 +9,7 @@ import { TRUST, type Memory, type Clock } from '../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 import type { Around } from '../../rig/src/looks.ts';
 import { CHEST_TICKS, ownChests, type Chest } from './chests.ts';
+import { KEPT_TICKS, machinesElsewhere, madeItem, ratesElsewhere, type Planets } from './planets.ts';
 import { plan, type Options as CalcOptions, type Plan } from '../../rig/src/calc.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import { screensOf } from '../../rig/src/seen.ts';
@@ -75,6 +76,8 @@ export type Results = Map<string, Verdict>;
 export type EvalInput = { memory: Memory; events: GameEvent[]; tick: number; since?: Map<string, number>; looks?: Map<string, LookSample[]>;
   /** The chests the whole team looked into (chests.ts); without them only this agent's own looks count. */
   chests?: Chest[];
+  /** What the team knows is made on the other planets (planets.ts): a goal about making an item is met on any of them. */
+  planets?: Planets;
   /** The final check: reckoned fuel counts only with a margin of FINAL_FUEL_MARGIN items, else it asks for a look. */
   final?: boolean };
 
@@ -218,7 +221,7 @@ export function evaluate(charter: Charter, input: EvalInput): Results {
   const out: Results = new Map();
   const visit = (g: Goal): Verdict => {
     const kids = (g.children ?? []).map(visit);
-    let v = g.check ? runCheck(g.check, input) : rollUp(g, kids, input.tick);
+    let v = g.check ? anyPlanet(g, runCheck(g.check, input), input) : rollUp(g, kids, input.tick);
     if (g.check?.kind === 'rate' && g.sustainMinutes !== undefined) v = rateSustained(g, g.check, input.memory, { tick: input.tick, wall: 0 }, input.chests);
     else if (g.check?.kind === 'state' && g.check.is === 'working_count' && g.sustainMinutes !== undefined) v = windowed(g, g.check, input);
     else if (g.check && g.sustainMinutes !== undefined) v = sustained(g, v, input);
@@ -228,6 +231,26 @@ export function evaluate(charter: Charter, input: EvalInput): Results {
   };
   for (const g of charter.goals) visit(g);
   return out;
+}
+
+/** The verdict of a goal about making an item (madeItem) with what the team knows of the other planets: a rate counts what all of them make together, machines count where they stand together. */
+function anyPlanet(g: Goal, here: Verdict, { memory, tick, planets }: EvalInput): Verdict {
+  const item = madeItem(g), c = g.check, now = { tick, wall: 0 };
+  if (!planets || !item || here.status === 'done') return here;
+  if (c?.kind === 'rate') {
+    const frame = frameFor(c.windowMinutes), all = frame ? ratesElsewhere(planets, memory.surface, item, frame, tick).filter((r) => r.n > 0) : [];
+    if (!frame || !all.length) return here;
+    const f = memory.recall<ProductionView>(`production_${frame}`, 'me', now), own = f && !f.stale ? f.value.rows.find((r) => r.item === item)?.produced ?? 0 : undefined;
+    const sum = all.reduce((n, r) => n + (r.age <= KEPT_TICKS ? r.n : 0), own ?? 0);
+    const parts = [own === undefined ? `${memory.surface} not looked at lately` : `${own} on ${memory.surface}`, ...all.map((r) => `${r.n} on ${r.surface} ${Math.round(r.age / 3600)} min ago${r.age > KEPT_TICKS ? ', too old to count' : ''}`)];
+    const reason = `${Math.round(sum * 100) / 100} of ${c.perMinute} ${item} per minute over ${FRAMES[frame].minutes} minutes on all planets (${parts.join('; ')})`;
+    return sum >= c.perMinute ? { status: 'done', reason } : { ...here, reason };
+  }
+  if (c?.kind !== 'state' || (c.is !== 'runs_itself' && c.is !== 'has_modules')) return here;
+  const all = machinesElsewhere(planets, memory.surface, item, tick).map((o) => ({ on: o.surface, v: c.is === 'runs_itself' ? runsItself(o.memory, now, c, KEPT_TICKS) : runCheck(c, { memory: o.memory, events: [], tick }) }));
+  const met = all.find((o) => o.v.status === 'done');
+  if (met) return { status: 'done', reason: `on ${met.on}: ${met.v.reason}` };
+  return all.length ? { ...here, reason: `${here.reason}; ${all.map((o) => `on ${o.on}: ${o.v.reason}`).join('; ')}` } : here;
 }
 
 /**
@@ -448,7 +471,7 @@ const UNTOLD = /^[^:]+: unknown,/;
 const FROM_OUTSIDE = /outside the area looked at/;
 
 /** Machines of the entity whose inputs all arrive by themselves, from the facts look_by_hand remembered. */
-function runsItself(memory: Memory, now: Clock, c: { entity: string | string[]; count: number; item?: string; packs?: string[] }): Verdict {
+function runsItself(memory: Memory, now: Clock, c: { entity: string | string[]; count: number; item?: string; packs?: string[] }, /** How old a look may be. */ good = BY_HAND_TICKS): Verdict {
   // A goal that names packs ignores what a lab lacks of other packs. "science packs" is the line when no research names any.
   const counts = (line: string) => !c.packs || [...c.packs, 'science packs'].some((p) => line.startsWith(`${p}:`));
   let total = 0, fresh = 0, ok = 0, untold = 0;
@@ -457,7 +480,7 @@ function runsItself(memory: Memory, now: Clock, c: { entity: string | string[]; 
     const f = memory.recall<{ name: string; makes: string[]; missing: string[] }>('byhand', key, now);
     if (!f || !entityNames(c).includes(f.value.name) || (c.item !== undefined && !f.value.makes.includes(c.item))) continue;
     total++;
-    if (f.invalid || f.ageTicks > BY_HAND_TICKS) continue;
+    if (f.invalid || f.ageTicks > good) continue;
     fresh++;
     const lacks = f.value.missing.filter(counts), known = lacks.find((l) => !UNTOLD.test(l));
     if (known) { missing ??= `one still has ${known}`; continue; }

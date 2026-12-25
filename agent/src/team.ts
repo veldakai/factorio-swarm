@@ -972,12 +972,14 @@ export function researchLine(memory: Memory): string {
   return `${t.researched?.length ?? 0} researched; now ${t.current ? `${t.current.name}${t.current.progress !== undefined ? ` at ${Math.round(t.current.progress * 100)}%` : ''}` : 'LABS IDLE (nothing is being researched: start the next one)'}; ${Math.max(0, t.queue.length - 1)} queued behind it (${t.queue.slice(1, 4).join(', ') || 'none'}); available to research: ${(t.available ?? []).slice(0, 8).map((x) => x.name).join(', ') || 'none known'}.`;
 }
 /** What a free-play turn after the charter is done knows, all of it facts the agent holds. */
-export type AfterDoneFacts = { goalsDone: number; goalsTotal: number; standing: string[]; low?: string; research: string; board: string; /** Goals that are blocked now, one line each: the turn is free because nothing else is open. */ blocked?: string[]; /** This agent holds the combat role. */ combat?: boolean };
+export type AfterDoneFacts = { goalsDone: number; goalsTotal: number; standing: string[]; low?: string; research: string; board: string; /** Goals that are blocked now, one line each: the turn is free because nothing else is open. */ blocked?: string[]; /** Goals that are not for an agent here, one line each: made on another planet, or resting. */ notHere?: string[]; /** This agent holds the combat role. */ combat?: boolean };
 /** The prompt of a free-play turn once every goal holds or the rest is blocked: say so, give the facts, ask for the most useful next thing. */
 export function afterDonePrompt(f: AfterDoneFacts): string {
   return [
     f.blocked?.length ? `Nothing else of the charter can be worked right now (${f.goalsDone} of ${f.goalsTotal} goals done). Blocked, and tried again within minutes:\n${f.blocked.join('\n')}\nPlay on as a veteran teammate would: clear what blocks one of these if you see how, any sensible way is fine, or make the base better.`
+      : f.notHere?.length ? `Nothing of the charter can be worked here right now (${f.goalsDone} of ${f.goalsTotal} goals done). Play on as a veteran teammate would, and make the base better.`
       : `Every goal of the charter holds: all goals are done (${f.goalsDone} of ${f.goalsTotal}). Nothing is asked of you: play on as a veteran teammate would, and make the base better.`,
+    ...(f.notHere?.length ? [`Not to be worked here, neither they nor their raw goods:\n${f.notHere.join('\n')}`] : []),
     f.standing.length ? `What stands, by your own looks:\n${f.standing.join('\n')}` : 'You have looked at few machines yet: look around first.',
     f.low ? `Low now (last upkeep line): ${f.low.slice(0, 300)}` : 'Upkeep reports nothing low.',
     `Research: ${f.research}`,

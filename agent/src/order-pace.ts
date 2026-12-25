@@ -133,6 +133,19 @@ export function sameThing(a: string, b: string): boolean {
   return x.items.some((i) => y.items.includes(i)) || [...x.words].some((w) => y.words.has(w)) || inShort(x.items, y.words) || inShort(y.items, x.words);
 }
 
+/**
+ * Two blocked reports give the same cause: what they say is lacking names an item in common, else shares a third of the words of the shorter.
+ * except: the item the goal is about, which is in both and tells nothing.
+ */
+export function sameReason(a: string, b: string, except = ''): boolean {
+  const none = new Set([...except.split('-').map(single), except]);
+  const of = (t: string) => { const x = thingsOf(missingIn(t)); return { items: x.items.filter((i) => !none.has(i)), words: [...x.words].filter((w) => !none.has(w)) }; };
+  const x = of(a), y = of(b);
+  if (x.items.length && y.items.length) return x.items.some((i) => y.items.includes(i));
+  const least = Math.min(x.words.length, y.words.length);
+  return least > 0 ? x.words.filter((w) => y.words.includes(w)).length * 3 >= least : a.trim() === b.trim();
+}
+
 export type OrderLine = { n: number; text: string };
 /** The lines of an order that are work: the numbered ones when there are two or more, else all but a heading. Empty for an order of one line. */
 export function orderLines(order: string): OrderLine[] {

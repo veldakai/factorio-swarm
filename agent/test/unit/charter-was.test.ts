@@ -14,7 +14,7 @@ import { carriedDone, resumeLine } from '../../src/resume.ts';
  * the one before it to the charter's `was` (when every kept id still means the same), or raise the version (then the saved progress is dropped).
  */
 const SIGS: Record<string, string[]> = {
-  'automated-base-1 v1': ['2abcc469c79bc976', 'a2fb9b217f314c13'],
+  'automated-base-1 v1': ['2abcc469c79bc976', 'a2fb9b217f314c13', 'cc13371146289e96'],
   'burner-city v1': ['2689560ffb098638'],
   'burner-city-2 v2': ['4a480dff7b436cee'],
   'burner-city-3 v2': ['d0eab61a24776389'],
@@ -34,7 +34,8 @@ for (const f of fs.readdirSync(CHARTERS_DIR).filter((n) => n.endsWith('.json')))
 }
 
 const now = loadCharter('automated-base-1');
-const before: Charter = { ...now, was: undefined, goals: now.goals.filter((g) => g.id !== 'labs-modules') };
+/** The goals as they were first: without what was added later (labs-modules, plastic-arrives). */
+const before: Charter = { ...now, was: undefined, goals: now.goals.filter((g) => g.id !== 'labs-modules').map((g) => ({ ...g, ...(g.children ? { children: g.children.filter((c) => c.id !== 'plastic-arrives') } : {}) })) };
 const flat = (gs: Goal[]): Goal[] => gs.flatMap((g) => [g, ...flat(g.children ?? [])]);
 /** What an agent of the running game saved: these goals done. */
 const saved = (ids: string[]): LatchState => ({ charter: now.name, version: now.version, sig: charterSig(before), goals: Object.fromEntries(ids.map((id) => [id, { done: true, reason: 'held then', tick: 50, attempts: 0, lookTurns: 0 }])) });
