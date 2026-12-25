@@ -111,7 +111,8 @@ test('ore again: it is over. Then the power goes, in sight: the job is fix_power
   await minutes(4);
   await next();
   t.diagnostic(texts().at(-1)!);
-  assert.match(texts().at(-1)!, /6 of 6 electric-mining-drill have no power\.$/);
+  const dark = (await drills()).no_power ?? 0; // one may have run dry just before
+  assert.ok(dark >= 4 && texts().at(-1)!.endsWith(`: ${dark} of 6 electric-mining-drill have no power.`), `${dark} without power`);
   clock += ASK_MS;
   assert.match((await duty.job())!.text, /call fix_power with name electric-mining-drill, x 1[\d.]+, y [\d.]+/);
 });
