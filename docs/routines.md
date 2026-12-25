@@ -471,9 +471,9 @@ Live (game 2.1.28, own server, background profile, peaceful; `rig/test/live/move
 
 | Case | Time | First coal in the chest | Key, mouse presses | Result |
 |---|---|---|---|---|
-| Nauvis, electric | 50 s | 63 s | 184, 61 | all work |
-| Nauvis, a row of cliffs in the field | 34 s | 46 s | 64, 62 | all work, the row lies beside the cliffs |
-| Vulcanus, big, lava in the field | 53 s | 72 s | 94, 76 | all work, the row lies beside the lava |
+| Nauvis, electric (3 runs) | 37 to 54 s | 48 to 67 s | 76 to 229, 59 to 61 | all work |
+| Nauvis, a row of cliffs in the field (2 runs) | 34 to 40 s | 46 to 52 s | 64 to 132, 62 | all work, the row lies beside the cliffs |
+| Vulcanus, big, lava in the field (3 runs) | 50 to 64 s | 69 to 83 s | 92 to 224, 76 | all work, the row lies beside the lava |
 | Vulcanus, the ore in a living demolisher's area | 8 s | | | refused, nothing touched |
 | Nauvis, field used up | 3 s | | | nothing touched, next field at 169 tiles and the nest near the way named |
 

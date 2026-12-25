@@ -8,6 +8,7 @@ import { moveDrills } from '../../src/routines/move-drills.ts';
 import { emptyFields, readDrills } from '../../src/dry-drills.ts';
 import { Looks } from '../../src/looks.ts';
 import { seedNests } from '../../src/threats.ts';
+import { readPlace } from '../../src/place.ts';
 import type { Step } from '../../src/bridge.ts';
 
 const ctx = await connect();
@@ -128,6 +129,7 @@ test('a field used up: nothing is touched and the next field is named', async (t
     for a = 450, 470 do for b = 890, 910 do s.create_entity{name = 'coal', position = {a + 0.5, b + 0.5}, amount = 5000} end end
     P.force.chart(s, {{420, 860}, {500, 940}}) return true`);
   await settle(2000);
+  await readPlace(p.bridge, p.name); // nests are kept by planet, and the case before was on another
   seedNests(p.bridge, [{ x: 380, y: 930, worm: false }, { x: 385, y: 935, worm: true }, { x: 380, y: 1100, worm: false }]); // as remembered from an earlier look
   const r = await moveDrills(hands, { ore: 'coal', at: { x: s.o.x - 8, y: s.o.y } });
   t.diagnostic(JSON.stringify(r));
