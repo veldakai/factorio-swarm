@@ -9,6 +9,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Combat } from '../../../rig/src/combat.ts';
 import type { Place } from '../../../rig/src/place.ts';
 import { Board } from '../../src/board.ts';
+import { boardBoilerTeam } from '../../src/upkeep.ts';
 import { PLACED } from '../../src/board-surface.ts';
 import { Details } from '../../src/details.ts';
 import { runCharter } from '../../src/driver.ts';
@@ -83,6 +84,19 @@ test('losses, claims, requests, chests, turrets, reservations and positions stay
   assert.equal(juno.lastRequest('juno')?.text, 'need: 20 coal');
   assert.equal(kit.lastRequest('juno'), undefined);
   assert.equal((await juno.losses('juno', (b) => b.list)).length, 1);
+  t.end();
+});
+
+test('a starved plant is kept per surface: the same place on two planets is two plants', async () => {
+  const t = team('juno', 'kit'), [juno, kit] = t.boards as [Board, Board];
+  await t.go(1, VULCANUS);
+  const at = { x: 5, y: 5 };
+  await boardBoilerTeam(juno, 'juno', async () => 1).ranDry!([{ position: at, tick: 1 }]);
+  assert.deepEqual(await boardBoilerTeam(kit, 'kit', async () => 1).wereDry!(), []);
+  assert.equal(await boardBoilerTeam(kit, 'kit', async () => 1).starved!(at, at), true);
+  assert.equal(await boardBoilerTeam(juno, 'juno', async () => 1).starved!(at, at), true);
+  assert.equal(t.file().starved.length, 1);
+  assert.equal(t.file().surfaces.vulcanus.starved.length, 1);
   t.end();
 });
 

@@ -694,7 +694,9 @@ test('a dry second boiler does not halve the reckoned draw of the one that works
 test('a starved plant that falls to this agent: fuel for every empty boiler in one round; with fuel for an hour nobody is asked', async () => {
   const asked: Pos[] = [], long: (boolean | undefined)[] = [], said: Pos[] = [];
   const team: BoilerTeam = { claim: async () => true, report: async () => false, release: async () => {}, advise: async () => {},
-    starved: async (p) => { asked.push(p); return true; }, needsBelt: async (p) => { said.push(p); } };
+    starved: async (p) => { asked.push(p); return true; }, needsBelt: async (p) => { said.push(p); dry.length = 0; },
+    ranDry: async (b) => { dry.push(...b); }, wereDry: async () => [...dry] };
+  const dry: { position: Pos; tick: number }[] = [];
   const trips = { waits: async () => false, beyond: async () => false, anyway: <T>(w: () => Promise<T>) => w(), long: (mine?: boolean) => { long.push(mine); } };
   const full = agent({ carried: 100, team, trips });
   lab(full.memory); see(full.memory, hover({ fuel: [{ name: 'coal', count: 90 }] }), 0); // an hour at 0.025 coal/s
