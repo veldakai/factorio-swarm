@@ -76,7 +76,7 @@ type Seen = Pos & { at: number };
 /** What makes open land unsafe. what: in words. */
 export type Past = Seen & { what: string };
 /** anyway: work under way that no attack holds back; pressed: why there was such work; delivers: magazines in the bag that are for others. */
-type Trip = { kind: string; anyway?: boolean; pressed?: string; delivers: number; from: number; start?: Pos; targets: Pos[]; walking?: Pos; orders?: Set<string>; stopped?: string; /** Where it was going when an attack turned it back. */ turned?: Pos; order: boolean; barred?: string; /** where the body stood when the trip was first judged */ origin?: Pos; /** a place no coded trip goes to, and why */ far?: Pos & { why: string }; over: boolean; /** A starved plant (Trips.long): true: it falls to this agent, however far; false: to a teammate. */ long?: boolean; /** The map was looked at for the nests that bar it. */ looked?: boolean };
+type Trip = { kind: string; anyway?: boolean; pressed?: string; delivers: number; from: number; start?: Pos; targets: Pos[]; walking?: Pos; orders?: Set<string>; stopped?: string; /** Where it was going when an attack turned it back. */ turned?: Pos; order: boolean; barred?: string; /** where the body stood when the trip was first judged */ origin?: Pos; /** a place no coded trip goes to, and why */ far?: Pos & { why: string }; over: boolean; /** A starved plant (Trips.long): true: it falls to this agent, however far; false: to a teammate. */ long?: boolean; /** The nests the map was looked at for, so that they could bar it. */ looked?: Set<string> };
 export type TripOptions = {
   agent: string; tracer: Tracer; hands: StopHands; now?: () => number;
   /** The own combat read. */
@@ -196,7 +196,7 @@ export class Trips {
   delivers(n: number): void { const t = this.here.getStore(); if (t) t.delivers = n; }
 
   /** Why no coded walk goes to that place now; undefined: it may. A walk that leads away from the attack, or back towards the turrets, may always. */
-  async barred(to: Pos): Promise<string | undefined> {
+  async barred(to: Pos, look = true): Promise<string | undefined> {
     if (this.o.held?.()) return undefined;
     const { c, attacks, turrets } = await this.look(), me = c?.position;
     const near = (s: Pos) => (me ? offWay(me, to, s) : dist(s, to));
@@ -212,7 +212,7 @@ export class Trips {
     if (off > BEYOND_TILES) return `not walked to ${at(to)}: no coded trip goes there, ${Number.isFinite(off) ? `it lies ${Math.round(off)} tiles from the nearest gun turret seen loaded in the last ${STANDS_MS / 60_000} minutes (${BEYOND_TILES} at most)` : `no gun turret was seen loaded in the last ${STANDS_MS / 60_000} minutes`}`;
     if (!(this.o.nests?.() ?? []).some((n) => offWay(me, to, n) <= NEST_TILES)) return undefined;
     const lacks = this.lacks(c, me, to, this.here.getStore()?.delivers ?? 0, await this.allPast());
-    if (lacks && await this.recheck(me, [to]) && !(this.o.nests?.() ?? []).some((n) => offWay(me, to, n) <= NEST_TILES)) return undefined;
+    if (lacks && look && await this.recheck(me, [to]) && !(this.o.nests?.() ?? []).some((n) => offWay(me, to, n) <= NEST_TILES)) return undefined;
     return lacks ? `not walked to ${at(to)}: ${end > BESIDE ? `it lies ${Math.round(end)} tiles beyond the outermost loaded turrets` : `the way there leads ${Math.round(out)} tiles beyond the loaded turrets`}; missing for that: ${lacks}` : undefined;
   }
 
@@ -238,15 +238,17 @@ export class Trips {
     const nests = (this.o.nests?.() ?? []).map((n) => ({ ...n, worm: !!n.worm }));
     return { me, nests, orders: (await this.o.orders?.().catch(() => undefined)) ?? [], waits: [] };
   }
-  /** One look at the map for each trip, before the nests refuse it something. True when it was made now. */
+  /** A look at the map before the nests refuse something: each nest once in a trip. True when one was made now. */
   private async recheck(from: Pos, targets: Pos[]): Promise<boolean> {
-    const t = this.here.getStore();
-    if (!this.o.recheck || !targets.length || t?.looked) return false;
-    if (t) t.looked = true;
-    await this.o.recheck(from, targets);
+    const t = this.here.getStore(), spot = (n: Pos) => `${n.x},${n.y}`;
+    if (!this.o.recheck || !targets.length) return false;
+    const by = (this.o.nests?.() ?? []).filter((n) => targets.some((to) => offWay(from, to, n) <= NEST_TILES)).map(spot);
+    if (!by.length || (t && by.every((k) => t.looked?.has(k)))) return false;
+    const left = await this.o.recheck(from, targets), not = new Set(Array.isArray(left) ? (left as Pos[]).map(spot) : []);
+    if (t) t.looked = new Set([...(t.looked ?? []), ...by.filter((k) => !not.has(k))]);
     return true;
   }
-  /** Looks, once, at the nests that bar any of these places, and reads the list anew. */
+  /** Looks at the nests that bar any of these places, and reads the list anew. */
   private async sift(f: Facts, list: Pos[]): Promise<void> {
     const barred = list.filter((to) => nestNear(to, f.nests) || nestInWay(f.me, to, f.nests));
     if (await this.recheck(f.me, barred)) f.nests = (this.o.nests?.() ?? []).map((n) => ({ ...n, worm: !!n.worm }));
@@ -393,7 +395,7 @@ export class Trips {
     if (now && !t.orders) t.orders = new Set(now);
     if (this.o.held?.()) return undefined;
     if (now?.some((x) => !t.orders!.has(x)) && await this.safeGround()) { t.order = true; return 'takeover'; }
-    const to = t.walking, no = to && !t.anyway && t.targets.length ? await this.barred(to) : undefined;
+    const to = t.walking, no = to && !t.anyway && t.targets.length ? await this.barred(to, false) : undefined; // never the map: a walk or a fight is under way
     if (!no) return undefined;
     t.stopped = no.replace(/^not walked to/, 'turned back on the way to');
     if (t.walking === to && /^[^:]*: an attack /.test(no)) t.turned = to;

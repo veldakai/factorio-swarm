@@ -8,7 +8,7 @@ import { inSight, linkedBase, noteSight, sightAge, type Nest } from '../../rig/s
 import { HOME_SECONDS, LARGE_SECONDS, MAX_SECONDS, MEDIUM, MOST, needs, PLAIN, SHELLS_ENOUGH, SMALL, tankNest, TANK_NEST, type Block, type TankNestResult } from '../../rig/src/routines/tank-nest.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { shootFrom, type Fired } from '../../rig/src/tank.ts';
-import { knownTo, readThreats } from '../../rig/src/threats.ts';
+import { knownTo, MAX_NESTS, readThreats } from '../../rig/src/threats.ts';
 import { carBook, driveHands } from './hands-guard.ts';
 import { keepKinds } from './losses-nests.ts';
 import { oldSight } from './nest-tool.ts';
@@ -37,7 +37,7 @@ async function lookThere(looks: Looks, at: Pos): Promise<{ nests: Nest[]; turret
       const t = await readThreats(bridge, name, shown.value.rect, ((await knownTo(bridge)?.dangers().catch(() => [])) ?? []).filter((n) => !n.died));
       const now = await inSight(bridge, name, t.nests);
       noteSight(bridge, t.nests.filter((_, k) => now[k]));
-      dropNests(looks, (n) => n.x >= a.x && n.x < b.x && n.y >= a.y && n.y < b.y && !t.nests.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5));
+      if (t.nests.length < MAX_NESTS) dropNests(looks, (n) => n.x >= a.x && n.x < b.x && n.y >= a.y && n.y < b.y && !t.nests.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5));
       return { nests: t.nests, turrets: t.turrets };
     }
   } finally {

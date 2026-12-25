@@ -167,3 +167,30 @@ test('a trip looks at the nests once before they bar it: gone, it goes; standing
   assert.deepEqual(await run(true), [1, 1]);
   assert.deepEqual(await run(false), [0, 1]);
 });
+
+test('two targets, a dead nest near each: each nest is looked at once in the trip, and both walks go', async () => {
+  let nests = [{ x: 100, y: 0 }, { x: 1100, y: 0 }];
+  const looks: number[] = [];
+  const a = agent({ x: 0, y: 0 }, { nests: () => nests, leash: 5000, recheck: async (_from, targets) => { looks.push(targets[0]!.x); nests = nests.filter((n) => Math.abs(n.x - targets[0]!.x) > 100); } });
+  const walk = Object.assign(Object.create(Player.prototype), { name: 'a1', travel: async (to: P) => { a.walked.push(to); return { ok: true, position: to }; } }) as Player;
+  a.trips.guard(walk);
+  await a.trips.run('power', async () => { await walk.walkTo({ x: 60, y: 0 }); await walk.walkTo({ x: 60, y: 0 }); await walk.walkTo({ x: 1060, y: 0 }); });
+  assert.deepEqual(looks, [60, 1060]);
+  assert.equal(a.walked.length, 3);
+});
+
+test('magazines dropping in the middle of a walk turn it back without opening the map', async () => {
+  let looks = 0, ended: unknown;
+  const c = { tick: 60_000, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', magazines: 90, spare: 0, armour: 'heavy-armor', alerts: [], enemies: [], turrets: [] } as unknown as Combat;
+  const trips: Trips = new Trips({ agent: 'a1', tracer: createTracer({ sink: () => {} }), hands: {}, read: async () => structuredClone(c), turrets: async () => [{ x: -100, y: 0 }, { x: -100, y: 5 }, { x: -100, y: -5 }],
+    nests: () => [{ x: 60, y: 120 }], recheck: async () => { looks++; } });
+  const p = Object.assign(Object.create(Player.prototype), { name: 'a1', travel: async (to: P) => {
+    c.magazines = 0;
+    const inner = trips as unknown as { here: { getStore(): unknown }; watch(t: unknown): Promise<string | undefined> };
+    ended = await inner.watch(inner.here.getStore());    return { ok: true, position: to };
+  } }) as Player;
+  trips.guard(p);
+  await trips.run('power', () => p.walkTo({ x: 60, y: 0 }));
+  assert.equal(ended, 'alarm');
+  assert.equal(looks, 0);
+});

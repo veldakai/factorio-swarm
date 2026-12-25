@@ -96,6 +96,11 @@ const goneNests = new WeakMap<object, Set<string>>();
 /** Those of these that this client has not seen to be gone. */
 export const standing = <T extends Pos>(b: object, list: T[]): T[] => list.filter((n) => !goneNests.get(placeKey(b))?.has(`${n.x},${n.y}`));
 
+/** Sighted again since (the team's list): these count as standing for this client too. */
+export function restoreNests(b: object, nests: Pos[]): void {
+  for (const n of nests) goneNests.get(placeKey(b))?.delete(`${n.x},${n.y}`);
+}
+
 /** Nests known to be destroyed: not told to the sense again, worms among them neither, nor taken from the team's list. */
 export function forgetNests(b: Bridge, gone: (n: Pos) => boolean): void {
   const on = placeKey(b);

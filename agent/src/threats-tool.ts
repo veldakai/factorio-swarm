@@ -10,7 +10,7 @@ import { mediumSeen, tooStrong, tooStrongKinds, MEDIUM_PIERCING, PIERCING } from
 import { tankAtHand } from '../../rig/src/drive.ts';
 import { FETCH_TILES } from '../../rig/src/routines/drive-to.ts';
 import { keepKinds } from './losses-nests.ts';
-import { assess, direction, forgetNests, knownTo, readThreats, seedNests, COMPASS, type NestBase, type ThreatRead, type Threats } from '../../rig/src/threats.ts';
+import { assess, direction, forgetNests, knownTo, MAX_NESTS, readThreats, seedNests, COMPASS, type NestBase, type ThreatRead, type Threats } from '../../rig/src/threats.ts';
 import { MOST } from '../../rig/src/routines/tank-nest.ts';
 import type { Hands, Tool } from './tools.ts';
 import type { Upkeep, UpkeepReport } from './upkeep.ts';
@@ -159,7 +159,9 @@ export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => (
         const read = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
         const lines = threatLines(assess(read, from), radius, book());
         const { left_top: a, right_bottom: z } = shown.value.rect;
-        const beyond = (old?.value.nests ?? []).filter((n) => n.x < a.x || n.x >= z.x || n.y < a.y || n.y >= z.y).map((n) => ({ ...n, last: n.last ?? old!.tick }));
+        const beyond = (old?.value.nests ?? []).filter((n) => n.x < a.x || n.x >= z.x || n.y < a.y || n.y >= z.y
+          || (read.nests.length >= MAX_NESTS && !read.nests.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5)))
+          .map((n) => ({ ...n, last: n.last ?? old!.tick })); // a cut off read drops nothing
         looks.memory.remember('threats', 'me', { lines, radius, nests: [...beyond, ...read.nests] }, now); // the nests survive a restart here
         return { ok: true, lines: noCircle(lines, looks.p.bridge, await hasTank(h), hasLasers(looks.memory)), age_ticks: 0, remembered: false };
       } catch (e) {

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { Looks, sawInside } from '../../src/looks.ts';
 import { Memory } from '../../src/memory.ts';
 import { neutralState } from '../../src/player.ts';
+import { MAX_NESTS, readThreats, useKnown } from '../../src/threats.ts';
 import { Cancelled, stoppable } from '../../src/cancel.ts';
 
 const LAB = { name: 'lab', type: 'lab', position: { x: 10, y: 10 }, health: 150 };
@@ -47,4 +48,16 @@ test('an alarm while the map is open closes it, also when the look never comes b
   assert.equal(c.why, 'alarm');
   assert.equal(st.map, false);
   assert.ok(st.closes >= 1);
+});
+
+test('a read of a rectangle cut off at its most entries drops nothing; a whole one drops what it does not show', async () => {
+  const run = async (listed: number) => {
+    const nests = Array.from({ length: listed }, (_, i) => ({ x: i % 30, y: Math.floor(i / 30), worm: false })), lost: object[] = [];
+    const bridge = { raw: async () => ({ ok: true, result: JSON.stringify({ nests }) }) } as never;
+    useKnown(bridge, { gone: async (n: object[]) => { lost.push(...n); } } as never);
+    await readThreats(bridge, 'a1', { left_top: { x: -100, y: -100 }, right_bottom: { x: 100, y: 100 } }, [{ x: 50, y: 50 }]);
+    return lost.length;
+  };
+  assert.equal(await run(MAX_NESTS), 0);
+  assert.equal(await run(MAX_NESTS - 1), 1);
 });

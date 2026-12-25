@@ -7,7 +7,7 @@ import { gearHandsOf, shortOf, ARMOR } from '../../rig/src/routines/gear-up.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { Player } from '../../rig/src/player.ts';
 import { clearNest, bring, inSight, noteSight, sightAge, mediumSeen, instead, LIMIT_KIT, OLD_SIGHT_MS, ROUND, lacking, linkedBase, mergeNests, readScreen, tooBig, tooStrong, biters, CLEAR_NEST, PIERCING, MEDIUM_SPAWNERS, MEDIUM_SMALL, MEDIUM_WORMS, MEDIUM_NEST, MEDIUM_TURRETS, MEDIUM_AMMO, MEDIUM_PIERCING, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, HOME_MAX_MS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
-import { LINK_TILES } from '../../rig/src/threats.ts';
+import { LINK_TILES, MAX_NESTS } from '../../rig/src/threats.ts';
 import { dropNests, hasLasers, hasTank, recallNests, tankStep } from './threats-tool.ts';
 import { MOST } from '../../rig/src/routines/tank-nest.ts';
 import { keepKinds } from './losses-nests.ts';
@@ -84,7 +84,7 @@ async function charted(h: Hands, x: number, y: number): Promise<Charted> {
     const now = await inSight(looks.p.bridge, looks.p.name, t.nests);
     noteSight(looks.p.bridge, t.nests.filter((_, k) => now[k]));
     const listed = (n: { x: number; y: number }) => t.nests.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5);
-    dropNests(looks, (n) => n.x >= a.x && n.x < b.x && n.y >= a.y && n.y < b.y && !listed(n));
+    if (t.nests.length < MAX_NESTS) dropNests(looks, (n) => n.x >= a.x && n.x < b.x && n.y >= a.y && n.y < b.y && !listed(n));
     const beside = linkedBase(t.nests, { x, y }).flatMap((n) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ x: n.x + Math.cos(k * Math.PI / 4) * ROUND, y: n.y + Math.sin(k * Math.PI / 4) * ROUND })));
     const whole = (await inSight(looks.p.bridge, looks.p.name, beside)).every(Boolean);
     // A turret left out there that the map does not show has been fetched; off the map nothing is known.

@@ -57,13 +57,14 @@ export const FRESH_TICKS = 216_000;
 /** When a look last showed it, to the minute, so that the file is not written at every sighting. */
 const minute = (tick: number) => tick - (tick % 3600);
 
-type Stored = { tick: number; nests: (Nest & { /** Seen on a screen only: when. */ screen?: number; last?: number })[]; /** Seen to be gone, for good: an older look of a teammate does not bring it back. */ gone: string[]; /** Where one of the team was killed by biters. */ deaths?: Death[]; /** Kinds of moving enemies an agent has had on screen here, each with the game tick it was last added. */ kinds?: Record<string, number> };
+type Stored = { tick: number; nests: (Nest & { /** Seen on a screen only: when. */ screen?: number; last?: number; /** Seen again after it had been seen to be gone: the tick of that sighting. */ back?: number })[]; /** Seen to be gone: only a sighting of a later game tick (goneAt) brings it back. */ gone: string[]; goneAt?: Record<string, number>; /** Where one of the team was killed by biters. */ deaths?: Death[]; /** Kinds of moving enemies an agent has had on screen here, each with the game tick it was last added. */ kinds?: Record<string, number> };
 export type Death = Pos & { by: string; /** Wall clock, ms. */ at: number };
 /** Biters notice a body from 30 tiles (vision_distance in data/base): so far is kept from the place where one of the team was killed, for
  *  half an hour; then the distance shrinks to half of it, and after an hour the place counts no more. */
 export const DEATH_TILES = 30, DEATH_FULL_MS = 30 * 60_000, DEATH_MS = 60 * 60_000;
 export const deathTiles = (ageMs: number): number => (ageMs < 0 || ageMs >= DEATH_MS ? 0 : DEATH_TILES * Math.min(1, 1 - (ageMs - DEATH_FULL_MS) / (DEATH_MS - DEATH_FULL_MS) / 2));
 const MAX_GONE = 2000;
+const packGone = (gone: Map<string, number>) => { const last = [...gone].slice(-MAX_GONE); return { gone: last.map(([k]) => k), goneAt: Object.fromEntries(last) }; };
 
 const onMap = (memory: Memory): (Nest & { last?: number })[] => memory.recall<{ nests?: (Nest & { last?: number })[] }>('threats', 'me', { tick: 0, wall: 0 })?.value.nests ?? [];
 const onScreen = (memory: Memory): { tick: number; nests: Nest[] } => {
@@ -79,10 +80,15 @@ export class TeamNests {
   private readonly surface: string;
   constructor(dir: string, surface?: string) { this.surface = surface ?? HOME; this.file = path.join(dir, surfaceFile('nests.json', surface)); }
 
-  private read(): Stored {
-    try { return JSON.parse(fs.readFileSync(this.file, 'utf8')) as Stored; } catch { return { tick: 0, nests: [], gone: [] }; }
+  private read(): Stored & { goneAt: Record<string, number> } {
+    let s: Stored;
+    try { s = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Stored; } catch { s = { tick: 0, nests: [], gone: [] }; }
+    // a file from before the ticks were kept: gone as of its last write
+    return { ...s, goneAt: Object.fromEntries(s.gone.map((k) => [k, s.goneAt?.[k] ?? s.tick])) };
   }
-  list(): Nest[] { return this.read().nests.map(({ last: _, ...n }) => n); }
+  list(): Nest[] { return this.read().nests.map(({ last: _, back: __, ...n }) => n); }
+  /** Those on the list that had been seen to be gone and were sighted again. */
+  revived(): Pos[] { return this.read().nests.filter((n) => n.back !== undefined).map((n) => ({ x: n.x, y: n.y })); }
   /** Those a look showed within the last hour: a nest destroyed before a restart is nobody's to remove, and ages out here. */
   current(now: number): Nest[] { return this.read().nests.filter((n) => n.last !== undefined && now - n.last < FRESH_TICKS); }
   /** The kinds seen; one from a later tick than now is another game's. */
@@ -95,7 +101,8 @@ export class TeamNests {
   }
   private write(next: Stored): void {
     const tmp = `${this.file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(next));
+    const { goneAt, ...rest } = next;
+    fs.writeFileSync(tmp, JSON.stringify(goneAt && Object.keys(goneAt).length ? next : rest));
     fs.renameSync(tmp, this.file);
   }
   /** The places where one of the team was killed within the last hour, as something a way keeps clear of. */
@@ -110,23 +117,34 @@ export class TeamNests {
   /** The agent's memory holds a look that was not put in yet. */
   news(memory: Memory): boolean { return this.looksOf(memory) !== this.noted; }
 
-  /** Nests and worms in sight at this moment (drive_to): on the list at once, also where one was seen to be gone before. */
+  /** Nests and worms in sight at this moment (drive_to): on the list at once, also where one was seen to be gone at an earlier tick. */
   saw(nests: Nest[], tick: number): void {
-    const s = this.read(), all = new Map(s.nests.map((n) => [key(n), n])), now = new Set(nests.map(key));
-    const next: Stored = { ...s, tick: Math.max(s.tick, tick), nests: [], gone: s.gone.filter((k) => !now.has(k)) };
-    for (const n of nests) { const name = n.name ?? all.get(key(n))?.name; all.set(key(n), { x: n.x, y: n.y, worm: n.worm, last: minute(tick), ...(name ? { name } : {}) }); }
-    next.nests = [...all.values()];
+    const s = this.read(), all = new Map(s.nests.map((n) => [key(n), n])), gone = new Map(Object.entries(s.goneAt));
+    for (const n of nests) {
+      const k = key(n), old = all.get(k), at = gone.get(k);
+      if (at !== undefined && tick <= at) continue;
+      gone.delete(k);
+      const name = n.name ?? old?.name, back = at === undefined ? old?.back : tick;
+      all.set(k, { x: n.x, y: n.y, worm: n.worm, last: minute(tick), ...(name ? { name } : {}), ...(back === undefined ? {} : { back }) });
+    }
+    const next: Stored = { ...s, tick: Math.max(s.tick, tick), nests: [...all.values()], ...packGone(gone) };
     if (JSON.stringify([next.nests, next.gone]) !== JSON.stringify([s.nests, s.gone])) this.write(next);
   }
 
-  /** Those seen to be gone. */
-  goneKeys(): Set<string> { return new Set(this.read().gone); }
-  /** Nests a map in sight no longer shows: off the list, and no older look of a teammate brings them back. */
-  drop(nests: Pos[]): void {
-    const s = this.read(), hit = (n: Pos) => nests.some((m) => dist(m, n) < 1.5);
-    const gone = [...new Set([...s.gone, ...s.nests.filter(hit).map(key), ...nests.map(key)])].slice(-MAX_GONE);
-    const next: Stored = { ...s, nests: s.nests.filter((n) => !hit(n)), gone };
-    if (JSON.stringify([next.nests, next.gone]) !== JSON.stringify([s.nests, s.gone])) this.write(next);
+  /** Those seen to be gone, each with the game tick of the look that saw it so. */
+  goneAt(): Map<string, number> { return new Map(Object.entries(this.read().goneAt)); }
+  /** Nests a map in sight no longer shows, at this game tick: off the list, and no older look of a teammate brings them back. */
+  drop(nests: Pos[], tick: number): void {
+    const s = this.read(), gone = new Map(Object.entries(s.goneAt)), near = (n: Pos) => nests.some((m) => dist(m, n) < 1.5);
+    const since = s.nests.filter((n) => (n.back ?? -Infinity) > tick); // sighted again after that look
+    const out = new Set(s.nests.filter((n) => near(n) && !since.includes(n)));
+    for (const n of [...out, ...nests.filter((m) => !since.some((o) => dist(m, o) < 1.5))]) {
+      const at = Math.max(gone.get(key(n)) ?? 0, tick);
+      gone.delete(key(n));
+      gone.set(key(n), at);
+    }
+    const next: Stored = { ...s, nests: s.nests.filter((n) => !out.has(n)), ...packGone(gone) };
+    if (JSON.stringify([next.nests, next.goneAt]) !== JSON.stringify([s.nests, s.goneAt])) this.write(next);
   }
 
   /** Puts in what this agent's looks show. What its earlier look had and its newest has not is gone. tick: now; a store from later is another game's.
@@ -134,17 +152,25 @@ export class TeamNests {
   add(memory: Memory, tick: number, team?: { agent: string; book: LossBook }): void {
     let s = this.read();
     const before = JSON.stringify([s.nests, s.gone, s.deaths ?? []]);
-    if (s.tick > tick) s = { tick, nests: [], gone: [] };
+    if (s.tick > tick) s = { tick, nests: [], gone: [], goneAt: {} };
     const map = new Map(onMap(memory).map((n) => [key(n), n])), seen = onScreen(memory);
     const mapTick = memory.recall('threats', 'me', { tick: 0, wall: 0 })?.tick ?? 0, last = (k: string, at: number) => Math.max(all.get(k)?.last ?? 0, minute(at));
-    const gone = new Set(s.gone), all = new Map(s.nests.map((n) => [key(n), n]));
-    if (this.mine && map.size < MAX_NESTS) for (const k of this.mine.keys()) if (!map.has(k)) { gone.add(k); all.delete(k); }
+    const gone = new Map(Object.entries(s.goneAt ?? {})), all = new Map(s.nests.map((n) => [key(n), n])), back = new Map<string, number>();
+    /** Whether a sighting of that tick counts: not one as old as the look that saw it gone, or older. */
+    const sighted = (k: string, at: number): boolean => {
+      const g = gone.get(k);
+      if (g !== undefined && at <= g) return false;
+      if (gone.delete(k)) back.set(k, at);
+      return true;
+    };
+    const again = (k: string) => { const b = back.get(k) ?? all.get(k)?.back; return b === undefined ? {} : { back: b }; };
+    if (this.mine && map.size < MAX_NESTS) for (const k of this.mine.keys()) if (!map.has(k) && !((all.get(k)?.back ?? -Infinity) > mapTick)) { gone.set(k, Math.max(gone.get(k) ?? 0, mapTick)); all.delete(k); }
     this.mine = map;
-    for (const [k, n] of map) if (!gone.has(k)) { const name = n.name ?? all.get(k)?.name; all.set(k, { x: n.x, y: n.y, worm: n.worm, last: last(k, n.last ?? mapTick), ...(name ? { name } : {}) }); }
+    for (const [k, n] of map) if (sighted(k, n.last ?? mapTick)) { const name = n.name ?? all.get(k)?.name; all.set(k, { x: n.x, y: n.y, worm: n.worm, last: last(k, n.last ?? mapTick), ...(name ? { name } : {}), ...again(k) }); }
     for (const n of seen.nests) {
       const k = key(n), old = all.get(k);
       if (old && old.screen === undefined) all.set(k, { ...old, name: n.name!, last: last(k, seen.tick) });
-      else if (!gone.has(k) && tick - seen.tick < SCREEN_TICKS) all.set(k, { ...n, screen: Math.max(old?.screen ?? 0, seen.tick), last: last(k, seen.tick) });
+      else if (tick - seen.tick < SCREEN_TICKS && sighted(k, seen.tick)) all.set(k, { ...n, screen: Math.max(old?.screen ?? 0, seen.tick), last: last(k, seen.tick), ...again(k) });
     }
     for (const [k, n] of all) if (n.screen !== undefined && tick - n.screen >= SCREEN_TICKS) all.delete(k);
     this.noted = this.looksOf(memory);
@@ -153,7 +179,7 @@ export class TeamNests {
       const d: Death = { ...died.at, by: team.agent, at: wall - Math.round((tick - died.tick) * 1000 / 60) };
       if (deathTiles(wall - d.at) > 0 && !deaths.some((o) => o.by === d.by && Math.abs(o.at - d.at) < 60_000 && dist(o, d) < 1) && !isOurs(team.book, d)) deaths.push(d);
     }
-    const next: Stored = { tick, nests: [...all.values()], gone: [...gone].slice(-MAX_GONE), ...(deaths.length ? { deaths } : {}), ...(s.kinds ? { kinds: s.kinds } : {}) };
+    const next: Stored = { tick, nests: [...all.values()], ...packGone(gone), ...(deaths.length ? { deaths } : {}), ...(s.kinds ? { kinds: s.kinds } : {}) };
     if (JSON.stringify([next.nests, next.gone, deaths]) === before) return;
     this.write(next);
   }
@@ -180,11 +206,14 @@ export function noClearing(memory: Memory, tick: number): boolean {
 }
 
 /** Every nest and worm this agent or its team knows of: the team's list, the agent's own looks and the worms it has had on screen. */
-export function knownNests(memory: Memory | undefined, worms: (Pos & { name?: string })[] = []): Nest[] {
+export function knownNests(memory: Memory | undefined, worms: (Pos & { name?: string; tick?: number })[] = []): Nest[] {
   const team = memory && nestTeam(memory);
-  const shared = team && new TeamNests(team.board.dir, team.board.surface), gone = shared?.goneKeys();
-  const own = [...(memory ? [...onMap(memory), ...onScreen(memory).nests] : []), ...worms.map((w) => ({ ...w, worm: true }))];
-  return [...(shared?.list() ?? []), ...own.filter((n) => !gone?.has(key(n)))];
+  const shared = team && new TeamNests(team.board.dir, team.board.surface), gone = shared?.goneAt();
+  const mapTick = memory?.recall('threats', 'me', { tick: 0, wall: 0 })?.tick ?? 0, screen = memory && onScreen(memory);
+  const own: { n: Nest; at: number }[] = [...(memory ? onMap(memory).map((n) => ({ n, at: n.last ?? mapTick })) : []), ...(screen?.nests.map((n) => ({ n, at: screen.tick })) ?? []),
+    ...worms.map(({ tick, ...w }) => ({ n: { ...w, worm: true }, at: tick ?? -Infinity }))];
+  // one seen to be gone counts again only by a sighting of a later tick
+  return [...(shared?.list() ?? []), ...own.filter(({ n, at }) => !(at <= (gone?.get(key(n)) ?? NaN))).map((o) => o.n)];
 }
 
 /** Why a place is not gone to, from where the body stands: in reach of a nest, or reached only past one. */

@@ -7,7 +7,8 @@ import type { Looks } from '../../rig/src/looks.ts';
 import type { Memory } from '../../rig/src/memory.ts';
 import { HOME } from '../../rig/src/place.ts';
 import { tick, type Pos } from '../../rig/src/senses.ts';
-import { readThreats, useKnown } from '../../rig/src/threats.ts';
+import { readThreats, restoreNests, useKnown } from '../../rig/src/threats.ts';
+import { placeKey } from '../../rig/src/place.ts';
 import { dropNests } from './threats-tool.ts';
 import { NEST_TILES } from './trips.ts';
 import { lastSeen, STANDS_MS, standsLoaded, type LaserFact, type LossBook, type TurretFact } from './board.ts';
@@ -105,9 +106,15 @@ export function useWalkNests(bridge: object, memory: Memory): void {
     gone: async (nests) => {
       dropNests({ p: { bridge }, memory }, (n) => nests.some((m) => dist(m, n) < 1.5));
       const team = nestTeam(memory);
-      if (team) await team.board.losses(team.agent, () => new TeamNests(team.board.dir, team.board.surface).drop(nests));
+      if (!team) return;
+      const at = await tick(bridge as Parameters<typeof tick>[0]); // just after the look that showed them gone
+      await team.board.losses(team.agent, () => new TeamNests(team.board.dir, team.board.surface).drop(nests, at));
     },
-    dangers: async () => { const team = nestTeam(memory); return [...knownNests(memory), ...(team ? new TeamNests(team.board.dir, team.board.surface).deaths() : [])]; },
+    dangers: async () => {
+      const team = nestTeam(memory), shared = team && new TeamNests(team.board.dir, team.board.surface);
+      if (shared) restoreNests(bridge, shared.revived());
+      return [...knownNests(memory), ...(shared?.deaths() ?? [])];
+    },
     turrets: () => turrets(memory),
     turretsSeen: (c) => turretsSeen(memory, c),
     allows: (to) => allowed(memory, to),
@@ -123,26 +130,44 @@ export function nestsFor(h: Asking): Nest[] { const { memory, bridge } = parts(h
 
 /** Tiles of map round the nests asked about, and round the first of them when the map cannot show them all. */
 const SHOWN = 8, CLOSE = 64, CHECKED = 200;
+/** A nest looked at is not looked at again for this long (game ticks: 5 minutes). Kept in this process: after a restart it is looked at once more. */
+export const LOOK_AGAIN_TICKS = 18_000;
+const lookedAt = new WeakMap<object, Map<string, number>>();
 /**
  * Before a refusal because of remembered nests: the map is opened once on those by the ways to these places, and what it no longer
- * shows of them is forgotten (readThreats). Under fog they stay.
+ * shows of them is forgotten (readThreats). Under fog they stay. long_belt reads the map itself and does not come here.
+ * Answers those of them it did not get to: the map could not show them together with the others.
  */
-export async function checkNests(looks: unknown, from: Pos, targets: Pos[], nests: Nest[]): Promise<void> {
+export async function checkNests(looks: unknown, from: Pos, targets: Pos[], nests: Nest[]): Promise<Pos[]> {
   const l = looks as Partial<Looks> | undefined;
   const off = (n: Pos) => Math.min(...targets.map((to) => offWay(from, to, n)));
   const by = nests.filter((n) => off(n) <= NEST_TILES).sort((a, b) => off(a) - off(b)).slice(0, CHECKED);
-  if (!by.length || !l?.map || !l.p) return;
+  if (!by.length || !l?.map || !l.p) return [];
+  const now = await tick(l.p.bridge).catch(() => undefined);
+  if (now === undefined) return []; // without the clock no look: what was remembered refuses
+  const on = placeKey(l.p.bridge), key = (n: Pos) => `${n.x},${n.y}`;
+  let seen = lookedAt.get(on);
+  if (!seen) lookedAt.set(on, (seen = new Map()));
+  // a tick from before the look is another game's
+  const due = by.filter((n) => { const at = seen.get(key(n)); return at === undefined || now < at || now - at >= LOOK_AGAIN_TICKS; });
+  if (!due.length) return [];
+  let tried = due;
   const around = (list: Pos[]) => ({ left_top: { x: Math.min(...list.map((n) => n.x)) - SHOWN, y: Math.min(...list.map((n) => n.y)) - SHOWN }, right_bottom: { x: Math.max(...list.map((n) => n.x)) + SHOWN, y: Math.max(...list.map((n) => n.y)) + SHOWN } });
   try {
-    let shown = await l.map(around(by), { refresh: true, keepOpen: true });
-    if (!shown.ok && /does not fit/.test(shown.reason)) shown = await l.map(around(by.filter((n) => dist(n, by[0]!) <= CLOSE)), { refresh: true, keepOpen: true });
+    let shown = await l.map(around(due), { refresh: true, keepOpen: true });
+    if (!shown.ok && /does not fit/.test(shown.reason)) {
+      tried = due.filter((n) => dist(n, due[0]!) <= CLOSE);
+      shown = await l.map(around(tried), { refresh: true, keepOpen: true });
+    }
     if (!shown.ok) throw new Error(shown.reason);
     await readThreats(l.p.bridge, l.p.name, shown.value.rect, by);
   } catch (e) { // what was remembered stays, and refuses
     process.stderr.write(`${l.p.name}: the remembered nests could not be looked at: ${(e as Error).message}\n`);
   } finally {
     await l.p.closeMap?.().catch(() => {});
+    for (const n of tried) seen.set(key(n), now); // also after a look that failed
   }
+  return due.filter((n) => !tried.includes(n));
 }
 
 /** For a walk that ends in reach of a nest: the reason not to go, the first time; then, or on an order, the warning. Not on the way out, nor under loaded turrets of ours. */

@@ -184,6 +184,6 @@ export async function readCombat(b: Bridge, player: string): Promise<Combat> {
     const lots = out.enemies.filter((e) => e.kind === 'unit').flatMap((e) => list<Pos & { count: number }>(e.groups).flatMap((g) => Array.from({ length: g.count }, () => ({ x: g.x, y: g.y })))), { x, y } = out.position, half = out.half;
     noteMobs(b, out.tick, lots, (p) => Math.abs(p.x - x) <= half.x && Math.abs(p.y - y) <= half.y);
   }
-  noteWorms(b, out.enemies.filter(isWorm).map((e) => ({ ...e.nearest, name: e.name })));
+  noteWorms(b, out.enemies.filter(isWorm).map((e) => ({ ...e.nearest, name: e.name, tick: out.tick })));
   return out;
 }

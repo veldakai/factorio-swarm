@@ -105,15 +105,17 @@ export function noteSeen(owner: object, c: Pick<Combat, 'tick' | 'turrets' | 'fr
 }
 
 type Box = { x1: number; y1: number; x2: number; y2: number };
-const wormMemos = new WeakMap<object, Map<string, Pos & { name?: string }>>();
+/** tick: of the screen read that showed it last. */
+type Worm = Pos & { name?: string; tick?: number };
+const wormMemos = new WeakMap<object, Map<string, Worm>>();
 
 /** Adds worms seen; with the box of a read that lists every worm in it, those in the box and not listed are forgotten. */
-export function noteWorms(owner: object, worms: (Pos & { name?: string })[], box?: Box): (Pos & { name?: string })[] {
+export function noteWorms(owner: object, worms: Worm[], box?: Box): Worm[] {
   const place = placeKey(owner);
   let m = wormMemos.get(place);
   if (!m) wormMemos.set(place, (m = new Map()));
   if (box) for (const [key, w] of m) if (w.x > box.x1 + 2 && w.x < box.x2 - 2 && w.y > box.y1 + 2 && w.y < box.y2 - 2) m.delete(key);
-  for (const w of worms) { const name = w.name ?? m.get(spot(w))?.name; m.set(spot(w), { x: w.x, y: w.y, ...(name ? { name } : {}) }); } // the map tells no size
+  for (const w of worms) { const had = m.get(spot(w)), name = w.name ?? had?.name, tick = w.tick ?? had?.tick; m.set(spot(w), { x: w.x, y: w.y, ...(name ? { name } : {}), ...(tick === undefined ? {} : { tick }) }); } // the map tells no size
   return [...m.values()];
 }
 

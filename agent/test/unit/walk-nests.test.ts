@@ -8,12 +8,13 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Player } from '../../../rig/src/player.ts';
 import { covered, KEEP_TILES, nestReach, planRoute, SPAWNER_TILES } from '../../../rig/src/safe-route.ts';
-import { knownTo } from '../../../rig/src/threats.ts';
+import { forgetNests, knownTo, standing } from '../../../rig/src/threats.ts';
+import { noteWorms } from '../../../rig/src/refuge.ts';
 import { Board, type LossBook } from '../../src/board.ts';
-import { DEATH_KIND } from '../../src/death.ts';
-import { DEATH_FULL_MS, DEATH_MS, DEATH_TILES, deathTiles, TeamNests, useNests, type Nest } from '../../src/losses-nests.ts';
+import { DEATH_KIND, FOES_KIND } from '../../src/death.ts';
+import { DEATH_FULL_MS, DEATH_MS, DEATH_TILES, deathTiles, knownNests, TeamNests, useNests, type Nest } from '../../src/losses-nests.ts';
 import { walkingFirst, walkTo, type Hands, type Tool } from '../../src/tools.ts';
-import { allowed, noteRefused, useWalkNests } from '../../src/walk-nests.ts';
+import { allowed, LOOK_AGAIN_TICKS, noteRefused, useWalkNests } from '../../src/walk-nests.ts';
 
 type P = { x: number; y: number };
 /** The nests round -300, 0 and -335, -105 as the team's list had them. */
@@ -33,10 +34,10 @@ function world(o: { nests?: Nest[]; own?: Nest[]; from?: P; order?: string } = {
   if (o.nests?.length) { const mate = new Memory(); mate.remember('threats', 'me', { lines: [], radius: 320, nests: o.nests }, { tick: 50, wall: 0 }); new TeamNests(dir).add(mate, 100); }
   if (o.own?.length) memory.remember('threats', 'me', { lines: [], radius: 320, nests: o.own }, { tick: 50, wall: 0 });
   useNests(memory, board, 'mira');
-  let at = o.from ?? FROM, reads = 0;
+  let at = o.from ?? FROM, reads = 0, clock = 1000;
   // the map shows nothing by itself: all is under fog, so only what is told comes back (as the Lua of threats.ts does)
   let told: Nest[] = [];
-  const bridge = { raw: async (q: { code: string }) => { if (/return tostring\(game\.tick\)$/.test(q.code)) return { ok: true, result: '1000' }; reads++; return { ok: true, result: JSON.stringify({ nests: told }) }; } };
+  const bridge = { raw: async (q: { code: string }) => { if (/return tostring\(game\.tick\)$/.test(q.code)) return { ok: true, result: String(clock) }; reads++; return { ok: true, result: JSON.stringify({ nests: told }) }; } };
   const p = new Player(bridge as never, 'mira') as any;
   const legs: P[] = [];
   p.view = async () => ({ position: at, render_mode: 'game' });
@@ -45,7 +46,7 @@ function world(o: { nests?: Nest[]; own?: Nest[]; from?: P; order?: string } = {
   p.looks = { p, memory };
   useWalkNests(bridge, memory);
   const known = knownTo(bridge)!;
-  return { dir, board, memory, p, legs, known, reads: () => reads, sees: async () => { told = (await known.dangers()).filter((n) => !n.died) as Nest[]; }, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { dir, board, memory, p, legs, known, reads: () => reads, tickTo: (t: number) => { clock = t; }, sees: async () => { told = (await known.dangers()).filter((n) => !n.died) as Nest[]; }, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
 test('the two deaths: 45 tiles from every nest was a straight way past it, the one rule leads round, and by no place where she died', () => {
@@ -247,7 +248,7 @@ test('a nest a drive has just seen is on the team\'s list at once, also where on
   fs.writeFileSync(key, JSON.stringify({ ...s, gone: ['445,-235', '1,1'] }));
   await w.known.saw!([{ x: 445, y: -235, worm: false }, { x: 10, y: 10, worm: true }], 1200);
   const now = JSON.parse(fs.readFileSync(key, 'utf8'));
-  assert.deepEqual(now.nests, [{ x: 10, y: 10, worm: true, name: 'big-worm-turret', last: 0 }, { x: 445, y: -235, worm: false, last: 0 }]);
+  assert.deepEqual(now.nests, [{ x: 10, y: 10, worm: true, name: 'big-worm-turret', last: 0 }, { x: 445, y: -235, worm: false, last: 0, back: 1200 }]);
   assert.deepEqual(now.gone, ['1,1']);
   const other = new Memory(), bridge = {};
   useNests(other, new Board(w.dir), 'kit');
@@ -337,5 +338,68 @@ test('a look to a nest that stands, or lies under fog, is still refused and noth
   assert.ok(!r.ok && /not walked there: a spawner/.test(r.reason), r.reason);
   assert.equal(w.maps(), 1);
   assert.equal(new TeamNests(w.dir).list().length, 1);
+  w.end();
+});
+
+const seenAt = (nest: Nest, tick: number) => { const m = new Memory(); m.remember('threats', 'me', { lines: [], radius: 320, nests: [{ ...nest, last: tick }] }, { tick, wall: 0 }); return m; };
+
+test('a nest rebuilt where one was seen to be gone is known again, to the own list and the team; an older look that comes late is not', () => {
+  const nest: Nest = { x: 25, y: 0, worm: false }, worm = { x: 90, y: 0, name: 'small-worm-turret' };
+  const w = world(), team = new TeamNests(w.dir);
+  team.add(seenAt(nest, 500), 600);
+  team.drop([nest, worm], 1000);
+  // old sightings, late: by the tick of the look, not by when it arrives
+  team.add(seenAt(nest, 900), 2000);
+  team.saw([nest], 1000);
+  assert.deepEqual(team.list(), []);
+  const old = seenAt(nest, 900), late = seenAt(worm as Nest, 1001);
+  useNests(old, w.board, 'kit');
+  assert.deepEqual(knownNests(old, [{ ...worm, tick: 1000 }]), []);
+  useNests(late, w.board, 'kit');
+  assert.equal(knownNests(late).length, 1);
+  // rebuilt and looked at: own first, before anything is put into the team's file
+  const own = seenAt(nest, 1500);
+  useNests(own, w.board, 'kit');
+  assert.equal(knownNests(own).length, 1, 'own sighting');
+  assert.equal(knownNests(own, [{ ...worm, tick: 1500 }]).length, 2, 'and a worm on screen');
+  team.add(own, 2000);
+  assert.deepEqual(team.list(), [nest]);
+  team.drop([nest], 1200); // a map read from before that sighting, late
+  assert.deepEqual(team.list(), [nest]);
+  team.drop([nest], 1600);
+  team.saw([nest], 1700);
+  assert.deepEqual(team.list(), [nest]);
+  w.end();
+});
+
+test('a map look at a rebuilt nest, a screen sighting and the client that saw it gone itself', async () => {
+  const nest: Nest = { x: 25, y: 0, worm: false }, w = world(), team = new TeamNests(w.dir);
+  team.drop([nest], 1000);
+  const screen = new Memory();
+  screen.remember(FOES_KIND, 'fight', { entities: [{ name: 'biter-spawner', position: { x: 25, y: 0 } }] }, { tick: 1500, wall: 0 });
+  team.add(screen, 1600);
+  assert.equal(team.list().length, 1);
+  forgetNests(w.p.bridge, () => true);
+  noteWorms(w.p.bridge, []);
+  await w.known.dangers();
+  assert.equal(standing(w.p.bridge, [nest]).length, 1);
+  w.end();
+});
+
+test('repeated refused walks: the same nest is looked at again only after 5 game minutes, 12 times in a game hour', async () => {
+  const w = looked(true);
+  await w.stands();
+  const tool = walkingFirst({ name: 'look_at', description: '', input_schema: {} as never, run: async () => ({ ok: false, reason: 'out of reach' }) } as unknown as Tool, 'out of reach', 500, true);
+  const call = () => tool.run(w.p as Hands, { x: 25, y: 0 });
+  w.tickTo(1000);
+  await call();
+  w.tickTo(1000 + LOOK_AGAIN_TICKS - 1);
+  await call();
+  assert.equal(w.maps(), 1);
+  w.tickTo(1000 + LOOK_AGAIN_TICKS);
+  await call();
+  assert.equal(w.maps(), 2);
+  for (let t = 1000 + LOOK_AGAIN_TICKS + 600; t < 1000 + 216_000; t += 600) { w.tickTo(t); await call(); }
+  assert.equal(w.maps(), 12);
   w.end();
 });
