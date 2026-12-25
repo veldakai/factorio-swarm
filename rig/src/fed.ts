@@ -92,12 +92,12 @@ export function brokenFeeds(memory: Memory, now: Clock): string[] {
 
 const INSERTER = /^(burner-|fast-|bulk-|stack-|long-handed-)?inserter$/;
 const SOURCE = /(transport-belt|underground-belt|splitter|chest|furnace|assembling-machine-\d|mining-drill)$/;
-let burnable: Map<string, number> | undefined;
-/** What a boiler burns, with its joules: every item of its fuel category, from the game's data. */
-const fuels = (): Map<string, number> => {
+let burnable: Set<string> | undefined;
+/** Whether a boiler burns it: every item of its fuel category, from the game's data. */
+const fuels = (): Set<string> => {
   if (burnable) return burnable;
   const d = loadGameData(), takes = d.power.boiler.fuelCategories;
-  return (burnable = new Map(Object.entries(d.fuels).filter(([, x]) => takes.includes(x.category)).map(([n, x]) => [n, x.joules])));
+  return (burnable = new Set(Object.keys(d.fuels).filter((i) => takes.includes(d.fuels[i]!.category))));
 };
 export const isFuel = (item: string): boolean => fuels().has(item);
 /** The side an inserter picks up from, by its direction (16 directions, north is up). */
@@ -179,45 +179,65 @@ export function coalSupply(memory: Memory, boilers: Pos[]): (lost: FedMachine) =
 
 const MAKER = /(chest|furnace|assembling-machine-\d|chemical-plant|mining-drill)$/;
 const place = (t: FedMachine) => `the ${t.name} at ${t.position.x}, ${t.position.y}`;
-/**
- * Why no fuel comes to a boiler that a belt feeds, with the place: a piece of the way that a later screen shows gone, else (empty: the
- * belt was seen with no fuel on it) where the belt starts and what stands there. Undefined when nothing remembered tells it.
- * way: as it was remembered before the last look at the screen, which may have replaced the one that showed the missing piece.
- */
-export function feedCause(memory: Memory, { arms, into }: FuelWay, empty: boolean): string | undefined {
-  const torn = (t: Seen) => `${place(t)} on the way of its fuel is gone: build it again (rebuild_losses)`;
+const ALIKE = [BELTS, INSERTER];
+/** What stands where this stood, itself or another of its kind, seen after a tick. */
+const standsThere = (memory: Memory, t: FedMachine, after = -Infinity): boolean => rememberedNear(memory)(t.position, 1)
+  .some((q) => (q.name === t.name || ALIKE.some((r) => r.test(q.name) && r.test(t.name))) && Math.hypot(q.position.x - t.position.x, q.position.y - t.position.y) < 0.6 && q.tick > after && !gone(memory, q));
+export type BrokenPart = FedMachine & { /** It was gone when last looked at; else it stands and does not move. */ missing: boolean; /** When that was known. */ tick: number; what: string };
+/** A part that was gone stands again, as far as is remembered. */
+export const mended = (memory: Memory, p: BrokenPart): boolean => p.missing && standsThere(memory, p, p.tick);
+/** The nearest part of the whole way that is known to be gone, or an inserter on it lately seen without fuel or power. */
+export function brokenPart(memory: Memory, { arms, into }: FuelWay, now: number): BrokenPart | undefined {
+  const missing = (t: Seen): BrokenPart | undefined => (gone(memory, t) && !standsThere(memory, t) ? { name: t.name, position: t.position, missing: true, tick: now, what: `${place(t)} on the way of its fuel is gone: build it again (rebuild_losses)` } : undefined);
+  const stopped = (t: Seen): BrokenPart | undefined => {
+    const l = INSERTER.test(t.name) ? lastLook(memory, t) : undefined;
+    return l && now - l.tick < STOPPED_TICKS && /^no_(fuel|power)$/.test(l.value.status ?? '') ? { name: t.name, position: t.position, missing: false, tick: l.tick, what: `${place(t)} on the way of its fuel shows ${l.value.status}: look at it` } : undefined;
+  };
   const standing = arms.filter((t) => !gone(memory, t));
-  if (arms.length && !standing.length) return torn(arms[0]!);
+  if (arms.length && !standing.length) return missing(arms[0]!);
   const todo = new Set(standing);
-  let start: Seen | undefined;
-  for (const t of todo) { // grows while it is gone through: the nearest break comes first
-    const from = into.get(t) ?? [], left = from.filter((q) => !gone(memory, q));
-    if (from.length && !left.length) return torn(from[0]!);
-    if (!from.length) start = t;
-    for (const q of left) todo.add(q);
+  for (const t of todo) for (const q of into.get(t) ?? []) { // grows while it is gone through: the nearest comes first
+    const broken = missing(q) ?? stopped(q);
+    if (broken) return broken;
+    if (!gone(memory, q)) todo.add(q);
   }
-  if (!empty || !start) return undefined;
+  return undefined;
+}
+/** An inserter seen without fuel or power is taken to stand still for this long. */
+const STOPPED_TICKS = 10 * 3600;
+/** Where the belt of a boiler starts that was seen with no fuel on it, and what stands there. Undefined when no inserter of it is remembered. */
+export function emptyCause(memory: Memory, { arms, into }: FuelWay): string | undefined {
+  const todo = new Set(arms.filter((t) => !gone(memory, t)));
+  let start: Seen | undefined;
+  for (const t of todo) {
+    const from = into.get(t) ?? [];
+    if (!from.length) start = t;
+    for (const q of from) if (!gone(memory, q)) todo.add(q);
+  }
+  if (!start) return undefined;
   const at = endsOf(start)?.from ?? start.position, near = rememberedNear(memory);
   const maker = near(at, HALF, MAKER).find((t) => covers(t, at)) ?? near(at, 3, /mining-drill$/)[0];
   if (!maker) return `no fuel lies on its belt, which starts at ${place(start)}: look what should fill it there`;
-  const seen = lastLook(memory, maker);
-  return `no fuel lies on its belt, which is filled by ${place(maker)}${seen?.status ? ` (last seen: ${seen.status})` : ''}: look why no fuel comes out there`;
+  const status = lastLook(memory, maker)?.value.status;
+  return `no fuel lies on its belt, which is filled by ${place(maker)}${status ? ` (last seen: ${status})` : ''}: look why no fuel comes out there`;
 }
 
 /** The newest look at a machine. */
-function lastLook(memory: Memory, m: FedMachine): Hovered | undefined {
+function lastLook(memory: Memory, m: FedMachine): { tick: number; value: Hovered } | undefined {
   let out: { tick: number; value: Hovered } | undefined;
   for (const k of memory.keys('at')) { const l = memory.recall<Hovered>('at', k, ZERO)!; if (l.value?.position && same(l.value, m) && (!out || l.tick > out.tick)) out = l; }
-  return out?.value;
+  return out;
 }
 
-/** A fuel other than coal, worth half as much or more, that was seen lying somewhere: in a chest, else on a belt, else in the plant that makes it; the nearest. not: pieces that do not count. */
+/** What may be put into a boiler in place of coal, the better first. */
+const INSTEAD = ['solid-fuel', 'wood'];
+/** Solid fuel, else wood, that was seen lying somewhere: in a chest, else on a belt, else in the plant that makes it; the nearest. not: pieces that do not count. */
 export function fuelBesidesCoal(memory: Memory, from: Pos, not?: ReadonlySet<Seen>): (FedMachine & { item: string }) | undefined {
   const rank = [/chest$/, BELTS, /chemical-plant$/];
   const all = [...standingThings(memory).things()].flatMap((t) => {
-    const item = not?.has(t) ? undefined : [...t.holds].filter((c) => c !== 'coal' && (fuels().get(c) ?? 0) >= fuels().get('coal')! / 2).sort((a, b) => fuels().get(b)! - fuels().get(a)!)[0], r = rank.findIndex((x) => x.test(t.name));
-    return item && r >= 0 ? [{ t, item, r, d: Math.hypot(t.position.x - from.x, t.position.y - from.y) }] : [];
-  }).sort((a, b) => a.r - b.r || a.d - b.d);
+    const i = not?.has(t) ? -1 : INSTEAD.findIndex((x) => t.holds.has(x)), r = rank.findIndex((x) => x.test(t.name));
+    return i >= 0 && r >= 0 ? [{ t, item: INSTEAD[i]!, i, r, d: Math.hypot(t.position.x - from.x, t.position.y - from.y) }] : [];
+  }).sort((a, b) => a.i - b.i || a.r - b.r || a.d - b.d);
   const best = all.find((x) => !gone(memory, x.t));
   return best && { name: best.t.name, position: best.t.position, item: best.item };
 }
