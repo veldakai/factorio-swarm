@@ -1666,3 +1666,14 @@
 {"at":"2026-12-25T13:07:36.284Z","item":"tree-clean-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing tree clean"}
 {"at":"2026-12-25T13:09:47.902Z","item":"tree-clean-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"review fixes for swarm work tree clean"}
 {"at":"2026-12-25T13:11:51.139Z","item":"tree-clean-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review: fixes of tree clean"}
+{"at":"2026-12-25T13:17:29.535Z","item":"branch-clean-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"swarm work branch clean: stale branches, bundle backup"}
+{"at":"2026-12-25T13:20:30.193Z","item":"branch-clean-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of branch clean: trying to make it lose work"}
+{"at":"2026-12-25T13:23:16.829Z","item":"branch-clean-1","phase":"fix","agent":"rig-builder","model":"claude-sonnet-5-6","note":"review fixes: non-UTF-8 lines, case-folded branch in use, empty later round"}
+{"at":"2026-12-25T13:26:39.035Z","item":"branch-clean-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"second review of the three fixes"}
+{"at":"2026-12-25T13:26:40.881Z","item":"board-fast-1","phase":"build","agent":"rig-developer","model":"claude-opus-5-6","note":"finishing the fast shared board after the freeze"}
+{"at":"2026-12-25T13:26:41.363Z","item":"ship-cycle-1","phase":"build","agent":"builder","model":"claude-opus-5-6","note":"finishing the interrupted round trip change of the cargo ship"}
+{"at":"2026-12-25T13:26:45.554Z","item":"board-fast-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"finishing the fast shared board after the freeze; the line before named a wrong agent type (rig-developer)"}
+{"at":"2026-12-25T13:26:46.035Z","item":"ship-cycle-1","phase":"build","agent":"rig-engineer","model":"claude-opus-5-6","note":"finishing the interrupted round trip change; the line before named a wrong agent type"}
+{"at":"2026-12-25T13:38:14.886Z","item":"ship-cycle-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"fourth review of ship-cycle-2 at 3d7231db"}
+{"at":"2026-12-25T13:38:15.247Z","item":"board-fast-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing board lock, late notes, chest-kind reads"}
+{"at":"2026-12-25T13:41:51.746Z","item":"ship-cycle-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"review fixes: paused ship keeps its stop, no second unload of the silo"}

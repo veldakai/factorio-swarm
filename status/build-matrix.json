@@ -2407,6 +2407,20 @@
           "state": "doing",
           "changed": "2026-12-25",
           "note": "find_brake: reads, judge, tool, tests"
+        },
+        {
+          "id": "board-fast-1",
+          "title": "The shared board answers at once under load",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "reviewing board lock, late notes, chest-kind reads"
+        },
+        {
+          "id": "ship-cycle-1",
+          "title": "The cargo ship flies round trips without U-turns or hanging",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "review fixes: paused ship keeps its stop, no second unload of the silo"
         }
       ]
     },
@@ -2843,11 +2857,20 @@
         {
           "id": "tree-clean-1",
           "title": "swarm work tree clean: remove landed, clean, idle worktrees",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
-          "note": "second review: fixes of tree clean",
+          "note": "landed 2968cb0 after two reviews",
           "loadable": true,
           "loadableAt": "4ef8ed985bf28a004b4e04192655a89d2e8a54ec"
+        },
+        {
+          "id": "branch-clean-1",
+          "title": "swarm work branch clean: remove stale branches, bundle backup first",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "second review of the three fixes",
+          "loadable": true,
+          "loadableAt": "2968cb0ba97e48747e619492dcc4d312ee7c9946"
         }
       ]
     },
