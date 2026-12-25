@@ -1768,3 +1768,6 @@
 {"at":"2026-12-25T21:38:40.370Z","item":"fix-power-steam-1","phase":"build","agent":"rig-builder","model":"claude-sonnet-5-6","note":"fix_power follows the steam pipe to its source"}
 {"at":"2026-12-25T21:41:42.090Z","item":"fix-power-steam-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing 6542d00b"}
 {"at":"2026-12-25T21:45:04.243Z","item":"fix-power-steam-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: warm-up, header boilers, platform advice, error rethrow, 8 sources, sense smoke, pipe cap (done, on fix-power-steam-1-last)"}
+{"at":"2026-12-25T21:56:15.587Z","item":"bare-far-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"attack alarm: bare or hurt not sent far while teammates wear armour"}
+{"at":"2026-12-25T21:57:52.665Z","item":"bare-far-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"reviewing bc2610ee: bare agents not sent far on attack alarm"}
+{"at":"2026-12-25T22:01:09.484Z","item":"bare-far-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"review fixes: dropped bare agents no longer block others"}

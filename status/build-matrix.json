@@ -2529,7 +2529,7 @@
         {
           "id": "creep-ports-1",
           "title": "Laser creep loops: asks for one roboport after the other in the same place",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "last review fixes: plan pole kinds, refusal list, lone block at four fifths",
           "loadable": true,
@@ -2538,7 +2538,7 @@
         {
           "id": "research-pick-1",
           "title": "Research duty calls red packs short while thousands lie in the lab chests, and swaps to a tech that cannot run",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "review fixes: every pack needs evidence; a board line also with no or several packs unseen",
           "loadable": true,
@@ -2549,7 +2549,16 @@
           "title": "fix_power asks for a boiler where steam comes from a chemical plant by pipe (Vulcanus)",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "review fixes: warm-up, header boilers, platform advice, error rethrow, 8 sources, sense smoke, pipe cap (done, on fix-power-steam-1-last)"
+          "note": "review fixes: warm-up, header boilers, platform advice, error rethrow, 8 sources, sense smoke, pipe cap (done, on fix-power-steam-1-last)",
+          "loadable": true,
+          "loadableAt": "e68ec6cbb012a70661cbc53309bb7c2461348fdd"
+        },
+        {
+          "id": "bare-far-1",
+          "title": "Attack alarm sends an agent without armour 600 tiles out: the no-armour exception looks at the short list, not the team",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "review fixes: dropped bare agents no longer block others"
         }
       ]
     },
