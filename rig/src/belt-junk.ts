@@ -142,14 +142,6 @@ const place = (p: Pos) => `${p.x}, ${p.y}`;
 export const sourceText = (s: Source[]) =>
   s.length ? s.slice(0, 3).map((x) => `the ${x.name} at ${place(x)}${x.from ? ` (from ${x.from})` : ''}`).join(' and ') : 'somewhere not seen';
 
-/** The chunks seen now that hold belts. */
-const CHUNKS = `local P = game.get_player(A.player)
-local s, l = P.surface, {}
-for c in s.get_chunks() do
-  if P.force.is_chunk_visible(s, c) and s.count_entities_filtered{area = c.area, type = {'transport-belt', 'underground-belt', 'splitter'}, force = P.force, limit = 1} > 0 then l[#l + 1] = {x = c.x, y = c.y} end
-end
-return helpers.table_to_json(l)`;
-
 export const JUNK = `local P = game.get_player(A.player)
 ` + CHARTED + `local s = P.surface
 local kinds = {'transport-belt', 'underground-belt', 'splitter'}
@@ -307,8 +299,10 @@ local function readEnd(last)
     local nth, unknown = {}, {}
     for k, x in ipairs(run) do for _, t in ipairs(tilesOf(x)) do nth[t] = k - 1 end end
     for _, i in ipairs(s.find_entities_filtered{type = 'inserter', area = box(reach)}) do
-      if i.type ~= 'entity-ghost' and on[key(i.pickup_position)] then
-        local d, k = seen(i) and i.drop_target, nth[key(i.pickup_position)]
+      local k = nth[key(i.pickup_position)]
+      -- once a taker is not known, only those at the tail still count
+      if i.type ~= 'entity-ghost' and on[key(i.pickup_position)] and (whole or dead and k) then
+        local d = seen(i) and i.drop_target
         if not d or not shown(d) then whole = false unknown[#unknown + 1] = k else
           local only = true
           local b = d.bounding_box
@@ -344,10 +338,18 @@ local function readEnd(last)
     end
     return work
 end
+-- the first read lists the chunks seen now that hold belts
+local chunks = A.chunks
+if not chunks then
+  chunks = {}
+  for c in s.get_chunks() do
+    if P.force.is_chunk_visible(s, c) and s.count_entities_filtered{area = c.area, type = kinds, force = P.force, limit = 1} > 0 then chunks[#chunks + 1] = {x = c.x, y = c.y} end
+  end
+end
 -- A.budget belts a read, a walked line counted by its length; the next read goes on behind the chunks done, at belt from
 local c, at, work = 1, A.from, 0
-while A.chunks[c] and work < A.budget do
-  local cx, cy = A.chunks[c].x, A.chunks[c].y
+while chunks[c] and work < A.budget do
+  local cx, cy = chunks[c].x, chunks[c].y
   local belts = s.find_entities_filtered{type = kinds, force = P.force, area = {{cx * 32, cy * 32}, {cx * 32 + 32, cy * 32 + 32}}}
   while belts[at] and work < A.budget do
     local last = belts[at]
@@ -357,7 +359,7 @@ while A.chunks[c] and work < A.budget do
   end
   if not belts[at] then c, at = c + 1, 1 end
 end
-return helpers.table_to_json{ends = ends, done = c - 1, from = at}`;
+return helpers.table_to_json{ends = ends, done = c - 1, from = at, chunks = not A.chunks and chunks or nil}`;
 
 /** Belts gone through in one read, so that no read holds the picture longer than 30 ms. */
 const BUDGET = 400;
@@ -365,14 +367,16 @@ const list = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []); // an empty Lu
 
 /** All belt ends with standing items where a machine waits, on ground this player can see now. Read a few belt lines at a time. */
 export async function beltEnds(b: Bridge, player: string): Promise<End[]> {
-  const ends: any[] = [], chunks = list<Pos>(await query(b, CHUNKS, { player }));
-  for (let at = 0, from = 1; at < chunks.length;) {
-    const r: any = await query(b, JUNK, { player, chunks: chunks.slice(at, at + 50), from, budget: BUDGET });
+  const ends: any[] = [];
+  let chunks: Pos[] | undefined, at = 0, from = 1;
+  do {
+    const r: any = await query(b, JUNK, { player, chunks: chunks?.slice(at, at + 50), from, budget: BUDGET });
     if (!r || !('ends' in r)) throw new Error('the belt end read gave nothing');
     ends.push(...list<any>(r.ends));
+    chunks ??= list<Pos>(r.chunks);
     at += r.done;
     from = r.from;
-  }
+  } while (at < chunks.length);
   return ends.map((e) => ({
     whole: e.whole === true, dead: e.dead === true, unknown: list<number>(e.unknown), more: list<any>(e.more),
     tail: list<any>(e.tail).map((t) => ({ ...t, items: list<string>(t.items), ...(t.lanes ? { lanes: [list<string>(t.lanes[0]), list<string>(t.lanes[1])] as [string[], string[]] } : {}) })),
