@@ -123,6 +123,8 @@ export const poleBox = (p: Pos, width: number): Box => ({ left_top: { x: p.x - w
 const apart = (a: Box, b: Box) => a.left_top.x >= b.right_bottom.x || b.left_top.x >= a.right_bottom.x || a.left_top.y >= b.right_bottom.y || b.left_top.y >= a.right_bottom.y;
 /** Taken off the wire's reach: the ways are counted between tile middles (as in fix-power.ts). */
 const SLACK = 0.1;
+/** Places for a pole looked at in one read. */
+const BATCH = 40;
 
 export type PolePlan = { poles: { name: string; x: number; y: number }[]; /** Why the cells would stand without power. */ why?: string };
 /** The poles that join these cells to the poles of the network: one kind, of which there are enough, the one that needs fewest. */
@@ -135,19 +137,38 @@ export async function planPoles(places: Pos[], poles: Pole[], kinds: Record<stri
     if (!k || (!k.known && !held(stock, name))) continue;
     const even = k.width % 2 === 0, on = (p: Pos) => (even ? { x: p.x - 0.5, y: p.y - 0.5 } : p), all = [...poles], spots: Pos[] = [];
     let whole = true;
+    const clear = async (at: Pos[]) => {
+      const boxes = at.map((p) => poleBox(p, k.width)), bare = await free(boxes);
+      return boxes.map((x, i) => bare[i]! && cells.every((c) => apart(x, c)) && spots.every((q) => apart(x, poleBox(q, k.width))));
+    };
+    /** One pole on the wire of a standing one that lights the whole cell, and the most of the others: a wide one need not go nearer, as polePath does. */
+    const oneFor = async (at: Pos): Promise<Pos | undefined> => {
+      const r = Math.ceil(k.half) + 4, c = { x: Math.floor(at.x), y: Math.floor(at.y) }, list: { p: Pos; n: number }[] = [], need = dark(at), others = places.filter((q) => q !== at).flatMap(dark);
+      for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+        const p = on({ x: c.x + i + 0.5, y: c.y + j + 0.5 }), pole = { name, ...p, half: k.half, wire: k.wire };
+        if (all.some((q) => far(p, q) <= Math.min(k.wire, q.wire) - SLACK) && need.every((b) => lights(pole, b)) && cells.every((q) => apart(poleBox(p, k.width), q))) list.push({ p, n: others.filter((b) => lights(pole, b)).length });
+      }
+      list.sort((a, b) => b.n - a.n || far(a.p, at) - far(b.p, at));
+      for (let i = 0; i < list.length; i += BATCH) {
+        const part = list.slice(i, i + BATCH), ok = (await clear(part.map((x) => x.p))).findIndex(Boolean);
+        if (ok >= 0) return part[ok]!.p;
+      }
+      return undefined;
+    };
+    const add = (p: Pos) => { spots.push(p); all.push({ name, ...p, half: k.half, wire: k.wire }); };
+    const dark = (at: Pos) => partBoxes(at).filter((b) => !all.some((p) => lights(p, b)));
     for (const at of places) {
+      const one = dark(at).length ? await oneFor(at) : undefined;
+      if (one) { add(one); continue; }
       const from = (b: Box) => [...all].sort((a, c) => boxGap(a, b) - boxGap(c, b))[0]!;
       const parts = partBoxes(at);
       // The farther inserter first: a pole that reaches it mostly has the rest too.
       for (const b of [...parts.slice(0, 2).sort((a, c) => boxGap(from(c), c) - boxGap(from(a), a)), parts[2]!]) {
         if (all.some((p) => lights(p, b))) continue;
         const f = from(b), dot = poleBox(f, 0.2);
-        const way = await polePath({ engines: [dot], consumer: b, keepOut: cells, supply: k.half - (even ? 0.5 : 0), wire: Math.min(k.wire, f.wire) - SLACK - (even ? 0.75 : 0), max: 14, existing: [{ x: f.x, y: f.y }] }, async (tiles) => {
-          const boxes = tiles.map((t) => poleBox(on(t), k.width)), bare = await free(boxes);
-          return boxes.map((x, i) => bare[i]! && cells.every((c) => apart(x, c)) && spots.every((q) => apart(x, poleBox(q, k.width))));
-        });
+        const way = await polePath({ engines: [dot], consumer: b, keepOut: cells, supply: k.half - (even ? 0.5 : 0), wire: Math.min(k.wire, f.wire) - SLACK - (even ? 0.75 : 0), max: 14, existing: [{ x: f.x, y: f.y }] }, (tiles) => clear(tiles.map(on)));
         if (!way) { whole = false; break; }
-        for (const p of way.map(on)) { spots.push(p); all.push({ name, ...p, half: k.half, wire: k.wire }); }
+        way.map(on).forEach(add);
       }
       if (!whole) break;
     }

@@ -41,6 +41,11 @@ test('poles: none where one reaches; else a way of one kind that joins and light
     assert.ok(isLit(at, line) && isLit({ x: 105.5, y: 94.5 }, line));
     for (const q of p.poles) for (const x of [100.5, 105.5]) assert.ok(Math.abs(q.x - x) >= 1.5 + KINDS[name]!.width / 2 || q.y <= 93 - KINDS[name]!.width / 2 || q.y >= 99 + KINDS[name]!.width / 2);
   }
+  // Measured live: cells close to a small standing pole; the substation stands beside it, not nearer to the cell, and lights both.
+  const stand: Pole[] = [{ name: 'medium-electric-pole', x: -0.5, y: 0.5, half: 3.5, wire: 9 }], cells = [{ x: 2.5, y: -4.5 }, { x: 7.5, y: 1.5 }];
+  const wide = await planPoles(cells, stand, KINDS, { supply: { substation: 5 }, bag: {} }, all);
+  assert.deepEqual([wide.why, wide.poles.map((q) => q.name)], [undefined, ['substation']]);
+  assert.ok(cells.every((c) => isLit(c, [...stand, { ...wide.poles[0]!, half: 9, wire: 18 }])));
   const locked = { ...KINDS, substation: { ...KINDS.substation!, known: false } };
   assert.match((await planPoles([at], [far], locked, { supply: {}, bag: {} }, all)).why!, /medium-electric-pole/, 'a kind nobody can make is not asked for');
   assert.equal((await planPoles([at], [far], locked, { supply: { substation: 3 }, bag: {} }, all)).poles[0]!.name, 'substation', 'one that is there is used');
