@@ -269,18 +269,21 @@ What agents carry by hand to the same place again and again becomes one build jo
 
 ## New technology is used
 
-What was researched is reviewed once and then put to use (`agent/src/tech-use.ts`). Unit tested with a simulated hour;
-not yet played.
+What was researched is reviewed and then put to use (`agent/src/tech-use.ts`). Unit tested, with a simulated two
+hours of four agents; not yet played.
 
 | Part | What happens |
 | --- | --- |
 | Noticed | From the list of finished technologies at an agent's last look at the technology screen; no read of its own. When a technology of the queue is over and the team's last look is 15 minutes old, the research duty looks once more |
-| Which | Those that give something to build, wear, slot, throw or fire that is remembered nowhere, or that is better than a kind of which 5 or more are remembered. Order: researched since the team first looked, then what replaces most, then what cost most kinds of packs |
-| Better | From the game's prototypes (`tiers` and `gives` in `data/gamedata.json`): `next_upgrade`, or the same kind with a higher speed, range, supply or tier that does all the old one did. The same group and size swaps in place, others are rebuilt |
-| How many stand | What the team remembers of its looks (layout store and this agent's memory), so at least that many. Modules in slots are not counted |
-| Review | One board task for one agent, at most one in 15 minutes, also after a restart with many technologies. It ends with a decision, "USE item: where; instead of what; how many; what it needs" or "NOT NOW item: why", kept under `techs` in `board.json` and not asked again. Given up after 4 turns: noted as no decision |
-| Upgrade job | A USE becomes the team's one upgrade job, about 20 machines a batch. "N swapped, M left" posts the next batch at once. A batch that fails or moves nothing rests for 2 hours; after 3 in a row the use is given up, with the reason. Reviews of what was there from the start wait while one is open |
-| Who | As the jobs of the section above, which come first and are not held up: no order open, not in the combat role, on Nauvis only |
+| Which | What is better than a kind of which 5 or more are remembered; modules, beacons, cliff explosives, robots and gear also when they replace nothing. What was researched since the team first looked also when it is just new to the factory |
+| Better | From the game's prototypes (`tiers` and `gives` in `data/gamedata.json`): `next_upgrade`, or the same kind with a higher speed, range, supply or tier that does all the old one did. The same group and size swaps in place, others are rebuilt. Never a turret that must be loaded for one that need not, nor an electric inserter for a burner inserter (it starts the boilers after a blackout) |
+| Order | Newly researched first. Then what saves fuel, ends hand loads or widens the step research waits for, covered by the chests before not covered; then new things; then older tiers that limit nothing; belts last |
+| How many stand, what is in stock | What the team remembers of its looks (layout store, this agent's memory, chests that feed nothing), so at least that many. Modules in slots are not counted |
+| Review | One board task for one agent; unlocks of one kind (belts, inserters, furnaces, gear and so on) together. At most one in 4 minutes, a newly researched one at once. The text gives the cost of one and of all, the stock seen and what is short. It ends with "USE item: where (x, y); ..." or "NOT NOW item: why, until ITEM >= NUMBER" (or "until a tool for it exists"), kept under `techs` in `board.json` |
+| Asked again | When the condition of a NOT NOW comes true, else after 24 hours. After a USE is finished, the others of its kind at once |
+| Upgrade job | A USE becomes the one upgrade job, about 20 machines a batch; for belts only with a place. "N swapped, M left" posts the next batch at once, only "0 left" ends it. "waits for ITEM" is no try: it goes on when the chests hold enough for a batch, else after 2 hours. A batch that moves nothing or gives no count rests for 2 hours; after 3 in a row the use is given up for 24 hours |
+| Who | An agent without an open order and not in the combat role. A review comes first, then one upgrade batch an hour, then the jobs of the section above, then further batches. Turret jobs and a stopped science line come before all of them |
+| Planets | Each planet has its own list, counts and upgrade job, for the agents that stand on it. Gear is reviewed on Nauvis only. Not aboard a platform |
 
 ## Drills on mined-out ground
 

@@ -28,7 +28,7 @@
 //      stage ends do not wait for it. Not when it is the only one playing.
 import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, REQUEST_TTL_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Msg, type Request, type Task, type TurretFact } from './board.ts';
 import { jobLine, KEEP_GUNS, LASER, LASER_PARTS } from './carry.ts';
-import { REVIEW, standing, type Data } from './tech-use.ts';
+import { REVIEW, standing, type Data, type Making } from './tech-use.ts';
 import { Details } from './details.ts';
 import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { Message } from './model.ts';
@@ -501,7 +501,11 @@ export class Team {
   /** Something was researched, or a decision on it waits to be carried out: the board posts the job that is due (tech-use.ts). Goes by the last look at the technology screen. */
   private async newTech(): Promise<void> {
     const m = this.memory, done = m?.recall<{ researched?: string[] }>('technologies', 'me', ZERO)?.value?.researched;
-    if (m && done) await this.board.newTech(this.agent, done, () => standing(m, new Details(this.board.dir).all()), () => (this.gameData ??= loadGameData()));
+    if (!m || !done) return;
+    await this.board.newTech(this.agent, done, () => {
+      const store = new Details(this.board.dir, undefined, undefined, this.board.surface).all();
+      return { stands: standing(m, store), making: [...store.values()].flatMap((d): Making => (d.recipe ? [[d.name, d.recipe]] : [])) };
+    }, () => (this.gameData ??= loadGameData()));
   }
 
   /**
@@ -510,7 +514,7 @@ export class Team {
    */
   async carryJob(free: boolean | 'unit'): Promise<{ id: string; line: string } | undefined> {
     if (!this.idleWork) return undefined;
-    try { await this.newTech(); } catch (e) { // the other jobs go on
+    if (free) try { await this.newTech(); } catch (e) { // the other jobs go on
       const why = `new technology could not be judged: ${(e as Error).message}`;
       if (why !== this.techFault) this.pending.push(this.techFault = why);
     }

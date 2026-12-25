@@ -536,6 +536,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
     const toolset = () => defaultTools({ clearingBook: () => (fighter?.held() ? 'combat' : 'defence'), rateGoals: () => charter ? rateChecks(charter) : [], longestWait: () => (fighter?.preparing() ? LONGEST_WAIT_S : undefined), ...(waiter ? { waiter } : {}), ...(ears ? { interrupted: () => ears.waiting(), answered: () => ears.answered(), assaultInterrupted: endsAssault(ears, () => !!fighter?.held()) } : {}) });
     let toolNames: Set<string> | undefined;
     hasTool = (t) => (toolNames ??= new Set(toolset().specs().map((s) => s.name))).has(t);
+    let toolText: string | undefined; // for "until a tool for it exists" (tech-use.ts)
+    if (d.board) d.board.toolFor = (item) => new RegExp(`\\b${item.split('-').join('[- ]')}(?![\\w-])`, 'i').test(toolText ??= toolset().specs().map((s) => `${s.name.replaceAll('_', '-')} ${s.description}`).join('\n'));
     const doing = currentOrder(async () => (await d.board?.orders(a.agent)) ?? []);
     const ghostBook = () => { if (d.board && a.team && conn.memory) useUnbuildable(conn.memory, unbuildable(d.board.dir, undefined, where.place.surface), doing.orders); }; // drawn ghosts the team gave up
     ghostBook(); moves.push(ghostBook);

@@ -20,6 +20,8 @@ export interface Tier {
   /** What the game itself names as the next one (next_upgrade). */ next?: string;
   /** What it works on (recipe or ore categories): a better one does all of it. */ does?: string[];
   /** Reach of its wires. */ wire?: number;
+  /** A turret that has to be loaded. */ ammo?: true;
+  /** It burns fuel. */ burns?: true;
 }
 export interface Power {
   engine: { name: string; steamPerSecond: number; watts: number };
@@ -99,7 +101,7 @@ function tiersOf(raw: Raw): Record<string, Tier> {
     if (e) {
       const type = /^(ammo|electric)-turret$/.test(e.type) ? 'turret' : e.type, r = RATES.find(([t]) => t.test(type)), rate = r?.[2](e), does = e.crafting_categories ?? e.resource_categories, [[x1, y1], [x2, y2]] = e.collision_box;
       out[i.name] = { name: i.name, use: 'build', type, ...(rate === undefined ? {} : { rate: Math.round(rate * 100) / 100, by: r![1] }), ...(e.fast_replaceable_group ? { group: e.fast_replaceable_group } : {}),
-        size: `${Math.ceil(x2 - x1)}x${Math.ceil(y2 - y1)}`, ...(e.next_upgrade ? { next: e.next_upgrade } : {}), ...(does ? { does: [...does] } : {}), ...(e.maximum_wire_distance ? { wire: e.maximum_wire_distance } : {}) };
+        size: `${Math.ceil(x2 - x1)}x${Math.ceil(y2 - y1)}`, ...(e.next_upgrade ? { next: e.next_upgrade } : {}), ...(does ? { does: [...does] } : {}), ...(e.maximum_wire_distance ? { wire: e.maximum_wire_distance } : {}), ...(e.type === 'ammo-turret' ? { ammo: true as const } : {}), ...(e.energy_source?.type === 'burner' ? { burns: true as const } : {}) };
     } else if (i.type === 'module') out[i.name] = { name: i.name, use: 'module', type: i.category, rate: i.tier, by: 'tier' };
     else if (worn) out[i.name] = { name: i.name, use: 'gear', type: i.type === 'armor' ? 'armor' : gear.get(i.place_as_equipment_result)?.type ?? 'equipment' };
     else if (i.type === 'capsule' || i.type === 'ammo' || i.type === 'gun') out[i.name] = { name: i.name, use: i.type, type: i.ammo_category ?? i.type };

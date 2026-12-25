@@ -25,7 +25,8 @@ import type { OwnerWord, PostOrder, WordState } from './owner-words.ts';
 import { wakeStrikes, type StrikeBook, type StrikeNote } from './strike-note.ts';
 import { fromElsewhere, leavePage, namesSurface, openPage, type Surfaces } from './board-surface.ts';
 import { addLoads, CARRY_OPEN_MS, CARRY_REST_MS, CARRY_TRIES, CARRY_WRITE_MS, due, emptyBook, goalOf, mallGoal, mallItems, mallKey, MAX_PENDING, settle, type CarryBook, type CarryLoad, type NewMachine } from './carry.ts';
-import { isTechGoal, nextReview, nextUse, REVIEW, REVIEW_EVERY_MS, reviewDue, reviewGoal, settleTech, techKey, useGoal, type Data, type TechBook } from './tech-use.ts';
+import { COUNT_EVERY_MS, isTechGoal, limitsOf, nextReview, nextUse, REVIEW, REVIEW_EVERY_MS, reviewGoal, settleTech, techKey, UPGRADE_TURN_MS, useGoal, type Data, type Facts, type Making, type TechBook } from './tech-use.ts';
+import { loadGameData } from '../../rig/src/gamedata.ts';
 import { divide, placesOfTurrets, widthOf, WIDE_TILES, zoneText, type Zone } from './zones.ts';
 
 export type Rect = { x1: number; y1: number; x2: number; y2: number };
@@ -354,7 +355,9 @@ const dropWork = (works: Record<string, number> | undefined, at: Pos, until = In
 type Damage = Pos & { from: number; last: number; held?: boolean };
 /** n: how often damage began after a pause of HELD_PAUSE_MS; times: the last MAX_RAID_TIMES of them. */
 type RaidPlace = Pos & { n: number; times?: number[] };
-type State = Surfaces & { /** The combat role: one for the game, whatever surface. */ combat?: CombatRole; /** Where gun turrets were destroyed or seen gone, and the game tick of it. */ fallen?: (Pos & { tick: number })[]; /** Turrets that need power (laserLooks). */ lasers?: LaserNote[]; /** Turrets of any kind destroyed in the last GUARD_FALL_MS. */ felled?: (Pos & { tick: number; at: number })[]; sentBack?: SentBack[]; /** Where damage was lately: since when without a long pause, the last, and whether a turret block held there since. */ damage?: Damage[]; /** The order (plan id) each agent's running task is for. */ orderNow?: Record<string, string>; /** "name@x,y" of working things any agent reported: when last (ms, board clock). */ works?: Record<string, number>; where?: Record<string, Standing & { at: number; fightingAt?: number; /** where that was */ fought?: Pos; fightFrom?: number; /** last time it said that it lives */ aliveAt?: number; /** where it mostly is: a slow mean of its notes, some minutes long */ usual?: Pos; /** when it came back from its last death */ backAt?: number }>; /** Who looks after which area: set by the owner, computed for the agents of roster. */ zones?: { /** The owner switched them on; without it none of the rest counts. */ on?: boolean; set?: Zone[]; auto?: Zone[]; roster?: string; at?: number; checked?: number; /** The agents are others than roster, since when. */ other?: { roster: string; since: number } }; /** How often places were attacked. */ raids?: RaidPlace[]; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; /** Laser strikes that draw, or were stopped and left ghosts (strike-note.ts). */ strikes?: StrikeNote[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** With zones: the agents that load the turrets of their own. */ zoneTurretJobs?: string[]; /** Places already said to be written off; bare: nothing there works. */ writtenOff?: (Pos & { bare?: boolean })[]; /** When a place was last said to be written off (ms, board clock). */ said?: (Pos & { at: number })[]; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** What an owner said in chat (owner-words.ts). */ words?: OwnerWord[]; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The bodies of dead players on every surface (bodies.ts). */ bodies?: DeadBody[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number; rose?: number }>; /** The last look at a pole's window and the open power alarm (upkeep.ts). */ power?: Record<string, PowerNet>; /** What is carried by hand again and again, and the jobs that end it (carry.ts). */ carry?: CarryBook; /** What was decided on each researched technology, and the jobs from it (tech-use.ts): one for the game, whatever surface. */ techs?: TechBook };
+type State = Surfaces & { /** The combat role: one for the game, whatever surface. */ combat?: CombatRole; /** Where gun turrets were destroyed or seen gone, and the game tick of it. */ fallen?: (Pos & { tick: number })[]; /** Turrets that need power (laserLooks). */ lasers?: LaserNote[]; /** Turrets of any kind destroyed in the last GUARD_FALL_MS. */ felled?: (Pos & { tick: number; at: number })[]; sentBack?: SentBack[]; /** Where damage was lately: since when without a long pause, the last, and whether a turret block held there since. */ damage?: Damage[]; /** The order (plan id) each agent's running task is for. */ orderNow?: Record<string, string>; /** "name@x,y" of working things any agent reported: when last (ms, board clock). */ works?: Record<string, number>; where?: Record<string, Standing & { at: number; fightingAt?: number; /** where that was */ fought?: Pos; fightFrom?: number; /** last time it said that it lives */ aliveAt?: number; /** where it mostly is: a slow mean of its notes, some minutes long */ usual?: Pos; /** when it came back from its last death */ backAt?: number }>; /** Who looks after which area: set by the owner, computed for the agents of roster. */ zones?: { /** The owner switched them on; without it none of the rest counts. */ on?: boolean; set?: Zone[]; auto?: Zone[]; roster?: string; at?: number; checked?: number; /** The agents are others than roster, since when. */ other?: { roster: string; since: number } }; /** How often places were attacked. */ raids?: RaidPlace[]; attacks?: Attack[]; seq: number; tasks: Task[]; claims: Claim[]; messages: Msg[]; agents: string[]; requests: Request[]; /** When each agent last did anything on the board (ms, board clock). */ seen?: Record<string, number>; verdicts?: Verdict[]; plans?: Plan[]; /** Machines on a fuel round: who walks to each, until when (ms, board clock). */ fuelClaims?: Record<string, { by: string; until: number }>; fuelFacts?: FuelNote[]; removals?: Removal[]; /** What attacks destroyed, and where it is still hot (losses.ts). */ losses?: Loss[]; /** Where clear_nest put turrets down: they are no losses. */ assault?: AssaultSpot[]; /** Laser strikes that draw, or were stopped and left ghosts (strike-note.ts). */ strikes?: StrikeNote[]; hot?: LossBook['hot']; /** Magazines seen in each gun turret, and who holds the turret job (team.ts). */ turrets?: TurretNote[]; turretJob?: string; /** With zones: the agents that load the turrets of their own. */ zoneTurretJobs?: string[]; /** Places already said to be written off; bare: nothing there works. */ writtenOff?: (Pos & { bare?: boolean })[]; /** When a place was last said to be written off (ms, board clock). */ said?: (Pos & { at: number })[]; /** The research job (research-duty.ts): who has it, and until when nobody else is given it. Not a machine claim: fuel rounds leave it. */ researchJob?: { by: string; until: number }; /** What holds research back (research-duty.ts) and when it was last said. */ packHold?: { pack: string; line: string; packs?: string[]; at: number; said: number }; /** The research goal last given in a human's order, and the unknown name already answered. */ goal?: { name: string; at: number }; goalTold?: string; /** What an owner said in chat (owner-words.ts). */ words?: OwnerWord[]; /** Technology names start_research failed to find, until when (ms, board clock). */ researchNames?: Record<string, number>; /** The science job (science.ts): who has it, and when each step was last given out. */ science?: { by?: string; at: number; given: Record<string, number> }; /** Chests seen holding defence items (stocks.ts). */ stocks?: Stock[]; /** What the team saw inside its chests (chests.ts). */ chests?: Chest[]; /** The bodies of dead players on every surface (bodies.ts). */ bodies?: DeadBody[]; /** The last look at each belt-fed boiler (upkeep.ts). */ boilerLooks?: Record<string, { position: Pos; coal: number; tick: number; fedSince?: number; rose?: number }>; /** The last look at a pole's window and the open power alarm (upkeep.ts). */ power?: Record<string, PowerNet>; /** What is carried by hand again and again, and the jobs that end it (carry.ts). */ carry?: CarryBook; /** What was decided on each researched technology, and the jobs from it (tech-use.ts). */ techs?: TechBook };
+/** What the team said of the pack research waits for counts this long: the research duty looks again every 5 minutes. */
+const PACK_HOLD_MS = 11 * 60_000;
 export type StockBook = { list: Stock[]; hot: { x: number; y: number; at: number }[] };
 const MAX_ASSAULT = 300;
 /** until: the call that put it down has ended; kept that long for the alert of a turret lost in it. name: a part of a laser_strike (strike-note.ts), a laser or a pole; without it a gun turret. */
@@ -2197,39 +2200,63 @@ export class Board {
   /** What became of the build jobs of either book. */
   private settleJobs(s: State): void {
     if (s.carry) settle(s.carry, s.tasks, this.now());
-    if (s.techs) settleTech(s.techs, s.tasks, this.now());
+    if (s.techs) settleTech(s.techs, s.tasks, this.now(), () => ({ d: this.gameData ??= loadGameData(), facts: this.techFacts(s) }));
+  }
+
+  private gameData?: Data;
+  /** Whether this agent has a tool that names this item (run.ts sets it). */
+  toolFor: (item: string) => boolean = () => false;
+  /** Nothing was to review by these facts: not counted again for COUNT_EVERY_MS. In this process only. */
+  private noReview?: { key: string; at: number };
+
+  /** What the team remembers of the surface of this page, for new technology (tech-use.ts). */
+  private techFacts(s: Partial<State>, look: { stands: Map<string, number>; making?: Making } = { stands: new Map() }): Facts {
+    const stock = new Map<string, number>(), hold = s.packHold && this.now() - s.packHold.at <= PACK_HOLD_MS ? s.packHold.pack : undefined;
+    for (const c of s.chests ?? []) if (!c.feeds) for (const [item, n] of Object.entries(c.items)) stock.set(item, (stock.get(item) ?? 0) + n);
+    return { stands: look.stands, stock, tool: this.toolFor, carried: new Set((s.carry?.cells ?? []).map((c) => c.to)), ...(this.surface === HOME ? {} : { away: true }),
+      ...(hold && look.making && this.gameData ? { limits: limitsOf([hold], look.making, this.gameData) } : {}) };
   }
 
   /**
    * What the technology screen showed as researched, as this agent last saw it: posts the review that is due, or the next batch of the upgrade
-   * decided on (tech-use.ts). Given out like a carry job. Nauvis only. No lock and no write while nothing is due. stands: how many of each
-   * thing the team remembers, asked for only when a review is due.
+   * decided on (tech-use.ts), for the planet this agent is on. Given out like a carry job. No lock and no write while nothing is due: a teammate
+   * with an older list writes nothing either, so it holds up no newer unlock. look: how many of each thing the team remembers, asked for only then.
    */
-  async newTech(agent: string, researched: string[], stands: () => Map<string, number>, data: () => Data): Promise<void> {
-    if (this.surface !== HOME || !researched.length) return;
-    const page = this.peeking(), was = page.techs, gone = (j?: { task: string }) => !!j && !page.tasks?.some((t) => t.id === j.task);
-    const review = !was || gone(was.review) || reviewDue(was, this.now());
-    if (!review && !gone(was.job) && !nextUse(was, this.now())) return;
-    const known = review ? stands() : new Map<string, number>(), d = data();
+  async newTech(agent: string, researched: string[], look: () => { stands: Map<string, number>; making?: Making }, data: () => Data): Promise<void> {
+    if (!researched.length) return;
+    const root = this.peeking(), page = this.surface === HOME ? root : (root.surfaces?.[this.surface] ?? {}) as Partial<State>, was = page.techs, now = this.now(), d = this.gameData ??= data();
+    const gone = (j?: { task: string }) => !!j && !root.tasks?.some((t) => t.id === j.task), facts = () => this.techFacts({ ...page, packHold: root.packHold }, seen ??= look());
+    let seen: ReturnType<typeof look> | undefined, review = false;
+    const paced = (book: TechBook) => now - book.at >= REVIEW_EVERY_MS;
+    if (was && (!was.review || gone(was.review)) && (paced(was) || researched.some((t) => !was.said[t] && !was.first.includes(t) && d.techs[t]?.gives))) {
+      const key = [this.surface, researched.length, Object.keys(was.said).length, was.uses.length, paced(was)].join();
+      if (this.noReview?.key !== key || now - this.noReview.at >= COUNT_EVERY_MS) {
+        const next = nextReview(was, researched, facts(), d, now);
+        review = !!next && (next.fresh || paced(was));
+        if (!review) this.noReview = { key, at: now };
+      }
+    }
+    const use = !!was?.uses.length && !was.job && !!nextUse(was, now, this.techFacts(page), () => d);
+    if (was && !review && !use && !gone(was.review) && !gone(was.job)) return;
+    facts();
     await this.withLock((s, emit) => {
       this.touch(s, agent);
-      const now = this.now(), book = s.techs ??= { first: [...researched], said: {}, at: -REVIEW_EVERY_MS, uses: [] };
+      const book = s.techs ??= { first: [...researched], said: {}, at: -REVIEW_EVERY_MS, uses: [] };
       this.settleJobs(s);
-      const carry = s.carry ??= emptyBook();
+      const carry = s.carry ??= emptyBook(), f = this.techFacts(s, seen);
       const post = (goal: string, tech: string, posted: number) => {
         const t: Task = { id: 't' + ++s.seq, goal, state: 'open', reason: '', by: 'team' };
         s.tasks.push(t);
         carry.jobs.push({ task: t.id, key: techKey(tech), posted });
         emit({ kind: 'task_posted', task: t.id, goal: t.goal, agent: 'team' });
-        return { task: t.id, tech };
+        return t.id;
       };
-      const use = nextUse(book, now);
-      if (use) book.job = post(useGoal(use), use.tech, use.left === undefined ? now : now - CARRY_OPEN_MS); // the next batch goes on at once
-      if (!review || !reviewDue(book, now)) return;
+      const due = nextUse(book, now, f, () => d);
+      if (due) book.job = { task: post(useGoal(due, f, d), due.tech, due.left === undefined ? now : now - CARRY_OPEN_MS), tech: due.tech }; // the next batch goes on at once
+      const next = book.review ? undefined : nextReview(book, researched, f, d, now);
+      if (!next || !(next.fresh || paced(book))) return;
       book.at = now;
-      const next = nextReview(book, researched, known, d);
-      // what was there from the start waits for the upgrade that runs; what was researched since does not
-      if (next && (!book.job || !book.first.includes(next.tech))) book.review = post(reviewGoal(next.tech, next.chances, d, book.said), next.tech, now);
+      book.review = { task: post(reviewGoal(next, f, d, book.said), next.techs[0]!, now), techs: next.techs };
     });
   }
 
@@ -2242,8 +2269,8 @@ export class Board {
 
   /**
    * The build job this agent has, or takes now: one agent at a time has it. free: it has no order and nothing of its own to do; false: it lets go
-   * of the one it has, for a teammate; 'unit': it has a part of its own, so it takes one only CARRY_OPEN_MS after the posting and while no teammate has
-   * one on this surface. A holder silent for ABSENT_MS loses it. No lock and no write while there is no open job.
+   * of the one it has, for a teammate; 'unit': it has a part of its own, so it takes one only CARRY_OPEN_MS after the posting (a review at once) and while
+   * no teammate has one of that kind on this surface. A holder silent for ABSENT_MS loses it. No lock and no write while there is no open job.
    */
   async carryJob(agent: string, free: boolean | 'unit'): Promise<{ id: string; goal: string } | undefined> {
     const open = new Set((this.carryPage()?.jobs ?? []).filter((j) => j.ended === undefined).map((j) => j.task));
@@ -2261,10 +2288,12 @@ export class Board {
       }
       const held = (x: Task) => x.state === 'claimed' && !isAbsent(s.seen?.[x.agent ?? ''], this.now());
       const old = (x: Task) => this.now() - s.carry!.jobs.find((j) => j.task === x.id)!.posted >= CARRY_OPEN_MS;
-      // what new technology asks for goes on for hours: it comes after the other jobs and holds none of them up; its review comes before its upgrades
-      const kind = (x: Task) => (!isTechGoal(x.goal) ? 0 : x.goal.startsWith(REVIEW) ? 1 : 2), tech = (x: Task) => kind(x) > 0;
-      const t = mine[0] ?? jobs.sort((a, b) => kind(a) - kind(b)).find((x) => !held(x) && (free === true || (old(x) && !jobs.some((y) => tech(y) === tech(x) && held(y)))));
+      // A review is one short turn and comes first. An upgrade goes on for hours: one batch in UPGRADE_TURN_MS goes before what is carried by hand, the others after it. None holds up another kind.
+      const kind = (x: Task) => (!isTechGoal(x.goal) ? 'carry' : x.goal.startsWith(REVIEW) ? 'review' : 'upgrade'), turn = this.now() - (s.techs?.turn ?? -Infinity) >= UPGRADE_TURN_MS;
+      const place = (x: Task) => ({ review: 0, upgrade: turn ? 1 : 3, carry: 2 })[kind(x)];
+      const t = mine[0] ?? jobs.sort((a, b) => place(a) - place(b)).find((x) => !held(x) && (free === true || ((old(x) || kind(x) === 'review') && !jobs.some((y) => kind(y) === kind(x) && held(y)))));
       if (!t) return undefined;
+      if (t !== mine[0] && kind(t) === 'upgrade' && s.techs) s.techs.turn = this.now();
       if (t !== mine[0]) { t.state = 'claimed'; t.agent = agent; t.since = this.now(); emit({ kind: 'task_claimed', task: t.id, agent }); }
       return { id: t.id, goal: t.goal };
     });

@@ -8,7 +8,7 @@ import { release, type Loss } from './losses.ts';
 
 /** The fields that hold places, or who has a job at one. */
 export const PLACED = ['where', 'attacks', 'sentBack', 'damage', 'raids', 'zones', 'works', 'claims', 'losses', 'assault', 'strikes', 'hot', 'turrets', 'lasers', 'felled', 'fallen', 'turretJob', 'zoneTurretJobs', 'writtenOff', 'said', 'fuelClaims',
-  'fuelFacts', 'removals', 'stocks', 'chests', 'boilerLooks', 'power', 'requests', 'shortage', 'outageTold', 'signMarks', 'carry'] as const;
+  'fuelFacts', 'removals', 'stocks', 'chests', 'boilerLooks', 'power', 'requests', 'shortage', 'outageTold', 'signMarks', 'carry', 'techs'] as const;
 
 type Page = Record<string, unknown>;
 export type Surfaces = { /** The pages of the surfaces other than Nauvis. */ surfaces?: Record<string, Page>; /** Agents that are not on Nauvis, and where. */ away?: Record<string, string> };
