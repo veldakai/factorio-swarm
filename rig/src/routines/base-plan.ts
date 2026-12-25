@@ -106,7 +106,10 @@ const under = (l: Land, tiles: Pos[], a: Pos, ours?: Set<number>): number => til
 /** So many parts, of two kinds or more, say that a base was begun at a place: one chest or a straight belt lies anywhere. */
 export const BEGUN = 3;
 type Spot = Pos & { n: number; kinds: Set<string> };
-const begunAt = (s: Spot): boolean => s.n >= BEGUN && s.kinds.size > 1;
+/** What lines are made of. Such parts alone say nothing where the rows have others: they fit a layout by chance (an acid line did, six tiles
+ *  beside a cell of the plastic block, and the cell was built there). */
+const isLine = (n: string): boolean => /belt$|splitter$|^pipe|pole$|^substation$/.test(n);
+const begunAt = (s: Spot, rows: Row[]): boolean => s.n >= BEGUN && s.kinds.size > 1 && (rows.every((r) => isLine(r.name)) || [...s.kinds].some((n) => !isLine(n)));
 /** What of these rows stands as planned. at: at one anchor tile, how many, which things and the tiles they take; all: the anchor tiles where any
  *  stand, most first; best: the first of them, when it was begun. */
 function standing(l: Land, rows: Row[], protos: Record<string, Proto>): { at: (a: Pos) => { n: number; things: Thing[]; tiles: Set<number> }; all: () => Spot[]; best: (/** Anchor tiles that count. */ ok?: (a: Pos) => boolean) => Pos | undefined } {
@@ -128,7 +131,7 @@ function standing(l: Land, rows: Row[], protos: Record<string, Proto>): { at: (a
       const there = parts.filter((q) => as(q, thing(q, a)));
       return { n: there.length, things: there.map((q) => thing(q, a)!), tiles: new Set(there.flatMap((q) => q.tiles.map((t) => (a.y + t.y - l.y) * l.w + a.x + t.x - l.x))) };
     },
-    best: (ok) => { const most = all().find((s) => begunAt(s) && (!ok || ok(s))); return most && { x: most.x, y: most.y }; },
+    best: (ok) => { const most = all().find((s) => begunAt(s, rows) && (!ok || ok(s))); return most && { x: most.x, y: most.y }; },
   };
 }
 /** The land without the parts of these rows that stand right for the anchor tile a. */
@@ -150,12 +153,12 @@ export function realPlace(l: Land, groups: Row[][], protos: Record<string, Proto
   // What stands at a place farther off is no sign of one here: rows that repeat fit themselves a few tiles on.
   const far = [old, standing(l, rows, protos).best()].filter((a): a is Pos => !!a && !samePlace(a, t)), rest = far.reduce<Land>((m, a) => apartFrom(m, rows, protos, a), l);
   const s = standing(rest, rows, protos), small = groups.filter((g) => g.length < BEGUN || new Set(g.map((r) => r.name)).size < 2).map((g) => ({ n: g.length, at: standing(rest, g, protos).at }));
-  const near = s.all().filter((a) => samePlace(a, t) && (begunAt(a) || small.some((g) => g.at(a).n === g.n))), most = near.filter((a) => a.n === near[0]!.n);
+  const near = s.all().filter((a) => samePlace(a, t) && (begunAt(a, rows) || (old && key(a) === key(old) && a.n >= BEGUN && a.kinds.size > 1) || small.some((g) => g.at(a).n === g.n))), most = near.filter((a) => a.n === near[0]!.n);
   const first = (a?: Pos) => a && most.find((m) => key(m) === key(a)), top = first(old) ?? first(t) ?? most[0]; // of equal ones the one known
   if (!top) return { at: given, left: old && samePlace(old, t) && key(old) !== key(t) ? s.at(old).things : [] };
   const kept = old && near.find((a) => key(a) === key(old));
   // Rows that repeat fit a place beside their own too: only what does not belong to the other place speaks for this one.
-  if (kept && kept !== top && kept.n * 2 >= top.n && standing(apartFrom(rest, rows, protos, top), rows, protos).all().some((a) => key(a) === key(kept) && begunAt(a))) return { at: middle(kept), left: [] };
+  if (kept && kept !== top && kept.n * 2 >= top.n && standing(apartFrom(rest, rows, protos, top), rows, protos).all().some((a) => key(a) === key(kept) && begunAt(a, rows))) return { at: middle(kept), left: [] };
   return { at: middle(top), left: [] };
 }
 /** Where a group stands beside the place it should have, and how many of its parts: at least half, and more than stand at that place.

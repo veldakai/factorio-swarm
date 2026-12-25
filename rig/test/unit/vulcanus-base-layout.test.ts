@@ -184,3 +184,19 @@ test('no rocket is heavier than allowed and the kilograms add up', () => {
     assert.ok(Math.abs(kg - r.kg) < 1, 'trip ' + t.trip + ' rocket ' + (i + 1) + ' says ' + r.kg + ', items weigh ' + kg);
   }
 });
+
+test('plastic block: a cell has the machines for 60 plastic a minute, its belts and pipe go through it, and three stand one below the other', () => {
+  const rows = groups.find((g) => g.name === 'plastic-cell-1')!.rows, at = (n: string, x: number, y: number) => rows.find((r) => r.name === n && r.x === x && r.y === y)?.direction;
+  // Crafts a minute of one machine at speed 1 (recipes of 2.1.28): refinery 12, both crackers 30, plastic 60, water 60, steam 120.
+  const count = (recipe: string) => rows.filter((r) => r.recipe === recipe).length, heavy = count('simple-coal-liquefaction') * 12 * 50;
+  const light = Math.min(heavy / 40, count('heavy-oil-cracking') * 30) * 30, gas = Math.min(light / 30, count('light-oil-cracking') * 30) * 20, water = (heavy / 40 + light / 30) * 30;
+  assert.deepEqual([heavy, light, gas, gas / 20 * 2], [1200, 900, 600, 60]);
+  assert.ok(count('plastic-bar') * 60 >= gas / 20 && count('steam-condensation') * 60 * 90 >= water && count('acid-neutralisation') * 120 * 1000 >= water / 90 * 1000);
+  for (let y = 0; y < 18; y++) assert.deepEqual([at('transport-belt', 0, y), at('transport-belt', 1, y), at('transport-belt', -7, y)], ['south', 'south', 'north'], String(y));
+  assert.ok(rows.some((r) => r.name === 'pipe' && r.x === 8 && r.y === 0) && rows.some((r) => r.name === 'pipe' && r.x === 8 && r.y === 17));
+  const on = new Set<string>();
+  for (const dy of [0, 18, 36]) for (const r of rows) for (const t of tiles({ ...r, y: r.y + dy })) { assert.ok(!on.has(t), say(r)); on.add(t); }
+  // Drills of 30 a minute: 270 coal and 68 calcite for a cell, three mines on one belt of 900.
+  const drills = (g: string) => groups.find((x) => x.name === g)!.rows.filter((r) => r.name === 'electric-mining-drill').length * 30;
+  assert.ok(drills('cell-coal-1') >= 270 && drills('cell-coal-1') * 3 <= 900 && drills('cell-calcite') >= 3 * 68);
+});

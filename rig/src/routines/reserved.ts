@@ -4,7 +4,7 @@ import type { Memory } from '../memory.ts';
 import type { Player } from '../player.ts';
 import type { Pos } from '../senses.ts';
 import { boxAt, protos, snap, tileOf, vec } from '../build.ts';
-import { baseNames, keyOf, KIND, readBase, tilesIn } from './base-plan.ts';
+import { baseNames, keyOf, KIND, readBase, tilesIn, type Base } from './base-plan.ts';
 import { copyGround, mark, TAKEN, UNDER_EW, UNDER_NS, type Ground } from './belt-route.ts';
 
 export type Reserved = {
@@ -19,6 +19,11 @@ export async function reservedGround(h: Hands, ends: Pos[], pipe?: { reach: numb
   const memory = h.looks.memory;
   if (!memory) return undefined;
   const at = (key: string) => memory.recall<Pos>(KIND, key, { tick: 0, wall: 0 })?.value;
+  /** Where an anchor is, or would be when it goes on from one that has its place: a base that grows needs that ground. */
+  const spot = (b: Base, a: string): Pos | undefined => {
+    const next = b.anchors[a]?.find?.beside, from = at(keyOf(b, a)) ? undefined : next && spot(b, next[0]);
+    return from ? { x: from.x + next![1], y: from.y + next![2] } : at(keyOf(b, a));
+  };
   const bases = baseNames().flatMap((n) => { const b = readBase(n); return 'error' in b || !Object.keys(b.anchors).some((a) => at(keyOf(b, a))) ? [] : [b]; });
   if (!bases.length) return undefined;
   const { surface } = await h.self();
@@ -29,10 +34,10 @@ export async function reservedGround(h: Hands, ends: Pos[], pipe?: { reach: numb
   };
   for (const base of bases) {
     if (base.planet !== surface) continue;
-    const groups = base.stages.flatMap((s) => s.groups).filter((g) => !g.instead_of && at(keyOf(base, g.anchor)));
+    const groups = base.stages.flatMap((s) => s.groups).filter((g) => !g.instead_of && spot(base, g.anchor));
     const known = await protos(h.bridge, [...new Set(groups.flatMap((g) => g.rows).map((r) => r.name))]);
     for (const g of groups) for (const r of g.rows) {
-      const p = known[r.name], a = at(keyOf(base, g.anchor))!, d = r.direction ?? 'north';
+      const p = known[r.name], a = spot(base, g.anchor)!, d = r.direction ?? 'north';
       if (!p) continue;
       const pos = snap(p, d, { x: a.x + r.x, y: a.y + r.y }), own = tilesIn(boxAt(p, pos, d)), v = vec(d);
       for (const t of own) keep(t, TAKEN, g.name);

@@ -15,7 +15,7 @@ import { protosOf } from './base-protos.ts';
 type T = { x: number; y: number };
 const P = (x: number, y: number): T => ({ x, y });
 const D = readBase('vulcanus-first') as Base;
-const SIZE3 = /drill|pumpjack/, WIRE: Record<string, [wire: number, supply: number]> = { 'medium-electric-pole': [9, 3.5], [BIG_POLE]: [32, 2], 'small-electric-pole': [7.5, 2.5] };
+const SIZE3 = /drill|pumpjack/, WIRE: Record<string, [wire: number, supply: number]> = { 'medium-electric-pole': [9, 3.5], [BIG_POLE]: [32, 2], 'small-electric-pole': [7.5, 2.5], substation: [18, 9] };
 const TYPE = (n: string): string => (/plant|refinery|foundry|assembling/.test(n) ? 'assembling-machine' : /drill|pumpjack/.test(n) ? 'mining-drill' : /pole/.test(n) ? 'electric-pole' : /inserter/.test(n) ? 'inserter' : /chest/.test(n) ? 'container' : n === 'steam-engine' ? 'generator' : n);
 const lua = (n: string): any => {
   const p = (protosOf([n]) as any)[n], r = 1.4;
@@ -75,7 +75,7 @@ function world(o: { ents?: Ent[]; bag?: Record<string, number>; lava?: (t: T) =>
     if (code.includes('fluidbox_prototypes') && A.names) return Object.fromEntries(A.names.map((n: string) => [n, lua(n)]));
     if (code.includes('get_territory_for_chunk')) {
       st.asked.push('land');
-      const line = (j: number) => Array.from({ length: A.w }, (_, i) => (o.lava?.(P(A.x + i, A.y + j)) ? '3' : '0')).join('');
+      const line = (j: number) => Array.from({ length: A.w }, (_, i) => (o.lava?.(P(A.x + i, A.y + j)) ? '3' : on(P(A.x + i, A.y + j)) ? '4' : '0')).join('');
       return { rows: Array.from({ length: A.h }, (_, j) => line(j)), ore: Array.from({ length: A.h }, () => '.'.repeat(A.w)), ores: {}, wells: some([at.geyser, at.geyser2].map((w) => ({ name: 'sulfuric-acid-geyser', ...w, yield: 300 }))), rocks: {},
         own: some(st.ents.filter((e) => within(e) && (A.own === 'all' || A.own.includes?.(e.name))).map((e) => ({ name: e.name, x: e.x, y: e.y, ...(/belt|inserter|pipe-to/.test(e.name) ? { dir: e.dir } : {}) }))) };
     }
@@ -398,4 +398,64 @@ test('a belt line is followed through an underground pair and a splitter, and no
   assert.deepEqual(followBelt(l, P(0, 0), 5).map((t) => t.x), [0, 1, 5, 6, 7]);
   assert.deepEqual(followBelt(l, P(0, 0), 3).map((t) => t.x), [0, 1]);
   assert.deepEqual(followBelt(l, P(3, 3), 5), []);
+});
+
+// ---------- stage G, the plastic block: cells of the same rows, each at an anchor of its own ----------
+
+const cell = { one: P(0.5, 0.5), two: P(0.5, 18.5), three: P(0.5, 36.5) }, CELLS = { oil: 6, plants: 15 };
+const cells = (...a: T[]) => a.flatMap((p) => rows('G', ['plastic-cell-1'], p));
+const G = { stage: 'G' }, STOCK = { 'oil-refinery': CELLS.oil, 'chemical-plant': CELLS.plants, substation: 3, 'long-handed-inserter': 9, pipe: 400 };
+
+test('three cells one below the other: found, built and joined at places of their own, without a line between them', async () => {
+  const w = world({ bag: STOCK, ents: rows('D', ['chem-power', 'plastic'], at.chem) });
+  remember(w, { chem: at.chem });
+  const early = await w.call('plastic-cell-2', undefined, { ...G, find: true });
+  assert.deepEqual([early.ok, early.reason], [false, 'plastic-cell-2 goes on from the cell-1, which has no place yet']);
+  const first = await w.call('plastic-cell-1', cell.one, G);
+  assert.deepEqual([first.finished, first.at, first.lines!.length], [true, cell.one, 4], said(first)); // nothing yet of cells that are not wanted
+  for (const [group, to] of [['plastic-cell-2', cell.two], ['plastic-cell-3', cell.three]] as const) {
+    const f = await w.call(group, undefined, { ...G, find: true });
+    assert.deepEqual({ x: f.places![0]!.x, y: f.places![0]!.y }, to, said(f));
+    assert.match(f.places![0]!.why, /^it meets the cell-[12] there: belts, pipes and power join without a line/);
+    const r = await w.call(group, to, G);
+    assert.deepEqual([r.finished, r.at, r.stands], [true, to, first.stands], said(r));
+  }
+  const s = await w.call('', undefined, G), g = (n: string) => s.check!.find((x) => x.group === n)!;
+  assert.deepEqual(['plastic-cell-1', 'plastic-cell-2', 'plastic-cell-3'].map((n) => [g(n).at, g(n).stands, g(n).off, g(n).power]), [cell.one, cell.two, cell.three].map((p) => [`${p.x}, ${p.y}`, first.stands, undefined, 'yes']), said(s));
+  for (const n of [2, 3]) for (const what of ['coal on', 'calcite on', 'plastic of']) assert.equal((line(s, `${what}${what === 'plastic of' ? '' : ' to'} cell ${n}`) as { state?: string }).state, 'laid, joined at both ends', said(s.lines));
+  const d = await w.call('plastic', undefined, { dryRun: true });
+  assert.deepEqual([d.at, d.stands], [at.chem, '38 of 38'], said(d));
+});
+
+test('a cell and the plastic of stage D are never taken for each other, with or without memory', async () => {
+  const w = world({ bag: STOCK, ents: rows('D', ['chem-power', 'plastic'], at.chem) });
+  const f = await w.call('plastic-cell-1', P(at.chem.x, at.chem.y), { ...G, find: true });
+  assert.ok(f.places!.length && f.places!.every((p) => !/stand there already/.test(p.why)), said(f));
+  const v = world({ ents: cells(cell.one) });
+  remember(v, { 'cell-1': cell.one });
+  const p = await v.call('plastic', cell.one, { find: true });
+  assert.ok(p.places!.length && p.places!.every((q) => !/stand there already/.test(q.why)), said(p));
+});
+
+test('the third cell a tile beside its place, with two of the same rows standing: the right place is taken', async () => {
+  const w = world({ bag: STOCK, ents: cells(cell.one, cell.two, cell.three).slice(0, -20) });
+  remember(w, { 'cell-1': cell.one, 'cell-2': cell.two });
+  const r = await w.call('plastic-cell-3', P(cell.three.x, cell.three.y + 1), { ...G, dryRun: true });
+  assert.deepEqual(r.at, cell.three, said(r));
+  // Nothing of it stands yet: the place given counts, though rows of the second cell fit a few tiles on.
+  const v = world({ bag: STOCK, ents: cells(cell.one, cell.two) });
+  remember(v, { 'cell-1': cell.one, 'cell-2': cell.two });
+  assert.deepEqual((await v.call('plastic-cell-3', cell.three, { ...G, dryRun: true })).at, cell.three);
+  // An acid line that fits the acid pipe of a cell six tiles higher (seen in the lab) is no cell.
+  const acid = (x: number, y: number, name = 'pipe', dir = 0): Ent => ({ name, x: cell.two.x + 8 + x, y: cell.two.y - 6 + y, dir });
+  const u = world({ bag: STOCK, ents: [...cells(cell.one), acid(2, 0), acid(2, 1, 'pipe-to-ground'), acid(2, 11, 'pipe-to-ground', 8), acid(2, 12)] });
+  remember(u, { 'cell-1': cell.one });
+  assert.deepEqual((await u.call('plastic-cell-2', cell.two, { ...G, dryRun: true })).at, cell.two);
+});
+
+test('big drills are the choice only when the bag has all six', async () => {
+  for (const [n, says] of [[5, /cell-coal-1 is for the same place and the better choice now: the bag has not all big-mining-drill/], [6, undefined]] as const) {
+    const r = await world({ bag: { 'big-mining-drill': n } }).call('cell-coal-big', at.coal, { ...G, dryRun: true });
+    assert.equal(says ? says.test(r.notes!.join()) : !r.notes?.some((x) => /better choice/.test(x)), true, said(r));
+  }
 });
