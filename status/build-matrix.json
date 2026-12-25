@@ -2477,7 +2477,9 @@
           "title": "Nests fall by laser creep of robots: strikes are not cut, supply comes in one go, strong nests step by step",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "guard-aware first block, creep answer names guard, edge end names missing guard"
+          "note": "guard-aware first block, creep answer names guard, edge end names missing guard",
+          "loadable": true,
+          "loadableAt": "9adad6add765a57a8222158d59ad6ebf3109a878"
         },
         {
           "id": "agent-memory-writes-1",
@@ -2485,7 +2487,26 @@
           "state": "doing",
           "changed": "2026-12-25",
           "note": "boundLooks must not forget anything seen",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "9adad6add765a57a8222158d59ad6ebf3109a878"
+        },
+        {
+          "id": "bait-calls-nobody-1",
+          "title": "Bait at a laser front calls nobody",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "review delta cabf1229..07039835",
+          "loadable": true,
+          "loadableAt": "9adad6add765a57a8222158d59ad6ebf3109a878"
+        },
+        {
+          "id": "trip-leash-1",
+          "title": "Coded trips are leashed: distance limit, nests and worms avoided, far ones left to the nearest agent",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "review delta ad1d846e..b059adcb",
+          "loadable": true,
+          "loadableAt": "9adad6add765a57a8222158d59ad6ebf3109a878"
         }
       ]
     },
@@ -3081,8 +3102,8 @@
           "id": "long-belt-2",
           "title": "long_belt: findings of the review closed",
           "state": "doing",
-          "changed": "2026-12-24",
-          "note": "closing the ten review findings of long_belt"
+          "changed": "2026-12-25",
+          "note": "bringing long-belt-2 onto main as long-belt-3"
         },
         {
           "id": "server-guard",

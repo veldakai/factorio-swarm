@@ -1736,3 +1736,15 @@
 {"at":"2026-12-25T18:24:55.540Z","item":"laser-creep-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: guard never blocks strike, creep or take_back (committed 509d04ca; recorded after the work)"}
 {"at":"2026-12-25T18:25:12.735Z","item":"laser-creep-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of 509d04ca"}
 {"at":"2026-12-25T18:27:22.124Z","item":"laser-creep-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"guard-aware first block, creep answer names guard, edge end names missing guard"}
+{"at":"2026-12-25T19:05:53.066Z","item":"bait-calls-nobody-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: overrides, stand reach, front losses, nest restart, bait cap, creep edge"}
+{"at":"2026-12-25T19:17:07.817Z","item":"bait-calls-nobody-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"packs never stop a creep; idle robots waited for"}
+{"at":"2026-12-25T19:18:20.108Z","item":"bait-calls-nobody-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review of bait-calls-nobody-3"}
+{"at":"2026-12-25T19:21:54.183Z","item":"long-belt-2","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"bringing long-belt-2 onto main as long-belt-3"}
+{"at":"2026-12-25T19:25:12.473Z","item":"bait-calls-nobody-1","phase":"fix","agent":"implementer","model":"claude-sonnet-5-6","note":"last review fixes: seen time, help calls, lost robots, test"}
+{"at":"2026-12-25T19:26:44.190Z","item":"trip-leash-1","phase":"build","agent":"builder","model":"claude-sonnet-5-6","note":"leash coded trips and keep them clear of nests"}
+{"at":"2026-12-25T19:31:52.212Z","item":"trip-leash-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review of b1ba5b62"}
+{"at":"2026-12-25T19:33:40.360Z","item":"trip-leash-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"review fixes: filter refused targets, teammate silence, covered nest targets, 10/20 min bound"}
+{"at":"2026-12-25T19:37:04.186Z","item":"trip-leash-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review ad1d846e"}
+{"at":"2026-12-25T19:40:19.030Z","item":"trip-leash-1","phase":"fix","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"a refused boiler no longer holds up the next one (recorded after commit)"}
+{"at":"2026-12-25T19:41:24.130Z","item":"bait-calls-nobody-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review delta cabf1229..07039835"}
+{"at":"2026-12-25T19:41:24.244Z","item":"trip-leash-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review delta ad1d846e..b059adcb"}
