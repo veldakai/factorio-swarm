@@ -2468,14 +2468,24 @@
           "title": "A car plans its way round the ends of underground pipes and everything else that stops a car",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "one-tile pipe gaps refused"
+          "note": "one-tile pipe gaps refused",
+          "loadable": true,
+          "loadableAt": "91e128bba1694518d9e4cf34b94e1105b2a8bb7a"
         },
         {
           "id": "laser-creep-1",
           "title": "Nests fall by laser creep of robots: strikes are not cut, supply comes in one go, strong nests step by step",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "strike not cut without need, one supply list, creep action"
+          "note": "guard-aware first block, creep answer names guard, edge end names missing guard"
+        },
+        {
+          "id": "agent-memory-writes-1",
+          "title": "Agent memory: write at most every 30 s and bound what it keeps",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "boundLooks must not forget anything seen",
+          "loadable": false
         }
       ]
     },
@@ -2694,7 +2704,9 @@
           "title": "The plastic goal counts any planet and the ship, not only coal on Nauvis",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "review 2c4773fe"
+          "note": "review 2c4773fe",
+          "loadable": true,
+          "loadableAt": "91e128bba1694518d9e4cf34b94e1105b2a8bb7a"
         }
       ]
     },
@@ -3707,7 +3719,9 @@
           "title": "Stream: the Board scene shows a live team board that cannot go white",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "ship names remembered, waiting page reported in stream check, load order in the docs"
+          "note": "ship names remembered, waiting page reported in stream check, load order in the docs",
+          "loadable": true,
+          "loadableAt": "91e128bba1694518d9e4cf34b94e1105b2a8bb7a"
         }
       ]
     },
