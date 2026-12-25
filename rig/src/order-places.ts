@@ -57,7 +57,7 @@ export const PLACES = `local P = game.get_player(A.player)
 local function rev(t, v) for k, x in pairs(t) do if x == v then return k end end return nil end
 local function dist(p, q) return math.sqrt((p.x - q.x)^2 + (p.y - q.y)^2) end
 local SKIP = {character = true, corpse = true, ['character-corpse'] = true, fish = true, ['item-entity'] = true, ['highlight-box'] = true,
-  ['construction-robot'] = true, ['logistic-robot'] = true, ['smoke-with-trigger'] = true, projectile = true, explosion = true}
+  ['construction-robot'] = true, ['logistic-robot'] = true, ['smoke-with-trigger'] = true, projectile = true, explosion = true, beam = true, stream = true, fire = true, sticker = true, ['rocket-silo-rocket'] = true, ['rocket-silo-rocket-shadow'] = true}
 local BELTS = {['transport-belt'] = true, ['underground-belt'] = true, splitter = true, loader = true, ['loader-1x1'] = true}
 local out = {}
 for _, q in ipairs(A.places) do
