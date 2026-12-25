@@ -139,7 +139,7 @@ test('requests for one craft: a dry run says so, the next call raises them in th
 test('from 45 tiles away, with substations only: it walks there, sets them and all five work', async () => {
   await inputs(1000);
   await truth(`local c = P.surface.find_entities_filtered{name = 'passive-provider-chest', position = {6.5, -9.5}, radius = 0.4}[1]
-    c.remove_item{name = 'medium-electric-pole', count = 100} c.insert{name = 'substation', count = 5} P.teleport({50, 4}) return true`);
+    c.remove_item{name = 'medium-electric-pole', count = 100} c.insert{name = 'substation', count = 5} P.force.recipes.substation.enabled = true P.teleport({50, 4}) return true`);
   assert.equal((await p.until(machines, (l) => l.every((m) => m.status === 'working'), 60_000, 1000)).held, true);
   const r = await call({ cells: 5 });
   assert.equal(r.ok, true, r.reason);

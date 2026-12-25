@@ -48,7 +48,7 @@ test('poles: none where one reaches; else a way of one kind that joins and light
   assert.ok(cells.every((c) => isLit(c, [...stand, { ...wide.poles[0]!, half: 9, wire: 18 }])));
   const locked = { ...KINDS, substation: { ...KINDS.substation!, known: false } };
   assert.match((await planPoles([at], [far], locked, { supply: {}, bag: {} }, all)).why!, /medium-electric-pole/, 'a kind nobody can make is not asked for');
-  assert.equal((await planPoles([at], [far], locked, { supply: { substation: 3 }, bag: {} }, all)).poles[0]!.name, 'substation', 'one that is there is used');
+  assert.equal((await planPoles([at], [far], locked, { supply: { substation: 3, 'medium-electric-pole': 9 }, bag: {} }, all)).poles[0]!.name, 'medium-electric-pole', 'nor drawn when it lies there');
   const short = await planPoles([at], [far], KINDS, { supply: { 'medium-electric-pole': 1 }, bag: { 'medium-electric-pole': 1 } }, all);
   assert.match(short.why!, /1 of 2 substation|\d of \d medium-electric-pole/);
   assert.match((await planPoles([at], [far], KINDS, { supply: {}, bag: {} }, async (b) => b.map(() => false))).why!, /no way for poles/);

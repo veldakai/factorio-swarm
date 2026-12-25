@@ -134,7 +134,7 @@ export async function planPoles(places: Pos[], poles: Pole[], kinds: Record<stri
   const cells = places.map(groundOf), plans: { name: string; spots: Pos[]; lack: number }[] = [];
   for (const name of POLES) {
     const k = kinds[name];
-    if (!k || (!k.known && !held(stock, name))) continue;
+    if (!k?.known) continue; // robotBuild draws no other
     const even = k.width % 2 === 0, on = (p: Pos) => (even ? { x: p.x - 0.5, y: p.y - 0.5 } : p), all = [...poles], spots: Pos[] = [];
     let whole = true;
     const clear = async (at: Pos[]) => {
