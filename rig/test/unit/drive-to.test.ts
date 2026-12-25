@@ -173,6 +173,18 @@ test('parked in a ring of pipe ends with 2 tiles free, facing away from the plac
   }
 });
 
+test('a place ringed by pipe ends with 1 tile free: it drives up to them, touches nothing and says walk_to for the rest', async () => {
+  const side = (a: number, b: number) => Math.abs(a) === 16 && Math.abs(b) <= 16 && b % 2 === 0;
+  parked({ solid: () => false, ends: (x, y) => side(x - 300, y) || side(y, x - 300) });
+  const r = await driveTo(car.hands(), TO);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.crashes, undefined);
+  assert.equal(car.hits, 0);
+  assert.ok(r.from_target >= 16, JSON.stringify(r));
+  assert.match(r.next!, /walk_to/);
+  assert.equal(car.down.size, 0);
+});
+
 test('an unseen wall that cannot be passed: it gives up after a few tries, says where, and stands beside the car', async () => {
   parked({ solid: () => false });
   car.world.solid = (x) => x === 150 && car.gas !== undefined && hidden;

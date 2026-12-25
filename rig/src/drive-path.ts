@@ -11,9 +11,9 @@ import { BLOCK, type ReadBlock } from './wayfind.ts';
 export type Body = { least: number[]; /** When no least has a way: how it passes between pipe ends, the first that has one. */ gaps: Gap[]; /** Full speed on open ground (tiles/s). */ top: number; /** Turning used in a curve (rad/s). */ turn: number; /** Slowing down counted on (tiles/s2). */ brake: number };
 /** least: tiles kept from the middle of a pipe end. mid: where in a tile the way runs, 0.5 its middle, 0 its corner. */
 type Gap = { mid: number; least: number };
-/** Between two pipe ends lie 2.42 tiles where 2 tiles are free, 1.42 where 1 is. The car is 1.4 wide, the tank 1.8: through 2 along the edge between them, through 1 along the middle. */
-const BY_TWO: Gap = { mid: 0, least: 1.5 }, BY_ONE: Gap = { mid: 0.5, least: 1 };
-export const CAR: Body = { least: [2, 1.4], gaps: [BY_TWO, BY_ONE], top: 26, turn: 2, brake: 16 };
+/** Between two pipe ends lie 2.42 tiles where 2 tiles are free: the car (1.4 wide) and the tank (1.8) go along the edge between them. Through 1 free tile neither goes. */
+const BY_TWO: Gap = { mid: 0, least: 1.5 };
+export const CAR: Body = { least: [2, 1.4], gaps: [BY_TWO], top: 26, turn: 2, brake: 16 };
 /** The tank brakes with 5.4 (measured on 2.1.28, coal): from full speed it needs 27 tiles and over 3 s. */
 export const TANK: Body = { least: [2.2, 2], gaps: [BY_TWO], top: 17, turn: 0.8, brake: 5 };
 
