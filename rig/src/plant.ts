@@ -11,8 +11,8 @@ const MAX_PIECES = 4000, MAX_ENDS = 300;
 export const GAP_TILES = 12;
 
 /** Where a fluid connection leads: the tile outside the thing, the step that way, and what is joined there. */
-export type Port = Pos & { dx: number; dy: number; to?: string };
-export type Boiler = Pos & { name: string; direction: number; box: Box; status?: string; /** Pieces of fuel in it (one burning counts); absent when it burns none. */ fuel?: number; water: number; steam: number; ports: Port[]; out: Port[]; run: number };
+export type Port = Pos & { dx: number; dy: number; to?: string; /** Nothing is joined, but a ghost of this lies there. */ ghost?: string };
+export type Boiler = Pos & { name: string; direction: number; box: Box; status?: string; /** Pieces of fuel in it (one burning counts); absent when it burns none. */ fuel?: number; /** The belt an inserter feeds it from. */ belt?: Pos & { /** Of that inserter. */ status?: string }; water: number; steam: number; ports: Port[]; out: Port[]; run: number };
 export type Engine = Pos & { name: string; box: Box; status?: string; steam: number; ports: Port[] };
 export type Pump = Pos & { name: string; status?: string; run: number };
 /** An open side of a run. dead: the last piece there (one neighbour at most), not just the free side of a pipe. */
@@ -31,9 +31,19 @@ local function port(c)
   local x, y = math.floor(t.x) + 0.5, math.floor(t.y) + 0.5
   local dx, dy = t.x - p.x, t.y - p.y
   if math.abs(dx) > math.abs(dy) then dx, dy = dx > 0 and 1 or -1, 0 else dx, dy = 0, dy > 0 and 1 or -1 end
-  return {x = x, y = y, dx = dx, dy = dy, to = c.target and shown(c.target) and c.target.name or nil}
+  local g = not c.target and charted(x, y) and S.find_entities_filtered{position = {x, y}, type = 'entity-ghost', force = P.force, limit = 1}[1]
+  return {x = x, y = y, dx = dx, dy = dy, to = c.target and shown(c.target) and c.target.name or nil, ghost = g and g.ghost_name or nil}
 end
 local function ports(e, i) local l = {} for _, c in ipairs(e.get_fluid_box_pipe_connections(i) or {}) do l[#l + 1] = port(c) end return l end
+local BELTS = {['transport-belt'] = true, ['underground-belt'] = true, splitter = true}
+-- The belt an inserter beside a boiler takes from for it.
+local function belt(e)
+  local b = e.bounding_box
+  for _, i in ipairs(S.find_entities_filtered{area = {{b.left_top.x - 3, b.left_top.y - 3}, {b.right_bottom.x + 3, b.right_bottom.y + 3}}, type = 'inserter', force = P.force}) do
+    local t = i.drop_target == e and i.pickup_target
+    if t and BELTS[t.type] then return {x = t.position.x, y = t.position.y, status = status(i)} end
+  end
+end
 local runOf, pieces = {}, 0
 local function walk(e, i)
   local key = e.unit_number .. ':' .. i
@@ -78,7 +88,7 @@ for _, e in ipairs(S.find_entities_filtered{area = {{bx.left_top.x, bx.left_top.
         fuel = e.burner and e.burner.remaining_burning_fuel > 0 and 1 or 0
         for i = 1, #inv do local s = inv[i] if s.valid_for_read then fuel = fuel + s.count end end
       end
-      out.boilers[#out.boilers + 1] = {name = e.name, x = p.x, y = p.y, direction = e.direction, box = e.bounding_box, status = status(e), fuel = fuel, water = amount(e, 1), steam = amount(e, 2), ports = ports(e, 1), out = ports(e, 2), run = walk(e, 1)}
+      out.boilers[#out.boilers + 1] = {name = e.name, x = p.x, y = p.y, direction = e.direction, box = e.bounding_box, status = status(e), fuel = fuel, belt = fuel and belt(e), water = amount(e, 1), steam = amount(e, 2), ports = ports(e, 1), out = ports(e, 2), run = walk(e, 1)}
     elseif e.type == 'generator' then
       out.engines[#out.engines + 1] = {name = e.name, x = p.x, y = p.y, box = e.bounding_box, status = status(e), steam = amount(e, 1), ports = ports(e, 1)}
     else out.pumps[#out.pumps + 1] = {name = e.name, x = p.x, y = p.y, status = status(e), run = walk(e, 1)} end
@@ -105,14 +115,35 @@ const turned = (b: Pos, p: Port): Pos => ({ x: 2 * b.x - p.x, y: 2 * b.y - p.y }
 export const facing = (direction: number): string => dirOf(direction) ?? String(direction);
 export const turnedRound = (direction: number) => opposite(dirOf(direction) ?? 'north');
 
+/** The engine behind a boiler that joins none in front: turned round the boiler would meet its open end. */
+const behind = (b: Boiler, p: Plant): Engine | undefined => (b.out.some((o) => o.to) ? undefined
+  : p.engines.find((e) => b.out.some((o) => holds(e.box, turned(b, o))) && e.ports.some((q) => !q.to && holds(b.box, q))));
+
+/** Whether an engine may have a boiler elsewhere: at its other end, through more engines or a pipe, or as a ghost. */
+function fedElsewhere(e: Engine, but: Boiler, p: Plant, seen: Set<Engine> = new Set()): boolean {
+  seen.add(e);
+  return e.ports.some((q) => {
+    if (holds(but.box, q)) return false;
+    if (!q.to) return !!q.ghost;
+    const next = p.engines.find((x) => x !== e && holds(x.box, q));
+    return next ? !seen.has(next) && fedElsewhere(next, but, p, seen) : true; // a boiler, or a pipe that may lead to one
+  });
+}
+
+/** Whether a boiler whose steam side joins nothing may still stand right: water comes to it, its own engine is only a ghost, or a running one of its row faces as it does. */
+const maybeRight = (b: Boiler, p: Plant): boolean => b.water > 0 || b.out.some((o) => o.ghost) || b.ports.some((o) => o.to && o.to !== b.name)
+  || p.boilers.some((o) => o !== b && o.direction === b.direction && o.out.some((q) => q.to) && Math.abs(b.direction % 8 ? o.x - b.x : o.y - b.y) < 0.1);
+
 /**
- * Whether the boiler stands the wrong way round, and what shows it: its steam side joins nothing, and turned by half a circle it would meet
- * an engine that waits with an open end; or neither water nor steam is joined and turned round it would join the water line.
+ * Whether the boiler surely stands the wrong way round, and what shows it: its steam side joins nothing, no water comes to it, and turned by
+ * half a circle it would meet an engine that waits with an open end and has no other feed; or neither water nor steam is joined and turned
+ * round it would join the water line. In doubt undefined: it is named by faultOf, not turned.
  */
 export function wrongWay(b: Boiler, p: Plant): string | undefined {
-  if (b.out.some((o) => o.to)) return undefined;
+  if (b.out.some((o) => o.to) || maybeRight(b, p)) return undefined;
   const to = facing(DIR_NUM[turnedRound(b.direction)]);
-  const engine = p.engines.find((e) => b.out.some((o) => holds(e.box, turned(b, o))) && e.ports.some((q) => !q.to && holds(b.box, q)));
+  const engine = behind(b, p);
+  if (engine && fedElsewhere(engine, b, p)) return undefined;
   if (engine) return `the ${b.name} at ${at(b)} faces ${facing(b.direction)}, its ${engine.name} stands to the ${to} of it at ${at(engine)}`;
   if (b.ports.some((o) => o.to)) return undefined;
   const pipe = p.runs.filter((r) => r.id !== b.run).flatMap((r) => r.ends).find((e) => holds(b.box, e) && b.ports.some((o) => same(turned(b, o), { x: e.x - e.dx, y: e.y - e.dy })));
@@ -146,14 +177,19 @@ export function whyDry(b: Boiler, p: Plant): { why: string; next: string } {
   return { why: `${who}: there is no offshore pump on the map around it`, next: 'build an offshore pump on a shore and a pipe to the boiler, or call setup_power' };
 }
 
+export const noFuel = (b: Boiler): { why: string; next: string } => (b.belt
+  ? { why: `the ${b.name} at ${at(b)} has no fuel; an inserter (${b.belt.status ?? 'status unknown'}) feeds it from the belt at ${at(b.belt)}`, next: `look why no fuel comes on the belt at ${at(b.belt)}, not by hand` }
+  : { why: `the ${b.name} at ${at(b)} has no fuel`, next: 'put fuel in it (insert_into)' });
+
 export type Fault = { kind: 'turned' | 'water' | 'fuel' | 'engine'; boiler: Boiler; why: string; next: string };
 /** What keeps a boiler from giving steam to an engine, the first thing to mend; undefined when nothing does. */
 export function faultOf(b: Boiler, p: Plant): Fault | undefined {
   const wrong = wrongWay(b, p);
   if (wrong) return { kind: 'turned', boiler: b, why: `${wrong}: it gets no water and gives no steam`, next: `rotate it to ${turnedRound(b.direction)}` };
-  if (!(b.water > 0)) return { kind: 'water', boiler: b, ...whyDry(b, p) };
-  if (b.fuel === 0) return { kind: 'fuel', boiler: b, why: `the ${b.name} at ${at(b)} has no fuel`, next: `put coal in it (insert_into)` };
-  if (!b.out.some((o) => o.to)) return { kind: 'engine', boiler: b, why: `no steam engine is joined to the ${b.name} at ${at(b)}`, next: 'place a steam engine at its steam side' };
+  const back = behind(b, p), hint = back ? `; the ${back.name} at ${at(back)} behind it has an open end, so it may stand the wrong way round` : '';
+  if (!(b.water > 0)) { const d = whyDry(b, p); return { kind: 'water', boiler: b, why: d.why + hint, next: d.next }; }
+  if (b.fuel === 0) return { kind: 'fuel', boiler: b, ...noFuel(b) };
+  if (!b.out.some((o) => o.to)) return { kind: 'engine', boiler: b, why: `no steam engine is joined to the ${b.name} at ${at(b)}${hint}`, next: 'place a steam engine at its steam side' };
   return undefined;
 }
 

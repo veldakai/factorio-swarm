@@ -9,7 +9,9 @@ import { goClear, noClearing, sortGhosts, sortOut, TeamNests, type Marked } from
 import { noteRefused } from './walk-nests.ts';
 import { ghostsLeft, robotsLine } from './robots-wait.ts';
 import { hold, isHeldBack, isListed, mustFace, noteRefusals, planOf, release, revive, unknownLine, type Loss } from './losses.ts';
-import { notAsBefore, readStood, rowFacing, type StoodPlace } from '../../rig/src/as-it-stood.ts';
+import { viewRect } from '../../rig/src/looks.ts';
+import type { Player } from '../../rig/src/player.ts';
+import { notAsBefore, readStood, ROW_TILES, rowFacing, type StoodPlace } from '../../rig/src/as-it-stood.ts';
 import { dirOf } from '../../rig/src/build.ts';
 import { boilersOf, enginesOf, faultOf, readPlant, type Plant } from '../../rig/src/plant.ts';
 import type { Box } from '../../rig/src/senses.ts';
@@ -37,19 +39,34 @@ const short = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 120);
 
 /**
  * The losses with what is seen of them now: the ghost that lies there knows all of it and goes before the note; what neither says is taken
- * from the things of the same kind in line with it (not belts and pipes, their way is worked out from the ends).
+ * from the row it stood in (rowFacing), but not for belts and pipes, whose way is worked out from the ends, nor for inserters: the next one
+ * may go the other way.
  */
 export function asGhosts(picked: Loss[], seen: StoodPlace[]): { picked: Loss[]; guessed: string[] } {
   const guessed: string[] = [];
   return { guessed, picked: picked.map((l, i) => {
     const s = seen[i], g = s?.ghost;
     if (g) return { ...l, direction: g.direction, ghost: true, ...(g.recipe ? { recipe: g.recipe } : {}), ...(g.underground ? { underground: g.underground } : {}) };
-    if (l.direction !== undefined || !mustFace(l) || /belt|splitter|^pipe/.test(l.name)) return l;
-    const row = s && rowFacing(s.row);
-    if (!row) return l;
+    if (l.direction !== undefined || !(s?.front || mustFace(l)) || /belt|splitter|^pipe|inserter/.test(l.name)) return l;
+    const row = s && rowFacing(l, s.row, picked.filter((o) => o !== l && o.name === l.name), s.wide);
+    if (!row) return s?.front ? { ...l, front: true } : l;
     guessed.push(`${spotOf(l)} faces ${dirOf(row.direction) ?? row.direction} like the one at ${row.like.x}, ${row.like.y}`);
-    return { ...l, direction: row.direction };
+    return { ...l, direction: row.direction, ...(s.front ? { front: true } : {}) };
   }) };
+}
+
+/** What is seen of these places: the screen when it shows them all (and the row of those whose way nobody knows), else the map, opened over them. */
+async function sight(h: Hands, places: Loss[]): Promise<Box> {
+  const need = (l: Loss) => (l.direction === undefined ? ROW_TILES : 2), p = planHands(h);
+  const area: Box = { left_top: { x: Math.min(...places.map((l) => l.x - need(l))), y: Math.min(...places.map((l) => l.y - need(l))) }, right_bottom: { x: Math.max(...places.map((l) => l.x + need(l))), y: Math.max(...places.map((l) => l.y + need(l))) } };
+  const v = await p.view();
+  if (v.render_mode === 'game') {
+    const r = viewRect(p as unknown as Player, v);
+    if (r.left_top.x <= area.left_top.x && r.left_top.y <= area.left_top.y && r.right_bottom.x >= area.right_bottom.x && r.right_bottom.y >= area.right_bottom.y) return r;
+  }
+  const m = await h.looks.map(area, { refresh: true });
+  if (!m.ok) throw new Error(m.reason);
+  return m.value.rect;
 }
 
 /** What keeps the rebuilt boilers and engines from running, with the next step. Waits until steam comes, at most PLANT_WAIT_MS. */
@@ -198,7 +215,7 @@ export async function buildBack(board: Board, agent: string, asked: Loss[], h: H
       }
   async function rebuild(): Promise<ToolResult> {
       // a ghost that lies there knows how the thing stood, better than the note
-      const stood = () => { const p = planHands(h); return readStood(p.bridge, p.name, picked.map((l) => ({ name: l.name, x: l.x, y: l.y, row: l.direction === undefined }))); };
+      const stood = async () => { const p = planHands(h); return readStood(p.bridge, p.name, await sight(h, picked), picked.map((l) => ({ name: l.name, x: l.x, y: l.y, ...(l.recipe ? { recipe: l.recipe } : {}), row: l.direction === undefined }))); };
       let ghosts: StoodPlace[] = [], unread = '';
       try { ghosts = await stood(); } catch (e) { unread = short(e); }
       const facts = asGhosts(picked, ghosts), guessed = facts.guessed;

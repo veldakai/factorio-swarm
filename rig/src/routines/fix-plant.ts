@@ -1,17 +1,17 @@
 // The part of fix_power for the steam plant (plain code, no model): why a boiler, steam engine or offshore pump does not run, and the repair.
 // The map is opened over the plant, the boilers, pipes and engines on it are read (plant.ts), a boiler that stands the wrong way round is
-// turned with R, an empty one gets coal from the bag. A gap in the pipe or a missing pump is named with its tile, not mended.
+// turned with R, an empty one gets fuel from the bag unless an inserter feeds it from a belt. A gap in the pipe or a missing pump is named with its tile, not mended.
 import type { Player } from '../player.ts';
 import type { Box, Hovered, Pos } from '../senses.ts';
 import { rest } from '../cancel.ts';
-import { boilersOf, enginesOf, facing, faultOf, readPlant, turnedRound, wrongWay, type Boiler, type Plant } from '../plant.ts';
+import { boilersOf, enginesOf, facing, faultOf, noFuel, readPlant, turnedRound, wrongWay, type Boiler, type Plant } from '../plant.ts';
 
 export type PlantHands = Pick<Player, 'self' | 'rotateEntity' | 'insertInto' | 'bridge' | 'name'>;
 /** What the running fix_power call lends. left: the time left, throws when it is over or the call is stopped. */
 export type PlantCall = {
   h: PlantHands; map: (area: Box) => Promise<{ rect: Box } | { why: string }>; left: () => number; because: (cause: string) => void; did: string[];
   look: (e: { name: string; position: Pos }) => Promise<{ v: Hovered } | { why: string }>; now: () => number; signal?: AbortSignal;
-  /** Offshore pumps the agent remembers. */ pumps: Pos[]; coal: number;
+  /** Offshore pumps the agent remembers. */ pumps: Pos[];
   /** Default the read of the map; tests pass their own. */ read?: (rect: Box) => Promise<Plant>;
 };
 export type PlantResult = ({ ok: true } | { ok: false; reason: string; missing?: Record<string, number> }) & { /** Other boilers near that do not run, and why. */ also?: string[] };
@@ -22,26 +22,38 @@ const HALVES = [40, 110];
 export const PLANT_TILES = 32;
 const MAX_TURNED = 12, MAX_ROUNDS = 6, MAX_ALSO = 6;
 /** Water runs through a row, steam comes after the fuel. */
-const WATER_MS = 10_000, STEAM_MS = 25_000, STEP_MS = 700;
+const WATER_MS = 10_000, STEAM_MS = 25_000, BELT_MS = 15_000, STEP_MS = 700;
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const at = (p: Pos) => `${r1(p.x)}, ${r1(p.y)}`;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const spot = (b: Boiler) => ({ name: b.name, position: { x: b.x, y: b.y } });
 
-/** Turns the boilers near that stand the wrong way round. The reason when one cannot be turned. */
-export async function turnWrong(c: Pick<PlantCall, 'h' | 'left' | 'because' | 'did' | 'look'>, p: Plant, near: Pos): Promise<{ turned: number } | { why: string }> {
-  const wrong = p.boilers.map((b) => ({ b, why: wrongWay(b, p) })).filter((x) => x.why && dist(x.b, near) <= PLANT_TILES).sort((x, y) => dist(x.b, near) - dist(y.b, near)).slice(0, MAX_TURNED);
+/** Fuel a boiler takes, what the bag gives first, and how much of it at most. */
+const FUEL: [item: string, most: number][] = [['coal', 20], ['solid-fuel', 20], ['wood', 40], ['rocket-fuel', 5]];
+/** What the bag holds of the first fuel in it. */
+export async function fuelInBag(h: Pick<Player, 'self'>): Promise<{ item: string; count: number } | undefined> {
+  const bag = (await h.self()).inventory;
+  for (const [item, most] of FUEL) { const n = bag.reduce((a, i) => a + (i.name === item ? i.count : 0), 0); if (n) return { item, count: Math.min(n, most) }; }
+  return undefined;
+}
+
+/**
+ * Turns the boilers near that surely stand the wrong way round. One that cannot be turned (a teammate's claim, no way there) is passed over and
+ * named in left; passed keeps them, so that they are not tried again in this call.
+ */
+export async function turnWrong(c: Pick<PlantCall, 'h' | 'left' | 'because' | 'did' | 'look'>, p: Plant, near: Pos, passed: Map<string, string>): Promise<{ turned: Boiler[] }> {
+  const turned: Boiler[] = [];
+  const wrong = p.boilers.map((b) => ({ b, why: wrongWay(b, p) })).filter((x) => x.why && !passed.has(at(x.b)) && dist(x.b, near) <= PLANT_TILES).sort((x, y) => dist(x.b, near) - dist(y.b, near)).slice(0, MAX_TURNED);
   for (const { b, why } of wrong) {
     c.because(`${why}: no water and no steam passes`);
     c.left();
-    const s = await c.look(spot(b));
-    if ('why' in s) return s;
-    const to = turnedRound(b.direction), r = await c.h.rotateEntity(spot(b), to);
-    if (!r.ok) return { why: `could not turn the ${b.name} at ${at(b)} to ${to}: ${r.reason}` };
+    const to = turnedRound(b.direction), s = await c.look(spot(b)), r = 'why' in s ? { ok: false as const, reason: s.why } : await c.h.rotateEntity(spot(b), to);
+    if (!r.ok) { c.left(); passed.set(at(b), `could not turn the ${b.name} at ${at(b)} to ${to}: ${r.reason}`); continue; }
     c.did.push(`turned the ${b.name} at ${at(b)} from ${facing(b.direction)} to ${to}`);
+    turned.push(b);
   }
-  return { turned: wrong.length };
+  return { turned };
 }
 
 export async function fixPlant(c: PlantCall, m: { name: string; type: string; position: Pos }): Promise<PlantResult> {
@@ -55,8 +67,10 @@ export async function fixPlant(c: PlantCall, m: { name: string; type: string; po
     const pump = p.pumps.find(is), on = p.boilers.filter((b) => b.run === pump?.run);
     return on.length ? on : [...p.boilers].sort((a, b) => dist(a, m.position) - dist(b, m.position)).slice(0, 1);
   };
+  /** The wrong ones that could not be turned, and why. */
+  const passed = new Map<string, string>(), turnedHere: Boiler[] = [];
   const also = (p: Plant): { also?: string[] } => {
-    const own = mine(p), list = p.boilers.filter((b) => !own.includes(b) && dist(b, m.position) <= PLANT_TILES).flatMap((b) => faultOf(b, p)?.why ?? []);
+    const own = mine(p), list = p.boilers.filter((b) => !own.includes(b) && dist(b, m.position) <= PLANT_TILES).flatMap((b) => passed.get(at(b)) ?? faultOf(b, p)?.why ?? []);
     return list.length ? { also: [...list.slice(0, MAX_ALSO), ...(list.length > MAX_ALSO ? [`and ${list.length - MAX_ALSO} more`] : [])] } : {};
   };
 
@@ -80,36 +94,48 @@ export async function fixPlant(c: PlantCall, m: { name: string; type: string; po
   };
 
   let changed = false;
+  const tried = new Set<string>(); // boilers fuelled by this call, once each
   for (let round = 0; round < MAX_ROUNDS; round++) {
     c.left();
-    const t = await turnWrong(c, p!, m.position);
-    if ('why' in t) return { ok: false, reason: t.why, ...also(p!) };
-    if (t.turned) { changed = true; await rest(300, c.signal); await again(); continue; }
+    const t = await turnWrong(c, p!, m.position, passed);
+    turnedHere.push(...t.turned);
+    if (t.turned.length) { changed = true; await rest(300, c.signal); await again(); continue; }
     const own = mine(p!);
     if (!own.length) {
       c.because(m.type === 'generator' ? `${who} gets no steam: no boiler has its steam side at it` : m.type === 'boiler' ? `${who} is not on the map shown` : `no boiler is on the map round ${who}`);
       return { ok: false, reason: m.type === 'generator' ? 'place a boiler with its steam side at an end of the engine, or call setup_power' : 'look at the place with look_map', ...also(p!) };
     }
     if (changed) await until(WATER_MS, (q) => mine(q).every((b) => b.water > 0));
+    const stuck = mine(p!).find((b) => passed.has(at(b)));
+    if (stuck) return { ok: false, reason: passed.get(at(stuck))!, ...also(p!) };
+    // fuel first, whatever else is wrong: those asked about and those just turned, not what an inserter feeds from a belt
+    const cares = (q: Plant) => { const own = mine(q); return [...own, ...q.boilers.filter((b) => !own.includes(b) && turnedHere.some((o) => dist(o, b) < 0.5))]; };
+    let fed = false, lack: { reason: string; missing?: Record<string, number> } | undefined;
+    for (const b of cares(p!).filter((b) => b.fuel === 0 && !b.belt && !tried.has(at(b)))) {
+      tried.add(at(b));
+      const asked = mine(p!).includes(b);
+      if (asked) c.because(noFuel(b).why);
+      const fuel = await fuelInBag(c.h);
+      if (!fuel) { if (asked) lack = { reason: 'you carry no coal or other fuel (solid-fuel, wood): get some, then call fix_power again', missing: { coal: 20 } }; continue; }
+      const s = await c.look(spot(b));
+      c.left();
+      const r = 'why' in s ? { ok: false as const, reason: s.why } : await c.h.insertInto(spot(b), fuel.item, fuel.count);
+      if (!r.ok) { if (asked) lack = { reason: `could not put ${fuel.item} in the boiler at ${at(b)}: ${r.reason}` }; continue; }
+      c.did.push(`put ${r.moved} ${fuel.item} in the boiler at ${at(b)}`);
+      fed = changed = true;
+    }
+    if (fed) await again();
     const faults = mine(p!).flatMap((b) => faultOf(b, p!) ?? []);
     const hard = faults.find((f) => f.kind === 'water' || f.kind === 'engine');
     if (hard) { c.because(hard.why); return { ok: false, reason: hard.next, ...also(p!) }; }
-    const empty = faults.filter((f) => f.kind === 'fuel');
-    if (empty.length) {
-      for (const f of empty) {
-        const b = f.boiler;
+    if (lack) return { ok: false, ...lack, ...also(p!) };
+    if (faults.some((f) => f.kind === 'fuel')) { // a belt brings it, perhaps in a moment
+      if (!await until(BELT_MS, (q) => mine(q).every((b) => b.fuel !== 0))) {
+        const f = noFuel(mine(p!).find((b) => b.fuel === 0)!);
         c.because(f.why);
-        const bag = (await c.h.self()).inventory.filter((i) => i.name === 'coal').reduce((a, i) => a + i.count, 0);
-        if (!bag) return { ok: false, reason: `you carry no coal: get some, then call fix_power again; if a belt feeds the boiler, look at why no coal comes`, missing: { coal: c.coal }, ...also(p!) };
-        const s = await c.look(spot(b));
-        if ('why' in s) return { ok: false, reason: s.why, ...also(p!) };
-        const r = await c.h.insertInto(spot(b), 'coal', Math.min(c.coal, bag));
-        if (!r.ok) return { ok: false, reason: `could not put coal in the boiler at ${at(b)}: ${r.reason}`, ...also(p!) };
-        c.did.push(`put ${r.moved} coal in the boiler at ${at(b)}`);
+        return { ok: false, reason: f.next, ...also(p!) };
       }
       changed = true;
-      await again();
-      continue;
     }
     const engines = (q: Plant) => (m.type === 'generator' ? q.engines.filter(is) : mine(q).flatMap((b) => enginesOf(b, q)));
     const steam = await until(changed ? STEAM_MS : STEP_MS, (q) => engines(q).every((e) => e.steam > 0));

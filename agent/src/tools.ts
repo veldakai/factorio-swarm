@@ -1605,8 +1605,8 @@ export const fixPowerTool = (interrupted?: () => Promise<boolean>): Tool => chan
   name: 'fix_power',
   description:
     'Find out why a machine has no power (no_power, not connected) and mend it, all in one call: use it instead of looking at poles one by one. It looks at the machine, opens the map, follows the pole line back to the steam engine and names the break. ' +
-    'It mends a gap in the pole line and a machine no pole reaches (places small poles, made by hand first when your bag holds wood and copper) and an empty boiler (coal from your bag); then it looks at the machine again. ' +
-    'Called on a boiler, steam-engine or offshore-pump it looks why no steam comes: it turns every boiler of the plant that stands the wrong way round, puts coal in an empty one, and names the tile where a pipe is missing or that no pump is joined; also lists the other boilers that do not run. ' +
+    'It mends a gap in the pole line and a machine no pole reaches (places small poles, made by hand first when your bag holds wood and copper) and an empty boiler (coal, solid-fuel or wood from your bag); then it looks at the machine again. ' +
+    'Called on a boiler, steam-engine or offshore-pump it looks why no steam comes: it turns every boiler of the plant that surely stands the wrong way round (one a teammate claims is passed over and named), puts fuel from your bag in the empty one you ask about, but not where an inserter feeds it from a belt, and names the tile where a pipe is missing or that no pump is joined; also lists the other boilers that do not run. ' +
     'Returns cause, did (what it placed or put in) and the status now. Fails with what is missing (poles, coal), or says when it is not a repair: no engine (call setup_power), no water and why, or more machines than the engine feeds. Stopped or out of time: call it again, it goes on.',
   input_schema: schema({ name: { type: 'string', description: 'The machine without power, for example "electric-mining-drill", or a boiler, steam-engine or offshore-pump that does not run.' }, x, y }),
   routine: { name: FIX_POWER.name, version: FIX_POWER.version },

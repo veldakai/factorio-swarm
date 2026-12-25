@@ -74,22 +74,65 @@ test('two pipes that run side by side are no gap', () => {
 });
 
 /** fix_power on this plant: a turn puts a boiler right, coal fills it. */
-function world(o: Parameters<typeof plant>[0] & { coal?: number; refuse?: string }) {
+function world(o: Parameters<typeof plant>[0] & { coal?: number; /** What the bag holds instead. */ fuel?: string; refuse?: string; /** Boilers a teammate claims. */ claimed?: number[]; /** Boilers an inserter feeds from a belt. */ belted?: number[] }) {
   const st = { north: [...(o.north ?? [])], empty: [...(o.empty ?? [])], coal: o.coal ?? 0, log: [] as string[], pos: { x: -160, y: 120 }, selected: null as null | { name: string; position: XY } };
   const type = (n: string) => (n === 'boiler' ? 'boiler' : n === 'steam-engine' ? 'generator' : 'offshore-pump');
-  const read = () => plant({ ...o, north: st.north, empty: st.empty });
+  const read = () => { const p = plant({ ...o, north: st.north, empty: st.empty }); for (const b of p.boilers) if (o.belted?.includes(b.x)) b.belt = { x: b.x, y: BY - 2.5, status: 'waiting_for_source_items' }; return p; };
   const hands: any = {
     name: 'a1', bridge: { raw: async (r: any) => ({ ok: true, result: JSON.stringify(r.code.includes('local e = P.selected') ? { ...st.selected, type: type(st.selected!.name), status: read().boilers.find((b) => b.x === st.selected!.position.x)?.status ?? 'no_input_fluid' } : {}) }) },
-    self: async () => ({ position: st.pos, reach: { build: 10, reach: 10, resource: 2.7 }, inventory: st.coal ? [{ name: 'coal', count: st.coal }] : [], cursor: null, crafting: [] }),
+    self: async () => ({ position: st.pos, reach: { build: 10, reach: 10, resource: 2.7 }, inventory: st.coal ? [{ name: o.fuel ?? 'coal', count: st.coal }] : [], cursor: null, crafting: [] }),
     nearby: async (_r: number, q: any) => [{ name: q.names[0], type: type(q.names[0]), position: q.center, box: around(q.center, 1, 1), direction: 0, minable: true, dist: 0 }],
     walkTo: async (p: XY) => { st.pos = p; return { ok: true, position: p }; }, select: async (e: any) => { st.selected = e; return { ok: true }; },
     closeGui: async () => ({ ok: true }), clearCursor: async () => ({ ok: true }), releaseAll: async () => { st.log.push('release'); },
-    rotateEntity: async (e: any, d: string) => { if (o.refuse) return { ok: false, reason: o.refuse }; st.log.push(`${e.position.x} ${d}`); st.north = st.north.filter((x) => x !== e.position.x); return { ok: true, entity: e }; },
-    insertInto: async (e: any, _i: string, n: number) => { st.log.push(`coal ${e.position.x}`); st.coal -= n; st.empty = st.empty.filter((x) => x !== e.position.x); return { ok: true, moved: n }; },
+    rotateEntity: async (e: any, d: string) => { if (o.refuse || o.claimed?.includes(e.position.x)) return { ok: false, reason: o.refuse ?? 'refused: claimed by kit' }; st.log.push(`${e.position.x} ${d}`); st.north = st.north.filter((x) => x !== e.position.x); return { ok: true, entity: e }; },
+    insertInto: async (e: any, i: string, n: number) => { st.log.push(`${i} ${e.position.x}`); st.coal -= n; st.empty = st.empty.filter((x) => x !== e.position.x); return { ok: true, moved: n }; },
   };
   const go = (name: string, x: number, y: number) => fixPower(hands as FixHands, { machine: { name, position: { x, y } }, plant: async () => read(), map: async (a) => ({ ok: true, value: { rect: a } }) });
-  return { st, go };
+  const quick = (name: string, x: number, y: number) => { let t = 0; return fixPower(hands as FixHands, { machine: { name, position: { x, y } }, plant: async () => read(), map: async (a) => ({ ok: true, value: { rect: a } }), now: () => (t += 1500) }); };
+  return { st, go, /** The same on a clock that runs ahead. */ quick };
 }
+
+/** Rows one behind the other, all facing north: boiler, its engine north of it; the engine of the next row ends at the back of the first. */
+function stacked(o: { fed?: 'boiler' | 'pipe' | 'ghost' | 'engine'; water?: number; own?: 'ghost'; mate?: boolean }): Plant {
+  const b = (x: number, y: number, to?: string): Boiler => ({ name: 'boiler', x, y, direction: 0, box: around({ x, y }, 1.29, 0.79), status: 'no_input_fluid', fuel: 5, water: 0, steam: 0, ports: [{ x: x - 2, y: y + 0.5, dx: -1, dy: 0 }, { x: x + 2, y: y + 0.5, dx: 1, dy: 0 }], out: [{ x, y: y - 1.5, dx: 0, dy: -1, ...(to ? { to } : {}) }], run: 1 });
+  const e = (y: number, south: Partial<Port>, north: Partial<Port> = {}): Engine => ({ name: 'steam-engine', x: 0, y, box: around({ x: 0, y }, 1.25, 2.35), steam: 0, ports: [{ x: 0, y: y - 3, dx: 0, dy: -1, ...north }, { x: 0, y: y + 3, dx: 0, dy: 1, ...south }] });
+  const first = { ...b(0, 0), water: o.water ?? 0 };
+  if (o.own) first.out[0]!.ghost = 'steam-engine';
+  const boilers = [first], engines = [e(3.5, o.fed === 'boiler' ? { to: 'boiler' } : o.fed === 'pipe' ? { to: 'pipe' } : o.fed === 'ghost' ? { ghost: 'boiler' } : o.fed === 'engine' ? { to: 'steam-engine' } : {})];
+  if (o.fed === 'boiler') boilers.push(b(0, 7, 'steam-engine'));
+  if (o.fed === 'engine') { engines.push(e(8.5, { to: 'boiler' }, { to: 'steam-engine' })); boilers.push(b(0, 12, 'steam-engine')); }
+  if (o.mate) boilers.push(b(3, 0, 'steam-engine'));
+  return { boilers, engines, pumps: [], runs: [{ id: 1, pieces: 1, pumps: 0, water: false, ends: [] }] };
+}
+
+test('stacked rows, its own engine gone: a boiler that may stand right is named, not turned', () => {
+  for (const o of [{ fed: 'boiler' }, { fed: 'pipe' }, { fed: 'ghost' }, { fed: 'engine' }, { water: 200 }, { own: 'ghost' }, { mate: true }] as Parameters<typeof stacked>[0][]) {
+    const p = stacked(o);
+    assert.equal(wrongWay(p.boilers[0]!, p), undefined, JSON.stringify(o));
+    assert.match(faultOf(p.boilers[0]!, p)!.why, /the steam-engine at 0, 3\.5 behind it has an open end, so it may stand the wrong way round/, JSON.stringify(o));
+  }
+  const alone = stacked({});
+  assert.match(wrongWay(alone.boilers[0]!, alone)!, /faces north, its steam-engine stands to the south/);
+});
+
+test('a wrong boiler a teammate claims is passed over and named, the others are turned', async () => {
+  const w = world({ north: [-165.5, -162.5, -159.5], claimed: [-165.5] }), r = await w.go('boiler', -156.5, BY);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(w.st.north, [-165.5]);
+  assert.equal(r.did.length, 2);
+  assert.ok(r.also?.some((a) => /could not turn the boiler at -165\.5, 125 to south: refused: claimed by kit/.test(a)), JSON.stringify(r));
+});
+
+test('the empty boiler asked about gets any fuel the bag holds, also when it is dry; never one an inserter feeds from a belt', async () => {
+  const solid = world({ empty: [-162.5], coal: 8, fuel: 'solid-fuel' }), r = await solid.go('boiler', -162.5, BY);
+  assert.ok(r.ok && r.did[0] === 'put 8 solid-fuel in the boiler at -162.5, 125', JSON.stringify(r));
+  const dry = world({ empty: [-168.5], gap: [-147.5], coal: 30 }), d = await dry.go('boiler', -168.5, BY);
+  assert.ok(!d.ok && d.did[0] === 'put 20 coal in the boiler at -168.5, 125' && /a pipe is missing at -147\.5/.test(d.cause), JSON.stringify(d));
+  const turned = world({ north: [-162.5], empty: [-162.5], coal: 30 }), t = await turned.go('boiler', -168.5, BY);
+  assert.ok(t.did.includes('put 20 coal in the boiler at -162.5, 125'), JSON.stringify(t));
+  const belt = world({ empty: [-162.5], belted: [-162.5], coal: 30 }), b = await belt.quick('boiler', -162.5, BY);
+  assert.ok(!b.ok && !b.did.length && /an inserter \(waiting_for_source_items\) feeds it from the belt at -162\.5, 122\.5/.test(b.cause) && /not by hand/.test(b.reason), JSON.stringify(b));
+});
 
 test('fix_power on a boiler, or its engine, turns every wrongly turned boiler of the row and says so', async () => {
   for (const [name, y] of [['boiler', BY], ['steam-engine', EY]] as const) {
@@ -121,11 +164,22 @@ test('a turn that is refused ends the call with the reason, hands released', asy
   assert.ok(w.st.log.includes('release'));
 });
 
-test('the way of a row: the running ones decide, and only when they agree; what a ghost had and the built thing lacks is named', () => {
-  const at = (x: number, direction: number, status?: string) => ({ x, y: 0, direction, ...(status ? { status } : {}) });
-  assert.deepEqual(rowFacing([at(3, 0, 'no_input_fluid'), at(6, 8, 'full_output')]), { direction: 8, like: { x: 6, y: 0 } });
-  assert.equal(rowFacing([at(3, 0, 'working'), at(6, 8, 'working')]), undefined);
-  assert.equal(rowFacing([]), undefined);
+test('the way of a row: only the next ones side by side with it, at least one running, and all agreeing', () => {
+  const o = (x: number, y: number, direction: number, status = 'working') => ({ x, y, direction, status }), me = { x: 0, y: 0 };
+  assert.deepEqual(rowFacing(me, [o(3, 0, 8, 'full_output')]), { direction: 8, like: { x: 3, y: 0 } });
+  // past others that are lost too, not over an aisle
+  assert.deepEqual(rowFacing(me, [o(9, 0, 8)], [{ x: 3, y: 0 }, { x: 6, y: 0 }]), { direction: 8, like: { x: 9, y: 0 } });
+  assert.equal(rowFacing(me, [o(9, 0, 8)]), undefined);
+  assert.ok(rowFacing(me, [o(4, 0, 8)]));
+  assert.equal(rowFacing(me, [o(5, 0, 8)]), undefined);
+  // the opposite row over the belt, its own row gone or dry
+  assert.equal(rowFacing(me, [o(0, 4, 0)]), undefined);
+  assert.equal(rowFacing(me, [o(0, 4, 0), o(3, 0, 8, 'no_input_fluid')]), undefined);
+  assert.equal(rowFacing(me, [o(-3, 0, 8), o(3, 0, 0, 'no_input_fluid')]), undefined);
+  assert.equal(rowFacing(me, []), undefined);
+});
+
+test('what a ghost had and the built thing lacks is named', () => {
   assert.deepEqual(notAsBefore({ direction: 4, recipe: 'sulfur', mirrored: true, set: ['filter iron-plate'] }, { direction: 4 }), ['recipe sulfur', 'mirrored', 'filter iron-plate']);
   assert.deepEqual(notAsBefore({ direction: 4, set: ['request 5 coal'] }, { direction: 4, set: ['request 5 coal'] }), []);
 });

@@ -185,12 +185,21 @@ test('fix_power on a boiler, an engine and a pump: wrongly turned boilers are tu
   await settle(1000);
   const none = await fix(t, 'boiler', BOILERS[5]!, BY);
   assert.ok(!none.ok && /no offshore pump/.test(none.cause), JSON.stringify(none));
+  // an empty boiler that an inserter feeds from a belt with nothing on it: said, not fed by hand
+  await scene(false);
+  await truth(`local s = P.surface for _, e in ipairs(s.find_entities_filtered{area = ${area}, name = 'transport-belt'}) do for l = 1, 2 do e.get_transport_line(l).clear() end end
+    for _, e in ipairs(s.find_entities_filtered{area = ${area}, name = 'burner-inserter'}) do e.held_stack.clear() end
+    local b = s.find_entity('boiler', {${X(BOILERS[5]!)}, ${Y(BY)}}) b.get_fuel_inventory().clear() b.burner.remaining_burning_fuel = 0 P.insert{name = 'solid-fuel', count = 30} return true`);
+  await settle(1500);
+  const belt = await fix(t, 'boiler', BOILERS[5]!, BY);
+  assert.ok(!belt.ok && /has no fuel; an inserter \(.*\) feeds it from the belt at/.test(belt.cause) && belt.did.length === 0, JSON.stringify(belt));
+  // no belt: any fuel of the bag
   await scene(false);
   await truth(`local s = P.surface for _, e in ipairs(s.find_entities_filtered{area = ${area}, name = {'transport-belt', 'burner-inserter'}}) do e.destroy() end
-    local b = s.find_entity('boiler', {${X(BOILERS[5]!)}, ${Y(BY)}}) b.get_fuel_inventory().clear() b.burner.remaining_burning_fuel = 0 P.insert{name = 'coal', count = 30} return true`);
+    local b = s.find_entity('boiler', {${X(BOILERS[5]!)}, ${Y(BY)}}) b.get_fuel_inventory().clear() b.burner.remaining_burning_fuel = 0 P.insert{name = 'solid-fuel', count = 30} return true`);
   await settle(1500);
   const cold = await fix(t, 'boiler', BOILERS[5]!, BY);
-  assert.ok(cold.ok && /has no fuel/.test(cold.cause) && cold.did.length === 1, JSON.stringify(cold));
+  assert.ok(cold.ok && /has no fuel/.test(cold.cause) && cold.did.length === 1 && /solid-fuel in the boiler/.test(cold.did[0]), JSON.stringify(cold));
 });
 
 test('every kind with a direction or a setting comes back from its ghost as it stood', async (t) => {

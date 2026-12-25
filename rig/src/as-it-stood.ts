@@ -2,7 +2,7 @@
 // direction, the recipe, the mirroring, the underground end, filters and requests; the thing built there shows the same. Used by
 // rebuild_losses before and after it builds. The game itself puts a ghost's settings on what is built over it facing the same way.
 import type { Bridge } from './bridge.ts';
-import { CHARTED, query, type Pos } from './senses.ts';
+import { CHARTED, query, type Box, type Pos } from './senses.ts';
 
 /** How many places one read looks at. */
 export const MAX_STOOD = 60;
@@ -11,10 +11,19 @@ export const ROW_TILES = 12;
 
 /** set: filters, priorities and requests in words, sorted. */
 export type Stood = { direction: number; recipe?: string; underground?: 'input' | 'output'; mirrored?: boolean; set?: string[] };
-export type StoodPlace = { /** The ghost of this very thing. */ ghost?: Stood; stands?: Stood & { status?: string }; /** Things of its name in line with it, the nearest first. */ row: { x: number; y: number; direction: number; status?: string }[] };
+export type StoodPlace = { /** The ghost of this very thing. */ ghost?: Stood; stands?: Stood & { status?: string }; /** Things of its name in line with it, the nearest first. */ row: { x: number; y: number; direction: number; status?: string }[]; /** Tiles it is wide. */ wide?: number; /** A machine with fluid sides (of its kind, or for its recipe): which way it faces counts. */ front?: boolean };
 
 export const STOOD = `local P = game.get_player(A.player)
 ${CHARTED}local S, out = P.surface, {}
+local bx = A.box
+local function inside(p) return p.x >= bx.left_top.x and p.x <= bx.right_bottom.x and p.y >= bx.left_top.y and p.y <= bx.right_bottom.y end
+local function front(m, recipe)
+  if not m or m.type ~= 'assembling-machine' or #m.fluidbox_prototypes == 0 then return nil end
+  if not m.fluid_boxes_off_when_no_fluid_recipe then return true end
+  local q = recipe and P.force.recipes[recipe]
+  if q then for _, l in ipairs{q.prototype.ingredients, q.prototype.products} do for _, x in ipairs(l) do if x.type == 'fluid' then return true end end end end
+  return nil
+end
 local function named(v) if type(v) == 'table' or type(v) == 'userdata' then v = v.name end if type(v) == 'table' or type(v) == 'userdata' then v = v.name end return v end
 local function status(e) for k, v in pairs(defines.entity_status) do if v == e.status then return k end end end
 local function facts(e)
@@ -44,8 +53,9 @@ local function facts(e)
   return o
 end
 for i, c in ipairs(A.places) do
-  local o = {row = {}}
-  if charted(c.x, c.y) then
+  local m = prototypes.entity[c.name]
+  local o = {row = {}, wide = m and m.tile_width, front = front(m, c.recipe)}
+  if charted(c.x, c.y) and inside(c) then
     for _, e in ipairs(S.find_entities_filtered{area = {{c.x - 0.4, c.y - 0.4}, {c.x + 0.4, c.y + 0.4}}, force = P.force}) do
       local p = e.position
       if math.abs(p.x - c.x) < 0.1 and math.abs(p.y - c.y) < 0.1 then
@@ -56,7 +66,7 @@ for i, c in ipairs(A.places) do
     if c.row then
       for _, e in ipairs(S.find_entities_filtered{area = {{c.x - A.reach, c.y - A.reach}, {c.x + A.reach, c.y + A.reach}}, name = c.name, force = P.force}) do
         local p = e.position
-        if (math.abs(p.x - c.x) < 0.1 or math.abs(p.y - c.y) < 0.1) and shown(e) then o.row[#o.row + 1] = {x = p.x, y = p.y, direction = e.direction, status = status(e)} end
+        if (math.abs(p.x - c.x) < 0.1 or math.abs(p.y - c.y) < 0.1) and shown(e) and inside(p) then o.row[#o.row + 1] = {x = p.x, y = p.y, direction = e.direction, status = status(e)} end
       end
       table.sort(o.row, function(a, b) return math.abs(a.x - c.x) + math.abs(a.y - c.y) < math.abs(b.x - c.x) + math.abs(b.y - c.y) end)
     end
@@ -65,12 +75,12 @@ for i, c in ipairs(A.places) do
 end
 return helpers.table_to_json(out)`;
 
-/** row: also look for things of the same name in line with it. */
-export async function readStood(b: Bridge, player: string, places: (Pos & { name: string; row?: boolean })[]): Promise<StoodPlace[]> {
+/** box: what the screen or the open map shows; nothing outside it is read. row: also look for things of the same name in line with it. */
+export async function readStood(b: Bridge, player: string, box: Box, places: (Pos & { name: string; recipe?: string; row?: boolean })[]): Promise<StoodPlace[]> {
   const out: StoodPlace[] = [];
   for (let i = 0; i < places.length; i += MAX_STOOD) {
-    const part = places.slice(i, i + MAX_STOOD).map(({ name, x, y, row }) => ({ name, x, y, ...(row ? { row } : {}) }));
-    const r = await query(b, STOOD, { player, places: part, reach: ROW_TILES }) as StoodPlace[];
+    const part = places.slice(i, i + MAX_STOOD).map(({ name, x, y, recipe, row }) => ({ name, x, y, ...(recipe ? { recipe } : {}), ...(row ? { row } : {}) }));
+    const r = await query(b, STOOD, { player, box, places: part, reach: ROW_TILES }) as StoodPlace[];
     out.push(...r.map((p) => ({ ...p, row: Array.isArray(p.row) ? p.row : [] }))); // an empty Lua table arrives as {}
   }
   return out;
@@ -78,10 +88,28 @@ export async function readStood(b: Bridge, player: string, places: (Pos & { name
 
 /** Statuses of a thing that gets what it needs. */
 const RUNS = /^(working|normal|full_output|low_power|waiting_for_.*)$/;
-/** The way the row faces: of its running things, else of all, and only when these agree. */
-export function rowFacing(row: StoodPlace['row']): { direction: number; like: Pos } | undefined {
-  const works = row.filter((r) => RUNS.test(r.status ?? '')), of = works.length ? works : row, first = of[0];
-  return first && of.every((r) => r.direction === first.direction) ? { direction: first.direction, like: { x: first.x, y: first.y } } : undefined;
+/**
+ * The way a lost thing faced, taken from its own row: things of its name side by side with it, next to it or past others of the row that are
+ * lost too (lost), with at most one tile between two. A row runs across the way its things face, so what stands opposite, over a belt or a
+ * pipe, does not count. The next ones on both sides have to agree and one has to run. undefined: nobody can be sure.
+ */
+export function rowFacing(at: Pos, row: StoodPlace['row'], lost: Pos[] = [], wide = 3): { direction: number; like: Pos } | undefined {
+  const next = (axis: 'x' | 'y', side: 1 | -1) => {
+    const over = axis === 'x' ? 'y' : 'x', line = <T extends Pos>(l: T[]) => l.filter((o) => Math.abs(o[over] - at[over]) < 0.1);
+    const standing = line(row), gone = line(lost);
+    for (let here = at[axis]; ;) {
+      const ahead = [...standing, ...gone].filter((o) => (o[axis] - here) * side > 0.1).sort((a, b) => (a[axis] - b[axis]) * side)[0];
+      if (!ahead || (ahead[axis] - here) * side > wide + 1.1) return undefined;
+      const s = standing.find((o) => o === ahead);
+      if (s) return s;
+      here = ahead[axis];
+    }
+  };
+  const found = (['x', 'y'] as const).flatMap((axis) => {
+    const beside = [next(axis, -1), next(axis, 1)].filter((o) => !!o), sure = beside.find((o) => RUNS.test(o.status ?? ''));
+    return sure && beside.every((o) => o.direction === sure.direction) && sure.direction % 8 === (axis === 'x' ? 0 : 4) ? [sure] : [];
+  });
+  return found.length === 1 ? { direction: found[0]!.direction, like: { x: found[0]!.x, y: found[0]!.y } } : undefined;
 }
 
 /** What of the ghost the thing built there does not show; empty when all is as it was. */

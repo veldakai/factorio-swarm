@@ -12,8 +12,8 @@ import { Cancelled, rest, runningSignal, stopReason, type StopReason } from '../
 import { canPlace, protos, snap } from '../build.ts';
 import { boxGap, covers, reservedTiles } from '../pole-geometry.ts';
 import { polePath } from './power.ts';
-import { fixPlant, PLANT_TILES, turnWrong, type PlantCall } from './fix-plant.ts';
-import { faultOf, readPlant, type Plant } from '../plant.ts';
+import { fixPlant, fuelInBag, PLANT_TILES, turnWrong, type PlantCall } from './fix-plant.ts';
+import { faultOf, noFuel, readPlant, type Plant } from '../plant.ts';
 
 export const FIX_POWER = { name: 'fix_power', version: 3 } as const;
 export const FIX_POWER_SECONDS = 150;
@@ -227,7 +227,7 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
     if ('why' in seen) return fail(seen.why);
     status = seen.v.status ?? null;
     const plantCall = (): PlantCall => ({
-      h, left, because, did, look, now, coal: COAL, ...(signal ? { signal } : {}), ...(o.plant ? { read: o.plant } : {}),
+      h, left, because, did, look, now, ...(signal ? { signal } : {}), ...(o.plant ? { read: o.plant } : {}),
       pumps: (o.remembered ?? []).filter((p) => p.name === 'offshore-pump' && dist(p.position, m.position) <= PLANT_FAR).map((p) => p.position),
       map: async (area) => { const g = await o.map(aroundMe(area, (await h.self()).position)); return g.ok ? g.value : { why: g.reason }; },
     });
@@ -301,12 +301,14 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
     };
 
     /** The boilers of the plant on the map shown: those the wrong way round are turned, what keeps the others from steaming is told. */
-    const boilersNear = async (e: Pos): Promise<{ turned: number; faults: NonNullable<ReturnType<typeof faultOf>>[] } | { why: string }> => {
+    const passed = new Map<string, string>();
+    const boilersNear = async (e: Pos): Promise<{ turned: number; boilers: Plant['boilers']; faults: NonNullable<ReturnType<typeof faultOf>>[] }> => {
       let p: Plant;
       try { p = await (o.plant ?? ((r: Box) => readPlant(h.bridge, h.name, r)))(rect!); }
-      catch (err) { if (err instanceof Cancelled) throw err; also = [`the boilers and pipes could not be read: ${(err as Error).message.slice(0, 120)}`]; return { turned: 0, faults: [] }; }
-      const t = await turnWrong(plantCall(), p, e);
-      return 'why' in t ? t : { turned: t.turned, faults: p.boilers.filter((b) => dist(b, e) <= PLANT_TILES).flatMap((b) => faultOf(b, p) ?? []) };
+      catch (err) { if (err instanceof Cancelled) throw err; also = [`the boilers and pipes could not be read: ${(err as Error).message.slice(0, 120)}`]; return { turned: 0, boilers: [], faults: [] }; }
+      const t = await turnWrong(plantCall(), p, e, passed);
+      if (passed.size) also = [...passed.values()].slice(0, 6);
+      return { turned: t.turned.length, boilers: p.boilers, faults: p.boilers.filter((b) => dist(b, e) <= PLANT_TILES).flatMap((b) => faultOf(b, p) ?? []) };
     };
 
     for (let round = 0; round < MAX_ROUNDS; round++) {
@@ -362,7 +364,6 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
         const e = mine[0];
         if (!boilers.length) { because(`the ${e.name} at ${at(e.position)} gets no steam and no boiler stands beside it`); return fail('a boiler is missing: call setup_power for this machine'); }
         const plant = await boilersNear(e.position);
-        if ('why' in plant) return fail(plant.why);
         let fed = false, dry: string | undefined, no = '';
         for (const b of plant.turned ? [] : boilers) { // after a turn it is looked at again once the water runs
           const s = await look(b);
@@ -370,20 +371,22 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
           const coal = (s.v.fuel ?? []).reduce((a, i) => a + i.count, 0);
           if (s.v.status === 'no_input_fluid') dry ??= `the boiler at ${at(b.position)} has no water`;
           if (coal > 0 || (s.v.status === 'no_input_fluid')) continue;
+          const belt = plant.boilers.find((x) => x.belt && dist(x, b.position) < 0.5);
+          if (belt) { because(noFuel(belt).why); no ||= noFuel(belt).next; continue; } // an inserter brings it
           because(`the boiler at ${at(b.position)} has no fuel`);
-          const bag = (await h.self()).inventory.filter((i) => i.name === 'coal').reduce((a, i) => a + i.count, 0);
-          if (!bag) { missing = { coal: COAL }; no = `you carry no coal: get some (gather coal), then call fix_power again or put it in the boiler at ${at(b.position)}`; continue; }
+          const fuel = await fuelInBag(h);
+          if (!fuel) { missing = { coal: COAL }; no = `you carry no coal or other fuel (solid-fuel, wood): get some, then call fix_power again or put it in the boiler at ${at(b.position)}`; continue; }
           left();
-          const r = await h.insertInto(b, 'coal', Math.min(COAL, bag));
-          if (!r.ok) return fail(`could not put coal in the boiler at ${at(b.position)}: ${r.reason}`);
-          did.push(`put ${r.moved} coal in the boiler at ${at(b.position)}`);
+          const r = await h.insertInto(b, fuel.item, fuel.count);
+          if (!r.ok) return fail(`could not put ${fuel.item} in the boiler at ${at(b.position)}: ${r.reason}`);
+          did.push(`put ${r.moved} ${fuel.item} in the boiler at ${at(b.position)}`);
           fed = true;
         }
         if (!fed && !plant.turned) {
           const thirst = plant.faults.find((f) => f.kind === 'water');
           if (dry && thirst) { because(thirst.why); return fail(thirst.next); }
           if (no) return fail(no);
-          if (!dry && did.some((d) => d.includes('coal in the boiler'))) return fail(`the boiler has coal now, but the ${e.name} at ${at(e.position)} still gets no steam: call setup_power for this machine`);
+          if (!dry && did.some((d) => d.startsWith('put '))) return fail(`the boiler has fuel now, but the ${e.name} at ${at(e.position)} still gets no steam: call setup_power for this machine`);
           because(dry ?? `the ${e.name} at ${at(e.position)} gets no steam although the boiler beside it has fuel: it is not joined to it`);
           return fail(dry ? 'the boiler needs water from an offshore pump: call setup_power for this machine' : 'the steam engine is not joined to the boiler: call setup_power for this machine');
         }
@@ -391,7 +394,6 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
       } else {
         // (d) the line is whole and an engine has steam: boilers that do not steam are mended before more are asked for
         const plant = await boilersNear(mine[0]!.position);
-        if ('why' in plant) return fail(plant.why);
         if (!plant.turned && plant.faults.length) {
           const f = plant.faults[0]!;
           because(`too little power: ${plural(plant.faults.length, 'boiler')} of the plant ${plant.faults.length === 1 ? 'does' : 'do'} not run: ${plant.faults.slice(0, 4).map((x) => x.why).join('; ')}`);
