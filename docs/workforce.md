@@ -85,6 +85,7 @@ The guard is set in the main checkout (`core.hooksPath` is `githooks/`).
 | Work and commit | in the tree, by explicit path, on the branch |
 | Land | `swarm land` inside the tree; `--dry-run` shows what would happen |
 | See all trees | `swarm work tree list` (branch, commits not landed, uncommitted files, age; warns after a day idle) |
+| Clean up | `swarm work tree clean` shows what it would remove and why it keeps the rest; `--yes` removes trees that are landed, clean, idle 2 h (`--idle-hours N`), not locked by a live process and not a play session's. `--unlanded` adds trees idle 24 h (commits stay on a branch), `--ignored` those with ignored files |
 | Guard | `swarm guard` reports, `swarm guard set` sets core.hooksPath to `githooks/` in the main checkout |
 
 `swarm land` refuses with uncommitted changes (untracked files included) and with ignored files
