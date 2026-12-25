@@ -317,7 +317,8 @@ function underTip(t: Tree): (r: Rect) => boolean {
 /** A widget and whether a click reaches it now: scrolled into sight and not under a tip. */
 export type Spot = { rect: Rect; free: boolean };
 /** A wait condition of a stop: its number of seconds (time) or its item, comparison and number (item count). */
-export type ConditionRow = { time?: Spot; item?: Spot; compare?: Spot; number?: Spot };
+/** mode: the word between it and the condition before, AND or OR. */
+export type ConditionRow = { time?: Spot; item?: Spot; compare?: Spot; number?: Spot; mode?: Spot };
 /** The flight plan in the open hub window: the words beside its switch, its stops and their conditions by place (from 0), the button that adds a
  *  stop, and the part that scrolls. The window holds only what is in sight: a stop or button scrolled away is missing. */
 export type SchedulePane = { automatic: Spot; paused: Spot; stops: Map<number, { remove?: Spot; add?: Spot; conditions: Map<number, ConditionRow> }>; add?: Spot; pane: Rect };
@@ -336,7 +337,10 @@ export function schedulePane(t: Tree): SchedulePane | null {
     const conditions = new Map<number, ConditionRow>();
     for (const c of descendants(t, s.i).filter((w) => w.cls === 'ScheduleConditionGui')) {
       const part = (cls: string, within: string) => { const w = descendants(t, c.i).find((x) => x.cls === cls && ancestry(t, x.i).includes(within)); return w && spot(w); };
+      const word = kids(c).length > 1 ? descendants(t, kids(c)[0].i).find((x) => x.cls === 'agui::TextButton') : undefined;
       conditions.set(c.index, {
+        // It is drawn half over the row before, outside its own row: the lower part of it is what the tree calls visible.
+        ...(word ? { mode: { rect: word.clip ?? word.rect, free: !!word.clip && word.clip.h >= word.rect.h / 3 && !under(word.clip) } } : {}),
         time: part('agui::TextButton', 'ScheduleConditionGui::TimeConditionEdit'), item: part('ChooseButton', 'CircuitConditionGui'),
         compare: part('agui::DropDown', 'CircuitConditionGui'), number: part('ChooseSignalOrNumberButton', 'CircuitConditionGui'),
       });
