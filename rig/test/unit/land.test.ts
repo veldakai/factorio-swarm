@@ -144,10 +144,10 @@ test('waiting for a test slot takes nothing from the time limit of the checks', 
   commit(w, 'c.txt', 'c\n');
   const testGate = { dir: path.join(tmp, 'gate-wait'), slots: 1 };
   const free = await takeSlot({ ...testGate, who: 'somebody' });
-  setTimeout(free, 2500);
+  setTimeout(free, 4500);
   const t0 = Date.now();
-  const res = await land({ cwd: w, checks: OK, testGate, checkTimeoutMs: 2000 });
-  assert.equal(res.ok, true, res.reason); assert.ok(Date.now() - t0 >= 2500);
+  const res = await land({ cwd: w, checks: OK, testGate, checkTimeoutMs: 4000 });
+  assert.equal(res.ok, true, res.reason); assert.ok(Date.now() - t0 >= 4500);
 });
 
 test('a check that hangs is stopped by its timeout', async () => {

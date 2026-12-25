@@ -81,6 +81,13 @@ Sound is off (`--disable-audio`).
 Every server and client that no running `swarm play` session owns runs at niceness 10
 (`rig/src/priority.ts`): lab games take only what the played game and the desktop leave.
 
+Lab servers take turns (`rig/src/lab-turns.ts`): at most 2 run at once on the machine, and none
+starts while a `swarm land` or `swarm play candidate` runs its checks. A start without a place
+prints one line saying for whom it waits, goes on when a place is free, and fails after 15
+minutes. It looks at the processes that run, so a killed run holds nobody up; games that already
+run go on. The line also names a lab server that has had no client for 20 minutes, with its age;
+nothing stops it by itself. The server of a running play session never waits and is not counted.
+
 **Launch.** `swarm client start` launches the game through LaunchServices in the background
 (`open -n -g`, the bridge passed with `--env`). A game started directly by a process of the
 front app (Terminal running Claude Code) is activated by AppKit at launch and takes the
@@ -603,7 +610,7 @@ refuses a move ahead of a prerequisite); hovering a cell shows its drag handle a
 `npm test` takes one of 2 slots shared by all worktrees of the repository before a full
 run (8 processes), so parallel builders queue up, first come first served. While it waits
 it prints a line a minute with its place and who holds the slots. `swarm land` queues the
-same way, before it takes the landing lock.
+same way, before it takes the landing lock, and `swarm play candidate` before it builds.
 
 | Limit | What happens |
 | --- | --- |

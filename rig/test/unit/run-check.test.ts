@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ROOT } from '../../src/paths.ts';
-import { failedTests, failureText, runCheck } from '../../src/run-check.ts';
+import { endFamily, failedTests, failureText, runCheck } from '../../src/run-check.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'run-check-'));
 const RUN_CHECK = path.join(ROOT, 'rig/src/run-check.ts'), GATE = path.join(ROOT, 'rig/src/test-gate.ts');
@@ -43,19 +43,26 @@ test('the output of all checks is kept in the file, and only its own is returned
 });
 
 for (const stubborn of [false, true]) {
-  test(`at the time limit every process of the check is stopped, also in another group${stubborn ? ' and deaf to SIGTERM' : ''}`, { timeout: 60_000 }, async () => {
+  test(`every process of a check is stopped, also in another group${stubborn ? ' and deaf to SIGTERM' : ''}; no other one is`, { timeout: 60_000 }, async () => {
     const h = hanging(stubborn ? 'deaf' : 'plain', stubborn);
     const bystander = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' }); // ours, but not of the check
     try {
-      const run = runCheck(process.execPath, h.args, { cwd: tmp, timeoutMs: 3000, graceMs: 600, outFile: path.join(tmp, 'limit.log') });
-      const r = await run;
-      assert.equal(pids(h.file).length, 2, 'both had started before the limit');
-      assert.equal(r.ok, false); assert.match(r.out, /begun\n\(timed out after 3 s; its processes are stopped\)$/);
+      const root = spawn(process.execPath, h.args, { detached: true, stdio: 'ignore' });
+      await until(() => pids(h.file).length === 2, 'both running');
+      await endFamily(root.pid!, stubborn ? 600 : 20_000);
       await until(() => !pids(h.file).some(alive), 'both gone');
       assert.ok(alive(bystander.pid!));
     } finally { bystander.kill('SIGKILL'); }
   });
 }
+
+test('the time limit stops the check and says so', { timeout: 60_000 }, async () => {
+  const outFile = path.join(tmp, 'limit.log');
+  const r = await runCheck('sh', ['-c', 'echo $$ > limit.pids; echo begun; sleep 100 & sleep 100'], { cwd: tmp, timeoutMs: 1500, outFile });
+  all.push(path.join(tmp, 'limit.pids'));
+  assert.equal(r.ok, false); assert.match(r.out, /\(timed out after 1.5 s; its processes are stopped\)$/);
+  await until(() => !pids(path.join(tmp, 'limit.pids')).some(alive), 'the shell gone');
+});
 
 test('a signal to the landing ends its check first and leaves nothing running', { timeout: 60_000 }, async () => {
   const h = hanging('signal'), script = path.join(tmp, 'runner.ts');
@@ -70,15 +77,14 @@ await runCheck(process.execPath, ${JSON.stringify(h.args)}, { cwd: '.', timeoutM
   await until(() => !pids(h.file).some(alive), 'both gone');
 });
 
-test('the time limit ends a real npm-test gate with its test processes', { timeout: 60_000 }, async () => {
+test('a stopped npm-test gate takes its test processes with it', { timeout: 60_000 }, async () => {
   const file = path.join(tmp, 'gate.pids'), t = path.join(tmp, 'hang.test.mjs');
   all.push(file);
-  fs.writeFileSync(t, `import test from 'node:test'; import fs from 'node:fs'; test('red before the end', () => { throw new Error('x'); }); fs.appendFileSync(${JSON.stringify(file)}, process.pid + '\\n'); test('hangs', async () => { await new Promise((r) => setTimeout(r, 120000)); });`);
-  // a test runner started below another one is skipped by node, so its mark is taken out
-  const env = { FSWARM_TEST_SLOTS: '0', NODE_TEST_CONTEXT: '' };
-  const r = await runCheck('sh', ['-c', `unset NODE_TEST_CONTEXT; nice -n 15 "${process.execPath}" "${GATE}" "${t}"`], { cwd: ROOT, env, timeoutMs: 6000, outFile: path.join(tmp, 'gate.log') });
-  assert.equal(r.ok, false); assert.match(r.out, /timed out/);
-  assert.equal(pids(file).length, 1, r.out);
+  fs.writeFileSync(t, `import test from 'node:test'; import fs from 'node:fs'; fs.appendFileSync(${JSON.stringify(file)}, process.pid + '\\n'); test('hangs', async () => { await new Promise((r) => setTimeout(r, 120000)); });`);
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env; // set, node would skip the tests of a runner below another one
+  const root = spawn('sh', ['-c', `nice -n 15 "${process.execPath}" "${GATE}" "${t}"; true`], { cwd: ROOT, env: { ...env, FSWARM_TEST_SLOTS: '0' }, detached: true, stdio: 'ignore' });
+  await until(() => pids(file).length === 1, 'the test running');
+  await endFamily(root.pid!, 10_000);
   await until(() => !pids(file).some(alive), 'the test process gone');
 });
 

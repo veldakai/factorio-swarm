@@ -94,6 +94,8 @@ conflict it aborts and names the files), runs `tsc --noEmit` and `npm test` on t
 [test slot](environment.md)), takes a landing lock, fast-forwards
 main without touching uncommitted files there (it refuses and names files the branch also changes),
 and commits the two status files.
+Each check has 10 minutes from its own start (waiting in a queue does not count); then its processes are stopped.
+The whole output is kept in `.git/fswarm-land/BRANCH.log` of the main checkout; a refusal names the failed tests first.
 
 | Shared by all trees (main checkout) | From the tree |
 | --- | --- |

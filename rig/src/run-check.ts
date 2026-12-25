@@ -21,7 +21,7 @@ export function family(procs: Proc[], root: number): Proc[] {
 const signal = (pid: number, s: NodeJS.Signals | 0): boolean => { try { return process.kill(pid, s); } catch { return false; } };
 
 /** Ends a child that leads its own process group, and all it started, also in groups of their own: SIGTERM, then SIGKILL for what is left after graceMs. */
-async function endFamily(root: number, graceMs: number): Promise<void> {
+export async function endFamily(root: number, graceMs: number): Promise<void> {
   const list = (): Promise<Proc[]> => processes().catch(() => []);
   const mine = family(await list(), root);
   signal(-root, 'SIGTERM');
