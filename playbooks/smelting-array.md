@@ -1,6 +1,6 @@
 ---
 name: smelting-array
-version: 3
+version: 4
 description: The owner's standard smelting array: one module of 48 stone furnaces fed with ore and coal by belt, copied southwards. Load when plates are to be made in quantity.
 applies: starter-base-60, builder
 ---
@@ -13,7 +13,10 @@ a finished module makes the plates for the next one.
 ## Its ore: a new mine
 
 Open the next mine while the old one still runs: when `look_patch_richness` and the drills on it say less than one hour is left
-(ore left divided by drills times 30 a minute, over the drills' tiles).
+(ore left divided by drills times 30 a minute, 75 with big drills, over the drills' tiles).
+
+Big mining drills first, wherever you have them: one brings as much as five electric ones and uses up half the ore. They are made in a foundry
+on Vulcanus and come by platform. Have them in the bag before the call; `big_drills_missing` says how many to fetch.
 
 1. `build_mine` with `dry_run` true on the new patch (ore, a point on it, the side the ore leaves to); gather what `missing` names.
 2. `build_mine`. Call it again until `wrong` names nothing but power.

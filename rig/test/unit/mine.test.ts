@@ -1,7 +1,7 @@
 // Unit: the build_mine planner on drawn patches.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseMine, entriesOf, planMine, sampleTiles, shortNote, type MinePlan, type MineSurvey, type Stand } from '../../src/routines/mine.ts';
+import { BIG, bigFor, chooseMine, ELECTRIC, entriesOf, MINE_DRILLS, planMine, sampleTiles, shortNote, type MinePlan, type DrillName, type MineSurvey, type Stand } from '../../src/routines/mine.ts';
 import { groundOf, TAKEN } from '../../src/routines/belt-route.ts';
 
 const IRON = 'iron-ore';
@@ -304,3 +304,169 @@ test('a mine smaller than asked says asked, standing, missing and why', () => {
   assert.equal(shortNote(14, plan, 14, false), null);
   assert.match(shortNote(30, plan, 6, true)!, /asked for 30 drills, 6 stand, 24 missing: .*only 14/);
 });
+
+// ---------- big mining drills ----------
+
+/** Prototype values of 2.1.28: tiles, the drop point facing north, the reach of the search for ore. */
+const PROTO = { [ELECTRIC]: { size: 3, drop: 1.85, radius: 2.49 }, [BIG]: { size: 5, drop: 2.85, radius: 6.49 } };
+const WAY = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as const;
+const TYPE: Record<string, string> = { [ELECTRIC]: 'mining-drill', [BIG]: 'mining-drill', 'small-electric-pole': 'electric-pole' };
+const asStood = (list: { name: string; x: number; y: number; direction?: any; underground?: any }[]): Stand[] => list.map((e) => ({ name: e.name, x: e.x, y: e.y, direction: e.direction ?? null, type: TYPE[e.name] ?? e.name, ...(e.underground ? { underground: e.underground } : {}) }));
+const footprint = (e: { name: string; x: number; y: number; direction?: any }): string[] => {
+  const n = e.name in PROTO ? (PROTO[e.name as typeof BIG].size - 1) / 2 : 0, along = e.direction === 'east' || e.direction === 'west';
+  const [a, b] = e.name === 'splitter' ? (along ? [0, 0.5] : [0.5, 0]) : [n, n], out: string[] = [];
+  for (let x = e.x - a; x <= e.x + a; x++) for (let y = e.y - b; y <= e.y + b; y++) out.push(`${Math.floor(x)},${Math.floor(y)}`);
+  return out;
+};
+/** For any kind and side: no two parts on a tile nor on what stands, every drill drops on a belt, is powered and on this ore only, the poles are one network, the belts lead on to the output. */
+function works(p: MinePlan, w: MineSurvey, ore = IRON) {
+  const all = entriesOf(p), taken = new Set<string>(), have = new Set(all.map((e) => `${e.name}@${e.x},${e.y}`));
+  for (const e of w.entities) if (!have.has(`${e.name}@${e.x},${e.y}`)) for (const k of footprint(e)) taken.add(k);
+  for (const e of all) for (const k of footprint(e)) { assert.ok(!taken.has(k), `two parts on ${k} (${e.name})`); taken.add(k); }
+  const belts = new Map(p.belts.flatMap((e) => footprint(e).map((k) => [k, e] as const)));
+  for (const d of p.drills) {
+    const t = PROTO[d.name as typeof BIG], [x, y] = WAY[d.direction!];
+    assert.ok(belts.has(`${Math.floor(d.x + x * t.drop)},${Math.floor(d.y + y * t.drop)}`), `${d.name} at ${d.x},${d.y} drops on no belt`);
+    assert.ok(p.poles.some((q) => Math.abs(q.x - d.x) < 2.5 + t.size / 2 && Math.abs(q.y - d.y) < 2.5 + t.size / 2), `${d.name} at ${d.x},${d.y} has no power`);
+    let mines = 0;
+    for (const [k, names] of w.ore) { const [a, b] = k.split(',').map(Number); if (Math.abs(a + 0.5 - d.x) < t.radius && Math.abs(b + 0.5 - d.y) < t.radius) { assert.deepEqual(names, [ore]); mines++; } }
+    assert.ok(mines, 'it stands on ore');
+  }
+  const net = new Set([p.poles[0]]);
+  for (const a of net) for (const q of p.poles) if (Math.hypot(a.x - q.x, a.y - q.y) <= 7.5) net.add(q);
+  assert.equal(net.size, p.poles.length, 'the poles are one network');
+  // From every belt under a drill on to the output tile.
+  for (const e of p.belts) if (e.name === 'transport-belt') {
+    const [x, y] = WAY[e.direction!], out = e.x === p.output.position.x && e.y === p.output.position.y;
+    const next = belts.get(`${Math.floor(e.x + x)},${Math.floor(e.y + y)}`);
+    assert.ok(out || next && !(next.direction && WAY[next.direction][0] === -x && WAY[next.direction][1] === -y), `the belt at ${e.x},${e.y} leads nowhere`);
+  }
+}
+const SIDES = ['north', 'east', 'south', 'west'] as const;
+const rich = (w: MineSurvey, amount = 5000): MineSurvey => ({ ...w, amounts: sampled(() => amount) });
+const chosen = (w: MineSurvey, o: object = {}, saved?: Parameters<typeof chooseMine>[2], bag = 0) => { const r = chooseMine(w, { ...wish, ...o } as any, saved, bag); assert.ok(r.ok, r.ok ? '' : r.reason); return r; };
+
+test('big drills, all four sides: apart, dropping on the belt, powered, one pole network', () => {
+  const shapes: [string, (x: number, y: number) => boolean, number, number][] = [['round', round, 3, 1], ['wide', long, 6, 1], ['narrow either way', rect(-3, -22, 3, 22), 6, 1], ['large', rect(-18, -18, 18, 18), 12, 1]];
+  let joined = 0;
+  for (const side of SIDES) for (const [name, patch, drills, least] of shapes) {
+    const w = survey([[IRON, patch]]), p = plan(w, { side, drills, drill: BIG } as any);
+    assert.equal(p.drills.length, drills, `${name}, ${side}`);
+    assert.ok(p.drills.every((d) => d.name === BIG));
+    assert.equal(p.output.direction, side);
+    assert.ok(p.trunks >= least);
+    joined += Number(p.trunks > 1);
+    works(p, w);
+  }
+  assert.ok(joined >= 2, 'mines of several belts were among them');
+});
+
+test('big drills beside obstacles, and with every number from 1 to 12', () => {
+  for (let drills = 1; drills <= 12; drills++) { const w = survey([[IRON, long]], [[0, 0], [3, -7], [-9, 5]]); works(plan(w, { drills, drill: BIG } as any), w); }
+});
+
+test('the number asked for in electric drills becomes the big ones of the same ore rate, up to a full belt', () => {
+  assert.deepEqual([4, 5, 6, 14, 15, 16, 29, 30, 31, 60].map((n) => bigFor(n)), [1, 1, 2, 3, 3, 4, 6, 6, 6, 6]);
+  assert.equal(bigFor(14, 'tungsten-ore'), 3);
+  assert.equal(bigFor(60, 'tungsten-ore'), 12);
+  const w = rich(survey([[IRON, long]])), r = chosen(w, { drills: 30 }, undefined, 6);
+  assert.equal(r.plan.perMinute, 900);
+  assert.match(r.say.join(' '), /^6 big mining drills used in place of the 30 electric ones asked for: 900 ore a minute, 1800 kW$/);
+  // Half of what comes out is taken from the ground.
+  assert.equal(r.plan.hours, Math.round(r.plan.oreTotal! / 450 / 6) / 10);
+});
+
+test('which kind: big when the bag holds enough for this mine, else electric with what is missing', () => {
+  const w = survey([[IRON, round]]);
+  for (const [bag, kind, missing] of [[3, BIG, undefined], [2, ELECTRIC, 1], [0, ELECTRIC, 3]] as const) {
+    const r = chosen(w, {}, undefined, bag);
+    assert.equal(r.plan.drill, kind);
+    assert.equal(r.plan.drills.length, kind === BIG ? 3 : 14);
+    assert.equal(r.bigMissing, missing);
+    works(r.plan, w);
+  }
+  assert.match(chosen(w, {}, undefined, 2).say.join(' '), /takes 3 big mining drills, the bag holds 2, 1 missing/);
+  assert.equal(chosen(w, { drill: BIG }).plan.drill, BIG);
+  const asked = chosen(w, { drill: ELECTRIC }, undefined, 9);
+  assert.deepEqual([asked.plan.drill, asked.bigMissing], [ELECTRIC, undefined]);
+});
+
+test('big drills would mine the copper beside it: electric ones bring more, and it says so; tungsten takes big ones only', () => {
+  const w = survey([[IRON, rect(-4, -18, 4, 18)], ['copper-ore', (x, y) => rect(-12, -18, 12, 18)(x, y) && Math.abs(x) > 4]]);
+  const r = chosen(w, {}, undefined, 9);
+  assert.equal(r.plan.drill, ELECTRIC);
+  assert.match(r.say.join(' '), /big ones (would bring only|do not fit)/);
+  works(r.plan, w);
+  const hard = survey([['tungsten-ore', round]]), t = chosen(hard, { ore: 'tungsten-ore' });
+  assert.equal(t.plan.drill, BIG);
+  assert.equal(t.plan.perMinute, 90);
+  works(t.plan, hard, 'tungsten-ore');
+  const no = chooseMine(hard, { ...wish, ore: 'tungsten-ore', drill: ELECTRIC });
+  assert.ok(!no.ok && /only big mining drills/.test(no.reason));
+});
+
+test('standing drills of either kind are never built over and count as others', () => {
+  const field = rect(-20, -20, 20, 20);
+  for (const [theirs, mine] of [[BIG, ELECTRIC], [ELECTRIC, BIG], [BIG, BIG]] as const) for (const side of SIDES) {
+    const old = plan(survey([[IRON, field]]), { drills: 4, drill: theirs, side } as any);
+    const w = withStanding(field, asStood(entriesOf(old)), () => 5000);
+    const r = chosen(w, { drills: 20, drill: mine, side });
+    assert.equal(r.mine, 'new', `${theirs}, then ${mine}, ${side}`);
+    assert.equal(r.plan.drill, mine);
+    assert.equal(r.plan.others, 4);
+    assert.ok(r.plan.drills.every((d) => !old.drills.some((e) => e.x === d.x && e.y === d.y)));
+    works(r.plan, w);
+  }
+});
+
+test('an unfinished mine is completed with the kind it has, whatever is asked for or in the bag', () => {
+  for (const kind of [BIG, ELECTRIC]) for (const side of SIDES) {
+    const n = kind === BIG ? 6 : 14, first = plan(rich(survey([[IRON, long]])), { drills: n, drill: kind, side } as any);
+    works(first, survey([[IRON, long]]));
+    for (const [what, list] of [['drills gone', [...first.belts, ...first.drills.slice(0, 2)]], ['poles gone', [...first.belts, ...first.drills]], ['belts gone', [...first.drills, ...first.poles]]] as const) {
+      const w = withStanding(long, asStood([...list]), () => 5000);
+      for (const o of [{ drill: kind === BIG ? ELECTRIC : BIG }, {}]) {
+        const r = chosen(w, { ...o, side, drills: 20 }, undefined, kind === BIG ? 0 : 9), says = `${kind}, ${side}, ${what}`;
+        assert.equal(r.mine, 'completed', says);
+        assert.ok(r.plan.drills.every((d) => d.name === kind), says);
+        for (const d of first.drills) assert.ok(r.plan.drills.some((e) => e.x === d.x && e.y === d.y), `${says}: drill at ${d.x},${d.y}`);
+        assert.match(r.say.join(' '), kind === BIG ? /completed with big mining drills/ : /completed with electric mining drills/);
+        works(r.plan, w);
+      }
+    }
+  }
+});
+
+test('a finished big mine of any number is not unfinished', () => {
+  const kinds: DrillName[] = [BIG, ELECTRIC];
+  for (let n = 1; n <= 6; n++) {
+    const p = plan(rich(survey([[IRON, long]])), { drills: n, drill: BIG } as any), w = withStanding(long, asStood(entriesOf(p)), () => 5000);
+    for (const drill of kinds) {
+      const r = planMine(w, { ...wish, drill, finish: true });
+      assert.ok(!r.ok && r.reason === 'nothing unfinished', `${n}, ${drill}`);
+    }
+  }
+});
+
+test('the same call again keeps its big plan when the bag is empty; a plan of which nothing stands gives way to big drills that came', () => {
+  const w = rich(survey([[IRON, long]])), big = chosen(w, {}, undefined, 3), saved = { plan: big.plan, completes: false };
+  const half = withStanding(long, asStood([...big.plan.belts, big.plan.drills[0]]), () => 5000), r = chosen(half, {}, saved, 0);
+  assert.equal(r.mine, 'same');
+  assert.deepEqual(entriesOf(r.plan), entriesOf(big.plan));
+  const poor = { plan: chosen(w).plan, completes: false };
+  assert.equal(chosen(w, {}, poor, 3).plan.drill, BIG);
+  assert.equal(chosen(w, {}, poor, 0).mine, 'same');
+});
+
+test('a big drill is not put where its far reach finds almost nothing', () => {
+  const w = rich(survey([[IRON, rect(-6, -6, 6, 6)]]), 400), p = plan(w, { drills: 6, drill: BIG } as any);
+  works(p, w);
+  for (const d of p.drills) {
+    const n = [...w.ore.keys()].map((k) => k.split(',').map(Number)).filter(([x, y]) => Math.abs(x + 0.5 - d.x) < 6.49 && Math.abs(y + 0.5 - d.y) < 6.49).length;
+    assert.ok(n * 400 >= 75 * 30, `drill at ${d.x},${d.y} has ${n} ore tiles`);
+  }
+  const none = planMine(rich(w, 5), { ...wish, drill: BIG });
+  assert.ok(!none.ok && /mined out/.test(none.reason));
+});
+
+test('the check reads the status of both kinds', () => { assert.match(MINE_DRILLS, /name = \{'electric-mining-drill', 'big-mining-drill'\}/); });

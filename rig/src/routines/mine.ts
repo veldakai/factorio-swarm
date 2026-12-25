@@ -1,4 +1,4 @@
-// Routine build_mine (plain code, no model): rows of electric mining drills along belts on an ore patch, small poles that power them,
+// Routine build_mine (plain code, no model): rows of big or electric mining drills along belts on an ore patch, small poles that power them,
 // and one output belt to route on from. It is safe to call again: what stands already is kept and the rest is added.
 //
 // Design (drawn with the output to the east; every other side is the same turned):
@@ -7,6 +7,7 @@
 //   row  0   the trunk belt, running east
 //   row  1..3   drills dropping north onto the belt, so both lanes fill
 //   row  4   small poles
+// Big drills (5x5) stand the same way: rows 1 to 5, poles in row 6, trunks 12 rows apart. One mine holds one kind of drill.
 // Trunks are 8 rows apart. A pole at the west end of each trunk joins its two pole rows. A second trunk and every further one turns
 // north east of the drills and joins the northmost trunk through a splitter, which keeps both lanes.
 import { Cancelled, STOP_WORDS, runningSignal, stopReason, type StopReason } from '../cancel.ts';
@@ -17,8 +18,9 @@ import { turn, turnsFor, vec, type Dir } from '../build.ts';
 import type { PlanEntry, Problem } from './build-plan.ts';
 import { billOf, boxAround, buildParts, cellAt, lacking, lookGround, parts, routeBelt, said, showBox, TAKEN, type Built, type Ground, type RouteHands, type Route, type NoRoute } from './belt-route.ts';
 import { lanesAt, type Lanes } from './smelter.ts';
+import { DRILLS } from '../dry-drills.ts';
 
-export const MINE = { name: 'build_mine', version: 1 } as const;
+export const MINE = { name: 'build_mine', version: 2 } as const;
 export const MIN_DRILLS = 4;
 export const MAX_DRILLS = 60;
 /** One electric mining drill: 0.5 ore a second. */
@@ -26,10 +28,25 @@ export const ORE_PER_MINUTE = 30;
 /** A yellow belt carries 15 items a second. */
 export const BELT_PER_MINUTE = 900;
 export const MINE_SECONDS = 420;
-const DRILL = 'electric-mining-drill', POLE = 'small-electric-pole', BELT = 'transport-belt', UNDER = 'underground-belt', SPLITTER = 'splitter';
-/** Small pole: supplies 5x5, wires reach 7.5. A drill mines 5x5 around its centre. */
-const WIRE = 7.4, SUPPLY = 2, MINES = 2;
-const PITCH = 8;
+export const ELECTRIC = 'electric-mining-drill', BIG = 'big-mining-drill';
+export type DrillName = typeof ELECTRIC | typeof BIG;
+/** What a drill puts out a minute from an ore that takes 1 s (the big one takes half of that out of the ground: DRILLS), and its power. Game data 2.1.28. */
+const KIND: Record<DrillName, { out: number; kw: number }> = { [ELECTRIC]: { out: ORE_PER_MINUTE, kw: 90 }, [BIG]: { out: 150, kw: 300 } };
+/** Seconds of an ore that takes longer than 1 s. Only a big drill digs these. */
+const HARD: Record<string, number> = { 'tungsten-ore': 5 };
+/** Tiles a drill covers each way from the tile of its centre; it drops on the tile after them. */
+const halfOf = (name: string) => ((DRILLS[name]?.size ?? 1) - 1) / 2;
+const isDrill = (name: string): name is DrillName => name in DRILLS;
+/** The big drills that bring as much ore as this many electric ones, and never more than the output belt carries. */
+export const bigFor = (electric: number, ore = ''): number => {
+  const t = HARD[ore] ?? 1;
+  return Math.ceil(Math.min(electric * ORE_PER_MINUTE / t, BELT_PER_MINUTE) / (KIND[BIG].out / t));
+};
+const countFor = (drill: DrillName, o: { drills: number; ore: string }) => (drill === BIG ? bigFor(o.drills, o.ore) : o.drills);
+const plainName = (drill: DrillName) => (drill === BIG ? 'big mining drills' : 'electric mining drills');
+const POLE = 'small-electric-pole', BELT = 'transport-belt', UNDER = 'underground-belt', SPLITTER = 'splitter';
+/** Small pole: supplies 5x5, wires reach 7.5. */
+const WIRE = 7.4, SUPPLY = 2;
 /** Tiles a basic underground pair passes under. */
 const UNDERPASS = 4;
 /** How far (tiles) from the given point the patch is looked at, each way. */
@@ -42,6 +59,7 @@ export type MineSurvey = { ground: Ground; ore: Map<string, string[]>; entities:
 export type Sample = { x: number; y: number; amount: number };
 /** mine: "x,y" of the drills an earlier call of the same arguments planned; only these, standing, count toward the number asked for. */
 export type MineWish = { ore: string; at: Pos; side: Dir; drills: number; to?: Pos; mine?: Set<string>;
+  /** The kind of drill; the planner takes electric ones when it is left out. */ drill?: DrillName;
   /** Plan only the completion of an unfinished mine that stands, of this ore and output side; its number of drills replaces drills. */ finish?: boolean };
 /** A row whose drills would have no ore left sooner than this is not built. */
 export const DRY_MINUTES = 30;
@@ -52,6 +70,7 @@ const HOVER_MS = 12_000;
 /** Trees this near a part are cleared too: the builder has to stand beside it. */
 const CLEAR_MARGIN = 1.5;
 export type MinePlan = {
+  drill: DrillName;
   /** Belts and splitters, then drills, then poles, in the order they are built. World coordinates. */
   belts: PlanEntry[]; drills: PlanEntry[]; poles: PlanEntry[];
   /** How many of them stood already, right name and direction. */ standing: number;
@@ -105,6 +124,11 @@ export function sampleTiles(patch: Set<string>, covered: Set<string>): Pos[] {
 
 /** Plans the mine from what the look showed. Pure. */
 export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MinePlan } | { ok: false; reason: string; notes?: string[] } {
+  const DRILL = o.drill ?? ELECTRIC, { size: SIZE, reach: MINES } = DRILLS[DRILL], HALF = halfOf(DRILL);
+  /** Rows from the belt to the middle of a drill, from the belt to the poles, and from trunk to trunk. */
+  const OFF = HALF + 1, POLES = SIZE + 1, PITCH = 2 * POLES;
+  const slow = HARD[o.ore] ?? 1, OUT = KIND[DRILL].out / slow, /** Ore a drill needs under it for DRY_MINUTES. */ ENOUGH = DRILLS[DRILL].perMinute / slow * DRY_MINUTES;
+  if (DRILL !== BIG && o.ore in HARD) return { ok: false, reason: `only big mining drills dig ${o.ore}` };
   // A ghost (left by a destroyed part) is built over, so it is nothing that stands.
   const w = { ...seen, entities: seen.entities.filter((e) => e.type !== 'entity-ghost') };
   const q = turnsFor('east', o.side), anchor = centreOf(o.at), g = w.ground;
@@ -118,10 +142,14 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
   const patch = patchOf(w.ore, o.ore, o.at);
   if (!patch) return { ok: false, reason: `no ${o.ore} seen within 8 tiles of ${at(o.at)}: give a point on the patch` };
   /** The amount on an ore tile, taken from the nearest sample; 1 (a tile count) without samples. */
+  const amountAt = new Map<string, number>();
   const amountOn = (k: string): number => {
     if (!w.amounts?.length) return 1;
-    const [x, y] = xy(k);
-    return w.amounts.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a)).amount;
+    const known = amountAt.get(k);
+    if (known !== undefined) return known;
+    const [x, y] = xy(k), n = w.amounts.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a)).amount;
+    amountAt.set(k, n);
+    return n;
   };
   /** Ore under a set of drills, each tile once. */
   const oreUnder = (list: { tiles: string[] }[]) => [...new Set(list.flatMap((d) => d.tiles))].reduce((n, k) => n + amountOn(k), 0);
@@ -138,7 +166,7 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
   };
   /** Tiles an entity of the list covers. */
   const tiles = (e: { name: string; x: number; y: number; direction?: Dir }): string[] => {
-    const half = e.name === DRILL ? [1, 1] : e.name === SPLITTER ? (e.direction === 'east' || e.direction === 'west' ? [0, 0.5] : [0.5, 0]) : [0, 0];
+    const half = isDrill(e.name) ? [halfOf(e.name), halfOf(e.name)] : e.name === SPLITTER ? (e.direction === 'east' || e.direction === 'west' ? [0, 0.5] : [0.5, 0]) : [0, 0];
     const out: string[] = [];
     for (let x = e.x - half[0]; x <= e.x + half[0]; x++) for (let y = e.y - half[1]; y <= e.y + half[1]; y++) out.push(tileKey({ x, y }));
     return out;
@@ -151,12 +179,18 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
   /** A tile an entry may use: free, or one of its own name already stands exactly there. A tile only marked taken because an own belt or drill drops on it is free. */
   const dropped = new Set<string>();
   for (const e of w.entities) if (e.direction && (e.type === 'transport-belt' || e.type === 'mining-drill' || e.type === 'splitter')) {
-    const n = e.type === 'mining-drill' ? (e.name === DRILL ? 2 : 1.5) : 1, p = { x: e.x + n * vec(e.direction).x, y: e.y + n * vec(e.direction).y };
+    const n = e.type === 'mining-drill' ? (isDrill(e.name) ? halfOf(e.name) + 1 : 1.5) : 1, p = { x: e.x + n * vec(e.direction).x, y: e.y + n * vec(e.direction).y };
     dropped.add(tileKey(p));
     if (e.type === 'splitter') dropped.add(tileKey({ x: p.x + Math.abs(vec(e.direction).y) * 0.5, y: p.y + Math.abs(vec(e.direction).x) * 0.5 })).add(tileKey({ x: p.x - Math.abs(vec(e.direction).y) * 0.5, y: p.y - Math.abs(vec(e.direction).x) * 0.5 }));
   }
   const open = (p: Pos) => free(p) || (dropped.has(tileKey(p)) && !occupied.has(tileKey(p)) && cellAt(g, { x: Math.floor(p.x), y: Math.floor(p.y) }) !== 7);
   const fits = (e: PlanEntry) => isThere(e) || tiles(e).every((k) => { const [x, y] = xy(k); return open({ x: x + 0.5, y: y + 0.5 }); });
+
+  /** Local rows on which standing drills of the other kind drop: such a belt belongs to a mine of that kind. */
+  const foreign = new Set(w.entities.filter((e) => isDrill(e.name) && e.name !== DRILL && e.direction && tiles({ ...e, direction: undefined }).some((k) => patch.has(k))).flatMap((e) => {
+    const n = halfOf(e.name) + 1, way = vec(e.direction!), p = back(e), d = back({ x: e.x + n * way.x, y: e.y + n * way.y });
+    return d.x === p.x ? [d.y] : [];
+  }));
 
   // ----- drills -----
   let mixed = 0;
@@ -165,11 +199,11 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
   const mixedSeen = new Set<string>();
   /** The drill at local (u, v), v the side of the trunk at row r; null when it cannot or must not stand. tiles: the ore tiles the drill mines. */
   const drillAt = (u: number, r: number, s: -1 | 1) => {
-    const e: PlanEntry = { name: DRILL, ...spin(u, r + 2 * s), direction: facing(s < 0 ? 'south' : 'north') };
+    const e: PlanEntry = { name: DRILL, ...spin(u, r + OFF * s), direction: facing(s < 0 ? 'south' : 'north') };
     const ore: string[] = [];
     let other = false;
     for (let du = -MINES; du <= MINES; du++) for (let dv = -MINES; dv <= MINES; dv++) {
-      const k = tileKey(spin(u + du, r + 2 * s + dv)), names = w.ore.get(k);
+      const k = tileKey(spin(u + du, r + OFF * s + dv)), names = w.ore.get(k);
       if (names?.includes(o.ore)) ore.push(k);
       if (names?.some((n) => n !== o.ore)) other = true;
     }
@@ -216,8 +250,8 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
     }
     const drills = w.entities.filter((e) => e.name === DRILL && e.direction && tiles({ ...e, direction: undefined }).some((k) => patch.has(k)));
     for (const e of drills) {
-      const way = vec(e.direction!), p = back(e), d = back({ x: e.x + 2 * way.x, y: e.y + 2 * way.y });
-      if (d.x !== p.x || Math.abs(d.y - p.y) !== 2) continue; // it drops along the output side or against it: not of such a mine
+      const way = vec(e.direction!), p = back(e), d = back({ x: e.x + OFF * way.x, y: e.y + OFF * way.y });
+      if (d.x !== p.x || foreign.has(d.y)) continue; // it drops along the output side or against it: not of such a mine
       const belt = along(d.x, d.y);
       if (!belt && occupied.has(tileKey(spin(d.x, d.y)))) continue;
       let t = trunks.get(d.y);
@@ -229,18 +263,20 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
     // A short piece of belt without any drill is no trunk.
     // The drills an earlier call planned, standing or destroyed since, show how far a row went.
     const planned = [...(o.mine ?? [])].map((k) => { const [x, y] = xy(k); return back({ x, y }); });
-    const found = [...trunks.values()].filter((t) => t.us.length || t.long).sort((a, b) => a.r - b.r);
+    const own = [...trunks.values()].filter((t) => t.us.length);
+    // Beside a mine of the other kind a belt without drills is of this one only at this kind's distance from a belt that has some.
+    const found = [...trunks.values()].filter((t) => !foreign.has(t.r) && (t.us.length || t.long && (!foreign.size || own.some((x) => (t.r - x.r) % PITCH === 0)))).sort((a, b) => a.r - b.r);
     if (!found.length) return { rows: [], notes: [] };
     const r0 = found[0].r;
-    // How far east the drill columns went: the first splitter stands four past them, the first trunk that turns north two past.
+    // How far east the drill columns went: the first splitter stands two past the first trunk that turns north, and that one just past the drills.
     const marks = found.flatMap((t) => [...parts].flatMap(([k, e]) => {
       const [u, v] = xy(k);
-      if (t.r === r0) return v === r0 && e.type === 'splitter' && e.direction === east ? [u - 4] : [];
-      return v === t.r && e.direction === facing('north') && e.type !== 'splitter' ? [u - 2] : [];
+      if (t.r === r0) return v === r0 && e.type === 'splitter' && e.direction === east ? [u - HALF - 3] : [];
+      return v === t.r && e.direction === facing('north') && e.type !== 'splitter' ? [u - HALF - 1] : [];
     }));
-    const remembered = (r: number) => planned.filter((p) => Math.abs(p.y - r) === 2).map((p) => p.x);
+    const remembered = (r: number) => planned.filter((p) => Math.abs(p.y - r) === OFF).map((p) => p.x);
     const last = Math.max(...found.flatMap((t) => [...t.us, ...remembered(t.r)]));
-    const end = marks.length ? Math.max(last, Math.min(...marks)) : Math.max(last, found.length === 1 ? found[0].head - 2 : last > -Infinity ? last : Math.min(...found.map((t) => t.head)) - 2);
+    const end = marks.length ? Math.max(last, Math.min(...marks)) : Math.max(last, found.length === 1 ? found[0].head - OFF : last > -Infinity ? last : Math.min(...found.map((t) => t.head)) - OFF);
     const poles = w.entities.filter((e) => e.type === 'electric-pole');
     const phase = found.find((t) => t.us.length)?.us[0];
     let open = false;
@@ -248,19 +284,19 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
     const out = found.flatMap((t) => {
       const seen = Math.min(t.tail ?? Infinity, ...t.us, ...remembered(t.r));
       // The pole that joins the two pole rows stands on the belt row just before the first drill: it shows a start that was destroyed.
-      const joins = poles.map((p) => back(p)).filter((p) => p.y === t.r && p.x < seen && p.x >= seen - 8).map((p) => p.x + 1);
+      const joins = poles.map((p) => back(p)).filter((p) => p.y === t.r && p.x < seen && p.x >= seen - 2 * POLES).map((p) => p.x + 1);
       const from = Math.min(seen, ...joins);
       const column = t.us[0] ?? phase ?? from;
-      const first = from + ((((column - from) % 3) + 3) % 3);
+      const first = from + ((((column - from) % SIZE) + SIZE) % SIZE);
       let list: Drill[] = [];
-      for (let u = first; u <= end; u += 3) for (const s of [-1, 1] as const) { const d = drillAt(u, t.r, s); if (d) list.push(d); }
+      for (let u = first; u <= end; u += SIZE) for (const s of [-1, 1] as const) { const d = drillAt(u, t.r, s); if (d) list.push(d); }
       if (!list.length || (!t.us.length && !w.amounts?.length && !list.some((d) => d.u === first))) return [];
       const free = list.filter((d) => !d.there);
-      // Without amounts, one free place at the far end opposite a drill is an odd number of drills: named, not filled.
-      const odd = !w.amounts?.length && !t.beltless.length && free.length === 1 && list.some((d) => d.there && d.u === free[0].u) && list.every((d) => d.u >= free[0].u);
-      const poor = w.amounts?.length ? free.filter((d) => oreUnder([d]) < ORE_PER_MINUTE * DRY_MINUTES) : odd ? free : [];
+      // One free place at the far end opposite a drill is an odd number of drills: named, not filled. Electric drills are filled up when the ore was read.
+      const odd = (DRILL === BIG || !w.amounts?.length) && !t.beltless.length && free.length === 1 && list.some((d) => d.there && d.u === free[0].u) && list.every((d) => d.u >= free[0].u);
+      const poor = odd ? free : w.amounts?.length ? free.filter((d) => oreUnder([d]) < ENOUGH) : [];
       if (poor.length) {
-        notes.push(`drill places left empty (${w.amounts?.length ? `under ${ORE_PER_MINUTE * DRY_MINUTES} ore` : 'the ore there was not read'}): ${poor.map((d) => at(d.e)).join('; ')}`);
+        notes.push(`drill places left empty (${!w.amounts?.length ? 'the ore there was not read' : odd ? 'the mine has an odd number of drills' : `under ${ENOUGH} ore`}): ${poor.map((d) => at(d.e)).join('; ')}`);
         list = list.filter((d) => !poor.includes(d));
       }
       if (t.beltless.length || list.some((d) => !d.there)) open = true;
@@ -268,7 +304,7 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
     });
     // Power: every standing drill under a pole, and those poles on one network.
     const standing = out.flatMap((c) => c.drills).filter((d) => d.there);
-    const powers = (p: Pos, d: Pos) => Math.abs(p.x - d.x) <= 3.5 && Math.abs(p.y - d.y) <= 3.5;
+    const powers = (p: Pos, d: Pos) => Math.abs(p.x - d.x) <= SUPPLY + HALF + 0.5 && Math.abs(p.y - d.y) <= SUPPLY + HALF + 0.5;
     const used = poles.filter((p) => standing.some((d) => powers(p, d.e)));
     const net = new Set(used.slice(0, 1));
     for (const a of net) for (const q of poles) if (Math.hypot(a.x - q.x, a.y - q.y) <= WIRE) net.add(q);
@@ -280,17 +316,23 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
   const lay = (phaseU: number, phaseV: number) => {
     let dry = 0;
     const rows: { r: number; drills: Drill[]; ore: number; there: number }[] = [];
-    for (let r = v1 - 2 + phaseV; r <= v2 + 2; r += PITCH) {
+    for (let r = v1 - OFF + phaseV; r <= v2 + OFF; r += PITCH) {
+      if (foreign.has(r)) continue;
       let drills: Drill[] = [];
-      for (let u = u1 - 1 + phaseU; u <= u2 + 1; u += 3) for (const s of [-1, 1] as const) { const d = drillAt(u, r, s); if (d) drills.push(d); }
+      for (let u = u1 - 1 + phaseU; u <= u2 + 1; u += SIZE) for (const s of [-1, 1] as const) { const d = drillAt(u, r, s); if (d) drills.push(d); }
+      // A big drill reaches ore from far off the patch: one with too little of it is no use there.
+      if (DRILL === BIG && w.amounts?.length && drills.length) {
+        drills = drills.filter((d) => d.there || oreUnder([d]) >= ENOUGH);
+        if (!drills.length) { dry++; continue; }
+      }
       // The belt has to get out east: drills behind something too long to pass under are no use.
-      for (let u = Math.min(...drills.map((d) => d.u), u2 + 3), gap = 0; u <= u2 + 3; u++) {
+      for (let u = Math.min(...drills.map((d) => d.u), u2 + OFF + 1), gap = 0; u <= u2 + OFF + 1; u++) {
         if (fits({ name: BELT, ...spin(u, r), direction: facing('east') }) || isThere({ name: UNDER, ...spin(u, r), direction: facing('east') })) gap = 0;
         else if (++gap > UNDERPASS) drills = drills.filter((d) => d.u > u);
       }
       if (!drills.length) continue;
       const ore = oreUnder(drills), there = drills.filter((d) => d.there).length;
-      if (w.amounts?.length && !there && ore < drills.length * ORE_PER_MINUTE * DRY_MINUTES) { dry++; continue; }
+      if (w.amounts?.length && !there && ore < drills.length * ENOUGH) { dry++; continue; }
       rows.push({ r, drills, ore, there });
     }
     rows.sort((a, b) => b.there - a.there || b.ore - a.ore || a.r - b.r);
@@ -314,7 +356,7 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
     if (!rows.length) return { ok: false, reason: 'nothing unfinished', notes: kept };
     const all = rows.flatMap((c) => c.drills);
     pick = { chosen: rows, count: all.length, ore: oreUnder(all), there: all.filter((d) => d.there).length, dry: 0 };
-  } else for (let pu = 0; pu < 3; pu++) for (let pv = 0; pv < PITCH; pv++) {
+  } else for (let pu = 0; pu < SIZE; pu++) for (let pv = 0; pv < PITCH; pv++) {
     const l = lay(pu, pv);
     const better = !pick || l.there > pick.there || (l.there === pick.there && (l.count > pick.count || (l.count === pick.count && (l.chosen.length < pick.chosen.length || (l.chosen.length === pick.chosen.length && l.ore > pick.ore)))));
     if (better) pick = l;
@@ -352,7 +394,7 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
   const trunks: { r: number; start: number; drills: Drill[] }[] = [];
   for (const c of chosen) {
     let start = Math.min(...c.drills.map((d) => d.u)), gap = 0;
-    for (let u = start; u <= east + 1; u++) {
+    for (let u = start; u <= east + HALF; u++) {
       if (fits({ name: BELT, ...spin(u, c.r), direction: facing('east') }) || isThere({ name: UNDER, ...spin(u, c.r), direction: facing('east') })) gap = 0;
       else if (++gap > UNDERPASS) start = u + 1;
     }
@@ -364,7 +406,7 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
   if (!trunks.length) return { ok: false, reason: 'obstacles on every belt row' };
   const r0 = trunks[0].r, n = trunks.length;
   // Splitter i (from 1) at column s(i), over rows r0 and r0+1; trunk i turns north at column c(i).
-  const c = (i: number) => east + 2 + 4 * (i - 1), s = (i: number) => c(i) + 2;
+  const c = (i: number) => east + OFF + 4 * (i - 1), s = (i: number) => c(i) + 2;
   for (let i = 1; i < n; i++) {
     const e: PlanEntry = { name: SPLITTER, ...spin(s(i), r0 + 0.5), direction: facing('east') };
     if (!fits(e)) return { ok: false, reason: `no room for a splitter at ${at(e)}` };
@@ -372,7 +414,7 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
     // Its second output stays empty.
     used.add(tileKey(spin(s(i) + 1, r0 + 1)));
   }
-  let end = n > 1 ? s(n - 1) + 2 : east + 2;
+  let end = n > 1 ? s(n - 1) + 2 : east + OFF;
   const ways: (string | null)[] = [];
   // The northmost trunk, through the splitters to the output.
   let from = trunks[0].start;
@@ -397,21 +439,21 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
     if (poleFree(link, t.r)) place(link, t.r);
     else notes.push(`no room for the pole that joins the two pole rows at ${at(spin(link, t.r))}`);
     for (const d of t.drills) {
-      const v = t.r + 4 * d.s, l = lines.get(v) ?? { us: [], link };
+      const v = t.r + POLES * d.s, l = lines.get(v) ?? { us: [], link };
       l.us.push(d.u); l.link = Math.min(l.link, link); lines.set(v, l);
     }
   }
   for (const [v, l] of [...lines].sort((a, b) => a[0] - b[0])) {
-    // The first pole of a row reaches the joining pole four rows off, so it is at most 6 tiles along.
-    let last = l.link, k = 0, step = 6;
+    // The first pole of a row reaches the joining pole on the belt row, so it is at most 6 tiles along (4 with big drills).
+    let last = l.link, k = 0, step = Math.floor(Math.sqrt(WIRE ** 2 - POLES ** 2));
     const us = [...new Set(l.us)].sort((a, b) => a - b);
-    const covered = (u: number) => poles.map((p) => back(p)).some((p) => p.y === v && Math.abs(p.x - u) <= SUPPLY + 1);
+    const covered = (u: number) => poles.map((p) => back(p)).some((p) => p.y === v && Math.abs(p.x - u) <= SUPPLY + HALF);
     while (k < us.length) {
       const u = us[k];
       if (covered(u)) { k++; continue; }
       // the farthest pole that still powers this drill and reaches back to the one before
-      let found = standingPoles.filter((p) => p.y === v && p.x > last && p.x <= Math.min(u + SUPPLY + 1, last + step)).map((p) => p.x).sort((a, b) => b - a)[0] as number | undefined;
-      for (let p = Math.min(u + SUPPLY + 1, last + step, east + 1); p > last && found === undefined; p--) if (poleFree(p, v)) found = p;
+      let found = standingPoles.filter((p) => p.y === v && p.x > last && p.x <= Math.min(u + SUPPLY + HALF, last + step)).map((p) => p.x).sort((a, b) => b - a)[0] as number | undefined;
+      for (let p = Math.min(u + SUPPLY + HALF, last + step, east + HALF); p > last && found === undefined; p--) if (poleFree(p, v)) found = p;
       if (found === undefined) { unpowered++; k++; continue; }
       place(found, v);
       last = found;
@@ -420,7 +462,7 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
   }
   if (unpowered) notes.push(`${unpowered} drill columns have no free tile for a pole`);
   if (pick!.dry) notes.push(`${pick!.dry} rows left out: their drills would run dry within ${DRY_MINUTES} minutes`);
-  const others = w.entities.filter((e) => e.name === DRILL && !mine.has(key(e.x, e.y)) && tiles({ ...e, direction: undefined }).some((k) => patch.has(k))).length;
+  const others = w.entities.filter((e) => isDrill(e.name) && !(e.name === DRILL && mine.has(key(e.x, e.y))) && tiles({ ...e, direction: undefined }).some((k) => patch.has(k))).length;
   if (others) notes.push(`${others} drills that stand on the patch already are not counted`);
   if (mixed) notes.push(`${mixed} drill places skipped: they would mine another ore too`);
 
@@ -439,10 +481,12 @@ export function planMine(seen: MineSurvey, o: MineWish): { ok: true; plan: MineP
   }
   const last = o.to ? belts.at(-1)! : { ...spin(end, r0), direction: o.side };
   const planned = [...belts, ...drills, ...poles];
-  const perMinute = Math.min(BELT_PER_MINUTE, drills.length * ORE_PER_MINUTE);
+  // Each side of the trunks fills one lane of the output belt.
+  const perMinute = ([-1, 1] as const).reduce((n, s) => n + Math.min(BELT_PER_MINUTE / 2, trunks.flatMap((t) => t.drills).filter((d) => d.s === s).length * OUT), 0);
+  const dug = perMinute * DRILLS[DRILL].perMinute / KIND[DRILL].out;
   const total = w.amounts?.length ? Math.round(oreUnder(trunks.flatMap((t) => t.drills))) : undefined;
   return { ok: true, plan: {
-    ...(total === undefined ? {} : { oreTotal: total, hours: Math.round(total / perMinute / 6) / 10 }), others,
+    ...(total === undefined ? {} : { oreTotal: total, hours: Math.round(total / dug / 6) / 10 }), others, drill: DRILL,
     belts, drills, poles, standing: planned.filter(isThere).length, output: { position: { x: last.x, y: last.y }, direction: last.direction as Dir }, trunks: n,
     perMinute, notes,
   } };
@@ -476,7 +520,7 @@ return helpers.table_to_json{ore = ore, ents = ents, nature = nature}`;
 /** What the drills in a box on the screen show: the status icon over each. */
 export const MINE_DRILLS = `local P = game.get_player(A.player)
 ${CHARTED}local out = {}
-for _, e in ipairs(P.surface.find_entities_filtered{area = {{A.x1, A.y1}, {A.x2, A.y2}}, name = 'electric-mining-drill', force = P.force}) do
+for _, e in ipairs(P.surface.find_entities_filtered{area = {{A.x1, A.y1}, {A.x2, A.y2}}, name = {'electric-mining-drill', 'big-mining-drill'}, force = P.force}) do
   if shown(e) then
     local status = 'unknown'
     for k, v in pairs(defines.entity_status) do if v == e.status then status = k end end
@@ -489,7 +533,8 @@ return helpers.table_to_json(out)`;
 
 /** What a call keeps of its plan, so that the same call again builds exactly that. completes: it was an unfinished mine that stood. */
 export type SavedMine = { plan: MinePlan; completes: boolean };
-export type Choice = { ok: true; plan: MinePlan; mine: MineCase; completes: boolean } | { ok: false; reason: string };
+/** say: which kind of drill was taken and why. bigMissing: how many big drills the bag lacks for a new mine that was therefore planned with electric ones. */
+export type Choice = { ok: true; plan: MinePlan; mine: MineCase; completes: boolean; say: string[]; bigMissing?: number } | { ok: false; reason: string };
 
 /** The parts of a saved plan that stand now, when it still holds: any of them stands, or nothing else is built on its tiles. */
 function standingOf(entities: Stand[], plan: MinePlan): number | null {
@@ -497,26 +542,52 @@ function standingOf(entities: Stand[], plan: MinePlan): number | null {
   const n = entriesOf(plan).filter((p) => real.some((e) => e.name === p.name && e.x === p.x && e.y === p.y
     && (!p.direction || e.direction === p.direction) && (!p.underground || e.underground === p.underground))).length;
   if (n) return n;
-  const taken = under(real.map((e) => ({ name: e.name, x: e.x, y: e.y, x1: e.x - (e.name === DRILL ? 1.4 : 0.4), y1: e.y - (e.name === DRILL ? 1.4 : 0.4), x2: e.x + (e.name === DRILL ? 1.4 : 0.4), y2: e.y + (e.name === DRILL ? 1.4 : 0.4) })), entriesOf(plan));
+  const taken = under(real.map((e) => ({ name: e.name, x: e.x, y: e.y, x1: e.x - halfOf(e.name) - 0.4, y1: e.y - halfOf(e.name) - 0.4, x2: e.x + halfOf(e.name) + 0.4, y2: e.y + halfOf(e.name) + 0.4 })), entriesOf(plan));
   return taken.length ? null : 0;
 }
 
 /**
  * The same call again builds the plan it made before, part for part. Else an unfinished mine of this ore and output side comes first,
- * whatever the call asks for; else a new one is planned.
+ * whatever the call asks for, with the kind of drill it has; else a new one is planned: of the kind asked for, or else of big drills
+ * when the bag holds enough of them (big: how many it holds), of electric ones when not.
  */
-export function chooseMine(seen: MineSurvey, o: MineWish, saved?: SavedMine): Choice {
+export function chooseMine(seen: MineSurvey, o: MineWish, saved?: SavedMine, big = 0): Choice {
+  const need = bigFor(o.drills, o.ore), kind: DrillName = o.drill ?? (big >= need || o.ore in HARD ? BIG : ELECTRIC);
   const standing = saved ? standingOf(seen.entities, saved.plan) : null;
-  if (saved && standing !== null) {
+  // A plan of the other kind of which nothing stands holds nobody to it.
+  if (saved && standing !== null && (standing || saved.plan.drill === kind)) {
     const had = new Set(saved.plan.drills.map((d) => key(d.x, d.y))), patch = patchOf(seen.ore, o.ore, o.at);
-    const others = seen.entities.filter((e) => e.name === DRILL && e.type !== 'entity-ghost' && !had.has(key(e.x, e.y))
-      && [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => patch?.has(key(Math.floor(e.x) + dx, Math.floor(e.y) + dy))))).length;
-    return { ok: true, plan: { ...saved.plan, standing, others, notes: [...saved.plan.notes] }, mine: 'same', completes: saved.completes };
+    const others = seen.entities.filter((e) => isDrill(e.name) && e.type !== 'entity-ghost' && !had.has(key(e.x, e.y)) && covers(e).some((k) => patch?.has(k))).length;
+    return { ok: true, plan: { ...saved.plan, standing, others, notes: [...saved.plan.notes] }, mine: 'same', completes: saved.completes, say: rate(saved.plan, o) };
   }
-  const rest = planMine(seen, { ...o, finish: true });
-  if (rest.ok) return { ok: true, plan: rest.plan, mine: 'completed', completes: true };
-  const fresh = planMine(seen, o);
-  return fresh.ok ? { ok: true, plan: fresh.plan, mine: 'new', completes: false } : fresh;
+  for (const drill of [kind, kind === BIG ? ELECTRIC : BIG] as const) {
+    const rest = planMine(seen, { ...o, drill, finish: true });
+    if (rest.ok) return { ok: true, plan: rest.plan, mine: 'completed', completes: true, say: drill === kind ? [] : [`it is completed with ${plainName(drill)}, the kind it was begun with`] };
+  }
+  const plan = (drill: DrillName) => planMine(seen, { ...o, drill, drills: countFor(drill, o) });
+  const fresh = plan(kind);
+  // Big drills reach far, so beside another ore or on broken ground few places are left: then electric ones may bring more.
+  if (kind === BIG && !o.drill && !(o.ore in HARD) && (!fresh.ok || fresh.plan.drills.length < need)) {
+    const other = plan(ELECTRIC);
+    if (other.ok && (!fresh.ok || other.plan.perMinute > fresh.plan.perMinute)) return { ok: true, plan: other.plan, mine: 'new', completes: false,
+      say: [`electric mining drills used: big ones ${fresh.ok ? `would bring only ${fresh.plan.perMinute} ore a minute here` : `do not fit here (${fresh.reason})`}`] };
+  }
+  if (!fresh.ok) return fresh;
+  const lacks = !o.drill && kind === ELECTRIC;
+  return { ok: true, plan: fresh.plan, mine: 'new', completes: false, ...(lacks ? { bigMissing: need - big } : {}),
+    say: lacks ? [`electric mining drills used: this mine takes ${need} big mining drills, the bag holds ${big}, ${need - big} missing`] : rate(fresh.plan, o) };
+}
+/** The tiles a standing drill covers, as "x,y". */
+function covers(e: Stand): string[] {
+  const n = halfOf(e.name), out: string[] = [];
+  for (let dx = -n; dx <= n; dx++) for (let dy = -n; dy <= n; dy++) out.push(key(Math.floor(e.x) + dx, Math.floor(e.y) + dy));
+  return out;
+}
+/** Said when big drills stand for the number asked for. */
+function rate(plan: MinePlan, o: MineWish): string[] {
+  if (plan.drill !== BIG) return [];
+  const n = plan.drills.length, full = o.drills * ORE_PER_MINUTE / (HARD[o.ore] ?? 1) > BELT_PER_MINUTE ? ', all that one output belt carries' : '';
+  return [`${n} big mining drills used in place of the ${o.drills} electric ones asked for: ${plan.perMinute} ore a minute${full}, ${n * KIND[BIG].kw} kW`];
 }
 
 /** Said whenever a mine holds fewer drills than the call asks for. */
@@ -535,8 +606,8 @@ export type Nature = { name: string; x: number; y: number; x1: number; y1: numbe
 /** The trees and rocks that stand where an entry goes. */
 export function under(nature: Nature[], list: PlanEntry[], margin = 0): Nature[] {
   return nature.filter((t) => list.some((e) => {
-    const w = e.name === DRILL ? 1.5 : e.name === SPLITTER && (e.direction === 'north' || e.direction === 'south') ? 1 : 0.5;
-    const hh = e.name === DRILL ? 1.5 : e.name === SPLITTER && (e.direction === 'east' || e.direction === 'west') ? 1 : 0.5;
+    const w = isDrill(e.name) ? halfOf(e.name) + 0.5 : e.name === SPLITTER && (e.direction === 'north' || e.direction === 'south') ? 1 : 0.5;
+    const hh = isDrill(e.name) ? halfOf(e.name) + 0.5 : e.name === SPLITTER && (e.direction === 'east' || e.direction === 'west') ? 1 : 0.5;
     return t.x1 < e.x + w + margin && t.x2 > e.x - w - margin && t.y1 < e.y + hh + margin && t.y2 > e.y - hh - margin;
   }));
 }
@@ -551,7 +622,7 @@ export type MineCheck = {
 /** completed: an unfinished mine that stood; same: the mine of an earlier identical call; new: a new one. */
 export type MineCase = 'completed' | 'same' | 'new';
 type MineSummary = {
-  mine?: MineCase;
+  mine?: MineCase; /** The kind of drill of the mine. */ drill?: DrillName; /** Big drills the bag lacked for this mine, which is why it is of electric ones. */ bigMissing?: number;
   output?: { position: Pos; direction: Dir }; drills?: number; trunks?: number; orePerMinute?: number; oreTotal?: number; hours?: number;
   /** Drills standing already: of this mine, and others on the patch. */ drillsThere?: number; cleared: Record<string, number>; needs: Record<string, number>; missing: Record<string, number>;
   placed: Record<string, number>; already: number; failed: Problem[]; built: PlanEntry[]; notes: string[]; check?: MineCheck; seconds: number;
@@ -593,16 +664,19 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
     const patch = patchOf(ore, o.ore, o.at);
     const amounts = patch ? await hoverAmounts(patch, entities, nature) : { seen: [], failed: 0 };
     if (signal?.aborted) return stopped(stopReason(signal)!);
-    const memo = `${o.ore}|${Math.round(o.at.x)},${Math.round(o.at.y)}|${o.side}|${o.drills}|${o.to ? at(o.to) : ''}`;
+    const memo = `${o.ore}|${Math.round(o.at.x)},${Math.round(o.at.y)}|${o.side}|${o.drills}|${o.to ? at(o.to) : ''}|${o.drill ?? ''}`;
     const saved = h.looks.memory.recall<SavedMine>('mine', memo, { tick: 0, wall: 0 })?.value;
-    const stoodDrills = new Set(entities.filter((e) => e.name === DRILL).map((e) => key(e.x, e.y)));
-    const planned = chooseMine({ ground: gr, ore, entities, amounts: amounts.seen }, o, saved);
+    const stoodDrills = new Set(entities.filter((e) => isDrill(e.name)).map((e) => key(e.x, e.y)));
+    const inBag = countFor(BIG, o) - ((await lacking(h, { [BIG]: countFor(BIG, o) }))[BIG] ?? 0);
+    const planned = chooseMine({ ground: gr, ore, entities, amounts: amounts.seen }, o, saved, inBag);
     if (!planned.ok) return fail(planned.reason);
-    const { plan, completes, mine: which } = planned, all = entriesOf(plan);
+    const { plan, completes, mine: which, say } = planned, drill = plan.drill, all = entriesOf(plan);
     // Kept as planned: the notes added below are of this call only.
     const keep: SavedMine = { plan: { ...plan, notes: [...plan.notes] }, completes };
-    sum.mine = which;
-    short = () => shortNote(o.drills, plan, plan.drills.filter((e) => stoodDrills.has(key(e.x, e.y))).length + (b.placed[DRILL] ?? 0), completes);
+    sum.mine = which; sum.drill = drill;
+    if (planned.bigMissing) sum.bigMissing = planned.bigMissing;
+    plan.notes.unshift(...say);
+    short = () => shortNote(countFor(drill, o), plan, plan.drills.filter((e) => stoodDrills.has(key(e.x, e.y))).length + (b.placed[drill] ?? 0), completes);
     if (which === 'completed') plan.notes.unshift('an unfinished mine of this ore and output side stands: it is completed, no new one is started');
     if (patch && !amounts.seen.length) plan.notes.push('the amount of no ore tile could be read: rows are ranked by ore tiles and none is left out as dry');
     else if (amounts.failed) plan.notes.push(`${amounts.failed} of ${amounts.failed + amounts.seen.length} sample tiles showed no amount`);
@@ -642,7 +716,7 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
   /** Hovers a few ore tiles on the map, as a player does to see how rich a patch is. */
   const hoverAmounts = async (patch: Set<string>, entities: Stand[], nature: Nature[]) => {
     const covered = new Set<string>();
-    for (const e of entities) { const n = e.name === DRILL ? 1 : 0; for (let dx = -n; dx <= n; dx++) for (let dy = -n; dy <= n; dy++) covered.add(key(Math.floor(e.x) + dx, Math.floor(e.y) + dy)); }
+    for (const e of entities) { const n = halfOf(e.name); for (let dx = -n; dx <= n; dx++) for (let dy = -n; dy <= n; dy++) covered.add(key(Math.floor(e.x) + dx, Math.floor(e.y) + dy)); }
     // A tree is selected from about two tiles above its foot and one beside it, so those tiles show the tree, not the ore.
     for (const t of nature) for (let x = Math.floor(t.x1) - 1; x < t.x2 + 1; x++) for (let y = Math.floor(t.y1) - 2; y < t.y2; y++) covered.add(key(x, y));
     const out: { seen: Sample[]; failed: number } = { seen: [], failed: 0 };
@@ -679,14 +753,14 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
    * footprints of the next part first, for a spot that no drill of the plan covers.
    */
   const stepOff = async (list: PlanEntry[], all: PlanEntry[]) => {
-    const inside = (p: Pos, e: PlanEntry) => { const half = (e.name === DRILL ? 1.5 : e.name === SPLITTER ? 1 : 0.5) + 0.35; return Math.abs(p.x - e.x) < half && Math.abs(p.y - e.y) < half; };
+    const inside = (p: Pos, e: PlanEntry) => { const half = (isDrill(e.name) ? halfOf(e.name) + 0.5 : e.name === SPLITTER ? 1 : 0.5) + 0.35; return Math.abs(p.x - e.x) < half && Math.abs(p.y - e.y) < half; };
     const solid = list.filter((e) => e.name !== BELT && e.name !== UNDER);
     const me = (await h.self()).position;
     if (!solid.some((e) => inside(me, e))) return;
     const spots: Pos[] = [];
     for (let dx = -10; dx <= 10; dx++) for (let dy = -10; dy <= 10; dy++) {
       const p = { x: Math.floor(me.x) + dx + 0.5, y: Math.floor(me.y) + dy + 0.5 };
-      if (!all.some((e) => e.name === DRILL && inside(p, e)) && !solid.some((e) => inside(p, e))) spots.push(p);
+      if (!all.some((e) => isDrill(e.name) && inside(p, e)) && !solid.some((e) => inside(p, e))) spots.push(p);
     }
     for (const p of spots.sort((a, z) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(z.x - me.x, z.y - me.y)).filter((_, i) => i % 5 === 0).slice(0, 3)) {
       if ((await h.walkTo(p, 0.4, 15000)).ok) return;
@@ -709,7 +783,7 @@ export async function buildMine(h: MineHands, o: MineOptions): Promise<MineResul
         out.status[r.status] = (out.status[r.status] ?? 0) + 1;
         // Full: the output belt backs up because nothing takes from it yet. The mine is not at fault.
         if (r.status === 'working' || r.status === 'waiting_for_space_in_destination') continue;
-        const way = vec(d.direction!), drop = { x: d.x + 2 * way.x, y: d.y + 2 * way.y };
+        const way = vec(d.direction!), off = halfOf(d.name) + 1, drop = { x: d.x + off * way.x, y: d.y + off * way.y };
         let why = `drill at ${at(d)} (drops at ${at(drop)}): ${r.status}`;
         if (r.status === 'no_power') {
           const near = poles.filter((p) => p.type === 'electric-pole').map((p) => ({ p, d: Math.hypot(p.x - d.x, p.y - d.y) })).sort((a, z) => a.d - z.d)[0];

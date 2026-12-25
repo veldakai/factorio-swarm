@@ -1,6 +1,6 @@
 ---
 name: automation
-version: 5
+version: 6
 description: Load when you are about to carry, feed or craft the same thing again, when you have no task, or when something was researched: which build ends each kind of hand work, modules, chest limits, taking down dead builds.
 applies: starter-base-60, builder
 ---
@@ -21,7 +21,7 @@ applies: starter-base-60, builder
 | science packs into labs | `build_assemblers` with labs at the row's end; inserters hand packs lab to lab | lab: 10 circuit, 10 gear, 4 belt | 3x3; 60 kW | |
 | rocket parts into the silo | requester chest and inserter for each part, `chest_request` | chest: 1 steel-chest, 3 green, 1 red circuit | 1 tile; inside a roboport's 50x50 | `logistic-system` |
 | mall parts from machine to machine | requester chest in, passive provider out (playbook robots) | roboport: 45 steel, 45 gear, 45 red circuit | 4x4; 50 kW, 5 MW charging | `logistic-system` |
-| fuel into burner drills | `pick_up_entity`, then `build_mine` | electric drill: 3 circuit, 5 gear, 10 iron-plate | 3x3 (burner 2x2); 90 kW | |
+| fuel into burner drills | `pick_up_entity`, then `build_mine` | big mining drills from Vulcanus first (one for five electric ones); else electric drill: 3 circuit, 5 gear, 10 iron-plate | big 5x5, 300 kW; electric 3x3, 90 kW (burner 2x2) | |
 | fuel into burner inserters | `upgrade` with inserter | 1 circuit, 1 gear, 1 iron-plate | same tile; electric | |
 | fuel into furnaces | coal by belt; more plates: `upgrade` with steel-furnace; no fuel: electric-furnace, rebuilt | steel: 6 steel, 10 brick; electric: 10 steel, 5 red, 10 brick | same 2x2; 3x3, 180 kW | |
 | coal into boilers (27 a minute each) | `build_coal_feed` (burner drills, no power needed) | it lists them with `dry_run` | belt from the patch | |

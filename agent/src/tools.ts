@@ -40,7 +40,7 @@ import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEn
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { layPipe, ROUTE_PIPE, PIPE_MAX_SECONDS, PIPE_MAX_RUN } from '../../rig/src/routines/pipe-route.ts';
 import { moveDrills, type MoveHands } from '../../rig/src/routines/move-drills.ts';
-import { buildMine, MAX_DRILLS as MINE_MAX, MIN_DRILLS as MINE_MIN, MINE, MINE_SECONDS } from '../../rig/src/routines/mine.ts';
+import { BIG, bigFor, buildMine, ELECTRIC, MAX_DRILLS as MINE_MAX, MIN_DRILLS as MINE_MIN, MINE, MINE_SECONDS } from '../../rig/src/routines/mine.ts';
 import { buildSmelter, MAX_FURNACES, MIN_FURNACES, SMELTER, SMELTER_SECONDS } from '../../rig/src/routines/smelter.ts';
 import { ASSEMBLERS, ASSEMBLERS_SECONDS, buildAssemblers, MACHINES, MAX_LABS, MAX_MACHINES, type ClaimGround, type RowFlow, type RowSummary, type Source } from '../../rig/src/routines/assembler-row.ts';
 import { fixPower, FIX_POWER, FIX_POWER_SECONDS, type FixHands } from '../../rig/src/routines/fix-power.ts';
@@ -847,7 +847,7 @@ export const pickItem: Tool = changing({
 const direction: Prop = { type: 'string', description: 'north, east, south or west.', enum: [...DIRS] };
 
 /** Where a mining drill drops, as the centre of the tile: the drill's output point turns with it (measured: a burner drill facing north at 4, 26 drops at 3.65, 24.70). */
-const DROP_VECTOR: Record<string, [number, number]> = { 'burner-mining-drill': [-0.5, -1.3], 'electric-mining-drill': [0, -1.85] };
+const DROP_VECTOR: Record<string, [number, number]> = { 'burner-mining-drill': [-0.5, -1.3], 'electric-mining-drill': [0, -1.85], 'big-mining-drill': [0, -2.85] };
 export function dropTile(name: string, at: { x: number; y: number }, direction: string | undefined): { x: number; y: number } | undefined {
   const v = DROP_VECTOR[name];
   const turns = ['north', 'east', 'south', 'west'].indexOf(direction ?? 'north');
@@ -1186,8 +1186,8 @@ export const buildPlanTool = (interrupted?: () => Promise<boolean>): Tool => cha
     const given = rawEntries(planEntries(i));
     if ('reason' in given) return { ok: false, reason: given.reason };
     const pe = given.entries as { name: string; x: number; y: number; direction?: string }[];
-    const fed = pe.find((e) => e.name === 'electric-mining-drill' && (() => { const d = dropTile(e.name, e, e.direction); return !!d && pe.some((f) => /furnace$/.test(f.name) && Math.abs(f.x - d.x) <= 1 && Math.abs(f.y - d.y) <= 1); })());
-    if (fed) return { ok: false, reason: `not built: the electric drill at ${fed.x}, ${fed.y} would drop straight into a furnace, which then wants coal by hand for ever. The owner's rule: electric drills face an ore belt, the belt runs to one central smelting array where coal comes by belt too` };
+    const fed = pe.find((e) => (e.name === ELECTRIC || e.name === BIG) && (() => { const d = dropTile(e.name, e, e.direction); return !!d && pe.some((f) => /furnace$/.test(f.name) && Math.abs(f.x - d.x) <= 1 && Math.abs(f.y - d.y) <= 1); })());
+    if (fed) return { ok: false, reason: `not built: the ${fed.name === BIG ? 'big mining' : 'electric'} drill at ${fed.x}, ${fed.y} would drop straight into a furnace, which then wants coal by hand for ever. The owner's rule: electric drills face an ore belt, the belt runs to one central smelting array where coal comes by belt too` };
     const off = await offTheDrawing(h, pe.filter((e) => /furnace$/.test(e.name)).map((e) => ({ x: e.x + (i.anchor_x as number), y: e.y + (i.anchor_y as number) })));
     if (off) return { ok: false, reason: off };
     const changes = (given.entries as (PlanEntry & { direction?: BeltChange['dir']; underground?: string })[]).filter((e) => BELTLIKE.test(e.name))
@@ -1305,12 +1305,13 @@ async function moveEmpty(h: Hands, i: Record<string, unknown>, ctx?: ToolContext
   return { ...rest, ...(i.dry_run === true ? { dry_run: true } : { picked_up, placed }), ...(some(needs) ? { needs } : {}), ...(some(missing) ? { missing } : {}), ...(some(cleared) ? { cleared } : {}), ...(notes.length ? { notes } : {}), ...failedOut(failed) } as ToolResult;
 }
 
-/** The build_mine tool: electric drills along belts on an ore patch. */
+/** The build_mine tool: big or electric drills along belts on an ore patch. */
 export const buildMineTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'build_mine',
   description:
-    `Build a mine of ${MINE_MIN} to ${MINE_MAX} electric mining drills on an ore patch: belts across it with drills on both sides, small poles that power them, and one output belt (both lanes) to route_belt on from. ` +
+    `Build a mine of ${MINE_MIN} to ${MINE_MAX} electric mining drills, or of the big mining drills that replace them, on an ore patch: belts across it with drills on both sides, small poles that power them, and one output belt (both lanes) to route_belt on from. ` +
     'Give the ore, a point on the patch and the side the output leaves to. It hovers a few ore tiles to read their amounts, takes the richest rows first, leaves out rows that would run dry within 30 minutes and places that would also mine another ore, and clears trees and rocks in the way. ' +
+    `Big mining drills first: made in a foundry on Vulcanus, one brings as much as five electric ones and uses up half the ore. drills always counts electric ones: ${bigFor(15)} big ones are built for 15. drill "auto" takes big ones when your bag holds enough for this mine, else electric ones, and big_drills_missing says how many to fetch. ` +
     'drills is the number of NEW drills: drills that stand on the patch already are not counted. Only the same call again, with the same arguments, counts its own drills and completes a half-built mine. ' +
     'Ask first with dry_run true: needs (all parts), missing (what your bag lacks: nothing is built then), output (the last belt tile and the way it runs), ore_per_minute, and ore_total with estimated_hours (estimated from the hovered tiles). drills_placed and drills_already_there say what happened. ' +
     'After building it walks past the drills and returns drills_by_status, wrong (each drill that does not work, where it drops, the nearest pole when it has no power) and output_lanes. ' +
@@ -1320,7 +1321,8 @@ export const buildMineTool = (interrupted?: () => Promise<boolean>): Tool => cha
     ore: { type: 'string', description: 'Ore name, for example "iron-ore".' },
     x: { type: 'number', description: 'World x of a point on the patch (its centroid).' }, y: { type: 'number', description: 'World y of it.' },
     output_side: { ...direction, description: 'The side the output belt leaves to.' },
-    drills: bounded({ type: 'integer', description: 'How many drills.' }, MINE_MIN, MINE_MAX),
+    drills: bounded({ type: 'integer', description: 'How many drills, counted in electric ones (30 ore a minute each).' }, MINE_MIN, MINE_MAX),
+    drill: { type: 'string', description: 'auto: big mining drills when the bag holds enough of them, else electric ones. An unfinished mine is completed with the kind it has.', enum: ['auto', BIG, ELECTRIC] },
     move_empty: { type: 'boolean', description: 'true: move the empty drills near x, y; output_side and drills do not count. false: build a new mine.' },
     dry_run: { type: 'boolean', description: 'true: only plan and count, build nothing.' },
   }),
@@ -1334,15 +1336,17 @@ export const buildMineTool = (interrupted?: () => Promise<boolean>): Tool => cha
     if (off) return { ok: false, reason: off };
     if (i.move_empty === true) return moveEmpty(h, i, ctx);
     const r = await buildMine(mineHands(h), {
-      ore: i.ore as string, at: { x: i.x as number, y: i.y as number }, side: i.output_side as (typeof DIRS)[number], drills: i.drills as number, dryRun: i.dry_run === true, ...ctx,
+      ore: i.ore as string, at: { x: i.x as number, y: i.y as number }, side: i.output_side as (typeof DIRS)[number], drills: i.drills as number, dryRun: i.dry_run === true,
+      ...(i.drill === BIG || i.drill === ELECTRIC ? { drill: i.drill } : {}), ...ctx,
     });
     await notePlaced(h, r.built);
     const some = (o: Record<string, number>) => Object.keys(o).length > 0;
     return {
       ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), ...(i.dry_run === true ? { dry_run: true } : {}),
-      ...(r.output ? { output: { tile: pos1(r.output.position), runs: r.output.direction }, drills: r.drills, belts: r.trunks, ore_per_minute: r.orePerMinute } : {}),
+      ...(r.output ? { output: { tile: pos1(r.output.position), runs: r.output.direction }, drill: r.drill, drills: r.drills, belts: r.trunks, ore_per_minute: r.orePerMinute } : {}),
       ...(r.oreTotal === undefined ? {} : { ore_total: r.oreTotal, estimated_hours: r.hours }),
-      drills_placed: r.placed['electric-mining-drill'] ?? 0, drills_already_there: r.drillsThere ?? 0, ...(some(r.cleared) ? { cleared: r.cleared } : {}),
+      ...(r.bigMissing ? { big_drills_missing: r.bigMissing } : {}),
+      drills_placed: r.drill ? r.placed[r.drill] ?? 0 : 0, drills_already_there: r.drillsThere ?? 0, ...(some(r.cleared) ? { cleared: r.cleared } : {}),
       ...(some(r.needs) ? { needs: r.needs } : {}), ...(some(r.missing) ? { missing: r.missing } : {}), placed: r.placed, already_there: r.already, ...failedOut(r.failed),
       ...(r.check ? { drills_by_status: r.check.status, ...(r.check.wrong.length ? { wrong: r.check.wrong.slice(0, 8), wrong_total: r.check.wrong.length } : {}), ...(r.check.output ? { output_lanes: r.check.output } : {}) } : {}),
       ...(r.notes.length ? { notes: r.notes } : {}), ...(r.ok && r.interrupted ? { interrupted: r.interrupted } : {}), ...(r.ok && r.next ? { next: r.next } : {}), seconds: r.seconds,

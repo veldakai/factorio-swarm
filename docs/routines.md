@@ -15,7 +15,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `route_belt` | 7 | working; unit and live tests pass (see below) |
 | `route_pipe` | 4 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
-| `build_mine` | 1 | working; unit and one live test pass (see below) |
+| `build_mine` | 2 | working with electric drills (unit and one live test); big drills: unit tests only, not yet built in a game (see below) |
 | `move_drills` | 1 | working (`build_mine` with `move_empty`); unit and live tests pass on Nauvis and Vulcanus (2.1.28); see [move_drills](#move_drills) |
 | `build_assemblers` | 2 | working; unit and live tests pass (see below) |
 | `coal_feed` | 2 | working; unit and live tests pass (see below) |
@@ -439,15 +439,32 @@ Not handled: pumps (very long lines), teeing onto a standing pipe.
 
 ## build_mine
 
-`buildMine(hands, {ore, at, side, drills})` (`rig/src/routines/mine.ts`, tool `build_mine`) builds 4 to 60 electric mining drills on an
-ore patch, with one output belt.
+`buildMine(hands, {ore, at, side, drills, drill})` (`rig/src/routines/mine.ts`, tool `build_mine`) builds 4 to 60 electric mining drills, or
+the big ones that replace them, on an ore patch, with one output belt.
+
+| | Electric | Big (made on Vulcanus) |
+|---|---|---|
+| Size, area it mines | 3x3, 5x5 | 5x5, 13x13 |
+| Puts out, takes out of the ground | 30, 30 a minute | 150, 75 a minute (tungsten ore: a fifth) |
+| Power | 90 kW | 300 kW |
+| Rows from the belt: drills, small poles | 1 to 3, 4 | 1 to 5, 6 |
+| Trunks | 8 tiles apart | 12 tiles apart |
+| Fill one yellow output belt | 30 | 6 |
+
+| Which kind | |
+|---|---|
+| `drill` left out (tool: `auto`) | big when the bag holds enough for the whole mine, else electric; the notes and `big_drills_missing` say how many big ones are lacking. Electric too where they bring more ore than the few big ones that fit, for example beside another ore |
+| `drill` given | that kind |
+| Unfinished mine | the kind it was begun with, whatever is asked for. A belt with both kinds on it is left alone |
+| `drills` | counts electric drills: 14 asked for are 3 big ones, 60 are 6 (the output belt carries no more) |
+| Tungsten ore | big ones only |
 
 | Part | How |
 |---|---|
-| Trunk belts | run toward the output side, drills (3x3) on both sides without gaps, so both lanes fill; trunks 8 tiles apart |
+| Trunk belts | run toward the output side, drills on both sides without gaps, so both lanes fill |
 | Amounts | up to 6 ore tiles spread over the patch are hovered on the map (no new one after 12 s); every other tile counts as the nearest of them |
-| Drills | only with the ore under their 5x5 area and no other resource there; rows with the most ore first; a row that would run dry within 30 minutes is left out, and the result says so |
-| Unfinished first | a standing mine of the same ore and output side that lacks something is completed, whatever start point or number is given: a belt under a drill, a drill beside a trunk belt (one with under 900 ore below it is named, not built; with no amount read, one odd place is only named), a pole over a drill or in the pole network. The standing splitter and the north turns say how far the rows went, so a mine destroyed in an attack is rebuilt. The result's `mine` is `completed`, `same` or `new` |
+| Drills | only with the ore under the area they mine and no other resource there; rows with the most ore first; a row that would run dry within 30 minutes is left out, and the result says so |
+| Unfinished first | a standing mine of the same ore and output side that lacks something is completed, whatever start point or number is given: a belt under a drill, a drill beside a trunk belt (one with too little ore below it for 30 minutes, 900 or with big drills 2250, is named, not built; one odd place is only named with big drills, or when no amount was read), a pole over a drill or in the pole network. The standing splitter and the north turns say how far the rows went, so a mine destroyed in an attack is rebuilt. The result's `mine` is `completed`, `same` or `new` |
 | Limit | a far end with no drill, belt or joining pole left is rebuilt only by the same call in the same process (it remembers its drills) |
 | Number | `drills` is the number of drills of a new mine; drills already standing on the patch are not counted. A mine with fewer drill places than asked says so first in `notes`: asked, standing, missing and why |
 | Same call again | the same arguments reuse the whole plan (belts, drills, poles) while any part of it stands, or while nothing else is built on its place: nothing is moved or added, and a finished mine is only checked. The plan is remembered by the agent's process: after a restart it plans anew |
@@ -459,8 +476,8 @@ ore patch, with one output belt.
 | Check | each drill's status as the screen shows it, where it drops, the nearest pole when unpowered, items on the output tile's lanes |
 
 The result has `drills_placed`, `drills_already_there`, and `ore_total` with `estimated_hours` (estimates from the
-hovered tiles). It does not connect power, and one yellow output belt carries 900 ore a minute (30 drills). Tool options: `ore`, `x`, `y`,
-`output_side`, `drills`, `dry_run`, `move_empty` (see [move_drills](#move_drills)); the routine also takes `to`, a tile the output belt is led to.
+hovered tiles). It does not connect power, and one yellow output belt carries 900 ore a minute, 450 a lane. Tool options: `ore`, `x`, `y`,
+`output_side`, `drills`, `drill`, `dry_run`, `move_empty` (see [move_drills](#move_drills)); the routine also takes `to`, a tile the output belt is led to.
 
 Live (`rig/test/live/mine.test.ts`, game 2.1.25, peaceful, background profile): 14 drills on a 12 x 24 patch, two trunks joined by a
 splitter, 72 trees and a rock on it, powered by a fixture, ore on both lanes of the output tile (about 200 s). Completing a
