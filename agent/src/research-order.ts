@@ -24,7 +24,7 @@ export type Order = { id: string; at: number; text: string };
 /** What humans want first. at: when it was ordered. ordered: whatever any open order names, also an older one. */
 export type Wished = { names: string[]; at: number; ordered: string[] };
 /** The first technology of the queue: since when, and who put it there (absent: by hand or by the queue itself). */
-export type First = { name: string; at: number; by?: 'duty' | 'order' | 'own'; /** Its progress when last seen. */ progress?: number };
+export type First = { name: string; at: number; by?: 'duty' | 'order' | 'own'; /** Nobody noted who put it there: the one that was first before. It may be done, or still queue behind. */ after?: string };
 
 export const short = (p: string): string => p.replace(/-science-pack$/, '');
 const packsOf = (t: Tech) => Object.entries(t.packs);
@@ -112,6 +112,7 @@ export type Choice = {
   /** Packs that can be had, when nobody has seen inside a lab: tried when nothing better is known. */ known?: string[];
   queueMax: number;
   /** Never taken out of a full queue: what humans ordered, and the one that waits. */ keep?: string[];
+  /** Queued by the duty only to fill in: it counts as not queued. */ fill?: string[];
   /** A technology with endless levels: never done, so it only fills in. */ endless?: (name: string) => boolean;
 };
 /** The technology that goes first while the labs stand still on the current one; undefined: nothing can run. */
@@ -133,7 +134,7 @@ export function standIn(o: Choice): Tech | undefined {
   const wish = (t: Tech) => { const i = o.wishes?.indexOf(t.name) ?? -1; return i >= 0 && share(t) >= FAIR * best ? i : Infinity; };
   const place = (t: Tech) => (queued(t) ? o.view.queue.indexOf(t.name) : Infinity);
   // What feeds under a quarter of the labs the best one feeds cannot run. Of the others queued ones first, and endless ones after the rest of their kind.
-  const rank = (t: Tech) => (share(t) < best / 4 ? 4 : (queued(t) ? 0 : 2) + (o.endless?.(t.name) ? 1 : 0));
+  const rank = (t: Tech) => (share(t) < best / 4 ? 4 : (queued(t) && !o.fill?.includes(t.name) ? 0 : 2) + (o.endless?.(t.name) ? 1 : 0));
   const by = (a: number, b: number) => (a === b ? 0 : a - b); // Infinity - Infinity is no number
   return list.sort((a, b) => by(wish(a), wish(b)) || rank(a) - rank(b) || share(b) - share(a) || by(place(a), place(b)) || a.units - b.units)[0];
 }

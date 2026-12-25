@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Board } from '../../src/board.ts';
-import { researchDuty, SAY_AGAIN_MS, SLOW_MS } from '../../src/research-duty.ts';
+import { LOOK_MS, researchDuty, SAY_AGAIN_MS, SLOW_MS } from '../../src/research-duty.ts';
 import { CHANGE_MS, enough, lackLine, asksResearch, meant, namedIn, standIn, standsOn, wished, withResearchWish, WORK_MIN, type First, type Order, type Wish } from '../../src/research-order.ts';
 import { ToolRegistry } from '../../src/tools.ts';
 import type { ResearchView, Tech } from '../../../rig/src/research.ts';
@@ -17,7 +17,7 @@ const inserter = tech('inserter-capacity-bonus-4', 250, [RED, GREEN, BLUE, PURPL
 const laser = tech('laser-weapons-damage-3', 200, [RED, GREEN, BLUE, MIL]), plain = tech('braking-force-3', 250, [RED, GREEN, BLUE]);
 const MIN = 60_000, STEP = 10_000, LABS = 29, AGENTS = ['mike', 'pax', 'kit', 'jo'];
 
-type Game = { topics: Tech[]; queue: string[]; rates: (ms: number) => Record<string, number>; stock?: Record<string, number>; wishes?: string[]; /** When they were ordered. */ wishAt?: number; ordered?: string[]; endless?: string[]; /** Someone puts one first with the mouse; by: noted by start_research. */ hand?: { at: number; name: string; by?: 'order' | 'own' }; minutes?: number; busy?: string[]; fail?: string; dark?: boolean; unseen?: boolean; restart?: number };
+type Game = { topics: Tech[]; queue: string[]; rates: (ms: number) => Record<string, number>; stock?: Record<string, number>; wishes?: string[]; /** When they were ordered. */ wishAt?: number; ordered?: string[]; endless?: string[]; /** Someone puts one first with the mouse; by: noted by start_research. */ hand?: { at: number; name: string; by?: 'order' | 'own' }; /** Somebody queues one at the end. */ joins?: { at: number; name: string }; minutes?: number; busy?: string[]; fail?: string; dark?: boolean; unseen?: boolean; restart?: number };
 /** Plays the game with four agents; the labs use a pack of each kind for a unit as far as they are there. */
 async function play(g: Game) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'order-')), T0 = 1_000_000_000, queue = [...g.queue], lying: Record<string, number> = { ...g.stock }, units: Record<string, number> = {}, done: string[] = [];
@@ -47,6 +47,7 @@ async function play(g: Game) {
     let team = AGENTS.map(agent);
     for (; t < T0 + (g.minutes ?? 60) * MIN; t += STEP) {
       if (t - T0 === g.restart) team = AGENTS.map(agent);
+      if (g.joins?.name && t - T0 === g.joins.at) queue.push(g.joins.name);
       if (g.hand && t - T0 === g.hand.at) {
         queue.splice(0, queue.length, g.hand.name, ...queue.filter((x) => x !== g.hand!.name));
         const first: First = { name: g.hand.name, at: t, ...(g.hand.by ? { by: g.hand.by } : {}) };
@@ -214,6 +215,32 @@ test('queued ones that can run go before one nobody queued, an endless one comes
 test('one nobody queued only fills in: a queued one goes ahead of it as soon as its packs are there', async () => {
   const g = await play({ topics: [laser, { ...inserter, units: 9000 }, { ...plain, units: 9000 }], queue: [laser.name, inserter.name], rates: (ms) => made({ [PURPLE]: ms > 8 * MIN ? 40 : 0 })(), minutes: 20 });
   assert.deepEqual(g.puts.map((p) => p.name), [plain.name, inserter.name]);
+});
+
+const mining = tech('mining-productivity-3', 90_000, [RED, GREEN]), fills = { endless: [mining.name], minutes: 60 };
+test('an endless one the duty put in yields to a queued one that can run, also when its turn comes after the one that came back is done', async () => {
+  // the laser waits, mining fills in; the laser comes back and finishes; mining is next, before the queued inserter whose packs are plentiful by then
+  const late = (ms: number) => made({ [PURPLE]: ms > 9 * MIN ? 40 : 0, [MIL]: ms > 6 * MIN ? 40 : 0 })();
+  const g = await play({ topics: [laser, { ...inserter, units: 9000 }, mining], queue: [laser.name, inserter.name], rates: late, ...fills });
+  assert.deepEqual(g.puts.map((p) => p.name), [mining.name, laser.name, inserter.name]);
+  assert.deepEqual([g.done, g.queue[0]], [[laser.name], inserter.name]);
+  // the one that came back is done between two glances
+  const short = await play({ topics: [{ ...laser, units: 8 }, { ...inserter, units: 9000 }, mining], queue: [laser.name, inserter.name], rates: late, ...fills });
+  assert.deepEqual(short.puts.map((p) => p.name), [mining.name, laser.name, inserter.name]);
+  // also after a restart
+  assert.equal((await play({ topics: [laser, { ...inserter, units: 9000 }, mining], queue: [laser.name, inserter.name], rates: late, ...fills, restart: 14 * MIN })).queue[0], inserter.name);
+});
+
+test('an endless one the duty put in yields to what is queued later; put first by hand it stays', async () => {
+  const topics = [{ ...laser, units: 9000 }, { ...robots, units: 9000 }, mining], rates = made({ [YELLOW]: 40 });
+  const g = await play({ topics, queue: [laser.name], rates, ...fills });
+  assert.deepEqual(g.puts.map((p) => p.name), [robots.name]); // the finite one fills in first
+  const h = await play({ topics: [topics[0]!, mining, { ...plain, packs: { [RED]: 1, [YELLOW]: 1 }, units: 9000 }], queue: [laser.name], rates: (ms) => made({ [YELLOW]: ms > 5 * MIN ? 40 : 0 })(), ...fills, joins: { at: 10 * MIN, name: plain.name } });
+  assert.deepEqual(h.puts.map((p) => p.name), [mining.name, plain.name]);
+  assert.ok(h.puts[1]!.at <= 10 * MIN + LOOK_MS + CHANGE_MS + MIN, String(h.puts[1]!.at / MIN));
+  // the mouse puts it before the laser, which can run
+  const m = await play({ topics: [laser, mining, { ...inserter, units: 9000 }].map((t) => ({ ...t, units: 90_000 })), queue: [laser.name, inserter.name], rates: (ms) => made({ [MIL]: ms > 6 * MIN ? 40 : 0 })(), ...fills, hand: { at: 20 * MIN, name: mining.name } });
+  assert.deepEqual([m.puts.map((p) => p.name), m.queue[0]], [[mining.name, laser.name], mining.name]);
 });
 
 test('a full queue of which nothing can run: what is ordered or waits is kept; all kept: nothing is put into it', async () => {
