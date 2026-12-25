@@ -1,0 +1,135 @@
+// Turns for lab games: at most LAB_SERVERS servers that no running play session owns run at once on this machine, and none starts while a
+// swarm land or swarm play candidate runs its checks. Who runs is read from the process list at every look, so nothing a killed process
+// leaves behind holds anybody up. A play session's own server never waits and is never counted.
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { lockDir, takeLock } from './lock.ts';
+import { BIN, serverDir } from './paths.ts';
+import { niceFor, runningPlays, startsPlay, type Play } from './priority.ts';
+import { sleep } from './proc.ts';
+
+const MINUTE = 60_000;
+export const LAB_SERVERS = 2;
+export const TURN_MS = 15 * MINUTE;
+/** A lab server without a client for this long is named to whoever starts the next one. */
+export const IDLE_MS = 20 * MINUTE;
+const POLL_MS = 3000;
+
+export type Proc = { pid: number; ppid: number; ageMs: number; command: string };
+
+/** The rows of ps -o pid=,ppid=,etime=,command= (etime is [[days-]hours:]minutes:seconds). */
+export function parsePs(out: string): Proc[] {
+  return out.split('\n').flatMap((line) => {
+    const m = /^\s*(\d+)\s+(\d+)\s+(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)\s+(.*)$/.exec(line);
+    if (!m) return [];
+    const [d, h, min, s] = m.slice(3, 7).map((x) => Number(x ?? 0));
+    return [{ pid: Number(m[1]), ppid: Number(m[2]), ageMs: (((d * 24 + h) * 60 + min) * 60 + s) * 1000, command: m[7] }];
+  });
+}
+
+export async function processes(): Promise<Proc[]> {
+  const { stdout } = await promisify(execFile)('ps', ['-axww', '-o', 'pid=,ppid=,etime=,command='], { encoding: 'utf8', timeout: 15_000, maxBuffer: 64 << 20 });
+  return parsePs(stdout);
+}
+
+export type LabServer = { name: string; pid: number; port: number; ageMs: number };
+/** The running servers that no running play session owns. */
+export function labServers(procs: Proc[], plays: Play[]): LabServer[] {
+  return procs.flatMap((p) => {
+    if (!p.command.startsWith(BIN + ' ')) return [];
+    const m = /\/([^/]+)\/config\/config\.ini --start-server-load-latest .*--port (\d+)/.exec(p.command);
+    return m && niceFor({ server: m[1] }, plays) ? [{ name: m[1], pid: p.pid, port: Number(m[2]), ageMs: p.ageMs }] : [];
+  });
+}
+
+export type Heavy = { what: string; pid: number; ageMs: number };
+/** Landings and candidates whose checks run now: the command's process lives and has a type check or npm test as a child (one that only
+ *  queues, or does git work, has none). */
+export function heavyRuns(procs: Proc[]): Heavy[] {
+  return procs.flatMap((p) => {
+    const what = /^\S*node \S*rig\/src\/cli\.ts (land|play candidate)(?: |$)/.exec(p.command)?.[1];
+    const check = what && procs.find((c) => c.ppid === p.pid && /\bnpm\b.*\btest\b|\btsc\b/.test(c.command));
+    return check ? [{ what: `swarm ${what}`, pid: p.pid, ageMs: check.ageMs }] : [];
+  });
+}
+
+/** How long a lab server has had no client: since the last one left, else since its start; 0 while one is in the game or on its way.
+ *  log is its server.out, which holds every run since the server was created. */
+export function idleMs(s: LabServer, procs: Proc[], log: string, now: number): number {
+  if (procs.some((p) => p.command.startsWith(BIN + ' ') && p.command.includes(`--mp-connect 127.0.0.1:${s.port} `))) return 0;
+  const run = log.slice(Math.max(0, log.lastIndexOf('; Factorio ')));
+  const inGame = new Set<string>();
+  let since = now - s.ageMs;
+  for (const m of run.matchAll(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) \[(JOIN|LEAVE)\] (.*) (?:joined|left) the game/gm)) {
+    if (m[3] === 'JOIN') inGame.add(m[4]);
+    else { inGame.delete(m[4]); since = Date.parse(`${m[1]}T${m[2]}`); }
+  }
+  return inGame.size ? 0 : Math.max(0, now - since);
+}
+
+const span = (ms: number): string => { const m = Math.floor(ms / MINUTE); return m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+
+export type TurnIo = {
+  procs(): Promise<Proc[]>; plays(procs: Proc[]): Play[]; serverLog(name: string): string;
+  lock(): Promise<() => void>; now(): number; sleep(ms: number): Promise<void>; say(line: string): void;
+};
+const realIo: TurnIo = {
+  procs: processes,
+  plays: (procs) => runningPlays(undefined, (pid, needle) => procs.some((p) => p.pid === pid && p.command.includes(needle))),
+  serverLog: (name) => { try { return fs.readFileSync(path.join(serverDir(name), 'server.out'), 'utf8'); } catch { return ''; } },
+  lock: () => takeLock(lockDir('lab', 'start'), { what: 'the start of another lab server', timeoutMs: MINUTE }),
+  now: Date.now, sleep, say: (l) => console.error(l),
+};
+
+/** No turn came within the limit: the machine is full, not a fault of the lab. */
+export class NoTurnError extends Error {}
+
+let starting: Promise<unknown> = Promise.resolve();
+
+/** Runs start (which must have started the server's process when it returns) as soon as the server name may run, and says in one line for whom it waits. Look and
+ *  start are one step under a lock that is held only for that moment, so two starts never both take the last place. */
+export async function labTurn<T>(name: string, start: () => T, io: Partial<TurnIo> = {}): Promise<T> {
+  if (startsPlay(name)) return start();
+  const d: TurnIo = { ...realIo, ...io };
+  const began = d.now(), end = began + TURN_MS;
+  let said = '';
+  for (;;) {
+    const look = async (): Promise<{ value: T } | { why: string; key: string; idle: string }> => {
+      let release: () => void;
+      try { release = await d.lock(); } catch (e) { return { why: (e as Error).message, key: 'lock', idle: '' }; }
+      try {
+        let procs: Proc[];
+        try { procs = await d.procs(); } catch (e) { return { why: `the process list could not be read (${(e as Error).message.split('\n')[0]})`, key: 'ps', idle: '' }; }
+        const plays = d.plays(procs);
+        if (plays.some((p) => p.name === name)) return { value: start() };
+        const labs = labServers(procs, plays), heavy = heavyRuns(procs);
+        const idle = labs.map((s) => ({ s, ms: idleMs(s, procs, d.serverLog(s.name), d.now()) })).filter((x) => x.ms >= IDLE_MS)
+          .map(({ s, ms }) => `; ${s.name} (up ${span(s.ageMs)}) has had no client for ${span(ms)}: if it is yours, ./swarm server stop ${s.name}`).join('');
+        const full = labs.length >= LAB_SERVERS ? labs : [];
+        if (!full.length && !heavy.length) {
+          if (said) d.say(`lab server ${name}: its turn after ${span(d.now() - began)}`);
+          else if (idle) d.say(`lab server ${name} starts${idle}`);
+          return { value: start() };
+        }
+        const why = [
+          ...heavy.map((h) => `the checks of ${h.what} (pid ${h.pid}, ${span(h.ageMs)})`),
+          ...(full.length ? [`one of ${full.length} running lab servers to end (at most ${LAB_SERVERS} at once): ${full.map((s) => `${s.name} (${span(s.ageMs)})`).join(', ')}`] : []),
+        ].join(' and ');
+        return { why, key: [...heavy, ...full].map((x) => x.pid).join(), idle };
+      } finally { release(); }
+    };
+    const turn = starting.then(look); // tasks of one process share the lock, so they queue here
+    starting = turn.catch(() => {});
+    const r = await turn;
+    if ('value' in r) return r.value;
+    const waited = d.now() - began;
+    if (d.now() >= end) throw new NoTurnError(`lab server ${name} not started: it waited ${span(waited)} for ${r.why}. Try again later${r.idle}`);
+    if (r.key !== said) {
+      said = r.key;
+      d.say(`lab server ${name} waits for ${r.why}; waited ${span(waited)} of at most ${span(TURN_MS)}${r.idle}`);
+    }
+    await d.sleep(Math.min(POLL_MS, end - d.now()));
+  }
+}

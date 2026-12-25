@@ -1,0 +1,102 @@
+// The checks of a landing: output kept, failed tests named first, and nothing left running after the time limit or a signal.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ROOT } from '../../src/paths.ts';
+import { failedTests, failureText, runCheck } from '../../src/run-check.ts';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'run-check-'));
+const RUN_CHECK = path.join(ROOT, 'rig/src/run-check.ts'), GATE = path.join(ROOT, 'rig/src/test-gate.ts');
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const until = async (what: () => boolean, label: string): Promise<void> => {
+  for (const end = Date.now() + 20_000; !what(); await new Promise((r) => setTimeout(r, 30))) if (Date.now() > end) throw new Error('timed out waiting for ' + label);
+};
+const pids = (file: string): number[] => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(Number) : []);
+const all: string[] = [];
+test.after(() => {
+  for (const f of all) for (const p of pids(f)) { try { process.kill(p, 'SIGKILL'); } catch { /* gone, as it should be */ } }
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+/** A script that notes its pid, starts a child in a group of its own that notes its pid too, and hangs. */
+function hanging(tag: string, stubborn = false): { args: string[]; file: string } {
+  const file = path.join(tmp, tag + '.pids'), script = path.join(tmp, tag + '.cjs');
+  all.push(file);
+  fs.writeFileSync(script, `const fs = require('fs'), top = process.argv[2] !== 'below';
+${stubborn ? "process.on('SIGTERM', () => {});" : ''}
+fs.appendFileSync(${JSON.stringify(file)}, process.pid + '\\n');
+if (top) { console.log('begun'); require('child_process').spawn(process.execPath, [__filename, 'below'], { detached: true, stdio: 'inherit' }); }
+setTimeout(() => {}, 120000);`);
+  return { args: [script], file };
+}
+
+test('the output of all checks is kept in the file, and only its own is returned', async () => {
+  const outFile = path.join(tmp, 'deep/kept.log');
+  assert.deepEqual(await runCheck('sh', ['-c', 'echo one; echo two >&2'], { cwd: tmp, timeoutMs: 20_000, outFile }), { ok: true, out: 'one\ntwo' });
+  assert.deepEqual(await runCheck('sh', ['-c', 'echo "$X"; exit 3'], { cwd: tmp, timeoutMs: 20_000, outFile, env: { X: 'three' } }), { ok: false, out: 'three' });
+  assert.equal(fs.readFileSync(outFile, 'utf8'), 'one\ntwo\nthree\n');
+  const none = await runCheck(path.join(tmp, 'no-such-program'), [], { cwd: tmp, timeoutMs: 20_000, outFile });
+  assert.equal(none.ok, false); assert.match(none.out, /cannot run .*no-such-program/);
+});
+
+for (const stubborn of [false, true]) {
+  test(`at the time limit every process of the check is stopped, also in another group${stubborn ? ' and deaf to SIGTERM' : ''}`, { timeout: 60_000 }, async () => {
+    const h = hanging(stubborn ? 'deaf' : 'plain', stubborn);
+    const bystander = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' }); // ours, but not of the check
+    try {
+      const run = runCheck(process.execPath, h.args, { cwd: tmp, timeoutMs: 3000, graceMs: 600, outFile: path.join(tmp, 'limit.log') });
+      const r = await run;
+      assert.equal(pids(h.file).length, 2, 'both had started before the limit');
+      assert.equal(r.ok, false); assert.match(r.out, /begun\n\(timed out after 3 s; its processes are stopped\)$/);
+      await until(() => !pids(h.file).some(alive), 'both gone');
+      assert.ok(alive(bystander.pid!));
+    } finally { bystander.kill('SIGKILL'); }
+  });
+}
+
+test('a signal to the landing ends its check first and leaves nothing running', { timeout: 60_000 }, async () => {
+  const h = hanging('signal'), script = path.join(tmp, 'runner.ts');
+  fs.writeFileSync(script, `import { runCheck } from ${JSON.stringify(RUN_CHECK)};
+await runCheck(process.execPath, ${JSON.stringify(h.args)}, { cwd: '.', timeoutMs: 60000, graceMs: 2000, outFile: ${JSON.stringify(path.join(tmp, 'signal.log'))} }); console.log('went on');`);
+  const p = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = ''; p.stdout.on('data', (d) => (out += d));
+  const done = new Promise<number | null>((res) => p.on('close', res));
+  await until(() => pids(h.file).length === 2, 'the check running');
+  p.kill('SIGTERM');
+  assert.equal(await done, 143); assert.equal(out, '');
+  await until(() => !pids(h.file).some(alive), 'both gone');
+});
+
+test('the time limit ends a real npm-test gate with its test processes', { timeout: 60_000 }, async () => {
+  const file = path.join(tmp, 'gate.pids'), t = path.join(tmp, 'hang.test.mjs');
+  all.push(file);
+  fs.writeFileSync(t, `import test from 'node:test'; import fs from 'node:fs'; test('red before the end', () => { throw new Error('x'); }); fs.appendFileSync(${JSON.stringify(file)}, process.pid + '\\n'); test('hangs', async () => { await new Promise((r) => setTimeout(r, 120000)); });`);
+  // a test runner started below another one is skipped by node, so its mark is taken out
+  const env = { FSWARM_TEST_SLOTS: '0', NODE_TEST_CONTEXT: '' };
+  const r = await runCheck('sh', ['-c', `unset NODE_TEST_CONTEXT; nice -n 15 "${process.execPath}" "${GATE}" "${t}"`], { cwd: ROOT, env, timeoutMs: 6000, outFile: path.join(tmp, 'gate.log') });
+  assert.equal(r.ok, false); assert.match(r.out, /timed out/);
+  assert.equal(pids(file).length, 1, r.out);
+  await until(() => !pids(file).some(alive), 'the test process gone');
+});
+
+test('failed tests are named first with file and line, from what node really prints', () => {
+  const t = path.join(tmp, 'red.test.mjs');
+  fs.writeFileSync(t, "import test from 'node:test';\ntest('fine', () => {});\ntest('is red (twice)', () => { console.log('✖ not a test'); throw new Error('boom'); });\ntest('outer', async (t) => { await t.test('inner red', () => { throw new Error('deep'); }); });\n");
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  let out = '';
+  try { execFileSync(process.execPath, ['--test', '--test-reporter=spec', t], { cwd: tmp, env, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { out = (e as { stdout: string }).stdout; }
+  const names = failedTests(out);
+  assert.match(names[0], /red\.test\.mjs:3  is red \(twice\)$/); assert.ok(names.some((n) => /red\.test\.mjs:4  inner red$/.test(n)), names.join('|'));
+  const text = failureText('noise\n'.repeat(5000) + out).split('\n');
+  assert.match(text[0], /^\d failed tests:$/); assert.match(text[1], /is red \(twice\)$/); assert.ok(text.length < 60); assert.ok(text.some((l) => l.includes('boom')));
+});
+
+test('a run that was stopped names what had failed so far; without any failed test the end of the output is shown; long lists are cut', () => {
+  assert.match(failureText('✔ a (1ms)\n✖ b (2.5ms)\nmore\n(timed out)'), /^1 failed test:\n  b\n/);
+  assert.equal(failureText('x.ts(1,2): error TS1\nend'), 'x.ts(1,2): error TS1\nend');
+  const many = failureText(Array.from({ length: 21 }, (_, i) => `✖ t${i} (1ms)`).join('\n')).split('\n');
+  assert.equal(many[0], '21 failed tests:'); assert.equal(many[20], '  t19'); assert.equal(many[21], '  and 1 more');
+});

@@ -132,8 +132,22 @@ test('a failing check blocks the landing', async () => {
   const before = git(r.main, 'rev-parse', 'HEAD');
   const res = await land({ cwd: w, checks: [{ cmd: 'sh', args: ['-c', 'echo tests are red; exit 3'] }] });
   assert.equal(res.ok, false); assert.match(res.reason!, /failed on the rebased branch/); assert.match(res.reason!, /tests are red/);
+  const file = /whole output: (.*)$/.exec(res.reason!)![1]; // kept beside the repository, not in the worktree
+  assert.equal(file, path.join(r.main, '.git/fswarm-land/f1.log')); assert.equal(fs.readFileSync(file, 'utf8'), 'tests are red\n');
+  assert.deepEqual(dirtyFiles(w), []);
   assert.equal(git(r.main, 'rev-parse', 'HEAD'), before);
   assert.ok(!fs.existsSync(path.join(r.main, 'c.txt')));
+});
+
+test('waiting for a test slot takes nothing from the time limit of the checks', async () => {
+  const r = repo(); const w = r.wt('f1');
+  commit(w, 'c.txt', 'c\n');
+  const testGate = { dir: path.join(tmp, 'gate-wait'), slots: 1 };
+  const free = await takeSlot({ ...testGate, who: 'somebody' });
+  setTimeout(free, 2500);
+  const t0 = Date.now();
+  const res = await land({ cwd: w, checks: OK, testGate, checkTimeoutMs: 2000 });
+  assert.equal(res.ok, true, res.reason); assert.ok(Date.now() - t0 >= 2500);
 });
 
 test('a check that hangs is stopped by its timeout', async () => {

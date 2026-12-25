@@ -14,6 +14,7 @@ import { LEAD, orderLines, postOrders } from './orders.ts';
 import { MAIN_ROOT } from './paths.ts';
 import { readSession, sessionDir, type Session } from './play.ts';
 import { parseArgs, flag } from './proc.ts';
+import { gateDir, slotCount, takeSlot } from './test-gate.ts';
 
 const USAGE = `usage: swarm play order [--name play] AGENT TEXT [TEXT ...] [--add] [--check] [--anyway] [--alarms "X1,Y1,X2,Y2[;X1,Y1,X2,Y2]"] | order [--name play] --draw TEXT [TEXT ...]
        swarm play orders [--name play] | unorder [--name play] ID
@@ -140,14 +141,18 @@ export async function leadCommand(sub: 'order' | 'orders' | 'unorder' | 'zone' |
     const tree = path.join(MAIN_ROOT, '.claude/worktrees', `candidate-${name}`);
     if (fs.existsSync(tree) && fs.realpathSync(treeOf(s)) === fs.realpathSync(tree)) throw new Error(`the session runs from ${tree}, which candidate would replace`);
     const release = await takeLock(lockDir('candidate', name), { what: 'another swarm play candidate', timeoutMs: 1000 });
+    let slot = (): void => {};
     try {
+      // queued for before the build, as swarm land does: waiting takes nothing from the time limit of the tests and holds up no lab server
+      const gate = gateDir(MAIN_ROOT);
+      if (gate) slot = await takeSlot({ dir: gate, slots: slotCount(), who: `candidate-${name}` });
       const c = recordCandidate(candidatePath(name), () => {
         const running = run('git', ['rev-parse', 'HEAD'], treeOf(s));
         if (!running.ok) throw new Error(`cannot read the running state: ${running.out}`);
-        return buildCandidate({ main: MAIN_ROOT, tree, running: running.out, items: allItems(readMatrix()).map((l) => l.item), without, allow, log: (l) => console.log(l) });
+        return buildCandidate({ main: MAIN_ROOT, tree, running: running.out, items: allItems(readMatrix()).map((l) => l.item), without, allow, env: gate ? { FSWARM_TEST_SLOTS: '0' } : {}, log: (l) => console.log(l) });
       });
       candidateLines(c, name).forEach((l) => console.log(l));
-    } finally { release(); }
+    } finally { slot(); release(); }
     return;
   }
 

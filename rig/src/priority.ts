@@ -26,6 +26,11 @@ export function runningPlays(root = path.join(RUNTIME, 'play'), running: typeof 
   });
 }
 
+/** True when this process is the supervisor of play session name: the server it starts is the played game. Needs no ps, which can fail on a busy machine. */
+export function startsPlay(name: string, root = path.join(RUNTIME, 'play')): boolean {
+  return readJson<{ supervisor?: number }>(path.join(root, name, 'session.json'))?.supervisor === process.pid;
+}
+
 /** Lowers a game's priority when it is a lab game. A failure costs only the courtesy, never the start. */
 export function giveWay(pid: number, game: Game): void {
   try {

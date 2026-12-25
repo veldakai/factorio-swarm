@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { BIN, serverDir, serversRoot, ensureDataDir, readJson, writeJson, requireName } from './paths.ts';
 import { isRunning, spawnDetached, stopProcess, waitFor, withTimeout } from './proc.ts';
+import { labTurn } from './lab-turns.ts';
 import { giveWay } from './priority.ts';
 import { Rcon } from './rcon.ts';
 import { lockDir, takeLock } from './lock.ts';
@@ -148,14 +149,28 @@ function makeMap(info: ServerInfo, opts: CreateOpts, dir: string): ServerInfo {
   return info;
 }
 
-/** lan: false binds 127.0.0.1, true binds 0.0.0.0, a string binds that address (an IPv4 literal). */
+/** lan: false binds 127.0.0.1, true binds 0.0.0.0, a string binds that address (an IPv4 literal). A lab server waits for its turn (lab-turns.ts). */
 export async function startServer(name: string, lan: boolean | string): Promise<ServerInfo> {
+  stoppedServer(name); // a wrong name or a running server fails now, not after the wait
+  const { info, dir, out, offset } = await labTurn(name, () => spawnServer(name, lan));
+  giveWay(info.pid!, { server: name });
+  await waitFor('server to reach InGame', () => fs.readFileSync(out, 'utf8').slice(offset).includes('to(InGame)'), 60_000, () => isRunning(info.pid, dir));
+  return info;
+}
+
+function stoppedServer(name: string): ServerInfo {
   const info = loadServer(name);
   if (serverRunning(info)) throw new Error(`server ${name} is already running (pid ${info.pid})`);
+  return info;
+}
+
+/** Starts the process. The server is read again here: while it waited it can have been removed, or started by somebody else. */
+function spawnServer(name: string, lan: boolean | string): { info: ServerInfo; dir: string; out: string; offset: number } {
+  const info = stoppedServer(name);
   const dir = serverDir(name);
   const out = path.join(dir, 'server.out');
   const offset = fs.existsSync(out) ? fs.statSync(out).size : 0;
-  const pid = spawnDetached(BIN, [
+  info.pid = spawnDetached(BIN, [
     '-c', path.join(dir, 'config/config.ini'),
     '--start-server-load-latest',
     '--server-settings', path.join(dir, 'server-settings.json'),
@@ -164,11 +179,8 @@ export async function startServer(name: string, lan: boolean | string): Promise<
     '--rcon-bind', `127.0.0.1:${info.rconPort}`,
     '--rcon-password', info.rconPassword,
   ], { cwd: dir, outFile: out });
-  giveWay(pid, { server: name });
-  info.pid = pid;
   writeJson(path.join(dir, 'server.json'), info);
-  await waitFor('server to reach InGame', () => fs.readFileSync(out, 'utf8').slice(offset).includes('to(InGame)'), 60_000, () => isRunning(pid, dir));
-  return info;
+  return { info, dir, out, offset };
 }
 
 /** Sets the game password in a stopped server's settings file ('' for none). The file lives under runtime/, outside git. */

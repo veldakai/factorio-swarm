@@ -5,11 +5,12 @@ import path from 'node:path';
 import { defaultChecks, run, LAND_NOTES, type Check } from './land.ts';
 import type { Item } from './matrix.ts';
 import { writeJson } from './paths.ts';
+import { failureText } from './run-check.ts';
 
 export type Commit = { hash: string; subject: string; body: string; branch?: string };
 export type Left = { item: string; title: string; why: string; commits: string[] };
 export type Candidate = { hash: string; running: string; main: string; fresh: string[]; left: Left[]; direct: string[]; allowed: string[]; warnings: string[] };
-export type CandidateOpts = { main: string; tree: string; running: string; items: Item[]; without?: string[]; allow?: string[]; checks?: Check[]; log?: (l: string) => void };
+export type CandidateOpts = { main: string; tree: string; running: string; items: Item[]; without?: string[]; allow?: string[]; checks?: Check[]; /** For the checks. */ env?: Record<string, string>; log?: (l: string) => void };
 
 const git = (cwd: string, args: string[]): string => {
   const r = run('git', args, cwd);
@@ -117,8 +118,8 @@ export function buildCandidate(o: CandidateOpts): Candidate {
   for (const c of o.checks ?? defaultChecks(o.main)) {
     const label = `${path.basename(c.cmd)} ${c.args.join(' ')}`;
     log(`running ${label}`);
-    const r = run(c.cmd, c.args, o.tree, { timeoutMs: 10 * 60_000, env: { PATH: `${path.join(o.main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
-    if (!r.ok) throw new Error(`${label} failed on the candidate:\n${r.out.split('\n').slice(-25).join('\n')}`);
+    const r = run(c.cmd, c.args, o.tree, { timeoutMs: 10 * 60_000, env: { ...o.env, PATH: `${path.join(o.main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
+    if (!r.ok) throw new Error(`${label} failed on the candidate:\n${failureText(r.out)}`);
   }
   return {
     hash: git(o.tree, ['rev-parse', 'HEAD']), running, main: head, warnings, left: [...left.values()], direct,

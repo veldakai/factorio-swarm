@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mainCheckout } from './paths.ts';
 import { lockDir, takeLock } from './lock.ts';
+import { failureText, runCheck } from './run-check.ts';
 import { gateDir, slotCount, takeSlot } from './test-gate.ts';
 
 /** The live status files: always read and written in the main checkout, committed by the landing command only. */
@@ -54,7 +55,8 @@ export function defaultChecks(main: string): Check[] {
 export type LandResult = { ok: boolean; reason?: string; files?: string[]; range?: string; commits?: string[]; notes: string[] };
 
 export type LandOpts = {
-  cwd: string; dryRun?: boolean; checks?: Check[]; checkTimeoutMs?: number; lockWaitMs?: number;
+  cwd: string; dryRun?: boolean; checks?: Check[];
+  /** For each check, from its own start: queueing for a test slot and for the landing lock comes before and does not count. */ checkTimeoutMs?: number; lockWaitMs?: number;
   log?: (line: string) => void;
   /** Where to queue for a test slot; by default the repository's gate, and none when the checks are given. */
   testGate?: { dir: string; slots: number; maxWaitMs?: number };
@@ -131,11 +133,13 @@ export async function land(o: LandOpts): Promise<LandResult> {
     const early = overlap();
     if (early) return early;
 
+    const outFile = path.join(git(main, ['rev-parse', '--path-format=absolute', '--git-common-dir']).out, 'fswarm-land', `${b.replaceAll('/', '-')}.log`);
+    fs.rmSync(outFile, { force: true }); // the last landing of this branch
     for (const c of o.checks ?? defaultChecks(main)) {
       const label = `${path.basename(c.cmd)} ${c.args.join(' ')}`;
-      log(`running ${label}`);
-      const r = run(c.cmd, c.args, tree, { timeoutMs: checkMs, env: { ...(dir ? { FSWARM_TEST_SLOTS: '0' } : {}), PATH: `${path.join(main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
-      if (!r.ok) return refuse(`${label} failed on the rebased branch; main is untouched (${b} is rebased)\n${r.out.split('\n').slice(-25).join('\n')}`);
+      log(`running ${label}; output in ${outFile}`);
+      const r = await runCheck(c.cmd, c.args, { cwd: tree, outFile, timeoutMs: checkMs, env: { GIT_EDITOR: 'true', GIT_TERMINAL_PROMPT: '0', ...(dir ? { FSWARM_TEST_SLOTS: '0' } : {}), PATH: `${path.join(main, 'node_modules/.bin')}:${process.env.PATH ?? ''}` } });
+      if (!r.ok) return refuse(`${label} failed on the rebased branch; main is untouched (${b} is rebased)\n${failureText(r.out)}\nwhole output: ${outFile}`);
     }
 
     const late = overlap();

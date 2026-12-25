@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { ROOT, RUNTIME, serverDir } from '../paths.ts';
 import { sleep, waitFor, withTimeout } from '../proc.ts';
 import { lockDir, takeLock } from '../lock.ts';
+import { NoTurnError } from '../lab-turns.ts';
 import { createServer, loadServer, serverRunning, startServer, stopServer, type ServerInfo } from '../server.ts';
 import { clientRunning, loadClient, sockPath, startClient, stopClient } from '../client.ts';
 import { Player } from '../player.ts';
@@ -214,7 +215,10 @@ export async function openSlot(opts: { slot: string; seed?: number; save?: strin
     const settings = readJson<{ auto_pause?: boolean }>(path.join(serverDir(sname), 'server-settings.json'));
     if (settings?.auto_pause !== false) throw new Error(`server ${sname} has auto_pause on: it is not an evaluation server`);
     if (opts.seed !== undefined && info.seed !== opts.seed) throw new Error(`server ${sname} has seed ${info.seed}, not ${opts.seed}: use another slot, or stop it and remove runtime/servers/${sname}`);
-    if (!serverRunning(info)) { info = await startServer(sname, false); started.server = true; }
+    if (!serverRunning(info)) {
+      info = await startServer(sname, false).catch((e) => { throw e instanceof NoTurnError ? new NoRoomError(e.message) : e; }); // the other slots go on
+      started.server = true;
+    }
 
     const connect = `127.0.0.1:${info.port}`;
     let running = false;
