@@ -1,0 +1,85 @@
+// laser_strike's arithmetic: how many lasers, where the block stands, that its poles feed every laser and hang on the network by two ways,
+// where a roboport goes, and what is missing, each at its boundary.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { blockAt, carried, joined, lacking, LASER_WATTS, lasersFor, leastOf, places, portSpots, stands, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
+
+const MEDIUM: Kind = { name: 'medium-electric-pole', supply: 3.5, wire: 9 }, SUB: Kind = { name: 'substation', supply: 9, wire: 18 };
+const foe = (name: string, x: number, y: number): Enemy => ({ name, x, y, worm: /worm/.test(name) });
+const NEST = [foe('big-worm-turret', 0, 0), foe('big-worm-turret', 17, 14), ...[[14, -7], [24, -19], [7, 24], [21, 12]].map(([x, y]) => foe('medium-worm-turret', x!, y!)), ...[[17, -10], [18, -21], [27, -10], [26, 0], [9, 11]].map(([x, y]) => foe('biter-spawner', x!, y!))];
+const PORT = { x: -50, y: 0, half: 55 }, dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+
+test('the number of lasers grows with spawners and worms, big worms count twice, research makes it smaller, 8 to 30', () => {
+  assert.equal(lasersFor(NEST), 23); // 13 points
+  assert.equal(lasersFor(NEST, 2), 12);
+  assert.equal(lasersFor(NEST.slice(2, 4)), 8);
+  assert.equal(lasersFor([...NEST, ...NEST]), 30);
+  assert.deepEqual([leastOf(20), leastOf(23)], [16, 19]);
+});
+
+test('in every size and kind of pole each laser lies in the square of a pole, nothing overlaps, and no lost pole of the block splits it', () => {
+  for (const back of [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]) for (const kind of [MEDIUM, SUB]) for (let n = 6; n <= 30; n++) {
+    const b = blockAt({ x: 3, y: -7 }, back, n, kind), half = kind === SUB ? 1 : 0.5, what = `${n} ${kind.name} ${JSON.stringify(back)}`;
+    assert.equal(b.lasers.length, n);
+    for (const l of b.lasers) assert.ok(b.poles.some((p) => Math.abs(p.x - l.x) < kind.supply + 0.9 && Math.abs(p.y - l.y) < kind.supply + 0.9), `${what}: ${l.x}, ${l.y} is dark`);
+    const all = [...b.lasers.map((t) => ({ ...t, h: 1 })), ...b.poles.map((t) => ({ ...t, h: half }))];
+    all.forEach((a, i) => all.slice(0, i).forEach((c) => assert.ok(Math.abs(a.x - c.x) >= a.h + c.h || Math.abs(a.y - c.y) >= a.h + c.h, `${what}: ${a.name} ${a.x}, ${a.y} on ${c.name} ${c.x}, ${c.y}`)));
+    for (const t of b.lasers) assert.ok(Number.isInteger(t.x) && Number.isInteger(t.y)); // a 2 x 2 thing stands on the corner of tiles
+    for (const t of b.poles) assert.equal(Math.abs(t.x % 1), kind === SUB ? 0 : 0.5);
+    const two = b.ends.map((e) => ({ x: e.x, y: e.y, wire: kind.wire }));
+    assert.deepEqual(joined(b.poles, two.map((t) => ({ ...t, x: t.x + 0.1 })), kind.wire), { all: true }, what);
+  }
+});
+
+test('the front stands 16 to 20 tiles from the nearest worm, inside the squares, on the side of home', () => {
+  const l = places(NEST, NEST, { x: -46, y: 0 }, [PORT], 20, MEDIUM);
+  assert.ok(l.length > 5);
+  for (const b of l) {
+    const near = Math.min(...b.lasers.map((t) => Math.min(...NEST.filter((e) => e.worm).map((w) => dist(t, w)))));
+    assert.ok(near >= 16 && near <= 20, String(near));
+    assert.ok([...b.lasers, ...b.poles].every((t) => t.x <= 4 && Math.abs(t.y) <= 54));
+  }
+  assert.ok(l[0]!.lasers.every((t) => t.x < 0 && Math.abs(t.y) < 20), 'the best place lies between the nest and home');
+  assert.deepEqual(places(NEST, NEST, { x: -46, y: 0 }, [{ ...PORT, x: -90 }], 20, MEDIUM), []);
+  const one = blockAt({ x: 0, y: 0 }, { x: -1, y: 0 }, 8, MEDIUM), edge = Math.max(...one.lasers.map((t) => t.x));
+  const lone = (d: number) => stands(one, [foe('small-worm-turret', edge + d, one.lasers[0]!.y)], [{ x: 0, y: 0, half: 55 }]).ok;
+  assert.deepEqual([lone(15.9), lone(16), lone(20), lone(20.1)], [false, true, true, false]);
+});
+
+test('two lines go back to two standing poles; the loss of any new pole leaves the rest joined; a gap no wire closes is said with its tiles', async () => {
+  const b = places(NEST, NEST, { x: -46, y: 0 }, [PORT], 20, MEDIUM)[0]!, standing = [{ x: -46.5, y: -5.5, wire: 9 }, { x: -46.5, y: 5.5, wire: 9 }];
+  const w = await waysBack(b, standing, MEDIUM, async (l) => l.map(() => true));
+  assert.ok('poles' in w);
+  assert.equal(new Set(w.joins.map((j) => j.y)).size, 2);
+  assert.deepEqual(joined([...b.poles, ...w.poles], standing, 9), { all: true });
+  const lake = await waysBack(b, standing, MEDIUM, async (l) => l.map((t) => t.x > -30 || t.x < -42));
+  assert.match('why' in lake ? lake.why : '', /does not join the network: .* tiles, one wire reaches 9/);
+  assert.match(((await waysBack(b, [], MEDIUM, async (l) => l.map(() => true))) as { why: string }).why, /no pole of the network/);
+  // a small pole at the far end: its shorter wire counts
+  const small = await waysBack(b, standing.map((s) => ({ ...s, wire: 7.5 })), MEDIUM, async (l) => l.map(() => true));
+  assert.ok('poles' in small && small.poles.some((p) => dist(p, standing[0]!) <= 7.5));
+  assert.equal(joined([{ x: 0, y: 0 }, { x: 9, y: 0 }], [{ x: -7.5, y: 0, wire: 7.5 }], 9).all, true);
+  assert.equal(joined([{ x: 0, y: 0 }, { x: 9, y: 0 }], [{ x: -8, y: 0, wire: 7.5 }], 9).all, false);
+  assert.deepEqual(joined([{ x: 0, y: 0 }, { x: 9, y: 0 }], [{ x: -7.5, y: 0, wire: 7.5 }], 9).single, { x: 0, y: 0 });
+});
+
+test('a roboport goes out of every worm\'s reach, at most 50 tiles from the nearest', () => {
+  const l = portSpots(NEST, NEST, { x: -80, y: 0 });
+  assert.ok(l.length && l.every((p) => dist(p, NEST[0]!) >= 42 && dist(p, NEST[1]!) >= 42));
+  assert.ok(l[0]!.x < -40 && Math.abs(l[0]!.y) < 2, JSON.stringify(l[0]));
+  assert.ok(portSpots(NEST.slice(6), NEST.slice(6), { x: -80, y: 0 }).length); // spawners only
+});
+
+test('what is missing, at the exact number and one below it', () => {
+  const have = { lasers: 20, poles: 28, packs: 20, robots: 41, watts: 20 * LASER_WATTS }, say = (h: Partial<typeof have>) => lacking(20, 14, 'medium-electric-pole', 0, { ...have, ...h }, { chest: 'the chest' });
+  assert.deepEqual(say({}), []);
+  assert.match(say({ lasers: 19 })[0]!, /^1 laser-turret \(19 of 20\): put them into the chest/);
+  assert.match(say({ poles: 27 })[0]!, /^1 medium-electric-pole \(27 of 28, twice the 14/);
+  assert.match(say({ packs: 0 })[0]!, /^20 repair-pack/);
+  assert.match(say({ robots: 40 })[0]!, /^1 idle construction robots \(40 of 41/);
+  assert.match(say({ watts: 14e6 })[0]!, /^10 MW power \(14 MW to spare, 20 lasers draw 24 MW/);
+  assert.equal(say({ lasers: 0, poles: 0, packs: 0, robots: 0, watts: -5 }).length, 5);
+  assert.equal(carried(20, 14, 0, have), 20);
+  assert.equal(carried(20, 14, 0, { ...have, robots: 36 }), 16);
+  assert.equal(carried(20, 14, 0, { ...have, watts: 17.9 * LASER_WATTS }), 17);
+});
