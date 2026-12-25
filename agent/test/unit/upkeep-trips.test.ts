@@ -11,11 +11,11 @@ import { Board } from '../../src/board.ts';
 import { guardHands } from '../../src/hands-guard.ts';
 import { Ownership } from '../../src/ownership.ts';
 import { fakeHands } from './helpers.ts';
-import { makeUpkeep, boardRoundTeam, FAR_TILES, GAP_TICKS, WAITING_TICKS, type RoundTeam, type UpkeepHands } from '../../src/upkeep.ts';
+import { makeUpkeep, boardRoundTeam, FAR_TILES, GAP_TICKS, WAITING_TICKS, type RoundTeam, type UpkeepHands, type UpkeepOptions } from '../../src/upkeep.ts';
 
 const burn: Burn = { watts: (n) => (n === 'boiler' ? 1.8e6 : 100000), joules: () => 4e6 };
 
-function rig(o: { team?: RoundTeam; gone?: boolean } = {}) {
+function rig(o: { team?: RoundTeam; gone?: boolean; trips?: UpkeepOptions['trips'] } = {}) {
   const memory = new Memory(), st = { tick: 1000, pos: { x: 0, y: 0 } as Pos, rounds: [] as string[][] };
   const hands: UpkeepHands = {
     guiOpen: async () => false, cursor: async () => null, position: async () => st.pos, carried: async () => 100,
@@ -27,7 +27,7 @@ function rig(o: { team?: RoundTeam; gone?: boolean } = {}) {
       return { ok: true, item: 'coal', target: r.target, reserve: 0, carried: 100, left: 50, unreachable, seconds: 1, routine: 'refuel', version: 1, machines: o.gone ? [] : rows } as RefuelResult;
     },
   };
-  const up = makeUpkeep({ memory, tick: async () => st.tick, hands, burn, now: () => 0, ...(o.team ? { roundTeam: o.team } : {}) });
+  const up = makeUpkeep({ memory, tick: async () => st.tick, hands, burn, now: () => 0, ...(o.team ? { roundTeam: o.team } : {}), ...(o.trips ? { trips: o.trips } : {}) });
   const see = (name: string, x: number, over: Partial<Hovered> = {}, wall = 0) =>
     memory.remember('at', `${name}@${x},0`, { name, type: 'furnace', position: { x, y: 0 }, status: 'no_fuel', fuel: [], ...over } as Hovered, { tick: st.tick, wall });
   return { memory, st, up, see };
@@ -120,4 +120,12 @@ test('arriving and finding nothing forgets the machine: no second trip, no "cann
   r.st.tick += GAP_TICKS;
   assert.equal(await r.up.step(), undefined);
   assert.equal(r.st.rounds.length, 1);
+});
+
+test('a far, driest boiler no trip goes to does not hold up a near dry one', async () => {
+  const r = rig({ trips: { waits: async () => false, beyond: async (p) => p.x > 300, anyway: (work) => work() } });
+  r.see('boiler', 600.5, { type: 'boiler', status: 'no_fuel' });
+  r.see('boiler', 40.5, { type: 'boiler', status: 'working', fuel: [{ name: 'coal', count: 1 }] });
+  await r.up.step({ boundary: false });
+  assert.deepEqual(r.st.rounds, [['boiler@40.5']]);
 });

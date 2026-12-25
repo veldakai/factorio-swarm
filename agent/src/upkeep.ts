@@ -1062,7 +1062,14 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     // The nearest agent goes: a job a teammate is clearly nearer to is left to it, for a while.
     const jobs = hand.length ? hand : serve, team = await teamPlaces();
     const me = team.length ? await o.hands.position() : undefined;
-    const b = me ? jobs.find((x) => !leaveIt(keyOf(x.m), x.m.position, me, team, tick)) : jobs[0];
+    // A boiler no coded trip goes to (too far, at a nest) is passed over: the next one is taken.
+    let b: BoilerFact | undefined;
+    for (const x of jobs) {
+      if (me && leaveIt(keyOf(x.m), x.m.position, me, team, tick)) continue;
+      if (o.trips && dist(await o.hands.position(), x.m.position) > AT_BOILER && (await o.trips.beyond?.(x.m.position))) continue;
+      b = x;
+      break;
+    }
     if (!b) return undefined;
     // every boiler reckoned empty is a sign too; one that a belt feeds and that was seen with coal is not empty
     const way = await wayTo(b.m.position, tick, watered.every((x) => !belted.has(x) && secsOf(x) <= 0), jobs.map((x) => x.m.position));
