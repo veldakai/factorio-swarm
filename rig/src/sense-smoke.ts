@@ -30,7 +30,7 @@ import { RECIPE } from './routines/assembler-row.ts';
 import { beltsStood } from './routines/belt-guard.ts';
 import { MINE_DRILLS, MINE_LOOK } from './routines/mine.ts';
 import { MOVE_LOOK, MOVE_STATE } from './routines/move-drills.ts';
-import { readDrills } from './dry-drills.ts';
+import { LINE_ORES, readDrills } from './dry-drills.ts';
 import { BELT, GROUND, JOINED, standing, UNDER } from './routines/belt-route.ts';
 import { FEEDS, readSite } from './routines/build-plan.ts';
 import { readPath } from './routines/clear-belt.ts';
@@ -207,6 +207,7 @@ export const READS: SenseRead[] = [
   read('routines/mine.ts', 'MINE_LOOK', (s) => lua(s, MINE_LOOK, { x1: s.pos.x - HALF, y1: s.pos.y - HALF, x2: s.pos.x + HALF, y2: s.pos.y + HALF })),
   read('routines/mine.ts', 'MINE_DRILLS', (s) => lua(s, MINE_DRILLS, { x1: s.pos.x - HALF, y1: s.pos.y - HALF, x2: s.pos.x + HALF, y2: s.pos.y + HALF })),
   read('dry-drills.ts', 'readDrills', (s) => readDrills(s.b, s.player, [{ name: 'electric-mining-drill', x: 1e5, y: 1e5, drop: { x: 1e5, y: 1e5 }, empty: true }])),
+  read('dry-drills.ts', 'LINE_ORES', (s) => lua(s, LINE_ORES, { at: [{ x: Math.floor(s.pos.x), y: Math.floor(s.pos.y) }] })),
   read('routines/move-drills.ts', 'MOVE_LOOK', (s) => lua(s, MOVE_LOOK, { x: Math.floor(s.pos.x) - HALF, y: Math.floor(s.pos.y) - HALF, w: 2 * HALF, h: 2 * HALF, ore: 'coal' })),
   read('routines/move-drills.ts', 'MOVE_STATE', (s) => lua(s, MOVE_STATE, { drills: [{ name: 'electric-mining-drill', x: s.pos.x, y: s.pos.y }], joins: [spot(s)] })),
   read('routines/clear-belt.ts', 'readPath', (s) => readPath(s.b, s.player, spot(s), spot(s)), noBelt),
