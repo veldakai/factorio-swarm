@@ -13,7 +13,7 @@ import type { Loss } from './losses.ts';
 import { underAttack } from './rebuild.ts';
 import { leftToRobots, robotsLine } from './robots-wait.ts';
 import { fromSafeSide } from './safe-side.ts';
-import { fireNow, knownFire } from './under-fire.ts';
+import { fireNow, knownFire, type Kept } from './under-fire.ts';
 import { stopReason } from '../../rig/src/cancel.ts';
 import { spotKey } from '../../rig/src/robots.ts';
 import type { Tool, ToolResult } from './tools.ts';
@@ -136,8 +136,10 @@ export function buildGhostsTool(plan: Tool): Tool {
       const leftWhy = (g: Ghost) => { const k = ghostKey(g.name, g), why = book?.left(k, tick); return why && !book!.due(k, tick, named(g)) ? why : undefined; };
       /** Those that wait because their place is under fire (under-fire.ts). */
       let hot: Ghost[] = [], hotSaid = '';
+      /** What this call has read of the board: the watch looks twice a second, and each read writes the board. */
+      const kept: Kept = {};
       const notHot = async (list: Ghost[]): Promise<Ghost[]> => {
-        const fire = list.length ? await fireNow(h) : undefined;
+        const fire = list.length ? await fireNow(h, { kept }) : undefined;
         hot = fire?.hot(list) ?? [];
         hotSaid = hot.length ? fire!.said(hot) : '';
         const waits = new Set(hot);
@@ -235,7 +237,7 @@ export function buildGhostsTool(plan: Tool): Tool {
         const why = nestInWay(from, now[0]!, nests) ? undefined : await goClear(h, from, now[0]!, nests, ctx?.signal);
         if (why) return { ok: false, reason: why, ghosts: ghosts.length, ...shortOf, ...leftSaid() } as ToolResult;
         // looked at again from near by: what has come under fire since waits too
-        const fire = nests.length ? await fireNow(h) : undefined, come = fire?.hot(now) ?? [];
+        const fire = nests.length ? await fireNow(h, { kept }) : undefined, come = fire?.hot(now) ?? [];
         if (come.length === now.length) return { ok: false, reason: fire!.said(come), ...shortOf } as ToolResult;
         now = now.filter((g) => !come.includes(g));
         const crowd = near.length ? underAttack(await h.looks.combat(), now.filter((g) => near.some((o) => id(o) === id(g))).map((g) => ({ ...g, kind: g.name, tick: 0, at: 0 }) as Loss), Infinity) : undefined;
@@ -245,7 +247,7 @@ export function buildGhostsTool(plan: Tool): Tool {
       const warning = risk ? { warning: `${risk.why === 'nest' ? 'in reach of a nest' : 'a dangerous place'}: ${risk.what}. Built because ${warned.some((o) => again2.has(id(o.g))) ? 'you called again' : 'an order names the place'}: go no farther out, and leave when biters come` } : {};
       for (const g of now) if (accepted(g)) noteRefused(memory, g); // the walk there is allowed too (walk-nests.ts)
       const job: Building = { look: async () => {
-        const f = await fireNow(h);
+        const f = await fireNow(h, { kept });
         if (!f.hot(now).length) return undefined;
         const still = new Set((await all()).map(id)), waits = f.hot(now.filter((g) => still.has(id(g)))); // a hit at what stands by now ends nothing
         return waits.length ? f.said(waits) : undefined;

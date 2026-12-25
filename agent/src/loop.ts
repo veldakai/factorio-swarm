@@ -383,13 +383,16 @@ const PLACES = new Set(['place', 'place_inserter', 'lay_belt', 'clear_belt', 'bu
 
 /** Tools whose same call goes on where it was cut and does nothing twice. The model is told so and makes it itself: code never repeats a call, which may ask to be confirmed. */
 const GOES_ON = new Set(['walk_to', 'look_at', 'look_around', 'look_inventory', 'look_by_hand', 'look_production', 'look_map', 'look_robots', 'glance', 'open_entity', 'wait_until', 'rebuild_losses', 'build_ghosts', 'build_plan', 'repair_area', 'mall_cell']);
+/** Of those the ones that go to a place: it may be the one attacked. */
+const TO_A_PLACE = new Set(['build_plan', 'mall_cell', 'walk_to']);
+const goesOn = (name: string, afterwards = ''): string => (TO_A_PLACE.has(name) ? 'Once no enemy or hit is near that place, the same call goes on with it' : `The same call goes on with it${afterwards}`);
 /** A call the attack cut off is kept over these: after the fight the model is reminded of it once. */
 const KEEPS_CUT = /^(fight|chat|board_message|look_)/;
 /** said: how far the tool itself said it came. */
 type CutCall = { call: ToolUseBlock; said?: string };
 const SAID_CHARS = 300;
 const cutLine = ({ call, said }: CutCall): string =>
-  `(The attack cut off ${`${call.name}(${JSON.stringify(call.input)})`.slice(0, CALL_CHARS)}${said ? `, which said: ${JSON.stringify(said.replace(/\s+/g, ' ').slice(0, SAID_CHARS))}` : ''}. ${GOES_ON.has(call.name) ? 'The same call goes on with it.' : 'Part of it may be done: look, then do the rest.'})`;
+  `(The attack cut off ${`${call.name}(${JSON.stringify(call.input)})`.slice(0, CALL_CHARS)}${said ? `, which said: ${JSON.stringify(said.replace(/\s+/g, ' ').slice(0, SAID_CHARS))}` : ''}. ${GOES_ON.has(call.name) ? `${goesOn(call.name)}.` : 'Part of it may be done: look, then do the rest.'})`;
 
 export type ToolCall = {
   result: ToolResult;
@@ -441,7 +444,7 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
   const v = c.value;
   if (v?.ok || v?.interrupted) return { result: { ...v, ...(v.interrupted ? { interrupted: c.why } : {}), ...left } as ToolResult, why: c.why, heeded: true };
   const done = v ? ` (${v.reason})` : c.error !== undefined && !(c.error instanceof Cancelled) ? ` (${c.error instanceof Error ? c.error.message : String(c.error)})` : '';
-  return { result: { ...v, ok: false, reason: `${stopped}${done}. ${c.why === 'alarm' && GOES_ON.has(tool.name) ? 'The same call goes on with it afterwards' : 'Part of it may be done: look before you call it again'}`, interrupted: c.why, ...left }, why: c.why, heeded: c.settled, ...(v?.reason ? { said: v.reason } : {}) };
+  return { result: { ...v, ok: false, reason: `${stopped}${done}. ${c.why === 'alarm' && GOES_ON.has(tool.name) ? goesOn(tool.name, ' afterwards') : 'Part of it may be done: look before you call it again'}`, interrupted: c.why, ...left }, why: c.why, heeded: c.settled, ...(v?.reason ? { said: v.reason } : {}) };
 }
 
 /** Tools whose span says what moving the items took (Player.transferCost). */

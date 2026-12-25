@@ -60,7 +60,7 @@ test('the night at -400, -40: neither rebuild_losses nor build_ghosts goes there
   assert.equal(lost.ok, false);
   assert.match(lost.reason!, /not now: the place is still under attack: 13 big-biter at -410, -45, 10 big-spitter at -412, -44\. 3 ghosts there wait/);
   assert.doesNotMatch(lost.reason!, /Call build_ghosts|ghosts_left|Do not report|Fight them/);
-  assert.match(lost.reason!, /Wait at -?\d+, -?\d+, away from the enemy\. Go on with other work, call again in 1 min, and report them as waiting, not as done/);
+  assert.match(lost.reason!, /Wait on land 40 tiles (north|south|east|west)[a-z-]* of the enemy\. Go on with other work, call again in 1 min, and report them as waiting, not as done/);
   for (let k = 0; k < 3; k++) {
     const r = await s.build();
     assert.equal(r.ok, false);
@@ -173,6 +173,64 @@ test('rebuild_losses builds no listed loss within 30 tiles of a death under 10 m
   const part = await call(80);
   assert.deepEqual([part.ok, part.rebuilt], [true, 1], part.reason);
   assert.match(part.not_now!, /mira was killed at -360, -20 0 min ago\. 1 ghost there waits \(laser-turret at -360, -20\)/);
+  s.end();
+});
+
+test('while a call builds the board is read at most every 10 s, the enemies at every look: 10 s make at most 6 writes, and a hit ends the call at the next look', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  for (const attacked of [false, true]) {
+    const s = world(), looks: (string | undefined)[] = [];
+    new TeamNests(s.dir).saw([{ x: 400, y: 400, worm: false }], 100);
+    const uses = [t.mock.method(s.board, 'bodies'), t.mock.method(s.board, 'losses')]; // each use writes the board at most once
+    const tool: Tool = buildGhostsTool({ ...s.plan, run: async (h, i, ctx) => {
+      const watch = tool.watch!(h);
+      for (let k = 0; k < 20; k++) { t.mock.timers.tick(500); looks.push(await watch()); }
+      if (attacked) {
+        s.w.alerts = [hit({ x: -400, y: -42 }, s.w.tick)];
+        t.mock.timers.tick(500);
+        assert.equal(await watch(), 'alarm');
+        return { ok: true, interrupted: 'alarm', placed: {} } as never;
+      }
+      return await s.plan.run(h, i, ctx);
+    } } as Tool);
+    const r = await tool.run(s.h, { ...LASERS[0]!, dry_run: false, area: '' }) as Out;
+    const writes = uses.reduce((n, m) => n + m.mock.callCount(), 0);
+    assert.deepEqual(looks, Array(20).fill(undefined));
+    assert.deepEqual([r.ok, s.w.built.length], [true, attacked ? 0 : 3], r.reason);
+    if (attacked) assert.match(r.not_now!, /laser-turret at -400, -42 was hit/); else assert.equal(r.ghosts_left, 0);
+    assert.ok(writes >= 1 && writes <= 6, `${writes} writes`);
+    s.end();
+  }
+});
+
+test('a mate killed there while a call builds ends it once the board is read again, after 10 s', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const s = world(), looks: (string | undefined)[] = [];
+  const tool: Tool = buildGhostsTool({ ...s.plan, run: async (h) => {
+    const watch = tool.watch!(h);
+    await s.board.bodies('mira', () => [{ x: -399, y: -37, surface: 'nauvis', items: {}, tick: s.w.tick, died: s.w.tick, by: 'mira', gone: true }]);
+    t.mock.timers.tick(9_999); looks.push(await watch());
+    t.mock.timers.tick(1); looks.push(await watch());
+    return { ok: true, interrupted: 'alarm', placed: {} } as never;
+  } } as Tool);
+  const r = await tool.run(s.h, { ...LASERS[0]!, dry_run: false, area: '' }) as Out;
+  assert.deepEqual(looks, [undefined, 'alarm']);
+  assert.match(r.not_now!, /mira was killed at -399, -37/);
+  s.end();
+});
+
+test('the wait in the open names tiles and a direction from the trouble, on land, and no coordinate', async () => {
+  for (const [from, side] of [[{ x: -396, y: -45 }, 'east'], [{ x: -410, y: -30 }, 'south'], [{ x: -400, y: -55 }, 'north-east']] as const) {
+    const s = world({ from });
+    s.w.enemies = [WAVE[0]];
+    const said = /\. ([^.]*)\. Go on with other work/.exec((await s.build()).reason!)![1]!;
+    assert.equal(said, `Wait on land 40 tiles ${side} of the enemy`);
+    assert.doesNotMatch(said, /-?\d+, -?\d+/);
+    s.end();
+  }
+  const s = world({ from: { x: -390, y: -42 } });
+  s.w.alerts = [hit({ x: -400, y: -42 }, s.w.tick)];
+  assert.match((await s.build()).reason!, /\. Wait on land 40 tiles east of that place\. Go on/, 'only a hit was seen, no enemy');
   s.end();
 });
 

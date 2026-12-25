@@ -6,11 +6,12 @@ import type { Memory } from '../../rig/src/memory.ts';
 import { HOME } from '../../rig/src/place.ts';
 import { CROWD_TILES, moves, pickRefuge, REFUGE_TILES, spot } from '../../rig/src/refuge.ts';
 import type { Pos } from '../../rig/src/senses.ts';
+import { direction } from '../../rig/src/threats.ts';
 import type { Board } from './board.ts';
-import { ownBodies } from './bodies.ts';
+import { ownBodies, type DeadBody } from './bodies.ts';
 import { DEATH_KIND, type DeathFact } from './death.ts';
 import type { Loss } from './losses.ts';
-import { nestTeam, TeamNests } from './losses-nests.ts';
+import { nestTeam, TeamNests, type Nest } from './losses-nests.ts';
 import { freshTurrets } from './walk-nests.ts';
 
 /** An enemy this near a lost thing, or a hit there this recent, and the place is still under attack. */
@@ -52,13 +53,16 @@ function ownDeaths(memory: Memory, tick: number): Fallen[] {
   return [...(f && (f.surface ?? HOME) === here ? [{ x: f.at.x, y: f.at.y, by: 'you', ago: ticksAgo(tick, f.tick) }] : []),
     ...ownBodies(memory).flatMap((b) => (b.died !== undefined && b.surface === here ? [{ x: b.x, y: b.y, by: b.by ?? 'a player', ago: ticksAgo(tick, b.died) }] : []))].filter((d) => isRecent(d.ago));
 }
-/** The same for the whole team: the bodies on the board, and the deaths the team keeps clear of. */
-async function teamDeaths(memory: Memory | undefined, team: Team | undefined, tick: number): Promise<Fallen[]> {
-  const own = memory ? ownDeaths(memory, tick) : [];
-  if (!team) return own;
-  const here = team.board.surface ?? HOME, bodies = (await team.board.bodies?.(team.agent, (l) => l)) ?? [];
-  return [...own, ...bodies.flatMap((b) => (b.died !== undefined && b.surface === here ? [{ x: b.x, y: b.y, by: b.by ?? 'a player', ago: ticksAgo(tick, b.died) }] : [])),
-    ...new TeamNests(team.board.dir, team.board.surface).deaths().map((d) => ({ x: d.x, y: d.y, by: d.died?.split(' ')[0] ?? 'a player', ago: Date.now() - d.at }))].filter((d) => isRecent(d.ago));
+/** What the team has on trouble; at: when it was read. Each read of bodies and turrets locks and writes the board. */
+type Known = { at: number; bodies: DeadBody[]; deaths: ReturnType<TeamNests['deaths']>; turrets: Pos[]; nests: Nest[] };
+async function readTeam(memory: Memory | undefined, team: Team | undefined): Promise<Known> {
+  const at = Date.now(), nests = team && new TeamNests(team.board.dir, team.board.surface);
+  return { at, bodies: (await team?.board.bodies?.(team.agent, (l) => l)) ?? [], deaths: nests?.deaths() ?? [], turrets: memory ? await freshTurrets(memory).catch(() => []) : [], nests: nests?.list() ?? [] };
+}
+/** The deaths of the whole team: the own ones, the bodies on the board, and the places the team keeps clear of. */
+function teamDeaths(memory: Memory | undefined, here: string, known: Known, tick: number): Fallen[] {
+  return [...(memory ? ownDeaths(memory, tick) : []), ...known.bodies.flatMap((b) => (b.died !== undefined && b.surface === here ? [{ x: b.x, y: b.y, by: b.by ?? 'a player', ago: ticksAgo(tick, b.died) }] : [])),
+    ...known.deaths.map((d) => ({ x: d.x, y: d.y, by: d.died?.split(' ')[0] ?? 'a player', ago: Date.now() - d.at }))].filter((d) => isRecent(d.ago));
 }
 
 type Thing = Pos & { name: string };
@@ -72,12 +76,18 @@ export type Fire = {
 };
 type Sees = { looks: { memory: Memory; combat(): Promise<Combat> } };
 
-/** One look: which places are under fire. Throws when enemies could not be looked for. */
-export async function fireNow(h: Sees, o: { team?: Team; combat?: Combat } = {}): Promise<Fire> {
+/** So long a call that looks again and again goes by what it read of the board. */
+const BOARD_MS = 10_000;
+/** What one call has read of the board; an empty one is filled by the first look. */
+export type Kept = { known?: Known };
+
+/** One look: which places are under fire. Throws when enemies could not be looked for. kept: the board is read again only after BOARD_MS. */
+export async function fireNow(h: Sees, o: { team?: Team; combat?: Combat; kept?: Kept } = {}): Promise<Fire> {
   const memory = h.looks.memory as Memory | undefined, team = o.team ?? (memory && nestTeam(memory)), all = o.combat ?? await h.looks.combat();
   const c = { ...all, enemies: all.enemies.filter(moves) }; // a nest that only stands there is no attack: losses-nests.ts judges it
-  const deaths = await teamDeaths(memory, team, c.tick), turrets = memory ? await freshTurrets(memory).catch(() => []) : [];
-  const nests = team ? new TeamNests(team.board.dir, team.board.surface).list() : [];
+  const old = o.kept?.known, known = old && Date.now() - old.at < BOARD_MS ? old : await readTeam(memory, team), { turrets, nests } = known;
+  if (o.kept) o.kept.known = known;
+  const deaths = teamDeaths(memory, team?.board.surface ?? HOME, known, c.tick);
   const attack = (g: Thing[]) => underAttack(c, g.map((t) => ({ ...t, kind: t.name, tick: 0, at: 0 })), Infinity, HIT_TILES)?.split('. ')[0];
   const died = (g: Thing[]) => deaths.filter((d) => g.some((t) => dist(d, t) <= ENEMY_TILES)).sort((a, b) => a.ago - b.ago)[0];
   return {
@@ -102,10 +112,12 @@ function waitAt(c: Combat, trouble: Pos[], turrets: Pos[], nests: Pos[]): string
   const calm = [...(c.turrets ?? []).filter((t) => t.loaded), ...turrets].filter((t) => from(t, trouble) > CROWD_TILES && dist(t, me) <= REFUGE_TILES);
   const behind = pickRefuge(c, enemy, { turrets: new Map(calm.map((t) => [spot(t), { x: t.x, y: t.y, tick: c.tick }])), friends: new Map() });
   if (behind.kind === 'turrets') return `Wait behind the loaded turrets at ${at(behind.to)}, away from the enemy`;
-  const straight = Math.atan2(me.y - enemy.y, me.x - enemy.x);
-  const away = [0, 1, -1, 2, -2].map((k): Pos => ({ x: enemy.x + SAFE_TILES * Math.cos(straight + k * Math.PI / 4), y: enemy.y + SAFE_TILES * Math.sin(straight + k * Math.PI / 4) }));
+  // one of the eight directions, not a place: nobody looked whether water is there
+  const straight = Math.round(Math.atan2(me.y - enemy.y, me.x - enemy.x) / (Math.PI / 4));
+  const away = [0, 1, -1, 2, -2].map((k): Pos => ({ x: enemy.x + SAFE_TILES * Math.cos((straight + k) * Math.PI / 4), y: enemy.y + SAFE_TILES * Math.sin((straight + k) * Math.PI / 4) }));
   const far = (p: Pos) => Math.min(SAFE_TILES, Math.round(from(p, trouble)), ...nests.map((n) => dist(n, p)));
-  return `Wait at ${at(away.reduce((a, b) => (far(b) > far(a) ? b : a)))}, away from the enemy`;
+  const side = direction(enemy, away.reduce((a, b) => (far(b) > far(a) ? b : a)));
+  return `Wait on land ${SAFE_TILES} tiles ${side} of ${c.enemies.some((e) => e.nearest === enemy) ? 'the enemy' : 'that place'}`;
 }
 
 // ----- for the line, which has only the memory -----
