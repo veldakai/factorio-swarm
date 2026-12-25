@@ -3111,7 +3111,8 @@
           "state": "doing",
           "changed": "2026-12-25",
           "note": "review of ac89281e",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "a115ad423cd4d23b274101df631f33f295f42d67"
         },
         {
           "id": "server-guard",
