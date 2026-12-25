@@ -1717,3 +1717,10 @@
 {"at":"2026-12-25T16:17:57.998Z","item":"plastic-goal-any-planet","phase":"fix","agent":"rig-engineer","model":"claude-opus-5-6","note":"three small fixes after review: same reason, reopen for added goals, rates elsewhere"}
 {"at":"2026-12-25T16:19:50.038Z","item":"plastic-goal-any-planet","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"review 2c4773fe"}
 {"at":"2026-12-25T16:24:51.896Z","item":"drive-pipes-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing 892e7859: car paths round pipe ends"}
+{"at":"2026-12-25T16:30:09.394Z","item":"drive-pipes-1","phase":"fix","agent":"rig-builder","model":"claude-opus-5-6","note":"pipe ends never close the only way: gaps allowed when nothing else is found"}
+{"at":"2026-12-25T16:30:19.102Z","item":"board-scene-1","phase":"build","agent":"stream-engineer","model":"claude-opus-5-6","note":"finding why the Board page is white in OBS, then a lasting board page"}
+{"at":"2026-12-25T16:39:59.013Z","item":"board-scene-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"reviewing the own board page and its OBS plan at 970aecac"}
+{"at":"2026-12-25T16:43:45.803Z","item":"board-scene-1","phase":"fix","agent":"stream-engineer","model":"claude-opus-5-6","note":"ship names remembered, waiting page reported in stream check, load order in the docs"}
+{"at":"2026-12-25T16:57:36.180Z","item":"drive-pipes-1","phase":"review","agent":"reviewer","model":"claude-opus-5-6","note":"re-review 2941bd2f: gaps between pipe ends"}
+{"at":"2026-12-25T16:58:41.976Z","item":"laser-creep-1","phase":"build","agent":"rig-builder","model":"claude-opus-5-6","note":"strike not cut without need, one supply list, creep action"}
+{"at":"2026-12-25T17:06:31.506Z","item":"drive-pipes-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"one-tile pipe gaps refused"}

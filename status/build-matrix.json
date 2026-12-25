@@ -2468,7 +2468,14 @@
           "title": "A car plans its way round the ends of underground pipes and everything else that stops a car",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "reviewing 892e7859: car paths round pipe ends"
+          "note": "one-tile pipe gaps refused"
+        },
+        {
+          "id": "laser-creep-1",
+          "title": "Nests fall by laser creep of robots: strikes are not cut, supply comes in one go, strong nests step by step",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "strike not cut without need, one supply list, creep action"
         }
       ]
     },
@@ -3694,6 +3701,13 @@
           "title": "Stream: scenes described as data, made of parts and sub-scenes",
           "state": "doing",
           "changed": "2026-12-24"
+        },
+        {
+          "id": "board-scene-1",
+          "title": "Stream: the Board scene shows a live team board that cannot go white",
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "ship names remembered, waiting page reported in stream check, load order in the docs"
         }
       ]
     },
