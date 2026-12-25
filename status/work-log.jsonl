@@ -1782,3 +1782,4 @@
 {"at":"2026-12-25T22:40:33.336Z","item":"power-trip-far-1","phase":"build","agent":"rig-typescript","model":"claude-sonnet-5-6","note":"three fixes: no empty walks, skip busy agents, one board write"}
 {"at":"2026-12-25T22:43:09.768Z","item":"look-from-map-1","phase":"fix","agent":"builder","model":"claude-sonnet-5-6","note":"review fixes: look walk refusal, forget removed, lab contents, map advice, cancel closes map"}
 {"at":"2026-12-25T22:46:09.993Z","item":"look-from-map-1","phase":"review","agent":"reviewer","model":"claude-sonnet-5-6","note":"re-review 7ab8d7e3"}
+{"at":"2026-12-25T23:01:29.881Z","item":"stream-code-flake-1","phase":"build","agent":"rig-engineer","model":"claude-sonnet-5-6","note":"finding the uncaught JSON error in stream-code test"}

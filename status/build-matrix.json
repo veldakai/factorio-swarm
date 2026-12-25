@@ -1,6 +1,6 @@
 {
   "project": "factorio-swarm",
-  "updated": "2026-12-25",
+  "updated": "2026-12-26",
   "states": [
     "todo",
     "doing",
@@ -2577,7 +2577,8 @@
           "state": "doing",
           "changed": "2026-12-25",
           "note": "three fixes: no empty walks, skip busy agents, one board write",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "86d0559b1ed47c31a667c86ec9186fa2105edf73"
         },
         {
           "id": "look-from-map-1",
@@ -2586,7 +2587,14 @@
           "changed": "2026-12-25",
           "note": "re-review 7ab8d7e3",
           "loadable": true,
-          "loadableAt": "496f765f58355b38d2b84329773816e85d45155e"
+          "loadableAt": "86d0559b1ed47c31a667c86ec9186fa2105edf73"
+        },
+        {
+          "id": "stream-code-flake-1",
+          "title": "stream-code test fails now and then after its end",
+          "state": "doing",
+          "changed": "2026-12-26",
+          "note": "finding the uncaught JSON error in stream-code test"
         }
       ]
     },
