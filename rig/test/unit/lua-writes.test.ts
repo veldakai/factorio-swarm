@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '../../..');
 /** Look like reads and desync all the same: any mention outside a comment counts. Every one is explained in docs/bridge.md. */
-const MEASURED = ['can_insert', 'get_item_production_statistics', 'get_pollution'];
+const MEASURED = ['can_insert', 'get_item_production_statistics', 'get_pollution', 'get_supply_counts'];
 /** The same kind of thing: made on first use, like the item statistics. */
 const ALIKE = ['get_fluid_production_statistics', 'get_kill_count_statistics', 'get_entity_build_count_statistics'];
 /** Plain writes, by names TypeScript has no use for. */
@@ -49,7 +49,7 @@ test('the scanner finds such calls in Lua text, and only there', () => {
 test('docs/bridge.md and this list name the same calls', () => {
   const rule = readFileSync(join(ROOT, 'docs/bridge.md'), 'utf8').split('### The one rule for `lua`')[1]!.split('\n## ')[0]!;
   for (const name of MEASURED) assert.ok(rule.includes(name), `${name} is not explained in docs/bridge.md`);
-  const never = [...rule.matchAll(/\b(?:can|get)_\w+/g)].map((m) => m[0]).filter((n) => n !== 'get_chunks'); // the safe way it names
+  const never = [...rule.matchAll(/\b(?:can|get)_\w+/g)].map((m) => m[0]).filter((n) => n !== 'get_chunks' && n !== 'get_item_count'); // the safe ways it names
   assert.deepEqual([...new Set(never)].filter((n) => !MEASURED.includes(n)), [], 'named in docs/bridge.md, not looked for here');
 });
 

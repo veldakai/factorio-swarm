@@ -15,7 +15,7 @@ type E = {
   /** What a drill mines; what a machine needs and makes. */ ore?: string; needs?: string[]; makes?: string[];
   /** A chest or landing pad: contents, requests, logistic mode. */ holds?: Record<string, number>; asks?: string[]; mode?: string; /** A requester chest set to request from buffer chests. */ buffers?: boolean;
 };
-type Net = { robots: number; storage?: string[]; buffer?: string[] };
+type Net = { robots: number; storage?: string[]; buffer?: string[]; passive?: string[]; active?: string[] };
 
 const lit = (v: unknown): string => Array.isArray(v) ? '{' + v.map(lit).join(',') + '}' : v && typeof v === 'object'
   ? '{' + Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => '[' + JSON.stringify(k) + ']=' + lit(x)).join(',') + '}' : JSON.stringify(v);
@@ -25,8 +25,17 @@ local F = {name = 'player', is_chunk_charted = function() return true end, is_ch
 F.find_logistic_network_by_position = function()
   if not NET then return nil end
   local function has(list, n) for _, i in ipairs(list or {}) do if i == n then return 5 end end return 0 end
-  return {all_logistic_robots = NET.robots, get_supply_counts = function(n)
-    return {storage = has(NET.storage, n), buffer = has(NET.buffer, n), ['passive-provider'] = 0, ['active-provider'] = 0} end}
+  -- as measured on 2.1.28: 'providers' has the buffer chests in it, the points of the provider chests do not
+  local function points(list)
+    local c = {} for i, n in ipairs(list or {}) do c[i] = {name = n, quality = 'normal', count = 5} end
+    return {{owner = {type = 'logistic-container', get_inventory = function() return {get_contents = function() return c end} end}}}
+  end
+  return {all_logistic_robots = NET.robots, network_id = 1, passive_provider_points = points(NET.passive), active_provider_points = points(NET.active),
+    get_item_count = function(n, member)
+      local s, p = has(NET.storage, n), has(NET.buffer, n) + has(NET.passive, n) + has(NET.active, n)
+      if member == 'storage' then return s elseif member == 'providers' then return p end
+      return s + p
+    end}
 end
 local walked = 0
 local all, grid = {}, {}
@@ -206,8 +215,8 @@ const served = (o: Partial<E>, ...needs: string[]): E[] => [maker(...needs), { t
 test('a chest that asks robots counts when their network holds the item; twins: empty network, no robots, no network, only its own stock', { skip }, async () => {
   for (const mode of ['requester', 'buffer']) {
     const parts = served({ mode, asks: ['iron-plate'], holds: { 'iron-plate': 50 } }, 'iron-plate');
-    assert.deepEqual(await lacks(parts, SMALL, { robots: 1, storage: ['iron-plate'] }), []);
-    for (const net of [{ robots: 1 }, { robots: 0, storage: ['iron-plate'] }, { robots: 1, storage: ['copper-plate'] }, { robots: 1, buffer: ['iron-plate'] }, undefined]) {
+    for (const at of ['storage', 'passive', 'active']) assert.deepEqual(await lacks(parts, SMALL, { robots: 1, [at]: ['iron-plate'], buffer: ['iron-plate'] }), [], mode + ' ' + at);
+    for (const net of [{ robots: 1 }, { robots: 0, storage: ['iron-plate'] }, { robots: 1, storage: ['copper-plate'] }, { robots: 1, buffer: ['iron-plate'], passive: ['copper-plate'] }, undefined]) {
       assert.match((await lacks(parts, SMALL, net))[0]!, /^iron-plate: unknown, a chest that asks robots/, mode + ' ' + JSON.stringify(net));
     }
   }

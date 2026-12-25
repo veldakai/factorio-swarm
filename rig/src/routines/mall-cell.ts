@@ -208,7 +208,7 @@ local names, inv = {}, P.get_main_inventory()
 for _, n in ipairs(A.stock) do names[n] = true end
 for _, i in ipairs(o.recipe and o.recipe.ingredients or {}) do names[i.name] = true end
 for n in pairs(names) do
-  if net then local c = 0 for _, v in pairs(net.get_supply_counts(n)) do if type(v) == 'number' then c = c + v end end o.supply[n] = c end
+  if net then o.supply[n] = net.get_item_count(n) end -- storage, provider and buffer chests, never requester chests
   o.bag[n] = inv and inv.get_item_count(n) or 0
 end
 

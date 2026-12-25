@@ -150,6 +150,20 @@ local function upstream(e, o, seen)
   end
   return out
 end
+-- what the provider chests of a network hold: its own count of 'providers' has the buffer chests in it too
+local stocks = {}
+local function provided(net)
+  local set = stocks[net.network_id]
+  if set then return set end
+  set = {}
+  stocks[net.network_id] = set
+  for _, points in ipairs({net.passive_provider_points, net.active_provider_points}) do for _, p in ipairs(points) do
+    local e = p.owner
+    local inv = e.type == 'logistic-container' and e.get_inventory(defines.inventory.chest) or e.type == 'cargo-landing-pad' and e.get_inventory(defines.inventory.cargo_landing_pad_main)
+    for _, c in ipairs(inv and inv.get_contents() or {}) do if c.quality == 'normal' then set[c.name] = true end end
+  end end
+  return set
+end
 -- what comes to a part from where this read does not list the parts (Part.brings), and what may (Part.maybe)
 local function brings(e, o)
   local t, out, maybe = e.type, {}, {}
@@ -172,8 +186,8 @@ local function brings(e, o)
     local function comes(n)
       if not mode then return maybe[n] end -- a landing pad: asked for and in it
       if not net then return false end
-      local c = net.get_supply_counts(n)
-      return c.storage + c['passive-provider'] + c['active-provider'] + (buffers and c.buffer or 0) > 0
+      if buffers then return net.get_item_count(n) > 0 end -- all but requester chests
+      return net.get_item_count(n, 'storage') > 0 or net.get_item_count(n, 'providers') > 0 and provided(net)[n] == true
     end
     local s = e.get_logistic_sections()
     for _, x in ipairs(s and s.sections or {}) do

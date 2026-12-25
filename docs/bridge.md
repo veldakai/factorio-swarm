@@ -99,11 +99,15 @@ desyncs the client (measured with `repair-pack`, 2.1.25, and `firearm-magazine` 
 Read the slots, or ask `count_empty_stacks()`.
 Never ask Lua for an object the game creates on first use (measured, 2.1.28): `get_item_production_statistics` of a surface
 where the force made nothing, `get_pollution` of a chunk that does not exist. First prove it exists (a row in the window, `get_chunks`).
+Never call `get_supply_counts` of a logistic network: it changes the network, and the client drops out at the next full checksum
+(measured, 2.1.28), which also comes when a player joins. Ask `get_item_count(item)` of the network, with `'storage'` or `'providers'` for
+a part of it; `'providers'` has the buffer chests in it, and requester chests are never counted.
 `rig/test/unit/lua-writes.test.ts` fails on these calls and on plain writes in the Lua of `rig/src` and `agent/src`;
 its short list of safe uses gives a reason for each.
 
 Not every write is noticed at once: statistics created for a second surface passed the running check and
-failed only the full one. To test a new read, run it, then `game.force_crc()` over RCON (`rig/test/live/fresh-map.test.ts`).
+failed only the full one. To test a new read, run it, then `game.force_crc()` over RCON (`rig/test/live/fresh-map.test.ts`,
+and `rig/test/live/robot-network.test.ts` for robot networks).
 
 ## How it works
 
