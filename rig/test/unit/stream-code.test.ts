@@ -87,6 +87,15 @@ test('scene: the window full screen over its card, agents as a strip that follow
   assert.match(requestProblem('SetInputMute', { inputName: 'x', inputMuted: 'yes' })!, /true or false/);
 });
 
+test('fake OBS: a request that arrives in several chunks is answered', async () => {
+  const obs = await fakeObs(() => ({}));
+  const client = await ObsWs.connect({ url: obs.url }, 2000);
+  try {
+    await client.request('GetVersion', { pad: 'x'.repeat(300_000) }); // larger than one socket read
+    assert.equal(obs.requests.length, 1);
+  } finally { client.close(); await obs.close(); }
+});
+
 /** An engine on a fake OBS whose window titles the test sets. list null: OBS answers the window list with an error. */
 async function rig(first: { name: string; value: number }[] | null, layout: object = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-'));

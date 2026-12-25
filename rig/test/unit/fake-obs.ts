@@ -28,7 +28,6 @@ export function parseFrames(buf: Buffer): { texts: string[]; rest: Buffer } {
   }
   return { texts, rest: buf.subarray(i) };
 }
-export function* frames(buf: Buffer): Generator<string> { yield* parseFrames(buf).texts; }
 
 export type FakeObs = { port: number; url: string; requests: { type: string; data?: any }[]; send: (event: object) => void; /** cuts every connection; the server goes on */ drop: () => void; close: () => Promise<void> };
 
@@ -45,8 +44,11 @@ export async function fakeObs(handler: (type: string, data: any) => any, passwor
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     const send = (o: object) => socket.write(frame(JSON.stringify(o)));
     send({ op: 0, d: { obsWebSocketVersion: '5.5.0', rpcVersion: 1, ...(password !== undefined ? { authentication: { challenge, salt } } : {}) } });
+    let partial: Buffer = Buffer.alloc(0); // a frame may arrive in pieces, mostly when the machine is loaded
     socket.on('data', (buf: Buffer) => {
-      for (const t of frames(buf)) {
+      const { texts, rest } = parseFrames(Buffer.concat([partial, buf]));
+      partial = rest;
+      for (const t of texts) {
         const m = JSON.parse(t);
         if (m.op === 1) {
           if (password !== undefined && m.d.authentication !== authString(password, salt, challenge)) { socket.write(Buffer.from([0x88, 2, 0x0f, 0xc1])); socket.end(); return; }
