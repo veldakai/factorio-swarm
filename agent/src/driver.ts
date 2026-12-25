@@ -11,7 +11,7 @@ import { BURNERS } from '../../rig/src/routines/refuel.ts';
 import type { ScienceJob } from './science.ts';
 import { frameFor, type Frame, type ProductionView } from '../../rig/src/production.ts';
 import type { Chest } from './chests.ts';
-import { madeItem, madeOn, noteBlocked, noteMade, restsFor, type Planets } from './planets.ts';
+import { itemsOf, madeItem, madeOn, noteBlocked, noteMade, restsFor, type Planets } from './planets.ts';
 import { DRILLS_SEEN, DRILLS_TICKS, entityNames, evaluate, rateFrames, STOCK_MINUTES, tasksOf, type Charter, type Goal, type GameEvent, type LookSample, type Results, type Verdict } from './goals.ts';
 import { ghostsLine } from './ghosts-tool.ts';
 import type { CombatLoop } from './combat.ts';
@@ -311,7 +311,7 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
   };
   /** Shares what this agent's looks showed of the charter's items, wherever it is, and reads what the others saw. */
   const sharePlanets = async (tick: number): Promise<void> => {
-    if (tick >= planetsAt && tick - planetsAt < CHESTS_EVERY_TICKS) return;
+    if ((tick >= planetsAt && tick - planetsAt < CHESTS_EVERY_TICKS) || !itemsOf(charter.goals).length) return;
     planetsAt = tick;
     await changePlanets((p) => noteMade(p, memory, charter, o.agent, tick));
     held.planets = planets;

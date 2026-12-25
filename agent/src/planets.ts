@@ -30,7 +30,8 @@ export function madeItem(g: Goal): string | undefined {
   if (!c || g.sustainMinutes !== undefined) return undefined;
   return c.kind === 'rate' || (c.kind === 'state' && (c.is === 'runs_itself' || c.is === 'has_modules')) ? c.item : undefined;
 }
-const itemsOf = (gs: Goal[]): string[] => gs.flatMap((g) => [madeItem(g) ?? [], itemsOf(g.children ?? [])].flat());
+/** The items the goals of a tree are about making. */
+export const itemsOf = (gs: Goal[]): string[] => gs.flatMap((g) => [madeItem(g) ?? [], itemsOf(g.children ?? [])].flat());
 
 /** Writes down what this agent's looks showed of the charter's items, on every surface it was on. The newest look at a thing stands. */
 export function noteMade(p: Planets, memory: Memory, charter: Charter, by: string, tick: number): void {
