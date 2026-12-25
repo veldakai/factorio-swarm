@@ -9,7 +9,7 @@ import type { Board, LossBook } from './board.ts';
 import { Details, factsOf, wreck, WRECK, type Detail } from './details.ts';
 import { armedFor, armedMate, ArmsRest, ARMS_REST_MS, hasGun, leadsOutside, loadedTurrets, OWN_ROUNDS, type Arms } from './arms-first.ts';
 import { cutLine } from './cut-line.ts';
-import { bringText, forLaser, ghostGroups, GHOST_TRIES, lasersKnown, placeKey, stillDark, turretText, writeOffCovered, type LaserJob, type LaserPlan } from './losses-lasers.ts';
+import { bringText, forLaser, ghostGroups, GHOST_TRIES, lasersKnown, placeKey, stillDark, turretText, writeOffCovered, WRITTEN, type LaserJob, type LaserPlan } from './losses-lasers.ts';
 import { barred, feeding, fellAgain, judgePlaces, leftLines, newlyLeft, noClearing, noteFeeds, TeamNests, wayBarred, type Marked, type Nest } from './losses-nests.ts';
 
 /** A loss farther than this from everything the noting agent knows of the base does not count. */
@@ -607,7 +607,7 @@ export function rebuildText(group: Loss[], still?: string, lasers?: LaserJob): s
   const [x, y] = centre.split(', ').map(Number) as [number, number];
   const radius = Math.ceil(Math.max(...group.map((l) => Math.hypot(l.x - x, l.y - y)))) + 1;
   return [
-    `Rebuild first, before your goal: biters destroyed ${what} round ${centre} and are gone. You alone have this job (an owner's FIRST job still comes before it). ${lasers?.n ? bringText(lasers) : 'Take gun turrets and magazines from a team stock first'}; craft only what no stock holds. Get the parts all at once.`,
+    `Rebuild first, before your goal: biters destroyed ${what} round ${centre} and are gone. You alone have this job (an owner's FIRST job still comes before it). ${lasers?.n ? bringText(lasers) : 'Take gun turrets and magazines from a team stock first'}; craft only what no stock holds. Get the parts all at once.${lasers?.n && lasers.n > lasers.bag ? ' If you cannot get there, call rebuild_losses all the same.' : ''}`,
     still ?? '',
     `Then call rebuild_losses with x ${x}, y ${y}, radius ${radius}, reason "": it builds them back as they stood (direction, recipe), crafts what your bag lacks and marks them done.`,
     unknown.length ? `Which way these faced is not known: ${unknown.slice(0, 8).map(unknownLine).join('; ')}${unknown.length > 8 ? ` and ${unknown.length - 8} more` : ''}. Look at what stands beside them (look_around) and build them as the line runs.` : '',
@@ -650,7 +650,8 @@ export function lossTracker(o: LossTrackerOptions) {
   const read = async () => {
     let kind: LossFailure = 'board';
     try {
-      const places = await o.board.losses(o.agent, (book) => book.list.filter((l) => !l.done));
+      // written: a loss closed as written off may still reopen, with nothing else to judge the list for; after an hour it does not count
+      const { places, written } = await o.board.losses(o.agent, (book) => ({ places: book.list.filter((l) => !l.done), written: book.list.some((l) => l.closed === WRITTEN && book.now - l.at < KEEP_MS) }));
       kind = 'read';
       // the read looks at the first MAX_PLACES only: the nearest to where the agent was, so a long list is still seen to stand
       const r = await o.read(places.sort((a, b) => dist(a, position) - dist(b, position)));
@@ -664,7 +665,7 @@ export function lossTracker(o: LossTrackerOptions) {
       harvested = v;
       if (moved()) return;
       let left: string[] = [];
-      if (places.length || r.lost.length || r.hot.length || nests.news(o.memory)) await o.board.losses(o.agent, (book) => {
+      if (places.length || written || r.lost.length || r.hot.length || nests.news(o.memory)) await o.board.losses(o.agent, (book) => {
         noteLosses(book, r, o.memory, asked, details.lookup());
         if (nests.news(o.memory)) nests.add(o.memory, r.tick, { agent: o.agent, book });
         const near = nests.list();

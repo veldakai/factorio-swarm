@@ -55,7 +55,7 @@ export const forLaser = (book: LossBook, l: Loss, memory: Memory, inserters: Pos
 
 // ----- written off -----
 
-const WRITTEN = 'written off: powered laser turrets cover the place';
+export const WRITTEN = 'written off: powered laser turrets cover the place';
 /** It fell and was not seen since, or a laser_strike takes it back. */
 const passing = (book: LossBook, n: LaserNote): boolean =>
   book.list.some((o) => o.name === LASER && same(o, n) && (!o.done || o.tick >= n.tick)) || book.assault.some((t) => t.name === LASER && same(t, n));

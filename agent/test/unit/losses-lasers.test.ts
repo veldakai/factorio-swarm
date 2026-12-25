@@ -177,6 +177,7 @@ test('3: covering lasers lost in the same read write nothing off', async (t) => 
 test('3: when the covering lasers go dark at night or fall, the turret written off is a loss again', async (t) => {
   const s = await setup(t, { lasers: COVER }), again = async () => { s.clock.t += QUIET_MS; await s.tracker.fresh(); return s.loss(); };
   assert.ok((await again()).done);
+  s.seen.lost = []; // nothing else to judge the list for
   await s.board.laserLooks('mira', [{ ...COVER[0]!, tick: 1100, power: false }]);
   const l = await again();
   assert.deepEqual([l.done, l.closed, l.ghostOff], [false, undefined, undefined]);
@@ -187,6 +188,18 @@ test('3: when the covering lasers go dark at night or fall, the turret written o
   w.clock.t += QUIET_MS;
   await w.tracker.fresh();
   assert.equal((await w.loss()).done, false);
+});
+
+test('3: a turret written off has the list judged for an hour, no longer', async (t) => {
+  const s = await setup(t, { lasers: COVER });
+  let judged = 0;
+  const tracker = lossTracker({ board: s.board, agent: 'mira', memory: s.memory, now: () => s.clock.t, judge: () => { judged++; },
+    read: async () => ({ tick: 1000, position: { x: 0, y: 0 }, lost: [], hot: [], places: [] }) });
+  await tracker.fresh();
+  assert.equal(judged, 1);
+  s.clock.t += KEEP_MS;
+  await tracker.fresh();
+  assert.equal(judged, 1);
 });
 
 test('4: a gun ghost with no loss of ours there is left, also between lasers', async (t) => {
@@ -239,6 +252,7 @@ test('6: ghosts far apart go in groups the map tool can take, and one that is go
 test('7: 215 lasers in a buffer chest 200 tiles off: the job names it, one trip, none crafted, no gun turret fetched', async (t) => {
   const s = await setup(t, { chests: far(), poles: POLE }), text = (await s.tracker.job())!;
   assert.match(text, /Take 1 laser turret first, in one trip, from the buffer-chest at 210, 10 \(215 there\)/);
+  assert.match(text, /If you cannot get there, call rebuild_losses all the same\./);
   assert.doesNotMatch(text, /gun turrets and magazines|Load 10 magazines/);
   assert.deepEqual(s.supplied, []);
   assert.equal((await s.rebuild()).ok, true);
@@ -356,6 +370,7 @@ test('11: with a power outage noted only lasers seen lit since cover a place', a
 test('11: a turret written off is a loss again when an outage begins', async (t) => {
   const s = await setup(t, { lasers: COVER });
   assert.ok((await s.loss()).done);
+  s.seen.lost = []; // nothing else to judge the list for
   await s.board.powerSeen(1, true, [], 1001, 0.2);
   await s.tracker.fresh();
   assert.equal((await s.loss()).done, false);
