@@ -1174,3 +1174,42 @@ test('a clock that moves inside one update: after a pause the attack is looked a
     assert.equal(await b.lookingAt('juno', { x: 0, y: 0 }), true);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// attacked far off, a turret destroyed there: called from any distance
+const fallen = (b: Board, n: string, x: number, more: object = {}, stands?: { name: string; x: number; y: number }[]) => b.answerAttack(n, { x: 0, y: 0, name: 'gun-turret', tick: 1, ...(stands ? { stands } : {}) }, 'entity_destroyed', { ...at(x), armed: true, ...more });
+/** otto wears armour and cannot go (no gun): somebody of the team has armour. */
+const armoured = (b: Board) => b.standing('otto', { ...at(10), armed: false, armour: true });
+
+test('while somebody wears armour, one without it or hurt is not sent far: nobody goes', () => withBoard(async (b) => {
+  await armoured(b);
+  for (const more of [{ armour: false }, { armour: true, health: 0.7 }]) {
+    await b.standing('kit', { ...at(600), armed: true, ...more });
+    assert.deepEqual(bare(await fallen(b, 'kit', 600, more)), { by: '', call: false, others: true, nobody: 'far' });
+  }
+}));
+
+test('while somebody wears armour, one without it still answers 30 tiles off', () => withBoard(async (b) => {
+  await armoured(b);
+  await b.standing('kit', { ...at(30), armed: true, armour: false });
+  assert.equal((await fallen(b, 'kit', 30, { armour: false })).call, true);
+}));
+
+test('nobody of the team wears armour: the bare one is sent far as before', () => withBoard(async (b) => {
+  await b.standing('otto', { ...at(10), armed: false, armour: false });
+  await b.standing('kit', { ...at(600), armed: true, armour: false });
+  assert.equal((await fallen(b, 'kit', 600, { armour: false })).call, true);
+}));
+
+test('a crowd: the second one is not a bare agent from far off', () => withBoard(async (b) => {
+  await b.standing('otto', { ...at(10), armed: true, armour: true, enemies: LARGE_FOES + 1 });
+  await b.standing('kit', { ...at(600), armed: true, armour: false });
+  assert.equal((await fallen(b, 'otto', 10, { armour: true, enemies: LARGE_FOES + 1 })).by, 'otto');
+  assert.equal((await fallen(b, 'kit', 600, { armour: false })).call, false);
+}));
+
+test('a core place still gets its defender, bare and far off', () => withBoard(async (b) => {
+  await armoured(b);
+  await b.standing('kit', { ...at(600), armed: true, armour: false });
+  const stands = [{ name: 'lab', x: 2, y: 2 }, { name: 'boiler', x: 4, y: 4 }];
+  assert.equal((await fallen(b, 'kit', 600, { armour: false }, stands)).call, true);
+}));

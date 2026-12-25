@@ -248,8 +248,9 @@ zones on, each agent of a wide base answers its own area first
 **Who can be sent.** Nobody under half health, without a gun, with fewer than 20 magazines, or within
 60 s after it came back from death. A way of over 150 tiles is walked only when no group of 5 or more
 enemies was seen in the last 2 minutes within 60 tiles of the straight line, or when loaded turrets
-of the team cover that part of it. Who is called already stays called. When nobody can be sent, the
-line says so.
+of the team cover that part of it. While somebody of the team wears armour, one without it or under
+95 % health is not called over 200 tiles, except as the defender of a core place. Who is called
+already stays called. When nobody can be sent, the line says so.
 
 **After it.** The call tells the answerer to do one round there when the attack is over (rebuild what
 fell, repair, magazines into the turrets) and to go back to its order; an agent alone in the game is

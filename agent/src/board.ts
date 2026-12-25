@@ -1700,10 +1700,16 @@ export class Board {
     return whole.length ? whole : list;
   }
 
+  /** While somebody of the team wears armour, one without it or hurt is not called farther than CALL_TILES. A core place still gets its defender (defend). */
+  private spareBare<T extends [string, Pos]>(s: State, place: Pos, list: T[]): T[] {
+    if (!Object.values(s.where ?? {}).some((w) => w.alive && w.armour && this.now() - w.at <= POSITION_FRESH_MS)) return list; // an early base has no armour at all
+    return list.filter(([, p]) => { const w = p as Standing; return near(w, place) <= CALL_TILES || (w.armour !== false && (w.health ?? 1) >= WHOLE_HEALTH); });
+  }
+
   /** The one who answers: the nearest, a busy one last. held: a strong place with nothing lost takes only a near one without an order, or none. */
   private pick(s: State, a: Attack, held: boolean, emit: (e: Omit<BoardEvent, 'at'>) => void) {
     const list = this.reachable(s, a, this.alive(s, a).filter(([n]) => !this.turnedAway(s, a, n))).filter(([n, w]) => (a.holding ? this.byBlock(s, a, n, w) : !held || (near(w, a) <= ONE_TILES && !(s.plans ?? []).some(orderFor(n)) && !this.onRole(s, n))));
-    const best = this.wholeFirst(list).sort(([n, v], [m, w]) => Number(this.spared(s, a, n)) - Number(this.spared(s, a, m)) || this.lastCalled(s, a, n, v) - this.lastCalled(s, a, m, w) || Number(this.busy(s, a, n, a)) - Number(this.busy(s, a, m, a)) || this.ordered(s, a, n, v) - this.ordered(s, a, m, w) || Number(near(v, a) > CALL_TILES) - Number(near(w, a) > CALL_TILES))[0];
+    const best = this.wholeFirst(this.spareBare(s, a, list)).sort(([n, v], [m, w]) => Number(this.spared(s, a, n)) - Number(this.spared(s, a, m)) || this.lastCalled(s, a, n, v) - this.lastCalled(s, a, m, w) || Number(this.busy(s, a, n, a)) - Number(this.busy(s, a, m, a)) || this.ordered(s, a, n, v) - this.ordered(s, a, m, w) || Number(near(v, a) > CALL_TILES) - Number(near(w, a) > CALL_TILES))[0];
     if (a.unpicked && isOver(a, this.now())) return; // nobody is sent to what has ended: see roundOf
     if (!best) { a.unpicked = true; return; } // also with everybody too far off: judged again at every look
     a.by = best[0]; a.walk = walkMs(best[1], a);
@@ -2056,8 +2062,8 @@ export class Board {
       if (a.by && a.hitAt !== undefined && this.outside(s, a, a.by)) a.hitAt = now; // called late, for want of anybody else: its time begins now
     }
     if (a.two && !a.helper && !lone) {
-      const helper = this.wholeFirst(Object.entries(s.where ?? {})
-        .filter(([n, w]) => n !== a.by && !a.late?.includes(n) && !a.gone?.includes(n) && w.alive && w.armed !== false && now - w.at <= POSITION_FRESH_MS && !this.turnedAway(s, a, n) && this.ready(s, a, n) && (a.all || ((a.arrivedAt === undefined || foes > LARGE_FOES ? this.inReach(s, a, w) : near(w, a) <= FAR_TILES) && !this.busy(s, a, n, a))) && !this.spared(s, a, n) && !this.postOf(s, n) && this.mayGo(s, a, n)))
+      const helper = this.wholeFirst(this.spareBare(s, a, Object.entries(s.where ?? {})
+        .filter(([n, w]) => n !== a.by && !a.late?.includes(n) && !a.gone?.includes(n) && w.alive && w.armed !== false && now - w.at <= POSITION_FRESH_MS && !this.turnedAway(s, a, n) && this.ready(s, a, n) && (a.all || ((a.arrivedAt === undefined || foes > LARGE_FOES ? this.inReach(s, a, w) : near(w, a) <= FAR_TILES) && !this.busy(s, a, n, a))) && !this.spared(s, a, n) && !this.postOf(s, n) && this.mayGo(s, a, n))))
         .sort(([n, v], [m, w]) => this.lastCalled(s, a, n, v) - this.lastCalled(s, a, m, w) || Number(this.busy(s, a, n, a)) - Number(this.busy(s, a, m, a)) || this.ordered(s, a, n, v) - this.ordered(s, a, m, w) || near(v, a) - near(w, a) || (n < m ? -1 : 1))[0]?.[0];
       if (helper) { a.helper = helper; emit({ kind: 'attack_second', agent: helper, x: a.x, y: a.y }); }
     }
@@ -2113,7 +2119,7 @@ export class Board {
   private callOther(s: State, a: Attack, emit: (e: Omit<BoardEvent, 'at'>) => void) {
     const now = this.now();
     const elsewhere = (n: string) => (this.postOf(s, n) ?? a) !== a || (s.attacks ?? []).some((b) => b !== a && b.hit && !isOver(b, now) && (b.helper === n || (!!b.late?.includes(n) && !dealt(b))));
-    const next = this.wholeFirst(Object.entries(s.where ?? {}).filter(([n]) => n !== a.by && n !== a.helper && !a.late?.includes(n) && this.fit(s, a, n) && !this.barred(s, a, n) && !elsewhere(n)))
+    const next = this.wholeFirst(this.spareBare(s, a, Object.entries(s.where ?? {}).filter(([n]) => n !== a.by && n !== a.helper && !a.late?.includes(n) && this.fit(s, a, n) && !this.barred(s, a, n) && !elsewhere(n))))
       .sort(([n, v], [m, w]) => near(v, a) - near(w, a) || (n < m ? -1 : 1))[0]; // so one within CALL_TILES comes before a farther one
     if (!next) return;
     (a.late ??= []).push(next[0]);
