@@ -3,6 +3,7 @@
 // engines and boilers on the map just shown), names the break and repairs it: poles across a gap or to an uncovered machine (small ones,
 // made by hand when the bag holds wood and copper; else medium or big ones from the bag), coal into an empty boiler. Then it hovers the machine again; one more cause found then is
 // mended in the same call. Not mended, only said: a boiler without water, a missing engine, more machines than the engines feed.
+// Asked about a boiler, steam engine or offshore pump it looks at the plant itself (fix-plant.ts): fuel, water, which way the boilers stand.
 // Expected situations come back as a result, never a throw; keys and the hand are released on every exit.
 import type { Player } from '../player.ts';
 import type { Box, Hovered, Pos, PowerLines } from '../senses.ts';
@@ -11,22 +12,26 @@ import { Cancelled, rest, runningSignal, stopReason, type StopReason } from '../
 import { canPlace, protos, snap } from '../build.ts';
 import { boxGap, covers, reservedTiles } from '../pole-geometry.ts';
 import { polePath } from './power.ts';
+import { fixPlant, PLANT_TILES, turnWrong, type PlantCall } from './fix-plant.ts';
+import { faultOf, readPlant, type Plant } from '../plant.ts';
 
-export const FIX_POWER = { name: 'fix_power', version: 2 } as const;
+export const FIX_POWER = { name: 'fix_power', version: 3 } as const;
 export const FIX_POWER_SECONDS = 150;
 
-export type FixHands = Pick<Player, 'self' | 'nearby' | 'place' | 'insertInto' | 'select' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'walkTo' | 'bridge' | 'name' | 'craft'>;
+export type FixHands = Pick<Player, 'self' | 'nearby' | 'place' | 'insertInto' | 'select' | 'closeGui' | 'clearCursor' | 'releaseAll' | 'walkTo' | 'bridge' | 'name' | 'craft' | 'rotateEntity'>;
 export type FixOptions = {
   machine: { name: string; position: Pos };
   /** The map gesture (Looks.map): opens the map over the area and says which rectangle it showed. Only that rectangle is read. */
   map: (area: Box) => Promise<{ ok: true; value: { rect: Box } } | { ok: false; reason: string }>;
   /** Pumps, boilers and engines the agent remembers: the map is opened over the ground up to the nearest one. */
   remembered?: { name: string; position: Pos }[];
+  /** Default: the boilers, engines and pipes on the map shown (plant.ts); tests pass their own. */
+  plant?: (rect: Box) => Promise<Plant>;
   maxSeconds?: number;
   signal?: AbortSignal;
   now?: () => number;
 };
-type Summary = { /** Why the machine had no power, in the order found. */ cause: string; /** What this call did about it. */ did: string[]; status: string | null; placed: { name: string; position: Pos }[]; missing?: Record<string, number>; seconds: number };
+type Summary = { /** Why the machine had no power, in the order found. */ cause: string; /** What this call did about it. */ did: string[]; status: string | null; placed: { name: string; position: Pos }[]; missing?: Record<string, number>; /** Other boilers of the plant that do not run, and why. */ also?: string[]; seconds: number };
 export type FixResult = ({ ok: true } & Summary) | ({ ok: false; reason: string; interrupted?: StopReason } & Summary);
 
 const POLE = 'small-electric-pole', LARGER = ['medium-electric-pole', 'big-electric-pole'];
@@ -48,6 +53,8 @@ const SMALL_PAN = 10;
 /** A boiler this near (tiles) to an engine is taken for its boiler. */
 const BOILER_NEAR = 14;
 const COAL = 20;
+/** What the steam plant is made of: asked about, it is looked at itself. */
+const PLANT_TYPES = new Set(['boiler', 'generator', 'offshore-pump']);
 const CRAFT_MS = 30_000;
 /** Steam needs a moment after the coal, a machine after the pole. */
 const WARM_MS = 20_000, SETTLE_MS = 5000;
@@ -123,8 +130,8 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
   const signal = o.signal ?? runningSignal();
   const causes: string[] = [], did: string[] = [];
   const placed: { name: string; position: Pos }[] = [];
-  let status: string | null = null, missing: Record<string, number> | undefined;
-  const summary = (): Summary => ({ cause: causes.join('; then ') || 'not found', did, status, placed, ...(missing ? { missing } : {}), seconds: Math.round((now() - t0) / 100) / 10 });
+  let status: string | null = null, missing: Record<string, number> | undefined, also: string[] | undefined;
+  const summary = (): Summary => ({ cause: causes.join('; then ') || 'not found', did, status, placed, ...(missing ? { missing } : {}), ...(also?.length ? { also } : {}), seconds: Math.round((now() - t0) / 100) / 10 });
   const tidy = async () => { await h.releaseAll().catch(() => {}); await h.clearCursor().catch(() => {}); };
   const fail = async (reason: string): Promise<FixResult> => { await tidy(); return { ok: false, reason, ...summary() }; };
   const because = (c: string) => { if (!causes.includes(c)) causes.push(c); };
@@ -219,6 +226,20 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
     let seen = await look(machine);
     if ('why' in seen) return fail(seen.why);
     status = seen.v.status ?? null;
+    const plantCall = (): PlantCall => ({
+      h, left, because, did, look, now, coal: COAL, ...(signal ? { signal } : {}), ...(o.plant ? { read: o.plant } : {}),
+      pumps: (o.remembered ?? []).filter((p) => p.name === 'offshore-pump' && dist(p.position, m.position) <= PLANT_FAR).map((p) => p.position),
+      map: async (area) => { const g = await o.map(aroundMe(area, (await h.self()).position)); return g.ok ? g.value : { why: g.reason }; },
+    });
+    if (PLANT_TYPES.has(m.type)) {
+      const r = await fixPlant(plantCall(), { name: m.name, type: m.type, position: m.position });
+      also = r.also;
+      if (!r.ok) { missing = r.missing; return fail(r.reason); }
+      const last = did.length ? await look(machine) : seen;
+      if ('v' in last) status = last.v.status ?? null;
+      await tidy();
+      return { ok: true, ...summary() };
+    }
     if (!seen.v.electric) return fail(`${who} does not run on electricity`);
     if (hasPower(seen.v)) { causes.push(`nothing is wrong: ${who} has power`); await tidy(); return { ok: true, ...summary() }; }
 
@@ -279,6 +300,15 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
       };
     };
 
+    /** The boilers of the plant on the map shown: those the wrong way round are turned, what keeps the others from steaming is told. */
+    const boilersNear = async (e: Pos): Promise<{ turned: number; faults: NonNullable<ReturnType<typeof faultOf>>[] } | { why: string }> => {
+      let p: Plant;
+      try { p = await (o.plant ?? ((r: Box) => readPlant(h.bridge, h.name, r)))(rect!); }
+      catch (err) { if (err instanceof Cancelled) throw err; also = [`the boilers and pipes could not be read: ${(err as Error).message.slice(0, 120)}`]; return { turned: 0, faults: [] }; }
+      const t = await turnWrong(plantCall(), p, e);
+      return 'why' in t ? t : { turned: t.turned, faults: p.boilers.filter((b) => dist(b, e) <= PLANT_TILES).flatMap((b) => faultOf(b, p) ?? []) };
+    };
+
     for (let round = 0; round < MAX_ROUNDS; round++) {
       if (round) net = await senses.powerLines(h.bridge, h.name, rect, machine); // the same ground, after this call's own work on it
       const engines = net.engines, poles = net.poles;
@@ -331,8 +361,10 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
         const boilers = net.boilers.map((b) => ({ ...b, gap: Math.min(...mine.map((e) => dist(e.position, b.position))) })).filter((b) => b.gap <= BOILER_NEAR).sort((a, b) => a.gap - b.gap).slice(0, 3);
         const e = mine[0];
         if (!boilers.length) { because(`the ${e.name} at ${at(e.position)} gets no steam and no boiler stands beside it`); return fail('a boiler is missing: call setup_power for this machine'); }
+        const plant = await boilersNear(e.position);
+        if ('why' in plant) return fail(plant.why);
         let fed = false, dry: string | undefined, no = '';
-        for (const b of boilers) {
+        for (const b of plant.turned ? [] : boilers) { // after a turn it is looked at again once the water runs
           const s = await look(b);
           if ('why' in s) return fail(s.why);
           const coal = (s.v.fuel ?? []).reduce((a, i) => a + i.count, 0);
@@ -347,7 +379,9 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
           did.push(`put ${r.moved} coal in the boiler at ${at(b.position)}`);
           fed = true;
         }
-        if (!fed) {
+        if (!fed && !plant.turned) {
+          const thirst = plant.faults.find((f) => f.kind === 'water');
+          if (dry && thirst) { because(thirst.why); return fail(thirst.next); }
           if (no) return fail(no);
           if (!dry && did.some((d) => d.includes('coal in the boiler'))) return fail(`the boiler has coal now, but the ${e.name} at ${at(e.position)} still gets no steam: call setup_power for this machine`);
           because(dry ?? `the ${e.name} at ${at(e.position)} gets no steam although the boiler beside it has fuel: it is not joined to it`);
@@ -355,9 +389,19 @@ export async function fixPower(h: FixHands, o: FixOptions): Promise<FixResult> {
         }
         wait = WARM_MS;
       } else {
-        // (d) the line is whole and the engine has steam
-        because(`the line is whole and ${plural(mine.length, 'steam engine')} on it runs (${mine.map((e) => e.status ?? 'status unknown').join(', ')}): more machines hang on it than it can feed (one engine feeds about 10 electric mining drills)`);
-        return fail('too little power: build one more boiler and steam engine, or take machines off the line');
+        // (d) the line is whole and an engine has steam: boilers that do not steam are mended before more are asked for
+        const plant = await boilersNear(mine[0]!.position);
+        if ('why' in plant) return fail(plant.why);
+        if (!plant.turned && plant.faults.length) {
+          const f = plant.faults[0]!;
+          because(`too little power: ${plural(plant.faults.length, 'boiler')} of the plant ${plant.faults.length === 1 ? 'does' : 'do'} not run: ${plant.faults.slice(0, 4).map((x) => x.why).join('; ')}`);
+          return fail(`${f.next}, or call fix_power with name ${f.boiler.name}, x ${r1(f.boiler.x)}, y ${r1(f.boiler.y)}`);
+        }
+        if (!plant.turned) {
+          because(`the line is whole and ${plural(mine.length, 'steam engine')} on it runs (${mine.map((e) => e.status ?? 'status unknown').join(', ')}): more machines hang on it than it can feed (one engine feeds about 10 electric mining drills)`);
+          return fail('too little power: build one more boiler and steam engine, or take machines off the line');
+        }
+        wait = WARM_MS;
       }
 
       if (plan === null) return fail(`${causes[causes.length - 1]}: no free way for poles across it (trees, water or buildings): clear the way or place poles by hand, at most ${choices[0]!.wire} tiles apart`);

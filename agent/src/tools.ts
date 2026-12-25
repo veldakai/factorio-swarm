@@ -1614,7 +1614,7 @@ export const fixPowerTool = (interrupted?: () => Promise<boolean>): Tool => chan
   deadlineSeconds: () => FIX_POWER_SECONDS + DEADLINE_MARGIN_SECONDS,
   watch: chatOrDeath(interrupted),
   async run(h, i, ctx) {
-    const r = await fixPower(powerHands(h) as FixHands, {
+    const r = await fixPower(powerHands(h) as unknown as FixHands, {
       machine: { name: i.name as string, position: { x: i.x as number, y: i.y as number } },
       map: (area) => h.looks.map(area, { refresh: true }), remembered: rememberedPlant(h.looks.memory), ...ctx,
     });
