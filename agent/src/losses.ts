@@ -10,6 +10,7 @@ import { Details, factsOf, wreck, WRECK, type Detail } from './details.ts';
 import { armedFor, armedMate, ArmsRest, ARMS_REST_MS, hasGun, leadsOutside, loadedTurrets, OWN_ROUNDS, type Arms } from './arms-first.ts';
 import { cutLine } from './cut-line.ts';
 import { bringText, forLaser, ghostGroups, GHOST_TRIES, lasersKnown, placeKey, stillDark, turretText, writeOffCovered, WRITTEN, type LaserJob, type LaserPlan } from './losses-lasers.ts';
+import { judgeWays, wayAt } from './long-ways.ts';
 import { barred, feeding, fellAgain, judgePlaces, leftLines, newlyLeft, noClearing, noteFeeds, TeamNests, wayBarred, type Marked, type Nest } from './losses-nests.ts';
 
 /** A loss farther than this from everything the noting agent knows of the base does not count. */
@@ -47,7 +48,7 @@ export const GIVE_UPS = 2;
 
 /** What a lost piece of a line cut off (line-cuts.ts): the same line stands on both sides of it. x, y: the middle of what is gone. */
 export type Cut = Pos & { id: string; line: 'pipe' | 'belt' | 'pole'; gone: Record<string, number>; /** What the line carried. */ what?: string; /** The machines that stand still for it, counted, and some of their places ("name@x,y"). */ behind: Record<string, number>; spots: string[]; /** They stand before the cut and cannot get rid of what they make. */ full?: boolean; /** What they would make. */ makes?: string[]; /** Boilers, engines or refineries hang on it, or it split the power net. */ first?: boolean; since: number; /** The team was told. */ said?: boolean };
-export type Loss = Lost & { cut?: Cut; /** When somebody last looked whether it cut a line. */ cutAt?: number; at: number; done?: boolean; ends?: Shown[]; by?: string; /** The reservation by `by`: since when, when it last worked there, whether it has been near, and whether its rebuild_losses call runs now. */ since?: number; byAt?: number; came?: boolean; running?: boolean; restUntil?: number; gaveUp?: number; /** The holder's distance to it that it has to better, and when it last fetched or made parts. */ closest?: number; prepAt?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board, until it falls again or rebuild_losses is called there. */ left?: boolean; /** Refusals for passing reasons so far: each rests it longer. */ pauses?: number; /** A broken line this agent (`by`) was called to mend at once (losses-line.ts), how often that was tried, until when nobody is called, who failed, and that the chat was told it still stands. */ call?: boolean; calls?: number; callRest?: number; callFailed?: string[]; said?: boolean; /** How often a call was given back because the place was under attack. */ callHot?: number; /** The construction robots have the item and reach it: nobody is called or given it as a job until then. fell: the fall this was judged for. */ robots?: { fell: number; until: number }; /** Its facts are those of the ghost that lies there: taken exactly. */ ghost?: boolean; /** Its recipe has a fluid: the machine has a front (as-it-stood.ts). */ front?: boolean; /** Written off for lasers, its ghost still to be taken away: which try is next, and not before when (losses-lasers.ts). */ ghostOff?: number; ghostRest?: number; /** A laser put up in its place had no power: the game tick of that look. */ dark?: number; /** Its ghost was taken away by us: nothing but this entry knows of the place, so it stays while it is open. */ noGhost?: boolean };
+export type Loss = Lost & { cut?: Cut; /** When somebody last looked whether it cut a line. */ cutAt?: number; at: number; done?: boolean; /** A piece of this long belt, far from the base: no job, the team is told (long-ways.ts). */ way?: string; ends?: Shown[]; by?: string; /** The reservation by `by`: since when, when it last worked there, whether it has been near, and whether its rebuild_losses call runs now. */ since?: number; byAt?: number; came?: boolean; running?: boolean; restUntil?: number; gaveUp?: number; /** The holder's distance to it that it has to better, and when it last fetched or made parts. */ closest?: number; prepAt?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board, until it falls again or rebuild_losses is called there. */ left?: boolean; /** Refusals for passing reasons so far: each rests it longer. */ pauses?: number; /** A broken line this agent (`by`) was called to mend at once (losses-line.ts), how often that was tried, until when nobody is called, who failed, and that the chat was told it still stands. */ call?: boolean; calls?: number; callRest?: number; callFailed?: string[]; said?: boolean; /** How often a call was given back because the place was under attack. */ callHot?: number; /** The construction robots have the item and reach it: nobody is called or given it as a job until then. fell: the fall this was judged for. */ robots?: { fell: number; until: number }; /** Its facts are those of the ghost that lies there: taken exactly. */ ghost?: boolean; /** Its recipe has a fluid: the machine has a front (as-it-stood.ts). */ front?: boolean; /** Written off for lasers, its ghost still to be taken away: which try is next, and not before when (losses-lasers.ts). */ ghostOff?: number; ghostRest?: number; /** A laser put up in its place had no power: the game tick of that look. */ dark?: number; /** Its ghost was taken away by us: nothing but this entry knows of the place, so it stays while it is open. */ noGhost?: boolean };
 /** Whether it is the robots' work now. */
 export const byRobots = (l: Loss, now: number): boolean => (l.robots?.fell === l.at && l.robots.until > now);
 
@@ -363,7 +364,7 @@ export function trimLosses(list: Loss[], max: number = MAX_KEPT): Loss[] {
 
 /** The list in short, a line for each group of neighbours. */
 export const lossLines = (list: Marked[]): string[] => [...groups(list.filter((l) => !l.leave)).sort((a, b) => Number(b.some(ofLine)) - Number(a.some(ofLine))).map((g) => { const s = summary(g); return `${s.what} round ${s.centre}`; }), ...leftLines(list)];
-export const isListed = (l: Loss): boolean => !l.done && !l.lone;
+export const isListed = (l: Loss): boolean => !l.done && !l.lone && !l.way;
 
 /** Puts one agent's read into the list: new losses, what stands again, what the team took down itself, where it is still hot. */
 export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked: Set<string> = new Set(), details?: (name: string, p: Pos) => Detail | undefined): void {
@@ -383,7 +384,7 @@ export function noteLosses(book: LossBook, read: LossRead, memory: Memory, asked
   const solid = base.filter((p) => p.name && !CHEAP.has(p.name.replace(/^.*(transport-belt|wall|electric-pole)$/, '$1')));
   if (!base.length) base.push(read.position);
   for (const lost of read.lost) {
-    if (!BUILDINGS.has(lost.kind) || !base.some((p) => dist(p, lost) <= FAR_TILES)) continue;
+    if (!BUILDINGS.has(lost.kind) || !(base.some((p) => dist(p, lost) <= FAR_TILES) || wayAt(book.ways, lost))) continue;
     let l = book.list.find((x) => x.name === lost.name && same(x, lost));
     let anchored: boolean | undefined, before = {};
     if ((l?.done || l?.left) && lost.tick > l.tick) { anchored = l.anchored; before = fellAgain(l, now); book.list.splice(book.list.indexOf(l), 1); l = undefined; } // destroyed again
@@ -651,7 +652,8 @@ export function lossTracker(o: LossTrackerOptions) {
     let kind: LossFailure = 'board';
     try {
       // written: a loss closed as written off may still reopen, with nothing else to judge the list for; after an hour it does not count
-      const { places, written } = await o.board.losses(o.agent, (book) => ({ places: book.list.filter((l) => !l.done), written: book.list.some((l) => l.closed === WRITTEN && book.now - l.at < KEEP_MS) }), { read: true });
+      // broken: a long belt, whose line for the team comes again, also when its losses are too old for the list
+      const { places, written, broken } = await o.board.losses(o.agent, (book) => ({ broken: !!book.ways?.some((w) => w.broken), places: book.list.filter((l) => !l.done), written: book.list.some((l) => l.closed === WRITTEN && book.now - l.at < KEEP_MS) }), { read: true });
       kind = 'read';
       // the read looks at the first MAX_PLACES only: the nearest to where the agent was, so a long list is still seen to stand
       const r = await o.read(places.sort((a, b) => dist(a, position) - dist(b, position)));
@@ -665,14 +667,15 @@ export function lossTracker(o: LossTrackerOptions) {
       harvested = v;
       if (moved()) return;
       let left: string[] = [];
-      if (places.length || written || r.lost.length || r.hot.length || nests.news(o.memory)) await o.board.losses(o.agent, (book) => {
+      if (places.length || written || broken || r.lost.length || r.hot.length || nests.news(o.memory)) await o.board.losses(o.agent, (book) => {
         noteLosses(book, r, o.memory, asked, details.lookup());
         if (nests.news(o.memory)) nests.add(o.memory, r.tick, { agent: o.agent, book });
         const near = nests.list();
         noteFeeds(book, near, o.memory, fed);
         writeOffCovered(book, o.agent, o.memory);
+        const ways = judgeWays(book, basePlaces(o.memory));
         judgePlaces(book, near);
-        left = newlyLeft(book, near, noClearing(o.memory, r.tick), lasersKnown(o.memory));
+        left = [...newlyLeft(book, near, noClearing(o.memory, r.tick), lasersKnown(o.memory)), ...ways];
         for (const l of book.list) if (l.lone && !l.done && !l.told) { l.told = true; unnamed.push(l); }
         o.judge?.(book);
       });

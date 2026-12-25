@@ -54,6 +54,8 @@ export type RouteOptions = {
   endDirection?: Dir;
   /** The last belt may face a standing belt and so feed it, from the side or from behind. */
   join?: boolean;
+  /** guideSteps to the same last tile on the same ground: the search then goes there straight, however far the way round is. */
+  guide?: Int32Array;
   /** A pipe instead of a belt: pipe and pipe-to-ground, pairs preferred at any length, single pipes at both ends. underground is then
    *  the most tiles a pipe pair passes under. */
   pipe?: boolean;
@@ -107,19 +109,65 @@ function clash(states: number[], w: number): { state: number } | { dive: string 
 export const beltAhead = (ground: Ground, from: Pos, d: Dir): Pos | undefined => { const t = { x: from.x + vec(d).x, y: from.y + vec(d).y }; return cellAt(ground, t) & BELTS ? t : undefined; };
 export const feedsSaid = (tiles: Pos[]): string => `the last belt would feed the standing belt at ${tiles.map((t) => `${t.x},${t.y}`).join(' and ')}: pass join true to join it, or end elsewhere`;
 
+/** Work in small steps, so that who runs it can let other work go on in between. */
+export type Steps<T> = Generator<void, T>;
+/** Runs it to its end in one go. */
+export function atOnce<T>(steps: Steps<T>): T { for (;;) { const r = steps.next(); if (r.done) return r.value; } }
+/** Tiles a search looks at in one step: a few milliseconds. */
+const STEP_TILES = 8192;
+
 /** The cheapest belt path from one tile to another, both ends included. Pure: the same ground gives the same path. It never uses a tile
  *  twice, never pairs its undergrounds wrongly, and feeds a standing belt only with join. */
-export function routeBelt(from: Pos, to: Pos, ground: Ground, o: RouteOptions = {}): Route | NoRoute {
+export const routeBelt = (from: Pos, to: Pos, ground: Ground, o: RouteOptions = {}): Route | NoRoute => atOnce(routeSteps(from, to, ground, o));
+export function* routeSteps(from: Pos, to: Pos, ground: Ground, o: RouteOptions = {}): Steps<Route | NoRoute> {
   const banned: Banned = { states: new Set(), dives: new Set() };
   for (let i = 0; i <= RETRIES; i++) {
-    const r = search(from, to, ground, o, banned);
+    const r = yield* search(from, to, ground, o, banned);
     if (!('clash' in r)) return r;
     if ('state' in r.clash) banned.states.add(r.clash.state); else banned.dives.add(r.clash.dive);
   }
   return { ok: false, reason: 'no way found that does not run into itself: lay it in stretches' };
 }
 
-function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Banned): Route | NoRoute | { clash: NonNullable<ReturnType<typeof clash>> } {
+/** For every tile the least that a belt from there to `to` costs, turns left out, plus 1; 0: no way at all. A way there and one back are the same tiles,
+ *  so it also tells what can be reached from `to`. One look at each tile, not at every way of arriving on it as in the search. */
+export function* guideSteps(to: Pos, ground: Ground, max: number): Steps<Int32Array> {
+  const { w, h, cells } = ground, out = new Int32Array(w * h), x0 = to.x - ground.x, y0 = to.y - ground.y;
+  if (x0 < 0 || y0 < 0 || x0 >= w || y0 >= h) return out;
+  const span = max + 2 + DIVE + CLEAR + ON_ORE, ring: number[][] = Array.from({ length: span }, () => []); // by cost, round and round
+  const extra = (c: number) => (c & NATURAL ? CLEAR : 0) + (c & ORE ? ON_ORE : 0);
+  const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
+  out[y0 * w + x0] = 1;
+  ring[1 % span]!.push(y0 * w + x0);
+  let n = 0;
+  for (let c = 1, idle = 0; idle < span; c++) {
+    const now = ring[c % span]!;
+    if (!now.length) { idle++; continue; }
+    idle = 0;
+    for (const cell of now) {
+      if (out[cell] !== c) continue; // a cheaper way was found meanwhile
+      if (!(++n % (STEP_TILES * 2))) yield;
+      const x = cell % w, y = (cell - x) / w, enter = extra(cells[cell]);
+      for (let d = 0; d < 4; d++) {
+        const axis = d % 2 ? UNDER_EW : UNDER_NS;
+        for (let k = 1; k <= max + 1; k++) {
+          const nx = x + DX[d] * k, ny = y + DY[d] * k;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) break;
+          const t = ny * w + nx;
+          if (!(cells[t] & TAKEN) && (k === 1 || !((cells[t] | cells[cell]) & axis))) {
+            const cost = c + enter + (k === 1 ? 1 : k + DIVE);
+            if (!out[t] || cost < out[t]) { out[t] = cost; ring[cost % span]!.push(t); }
+          }
+          if (cells[t] & axis) break;
+        }
+      }
+    }
+    ring[c % span] = [];
+  }
+  return out;
+}
+
+function* search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Banned): Steps<Route | NoRoute | { clash: NonNullable<ReturnType<typeof clash>> }> {
   const A = tileOf(from), B = tileOf(to), { w, h, cells } = ground;
   /** The standing belt a last belt on B facing d would feed, when that is not asked for or is. */
   const ahead = (d: Dir): Pos | undefined => beltAhead(ground, B, d);
@@ -156,26 +204,27 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
   const goal = by * w + bx, end = o.endDirection ? DIRS.indexOf(o.endDirection) : -1;
   // A state is a tile, the way items arrive on it, and whether it is the far end of a dive (it can only go straight on).
   const N = w * h * 8;
-  const cost = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), done = new Uint8Array(N);
+  const cost = new Int32Array(N), prev = new Int32Array(N), done = new Uint8Array(N); // cost 0: not seen yet; prev is one more than the state, 0: none
   const heap = new Heap();
   const perTile = o.pipe && max ? Math.min(1, PIPE_DIVE / (max + 2)) : 1; // the estimate must not exceed what a tile can cost
-  const left = (x: number, y: number) => (Math.abs(x - bx) + Math.abs(y - by)) * perTile;
+  const guide = o.guide, left = (x: number, y: number) => (guide ? guide[y * w + x] - 1 : (Math.abs(x - bx) + Math.abs(y - by)) * perTile);
   let fed: Pos | undefined; // an arrival at the end that was refused because it would feed a standing belt
   let sided: BeltAt | undefined; // the same, because it would run into the side of an underground
   const push = (cell: number, d: number, dived: number, c: number, p: number, x: number, y: number) => {
     const s = (cell * 4 + d) * 2 + dived;
-    if (c >= cost[s] || (cell === goal && end >= 0 && (end === (d + 2) % 4 || (dived && end !== d)))) return;
+    if ((cost[s] && c >= cost[s]) || (guide && !guide[cell]) || (cell === goal && end >= 0 && (end === (d + 2) % 4 || (dived && end !== d)))) return;
     if (banned.states.has(s) || (o.pipe && dived && cell === goal)) return;
     if (cell === goal && !o.join) { const t = ahead(DIRS[end >= 0 ? end : d]); if (t) { fed = t; return; } }
     if (cell === goal) { const u = sideInto(DIRS[end >= 0 ? end : d]); if (u) { sided = u; return; } }
-    cost[s] = c; prev[s] = p;
+    cost[s] = c; prev[s] = p + 1;
     heap.push(c + left(x, y) + (cell === goal && end >= 0 && end !== d ? TURN : 0), s);
   };
   const ax = A.x - ground.x, ay = A.y - ground.y, first = ay * w + ax;
   const starts = o.arrive ? [DIRS.indexOf(o.arrive)] : [0, 1, 2, 3];
   for (const d of starts) { const s = (first * 4 + d) * 2; cost[s] = 1; heap.push(1 + left(ax, ay), s); }
-  let last = -1;
+  let last = -1, looked = 0;
   while (heap.size) {
+    if (!(++looked % STEP_TILES)) yield;
     const s = heap.pop();
     if (done[s]) continue;
     done[s] = 1;
@@ -204,7 +253,7 @@ function search(from: Pos, to: Pos, ground: Ground, o: RouteOptions, banned: Ban
   if (last < 0) return { ok: false, reason: `no way for a belt from ${A.x},${A.y} to ${B.x},${B.y}${max ? '' : ' on the surface: allow undergrounds'}${ground.guarded ? '; the areas of living demolishers in between (red on the map) are not built on' : ''}` };
 
   const states: number[] = [];
-  for (let s = last; s >= 0; s = prev[s]) states.push(s);
+  for (let s = last; s >= 0; s = prev[s] - 1) states.push(s);
   states.reverse();
   const bad = clash(states, w);
   if (bad) return { clash: bad };
@@ -283,7 +332,9 @@ local function set(x, y, b)
 end
 local function tile(p, b) set(math.floor(p.x or p[1]), math.floor(p.y or p[2]), b) end
 -- Where a belt, drill or inserter drops: taken for a belt passing by, but just the place to begin one that carries those items on.
-local function drop(x, y) if not (A.start and x == A.start.x and y == A.start.y) then set(x, y, 1) end end
+local free = {}
+for _, p in ipairs(A.free or {}) do free[p.x .. ',' .. p.y] = true end
+local function drop(x, y) if not (A.start and x == A.start.x and y == A.start.y) and not free[x .. ',' .. y] then set(x, y, 1) end end
 local area = {{X, Y}, {X + W, Y + H}}
 -- For a pipe (A.fluid): the tiles beside anything with a fluid box are taken, except the two ends, which are there to join.
 local beside = {}
@@ -371,10 +422,15 @@ export async function lookGround(h: RouteHands, area: Box, /** The tile a new be
   /** For a pipe: its two end tiles, how far a pipe-to-ground pair reaches, and the standing pipes of the line that may be gone on from. */ fluid?: { ends: Pos[]; reach: number; own?: Pos[] }): Promise<{ ok: true; ground: Ground } | { ok: false; reason: string }> {
   const s = await showBox(h, { left_top: tileOf(area.left_top), right_bottom: { x: Math.ceil(area.right_bottom.x), y: Math.ceil(area.right_bottom.y) } });
   if (!s.ok) return s;
-  const { left_top: a, right_bottom: b } = s.box, w = b.x - a.x, hh = b.y - a.y;
+  return readTiles(h, s.box, start, fluid);
+}
+
+/** lookGround without the look: the caller has the area on the screen or the open map. free: more tiles that count as open although a standing belt ends there. */
+export async function readTiles(h: Pick<RouteHands, 'bridge' | 'name'>, { left_top: a, right_bottom: b }: Box, start?: Pos, fluid?: { ends: Pos[]; reach: number; own?: Pos[] }, free?: Pos[]): Promise<{ ok: true; ground: Ground } | { ok: false; reason: string }> {
+  const w = b.x - a.x, hh = b.y - a.y;
   if (w < 1 || hh < 1) return { ok: false, reason: 'the map did not show the land' };
   const rows: string[] = await query(h.bridge, GROUND, { player: h.name, x: a.x, y: a.y, w, h: hh, belt: fluid ? PIPE : BELT, under: fluid ? PIPE_UNDER : UNDER,
-    ...(start ? { start: tileOf(start), ore: true } : {}), ...(fluid ? { fluid: true, ends: fluid.ends.map(tileOf), reach: fluid.reach, own: (fluid.own ?? []).map(tileOf) } : {}) });
+    ...(start ? { start: tileOf(start), ore: true } : {}), ...(free?.length ? { free } : {}), ...(fluid ? { fluid: true, ends: fluid.ends.map(tileOf), reach: fluid.reach, own: (fluid.own ?? []).map(tileOf) } : {}) });
   const g = groundOf(a.x, a.y, w, hh);
   rows.forEach((r, y) => { for (let x = 0; x < w; x++) g.cells[y * w + x] = parseInt(r[x], 36); });
   const areas = await demolisherAreas(h.bridge, h.name, { maxAgeMs: AREAS_BUILD_MS });
@@ -536,7 +592,7 @@ export async function layRoute(h: RouteHands, o: LayOptions): Promise<LayResult>
   try {
     const A = tileOf(o.from), B = tileOf(o.to);
     if (![A.x, A.y, B.x, B.y].every(Number.isFinite)) return fail('from and to need finite coordinates');
-    if (Math.abs(A.x - B.x) + Math.abs(A.y - B.y) > MAX_RUN) return fail(`the ends are more than ${MAX_RUN} tiles apart: lay it in stretches`);
+    if (Math.abs(A.x - B.x) + Math.abs(A.y - B.y) > MAX_RUN) return fail(`the ends are more than ${MAX_RUN} tiles apart: use long_belt`);
     const c = await h.closeGui();
     if (!c.ok) return fail(c.reason);
     const max = o.underground ? (await protos(h.bridge, [UNDER]))[UNDER]?.maxUnderground ?? 0 : 0;

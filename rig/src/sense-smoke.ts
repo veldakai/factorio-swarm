@@ -39,6 +39,7 @@ import { readDiggers, readMines } from './ore-falls.ts';
 import { readMakers } from './product-falls.ts';
 import { BELT, GROUND, JOINED, standing, UNDER } from './routines/belt-route.ts';
 import { FEEDS, readSite } from './routines/build-plan.ts';
+import { readRun } from './routines/long-belt.ts';
 import { readPath } from './routines/clear-belt.ts';
 import { inSight, readScreen } from './routines/clear-nest.ts';
 import { lookOre, ON_BELT } from './routines/coal-feed.ts';
@@ -234,6 +235,7 @@ export const READS: SenseRead[] = [
     return r;
   }, noUnder),
   read('routines/belt-route.ts', 'GROUND', (s) => lua(s, GROUND, { ...around(s), belt: BELT, under: UNDER, start: { x: Math.floor(s.pos.x), y: Math.floor(s.pos.y) }, ore: true })),
+  read('routines/long-belt.ts', 'readRun', (s) => readRun(hands<Parameters<typeof readRun>[0]>(s), s.box), noBelt),
   read('routines/belt-route.ts', 'JOINED', (s) => lua(s, JOINED, { x: spot(s).x, y: spot(s).y }), noBelt),
   read('routines/belt-route.ts', 'standing', (s) => standing(hands<Parameters<typeof standing>[0]>(s), [{ name: BELT, ...spot(s), direction: dirName(belt(s)) }]), noBelt),
   read('routines/build-plan.ts', 'planFeeds', (s) => lua(s, FEEDS, { tiles: [spot(s)] })),
@@ -362,10 +364,11 @@ export const EXCEPTIONS: Record<string, string> = {
   'tank.ts:loadTank': 'its reads are SLOTS and MAIN_SIZE',
   'tank.ts:ride': 'its read is ENEMY_CLOSE',
   'tank.ts:repairTank': 'its read is ENEMY_CLOSE',
-  'routines/belt-route.ts:lookGround': 'moves the map; its read is GROUND',
   'routines/mine.ts:buildMine': 'builds; its reads are MINE_LOOK and MINE_DRILLS',
   'routines/move-drills.ts:moveDrills': 'builds; its reads are MOVE_LOOK and MOVE_STATE',
   'routines/belt-route.ts:layRoute': 'builds; its read is JOINED',
+  'routines/belt-route.ts:readTiles': 'its read is GROUND',
+  'routines/long-belt.ts:layLongBelt': 'builds; its reads are readRun and JOINED',
   'routines/pipe-route.ts:layPipe': 'builds; its reads are IRON, PIPES and pipeEnd',
   'routines/pipe-route.ts:piecesIn': 'its read is PIPES',
   'routines/coal-feed.ts:onScreenBelts': 'needs a looked-at screen; its read is ON_BELT',

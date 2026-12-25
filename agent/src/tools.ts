@@ -31,12 +31,16 @@ import { buildGhostsBehind, offTheDrawing, rememberGhosts } from './ghosts-tool.
 import { ghostKey } from './unbuildable.ts';
 import { fightTool } from './fight-tool.ts';
 import { fromSafeSide } from './safe-side.ts';
+import { MEND_MAGAZINES, nameOf, takeWay } from './long-ways.ts';
+import type { Placed } from './known.ts';
+import { fight, type FightHands } from '../../rig/src/routines/fight.ts';
 import { topUp } from './turret-topup.ts';
 import { MAGAZINES } from '../../rig/src/routines/arm.ts';
 import { gearUp, gearHandsOf, CRAFT_WAIT_MS, DEAR } from '../../rig/src/routines/gear-up.ts';
 import { queuedNote, readyIn } from '../../rig/src/craft-queue.ts';
 import type { Player as GearPlayer } from '../../rig/src/player.ts';
 import { buildPlan, planSeconds, BUILD_PLAN, MAX_CLEAR, MAX_ENTRIES, type PlanEntry, type Standing } from '../../rig/src/routines/build-plan.ts';
+import { BACK_SECONDS, layLongBelt, LEAST_MAGAZINES, LONG_BELT, LONG_MAX, LONG_SECONDS } from '../../rig/src/routines/long-belt.ts';
 import { layRoute, ROUTE_BELT, ROUTE_MAX_SECONDS, MAX_RUN } from '../../rig/src/routines/belt-route.ts';
 import { layPipe, ROUTE_PIPE, PIPE_MAX_SECONDS, PIPE_MAX_RUN } from '../../rig/src/routines/pipe-route.ts';
 import { moveDrills, type MoveHands } from '../../rig/src/routines/move-drills.ts';
@@ -1232,7 +1236,7 @@ const failedOut = (list: { name: string; position: { x: number; y: number }; rea
 export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => changing({
   name: 'route_belt',
   description:
-    `Lay a belt from one tile to another that finds its own way over charted land (up to ${MAX_RUN} tiles): few turns, round water, cliffs, buildings, trees and ore patches (drills go there), and with undergrounds true under a belt, pipe or other gap of up to 4 tiles. ` +
+    `Lay a belt from one tile to another that finds its own way over charted land (up to ${MAX_RUN} tiles, long_belt for more): few turns, round water, cliffs, buildings, trees and ore patches (drills go there), and with undergrounds true under a belt, pipe or other gap of up to 4 tiles. ` +
     'Looks at the land on the map, chooses the path, checks your bag for all of it, then builds and reads every tile back. Use lay_belt for a short straight run on open ground. ' +
     'Both end tiles must be free, and it feeds no standing belt: with join true the last belt may face one and feed it from the side or from behind (the result says which, in joined). With dry_run true it only says the length, what it needs and what is missing. ' +
     'Call it again with the same ends to finish or repair a run. Returns tiles, turns, needs, placed, end (the last tile and the way it faces). Fails with "the last tile X,Y is taken", "no way for a belt" or "the bag is short of". A join that would put other items on a line machines live on is first only told; the same call again does it.',
@@ -1261,6 +1265,59 @@ export const routeBeltTool = (interrupted?: () => Promise<boolean>): Tool => cha
     });
     const { failed, already, end, endDirection, cleared, ...rest } = r;
     return { ...rest, ...(i.dry_run === true ? { dry_run: true } : {}), already_there: already, ...(end ? { end: { ...end, faces: endDirection } } : {}), ...(Object.keys(cleared).length ? { cleared } : {}), ...failedOut(failed), ...(users.unchecked ? { note: UNTOLD } : {}) } as ToolResult;
+  },
+}, ['inventory', 'around', 'at']);
+
+/** The long_belt tool: a belt over a long way, laid in legs. */
+export const longBeltTool = (interrupted?: () => Promise<boolean>): Tool => changing({
+  name: 'long_belt',
+  description:
+    `Lay one belt over a long way (100 to ${LONG_MAX} tiles), for example coal from a far field to the base, so nobody carries it. Items travel from the first tile to the last. It finds the way over charted land: round lakes, cliffs, buildings, ore and the nests you or the team have seen (64 tiles off, less only when nothing else goes: keeps_off_nests says how far; one that comes in sight on the way is gone round then), under rivers and belts of up to 4 tiles with underground belts. ` +
+    `1. Call it with dry_run true, from anywhere: it says tiles, needs, missing in your bag, crossings, nests near the way, minutes of building and next_tile. 2. Put belts and underground belts into the bag, all or a part, and go near next_tile (drive_to). 3. Call it with dry_run false: it walks along and lays for up to ${LONG_SECONDS / 60} minutes a call, as far as the bag reaches. 4. Call it again with the very same ends until finished is true. ` +
+    'It looks at what stands each time, so any agent can go on, also after a death, and the same call on a finished belt checks every tile and mends gaps. It starts only with half your health, a gun and ' + LEAST_MAGAZINES + ' magazines (' + MEND_MAGAZINES + ' to mend one the team was told is broken). When enemies come near it stops, goes back along the belt until nothing follows, and says so; the next call says where they were seen. ' +
+    'Both end tiles must be free of other things; a belt that already ends just before the first tile feeds it. With join true the last belt may feed the standing belt it faces. ' +
+    'Two agents share a long way as two runs: the first ends on a middle tile with join true and end_direction towards the tile after it, the second begins on that tile. ' +
+    'Returns finished, parts_standing, parts_left, reached (the belt runs without a gap from the first tile to here), missing and next (what to do). Fails with "is not on the map yet" and the place to go to, "the bag is empty of", "stopped: 3 enemies" or "no way for a belt".',
+  input_schema: schema({
+    from_x: { type: 'number', description: 'World x of the first belt tile, where the items get on.' }, from_y: { type: 'number', description: 'World y of the first belt tile.' },
+    to_x: { type: 'number', description: 'World x of the last belt tile.' }, to_y: { type: 'number', description: 'World y of the last belt tile.' },
+    end_direction: { type: 'string', description: 'The way the last belt faces; "any" keeps the way the run was going. The same in every call.', enum: ['any', ...DIRS] },
+    dry_run: { type: 'boolean', description: 'true: only look, plan and count, build nothing.' },
+    join: { type: 'boolean', description: 'true: the last belt may feed a standing belt it faces.' },
+  }),
+  routine: { name: LONG_BELT.name, version: LONG_BELT.version },
+  effect: { cells: (i) => [['from_x', 'from_y'], ['to_x', 'to_y']].map(([a, b]) => ({ x1: Number(i[a]) - 1, y1: Number(i[b]) - 1, x2: Number(i[a]) + 1, y2: Number(i[b]) + 1 })) },
+  deadlineSeconds: () => LONG_SECONDS + BACK_SECONDS + DEADLINE_MARGIN_SECONDS, // enemies may come in its last second
+  watch: chatOrDeath(interrupted),
+  async run(h, i, ctx) {
+    let users: Told = {};
+    const holds = i.join === true ? async (list: PlanEntry[]) => {
+      users = await tellUsers(h, list.flatMap((e) => ownTiles(e.name, e, e.direction ?? 'north').map((q) => ({ ...q, dir: e.direction ?? 'north' as const, ...underEnd(e.underground) }))));
+      return users.reason;
+    } : undefined;
+    const from = { x: Math.floor(i.from_x as number), y: Math.floor(i.from_y as number) }, to = { x: Math.floor(i.to_x as number), y: Math.floor(i.to_y as number) }, dry = i.dry_run === true, memory = h.looks.memory as Memory;
+    const way = await takeWay(memory, from, to, dry);
+    if (way.by && !dry) return { ok: false, reason: `${way.by} is laying this belt now: nothing was done. Do other work, or lay another stretch of it as a run of its own (dry_run says how)`, laid_by: way.by };
+    let whole = false;
+    const r = await layLongBelt(routeHands(h), { holds, from, to, dryRun: dry, join: i.join === true, laid: way.laid, crowds: way.crowds, laying: way.laying, met: way.met,
+      ...(way.broken ? { magazines: MEND_MAGAZINES } : {}),
+      defend: (target, maxSeconds) => fight(powerHands(h) as unknown as FightHands, { target, maxSeconds, leash: 40, ...(ctx?.signal ? { signal: ctx.signal } : {}) }),
+      ...(i.end_direction === 'any' ? {} : { endDirection: i.end_direction as (typeof DIRS)[number] }), ...ctx,
+    }).then((x) => { whole = x.ok && x.through; return x; }).finally(() => way.end(whole));
+    if (!dry && r.line?.length) {
+      try { // every tile of it is known to be ours; what the model reads of them is one line (known.ts)
+        const clock = { tick: (await h.self()).tick, wall: Date.now() }, name = nameOf({ from, to });
+        for (const e of r.line) if (!memory.recall<Placed>('placed', `${e.name}@${e.x},${e.y}`, clock)?.value.way) rememberPlaced(memory, e.name, { x: e.x, y: e.y }, clock, name);
+      } catch { /* it stands; the note is only a memory */ }
+    }
+    const { through, tiles, stand, left, reached, needs, missing, crossings, nests, keep, minutes, next_tile, failed, line: _, placed, cleared, seconds, others, part: __, ...rest } = r;
+    const some = (o?: Record<string, number>) => !!o && Object.keys(o).length > 0;
+    return { ...rest, ...(i.dry_run === true ? { dry_run: true } : {}), finished: through, ...(tiles ? { tiles, parts_standing: stand, parts_left: left } : {}), ...(reached ? { reached } : {}),
+      ...(some(needs) ? { needs } : {}), ...(some(missing) ? { missing } : {}), ...(left && minutes ? { minutes } : {}), ...(next_tile ? { next_tile } : {}),
+      ...(crossings?.length ? { crossings: crossings.map((c) => `under ${c.over} from ${c.from.x},${c.from.y} to ${c.to.x},${c.to.y}`) } : {}),
+      ...(nests?.length ? { nests: nests.map((n) => `${n.tiles} tiles off the way: nest at ${n.x},${n.y}`) } : {}), ...(keep !== undefined ? { keeps_off_nests: keep } : {}),
+      ...(others?.length ? { other_lines: others.slice(0, 4).map((l) => `another line stands there, left alone: ${l.belts} belts from ${l.from.x},${l.from.y} to ${l.to.x},${l.to.y}`) } : {}), ...(way.by ? { laid_by: way.by } : {}),
+      ...(some(placed) ? { placed } : {}), ...(some(cleared) ? { cleared } : {}), ...failedOut(failed), ...(users.unchecked ? { note: UNTOLD } : {}), seconds } as ToolResult;
   },
 }, ['inventory', 'around', 'at']);
 
@@ -2091,9 +2148,9 @@ export const finishTask: Tool = {
 // ---------- what the agent built, and fuel rounds ----------
 
 /** Something was placed here: it is remembered, and a feed mark of what stood here before is over. */
-export function rememberPlaced(memory: Looks['memory'] | Memory, name: string, position: { x: number; y: number }, clock: { tick: number; wall: number }): void {
+export function rememberPlaced(memory: Looks['memory'] | Memory, name: string, position: { x: number; y: number }, clock: { tick: number; wall: number }, /** Of this long belt. */ way?: string): void {
   unfed(memory as Memory, { name, position });
-  memory.remember('placed', `${name}@${position.x},${position.y}`, { name, position }, clock);
+  memory.remember('placed', `${name}@${position.x},${position.y}`, { name, position, ...(way ? { way } : {}) }, clock);
 }
 
 /** The way a thing was put or turned, noted as build_plan notes its own: a thing destroyed later is rebuilt from it. */
@@ -2495,7 +2552,7 @@ export function defaultTools(opts: { rateGoals?: () => RateCheck[]; waiter?: Wai
   const repairTool = fromSafeSide(plainRepair());
   return new ToolRegistry().add(...[
     glance, lookInventory, lookAround, walkingFirst(lookAt, REACH_WHYS, LOOK_WALK_MAX_TILES), lookMap, lookPatchRichness, lookCrafting, lookResearch,
-    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), robotsTool(),
+    walkTo, withReason(keepingFarLooks(mine, { target: true, forgetWhenDone: true, radius: 2 })), keepingFarLooks(gatherTool(opts.interrupted), { target: false }), pickItem, withReason(rememberingPlace(lookingAfterPlace(keepingFarLooks(fromSafeSide(place), { target: true })))), withReason(keepingFarLooks(walkingFirst(rotate, REACH_WHYS), { target: true, radius: 'target' })), withReason(forgettingPickUp(keepingFarLooks(pickUpEntity, { target: true, radius: 2 }))), placeInserterTool, layBeltTool, withReason(clearBeltTool), withReason(buildPlanTool(opts.interrupted)), withReason(upgradeTool(opts.interrupted)), withReason(buildGhostsBehind(buildPlanTool(opts.interrupted))), withReason(routeBeltTool(opts.interrupted)), withReason(longBeltTool(opts.interrupted)), withReason(routePipeTool(opts.interrupted)), withReason(buildSmelterTool(opts.interrupted)), withReason(buildMineTool(opts.interrupted)), withReason(buildAssemblersTool(opts.interrupted)), withReason(buildCoalFeedTool(opts.interrupted)), setupPower, withReason(fixPowerTool(opts.interrupted)), craft, cancelCraft, chat, openMap, closeMap, closeGui, keepingOtherLooks(walkingFirst(limitChestTool, REACH_WHYS)), keepingOtherLooks(walkingFirst(setFilterTool, REACH_WHYS)), robotsTool(),
     walkingFirst(openEntity, REACH_WHYS), readOpened, freshAfterAct(keepingOtherLooks(walkingFirst(noZeroCount(mixedFeed(fromSafeSide(insertInto))), REACH_WHYS)), 'hover'), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(takeFrom, REACH_WHYS)), 'hover')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(pickFromSlot, REACH_WHYS)), 'window')), withReason(freshAfterAct(keepingOtherLooks(walkingFirst(putInSlot, REACH_WHYS)), 'window')), refuelRoundWith(opts.interrupted),
     lookTechnologies, startResearch, withReason(keepingFarLooks(walkingFirst(setRecipe, REACH_WHYS), { target: true, radius: 'target' })), freshAfterAct(keepingOtherLooks(walkingFirst(feedLab, REACH_WHYS)), 'hover'), lookProduction, gapReportTool(opts.rateGoals), waitUntilTool(opts.waiter, waitEnds, opts.longestWait), finishTask,
     lookShore, lookThreatsTool(opts.clearingBook), fightTool(opts.interrupted), nestTool(opts.interrupted), lookByHand, gearUpTool, repairTool, rocketTool(chatOrDeath(opts.interrupted)), platformTool(chatOrDeath(opts.interrupted)), withReason(baseTool(chatOrDeath(opts.interrupted))), orbitalTool(chatOrDeath(opts.interrupted)), goTool(chatOrDeath(opts.interrupted)), keepingOtherLooks(walkingFirst(padTool(), REACH_WHYS)), shipRequestTool(), keepingOtherLooks(walkingFirst(siloAutoTool(), REACH_WHYS)), keepingOtherLooks(walkingFirst(chestTool(), REACH_WHYS)), bagTool(), keepingOtherLooks(walkingFirst(mallTool(), REACH_WHYS)), robotBuildTool(chatOrDeath(opts.interrupted)), laserStrikeTool(chatOrDeath()), removeGhostsTool(chatOrDeath()), // chat does not cut a strike: it ends by itself within minutes

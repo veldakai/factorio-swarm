@@ -4,7 +4,7 @@ import type { Clock, Memory } from '../../rig/src/memory.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
 
 /** What the place tool remembers: the entity it put down, before any hover of it. */
-export type Placed = { name: string; position: Pos };
+export type Placed = { name: string; position: Pos; /** A tile of this long belt ("x,y to x,y"): all of them are one line. */ way?: string };
 export const KNOWN_CAP = 12;
 const SKIP_TYPES = new Set(['resource', 'tree', 'simple-entity', 'fish', 'cliff', 'character', 'item-entity']);
 const SKIP_NAMES = /^crash-site/; // the wreck the game starts with is not something the agent built
@@ -44,10 +44,16 @@ export function knownThings(memory: Memory, now: Clock, from?: Pos, mine?: (name
     out.push({ name: h.name, position: h.position, looked: true, stale: f.stale, ageTicks: f.ageTicks,
       line: `${base}${what ? `: ${what}` : ''}; looked ${age(f.ageTicks)} ago${f.stale ? ' (stale: look_at it again)' : ''}${mine && !mine(h.name, h.position) ? ' [not placed by you]' : ''}` });
   }
+  const ways = new Map<string, Placed[]>();
   for (const key of memory.keys('placed')) {
     const f = memory.recall<Placed>('placed', key, now);
+    if (f?.value.way) { ways.set(f.value.way, [...(ways.get(f.value.way) ?? []), f.value]); continue; }
     if (!f || out.some((k) => k.name === f.value.name && dist(k.position, f.value.position) < 1)) continue;
     out.push({ name: f.value.name, position: f.value.position, looked: false, stale: true, line: `${f.value.name} at ${where(f.value.position)}: you placed it, not looked at yet` });
+  }
+  for (const [way, parts] of ways) {
+    const p = from ? parts.reduce((a, b) => (dist(b.position, from) < dist(a.position, from) ? b : a)) : parts[0]!;
+    out.push({ name: p.name, position: p.position, looked: false, stale: false, line: `long belt ${way}: ${parts.length} parts of it stood when you laid or checked it with long_belt` });
   }
   const d = (k: Known) => (from ? dist(k.position, from) : 0);
   return out.sort((a, b) => Number(b.stale) - Number(a.stale) || d(a) - d(b));

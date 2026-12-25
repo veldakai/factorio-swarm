@@ -381,7 +381,7 @@ const SEEN_THROUGH = new Set(['fight', 'laser_strike']);
 const SHORT = new Set(['place', 'take_from', 'insert_into', 'craft', 'rotate', 'build_ghosts']);
 export const FAR_WAIT_MS = 10_000;
 /** Tools that place things: a change of orders does not cut them, it asks them to end at their next safe point (rig/src/cancel.ts endWanted). */
-const PLACES = new Set(['place', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'build_ghosts', 'route_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'upgrade', 'setup_power', 'fix_power', 'rotate', 'pick_up_entity', 'base_layout', 'mall_cell',
+const PLACES = new Set(['place', 'place_inserter', 'lay_belt', 'clear_belt', 'build_plan', 'build_ghosts', 'route_belt', 'long_belt', 'route_pipe', 'build_smelter', 'build_mine', 'build_assemblers', 'build_coal_feed', 'upgrade', 'setup_power', 'fix_power', 'rotate', 'pick_up_entity', 'base_layout', 'mall_cell',
   'drive_to', 'tank_nest', 'kill_demolisher']); // they end where it is safe
 
 /** Tools whose same call goes on where it was cut and does nothing twice. The model is told so and makes it itself: code never repeats a call, which may ask to be confirmed. */

@@ -13,6 +13,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `build_plan` | 4 | working; live tests pass (see below); the warning about poles is unit tested only |
 | `upgrade` | 1 | working; unit and one live test pass (see below) |
 | `route_belt` | 7 | working; unit and live tests pass (see below) |
+| `long_belt` | 2 | working; unit tests pass and live runs over 1000 tiles of natural ground (see [long_belt](#long_belt)) |
 | `route_pipe` | 4 | working; unit and live tests pass (see below) |
 | `build_smelter` | 2 | working; unit and live tests pass (see below) |
 | `build_mine` | 2 | working with electric drills (unit and one live test); big drills: unit tests only, not yet built in a game (see below) |
@@ -348,7 +349,7 @@ A belt that stands full for another reason is not traced to the tile where it st
 Status: working, unit and live tested (`rig/test/live/belt-route.test.ts`, also as the first action after a client
 start, on three starts). `layRoute(hands, {from, to, underground})`
 (`rig/src/routines/belt-route.ts`, tool `route_belt`) lays a belt that finds its own way, up to 300 tiles. `lay_belt` stays for
-short straight runs. The pure part, `routeBelt(from, to, ground, options)`, is used by other routines too.
+short straight runs, `long_belt` lays longer ones. The pure part, `routeBelt(from, to, ground, options)`, is used by other routines too.
 
 | Step | What happens |
 |---|---|
@@ -373,6 +374,79 @@ holes in it. When nothing of it stands any more, it plans anew.
 Not handled: splitters, faster belts.
 Measured (Factorio 2.1.25, background client): 69 tiles round a lake and under a belt, 65 pieces: 40.4 s, 2 turns, one pair; the
 same call again 3.8 s; three belts mended 15.3 s. 200 tiles over broken ground are planned in about 10 ms.
+
+## long_belt
+
+Status: working, unit tested on a fake world of 1100 tiles (`rig/test/unit/long-belt.test.ts`), one whole belt of 899 tiles laid live
+in one of three runs with a wave of biters (table below). `layLongBelt(hands, {from, to})` (`rig/src/routines/long-belt.ts`, tool
+`long_belt`) lays one belt of up to 1600 tiles in legs. The same call goes on after a stop, a death, a restart or by
+another agent: it follows the belts that stand. The team's board keeps, for each pair of ends, which tiles were laid, who
+is at it, where enemies stopped it and whether it is broken (`agent/src/long-ways.ts`).
+
+| Step | What happens |
+|---|---|
+| Look | The whole strip between the ends is opened on the map (96 tiles beside the straight way, 288 when that has no way or the belt runs out of it) and read: land, belts, nests in sight; also the nests this client or the team has seen. A nest under fog that nobody saw is not known |
+| Follow | From the first tile along the belts that stand to where they end |
+| Plan | The path of `route_belt` with underground belts from there to the next loose piece of the run (a gap of at most 120 tiles, laid by calls with these ends), else to the last tile. A last belt that only faces the wrong way is turned; when the tile after it is blocked, the last 1, 2, 4 or 8 belts are turned round it. Planned in slices of 25 ms, at most 20 s in all |
+| Dry run | Ends here: tiles, needs, missing, crossings, nests and how far off (`danger` when one is within 100 tiles), minutes, the next tile |
+| Ready? | Not started under half health, without a gun or with fewer than 40 magazines (100 for a belt the team was told is broken) |
+| Build | Walks to the next tile, or from hole to hole, and builds 60 pieces at a time, as far as the bag reaches, for at most 420 s |
+| Check | When all is built it looks and follows again: `finished` is true only when the belt was followed from the first to the last tile |
+
+| Case | What happens |
+|---|---|
+| Nests | The way keeps 64 tiles from every known nest and worm, else 45, else 30; `keeps_off_nests` names it. Nearer only where an end lies nearer |
+| Water, cliffs | Gone round, or under when at most 4 tiles wide |
+| Land not on the map | No way over it. When only that is missing, the reason names the first such tile |
+| No way | The reason says how far a belt gets, how many tiles that is, and what is in the way there |
+| Trees | As in `route_belt`; more than 10 on one stretch are cleared in smaller bites |
+| Enemies within 40 tiles of the body (where the way passes a nest: 20 less than the way is off it, at least 15) | Stops and goes back along the belt, or any way that leads off when they stand on it, until none is within 60 tiles (at most 400 tiles or 90 s). What catches up is shot at (`fight`). Enemies up to 100 tiles off that run at the body count too |
+| The call after that | Says how many were seen, where and when. For 3 minutes nobody goes to a next tile within 50 tiles of them, unless the place is in sight and empty; a way that passes them farther on goes round |
+| A nest nobody knew, within 64 tiles of what is still to be laid | The team is told, and the way is planned anew |
+| Chat, death, takeover | As `route_belt`: ok, `interrupted`, `next` |
+| A belt of somebody else | Not taken in, whatever feeds it: only tiles laid with the same ends are. `other_lines` names one that nothing feeds within 12 tiles. A line that runs into one says where |
+| Two agents, the same ends | The second call says who is at it and ends. An agent that gave no sign for 60 s (one comes every 10 s) no longer holds the way |
+| Two agents | Two runs: the first ends on a middle tile with `join` true and `end_direction` towards the tile after it, the second begins on the tile after it |
+| A way with set corners | There are no way points. One call for each straight leg, in the order the items go: a leg ends on the tile before the corner with `join` true and `end_direction` towards the corner, the next begins on the corner tile |
+| A body caught between trees | It steps out over the belt already laid and goes on |
+| Tiles destroyed later | The same call mends them. Within 200 tiles of the base they are a rebuild job like any loss. Farther out nobody is sent: the team reads one line, at most every 10 minutes, until the belt was followed from end to end again |
+
+Live, 2026-12-24, one client on a server of its own, natural ground, 1000 tiles from end to end with 268 tiles of water on the
+straight line. The belt stood after the calls below; the work stopped at four faults on the way, each mended before the
+next call (caught between trees, a belt that leaves the strip, holes far apart, a biter at home by a nest that was only passed). That was version 1.
+
+| Call | Seconds | Placed | Result |
+|---|---|---|---|
+| Dry run | 12 | 0 | 1269 tiles, no underground, 64 tiles off the nests seen |
+| Stopped by an order | 61 | 60 | `interrupted: chat` |
+| Body killed | 62 | 77 | `interrupted: died` |
+| Goes on | 408 | 543 | to 512,-272; a nest came in sight and was gone round, 45 tiles off |
+| Goes on | 408 | 697 | to 961,-121 |
+| Goes on | 96 | 90 | `finished`: 1471 tiles, 1467 parts, none beside the run |
+| One coal on the first tile | 780 of the game | | arrives on the last tile |
+| 3 holes hundreds of tiles apart | 241 | 3 | `finished`; nearly all of it is walking |
+
+Version 2, 2026-12-24 (`agent/test/live/long-belt-run.test.ts`): 600 tiles from end to end, natural ground, 37 spawners on the strip, one
+client. An order at 150 parts; at 300 parts ten medium biters sent from 110 tiles off to the place where the body was. Nothing set right
+from outside.
+
+| Run | Order | Wave | End |
+|---|---|---|---|
+| 4 (before the last change of what counts as a wave) | ended a second later | 114 tiles back, not hurt | went round the biters, `finished` at 611 s: 899 tiles, 895 parts, none beside the run; coal arrives on the last tile |
+| 5 (last version) | ended a second later | 92 tiles back, not hurt | **not finished**, 275 of 899 parts. The test had called `fight` and left the body 25 tiles from the biters, where it died between two calls |
+| 6 (last version, the test only waits) | ended a second later | 115 tiles back, not hurt | **not finished**, ended after 10 min at 271 of 739 parts, not hurt |
+
+Open: biters that settle on the end of the belt block it for good. They ate about 25 parts, and each call stops 40 tiles before them or is
+refused for 3 minutes. Somebody has to kill them (`fight` asked for about 4 gun turrets), or the belt has to leave its last tiles earlier.
+
+Ten medium biters (14 tiles a second, the body 9) that catch up kill it: a wave sent at the body itself from 70 tiles off did, before
+the retreat was made faster; not tried again since. Shooting back live: against one small biter only.
+
+Planning (made-up land of the first real way, 990,303 to 40,120, machine load 30): 0.4 s with a lake across it, 0.4 s with a band off the
+map, 0.8 s with a way; no other work waits longer than about 40 ms.
+
+On bare ground (`agent/test/live/long-belt-foes.test.ts`, last version, passes): biters 34 tiles ahead stop it, it goes 46 tiles back along the
+belt; a spawner put 20 tiles beside the way is gone round at 42 tiles, and when a biter of it comes within 23 tiles it stops until that is gone.
 
 ## route_pipe
 
@@ -2638,7 +2712,7 @@ Status: unit tested; one live run (Factorio 2.1.25, background client, peaceful 
 | `refuel_round` | every half second | ok, `interrupted: "chat"`, rows so far, a machine cut in the middle "not finished", the rest "not visited" |
 | `wait_until`, filler | every half second, also in a filler step or an idle sleep | the wait ends, result says "stopped because a chat line is waiting" |
 | `build_plan` | every half second; acted on at the next input, and before every entity, tree and recipe | ok, `interrupted: "chat"`, what stands so far; the same call finishes it |
-| `route_belt` | as `build_plan` | the same; the same call continues it |
+| `route_belt`, `long_belt` | as `build_plan` | the same; the same call continues it |
 | `build_smelter` | as `build_plan`, and between two looks of the check | the same; the same call continues it |
 | `build_mine` | as `build_plan`, and between two looks of the check | the same; the same call continues it |
 | `build_assemblers` | as `build_smelter` | the same; the same call continues it |
@@ -2674,6 +2748,7 @@ task's own time limit).
 | `fix_power` | 150 s + 30 s |
 | `build_plan` | 30 s + 2 s an entry + 4 s a recipe (at most 210) + 30 s |
 | `route_belt`, `route_pipe` | 240 s + 30 s |
+| `long_belt` | 420 s + 90 s to get away from enemies + 30 s |
 | `build_smelter` | 240 s + 30 s |
 | `build_mine` | 420 s + 30 s |
 | `build_assemblers` | 330 s + 30 s |

@@ -30,7 +30,7 @@ test('inputs that cannot be read are refused by name before the hands move', asy
 
 test('the builders count as a change of the world, a refused call does not', () => {
   const turn = (name: string, ok: boolean) => [{ role: 'assistant', content: [{ type: 'tool_use', id: 't', name, input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: JSON.stringify({ ok }) }] }] as any;
-  for (const name of ['build_plan', 'build_ghosts', 'route_belt', 'build_smelter', 'build_assemblers', 'build_coal_feed']) { assert.equal(madeAChange(turn(name, true)), true, name); assert.equal(madeAChange(turn(name, false)), false, name); }
+  for (const name of ['build_plan', 'build_ghosts', 'route_belt', 'long_belt', 'build_smelter', 'build_assemblers', 'build_coal_feed']) { assert.equal(madeAChange(turn(name, true)), true, name); assert.equal(madeAChange(turn(name, false)), false, name); }
 });
 
 test('running is not enough: output_seen says whether a product was seen, and next where to look when not', () => {
