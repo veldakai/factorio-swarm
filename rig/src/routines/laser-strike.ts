@@ -18,8 +18,10 @@ export const LASER_STRIKE = { name: 'laser_strike', version: 1 } as const;
 export const WATCH_SECONDS = 60, JUDGE_SECONDS = 25;
 /** Robots without speed research fly 3.6 tiles a second: the block is judged this long after the flight from the chest, at the earliest at JUDGE_SECONDS. */
 const LANDED_SECONDS = 12;
+/** After giving up: ghosts of lasers that fall now are taken away for so long, or until nothing fell for a few seconds. */
+const SWEEP_SECONDS = 45;
 const LOOK_SECONDS = 60, BACK_SECONDS = 110;
-export const LASER_STRIKE_SECONDS = LOOK_SECONDS + ROBOT_BUILD_SECONDS + WATCH_SECONDS + 30;
+export const LASER_STRIKE_SECONDS = LOOK_SECONDS + ROBOT_BUILD_SECONDS + WATCH_SECONDS + 60;
 const MEDIUM = 'medium-electric-pole', SUBSTATION = 'substation', PACK = 'repair-pack';
 /** Things of ours whose ghosts take the strike's parts. */
 const PARTS = [LASER, MEDIUM, SUBSTATION];
@@ -246,7 +248,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     const comes = r.foes.filter((e) => nest.includes(e) || dist(e, edge) <= BEHIND_TILES);
     const full = o.lasers ?? lasersFor(comes, r.strength, behind), wanted = Math.min(LASERS.most, full);
     res.rule = `${wanted} lasers for ${said(comes)}: one point for each spawner and worm, two for a big worm, 1.75 lasers a point${r.strength > 1.005 ? `, divided by ${Math.round(Math.sqrt(r.strength) * 100) / 100} for your laser research` : ''}${behind ? `, half of the ${behind} lasers that stand there already taken off` : ''}, 8 to 30, because the biters of all spawners come at once; ${leastOf(wanted)} are enough to go`;
-    if (full > LASERS.most) refuse(`this nest is too strong for one block: ${full} lasers for ${said(comes)}, one call places at most ${LASERS.most}; 30 lasers without laser research were overrun there by 70 big biters and spitters, and the base behind them too. Next: research laser damage and laser shooting speed until both together make ${Math.round(strengthFor(comes) * 10) / 10} times (now ${Math.round(r.strength * 10) / 10}), or take a smaller nest first`);
+    if (full > LASERS.most) refuse(`this nest is too strong for one block: ${full} lasers for ${said(comes)}, one call places at most ${LASERS.most}; too few are overrun, and the roboport behind them too. Next: research laser damage and laser shooting speed until both together make ${Math.ceil(strengthFor(comes) * 10) / 10} times (now ${Math.round(r.strength * 10) / 10}), or take a smaller nest first`);
     const notes: string[] = [];
     if (!r.seen) notes.push('the nest is not in sight: how it goes will not be seen. A roboport or radar nearer to it shows it');
 
@@ -379,7 +381,8 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
         if (waits.length) await showMap(grown(box, 6));
       };
       const lost = async () => { const open = last.now.ghosts.length || p.ways.some((w) => last.now.spots[all.indexOf(w)]?.state === 'ghost'); if (open) { await wipe(box); await lineAway(); } return open; };
-      for (let still = 0, end = Date.now() + 25_000; still < 4 && Date.now() < end;) { still = await lost() ? 0 : still + 1; await wait(1000); last = await read(); }
+      for (let still = 0, end = Date.now() + SWEEP_SECONDS * 1000; still < (count.stand ? 8 : 2) && Date.now() < end;) { still = await lost() ? 0 : still + 1; await wait(1000); last = await read(); }
+      if (await lost()) last = await read();
       res.lasers = { ...res.lasers!, stand: count.stand };
       res.line = `given up: ${Math.round(judge)} s after the drawing only ${then.with_power} of ${n} lasers stood with power, ${then.have_shot} had shot (at most ${best} at once)`;
       const open = last.now.ghosts.length;
@@ -402,9 +405,9 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     res.ok = false;
     const built: RobotBuildResult = await robotBuild(h, { entities: all.map(({ name, x, y }) => ({ name, x, y })), watchSeconds: 0, ...(o.drawing ? { drawing: o.drawing } : {}) });
     const drawn = Date.now();
-    if (!built.ok && !built.placed) { res.reason = `nothing was drawn: ${built.reason}`; if (built.next) res.next = built.next; if (built.interrupted) res.interrupted = built.interrupted; return; }
+    if (!built.ok && !built.placed) { res.reason = built.reason; if (built.next) res.next = built.next; if (built.interrupted) res.interrupted = built.interrupted; return; }
     if (built.interrupted) res.interrupted = built.interrupted;
-    await own.run(() => watch(drawn), WATCH_SECONDS + 30);
+    await own.run(() => watch(drawn), WATCH_SECONDS + 60);
     if (!res.ok && !gaveUp && !res.next) res.next = `the call ended before the strike did: ghosts may wait at ${round(middle(p.box))}. Action clear_ghosts there takes them away, when the lasers do not hold`;
   };
 

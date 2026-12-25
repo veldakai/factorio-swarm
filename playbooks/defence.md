@@ -27,7 +27,7 @@ Only an `ATTACK at x, y` line that says go, or a player asking, comes before you
 - `laser-turret`: new turrets for base defence are laser-turrets where power reaches (20 steel-plate, 20 electronic-circuit,
   12 battery; 2x2, range 24, no ammunition; 24 kW idle, 1.2 MW firing). At night: playbook automation. `clear_nest` and
   `tank_nest` still take gun-turret: never lasers there.
-- Under fire or near a nest, inside a roboport's square: a row of laser-turret with poles by `robot_build`, from a safe place.
+- Under fire or near a nest, inside a roboport's square: a row of laser-turret with poles by `robot_build`, from a safe place. To kill the nest: `laser_strike`, below.
 - Remove only your own team's gun turrets, and only after the lasers at that place have power. Ask in chat before touching
   a human's turret or removing more than about 10. Keep some fed gun turrets for a power loss.
 - `flamethrower`, oil near: flamethrower-turret (30 steel-plate, 15 iron-gear-wheel, 10 pipe, 5 engine-unit; 2x3, range 30,
@@ -60,6 +60,17 @@ lines of 7 were overrun.
 - Turrets, magazines and piercing rounds come from machines into a chest, all the time, before they are needed.
 - Never walk to a crowd. Stand behind the nearest block or loaded turrets and `fight` from there, together.
 - After the wave: turrets and magazines, power, the smelters, then the rest.
+
+## Killing nests with lasers (`laser_strike`)
+Once construction robots and laser-turret are there, every nest inside the pollution is attacked this way, the nearest to the base first: robots place a
+block of lasers beside it in one blow, nobody goes there. Laser by laser they are shot down; all at once they win.
+1. Roboport 35 to 50 tiles from the nest, out of the worms' reach (big worm 38, medium 30), on the power network. `dry_run` names a place.
+2. Beside it a passive-provider-chest and a storage-chest: laser-turret (8 to 30), twice the poles (medium-electric-pole, or substation), repair-pack.
+3. 40 to 55 idle construction-robot in it, 1.2 MW to spare for each laser, more with shooting speed. Everybody away or in armour.
+4. `laser_strike` with `dry_run` true until `missing` is empty, then the blow. Never strike with something missing.
+5. It fells what stands in front. Follow `next`: a small block farther forward, again until the nest is dead; then `take_back` for the next nest.
+Laser damage and shooting speed make a block stronger: a nest it calls too strong waits for that research. It gave up: look why first
+(robots, power, a wave), clear what it names, do not repeat it at once.
 
 ## Clearing a small nest (`clear_nest`)
 Only while the biters are small: once a big biter, a medium spitter or a big spitter has been seen it refuses every nest, and at

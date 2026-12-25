@@ -32,6 +32,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `chest_request` | 1 | unit tested, not tried in a client: requests of requester and buffer chests, the filter of a storage chest; see [Robots](#robots) |
 | `mall_cell` | 1 | unit tested, not tried in a client: one cell of the robot-fed mall by an imported blueprint string; see [mall_cell](#mall_cell) |
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
+| `laser_strike` | 1 | working: a nest beside a roboport falls block by block to lasers that robots place in one blow; checks, gives up cleanly, takes back (live tested, 2.1.28); see [laser_strike](#laser_strike) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 4 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 4 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
@@ -2854,6 +2855,49 @@ robots build them; the character stays where it is, anywhere on the planet. Code
 | 10 laser turrets, 8 poles, 47 tiles from the roboport, 31 from a big worm | drawn in 8 s, all stand after 23 s |
 | 11 belts, 2 inserters, a machine with recipe over trees, character 160 tiles from the roboport | all stand after 37 s |
 | The look with 31 roboports, 200 poles, 60 places | 4 ms, at most 8 ms |
+
+## laser_strike
+
+Status: live tested on 2.1.28 in a lab, evolution 0.8. Construction robots place a block of laser turrets beside a nest
+in one blow; the character stays where it is. Code: `rig/src/routines/laser-strike.ts`, the arithmetic in
+`strike-plan.ts`, `agent/src/laser-strike-tool.ts`; the ghosts are drawn by [robot_build](#robot_build).
+
+| Action | What it does |
+| --- | --- |
+| `strike` | Look, plan, check, draw all, watch up to 60 s, say what is left and the next step. `dry_run` stops before drawing |
+| `take_back` | Marks the lasers within 16 tiles of the point; robots bring them into the chests. The poles stay for the next block |
+| `clear_ghosts` | Takes away ghosts of lasers and poles within 30 tiles of the point |
+
+| Rule | Why |
+| --- | --- |
+| 1 point for each spawner and worm, 2 for a big worm, 4 for a behemoth; 1.75 lasers a point | The biters of all spawners come at once: they decide the first minute, not the worms |
+| divided by the root of (damage x shooting speed) from laser research | Twice as strong lasers do not replace half of them: fewer are shot at more. Measured, see below |
+| half of the lasers already standing near are taken off | The block behind draws the biters too |
+| at least 8; over 30 the nest is refused; 85 % of the number is enough | One list of robot_build holds no more with its poles |
+| front row 16 to 20 tiles from the nearest worm, on the side of the roboport | A laser reaches 24. At the flank robots fly past every worm |
+| two rows, three above 16; poles between and behind, two lines back to two standing poles | No single lost pole darkens the block |
+| substations when twice as many as needed lie in the chest, else medium poles | |
+
+It refuses with the whole list in `missing`, each line with number and next step: lasers, twice the poles, a repair pack for
+each laser, 1.2 idle robots for each part, power to spare while all fire (read in the window of the pole it joins), more than 2
+old ghosts of these parts in the network, somebody without armour within 40 tiles or in a worm's reach. Also refused: no
+roboport in reach (`roboport_at` names a place), a pole line that cannot join, no free ground (up to 4 trees are cleared).
+
+It gives up when, 25 s after the drawing (later when slow robots have a long flight), fewer than two thirds of the lasers
+stand with power, or none has shot. Then the deconstruction planner takes all ghosts of the block at once, and a second drag with
+Shift takes the marks off what stands. It repeats that for up to 45 s for lasers that fall later.
+
+| Measured in the lab (robot speed 2) | Result |
+| --- | --- |
+| 5 spawners, 2 big and 4 medium worms, 24 biters; no laser research; 13 lasers | overrun, twice |
+| the same, 20 to 28 lasers | held each time (6 runs; one of them was given up too early by an older check), the big worm in front dead within 40 s |
+| the same, then four more blocks of 8 | 10 of 11 worms and spawners dead after 5 minutes |
+| 13 spawners, 4 big and 8 medium worms, 65 biters; no research; 30 lasers | overrun, the roboport too: now refused |
+| the same, 2.21 times by research, 23 lasers | overrun |
+| the same, 3.36 times (damage 4, speed 3), 28 lasers | held, the biters dead after 25 s |
+
+Not covered: whether the standing network behind the two joins is itself a single line; a nest out of sight (it is said);
+lasers lost in a strike stand in the team's loss list like any other.
 
 ## mall_cell
 

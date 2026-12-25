@@ -61,5 +61,5 @@ export async function strikeGround(truth: Truth, name: string, nest: Nest, base:
     end end
     f.chart(s, {{-180, -120}, {120, 120}})
     return true`);
-  await new Promise((r) => setTimeout(r, 6000)); // chunks charted, robots in the port, the network has power
+  await new Promise((r) => setTimeout(r, 10_000)); // new land answers input late for a while; chunks charted, robots in the port, the network has power
 }

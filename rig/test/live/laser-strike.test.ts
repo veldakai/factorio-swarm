@@ -60,26 +60,17 @@ test('every refusal names what is missing, and nothing is drawn', async () => {
   await truth("local r = P.surface.find_entities_filtered{name = 'roboport'}[1] r.get_inventory(defines.inventory.roboport_robot).remove{name = 'construction-robot', count = 40} return true");
   await refuses(/idle construction robots \(20 of \d+/);
   await truth("local r = P.surface.find_entities_filtered{name = 'roboport'}[1] r.insert{name = 'construction-robot', count = 40} return true");
-  await truth(`for i = 0, 4 do P.surface.create_entity{name = 'entity-ghost', inner_name = 'laser-turret', position = {-60 + 3 * i, 30}, force = P.force} end P.surface.find_entities_filtered{name = 'roboport'}[1].active = false return true`);
   await chest('laser-turret', 0); // the robots leave the ghosts alone
-  const old = await refusesWithGhosts(/5 old ghosts of laser-turret in the network would take the parts, the first at -?\d+, 30: .*clear_ghosts/);
-  assert.ok(old);
+  await truth(`for i = 0, 4 do P.surface.create_entity{name = 'entity-ghost', inner_name = 'laser-turret', position = {-60 + 3 * i, 30}, force = P.force} end return true`);
+  await refuses(/5 old ghosts of laser-turret in the network would take the parts, the first at -?\d+, 30: .*clear_ghosts/); // they lie west of the block, outside the count
   const cleared = await call({ x: -54, y: 30, action: 'clear_ghosts' });
   assert.deepEqual([cleared.ok, cleared.taken], [true, 5], cleared.reason);
-  await truth("P.surface.find_entities_filtered{name = 'roboport'}[1].active = true return true");
   await chest('laser-turret', 60);
   await truth(`P.character.get_inventory(defines.inventory.character_armor).clear() P.teleport({-46, 12}) return true`);
   await refuses(/you stand at -46, 12 without armour: go back or gear_up first/);
   await truth(`P.teleport({-150, 0}) return true`);
   assert.equal((await call({ dryRun: true })).ok, true, 'far away nobody needs armour');
 });
-async function refusesWithGhosts(why: RegExp): Promise<boolean> {
-  await sleep(700);
-  const r = await call({ dryRun: true });
-  assert.equal(r.ok, false);
-  assert.match((r.missing ?? []).join(' | '), why);
-  return true;
-}
 
 test('no roboport in reach: the answer names a free place 35 to 50 tiles off, out of the worms\' reach; a wide water: the pole line does not join', async () => {
   await ground(SOUTH, { port: false });
@@ -131,7 +122,7 @@ test('the power is cut while the lasers go up: the call gives up after 25 s, no 
   over = true;
   await cut;
   assert.equal(r.ok, false, r.line);
-  assert.match(r.line!, /given up: 2\d s after the drawing only \d+ of 23 lasers stood with power/);
+  assert.match(r.line ?? '', /given up: 2\d s after the drawing only \d+ of 23 lasers stood with power/, JSON.stringify(r));
   await sleep(1000);
   assert.equal(await truth(`local n = 0 for _, g in ipairs(P.surface.find_entities_filtered{type = 'entity-ghost', area = {{-44, -60}, {60, 60}}}) do if g.ghost_name == 'laser-turret' then n = n + 1 end end return n`), 0, JSON.stringify(r));
 });
