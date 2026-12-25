@@ -1,6 +1,7 @@
 // Live: move_drills. Ten drills on the mined-out edge of a field, a belt to a chest: they are taken up and stand again on the rich ground, and
 // coal arrives in the chest. On Nauvis with electric drills and a cliff in the field, on Vulcanus with big drills and lava in it, and on a field
 // that is used up. A working line of iron with copper nearer to its empty drills stays a line of iron. Needs a server of its own: it makes the land it needs, and reads the whole game's checksum at the end.
+import '../../src/live-guard.ts';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from './fixture.ts';
