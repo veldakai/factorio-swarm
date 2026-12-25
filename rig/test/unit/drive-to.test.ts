@@ -143,6 +143,23 @@ test('no fuel, a short way, no way: told before anything is pressed', async () =
   assert.equal(car.sent.length, 0);
 });
 
+test('a pipe end the map read did not show: the drive goes on round it, and the answer names it', async () => {
+  parked();
+  const wall = (x: number, y: number) => x === 150 && Math.abs(y) < 6;
+  car.world.solid = wall;
+  const h = car.hands(), raw = h.bridge.raw;
+  h.bridge.raw = async (r: any) => {
+    if (r.code.includes('A.gap')) return { ok: true, result: JSON.stringify({ name: 'pipe-to-ground' }) };
+    if (!r.code.includes('table.concat(cell)') || car.hits) return raw(r);
+    car.world.solid = () => false;
+    try { return await raw(r); } finally { car.world.solid = wall; }
+  };
+  const r = await driveTo(h, TO);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.crashes, 1);
+  assert.match(r.note!, /it ran into a pipe-to-ground at 14\d,-?\d/);
+});
+
 test('an unseen wall that cannot be passed: it gives up after a few tries, says where, and stands beside the car', async () => {
   parked({ solid: () => false });
   car.world.solid = (x) => x === 150 && car.gas !== undefined && hidden;

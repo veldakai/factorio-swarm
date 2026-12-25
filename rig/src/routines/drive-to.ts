@@ -631,6 +631,7 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
     const health0 = v!.health;
     // ----- the drive
     const hits: Pos[] = [];
+    const struck = new Set<string>(); // what it ran into, by name, and where
     let end = v!, why: string | undefined, interrupted: StopReason | undefined, lost = false, back = false, asks = false;
     let first = drive.tiles;
     // ----- enemies in sight, whatever the land: nests spread, also where the map was charted long ago
@@ -808,7 +809,7 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
         home = way;
         const r = await driveWay(h, way, { ...looks, maxMs: Math.min(left(), until - Date.now()), ...(lag === undefined ? {} : { lag }), until: async () => { const after = await chasers(); return far() && !after.length && !(await enemyNear(h, CLEAR_TILES)); } });
         way = undefined; lag = undefined;
-        tiles += r.tiles; crashes += r.crashes; interrupted = r.interrupted; lost = !!r.lost;
+        tiles += r.tiles; crashes += r.crashes; if (r.hit) struck.add(`${r.hit} at ${place(r.position)}`); interrupted = r.interrupted; lost = !!r.lost;
         end = { ...end, position: r.position, health: r.health };
         o.log?.(`turned away: ${r.reason ?? 'back at the start'} at ${place(r.position)}, health ${Math.round(r.health)}`);
         if (r.ok || r.ended) break;
@@ -945,7 +946,7 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
         current = way; leads = false; next = undefined; fire = false;
         const r = await driveWay(h, way, { ...looks, maxMs: over - Date.now(), ...(lag === undefined ? {} : { lag }), next: () => { const n = next; next = undefined; return n; }, also: gun, until: think });
         way = undefined; lag = undefined;
-        tiles += r.tiles; crashes += r.crashes; interrupted = r.interrupted; lost = !!r.lost;
+        tiles += r.tiles; crashes += r.crashes; if (r.hit) struck.add(`${r.hit} at ${place(r.position)}`); interrupted = r.interrupted; lost = !!r.lost;
         end = { ...end, position: r.position, health: r.health };
         o.log?.(`on the way to safety: ${r.reason ?? 'at the end of the way'} at ${place(r.position)}, health ${Math.round(r.health)}`);
         if (r.ended) { ran = 'safe'; break; }
@@ -1007,7 +1008,7 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
         }
       }
       const r = await driveWay(h, drive.way, { ...looks, maxMs: left(), danger, away, until: async () => !!wish() && (late() || await safeHere() || !!(await homewards())) });
-      tiles += r.tiles; crashes += r.crashes;
+      tiles += r.tiles; crashes += r.crashes; if (r.hit) struck.add(`${r.hit} at ${place(r.position)}`);
       end = { ...end, position: r.position, health: r.health };
       if (r.ok) break;
       interrupted = r.interrupted; lost = !!r.lost;
@@ -1097,7 +1098,7 @@ async function driveThere(h: DriveToHands, target: Pos, o: DriveToOptions, could
       if (f && !thin && has < thereNeed) fuelLeft = `fuel for some ${Math.floor((thereTiles * has) / thereNeed)} tiles is left in it and its trunk: load more before the way back`;
     } catch (e) { if (e instanceof Cancelled) throw e; fuelLeft = `its fuel could not be read (${(e as Error).message})`; }
     const trailed = !lost && !o.away && ran !== 'safe' && trail.count > FOLLOWED && last.tick - trail.tick <= FOLLOW_KEEP && !(await covered()) ? `${trail.count} follow you: go on at once, or stop only beside loaded turrets` : '';
-    const note = [trailed, fled, fuelLeft, hurt > 0 ? `the ${name} took ${hurt} damage` : '', ...(end.health < end.maxHealth * 0.4 && !lost ? ['repair it with repair_area'] : []), out ? '' : stays || sits || 'you still sit in it', ...(ended && !ran && (late() || outOfTime) ? [`no safe place came in ${LATE_MS / 1000} s: enemies or a nest may be near`] : []), ...(!why && endWish() ? [`${WISHES[endWish()!]}: it waits`] : []), cargo && lost ? cargo.replace('holds', 'held') : cargo, ...(from && !why ? [`turned away from ${menaceText(from)} and drove round`] : []), sight, ...notes()].filter(Boolean).join('; ');
+    const note = [trailed, fled, fuelLeft, hurt > 0 ? `the ${name} took ${hurt} damage` : '', struck.size ? `it ran into ${[...struck].slice(0, 3).join(', ')}` : '', ...(end.health < end.maxHealth * 0.4 && !lost ? ['repair it with repair_area'] : []), out ? '' : stays || sits || 'you still sit in it', ...(ended && !ran && (late() || outOfTime) ? [`no safe place came in ${LATE_MS / 1000} s: enemies or a nest may be near`] : []), ...(!why && endWish() ? [`${WISHES[endWish()!]}: it waits`] : []), cargo && lost ? cargo.replace('holds', 'held') : cargo, ...(from && !why ? [`turned away from ${menaceText(from)} and drove round`] : []), sight, ...notes()].filter(Boolean).join('; ');
     if (why) {
       const clear = !lost && from && [...fresh.values()].some((n) => dist(n, from!.at) <= LINK_TILES) && !(await knownTo(h.bridge)?.noClearing().catch(() => true));
       const next = killer ? `walk_to a place away from the nest at ${place(killer)}, and tell the team` : lost ? 'walk_to' : choice && !stays ? CAR_CHOICE : chased && ran === 'safe' ? 'stay among loaded turrets until those that followed are dead; then another way, or fewer enemies first: more turrets on that side, or clear a nest by the way' : stays && ended ? `${WAITS[wish() ?? 'order']}the same call goes on from here, away from the enemies: a walk does not get out among them` : stays ? (interrupted ? AWAY : AWAY_ON_FOOT) : dry ? `${seated ? 'walk_to gets out; ' : ''}mine coal or bring some, put it into the ${name} or your bag, then drive_to again` : thin ? `drive_to a nearer place where there is coal, or back (it began at ${place(stood)}, ${Math.round(dist(end.position, stood))} tiles off); then drive_to again` : asks ? ASK : from && /turned away|hurt by/.test(why) ? `tell the team; drive_to a place more than ${KEEP[0]} tiles from ${place(from.at)}${clear ? `, or clear the nest first (clear_nest with x ${Math.round(from.at.x)}, y ${Math.round(from.at.y)}, dry_run true says what it takes)` : ''}` : turnedFrom && ended ? 'tell the team; go on over known land, place by place, or take a tank (2000 health, a car has 450)' : ended ? `${WAITS[wish() ?? 'order']}the same call goes on from here` : interrupted ? 'the same call goes on from here' : back ? `drive_to ${place(stood)} goes back over known land; or drive_to a nearer place` : `look_around, then drive_to again or walk_to${seated ? ', which gets out' : ''} (${Math.round(gap)} tiles left)`;
