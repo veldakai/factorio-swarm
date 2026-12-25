@@ -7,6 +7,9 @@ import type { MemorySnapshot } from '../../rig/src/memory.ts';
 /** The newest looks stay plain under facts.around, so older code that loads the file still knows the recent screen. */
 export const PLAIN_LOOKS = 10;
 
+/** Unused rows tolerated before the table is rebuilt. */
+export const SPARE_ROWS = 1000;
+
 type Facts = MemorySnapshot[string];
 type Point = { x: number; y: number };
 type Box = { left_top: Point; right_bottom: Point; orientation?: number };
@@ -31,7 +34,7 @@ export class LookPacker {
   private shapeIds = new Map<string, number>();
   private rowIds = new Map<string, number>();
   /** The encoded rest and row numbers of a look's value (values are never changed, only replaced). */
-  private done = new WeakMap<object, string>();
+  private done = new WeakMap<object, { body: string; ids: number[] }>();
 
   private id(list: string[], ids: Map<string, number>, json: string): number {
     let n = ids.get(json);
@@ -56,16 +59,23 @@ export class LookPacker {
   /** Splits the looks into the plain newest ones and the JSON of the packed list (all looks, in their order). */
   pack(looks: Facts): { plain: Facts; json: string } {
     const newest = new Set(Object.keys(looks).sort((a, b) => looks[b]!.tick - looks[a]!.tick).slice(0, PLAIN_LOOKS));
-    const plain: Facts = {}, at: string[] = [];
+    const plain: Facts = {}, at: string[] = [], used = new Set<number>();
     for (const [key, f] of Object.entries(looks)) {
       const v = f.value as Value | null;
       if (newest.has(key) || !v || !Array.isArray(v.entities)) { plain[key] = f; at.push(JSON.stringify([key])); continue; }
-      let body = this.done.get(v);
-      if (body === undefined) {
+      let done = this.done.get(v);
+      if (done === undefined) {
         const { entities, ...rest } = v;
-        this.done.set(v, (body = `${JSON.stringify(rest)},[${entities!.map((e) => this.row(e, v.rect)).join()}]`));
+        const ids = entities!.map((e) => this.row(e, v.rect));
+        this.done.set(v, (done = { body: `${JSON.stringify(rest)},[${ids.join()}]`, ids }));
       }
-      at.push(`[${JSON.stringify(key)},${f.tick},${f.wall},${f.invalid ? 1 : 0},${body}]`);
+      for (const n of done.ids) used.add(n);
+      at.push(`[${JSON.stringify(key)},${f.tick},${f.wall},${f.invalid ? 1 : 0},${done.body}]`);
+    }
+    // Rows of looks that were replaced or dropped stay in the table: rebuilt once they are most of it.
+    if (this.rows.length > 2 * used.size + SPARE_ROWS) {
+      this.shapes = []; this.rows = []; this.shapeIds = new Map(); this.rowIds = new Map(); this.done = new WeakMap();
+      return this.pack(looks);
     }
     return { plain, json: `{"v":1,"shapes":[${this.shapes.join()}],"rows":[${this.rows.join()}],"at":[${at.join()}]}` };
   }
@@ -94,7 +104,7 @@ export class LookPacker {
         });
         const value = { ...rest, entities };
         out[key] = { value, tick, wall, invalid: invalid === 1 };
-        this.done.set(value, `${JSON.stringify(rest)},[${ids.join()}]`);
+        this.done.set(value, { body: `${JSON.stringify(rest)},[${ids.join()}]`, ids });
       } catch { /* a damaged look: the others stay */ }
     }
     return { ...out, ...Object.fromEntries(Object.entries(plain).filter(([k]) => !Object.hasOwn(out, k))) };

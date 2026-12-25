@@ -308,10 +308,11 @@ files are kept. Status: working. Seen live (two agents, no stream, no human, a l
 **Restart after a reload.** A reload stops the agents with SIGTERM. A stopped agent puts its client back to the plain game view (map and windows closed, keys released), and a new agent that still finds something open closes it before it starts ([agent-runtime.md](agent-runtime.md#neutral-state-start-and-stop)). The research screen and the game menu have no window type, so they are read from the widget tree and closed with Escape, and only while one is seen. If it cannot, its log (the last line of `agent-NAME.log`) says what is open (`player mira not ready after 4 s: still open: the map (chart_zoomed_in) after 3 tries to close it`); each failed start counts as a crash for the restart policy above.
 
 **What the agents keep.** A restarted agent (reload or crash) carries on in the same game. Each
-agent writes its memory of the world to `runtime/agents/NAME/memory.json` within a few seconds
-of a change and at a clean stop: looks with their game tick, placements, ore patches, and the
+agent writes its memory of the world to `runtime/agents/NAME/memory.json` at most every 30 s
+when something changed, and at a stop (a hard kill loses up to the last 30 s): looks with their game tick, placements, ore patches, and the
 last task with its note. Screen looks are packed (each seen entity stored once, under
-`looks`; the newest 10 also plain under `facts`). An older version loads such a file, but
+`looks`, those of other planets under `surfaceLooks`; the newest 10 also plain under `facts`; the
+newest 300 per planet are kept). An older version loads such a file, but
 knows only those 10 looks and drops the rest at its next save. On start it loads the file only when it is the same game (server address and
 map seed equal; the board name too when there is one), the game tick has not gone backwards
 and has not run further than the wall time since the save allows (60 ticks a second plus 10 %

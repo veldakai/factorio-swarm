@@ -99,7 +99,9 @@ Two consequences for the design:
   stale or something changed it. Each kind of fact has a freshness window.
 - **Memory and goal progress survive a restart** of the agent process in the same game (`--resume`, on for
   `--stay` runs; see "Reload" in [play.md](play.md)). The file keeps the original game ticks, so
-  freshness windows apply unchanged; a different map or an earlier tick is not resumed. Latched goals
+  freshness windows apply unchanged; a different map or an earlier tick is not resumed. The file is written at
+  most every 30 s when something changed, and at stop; a hard kill loses up to the last 30 s. The newest 300 screen
+  looks per surface are kept. Latched goals
   of the same charter name and version stay done; fuel-like goals are still read fresh.
 - **Memory travels between tasks.** Each task prompt of a charter run lists what the agent
   built and looked at (entity, position, what it feeds, age of the look; stale and nearest

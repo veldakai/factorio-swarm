@@ -11,20 +11,35 @@ import { LookPacker, type PackedLooks } from './look-pack.ts';
 
 export const RESUME_FILE = 'memory.json';
 export const RESUME_VERSION = 1;
-const SAVE_EVERY_MS = 5000;
+/** The whole file is written at most this often (an agent's memory is over a megabyte), and at stop. */
+export const SAVE_EVERY_MS = 30_000;
+/** The screen looks kept per surface; older ones are dropped. A look is one view position and zoom. */
+export const MAX_LOOKS = 300;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** The last task: its goal text, and its hand-over note once it finished. */
 export type Doing = { goal: string; note?: string; finished: boolean };
-export type Saved = { version: number; identity: string; tick: number; savedAt: number; facts: MemorySnapshot; doing?: Doing; /** What the driver had latched: goal verdicts, attempts and look turns of one charter name and version. */ latch?: LatchState; /** Every look around, packed (look-pack.ts); facts.around holds only the newest. */ looks?: PackedLooks };
+export type Saved = { version: number; identity: string; tick: number; savedAt: number; facts: MemorySnapshot; doing?: Doing; /** What the driver had latched: goal verdicts, attempts and look turns of one charter name and version. */ latch?: LatchState; /** Every look around, packed (look-pack.ts); facts.around holds only the newest. */ looks?: PackedLooks; /** The same for the looks of other surfaces, by their name in facts ("@vulcanus around"). */ surfaceLooks?: Record<string, PackedLooks> };
 export type Loaded = { saved: Saved; awayTicks: number; facts: number };
 
 /** Looks that are big and cheap to redo are not kept. */
 const bulky = (_kind: string, key: string) => key === 'history';
 
-/** One per Memory: it keeps what it has encoded from one save (or the load) to the next. */
-const packers = new WeakMap<Memory, LookPacker>();
-const packerOf = (memory: Memory): LookPacker => packers.get(memory) ?? packers.set(memory, new LookPacker()).get(memory)!;
+/** One per Memory and surface: it keeps what it has encoded from one save (or the load) to the next. */
+const packers = new WeakMap<Memory, Map<string, LookPacker>>();
+const packerOf = (memory: Memory, name = 'around'): LookPacker => {
+  const m = packers.get(memory) ?? packers.set(memory, new Map()).get(memory)!;
+  return m.get(name) ?? m.set(name, new LookPacker()).get(name)!;
+};
+const isLooks = (name: string): boolean => name === 'around' || /^@.+ around$/.test(name);
+
+/** Drops the oldest looks of the surface the player is on beyond MAX_LOOKS (the other surfaces do not grow meanwhile). */
+function boundLooks(memory: Memory): void {
+  const keys = memory.keys('around');
+  if (keys.length <= MAX_LOOKS) return;
+  const tickOf = new Map(keys.map((k) => [k, memory.recall('around', k, { tick: 0, wall: 0 })!.tick]));
+  for (const k of keys.sort((a, b) => tickOf.get(b)! - tickOf.get(a)!).slice(MAX_LOOKS)) memory.forget('around', k);
+}
 
 /**
  * The file's content when it belongs to this game: same identity (the server name and the map seed) and a game tick that has not gone
@@ -45,6 +60,7 @@ export function readResume(file: string, identity: string, nowTick: number, memo
     if (nowTick - s.tick > allowed) { warn(`resume: ${path.basename(file)} is from tick ${s.tick}, the game is at ${nowTick}, more than the time since the save allows, starting clean`); return undefined; }
     if (s.latch !== undefined && !(s.latch && typeof s.latch === 'object' && typeof s.latch.charter === 'string' && Number.isFinite(s.latch.version) && s.latch.goals && typeof s.latch.goals === 'object')) delete s.latch; // a damaged latch is dropped, the facts stay
     if (s.looks) s.facts.around = packerOf(memory).unpack(s.looks, s.facts.around);
+    for (const [name, packed] of Object.entries(s.surfaceLooks ?? {})) if (isLooks(name)) s.facts[name] = packerOf(memory, name).unpack(packed, s.facts[name]);
     const facts = memory.restore(s.facts);
     return { saved: s, awayTicks: nowTick - s.tick, facts };
   } catch (e) {
@@ -113,7 +129,7 @@ export function resumeLine(l: Loaded, charter?: { name: string; version: number;
   return `You resumed after a restart (away ${secs} s of game time, ${l.facts} remembered facts kept, their ages as they were${carried ? `, ${carried} goals carried as done` : ''}${changed ? ', charter changed since the save: goal progress not carried, looks kept' : ''}); ${was}.`;
 }
 
-/** Writes the file atomically at most every few seconds while Memory changes, and at stop. */
+/** Writes the file atomically at most every SAVE_EVERY_MS while something changed, and at stop. */
 export class ResumeKeeper {
   private doing: Doing | undefined;
   private savedVersion = -1;
@@ -149,16 +165,24 @@ export class ResumeKeeper {
     if (this.busy || (!force && this.o.memory.version === this.savedVersion && !this.doingDirty)) return;
     this.busy = true;
     try {
-      const version = this.o.memory.version;
       try { this.lastTick = await Promise.race([this.o.tick(), new Promise<number>((_, no) => setTimeout(() => no(new Error('tick timeout')), 2000).unref())]); } catch { /* keep the last tick read */ }
       if (this.lastTick === undefined) return; // no tick has been read yet: nothing is saved (a file without a tick would pass for any game)
+      boundLooks(this.o.memory);
+      const version = this.o.memory.version;
       const saved: Saved = { version: RESUME_VERSION, identity: this.o.identity, tick: this.lastTick, savedAt: Date.now(), facts: this.o.memory.snapshot(bulky), ...(this.doing ? { doing: this.doing } : {}), ...(this.latch ? { latch: this.latch } : {}) };
-      const looks = saved.facts.around && packerOf(this.o.memory).pack(saved.facts.around);
-      if (looks) saved.facts.around = looks.plain;
+      const packed: { name: string; json: string }[] = [];
+      for (const name of Object.keys(saved.facts).filter(isLooks)) {
+        const p = packerOf(this.o.memory, name).pack(saved.facts[name]!);
+        saved.facts[name] = p.plain;
+        packed.push({ name, json: p.json });
+      }
+      const home = packed.find((p) => p.name === 'around');
+      const others = packed.filter((p) => p !== home).map((p) => `${JSON.stringify(p.name)}:${p.json}`);
+      const tail = `${home ? `,"looks":${home.json}` : ''}${others.length ? `,"surfaceLooks":{${others.join()}}` : ''}`;
       const json = JSON.stringify(saved);
       const tmp = `${this.o.file}.tmp`;
       fs.mkdirSync(path.dirname(this.o.file), { recursive: true });
-      fs.writeFileSync(tmp, looks ? `${json.slice(0, -1)},"looks":${looks.json}}` : json);
+      fs.writeFileSync(tmp, `${json.slice(0, -1)}${tail}}`);
       fs.renameSync(tmp, this.o.file);
       this.savedVersion = version;
       this.doingDirty = false;

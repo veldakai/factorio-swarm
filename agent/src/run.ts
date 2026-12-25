@@ -185,7 +185,7 @@ export type RunDeps = { model: Model; connect: () => Promise<Connection>; traces
   signInHint?: string;
   /** SIGINT or SIGTERM of the process: a charter run writes its last evaluate span and ends as stopped (interrupted). */
   signal?: AbortSignal;
-  /** How often a changed memory is written to disk while resume is on (default 5 s). */
+  /** How often a changed memory is written to disk while resume is on (default 30 s). */
   saveEveryMs?: number;
   /** How often the destroyed-alerts are read on their own timer (default 10 s, agent/src/losses.ts). */
   lossEveryMs?: number };
@@ -414,6 +414,8 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       if (got) resumeNote = resumeLine(got, charter);
       keeper = new ResumeKeeper({ file, identity: id, memory: conn.memory, tick: conn.tick, warn: warnLine, ...(d.saveEveryMs ? { everyMs: d.saveEveryMs } : {}), ...(got?.saved.doing ? { doing: got.saved.doing } : {}), ...(got?.saved.latch ? { latch: got.saved.latch } : {}) });
       keeper.start();
+      // At once on a signal too: the wind-down may be cut by the exit timer before it reaches stop().
+      d.signal?.addEventListener('abort', () => { void keeper?.flush(true); }, { once: true });
     } catch (e) { warnLine(`resume: off (${(e as Error).message.slice(0, 80)})`); }
   } else if (a.resume) warnLine('resume: off (the connection cannot tell the game, or no agent directory)');
   // A human's client (an owner's stand-in has a directory under runtime/clients too) is never another agent: its lines must be heard.
