@@ -417,6 +417,37 @@ export function sameWay(asked: Stop[], shown: Shown[], i: number): Stop[] | null
 /** A plan touched while a silo below loads a rocket for the ship: the game shows no schedule until that rocket has come, then the stop goes on, its clock from the start (measured). */
 const loading = (f: Flight, s: Schedule): boolean => f.state === 'no_schedule' && f.at !== null && s.stops[s.current - 1]?.planet === f.at;
 const LOADING = 'the game shows no schedule while a silo below loads a rocket for the ship: the plan goes on when it has come. When its cargo is not to be had: take that request away, then call with start false and with start true';
+/** What the landing pads below still ask for and the open hub holds, how much is on its way down to them, and how long the wait at this stop has lasted, in ticks. */
+const BELOW = SLOTS_LUA + `local P = game.get_player(A.player)
+local e = P.opened_gui_type == defines.gui_type.entity and P.opened or nil
+if not e or not e.valid or e.type ~= 'space-platform-hub' or e.force ~= P.force then return '{}' end
+local q = e.surface.platform
+local l, iv = q.space_location, e.get_inventory(defines.inventory.hub_main)
+local w, want = l and game.planets[l.name], {}
+local o = {goods = {}, way = 0, tick = game.tick, waited = q.get_schedule().ticks_in_station}
+for _, z in ipairs(w and w.surface and w.surface.find_entities_filtered{name = 'cargo-landing-pad', force = P.force} or {}) do
+  local has, way, asks, lp = z.get_inventory(1), {}, {}, z.get_requester_point()
+  if lp then for _, d in ipairs(lp.targeted_items_deliver) do way[d.name] = (way[d.name] or 0) + d.count o.way = o.way + d.count end end
+  for _, s in ipairs(z.get_logistic_sections().sections) do if s.active then for _, x in ipairs(slots(s)) do if prototypes.item[x.name] then asks[x.name] = (asks[x.name] or 0) + x.min end end end end
+  for n, k in pairs(asks) do want[n] = (want[n] or 0) + math.max(0, k - has.get_item_count(n) - (way[n] or 0)) end
+end
+for n, k in pairs(want) do local c = math.min(k, iv.get_item_count(n)) if c > 0 then o.goods[#o.goods+1] = {item = n, count = c} end end
+table.sort(o.goods, function(a, b) return a.item < b.item end)
+return helpers.table_to_json(o)`;
+type Below = { goods: { item: string; count: number }[]; way: number; tick: number; waited: number };
+export const readBelow = async (h: Eyes): Promise<Below> => { const r = await query(h.bridge, BELOW, { player: h.name }); return { goods: list(r.goods), way: r.way ?? 0, tick: r.tick ?? 0, waited: r.waited ?? 0 }; };
+/** Since when nothing has gone down, by agent, platform and planet. Lost when the agent's process ends: it then counts anew. */
+const unloads = new Map<string, { left: number; at: number; seen: number }>();
+/** Measured, see docs/routines.md. */
+const unloadSeconds = (b: Below): number => 60;
+const STUCK_TICKS = 3600, FORGET_TICKS = 36_000;
+/** For how many ticks these goods have stood still in the hub, as seen by the calls of this agent. */
+export function standsStill(key: string, b: Below): number {
+  const left = b.goods.reduce((n, x) => n + x.count, 0), was = unloads.get(key), still = !!was && !b.way && was.left === left && b.tick - was.seen < FORGET_TICKS;
+  const at = still ? was.at : b.tick;
+  unloads.set(key, { left, at, seen: b.tick });
+  return b.tick - at;
+}
 const bare = (s: Stop): boolean => s.wait_seconds === undefined && !s.item && !s.requests;
 /** The checked stops of a round trip: one that named nothing (asked) waits LOAD_WAIT where the ship was measured. */
 const loadWaits = (asked: Stop[], stops: Stop[], need: Need): Stop[] =>
@@ -862,6 +893,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (flies && now.at !== null && hubShort(ready, now.at, need).length && platesFeed((await readSurface(h)).things)) res.advice = `${res.platform} ${PLATES_BETTER}`;
     let s = await plan();
     tell(now, s);
+    const below: Below = now.at === null ? { goods: [], way: 0, tick: 0, waited: 0 } : await readBelow(h), idle = standsStill(`${h.name}|${res.platform}|${now.at}`, below);
+    const unloading = below.goods.map((x) => `${x.count} ${x.item}`).join(', ');
     const low = (from: string | null, hold: 'here' | 'next' | ''): string => (flies && !lowTanks(ready, from, need).length ? lowFuel(res.fuel!, res.oxidizer!, from, hold) : '');
     const say = (...parts: string[]): string => parts.filter(Boolean).join('. ');
     const spares = flies ? lowSpares(stock, now.at) : '', first = flies ? firstFlights(stops, ship, s.stops, now.at) : [];
@@ -905,8 +938,16 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
           refusals.push(`${off ? `this sends it off now with ${ready.hub_magazines} of ${n} magazines` : `the hub has ${ready.hub_magazines} of ${n} magazines, and its plan lets it leave with ${waitsFor}`}. It waits on by its plan. To keep it here longer: hold true with ${now.at} as the only stop and its new wait; to let it go: go_anyway true`);
         odd = place && either && shown[0].other!.some((x) => !x.startsWith('or ')) ? `the stop over ${now.at} has conditions this tool does not know (${shown[0].other!.join(', ')}) and cannot be added to` : '';
         if (odd) refusals.push(odd);
+        // What the pad below asks for flies another round when the ship leaves before it is down. A stop here by time waits long enough; one by facts sees only the cargo it names.
+        const next = place?.[0] ?? (known ? stop : stops[0]), away = next.planet !== now.at, runs = s.automatic && (known || !!place);
+        const departs = away || (!runs && next.bound !== undefined && below.goods.some((x) => !next.counts?.some((c) => c.sign === '=' && c.item === x.item)));
+        if (unloading && !repeats && departs && (o.goAnyway || !holds(ready, now.at, need).length) && !(o.goAnyway && idle >= STUCK_TICKS))
+          refusals.push(`the landing pad on ${now.at} asks for what the hub still holds: ${unloading}. ${idle >= STUCK_TICKS ? `Nothing has gone down for ${Math.floor(idle / 60)} s, the pad may be full: make room in it, or go_anyway true lets it leave with them` : `They go down by themselves in about ${unloadSeconds(below)} s: call again then. When nothing goes down for 60 s, go_anyway true lets it leave with them`}`);
       }
     };
+    /** The plan in force is what this call asks for, and the ship has come to the first stop the call names: the order is carried out. */
+    const round = here && o.start === true && o.goAnyway === true && !o.hold && s.automatic && given[0]?.planet === now.at ? sameWay(given, s.stops, i) : null;
+    const repeats = !!round && round.every((x, k) => { const p = own(s.stops[(i + k) % s.stops.length]); return sameStop(stricter(p, x), p); });
     decide();
     if (o.dryRun || (!stops.length && !o.hold)) {
       const leaves = s.automatic && now.at !== null && s.stops.some((x) => x.planet !== now.at), little = low(now.at, leaves ? 'here' : s.automatic && now.at === null ? 'next' : '');
@@ -926,6 +967,13 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (o.hold) return holdHere(now, s, given[0], given.length, stock, ready.hub_magazines, o.minMagazines || undefined);
     if (unknown && ship && !o.goAnyway) refuse(`${unknown}; nothing was changed. Next: stops among ${ship.proven!.join(', ')}, or the same call again: ${anyway}`);
     if (turned) refuse(`${turned}. Nothing was changed`);
+    if (repeats) {
+      const next = s.stops[(i + 1) % s.stops.length].planet;
+      res.line = `done already, nothing was changed: this plan is in force and the ship arrived here, its wait began ${Math.floor(below.waited / 60)} s ago${unloading || below.way ? `, unloading${unloading ? `: ${unloading} still on board` : ''}` : ''}. It leaves when all of this holds: ${planText([stop, stop]).split(', 2. ')[0].slice(3)}. ${res.line}`;
+      res.next = `other work, it leaves by itself. To send it off now: the same stops with ${next} first and go_anyway true`;
+      res.ok = true;
+      return;
+    }
     const refused = (): void => {
       if (o.start && refusals.length) refuse(`not started: ${refusals.join('; ')}. Nothing was changed`);
       if (odd) refuse(`${odd}. Nothing was changed`);
