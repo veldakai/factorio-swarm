@@ -108,6 +108,13 @@ export const itemOf = (entity: string): string => ITEM_OF[entity] ?? entity;
 export type Spot = { name: string; x: number; y: number };
 export const spotKey = (s: Spot): string => `${s.name}@${s.x},${s.y}`;
 
+/** The chest to put an item into so that the robots of these networks can take it: one that holds it already, else the nearest to `from`. */
+export function chestToFill(chests: Chest[], networks: number[], item: string, from: Pos): Chest | undefined {
+  const holds = (c: Chest) => Number(c.items?.some((i) => i.name === item) ?? false), far = (c: Chest) => Math.hypot(c.position.x - from.x, c.position.y - from.y);
+  return chests.filter((c) => (c.mode === 'passive-provider' || (c.mode === 'storage' && (!c.filter || c.filter === item))) && c.items && c.network !== undefined && networks.includes(c.network))
+    .sort((a, b) => holds(b) - holds(a) || far(a) - far(b))[0];
+}
+
 /** The networks whose construction square (a powered roboport's) holds this place. */
 export function networksAt(v: RobotView, s: { x: number; y: number }): Network[] {
   const ids = new Set(v.ports.filter((p) => p.on && p.network !== undefined && Math.abs(p.position.x - s.x) <= p.construction && Math.abs(p.position.y - s.y) <= p.construction).map((p) => p.network));

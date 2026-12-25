@@ -37,14 +37,15 @@ export const wait = async (ms: number): Promise<void> => {
   if (signal?.aborted) throw new Cancelled(stopReason(signal)!);
 };
 
-/** The steps one call takes on a platform; what goes wrong is written into res. */
-export function platformView(h: ViewHands, res: ViewResult) {
+/** The steps one call takes on a platform (or, without enter, on any map picture: robot_build); what goes wrong is written into res.
+ *  alertTiles: how near the body an attack must be to end the call. */
+export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: number } = {}) {
   const refuse = (why: string): never => { throw new Refused(why); };
   const screen = () => look.readScreen(h);
   const tree = (): Promise<Tree | null> => readTree(h.bridge, h.window.pxPerPt);
   /** Why the character on the ground needs its player back now, or ''. */
   const danger = async (): Promise<string> => {
-    const d = await look.readDanger(h);
+    const alertTiles = o.alertTiles ?? look.ALERT_TILES, d = await look.readDanger(h, alertTiles);
     if (d.health === null) {
       watched.delete(h.bridge); // the body that respawns is a new one
       return 'your character is dead: the call ended. Next: when it has respawned and stands safe you may call again, it goes on where it was';
@@ -65,7 +66,7 @@ export function platformView(h: ViewHands, res: ViewResult) {
     }
     watched.set(h.bridge, { health: d.health, shield: d.shield, ...(attack ? { attack } : {}) });
     if (!news.length && !hurt) return '';
-    return `your character is in danger or your side is attacked near you (${news.length} new attack alerts within ${look.ALERT_TILES} tiles, health ${Math.round(d.health)}${hurt ? `, ${hurt}` : ''}): the call ended. Next: get safe; when you stand safe you may call again, it goes on where it was`;
+    return `your character is in danger or your side is attacked near you (${news.length} new attack alerts within ${alertTiles} tiles, health ${Math.round(d.health)}${hurt ? `, ${hurt}` : ''}): the call ended. Next: get safe; when you stand safe you may call again, it goes on where it was`;
   };
   /** Before every step; the watch below asks the same while a step runs. */
   const guard = async (): Promise<void> => {
@@ -132,7 +133,7 @@ export function platformView(h: ViewHands, res: ViewResult) {
       const away = hubAt ? (await off(hubAt)).tiles : 0;
       refuse(away > CENTRED_TILES
         ? `${p.x}, ${p.y} is not on screen: the camera of the remote view moved ${Math.round(away)} tiles off the hub during the call. Next: call again, it brings the camera back`
-        : `${p.x}, ${p.y} is not on screen in the remote view. Next: a smaller plan, within 40 tiles of the hub`);
+        : `${p.x}, ${p.y} is not on screen in the remote view. Next: ${hubAt ? 'a smaller plan, within 40 tiles of the hub' : 'call again; when it stays so, split the plan'}`);
     }
     return at;
   };
