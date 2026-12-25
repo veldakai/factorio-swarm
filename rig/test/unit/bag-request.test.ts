@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { bagNeeds, bagOff, bagRequest, readBag, requestsOf, trashToBag, type Bag, type BagHands } from '../../src/routines/bag-request.ts';
 import { parseTree, personalSwitch, trashSlots } from '../../src/layout.ts';
+import { Cancelled, inputStop, stoppable } from '../../src/cancel.ts';
 
 type Req = { item: string; min: number; max: number | null };
-const ITEMS = ['inserter', 'iron-plate', 'pipe'];
-function fake(o: { on?: boolean; unlocked?: boolean; reqs?: (Req | null)[]; hides?: string[]; character?: boolean; /** The trash slots that hold something, and how many of them the bag has room for. */ trash?: number[]; room?: number } = {}) {
-  const s = { open: false, on: o.on ?? true, reqs: [...(o.reqs ?? [])] as (Req | null)[], slot: -1, picked: '', low: '', high: '', touched: false, field: false, text: '', focus: '', clicks: 0, opens: 0, maxZero: false, trash: [...(o.trash ?? [])], room: o.room ?? 99 };
-  const cells = () => ITEMS.filter((i) => !o.hides?.includes(i) && s.text && i.replace(/-/g, ' ').includes(s.text));
+const ITEMS = ['inserter', 'iron-plate', 'pipe'], OTHER = 'pipe-to-ground';
+function fake(o: { on?: boolean; unlocked?: boolean; reqs?: (Req | null)[]; hides?: string[]; character?: boolean; /** The window shows another item before the pipe, which the first guess takes. */ mixed?: boolean; /** The trash slots that hold something, and how many of them the bag has room for. */ trash?: number[]; room?: number } = {}) {
+  const s = { open: false, on: o.on ?? true, reqs: [...(o.reqs ?? [])] as (Req | null)[], slot: -1, picked: '', low: '', high: '', touched: false, field: false, text: '', focus: '', clicks: 0, opens: 0, maxZero: false, put: [] as string[], trash: [...(o.trash ?? [])], room: o.room ?? 99 };
+  const cells = () => [...(o.mixed ? [OTHER] : []), ...ITEMS].filter((i) => !o.hides?.includes(i) && s.text && i.replace(/-/g, ' ').includes(s.text));
   const gui = () => {
     const w: unknown[][] = [['12TopContainer', 0, 0, 1280, 720, 0, 0, -1]];
     const add = (cls: string, x: number, y: number, ww: number, h: number, depth: number, parent: number) => w.push([cls, x, y, ww, h, depth, 0, parent]) - 1;
@@ -39,7 +40,7 @@ function fake(o: { on?: boolean; unlocked?: boolean; reqs?: (Req | null)[]; hide
       const slots = s.reqs.flatMap((r, i) => (r ? [{ slot: i + 1, name: r.item, min: r.min, ...(r.max === null ? {} : { max: r.max }), plain: true }] : []));
       return { unlocked: o.unlocked ?? true, on: s.on, open: s.open, sections: [{ on: true, manual: true, slots }], bag: { inserter: 3 }, trash: [], free: 80, locked: [], stack: {}, net: { id: 1, free: 4, all: 10, has: Object.fromEntries((at.names ?? []).map((n) => [n, 7])) } };
     }
-    return { list: ITEMS.map((n) => ({ n, g: 'items', go: 'c', so: 'a', o: n, shown: true })), groups: { items: 'c' } };
+    return { list: [...(o.mixed ? [{ n: OTHER, g: 'items', go: 'c', so: 'a', o: 'a', shown: false }] : []), ...ITEMS.filter((n) => !o.mixed || n === 'pipe').map((n) => ({ n, g: 'items', go: 'c', so: 'a', o: n, shown: true }))], groups: { items: 'c' } };
   };
   const press = (x: number, y: number, button: number) => {
     s.clicks++;
@@ -48,7 +49,7 @@ function fake(o: { on?: boolean; unlocked?: boolean; reqs?: (Req | null)[]; hide
         if (x > 762) {
           const max = s.high === 'inf.' ? null : Number(s.high);
           if (max === 0) s.maxZero = true;
-          if (s.picked) s.reqs[s.slot] = { item: s.picked, min: Number(s.low), max };
+          if (s.picked) { s.reqs[s.slot] = { item: s.picked, min: Number(s.low), max }; s.put.push(`${s.picked} ${s.low} ${max}`); }
           s.slot = -1; return;
         }
         const f = x > 700 ? 'high' : 'low';
@@ -108,6 +109,30 @@ test('least 0 with a most stands: robots only take away', async () => {
   const f = fake();
   assert.equal((await bagRequest(f.h, [{ item: 'pipe', min: 0, max: 30 }])).ok, true);
   assert.deepEqual(stands(f.s), [{ item: 'pipe', min: 0, max: 30 }]);
+});
+
+test('among several items the most is typed only once the right one stands in the slot; the wrong guess is cleared', async () => {
+  const f = fake({ mixed: true });
+  assert.equal((await bagRequest(f.h, [{ item: 'pipe', min: 5, max: 50 }])).ok, true);
+  assert.deepEqual(stands(f.s), [{ item: 'pipe', min: 5, max: 50 }]);
+  assert.deepEqual(f.s.put, ['pipe-to-ground 1 null', 'pipe 1 null', 'pipe 5 50']);
+  closed(f.s);
+});
+
+test('stopped while the wrong guess stands, before it is read or cleared: nothing of it is left, and it never had a most', async () => {
+  for (const at of ['read', 'clear']) {
+    const f = fake({ mixed: true }), raw = f.h.bridge.raw.bind(f.h.bridge), ctl = new AbortController();
+    const stop = (now: boolean) => { if (now && f.s.put.length) ctl.abort(new Cancelled('chat')); };
+    (f.h.bridge as any).raw = async (q: never) => { stop(at === 'read'); return raw(q); };
+    // like the real hands: a stopped call sends no input but that of its cleanup
+    for (const k of ['click', 'tap', 'type', 'moveMouse'] as const) {
+      const act = (f.h[k] as (...a: unknown[]) => Promise<unknown>).bind(f.h);
+      (f.h as any)[k] = async (...a: unknown[]) => { stop(at === 'clear' && k === 'click' && a[1] === 3); const no = inputStop(); if (no) throw no; return act(...a); };
+    }
+    const r = await stoppable(() => bagRequest(f.h, [{ item: 'pipe', min: 5, max: 50 }]), { hands: {}, limitMs: 20_000, signals: [ctl.signal] });
+    assert.deepEqual([r.why, r.settled, r.value?.ok, stands(f.s), f.s.put], ['chat', true, false, [], ['pipe-to-ground 1 null']], at);
+    closed(f.s);
+  }
 });
 
 test('the switch goes on with a request, or when asked; a look leaves it', async () => {

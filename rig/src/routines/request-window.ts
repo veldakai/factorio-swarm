@@ -156,8 +156,8 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
     if (!b?.free) return refuse(`the request slot is hidden in the ${noun} window (scrolled away or under a tip): clicked nothing. Next: tell a person`);
     return { at: b.rect, slot: n };
   };
-  /** Types the number into the open selection window and confirms; whether the window closed. */
-  const confirm = async (n: number, was?: Slot): Promise<boolean> => {
+  /** Types the number into the open selection window and confirms; whether the window closed. The most only where the right item stands (most). */
+  const confirm = async (n: number, was?: Slot, most = false): Promise<boolean> => {
     const p = (await picker(500)) ?? refuse('the selection window closed. Next: call again');
     const fill = async (field: Rect, v: number) => {
       await h.click(centre(field), MOUSE.right); // empties the field
@@ -169,7 +169,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
     };
     await fill(p.low, n);
     // After the least, which pushes it up. Left alone it says "inf."; emptied it would be 0, and robots would take all of the item away (measured).
-    if (limited) await fill(p.high ?? refuse('the selection window has no field for the most to keep. Next: tell a person'), Math.max(n, max));
+    if (most && limited) await fill(p.high ?? refuse('the selection window has no field for the most to keep. Next: tell a person'), Math.max(n, max));
     if (o.hub) await o.hub.fill(p, was);
     await h.click(centre(p.ok));
     return (await h.until(async () => { const t = await tree(); return !!t && !requestPicker(t); }, (gone) => gone, 1500, 60)).held;
@@ -189,7 +189,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
     for (let k = 0; k < 2 && !stands(p); k++) {
       const r = find(p)!;
       await open((await button(p, r.section, r.slot.slot)).at);
-      if (!await confirm(count, r.slot)) refuse(`the selection window did not take the number: ${await seen()}. Next: call again`);
+      if (!await confirm(count, r.slot, true)) refuse(`the selection window did not take the number: ${await seen()}. Next: call again`);
       p = (await until(stands)).value;
     }
     return p;
@@ -211,13 +211,14 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
       const b = await button(p, section);
       const first = await open(b.at);
       // Among several items the place is a guess: ask for one first, so that a wrong guess brings down no load of something else.
+      // With a most of something else robots would take that away: change() types it once the right item is seen in the slot.
       // To a hub even one piece brings a whole rocket (measured): none is asked for there.
       const before = new Set(p.sections[section].slots.map((x) => x.slot));
       const cells = await searchAndClick(h, picker as (ms: number, ok?: (c: Cells) => boolean) => Promise<Cells | null>, first, item, found, cell);
       wrong = b.at;
       const tab = found.list.find((x) => x.n === item)?.g;
       searched = `the search for "${shownName(item)}" showed ${cells} item${cells === 1 ? '' : 's'}${tab ? ` in the tab ${tab}` : ''} and ${cells === 1 ? 'its' : 'a'} cell was clicked`;
-      if (!await confirm(cells === 1 ? count : o.hub ? 0 : 1)) refuse(`the selection window did not take ${item}: ${await seen()}. Next: call again`);
+      if (!await confirm(o.hub && cells > 1 ? 0 : cells === 1 && !limited ? count : 1)) refuse(`the selection window did not take ${item}: ${await seen()}. Next: call again`);
       p = (await until((x) => x.sections[section].slots.some((y) => !before.has(y.slot)))).value;
       if (find(p)) { wrong = null; return stands(p) ? p : change(p); }
       const got = p.sections[section].slots.find((y) => !before.has(y.slot));
