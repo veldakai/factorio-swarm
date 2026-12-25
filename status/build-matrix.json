@@ -2184,8 +2184,8 @@
           "id": "mall-cell-tool",
           "title": "mall_cell: a robot-fed mall cell for any item after the owner's pattern, wire and condition included",
           "state": "doing",
-          "changed": "2026-12-24",
-          "note": "finishing the mall cell tool from mall-cell-1: registration, reads, tests, docs"
+          "changed": "2026-12-25",
+          "note": "review of mall-more-1 9d9e2363: further cells, place, poles, requests"
         },
         {
           "id": "home-coal",
@@ -2348,7 +2348,9 @@
           "title": "laser_strike: robots place lasers beside a nest in one blow",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "laser-strike-3 at head, fixes done"
+          "note": "laser-strike-3 at head, fixes done",
+          "loadable": true,
+          "loadableAt": "deca68ba1596bd17889aad81b29d1994bd9ef5e4"
         },
         {
           "id": "read-on-real-save",
@@ -2381,7 +2383,9 @@
           "title": "A ship in flight is not turned round, and can be held at its stop",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "second review of ship-turn-2 96061505"
+          "note": "second review of ship-turn-2 96061505",
+          "loadable": true,
+          "loadableAt": "deca68ba1596bd17889aad81b29d1994bd9ef5e4"
         }
       ]
     },
