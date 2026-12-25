@@ -269,24 +269,25 @@ and gives one agent's model the job (`agent/src/drill-duty.ts`, `rig/src/dry-dri
 ## A good that runs dry, seen in the production window
 
 Nobody passes a mine 130 tiles off, but the production window (P) shows it. One agent on each planet looks at it, with no model
-call (`agent/src/fall-duty.ts`, `rig/src/ore-falls.ts` for what is dug, `rig/src/product-falls.ts` for what is made). The line and the job are proven on a lab server, for a dry field out of
-sight and a field without power; the turn of a model on it is not seen live.
+call (`agent/src/fall-duty.ts`, `rig/src/ore-falls.ts` for what is dug, `rig/src/product-falls.ts` for what is made). The lines and the jobs are proven on a lab server, for a field that runs dry out of
+sight and for a power cut; the turn of a model on it is not seen live.
 
 | What | How |
 |---|---|
-| Looks at | The graphs of the last hour, at most every 3 minutes for the team on that planet, also in the middle of a task: coal, stone, iron ore, copper ore, calcite, tungsten ore (Items), crude oil, sulfuric acid (Fluids); red circuits, processing units, light structures, plastic, rocket fuel, steel, sulfur and the science packs of the current research. Left out when the agent has a window open or something in hand, or during a fight |
+| Looks at | The graphs of the last hour, at most every 3 minutes for the team on that planet, also in the middle of a task: coal, stone, iron ore, copper ore, calcite, tungsten ore (Items), crude oil, sulfuric acid (Fluids); red circuits, processing units, light structures, plastic, rocket fuel, steel, sulfur and the science packs of the current research. Left out when the agent has a window open or something in hand, or during a fight. At most 2 looks at the map before a step, with a check for an attack between them; the rest before the next step |
 | A raw good falls | The mean of the last 3 minutes is under half of the mean of the hour. Before that it was dug for 15 minutes at 10 a minute or more, and used in half of those minutes. A new mine, hand work and a good used now and then are none |
-| One field stops | Half of its drills or more (at least 2) have no ore or no power, and at the agent's look before it was not so. Said although the planet's sum holds. A field the agent sees for the first time has nothing to fall from; the memory is each agent's own |
-| A product falls | The mean of the last 3 minutes is under a quarter of the mean of the hour, or nothing was made for 2 minutes at 5 a minute or more before; made for 15 minutes before that. Only while more of its machines wait for an input, fuel or power than are full; else they are looked at again after 10 minutes |
-| Why a product falls | The walk of `gap_report` up the recipes, with the map open at each step: what the machines in sight lack, then who makes that and puts it on the belt (or into the chest) that leads to them, up to a field, to machines without fuel or power, or to an input nothing in sight makes. Up to 8 steps. One line for all products that hang on the same step |
-| Then, for a raw good | Opens the map at up to 3 fields of that good and reads the drills, pumpjacks and pumps in sight. Under the fog only their place is known, and the ore round them as the colours of the map show it: "no ore left on the map". A field whose drills have no known ore under them comes last and is called a guess |
-| No fall | Drills wait with a full output and the users stopped first or at the same time: they need none |
-| Says | One board line per good in 30 minutes: rate now, rate before, for how long, where, how many drills or pumpjacks stand and why. "over" when half of the old rate is back; a new fall after that is said at once |
-| All at once | Every steady good fell within 2 minutes: one line names the power cut or the attack, and there is no job |
-| Job (`--stay`) | The nearest free agent, 0.2 s per tile after the line. No ore: `build_mine` with `move_empty`. No power: `fix_power`. Full output while the users go short: follow the belt or pipe, `clear_belt`. Out of sight: walk there, then one of the three |
+| One field stops | Half of its drills or more (at least 2) were seen without ore or stand without power, and it delivered before. Said although the planet's sum holds, for each field on its own. A field first seen standing has nothing to fall from; the memory is each agent's own |
+| A product falls | The mean of the last 10 minutes is 60 % or less of the best 10 minutes of the hour, and that was 2 a minute or more. Only when a machine, lab, boiler or silo in sight stands for want of it in 3 readings; else it is looked at again after 10 minutes |
+| Why a product falls | The walk of `gap_report` up the recipes from the machine that lacks it, with the map open at each step: what the machines in sight lack, then who makes that and puts it on the belt (or into the chest) that leads to them, up to a field, to machines without fuel or power, or to an input nothing in sight makes. Up to 8 steps. One line for all products that hang on the same step |
+| Then, for a raw good | Opens the map at up to 3 fields of that good and reads the drills, pumpjacks and pumps in sight of anybody on the team. A field is empty only when its drills are seen without ore. Under the fog the map tells which ore a drill stands on, not that it is gone. A field whose drills have no known ore under them comes last and is called a guess |
+| No fall | Drills wait with a full output and the users stopped first or at the same time: they need none. A field out of sight while no machine in sight stands for want of the good |
+| Says | One board line per good, and per field that stops alone, in 30 minutes: rate now, rate before, for how long, where, how many drills or pumpjacks stand and why. "over" when half of the old rate is back (a product: three quarters of its best, a field: it delivers); a new fall after that is said at once |
+| Power | Drills or machines of a fall have low or no power: one line for all goods, no line of an ore, no job here. Goods that still fall in the 10 minutes after it are not said |
+| All at once | Every steady good fell within 2 minutes: one line names the attack, or that the cause was not seen; no job |
+| Job (`--stay`) | The nearest free agent, 0.2 s per tile after the line. No ore: `build_mine` with `move_empty`. Full output while the users go short: follow the belt or pipe, `clear_belt`. Out of sight: walk there and look; when the drills are then seen empty, a new line and the job of moving them |
 | Nobody free | After 5 minutes one line before a step of an agent under an order that is no fight |
 | Beside the drill duty | A field one of the two has given out is not given out by the other |
-| Not seen | A field under the fog that has ore but no power, while the planet's sum holds and no product falls. A product whose machines nobody sees. A dip shorter than 3 minutes can fall between two looks |
+| Not seen | A field that runs dry under the fog while no machine in sight lacks its ore. A product whose users nobody sees. A dip shorter than 3 minutes can fall between two looks |
 
 ## Belts blocked by the wrong item
 
