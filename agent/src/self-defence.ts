@@ -66,6 +66,8 @@ export type Defence = {
   /** Asked by a running call: true ends it, because the body must defend itself now. */
   /** 'far': a call to a place far away, which lets a short tool end first. */
   alarm(): Promise<boolean | 'far'>;
+  /** What else calls than an attack (a broken line), in the words a cut call shows. */
+  words?: () => string | undefined;
   /** Fights when there is an alarm; nothing else. */
   defend(): Promise<void>;
   /** Keeps watch while nothing else uses the hands (the model is thinking). The returned function ends it, after a fight in progress. */

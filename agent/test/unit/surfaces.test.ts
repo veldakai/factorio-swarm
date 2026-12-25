@@ -548,7 +548,7 @@ async function wholeRun(o: { place?: Place; seconds: number; then?: Place; losse
   const model = { id: scripted.id, call: async (...a: Parameters<typeof scripted.call>) => { sent.push(JSON.stringify(a[0])); if (!o.line) ctl.abort(); else await new Promise((r) => setTimeout(r, 500)); return scripted.call(...a); } } as never;
   // the call for a broken line goes to an agent the board knows the place of
   const combat = async () => ({ tick: 100, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, gun: 'submachine-gun', ammo: 'firearm-magazine', magazines: 50, loadedSlot: 1, selectedSlot: 1, spare: 50, armour: null, alerts: [], turrets: [], enemies: [], friends: [] }) as Combat;
-  if (o.line) { Object.assign(hands.looks as object, { combat }); Object.assign(hands, { craft: async () => ({ ok: false, reason: 'missing 1 iron plate' }) }); }
+  if (o.line) { Object.assign(hands.looks as object, { combat }); const self = hands.self.bind(hands); Object.assign(hands, { self: async () => ({ ...(await self()), inventory: [{ name: 'transport-belt', count: 1 }] }), craft: async () => ({ ok: false, reason: 'missing 1 iron plate' }) }); }
   let place = o.place, told: ((p: Place) => void) | undefined, tick = 100;
   const timer = setTimeout(() => { if (o.then) told?.(place = o.then); else ctl.abort(); }, o.seconds * 1000);
   const stop = setTimeout(() => ctl.abort(), (o.seconds + (o.line ? 8 : 15)) * 1000); // a line: the losses are read every 5 s

@@ -13,8 +13,11 @@ export const STOP_WORDS: Record<StopReason, string> = {
 /** Thrown by every input call of a stopped call, and the reason its signal is aborted with. */
 export class Cancelled extends Error {
   readonly why: StopReason;
-  constructor(why: StopReason) {
-    super(why === 'shutdown' ? 'halted: the run is stopping' : `stopped: ${STOP_WORDS[why]}`);
+  /** What a model reads: STOP_WORDS, or what the one that stopped the call said. */
+  readonly words: string;
+  constructor(why: StopReason, words: string = STOP_WORDS[why]) {
+    super(why === 'shutdown' ? 'halted: the run is stopping' : `stopped: ${words}`);
+    this.words = words;
     this.name = 'Cancelled';
     this.why = why;
   }
@@ -86,11 +89,11 @@ export type StopOptions = {
   /** Any of these stops the call too, with its own reason. The stop signal of the hands is always one of them. */
   signals?: AbortSignal[];
   /** Asked at the start and every half second while the call runs: a reason stops the call. A throw counts as none. */
-  watch?: () => Promise<StopReason | undefined>;
+  watch?: () => Promise<StopReason | { why: StopReason; words: string } | undefined>;
   settleMs?: number;
 };
 /** why: set when the call was stopped. settled: it came to an end by itself (value or error is set); if not it was given up and can send nothing any more. */
-export type Stopped<T> = { value?: T; error?: unknown; why?: StopReason; settled: boolean; /** What the cleanup could not close. */ open?: string[] };
+export type Stopped<T> = { value?: T; error?: unknown; why?: StopReason; /** With why: its words. */ words?: string; settled: boolean; /** What the cleanup could not close. */ open?: string[] };
 
 /**
  * Runs one call that can be stopped. After a stop: keys and buttons are released at once, the call gets settleMs to come to a safe
@@ -101,7 +104,7 @@ export async function stoppable<T>(work: (signal: AbortSignal) => Promise<T>, o:
   const own = new AbortController();
   const parent = scopes.getStore();
   const signal = AbortSignal.any([own.signal, ...(o.signals ?? []), ...(o.hands.stopSignal ? [o.hands.stopSignal] : []), ...(parent ? [parent.signal] : [])]);
-  if (signal.aborted) return { why: stopReason(signal), settled: true }; // never started
+  if (signal.aborted) return { why: stopReason(signal), words: cancelledOf(signal).words, settled: true }; // never started
   const scope: Scope = { signal, ...(parent ? { parent } : {}), closed: false };
   const over = new AbortController(); // ends the waits below with the call
   const clock = o.clock ?? Date, until = clock.now() + o.limitMs;
@@ -121,15 +124,15 @@ export async function stoppable<T>(work: (signal: AbortSignal) => Promise<T>, o:
   scope.closed = true;
   await bounded(released, CLEANUP_MS);
   const n = o.hands.neutral ? await bounded(quiet(o.hands.neutral(CLEANUP_MS)), CLEANUP_MS + 200) : undefined;
-  return { ...out, why: stopReason(signal), settled: out !== undefined, ...(n && !n.ok ? { open: n.open } : {}) };
+  return { ...out, why: stopReason(signal), words: cancelledOf(signal).words, settled: out !== undefined, ...(n && !n.ok ? { open: n.open } : {}) };
 }
 
-async function watching(ask: () => Promise<StopReason | undefined>, own: AbortController, signal: AbortSignal, over: AbortSignal): Promise<void> {
+async function watching(ask: NonNullable<StopOptions['watch']>, own: AbortController, signal: AbortSignal, over: AbortSignal): Promise<void> {
   const ended = AbortSignal.any([signal, over]);
   while (!ended.aborted) {
-    let why: StopReason | undefined;
+    let why: Awaited<ReturnType<typeof ask>>;
     try { why = await ask(); } catch { /* a failed read is no reason to stop */ }
-    if (why && !ended.aborted) own.abort(new Cancelled(why));
+    if (why && !ended.aborted) own.abort(typeof why === 'string' ? new Cancelled(why) : new Cancelled(why.why, why.words));
     await rest(WATCH_EVERY_MS, ended);
   }
 }

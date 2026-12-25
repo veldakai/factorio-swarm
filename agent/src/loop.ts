@@ -415,15 +415,17 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
   const { defence, meanwhile, near, ordered, farWaitMs = FAR_WAIT_MS, ...rest } = o, during = FIGHTS.has(tool.name) ? meanwhile : undefined, own = tool.watch?.(hands), guard = defence && !NOT_INTERRUPTED.has(tool.name) && !tool.ownAlarm ? defence : undefined;
   const close = tool.nearOnly ? near?.() : undefined, alarm = close ?? (guard ? () => guard.alarm() : undefined);
   const through = SEEN_THROUGH.has(tool.name), order = through || NOT_INTERRUPTED.has(tool.name) ? undefined : ordered, urgent = through ? ordered : undefined;
-  let endSoon: false | EndWish = false, farAt: number | undefined, cutFor: string | undefined;
-  const watch = own || alarm || during || order || urgent ? async (): Promise<StopReason | undefined> => {
+  let endSoon: false | EndWish = false, farAt: number | undefined, cutFor: string | undefined, said: string | undefined;
+  const watch = own || alarm || during || order || urgent ? async (): Promise<StopReason | { why: StopReason; words: string } | undefined> => {
     during?.();
-    let why = await own?.();
+    let why: StopReason | undefined = await own?.(), attacked = false;
     if (!why) {
       const rung = await alarm?.();
+      attacked = rung === true;
       if (rung === 'far' && SHORT.has(tool.name)) farAt ??= Date.now();
       else if (rung) why = 'alarm';
       if (!why && farAt !== undefined && Date.now() - farAt >= farWaitMs) why = 'alarm';
+      if (why === 'alarm' && !attacked && !close && (said = guard?.words?.())) return { why, words: said };
     }
     if (!why && (cutFor = await urgent?.(true))) return 'takeover';
     const news = why ? undefined : await order?.();
@@ -437,12 +439,12 @@ export async function callTool(tool: Tool, hands: Hands, input: Record<string, u
     if ('error' in c) throw c.error;
     return { result: c.value!, heeded: true };
   }
-  if (c.settled && !c.value && c.error === undefined) return { result: { ok: false, reason: `not started: ${STOP_WORDS[c.why]}`, interrupted: c.why }, why: c.why, heeded: true };
+  if (c.settled && !c.value && c.error === undefined) return { result: { ok: false, reason: `not started: ${c.words}`, interrupted: c.why }, why: c.why, heeded: true };
   if (c.why === 'takeover' && cutFor) {
     const reason = `${cutFor} ${tool.name === 'fight' ? 'The fight' : tool.name} was ended for it${c.value ? `: ${c.value.reason}` : ''}`;
     return { result: { ...c.value, ok: false, reason, interrupted: c.why, ...(c.open ? { left_open: c.open } : {}) } as ToolResult, why: c.why, heeded: c.settled };
   }
-  const left = c.open ? { left_open: c.open } : {}, stopped = `stopped: ${STOP_WORDS[c.why]}`;
+  const left = c.open ? { left_open: c.open } : {}, stopped = `stopped: ${c.words}`;
   const v = c.value;
   if (v?.ok || v?.interrupted) return { result: { ...v, ...(v.interrupted ? { interrupted: c.why } : {}), ...left } as ToolResult, why: c.why, heeded: true };
   const done = v ? ` (${v.reason})` : c.error !== undefined && !(c.error instanceof Cancelled) ? ` (${c.error instanceof Error ? c.error.message : String(c.error)})` : '';
