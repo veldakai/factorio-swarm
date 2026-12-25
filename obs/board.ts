@@ -94,7 +94,7 @@ export function orderText(text: string, agent: string, say: Say): string {
 function agentRow(f: AgentFacts, line: Shown | undefined, say: Say, now: number, names: string[]): BoardAgent {
   const c = card(f, line ? { line } : {}, now, names);
   const order = f.order ? orderText(f.order.text, f.agent, say) : '';
-  return { agent: c.agent, place: c.place, role: c.role, doing: c.doing, why: c.why, order, state: !f.alive ? 'dead' : f.fighting ? 'fighting' : c.by === 'none' ? 'quiet' : '' };
+  return { agent: c.agent, place: c.place, role: c.role, doing: say(c.doing, MAX.order) ?? '', why: say(c.why, MAX.order) ?? '', order, state: !f.alive ? 'dead' : f.fighting ? 'fighting' : c.by === 'none' ? 'quiet' : '' };
 }
 
 /** The ship names seen in the traces, per game, for the life of this process: a trace tail reaches back about 35 minutes, and a ship that

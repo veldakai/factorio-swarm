@@ -91,6 +91,10 @@ test('a ship name once seen in a trace stays known when the trace is empty: repl
     assert.equal(v.ship?.text, 'The ship needs iron');
     assert.equal(v.events[0].text, 'The ship needs iron');
     assert.doesNotMatch(JSON.stringify(v), /Zephyrine/);
+    fs.copyFileSync(path.join(other, trace), path.join(dir, trace)); // at work again, on something else
+    fs.writeFileSync(path.join(dir, 'stream/now.json'), JSON.stringify({ agents: { juno: { doing: 'Loading Zephyrine', why: 'Zephyrine needs iron', at: now - min } } }));
+    const a = boardView(now, dir).agents[0];
+    assert.deepEqual([a.doing, a.why], ['Loading the ship', 'The ship needs iron']);
     assert.equal(boardView(now, other).ship, undefined, 'another game knows nothing of it');
   } finally { for (const d of [dir, other]) fs.rmSync(d, { recursive: true, force: true }); }
 });
