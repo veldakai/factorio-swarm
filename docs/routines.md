@@ -2896,7 +2896,7 @@ editing of `pad_request` (`request-window.ts`); what agents do with it is in `ag
 | Piece | What it does |
 | --- | --- |
 | Tool `bag_request` | Least and most of one item; both 0 end the request; an empty item only looks. Puts the switch "Personal logistics" on. Says what bag and network hold of each, and why nothing comes: no network, no robots, none in it |
-| The set (`BAG_SET`) | A duty of [the coded duties](#the-coded-duties) sets 16 building parts by itself in any network with robots, 4 per turn, and leaves 20 slots free. It puts the switch on again after a death. What the agent set or ended itself stays so |
+| The set (`BAG_SET`) | A duty of [the coded duties](#the-coded-duties) sets 16 building parts by itself in any network with robots, 8 per turn, and leaves 20 slots free. It puts the switch on again after a death. What the agent set or ended itself stays so |
 | No limit for a while | An item an open order names, or one `take_from` or `craft` brings more of than its most, loses its limit; the duty gives it back 20 game minutes later, not while the order names it |
 | A tool lacks something | The network has all of it, at most 3 kinds and 200 pieces: robots bring it within the call (up to 40 s), then the same call is made again. More, or a dry run: the answer names the `bag_request` |
 | The network never has it | Lacking at every look for 10 game minutes and made by an assembling machine without fluid: one board task for the team, "The mall lacks: ...", given out like a job of `carry.ts` (home planet only) |

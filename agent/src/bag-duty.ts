@@ -25,8 +25,8 @@ export const BAG_SET: readonly Want[] = [
 ];
 /** Slots of the bag the set leaves free. */
 export const KEEP_FREE = 20;
-/** Requests set in one turn: about 3 s each with the window open. The next turn goes on. */
-export const PER_TURN = 4;
+/** Requests set in one turn: about 3 s each with the window open. The next turn goes on, 2 to 3 minutes later in a long task. */
+export const PER_TURN = 8;
 /** A request changed for a job goes back to what it was after this many game ticks (20 min). */
 export const LOAN_TICKS = 20 * 3600;
 /** One that could not be set is left this long (30 min). */
@@ -127,6 +127,7 @@ export function bagDuty(o: BagDutyOptions): (signal?: AbortSignal) => Promise<Up
       const r = await request(o.hands, due, true), set = new Set(r.set ?? []);
       o.changed?.();
       if (!due.length && !r.ok) off = tick;
+      noteLacks(o.memory, b, due.filter((w) => set.has(w.item) && w.min > (b.bag[w.item] ?? 0)).map((w) => w.item), tick);
       for (const w of due) {
         if (!set.has(w.item)) { if (!signal?.aborted) rests.set(w.item, tick + REST_TICKS); continue; }
         const loan = loanOf(o.memory, w.item), usual = BAG_SET.find((x) => x.item === w.item);
