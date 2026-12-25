@@ -663,21 +663,19 @@ test('an older loose plan is named at both kinds of stops, exactly at the limit 
 });
 
 test('waiting over Vulcanus: how long the magazines last and what to send up, in a look and after a start', async () => {
-  const cargo = needOf(readLayout('cargo-ship') as Layout), plates = { ...cargo, plates: true };
-  assert.match(gunsUse(258, 'vulcanus', cargo, true), /^over vulcanus it waits until the hub holds 400 firearm-magazine, it has 258, and its guns use about 8 a minute more than it makes: these last about 32 minutes, .*Send up now firearm-magazine with launch_rocket from a silo on vulcanus, 100 a rocket$/);
+  const cargo = needOf(readLayout('cargo-ship') as Layout), plates = cargo, bought = { ...cargo, plates: false };
+  assert.equal(cargo.plates, true); // its inserter for iron-plate is in the layout
+  assert.match(gunsUse(258, 'vulcanus', bought, true), /^over vulcanus it waits until the hub holds 400 firearm-magazine, it has 258, and its guns use about 8 a minute more than it makes: these last about 32 minutes, .*Send up now firearm-magazine with launch_rocket from a silo on vulcanus, 100 a rocket$/);
   assert.match(gunsUse(0, 'vulcanus', cargo, true), /none are left/);
   assert.match(gunsUse(400, 'vulcanus', cargo, true), /in about 0 minutes the hub is under the 400/);
   assert.match(gunsUse(258, 'vulcanus', plates, true), /Send up now iron-plate with launch_rocket from a silo on vulcanus: 1000 become 250 firearm-magazine/);
   assert.deepEqual([gunsUse(1, 'nauvis', cargo, true), gunsUse(1, 'fulgora', cargo, true), gunsUse(1, 'vulcanus', needOf(null), true)], ['', '', '']);
-  const feeds = readLayout('cargo-ship') as Layout;
-  feeds.groups.push({ name: 'feed', rows: [{ name: 'inserter', x: 4.5, y: 1.5, direction: 'west', filters: ['iron-plate'] }] });
-  assert.equal(needOf(feeds).plates, true);
   const plan = { current: 2, automatic: true, interrupts: 0, stops: [NAUVIS, { ...VULCANUS, item: MAG, count: 400 }] };
   assert.deepEqual([waitsThere(plan, 'vulcanus', cargo), waitsThere({ ...plan, current: 1 }, 'vulcanus', cargo), waitsThere({ ...plan, automatic: false }, 'vulcanus', cargo), waitsThere(plan, null, cargo)], [true, false, false, false]);
   const o: Options = { thruster: CARGO, at: 'vulcanus', fullTank: true, hub: 258, automatic: true, current: 2, stops: [{ planet: 'nauvis', conditions: [time(3300), magazines(800)] }, BACK] }, f = fake(o);
   const look = await platformGo(f.h, { dryRun: true });
   assert.match(look.note!, /it has 258, and its guns use about 8 a minute .* about 32 minutes/);
-  assert.match(look.next!, /^nothing to click: over vulcanus it waits by its plan\. over vulcanus it waits until .*Send up now firearm-magazine/);
+  assert.match(look.next!, /^nothing to click: over vulcanus it waits by its plan\. over vulcanus it waits until .*Send up now iron-plate/);
   const many = await platformGo(fake({ ...o, hub: 480 }).h, { dryRun: true });
   assert.match(many.note!, /in about 10 minutes the hub is under the 400/);
   const loose = await platformGo(fake({ ...o, stops: BOTH }).h, { dryRun: true });
