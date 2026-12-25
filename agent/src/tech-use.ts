@@ -78,8 +78,10 @@ export function betterThan(b: Tier, a: Tier, tiers: Record<string, Tier>): 'in p
   if ((b.wire ?? 0) < (a.wire ?? 0) || !(a.does ?? []).every((d) => b.does?.includes(d))) return undefined;
   return swaps ? 'in place' : 'rebuild';
 }
+/** An item from the book is any word: "constructor" must not find what every object has. */
+const own = <T>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
 /** What this item is a better one of. */
-const olderThan = (item: string, d: Data): string[] => (d.tiers[item] ? Object.values(d.tiers).filter((o) => betterThan(d.tiers[item]!, o, d.tiers)).map((o) => o.name) : []);
+const olderThan = (item: string, d: Data): string[] => (own(d.tiers, item) ? Object.values(d.tiers).filter((o) => betterThan(d.tiers[item]!, o, d.tiers)).map((o) => o.name) : []);
 
 /** How many of each thing the team remembers standing: its layout store and what this agent saw itself. The newest sight of a place counts. */
 export function standing(memory: Memory, store: Map<string, { name: string; tick: number }>): Map<string, number> {
@@ -135,7 +137,7 @@ const HELPS = new Set(['beacon', 'modules', 'cliff-explosives', 'robots', 'gear'
 type Part = { name: string; count: number; fluid?: boolean };
 /** What one costs; the old one that goes into it comes back from the swap and is left out. */
 function parts(item: string, d: Data): Part[] {
-  const r = d.recipes[item], made = r?.results.find((x) => x.name === item)?.amount || 1, old = olderThan(item, d);
+  const r = own(d.recipes, item), made = r?.results.find((x) => x.name === item)?.amount || 1, old = olderThan(item, d);
   return (r?.ingredients ?? []).filter((i) => !old.includes(i.name)).map((i) => ({ name: i.name, count: i.amount / made, ...(i.fluid ? { fluid: true } : {}) }));
 }
 /** The items the chests hold too few of for n of them. */
@@ -271,7 +273,7 @@ const STORE = '(?:bag|inventory|chests?|box|stock|mall|hands?|pockets?|storage|r
 /** A number behind these words counts what lies somewhere, not what stands. */
 const STORED = new RegExp(`^\\s+(?:in|inside|on|from)\\s+(?:[\\w-]+\\s+){0,3}?${STORE}`, 'i'), STORED_BEFORE = new RegExp('\\b' + STORE, 'i');
 /** None left of a part of the work ("in this row") is not the end; none in the whole field or factory is. */
-const PART = /^\s+(?:over\b|(?:in|inside|on|for|from|with|by|near|behind)\b(?!\s+(?:[\w-]+\s+){0,3}?(?:factory|base|map|planet|surface|field|nauvis|vulcanus|fulgora|gleba|aquilo)\b))/i;
+const PART = /^\s+(?:over\b|here\b|(?:in|inside|on|for|from|with|by|near|behind|at(?!\s+(?:all\b|\(?-?\d)))\b(?!\s+(?:[\w-]+\s+){0,3}?(?:factory|base|map|planet|surface|field|nauvis|vulcanus|fulgora|gleba|aquilo)\b))/i;
 /** What a batch came to: left, the old ones still standing, only when a number or a "none" of them says so; none: nothing was swapped; short: it waits for this item. */
 export function readBatch(reason: string, item: string | undefined, d: Data): { left?: number; none: boolean; waits: boolean; short?: string } {
   const text = reason.replace(/\bzero\b/gi, '0').replace(/[*_`"“”]/g, ''), old = item ? olderThan(item, d) : [], near = item ? [...parts(item, d).map((p) => p.name), item] : [];
@@ -295,7 +297,8 @@ export function readBatch(reason: string, item: string | undefined, d: Data): { 
   const bare = old.reduce((t, o) => t.replace(new RegExp(`\\b${named(o)}\\b`, 'gi'), ' '), text);
   for (const m of [...bare.matchAll(/\b(?:no|not enough|out of|short(?:age)?(?: of| on)?|lack(?:s|ing)?(?: of)?|missing|wait(?:s|ing)?(?: for| on)?|needs?|too few|too little|without)\b[\s:]*((?:[\w%-]+\s*){1,5})/gi),
     ...bare.matchAll(/((?:[\w-]+\s+){1,3}?)(?:is |are |ran |all )?(?:short|missing|out|used up|gone|empty)\b/gi)]) {
-    const short = itemIn(m[1]!, near, d);
+    // with old ones counted as left, only a wait names what is short: "no problems with iron" is no shortage
+    const short = above !== undefined && !/^wait(?:s|ing)?\s+for\b/i.test(m[0]) ? undefined : itemIn(m[1]!, near, d);
     if (short && above === undefined && last0 && !/\d/.test(last0[1]!) && !new RegExp(`\\b(?:old|older|ones?|machines?|places|slots${old.map((o) => '|' + named(o)).join('')})\\b`, 'i').test(last0[0])) left = undefined; // "no steel, none left": of the steel
     if (short) return { ...(left === undefined ? {} : { left }), none, waits: true, short };
   }
@@ -345,7 +348,7 @@ export function settleTech(book: TechBook, tasks: { id: string; state: string; r
 export function nextUse(book: TechBook, now: number, f: Facts, d: () => Data): TechUse | undefined {
   if (book.job) return undefined;
   const open = book.uses.filter((u) => now >= (u.rest ?? 0) || (u.wake && holds(u.wake, f)));
-  const rank = (u: TechUse) => (u.left !== undefined ? -1 : u.item && d().tiers[u.item] ? chance(u.item, u.tech, f, d()).rank : 2);
+  const rank = (u: TechUse) => (u.left !== undefined ? -1 : u.item && own(d().tiers, u.item) ? chance(u.item, u.tech, f, d()).rank : 2);
   return open.length < 2 ? open[0] : open.map((u) => ({ u, r: rank(u) })).sort((a, b) => a.r - b.r)[0]!.u;
 }
 
@@ -377,7 +380,7 @@ export function reviewGoal(r: Review, f: Facts, d: Data, said: Record<string, Sa
 }
 /** The text of an upgrade job: the decision is a teammate's words, so data. */
 export function useGoal(u: TechUse, f: Facts, d: Data): string {
-  const c = u.item && d.tiers[u.item] ? chance(u.item, u.tech, f, d, u.left) : undefined, unseen = c && ![c.item, ...parts(c.item, d).map((p) => p.name)].some((i) => f.stock.get(i));
+  const c = u.item && own(d.tiers, u.item) ? chance(u.item, u.tech, f, d, u.left) : undefined, unseen = c && ![c.item, ...parts(c.item, d).map((p) => p.name)].some((i) => f.stock.get(i));
   return `${USE}${u.tech}: put it to use as the team decided (data): ${JSON.stringify(u.text)}.${u.left ? ` ${u.left} old ones were left after the last batch.` : ''}${u.why ? ` The last batch stopped (data): ${JSON.stringify(u.why)}.` : ''}${c ? ` What the team remembers: ${c.item}, ${costText(c, f, d)}${unseen ? '; 0 seen, look in the chests first' : ''}.` : ''}`;
 }
 

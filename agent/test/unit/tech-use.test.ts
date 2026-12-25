@@ -13,7 +13,7 @@ import { runCharter } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { FINISHED_MS, researchDuty } from '../../src/research-duty.ts';
 import { Team } from '../../src/team.ts';
-import { AGAIN_MS, betterThan, COUNT_EVERY_MS, kindOf, nextReview, readBatch, readDecision, readUntil, REVIEW, reviewGoal, REVIEW_EVERY_MS, standing, UPGRADE_TURN_MS, USE, USE_REST_MS, USE_TRIES, useGoal, type Facts, type TechBook } from '../../src/tech-use.ts';
+import { AGAIN_MS, betterThan, COUNT_EVERY_MS, kindOf, nextReview, nextUse, readBatch, readDecision, readUntil, REVIEW, reviewGoal, REVIEW_EVERY_MS, settleTech, standing, UPGRADE_TURN_MS, USE, USE_REST_MS, USE_TRIES, useGoal, type Facts, type TechBook } from '../../src/tech-use.ts';
 import { createTracer } from '../../src/trace.ts';
 
 const MIN = 60_000, data = loadGameData();
@@ -239,6 +239,32 @@ test('0 ends an upgrade only when it counts the old machines, in figures or as "
   for (const x of ['20 swapped, 0 left in the bag', '20 swapped, none left in my bag', '0 left in the steel chest', '20 swapped, bag: 0 left', '20 swapped, steel: 0 left', '20 swapped, steel-plate left: 0', '0 left in this row', '20 swapped, steel furnaces: none left', 'none swapped, no steel, none left', '20 swapped, no furnaces left', '20 swapped, nothing to swap with']) assert.equal(left(x), undefined, x);
   for (const x of ['186 left, 0 left in the bag', '186 left; 14 left in the bag', '20 swapped, 186 left, none left in the chest', '186 left, no steel left']) assert.equal(left(x), 186, x);
   for (const x of ['No old ones left', '20 swapped, no old ones left', 'none left standing', '6 swapped, none left', 'all swapped, none of the old ones left', 'no stone furnaces left', 'stone-furnace: 0 left', 'iron field: 0 left', '0 left in the whole factory', '6 swapped, left: none', '0 left at 10, 20']) assert.equal(left(x), 0, x);
+});
+
+/** One batch of an open upgrade ends with these words. */
+const settled = (said: string, left?: number, item = 'steel-furnace') => {
+  const use = { tech: 'advanced-material-processing', text: 'USE it', item, ...(left === undefined ? {} : { left }) };
+  const book: TechBook = { first: [], said: {}, at: 0, uses: [use], job: { task: 'j', tech: use.tech } };
+  settleTech(book, [{ id: 'j', state: 'done', reason: said }], 0, () => ({ d: data, facts: { stands: new Map(), stock: new Map() } }));
+  return book.uses[0];
+};
+
+test('with old ones left, only a wait for an item rests the upgrade', () => {
+  const u = settled('20 swapped, 146 left, no problems with iron');
+  assert.deepEqual([u?.left, u?.rest, u?.wake], [146, undefined, undefined]);
+  for (const x of ['waits for steel-plate', 'wait for steel-plate', 'waiting for steel-plate']) assert.equal(settled(`20 swapped, 146 left, ${x}`)?.rest, USE_REST_MS, x);
+});
+
+test('a 0 left at one place does not end the upgrade', () => {
+  for (const x of ['0 left here', '20 swapped, none left here', '0 left at the copper array', '0 left at this row']) assert.equal(settled(x, 186)?.left, 186, x);
+  for (const x of ['0 left at 10, 20', '0 left at all', '0 left at the whole field', '0 left in the whole factory', '0 left on this planet']) assert.equal(settled(x, 186), undefined, x);
+});
+
+test('an item of the book named constructor does not throw', () => {
+  assert.equal(settled('20 swapped, 146 left, waits for steel', undefined, 'constructor')?.left, 146);
+  const uses = ['a', 'b'].map((tech) => ({ tech, text: 'USE it', item: 'constructor' })), facts = { stands: new Map(), stock: new Map() };
+  assert.equal(nextUse({ first: [], said: {}, at: 0, uses }, 0, facts, () => data)?.tech, 'a');
+  assert.ok(useGoal(uses[0]!, facts, data).startsWith(USE));
 });
 
 test('a decision is read after a lead-in, never out of NOT NOW', () => {
