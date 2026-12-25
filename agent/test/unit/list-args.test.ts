@@ -117,3 +117,13 @@ test('launch_rocket takes one item name with a count, or a list, as objects or a
   assert.ok('error' in cargoList({ item: 'pipe', amount: 100 }, 0));
   assert.deepEqual(cargoList([{ item: 'pipe', count: 0 }], 0), { cargo: [{ item: 'pipe', count: 0 }] });
 });
+
+test('platform_build takes an inserter by the way it carries: the game direction is the side it takes from', async () => {
+  const { t, got } = tool(), row = { name: 'inserter', x: 4.5, y: 1.5 };
+  assert.equal((await t.run(hands, { platform: '', layout: '', dry_run: false, entities: [{ ...row, carries: 'east' }, { ...row, carries: 'east', direction: 'west' }, { ...row, direction: 'west', carries: null }] })).ok, true);
+  assert.deepEqual(got, [[{ ...row, direction: 'west' }, { ...row, direction: 'west' }, { ...row, direction: 'west' }]]);
+  const error = (more: object) => (planRows([{ ...row, ...more }]) as { error: string }).error;
+  assert.match(error({ carries: 'east', direction: 'east' }), /contradict each other/);
+  assert.match(error({ carries: 'up' }), /north, east, south or west/);
+  assert.match(error({ name: 'crusher', carries: 'east' }), /is for inserters/);
+});

@@ -787,3 +787,22 @@ test('loaded belts or a full hub do not help guns whose inserters are all gone',
   assert.deepEqual([unfed(s({}), PROTOS, {}), unfed(s({ dir: 4 }), PROTOS, {}), unfed(s({ ghost: true }), PROTOS, {}), unfed(s({ ghost: true }), PROTOS, { inserter: 1 })], [false, true, true, false]);
   assert.equal(unfed(surface({ things: [HUB_ROW, { ...TURRET_ROW, ghost: true }] }), PROTOS, {}), false);
 });
+
+test('an inserter that stands the other way: a dry run says it would be turned and what it moves, the call turns it and says so; without direction it stays', async () => {
+  const maker = { name: 'assembling-machine-2', ghost: false, x: 6.5, y: 1.5, dir: 0, w: 3, h: 3, recipe: 'firearm-magazine' };
+  const f = fake({ stock: {}, things: [{ ...HUB_ROW }, maker, { name: 'inserter', ghost: false, x: 4.5, y: 1.5, dir: 4, w: 1, h: 1 }] }), row = { name: 'inserter', x: 4.5, y: 1.5, direction: 'west' as const };
+  const dry = await platformBuild(f.h, { entities: [row], dryRun: true });
+  assert.deepEqual(dry.changes, ['inserter 4.5,1.5: faces east, would be turned to west']);
+  assert.deepEqual(dry.inserters, ['inserter 4.5,1.5: takes from space-platform-hub, puts into assembling-machine-2 (firearm-magazine)']);
+  assert.match(dry.next!, /^1 parts of the plan are not done yet: call platform_build again/);
+  assert.equal(f.things[2].dir, 4);
+  await platformBuild(f.h, { entities: [{ name: 'inserter', x: 4.5, y: 1.5 }] });
+  assert.equal(f.things[2].dir, 4);
+  const r = await platformBuild(f.h, { entities: [row] });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(f.things[2].dir, 12);
+  assert.deepEqual(r.changes, ['inserter 4.5,1.5: turned, it faced east, now west']);
+  assert.equal(r.next, 'nothing is open');
+  // The other way round it empties the assembler into the hub: the answer says that too.
+  assert.deepEqual((await platformBuild(f.h, { entities: [{ ...row, direction: 'east' }], dryRun: true })).inserters, ['inserter 4.5,1.5: takes from assembling-machine-2 (firearm-magazine), puts into space-platform-hub']);
+});

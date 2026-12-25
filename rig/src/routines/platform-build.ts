@@ -133,6 +133,14 @@ const reached = (p: { x: number; y: number; dir: number }, [x, y]: [number, numb
   return key(Math.floor(p.x + dx), Math.floor(p.y + dy));
 };
 const on = (b: Box, k: string): boolean => covered(b).some(([x, y]) => key(x, y) === k);
+/** What an inserter of the plan takes from and puts into, in words. */
+export function moves(p: Placed, plan: Plan, s: Surface): string {
+  const what = (k: string): string => {
+    const t = [...s.things, ...plan.things].find((b) => on(b, k));
+    return t ? `${t.name}${t.recipe ? ` (${t.recipe})` : ''}` : [...s.tiles, ...s.tileGhosts, ...plan.tiles].some(([x, y]) => key(x, y) === k) ? 'nothing (bare foundation)' : 'empty space';
+  };
+  return `${p.name} ${p.x},${p.y}: takes from ${what(reached(p, p.reach!.pick))}, puts into ${what(reached(p, p.reach!.drop))}`;
+}
 /** Whether gun turrets stand and no inserter drops into any of them; one the hub builds at once from its stock counts. On a platform nothing else loads them. */
 export function unfed(s: Surface, protos: Map<string, Proto>, stock: Record<string, number>): boolean {
   const guns = s.things.filter((t) => !t.ghost && t.name === 'gun-turret');
@@ -287,6 +295,8 @@ export type BuildResult = ViewResult & {
   changes?: string[];
   /** The filters of the plan's inserters as their windows or icons show them now. */
   filters?: string[];
+  /** What each inserter of the plan takes from and puts into, facing as the plan says. */
+  inserters?: string[];
   /** A layout: whether all of it stands as the file says, what does not (recipe, direction, filters), what is in its way, the rockets still to send in their order, and the same as counts to make on the ground. */
   /** The ship turns iron-plate from its hub into magazines (platform-layout.ts); advice says so where magazines are short. */
   plates_feed?: boolean; advice?: string;
@@ -505,6 +515,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const t = s.things.find((x) => sameSpot(x, p)), at = `${p.name} ${p.x},${p.y}`, out: string[] = [];
     const recipe = t?.recipe ? `, recipe ${t.recipe} stays` : '';
     if (p.over && t) out.push(t.name === p.name ? `${at}: upgraded from ${p.over}${recipe}` : `${at}: upgrade of ${p.over} ${t.upgrade === p.name ? 'is' : looked ? 'would be' : 'not'} ordered${recipe}`);
+    if (t && !p.over && !faces(p, t)) out.push(`${at}: faces ${face(t.dir)}, ${looked ? 'would be' : 'not yet'} turned to ${face(p.dir)}`);
     if (p.modules) {
       const open = moduleSteps(p.modules, t).map((m) => m.item), has = (t?.modules ?? []).filter((m, i) => m && !t!.orders?.[i]), sent = (t?.orders ?? []).filter(Boolean);
       out.push(`${at}: modules ${[has.length ? `in it: ${countText(has)}` : '', sent.length ? `ordered: ${countText(sent)}` : '', open.length ? `${looked ? 'would be ordered' : 'not ordered yet'}: ${countText(open)}` : ''].filter(Boolean).join('; ')}`);
@@ -537,9 +548,11 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const find = (p: Placed) => s.things.find((x) => sameSpot(x, p));
     const lesser = plan.things.filter((p) => { const t = p.over && find(p); return t && t.name !== p.name && t.upgrade !== p.name; });
     const unmoduled = plan.things.filter((p) => { const t = p.modules && find(p); return t && moduleSteps(p.modules!, t).length; }).map((p) => `${p.name} ${p.x},${p.y}`);
+    const askew = plan.things.filter((p) => { const t = find(p); return t && !p.over && !faces(p, t); }).length;
+    if (o.entities?.length) res.inserters = plan.things.filter((p) => p.reach).slice(0, 40).map((p) => moves(p, plan, s));
     const away = looked ? going : 0;
     const waits = s.things.filter((t) => t.upgrade || t.orders?.some(Boolean)).length;
-    const open = left.length + bare + lesser.length + away, again = 'call platform_build again with the same entities and dry_run false';
+    const open = left.length + bare + lesser.length + askew + away, again = 'call platform_build again with the same entities and dry_run false';
     const noRecipe = [unset.length ? `recipe not set yet: ${unset.slice(0, 8).join(', ')}` : '', bald.length ? `filters not set yet: ${bald.slice(0, 8).join(', ')}` : '', unmoduled.length ? `modules not ordered yet: ${unmoduled.slice(0, 8).join(', ')}` : ''].filter(Boolean).join('; ');
     if (bald.length) res.line += `, ${bald.length} without their filters`;
     if (unset.length) res.line += `, ${unset.length} without their recipe`;
@@ -547,7 +560,7 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     if (res.slots) res.line += `; ${look.hubLine(res.slots, stock)}`;
     res.next = res.send.length
       ? `still to be launched, in ${rockets.length} rocket${rockets.length > 1 ? 's' : ''}: launch_rocket, target ${res.platform}, ${loadText(rockets)}. Your bag has to hold the counts; after it arrives ${open || noRecipe ? again : `the hub ${waits ? 'does what is ordered' : 'builds the ghosts'}`}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
-      : open ? `${open} parts of the plan are not ${lesser.length + away ? 'done' : 'placed'} yet: ${again}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
+      : open ? `${open} parts of the plan are not ${lesser.length + askew + away ? 'done' : 'placed'} yet: ${again}${noRecipe ? `. Open too, ${noRecipe}` : ''}`
       : noRecipe ? `${noRecipe}: ${again}`
       : ghosts.length + s.tileGhosts.length ? 'the hub is building the ghosts from its stock: look again in a minute'
       : waits ? 'the hub is carrying out the upgrades and modules from its stock: look again in a minute' : 'nothing is open';
@@ -773,7 +786,13 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     await emptyHand();
     // The filters of what stood already, before it is turned.
     for (const p of plan.things) if (p.filters && !open.includes(p) && await thingAt(p)) { const why = await setFilters(p, false, false); if (why) { failed.push(why); unfiltered.add(p); } }
-    for (const p of plan.things) if (!unfiltered.has(p)) { const why = await setFacing(p); if (why) failed.push(why); }
+    for (const p of plan.things) {
+      const stood = open.includes(p) || p.over ? undefined : s.things.find((t) => sameSpot(t, p));
+      if (unfiltered.has(p) || (stood && faces(p, stood))) continue; // a row without direction turns nothing that stood
+      const why = await setFacing(p);
+      if (why) failed.push(why);
+      else if (stood) (res.changes ??= []).push(`${p.name} ${p.x},${p.y}: turned, it faced ${face(stood.dir)}, now ${face(p.dir)}`);
+    }
     for (const p of plan.things) if (p.recipe && await thingAt(p)) { const why = await setRecipe(p); if (why) failed.push(why); }
     // After the recipe: a machine without one shows no module slots.
     for (const p of plan.things) if (p.modules && await thingAt(p)) { const why = await setModules(p); if (why) failed.push(why); }

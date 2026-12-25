@@ -4,9 +4,11 @@ import { platformBuild, MAX_FILTERS, PLATFORM_BUILD, PLATFORM_SECONDS, type Buil
 import { layoutNames, readLayout } from '../../rig/src/routines/platform-layout.ts';
 import { loose, type Tool, type ToolResult } from './tools.ts';
 import { powerHands } from './hands-guard.ts';
+import { isInserter } from './inserter-plan.ts';
+import { DIRS, opposite, type Dir } from '../../rig/src/build.ts';
 
 const FORM = '{"name": "crusher", "x": -6, "y": -2.5}';
-const OPTIONAL = ['direction', 'recipe', 'w', 'h', 'filters', 'modules', 'remove'];
+const OPTIONAL = ['direction', 'carries', 'recipe', 'w', 'h', 'filters', 'modules', 'remove'];
 const names = (v: unknown): boolean => Array.isArray(v) && v.every((n) => typeof n === 'string' && n);
 const unjson = (v: unknown): unknown => {
   if (typeof v !== 'string') return v;
@@ -28,7 +30,14 @@ export function planRows(given: unknown): { rows: Entry[] } | { error: string } 
       && (e.filters === undefined || (names(e.filters) && e.filters.length >= 1 && e.filters.length <= MAX_FILTERS))
       && (e.modules === undefined || names(e.modules)) && (e.remove === undefined || typeof e.remove === 'boolean');
     if (!ok) return { error: `entities row ${k + 1} is wrong, nothing was placed: each row is an object like ${FORM} (x, y, w, h are numbers, name and recipe are text, filters is a list of 1 to ${MAX_FILTERS} item names, modules a list of module names, remove true or false)` };
-    rows.push(e);
+    const { carries, ...row } = e as Entry & { carries?: unknown };
+    if (carries === undefined) { rows.push(row); continue; }
+    // As in build_plan: the way the item travels. The game's direction is the side an inserter takes from.
+    const from = (DIRS as readonly unknown[]).includes(carries) ? opposite(carries as Dir) : undefined;
+    const why = !isInserter(row.name) ? '"carries" is for inserters: give "direction"' : !from ? '"carries" is north, east, south or west, the way the item travels'
+      : row.direction !== undefined && row.direction !== from ? `"carries" ${carries} and "direction" ${row.direction} contradict each other: direction is the side an inserter takes from. Give only "carries"` : '';
+    if (why) return { error: `entities row ${k + 1} (${row.name} at ${row.x}, ${row.y}) is wrong, nothing was placed: ${why}` };
+    rows.push({ ...row, direction: from });
   }
   return { rows };
 }
@@ -52,7 +61,8 @@ export const platformTool = (watch: Tool['watch'], build: typeof platformBuild =
             name: { type: 'string', description: 'e.g. crusher. A better machine over the one that stands is an upgrade.' },
             x: { type: 'number', description: 'Middle of an entity; west tile of a foundation rectangle.' },
             y: { type: 'number', description: 'Middle; north tile for foundation.' },
-            direction: { type: 'string', enum: ['north', 'east', 'south', 'west'], description: 'Game direction.' },
+            direction: { type: 'string', enum: ['north', 'east', 'south', 'west'], description: 'Game direction. For an inserter it is the side it takes FROM: give carries instead.' },
+            carries: { type: 'string', enum: ['north', 'east', 'south', 'west'], description: 'Inserters: the way the item travels.' },
             recipe: { type: 'string', description: 'Crusher, assembler.' },
             filters: { type: 'array', items: { type: 'string' }, description: 'Inserter: takes only these 1 to 5 items. Needed when it throws from the hub into space.' },
             modules: { type: 'array', items: { type: 'string' }, description: 'One name per module slot, e.g. speed-module.' },
