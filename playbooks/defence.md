@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 21
+version: 22
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -66,9 +66,10 @@ Once construction robots and laser-turret are there, every nest inside the pollu
 block of lasers beside it in one blow, nobody goes there. Laser by laser they are shot down; all at once they win.
 1. Roboport 35 to 50 tiles from the nest, out of the worms' reach (big worm 38, medium 30), on the power network. `dry_run` names a place.
 2. Beside it a passive-provider-chest and a storage-chest: laser-turret (8 to 30), twice the poles (medium-electric-pole, or substation), repair-pack.
-3. 40 to 55 idle construction-robot in it, 1.2 MW to spare for each laser, more with shooting speed. Everybody away or in armour.
+3. 40 to 55 idle construction-robot in it, 1.2 MW to spare for each laser without the solar panels, more with shooting speed. Everybody away or in armour.
 4. `laser_strike` with `dry_run` true until `missing` is empty, then the blow. Never strike with something missing.
 5. It fells what stands in front. Follow `next`: a small block farther forward, again until the nest is dead; then `take_back` for the next nest.
+Stopped in the middle, its ghosts are cleared by the next of you by itself: do not draw them again by hand, strike anew.
 Laser damage and shooting speed make a block stronger: a nest it calls too strong waits for that research. It gave up: look why first
 (robots, power, a wave), clear what it names, do not repeat it at once.
 
