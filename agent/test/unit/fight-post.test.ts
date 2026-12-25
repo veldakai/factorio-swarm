@@ -6,7 +6,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import type { Combat } from '../../../rig/src/combat.ts';
 import { fightTool, noteTurrets } from '../../src/fight-tool.ts';
 
-type Case = { /** how far off the screen shows the biter */ sees?: number; half?: { x: number; y: number }; nest?: boolean; /** no biter there */ none?: boolean; /** damage goes on at the place */ alerts?: boolean; ms?: number; seconds?: number };
+type Case = { /** how far off the screen shows the biter */ sees?: number; half?: { x: number; y: number }; nest?: boolean; /** where a big worm the team knows stands */ worm?: number; /** no biter there */ none?: boolean; /** damage goes on at the place */ alerts?: boolean; ms?: number; seconds?: number };
 /** Four loaded turrets seen before, the body in the middle of them, one biter that stays 30 tiles east of the eastern one and dies once the body is within 14 tiles. */
 async function battle(at: { x: number; y: number }, o: Case = {}): Promise<{ far: number; r: { ok: boolean; reason: string; enemies_seen: Record<string, number> }; told: boolean }> {
   const memory = new Memory(), none = async () => ({ ok: true });
@@ -15,6 +15,7 @@ async function battle(at: { x: number; y: number }, o: Case = {}): Promise<{ far
   if (o.half) c.half = o.half;
   if (o.alerts) c.alerts = [{ type: 'entity_under_attack', name: 'gun-turret', ...at, tick: c.tick }] as never;
   if (o.nest) memory.remember('threats', 'me', { nests: [{ x: 130, y: 0, worm: false }] }, { tick: 9000, wall: Date.now() });
+  if (o.worm) memory.remember('threats', 'me', { nests: [{ x: o.worm, y: 0, worm: true, name: 'big-worm-turret' }] }, { tick: 9000, wall: Date.now() });
   let far = c.position.x, dead = !!o.none;
   const hands = {
     looks: { memory, changed: () => {}, map: async () => ({ ok: false }) /* no radar there */ }, name: 'a1',
@@ -66,4 +67,9 @@ test('the place on the screen from the post and no enemy seen, but damage goes o
 test('a fight aimed at a nest has no post: it goes there', async () => {
   const { far } = await battle({ x: 130, y: 0 }, { sees: 25, nest: true });
   assert.ok(far > 110, String(far));
+});
+
+test('an attack at a place a worm reaches is met from a turret out of that reach, also with the worm close enough to count as a nest', async () => {
+  const { far } = await battle({ x: 130, y: 0 }, { sees: 25, worm: 145 });
+  assert.ok(far <= 100, String(far));
 });

@@ -384,7 +384,8 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     try { nests = nestsFor(h as unknown as Parameters<typeof nestsFor>[0]); guns = [...await teamTurrets(h.looks.memory), ...known]; } catch { /* only what is known here */ }
     const worms: Worm[] = nests.filter((n) => n.worm), atNest = nests.some((n) => off(n) <= NEST_TILES), hit = reaching(post ?? target, worms, WORM_CLEAR);
     const bad = body && notWhole(body, h.looks?.memory?.recall<DeathFact>(DEATH_KIND, 'me', { tick: body.tick, wall: 0 })?.value), before = !post && (beyondLine(target, guns) ?? 0) > 0;
-    if (!atNest && (hit || (bad && before))) {
+    // a worm's reach is never walked into, also for a place at a nest: an attack call there would lead the body under it
+    if (hit || (!atNest && bad && before)) {
       post = guns.filter((t) => off(t) <= POST_WITHIN).sort((a, b) => off(a) - off(b)).map((t) => behindTurret(t, target)).find((p) => !reaching(p, worms, WORM_CLEAR));
       if (!post && hit) return nothing(false, 'not walking there: a worm reaches that place', hit, await fallenThere(hit)); // no turrets near and no worm: it goes to the place, whole or not, or nobody would
     }
