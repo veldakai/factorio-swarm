@@ -1,6 +1,7 @@
 // Live: 16 laser turrets with power. The screen and the map show them as working, and as not working once the power is gone; reading
 // that never changes the client's game (full checksum). The fight tool, through the real player, does not walk to a place they hold, and
-// where nobody says so it stands behind them, out of reach of a worm only the team knows. RCON is for the fixture and the truth.
+// where nobody says so it stands behind them, out of reach of a worm only the team knows; without armour it walks to a place with no turret
+// near. Lasers that are gone with no alert are found by the map look. RCON is for the fixture and the truth.
 // Needs a server and a client of its own (rig/test/live/fixture.ts).
 import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
@@ -66,6 +67,37 @@ test('the screen shows the lasers as working; that read never changes the game',
   console.log('on the screen', c.turrets.length, 'half', JSON.stringify(c.half));
   assert.ok(c.turrets.length >= 8 && c.turrets.every((t) => t.laser && t.loaded && t.empty === undefined), JSON.stringify(c.turrets));
   await noDesync('the read of laser turrets');
+});
+
+test('no armour, a place with no turret near: the fight tool walks there', { timeout: 90_000 }, async () => {
+  const far = { x: 46, y: 44 }; // 50 tiles from the nearest laser
+  const board = new Board(path.join(dir, 'far'));
+  useNests(memory, board, p.name);
+  noteTurrets(memory, await looks.combat());
+  assert.equal((await looks.combat()).armour, null);
+  const r = await run(far), at = await where();
+  console.log('walked to', JSON.stringify(at), JSON.stringify(r));
+  await truth(`P.teleport({${START.x}, ${START.y}}) return true`);
+  await p.until(() => p.self(), (s) => Math.hypot(s.position.x - START.x, s.position.y - START.y) < 1, 10_000);
+  assert.ok(Math.hypot(at.x - far.x, at.y - far.y) <= 15, JSON.stringify(at));
+});
+
+test('lasers gone with no alert: the map shows which still stand, the board drops the others and one is called', { timeout: 120_000 }, async () => {
+  const board = new Board(path.join(dir, 'gone'));
+  board.surface = name;
+  const hit = async () => (await board.attackLook(p.name, [{ type: 'entity_under_attack', name: 'laser-turret', ...PLACE, tick: (await p.self()).tick }], standingOf(await looks.combat()))).verdicts[0]!;
+  await board.laserLooks(p.name, (await lookAtAttack(p as never, PLACE))!.lasers!.map((l) => ({ ...l, tick: 1 })));
+  assert.equal((await hit()).nobody, 'held');
+  await truth(`local n = 0 for _, e in ipairs(P.surface.find_entities_filtered{name = 'laser-turret'}) do if n < 13 then e.destroy() n = n + 1 end end return n`);
+  await sleep(1000);
+  const seen = (await lookAtAttack(p as never, PLACE))!;
+  console.log('map look', JSON.stringify({ listed: seen.listed!.length, full: seen.full, sight: seen.sight, tick: seen.tick }));
+  assert.deepEqual([seen.listed!.length, seen.full, seen.sight], [3, false, true]);
+  await board.placeSeen(p.name, PLACE, seen);
+  const v = await hit();
+  await truth(`local s = P.surface for _, q in ipairs({${LASERS.map((l) => `{${l.x}, ${l.y}}`).join(', ')}}) do if s.count_entities_filtered{name = 'laser-turret', position = q, radius = 0.5} == 0 then assert(s.create_entity{name = 'laser-turret', position = q, force = P.force}) end end return true`);
+  await sleep(4000);
+  assert.equal(v.call, true, JSON.stringify(v));
 });
 
 test('nobody says that the place is held: it stands behind the lasers, out of reach of the worm the team knows', { timeout: 90_000 }, async () => {
