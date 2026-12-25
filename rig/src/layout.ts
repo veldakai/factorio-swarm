@@ -403,7 +403,14 @@ export function padWindow(t: Tree): PadWindow | null {
   };
 }
 
-export type RequestPicker = { search: Rect; field: Rect | null; tabs: Rect[]; cells: Rect[]; /** The number asked for (left of the slider) and the green check. */ low: Rect; ok: Rect;
+/** The box 'Personal logistics' of the character window: above the request sections, left of 'Trash unrequested'. */
+export function personalSwitch(t: Tree): Rect | null {
+  const win = windows(t).find((w) => w.cls === 'ControllerGui'), part = win && descendants(t, win.i).find((w) => w.cls === 'ItemLogisticGui');
+  const b = part && descendants(t, part.i).filter((w) => w.cls === 'agui::CheckBox' && !ancestry(t, w.i).includes('LogisticGuiSection') && shown(w)).sort((x, y) => x.rect.x - y.rect.x)[0];
+  return b?.rect ?? null;
+}
+
+export type RequestPicker = { search: Rect; field: Rect | null; tabs: Rect[]; cells: Rect[]; /** The number asked for (left of the slider), the most to keep (right of it, not in a hub's) and the green check. */ low: Rect; high?: Rect; ok: Rect;
   /** A platform hub's only: the box 'Custom minimum payload' with its number, and the button of the planet to import from. */ orbital?: { box: Rect; least: Rect; planet: Rect } };
 /** The selection window of a request slot, when open: like the filter one, with the least and the most to keep and a check mark. */
 export function requestPicker(t: Tree): RequestPicker | null {
@@ -414,11 +421,11 @@ export function requestPicker(t: Tree): RequestPicker | null {
   if (!search || !slider) return null;
   const beside = (s: Widget) => (w: Widget) => Math.abs(centre(w.rect).y - centre(s.rect).y) < s.rect.h, hub = win.cls === 'OrbitalRequestSelectGui';
   // The hub's window has its check mark below the slider, in the row of the planet.
-  const low = of('agui::TextField').find((w) => beside(slider)(w) && w.rect.x < slider.rect.x), ok = of('IconButton').filter(hub ? (w) => w.rect.y > slider.rect.y : beside(slider)).pop();
+  const low = of('agui::TextField').find((w) => beside(slider)(w) && w.rect.x < slider.rect.x), high = hub ? undefined : of('agui::TextField').find((w) => beside(slider)(w) && w.rect.x > slider.rect.x), ok = of('IconButton').filter(hub ? (w) => w.rect.y > slider.rect.y : beside(slider)).pop();
   const box = of('agui::CheckBox')[0], second = of('agui::Slider')[0], least = second && of('agui::TextField').find(beside(second)), planet = of('ChooseButton')[0];
   if (!low || !ok || (hub && !(box && least && planet))) return null;
   const rects = (cls: string) => of(cls).filter(shown).map((w) => w.rect);
-  return { search: search.rect, field: of('agui::TextField').find((w) => ancestry(t, w.i).includes('SearchPopup'))?.rect ?? null, tabs: rects('ItemGroupTab'), cells: rects('SimpleSlot'), low: low.rect, ok: ok.rect,
+  return { search: search.rect, field: of('agui::TextField').find((w) => ancestry(t, w.i).includes('SearchPopup'))?.rect ?? null, tabs: rects('ItemGroupTab'), cells: rects('SimpleSlot'), low: low.rect, ...(high ? { high: high.rect } : {}), ok: ok.rect,
     ...(hub ? { orbital: { box: box.rect, least: least!.rect, planet: planet.rect } } : {}) };
 }
 

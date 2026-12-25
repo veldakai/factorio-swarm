@@ -1,5 +1,5 @@
-// The logistic requests in an entity window (a cargo landing pad, a requester or buffer chest), set, changed and cleared by
-// hand, and the item pick of a selection window. pad-request.ts, chest-request.ts and ship-request.ts (a platform's hub) share it.
+// The logistic requests in an entity window (a cargo landing pad, a requester or buffer chest) or the own character's, set, changed and
+// cleared by hand, and the item pick of a selection window. pad-request.ts, chest-request.ts, ship-request.ts (a hub) and bag-request.ts share it.
 // Measured on 2.1.28 in the windows of a pad and a hub; a chest's is built of the same parts and still has to be confirmed in a client.
 import { query, type Pos } from '../senses.ts';
 import { centre, lastTreeError, originList, padWindow, readTree, requestPicker, type Rect, type RequestPicker, type Tree } from '../layout.ts';
@@ -18,7 +18,7 @@ const CLOSE_MS = 6000;
 
 export type RequestHands = Pick<Player, 'openEntity' | 'closeGui' | 'click' | 'moveMouse' | 'tap' | 'type' | 'until' | 'bridge' | 'window' | 'name'>;
 /** One request slot of a section, as the window draws it. */
-export type Slot = { slot: number; name: string; min: number; plain: boolean; /** A hub's: the planet to import from (none: any), and the smallest load of a rocket when it is not the full one. */ from?: string; least?: number };
+export type Slot = { slot: number; name: string; min: number; /** The most to keep; none: no limit. */ max?: number; plain: boolean; /** A hub's: the planet to import from (none: any), and the smallest load of a rocket when it is not the full one. */ from?: string; least?: number };
 export type Section = { on: boolean; manual: boolean; slots: Slot[] };
 export type Requests = { sections: Section[] };
 
@@ -32,7 +32,7 @@ export const SLOTS_LUA = `local function slots(s)
       local n = type(v) == 'string' and v or v.name
       local item = type(v) == 'string' or not v.type or v.type == 'item'
       local at = f.import_from
-      l[#l+1] = {slot = i, name = n, min = f.min or 0, from = at and (type(at) == 'string' and at or at.name) or nil, least = f.minimum_delivery_count, plain = item and (type(v) == 'string' or ((v.quality or 'normal') == 'normal' and (v.comparator or '=') == '='))}
+      l[#l+1] = {slot = i, name = n, min = f.min or 0, max = f.max, from = at and (type(at) == 'string' and at or at.name) or nil, least = f.minimum_delivery_count, plain = item and (type(v) == 'string' or ((v.quality or 'normal') == 'normal' and (v.comparator or '=') == '='))}
     end
   end
   return l
@@ -99,6 +99,10 @@ export type Edit<P> = {
   at: Pos;
   item: string;
   count: number;
+  /** The most to keep, for a character: what is over it goes to the trash slots. undefined: not looked at or changed; null: no limit. */
+  max?: number | null;
+  /** The caller has the window open and closes it (always so with a hub). */
+  inside?: boolean;
   /** The open window; null when it is not open. */
   read: () => Promise<P | null>;
   /** Writes the facts of the window into the answer. */
@@ -120,7 +124,7 @@ export type Answer = { ok: boolean; reason?: string; line?: string; next?: strin
 
 /** Sets, changes or takes away (count 0) the request of item in the entity's window; an empty item only looks. Leaves no window open, however it ends. */
 export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P>, res: Answer): Promise<void> {
-  const { item, count, noun } = o;
+  const { item, count, noun, max } = o, inside = !!o.inside || !!o.hub, limited = typeof max === 'number', clear = !count && !limited;
   /** A slot this call filled with another item by mistake: cleared before it ends. */
   let wrong: Rect | null = null;
   const read = async (): Promise<P> => (await o.read()) ?? refuse(`the ${noun} window closed during the call. Next: call again`);
@@ -131,7 +135,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
   const find = (p: P) => findRequest(p, item, o.hub?.mine);
   const minOf = (p: P): number | undefined => find(p)?.slot.min;
   /** The request stands as asked for. */
-  const stands = (p: P): boolean => { const r = find(p); return (r?.slot.min ?? 0) === count && (!r || !o.hub || o.hub.right(r.slot)); };
+  const stands = (p: P): boolean => { const r = find(p); return (r ? r.slot.min === count && !clear : clear) && (!r || ((max === undefined || (r.slot.max ?? null) === max) && (!o.hub || o.hub.right(r.slot)))); };
 
   /** What the search showed, for the words of a failure. */
   let searched = '';
@@ -155,12 +159,17 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
   /** Types the number into the open selection window and confirms; whether the window closed. */
   const confirm = async (n: number, was?: Slot): Promise<boolean> => {
     const p = (await picker(500)) ?? refuse('the selection window closed. Next: call again');
-    await h.click(centre(p.low), MOUSE.right); // empties the field
-    await pause(100);
-    await h.click(centre(p.low));
-    await pause(100);
-    await h.type(String(n));
-    await pause(100);
+    const fill = async (field: Rect, v: number) => {
+      await h.click(centre(field), MOUSE.right); // empties the field
+      await pause(100);
+      await h.click(centre(field));
+      await pause(100);
+      await h.type(String(v));
+      await pause(100);
+    };
+    await fill(p.low, n);
+    // After the least, which pushes it up. Left alone it says "inf."; emptied it would be 0, and robots would take all of the item away (measured).
+    if (limited) await fill(p.high ?? refuse('the selection window has no field for the most to keep. Next: tell a person'), Math.max(n, max));
     if (o.hub) await o.hub.fill(p, was);
     await h.click(centre(p.ok));
     return (await h.until(async () => { const t = await tree(); return !!t && !requestPicker(t); }, (gone) => gone, 1500, 60)).held;
@@ -171,6 +180,12 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
     return (await picker(1500)) ?? refuse('the selection window of the request slot did not open. Next: call again');
   };
   const change = async (p: P): Promise<P> => {
+    if (max === null && find(p)!.slot.max !== undefined) { // no number typed means no limit: a new request has none
+      const r = find(p)!;
+      await h.click(centre((await button(p, r.section, r.slot.slot)).at), MOUSE.right);
+      p = (await until((x) => !find(x))).value;
+      return find(p) ? p : add(p);
+    }
     for (let k = 0; k < 2 && !stands(p); k++) {
       const r = find(p)!;
       await open((await button(p, r.section, r.slot.slot)).at);
@@ -219,7 +234,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
   try {
     if (!Number.isInteger(count) || count < 0 || count > MAX_REQUEST) refuse(`count is a whole number from 0 to ${MAX_REQUEST}`);
     if (item && (await readItems(h, '-', [item])).unknown.length) refuse(`no such item: ${item}; clicked nothing`);
-    if (!o.hub) {
+    if (!inside) {
       const none = await h.closeGui();
       if (!none.ok) refuse(none.reason);
       const e = await h.openEntity({ name: o.name, position: o.at });
@@ -230,14 +245,14 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
     if (item) {
       const had = find(p), same = stands(p);
       if (had && !p.sections[had.section].manual) refuse('this request is set by the circuit network and cannot be changed in the window');
-      if (had && !count) {
+      if (had && clear) {
         await h.click(centre((await button(p, had.section, had.slot.slot)).at), MOUSE.right);
         p = (await until((x) => !find(x))).value;
       } else if (had) p = await change(p);
-      else if (count) p = await add(p);
+      else if (!clear) p = await add(p);
       o.tell(res, p);
       if ((minOf(p) ?? 0) !== count) refuse(`the request reads ${minOf(p) ?? 0} ${item} instead of ${count}. Next: call again`);
-      if (!stands(p)) refuse(`the request of ${count} ${item} stands, but not its planet or smallest load as asked. Next: call again`);
+      if (!stands(p)) refuse(`the request of ${count} ${item} stands, but not ${o.hub ? 'its planet or smallest load' : 'the most to keep'} as asked. Next: call again`);
       const r = find(p);
       if (r && o.settled) { // hover it, as a player does to see what is on the way
         await h.moveMouse(centre((await button(p, r.section, r.slot.slot)).at));
@@ -246,7 +261,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
         o.tell(res, p, item);
         o.finish?.(res, p);
       } else if (!r) delete res.next;
-      res.line = `${had && same ? 'already set' : count ? 'request set' : had ? 'request taken away' : 'there was no such request'}: ${res.line}`;
+      res.line = `${had && same ? 'already set' : !clear ? 'request set' : had ? 'request taken away' : 'there was no such request'}: ${res.line}`;
     }
     res.ok = true;
   } catch (e) {
@@ -266,7 +281,7 @@ export async function editRequest<P extends Requests>(h: RequestHands, o: Edit<P
         else res.reason = `${res.reason}; a wrong item may still be requested there. Next: call with an empty item to see the requests`;
       }
       if (!res.ok) { const p = await o.read().catch(() => null); if (p) o.tell(res, p); } // what stands now, also after a stop
-      if (!o.hub && !(await h.closeGui()).ok) res.next = `the ${noun} window did not close: call close_gui`;
+      if (!inside && !(await h.closeGui()).ok) res.next = `the ${noun} window did not close: call close_gui`;
     }, stopped ? SETTLE_MS - 300 : CLOSE_MS).catch(() => {});
   }
 }
