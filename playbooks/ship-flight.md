@@ -1,6 +1,6 @@
 ---
 name: ship-flight
-version: 10
+version: 11
 description: Load when a space platform with a thruster shall fly to another planet, or one is on its way: what it needs before it departs, how platform_go sets its plan, what to do when something goes wrong, and how you travel yourself with board_platform and drop_to_planet.
 applies: starter-base-60, builder
 ---
@@ -27,7 +27,7 @@ Stops are flown to in their order, then again from the first, for ever. Over a p
 | Hold it back (on automatic it departs by itself, ready or not) | the same `stops`, `start` false. Do it over a planet: between planets it drifts on at 10 km/s among asteroids |
 | Turn back on the way | that planet as the only stop, `start` true |
 
-Conditions of one stop: `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied (the hub has all it requests).
+Conditions of one stop: `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied (the hub has all it requests, also repair packs for its damage: it may wait for ever, so take item and count). Cargo that runs without you: playbook rocket-and-platform, step 3. Over Vulcanus the stop waits for the item and count of `ship_request`, over Nauvis `pad_request` takes it down while the ship waits there.
 
 ## While it flies
 Look every minute or two with `dry_run` true, and do other work between. Cargo reaches it only over a planet.

@@ -120,7 +120,7 @@ export function obstacles(p: Ship, r: ShownRequest): string[] {
   const each = silos.map((s) => lacks(s, r, load)), fewest = Math.min(...each.map((x) => x.length));
   return [...out, ...each.find((x) => x.length === fewest)!];
 }
-/** Slots the hub may come to: a rocket always brings a full load, so up to a load less one comes on top of a request; other goods stay as they are. */
+/** Slots the hub may come to: a rocket always brings a full ton, so up to a load less one comes on top of a request; other goods stay as they are. */
 export function mostSlots(p: Ship): number {
   const all = requestsOf(p).filter((r) => r.count && p.loads[r.item]), stacks = (r: ShownRequest, n: number) => Math.ceil(n / p.loads[r.item].stack);
   return p.size - p.free + all.reduce((n, r) => n - stacks(r, r.in_hub) + stacks(r, Math.max(r.in_hub, r.count + p.loads[r.item].load - 1)), 0);
@@ -140,8 +140,8 @@ function tell(res: ShipResult, p: Ship, item?: string): void {
   const away = [...new Set(all.filter((r) => r.from !== ANY && r.from !== p.over && r.in_hub < r.count).map((r) => r.from))];
   if (away.length) notes.push(`rockets start only while ${p.platform} stands over ${away.join(' or ')}`);
   const most = mostSlots(p);
-  if (most > p.size) notes.push(`each rocket brings a full load, so with what else is in the hub these requests can take ${most} slots and it has ${p.size}: a stop that waits for their counts may then wait for ever. Ask for less, or free slots`);
-  const built = Object.entries(p.construction);
+  if (most > p.size) notes.push(`each rocket brings a full ton, so with what else is in the hub these requests can take ${most} slots and it has ${p.size}: a stop that waits for their counts may then wait for ever. Ask for less, or free slots`);
+  const built = Object.entries(p.construction).filter(([, k]) => k > 0);
   if (built.length) notes.push(`the hub also requests for ghosts and repairs ${built.map(([n, k]) => `${k} ${n}`).join(', ')}: a stop that waits "until requests_satisfied" waits for these too, so wait for item and count`);
   if (notes.length) res.note = notes.join('. '); else delete res.note;
 }

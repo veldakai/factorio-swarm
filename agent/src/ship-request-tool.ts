@@ -13,7 +13,7 @@ export const shipRequestTool = (run: typeof shipRequest = shipRequest): Tool => 
   description:
     'Set a standing request of a space platform\'s hub, from the ground: whenever the platform stands over the planet "from" and its hub holds less than count, robots load a rocket in the silo there and it starts by itself. No cargo is carried by hand and no launch_rocket is needed. ' +
     'Set it once. It needs a silo with silo_auto on, a roboport with logistic robots beside it and the item in provider chests there; the answer names what is missing. ' +
-    'A rocket always brings a full load (500 coal, 1000 iron-plate) when anything is missing, and the hub needs free slots for all of it. Empty item: only look at all requests.',
+    'A rocket always starts with a full ton (500 coal, 1000 iron-plate, or several requests from that planet together), also when less is missing, and the hub needs free slots for it. Empty item: only look at all requests.',
   input_schema: {
     type: 'object', additionalProperties: false, required: ['platform', 'item', 'count', 'from', 'smallest_load'],
     properties: {

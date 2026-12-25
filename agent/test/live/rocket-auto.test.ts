@@ -9,6 +9,7 @@ import { Looks } from '../../../rig/src/looks.ts';
 import { noBoardHands } from '../../src/hands-guard.ts';
 import { callTool } from '../../src/loop.ts';
 import { defaultTools } from '../../src/tools.ts';
+import { tick } from '../../../rig/src/senses.ts';
 
 const { p, rcon, truth } = await connect();
 const hands = noBoardHands(Object.assign(p, { looks: new Looks(p) }) as any), tools = defaultTools({}), SILO = { x: 0.5, y: 0.5 };
@@ -50,7 +51,11 @@ const BASE = `local function base(s, ground, auto)
   put('passive-provider-chest', -12.5, 5.5).insert{name = 'coal', count = 2400} put('passive-provider-chest', -10.5, 5.5).insert{name = 'iron-plate', count = 4800}
   P.force.chart(s, {{-60, -60}, {60, 60}})
 end `;
-const speed = (n: number) => truth(`game.speed = ${n} return 1`);
+/** After a fast stretch the client lags behind and shows a map key seconds late: at normal speed again only once it has caught up. */
+const speed = async (n: number) => {
+  await truth(`game.speed = ${n} return 1`);
+  if (n === 1) assert.ok((await p.until(async () => Number(await truth('return game.tick')) - await tick(p.bridge), (behind) => behind < 30, 90_000, 500)).held, 'the client caught up');
+};
 
 before(async () => {
   await p.neutral(5000);
@@ -107,6 +112,7 @@ test('the box is ticked, then nobody acts: two rockets start by themselves and 1
   assert.deepEqual([end.held, end.value.coal, end.value.launched - start.launched], [true, 1000, 2]);
   const look = await request('', 0);
   assert.deepEqual([look.requests[0].in_hub, look.next], [1000, undefined]);
+  await plain();
 });
 
 test('launch_rocket says that the box is on and that nothing goes in by hand; unticked it launches by hand', { timeout: 300_000 }, async () => {
@@ -122,16 +128,19 @@ test('launch_rocket says that the box is on and that nothing goes in by hand; un
   for (let i = 0; i < 3 && !r?.launched; i++) r = await call('launch_rocket', { ...input, wait_seconds: 200 });
   assert.equal(r.launched, true, r.reason);
   assert.equal(r.automatic, undefined);
+  const up = await p.until(server, (s) => s.iron >= 50, 60_000, 500); // the pod is up before the next test empties the hub
+  assert.equal(up.held, true, 'the plates arrived');
   assert.equal((await box('true')).automatic, true);
 });
 
-test('over Nauvis the pad takes the coal down and the hub is not filled up there; back over Vulcanus it is', { timeout: 400_000 }, async () => {
+test('over Nauvis the pad takes the coal down and the hub is not filled up there; back over Vulcanus it is, both requests in one rocket', { timeout: 500_000 }, async () => {
   await truth(IN + `hub.clear() hub.insert{name = 'coal', count = 1000} q.space_location = 'nauvis' P.teleport({24, 32}, n) return 1`);
   await p.until(() => p.nearby(30, { names: ['cargo-landing-pad'] }), (l) => l.length === 1, 20_000);
   const iron = await request('iron-plate', 100);
   assert.match(iron.note, /rockets start only while Ramon stands over vulcanus/);
   const down = await call('pad_request', { x: 24, y: 24, item: 'coal', count: 600 });
   assert.equal(down.ok, true, down.reason);
+  await truth(IN + `port.insert{name = 'logistic-robot', count = 20} return 1`);
   await speed(6);
   const landed = await p.until(server, (s) => s.pad >= 600, 60_000, 500), before = landed.value.launched;
   await new Promise((d) => setTimeout(d, 45_000)); // 270 game seconds: the silo below has a rocket ready by then
@@ -139,10 +148,11 @@ test('over Nauvis the pad takes the coal down and the hub is not filled up there
   assert.deepEqual([landed.held, s.pad, s.coal, s.iron, s.launched - before], [true, 600, 400, 0, 0]);
   assert.equal(await truth(IN + "return n.find_entities_filtered{name = 'rocket-silo'}[1].rocket_silo_status == defines.rocket_silo_status.rocket_ready"), true);
   await truth(IN + `q.space_location = 'vulcanus' return 1`);
-  const back = await p.until(server, (x) => x.coal >= 1000 && x.iron >= 1000, 250_000, 1000);
+  const back = await p.until(server, (x) => x.coal >= 1000 && x.iron >= 100, 300_000, 1000);
   await speed(1);
-  // Full loads only: 400 and two of 500, and 1000 plates for a request of 100.
-  assert.deepEqual([back.held, back.value.coal, back.value.iron], [true, 1400, 1000], JSON.stringify(back.value));
+  // Each rocket brings a whole ton, and the two requests share it: coal weighs 2 kg, a plate 1 kg.
+  const up = back.value, kg = (up.coal - 400) * 2 + up.iron;
+  assert.deepEqual([back.held, kg % 1000], [true, 0], JSON.stringify(up));
 });
 
 test('a change, another planet, one item among several, a smaller load, taking away, what is refused, a stop', { timeout: 200_000 }, async () => {

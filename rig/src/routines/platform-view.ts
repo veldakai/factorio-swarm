@@ -82,12 +82,17 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
     }
   };
 
+  /** Waits for a window to go after Escape. A second press on a slow server (400 ms seen) finds no window and opens the game's menu, which then eats the map key. */
+  const gone = async (rest: (ms: number) => Promise<unknown>): Promise<void> => {
+    for (const end = Date.now() + 1200; Date.now() < end;) { await rest(60); if ((await screen()).opened === 0) return; }
+  };
+
   /** Windows closed, the ghost cursor emptied, the remote view left. Sends input even when the call was stopped. */
   const leave = () => cleanup(async () => {
     // A step that fails must not keep the view from being closed.
     try {
       await h.releaseAll();
-      for (let i = 0; i < 4 && (await screen()).opened !== 0; i++) { await h.tap('toggle-menu'); await sleep(250); }
+      for (let i = 0; i < 4 && (await screen()).opened !== 0; i++) { await h.tap('toggle-menu'); await gone(sleep); }
       if ((await screen()).ghost) { await h.tap('clear-cursor'); await sleep(120); }
     } catch { /* the close below still runs */ }
     const closed = await h.closeMap();
@@ -95,7 +100,7 @@ export function platformView(h: ViewHands, res: ViewResult, o: { alertTiles?: nu
   }, 4000);
 
   const closeWindows = async () => {
-    for (let i = 0; i < 4 && (await screen()).opened !== 0; i++) { await h.tap('toggle-menu'); await wait(300); }
+    for (let i = 0; i < 4 && (await screen()).opened !== 0; i++) { await h.tap('toggle-menu'); await gone(wait); }
   };
   const emptyHand = async () => {
     if (!(await screen()).ghost) return;

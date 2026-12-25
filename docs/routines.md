@@ -22,11 +22,13 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `power` | 6 | continues a plant the agent knows of or sees (see below); live run recorded below; stopping and continuing it is live-tested |
 | `clear_nest` | 13 | working until a big biter, a medium or a big spitter is seen, for a nest of at most 5 spawners and 5 small worms, 8 of both together, up to 4 spawners and 6 small worms, 10 together, with 20 turrets, or up to 5 spawners, 4 small and 2 medium worms, 11 together, with the parts for medium worms; refuses bigger ones, see [clear_nest](#clear_nest) |
 | `repair_area` | 1 | working for turrets and belts, with an attack stopping it (live tested, peaceful otherwise); see [repair_area](#repair_area) |
-| `launch_rocket` | 3 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name; stands by for the rocket (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
+| `launch_rocket` | 4 | working: a rocket from parts and starter pack to a platform in orbit, and cargo of one or several kinds to a platform by name; stands by for the rocket; says when the silo loads by itself (live tested, 2.1.28); see [launch_rocket](#launch_rocket) |
 | `orbital_drop` | 1 | working: items from a platform's hub into its orbital drop slots, a cargo pod brings them to the planet (live tested, 2.1.28); see [orbital_drop](#orbital_drop) |
 | `board_platform` | 1 | working: the agent rides a rocket up to a platform in orbit, its bag goes into a chest (live tested, 2.1.28); see [board_platform](#board_platform) |
 | `drop_to_planet` | 1 | working: from a platform down to the planet it stands over, Nauvis and Vulcanus (live tested, 2.1.28); see [drop_to_planet](#drop_to_planet) |
 | `pad_request` | 1 | working: a standing request on a cargo landing pad, delivered by the platforms in orbit (live tested, 2.1.28); see [pad_request](#pad_request) |
+| `ship_request` | 1 | working: a standing request in a platform's hub with its planet, count and smallest load, filled by robots and rockets with nobody acting (live tested, 2.1.28); see [ship_request](#ship_request) |
+| `silo_auto` | 1 | working: the silo's box for automatic requests (live tested, 2.1.28); see [silo_auto](#silo_auto) |
 | `chest_request` | 1 | unit tested, not tried in a client: requests of requester and buffer chests, the filter of a storage chest; see [Robots](#robots) |
 | `mall_cell` | 1 | unit tested, not tried in a client: one cell of the robot-fed mall by an imported blueprint string; see [mall_cell](#mall_cell) |
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
@@ -1720,7 +1722,8 @@ Result: every request with what of it is in the pad, on the way and in orbit, wh
 | Time | a new or changed request, or packs taken out: the pod leaves within 0 to 9 s and lands 19.5 s later |
 | Pods | one per item at a time, with what is missing; the next leaves after it has landed. A hub that gets one pack every 3 s sent one pack, then waited |
 | Full pad | no pod leaves; the packs stay in the hub |
-| Hub that requests the same item from this planet | sends nothing down until that request is gone |
+| Hub that requests the same item from this planet, or from any planet | sends nothing down until that request is gone |
+| Hub that requests it from another planet | sends it down as asked: 600 of 1000 coal came, 400 stayed |
 | Section box unticked | its requests rest |
 | Trash unrequested (box in the window) | moves all other goods from the pad's slots to its 20 trash slots; the tool does not touch it |
 | Inserter | takes straight out of the pad |
@@ -1733,6 +1736,47 @@ Result: every request with what of it is in the pad, on the way and in orbit, wh
 | Request slot scrolled out of sight or under a tip | refused |
 | A stop in the middle | windows closed, the answer says what the pad requests then |
 | The pad window closes or cannot be read after a pick | nothing more is clicked; the reason says a wrong item may still be requested |
+
+## ship_request
+
+`shipRequest` (`rig/src/routines/ship-request.ts`, tool `ship_request`) sets what a platform's hub shall hold, from the ground in
+remote view. A silo with its box on ([silo_auto](#silo_auto)) then sends it up by itself, loaded by robots.
+
+| Input | Meaning |
+|---|---|
+| `platform` | its name; empty when there is one |
+| `item` | empty: only look |
+| `count` | how many the hub shall hold; 0 takes the request away |
+| `from` | the planet it comes from; needed for a new request |
+| `smallest_load` | 0: only full rockets; else the least a rocket starts with when the chests hold no full load |
+
+The answer has every request with what is in the hub and on the way, the free slots, and in `next` the first thing that keeps
+rockets away: no silo, box off, no roboport over the silo, no robots, no chest with the item, too few for a load, no room in the hub.
+
+| Measured (2.1.28, silo without modules) | Fact |
+|---|---|
+| Load | a rocket always brings a full ton (500 coal, 1000 iron-plate) as soon as one piece is missing: 400 plates in the hub, 1000 asked, 1400 after it |
+| Several requests from one planet | share the rocket: 600 coal and 100 iron-plate missing, 450 coal and 100 iron-plate came in one |
+| Room | the hub needs free slots for a full load, also with a smaller `smallest_load`: with 9 free no coal came, with 10 it did. It has 59 without cargo bays |
+| Time | 1000 coal by ten robots without research, one roboport: 27 minutes. Each carries one piece; a rocket takes 150 s to build |
+| Planet named | nothing comes over any other planet, also from a silo with its box on and the goods beside it |
+| No planet | every planet fills the hub up, and the pad there gets nothing. So the tool asks for one |
+| Same item twice | the window refuses it; the tool changes the planet of the request there is |
+| Ghosts and repairs | the hub requests these by itself (50 repair-pack), so a stop `until requests_satisfied` may never end. Wait for `item` and `count` |
+
+| Limit | Behaviour |
+|---|---|
+| Requests of another quality | not changed |
+| The list of planets shows another number of places than expected | nothing is chosen |
+| A stop in the middle | windows and view closed, the answer says what the hub requests then |
+
+## silo_auto
+
+`siloAuto` (`rig/src/routines/silo-auto.ts`, tool `silo_auto`) ticks or unticks "Automatic requests from space platforms" of the
+silo at `x`, `y` and reads it back; `on` "look" only looks. It walks there first.
+
+With the box on nobody can put cargo in by hand. `launch_rocket` says so (`automatic` in its answer) and loads nothing; cargo the
+robots brought it still launches. Untick, launch, tick again.
 
 ## platform_go
 
