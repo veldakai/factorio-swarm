@@ -2,7 +2,7 @@
 // every machine powered, every inserter between two things, no two fluids in one pipe, no rocket heavier than allowed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { readBase } from '../../src/routines/base-plan.ts';
 
 type Row = { name: string; x: number; y: number; direction?: 'north' | 'east' | 'south' | 'west'; recipe?: string; type?: 'input' | 'output' };
 type Group = { name: string; anchor: string; instead_of?: string; rows: Row[] };
@@ -11,19 +11,19 @@ type Base = {
   anchors: Record<string, unknown>; stages: { id: string; groups: Group[]; runs?: Run[] }[];
   cargo: { limits: { kg_per_rocket: number }; trips: { trip: number; rockets: { kg: number; items: Record<string, number> }[] }[] };
 };
-const base = JSON.parse(fs.readFileSync(new URL('../../data/bases/vulcanus-first.json', import.meta.url), 'utf8')) as Base;
+const base = readBase('vulcanus-first') as unknown as Base;
 const groups = base.stages.flatMap((s) => s.groups), runs = base.stages.flatMap((s) => s.runs ?? []);
 const replaced = new Map(groups.filter((g) => g.instead_of).map((g) => [g.instead_of!, g]));
 
 /** Tiles wide and high, facing north, on 2.1.28 (read from the game's prototypes in the lab). */
 const SIZES: Record<string, [number, number]> = {
   'assembling-machine-2': [3, 3], 'big-electric-pole': [2, 2], 'big-mining-drill': [5, 5], 'bulk-inserter': [1, 1], 'chemical-plant': [3, 3], 'electric-furnace': [3, 3],
-  'electric-mining-drill': [3, 3], 'fast-inserter': [1, 1], foundry: [5, 5], 'oil-refinery': [5, 5], inserter: [1, 1], 'iron-chest': [1, 1], 'medium-electric-pole': [1, 1], pipe: [1, 1],
+  'electric-mining-drill': [3, 3], 'fast-inserter': [1, 1], 'long-handed-inserter': [1, 1], substation: [2, 2], foundry: [5, 5], 'oil-refinery': [5, 5], inserter: [1, 1], 'iron-chest': [1, 1], 'medium-electric-pole': [1, 1], pipe: [1, 1],
   'pipe-to-ground': [1, 1], pumpjack: [3, 3], 'rocket-silo': [9, 9], 'solar-panel': [3, 3], 'steam-engine': [3, 5], 'steam-turbine': [3, 5], 'steel-chest': [1, 1],
   'transport-belt': [1, 1], 'underground-belt': [1, 1],
 };
-const POLES: Record<string, { supply: number; wire: number }> = { 'medium-electric-pole': { supply: 3.5, wire: 9 }, 'big-electric-pole': { supply: 2, wire: 32 } };
-const UNPOWERED = new Set(['big-electric-pole', 'iron-chest', 'medium-electric-pole', 'pipe', 'pipe-to-ground', 'steel-chest', 'transport-belt', 'underground-belt']);
+const POLES: Record<string, { supply: number; wire: number }> = { 'medium-electric-pole': { supply: 3.5, wire: 9 }, 'big-electric-pole': { supply: 2, wire: 32 }, substation: { supply: 9, wire: 18 } };
+const UNPOWERED = new Set(['big-electric-pole', 'iron-chest', 'medium-electric-pole', 'pipe', 'pipe-to-ground', 'steel-chest', 'substation', 'transport-belt', 'underground-belt']);
 /** Machine, fluid in, fluid out of every recipe that a row names (recipe prototypes of 2.1.28). Two fluids in: the first at the machine's first port, the second at its second (read from the lab). */
 const RECIPES: Record<string, [machines: string[], into?: string | [string, string], out?: string]> = {
   'acid-neutralisation': [['chemical-plant'], 'sulfuric-acid', 'steam'], 'steam-condensation': [['chemical-plant'], 'steam', 'water'], carbon: [['chemical-plant'], 'sulfuric-acid'],

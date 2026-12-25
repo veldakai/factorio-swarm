@@ -10,15 +10,17 @@ import type { PlanEntry } from './build-plan.ts';
 /** x, y: tiles from the middle of the anchor tile. type: an underground belt's end. An inserter's direction is the side it takes from. */
 export type Row = { name: string; x: number; y: number; direction?: Dir; recipe?: string; type?: 'input' | 'output'; filters?: string[];
   /** Its recipe is unlocked only by what this base makes: until then the machine stands without it, and a later call sets it. */ later?: true };
-/** instead_of: it replaces that group; one of the two is built. */
-export type Group = { name: string; anchor: string; first?: string; when?: string; instead_of?: string; rows: Row[] };
+/** instead_of: it replaces that group; one of the two is built. from_bag: only when the bag has its machines, not because they are researched.
+ *  like: in the file, in place of rows: the same rows as that group. */
+export type Group = { name: string; anchor: string; first?: string; when?: string; instead_of?: string; from_bag?: true; like?: string; rows: Row[] };
 /** A line between groups. from, to: "ANCHOR x,y", or words. */
 export type Run = { what: string; from: string; to: string; why?: string };
 export type Stage = { id: string; name: string; groups: Group[]; runs?: Run[]; makes?: string; before?: string };
 /** An anchor's rule for the search. on: it stands on this well, yield percent or more; ore: its drills lie on this ore, share of the tiles
  *  under them; free: x0, y0, x1, y1 round it without cliffs, liquid and the ores of no_ore; ways: the shortest sum of these ways wins,
- *  each from a place relative to the anchor to lava or an ore. */
-export type Find = { on?: string; yield?: number; ore?: string; share?: number; free?: [number, number, number, number]; no_ore?: string[]; ways?: { to: string; from: [number, number] }[] };
+ *  each from a place relative to the anchor to lava or an ore; beside: the place at x, y from another anchor comes first, where the groups of both
+ *  meet without a line, and only the group itself has to fit there. */
+export type Find = { beside?: [string, number, number]; on?: string; yield?: number; ore?: string; share?: number; free?: [number, number, number, number]; no_ore?: string[]; ways?: { to: string; from: [number, number] }[] };
 export type Base = { name: string; /** The surface it is for: a search, a check and a build work nowhere else. */ planet: string; about: string; /** What unlocks a recipe that no science pack does: recipe name to what to do. */ unlock?: Record<string, string>;
   /** What each trip of the ship brings, by rocket. */ cargo?: { trips: { trip: number; reaches: string; rockets: { kg: number; items: Record<string, number> }[] }[] }; anchors: Record<string, { is: string; choose: string; find?: Find }>; stages: Stage[] };
 
@@ -28,7 +30,9 @@ export const baseNames = (dir = BASE_DIR): string[] => fs.readdirSync(dir).filte
 export function readBase(name: string, dir = BASE_DIR): Base | { error: string } {
   const known = baseNames(dir), pick = name || (known.length === 1 ? known[0]! : '');
   if (!known.includes(pick)) return { error: `${name ? `no base is called "${name}"; there is` : 'name a layout'}: ${known.join(', ')}` };
-  return JSON.parse(fs.readFileSync(path.join(dir, pick + '.json'), 'utf8')) as Base;
+  const base = JSON.parse(fs.readFileSync(path.join(dir, pick + '.json'), 'utf8')) as Base, all = base.stages.flatMap((s) => s.groups);
+  for (const g of all) if (g.like) g.rows = all.find((o) => o.name === g.like)!.rows;
+  return base;
 }
 
 /** The stage (by id or name) and group asked for; a group's name alone is enough when only one stage has it. */
@@ -128,7 +132,7 @@ function standing(l: Land, rows: Row[], protos: Record<string, Proto>): { at: (a
   };
 }
 /** The land without the parts of these rows that stand right for the anchor tile a. */
-function apartFrom(l: Land, rows: Row[], protos: Record<string, Proto>, a: Pos): Land {
+export function apartFrom(l: Land, rows: Row[], protos: Record<string, Proto>, a: Pos): Land {
   const right = new Set(rows.flatMap((r) => { const p = protos[r.name], d = r.direction ?? 'north'; if (!p) return []; const s = snap(p, d, { x: a.x + 0.5 + r.x, y: a.y + 0.5 + r.y }); return [`${r.name}|${s.x}|${s.y}`]; }));
   return { ...l, own: (l.own ?? []).filter((t) => !right.has(`${t.name}|${t.x}|${t.y}`)) };
 }
@@ -191,7 +195,7 @@ export const APART = 12;
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** Up to three places for a group by its anchor's rule, best first, or in none why there is no such place. */
-export function findPlaces(base: Base, group: Group, near: Pos, l: Land, protos: Record<string, Proto>, /** Groups that will not be built, by name: whether they fit does not count. */ leave: string[] = []): { places: Found[]; none?: string; /** Land not charted that may hold a better place. */ note?: string } {
+export function findPlaces(base: Base, group: Group, near: Pos, l: Land, protos: Record<string, Proto>, /** Groups that will not be built, by name: whether they fit does not count. */ leave: string[] = [], /** The place of the rule's beside. */ joins?: Pos): { places: Found[]; none?: string; /** Land not charted that may hold a better place. */ note?: string } {
   const rule: Find = base.anchors[group.anchor]?.find ?? {};
   const here = anchorAt(near), tiles = footprint(group.rows, protos);
   const rocksIn = (x0: number, y0: number, x1: number, y1: number) => l.rocks.filter((r) => r.x >= x0 && r.x < x1 + 1 && r.y >= y0 && r.y < y1 + 1).length;
@@ -236,17 +240,18 @@ export function findPlaces(base: Base, group: Group, near: Pos, l: Land, protos:
     const ways = (rule.ways ?? []).map((w) => { const n = l.ores.indexOf(w.to) + 1; return { ...w, d: waysTo(l, w.to === 'lava' ? (i) => !!(l.cells[i]! & L_LAVA) : (i) => n > 0 && l.ore[i] === n) }; });
     const drills = rule.ore ? footprint(group.rows.filter((r) => /mining-drill$/.test(r.name)), protos) : [];
     const under4: [number, number, number, number] = drills.length ? [Math.min(...drills.map((t) => t.x)), Math.min(...drills.map((t) => t.y)), Math.max(...drills.map((t) => t.x)), Math.max(...drills.map((t) => t.y))] : area;
-    const size = (under4[2] - under4[0] + 1) * (under4[3] - under4[1] + 1);
+    const next = joins && tileAt(joins), size = (under4[2] - under4[0] + 1) * (under4[3] - under4[1] + 1);
     for (let y = l.y; y < l.y + l.h; y++) for (let x = l.x; x < l.x + l.w; x++) {
       const a = { x, y }, at = ([x0, y0, x1, y1]: typeof area) => [x + x0, y + y0, x + x1, y + y1] as const;
       const share = rule.ore ? ore(...at(under4)) / size : 1;
       if (share < (rule.share ?? 0) || (rule.ore && !share)) continue;
-      const [x0, y0, x1, y1] = at(area);
-      let has = x0 < l.x || y0 < l.y || x1 >= l.x + l.w || y1 >= l.y + l.h ? L_OUTSIDE : 0;
-      if (rule.free) { for (const [b, sum] of bits) if (sum(x0, y0, x1, y1)) has |= b === (L_LAVA | L_BLOCKED | L_THING) ? L_BLOCKED : b; if (no.size && clear(x0, y0, x1, y1)) has |= L_BLOCKED; } else has |= under(l, tiles, a);
+      const [x0, y0, x1, y1] = at(area), meets = x === next?.x && y === next.y;
+      let has = meets ? 0 : x0 < l.x || y0 < l.y || x1 >= l.x + l.w || y1 >= l.y + l.h ? L_OUTSIDE : 0;
+      if (rule.free && !meets) { for (const [b, sum] of bits) if (sum(x0, y0, x1, y1)) has |= b === (L_LAVA | L_BLOCKED | L_THING) ? L_BLOCKED : b; if (no.size && clear(x0, y0, x1, y1)) has |= L_BLOCKED; } else has |= under(l, tiles, a);
       if (!fits(a, has)) continue;
       const long = ways.map((w) => { const tx = x + w.from[0], ty = y + w.from[1]; return tx < l.x || ty < l.y || tx >= l.x + l.w || ty >= l.y + l.h ? -1 : w.d[(ty - l.y) * l.w + tx - l.x]!; });
       if (long.some((n) => n < 0)) continue;
+      if (meets) { good.push({ ...a, score: -1, why: () => `it meets the ${rule.beside![0]} there: belts, pipes and power join without a line${rocks(a)}` }); continue; }
       good.push({ ...a, score: ways.length ? long.reduce((p, n) => p + n, 0) + dist(a, here) / 1000 : dist(a, here), why: () => [
         ...(rule.free ? [`x ${area[0]} to ${area[2]}, y ${area[1]} to ${area[3]} round it is free`] : []), ...(rule.ore ? [`${Math.round(share * 100)} % of the tiles under the drills are ${rule.ore}`] : []),
         ...ways.map((w, i) => `${long[i]} tiles to the ${w.to}`), far(a)].join(', ') + rocks(a) });
@@ -292,11 +297,13 @@ export function runsOf(base: Base, stage: Stage, places: Record<string, Pos>): L
     if (!m || !base.anchors[m[1]!]) return { said: text };
     const rel = { x: Number(m[2]), y: Number(m[3]) }, p = places[m[1]!], at = p && { x: p.x + rel.x, y: p.y + rel.y };
     return { anchor: m[1]!, rel, ...(at ? { at } : {}), said: at ? place(at) : `${text} (${m[1]} has no place yet)` };
-  };
-  return (stage.runs ?? []).map((r) => {
-    const a = end(r.from), b = end(r.to), belt = r.what.endsWith('transport-belt'), pipe = /^pipe/.test(r.what);
+  }, groups = base.stages.flatMap((s) => s.groups);
+  // A line to a place that is only wanted sometimes, and is not there, is no line yet.
+  const unwanted = (e: LineEnd) => { const g = e.anchor && !e.at ? groups.filter((x) => x.anchor === e.anchor) : []; return g.length > 0 && g.every((x) => x.when); };
+  return (stage.runs ?? []).map((r) => ({ r, a: end(r.from), b: end(r.to) })).filter(({ a, b }) => !unwanted(a) && !unwanted(b)).map(({ r, a, b }) => {
+    const belt = r.what.endsWith('transport-belt'), pipe = /^pipe/.test(r.what);
     // The belt of the group that takes over beside the last tile says which way the line ends.
-    const next = belt && b.rel ? base.stages.flatMap((s) => s.groups).filter((g) => g.anchor === b.anchor).flatMap((g) => g.rows).flatMap((row) => {
+    const next = belt && b.rel ? groups.filter((g) => g.anchor === b.anchor).flatMap((g) => g.rows).flatMap((row) => {
       const d = DIRS.find((q) => row.x === b.rel!.x + vec(q).x && row.y === b.rel!.y + vec(q).y);
       return d && /transport-belt$/.test(row.name) && row.direction === d ? [d] : [];
     })[0] : undefined;

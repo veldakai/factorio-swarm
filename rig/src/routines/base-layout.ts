@@ -14,9 +14,9 @@ import { boxAround, buildParts, cellAt, lookGround, mark, MARGINS, NATURAL, ORE,
 import { piecesIn } from './pipe-route.ts';
 import { reservedGround } from './reserved.ts';
 import { mismatch, readSite, settleFront, type Item, type PlanEntry, type Site } from './build-plan.ts';
-import { anchorAt, beltState, BIG_POLE, entryOf, findPlaces, inWorld, keyOf, KIND, lineNext, pipeState, polesBetween, realPlace, runsOf, SAME_PLACE, samePlace, standsOff, L_LAVA, L_BLOCKED, L_GUARDED, L_OUTSIDE, L_UNKNOWN, landAt, linesOf, markClaims, ownRows, pickGroup, place, rivalOf, tilesIn, words, type Base, type Found, type Group, type Land, type Line, type LineRun, type LineState, type PoleAt, type Rock, type Row, type Stage, type Thing } from './base-plan.ts';
+import { anchorAt, apartFrom, beltState, BIG_POLE, entryOf, findPlaces, inWorld, keyOf, KIND, lineNext, pipeState, polesBetween, realPlace, runsOf, SAME_PLACE, samePlace, standsOff, L_LAVA, L_BLOCKED, L_GUARDED, L_OUTSIDE, L_UNKNOWN, landAt, linesOf, markClaims, ownRows, pickGroup, place, rivalOf, tilesIn, words, type Base, type Found, type Group, type Land, type Line, type LineRun, type LineState, type PoleAt, type Rock, type Row, type Stage, type Thing } from './base-plan.ts';
 
-export const BASE_LAYOUT = { name: 'base_layout', version: 3 } as const;
+export const BASE_LAYOUT = { name: 'base_layout', version: 4 } as const;
 /** One call's time for building; a call before that ends at a safe point and the next one goes on. */
 export const BASE_SECONDS = 200;
 /** Half side of the land the search looks at, round the point given. */
@@ -207,7 +207,9 @@ async function chooseOf(h: BaseHands, base: Base, group: Group, bag: Map<string,
   const has = (l: string[]) => l.every((n) => (bag.get(n) ?? 0) > 0), can = (l: string[]) => l.every((n) => makes.includes(n));
   const stood = [first, second].find((g) => h.looks.memory?.recall(KIND, builtKey(base, g), { tick: 0, wall: 0 }));
   if (stood) return { take: stood, leave: stood === first ? second : first, why: 'it stands already', only: false };
-  if (has(b)) return { take: second, leave: first, why: `the bag has ${b.join(', ')}`, only: !can(a) && !has(a) };
+  const enough = !second.from_bag || b.every((n) => (bag.get(n) ?? 0) >= second.rows.filter((r) => r.name === n).length);
+  if (has(b) && enough) return { take: second, leave: first, why: `the bag has ${b.join(', ')}`, only: !can(a) && !has(a) };
+  if (second.from_bag) return { take: first, leave: second, why: `the bag has not all ${b.join(', ')}`, only: !can(b) };
   if (!can(b)) return { take: first, leave: second, why: `${b.join(', ')} is not researched`, only: true };
   return has(a) ? { take: first, leave: second, why: `the bag has ${a.join(', ')} and no ${b.join(', ')}`, only: false } : { take: second, leave: first, why: `${b.join(', ')} is researched`, only: !can(a) };
 }
@@ -286,7 +288,7 @@ const CLAIM = /claimed by (\S+) for|inside a claim/;
 const askOwner = (owner?: string): string => `ask ${owner ?? 'the owner of that claim'} on the board (board_message) to give the area back, or take a place outside it`;
 
 const GROUP_DONE = 'this group is done: the next one';
-const isPole = (name: string): boolean => /electric-pole$/.test(name);
+const isPole = (name: string): boolean => /electric-pole$|^substation$/.test(name);
 const near = (a: Pos, b: Pos): boolean => Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1;
 const dist = (a: Pos, b: Pos): number => Math.hypot(a.x - b.x, a.y - b.y);
 /** Tiles round the places of a base that the look for its power lines shows, and half the side of the wider second look. */
@@ -311,6 +313,9 @@ async function lookNet(h: BaseHands, spots: Pos[], places: Record<string, Pos>, 
   }
   return net;
 }
+/** The land without what belongs to the groups of the other anchors at their places: rows that repeat fit those too. */
+const withoutOthers = (h: BaseHands, base: Base, anchor: string, land: Land, known: Record<string, Proto>): Land =>
+  Object.entries(anchorsOf(h, base)).filter(([a]) => a !== anchor).reduce((l, [a, p]) => apartFrom(l, groupsAt(base, a).flatMap((g) => g.rows), known, { x: Math.floor(p.x), y: Math.floor(p.y) }), land);
 /** All groups at an anchor, of all stages. */
 const groupsAt = (base: Base, anchor: string): Group[] => base.stages.flatMap((s) => s.groups).filter((g) => g.anchor === anchor);
 /** Whether something is a row of the groups of an anchor: engines of its own do not make a group part of the base. */
@@ -591,7 +596,7 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
   const protosOfAll = () => protos(h.bridge, [...new Set(base.stages.flatMap((s) => s.groups).flatMap((g) => g.rows).map((r) => r.name))]);
   /** Shows the land round a place of an anchor and reads off it where its groups stand: what was typed or remembered may be a tile off. */
   const standsAt = async (anchor: string, given: Pos, had: Pos | undefined, known: Record<string, Proto>): Promise<{ at: Pos; left: Thing[]; land: Land }> => {
-    const land = await landRound(anchor, given, known);
+    const land = withoutOthers(h, base, anchor, await landRound(anchor, given, known), known);
     return { ...realPlace(land, groupsAt(base, anchor).map((g) => g.rows), known, given, had, base.anchors[anchor]?.find?.on), land };
   };
   const landRound = async (anchor: string, at: Pos, known: Record<string, Proto>): Promise<Land> => {
@@ -612,7 +617,7 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
       const had = places[anchor], here = groups.filter((g) => g.anchor === anchor);
       if (!had) { next.push(...here.filter((g) => !g.when).map((g) => `base_layout with group ${g.name} and find true`)); continue; }
       go();
-      const seen = await standsAt(anchor, had, had, known), at = seen.at, land = near(at, had) ? seen.land : await landRound(anchor, at, known);
+      const seen = await standsAt(anchor, had, had, known), at = seen.at, land = near(at, had) ? seen.land : withoutOthers(h, base, anchor, await landRound(anchor, at, known), known);
       if (!near(at, had)) { places[anchor] = at; moved.push(movedSaid(anchor, had, at)); }
       for (const g of here) {
         const c = await check(h, base, g, at, known, land), r = rows.get(g)!, off = c.stands.length < g.rows.length ? standsOff(land, g.rows, groupsAt(base, anchor).flatMap((x) => x.rows), known, at) : undefined;
@@ -699,15 +704,17 @@ export async function baseLayout(h: BaseHands, o: BaseOptions): Promise<BaseResu
     const facts = (): void => { const lines = linesOf(base, stage, group.anchor, places); if (places[group.anchor]) res.at = places[group.anchor]!; if (lines.length) res.lines = lines; };
     if (o.find) {
       if (had) { await settle([group.anchor]); facts(); }
-      const from = o.at ?? me.position;
+      const next = rule?.find?.beside, meets = next && places[next[0]] && { x: places[next[0]]!.x + next[1], y: places[next[0]]!.y + next[2] };
+      if (next && !meets) return done({ reason: `${group.name} goes on from the ${next[0]}, which has no place yet`, next: `first ${groupsAt(base, next[0])[0]!.name}: the same call with that group` });
+      const from = o.at ?? meets ?? me.position;
       const s = await showBox(h, boxAround([from], FIND_RADIUS));
       if (!s.ok) return done({ reason: s.reason });
-      const land = await readLand(h, s.box, [...new Set(beside.flatMap((g) => g.rows).map((r) => r.name))]), leave: string[] = [];
+      const land = withoutOthers(h, base, group.anchor, await readLand(h, s.box, [...new Set(beside.flatMap((g) => g.rows).map((r) => r.name))]), known), leave: string[] = [];
       markClaims(land, await o.closed?.() ?? []);
       const bag = await bagOf(h);
       for (const g of beside) { const x = g === group || g.name === c?.leave.name || g.name === c?.take.name ? undefined : await chooseOf(h, base, g, bag); if (x) leave.push(x.leave.name); }
       if (c) leave.push(c.take === group ? c.leave.name : c.take.name);
-      const f = findPlaces(base, group, from, land, known, leave);
+      const f = findPlaces(base, group, from, land, known, leave, meets || undefined);
       if (f.none) return done({ reason: f.none });
       return done({ ok: true, places: f.places, ...(f.note || told.length ? { notes: [...told, ...(f.note ? [f.note] : [])] } : {}), line: `${f.places.length} places for ${group.name}, the best first`, next: 'the same group at one of them, find false, dry_run true' });
     }

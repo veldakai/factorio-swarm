@@ -19,7 +19,7 @@ const inBox = (x: number, y: number, x0: number, y0: number, x1: number, y1: num
 test('every file in rig/data/bases: anchors with a rule the search knows, rows that do not overlap, undergrounds with an end', () => {
   assert.ok(baseNames().includes('vulcanus-first'));
   for (const n of baseNames()) {
-    const b = readBase(n) as Base, keys = new Set(['on', 'yield', 'ore', 'share', 'free', 'no_ore', 'ways']);
+    const b = readBase(n) as Base, keys = new Set(['on', 'yield', 'ore', 'share', 'free', 'no_ore', 'ways', 'beside']);
     assert.equal(b.name, n);
     for (const [a, r] of Object.entries(b.anchors)) assert.ok(r.is && r.choose && Object.keys(r.find ?? {}).every((k) => keys.has(k)), a);
     for (const s of b.stages) for (const g of s.groups) {
