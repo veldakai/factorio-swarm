@@ -166,7 +166,7 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
     if (cut?.report && !cut.over && now() - cut.report.at < REST_MS) return; // what is left of a cut that was named
     for (const f of falls) {
       if (!due(told.get(f.good)) || now() < (quiet.get(f.good) ?? 0)) continue;
-      const line = await cause(f);
+      const line = await cause(f, falls.some((o) => o !== f && o.minutes >= f.minutes));
       if (trip !== trips) return;
       if (line) await say(f.good, line); else if (line === undefined) quiet.set(f.good, now() + SAY_MS);
     }
@@ -198,14 +198,15 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
     for (const { f, line, also } of lines.values()) await say(f.good, `${f.now} a minute, ${f.before} before, for ${f.minutes} min${also.length ? `; ${also.map(plain).join(', ')} fell with it` : ''}. ${line}`);
   }
 
-  /** The board line of a fall; undefined: it is none, empty: nothing to say this time. */
-  async function cause(f: Fall): Promise<string | undefined> {
+  /** The board line of a fall; undefined: it is none, empty: nothing to say this time. later: another good fell before it. */
+  async function cause(f: Fall, later: boolean): Promise<string | undefined> {
     const looks = await o.hands.fields(f.good);
     if (!looks.length) return undefined; // nothing digs it here: by hand, or made
     const stands = looks.filter((l) => SAYS[l.state] === undefined ? l.state !== 'working' && !l.guess : l.state === 'dry' || (l.state === 'power' && !l.guess)).sort((a, b) => b.count - a.count)[0];
     const unseen = looks.find((l) => l.state === 'unseen'), full = looks.find((l) => l.state === 'full' && !l.guess);
     // the users stopped first and drills wait with a full output: nobody needs more, whatever stands empty beside them
-    if (full && f.usedMinutes > f.minutes && stands?.state !== 'power') return undefined;
+    // or they stand for want of the good that fell before it (calcite, when the coal it is used with is gone)
+    if (full && (later || f.usedMinutes > f.minutes) && stands?.state !== 'power') return undefined;
     const rate = `${f.now} a minute, ${f.before} before, for ${f.minutes} min.`;
     if (stands) return `${rate} ${fieldLine(stands)}`;
     if (f.rising && !unseen) return ''; // it came back by itself

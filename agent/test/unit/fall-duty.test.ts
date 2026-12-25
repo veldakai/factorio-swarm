@@ -82,6 +82,14 @@ test('no line: the belt is full because the users stand, the coal runs, it came 
   }
 });
 
+test('a good whose drills are full after another one fell: its users want for that one, and only that one is said', async () => {
+  const r = rig(), a = r.agent('a1');
+  r.world.flows = { coal: fell(7, 5), calcite: fell(4, 3), stone: steady(200) }; r.world.fields = [look('full')];
+  await a.job();
+  assert.deepEqual(r.texts().map((t) => t.split(':')[0]), ['Ore fall, coal']);
+  r.end();
+});
+
 test('a fall that is none is looked at on the map once in SAY_MS, not at every look', async () => {
   const r = rig(), a = r.agent('a1');
   r.world.fields = [look('full')];
