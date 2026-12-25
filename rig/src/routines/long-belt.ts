@@ -513,7 +513,8 @@ async function lookLand(h: LongHands, area: Box, B: Pos, start: Pos): Promise<{ 
   } finally {
     await h.closeMap().catch(() => {});
   }
-  return { ok: true, land: { ground, belts, nests: [...nests.values()] } };
+  // A worm whose kind nobody has seen may be a big one.
+  return { ok: true, land: { ground, belts, nests: [...nests.values()].map((n) => (n.worm && !n.name ? { ...n, name: 'big-worm-turret' } : n)) } };
 }
 
 /** The tiles under the pairs of these parts, and what the map shows there. */
