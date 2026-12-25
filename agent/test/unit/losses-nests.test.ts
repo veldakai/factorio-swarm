@@ -9,7 +9,7 @@ import { Memory } from '../../../rig/src/memory.ts';
 import { Board, type LossBook } from '../../src/board.ts';
 import { boardTools } from '../../src/board-tools.ts';
 import { claimGroup, isHeldBack, lossTracker, noteLosses, planOf, QUIET_MS, unknownLine, type Loss } from '../../src/losses.ts';
-import { AGAIN_MS, ASKED_TICKS, BEYOND_TILES, CALM_MS, clearRun, COVER_TILES, feeding, goClear, judgePlaces, keepKinds, keepOff, NEEDED_TILES, nestTeam, newlyLeft, noClearing, sortOut, noteFeeds, SCREEN_TICKS, SPAWNER_TILES, TeamNests, useNests, type Marked, type Nest } from '../../src/losses-nests.ts';
+import { AGAIN_MS, ASKED_TICKS, BEYOND_TILES, CALM_MS, clearRun, COVER_TILES, feeding, goClear, judgePlaces, keepKinds, keepOff, NEEDED_TILES, nestTeam, newlyLeft, noClearing, OTHER_GAME_TICKS, sortOut, noteFeeds, SCREEN_TICKS, SPAWNER_TILES, TeamNests, useNests, type Marked, type Nest } from '../../src/losses-nests.ts';
 import { buildGhostsTool, ghostsLine } from '../../src/ghosts-tool.ts';
 import { ghostSweep } from '../../src/ghost-sweep.ts';
 import { lineMender } from '../../src/losses-line.ts';
@@ -233,6 +233,19 @@ test('5: only nests the looks have shown count: none known, none avoided; one se
   // another game (an earlier tick) starts with none
   store.add(looked(NORTH), 5000 + SCREEN_TICKS);
   new TeamNests(t.dir).add(new Memory(), 10);
+  assert.equal(store.list().length, 0);
+  t.end();
+});
+
+test('a client that lags keeps the list and the later tick; only a store more than 10 minutes ahead is another game\'s', () => {
+  const t = setup([], []), store = new TeamNests(t.dir), tickOf = () => (JSON.parse(fs.readFileSync(path.join(t.dir, 'nests.json'), 'utf8')) as { tick: number }).tick;
+  store.add(looked(NORTH), 50_000);
+  new TeamNests(t.dir).add(new Memory(), 50_000 - OTHER_GAME_TICKS);
+  assert.equal(store.list().length, NORTH.length);
+  new TeamNests(t.dir).add(looked([{ x: 90, y: 90, worm: false }]), 50_000 - 10);
+  assert.equal(store.list().length, NORTH.length + 1);
+  assert.equal(tickOf(), 50_000);
+  new TeamNests(t.dir).add(new Memory(), 50_000 - OTHER_GAME_TICKS - 1);
   assert.equal(store.list().length, 0);
   t.end();
 });

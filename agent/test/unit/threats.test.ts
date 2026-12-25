@@ -35,12 +35,12 @@ test('nests group into bases; pollution is on, near or not', () => {
   assert.match(threatLines(assess({ nests: [], own: [], polluted: [], turrets: [] }, origin), 320).join('\n'), /Nothing near/);
 });
 
-function fake(o: { fail?: boolean } = {}) {
+function fake(o: { fail?: boolean; nests?: ThreatRead['nests'] } = {}) {
   const calls: string[] = [];
   const st = { tick: 1000 };
   const bridge = {
     raw: async (op: { code: string }) => {
-      if (op.code.includes('get_pollution')) { if (o.fail) return { ok: false, error: 'boom' }; calls.push('read'); return { ok: true, result: JSON.stringify({ ...read, nests: {} }) }; }
+      if (op.code.includes('get_pollution')) { if (o.fail) return { ok: false, error: 'boom' }; calls.push('read'); return { ok: true, result: JSON.stringify({ ...read, nests: o.nests ?? {} }) }; }
       return { ok: true, result: JSON.stringify(String(st.tick)) };
     },
   };
@@ -75,6 +75,16 @@ test('a remembered nest outside what the look reached keeps the time it was seen
     await lookThreats.run(f.hands, {});
     assert.deepEqual(nests(), [{ ...far, last: 100 }]);
   }
+});
+
+test('a fogged nest keeps the time it was last seen, 0 when none is known; one in sight gets the time of the look', async () => {
+  const old = { x: 10, y: 0, worm: false }, unknown = { x: 20, y: 0, worm: false }, shown = { x: 30, y: 0, worm: false };
+  const f = fake({ nests: [{ ...old, fogged: true }, { ...unknown, fogged: true }, shown] });
+  f.memory.remember('threats', 'me', { lines: [], radius: 1, nests: [{ ...old, last: 100 }] }, { tick: 500, wall: 0 });
+  f.st.tick = 500 + REMEMBER_TICKS + 1;
+  await lookThreats.run(f.hands, {});
+  assert.deepEqual(f.memory.recall<{ nests: unknown[] }>('threats', 'me', { tick: f.st.tick, wall: 0 })!.value.nests,
+    [{ ...old, last: 100 }, { ...unknown, last: 0 }, shown]);
 });
 
 test('a read that fails closes the map and says why', async () => {

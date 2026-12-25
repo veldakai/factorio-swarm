@@ -54,6 +54,8 @@ const reach = (n: Nest) => nestReach(n);
 
 /** A nest not seen for longer is no front any more (game ticks: one hour). */
 export const FRESH_TICKS = 216_000;
+/** A store this far ahead of an agent's tick belongs to another game; clients of one server lag each other by less (game ticks: 10 minutes). */
+export const OTHER_GAME_TICKS = 36_000;
 /** When a look last showed it, to the minute, so that the file is not written at every sighting. */
 const minute = (tick: number) => tick - (tick % 3600);
 
@@ -147,12 +149,12 @@ export class TeamNests {
     if (JSON.stringify([next.nests, next.goneAt]) !== JSON.stringify([s.nests, s.goneAt])) this.write(next);
   }
 
-  /** Puts in what this agent's looks show. What its earlier look had and its newest has not is gone. tick: now; a store from later is another game's.
+  /** Puts in what this agent's looks show. What its earlier look had and its newest has not is gone. tick: now; a store from later is another game's (OTHER_GAME_TICKS).
    *  team: whose looks they are, and the board's book: a death counts only outside what is ours, an attack on the base is no reason to go round. */
   add(memory: Memory, tick: number, team?: { agent: string; book: LossBook }): void {
     let s = this.read();
     const before = JSON.stringify([s.nests, s.gone, s.deaths ?? []]);
-    if (s.tick > tick) s = { tick, nests: [], gone: [], goneAt: {} };
+    if (s.tick > tick + OTHER_GAME_TICKS) s = { tick, nests: [], gone: [], goneAt: {} };
     const map = new Map(onMap(memory).map((n) => [key(n), n])), seen = onScreen(memory);
     const mapTick = memory.recall('threats', 'me', { tick: 0, wall: 0 })?.tick ?? 0, last = (k: string, at: number) => Math.max(all.get(k)?.last ?? 0, minute(at));
     const gone = new Map(Object.entries(s.goneAt ?? {})), all = new Map(s.nests.map((n) => [key(n), n])), back = new Map<string, number>();
@@ -179,7 +181,7 @@ export class TeamNests {
       const d: Death = { ...died.at, by: team.agent, at: wall - Math.round((tick - died.tick) * 1000 / 60) };
       if (deathTiles(wall - d.at) > 0 && !deaths.some((o) => o.by === d.by && Math.abs(o.at - d.at) < 60_000 && dist(o, d) < 1) && !isOurs(team.book, d)) deaths.push(d);
     }
-    const next: Stored = { tick, nests: [...all.values()], ...packGone(gone), ...(deaths.length ? { deaths } : {}), ...(s.kinds ? { kinds: s.kinds } : {}) };
+    const next: Stored = { tick: Math.max(s.tick, tick), nests: [...all.values()], ...packGone(gone), ...(deaths.length ? { deaths } : {}), ...(s.kinds ? { kinds: s.kinds } : {}) };
     if (JSON.stringify([next.nests, next.gone, deaths]) === before) return;
     this.write(next);
   }

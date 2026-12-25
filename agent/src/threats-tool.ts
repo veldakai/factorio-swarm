@@ -159,10 +159,13 @@ export const lookThreatsTool = (book: () => string = () => 'defence'): Tool => (
         const read = await readThreats(looks.p.bridge, looks.p.name, shown.value.rect);
         const lines = threatLines(assess(read, from), radius, book());
         const { left_top: a, right_bottom: z } = shown.value.rect;
+        // a fogged nest was not seen by this look: it keeps the time of its last sighting, 0 when none is known
+        const seenAt = new Map((old?.value.nests ?? []).map((n) => [`${n.x},${n.y}`, n.last ?? old!.tick]));
+        const listed = read.nests.map(({ fogged, ...n }) => (fogged ? { ...n, last: seenAt.get(`${n.x},${n.y}`) ?? 0 } : n));
         const beyond = (old?.value.nests ?? []).filter((n) => n.x < a.x || n.x >= z.x || n.y < a.y || n.y >= z.y
           || (read.nests.length >= MAX_NESTS && !read.nests.some((m) => Math.hypot(m.x - n.x, m.y - n.y) < 1.5)))
           .map((n) => ({ ...n, last: n.last ?? old!.tick })); // a cut off read drops nothing
-        looks.memory.remember('threats', 'me', { lines, radius, nests: [...beyond, ...read.nests] }, now); // the nests survive a restart here
+        looks.memory.remember('threats', 'me', { lines, radius, nests: [...beyond, ...listed] }, now); // the nests survive a restart here
         return { ok: true, lines: noCircle(lines, looks.p.bridge, await hasTank(h), hasLasers(looks.memory)), age_ticks: 0, remembered: false };
       } catch (e) {
         why = e instanceof Error ? e.message : String(e);

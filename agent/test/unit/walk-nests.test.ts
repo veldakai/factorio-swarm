@@ -8,7 +8,7 @@ import path from 'node:path';
 import { Memory } from '../../../rig/src/memory.ts';
 import { Player } from '../../../rig/src/player.ts';
 import { covered, KEEP_TILES, nestReach, planRoute, SPAWNER_TILES } from '../../../rig/src/safe-route.ts';
-import { forgetNests, knownTo, standing } from '../../../rig/src/threats.ts';
+import { forgetNests, knownTo, readThreats, standing } from '../../../rig/src/threats.ts';
 import { noteWorms } from '../../../rig/src/refuge.ts';
 import { Board, type LossBook } from '../../src/board.ts';
 import { DEATH_KIND, FOES_KIND } from '../../src/death.ts';
@@ -383,6 +383,17 @@ test('a map look at a rebuilt nest, a screen sighting and the client that saw it
   noteWorms(w.p.bridge, []);
   await w.known.dangers();
   assert.equal(standing(w.p.bridge, [nest]).length, 1);
+  w.end();
+});
+
+test('a map read that shows a rebuilt nest puts it back on the team list; a fogged one is not a sighting', async () => {
+  const nest: Nest = { x: 25, y: 0, worm: false }, fog: Nest = { x: 40, y: 0, worm: false }, w = world(), team = new TeamNests(w.dir);
+  team.drop([nest, fog], 1000);
+  const bridge = { raw: async () => ({ ok: true, result: JSON.stringify({ tick: 1500, nests: [nest, { ...fog, fogged: true }] }) }) } as never;
+  useWalkNests(bridge, w.memory);
+  await readThreats(bridge, 'mira', { left_top: { x: 0, y: -20 }, right_bottom: { x: 60, y: 20 } }, [fog]);
+  assert.deepEqual(team.list(), [nest]);
+  assert.deepEqual(knownNests(w.memory), [nest]);
   w.end();
 });
 

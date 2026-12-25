@@ -11,7 +11,8 @@ import { CHARTED, query, type Box, type Pos } from './senses.ts';
 export const MAX_NESTS = 600;
 
 export type ThreatRead = {
-  nests: { x: number; y: number; worm: boolean; name?: string }[];
+  /** fogged: under fog, so only remembered, not shown by this read. */
+  nests: { x: number; y: number; worm: boolean; name?: string; fogged?: boolean }[];
   /** The player's own producing machines, one entry per chunk that has any: their mean position and count. */
   own: { x: number; y: number; n: number }[];
   /** Charted chunks with pollution on them. */
@@ -30,7 +31,7 @@ for _, e in ipairs(surf.find_entities_filtered{area = area, force = 'enemy', typ
   if #nests < A.max and P.force.is_chunk_visible(surf, chunk(p.x, p.y)) then nests[#nests+1] = {x = p.x, y = p.y, worm = e.type == 'turret'} end
 end
 for _, k in ipairs(A.known) do
-  if #nests < A.max and not P.force.is_chunk_visible(surf, chunk(k.x, k.y)) then nests[#nests+1] = k end
+  if #nests < A.max and not P.force.is_chunk_visible(surf, chunk(k.x, k.y)) then k.fogged = true; nests[#nests+1] = k end
 end
 for _, e in ipairs(surf.find_entities_filtered{area = area, force = P.force, type = 'ammo-turret'}) do
   local p = e.position
@@ -56,7 +57,7 @@ for ch in surf.get_chunks() do
     if v > 0 then polluted[#polluted+1] = {cx = ch.x, cy = ch.y, p = math.ceil(v)} end
   end
 end
-return helpers.table_to_json({nests = nests, own = own, polluted = polluted, turrets = turrets})`;
+return helpers.table_to_json({tick = game.tick, nests = nests, own = own, polluted = polluted, turrets = turrets})`;
 
 /** Nests seen, per client and surface: what the map still shows of them under fog. After a restart: what seedNests was given. */
 const seenNests = new WeakMap<object, Map<string, ThreatRead['nests'][number]>>();
@@ -80,7 +81,7 @@ export type Known = { dangers(): Promise<Danger[]>; turrets(): Promise<Pos[]>; a
   noClearing(): Promise<boolean>;
   /** Told of a look at the screen: a turret noted as loaded that shows empty there, or does not stand there any more, is not among turrets() until somebody loads it after that look. */
   turretsSeen?(c: Pick<Combat, 'tick' | 'position' | 'half' | 'turrets'>): Promise<void>;
-  /** Told at once of nests and worms that just came in sight, for the whole team. tick: of the look. */
+  /** Told at once of nests and worms that are in sight, for the whole team. tick: of the look. */
   saw?(nests: Nested[], tick: number): Promise<void>;
   /** Told of remembered nests and worms that a map in sight no longer shows: they leave the memory and the team's list. */
   gone?(nests: Nested[]): Promise<void> };
@@ -162,7 +163,10 @@ export async function readThreats(b: Bridge, player: string, box: Box, told: Dan
   noteWorms(b, nests.filter((n) => n.worm), shown);
   if (shown) for (const [key, n] of memo) if (inBox(n)) memo.delete(key); // what is not listed is gone
   if (shown) for (const n of team) if (inBox(n)) gone.add(spot(n));
-  for (const n of nests) { memo.set(spot(n), n); gone.delete(spot(n)); }
+  for (const n of nests) { const { fogged: _, ...kept } = n; memo.set(spot(n), kept); gone.delete(spot(n)); }
+  // Only what the map shows now is a sighting: the team is told of it, also where a nest was seen to be gone.
+  const visible = nests.filter((n) => !n.fogged);
+  if (visible.length) await knownTo(b)?.saw?.(visible, r.tick as number).catch(() => {}); // a busy board: the next read tells it
   // Remembered, in sight (a fogged one is listed all the same) and not on the map: gone, for whoever keeps a note of it too.
   const lost = shown ? known.filter((n) => !nests.some((m) => dist(m, n) < 1.5)) : [];
   for (const n of lost) gone.add(spot(n));
