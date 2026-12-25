@@ -44,7 +44,7 @@ await truth(`game.speed = 1 local s, f = game.surfaces.nauvis, P.force s.peacefu
     error('no inserter takes from ' .. fx .. ', ' .. fy)
   end
   for x = -12, 12 do make('transport-belt', x + 0.5, 0.5, 4) end
-  for _, x in ipairs{-10.5, -7.5, -4.5} do for _, k in ipairs{-1, 1} do make('electric-mining-drill', x, 0.5 + 2 * k, k < 0 and 8 or 0) end end
+  for _, e in ipairs(s.find_entities_filtered{type = 'mining-drill', force = f}) do e.destroy() end -- of earlier tests: their ore counts in the window too
   for _, x in ipairs{4.5, 10.5} do
     make('assembling-machine-3', x, -2.5).set_recipe('grenade')
     for _, dx in ipairs{-1, 0, 1} do hand(x + dx, -0.5, x + dx, 0.5) end
@@ -55,8 +55,11 @@ await truth(`game.speed = 1 local s, f = game.surfaces.nauvis, P.force s.peacefu
   for _, q in ipairs{{-14, 4}, {-8, -8}, {8, -8}} do make('substation', q[1], q[2]) end
   make('electric-energy-interface', 0, -12)
   f.chart(s, box) return true`);
-/** Ore under the six drills for some 18 minutes. */
-const ore = () => truth(`for x = -12, -3 do for y = -3, 3 do P.surface.create_entity{name = 'coal', position = {${O.x} + x + 0.5, ${O.y} + y + 0.5}, amount = 48} end end return true`);
+/** Ore for some 18 minutes and six drills on it; new ones, for a drill that ran dry does not see ore that a script lays. */
+const ore = () => truth(`local s = P.surface
+  for _, e in ipairs(s.find_entities_filtered{type = 'mining-drill', force = P.force}) do e.destroy() end
+  for x = -12, -3 do for y = -3, 3 do s.create_entity{name = 'coal', position = {${O.x} + x + 0.5, ${O.y} + y + 0.5}, amount = 48} end end
+  for _, x in ipairs{-10.5, -7.5, -4.5} do for _, k in ipairs{-1, 1} do s.create_entity{name = 'electric-mining-drill', position = {${O.x} + x, ${O.y} + 0.5 + 2 * k}, direction = k < 0 and 8 or 0, force = P.force} end end return true`);
 const tick = async (): Promise<number> => truth('return game.tick');
 /** Lets the game run for so many of its minutes, at speed 8. */
 async function minutes(count: number): Promise<void> {

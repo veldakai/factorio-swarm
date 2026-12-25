@@ -101,7 +101,7 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
   /** Before a step: looks when the team is due to, and gives an agent under an order one line about a fall nobody took for OFFER_MS. */ offer(): Promise<string | undefined>;
   /** The agent is on another surface. */ moved(): void } {
   const trouble = o.trouble ?? recentTrouble, now = o.now ?? Date.now;
-  let watched = -Infinity, asked = -Infinity, trips = 0;
+  let watched = -Infinity, asked = -Infinity, stepped = -Infinity, trips = 0; // asked: between tasks, stepped: before a step; a step just made keeps no job back
   /** Falls that are none (the users stand, the belt is full), by good: not looked at on the map again for SAY_MS. */
   const quiet = new Map<string, number>();
   const say = async (good: string, rest: string) => { await o.board.message(o.agent, 'all', `Ore fall, ${good}: ${rest}`, await o.tick(), true); };
@@ -185,8 +185,8 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       } };
     },
     offer: async () => {
-      if (trouble() || now() - asked < ASK_MS || underAttack(await o.hands.combat())) return undefined;
-      asked = now();
+      if (trouble() || now() - stepped < ASK_MS || underAttack(await o.hands.combat())) return undefined;
+      stepped = now();
       await watch();
       const orders = await o.board.orders(o.agent);
       if (!orders.length || orders.some((p) => FIGHT.test(p.text))) return undefined;
@@ -196,6 +196,6 @@ export function fallDuty(o: FallDutyOptions): { /** The job, when one is due and
       await o.board.claimFuel(o.agent, [JOB_KEY], 0);
       return `${x.line} Nobody is free. Your order stays first; when it allows: ${cure(x.good, x.report.field)}`;
     },
-    moved: () => { trips++; quiet.clear(); watched = asked = -Infinity; },
+    moved: () => { trips++; quiet.clear(); watched = asked = stepped = -Infinity; },
   };
 }

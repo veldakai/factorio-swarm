@@ -193,6 +193,17 @@ test('under an order: the look is made and said, no job; after OFFER_MS one line
   q.end();
 });
 
+test('a step made a moment ago keeps the job from nobody: the look in the middle of a task, the job at its end', async () => {
+  const r = rig(), a = r.agent('a1');
+  assert.equal(await a.offer(), undefined);
+  assert.equal(r.texts().length, 1);
+  r.pass(ASK_MS);
+  assert.equal(await a.offer(), undefined);
+  r.pass(1000);
+  assert.ok(await a.job());
+  r.end();
+});
+
 test('a field the drill duty named is its own; one with somebody there for the fall is not given out by it', async () => {
   const r = rig(), a = r.agent('a1');
   await r.board.message('a2', 'all', 'Empty drills at -94.5, 46.5: 6 of 10 coal drills stand on ground with no ore left.', 1, true);
