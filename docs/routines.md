@@ -34,7 +34,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `laser_strike` | 1 | working: a nest beside a roboport falls block by block to lasers that robots place in one blow; checks, gives up cleanly, takes back (live tested, 2.1.28); see [laser_strike](#laser_strike) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
-| `platform_go` | 4 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
+| `platform_go` | 5 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 4 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
@@ -1815,7 +1815,8 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `stops` | 1 to 8 stops, flown in order and then again from the first; they replace the old plan. Empty: only look |
 | stop | `planet`; `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied. All it names must hold. Nothing named: 30 s, 600 s where a ready layout was measured (Vulcanus), or it stays there when it is the only stop. The stops of a round trip get more, see [Round trips](#round-trips) |
 | `start` | true: automatic. false: paused thrust |
-| `min_magazines` | what the hub must hold to depart; 0: `depart` of the ship's layout file (vulcanus-ship 900, cargo-ship 800), 900 for any other ship |
+| `min_magazines` | what the hub must hold to depart; 0: `depart` of the ship's layout file (vulcanus-ship 900, cargo-ship 800), 900 for any other ship; to leave a planet in `per_minute` of the layout (Vulcanus) 400. A number holds the ship over any planet. One under what the ship needs there is refused without `go_anyway`; in the plan it never lowers a wait then. The answer names the number used, in the field of the same name |
+| `hold` | true: stay longer where it is. `stops` is that one planet with the new wait, `start` is not used, see [Staying longer](#staying-longer-and-turning-round) |
 | `go_anyway` | true: departs now, whatever the table below holds back, also to a planet the ship was not proven for. Only without a thruster it does not. The plan is the safe one all the same: later stops wait |
 | `dry_run` | only look |
 
@@ -1872,6 +1873,17 @@ After the first start the ship flies by itself, so the plan itself must be safe.
 | It is under way with an older plan | left as it is, `note` names the stops that do not wait safely, over Nauvis or Vulcanus |
 | It waits over Nauvis with an older plan whose Vulcanus stop does not wait for magazines | the same stops set it anew; not ready, it is then paused until the next call |
 
+### Staying longer, and turning round
+
+| Case | Behaviour |
+|---|---|
+| `hold` where it waits | the new wait is added to that stop, or its number raised; nothing it waits for is dropped or lowered, the other stops stay, the switch ends as it was. A higher count is one click; anything else pauses the ship for some seconds and the time of the stop counts anew from then |
+| `hold` under way, for another planet, with an item the hub holds already, or beside conditions the tool does not know | refused, nothing is changed |
+| `start` true while it waits away from Nauvis, the new plan begins elsewhere and the hub is under the number needed | refused, nothing is changed: "this sends it off now with 473 of 570 magazines". A look with the same stops says it before |
+| Between planets, a plan whose first stop is not the one it flies to | refused, nothing is changed: how far, how many magazines, when it lands |
+| The same with `go_anyway` | it turns only when the hub holds enough for the way back, at 400 magazines for a whole crossing (measured: up to 396). For a ship that is no ready layout nobody knows, it turns |
+| Between planets, the stop it flies to stays the first | later stops and waits may change. The ship is paused meanwhile, about 8 s, and slows from 157 to 4 km/s |
+
 A new plan is read back before the switch goes to automatic; when it reads differently, the platform stays paused.
 
 | Measured (2.1.28, 1280 x 720 window) | Fact |
@@ -1880,7 +1892,8 @@ A new plan is read back before the switch goes to automatic; when it reads diffe
 | Wait conditions offered | 12: all requests satisfied, any request not satisfied, any request zero, circuit, damage taken, inactivity, item count, passenger not present, passenger present, request not satisfied, request satisfied, time passed. No fluid count: only a wired circuit condition could see the tanks |
 | Not used by the tool | the other nine conditions, OR, interrupts, unload box, the arrow that sends it to a stop at once |
 | Pause on the way | slows from 126 to 12 km/s in 6 s, then drifts on at 10 km/s |
-| New plan on the way | taken at once, it turns round |
+| New plan on the way | taken at once; with another first stop it would turn round |
+| Paused thrust and automatic again over a planet | "time passed" of the stop starts anew: held 50 s after 25 of 40 s, it left 50 s later |
 | Test platform (83 t, 1 thruster) | Nauvis to Vulcanus, 15000 km: about 100 s, up to 180 km/s, 6500 of each fluid |
 | Vulcanus ship (1 thruster), five round trips on a lab server | at most 12037 of each fluid from Nauvis, 8875 back; up to 744 magazines a round trip, with those from belt and turrets |
 | Call | look 1 to 2 s, two stops 4 s, six stops 10 s |

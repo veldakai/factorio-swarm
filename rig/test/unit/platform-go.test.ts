@@ -696,7 +696,7 @@ const WAITING: Options = { thruster: CARGO, at: 'vulcanus', fullTank: true, hub:
   stops: [{ planet: 'nauvis', conditions: [time(10), magazines(400)] }, { planet: 'vulcanus', conditions: [time(600), magazines(500)] }] };
 const SEND: Stop[] = [{ planet: 'nauvis', wait_seconds: 10, item: MAG, count: 400 }, { planet: 'vulcanus', wait_seconds: 600, item: MAG, count: 500 }];
 /** 3314 km before Nauvis with 188 magazines, by the plan that first call had set. */
-const FLYING: Options = { ...WAITING, at: null, hub: 188, current: 1, way: { from: 'vulcanus', to: 'nauvis', km: 11686, length: 15000, speed: 146 },
+const FLYING: Options = { ...WAITING, at: null, hub: 188, current: 1, way: { from: 'nauvis', to: 'vulcanus', km: 3314, length: 15000, speed: 146 },
   stops: [{ planet: 'nauvis', conditions: [time(3300), magazines(570)] }, WAITING.stops![1]] };
 
 test('min_magazines 570 holds the ship over Vulcanus: refused with 473 and nothing is changed, said by a look first; with exactly 570 it leaves', async () => {
@@ -736,13 +736,13 @@ test('a ship between planets is not turned round; go_anyway turns it only when i
   for (const [hub, ok] of [[188, false], [311, false], [312, true]] as const) { // 400 a crossing, 11686 of 15000 km
     const f = fake({ ...FLYING, hub }), r = await platformGo(f.h, { stops: back, start: true, goAnyway: true });
     assert.deepEqual([r.ok, f.s.stops[0].planet], [ok, ok ? 'vulcanus' : 'nauvis'], r.reason);
-    if (!ok) assert.match(r.reason!, /the 11686 km to vulcanus take about 312, so go_anyway does not turn it either/);
+    if (!ok) assert.match(r.reason!, /the 11686 km to vulcanus take about 312 magazines, so go_anyway does not turn it either/);
   }
   assert.match((await platformGo(fake(FLYING).h, { stops: back, start: true, dryRun: true })).note!, /^with start true refused: it is not turned round/);
   const own = fake({ at: null, automatic: true, stops: BOTH, current: 2, hub: 1 }); // nobody measured this ship
   assert.equal((await platformGo(own.h, { stops: [NAUVIS], start: true })).ok, false);
   assert.equal((await platformGo(own.h, { stops: [NAUVIS], start: true, goAnyway: true })).ok, true);
-  const f: Flight = { state: 'paused', paused: true, at: null, from: 'vulcanus', to: 'nauvis', km: 11686, length: 15000, speed: 10, tons: 80 }, s = { current: 1, automatic: false, interrupts: 0, stops: [NAUVIS] };
+  const f: Flight = { state: 'paused', paused: true, at: null, from: 'nauvis', to: 'vulcanus', km: 3314, length: 15000, speed: 10, tons: 80 }, s = { current: 1, automatic: false, interrupts: 0, stops: [NAUVIS] };
   assert.doesNotMatch(turning(f, s, 'vulcanus', 188, needOf(null), false), /lands/);
   assert.equal(turning(f, { ...s, stops: [] }, 'vulcanus', 188, needOf(null), false), '');
 });

@@ -362,7 +362,7 @@ export function turning(f: Flight, s: Schedule, first: string, hub: number, need
   const left = toGo(f, target), back = toGo(f, first), use = need.known && back !== undefined ? Math.ceil((BACK_MAGAZINES * back) / f.length!) : undefined;
   if (anyway && (use === undefined || hub >= use)) return '';
   const lands = left !== undefined && !f.paused && f.speed >= 1 ? ` and lands in about ${Math.ceil(left / f.speed)} s` : '';
-  const why = anyway ? `the ${back} km to ${first} take about ${use}, so go_anyway does not turn it either` : `turning round to ${first} costs as many shots as flying on`;
+  const why = anyway ? `the ${back} km to ${first} take about ${use} magazines, so go_anyway does not turn it either` : `turning round to ${first} costs as many shots as flying on`;
   return `it is not turned round: it flies to ${target}, ${left === undefined ? '' : `${left} km to go, `}has ${hub} magazines${lands}; ${why}. Set the new plan when it is there, or now with ${target} as the first stop`;
 }
 /** The stop where it stands with the new wait added: nothing it waits for already is dropped or lowered. Null: two items are all a stop can name. */
@@ -651,8 +651,8 @@ export async function platformGo(h: GoHands, o: GoOptions): Promise<GoResult> {
     if (!flies) refuse('this platform has no thruster and cannot fly; nothing was changed. Next: name another platform');
     if (o.hold) return holdHere(now, s, given[0], given.length, stock, ready.hub_magazines);
     if (unknown && ship && !o.goAnyway) refuse(`${unknown}; nothing was changed. Next: stops among ${ship.proven!.join(', ')}, or the same call again: ${anyway}`);
-    if (o.start && refusals.length) refuse(`not started: ${refusals.join('; ')}. Nothing was changed`);
     if (turned) refuse(`${turned}. Nothing was changed`);
+    if (o.start && refusals.length) refuse(`not started: ${refusals.join('; ')}. Nothing was changed`);
     if (!known) {
       await setPlan(stops, places);
       s = await plan();
