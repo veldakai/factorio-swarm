@@ -45,6 +45,7 @@ await truth(`game.speed = 1 local s, f = game.surfaces.nauvis, P.force s.peacefu
   end
   for x = -12, 12 do make('transport-belt', x + 0.5, 0.5, 4) end
   for _, e in ipairs(s.find_entities_filtered{type = 'mining-drill', force = f}) do e.destroy() end -- of earlier tests: their ore counts in the window too
+  f.recipes.grenade.enabled = true
   for _, x in ipairs{4.5, 10.5} do
     make('assembling-machine-3', x, -2.5).set_recipe('grenade')
     for _, dx in ipairs{-1, 0, 1} do hand(x + dx, -0.5, x + dx, 0.5) end
@@ -74,7 +75,10 @@ const inSight = () => truth(`return P.force.is_chunk_visible(P.surface, {${Math.
 
 test('the ore runs out 150 tiles away, with nothing in sight: one line and one job; while it was dug nothing was said', { timeout: 420_000 }, async (t) => {
   await ore();
-  await minutes(9);
+  await minutes(1);
+  const status = await truth(`local r = {} for _, e in ipairs(P.surface.find_entities_filtered{type = {'assembling-machine', 'inserter', 'mining-drill'}, position = {${O.x}, ${O.y}}, radius = 30}) do for k, v in pairs(defines.entity_status) do if v == e.status then r[#r + 1] = e.type .. ' ' .. k end end end return r`) as string[];
+  assert.ok(status.includes('mining-drill working') && status.includes('assembling-machine working'), `fixture: ${status.join(', ')}`);
+  await minutes(8);
   assert.equal(await next(), undefined);
   await minutes(7);
   assert.equal(await next(), undefined);
