@@ -161,7 +161,7 @@ test('names in an order: by the game name, with spaces when known, not after "no
   assert.deepEqual(namedIn('do not research worker-robots-speed-4; build logistics at the north', known), []);
   assert.deepEqual(namedIn('research logistics', known), ['logistics']);
   assert.equal(aboutResearch('NOW mike: laser damage research first', known), true);
-  assert.equal(aboutResearch('NOW mike: build a wall at 3, 4', known), false);
+  assert.equal(aboutResearch('NOW mike: build 4 labs at 3, 4', known), false);
 });
 
 test('start_research: another agent stays behind the order; the holder of the order sets the wish; the note names the packs and what runs', async () => {

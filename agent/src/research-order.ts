@@ -66,7 +66,7 @@ export function namedIn(text: string, known: string[] = []): string[] {
   return out;
 }
 /** An order that is about research, whether or not it names a technology. */
-export const aboutResearch = (text: string, known: string[] = []): boolean => /\b(research|technolog(y|ies)|labs?)\b/i.test(text) || namedIn(text, known).some((n) => known.includes(n));
+export const aboutResearch = (text: string, known: string[] = []): boolean => /\b(research|technolog(y|ies))\b/i.test(text) || namedIn(text, known).some((n) => known.includes(n));
 
 export type Choice = {
   view: Pick<ResearchView, 'available' | 'queue'>; current: string; supply: Supply; now: number;
