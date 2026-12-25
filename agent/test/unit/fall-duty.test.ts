@@ -8,6 +8,10 @@ import { ASK_MS, fallDuty, fallWorker, REST_MS, SAY_MS, WATCH_MS } from '../../s
 import { MS_PER_TILE, OFFER_MS } from '../../src/belt-duty.ts';
 import { drillDuty, LOOK_MS } from '../../src/drill-duty.ts';
 import { Board } from '../../src/board.ts';
+import { ScriptedModel, say } from '../../src/model.ts';
+import { executeRun } from '../../src/run.ts';
+import { Memory } from '../../../rig/src/memory.ts';
+import { fakeHands } from './helpers.ts';
 import type { FieldLook } from '../../../rig/src/ore-falls.ts';
 import type { Flow, Flows } from '../../../rig/src/production.ts';
 
@@ -235,4 +239,26 @@ test('a look under way when the agent leaves for another surface says nothing, a
   await job.done();
   assert.equal(r.texts().length, said);
   r.end();
+});
+
+test('a whole run: the window is opened for the graph, the map at the field, and the fall is on the board of the planet', { timeout: 60_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fall-run-')), ctl = new AbortController(), memory = new Memory(), graphs: unknown[] = [];
+  const { hands, calls } = fakeHands({}, { production: async (_: string, o: any) => { if (o.graph) graphs.push(o.graph); return { ok: true, value: { frame: '1h', rows: [], ...(o.graph ? { graph: { coal: fell(4), calcite: steady(130) } } : {}) }, tick: 1, ageTicks: 0, remembered: false }; } });
+  const calm = { tick: 1, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, alerts: [], turrets: [], enemies: [], friends: [] };
+  (hands as unknown as { bridge: object }).bridge = { raw: async (q: { code: string }) => ({ ok: true, result: JSON.stringify(
+    q.code.includes('hidden = hidden') ? { seen: [], hidden: [], lines: [], surface: 'nauvis', tick: 1 } : q.code.includes('digs[#digs') ? { diggers: [0, 3, 6].map((x) => ({ name: 'electric-mining-drill', x: 40 + x, y: 20, ore: 'good', ...(q.code.includes('"box"') ? { status: 'no_power' } : {}) })) } : calm) }) };
+  const board = new Board(path.join(dir, 'board')), lines = () => board.events('message').map((m) => String(m.text)).filter((t) => t.startsWith('Ore fall'));
+  const model = { id: 'claude-sonnet-5-5', call: async (...a: Parameters<ScriptedModel['call']>) => { if (lines().length) ctl.abort(); return new ScriptedModel([say('ok')]).call(...a); } } as never;
+  fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 99 } }] }));
+  const stop = setTimeout(() => ctl.abort(), 30_000);
+  let tick = 100;
+  try {
+    await executeRun({ agent: 'juno', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 2 }, {
+      model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board,
+      connect: async () => ({ hands, close: () => {}, memory, tick: async () => (tick += 10), place: async () => ({ surface: 'nauvis' }), onPlace: () => {} }),
+    } as unknown as Parameters<typeof executeRun>[1]);
+    assert.deepEqual(lines().slice(0, 1), ['Ore fall, coal: 100 a minute, 414 before, for 4 min. Field at 43, 20: 3 of 3 electric-mining-drill have no power.']);
+    assert.equal(graphs.length, 1);
+    assert.ok(calls.some(([c]) => c === 'looks.map') && calls.some(([c]) => c === 'closeMap'));
+  } finally { clearTimeout(stop); fs.rmSync(dir, { recursive: true, force: true }); }
 });

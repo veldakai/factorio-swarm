@@ -12,6 +12,7 @@ import { Looks } from '../../src/looks.ts';
 import { smoke } from '../../src/sense-smoke.ts';
 import { query } from '../../src/senses.ts';
 import { FRAME_NAMES } from '../../src/production.ts';
+import { GOODS } from '../../src/ore-falls.ts';
 
 const STAY_MS = 120_000;
 const CRC_MS = 4000; // a failed full check was in the log within 2 s
@@ -57,6 +58,9 @@ test('the production window of a map where nothing was made: no rows in any fram
     assert.ok(r.ok, JSON.stringify(r));
     assert.deepEqual(r.value, { frame, rows: [] });
   }
+  const g = await new Looks(p).production('1h', { graph: GOODS }); // the Fluids tab too
+  assert.ok(g.ok, JSON.stringify(g));
+  assert.deepEqual(g.value, { frame: '1h', rows: [], graph: {} });
   await noDesync('looks at an empty production window');
 });
 
