@@ -514,7 +514,7 @@ export async function clearNest(hands: NestHands, o: ClearOptions): Promise<Clea
     if (approaching && !luring && was) outLen += dist(was, c.position);
     alive = c;
     noteKinds(h.bridge ?? h, c);
-    for (const t of c.turrets) if (t.loaded === false) empty.add(turretKey(t)); else empty.delete(turretKey(t));
+    for (const t of c.turrets) if (t.loaded === false && !t.laser) empty.add(turretKey(t)); else empty.delete(turretKey(t));
     s = await screen();
     seenTurrets = [...noteSeen(h.bridge ?? h, c, inside).turrets.values()]; // one missing from the screen stays forgotten when its place is off it
     if (nests.some((n) => inside(n) && !s!.nests.some((m) => sameNest(m, n)))) wavesHeld = 0; // a kill: it gets on

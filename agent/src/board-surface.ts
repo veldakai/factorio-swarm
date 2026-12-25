@@ -7,7 +7,7 @@ import { HOME } from '../../rig/src/place.ts';
 import { release, type Loss } from './losses.ts';
 
 /** The fields that hold places, or who has a job at one. */
-export const PLACED = ['where', 'attacks', 'sentBack', 'damage', 'raids', 'zones', 'works', 'claims', 'losses', 'assault', 'hot', 'turrets', 'fallen', 'turretJob', 'zoneTurretJobs', 'writtenOff', 'said', 'fuelClaims',
+export const PLACED = ['where', 'attacks', 'sentBack', 'damage', 'raids', 'zones', 'works', 'claims', 'losses', 'assault', 'hot', 'turrets', 'lasers', 'felled', 'fallen', 'turretJob', 'zoneTurretJobs', 'writtenOff', 'said', 'fuelClaims',
   'fuelFacts', 'removals', 'stocks', 'chests', 'boilerLooks', 'power', 'requests', 'shortage', 'outageTold', 'signMarks', 'carry'] as const;
 
 type Page = Record<string, unknown>;

@@ -11,7 +11,7 @@ export const NEAR_TILES = 40;
 /** A turret under this share of its health may fall next. */
 export const WEAK_BELOW = 0.5;
 
-export type AttackLook = { enemies: number; /** in small biters */ worth: number; /** own turrets with ammunition, at WEAK_BELOW or more */ loaded: Pos[]; /** own turrets below it, or with the icon of an empty one */ weak: Pos[]; /** every own turret the map listed, also farther from the place */ listed?: Pos[]; /** the list was full: one that is not in it may stand all the same */ full?: boolean };
+export type AttackLook = { enemies: number; /** in small biters */ worth: number; /** own turrets with ammunition, at WEAK_BELOW or more */ loaded: Pos[]; /** own turrets below it, or with the icon of an empty one */ weak: Pos[]; /** every own turret the map listed, also farther from the place */ listed?: Pos[]; /** the list was full: one that is not in it may stand all the same */ full?: boolean; /** those of them that need power, and whether they have it */ lasers?: (Pos & { power: boolean })[]; /** the game tick of the look, given with them */ tick?: number };
 /** So many turrets a look lists at the most (combat.ts). */
 export const LISTED_TURRETS = 24;
 export type AttackLookHands = { looks: Pick<Looks, 'map' | 'combat'>; closeMap(): Promise<unknown> };
@@ -32,7 +32,8 @@ export async function lookAtAttack(h: AttackLookHands, place: Pos): Promise<Atta
     const { worth, count } = weigh({ position: place, enemies: here }, place);
     if (!c.sight && !count) return undefined; // fog: nothing is known
     const weak = weakTurrets(c), at = c.turrets.filter((t) => dist(t, place) <= NEAR_TILES);
-    return { enemies: count, worth, loaded: at.filter((t) => t.loaded && !weak.some((w) => dist(w, t) < 1)).map((t) => ({ x: t.x, y: t.y })), weak: weak.filter((t) => dist(t, place) <= NEAR_TILES), ...(c.turrets.length ? { listed: c.turrets.map(({ x, y }) => ({ x, y })) } : {}), ...(c.turrets.length >= LISTED_TURRETS ? { full: true } : {}) };
+    return { enemies: count, worth, loaded: at.filter((t) => t.loaded && !weak.some((w) => dist(w, t) < 1)).map((t) => ({ x: t.x, y: t.y })), weak: weak.filter((t) => dist(t, place) <= NEAR_TILES), ...(c.turrets.length ? { listed: c.turrets.map(({ x, y }) => ({ x, y })) } : {}), ...(c.turrets.length >= LISTED_TURRETS ? { full: true } : {}),
+      ...(c.turrets.some((t) => t.laser) ? { tick: c.tick, lasers: c.turrets.filter((t) => t.laser).map((t) => ({ x: t.x, y: t.y, power: !!t.loaded })) } : {}) };
   } finally {
     await h.closeMap();
   }

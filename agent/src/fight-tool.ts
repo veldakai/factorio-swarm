@@ -7,15 +7,15 @@ import type { Memory } from '../../rig/src/memory.ts';
 import { REFUGE_TILES } from '../../rig/src/refuge.ts';
 import { APPROACH_MS, ARRIVE_TILES, fight, FIGHT, MAX_FIGHT_SECONDS, NEST_TILES, STILL_LOSING_MS, threatening, type FightHands, type FightResult } from '../../rig/src/routines/fight.ts';
 import { fallBackText, weigh, crowdLimit } from '../../rig/src/refuge.ts';
-import { wormText } from '../../rig/src/danger.ts';
+import { reaching, WORM_CLEAR, wormText, type Worm } from '../../rig/src/danger.ts';
 import type { StopReason } from '../../rig/src/cancel.ts';
 import { lookAtAttack, weakTurrets, type AttackLook, type AttackLookHands } from '../../rig/src/attack-look.ts';
 import { knownStanding } from './losses.ts';
-import { ATTACK_TILES, FIT_MAGAZINES, LONE_TILES, OVER_MS, STILL_HIT_MS, TURRET_REACH_TILES, type AttackVerdict, type Board, type CallAll, type Standing, type StoredCall } from './board.ts';
+import { ATTACK_TILES, FIT_BACK_MS, FIT_MAGAZINES, LONE_TILES, OVER_MS, STILL_HIT_MS, TURRET_REACH_TILES, WHOLE_HEALTH, type AttackVerdict, type Board, type CallAll, type Standing, type StoredCall } from './board.ts';
 import { powerHands } from './hands-guard.ts';
-import { FOES_KIND } from './death.ts';
+import { DEATH_KIND, FOES_KIND, type DeathFact } from './death.ts';
 import { noteAttackSide } from './safe-side.ts';
-import { behindLine } from './turret-line.ts';
+import { behindLine, behindTurret, beyondLine } from './turret-line.ts';
 import { nestsFor, turrets as teamTurrets } from './walk-nests.ts';
 import { hasDied, type Tool, type ToolResult } from './tools.ts';
 
@@ -53,7 +53,7 @@ const biters = (e: Combat['enemies']) => e.filter((x) => x.kind !== 'unit-spawne
 export const standingOf = (c: Combat, fighting = false): Standing => {
   const { worth } = weigh(c, c.position), weak = weakTurrets({ turrets: c.turrets ?? [] });
   const foesAt = biters(c.enemies).flatMap((e): { x: number; y: number }[] => (e.groups?.length ? e.groups : [e.nearest])).slice(0, 8).map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
-  return { x: c.position.x, y: c.position.y, alive: c.health !== null, armed: c.loadedSlot !== null, foes: threatening(c.enemies).length > 0, fighting, health: (c.health ?? 0) / c.maxHealth, magazines: c.magazines + c.spare, gun: c.gun, enemies: biters(c.enemies).reduce((n, e) => n + e.count, 0), ...(worth ? { worth } : {}), ...(weak.length ? { weak } : {}), ...(foesAt.length ? { foesAt } : {}) };
+  return { x: c.position.x, y: c.position.y, alive: c.health !== null, armed: c.loadedSlot !== null, foes: threatening(c.enemies).length > 0, fighting, health: (c.health ?? 0) / c.maxHealth, ...(c.armour === null ? { armour: false } : {}), magazines: c.magazines + c.spare, gun: c.gun, enemies: biters(c.enemies).reduce((n, e) => n + e.count, 0), ...(worth ? { worth } : {}), ...(weak.length ? { weak } : {}), ...(foesAt.length ? { foesAt } : {}) };
 };
 
 /** The newest attack alert that is new and not told yet. */
@@ -105,6 +105,7 @@ export function attackText(a: Alert, c: Pick<Combat, 'tick' | 'enemies'>, me?: s
   if (v?.nobody === 'area') return `Attack at ${at}: outside the area your order gives you for alarms, and nothing has fallen there. Keep on with your work; you are called if it needs you.`;
   if (v?.nobody === 'far') return `Attack at ${at}: nobody goes: who could is too far off, has no safe way there, or is not fit (half of its health, a gun with ${FIT_MAGAZINES} magazines, a minute after a death). Keep on with your work; you are called if it needs you.`;
   if (v?.nobody === 'zone') return `Attack at ${at}: in the zone of ${v.zone}, who cannot answer now; nobody else is near and free. Keep on with your work.`;
+  if (v?.nobody === 'held' && v.guns) return `Attack at ${at}: held by ${v.guns} turrets. Keep on with your work.`;
   if (v?.nobody) return `Attack at ${at}: the turrets there hold it; nobody is called. Keep on with your work.`;
   if (v && !v.call && v.by === me) return `Attack at ${at}: yours too, after the one you are at. You are told when it is its turn.`;
   if (v && !v.call) return `Attack at ${at}: ${v.by} answers it. Keep on with your work; you are called if it needs you, and no chat line is wanted.`;
@@ -140,6 +141,8 @@ const attackOf = (id?: string) => id?.split('+')[0];
 const overAt = new WeakMap<Memory, (place: { x: number; y: number }) => Promise<boolean>>();
 /** By an agent's memory: tells the board what the map showed of this place; and asks it whether a look there could spare the walk. */
 const placeSeenAt = new WeakMap<Memory, { tell: (place: { x: number; y: number }, seen: AttackLook) => Promise<'quiet' | 'held' | undefined>; worth: (place: { x: number; y: number }) => Promise<boolean> }>();
+/** By an agent's memory: how many working turrets hold this attacked place, by the board; undefined: they do not. */
+const heldAt = new WeakMap<Memory, (place: { x: number; y: number }) => Promise<number | undefined>>();
 /** By an agent's memory: tells the board that the fight sent it back from this place. */
 const sentBackFrom = new WeakMap<Memory, (place: { x: number; y: number }) => Promise<void>>();
 
@@ -218,6 +221,7 @@ export function attackWatch(read: () => Promise<Combat>, memory: Memory, now: ()
     const seen = await team?.see?.(place).catch(() => undefined);
     return seen && (await placeSeen!(place, seen).catch(() => undefined));
   };
+  if (team) heldAt.set(memory, (place) => within(team.board.heldBy(team.agent, place), BOARD_WAIT_MS));
   if (team) sentBackFrom.set(memory, async (place) => {
     await within(team.board.sentBack(team.agent, place), BOARD_WAIT_MS);
     at = -Infinity; // the verdicts of before call it there again
@@ -273,7 +277,14 @@ export function noteFoes(memory: Memory | undefined, c: Combat, acid: { x: numbe
 }
 
 /** What stops the walk to an attack that has ended; any other stop has its own reason (rig/src/cancel.ts). */
-const OVER = 'the attack there is over';
+const OVER = 'the attack there is over', HELD = 'the turrets there hold it';
+/** Why this body does not stand before the turrets: no armour, hurt, or back from a death a moment ago. */
+export function notWhole(c: Pick<Combat, 'tick' | 'health' | 'maxHealth' | 'armour'>, died?: { tick: number; respawnS?: number }): string | undefined {
+  if (c.armour === null) return 'you wear no armour';
+  if (c.health !== null && c.health < c.maxHealth * WHOLE_HEALTH) return `your health is ${Math.round(c.health)} of ${c.maxHealth}`;
+  const back = died && c.tick - died.tick - (died.respawnS ?? 0) * 60;
+  return back !== undefined && back >= 0 && back < FIT_BACK_MS * 0.06 ? 'you came back from a death a moment ago' : undefined;
+}
 /** The result of a fight stopped by OVER: a success with what was seen and spent, unless its last look shows enemies. */
 export function overResult(r: FightResult, target: { x: number; y: number }): FightResult {
   if (r.enemies_left) return { ...r, reason: `stopped on the way, but ${r.enemies_left} ${r.enemies_left === 1 ? 'enemy is' : 'enemies are'} on your screen: call fight again` };
@@ -292,6 +303,7 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     'closing in when they are out of range and stepping back when hurt (towards your turrets); gives up under a quarter of your health, earlier against many. ' +
     'When what it sees is more than you can meet in the open (about 15 small biters or 2 medium with a submachine gun) it goes behind loaded gun turrets you have seen and shoots from there, or stays out of reach and says what is missing, in fell_back and advice. Use it at once when an ATTACK line or a player reports one. ' +
     'From over 60 tiles off it looks at the place on the map first and every 10 s of the walk (not while damage arrives there), and ends ok without going when no enemy is there or the turrets there can beat them. ' +
+    'Not walked to: a place enough working turrets hold (ok, nobody is needed), and one a worm known to the team reaches. Without armour, hurt, or just back from a death you stand behind turrets only. ' +
     `Needs a gun with firearm-magazine in its ammunition slot (4 iron plates each, craft by hand; take 5 or more); a gun holding fewer than 10 is loaded from your bag first. Ends when no enemy is on screen for 3 s, after max_seconds (at most ${MAX_FIGHT_SECONDS}; the walk from over 60 tiles off comes on top, up to ${APPROACH_MS / 1000} s; a result that says the place is still tiles away: call fight again; it does not walk you back: after a far fight use walk_to, which goes round the nests), or out of ammunition; a chat line stops it too. Ends ok as soon as the attack is over while you are on the way. ` +
     'Returns ok, enemies_seen, enemies_left, health, magazines_left and what was destroyed.',
   input_schema: {
@@ -316,14 +328,19 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     // powerHands: the full set of hands (the guard has no narrower one for a routine that only walks and shoots).
     // still on the way when the attack ends: the walk is stopped (the board says so only while this agent is away from the place)
     const over = overAt.get(h.looks?.memory), ended = new AbortController();
+    let there = false; // the body is within ARRIVE_TILES of where it fights from
     let asking = false, worth = true, blind = false, foes = false, health: number | null = null, hurtAt = -Infinity;
     const tellSeen = h.looks?.memory && placeSeenAt.get(h.looks.memory);
+    const heldNow = async () => heldAt.get(h.looks?.memory)?.(target).catch(() => undefined); // no board this moment: as without it
+    let holds: number | undefined;
     const poll = over && setInterval(() => {
       if (asking) return;
       asking = true;
       // not with an enemy on the screen, nor while something hurts the body
       void over(target).then(async (yes) => {
-        if (yes && !foes && Date.now() - hurtAt > STILL_LOSING_MS) ended.abort(new Error(OVER));
+        const calm = !foes && Date.now() - hurtAt > STILL_LOSING_MS;
+        if (yes && calm) ended.abort(new Error(OVER));
+        else if (calm && !there && (holds = await heldNow())) ended.abort(new Error(HELD));
         else if (tellSeen && !blind) worth = await tellSeen.worth(target);
       }).catch(() => {}).finally(() => { asking = false; });
     }, OVER_POLL_MS);
@@ -345,12 +362,31 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     let post: { x: number; y: number } | undefined;
     const off = (p: { x: number; y: number }) => Math.hypot(p.x - target.x, p.y - target.y);
     try { if (h.looks?.memory && !nestsFor(h as unknown as Parameters<typeof nestsFor>[0]).some((n) => off(n) <= NEST_TILES)) post = behindLine(target, [...await teamTurrets(h.looks.memory), ...known], POST_WITHIN); } catch { /* a busy board: as without turrets */ }
+    // Where a worm the team knows reaches it does not stand: behind the nearest turret out of that reach, or it does not go at all.
+    const body = await Promise.resolve(h.looks?.combat?.()).catch(() => undefined);
+    const nothing = (ok: boolean, reason: string, worm?: Worm): ToolResult => {
+      if (poll) clearInterval(poll);
+      return { ok, reason, enemies_seen: {}, enemies_left: body?.enemies.filter((e) => e.kind !== 'turret' && e.kind !== 'unit-spawner').reduce((n, e) => n + e.count, 0) ?? 0, health: body?.health ?? null, max_health: body?.maxHealth ?? 250, magazines_left: (body?.magazines ?? 0) + (body?.spare ?? 0), destroyed: [], ...(worm ? { worm, advice: wormText(worm) } : {}) } as unknown as ToolResult;
+    };
+    const place = `${Math.round(target.x)}, ${Math.round(target.y)}`;
+    holds = await heldNow();
+    if (holds) return nothing(true, `held by ${holds} turrets at ${place}: not walked there, keep on with your work`);
+    let nests: ReturnType<typeof nestsFor> = [], guns: { x: number; y: number }[] = known;
+    try { nests = nestsFor(h as unknown as Parameters<typeof nestsFor>[0]); guns = [...await teamTurrets(h.looks.memory), ...known]; } catch { /* only what is known here */ }
+    const worms: Worm[] = nests.filter((n) => n.worm), atNest = nests.some((n) => off(n) <= NEST_TILES), hit = reaching(post ?? target, worms, WORM_CLEAR);
+    const bad = body && notWhole(body, h.looks?.memory?.recall<DeathFact>(DEATH_KIND, 'me', { tick: body.tick, wall: 0 })?.value), before = !post && (beyondLine(target, guns) ?? 0) > 0;
+    if (!atNest && (hit || (bad && before))) {
+      post = guns.filter((t) => off(t) <= POST_WITHIN).sort((a, b) => off(a) - off(b)).map((t) => behindTurret(t, target)).find((p) => !reaching(p, worms, WORM_CLEAR));
+      if (!post) return nothing(false, hit ? 'not walking there: a worm reaches that place' : `not walking there: ${bad}, and ${place} lies before the turrets`, hit);
+    }
+    const stays = !!bad || !!reaching(target, worms, WORM_CLEAR); // at the post, also when it is quiet there
     const seconds = Math.max(Number(i.max_seconds) || 60, 10), begun = Date.now();
     let shown = false, runs = false; // the place was on the screen; by the alerts the attack there goes on
     const go = (from: { x: number; y: number } | undefined, maxSeconds: number) => fight(powerHands(h) as unknown as FightHands, { target: from ?? target, ...(from ? { post: from } : {}), maxSeconds, signal,
-        known, needless: async () => { const why = await needless(); spared ||= !!why; return why; }, mayLook: () => worth && !blind, onLook: (c, acid) => {
+        known, ...(worms.length ? { worms } : {}), needless: async () => { const why = await needless(); spared ||= !!why; return why; }, mayLook: () => worth && !blind, onLook: (c, acid) => {
           shown ||= c.half ? Math.abs(c.position.x - target.x) <= c.half.x && Math.abs(c.position.y - target.y) <= c.half.y : off(c.position) <= ARRIVE_TILES;
           runs = c.alerts.some((a) => off(a) <= SAME_TILES && c.tick - a.tick < HIT_TICKS);
+          there = Math.hypot(c.position.x - (from ?? target).x, c.position.y - (from ?? target).y) <= ARRIVE_TILES;
           foes = threatening(c.enemies).length > 0;
           if (health !== null && c.health !== null && c.health < health - 0.5) hurtAt = Date.now();
           health = c.health;
@@ -359,7 +395,7 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     try {
       r = await go(post, seconds);
       // Quiet at the post says nothing of a place it does not show, nor of an attack that goes on: on to the place itself.
-      if (post && r.ok && !spared && !r.fell_back && !signal.aborted && (!shown || (runs && !Object.keys(r.enemies_seen).length))) {
+      if (post && !stays && r.ok && !spared && !r.fell_back && !signal.aborted && (!shown || (runs && !Object.keys(r.enemies_seen).length))) {
         const first = r;
         post = undefined;
         r = await go(undefined, Math.max(10, seconds - (Date.now() - begun) / 1000));
@@ -372,6 +408,7 @@ export const fightTool = (interrupted?: () => Promise<boolean>): Tool => ({
     // the first stop counts: a chat line or a death before it keeps its own reason
     const stopped = ended.signal.aborted && signal.reason === ended.signal.reason && r.health !== null && r.reason.startsWith(`stopped: ${OVER}`);
     if (stopped) r = overResult(r, target);
+    if (holds && r.health !== null && r.reason.startsWith(`stopped: ${HELD}`)) r = { ...r, ok: true, reason: `held by ${holds} turrets at ${place}: turned back to your work on the way` };
     const done = stopped && r.ok;
     // Turrets too few or the crowd too large (not merely hurt): the board does not call it there again until that changes.
     const f = r.fell_back;

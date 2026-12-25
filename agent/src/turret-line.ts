@@ -60,6 +60,12 @@ export function beyondOnWay(a: Pos, b: Pos, loaded: Pos[]): number | undefined {
   return Math.max(end.out, ...Array.from({ length: n + 1 }, (_, i) => { const p = { x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n }; return one ? farOff(p, loaded) : beyondLine(p, loaded)!; }));
 }
 
+/** The place BEHIND tiles behind this turret, seen from the attacked place. */
+export function behindTurret(t: Pos, attacked: Pos): Pos {
+  const d = dist(attacked, t) || 1;
+  return { x: t.x + ((t.x - attacked.x) / d) * BEHIND, y: t.y + ((t.y - attacked.y) / d) * BEHIND };
+}
+
 /** For an attack at the line or outside it, at most `within` tiles from a loaded turret: the place behind that turret. Undefined: inside the line, or no turret near. */
 export function behindLine(attacked: Pos, loaded: Pos[], within: number): Pos | undefined {
   const out = beyondLine(attacked, loaded);

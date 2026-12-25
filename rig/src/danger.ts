@@ -13,12 +13,15 @@ export type Worm = Pos & { name?: string };
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const range = (w: Worm) => wormRange({ ...w, worm: true });
-export const reaching = (at: Pos, worms: Worm[]): Worm | undefined => worms.find((w) => dist(w, at) < range(w) + 1);
+/** Kept beyond a worm's reach by a fight that is told the worms of the team, for where it stands and where it walks. */
+export const WORM_CLEAR = 3;
+/** The worm that reaches this place; beyond: tiles added to its range. */
+export const reaching = (at: Pos, worms: Worm[], beyond = 1): Worm | undefined => worms.find((w) => dist(w, at) < range(w) + beyond);
 /** The worm whose reach the straight way from `from` to `to` passes through. */
-export const inWay = (from: Pos, to: Pos, worms: Worm[]): Worm | undefined => worms.find((w) => {
+export const inWay = (from: Pos, to: Pos, worms: Worm[], beyond = 1): Worm | undefined => worms.find((w) => {
   const dx = to.x - from.x, dy = to.y - from.y;
   const k = Math.max(0, Math.min(1, ((w.x - from.x) * dx + (w.y - from.y) * dy) / (dx * dx + dy * dy || 1)));
-  return !!reaching({ x: from.x + dx * k, y: from.y + dy * k }, [w]);
+  return !!reaching({ x: from.x + dx * k, y: from.y + dy * k }, [w], beyond);
 });
 /** A turret with a moving enemy on the straight way to it, or close beside that way, lies behind that enemy. */
 const pastEnemies = (at: Pos, t: Pos, enemies: Enemy[]): boolean => enemies.some((e) => moves(e) && dist(at, e.nearest) < dist(at, t) &&

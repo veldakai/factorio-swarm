@@ -6,7 +6,7 @@ import { MAX_HALF, readCombat, type Combat, type Enemy } from '../combat.ts';
 import { hovered, type Pos } from '../senses.ts';
 import { KEEP_TILES, planRoute, routeArea, SHORT_TILES, withKeep, type Area } from '../safe-route.ts';
 import { readThreats } from '../threats.ts';
-import { roundAcid, inWay, acidAt, cover, reaching, wayOut, type Worm } from '../danger.ts';
+import { roundAcid, inWay, acidAt, cover, reaching, wayOut, WORM_CLEAR, type Worm } from '../danger.ts';
 import { MAX_NOTCHES, readScreen, SEE_HALF, type Screen } from './clear-nest.ts';
 import { capacity, closeCount, giveUpBelow, isWorm, moves, noteSeen, noteWorms, offWay, pickRefuge, retreatBelow, spot, TURRET_WORTH, weigh, without, type FellBack, type Memo, type Refuge } from '../refuge.ts';
 import { aimShot, type AimHands } from './aim.ts';
@@ -123,6 +123,8 @@ export type FightOptions = {
   target: Pos; maxSeconds: number; signal?: AbortSignal;
   /** Loaded gun turrets this player saw earlier (kept over restarts by the caller), with the game tick of the sight. */
   known?: (Pos & { tick: number })[];
+  /** Worms the team knows, also off this screen: with them it stands and walks nowhere within WORM_CLEAR tiles of their reach. */
+  worms?: Worm[];
   /** Only enemies within this many tiles of where the fight began count: self-defence does not chase. */
   leash?: number;
   /** Where to fight from (behind loaded turrets): it goes there and closes in on nothing from it. */
@@ -289,7 +291,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   /** Looks at the nearest turret in reach that is due, and fills it when low. It never walks, so never in front of them. */
   const fill = async (c: Combat): Promise<boolean> => {
     if (!h.hover || !h.insertInto || c.magazines + c.spare <= 1) return false;
-    const t = c.turrets.filter((t) => dist(t, c.position) <= FILL_REACH && now() - (lookedAt.get(spot(t)) ?? -Infinity) >= TURRET_LOOK_MS)
+    const t = c.turrets.filter((t) => !t.laser && dist(t, c.position) <= FILL_REACH && now() - (lookedAt.get(spot(t)) ?? -Infinity) >= TURRET_LOOK_MS)
       .sort((a, b) => dist(a, c.position) - dist(b, c.position))[0];
     if (!t) return false;
     lookedAt.set(spot(t), now());
@@ -322,6 +324,9 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   let inReach = false; // of the movers last seen
   const allDead = (x: Combat) => inReach && !threatening(x.enemies).length;
   const won = (x: Combat) => `every enemy is dead${x.health !== null && x.health < HURT_BELOW * x.maxHealth ? `; your health is low (${Math.round(x.health)} of ${x.maxHealth}), it comes back by itself` : ''}`;
+  const clear = o.worms ? WORM_CLEAR : 1; // tiles kept beyond a worm's range
+  /** The same, but one that stands inside that margin already may walk out of it. */
+  const clearFrom = (at: Pos) => (reaching(at, worms, clear) ? 1 : clear);
   const look = async () => {
     last = await read();
     inSight = undefined;
@@ -402,6 +407,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
   try {
     await h.closeMap(); // with the map open neither the health nor the enemies can be read
     for (const t of o.known ?? []) noteSeen(owner, { tick: t.tick, turrets: [{ x: t.x, y: t.y, loaded: true }] });
+    if (o.worms?.length) noteWorms(owner, o.worms);
     let c = await look();
     startTick = c.tick;
     const start = c.position;
@@ -663,7 +669,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           quiet = undefined; stuck = 0; from = undefined;
           await hold(true, near.nearest);
           const short = Math.max(0, 1 - (CLOSE_TILES - 1) / near.distance); // where the step towards it would end
-          const into = reaching({ x: c.position.x + (near.nearest.x - c.position.x) * short, y: c.position.y + (near.nearest.y - c.position.y) * short }, worms);
+          const into = reaching({ x: c.position.x + (near.nearest.x - c.position.x) * short, y: c.position.y + (near.nearest.y - c.position.y) * short }, worms, clear);
           if (into) wormHit = into;
           const hp = foes.reduce((n, e) => n + (e.hp ?? 0), 0);
           if (!stall || dist(stall.at, c.position) >= 0.5 || hp < stall.hp) stall = { at: c.position, hp, since: now() };
@@ -689,7 +695,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
         }
         stall = undefined;
         await hold(false);
-        const there = reaching(o.target, worms);
+        const there = reaching(o.target, worms, clear);
         if (there && !legs && dist(c.position, o.target) > ARRIVE_TILES) { wormHit = there; reason = 'not walking there: a worm reaches that place'; break; }
         if (!there && dist(c.position, o.target) > ARRIVE_TILES && stuck < 3) {
           const long = far(c.position);
@@ -705,7 +711,7 @@ export async function fight(h: FightHands, o: FightOptions): Promise<FightResult
           if (long) await readNests();
           // The far walk goes round the nests and worms the map and the screen showed; with no way round all of them it is not made.
           const route = long ? planRoute(c.position, o.target, nests()) : undefined;
-          const across = route && route.kind !== 'blocked' ? undefined : inWay(c.position, o.target, worms);
+          const across = route && route.kind !== 'blocked' ? undefined : inWay(c.position, o.target, worms, clearFrom(c.position));
           if (across) { wormHit = across; reason = `not walking there: the way passes in reach of a ${across.name?.replace(/-turret$/, '') ?? 'worm'} at ${Math.round(across.x)}, ${Math.round(across.y)}`; said = true; break; }
           if (route?.kind === 'blocked') { reason = `not walking there: no way round the nest at ${Math.round(route.nest.x)}, ${Math.round(route.nest.y)} keeps ${Math.round(withKeep([route.nest])[0]!.keep)} tiles off the nests`; said = true; break; }
           stuck = from && dist(from, c.position) < 0.5 ? stuck + 1 : 0;

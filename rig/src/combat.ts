@@ -18,8 +18,8 @@ export const PLACE_TILES = 40;
 export type AlertType = 'entity_under_attack' | 'entity_destroyed' | 'turret_fire';
 export type Alert = { type: AlertType; name: string; x: number; y: number; tick: number; /** turret_fire: how many turrets of the area fire; x, y and tick are of the newest shot. */ count?: number };
 export type Enemy = { name: string; kind: string; count: number; nearest: Pos; /** the mean of their positions: where the lot of them is */ mean?: Pos; /** the same in places apart, so that two sides do not cancel out */ groups?: (Pos & { count: number })[]; distance: number; /** how many of them are within CROWD_TILES */ near?: number; /** health of all of them together (the bars over them) */ hp?: number };
-/** An own turret on screen. loaded: it has ammunition (the screen shows an icon on an empty one). */
-export type Turret = Pos & { loaded?: boolean; /** A gun turret with that icon. */ empty?: boolean; /** Share of its health, as the bar over it shows. */ health?: number };
+/** An own turret on screen. loaded: it can shoot (the screen shows an icon on one without ammunition or power). */
+export type Turret = Pos & { loaded?: boolean; /** A laser or other turret that needs power, not magazines; loaded: it has it (no icon of missing power over it). */ laser?: boolean; /** A gun turret with that icon. */ empty?: boolean; /** Share of its health, as the bar over it shows. */ health?: number };
 export type Friend = Pos & { name: string };
 export type Combat = {
   tick: number; position: Pos;
@@ -135,9 +135,11 @@ local function far(e) return (e.position.x - o.x) ^ 2 + (e.position.y - o.y) ^ 2
 table.sort(guns, function(x, y) return far(x) < far(y) end) -- the nearest are the ones kept
 for _, e in ipairs(guns) do
   if #out.turrets < 24 and seen(e.position) then
-    local loaded = e.type == 'ammo-turret' and not e.get_inventory(defines.inventory.turret_ammo).is_empty()
+    local loaded, laser = false, e.type == 'electric-turret'
+    if e.type == 'ammo-turret' then loaded = not e.get_inventory(defines.inventory.turret_ammo).is_empty()
+    elseif laser then loaded = not (e.status == defines.entity_status.no_power or e.status == defines.entity_status.not_plugged_in_electric_network) end
     local okh, bar = pcall(function() return e.get_health_ratio() end)
-    out.turrets[#out.turrets+1] = {x = e.position.x, y = e.position.y, loaded = loaded, empty = e.type == 'ammo-turret' and not loaded or nil, health = okh and bar or nil}
+    out.turrets[#out.turrets+1] = {x = e.position.x, y = e.position.y, loaded = loaded, laser = laser or nil, empty = e.type == 'ammo-turret' and not loaded or nil, health = okh and bar or nil}
   end
 end
 for _, q in pairs(game.connected_players) do
