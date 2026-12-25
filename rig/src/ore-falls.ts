@@ -58,8 +58,9 @@ export const rateNow = (f: Flow | undefined): number => (f ? mean(f.made.slice(0
 /** A drill, pumpjack or pump. ore: whether the map shows the good, or only another ore, under it. status: only in sight. */
 export type Digger = { name: string; x: number; y: number; ore?: 'good' | 'other'; status?: string };
 
-/** Lua: oresUnder(e), the ores a drill has under it. In sight those that are there; under the fog those whose colour the map shows on the tiles round
- *  it, as they were when the map last changed there. What a pumpjack stands on is hidden by it and never gone. Needs CHARTED and s. */
+/** Lua: oresUnder(e), the ores a drill has under it. In sight those that are there; under the fog those whose colour the map shows there, as it was when
+ *  the map last changed (every second tile of ore is coloured, also under drills and belts: 2.1.28). None is no proof that the ground is empty.
+ *  What a pumpjack stands on is hidden by it and never gone. Needs CHARTED and s. */
 const ORES_UNDER = `local colours, charts = {}, {}
 for n, q in pairs(prototypes.get_entity_filtered{{filter = 'type', type = 'resource'}}) do
   local c = q.map_color
@@ -149,7 +150,7 @@ export async function readDiggers(p: DigHands, good: string, of: { box?: Box; at
   return list((await query(p.bridge, DIGGERS, { player: p.name, good, ...of })).diggers);
 }
 
-/** Lua: every own drill on charted ground, the ores under it (oresUnder) and, in sight, whether it is out of ore or without power. */
+/** Lua: every own drill on charted ground, the ores under it (oresUnder) and, in sight, whether it is out of ore, without power, or neither. */
 const MINES = `local P = game.get_player(A.player)
 ${CHARTED}local s, out = P.surface, {}
 ${ORES_UNDER}for _, e in ipairs(s.find_entities_filtered{type = 'mining-drill', force = P.force}) do
@@ -158,45 +159,58 @@ ${ORES_UNDER}for _, e in ipairs(s.find_entities_filtered{type = 'mining-drill', 
     local o = {name = e.name, x = p.x, y = p.y, ores = {}}
     for n in pairs(oresUnder(e)) do o.ores[#o.ores + 1] = n end
     if P.force.is_chunk_visible(s, chunk(p.x, p.y)) then
-      o.stands = e.status == defines.entity_status.no_minable_resources or e.status == defines.entity_status.no_power
+      local d = defines.entity_status
+      o.seen = e.status == d.no_minable_resources and 'empty' or (e.status == d.no_power or e.status == d.low_power) and 'dark' or 'other'
     end
     out[#out + 1] = o
   end
 end
 return helpers.table_to_json{mines = out, tick = game.tick, surface = s.name}`;
-/** A drill as the map shows it. stands: told in sight only. */
-export type Mine = { name: string; x: number; y: number; ores: string[]; stands?: boolean };
+/** A drill as the map shows it. seen: how it stands, in sight only (of anybody on the team: the sight is shared). */
+export type Mine = { name: string; x: number; y: number; ores: string[]; seen?: 'empty' | 'dark' | 'other' };
 export async function readMines(p: DigHands): Promise<{ mines: Mine[]; tick: number; surface: string }> {
   const r = await query(p.bridge, MINES, { player: p.name });
   return { mines: list<Mine>(r.mines).map((m) => ({ ...m, ores: list(m.ores) })), tick: r.tick, surface: r.surface };
 }
 
-/** A field in the memory of this agent: whether it had stopped when it was last looked at. */
-type Field = Pos & { good: string; stopped: boolean };
-const KNOWN_FIELDS = 'ore-fields', SAME = 25;
+/** A field in the memory of this agent. said: the team knows that it stopped. */
+type Field = Pos & { good: string; said: boolean };
+const KNOWN_FIELDS = 'ore-fields', EMPTY_DRILLS = 'empty-drills', SAME = 25;
 export type FieldFall = { good: string; at: Pos; diggers: Digger[] };
-/** The fields that delivered at the last look and do not now: half of their drills or more have no ore under them or no power. runs: the places of
- *  those that deliver. A field never looked at before has nothing to fall from. */
-export function fieldFalls(r: { mines: Mine[]; tick: number }, memory: Pick<Memory, 'recall' | 'remember'>, wall: number): { fell: FieldFall[]; runs: (Pos & { good: string })[] } {
-  const clock = { tick: r.tick, wall }, old = memory.recall<Field[]>(KNOWN_FIELDS, 'all', clock)?.value ?? [], now: Field[] = [], fell: FieldFall[] = [];
+type FieldMemory = Pick<Memory, 'recall' | 'remember'>;
+const knownFields = (memory: FieldMemory): Field[] => memory.recall<Field[]>(KNOWN_FIELDS, 'all', { tick: 0, wall: 0 })?.value ?? [];
+/** The one of the same good nearest to a place: a field keeps its record while drills are moved a little. */
+const nearest = (all: Field[], good: string, at: Pos) => all.filter((o) => o.good === good && Math.hypot(o.x - at.x, o.y - at.y) <= SAME).sort((a, b) => Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y))[0];
+
+/** The fields that delivered and do not now: half of their drills or more were seen without ore or stand without power. Each is told at every look until
+ *  fieldSaid. runs: those seen to deliver. dark: a drill without power is in sight. A field first met standing has nothing to fall from. */
+export function fieldFalls(r: { mines: Mine[]; tick: number }, memory: FieldMemory, wall: number): { fell: FieldFall[]; runs: (Pos & { good: string })[]; dark: boolean } {
+  const clock = { tick: r.tick, wall }, old = knownFields(memory), now: Field[] = [], fell: FieldFall[] = [], runs: (Pos & { good: string })[] = [];
   noteDug(memory, r.mines.map((m) => ({ x: m.x, y: m.y, ...(m.ores.length === 1 ? { ore: m.ores[0]! } : {}) })), clock);
+  const wasEmpty = (m: Mine) => memory.recall<boolean>(EMPTY_DRILLS, `${m.x},${m.y}`, clock)?.value === true;
+  for (const m of r.mines) if (m.seen && (m.seen === 'empty') !== wasEmpty(m)) memory.remember(EMPTY_DRILLS, `${m.x},${m.y}`, m.seen === 'empty', clock); // ground that is empty stays so, also under the fog
   for (const good of GOODS.items) {
-    const all = r.mines.map((m): Digger & { stands: boolean } => ({ name: m.name, x: m.x, y: m.y, stands: m.stands ?? !m.ores.length, ...(m.ores.length ? { ore: m.ores.includes(good) ? 'good' as const : 'other' as const } : {}) }));
+    const all = r.mines.map((m) => ({ name: m.name, x: m.x, y: m.y, mine: m, ...(m.ores.length ? { ore: m.ores.includes(good) ? 'good' as const : 'other' as const } : {}) }));
     for (const f of fieldsFor(all, (d) => { const ore = dugAt(memory, d); return ore === undefined ? undefined : ore === good; })) {
       if (f.guess || f.diggers.length < MANY) continue;
-      const at = { x: mean(f.diggers.map((d) => d.x)), y: mean(f.diggers.map((d) => d.y)) }, stand = (f.diggers as typeof all).filter((d) => d.stands).length;
-      const stopped = stand >= MANY && stand >= f.diggers.length / 2;
-      const was = old.filter((o) => o.good === good && Math.hypot(o.x - at.x, o.y - at.y) <= SAME).sort((a, b) => Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y))[0];
-      if (stopped && was && !was.stopped) fell.push({ good, at, diggers: f.diggers.map(({ name, x, y, ore }) => ({ name, x, y, ...(ore ? { ore } : {}) })) });
-      now.push({ good, ...at, stopped });
+      const mines = (f.diggers as typeof all).map((d) => d.mine), at = { x: mean(mines.map((d) => d.x)), y: mean(mines.map((d) => d.y)) };
+      const stand = mines.filter((m) => m.seen === 'dark' || wasEmpty(m)).length, stopped = stand >= MANY && stand >= mines.length / 2, said = nearest(old, good, at)?.said ?? stopped;
+      if (stopped && !said) fell.push({ good, at, diggers: f.diggers.map(({ name, x, y, ore }) => ({ name, x, y, ...(ore ? { ore } : {}) })) });
+      if (!stopped && mines.filter((m) => m.seen).length >= mines.length / 2) runs.push({ good, ...at });
+      now.push({ good, ...at, said: stopped && said });
     }
   }
   memory.remember(KNOWN_FIELDS, 'all', now, clock);
-  return { fell, runs: now.filter((f) => !f.stopped).map(({ good, x, y }) => ({ good, x, y })) };
+  return { fell, runs, dark: r.mines.some((m) => m.seen === 'dark') };
+}
+/** The team knows of this one now; it is told again only when it delivered in between. */
+export function fieldSaid(memory: FieldMemory, f: FieldFall, clock: { tick: number; wall: number }): void {
+  const all = knownFields(memory), one = nearest(all, f.good, f.at);
+  memory.remember(KNOWN_FIELDS, 'all', all.map((o) => (o === one ? { ...o, said: true } : o)), clock);
 }
 
 /** How a field stands. dry: no ore left; power; full: they wait with a full output; works; unseen: under the fog; else the status that most show. */
-export type FieldLook = { state: string; name: string; /** One that stands so, near the middle. */ at: Pos; /** How many stand so, of those in sight (unseen: of all). */ count: number; of: number; /** Nobody saw what they dig. */ guess?: true; /** Out of sight, and the map shows no ore round those. */ map?: true };
+export type FieldLook = { state: string; name: string; /** One that stands so, near the middle. */ at: Pos; /** How many stand so, of those in sight (unseen: of all). */ count: number; of: number; /** Nobody saw what they dig. */ guess?: true; };
 /** Pumpjacks stand farther apart than drills. */
 const PUMP_GAP = 40;
 const isPump = (d: Digger) => /pump/.test(d.name);
@@ -214,24 +228,28 @@ export function fieldsFor(all: Digger[], knownAs: (d: Digger) => boolean | undef
 const STATES: Record<string, string> = { [EMPTY]: 'dry', no_power: 'power', low_power: 'power', waiting_for_space_in_destination: 'full', full_output: 'full' };
 export function judgeField(diggers: Digger[], guess = false): FieldLook {
   const seen = diggers.filter((d) => d.status !== undefined), groups = new Map<string, Digger[]>();
-  const bare = guess ? [] : diggers.filter((d) => d.status === undefined && !d.ore), all = bare.length ? diggers.length : seen.length;
   for (const d of seen) { const s = STATES[d.status!] ?? d.status!; groups.set(s, [...groups.get(s) ?? [], d]); }
-  // drills without ore tell more than others beside them that work, not more than others that wait: there is ore enough then; else what half of them show
-  const dry = [...groups.get('dry') ?? [], ...bare], waits = groups.get('full')?.length ?? 0, most = [...groups].sort((a, b) => b[1].length - a[1].length).find(([s, l]) => s !== 'working' && l.length >= seen.length / 2);
-  const [state, list] = dry.length > waits && dry.length >= Math.min(MANY, all / 2) ? ['dry', dry] as const : !seen.length ? ['unseen', diggers] as const : most ?? (['working', seen] as const);
+  // no power first: nothing else shows then. Drills without ore tell more than others beside them that work, not more than others that wait: there is ore
+  // enough then; else what half of them show
+  const dark = groups.get('power') ?? [], dry = groups.get('dry') ?? [], waits = groups.get('full')?.length ?? 0, most = [...groups].sort((a, b) => b[1].length - a[1].length).find(([s, l]) => s !== 'working' && l.length >= seen.length / 2);
+  const [state, list] = !seen.length ? ['unseen', diggers] as const : dark.length >= seen.length / 2 ? ['power', dark] as const : dry.length > waits && dry.length >= Math.min(MANY, seen.length / 2) ? ['dry', dry] as const : most ?? (['working', seen] as const);
   const mid = { x: mean(list.map((d) => d.x)), y: mean(list.map((d) => d.y)) };
   const d = [...list].sort((a, b) => Math.hypot(a.x - mid.x, a.y - mid.y) - Math.hypot(b.x - mid.x, b.y - mid.y))[0]!;
-  return { state, name: d.name, at: { x: d.x, y: d.y }, count: list.length, of: all || diggers.length, ...(state === 'dry' && bare.length ? { map: true as const } : {}), ...(guess ? { guess: true as const } : {}) };
+  return { state, name: d.name, at: { x: d.x, y: d.y }, count: list.length, of: seen.length || diggers.length, ...(guess ? { guess: true as const } : {}) };
 }
 
 export type FieldHands = Pick<Player, 'bridge' | 'name'> & { looks: Pick<Looks, 'map'>; closeMap(): Promise<unknown> };
+/** Every look at the map goes through this, with a name for what is looked at: whoever calls may answer from what was seen a moment ago, or throw to
+ *  stop here and call again later. */
+export type Gate = <T>(what: string, look: () => Promise<T>) => Promise<T>;
+export const openGate: Gate = (_, look) => look();
 /** So many fields one look goes to (some 2 s each), and so much of one it shows. */
 const FIELDS = 3, HALF = 50;
 const CAUSE = new Set(['dry', 'power']);
 
 /** Opens the map at the fields where the good is dug and says how they stand; none: nothing digs it on this planet. The map is closed again.
  *  only: the drills of one field; at: only the fields whose belt leads to the machines at these places, when there are such. */
-export async function lookAtFields(h: FieldHands, good: string, memory?: Pick<Memory, 'recall'>, of: { only?: Digger[]; at?: Pos[] } = {}): Promise<FieldLook[]> {
+export async function lookAtFields(h: FieldHands, good: string, memory?: Pick<Memory, 'recall'>, of: { only?: Digger[]; at?: Pos[] } = {}, gate: Gate = openGate): Promise<FieldLook[]> {
   const known = (d: Digger) => { const ore = memory && dugAt(memory, d); return ore === undefined ? undefined : ore === good; };
   const out: FieldLook[] = [], fed = of.at?.length ? await readDiggers(h, good, { at: of.at }) : [];
   const fields = fieldsFor(of.only ?? (fed.length ? fed : await readDiggers(h, good)), known).filter((f) => !f.guess || !GOODS.fluids.includes(good)).slice(0, FIELDS);
@@ -242,9 +260,10 @@ export async function lookAtFields(h: FieldHands, good: string, memory?: Pick<Me
       const xs = f.diggers.map((d) => d.x), ys = f.diggers.map((d) => d.y), mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
       const edge = GOODS.fluids.includes(good) ? 30 : 8; // the pump of a pipe stands some way off
       const box = { left_top: { x: Math.max(Math.min(...xs) - edge, mid.x - HALF), y: Math.max(Math.min(...ys) - edge, mid.y - HALF) }, right_bottom: { x: Math.min(Math.max(...xs) + edge, mid.x + HALF), y: Math.min(Math.max(...ys) + edge, mid.y + HALF) } };
-      const m = await h.looks.map(box, { refresh: true, keepOpen: true });
-      const shown = m.ok ? clipBox(box, m.value.rect) : null;
-      const seen = shown ? await readDiggers(h, good, { box: shown }) : [];
+      const seen = await gate(`${good} ${JSON.stringify(box)}`, async () => {
+        const m = await h.looks.map(box, { refresh: true, keepOpen: true }), shown = m.ok ? clipBox(box, m.value.rect) : null;
+        return shown ? readDiggers(h, good, { box: shown }) : [];
+      });
       const status = new Map(seen.map((d) => [`${d.x},${d.y}`, d]));
       const pumps = seen.filter((d) => d.status === 'no_power' && !f.diggers.some((x) => x.x === d.x && x.y === d.y) && !/pumpjack|drill/.test(d.name));
       const field = judgeField(f.diggers.map((d) => status.get(`${d.x},${d.y}`) ?? d), f.guess);

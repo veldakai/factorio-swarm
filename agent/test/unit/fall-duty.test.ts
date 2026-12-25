@@ -12,7 +12,7 @@ import { ScriptedModel, say } from '../../src/model.ts';
 import { executeRun } from '../../src/run.ts';
 import { Memory } from '../../../rig/src/memory.ts';
 import { fakeHands } from './helpers.ts';
-import type { FieldLook } from '../../../rig/src/ore-falls.ts';
+import { fieldFalls, fieldSaid, type FieldLook, type Mine } from '../../../rig/src/ore-falls.ts';
 import type { Flow, Flows } from '../../../rig/src/production.ts';
 import type { MakerLook, Why } from '../../../rig/src/product-falls.ts';
 
@@ -28,10 +28,10 @@ function rig() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fall-duty-'));
   let at = 100_000_000;
   const board = new Board(dir, { now: () => at });
-  const world = { flows: { coal: fell(4), calcite: steady(130) } as Flows | undefined, fields: [look('dry')] as FieldLook[], why: {} as Record<string, Why>, asked: [] as string[], mines: { fell: [], runs: [] } as Awaited<ReturnType<FallHands['mines']>>, looks: 0, maps: [] as string[], trouble: false, enemies: [] as object[], hot: [] as { x: number; y: number; at: number }[], during: undefined as (() => void) | undefined };
+  const world = { flows: { coal: fell(4), calcite: steady(130) } as Flows | undefined, fields: [look('dry')] as FieldLook[], why: {} as Record<string, Why>, asked: [] as string[], wanted: true, saidOf: [] as string[], mines: { fell: [], runs: [], dark: false } as Awaited<ReturnType<FallHands['mines']>>, looks: 0, maps: [] as string[], trouble: false, enemies: [] as object[], hot: [] as { x: number; y: number; at: number }[], during: undefined as (() => void) | undefined };
   const view = Object.assign(Object.create(board), { stocks: async (_: string, f: (b: object) => unknown) => f({ list: [], hot: world.hot }) }) as Board;
   const agent = (name: string, x = -58) => fallDuty({ agent: name, board: view, now: () => at, trouble: () => world.trouble, tick: async () => 1,
-    hands: { flows: async () => { world.looks++; world.during?.(); return world.flows; }, fields: async (g) => { world.maps.push(g); return world.fields; }, why: async (g) => { world.asked.push(g); return world.why[g]; }, mines: async () => world.mines, packs: () => ['chemical-science-pack'], self: async () => ({ position: { x, y: 46.5 } }), combat: async () => ({ tick: 0, health: 250, enemies: world.enemies, alerts: [] }) as never } });
+    hands: { flows: async () => { world.looks++; world.during?.(); return world.flows; }, fields: (g, gate, only) => gate(`${g} ${only?.[0]?.x}`, async () => { world.maps.push(g); return world.fields; }), why: (g, _, gate) => gate(`why ${g}`, async () => { world.asked.push(g); return world.why[g]; }), wanted: (g, gate) => gate(`users ${g}`, async () => world.wanted), said: async (f) => { world.saidOf.push(f.good); }, mines: async () => world.mines, packs: () => ['chemical-science-pack'], self: async () => ({ position: { x, y: 46.5 } }), combat: async () => ({ tick: 0, health: 250, enemies: world.enemies, alerts: [] }) as never } });
   return { board, world, agent, now: () => at, texts: () => board.events('message').map((m) => String(m.text)), pass: (ms: number) => { at += ms; }, end: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -54,7 +54,7 @@ test('8 of 12 coal drills out of ore far away: one line with the numbers, one jo
   r.end();
 });
 
-test('the job names which it was: no power, a packed belt, out of sight (then all three), a pump', async () => {
+test('the job names which it was: a packed belt, out of sight (look there, never a new mine), a guess', async () => {
   const text = async (l: FieldLook, good = 'coal', f = fell(4)) => {
     const r = rig(), a = r.agent('a1');
     r.world.flows = { [good]: f, calcite: steady(130) }; r.world.fields = [l];
@@ -62,17 +62,16 @@ test('the job names which it was: no power, a packed belt, out of sight (then al
     const t = (await a.job())?.text; r.end();
     return t;
   };
-  assert.match((await text(look('power', { count: 12 })))!, /12 of 12 electric-mining-drill have no power\.\nThey have no power: call fix_power with name electric-mining-drill, x -88\.5, y 46\.5\.\n/);
   assert.match((await text(look('full'), 'coal', fell(6, 3)))!, /What they dig does not get through: follow the belt .*clear_belt/);
   const unseen = (await text(look('unseen', { count: 12 })))!;
   assert.match(unseen, /12 of 12 electric-mining-drill out of sight\.\nFrom here nobody sees how they stand\. Walk there/);
-  for (const re of [/no minable resources: call build_mine with move_empty/, /no power: call fix_power/, /full output while the users go short: .*clear_belt/, /leave it\.\n/]) assert.match(unseen, re);
-  assert.match((await text(look('power', { name: 'pump', count: 1, of: 1 }), 'crude-oil'))!, /Bring back the crude oil .*1 of 1 pump have no power\.\nThey have no power: call fix_power with name pump/);
+  for (const re of [/no minable resources: say where with board_message/, /no power: call fix_power/, /full output while the users go short: .*clear_belt/, /leave it\.\n/]) assert.match(unseen, re);
+  assert.doesNotMatch(unseen, /build_mine|ground is empty/);
   assert.match((await text(look('unseen', { guess: true })))!, /out of sight \(nobody knows what they dug\)/);
 });
 
 test('no line: the belt is full because the users stand, the coal runs, it came back by itself, nothing digs it here', async () => {
-  for (const [flow, fields] of [[fell(4), [look('full')]], [fell(4, 6), [look('dry', { count: 3, of: 17 }), look('full')]], [fell(4, 9), [look('unseen')]], [runs, [look('dry')]], [fell(4), []],
+  for (const [flow, fields] of [[fell(4), [look('full')]], [fell(4, 6), [look('dry', { count: 3, of: 17 }), look('full')]], [runs, [look('dry')]], [fell(4), []],
     [{ made: hour([400], n(4, 50), n(1, 414)), used: hour(n(4, 0), n(1, 400)) }, [look('working')]]] as [Flow, FieldLook[]][]) {
     const r = rig(), a = r.agent('a1');
     r.world.flows = { coal: flow, calcite: steady(130) }; r.world.fields = fields;
@@ -99,8 +98,8 @@ test('a fall that is none is looked at on the map once in SAY_MS, not at every l
   r.end();
 });
 
-test('all at once: a power cut or an attack is named, once, with no job and no word of the single goods; then it is over', async () => {
-  for (const [fields, hot, re] of [[[look('power', { count: 12 })], [], /A power cut: 12 of 12 electric-mining-drill at -88\.5, 46\.5 have no power\.$/], [[look('unseen')], [{ x: 10, y: 20, at: 0 }], /An attack at 10, 20 began with it\.$/], [[look('unseen')], [], /the cause was not seen\.$/]] as [FieldLook[], { x: number; y: number; at: number }[], RegExp][]) {
+test('all at once: an attack is named, once, with no job and no word of the single goods; then it is over', async () => {
+  for (const [fields, hot, re] of [[[look('unseen')], [{ x: 10, y: 20, at: 0 }], /An attack at 10, 20 began with it\.$/], [[look('unseen')], [], /the cause was not seen\.$/]] as [FieldLook[], { x: number; y: number; at: number }[], RegExp][]) {
     const r = rig(), a = r.agent('a1');
     r.world.flows = { coal: fell(4), calcite: fell(3), stone: { made: n(60, 0), used: n(60, 0) } }; r.world.fields = fields; r.world.hot = hot.map((h) => ({ ...h, at: r.now() - 4 * 60_000 }));
     for (let i = 0; i < 4; i++) { assert.equal(await a.job(), undefined); r.pass(WATCH_MS); }
@@ -114,9 +113,9 @@ test('all at once: a power cut or an attack is named, once, with no job and no w
   }
 });
 
-test('after a cut one good alone is told of only when REST_MS are over', async () => {
+test('after a fall of everything one good alone is told of only when REST_MS are over', async () => {
   const r = rig(), a = r.agent('a1');
-  r.world.flows = { coal: fell(4), calcite: fell(4) }; r.world.fields = [look('power')];
+  r.world.flows = { coal: fell(4), calcite: fell(4) }; r.world.fields = [look('unseen')];
   await a.job(); r.pass(WATCH_MS);
   r.world.flows = { coal: fell(7), calcite: steady(130) }; r.world.fields = [look('dry')];
   await a.job();
@@ -253,31 +252,36 @@ test('a look under way when the agent leaves for another surface says nothing, a
 /** Red circuits as on Vulcanus on 2026-12-25: 12 a minute, then none. */
 const none = (minutes: number, v = 12): Flow => ({ made: hour(n(minutes, 0), n(1, v)), used: hour(n(minutes, 0), n(1, v)) });
 const machines = (state: MakerLook['state'], at: [number, number], name: string, lacks: string[] = [], count = 1, of = 1): MakerLook => ({ state, name, at: { x: at[0], y: at[1] }, count, of, lacks });
-const PLASTIC = { good: 'plastic-bar', makers: machines('input', [35.5, 101.5], 'chemical-plant', ['coal']) }, COAL = { good: 'coal', field: look('dry', { map: true }) };
+const UNIT = { good: 'processing-unit', makers: machines('input', [38.5, 51.5], 'assembling-machine-2', ['advanced-circuit']) };
 const RED = { good: 'advanced-circuit', makers: machines('input', [34.5, 55.5], 'assembling-machine-3', ['plastic-bar']) };
+const PLASTIC = { good: 'plastic-bar', makers: machines('input', [35.5, 101.5], 'chemical-plant', ['coal']) }, COAL = { good: 'coal', field: look('dry') };
+const fallen = (good: string, at: { x: number; y: number }) => ({ good, at, diggers: [{ name: 'electric-mining-drill', x: at.x, y: at.y }] });
+const lost = (r: ReturnType<typeof rig>) => r.texts().filter((t) => / before\. | at best /.test(t));
 
-test('red circuits fall while the coal of the planet holds: one line up to the dry field, with what fell with it, and one job for the coal', async () => {
+test('red circuits fall while the coal of the planet holds: one line from the machine that lacks them to the dry field, with what fell with them, and one job for the coal', async () => {
   const r = rig(), a = r.agent('a1');
-  r.world.flows = { coal: runs, calcite: steady(130), 'advanced-circuit': none(4), 'low-density-structure': none(3, 7), 'chemical-science-pack': none(3, 14) };
-  r.world.why = { 'advanced-circuit': { chain: [RED, PLASTIC, COAL] }, 'low-density-structure': { chain: [{ good: 'low-density-structure', makers: machines('input', [47.5, 137.5], 'foundry', ['plastic-bar']) }, PLASTIC, COAL] } };
+  r.world.flows = { coal: runs, calcite: steady(130), 'advanced-circuit': none(6), 'low-density-structure': none(5, 7), 'chemical-science-pack': none(5, 14) };
+  r.world.why = { 'advanced-circuit': { chain: [UNIT, RED, PLASTIC, COAL] }, 'low-density-structure': { chain: [{ good: 'rocket-part', makers: machines('input', [70, 110], 'rocket-silo', ['low-density-structure']) }, PLASTIC, COAL] } };
   assert.equal(await a.job(), undefined);
-  assert.deepEqual(r.texts(), ['Product fall, advanced-circuit: 0 a minute, 12 before, for 4 min; low density structure fell with it. advanced circuit waits for plastic bar at 34.5, 55.5, plastic bar waits for coal at 35.5, 101.5. Cause: coal. Field at -88.5, 46.5: 8 of 12 electric-mining-drill show no ore left on the map.']);
+  assert.deepEqual([r.texts(), r.world.asked], [[], ['advanced-circuit', 'low-density-structure']], 'two looks in one go');
+  assert.equal(await a.offer(), undefined);
+  assert.deepEqual(r.texts(), ['Product fall, advanced-circuit: 5 a minute, 12 at best in the last hour; less low density structure too. processing unit waits for advanced circuit at 38.5, 51.5, advanced circuit waits for plastic bar at 34.5, 55.5, plastic bar waits for coal at 35.5, 101.5. Cause: coal. Field at -88.5, 46.5: 8 of 12 electric-mining-drill show no ore left.']);
   assert.deepEqual(r.world.asked, ['advanced-circuit', 'low-density-structure', 'chemical-science-pack'], 'the packs the research needs are watched too');
   r.pass(WATCH_MS);
   const job = (await a.job())!;
-  assert.match(job.text, /^Bring back the advanced circuit before your goal\. .*Advanced circuit: 0 a minute, 12 before.*\nThe ground is empty: call build_mine with move_empty true, ore coal, x -88\.5, y 46\.5 .*\n.*advanced circuit was 12 a minute before/);
+  assert.match(job.text, /^Bring back the advanced circuit before your goal\. .*Advanced circuit: 5 a minute, 12 at best.*\nThe ground is empty: call build_mine with move_empty true, ore coal, x -88\.5, y 46\.5 .*\n.*advanced circuit was 12 a minute before/);
   await job.done();
-  assert.equal(r.texts().filter((t) => / a minute, /.test(t)).length, 1);
+  assert.equal(lost(r).length, 1);
   assert.equal(r.world.asked.length, 3, 'not looked at again');
-  r.world.flows = { coal: runs, 'advanced-circuit': { made: hour(n(3, 9), n(8, 0), n(1, 12)), used: n(60, 9) } }; r.pass(WATCH_MS);
+  r.world.flows = { coal: runs, 'advanced-circuit': { made: hour(n(10, 9), n(8, 0), n(1, 12)), used: n(60, 9) } }; r.pass(WATCH_MS);
   await a.job();
   assert.equal(r.texts().at(-1), 'Product fall, advanced-circuit: over, 9 a minute.');
   r.end();
 });
 
-test('a product whose machines do not wait is no fall, and its machines are looked at again only after REST_MS', async () => {
+test('a product that nobody lacks is no fall, and the map is opened for it again only after REST_MS', async () => {
   const r = rig(), a = r.agent('a1');
-  r.world.flows = { coal: runs, 'rocket-fuel': none(4) };
+  r.world.flows = { coal: runs, 'rocket-fuel': none(5) };
   for (let t = 0; t < REST_MS; t += WATCH_MS) { await a.job(); r.pass(WATCH_MS); }
   assert.deepEqual([r.texts(), r.world.asked], [[], ['rocket-fuel']]);
   await a.job();
@@ -285,27 +289,75 @@ test('a product whose machines do not wait is no fall, and its machines are look
   r.end();
 });
 
-test('the last step without a field: an input that is there and does not arrive, one that nothing makes, no fuel, no power', async () => {
+test('the last step without a field: an input that is there and does not arrive, one of which too little is made, one that nothing makes, no fuel', async () => {
   const said = async (w: Why) => {
     const r = rig(), a = r.agent('a1');
-    r.world.flows = { coal: runs, 'advanced-circuit': none(4) }; r.world.why = { 'advanced-circuit': w };
+    r.world.flows = { coal: runs, 'advanced-circuit': none(5) }; r.world.why = { 'advanced-circuit': w };
     await a.job(); r.pass(WATCH_MS);
-    const out = [r.texts()[0]!.split('for 4 min. ')[1], (await a.job())!.text.split('\n')[1]]; r.end();
+    const out = [r.texts()[0]!.split('last hour. ')[1], (await a.job())!.text.split('\n')[1]]; r.end();
     return out;
   };
-  const [line, job] = await said({ chain: [RED], missing: 'plastic-bar', from: { x: 35.5, y: 101.5 } });
+  const [line, job] = await said({ chain: [RED], missing: 'plastic-bar', from: { x: 35.5, y: 101.5, full: true } });
   assert.equal(line, 'Cause: advanced-circuit. Machines at 34.5, 55.5: 1 of 1 assembling-machine-3 wait for plastic bar, there is enough at 35.5, 101.5 and it does not arrive.');
   assert.match(job!, /^They wait for plastic bar, .*Walk there and look \(look_around\): follow the belt/);
+  const [thin, slow] = await said({ chain: [RED], missing: 'plastic-bar', from: { x: 35.5, y: 101.5, full: false } });
+  assert.match(thin!, /it is made at 35\.5, 101\.5 and too little does arrive\.$/);
+  assert.match(slow!, /follow the belt/);
   const [bare, find] = await said({ chain: [RED, { good: 'plastic-bar' }] });
   assert.equal(bare, 'advanced circuit waits for plastic bar at 34.5, 55.5. Cause: plastic-bar. Machines at 34.5, 55.5: 1 of 1 assembling-machine-3 wait for plastic bar, and nothing in sight makes it.');
   assert.match(find!, /find where it came from/);
   assert.match((await said({ chain: [RED, { good: 'plastic-bar', makers: machines('fuel', [1, 2], 'stone-furnace', [], 24, 48) }] }))[1]!, /^They have no fuel: refuel_round/);
-  assert.match((await said({ chain: [RED, { good: 'plastic-bar', makers: machines('power', [1, 2], 'chemical-plant') }] }))[1]!, /^They have no power: call fix_power with name chemical-plant, x 1, y 2/);
+});
+
+test('a field under the fog: with users that are full it is no fall; with one that lacks the good somebody is sent to look, not to build', async () => {
+  const r = rig(), a = r.agent('a1');
+  r.world.fields = [look('unseen', { count: 12 })]; r.world.wanted = false;
+  for (let i = 0; i < 10; i++) { assert.equal(await a.job(), undefined); r.pass(ASK_MS); }
+  assert.deepEqual(r.texts(), []);
+  r.end();
+  const q = rig(), b = q.agent('a1');
+  q.world.fields = [look('unseen', { count: 12 })];
+  await b.job(); q.pass(ASK_MS);
+  assert.match((await b.job())!.text, /out of sight\.\nFrom here nobody sees how they stand\. Walk there and look/);
+  q.end();
+});
+
+test('a field said to be out of sight and then seen empty: a line and the job of moving its drills', async () => {
+  const r = rig(), a = r.agent('a1');
+  r.world.fields = [look('unseen', { count: 12 })];
+  await a.job(); r.pass(ASK_MS);
+  await (await a.job())!.done();
+  r.world.mines = { fell: [fallen('coal', { x: -88.5, y: 46.5 })], runs: [], dark: false }; r.world.fields = [look('dry')]; r.pass(WATCH_MS);
+  await a.job(); r.pass(ASK_MS);
+  assert.match(r.texts().at(-1)!, /^Ore fall, coal field at -88\.5, 46\.5: this one stopped/);
+  r.pass(SAY_MS - 10 * ASK_MS); r.pass(WATCH_MS); // rest between jobs
+  assert.match((await a.job())!.text, /build_mine with move_empty true/);
+  r.end();
+});
+
+test('the power is down in sight, one ore after the other falls, then all of them, then the machines: one line about the power, no line of an ore, no job', async () => {
+  const r = rig(), a = r.agent('a1');
+  r.world.fields = [look('power', { count: 12 })]; r.world.mines = { fell: [fallen('iron-ore', { x: 200, y: 0 })], runs: [], dark: true };
+  r.world.why = { 'advanced-circuit': { chain: [UNIT, { good: 'advanced-circuit', makers: machines('power', [34.5, 55.5], 'assembling-machine-3') }] } };
+  const all = [fell(4), fell(1), steady(130)];
+  for (let i = 0; i < 9; i++) {
+    r.world.flows = { coal: fell(4 + 3 * i), 'iron-ore': i < 1 ? all[2]! : fell(1 + 3 * i), stone: i < 2 ? all[2]! : fell(3 * i - 2), ...(i > 2 ? { 'advanced-circuit': none(5 + i) } : {}) };
+    for (let k = 0; k < 3; k++) { assert.equal(await a.job(), undefined); r.pass(ASK_MS); }
+  }
+  assert.equal(r.texts().length, 1, r.texts().join('\n'));
+  assert.equal(r.texts()[0], 'Power down: 12 of 12 electric-mining-drill at -88.5, 46.5 have low or no power; less iron ore, coal since.');
+  r.world.flows = { coal: runs, 'iron-ore': runs, stone: runs }; r.world.mines = { fell: [], runs: [], dark: false };
+  await a.job();
+  assert.equal(r.texts().at(-1), 'Power down: over.');
+  r.pass(WATCH_MS); r.world.flows = { coal: fell(3), 'iron-ore': runs }; r.world.fields = [look('unseen')];
+  await a.job();
+  assert.equal(r.texts().length, 2, 'what falls right after it still hangs on it');
+  r.end();
 });
 
 test('coal that fell itself is said once: the products that hang on that field get no line of their own', async () => {
   const r = rig(), a = r.agent('a1');
-  r.world.flows = { coal: fell(4), calcite: steady(130), 'advanced-circuit': none(4) }; r.world.why = { 'advanced-circuit': { chain: [RED, PLASTIC, COAL] } };
+  r.world.flows = { coal: fell(4), calcite: steady(130), 'advanced-circuit': none(5) }; r.world.why = { 'advanced-circuit': { chain: [UNIT, RED, PLASTIC, COAL] } };
   await a.job();
   assert.equal(r.texts().length, 1);
   assert.match(r.texts()[0]!, /^Ore fall, coal: /);
@@ -313,24 +365,65 @@ test('coal that fell itself is said once: the products that hang on that field g
 });
 
 test('one field stops while the sum of the planet holds: said with a job, over when that field delivers again; not when the drill duty named it', async () => {
-  const r = rig(), a = r.agent('a1'), drills = [{ name: 'electric-mining-drill', x: -88.5, y: 46.5 }], place = { x: -87, y: 47 };
-  r.world.flows = { coal: runs, calcite: steady(130) }; r.world.mines = { fell: [{ good: 'coal', at: place, diggers: drills }], runs: [{ good: 'coal', x: -20, y: 47 }] };
+  const r = rig(), a = r.agent('a1'), place = { x: -87, y: 47 }, other = { good: 'coal', x: -62, y: 65 };
+  r.world.flows = { coal: runs, calcite: steady(130) }; r.world.mines = { fell: [fallen('coal', place)], runs: [other], dark: false };
   await a.job();
-  assert.deepEqual(r.texts(), ['Ore fall, coal: one field stopped, 414 a minute in all, 414 before. Field at -88.5, 46.5: 8 of 12 electric-mining-drill show no ore left.']);
-  r.world.mines = { fell: [], runs: [{ good: 'coal', x: -20, y: 47 }] }; r.pass(WATCH_MS);
+  assert.deepEqual(r.texts(), ['Ore fall, coal field at -87, 47: this one stopped, 414 a minute in all, 414 before. Field at -88.5, 46.5: 8 of 12 electric-mining-drill show no ore left.']);
+  r.world.mines = { fell: [], runs: [other], dark: false }; r.pass(WATCH_MS);
   const job = (await a.job())!;
   assert.match(job.text, /One field of coal stopped\. Field at -88\.5, 46\.5: 8 of 12 .*\nThe ground is empty/);
   await job.done();
   assert.ok(!r.texts().some((t) => /over/.test(t)), 'the other field does not count, nor the sum');
-  r.world.mines = { fell: [], runs: [{ good: 'coal', ...place }] }; r.pass(WATCH_MS);
+  r.world.mines = { fell: [], runs: [{ good: 'coal', ...place }], dark: false }; r.pass(WATCH_MS);
   await a.job();
-  assert.equal(r.texts().at(-1), 'Ore fall, coal: over, the field delivers.');
+  assert.equal(r.texts().at(-1), 'Ore fall, coal field at -87, 47: over, the field delivers.');
   r.end();
   const q = rig();
-  q.world.flows = { coal: runs, calcite: steady(130) }; q.world.mines = { fell: [{ good: 'coal', at: place, diggers: drills }], runs: [] };
+  q.world.flows = { coal: runs, calcite: steady(130) }; q.world.mines = { fell: [fallen('coal', { x: -90, y: 46.5 })], runs: [], dark: false };
   await q.board.message('a2', 'all', 'Empty drills at -94.5, 46.5: 6 of 10 coal drills stand on ground with no ore left.', 1, true);
   await q.agent('a1').job();
-  assert.equal(q.texts().length, 1);
+  assert.deepEqual([q.texts().length, q.world.saidOf], [1, ['coal']]);
+  q.end();
+});
+
+test('two hours with two coal fields 33 tiles apart, two agents: the second stops 15 minutes after the first, and each is said, once', async () => {
+  const r = rig(), start = r.now(), memories = { a1: new Memory(), a2: new Memory() };
+  const minute = () => (r.now() - start) / 60_000, stopped = { west: 10, east: 25 };
+  const field = (x: number, y: number, stop: number): Mine[] => Array.from({ length: 10 }, (_, i) => ({ name: 'electric-mining-drill', x: x + 3 * (i % 5), y: y + 4 * Math.floor(i / 5), ores: minute() < stop || i > 6 ? ['coal'] : [], seen: minute() < stop || i > 6 ? 'other' as const : 'empty' as const }));
+  r.world.flows = { coal: runs, calcite: steady(130) };
+  const agent = (name: 'a1' | 'a2') => {
+    const memory = memories[name], hands: FallHands = { flows: async () => r.world.flows, why: async () => undefined, wanted: async () => true, packs: () => [], self: async () => ({ position: { x: 0, y: 0 } }), combat: async () => ({ tick: 0, health: 250, enemies: [], alerts: [] }) as never,
+      mines: async () => fieldFalls({ mines: [...field(-94.5, 42.5, stopped.west), ...field(-68, 63.5, stopped.east)], tick: 1 }, memory, 1), said: async (f) => fieldSaid(memory, f, { tick: 1, wall: 1 }),
+      fields: (g, gate, only) => gate(`${g} ${only![0]!.x}`, async () => { const l = only!.filter((d) => !d.ore); return [{ state: 'dry', name: l[0]!.name, at: { x: l[0]!.x, y: l[0]!.y }, count: l.length, of: only!.length }]; }) };
+    const board = Object.assign(Object.create(r.board), { stocks: async (_: string, f: (b: object) => unknown) => f({ list: [], hot: [] }) }) as Board;
+    return fallDuty({ agent: name, board, now: r.now, trouble: () => false, tick: async () => 1, hands });
+  };
+  const duties = [agent('a1'), agent('a2')], at: number[] = [];
+  for (; minute() < 120; r.pass(ASK_MS)) for (const d of duties) { const before = lost(r).length; await (await d.job())?.done(); if (lost(r).length > before) at.push(minute()); }
+  assert.equal(lost(r).length, 2, lost(r).join('\n'));
+  assert.match(lost(r)[0]!, /^Ore fall, coal field at -88\.5, 44\.5: .*Field at -94\.5, 42\.5: 7 of 10 /);
+  assert.match(lost(r)[1]!, /^Ore fall, coal field at -62, 65\.5: .*Field at -68, 63\.5: 7 of 10 /);
+  assert.ok(at[0]! <= stopped.west + 3 && at[1]! <= stopped.east + 3, at.join(', '));
+  assert.equal(r.texts().filter((t) => / goes there/.test(t)).length, 2, 'a job for each');
+  r.end();
+});
+
+test('two looks at the map in one go, the rest before the next step; an attack between them stops it, and it goes on afterwards', async () => {
+  const r = rig(), a = r.agent('a1'), goods = ['advanced-circuit', 'plastic-bar', 'sulfur', 'steel-plate', 'rocket-fuel'];
+  r.world.flows = { coal: runs, ...Object.fromEntries(goods.map((g) => [g, none(6)])) };
+  await a.offer(); assert.equal(r.world.asked.length, 2);
+  await a.offer(); assert.equal(r.world.asked.length, 4);
+  await a.job(); assert.equal(r.world.asked.length, 5);
+  await a.job(); assert.deepEqual([r.world.asked.length, r.world.looks], [5, 1], 'done, and the window was opened once');
+  r.end();
+  const q = rig(), b = q.agent('a1');
+  q.world.flows = r.world.flows;
+  const push = q.world.asked.push.bind(q.world.asked);
+  q.world.asked.push = (g) => { q.world.enemies = [{ kind: 'unit', name: 'small-biter', distance: 5, count: 1 }]; return push(g); };
+  await b.offer(); assert.equal(q.world.asked.length, 1, 'the attack came during the first look');
+  await b.offer(); assert.equal(q.world.asked.length, 1);
+  q.world.asked.push = push; q.world.enemies = [];
+  await b.offer(); assert.equal(q.world.asked.length, 3);
   q.end();
 });
 
@@ -340,7 +433,7 @@ test('a whole run: the window is opened for the graph, the map at the field, and
   const calm = { tick: 1, position: { x: 0, y: 0 }, health: 250, maxHealth: 250, alerts: [], turrets: [], enemies: [], friends: [] };
   (hands as unknown as { bridge: object }).bridge = { raw: async (q: { code: string }) => ({ ok: true, result: JSON.stringify(
     q.code.includes('hidden = hidden') ? { seen: [], hidden: [], lines: [], surface: 'nauvis', tick: 1 } : q.code.includes('gives[n]') ? { diggers: [0, 3, 6].map((x) => ({ name: 'electric-mining-drill', x: 40 + x, y: 20, ore: 'good', ...(q.code.includes('"box"') ? { status: 'no_power' } : {}) })) } : calm) }) };
-  const board = new Board(path.join(dir, 'board')), lines = () => board.events('message').map((m) => String(m.text)).filter((t) => t.startsWith('Ore fall'));
+  const board = new Board(path.join(dir, 'board')), lines = () => board.events('message').map((m) => String(m.text)).filter((t) => /^(Ore fall|Power down)/.test(t));
   const model = { id: 'claude-sonnet-5-5', call: async (...a: Parameters<ScriptedModel['call']>) => { if (lines().length) ctl.abort(); return new ScriptedModel([say('ok')]).call(...a); } } as never;
   fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'x', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 99 } }] }));
   const stop = setTimeout(() => ctl.abort(), 30_000);
@@ -350,7 +443,7 @@ test('a whole run: the window is opened for the graph, the map at the field, and
       model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board,
       connect: async () => ({ hands, close: () => {}, memory, tick: async () => (tick += 10), place: async () => ({ surface: 'nauvis' }), onPlace: () => {} }),
     } as unknown as Parameters<typeof executeRun>[1]);
-    assert.deepEqual(lines().slice(0, 1), ['Ore fall, coal: 100 a minute, 414 before, for 4 min. Field at 43, 20: 3 of 3 electric-mining-drill have no power.']);
+    assert.deepEqual(lines().slice(0, 1), ['Power down: 3 of 3 electric-mining-drill at 43, 20 have low or no power; less coal since.']);
     assert.equal(graphs.length, 1);
     assert.ok(calls.some(([c]) => c === 'looks.map') && calls.some(([c]) => c === 'closeMap'));
   } finally { clearTimeout(stop); fs.rmSync(dir, { recursive: true, force: true }); }

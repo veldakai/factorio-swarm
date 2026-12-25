@@ -1,8 +1,8 @@
 // Unit: a product that falls while its machines wait, and the way up the recipes to the step that is short.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { judgeMakers, productFall, whyFell, type Maker } from '../../src/product-falls.ts';
-import type { Digger } from '../../src/ore-falls.ts';
+import { isWanted, judgeMakers, productFall, PRODUCT_LEAST, whyFell, type Maker } from '../../src/product-falls.ts';
+import type { Digger, Gate } from '../../src/ore-falls.ts';
 
 const n = (count: number, v: number) => Array.from({ length: count }, () => v);
 const hour = (l: number[]) => [...l, ...n(60 - l.length, l.at(-1)!)].slice(0, 60);
@@ -16,23 +16,27 @@ const MADE: Record<string, number[]> = Object.fromEntries(Object.entries({
 /** ago minutes before the save. */
 const at = (good: string, ago: number) => productFall(good, hour(MADE[good]!.slice(ago)));
 
-test('the recorded case: red circuits and light structures are told 2 minutes after the last one was made, and nothing in the 24 minutes before', () => {
-  for (const good of ['advanced-circuit', 'low-density-structure']) {
-    const first = Math.max(...Array.from({ length: 35 }, (_, ago) => (at(good, ago) ? ago : -1)));
-    assert.equal(first, 10, good); // 12 minutes before the save the last whole minute with some, 11 and 10 the first without
-  }
-  assert.deepEqual(at('advanced-circuit', 10), { good: 'advanced-circuit', now: 5, before: 10, minutes: 2, usedMinutes: 0 });
-  assert.equal(at('advanced-circuit', 8)!.now, 0);
-  for (let ago = 0; ago < 35; ago++) assert.equal(at('plastic-bar', ago), undefined, 'the sum of the planet hides which plant stands');
+test('60 to 30 a minute is a fall, at 60 % of the best 10 minutes exactly and not above; so is a decline to 40 % over an hour', () => {
+  assert.deepEqual(productFall('x', hour([...n(10, 30), 60])), { good: 'x', now: 30, before: 60, minutes: 10, usedMinutes: 0 });
+  assert.ok(productFall('x', hour([...n(10, 36), 60])));
+  assert.equal(productFall('x', hour([...n(10, 37), 60])), undefined);
+  const slow = Array.from({ length: 60 }, (_, i) => 40 + i); // 40 now, 99 an hour ago
+  assert.deepEqual(productFall('x', slow), { good: 'x', now: 45, before: 95, minutes: 50, usedMinutes: 0 });
 });
 
-test('no fall: a trickle, pieces now and then, a machine that ran for 10 minutes, nothing at all, a quarter exactly', () => {
-  assert.equal(productFall('x', hour([...n(5, 0), 1])), undefined);
-  assert.equal(productFall('x', hour(Array.from({ length: 60 }, (_, i) => (i % 5 ? 0 : 3)))), undefined);
-  assert.equal(productFall('x', [...n(5, 0), ...n(10, 20), ...n(45, 0)]), undefined);
+test('the recorded hour: red circuits and light structures fell when their plastic plant stood', () => {
+  for (const good of ['advanced-circuit', 'low-density-structure']) assert.ok(at(good, 0), good);
+  assert.ok(at('advanced-circuit', 5));
+  assert.equal(at('advanced-circuit', 14), undefined);
+});
+
+test('no fall: a trickle, pieces now and then, a machine that has just started, nothing at all, too short a graph', () => {
+  assert.equal(productFall('x', hour([...n(10, 0), PRODUCT_LEAST - 0.1])), undefined);
+  assert.ok(productFall('x', hour([...n(10, 0), PRODUCT_LEAST])));
+  assert.equal(productFall('x', hour(Array.from({ length: 60 }, (_, i) => (i % 5 ? 0 : 15)))), undefined);
+  assert.equal(productFall('x', [...n(5, 20), ...n(55, 0)]), undefined);
   assert.equal(productFall('x', n(60, 0)), undefined);
-  assert.equal(productFall('x', hour([0, 4])), undefined, 'one minute without');
-  assert.ok(productFall('x', hour([0, 0, 0, 4])));
+  assert.equal(productFall('x', [...n(10, 0), ...n(9, 60)]), undefined);
 });
 
 const maker = (x: number, status: string, lacks: string[] = [], y = 0): Maker => ({ name: 'assembling-machine-2', x, y, status, lacks });
@@ -50,50 +54,68 @@ test('how machines stand: waiting, full although they lack too, no fuel, no powe
   assert.equal(judgeMakers([[]]), undefined);
 });
 
-/** A planet by hand: who makes what, the drills, and which makers and drills a machine's belts lead to. */
+/** A planet by hand: who makes what, the drills, and which makers and drills a machine's belts lead to. Who lacks a good uses it. */
 function planet(makers: Record<string, (Maker & { feeds?: true })[]>, diggers: Digger[] = []) {
   const log: string[] = [];
   const h = { name: 'a1', closeMap: async () => { log.push('close'); }, looks: { map: async (box: any) => { log.push('map'); return { ok: true, value: { rect: box } }; } },
     bridge: { raw: async (r: { code: string }) => {
       const a = JSON.parse(/\[==\[(.*?)\]==\]/.exec(r.code)![1]!), inside = (d: { x: number }) => !a.box || (d.x >= a.box.left_top.x && d.x <= a.box.right_bottom.x);
-      if (r.code.includes('makers = out')) { log.push(`${a.good}${a.box ? ' on the map' : ''}`); return { ok: true, result: JSON.stringify({ makers: (makers[a.good] ?? []).filter(inside).map(({ status, lacks, feeds, ...m }) => ({ ...m, ...(feeds && a.user ? { feeds } : {}), ...(a.box ? { status, lacks: lacks?.length ? lacks : {} } : {}) })) }) }; }
-      return { ok: true, result: JSON.stringify({ diggers: diggers.filter(inside) }) };
+      if (!r.code.includes('makers = out')) return { ok: true, result: JSON.stringify({ diggers: diggers.filter(inside).map(({ status, ...d }) => ({ ...d, ...(a.box ? { status } : {}) })) }) };
+      const all: (Maker & { feeds?: true })[] = a.users ? Object.entries(makers).flatMap(([uses, l]) => l.filter((m) => m.lacks?.includes(a.good)).map((m) => ({ ...m, uses, lacks: [a.good] }))) : makers[a.good] ?? [];
+      return { ok: true, result: JSON.stringify({ makers: all.filter(inside).map(({ status, lacks, feeds, ...m }) => ({ ...m, ...(feeds && a.user ? { feeds } : {}), ...(a.box ? { status, lacks: lacks?.length ? lacks : {} } : {}) })) }) };
     } } };
-  return { h: h as never, log };
+  return { h: h as never, log, maps: () => log.filter((l) => l === 'map').length };
 }
-const waits = (x: number, ...lacks: string[]) => maker(x, 'item_ingredient_shortage', lacks);
-const why = async (h: never, good: string, steps = new Map()) => { const w = await whyFell(h, good, steps, undefined, async () => {}); return w && { goods: w.chain.map((s) => s.good), end: w.chain.at(-1)!, ...(w.missing ? { missing: w.missing } : {}), ...(w.from ? { from: w.from } : {}) }; };
-const DRY: Digger[] = [...n(8, 0).map((_, i): Digger => ({ name: 'electric-mining-drill', x: -300 + 3 * i, y: 0 })), ...n(4, 0).map((_, i): Digger => ({ name: 'electric-mining-drill', x: -276 + 3 * i, y: 0, ore: 'good' }))];
+const waits = (x: number, ...lacks: string[]) => maker(x, 'item_ingredient_shortage', lacks), now = async () => {};
+const why = async (h: never, good: string, steps = new Map(), gate?: Gate) => { const w = await whyFell(h, good, steps, undefined, gate, now); return w && { goods: w.chain.map((s) => s.good), end: w.chain.at(-1)!, ...(w.missing ? { missing: w.missing } : {}), ...(w.from ? { from: w.from } : {}) }; };
+const DRY: Digger[] = [...n(8, 0).map((_, i): Digger => ({ name: 'electric-mining-drill', x: -300 + 3 * i, y: 0, status: 'no_minable_resources' })), ...n(4, 0).map((_, i): Digger => ({ name: 'electric-mining-drill', x: -276 + 3 * i, y: 0, ore: 'good', status: 'working' }))];
+const BASE = { 'advanced-circuit': [waits(0, 'plastic-bar')], 'plastic-bar': [maker(20, 'fluid_ingredient_shortage', ['petroleum-gas']), { ...waits(90, 'coal'), feeds: true as const }], 'processing-unit': [waits(4, 'advanced-circuit')], 'rocket-part': [waits(8, 'processing-unit')] };
 
-test('red circuits lack plastic, the plant whose belt leads there lacks coal, 8 of 12 drills of its field have no ore on the map', async () => {
-  const { h, log } = planet({ 'advanced-circuit': [waits(0, 'plastic-bar')], 'plastic-bar': [maker(20, 'fluid_ingredient_shortage', ['petroleum-gas']), { ...waits(90, 'coal'), feeds: true }], 'processing-unit': [waits(4, 'advanced-circuit')] }, DRY), steps = new Map();
+test('blue circuits stand for want of red ones, those lack plastic, the plant whose belt leads there lacks coal, 8 of 12 drills of its field are seen without ore', async () => {
+  const { h, log, maps } = planet(BASE, DRY), steps = new Map();
   const w = (await why(h, 'advanced-circuit', steps))!;
-  assert.deepEqual(w.goods, ['advanced-circuit', 'plastic-bar', 'coal']);
-  assert.deepEqual([w.end.field!.state, w.end.field!.count, w.end.field!.of, w.end.field!.map], ['dry', 8, 12, true]);
+  assert.deepEqual(w.goods, ['processing-unit', 'advanced-circuit', 'plastic-bar', 'coal']);
+  assert.deepEqual([w.end.field!.state, w.end.field!.count, w.end.field!.of], ['dry', 8, 12]);
   assert.equal(steps.get('plastic-bar').makers.at.x, 90, 'not the nearer one, which feeds others');
   assert.equal(log.at(-1), 'close');
-  const maps = log.filter((l) => l === 'map').length;
-  assert.deepEqual((await why(h, 'processing-unit', steps))!.goods, ['processing-unit', 'advanced-circuit', 'plastic-bar', 'coal']);
-  assert.equal(log.filter((l) => l === 'map').length, maps + 1, 'what was looked at a moment ago is not looked at again');
+  const before = maps();
+  assert.deepEqual((await why(h, 'processing-unit', steps))!.goods, ['rocket-part', 'processing-unit', 'advanced-circuit', 'plastic-bar', 'coal']);
+  assert.equal(maps(), before + 2, 'what was looked at a moment ago is not looked at again');
 });
 
-test('full machines are no fall; no machine in sight neither, and the map is closed each time', async () => {
-  const full = planet({ x: [maker(0, 'full_output', ['y']), maker(3, 'full_output')] });
-  assert.equal(await why(full.h, 'x'), undefined);
-  assert.equal(full.log.at(-1), 'close');
+test('a walk that is stopped after two looks closes the map and goes on from there to the same end', async () => {
+  const whole = planet(BASE, DRY), want = await why(whole.h, 'advanced-circuit'), { h, log, maps } = planet(BASE, DRY), steps = new Map(), seen = new Map<string, unknown>();
+  let got: unknown, rounds = 0;
+  while (got === undefined && rounds++ < 10) {
+    let looks = 0;
+    const gate: Gate = async <T>(what: string, look: () => Promise<T>) => { if (!seen.has(what)) { if (looks++ >= 2) throw new Error('later'); seen.set(what, await look()); } return seen.get(what) as T; };
+    const before = maps();
+    got = await why(h, 'advanced-circuit', steps, gate).catch(() => undefined);
+    assert.ok(maps() - before <= 2);
+    assert.equal(log.at(-1), 'close');
+  }
+  assert.deepEqual(got, want);
+  assert.deepEqual([rounds, maps()], [Math.ceil(whole.maps() / 2), whole.maps()], 'and no look twice');
+});
+
+test('nobody lacks it: no fall, whatever its own machines wait for; a user that works from hand to mouth lacks nothing', async () => {
+  const idle = planet({ x: [waits(0, 'y')] });
+  assert.equal(await why(idle.h, 'x'), undefined);
+  assert.equal(idle.log.at(-1), 'close');
   assert.equal(await why(planet({}).h, 'x'), undefined);
+  assert.equal(await isWanted(planet({ z: [maker(0, 'working', ['x'])] }).h, 'x', undefined, now), false);
+  assert.equal(await isWanted(planet({ z: [waits(0, 'x')] }).h, 'x', undefined, now), true);
 });
 
 test('an input that is there and does not arrive; one that nothing makes; a circle of recipes', async () => {
-  const there = (await why(planet({ x: [waits(0, 'y')], y: [maker(50, 'full_output')] }).h, 'x'))!;
-  assert.deepEqual([there.goods, there.missing, there.from], [['x'], 'y', { x: 50, y: 0 }]);
-  const bare = (await why(planet({ x: [waits(0, 'y')] }).h, 'x'))!;
-  assert.deepEqual([bare.goods, bare.end], [['x', 'y'], { good: 'y' }]);
-  assert.deepEqual((await why(planet({ x: [waits(0, 'y')], y: [waits(5, 'x')] }).h, 'x'))!.goods, ['x']);
+  const there = (await why(planet({ z: [waits(-9, 'x')], x: [waits(0, 'y')], y: [maker(50, 'full_output')] }).h, 'x'))!;
+  assert.deepEqual([there.goods, there.missing, there.from], [['z', 'x'], 'y', { x: 50, y: 0, full: true }]);
+  const bare = (await why(planet({ z: [waits(-9, 'x')], x: [waits(0, 'y')] }).h, 'x'))!;
+  assert.deepEqual([bare.goods, bare.end], [['z', 'x', 'y'], { good: 'y' }]);
+  assert.equal((await why(planet({ x: [waits(0, 'y')], y: [waits(5, 'x')] }).h, 'x'))!.goods[0], 'y');
 });
 
 test('of several groups that feed nobody known the nearest that is short counts, and the fall itself is judged over all its machines', async () => {
-  const w = (await why(planet({ x: [waits(0, 'y')], y: [maker(60, 'working'), waits(160, 'z')] }).h, 'x'))!;
-  assert.deepEqual(w.goods, ['x', 'y', 'z']);
-  assert.equal(await why(planet({ x: [waits(0, 'y'), ...n(5, 0).map((_, i) => maker(100 + 3 * i, 'full_output'))] }).h, 'x'), undefined);
+  const w = (await why(planet({ u: [waits(-9, 'x')], x: [waits(0, 'y')], y: [maker(60, 'working'), waits(160, 'z')] }).h, 'x'))!;
+  assert.deepEqual(w.goods, ['u', 'x', 'y', 'z']);
 });

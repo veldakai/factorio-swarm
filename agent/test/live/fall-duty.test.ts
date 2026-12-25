@@ -1,5 +1,5 @@
-// Live: six drills on little ore, 150 tiles from the agent and out of its sight, feed two machines. While they dig the duty says nothing; when the
-// ore is gone it says so from the production window alone, and gives the job. Then the drills of a second field lose their power in sight.
+// Live: six drills on little ore, out of the agent's sight, feed two machines at the edge of it. While they dig the duty says nothing; when the ore is
+// gone and the machines stand it sends somebody to look, and once the drills are seen it gives the job of moving them. Then the power goes, in sight.
 // The fixture runs the game at speed 4 to have the minutes; the real Player, looks, board and duty do the rest.
 import '../../../rig/src/live-guard.ts';
 import { test, after } from 'node:test';
@@ -17,7 +17,7 @@ const { p, truth, rcon } = await connect();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'falllive-'));
 const logFrom = fs.statSync(env.serverLog).size;
-const O = { x: 1500, y: 600 }, HOME = { x: O.x - 150, y: O.y };
+const O = { x: 1500, y: 600 }, HOME = { x: O.x + 116, y: O.y };
 after(async () => {
   await truth(`game.speed = 1 for _, e in ipairs(P.surface.find_entities_filtered{area = {{${O.x - 40}, ${O.y - 40}}, {${O.x + 40}, ${O.y + 40}}}}) do if e.valid and e.type ~= 'character' then e.destroy() end end return true`).catch(() => {});
   await p.releaseAll().catch(() => {}); await p.closeGui().catch(() => {}); p.close(); rcon.close(); fs.rmSync(dir, { recursive: true, force: true });
@@ -71,9 +71,9 @@ async function minutes(count: number): Promise<void> {
   await sleep(1500);
 }
 const drills = (): Promise<Record<string, number>> => truth(`local r = {} for _, e in ipairs(P.surface.find_entities_filtered{name = 'electric-mining-drill', position = {${O.x}, ${O.y}}, radius = 30}) do for k, v in pairs(defines.entity_status) do if v == e.status then r[k] = (r[k] or 0) + 1 end end end return r`);
-const inSight = () => truth(`return P.force.is_chunk_visible(P.surface, {${Math.floor(O.x / 32)}, ${Math.floor(O.y / 32)}})`);
+const inSight = (x: number) => truth(`return P.force.is_chunk_visible(P.surface, {${Math.floor(x / 32)}, ${Math.floor(O.y / 32)}})`);
 
-test('the ore runs out 150 tiles away, with nothing in sight: one line and one job; while it was dug nothing was said', { timeout: 840_000 }, async (t) => {
+test('the ore runs out where nobody sees it: one line and a job to look; the job of moving the drills once they are seen; while it was dug nothing was said', { timeout: 840_000 }, async (t) => {
   await ore();
   await minutes(1);
   const status = await truth(`local r = {} for _, e in ipairs(P.surface.find_entities_filtered{type = {'assembling-machine', 'inserter', 'mining-drill'}, position = {${O.x}, ${O.y}}, radius = 30}) do for k, v in pairs(defines.entity_status) do if v == e.status then r[#r + 1] = e.type .. ' ' .. k end end end return r`) as string[];
@@ -86,35 +86,49 @@ test('the ore runs out 150 tiles away, with nothing in sight: one line and one j
   assert.deepEqual(texts(), []);
   for (let i = 0; (await drills()).no_minable_resources !== 6; i++) { assert.ok(i < 12, JSON.stringify(await drills())); await minutes(1); }
   await minutes(4);
-  assert.equal(await inSight(), false);
+  assert.deepEqual([await inSight(O.x - 10.5), await inSight(O.x - 4.5), await inSight(O.x + 4.5)], [false, false, true]);
   assert.equal(await next(), undefined, 'the way is long: a nearer one comes first');
   t.diagnostic(`coal made ${graph!.coal!.made.slice(0, 26).join(' ')} | used ${graph!.coal!.used.slice(0, 26).join(' ')}`);
   t.diagnostic(texts().join('\n'));
   assert.equal(texts().length, 1);
-  assert.match(texts()[0]!, /^Ore fall, coal: \d+ a minute, 1\d\d before, for \d+ min\. Field at 1[\d.]+, [\d.]+: \d of 6 electric-mining-drill (out of sight|show no ore left on the map)/);
+  assert.match(texts()[0]!, /^Ore fall, coal: \d+ a minute, 1\d\d before, for \d+ min\. Field at 1[\d.]+, [\d.]+: 6 of 6 electric-mining-drill out of sight\.$/);
   clock += ASK_MS;
   const job = await duty.job();
   t.diagnostic(job?.text ?? 'no job');
-  assert.match(job!.text, /build_mine with move_empty true, ore coal, x 1[\d.]+, y [\d.]+/);
-  assert.equal(await inSight(), false);
+  assert.match(job!.text, /From here nobody sees how they stand/);
+  assert.doesNotMatch(job!.text, /build_mine/);
+  assert.equal(await inSight(O.x - 10.5), false);
   await job!.done();
+  await truth(`P.teleport({${O.x - 20}, ${O.y + 10}}) return true`);
+  await sleep(2000);
+  let move = await next();
+  for (let i = 0; !move && i < 12; i++) { clock += ASK_MS; move = await duty.job(); }
+  t.diagnostic(texts().join('\n'));
+  t.diagnostic(move?.text ?? 'no job');
+  assert.match(texts().find((x) => x.startsWith('Ore fall, coal field at '))!, /this one stopped, .* [456] of 6 electric-mining-drill show no ore left\.$/);
+  assert.match(move!.text, /build_mine with move_empty true, ore coal, x 1[\d.]+, y [\d.]+/);
+  await move!.done();
   const s = await p.self();
   assert.deepEqual([s.opened, s.render_mode], ['none', 'game']);
 });
 
-test('ore again: it is over. Then the power goes, in sight: the job is fix_power', { timeout: 840_000 }, async (t) => {
+test('ore again: it is over. Then the power goes, in sight: one line about the power and no job', { timeout: 840_000 }, async (t) => {
   await ore();
   await minutes(16);
   assert.equal(await next(), undefined);
-  assert.match(texts().at(-1)!, /^Ore fall, coal: over, 1\d\d a minute\.$/);
+  assert.ok(texts().some((x) => /^Ore fall, coal: over, 1\d\d a minute\.$/.test(x)), texts().join('\n'));
+  assert.ok(texts().some((x) => /^Ore fall, coal field at .*: over, the field delivers\.$/.test(x)), texts().join('\n'));
+  const before = texts().length;
   await truth(`P.surface.find_entity('electric-energy-interface', {${O.x}, ${O.y - 12}}).destroy() P.teleport({${O.x - 40}, ${O.y}}) return true`);
   await minutes(4);
-  await next();
-  t.diagnostic(texts().at(-1)!);
+  assert.equal(await next(), undefined);
+  t.diagnostic(texts().slice(before).join('\n'));
   const dark = (await drills()).no_power ?? 0; // one may have run dry just before
-  assert.ok(dark >= 4 && texts().at(-1)!.endsWith(`: ${dark} of 6 electric-mining-drill have no power.`), `${dark} without power`);
-  clock += ASK_MS;
-  assert.match((await duty.job())!.text, /call fix_power with name electric-mining-drill, x 1[\d.]+, y [\d.]+/);
+  assert.ok(dark >= 4, `${dark} without power`);
+  assert.equal(texts().length, before + 1);
+  assert.match(texts().at(-1)!, new RegExp(`^Power down: ${dark} of 6 electric-mining-drill at 1[\\d.]+, [\\d.]+ have low or no power; less coal since\\.$`));
+  for (let i = 0; i < 4; i++) { clock += ASK_MS; assert.equal(await duty.job(), undefined); }
+  assert.equal(texts().length, before + 1);
 });
 
 test('the client is still in the game after a full check', async () => {

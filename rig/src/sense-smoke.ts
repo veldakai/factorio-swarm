@@ -187,7 +187,7 @@ export const READS: SenseRead[] = [
   read('production.ts', 'readWindow', (s) => readWindow(hands(s), '1m'), () => 'statistics only with the window open'),
   read('ore-falls.ts', 'readDiggers', async (s) => [await readDiggers(hands(s), 'coal'), await readDiggers(hands(s), 'crude-oil', { box: s.box })], () => 'the drills, pumpjacks and pumps that exist'),
   read('ore-falls.ts', 'readMines', (s) => readMines(hands(s))),
-  read('product-falls.ts', 'readMakers', async (s) => [await readMakers(hands(s), 'iron-gear-wheel'), await readMakers(hands(s), 'plastic-bar', s.box)], () => 'the machines that make it, if any'),
+  read('product-falls.ts', 'readMakers', async (s) => [await readMakers(hands(s), 'iron-gear-wheel'), await readMakers(hands(s), 'plastic-bar', s.box), await readMakers(hands(s), 'iron-plate', undefined, 'users'), await readMakers(hands(s), 'coal', s.box, 'users')], () => 'the machines that make or use it, if any'),
   read('research.ts', 'readView', (s) => readView(hands(s), 'rocket-silo')),
   read('research.ts', 'researchGlance', (s) => researchGlance(hands(s))),
   read('research.ts', 'techState', (s) => techState(hands(s), 'automation', searchText('automation'))),
