@@ -46,7 +46,7 @@ export const GIVE_UPS = 2;
 
 /** What a lost piece of a line cut off (line-cuts.ts): the same line stands on both sides of it. x, y: the middle of what is gone. */
 export type Cut = Pos & { id: string; line: 'pipe' | 'belt' | 'pole'; gone: Record<string, number>; /** What the line carried. */ what?: string; /** The machines that stand still for it, counted, and some of their places ("name@x,y"). */ behind: Record<string, number>; spots: string[]; /** They stand before the cut and cannot get rid of what they make. */ full?: boolean; /** What they would make. */ makes?: string[]; /** Boilers, engines or refineries hang on it, or it split the power net. */ first?: boolean; since: number; /** The team was told. */ said?: boolean };
-export type Loss = Lost & { cut?: Cut; /** When somebody last looked whether it cut a line. */ cutAt?: number; at: number; done?: boolean; ends?: Shown[]; by?: string; /** The reservation by `by`: since when, when it last worked there, whether it has been near, and whether its rebuild_losses call runs now. */ since?: number; byAt?: number; came?: boolean; running?: boolean; restUntil?: number; gaveUp?: number; /** The holder's distance to it that it has to better, and when it last fetched or made parts. */ closest?: number; prepAt?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board, until it falls again or rebuild_losses is called there. */ left?: boolean; /** Refusals for passing reasons so far: each rests it longer. */ pauses?: number; /** A broken line this agent (`by`) was called to mend at once (losses-line.ts), how often that was tried, until when nobody is called, who failed, and that the chat was told it still stands. */ call?: boolean; calls?: number; callRest?: number; callFailed?: string[]; said?: boolean; /** How often a call was given back because the place was under attack. */ callHot?: number; /** The construction robots have the item and reach it: nobody is called or given it as a job until then. fell: the fall this was judged for. */ robots?: { fell: number; until: number } };
+export type Loss = Lost & { cut?: Cut; /** When somebody last looked whether it cut a line. */ cutAt?: number; at: number; done?: boolean; ends?: Shown[]; by?: string; /** The reservation by `by`: since when, when it last worked there, whether it has been near, and whether its rebuild_losses call runs now. */ since?: number; byAt?: number; came?: boolean; running?: boolean; restUntil?: number; gaveUp?: number; /** The holder's distance to it that it has to better, and when it last fetched or made parts. */ closest?: number; prepAt?: number; /** A defence piece with no building near: not listed, not rebuilt. */ lone?: boolean; /** A building was known near its place once: it is never lone. */ anchored?: boolean; /** It has been named in an attack line. */ told?: boolean; /** Something of the base that is not cheap was known near it. */ near?: boolean; /** Why it was closed without being built. */ closed?: string; /** The agents whose tries failed. */ tried?: string[]; /** Offered no more: it only stays a line on the board, until it falls again or rebuild_losses is called there. */ left?: boolean; /** Refusals for passing reasons so far: each rests it longer. */ pauses?: number; /** A broken line this agent (`by`) was called to mend at once (losses-line.ts), how often that was tried, until when nobody is called, who failed, and that the chat was told it still stands. */ call?: boolean; calls?: number; callRest?: number; callFailed?: string[]; said?: boolean; /** How often a call was given back because the place was under attack. */ callHot?: number; /** The construction robots have the item and reach it: nobody is called or given it as a job until then. fell: the fall this was judged for. */ robots?: { fell: number; until: number }; /** Its facts are those of the ghost that lies there: taken exactly. */ ghost?: boolean };
 /** Whether it is the robots' work now. */
 export const byRobots = (l: Loss, now: number): boolean => (l.robots?.fell === l.at && l.robots.until > now);
 
@@ -555,18 +555,24 @@ const summary = (group: Loss[]): { what: string; centre: string } => {
   return { what: [...counts].map(([n, c]) => `${c} ${n}`).join(', '), centre: `${Math.round(group.reduce((s, l) => s + l.x, 0) / group.length)}, ${Math.round(group.reduce((s, l) => s + l.y, 0) / group.length)}` };
 };
 
-export type Entry = { name: string; x: number; y: number; direction?: 'north' | 'east' | 'south' | 'west'; recipe?: string; underground?: 'input' | 'output' };
-/** The build_plan entries of these losses, the loss each stands for, and the ones whose facing nobody knows (they stay open).
- * A flamethrower turret that stood between two directions comes back in the next one clockwise: a plan knows only four. */
+export type Entry = { name: string; x: number; y: number; direction?: 'north' | 'east' | 'south' | 'west' /* of a ghost also those between, as build_ghosts */; recipe?: string; underground?: 'input' | 'output' };
+/** Which way these face decides whether they work: without it they are not built. */
+const FACED = new Set(['underground-belt', 'pipe-to-ground', 'splitter', 'inserter', 'mining-drill', 'fluid-turret', 'boiler', 'generator', 'pump']);
+/** Machines that always have fluid sides, whatever their recipe. */
+const FLUID_SIDES = new Set(['chemical-plant', 'oil-refinery']);
+export const mustFace = (l: Loss): boolean => BELT.test(l.name) || FACED.has(l.kind) || FLUID_SIDES.has(l.name);
+/** The build_plan entries of these losses, the loss each stands for, and the ones whose facing nobody knows (they stay open). A known facing
+ * always goes into the entry: build_plan builds what has none facing north. A flamethrower turret noted between two directions comes back in
+ * the next one clockwise, one with its ghost exactly. */
 export function planOf(group: Loss[]): { entries: Entry[]; of: Loss[]; unknown: Loss[] } {
   const dirs = beltDirections(group);
-  const directed = (l: Loss) => BELT.test(l.name) || ['underground-belt', 'pipe-to-ground', 'splitter', 'inserter', 'mining-drill', 'fluid-turret'].includes(l.kind);
+  const way = (l: Loss, d: number) => (d % 4 ? (l.ghost && DIRS[d]) || DIRS[(d + 2) % 16] : DIRS[d]) as Entry['direction'];
   const entries: Entry[] = [], of: Loss[] = [], unknown: Loss[] = [];
   for (const l of group) {
     const d = dirs.get(l) ?? l.direction;
-    if (directed(l) && (d === undefined || (l.kind === 'underground-belt' && !l.underground))) { unknown.push(l); continue; }
+    if (mustFace(l) && (d === undefined || (l.kind === 'underground-belt' && !l.underground))) { unknown.push(l); continue; }
     of.push(l);
-    entries.push({ name: l.name, x: l.x, y: l.y, ...(directed(l) ? { direction: DIRS[d! % 4 ? (d! + 2) % 16 : d!] as Entry['direction'] } : {}), ...(l.recipe && l.kind === 'assembling-machine' ? { recipe: l.recipe } : {}), ...(l.underground ? { underground: l.underground } : {}) });
+    entries.push({ name: l.name, x: l.x, y: l.y, ...(mustFace(l) || d ? { direction: way(l, d!) } : {}), ...(l.recipe && l.kind === 'assembling-machine' ? { recipe: l.recipe } : {}), ...(l.underground ? { underground: l.underground } : {}) });
   }
   return { entries, of, unknown };
 }
@@ -574,7 +580,7 @@ export function planOf(group: Loss[]): { entries: Entry[]; of: Loss[]; unknown: 
 /** A part whose facing nobody knows, named with what stands beside it. */
 export const unknownLine = (l: Loss): string => {
   const ends = (l.ends ?? []).map((e) => `${e.name} at ${e.x}, ${e.y}${e.direction === undefined ? '' : ` ${e.name === 'pipe-to-ground' ? 'opening' : 'running'} ${DIRS[e.direction]}`}`);
-  if (l.kind === 'fluid-turret') return `${l.name} at ${l.x}, ${l.y}`;
+  if (l.kind !== 'inserter' && !BELT.test(l.name) && !['underground-belt', 'splitter', 'pipe-to-ground', 'mining-drill'].includes(l.kind)) return `${l.name} at ${l.x}, ${l.y}`;
   return `${l.name} at ${l.x}, ${l.y} (${ends.length ? `standing beside it: ${ends.join(', ')}` : `no ${l.name.startsWith('pipe') ? 'pipe' : 'belt'} seen standing beside it`})`;
 };
 

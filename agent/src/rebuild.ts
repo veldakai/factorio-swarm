@@ -8,7 +8,11 @@ import { planHands } from './hands-guard.ts';
 import { goClear, noClearing, sortGhosts, sortOut, TeamNests, type Marked } from './losses-nests.ts';
 import { noteRefused } from './walk-nests.ts';
 import { ghostsLeft, robotsLine } from './robots-wait.ts';
-import { hold, isHeldBack, isListed, noteRefusals, planOf, release, revive, unknownLine, type Loss } from './losses.ts';
+import { hold, isHeldBack, isListed, mustFace, noteRefusals, planOf, release, revive, unknownLine, type Loss } from './losses.ts';
+import { notAsBefore, readStood, rowFacing, type StoodPlace } from '../../rig/src/as-it-stood.ts';
+import { dirOf } from '../../rig/src/build.ts';
+import { boilersOf, enginesOf, faultOf, readPlant, type Plant } from '../../rig/src/plant.ts';
+import type { Box } from '../../rig/src/senses.ts';
 import type { Hands, Tool, ToolResult } from './tools.ts';
 import { fireNow, underAttack, type Fire } from './under-fire.ts';
 export { ENEMY_TILES, HIT_MS, underAttack } from './under-fire.ts';
@@ -19,6 +23,59 @@ const CRAFT_WAIT_MS = 60_000;
 const PAIRS = /^(transport-belt|underground-belt)$/;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** What the steam plant is made of: rebuilt, it is looked at whether water and steam come. */
+const PLANT = new Set(['boiler', 'generator', 'offshore-pump']);
+/** Water runs in at once, coal comes on the belt and the steam after it. */
+export const PLANT_WAIT_MS = 25_000;
+/** Tiles of the plant round the rebuilt parts that the map is opened over. */
+const PLANT_MARGIN = 40;
+/** Things that may have had a filter, a limit or a request, or stand mirrored: only their ghost knows it. */
+const SETTINGS = /^(requester|buffer|storage)-chest$|^(chemical-plant|oil-refinery)$/;
+const spotOf = (l: { name: string; x: number; y: number }) => `${l.name} at ${l.x}, ${l.y}`;
+const short = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 120);
+
+/**
+ * The losses with what is seen of them now: the ghost that lies there knows all of it and goes before the note; what neither says is taken
+ * from the things of the same kind in line with it (not belts and pipes, their way is worked out from the ends).
+ */
+export function asGhosts(picked: Loss[], seen: StoodPlace[]): { picked: Loss[]; guessed: string[] } {
+  const guessed: string[] = [];
+  return { guessed, picked: picked.map((l, i) => {
+    const s = seen[i], g = s?.ghost;
+    if (g) return { ...l, direction: g.direction, ghost: true, ...(g.recipe ? { recipe: g.recipe } : {}), ...(g.underground ? { underground: g.underground } : {}) };
+    if (l.direction !== undefined || !mustFace(l) || /belt|splitter|^pipe/.test(l.name)) return l;
+    const row = s && rowFacing(s.row);
+    if (!row) return l;
+    guessed.push(`${spotOf(l)} faces ${dirOf(row.direction) ?? row.direction} like the one at ${row.like.x}, ${row.like.y}`);
+    return { ...l, direction: row.direction };
+  }) };
+}
+
+/** What keeps the rebuilt boilers and engines from running, with the next step. Waits until steam comes, at most PLANT_WAIT_MS. */
+async function plantRuns(h: Hands, built: Loss[], signal?: AbortSignal, ms = PLANT_WAIT_MS): Promise<{ not_running?: string[]; not_checked?: string }> {
+  const parts = built.filter((l) => PLANT.has(l.kind));
+  if (!parts.length) return {};
+  try {
+    const xs = parts.map((l) => l.x), ys = parts.map((l) => l.y), p = planHands(h);
+    const area: Box = { left_top: { x: Math.min(...xs) - PLANT_MARGIN, y: Math.min(...ys) - PLANT_MARGIN }, right_bottom: { x: Math.max(...xs) + PLANT_MARGIN, y: Math.max(...ys) + PLANT_MARGIN } };
+    const m = await h.looks.map(area, { refresh: true });
+    if (!m.ok) return { not_checked: `whether the boilers and engines run: ${m.reason}` };
+    const is = (o: { name: string; x: number; y: number }) => parts.some((l) => l.name === o.name && dist(l, o) < 0.5);
+    const lacks = (q: Plant): string[] => {
+      const engines = q.engines.filter(is), boilers = q.boilers.filter((b) => is(b) || engines.some((e) => boilersOf(e, q).includes(b)));
+      const faults = boilers.flatMap((b) => { const f = faultOf(b, q); return f ? [`${f.why}: ${f.next}`] : []; });
+      const cold = [...new Set([...engines, ...boilers.filter((b) => !faultOf(b, q)).flatMap((b) => enginesOf(b, q))])].filter((e) => !(e.steam > 0));
+      return [...faults, ...cold.filter((e) => !boilersOf(e, q).some((b) => faultOf(b, q))).map((e) => (boilersOf(e, q).length ? `the ${spotOf(e)} has no steam yet, its boiler heats up` : `the ${spotOf(e)} has no boiler at either end`))];
+    };
+    let left = lacks(await readPlant(p.bridge, p.name, m.value.rect));
+    for (const end = Date.now() + ms; left.length && Date.now() < end && !signal?.aborted;) {
+      await sleep(1000);
+      left = lacks(await readPlant(p.bridge, p.name, m.value.rect));
+    }
+    return left.length ? { not_running: left.slice(0, 8) } : {};
+  } catch (e) { return { not_checked: `whether the boilers and engines run: ${short(e)}` }; }
+}
 
 /** The drills of these entries with no character on their spot: only there does "no ore under it" speak of the ground. */
 async function freeDrills(h: Hands, losses: Loss[]): Promise<Set<Loss>> {
@@ -60,7 +117,7 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
     name: 'rebuild_losses',
     description:
       'Build back, in one go, what biters destroyed within radius tiles of x, y, as it stood: direction, recipe, underground ends. You list nothing: the team remembers it. ' +
-      'It crafts what your bag lacks, walks once, marks what stands as done, and names what is missing and what it cannot know. Refused while the place is still under attack.',
+      'A ghost that lies there gives filters and requests too. It crafts what your bag lacks, walks once, looks whether rebuilt boilers and engines get water and steam (not_running), marks what stands as done, and names what is missing and what it cannot know. Refused while the place is still under attack.',
     input_schema: {
       type: 'object', additionalProperties: false, required: ['x', 'y', 'radius'],
       properties: {
@@ -69,7 +126,7 @@ export function rebuildTool(board: Board, agent: string, build: typeof buildPlan
       },
     },
     effect: { cells: (i) => { const x = Number(i.x), y = Number(i.y), r = Math.min(Number(i.radius), 32); return [{ x1: x - r, y1: y - r, x2: x + r, y2: y + r }]; } },
-    deadlineSeconds: () => planSeconds(Array.from({ length: MAX_ENTRIES }, () => ({}))) + CRAFT_WAIT_MS / 1000 + 30,
+    deadlineSeconds: () => planSeconds(Array.from({ length: MAX_ENTRIES }, () => ({}))) + (CRAFT_WAIT_MS + PLANT_WAIT_MS) / 1000 + 45,
     async run(h, i, ctx): Promise<ToolResult> {
       const at = { x: Number(i.x), y: Number(i.y) }, radius = Number(i.radius);
       const combat = await h.looks.combat().catch(() => undefined);
@@ -123,8 +180,9 @@ export type BuildBack = { signal?: AbortSignal; build?: typeof buildPlan; beatMs
   ready?: () => Promise<string | undefined> };
 
 /** Builds these losses back and marks them. They are reserved by this agent, with `running` set. */
-export async function buildBack(board: Board, agent: string, picked: Loss[], h: Hands, o: BuildBack = {}): Promise<ToolResult> {
+export async function buildBack(board: Board, agent: string, asked: Loss[], h: Hands, o: BuildBack = {}): Promise<ToolResult> {
       const { signal, build = buildPlan, beatMs = 10_000 } = o;
+      let picked = asked;
       // the reservation lives as long as this call: renewed while it runs, ended when it returns, throws or is called off
       const own = (book: LossBook) => book.list.filter((l) => l.by === agent && picked.some((p) => p.name === l.name && dist(p, l) < 0.5));
       const beat = setInterval(() => void board.losses(agent, (book) => { for (const l of own(book)) l.byAt = book.now; }).catch(() => {}), beatMs);
@@ -139,6 +197,12 @@ export async function buildBack(board: Board, agent: string, picked: Loss[], h: 
         await end().catch(() => {}); // a busy board: it lapses by itself
       }
   async function rebuild(): Promise<ToolResult> {
+      // a ghost that lies there knows how the thing stood, better than the note
+      const stood = () => { const p = planHands(h); return readStood(p.bridge, p.name, picked.map((l) => ({ name: l.name, x: l.x, y: l.y, row: l.direction === undefined }))); };
+      let ghosts: StoodPlace[] = [], unread = '';
+      try { ghosts = await stood(); } catch (e) { unread = short(e); }
+      const facts = asGhosts(picked, ghosts), guessed = facts.guessed;
+      picked = facts.picked;
       const plan = planOf(picked), entries = plan.entries.slice(0, MAX_ENTRIES);
       const unknown = plan.unknown.map(unknownLine);
       if (!entries.length) return { ok: false, reason: 'which way these faced is not known', unknown };
@@ -175,11 +239,27 @@ export async function buildBack(board: Board, agent: string, picked: Loss[], h: 
         return noteRefusals(book, agent, refused.map((f) => ({ ...f, free: before.has(f.loss) && after.has(f.loss) })));
       });
       h.looks.changed('inventory'); h.looks.changed('around'); h.looks.changed('at');
+      // what the ghost knew and what stands there now; whether the plant runs again
+      const checked: { not_as_before?: string[]; not_checked?: string; not_running?: string[] } = done.length ? await plantRuns(h, done, signal) : {};
+      if (unread) checked.not_checked = `which ghosts lie there (built as the team noted it): ${unread}`;
+      else if (done.length) {
+        try {
+          const now = await stood(), not = picked.flatMap((l, i) => {
+            const g = ghosts[i]?.ghost, s = now[i]?.stands;
+            return g && s && done.includes(l) ? [notAsBefore(g, s)].filter((n) => n.length).map((n) => `${spotOf(l)}: ${n.join(', ')}`) : [];
+          });
+          if (not.length) checked.not_as_before = not.slice(0, 8);
+        } catch (e) { checked.not_checked = `recipes and filters: ${short(e)}`; }
+      }
+      const blind = unread ? [] : done.filter((l) => !l.ghost && SETTINGS.test(l.name)).map(spotOf);
+      const sick = checked.not_running && done.find((l) => PLANT.has(l.kind));
       const no_recipe = done.filter((l) => l.kind === 'assembling-machine' && !l.recipe).map((l) => `${l.name} at ${l.x}, ${l.y}`);
       const failed = r.failed.slice(0, 8).map((f) => `${f.name} at ${f.position.x}, ${f.position.y}: ${f.reason}`);
       const left = picked.length - done.length - closed.length;
       const out = {
         rebuilt: done.length, still_open: left, ...(closed.length ? { closed: closed.slice(0, 8) } : {}), ...(Object.keys(r.missing).length ? { missing: r.missing } : {}), ...(not_crafted.length ? { not_crafted } : {}), ...(fetch ? { nearest_chests: fetch } : {}),
+        ...(guessed.length ? { guessed: guessed.slice(0, 8) } : {}), ...checked, ...(blind.length ? { settings_not_known: `no ghost lay there, so a request, filter or mirroring is lost: ${blind.slice(0, 6).join('; ')}` } : {}),
+        ...(sick ? { next: `call fix_power with name ${sick.name}, x ${sick.x}, y ${sick.y}` } : {}),
         ...(unknown.length ? { unknown: unknown.slice(0, 8) } : {}), ...(no_recipe.length ? { recipe_not_known: no_recipe } : {}), ...(failed.length ? { failed } : {}),
       };
       return done.length || (closed.length && !left) ? { ok: true, ...out } : { ok: false, reason: r.ok ? 'nothing was built' : r.reason, ...out };
