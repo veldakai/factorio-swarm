@@ -62,18 +62,12 @@ const FEW_GHOSTS = 2;
 /** Places for the block that are tried against the ground. */
 const MOST_PLACES = 600;
 /** How the store stays full without trips. */
-/** Own lasers that may be mined: not of the front or a block named, on each roboport not the best of its guard, out of the reach of every known worm
- *  and spawner, and far enough inside the read that a nest in their reach was read. What else one guards (drills, belts, walls) is not read, so they
+/** Own lasers that may be mined: none within GUARD.tiles of a roboport (they shield the store), none within BLOCK_TILES of a laser of the front,
+ *  the planned block or a bait, out of the reach of every known worm and spawner, and far enough inside the read that a nest in their reach was read. What else one guards (drills, belts, walls) is not read, so they
  *  are only candidates. Grouped, the nearest to the store first. */
 function laserCandidates(r: SiteRead, aim: Pos, home: Pos, used: Pos[]): string {
   const inside = (l: Pos) => Math.abs(l.x - aim.x) <= CANDIDATE_TILES && Math.abs(l.y - aim.y) <= CANDIDATE_TILES;
-  const kept = [...used];
-  for (const port of r.ports) {
-    const near = r.lasers.filter((l) => dist(l, port) <= GUARD.tiles);
-    const rank = (l: Pos & { on?: boolean }) => (l.on === false ? 2000 : 0) + (atGuardSpot(l, [port]) ? 0 : 1000) + dist(l, port);
-    kept.push(...near.sort((a, b) => rank(a) - rank(b)).slice(0, GUARD.most));
-  }
-  let free = r.lasers.filter((l) => inside(l) && !kept.some((k) => dist(k, l) < 0.1) && r.foes.every((f) => dist(f, l) > Math.max(LASER_RANGE, f.worm ? reachOf(f) : 0))).sort((a, b) => dist(a, home) - dist(b, home));
+  let free = r.lasers.filter((l) => inside(l) && !r.ports.some((p) => dist(l, p) <= GUARD.tiles) && !used.some((u) => dist(u, l) <= BLOCK_TILES) && r.foes.every((f) => dist(f, l) > Math.max(LASER_RANGE, f.worm ? reachOf(f) : 0))).sort((a, b) => dist(a, home) - dist(b, home));
   const groups: string[] = [];
   while (free.length && groups.length < CANDIDATE_GROUPS) {
     const group = [free[0]!];
@@ -81,7 +75,7 @@ function laserCandidates(r: SiteRead, aim: Pos, home: Pos, used: Pos[]): string 
     free = free.filter((l) => !group.includes(l));
     groups.push(`${group.length} ${LASER}, the nearest at ${group[0]!.x}, ${group[0]!.y}`);
   }
-  return groups.length ? `candidates to mine before any trip home (keep any that guard drills, belts, walls, a power line or an outpost): ${groups.join('; ')}` : '';
+  return groups.length ? `candidates to mine before any trip home (keep any that guard the store, a roboport, the front, drills, belts, walls, a power line or an outpost): ${groups.join('; ')}` : '';
 }
 /** So many groups of candidates are named. */
 const CANDIDATE_GROUPS = 3;
@@ -409,7 +403,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
         const has = (net?.supply[LASER] ?? 0) + (net?.flying ?? 0);
         if (has < gone) {
           res.missing = [`bring in one trip into the chest of the roboport: ${gone - has} ${LASER} (${has} of ${gone})`];
-          const take = laserCandidates(r, aim, port ?? me, [...front, ...b.lasers]);
+          const take = laserCandidates(r, aim, port ?? me, [...front, ...b.lasers, ...baits.flatMap((q) => q.lasers)]);
           if (take) (res.notes ??= []).push(take);
           refuse(`${goBack()}mending comes first: ${b.lasers.length - dark} of ${b.lasers.length} lasers of the front block round ${round(res.block)} stand with power, and the network lacks ${gone - has} ${LASER}. Next: ${take ? `${take}; bring what is still missing` : 'bring them'}, then call again`);
         }

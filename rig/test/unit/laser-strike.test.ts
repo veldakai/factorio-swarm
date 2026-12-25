@@ -656,13 +656,22 @@ test('a creep under way that lacks a few lasers of its wave draws the next block
   assert.match(no.missing!.join(), new RegExp(`laser-turret needed ${need}, there ${n - 1}`));
 });
 
-test('lasers missing: own lasers near are named as candidates with what to keep, nearest first, three groups at most; the guard of the store, the front and what reaches a nest are not', async () => {
-  const ring = [...rows(7, -62, -9)], old = rows(28, -45, -55), more = [...rows(2, -60, 40), ...rows(1, 50, 60)];
+test('lasers missing: own lasers near are named as candidates with what to keep, nearest first, three groups at most; no laser round the store, beside the front or that reaches a nest', async () => {
+  // 23 lasers round the roboport at -60, 0, beside its guard: far more than the guard needs, and none of them is offered.
+  const ring = Array.from({ length: 23 }, (_, i) => ({ name: 'laser-turret', x: -60 + Math.round(10 * Math.cos((i * 2 * Math.PI) / 23)), y: Math.round(10 * Math.sin((i * 2 * Math.PI) / 23)) })), old = rows(28, -45, -55), more = [...rows(2, -60, 40), ...rows(1, 50, 60), ...rows(1, 60, -60)];
   const { r } = await underWay(0, [...ring, ...old, ...more]);
-  const text = r.reason!.match(/candidates to mine before any trip home \(keep any that guard drills, belts, walls, a power line or an outpost\): (.*?); bring what is still missing/)![1]!;
-  assert.deepEqual([...text.matchAll(/(\d+) laser-turret, the nearest at (-?\d+), (-?\d+)/g)].map((m) => Number(m[1])), [7, 28, 2]);
+  const text = r.reason!.match(/candidates to mine before any trip home \(keep any that guard the store, a roboport, the front, drills, belts, walls, a power line or an outpost\): (.*?); bring what is still missing/)![1]!;
+  assert.deepEqual([...text.matchAll(/(\d+) laser-turret, the nearest at (-?\d+), (-?\d+)/g)].map((m) => Number(m[1])), [28, 2, 1]);
   assert.ok(r.notes!.join().includes(text));
   assert.doesNotMatch((await underWay(0)).r.reason!, /candidates to mine/);
+});
+
+test('a candidate stands farther than 15 tiles from every roboport and farther than 12 from the front', async () => {
+  // The roboport is at -60, 0; the nearest front laser of the points by the front is at -31, 0.
+  for (const [x, y, named] of [[-60, 15, false], [-60, 16, true], [-43, 0, false], [-44, 0, true]] as const) {
+    const { r } = await underWay(0, rows(1, x, y));
+    assert.equal(r.reason!.includes(`1 laser-turret, the nearest at ${x}, ${y}`), named, `${x}, ${y}: ${r.reason}`);
+  }
 });
 
 test('a candidate stands at most 70 tiles from the point on both axes: a laser farther out may face a nest that was not read', async () => {
