@@ -104,14 +104,15 @@ test('the belt is torn: one line for the team with the place, and the fuel that 
     const a = agent(n, board, world);
     screen(a.memory, T - 6000, plant());
     see(a.memory, { name: 'steel-chest', position: { x: -90, y: 120 }, contents: [{ name: 'solid-fuel', count: 288 }] }, T - 6000);
-    see(a.memory, boiler(-168.5, 'no_fuel', 0), T);
+    for (const x of XS) see(a.memory, boiler(x, 'no_fuel', 0), T);
     return a;
   });
   const [kit, otto] = team;
   const line = (await kit!.up.step())!.line;
-  assert.match(line, /^the boiler at -168\.5, 125 is dry; the transport-belt at -160\.5, 122\.5 on the way of its fuel is gone: build it again \(rebuild_losses\); no coal is known: take about \d+ solid-fuel from the steel-chest at -90, 120/);
+  assert.match(line, /^the boiler at -168\.5, 125 \(and -165\.5, 125; .*\) is dry; the transport-belt at -160\.5, 122\.5 on the way of its fuel is gone: build it again \(rebuild_losses\); no coal is known: take about \d+ solid-fuel from the steel-chest at -90, 120/);
   assert.doesNotMatch(line, /power is down|bring coal|Build a feed/);
-  await otto!.said(20);
+  assert.deepEqual(await otto!.said(20), []);
+  assert.deepEqual(await kit!.said(600), [], 'said once, for all six');
   const dry = (await posts(board)).filter((t) => t.startsWith('boiler-dry -168.5,125:'));
   assert.equal(dry.length, 1);
   assert.match(dry[0]!, /seen dry; the transport-belt at -160\.5, 122\.5 .* is gone/);
@@ -128,6 +129,16 @@ test('the belt stands but is empty: the plant that should fill it is named', asy
   see(a.memory, { name: 'chemical-plant', position: { x: -143.5, y: 122.5 }, status: 'no_ingredients' }, T - 6000);
   see(a.memory, boiler(-162.5, 'no_fuel', 0), T);
   assert.match((await a.up.step())!.line, /is dry; no fuel lies on its belt, which is filled by the chemical-plant at -143\.5, 122\.5 \(last seen: no_ingredients\)/);
+});
+
+test('the inserter rebuilt after the last screen that showed it gone: the feed is found again', async () => {
+  const world = { tick: T, fuel: 5, lies: true, screen: plant() };
+  const a = agent('juno', new Board(memDir('alarm-')), world);
+  screen(a.memory, T - 6000, plant(), 'before');
+  screen(a.memory, T - 3000, plant().filter((e) => !/boiler|inserter/.test(e.name)), 'destroyed');
+  see(a.memory, boiler(-168.5, 'no_fuel', 0), T - 1200);
+  assert.deepEqual(await a.said(600), []);
+  assert.deepEqual(a.fills, []);
 });
 
 test('no feed at all: an old look only sends somebody to look; seen dry it is said, and power is down only when a machine was seen without', async () => {

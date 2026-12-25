@@ -14,7 +14,7 @@ import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { Cancelled } from '../../rig/src/cancel.ts';
 import { refuelRound, type RefuelHands } from '../../rig/src/routines/refuel.ts';
 import type { Hovered, Pos } from '../../rig/src/senses.ts';
-import { BELTS, brokenFeeds, dropSeen, fedState, fedToCheck, feedCause, FUEL, fuelWay, gone, markFed, noteDry, fuelBesidesCoal, rememberedNear, suppliedByInserter, unfed, coalSupply, FED_DRY_TICKS } from '../../rig/src/fed.ts';
+import { BELTS, brokenFeeds, dropSeen, fedState, fedToCheck, feedCause, FUEL, fuelWay, gone, markFed, noteDry, fuelBesidesCoal, rememberedNear, suppliedByInserter, unfed, coalSupply, FED_DRY_TICKS, type FuelWay } from '../../rig/src/fed.ts';
 import type { PowerWindow } from '../../rig/src/senses.ts';
 import { underAttack } from '../../rig/src/routines/repair-area.ts';
 import { estimateFuel, rememberedBurners, coalChests, coalPatches, feedsMachine, refillChests, refillNote, takeCoalFromChests, COAL_FEED_KEEP, boilerRate, boilerTarget, lastsSeconds, BOILER, BOILER_LASTS_SECONDS, BOILER_STACK, FURNACE_OUTPUTS, HALF_STACK, type Burn, type FuelEstimate, type Machine, type RefuelOptions, type RefuelResult } from '../../rig/src/routines/refuel.ts';
@@ -242,8 +242,8 @@ export type BoilerTeam = {
   name?: string;
   /** Takes the job (false: a teammate holds it, or fuelled it lately and it lasts). Atomic between agents. */
   claim(b: Machine, p: { runsDryInSeconds: number; /** the trip is to the feed chest: a post that the boiler was fuelled does not count */ chest?: boolean }): Promise<boolean>;
-  /** The result: lets the claim go and tells the others once (fuelled: what it holds and how long; short: the coal that is missing). */
-  report(b: Machine, r: { coal: number; lastsMinutes: number } | { short: { runsDryInSeconds: number; /** What is to be done about it. */ wanted: string } } | { chestCoal: number }): Promise<void>;
+  /** true: a teammate has said the same lately. The result: lets the claim go and tells the others once (fuelled: what it holds and how long; short: the coal that is missing). */
+  report(b: Machine, r: { coal: number; lastsMinutes: number } | { short: { runsDryInSeconds: number; /** What is to be done about it. */ wanted: string } } | { chestCoal: number }): Promise<boolean | void>;
   /** The step ended without a report (it threw): lets the claim go. */
   release?(b: Machine): Promise<void>;
   /** Where the living teammates with a fresh position are. */
@@ -360,14 +360,17 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
     advise: async (b, text) => { const t = await tick(), last = advised.get(key(b)); if (last === undefined || t - last >= ADVICE_TICKS) { advised.set(key(b), t); await board.message(agent, 'all', `boiler-feed ${key(b)}: ${text}`, t); } },
     report: async (b, r) => {
       const id = held.get(key(b));
+      let heard = false;
       if ('chestCoal' in r) await board.message(agent, 'all', `feed chest topped up: ${r.chestCoal} coal (boiler ${key(b)})`, await tick());
       else if ('coal' in r) { shortSaid.delete(key(b)); await board.boilerLook?.(b.position, r.coal, await tick()); await board.message(agent, 'all', `boiler-fuelled ${key(b)} coal=${r.coal} lasts=${r.lastsMinutes} min`, await tick()); }
       else if (!shortSaid.has(key(b))) {
         shortSaid.add(key(b));
         const t = await tick(), start = `boiler-dry ${key(b)}:`; // one line for the team
-        if (!(await board.list(agent)).messages.some((m) => m.text.startsWith(start) && m.tick !== null && Math.abs(t - m.tick) < ADVICE_TICKS)) await board.message(agent, 'all', `${start} ${r.short.runsDryInSeconds < 1 ? 'seen dry' : `runs dry in about ${Math.round(r.short.runsDryInSeconds)} s`}; ${r.short.wanted}`, t);
+        heard = (await board.list(agent)).messages.some((m) => m.text.startsWith(start) && m.tick !== null && Math.abs(t - m.tick) < ADVICE_TICKS);
+        if (!heard) await board.message(agent, 'all', `${start} ${r.short.runsDryInSeconds < 1 ? 'seen dry' : `runs dry in about ${Math.round(r.short.runsDryInSeconds)} s`}; ${r.short.wanted}`, t);
       }
       if (id) { held.delete(key(b)); await board.release(agent, id); }
+      return heard;
     },
   };
 }
@@ -924,7 +927,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const k = keyOf(b.m), team = theirs.get(k);
       if (b.lookTick > (rebuilt.get(k) ?? -Infinity)) rebuilt.delete(k);
       if (!rebuilt.has(k) && (!team || b.lookTick > team.tick)) await o.boilerTeam?.looked?.(b.m, b.items, b.lookTick).catch(() => {}); // this agent's own look counts for all
-      if (newest(b).items >= 3) fillingSince.delete(k);
+      if (newest(b).items < 3) continue;
+      fillingSince.delete(k); drySaid.delete(k); boilerShortSaid.delete(`${k} true`);
     }
     if (boilerTries >= MAX_BOILER_TRIES || (boilerNextAt !== undefined && tick < boilerNextAt)) return undefined;
     for (const b of watered) {
@@ -995,7 +999,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const way = await wayTo(b.m.position, tick, watered.every((x) => !belted.has(x) && secsOf(x) <= 0), jobs.map((x) => x.m.position));
     if (!way) return undefined;
     if (!hand.length) return way(() => chestTrip(b, feeds.get(b)!, tick, now, s, secsOf(b)));
-    const k = keyOf(b.m), feed = feeds.get(b), belt = beltFeedOf(b);
+    const k = keyOf(b.m), feed = feeds.get(b);
+    let belt = beltFeedOf(b);
     const fresh = (x: BoilerFact) => (tick - x.lookTick) / 60 <= FRESH_SECONDS;
     let seen = newest(b);
     // Said to be dry, and there is still nothing to put in: no walk for another look yet.
@@ -1006,21 +1011,26 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     if (o.boilerTeam && !(await o.boilerTeam.claim(b.m, { runsDryInSeconds: secsOf(b) }))) return undefined; // a teammate goes, or fuelled it and it lasts
     boilerTries++;
     let reported = false;
-    const report = async (r: Parameters<BoilerTeam['report']>[1]) => { if (s.signal?.reason === ORDER_STOP) return; reported = true; await o.boilerTeam?.report(b.m, r).catch(() => {}); };
+    const report = async (r: Parameters<BoilerTeam['report']>[1]) => { if (s.signal?.reason === ORDER_STOP) return; reported = true; return o.boilerTeam?.report(b.m, r).catch(() => {}); };
     try {
       const deadline = now_() + (o.maxSeconds ?? MAX_SECONDS) * 1000;
       const left = () => deadline - now_();
       const goal = boilerTarget(rate, plain), where = at(b.m.position), per = r1(rate * 60);
+      const group = [b, ...watered.filter((x) => x !== b && dist(x.m.position, b.m.position) <= BELT_VISIT_TILES)];
+      let dryToo: BoilerFact[] = []; // the others of its row that the look showed dry
       /** Walks to the boiler if need be and hovers it, and the others of its row; false: nothing was seen of it. */
       const lookAtIt = async (): Promise<boolean> => {
-        const row = [b, ...watered.filter((x) => x !== b && dist(x.m.position, b.m.position) <= BELT_VISIT_TILES)];
-        await way(() => o.hands.round({ machines: row.map((x) => x.m), target: goal, maxSeconds: Math.max(3, left() / 1000), lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) }));
-        const saw = boilerFacts({ tick: await o.tick(), wall: 0 }).filter((x) => x.lookTick >= tick && row.some((y) => dist(x.m.position, y.m.position) < 0.5));
+        await way(() => o.hands.round({ machines: group.map((x) => x.m), target: goal, maxSeconds: Math.max(3, left() / 1000), lookOnly: true, ...(s.signal ? { signal: s.signal } : {}) }));
+        const saw = boilerFacts({ tick: await o.tick(), wall: 0 }).filter((x) => x.lookTick >= tick && group.some((y) => dist(x.m.position, y.m.position) < 0.5));
         for (const x of saw) await o.boilerTeam?.looked?.(x.m, x.items, x.lookTick).catch(() => {});
         const it = saw.find((x) => dist(x.m.position, b.m.position) < 0.5);
         if (it) seen = it;
+        dryToo = saw.filter((x) => x !== it && x.items <= 0);
         return !!it;
       };
+      const wayIn = belt && fuelWay(o.memory, [b.m.position]); // before a new screen takes the place of the one that showed a lost piece
+      /** Next to the boiler: a feed that an older screen showed gone may stand again. */
+      const standsAgain = async (): Promise<void> => { if (belt?.torn) { await o.hands.screen?.().catch(() => {}); belt = beltFeedOf(b) ?? belt; } };
       /** The look shows that nothing is due. */
       const fine = () => (belt && !belt.torn ? seen.items >= 3 : lastsSeconds(seen.items, rate) >= BOILER_SOON_SECONDS);
       const looked = (what: string): UpkeepReport => ({ ran: true, ok: true, quiet: true, line: `looked at the boiler at ${where}: ${what}`, detail: { boiler: true, look: 'was it dry' } });
@@ -1028,13 +1038,14 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       let cause: string | undefined;
       /** Finds why the belt does not feed it; true: it does, the boiler was only just seen empty. */
       const filling = async (): Promise<boolean> => {
-        if (!belt || seen.items >= 3) return false;
-        cause = await beltCause(b.m, belt, tick);
+        if (!belt || fine() || cause) return false;
+        cause = await beltCause(b.m, belt, wayIn!, tick);
         return cause === 'filling';
       };
       const FILLS = 'fuel lies before its inserter, which fills it now';
       if (belt) {
         if ((seen.items >= 3 || seen.ageSeconds > BOILER_SOON_SECONDS) && !fresh(seen) && !(await lookAtIt())) return looked('not seen');
+        if (fresh(seen)) await standsAgain();
         if (fresh(seen) && fine()) { boilerTries = 0; return looked('the belt feeds it'); }
         if (fresh(seen) && (await filling())) return looked(FILLS);
       }
@@ -1043,8 +1054,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       const cannot = !feed && !belt && lastsSeconds(goal, rate) < BOILER_SOON_SECONDS;
       const wait = tick + (cannot ? FEED_GAP_TICKS : QUICK_GAP_TICKS);
       const { carried, took } = await way(() => takeCoal(now, need, left, s.signal, feed ? [feed.chest.position] : [], need, secsOf(seen) < BOILER_DRY_SECONDS ? need : 0));
-      if (carried <= 0 && !fresh(seen)) {
+      if (carried <= 0 && (!fresh(seen) || (group.length > 1 && !dryToo.length))) {
         if (!(await lookAtIt())) return looked('not seen');
+        await standsAgain();
         if (fine()) { boilerTries = 0; return looked('it holds fuel'); }
         if (await filling()) return looked(FILLS);
       }
@@ -1057,20 +1069,21 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         return ` ${advice}.`;
       };
       /** dry: seconds its fuel lasts. That the power is down or short is said only when that was seen. */
-      const says = async (dry: number) => (dry > 0 ? `the boiler at ${where} runs dry in about ${mins(dry)}: power will drop`
-        : `the boiler at ${where} is dry${(await allOut(tick)) ? ': power is down' : episode !== undefined ? ': power is short' : ''}`) + (cause ? `; ${cause}` : '');
+      const says = async (dry: number, too = '') => (dry > 0 ? `the boiler at ${where} runs dry in about ${mins(dry)}: power will drop`
+        : `the boiler at ${where}${too} is dry${(await allOut(tick)) ? ': power is down' : episode !== undefined ? ': power is short' : ''}`) + (cause ? `; ${cause}` : '');
       if (carried <= 0) {
         boilerNextAt = wait;
-        const dry = secsOf(seen), said = await says(dry);
-        const other = fuelBesidesCoal(o.memory, b.m.position);
+        const dry = secsOf(seen);
+        const other = fuelBesidesCoal(o.memory, b.m.position, wayIn?.path);
         const much = other ? Math.ceil(need * o.burn.joules('coal') / o.burn.joules(other.item)) : need;
         const bring = other ? `no coal is known: take about ${much} ${other.item} from the ${other.name} at ${at(other.position)}` : `about ${need} coal are needed: bring coal`;
-        if (dry <= 0) drySaid.set(k, tick);
-        await report({ short: { runsDryInSeconds: dry, wanted: cause ? `${cause}. Until then ${bring}` : bring } });
-        const told = `${k} ${dry <= 0}`, quiet = boilerShortSaid.has(told);
-        boilerShortSaid.add(told);
+        const too = dry <= 0 && dryToo.length ? ` (and ${dryToo.map((x) => at(x.m.position)).join('; ')})` : '';
+        if (dry <= 0) for (const x of [b, ...dryToo]) drySaid.set(keyOf(x.m), tick);
+        const heard = await report({ short: { runsDryInSeconds: dry, wanted: `${cause ? `${cause}. Until then ${bring}` : bring}${too && `. Dry too:${too}`}` } });
+        const told = `${k} ${dry <= 0}`, quiet = heard || boilerShortSaid.has(told);
+        for (const x of dry <= 0 ? [b, ...dryToo] : [b]) boilerShortSaid.add(`${keyOf(x.m)} ${dry <= 0}`);
         const none = `${took.join('; ') || 'no chest known'}`;
-        return { ran: false, ok: false, ...(quiet ? { quiet } : {}), line: `${said}; ${other ? `${bring}: you carry no coal and no remembered chest holds any (${none})` : `bring coal: you carry none and no remembered chest holds any (${none}); about ${need} coal fill it for ${Math.round(BOILER_LASTS_MIN)} min at ${per} coal a minute`}.${await advise()}`, detail: { boiler: true, need } };
+        return { ran: false, ok: false, ...(quiet ? { quiet } : {}), line: `${await says(dry, too)}; ${other ? `${bring}: you carry no coal and no remembered chest holds any (${none})` : `bring coal: you carry none and no remembered chest holds any (${none}); about ${need} coal fill it for ${Math.round(BOILER_LASTS_MIN)} min at ${per} coal a minute`}.${await advise()}`, detail: { boiler: true, need } };
       }
       fillTicks.push(tick);
       if (feed || belt) fedFills.set(k, [...(fedFills.get(k) ?? []).filter((t) => tick - t < BELT_DOUBT_TICKS), tick]);
@@ -1113,8 +1126,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
   /** Boiler -> when it was last said to be dry with nothing at hand to put in, and since when one was seen dry with fuel before its inserter. */
   const drySaid = new Map<string, number>(), fillingSince = new Map<string, number>();
   /** Why a belt-fed boiler was seen dry, from the screen and the belt in front of it; undefined: not found. */
-  const beltCause = async (b: Machine, belt: BeltFeed, tick: number): Promise<'filling' | string | undefined> => {
-    const way = fuelWay(o.memory, [b.position]);
+  const beltCause = async (b: Machine, belt: BeltFeed, way: FuelWay, tick: number): Promise<'filling' | string | undefined> => {
     await o.hands.screen?.().catch(() => {});
     const lies = belt.torn ? undefined : await o.hands.beltCoal?.(belt.belt).catch(() => undefined);
     if (lies) {

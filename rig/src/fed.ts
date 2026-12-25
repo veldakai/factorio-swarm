@@ -203,11 +203,11 @@ function lastLook(memory: Memory, m: FedMachine): Hovered | undefined {
   return out?.value;
 }
 
-/** A fuel other than coal that was seen lying somewhere: in a chest, else on a belt, else in the plant that makes it; the nearest. */
-export function fuelBesidesCoal(memory: Memory, from: Pos): (FedMachine & { item: string }) | undefined {
+/** A fuel other than coal that was seen lying somewhere: in a chest, else on a belt, else in the plant that makes it; the nearest. not: pieces that do not count. */
+export function fuelBesidesCoal(memory: Memory, from: Pos, not?: ReadonlySet<Seen>): (FedMachine & { item: string }) | undefined {
   const rank = [/chest$/, BELTS, /chemical-plant$/];
   const all = [...standingThings(memory).things()].flatMap((t) => {
-    const item = [...t.holds].find((c) => c !== 'coal' && FUEL.test(c)), r = rank.findIndex((x) => x.test(t.name));
+    const item = not?.has(t) ? undefined : [...t.holds].find((c) => c !== 'coal' && FUEL.test(c)), r = rank.findIndex((x) => x.test(t.name));
     return item && r >= 0 ? [{ t, item, r, d: Math.hypot(t.position.x - from.x, t.position.y - from.y) }] : [];
   }).sort((a, b) => a.r - b.r || a.d - b.d);
   const best = all.find((x) => !gone(memory, x.t));
