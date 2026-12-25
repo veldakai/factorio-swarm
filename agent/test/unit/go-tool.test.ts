@@ -64,3 +64,9 @@ test('the calls of 2026-12-25 reach the routine as they were sent; hold is passe
   assert.deepEqual(got.map((o) => [o.minMagazines, o.start, o.hold, o.goAnyway]), [[570, true, undefined, undefined], [undefined, true, undefined, undefined], [undefined, false, true, undefined]]);
   assert.match(t.description, /hold true keeps it longer where it is\./);
 });
+
+test('the field hold says that the whole wait starts anew, also the long one over Nauvis, and stays for later trips', () => {
+  const said = String((goTool(undefined).input_schema.properties.hold as { description?: string }).description);
+  assert.match(said, /starts anew, over nauvis the long one/);
+  assert.match(said, /stays for later trips/);
+});

@@ -34,7 +34,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
 | `laser_strike` | 1 | working: a nest beside a roboport falls block by block to lasers that robots place in one blow; checks, gives up cleanly, takes back (live tested, 2.1.28); see [laser_strike](#laser_strike) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
-| `platform_go` | 5 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
+| `platform_go` | 6 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
 | `base_layout` | 4 | working: stages A, B, the iron half of C and the plastic block G of the Vulcanus base built live (2.1.28); see [base_layout](#base_layout) |
 | `drive_to` | 1 | working: a car to a far place and back with cargo, over the known map (live tested, 2.1.28), a tank on one trip of 265 tiles; see [drive_to](#drive_to) |
 | `tank_nest` | 1 | working on small nests on natural ground (live tested, 2.1.28); see [tank_nest](#tank_nest) |
@@ -1351,6 +1351,9 @@ Just before the first launch click it reads platforms and cargo once more. It cl
 only one of its name in orbit here, or when the rocket holds another kind or count than planned (empty cargo: than at the start
 of the call; `new`: than one starter pack). The reason names both.
 
+For a platform by name `warning` says, before anything is loaded, that its hub is full or would have fewer than 5 free slots with this
+cargo, and that its thruster, hub, magazine machine or chemical plants are under half of their health. See [platform_go](#platform_go).
+
 Magazines for a ship that makes them from plates: `advice` names the better cargo, see [ship.md](ship.md#the-small-ship-cargo-ship). So do `platform_build` for that ship and `platform_go` when magazines are short.
 
 Steps: list of platforms (map open), walk, open the silo, cargo in, a stack of each part from the bag in, then, if the
@@ -1829,6 +1832,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | `not_ready` | what is missing or broken: the table below, and the number of damaged foundation tiles |
 | `layout` | the ready layout this ship is, known by the places of its thrusters |
 | `note` | what is short although it flies; low fuel; critical spares the hub has none of; a planet without a measured flight; magazines over Vulcanus; a stop too short to load; a plan that is not safe |
+| `warning` | the hub is full and no firearm-magazine fits in, with the largest stock no flight needs; thruster, hub, magazine machine or chemical plants under half of their health. In every answer, also of a look or a refusal |
 | `next` | a step that can be done where the platform is |
 
 | Missing | Over Nauvis | Over another planet | Under way |
@@ -1839,6 +1843,7 @@ platform as a pilot does, sets the flight plan in the hub window, and lets it de
 | Parts or foundation that are only ghosts (named) | plan set, stays paused | departs, `note`: the hub may lack the part there | flies on, `note` |
 | A turret under 10 magazines, too few magazines in the hub | plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 400 in the hub or 10 in a turret: plan set, stays paused; `next`: `launch_rocket` from a silo there. Only the hub is short and it waits by its plan: it waits on. Else departs, `note` | flies on, `note` |
 | Too little fuel or oxidizer in tanks and thrusters | under `depart_fluid` of the layout file (22000), 12000 for any other ship: plan set, stays paused | a ready layout over a planet in `per_minute` of its file (Vulcanus), under 5000: plan set, stays paused. Else under 9000: departs, `note` | under 9000: flies on, `note` |
+| A turret under 5 magazines and a hub without room for one | plan set, stays paused; `next`: `orbital_drop` first | the same | flies on |
 | Damaged foundation | departs, `note` | departs, `note` | flies on, `note` |
 | No spare `thruster`, `space-platform-foundation`, `pipe` or `storage-tank` in the hub | departs, `note`; a look says it in `next` too | the same | not said |
 | A first flight of a ready layout to a planet not in `proven` of its file | refused, nothing is changed | the same | the same |
@@ -1877,12 +1882,12 @@ After the first start the ship flies by itself, so the plan itself must be safe.
 
 | Case | Behaviour |
 |---|---|
-| `hold` where it waits | the new wait is added to that stop, or its number raised; nothing it waits for is dropped or lowered, the other stops stay, the switch ends as it was. A higher count is one click; anything else pauses the ship for some seconds and the time of the stop counts anew from then |
+| `hold` where it waits | the new wait is added to that stop, or its number raised; nothing it waits for is dropped or lowered, the other stops stay, the switch ends as it was. `min_magazines` is added in the same way. A higher count is one click; anything else pauses the ship for some seconds and the whole time of the stop counts anew from then, over Nauvis the long one. The new wait stays for later trips. The answer says both |
 | `hold` under way, for another planet, with an item the hub holds already, or beside conditions the tool does not know | refused, nothing is changed |
-| `start` true while it waits away from Nauvis, the new plan begins elsewhere and the hub is under the number needed | refused, nothing is changed: "this sends it off now with 473 of 570 magazines". A look with the same stops says it before |
+| `start` true while it waits away from Nauvis, the new plan begins elsewhere and the hub is under the number needed | its plan holds it there (a single stop, or it waits for more magazines than the hub has and at least 400): refused, nothing is changed: "this sends it off now with 473 of 570 magazines". Else the new plan is set and the ship paused. A look with the same stops says it before |
 | Between planets, a plan whose first stop is not the one it flies to | refused, nothing is changed: how far, how many magazines, when it lands |
-| The same with `go_anyway` | it turns only when the hub holds enough for the way back, at 400 magazines for a whole crossing (measured: up to 396). For a ship that is no ready layout nobody knows, it turns |
-| Between planets, the stop it flies to stays the first | later stops and waits may change. The ship is paused meanwhile, about 8 s, and slows from 157 to 4 km/s |
+| The same with `go_anyway` | it turns only when the hub holds enough for the way back, at 400 magazines for a whole crossing (measured: up to 396), or when the way back is at most half of the way on. For a ship that is no ready layout nobody knows, it turns |
+| Between planets, the stop it flies to stays the first | later stops and waits may change. The ship is paused meanwhile, about 8 s, and slows from 157 to 4 km/s; `note` says so, a look beforehand |
 
 A new plan is read back before the switch goes to automatic; when it reads differently, the platform stays paused.
 
@@ -1893,6 +1898,7 @@ A new plan is read back before the switch goes to automatic; when it reads diffe
 | Not used by the tool | the other nine conditions, OR, interrupts, unload box, the arrow that sends it to a stop at once |
 | Pause on the way | slows from 126 to 12 km/s in 6 s, then drifts on at 10 km/s |
 | New plan on the way | taken at once; with another first stop it would turn round |
+| Repair by the hub | with `repair-pack` in it, about 12 health a second, one pack for 300 health: a thruster (300) from 33 to 100 percent in 17 s. Without a pack nothing is repaired |
 | Paused thrust and automatic again over a planet | "time passed" of the stop starts anew: held 50 s after 25 of 40 s, it left 50 s later |
 | Test platform (83 t, 1 thruster) | Nauvis to Vulcanus, 15000 km: about 100 s, up to 180 km/s, 6500 of each fluid |
 | Vulcanus ship (1 thruster), five round trips on a lab server | at most 12037 of each fluid from Nauvis, 8875 back; up to 744 magazines a round trip, with those from belt and turrets |

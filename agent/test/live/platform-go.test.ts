@@ -303,3 +303,65 @@ test('hold over Vulcanus, no turning on the way, a later stop changed on the way
   await new Promise((d) => setTimeout(d, 3000));
   await plain();
 });
+
+test('100 magazines over Vulcanus with an old plan of 60 s: the safe plan is set and it is paused, it does not leave (2026-12-25)', { timeout: 300_000 }, async () => {
+  await cargoShip();
+  await truth(Q + `q.paused = true if q.space_location == nil or q.space_location.name ~= 'vulcanus' then q.space_location = 'vulcanus' end return 1`);
+  await supply({ hub: 100 });
+  await truth(Q + `q.schedule = {current = 2, records = {{station = 'nauvis', wait_conditions = {{type = 'time', ticks = 1800}}}, {station = 'vulcanus', wait_conditions = {{type = 'time', ticks = 3600}}}}} q.paused = false return 1`);
+  await new Promise((d) => setTimeout(d, 1000));
+  const stops = [NAUVIS, { planet: 'vulcanus', wait_seconds: 600 }], look = await call({ stops, start: true, dry_run: true });
+  assert.match(look.note, /with start true this plan is set and the ship is paused here: the hub has 100 magazines, 400 are needed/);
+  const r = await call({ stops, start: true }), s = await server();
+  assert.match(r.reason, /^not started: the hub has 100 magazines, 400 are needed/);
+  assert.deepEqual([s.plan[1], s.paused, s.at], [`vulcanus: time 36000, item_count ${MAG}≥400`, true, 'vulcanus']);
+  await new Promise((d) => setTimeout(d, 65_000));
+  assert.equal((await server()).at, 'vulcanus', 'the 60 s of the old plan send it nowhere');
+  // The same with min_magazines and hold: the stop itself waits for them.
+  await truth(Q + 'q.paused = false return 1');
+  await new Promise((d) => setTimeout(d, 1000));
+  const held = await call({ stops: [{ planet: 'vulcanus', wait_seconds: 700 }], hold: true, min_magazines: 570 }), h = await server();
+  assert.equal(held.ok, true, held.reason);
+  assert.equal(held.min_magazines, 570);
+  const there = h.plan.find((x: string) => x.startsWith('vulcanus'));
+  assert.deepEqual([there, h.paused], [`vulcanus: time 42000, item_count ${MAG}≥570`, false]);
+  await plain();
+});
+
+test('a full hub is said with what to send down, and a start with a gun under 5 magazines is refused', { timeout: 200_000 }, async () => {
+  await supply({ hub: 100, turrets: [20, 4] });
+  const fill = (free: number) => truth(Q + `local h = q.hub.get_inventory(1) h.remove{name = 'plastic-bar', count = 100000} h.remove{name = 'electronic-circuit', count = 100000} h.insert{name = 'electronic-circuit', count = 2000} h.insert{name = 'plastic-bar', count = 100000} h.remove{name = 'plastic-bar', count = ${free} * 100} h.sort_and_merge() return {h.count_empty_stacks(), #h}`);
+  assert.equal((await fill(0))[0], 0);
+  await new Promise((d) => setTimeout(d, 1000));
+  const full = await call({ dry_run: true });
+  assert.match(full.warning, /^hub full \(\d+ of \d+ slots\), no firearm-magazine fits in: .*the largest stock no flight needs is \d+ plastic-bar \(\d+ slots\): over a planet orbital_drop sends it down/);
+  const r = await call({ stops: [NAUVIS, VULCANUS], start: true });
+  assert.match(r.reason, /the hub is full and the guns are nearly empty.*Next: free slots in the hub with orbital_drop, /);
+  assert.equal((await server()).paused, true);
+  assert.equal((await fill(1))[0], 1);
+  await new Promise((d) => setTimeout(d, 1000));
+  assert.doesNotMatch((await call({ dry_run: true })).warning ?? '', /hub full/);
+  await plain();
+});
+
+test('a damaged thruster: named with its percent; without repair-pack in the hub nothing is repaired, with 20 it is whole in half a minute', { timeout: 200_000 }, async () => {
+  const health = () => truth(Q + `local t = s.find_entities_filtered{name = 'thruster'}[1] return {t.health / t.max_health, q.hub.get_inventory(1).get_item_count('repair-pack'), game.tick}`);
+  await truth(Q + `local h = q.hub.get_inventory(1) h.remove{name = 'plastic-bar', count = 100000} h.remove{name = 'repair-pack', count = 1000} for _, t in ipairs(s.find_entities_filtered{name = 'thruster'}) do t.health = t.max_health * 0.33 end return 1`);
+  await new Promise((d) => setTimeout(d, 1000));
+  const bad = await call({ dry_run: true });
+  assert.match(bad.warning, /^damage: thruster at 33 percent, without a thruster the ship cannot fly\. .*it holds none, send 20 to 50 with the next rocket/);
+  await new Promise((d) => setTimeout(d, 15_000));
+  const still = await health();
+  assert.ok(Math.abs(still[0] - 0.33) < 0.001, JSON.stringify(still));
+  await truth(Q + `q.hub.insert{name = 'repair-pack', count = 20} return 1`);
+  const seen = await call({ dry_run: true });
+  assert.match(seen.warning, /with repair-pack in it, about 12 health a second$/);
+  const t0 = Date.now(), whole = await p.until(health, (x: any) => x[0] === 1, 40_000, 500);
+  console.log(`whole ${((Date.now() - t0) / 1000).toFixed(0)} s after the look: ${JSON.stringify([still, whole.value])}`);
+  assert.ok(whole.held, JSON.stringify(whole.value));
+  await new Promise((d) => setTimeout(d, 1000));
+  assert.equal((await call({ dry_run: true })).warning, undefined);
+  await truth('game.force_crc() return true');
+  await new Promise((d) => setTimeout(d, 3000));
+  await plain();
+});

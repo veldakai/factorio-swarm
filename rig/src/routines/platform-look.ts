@@ -11,7 +11,7 @@ type Hands = Pick<Player, 'bridge' | 'name'>;
 
 /** An entity or a ghost on the platform. dir: the game's direction (0 north, 4 east, 8 south, 12 west). filter: the icons on an inserter
  *  in alt mode (senses.FILTER_ICONS at most). */
-export type Thing = { name: string; ghost: boolean; x: number; y: number; dir: number; w: number; h: number; recipe?: string; filter?: senses.ShownFilter } & Orders;
+export type Thing = { name: string; ghost: boolean; x: number; y: number; dir: number; w: number; h: number; recipe?: string; filter?: senses.ShownFilter; /** Its health bar, when it is damaged: the share that is left. */ health?: number } & Orders;
 /** What the icons on a thing say: the better machine it is to become, marked for removal, and by slot ('' is none) the modules in it and those ordered. */
 export type Orders = { upgrade?: string; marked?: boolean; modules?: string[]; orders?: string[] };
 export type Surface = { surface: string; hub: Pos | null; tiles: [number, number][]; tileGhosts: [number, number][]; things: Thing[] };
@@ -81,7 +81,8 @@ for _, e in ipairs(s.find_entities_filtered{force = P.force}) do
     local up = not ghost and e.to_be_upgraded() and e.get_upgrade_target() or nil
     o.things[#o.things+1] = {name = ghost and e.ghost_name or e.name, ghost = ghost, x = e.position.x, y = e.position.y, dir = e.direction,
       w = turned and p.tile_height or p.tile_width, h = turned and p.tile_width or p.tile_height, recipe = recipe, filter = filter,
-      upgrade = up and up.name or nil, marked = e.to_be_deconstructed() or nil, modules = modules, orders = orders}
+      upgrade = up and up.name or nil, marked = e.to_be_deconstructed() or nil, modules = modules, orders = orders,
+      health = not ghost and e.health and e.health < e.max_health and e.health / e.max_health or nil}
   end
 end
 return helpers.table_to_json(o)`;
@@ -150,6 +151,41 @@ export const hubLine = ({ free, size }: Slots, stock: Record<string, number>): s
 /** The game refuses a launch to a platform whose hub has no free slot. */
 export const hubFull = (name: string, { size }: Slots, stock: Record<string, number>): string =>
   `the hub of ${name} is full (${size} of ${size} slots: ${biggest(stock)}): the game lets no rocket go there. Next: ${FREE_SLOTS}, then call again`;
+
+/** With fewer free slots than this the hub soon takes no magazine any more. */
+export const LEAST_FREE = 5;
+const MAGAZINE = 'firearm-magazine', REPAIR = 'repair-pack', HUB = 'space-platform-hub';
+/** What a flight needs in the hub: never named as what to send down. */
+const FLIGHT_STOCK = new Set([MAGAZINE, 'piercing-rounds-magazine', 'uranium-rounds-magazine', 'iron-plate', REPAIR, 'thruster', 'space-platform-foundation', 'pipe', 'storage-tank', 'gun-turret']);
+/** The largest stock no flight needs, by the slots it takes (used), and the way out. */
+function sendDown(stock: Record<string, number>, used: Record<string, number>): string {
+  const [n] = Object.keys(stock).filter((k) => !FLIGHT_STOCK.has(k)).sort((a, b) => (used[b] ?? 0) - (used[a] ?? 0) || stock[b] - stock[a]);
+  return n ? `the largest stock no flight needs is ${stock[n]} ${n}${used[n] ? ` (${used[n]} slots)` : ''}: over a planet orbital_drop sends it down` : 'over a planet orbital_drop sends down what is too much';
+}
+/** Said of a hub without a free slot that no magazine fits into, or ''. stack: how many magazines make one; not known: none fits. */
+export function jammed({ free, size }: Slots, stock: Record<string, number>, used: Record<string, number>, stack?: number): string {
+  if (free > 0 || (stack && (stock[MAGAZINE] ?? 0) % stack)) return '';
+  return `hub full (${size} of ${size} slots), no ${MAGAZINE} fits in: a machine that makes them stops and the guns run dry; ${sendDown(stock, used)}`;
+}
+/** Said of a rocket that would leave fewer than LEAST_FREE free slots, or ''. stock, used: with its cargo in the hub. */
+export const crowded = (left: number, stock: Record<string, number>, used: Record<string, number>): string => (left >= LEAST_FREE ? ''
+  : `with this cargo the hub has ${left} free slot${left === 1 ? '' : 's'}: when none is left no ${MAGAZINE} fits in and the guns run dry; ${sendDown(stock, used)}`);
+
+/** Under this share of its health a part the ship cannot do without is called out. */
+const HURT = 0.5;
+/** Thruster, hub, magazine machine and chemical plants under half of their health, each kind with what is left in percent. */
+export function hurtVitals(things: Thing[]): string[] {
+  const by = new Map<string, number[]>();
+  for (const t of things) {
+    const what = t.name === 'thruster' || t.name === 'chemical-plant' ? t.name : t.name === HUB ? 'hub' : t.recipe?.endsWith('-magazine') ? 'magazine machine' : '';
+    if (!what || t.ghost || t.health === undefined || t.health >= HURT) continue;
+    by.set(what, [...(by.get(what) ?? []), Math.max(1, Math.floor(t.health * 100 + 1e-6))]);
+  }
+  return [...by].map(([what, left]) => `${what} at ${left.sort((a, b) => a - b).join(' and ')} percent`);
+}
+/** The same as a warning with the way out, or ''. packs: repair-pack in the hub or on their way to it. */
+export const hurtText = (hurt: string[], packs: number): string => (!hurt.length ? ''
+  : `damage: ${hurt.join(', ')}${hurt.some((x) => x.startsWith('thruster')) ? ', without a thruster the ship cannot fly' : ''}. The hub repairs by itself with ${REPAIR} in it${packs ? ', about 12 health a second' : ': it holds none, send 20 to 50 with the next rocket (launch_rocket)'}`);
 
 const PROTOS = `local P = game.get_player(A.player)
 local s

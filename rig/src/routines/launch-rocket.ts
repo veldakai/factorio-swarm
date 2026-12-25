@@ -7,7 +7,7 @@ import { centre, destinationRows, newPlatformButton, readTree, siloButtons, type
 import { totals, type Opened } from '../machines.ts';
 import { Cancelled, type StopReason } from '../cancel.ts';
 import { platformBuild, type BuildHands } from './platform-build.ts';
-import { hubFull } from './platform-look.ts';
+import { crowded, hubFull, hurtText, jammed, LEAST_FREE } from './platform-look.ts';
 import { MAGAZINE, PLATES_BETTER } from './platform-layout.ts';
 import { autoText, readAuto, type Auto } from './silo-auto.ts';
 import type { Player } from '../player.ts';
@@ -87,6 +87,8 @@ export type LaunchResult = {
   advice?: string;
   /** The silo's box for automatic requests is ticked: what it does by itself (silo-auto.ts). */
   automatic?: string;
+  /** What endangers the ship: a full or nearly full hub, a vital part badly damaged. */
+  warning?: string;
   put_in?: Counts; platform?: Platform; platforms?: Omit<Platform, 'index'>[]; next?: string; note?: string;
 };
 
@@ -396,6 +398,13 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
     };
     let here = inOrbit(seen);
 
+    const warn = (text: string) => { if (text) res.warning = [res.warning, text].filter(Boolean).join('. '); };
+    /** The slots each kind takes. */
+    const slotsOf = async (stock: Counts): Promise<Counts> => {
+      const out: Counts = {};
+      for (const [n, k] of Object.entries(stock)) out[n] = Math.ceil(k / ((await readKind(h, n)).stack || 1));
+      return out;
+    };
     let hubHas: { free: number; stock: Counts } | undefined;
     // A full hub takes no rocket: look into it in remote view, as platform_build does, before anything is loaded.
     if (o.target !== NEW_PLATFORM && here.filter((p) => p.name === o.target).length === 1) {
@@ -409,7 +418,12 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
       // The look leaves the platform view; loading and clicking need the ground, so see that it did.
       const back = await h.closeMap();
       if (!back.ok) refuse(`the platform view is still open after the look into the hub (${back.reason}): nothing was loaded. Next: call close_map, then launch_rocket again`);
-      if (hub.slots?.free === 0) { await look(); refuse(hubFull(o.target, hub.slots, hub.stock!)); }
+      warn(hurtText(hub.hurt ?? [], (hub.stock?.['repair-pack'] ?? 0) + Number(kindsOf(o.cargo).some((c) => c.item === 'repair-pack'))));
+      if (hub.slots?.free === 0) {
+        warn(jammed(hub.slots, hub.stock!, await slotsOf(hub.stock!), (await readKind(h, MAGAZINE)).stack));
+        await look();
+        refuse(hubFull(o.target, hub.slots, hub.stock!));
+      }
       if (hub.plates_feed && kindsOf(o.cargo).some((c) => c.item === MAGAZINE)) res.advice = `${o.target} ${PLATES_BETTER}`;
       if (hub.slots) hubHas = { free: hub.slots.free, stock: hub.stock ?? {} };
       else res.note = `the hub's free slots could not be read (${hub.reason ?? 'no count'})`;
@@ -446,9 +460,20 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
       res.line = `${describe(s)}; the cargo asked for: ${words(load.items)}, ${load.kg} of ${load.lifts_kg} kg, ${load.slots} cargo slot${load.slots === 1 ? '' : 's'}`;
       return boxed(cargo.some(({ item }) => (s.cargo[item] ?? 0) < load.items[item])) ?? otherCargo(s, cargo) ?? heavy ?? shortCargo(s, bag, cargo) ?? noRoom(load.items);
     };
+    /** Said before it is sent: how little room this load leaves in the hub. */
+    const room = async (): Promise<void> => {
+      const items = cargo.length ? res.load!.items : s.cargo;
+      if (!hubHas || !Object.keys(items).length) return;
+      const left = hubHas.free - hubSlots(items, hubHas.stock, kinds);
+      if (left >= LEAST_FREE) return;
+      const all = { ...hubHas.stock };
+      for (const [n, k] of Object.entries(items)) all[n] = (all[n] ?? 0) + k;
+      warn(crowded(left, all, await slotsOf(all)));
+    };
     if (o.dryRun) {
-      const fault = !fresh && !LEAVING.has(s.stage) && !wrongTarget() ? check() : null;
+      const looked = !fresh && !LEAVING.has(s.stage) && !wrongTarget(), fault = looked ? check() : null;
       if (fault) refuse(fault);
+      if (looked) await room();
       res.next = nextStep(s, bag, o.target, here, cargo.length > 0);
       const left = secondsLeft(s, await count(s), recipe!);
       if (left && Object.keys(s.missing).length) res.line += `; at the rate of the last minutes it is finished in about ${span(left)}, it waits for ${scarce(s, recipe!)}`;
@@ -469,6 +494,7 @@ export async function launchRocket(h: LaunchHands, o: LaunchOptions): Promise<La
 
     const wrong = fresh ? boxed(!s.cargo[STARTER_PACK]) : check();
     if (wrong) refuse(wrong);
+    if (!fresh) await room();
 
     // The cargo goes in first: the silo takes it before the rocket is built.
     const problems: string[] = [];

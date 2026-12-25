@@ -300,6 +300,8 @@ export type BuildResult = ViewResult & {
   /** A layout: whether all of it stands as the file says, what does not (recipe, direction, filters), what is in its way, the rockets still to send in their order, and the same as counts to make on the ground. */
   /** The ship turns iron-plate from its hub into magazines (platform-layout.ts); advice says so where magazines are short. */
   plates_feed?: boolean; advice?: string;
+  /** Thruster, hub, magazine machine and chemical plants under half of their health. */
+  hurt?: string[];
   layout?: string; finished?: boolean; wrong?: string[]; in_the_way?: string[]; loads?: Rocket[]; make?: Record<string, number>;
 };
 
@@ -539,6 +541,8 @@ export async function platformBuild(h: BuildHands, o: BuildOptions): Promise<Bui
     const rockets = loads(res.send, grams);
     res.launches = rockets.length;
     res.plates_feed = platesFeed(s.things) || undefined;
+    const hurt = look.hurtVitals(s.things);
+    if (hurt.length) res.hurt = hurt;
     res.line = `${s.tiles.length} foundation, ${built.length} things stand, ${ghosts.length + s.tileGhosts.length} ghosts open`;
     const unset = plan.things.flatMap((p) => {
       const t = p.recipe ? s.things.find((x) => sameSpot(x, p)) : undefined;

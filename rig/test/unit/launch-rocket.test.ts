@@ -596,3 +596,24 @@ test('magazines for a ship that makes them from plates: the answer names the bet
   assert.equal((await ask({})).advice, undefined);
   assert.equal((await ask({ things }, 'pipe')).advice, undefined);
 });
+
+test('a rocket that leaves fewer than 5 free slots in the hub is warned of, by a look and by the launch; exactly 5 say nothing', async () => {
+  const hub = (free: number) => ({ stock: { 'iron-plate': 4000, crusher: 30 }, free, size: 59 });
+  for (const dryRun of [true, false]) {
+    const say = async (free: number) => { const r = await launchRocket(loading({ bag: { pipe: 100, 'speed-module': 4 }, hub: hub(free) }).h, { at, target: 'mike', cargo: LIST, dryRun }); assert.equal(r.load?.slots, 2, r.reason); return r.warning; };
+    assert.equal(await say(7), undefined);
+    assert.match((await say(6))!, /^with this cargo the hub has 4 free slots: when none is left no firearm-magazine fits in and the guns run dry; the largest stock no flight needs is 30 crusher/);
+    assert.match((await say(3))!, /has 1 free slot: /);
+  }
+});
+
+test('a full hub: no magazine fits in; a damaged thruster is named with the repair packs to send, also when they are the cargo', async () => {
+  const hurt = [{ name: 'thruster', ghost: false, x: 0, y: 8.5, dir: 0, w: 4, h: 5, health: 0.331 }], stock = { 'plastic-bar': 1800, 'electronic-circuit': 3400, 'iron-plate': 700 };
+  const full = await launchRocket(hands({ ...toMike, things: hurt, hub: { stock, free: 0, size: 59 } }).h, { at, target: 'mike', cargo: { item: 'iron-plate' } });
+  assert.equal(full.ok, false);
+  assert.match(full.warning!, /^damage: thruster at 33 percent, without a thruster the ship cannot fly\. The hub repairs .* it holds none, send 20 to 50 with the next rocket \(launch_rocket\)\. hub full \(59 of 59 slots\), no firearm-magazine fits in: .* is 3400 electronic-circuit/);
+  for (const [cargo, hub] of [[[{ item: 'repair-pack', count: 20 }], {}], [[], { 'repair-pack': 1 }]] as const) {
+    const r = await launchRocket(hands({ ...toMike, things: hurt, bag: { 'repair-pack': 20 }, hub: { stock: hub, free: 50, size: 59 } }).h, { at, target: 'mike', cargo: [...cargo], dryRun: true });
+    assert.match(r.warning!, /with repair-pack in it, about 12 health a second$/);
+  }
+});

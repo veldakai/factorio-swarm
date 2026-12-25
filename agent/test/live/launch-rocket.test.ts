@@ -342,3 +342,23 @@ for (const [what, change, why] of [
     await plain();
   });
 }
+
+test('the ship is in danger: a damaged thruster and a hub this cargo nearly fills are said by the look and by the launch', { timeout: 200_000 }, async () => {
+  await setup({ 'processing-unit': 5, 'low-density-structure': 5, 'rocket-fuel': 5, pipe: 100 });
+  await almost();
+  await truth(`local q = P.force.create_space_platform{name = 'mike', planet = 'nauvis', starter_pack = '${PACK}'} q.apply_starter_pack()
+    local s, tiles = q.surface, {} for x = -8, 7 do for y = 5, 10 do tiles[#tiles+1] = {name = 'space-platform-foundation', position = {x, y}} end end s.set_tiles(tiles)
+    local t = s.create_entity{name = 'thruster', position = {0, 8.5}, force = P.force} t.health = t.max_health * 0.33
+    local h = q.hub.get_inventory(1) h.insert{name = 'plastic-bar', count = 100000} h.remove{name = 'plastic-bar', count = 500} return h.count_empty_stacks()`);
+  await new Promise((r) => setTimeout(r, 2000));
+  const cargo = [{ item: 'pipe', count: 100 }], said = /^damage: thruster at 33 percent.*send 20 to 50 with the next rocket \(launch_rocket\)\. with this cargo the hub has 4 free slots: .*the largest stock no flight needs is \d+ plastic-bar/;
+  const look = await launch({ target: 'mike', cargo, dry_run: true });
+  assert.equal(look.ok, true, look.reason);
+  assert.match(look.warning, said);
+  const r = await until({ target: 'mike', cargo });
+  assert.equal(r.launched, true, r.reason);
+  assert.match(r.warning, said);
+  await truth('game.force_crc() return true');
+  await new Promise((d) => setTimeout(d, 3000));
+  await plain();
+});
