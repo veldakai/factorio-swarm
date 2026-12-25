@@ -228,16 +228,20 @@ export type CleanOpts = { cwd: string; yes?: boolean; unlanded?: boolean; ignore
 export type CleanRow = { path: string; action: 'keep' | 'remove' | 'removed' | 'failed'; reason: string };
 export const CLEAN_IDLE_HOURS = 2;
 
-/** stdout of a git call that has to succeed. */
-function read(cwd: string, args: string[], input?: string): string {
-  const r = spawnSync('git', args, { cwd, input, encoding: 'utf8', timeout: GIT_MS, maxBuffer: 512 << 20, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
-  if (r.status !== 0 || r.error) throw new Error(`git ${args[0]} failed in ${cwd}: ${r.error?.message ?? r.stderr}`);
-  return r.stdout;
+/** A git call that has to succeed, as bytes: file contents are not always UTF-8. A failure or a timeout throws. */
+function call(cwd: string, args: string[], input?: Buffer): { stdout: Buffer; stderr: string } {
+  const r = spawnSync('git', args, { cwd, input, timeout: GIT_MS, maxBuffer: 512 << 20, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  if (r.status !== 0 || r.error) throw new Error(`git ${args.find((a) => !a.startsWith('-'))} failed in ${cwd}: ${r.error?.message ?? String(r.stderr)}`);
+  return { stdout: r.stdout, stderr: String(r.stderr).trim() };
 }
+const read = (cwd: string, args: string[]): string => call(cwd, args).stdout.toString('utf8');
+/** The path as the file system spells it, so that paths differing only in letter case compare equal. */
+const onDisk = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return p; } };
 /** Commit hash to patch id, for the non-merge commits git log selects. An empty commit has none. */
 function patchIds(main: string, range: string[]): Map<string, string> {
-  const log = read(main, ['log', '-p', '--no-merges', '--no-color', '--no-ext-diff', '--no-textconv', '--full-index', '--format=commit %H', ...range]);
-  return new Map(lines(read(main, ['patch-id', '--stable'], log)).map((l) => { const [id, hash] = l.split(' '); return [hash, id]; }));
+  const log = call(main, ['log', '-p', '--no-merges', '--no-color', '--no-ext-diff', '--no-textconv', '--full-index', '--format=commit %H', ...range]).stdout;
+  // --verbatim: a change of whitespace alone is a change
+  return new Map(lines(call(main, ['patch-id', '--verbatim'], log).stdout.toString('utf8')).map((l) => { const [id, hash] = l.split(' '); return [hash, id]; }));
 }
 
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; } };
@@ -263,14 +267,22 @@ function liveLocks(cwd: string, reasons: string[]): Set<string> {
 function sessionTrees(main: string): Map<string, string> {
   const dir = path.join(main, 'runtime/play');
   const out = new Map<string, string>();
-  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
-    const file = path.join(dir, name, 'session.json');
-    if (!fs.existsSync(file)) continue;
-    // a file that cannot be read stops the whole command: its tree is unknown
-    const s = JSON.parse(fs.readFileSync(file, 'utf8')) as { root?: string; supervisor?: number };
+  // whatever cannot be read stops the whole command: a session's tree would be unprotected
+  const unlessAbsent = <V>(get: () => V): V | undefined => {
+    try { return get(); } catch (e) { if (['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')) return undefined; throw e; }
+  };
+  for (const name of unlessAbsent(() => fs.readdirSync(dir)) ?? []) {
+    const text = unlessAbsent(() => fs.readFileSync(path.join(dir, name, 'session.json'), 'utf8'));
+    if (text === undefined) continue;
+    const s = JSON.parse(text) as { root?: string; supervisor?: number };
     let tree = s.root;
-    if (!tree && s.supervisor && s.supervisor > 0 && alive(s.supervisor)) tree = /(\/[^ ]+)\/rig\/src\/cli\.ts/.exec(run('ps', ['-ww', '-o', 'command=', '-p', String(s.supervisor)], main).out)?.[1];
-    if (tree) out.set(real(tree), name);
+    if (!tree && s.supervisor && s.supervisor > 0 && alive(s.supervisor)) {
+      const ps = run('ps', ['-ww', '-o', 'command=', '-p', String(s.supervisor)], main);
+      tree = ps.ok ? /(\/[^ ]+)\/rig\/src\/cli\.ts/.exec(ps.out)?.[1] : undefined;
+      // the path must exist: one with a space in it would be read as another path
+      if (!tree || !fs.existsSync(path.join(tree, 'rig/src/cli.ts'))) throw new Error(`play session ${name} is running (pid ${s.supervisor}) but its tree cannot be read from its command line: nothing is cleaned`);
+    }
+    if (tree) out.set(onDisk(tree), name);
   }
   return out;
 }
@@ -286,7 +298,11 @@ function holds(p: string): boolean {
 
 /** One git status: where HEAD is, the uncommitted or untracked paths, and the ignored paths with content. */
 function treeState(tree: string): { head: string; dirty: string[]; ignored: string[] } {
-  const out = read(tree, ['status', '--porcelain=v2', '--branch', '-z', '--no-renames', '--untracked-files=normal', '--ignored']).split('\0').filter(Boolean);
+  // --no-optional-locks: status must not rewrite the index, whose time counts as use of the tree
+  const r = call(tree, ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '-z', '--no-renames', '--untracked-files=normal', '--ignored']);
+  // git exits 0 when it could not look into a directory, and only says so
+  if (r.stderr) throw new Error(`git status in ${tree} may be incomplete: ${r.stderr}`);
+  const out = r.stdout.toString('utf8').split('\0').filter(Boolean);
   return {
     head: out.find((e) => e.startsWith('# branch.oid '))?.slice(13) ?? '',
     dirty: out.filter((e) => /^[12u?] /.test(e)).map((e) => e.startsWith('? ') ? e.slice(2) : e.split(' ').slice(e[0] === 'u' ? 10 : 8).join(' ')),
@@ -303,21 +319,32 @@ function stateReason(st: ReturnType<typeof treeState>, head: string, ignoredOk: 
   return undefined;
 }
 
+/** When the tree was made, or last had something checked out or staged: file times only, no git process. */
+function usedMs(tree: string): number {
+  const link = path.join(tree, '.git');
+  const gitDir = /^gitdir: (.+)$/m.exec(fs.readFileSync(link, 'utf8'))?.[1];
+  if (!gitDir) throw new Error(`${link} names no git directory`);
+  const dir = path.resolve(tree, gitDir);
+  const index = fs.statSync(path.join(dir, 'index'), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  return Math.max(fs.statSync(link).mtimeMs, fs.statSync(path.join(dir, 'HEAD')).mtimeMs, index);
+}
+
 /** Every worktree but the main checkout, with what happens to it. Without yes nothing changes. */
 export function cleanTrees(o: CleanOpts): CleanRow[] {
   const now = o.now ?? Date.now();
   const idleHours = o.idleHours ?? CLEAN_IDLE_HOURS;
   if (!(idleHours >= 0)) throw new Error('--idle-hours needs a number of hours, 0 or more');
   const [top, common] = lines(read(o.cwd, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']));
-  const own = real(top);
-  const main = real(path.dirname(common));
+  const own = onDisk(top);
+  const main = onDisk(path.dirname(common));
   const trees = read(main, ['worktree', 'list', '--porcelain']).split(/\n\n+/).flatMap((block) => {
     const wt = /^worktree (.+)$/m.exec(block)?.[1];
     const head = /^HEAD ([0-9a-f]+)$/m.exec(block)?.[1];
     return wt && head ? [{ path: wt, head, branch: /^branch refs\/heads\/(.+)$/m.exec(block)?.[1], lock: /^locked(?: (.*))?$/m.exec(block) ? (/^locked (.*)$/m.exec(block)?.[1] ?? '') : undefined }] : [];
   });
-  const mainTree = trees.find((t) => real(t.path) === main);
-  if (!mainTree?.branch) throw new Error('the main checkout has no branch checked out');
+  const mainTree = trees.find((t) => onDisk(t.path) === main);
+  // "landed" means on main: with another branch checked out here, work only on that one would count
+  if (mainTree?.branch !== 'main') throw new Error(`the main checkout is not on the branch main (${mainTree?.branch ?? 'no branch checked out'}): nothing is cleaned`);
   const base = mainTree.branch;
   const others = trees.filter((t) => t !== mainTree);
   if (!others.length) return [];
@@ -350,7 +377,7 @@ export function cleanTrees(o: CleanOpts): CleanRow[] {
   for (const t of others) {
     const row = (action: CleanRow['action'], reason: string): void => { rows.push({ path: t.path, action, reason }); };
     const keep = (reason: string): void => row('keep', reason);
-    const dir = real(t.path);
+    const dir = onDisk(t.path);
     if (dir === own) { keep('the tree this command runs in'); continue; }
     if (!dir.startsWith(path.join(main, '.claude/worktrees') + path.sep)) { keep('outside .claude/worktrees'); continue; }
     if (!fs.existsSync(t.path)) { keep('its directory is gone (git worktree prune)'); continue; }
@@ -358,8 +385,9 @@ export function cleanTrees(o: CleanOpts): CleanRow[] {
     if (session !== undefined) { keep(`tree of play session ${session}`); continue; }
     if (t.lock !== undefined && !/\bpid \d+/.test(t.lock)) { keep(`locked${t.lock ? ': ' + t.lock : ''}`); continue; }
     if (t.lock !== undefined && live.has(t.lock)) { keep(`in use: ${t.lock}`); continue; }
-    const made = fs.statSync(path.join(t.path, '.git'), { throwIfNoEntry: false })?.mtimeMs ?? 0;
-    const idleMs = now - Math.max(committed.get(t.head) ?? 0, made);
+    let used: number;
+    try { used = usedMs(t.path); } catch (e) { keep(`cannot tell when it was last used: ${(e as Error).message}`); continue; }
+    const idleMs = now - Math.max(committed.get(t.head) ?? 0, used);
     const idle = `idle ${Math.max(0, Math.floor(idleMs / 3600_000))} h`;
     if (idleMs < idleHours * 3600_000) { keep(`${idle}, under ${idleHours} h`); continue; }
     const left = unlanded(t.head);
@@ -370,19 +398,19 @@ export function cleanTrees(o: CleanOpts): CleanRow[] {
       const kept = stateReason(treeState(t.path), t.head, !!o.ignored);
       if (kept) keep(kept);
       else if (!o.yes) row('remove', why);
-      else row('removed', why + removeTree(main, t, { left: left > 0, inMain: !beyond.has(t.head), base, ignored: !!o.ignored }));
+      else row('removed', why + removeTree(main, t, { inMain: !beyond.has(t.head), base, ignored: !!o.ignored }));
     } catch (e) { row('failed', (e as Error).message.trim()); }
   }
   return rows;
 }
 
 /** Removes one tree without force and returns what else was done. Throws when the tree stays or its branch cannot be deleted. */
-function removeTree(main: string, t: { path: string; head: string; branch?: string; lock?: string }, o: { left: boolean; inMain: boolean; base: string; ignored: boolean }): string {
+function removeTree(main: string, t: { path: string; head: string; branch?: string; lock?: string }, o: { inMain: boolean; base: string; ignored: boolean }): string {
   const changed = stateReason(treeState(t.path), t.head, o.ignored);
   if (changed) throw new Error(`not removed, ${changed}`);
   let done = '';
-  // a detached head with commits of its own must stay reachable
-  if (o.left && !t.branch && !read(main, ['for-each-ref', '--count=1', '--contains', t.head, 'refs/heads', 'refs/tags']).trim()) {
+  // a detached head outside main must stay reachable, also when its patches count as landed
+  if (!o.inMain && !t.branch && !read(main, ['for-each-ref', '--count=1', '--contains', t.head, 'refs/heads', 'refs/tags']).trim()) {
     const name = `archive/detached-${t.head.slice(0, 8)}`;
     read(main, ['branch', name, t.head]);
     if (read(main, ['rev-parse', '--verify', `refs/heads/${name}`]).trim() !== t.head) throw new Error(`not removed, ${name} does not hold ${t.head}`);
