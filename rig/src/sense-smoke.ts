@@ -181,7 +181,7 @@ export const READS: SenseRead[] = [
     if (!(r.speed > 0 && r.strength >= 1)) throw new Error(`readStrikeSite gave speed ${r.speed}, strength ${r.strength}`);
     return r;
   }, () => 'roboports, poles, worms and ghosts that exist'),
-  read('routines/laser-strike.ts', 'readStrikeNow', (s) => readStrikeNow(hands(s), [{ name: 'laser-turret', x: Math.round(s.pos.x), y: Math.round(s.pos.y) }], { box: s.box, at: s.pos, radius: 60 }), () => 'a laser turret there, if any'),
+  read('routines/laser-strike.ts', 'readStrikeNow', (s) => readStrikeNow(hands(s), [{ name: 'laser-turret', x: Math.round(s.pos.x), y: Math.round(s.pos.y) }], { box: s.box, at: s.pos, radius: 60, units: true }), () => 'a laser turret there, if any'),
   read('routines/laser-strike.ts', 'readStrikeNear', (s) => readStrikeNear(hands(s), s.pos, 30, ['laser-turret']), () => 'laser turrets near, if any'),
   read('routines/laser-strike.ts', 'readStrikePower', (s) => readStrikePower(hands(s)), () => 'the open pole window, if any'),
   read('routines/laser-strike.ts', 'readStrikeDim', (s) => readStrikeDim(hands(s), [{ x: Math.floor(s.pos.x / 32), y: Math.floor(s.pos.y / 32) }, { x: 1000, y: 1000 }])),

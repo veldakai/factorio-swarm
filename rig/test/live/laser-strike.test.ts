@@ -50,11 +50,11 @@ test('every refusal names what is missing, and nothing is drawn', async () => {
   assert.equal(good.ok, true, good.reason);
   assert.match(good.rule!, /^23 lasers for /);
   await chest('laser-turret', 15);
-  await refuses(/5 laser-turret \(15 of 20\): put them into the passive-provider-chest at -56\.5, 0\.5/);
+  await refuses(/bring in one trip into the passive-provider-chest at -56\.5, 0\.5: \d+ laser-turret \(15 of \d+\)/);
   await chest('laser-turret', 60); await chest('medium-electric-pole', 12);
-  await refuses(/medium-electric-pole \(12 of \d+, twice the \d+ of the plan\): put them/);
+  await refuses(/medium-electric-pole \(12 of \d+\)/);
   await chest('medium-electric-pole', 100); await chest('repair-pack', 0);
-  await refuses(/20 repair-pack \(0 of 20\)/);
+  await refuses(/\d+ repair-pack \(0 of \d+\)/);
   await chest('repair-pack', 100);
   await truth(`local s = P.surface ${powerIs(10)} return true`);
   await refuses(/MW power \((9\.9|10) MW to spare, 20 lasers draw 24 MW/);
@@ -139,7 +139,7 @@ test('the power is cut while the lasers go up: the call gives up after 25 s, no 
 
 test('the northern nest: refused without laser research, held off with it', async () => {
   await ground(NORTH, { robots: 100 });
-  await refuses(/too strong for one block: 51 lasers .* Next: research laser damage/, { y: 2 });
+  await refuses(/too strong for one block: 51 lasers .* Next: action creep at the same place, .* research laser damage/, { y: 2 });
   await ground(NORTH, { robots: 100, research: [4, 3] });
   const r = await call({ y: 2 });
   assert.equal(r.ok, true, JSON.stringify(r));

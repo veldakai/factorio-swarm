@@ -33,7 +33,7 @@ model as tools in `agent/src/tools.ts`. The tool span carries `swarm.routine.nam
 | `bag_request` | 1 | working: personal logistic requests of the own character, a coded set for every agent, tools that let robots bring what they lack (live tested, 2.1.28); see [bag_request](#bag_request) |
 | `mall_cell` | 2 | working (live tested, 2.1.28): cells of the robot-fed mall by an imported blueprint string, further ones beside the first, with place and poles; see [mall_cell](#mall_cell) |
 | `robot_build` | 1 | working: a row of turrets and poles, belts, inserters and a machine with its recipe drawn from the map and built by robots (live tested, 2.1.28); see [robot_build](#robot_build) |
-| `laser_strike` | 1 | working: a nest beside a roboport falls block by block to lasers that robots place in one blow; checks, gives up cleanly, takes back (live tested, 2.1.28); see [laser_strike](#laser_strike) |
+| `laser_strike` | 2 | a nest beside a roboport falls block by block to lasers that robots place. Version 1 (strike, take_back) was live tested on 2.1.28; power first, creep and outpost are proven against a fake map only; see [laser_strike](#laser_strike) |
 | `remove_ghosts` | 1 | ghosts of a given-up place taken off the map from afar, nothing that stands marked; see [remove_ghosts](#remove_ghosts) |
 | `platform_build` | 6 | working: whole ships by layout name, foundation, entities, direction, recipe and inserter filters as ghosts on a platform in remote view, upgrades, modules, removal (live tested, 2.1.28); see [platform_build](#platform_build) |
 | `platform_go` | 11 | working: flight plan, check before a departure, start and pause of a space platform (live tested, 2.1.28, without asteroids); see [platform_go](#platform_go) |
@@ -3040,14 +3040,21 @@ more, and the others get one line. `rebuild_losses`, `build_ghosts` and `fight` 
 
 ## laser_strike
 
-Status: live tested on 2.1.28 in a lab, evolution 0.8. Construction robots place a block of laser turrets beside a nest
-in one blow; the character stays where it is. Code: `rig/src/routines/laser-strike.ts`, the arithmetic in
+Status: version 1 (strike, take_back) live tested on 2.1.28 in a lab, evolution 0.8. Power first, creep and outpost are tested
+against a fake map only. Construction robots place blocks of laser turrets against a nest; the character stays where it is. Code: `rig/src/routines/laser-strike.ts`, the arithmetic in
 `strike-plan.ts`, `agent/src/laser-strike-tool.ts`; the ghosts are drawn by [robot_build](#robot_build).
 
 | Action | What it does |
 | --- | --- |
-| `strike` | Look, plan, check, draw all, watch up to 60 s, say what is left and the next step. `dry_run` stops before drawing |
+| `strike` | For a small nest: look, plan, check, draw one block, watch up to 60 s, say what is left and the next step. `dry_run` stops before drawing |
+| `creep` | For a nest too strong for one block, or a deep one: block after block towards it, see [Creep](#creep) |
 | `take_back` | Marks the lasers of the block at the point, known by its pattern (3 tiles apart; up to 16 tiles from the point); robots bring them into the chests. Blocks beside it are named and stay, and so do the poles, for the next block |
+| `outpost` | As `take_back`, but 6 lasers round the point stay |
+
+Every block goes up in two stages: its substation or poles alone, and once they stand with power all its lasers at once.
+Lasers draw every enemy and cannot shoot without power; a substation is mostly left alone. When the poles have no power after 45 s
+(later with a long flight), no laser is drawn and the answer says why. When a pole of the block falls while lasers wait as ghosts,
+those go off the map until it stands again (up to 3 times a call).
 
 Old ghosts in the way go with [remove_ghosts](#remove_ghosts); its hands clear the ghosts of a strike too.
 
@@ -3056,33 +3063,38 @@ Old ghosts in the way go with [remove_ghosts](#remove_ghosts); its hands clear t
 | 1 point for each spawner and worm, 2 for a big worm, 4 for a behemoth; 1.75 lasers a point | The biters of all spawners come at once: they decide the first minute, not the worms |
 | divided by the root of (damage x shooting speed) from laser research | Twice as strong lasers do not replace half of them: fewer are shot at more. Measured, see below |
 | half of the lasers already standing near are taken off | The block behind draws the biters too |
-| at least 8; over 30 the nest is refused; 85 % of the number is enough | One list of robot_build holds no more with its poles |
+| at least 8; over 30 `strike` refuses and names `creep`; 85 % of the number is enough | One list of robot_build holds no more with its poles |
 | front row 16 to 20 tiles from the nearest worm, on the side of the roboport | A laser reaches 24. At the flank robots fly past every worm |
 | two rows, three above 16; poles between and behind, two lines back to two standing poles | No single lost pole darkens the block |
 | substations when twice as many as needed lie in the chest, else medium poles | |
 
-It refuses with the whole list in `missing`, each line with number and next step: lasers, twice the poles, a repair pack for
-each laser, 1.2 idle robots for each part, power to spare while all fire (read in the window of the pole it joins), more than 2
+It refuses with the whole list in `missing`, each line with number and next step. What has to be carried is one line with the chest
+and the amounts of the whole job, so that one trip brings it: lasers, twice the poles, a repair pack for each laser (packs in the
+network's roboports count). Then: 1.2 idle robots for each part, power to spare while all fire (read in the window of the pole it joins), more than 2
 old ghosts of these parts in the network, somebody without armour within 40 tiles or in a worm's reach, more than a quarter
 of the chunks from which a worm could hit the block out of sight (up to a quarter is a note that names them). Also refused: no
 roboport in reach (`roboport_at` names a place), a pole line that cannot join, no free ground (up to 4 trees are cleared).
 
 Power to spare is what steam, nuclear and the like can give, less what the base asks for. Solar panels count as nothing, because
-they give nothing at night. Accumulators count with the energy stored in them, spread over the longest call (350 s).
+they give nothing at night. Accumulators count with the energy stored in them, spread over 350 s.
 
 It gives up when, 25 s after the drawing (later when slow robots have a long flight), fewer than two thirds of the lasers
 stand with power, or none has shot. Then the deconstruction planner takes the ghosts of the block at once, and a second drag with
 Shift takes the marks off what stands. It repeats that for up to 45 s for lasers that fall later. Only what the strike drew goes, by
 name and place: when a ghost of somebody else lies between, the planner is drawn in several rectangles round it.
 
-A strike that is stopped (alarm, changed order, time limit, the process dies) must not leave its ghosts: robots would bring the
-lasers one by one into the fire. So with a team board the block is noted there before the first ghost (`agent/src/strike-note.ts`):
+A running call ends for an enemy within 25 tiles of the body, a hit on it, an attack within 10 tiles of it, an order marked URGENT,
+a death or the time limit. An alarm elsewhere and a plain order wait until it is over. When two thirds of the lasers stand with
+power at that moment, the block stays with its ghosts, and the next call goes on from it.
+
+A strike that is stopped before that must not leave its ghosts: robots would bring the lasers one by one into the fire. So with a team board the block is noted there before the first ghost (`agent/src/strike-note.ts`):
 
 | When | What happens to the note |
 | --- | --- |
 | the note cannot be written | nothing is drawn |
 | the strike held, or gave up and took all ghosts away | it goes |
 | the call was stopped, its process is gone, or a living process is silent for longer than the longest step of a strike (175 s) | the next agent on that surface clears the ghosts from the map before anything else in its next step, also under an urgent order and after a restart, without a model call; then the note goes |
+| two thirds of its lasers stand with power when a stopped call ends or the next agent looks; of bait (see Creep) any, while the network has lasers | nothing is cleared; it sleeps with `holds` for up to an hour, and is looked at again when more than a third of its lasers fell |
 | the clearing agent is stopped, or ghosts are left | it stays; after 3 failed sweeps of the team (a time limit counts, an alarm does not) it is marked `given_up`, holds no agent's turn any more, and the model is told the place once |
 | it is of a game tick more than 5 s ahead of the client's | an older save was loaded: it goes, nothing is cleared |
 | no ghost is left, but lasers of a failed strike stand | it sleeps for up to an hour; when one of them falls and shows on the list of losses, its ghost is cleared too |
@@ -3103,6 +3115,23 @@ Lasers and poles of a strike are no losses for an hour after it, so nobody is se
 | stopped at 8 standing lasers with the power cut: by an order, by a hit on the body, by killing the process | all ghosts gone within 3 s of the next agent's step; of 60 lasers none more was lost to the worms |
 
 Not covered: whether the standing network behind the two joins is itself a single line.
+
+### Creep
+
+| | Rule |
+| --- | --- |
+| first block | nest too strong for one block: up to 30 lasers, 2 tiles or more beyond every worm's reach; its biters come to it and die. Else as `strike` |
+| next blocks | 4 to 12 lasers (a third of what one block would take), 8 to 10 tiles ahead, each within 16 tiles of 4 charged lasers, no nearer than 12 tiles to a worm and 10 to a spawner |
+| when, in quiet | 85 % of the last block stand with power for two looks and nothing in its reach died for 20 s; the network holds the next block and half as many lasers again, twice its poles, a pack for each laser |
+| bait | worms (medium 30, big 38) outrange a laser (24). A block they hit without being hit stays, keeps them busy and shoots the biters that come. Once two thirds of it stand, the next block is drawn at once. The block that reaches the worms has its front 16 to 20 tiles from the nearest, where steps of 8 to 10 allow it |
+| supply for bait | all blocks up to the one that reaches the worms, and a third of each bait block for its losses. It is asked before the first ghost |
+| a third is lost | bait is mended and never given up while the network has lasers and packs; without them robots take it back. Another block is waited for up to 45 s, then its ghosts go and the call ends; the next call puts it up again before any step |
+| end | no worm or spawner of the nest is left: `outpost` and `take_back` are offered. Or the roboport's square ends: `roboport_at` names the next one, behind the front and out of reach |
+
+`missing` asks for the whole way as far as the roboport reaches. A call begins no block after 240 s; the same call again reads the
+map and the notes of the blocks that hold and goes on. Each block has its own note.
+
+Not measured: what a bait block loses in a minute, and whether a third of it in spare lasers is enough.
 
 ## mall_cell
 

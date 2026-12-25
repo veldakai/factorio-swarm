@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Memory } from '../../../rig/src/memory.ts';
+import { useNests } from '../../src/losses-nests.ts';
 import { Player } from '../../../rig/src/player.ts';
 import { Looks } from '../../../rig/src/looks.ts';
 import { Board } from '../../src/board.ts';
@@ -28,7 +30,7 @@ test('the place and the action reach the routine; a wrong action or place calls 
   assert.deepEqual(await s.tool.run(hands, { ...input, dry_run: 'true' }), { ok: true, line: 'x' });
   assert.deepEqual([s.got[0]!.o.action, s.got[0]!.o.x, s.got[0]!.o.y, s.got[0]!.o.dryRun], ['strike', 20, 10, true]);
   assert.deepEqual(stale, ['at', 'around', 'map', 'threats']);
-  assert.match(String((await s.tool.run(hands, { ...input, action: 'go' })).reason), /one of strike, take_back$/);
+  assert.match(String((await s.tool.run(hands, { ...input, action: 'go' })).reason), /one of strike, creep, take_back, outpost$/);
   assert.match(String((await s.tool.run(hands, { ...input, x: 'there' })).reason), /look_threats/);
   assert.equal(s.got.length, 1);
 });
@@ -57,5 +59,23 @@ test('behind the board and the guard the routine gets the real Player with every
     const h = s.got[0]!.h;
     for (const m of ['click', 'tap', 'type', 'view', 'toScreen', 'moveMouse', 'seq', 'openMap', 'closeMap', 'releaseAll']) assert.equal(typeof h[m], 'function', m);
     assert.deepEqual([typeof h.looks.map, h.name, typeof h.bridge.raw, typeof h.window.pxPerPt], ['function', 't', 'function', 'number']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a creep: each block has its note; those that hold sleep, one that does not is left to be looked at; it has the longer deadline', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'creep-'));
+  try {
+    const memory = new Memory(), board = new Board(dir), box = (x: number) => ({ left_top: { x, y: 0 }, right_bottom: { x: x + 9, y: 9 } }), place = (x: number) => ({ box: box(x), lasers: [{ x: x + 2, y: 2 }], poles: [], ways: [] });
+    useNests(memory, board, 'kit');
+    let from: unknown;
+    const tool = laserStrikeTool(undefined, (async (_h: unknown, o: any) => { from = o.from; if (o.action !== 'creep') return { ok: true }; for (const x of [0, 20, 40]) await o.note(place(x)); return { ok: false, reason: 'stopped', held: [true, false, true] }; }) as never);
+    const hands = { self: async () => ({ tick: 400 }), looks: { memory, changed: () => {} } } as never, notes = () => board.strikes('x', (b) => b.list.map((n) => [n.box.left_top.x, !!n.holds, !!n.left]));
+    assert.deepEqual(await tool.run(hands, { ...input, action: 'creep' }), { ok: false, reason: 'stopped' });
+    assert.deepEqual(await notes(), [[0, true, false], [20, false, true], [40, true, false]]);
+    await tool.run(hands, { ...input, action: 'strike' });
+    assert.deepEqual(from, [place(0), place(40)], 'the next call gets the blocks that hold');
+    await tool.run(hands, { ...input, action: 'take_back', x: 44, y: 4 });
+    assert.deepEqual((await notes()).map((n) => n[0]), [0, 20]);
+    assert.ok(tool.deadlineSeconds!({ action: 'creep' }) > tool.deadlineSeconds!({ action: 'strike' }));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

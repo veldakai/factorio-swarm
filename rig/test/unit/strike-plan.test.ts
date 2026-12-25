@@ -2,7 +2,7 @@
 // where a roboport goes, and what is missing, each at its boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockAt, blockOf, carried, dimChunks, groupsClearOf, joined, lacking, lastingWatts, LASER_WATTS, lasersFor, leastOf, places, portSpots, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
+import { ahead, blockAt, blockOf, carried, creepWay, nextPorts, shotAt, stepLasers, dimChunks, groupsClearOf, joined, lacking, lastingWatts, LASER_WATTS, lasersFor, leastOf, places, portSpots, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
 
 const MEDIUM: Kind = { name: 'medium-electric-pole', supply: 3.5, wire: 9 }, SUB: Kind = { name: 'substation', supply: 9, wire: 18 };
 const foe = (name: string, x: number, y: number): Enemy => ({ name, x, y, worm: /worm/.test(name) });
@@ -19,7 +19,7 @@ test('the number of lasers grows with spawners and worms, big worms count twice,
 });
 
 test('in every size and kind of pole each laser lies in the square of a pole, nothing overlaps, and no lost pole of the block splits it', () => {
-  for (const back of [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]) for (const kind of [MEDIUM, SUB]) for (let n = 6; n <= 30; n++) {
+  for (const back of [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]) for (const kind of [MEDIUM, SUB]) for (let n = 4; n <= 30; n++) {
     const b = blockAt({ x: 3, y: -7 }, back, n, kind), half = kind === SUB ? 1 : 0.5, what = `${n} ${kind.name} ${JSON.stringify(back)}`;
     assert.equal(b.lasers.length, n);
     for (const l of b.lasers) assert.ok(b.poles.some((p) => Math.abs(p.x - l.x) < kind.supply + 0.9 && Math.abs(p.y - l.y) < kind.supply + 0.9), `${what}: ${l.x}, ${l.y} is dark`);
@@ -125,4 +125,44 @@ test('drags that leave the ghosts of others out: one when none is between, never
     assert.equal(groups.flat().length, parts.length);
     for (const g of groups) if (g.length > 1) assert.ok(Math.min(...g.map((p) => p.x)) - 0.3 >= o.right_bottom.x || Math.max(...g.map((p) => p.x)) + 0.3 <= o.left_top.x || Math.min(...g.map((p) => p.y)) - 0.3 >= o.right_bottom.y || Math.max(...g.map((p) => p.y)) + 0.3 <= o.left_top.y, `${x}, ${y}`);
   }
+});
+
+/** The nest of 25 December 2026: 13 spawners, 1 big, 4 medium and 1 small worm; one block for it would be 39 lasers. */
+const STRONG: Enemy[] = [
+  ...Array.from({ length: 13 }, (_, i) => ({ name: 'biter-spawner', x: 2 + (i % 5) * 7, y: -14 + Math.floor(i / 5) * 12, worm: false })),
+  { name: 'big-worm-turret', x: 0, y: 0, worm: true, range: 38 }, { name: 'small-worm-turret', x: 30, y: 4, worm: true, range: 25 },
+  ...[[-3, -12], [-2, 11], [16, -18], [18, 16]].map(([x, y]) => ({ name: 'medium-worm-turret', x: x!, y: y!, worm: true, range: 30 })),
+];
+test('the nest of 13 spawners gets a creep: the first block out of every worm\'s reach, each later one covered by the last, until none is left', () => {
+  for (const kind of [SUB, MEDIUM]) for (const [sx, sy] of [[-1, 0], [0, 1]] as const) { // the roboport west and south
+    const home = { x: 45 * sx, y: 45 * sy }, squares = [{ ...home, half: 55 }, { x: 0, y: 0, half: 55 }], { blocks, left } = creepWay({ nest: STRONG, all: STRONG, charged: [], home, squares, full: 39, kind });
+    assert.ok(blocks.length >= 3, `${blocks.length} blocks`);
+    assert.deepEqual(left, []);
+    assert.equal(blocks[0]!.lasers.length, 30);
+    for (const p of [...blocks[0]!.lasers, ...blocks[0]!.poles]) for (const w of STRONG) if (w.worm) assert.ok(dist(p, w) >= w.range! + 2);
+    for (let i = 1; i < blocks.length; i++) {
+      const b = blocks[i]!, last = blocks[i - 1]!.lasers, before = blocks.slice(0, i).flatMap((q) => q.lasers);
+      assert.ok(b.lasers.length >= 4 && b.lasers.length <= 12);
+      for (const l of b.lasers) assert.ok(before.filter((c) => dist(c, l) <= 16).length >= 4 && last.some((c) => dist(c, l) <= 16), `${kind.name} step ${i + 1}`);
+      for (const l of b.lasers) assert.ok(b.poles.some((p) => Math.max(Math.abs(p.x - l.x), Math.abs(p.y - l.y)) <= kind.supply + 1), 'fed by the poles of its own block');
+      assert.ok(Math.min(...b.lasers.flatMap((l) => before.map((c) => dist(c, l)))) >= 2, 'nothing overlaps');
+    }
+  }
+});
+
+test('the square of the roboport ends: the way stops there, and the next roboport goes behind the front, inside the square and out of reach', () => {
+  const home = { x: -60, y: 0 }, squares = [{ ...home, half: 40 }], { blocks, left } = creepWay({ nest: STRONG, all: STRONG, charged: [], home, squares, full: 39, kind: SUB });
+  assert.ok(blocks.length >= 1 && left.length > 0);
+  const spots = nextPorts(blocks.at(-1)!.lasers, left, home, squares);
+  assert.ok(spots.length > 0);
+  for (const p of spots) assert.ok(Math.abs(p.x - home.x) <= 38 && left.every((e) => dist(p, e) >= (e.worm ? e.range! + 4 : 35)));
+});
+
+test('a step: no nearer than 12 tiles to a worm, none without cover, 4 to 12 lasers by the size of the nest', () => {
+  assert.deepEqual([stepLasers(8), stepLasers(12), stepLasers(13), stepLasers(36), stepLasers(39)], [4, 4, 5, 12, 12]);
+  const target = [{ name: 'medium-worm-turret', x: 0, y: 0, worm: true, range: 30 }], squares = [{ x: 0, y: 0, half: 100 }], row = (x: number) => [-3, 0, 3, 6].map((y) => ({ x, y }));
+  const near = ahead(target, target, row(-22), squares, 4, SUB);
+  assert.ok(near.length && near.every((b) => b.lasers.every((l) => dist(l, target[0]!) >= 12)));
+  assert.equal(ahead(target, target, [], squares, 4, SUB).length, 0);
+  assert.deepEqual([shotAt(row(-22), target[0]!), shotAt(row(-25), target[0]!)], [true, false]);
 });

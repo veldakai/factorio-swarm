@@ -95,9 +95,10 @@ export function blockAt(at: Pos, back: Pos, n: number, kind: Kind): Block {
   return { lasers, poles, box, ends };
 }
 
+/** Two lasers of one block by its pattern. */
+const linked = (a: Pos, b: Pos): boolean => { const [s, l] = [Math.abs(a.x - b.x), Math.abs(a.y - b.y)].sort((p, q) => p - q) as [number, number]; return s < 0.1 && [PITCH, PITCH + 2, 2 * PITCH].some((d) => Math.abs(l - d) < 0.1); };
 /** The lasers of the block a point lies in, by its pattern: from the nearest one on along rows and columns, 3 tiles apart, 5 over the substations, 6 where one fell. Blocks beside it are out of step and stay. */
 export function blockOf<T extends Pos>(all: T[], at: Pos): T[] {
-  const linked = (a: Pos, b: Pos) => { const [s, l] = [Math.abs(a.x - b.x), Math.abs(a.y - b.y)].sort((p, q) => p - q) as [number, number]; return s < 0.1 && [PITCH, PITCH + 2, 2 * PITCH].some((d) => Math.abs(l - d) < 0.1); };
   const first = [...all].sort((a, b) => Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y))[0];
   const out = new Set<T>(first ? [first] : []);
   for (const t of out) for (const o of all) if (!out.has(o) && linked(t, o)) out.add(o);
@@ -187,17 +188,129 @@ export function portSpots(nest: Enemy[], all: Enemy[], home: Pos): Pos[] {
   return out;
 }
 
+// ---------- creep: block by block towards the nest ----------
+/** Tiles the front goes on with each step; lasers of a step; so many charged lasers cover each new one, from so near that they shoot well past it. A step
+ *  comes this near to a worm at the most, nearer than a strike: what stands behind it shoots too. */
+export const CREEP = { ahead: [10, 9, 8], least: 4, most: 12, cover: 4, coverTiles: 16, worm: 12 } as const;
+/** Of the lasers a step takes so many more lie in the store: they replace what falls. */
+export const SPARE_LASERS = 0.5;
+/** The first block of a creep stands this far beyond the reach of every worm. */
+const BEYOND = { near: 2, far: 14 } as const;
+const MOST_STEPS = 12;
+/** Lasers of a step for a nest that asks for so many in one block. */
+export const stepLasers = (full: number): number => Math.min(CREEP.most, Math.max(CREEP.least, Math.ceil(full / 3)));
+/** Enough lasers have it in reach to kill it. */
+export const shotAt = (lasers: Pos[], e: Pos): boolean => lasers.length > 0 && lasers.filter((l) => dist(l, e) <= LASER_RANGE).length >= Math.min(CREEP.cover, lasers.length);
+const AXES = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
+type Placed = Block & { front: number };
+const frontOf = (b: Block, aims: Enemy[]): number => Math.min(...b.lasers.map((l) => Math.min(...aims.map((w) => dist(l, w)))));
+const aimsOf = (nest: Enemy[]): Enemy[] => (nest.some((e) => e.worm) ? nest.filter((e) => e.worm) : nest);
+const centreOf = (l: Pos[]): Pos => ({ x: l.reduce((s, e) => s + e.x, 0) / l.length, y: l.reduce((s, e) => s + e.y, 0) / l.length });
+
+/** Those of the charged lasers from which the creep goes on: near enough to the nest that no first block is needed. */
+export const creepFront = <T extends Pos>(charged: T[], nest: Enemy[], all: Enemy[]): T[] => {
+  const far = Math.max(LASER_RANGE, ...all.filter((e) => e.worm).map(reachOf)) + BEYOND.far;
+  return charged.filter((l) => nest.some((e) => dist(l, e) <= far));
+};
+
+/** Places for a block out of every worm's reach, the nearest to the nest first: its biters come to it, its worms cannot. */
+export function outside(nest: Enemy[], all: Enemy[], home: Pos, squares: Square[], n: number, kind: Kind): Placed[] {
+  const worms = all.filter((e) => e.worm);
+  if (!worms.length) return places(nest, all, home, squares, n, kind);
+  const mid = centreOf(nest), out: { b: Block; score: number }[] = [];
+  for (const back of AXES) {
+    if ((home.x - mid.x) * back.x + (home.y - mid.y) * back.y < dist(home, mid) * 0.6) continue;
+    for (let lat = -24; lat <= 24; lat += 2) for (let deep = LASER_RANGE; deep <= 110; deep++) {
+      const b = blockAt({ x: mid.x + back.x * deep + (back.y ? lat : 0), y: mid.y + back.y * deep + (back.x ? lat : 0) }, back, n, kind), parts = [...b.lasers, ...b.poles];
+      if (!parts.every((p) => inSquares(p, 1, squares))) continue;
+      const beyond = Math.min(...parts.map((p) => Math.min(...worms.map((w) => dist(p, w) - reachOf(w)))));
+      if (beyond < BEYOND.near || beyond > BEYOND.far || nest.some((e) => !e.worm && b.lasers.some((l) => dist(l, e) < LASER_RANGE))) continue;
+      out.push({ b, score: beyond + Math.min(dist(b.ends[0], home), dist(b.ends[1], home)) / 8 });
+    }
+  }
+  return out.sort((a, b) => a.score - b.score).map(({ b }) => ({ ...b, front: frontOf(b, aimsOf(nest)) }));
+}
+
+/** Living worms that shoot at these lasers and are not reached by them. The block is bait then: it keeps them busy, and shoots the biters that run at it. */
+export const outranged = (lasers: Pos[], all: Enemy[]): Enemy[] => all.filter((e) => e.worm && lasers.some((l) => dist(l, e) <= reachOf(e)) && !shotAt(lasers, e));
+
+/** Places for the next block: its front 8 to 10 tiles ahead of the charged lasers, towards the nearest of the nest, each of its lasers covered by them. */
+export function ahead(nest: Enemy[], all: Enemy[], charged: Pos[], squares: Square[], n: number, kind: Kind): Placed[] {
+  if (!charged.length || !nest.length) return [];
+  const [to, from] = nest.map((e) => [e, nearest(e, charged)!] as const).reduce((a, b) => (dist(b[0], b[1]) < dist(a[0], a[1]) ? b : a)), far = dist(to, from);
+  const least = Math.min(CREEP.cover, charged.length), out: { b: Block; score: number }[] = [];
+  for (const back of AXES) {
+    if ((from.x - to.x) * back.x + (from.y - to.y) * back.y < far * 0.6) continue;
+    for (const step of CREEP.ahead) for (let lat = -10; lat <= 10; lat++) {
+      const b = blockAt({ x: from.x - back.x * (step + 1) + (back.y ? lat : 0), y: from.y - back.y * (step + 1) + (back.x ? lat : 0) }, back, n, kind);
+      if (![...b.lasers, ...b.poles].every((p) => inSquares(p, 1, squares) && charged.every((c) => Math.max(Math.abs(c.x - p.x), Math.abs(c.y - p.y)) >= 2))) continue;
+      if (!b.lasers.every((l) => charged.filter((c) => dist(c, l) <= CREEP.coverTiles).length >= least && all.every((e) => dist(l, e) >= (e.worm ? CREEP.worm : SPAWNER_TILES)))) continue;
+      // In step with the block behind it take_back would take both.
+      out.push({ b, score: dist(centreOf(b.lasers.slice(0, Math.ceil(n / 2))), to) + (b.lasers.some((l) => charged.some((c) => linked(l, c))) ? 3 : 0) });
+    }
+  }
+  return out.sort((a, b) => a.score - b.score).map(({ b }) => ({ ...b, front: frontOf(b, aimsOf(nest)) }));
+}
+
+/** Under the fire of worms the block that reaches the nearest of them stands with its front 16 to 20 tiles from it; before that, one still out of its own reach
+ *  is better than one that reaches with a corner. */
+const answers = (b: Block, worms: Enemy[]): number => {
+  const d = Math.min(...worms.map((w) => dist(w, nearest(w, b.lasers)!)));
+  return d < FRONT.near ? 3 : d <= FRONT.far ? 0 : d > LASER_RANGE ? 1 : 2;
+};
+/** The places for the next block of a creep, the best first: a step ahead of the front, or the first block. */
+export const creepPlaces = (o: { nest: Enemy[]; all: Enemy[]; /** creepFront of the charged lasers. */ front: Pos[]; home: Pos; squares: Square[]; /** Lasers of one block for the whole nest. */ full: number; kind: Kind }): Placed[] =>
+  (o.front.length >= CREEP.cover ? ((l, w = outranged(o.front, o.all)) => (w.length ? l.map((b) => ({ b, k: answers(b, w) })).sort((x, y) => x.k - y.k).map(({ b }) => b) : l))(ahead(o.nest, o.all, o.front, o.squares, stepLasers(o.full), o.kind))
+    : (o.full > LASERS.most ? outside : places)(o.nest, o.all, o.home, o.squares, Math.min(LASERS.most, o.full), o.kind));
+
+/** idle: it reaches nothing. bait: worms it does not reach shoot at it, after what it kills is dead. */
+export type WayBlock = Placed & { idle: boolean; bait: boolean };
+/** How many blocks from the next one on the store must carry before the next is drawn: up to the first that reaches something, and one more where the
+ *  next is bait. 0: the next would be bait with none after it in these squares that reaches anything. */
+export function wave(blocks: WayBlock[]): number {
+  const hits = blocks.findIndex((b) => !b.idle), first = blocks[0];
+  if (!first) return 0;
+  if (hits < 0) return first.bait ? 0 : 1;
+  return Math.min(blocks.length, hits === 0 && first.bait ? 2 : hits + 1);
+}
+
+/** The whole way as the map lets it be planned: block after block until nothing of the nest is left or the squares end (left: what stands beyond). What
+ *  a block reaches counts as dead for the next. The ground is not asked. */
+export function creepWay(o: { nest: Enemy[]; all: Enemy[]; charged: Pos[]; home: Pos; squares: Square[]; full: number; kind: Kind }): { blocks: WayBlock[]; left: Enemy[] } {
+  const charged = [...o.charged], blocks: WayBlock[] = [], alive = (l: Enemy[]) => l.filter((e) => !shotAt(charged, e));
+  let left = alive(o.nest), all = alive(o.all);
+  while (left.length && blocks.length < MOST_STEPS) {
+    const b = creepPlaces({ ...o, nest: left, all, front: creepFront(charged, left, all) })[0];
+    if (!b) break;
+    const idle = !all.some((e) => shotAt(b.lasers, e));
+    charged.push(...b.lasers);
+    [left, all] = [alive(left), alive(all)];
+    blocks.push({ ...b, idle, bait: outranged(b.lasers, all).length > 0 });
+  }
+  return { blocks, left };
+}
+
+/** Places for the next roboport where the square ends: behind the front, in the square so that robots build it, out of the reach of what lives. */
+export function nextPorts(front: Pos[], all: Enemy[], home: Pos, squares: Square[]): Pos[] {
+  const mid = centreOf(front), to = Math.atan2(home.y - mid.y, home.x - mid.x), out: Pos[] = [];
+  for (let r = 6; r <= 46; r += 4) for (const turn of [0, 0.4, -0.4, 0.8, -0.8]) {
+    const p = { x: Math.round(mid.x + Math.cos(to + turn) * r), y: Math.round(mid.y + Math.sin(to + turn) * r) };
+    if (inSquares(p, 2, squares) && all.every((e) => dist(p, e) >= (e.worm ? reachOf(e) + 4 : 35))) out.push(p);
+  }
+  return out;
+}
+
 export type Have = { lasers: number; poles: number; packs: number; robots: number; /** Watts the network can still give. */ watts: number; /** Watts of one laser that fires. */ each: number };
 /** What the store has to hold. */
 export type Stock = { lasers: number; poles: number; packs: number };
 /** What is missing for so many lasers and poles, each with the next step; empty: go. What has to be carried there is one line: when any of it falls short of
  *  the least, it names all that the whole job takes, so that one trip brings it. */
-export function lacking(n: number, poles: number, kind: string, trees: number, have: Have, where: { chest: string }, job: { /** The least to go. */ least?: Partial<Stock>; whole?: Partial<Stock> } = {}): string[] {
-  const out: string[] = [], need = Math.ceil((n + poles + trees) * ROBOTS_PER_PART), mw = (w: number) => Math.round(w / 1e5) / 10;
+export function lacking(n: number, poles: number, kind: string, trees: number, have: Have, where: { chest: string }, job: { /** The least to go. */ least?: Partial<Stock>; whole?: Partial<Stock>; /** Parts robots carry besides. */ besides?: number } = {}): string[] {
+  const out: string[] = [], load = n + poles + trees + (job.besides ?? 0), need = Math.ceil(load * ROBOTS_PER_PART), mw = (w: number) => Math.round(w / 1e5) / 10;
   const least: Stock = { lasers: n, poles: SPARE_POLES * poles, packs: n, ...job.least }, names = { lasers: LASER, poles: kind, packs: 'repair-pack' };
   const keys = ['lasers', 'poles', 'packs'] as const, all = (k: typeof keys[number]) => Math.max(least[k], job.whole?.[k] ?? 0);
   if (keys.some((k) => have[k] < least[k])) out.push(`bring in one trip into ${where.chest}: ${keys.filter((k) => have[k] < all(k)).map((k) => `${all(k) - Math.max(0, have[k])} ${names[k]} (${Math.max(0, have[k])} of ${all(k)})`).join(', ')}`);
-  if (have.robots < need) out.push(`${need - have.robots} idle construction robots (${have.robots} of ${need}, ${ROBOTS_PER_PART} for each of ${n + poles + trees} parts): insert_into the roboport more, or wait until they have charged`);
+  if (have.robots < need) out.push(`${need - have.robots} idle construction robots (${have.robots} of ${need}, ${ROBOTS_PER_PART} for each of ${load} parts): insert_into the roboport more, or wait until they have charged`);
   if (have.watts < n * have.each) out.push(`${mw(n * have.each - Math.max(0, have.watts))} MW power (${mw(Math.max(0, have.watts))} MW to spare, ${n} lasers draw ${mw(n * have.each)} MW while they fire): add generators first`);
   return out;
 }

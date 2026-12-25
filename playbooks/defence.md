@@ -1,6 +1,6 @@
 ---
 name: defence
-version: 22
+version: 23
 description: Load when the base burns coal or mines ore, when nests are near, or when biters attack.
 applies: starter-base-60, builder
 ---
@@ -65,16 +65,21 @@ lines of 7 were overrun.
 - After the wave: turrets and magazines, power, the smelters, then the rest.
 
 ## Killing nests with lasers (`laser_strike`)
-Once construction robots and laser-turret are there, every nest inside the pollution is attacked this way, the nearest to the base first: robots place a
-block of lasers beside it in one blow, nobody goes there. Laser by laser they are shot down; all at once they win.
-1. Roboport 35 to 50 tiles from the nest, out of the worms' reach (big worm 38, medium 30), on the power network. `dry_run` names a place.
-2. Beside it a passive-provider-chest and a storage-chest: laser-turret (8 to 30), twice the poles (medium-electric-pole, or substation), repair-pack.
-3. 40 to 55 idle construction-robot in it, 1.2 MW to spare for each laser without the solar panels, more with shooting speed. Everybody away or in armour.
-4. `laser_strike` with `dry_run` true until `missing` is empty, then the blow. Never strike with something missing.
-5. It fells what stands in front. Follow `next`: a small block farther forward, again until the nest is dead; then `take_back` for the next nest.
-Stopped in the middle, its ghosts are cleared by the next of you by itself: do not draw them again by hand, strike anew.
-Laser damage and shooting speed make a block stronger: a nest it calls too strong waits for that research. It gave up: look why first
-(robots, power, a wave), clear what it names, do not repeat it at once.
+When: a nest that the pollution reaches, or that lies on the way to what the team needs, the nearest first. Not every nest on the map.
+Robots place the lasers, nobody walks there. Stay behind the last charged block and out of every worm's reach (big worm 38, medium 30): walking near the nest kills you.
+Power first: a block gets its substation or poles alone, and only when they have power all its lasers at once. Lasers draw every enemy and
+cannot shoot without power; a substation is mostly left alone.
+1. Roboport 35 to 50 tiles from the nest, out of the worms' reach, on the power network; `dry_run` names a place. In it 40 to 55 idle construction-robot.
+2. The store beside it, before the first ghost: a passive-provider-chest with lasers, substations (or medium-electric-pole) and repair-pack, and a storage-chest.
+   `dry_run` true lists all that the whole job takes: bring it in one trip. A buffer-chest with `chest_request` keeps it filled where the network reaches the mall.
+3. Small nest: `action` strike, one block. Too strong for that, or deep: `action` creep, block after block, 8 to 10 tiles forward each, in the cover of those behind.
+4. Worms outrange a laser (24 tiles): a block they hit without being hit stays as bait. It keeps them busy and shoots the biters that run at the line,
+   while the next block goes up in front of it, until one reaches the worms. Its losses are the price: spare lasers and packs in the store.
+5. Call the same again until the nest is dead; it goes on from what stands. A call that was cut leaves a block that holds: do not clear its ghosts, do not start elsewhere.
+6. The square ends: build the roboport it names behind the front block, robots and store too, then go on.
+7. Dead, not before: `action` outpost at the front block (6 lasers stay), `take_back` at the others, then the next nest.
+A block shrinks: it mends itself while lasers, packs and robots are in the network. Bring those, draw nothing by hand.
+Stop when it gave up twice at the same place: look why (robots, power, a wave), and say what is lacking. Laser damage and shooting speed make every block stronger.
 
 ## Clearing a small nest (`clear_nest`)
 Only while the biters are small: once a big biter, a medium spitter or a big spitter has been seen it refuses every nest, and at
