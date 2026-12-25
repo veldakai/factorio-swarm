@@ -638,8 +638,9 @@ export async function runCharter(o: DriverOptions): Promise<CharterResult> {
     if (!o.stay || !o.team || killed || o.stay.stopped?.()) return undefined;
     try { return await o.team.carryJob(!(await awake(await orderTexts())).length && !off()?.aboard && (unit ? 'unit' : true)); } catch { return undefined; } // the board is busy: the next turn has it
   };
-  /** withFirst: the orders too. carry: the build job as well, for an agent with nothing of its own to do. */
-  const openDuties = async (withFirst = true, carry = withFirst): Promise<string[]> => { const job = carry ? await carryJob() : undefined; const attack = await o.attack?.line(), t = await gameTick(), drawn = ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(job ? [job.line] : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
+  /** withFirst: the orders too. carry: the build job as well, for an agent with nothing of its own to do. Ghosts seen somewhere are no job
+   *  beside an open order: on 2026-12-25 they led otto 300 tiles away from one, twice. */
+  const openDuties = async (withFirst = true, carry = withFirst): Promise<string[]> => { const job = carry ? await carryJob() : undefined; const attack = await o.attack?.line(), t = await gameTick(), ordered = await orderTexts().then(awake).then((l) => l.length > 0, () => false), drawn = ordered ? undefined : ghostsLine(memory, t); return [...(attack ? [attack] : []), ...(withFirst ? await firstJobs() : []), ...(job ? [job.line] : []), ...(drawn ? [drawn] : []), ...dutyLines(memory, t, charter, held)]; };
   /** What could end a block, as one string (next to a new item in the bag): the research on the screen or the HUD, the other units done on the board. A message is no change (a chatty partner would keep it retrying), nor is the goal's own verdict (it turns unknown when its look ages). */
   const changeSig = async (ids: string[]): Promise<string> => {
     const tech = own<{ current: { name: string } | null; researched?: string[] }>('technologies'), hud = own<{ name: string } | null>('research');

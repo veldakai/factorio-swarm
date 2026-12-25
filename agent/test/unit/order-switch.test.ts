@@ -11,6 +11,7 @@ import { Budget } from '../../src/budget.ts';
 import { runCharter, type DriverOptions } from '../../src/driver.ts';
 import type { Charter } from '../../src/goals.ts';
 import { callTool, runTask } from '../../src/loop.ts';
+import { rememberGhosts } from '../../src/ghosts-tool.ts';
 import { calls, type Model, type ModelResponse } from '../../src/model.ts';
 import { KnownOrders, orderWatch } from '../../src/order-watch.ts';
 import { ToolRegistry, finishTask, type Tool } from '../../src/tools.ts';
@@ -301,4 +302,15 @@ test('the board is told which order a task is for, and that it ended', async () 
   const d = drive(board, s.model, new ToolRegistry().add(finishTask), { stay: { waitMs: 1 }, orderRunning: async (id) => { told.push(id); } });
   await d.run.catch(() => {});
   assert.deepEqual(told.slice(0, 2), ['p1', undefined]);
+});
+
+test('ghosts seen somewhere are no job beside an open order, and one again when no order is left', async () => {
+  const board = { orders: ['p1: NOW a1: join the brick belt'] }, memory = new Memory();
+  rememberGhosts(memory, 10, { x: -317.5, y: 314.5 }, { tick: 100, wall: Date.now() });
+  const s = scripted((_p, n) => { if (n >= 1) d.stop(); return done(); });
+  const d = drive(board, s.model, new ToolRegistry().add(finishTask), { stay: { waitMs: 1 }, memory });
+  await d.run;
+  assert.match(s.m.prompts[0]!, /join the brick belt/);
+  assert.doesNotMatch(s.m.prompts[0]!, /plan of ghosts/);
+  assert.match(s.m.prompts[1]!, /plan of ghosts near -317\.5, 314\.5/);
 });
