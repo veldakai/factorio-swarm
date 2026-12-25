@@ -267,6 +267,21 @@ What agents carry by hand to the same place again and again becomes one build jo
 | End | `board_done`. Failed, or still open after 4 turns (a turn that ends in a death counts): given up, with the reason; none for the same item and kind of machine on that surface for 2 hours. Done: only new loads count there, and the next cell may get its job. Ledger and job survive a restart |
 | Turrets that refused | A gun turret that took no rounds (full, or better ones in it) is on the board as refusing. Nobody goes there with ammunition until an attack alert within 45 tiles or a look that shows it low |
 
+## New technology is used
+
+What was researched is reviewed once and then put to use (`agent/src/tech-use.ts`). Unit tested with a simulated hour;
+not yet played.
+
+| Part | What happens |
+| --- | --- |
+| Noticed | From the list of finished technologies at an agent's last look at the technology screen; no read of its own. When a technology of the queue is over and the team's last look is 15 minutes old, the research duty looks once more |
+| Which | Those that give something to build, wear, slot, throw or fire that is remembered nowhere, or that is better than a kind of which 5 or more are remembered. Order: researched since the team first looked, then what replaces most, then what cost most kinds of packs |
+| Better | From the game's prototypes (`tiers` and `gives` in `data/gamedata.json`): `next_upgrade`, or the same kind with a higher speed, range, supply or tier that does all the old one did. The same group and size swaps in place, others are rebuilt |
+| How many stand | What the team remembers of its looks (layout store and this agent's memory), so at least that many. Modules in slots are not counted |
+| Review | One board task for one agent, at most one in 15 minutes, also after a restart with many technologies. It ends with a decision, "USE item: where; instead of what; how many; what it needs" or "NOT NOW item: why", kept under `techs` in `board.json` and not asked again. Given up after 4 turns: noted as no decision |
+| Upgrade job | A USE becomes the team's one upgrade job, about 20 machines a batch. "N swapped, M left" posts the next batch at once. A batch that fails or moves nothing rests for 2 hours; after 3 in a row the use is given up, with the reason. Reviews of what was there from the start wait while one is open |
+| Who | As the jobs of the section above, which come first and are not held up: no order open, not in the combat role, on Nauvis only |
+
 ## Drills on mined-out ground
 
 A drill whose ground is empty stands still for good, and what lives on its belt runs dry. The team notices it on every planet

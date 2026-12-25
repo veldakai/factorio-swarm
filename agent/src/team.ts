@@ -28,6 +28,9 @@
 //      stage ends do not wait for it. Not when it is the only one playing.
 import { orderBuilt, isAbsent, MAX_BUILT, PRESENCE_MS, REQUEST_TTL_MS, VERDICT_TTL_MS, LONG_HOLD_MS, type Board, type Built, type Msg, type Request, type Task, type TurretFact } from './board.ts';
 import { jobLine, KEEP_GUNS, LASER, LASER_PARTS } from './carry.ts';
+import { REVIEW, standing, type Data } from './tech-use.ts';
+import { Details } from './details.ts';
+import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { Message } from './model.ts';
 import { RequestPace } from './order-pace.ts';
 import { contradictsWord } from './beliefs.ts';
@@ -138,6 +141,8 @@ export class Team {
   private turretOver = false; // the last turretTurn left this agent without an active turret job
   private claimFor?: string; // what the last turn worked: a unit id or the turn's kind
   private readonly claimUnits = new Map<string, string | undefined>(); // claim id to claimFor when the claim first appeared
+  private gameData?: Data;
+  private techFault?: string; // told once
   /** Claims of tasks that lost a race, for the report. */
   refusedClaims = 0;
 
@@ -493,19 +498,29 @@ export class Team {
     return !!this.memory?.recall<{ researched?: string[] }>('technologies', 'me', ZERO)?.value.researched?.includes(LASER);
   }
 
+  /** Something was researched, or a decision on it waits to be carried out: the board posts the job that is due (tech-use.ts). Goes by the last look at the technology screen. */
+  private async newTech(): Promise<void> {
+    const m = this.memory, done = m?.recall<{ researched?: string[] }>('technologies', 'me', ZERO)?.value?.researched;
+    if (m && done) await this.board.newTech(this.agent, done, () => standing(m, new Details(this.board.dir).all()), () => (this.gameData ??= loadGameData()));
+  }
+
   /**
    * The build job that ends a repeated carry (carry.ts), as one line: this agent has it, or takes it now (Board.carryJob says when).
    * free: false with an open order, 'unit' with a part of its own. The holder of the combat role takes none. Stay mode only.
    */
   async carryJob(free: boolean | 'unit'): Promise<{ id: string; line: string } | undefined> {
     if (!this.idleWork) return undefined;
+    try { await this.newTech(); } catch (e) { // the other jobs go on
+      const why = `new technology could not be judged: ${(e as Error).message}`;
+      if (why !== this.techFault) this.pending.push(this.techFault = why);
+    }
     const job = await this.board.carryJob(this.agent, this.board.combatAside(this.agent) ? false : free);
     return job && { id: job.id, line: jobLine(job.id, job.goal, this.laser()) };
   }
 
   /** A turn on that job. unit: the agent has a part of its own, which waits for this one turn. A turn that ends with the job open, or in a death, counts as a try. */
   async carryTurn(job: { id: string; line: string }, unit: boolean): Promise<Extract<HelpTurn, { kind: 'model' }>> {
-    return { kind: 'model', job: 'carry', text: [await this.identityLine(), `${unit ? 'Your own part stays yours and goes on in your next turn; this turn is for the job below, which is yours alone.' : 'You have no part of your own to take now: the job below is yours alone.'} Claim the area you build in, take the parts from the team's chests or make them, build it, and say in chat in one short line what you build.`, job.line].join('\n'),
+    return { kind: 'model', job: 'carry', text: [await this.identityLine(), `${unit ? 'Your own part stays yours and goes on in your next turn; this turn is for the job below, which is yours alone.' : 'You have no part of your own to take now: the job below is yours alone.'} ${job.line.includes(REVIEW) ? 'Look, decide, and say in chat in one short plain line what you decided.' : "Claim the area you build in, take the parts from the team's chests or make them, build it, and say in chat in one short line what you build."}`, job.line].join('\n'),
       done: async (r) => {
         const last = toolCalls(r?.messages ?? []).filter((c) => c.name === 'finish_task').at(-1);
         await this.board.carryTried(this.agent, job.id, r?.died ?? String(last?.input.reason ?? 'no word of it'));

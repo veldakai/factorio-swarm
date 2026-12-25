@@ -10,7 +10,17 @@ export interface Recipe { name: string; categories: string[]; time: number; ingr
 export interface Machine { name: string; speed: number; categories: string[]; watts: number; source: string; fuelCategories: string[]; moduleSlots: number }
 export interface Drill { name: string; speed: number; categories: string[]; watts: number; source: string; fuelCategories: string[]; fluidInput: boolean }
 export interface Resource { name: string; category: string; time: number; results: Product[]; fluid?: Product; infinite: boolean }
-export interface Tech { name: string; count: number | null; time: number; packs: [string, number][]; prerequisites: string[]; trigger: boolean }
+export interface Tech { name: string; count: number | null; time: number; packs: [string, number][]; prerequisites: string[]; trigger: boolean; /** The items its recipes make, when a player can use them as they are (GameData.tiers). */ gives?: string[] }
+/** An item that is placed, worn, put into a slot, thrown or fired, with what tells a better one of its kind: what the tooltip shows. */
+export interface Tier {
+  name: string; use: 'build' | 'module' | 'gear' | 'capsule' | 'ammo' | 'gun';
+  /** Kind of thing: only one of the same kind is a better one. */ type: string;
+  /** What the kind is compared by: speed, items a second, tiles; and its name. */ rate?: number; by?: string;
+  /** The game swaps one for another of the same group and size where it stands. */ group?: string; size?: string;
+  /** What the game itself names as the next one (next_upgrade). */ next?: string;
+  /** What it works on (recipe or ore categories): a better one does all of it. */ does?: string[];
+  /** Reach of its wires. */ wire?: number;
+}
 export interface Power {
   engine: { name: string; steamPerSecond: number; watts: number };
   boiler: { name: string; watts: number; steamPerSecond: number; fuelCategories: string[]; effectivity: number };
@@ -27,6 +37,8 @@ export interface GameData {
   belts: Record<string, number>; // items per second per lane
   labs: Record<string, { speed: number; watts: number; inputs: string[] }>;
   techs: Record<string, Tech>;
+  /** By item name. */
+  tiers: Record<string, Tier>;
   power: Power;
 }
 
@@ -60,6 +72,39 @@ function source(es: Raw | undefined): { source: string; fuelCategories: string[]
   const type = es?.type ?? 'electric';
   const fuelCategories = type === 'burner' ? (es?.fuel_categories ?? (es?.fuel_category ? [es.fuel_category] : ['chemical'])) : [];
   return { source: type, fuelCategories };
+}
+
+/** What the things of a prototype type are compared by, as the tooltip shows it. */
+const RATES: [RegExp, string, (p: Raw) => number | undefined][] = [
+  [/^(assembling-machine|furnace|rocket-silo)$/, 'speed', (p) => p.crafting_speed],
+  [/^mining-drill$/, 'speed', (p) => p.mining_speed],
+  [/^(transport-belt|underground-belt|splitter)$/, 'items a second', (p) => p.speed * 480],
+  [/^inserter$/, 'degrees a second', (p) => p.rotation_speed * 360 * 60],
+  [/^lab$/, 'speed', (p) => p.researching_speed ?? 1],
+  [/^electric-pole$/, 'tiles of supply to each side', (p) => p.supply_area_distance],
+  [/^container$/, 'slots', (p) => p.inventory_size],
+  [/^turret$/, 'tiles of range', (p) => p.attack_parameters?.range],
+];
+
+/** The items a player uses as they are. Hidden ones and plain ingredients are left out. */
+function tiersOf(raw: Raw): Record<string, Tier> {
+  const entities = new Map<string, Raw>(), gear = new Map<string, Raw>(), out: Record<string, Tier> = {};
+  for (const [type, group] of Object.entries<Raw>(raw)) {
+    if (!group || typeof group !== 'object') continue;
+    for (const p of Object.values<Raw>(group)) if (p?.collision_box && p.minable) entities.set(p.name, p); else if (type.endsWith('-equipment')) gear.set(p.name, p);
+  }
+  for (const group of Object.values<Raw>(raw)) for (const i of Object.values<Raw>(group ?? {})) {
+    if (!i?.stack_size || i.hidden || i.parameter) continue;
+    const e = entities.get(i.place_result), worn = i.type === 'armor' || i.place_as_equipment_result;
+    if (e) {
+      const type = /^(ammo|electric)-turret$/.test(e.type) ? 'turret' : e.type, r = RATES.find(([t]) => t.test(type)), rate = r?.[2](e), does = e.crafting_categories ?? e.resource_categories, [[x1, y1], [x2, y2]] = e.collision_box;
+      out[i.name] = { name: i.name, use: 'build', type, ...(rate === undefined ? {} : { rate: Math.round(rate * 100) / 100, by: r![1] }), ...(e.fast_replaceable_group ? { group: e.fast_replaceable_group } : {}),
+        size: `${Math.ceil(x2 - x1)}x${Math.ceil(y2 - y1)}`, ...(e.next_upgrade ? { next: e.next_upgrade } : {}), ...(does ? { does: [...does] } : {}), ...(e.maximum_wire_distance ? { wire: e.maximum_wire_distance } : {}) };
+    } else if (i.type === 'module') out[i.name] = { name: i.name, use: 'module', type: i.category, rate: i.tier, by: 'tier' };
+    else if (worn) out[i.name] = { name: i.name, use: 'gear', type: i.type === 'armor' ? 'armor' : gear.get(i.place_as_equipment_result)?.type ?? 'equipment' };
+    else if (i.type === 'capsule' || i.type === 'ammo' || i.type === 'gun') out[i.name] = { name: i.name, use: i.type, type: i.ammo_category ?? i.type };
+  }
+  return out;
 }
 
 /** Reduces a parsed data.raw dump. */
@@ -118,6 +163,11 @@ export function reduce(raw: Raw, version: string): GameData {
       prerequisites: arr(t.prerequisites).sort(), trigger: !u,
     };
   }
+  const tiers = tiersOf(raw);
+  for (const t of Object.values<Raw>(raw.technology ?? {})) {
+    const gives = arr(t.effects).flatMap((e: Raw) => (e.type === 'unlock-recipe' && tiers[e.recipe] ? [e.recipe as string] : [])); // a recipe of the item's own name: recycling and casting are other ways to what was there
+    if (gives.length) techs[t.name]!.gives = gives;
+  }
   const fluid = raw.fluid?.steam;
   const steamHeat = energy(fluid?.heat_capacity) * 1; // joules per unit per degree
   const eng = raw.generator?.['steam-engine'];
@@ -132,7 +182,7 @@ export function reduce(raw: Raw, version: string): GameData {
     boiler: { name: 'boiler', watts: boilerW, steamPerSecond: boilerW / joulesPerSteam, ...source(boiler.energy_source), effectivity: boiler.energy_source?.effectivity ?? 1 },
     pump: { name: 'offshore-pump', perSecond: pump.pumping_speed * 60 },
   };
-  return { version, recipes: sortKeys(recipes), machines: sortKeys(machines), drills: sortKeys(drills), resources: sortKeys(resources), fuels: sortKeys(fuels), burnt: sortKeys(burnt), belts: sortKeys(belts), labs: sortKeys(labs), techs: sortKeys(techs), power };
+  return { version, recipes: sortKeys(recipes), machines: sortKeys(machines), drills: sortKeys(drills), resources: sortKeys(resources), fuels: sortKeys(fuels), burnt: sortKeys(burnt), belts: sortKeys(belts), labs: sortKeys(labs), techs: sortKeys(techs), tiers: sortKeys(tiers), power };
 }
 
 export const DATA_FILE = path.join(ROOT, 'data/gamedata.json');

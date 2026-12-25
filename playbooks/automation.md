@@ -1,7 +1,7 @@
 ---
 name: automation
 version: 6
-description: Load when you are about to carry, feed or craft the same thing again, when you have no task, or when something was researched: which build ends each kind of hand work, modules, chest limits, taking down dead builds.
+description: Load when you are about to carry, feed or craft the same thing again, when you have no task, or when something was researched: which build ends each kind of hand work, what to upgrade to what and when it is worth it, modules, chest limits, taking down dead builds.
 applies: starter-base-60, builder
 ---
 # Automation
@@ -9,7 +9,7 @@ applies: starter-base-60, builder
 ## The rule
 1. Done means it kept its rate for 10 minutes without a hand load. The same carry again within an hour means: build the machine.
 2. First remove the need (laser turrets, a cleared nest, electric machines), then automate the carry that is left.
-3. Newly researched: use it now, first where it relieves the present bottleneck. Nothing to do: widen the bottleneck, then scale, then rebuild better.
+3. Newly researched, whatever it is: decide once where it helps the factory that stands (section Upgrades), use it there now, first at the present bottleneck, and replace the older kind step by step. Research goes on meanwhile. Nothing to do: widen the bottleneck, then scale, then rebuild better.
 4. Stock is a buffer: limit a chest to what its users take in about 30 minutes (reserves for a fight exempt); take down what is dead.
 5. By hand is right only: turret empty under attack (load, then build), less hand work left than the build takes (first parts, one-off repair, first machines of a planet), a step that is not short.
 
@@ -31,6 +31,26 @@ applies: starter-base-60, builder
 1. `look_production`, then `gap_report`: the first item short while all it is made of is fine. `look_by_hand`: what hands still feed.
 2. `look_at` its machines: waiting for input means widen the step before; all working means add machines or modules here.
 3. A step that is not short only fills chests.
+
+## Upgrades
+| Older | Newer | Gain | Costs (each) | Worth it |
+| --- | --- | --- | --- | --- |
+| stone-furnace | steel-furnace | speed 1 to 2, same 90 kW: half the fuel a plate | 6 steel-plate, 10 stone-brick | first: same 2x2, `upgrade` |
+| stone-furnace, steel-furnace | electric-furnace | speed 2, no fuel, 2 module slots | 10 steel-plate, 5 advanced-circuit, 10 stone-brick; 180 kW | new arrays, and where fuel is the trouble; 3x3: rebuild. Over steel no speed without modules |
+| assembling-machine-1 | -2, then -3 | speed 0.5, 0.75, 1.25; slots 0, 2, 4 | -2: the old one, 2 steel-plate, 3 electronic-circuit, 5 gear; -3: two -2 and 4 speed-module; 75, 150, 375 kW | `upgrade`; -2 everywhere, -3 at the bottleneck |
+| belt, underground, splitter | fast, express | 15, 30, 45 items a second; underground 5, 7, 9 tiles | fast belt: the old one, 5 gear; express: fast one, 10 gear, 20 lubricant | `upgrade`, the whole run, only where the belt is full and what follows waits |
+| inserter | fast-inserter, then bulk-inserter | turns 0.84, 2.4, 2.4 a second; bulk takes more at a time | fast: the old one, 2 electronic-circuit, 2 iron-plate; bulk: fast one, 15 gear, 15 electronic-circuit, 1 advanced-circuit | `upgrade` where a machine waits for its inserter; bulk at chests and trains |
+| electric-mining-drill | big-mining-drill | speed 0.5 to 2.5, uses up half the ore, reach 5x5 to 13x13, 4 slots | the old one, 20 tungsten-carbide, 10 electric-engine-unit, 10 advanced-circuit, 200 molten-iron, made on Vulcanus only; 300 kW | every new field, then the fields that run low; 5x5: rebuild |
+| module | tier 2 | speed +20 to +30 %, productivity +4 to +6 %, efficiency -30 to -40 % | 4 of tier 1, 5 advanced-circuit, 5 processing-unit | full slots at the bottleneck and in labs; empty slots get tier 1 first |
+| gun-turret | laser-turret | range 18 to 24, health 400 to 1000, no ammunition | table above | where attacks come and power has room; the gun stays until the laser has power |
+| small, medium pole | substation | supply 5x5, 7x7 to 18x18, wire 18 | 10 steel-plate, 5 advanced-circuit, 6 copper-cable | new blocks on an 18-tile grid; old ones when a block is rebuilt. Big poles stay for long lines (32) |
+| build bent round a cliff | cliff-explosives | takes away cliffs within 1.5 tiles | 10 explosives, 10 calcite, 1 grenade, 1 barrel | when a wider or straight build needs the ground; no tool throws them yet: ask the human |
+| heavy-armor | power-armor and what goes in it | grid 6x8 (modular 5x5); exoskeleton +30 % speed; energy-shield 50; personal-roboport 10 robots, 15 tiles | armour: 40 processing-unit, 20 electric-engine-unit, 40 steel-plate | one set for each player, after rocket parts and modules have their circuits; `gear_up` wears it |
+
+- The old one is mostly a part of the new one: the swapped ones go back to the mall cell that makes the next batch.
+- One kind at a time, about 20 machines a batch, to the end. An order, defence and the running bottleneck come first.
+- It takes a scarce item (steel, processing units) from what needs it more: wait, and say for what.
+- Power first: the added kW against what the network has left (click a pole).
 
 ## Moving items by hand
 Ask once with the whole number (`insert_into`, `take_from`), never in portions; no count (or 0) is all. A stack or half a stack is one click, so ask for round numbers; `exact` true only when just that many matter.

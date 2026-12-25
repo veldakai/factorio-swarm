@@ -219,7 +219,7 @@ statistics are not asked for then ([why](bridge.md#the-one-rule-for-lua)). Witho
 ## Calculator
 
 `rig/src/calc.ts` derives what a rate goal requires from the game's own data dump
-(`data/gamedata.json`, game 2.1.25, refreshed by `swarm data dump`). Working and unit
+(`data/gamedata.json`, game 2.1.28, refreshed by `swarm data dump`). Working and unit
 tested. `gap` takes the rates a production look measured (see Rate goals).
 
 ```

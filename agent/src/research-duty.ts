@@ -35,6 +35,8 @@ export const SPREAD_MIN = 10;
 export const LOOK_MS = 6 * 60_000;
 /** A teammate's look at the technology screen stands for this agent's own this long. */
 export const STAND_MS = LOOK_MS + 60_000;
+/** The screen is looked at once more after a technology is over, when the last look of the team is this old: at most four an hour. */
+export const FINISHED_MS = 15 * 60_000;
 /** While nothing changes, the goal is read from the board at most this often. */
 export const GOAL_MS = 60_000;
 /** A technology name the screen's search did not find is not tried again for this long, by anybody. */
@@ -227,6 +229,13 @@ export function researchDuty(o: DutyOptions) {
     if (!c) return [];
     const i = seen?.indexOf(c.name) ?? -1;
     return i < 0 ? undefined : seen!.slice(i);
+  };
+  let finishedAt = -Infinity;
+  /** A technology of the queue is over, and nobody looked at the screen for FINISHED_MS: one look shows the team what was researched (tech-use.ts). */
+  const finished = async (c: Current): Promise<boolean> => {
+    if (!c || (seen?.indexOf(c.name) ?? -1) < 1 || now() - finishedAt < AGAIN_MS) return false;
+    finishedAt = now();
+    return now() - ((await record((r) => r.seen)) ?? -Infinity) >= FINISHED_MS;
   };
   let known: string[] | undefined; // the last packs seen: still true when the window shows none (idle labs use nothing)
   let holding: { packs: string[]; full: number } | undefined; // while held: the packs then, and when the screen is looked at again anyway
@@ -480,7 +489,7 @@ export function researchDuty(o: DutyOptions) {
         const c = await glance();
         const goal = await goalNow();
         // A goal not yet looked up is worth one look whatever the queue holds: a wrong name is answered at once.
-        if (c === undefined || (goal === checked && (queueOf(c)?.length ?? 0) >= WANTED)) return undefined;
+        if (c === undefined || (goal === checked && (queueOf(c)?.length ?? 0) >= WANTED && !(await finished(c)))) return undefined;
         // Research runs and only the queue behind it is unknown here: a teammate's recent look stands for it.
         if (c && goal === checked && !queueOf(c)) {
           const at = await record((r) => r.seen);

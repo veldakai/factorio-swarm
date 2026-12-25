@@ -129,6 +129,9 @@ export class Details {
     } finally { release(); }
   }
 
+  /** Every thing the store knows, by its place "x,y". */
+  all(): Map<string, Detail> { return this.read(); }
+
   /** The machines the team saw with this recipe set. */
   making(recipe: string): (Pos & { name: string })[] {
     const store = this.read();

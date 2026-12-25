@@ -4,6 +4,8 @@
 // team, unless it costs less by hand than a build would. Loads in an attack and the first load of a new machine do not count.
 // Here are the rules and the words; board.ts keeps the book under its lock and writes it at most once per CARRY_WRITE_MS for the team.
 
+import { isTechGoal, techLine } from './tech-use.ts';
+
 export type Pos = { x: number; y: number };
 /** One load by hand: at is its end, seconds what it cost with the way there. spots: the machines, when it filled several. */
 export type CarryLoad = Pos & { item: string; to: string; count: number; seconds: number; at: number; spots?: Pos[] };
@@ -145,5 +147,6 @@ export const mallGoal = (items: string[]): string => `The mall lacks: ${items.jo
 
 /** What the agent that has the job is told. laser: its research screen showed laser turrets researched. */
 export function jobLine(id: string, goal: string, laser: boolean): string {
+  if (isTechGoal(goal)) return techLine(id, goal);
   return `Your build job for the team (${id}), before fuel rounds, gathering and other filler work: ${goal}${laser && goal.includes(LASER) ? ' Laser turrets are researched: take them.' : ''} It is done when it runs and nobody carries: look that it does, then board_done ${id} done. If it cannot be built, board_done ${id} failed with what is missing. If it only needs more time, call finish_task and it goes on in your next turn.`;
 }
