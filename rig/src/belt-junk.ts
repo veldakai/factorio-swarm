@@ -12,7 +12,9 @@ export type Taker = Pos & { name: string; takes: string[] | 'any'; waiting: bool
    *  bring, 'unknown' when one of them does not show it; not told: a reading of before. */
   full?: string[]; brings?: string[] | 'unknown';
   /** A lab: packs in takes that the current research does not need; it takes them only until it holds LAB_SPARE of one. */
-  spare?: string[] };
+  spare?: string[];
+  /** A chest with a red bar and no room below it: the items it holds. Somebody keeps a stock there on purpose, and it uses them. */
+  barred?: string[] };
 /** An inserter that puts items into the chest at a source: from what, at which tile, and whether it has a filter. items: what it lets through. */
 export type Feed = Pos & { name: string; from: string; at: Pos; items: string[]; filtered: boolean };
 /** A drill or inserter upstream that drops items on this line; to: where an inserter drops. filtered: whether it has a filter; fed: who fills its chest. */
@@ -158,16 +160,17 @@ function packed(e: End, ends: End[]): { jams: Way[]; waiting: Taker[] } {
   // stands: nobody takes it off, or only machines that wait for something else
   const stands = (k: number, i: string) => !e.unknown?.some((u) => u <= k)
     && !e.takers.some((t) => t.on !== undefined && t.on <= k && takesOff(t, i) && (isChest(t) || !t.waiting || !t.lacks?.length || t.lacks.includes(i)));
-  const used = (i: string) => e.takers.some((t) => !isChest(t) && (t.takes as string[]).includes(i));
   const near = e.takers.filter((t) => t.on !== undefined && !isChest(t) && t.lacks?.length && starved(t) && !served(e, t));
   const waiting = new Set<Taker>(), jams: Way[] = [];
   for (const pair of lanePairs(e, ends)) for (const l of [0, 1] as const) {
     const mine = pair[l], other = pair[l ? 0 : 1];
     const gap = mine.findIndex((items, k) => !items.length || !items.every((i) => stands(k, i)));
     const run = mine.slice(0, gap < 0 ? mine.length : gap);
-    const foreign = run.map((items, k) => items.every((i) => !used(i) && isLost(e, k, i)));
+    const foreign = run.map((items, k) => items.every((i) => !used(e, i) && isLost(e, k, i)));
     for (const t of near) {
-      if (!foreign[t.on!]) continue;
+      // items with a gap on the other lane: it moves, and what is lacked can come on it
+      const moving = other.some((x) => x.length) && other.slice(0, t.on! + 1).some((x) => !x.length);
+      if (!foreign[t.on!] || moving) continue;
       const first = foreign.lastIndexOf(false, t.on!) + 1, end = foreign.indexOf(false, t.on!), last = (end < 0 ? run.length : end) - 1;
       const elsewhere = (i: string) => other.some((x) => x.includes(i)) || e.tail.some((x, k) => k >= t.on! && x.items.includes(i) && !mine[k]?.includes(i));
       if (last - first + 1 < PACKED || !t.lacks!.some((i) => onlyHere(e, t, i) && !elsewhere(i))) continue;
@@ -178,9 +181,12 @@ function packed(e: End, ends: End[]): { jams: Way[]; waiting: Taker[] } {
   return { jams, waiting: e.takers.filter((t) => waiting.has(t)) };
 }
 
+/** Somebody on the line uses the item: a machine takes it, or a chest holds it up to its red bar. */
+const used = (e: End, i: string) => e.takers.some((t) => (!isChest(t) && (t.takes as string[]).includes(i)) || t.barred?.includes(i));
+
 /** The first stretch of more than LONG tiles in a row that are to be lifted, when no machine on the line uses them. */
 function drainOf(e: End, foreign: string[], last: number): Jam['drain'] {
-  if (e.takers.some((t) => !isChest(t) && (t.takes as string[]).some((i) => foreign.includes(i)))) return undefined;
+  if (foreign.some((i) => used(e, i))) return undefined;
   const has = e.tail.slice(0, last + 1).map((t) => t.items.some((i) => foreign.includes(i)));
   const first = has.indexOf(true), end = has.indexOf(false, first), tiles = (end < 0 ? has.length : end) - first;
   return tiles > LONG ? { at: { x: e.tail[first]!.x, y: e.tail[first]!.y }, tiles } : undefined;
@@ -304,6 +310,14 @@ local function researched()
   if not r then return nil end
   local set = {} for _, i in ipairs(r.research_unit_ingredients) do set[i.name] = true end
   return set
+end
+-- of a chest with a red bar and no room for more of an item it holds below it
+local function barred(d, items)
+  local inv, l = isBox(d) and d.get_inventory(defines.inventory.chest), {}
+  if not inv or not inv.supports_bar() or inv.get_bar() > #inv then return nil end
+  local none = {} for _, n in ipairs(full(d, items)) do none[n] = true end
+  for k = 1, inv.get_bar() - 1 do local t = inv[k] if t.valid_for_read and none[t.name] then l[t.name] = true end end
+  return names(l)
 end
 local function takes(d, items)
   if d.type == 'container' or d.type == 'logistic-container' or d.type:find('belt') or d.type == 'splitter' then return 'any' end
@@ -481,7 +495,7 @@ local function readEnd(last)
               for _, n in ipairs(t == 'any' and items or t) do if ok(n) then l[#l + 1] = n end end
               t = l
             end
-            takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = t, full = full(d, items), brings = k and (brings and names(brings) or 'unknown') or nil, lacks = lacks(d, items), spare = d.type == 'lab' and spare(d, t) or nil, here = names(here), only = only, on = k, waiting = mine[key(i.pickup_position)] == true and waits(i, d)}
+            takers[#takers + 1] = {name = d.name, x = d.position.x, y = d.position.y, takes = t, full = full(d, items), barred = barred(d, items), brings = k and (brings and names(brings) or 'unknown') or nil, lacks = lacks(d, items), spare = d.type == 'lab' and spare(d, t) or nil, here = names(here), only = only, on = k, waiting = mine[key(i.pickup_position)] == true and waits(i, d)}
           end
         end
       end
@@ -550,7 +564,7 @@ export async function beltEnds(b: Bridge, player: string): Promise<End[]> {
     whole: e.whole === true, dead: e.dead === true, unknown: list<number>(e.unknown), more: list<any>(e.more),
     tail: list<any>(e.tail).map((t) => ({ ...t, items: list<string>(t.items), ...(t.lanes ? { lanes: [list<string>(t.lanes[0]), list<string>(t.lanes[1])] as [string[], string[]] } : {}) })),
     takers: list<any>(e.takers).map((t) => ({ ...t, takes: t.takes === 'any' ? 'any' : list<string>(t.takes), lacks: list<string>(t.lacks), here: list<string>(t.here),
-      ...(t.full ? { full: list<string>(t.full) } : {}), ...(t.spare ? { spare: list<string>(t.spare) } : {}), ...(t.brings ? { brings: t.brings === 'unknown' ? 'unknown' as const : list<string>(t.brings) } : {}) })),
+      ...(t.full ? { full: list<string>(t.full) } : {}), ...(t.spare ? { spare: list<string>(t.spare) } : {}), ...(t.barred ? { barred: list<string>(t.barred) } : {}), ...(t.brings ? { brings: t.brings === 'unknown' ? 'unknown' as const : list<string>(t.brings) } : {}) })),
     sources: list<any>(e.sources).map((s) => ({ ...s, items: list<string>(s.items), ...(s.fed ? { fed: list<any>(s.fed).map((f) => ({ ...f, items: list<string>(f.items) })) } : {}) })),
   }));
 }

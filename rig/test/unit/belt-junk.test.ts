@@ -320,3 +320,10 @@ test('no jam at labs: they take the space pack, none waits, or nothing they lack
   const none = labBelt().map((t, k) => (k ? { ...t, items: [], lanes: [[], []] as [string[], string[]] } : t));
   assert.deepEqual(judge([labEnd(labs(), none)]), [], 'no military behind');
 });
+
+test('packed: silent for a chest filled up to its red bar with the item, and while the other lane has a gap', () => {
+  assert.equal(judge([end(full(6), redCircuit(0), chest(3, { full: fuel }))]).length, 1);
+  quiet(end(full(6), redCircuit(0), chest(3, { full: fuel, barred: fuel })));
+  const gap = full(6).map((x, k) => (k ? x : { ...x, items: fuel, lanes: [[], fuel] as [string[], string[]] })); // the circuits have a hole at the end
+  quiet(end(gap, redCircuit(0)));
+});
