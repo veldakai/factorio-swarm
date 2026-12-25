@@ -2418,15 +2418,16 @@
         {
           "id": "ship-cycle-1",
           "title": "The cargo ship flies round trips without U-turns or hanging",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "lab proof of ship control on a copy of the save, one test tightened",
-          "loadable": false
+          "loadable": true,
+          "loadableAt": "3ada9a431bb3cad93c47053fe9e333fe13e847d8"
         },
         {
           "id": "laser-for-gun-1",
           "title": "Lost gun turrets are replaced by laser turrets",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "reviewing 3778dca7 and 47f3f610: board read order",
           "loadable": true,
@@ -2441,18 +2442,25 @@
         {
           "id": "big-drills-1",
           "title": "build_mine lays big mining drills (5x5) when they are in stock; drop point and swap of old drills",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "re-review of c83ccf52",
           "loadable": true,
-          "loadableAt": "4c39ae3b19270dbbeafe07fae80c781f4c4d4e7a"
+          "loadableAt": "3ada9a431bb3cad93c47053fe9e333fe13e847d8"
         },
         {
           "id": "tech-use-1",
           "title": "Agents review every new unlock and upgrade what stands: general rule, one kind at a time",
           "state": "doing",
           "changed": "2026-12-25",
-          "note": "fixing reading of results, pace and order of technology reviews after two reviews"
+          "note": "batch reports: shortage wording, 0 of one place, constructor item",
+          "loadable": false
+        },
+        {
+          "id": "pack-brake-1",
+          "title": "Research stands for a pack nobody makes: name the missing pack and give the build job, not more of the packs in stock",
+          "state": "todo",
+          "changed": "2026-12-25"
         }
       ]
     },
@@ -2669,8 +2677,9 @@
         {
           "id": "plastic-goal-any-planet",
           "title": "The plastic goal counts any planet and the ship, not only coal on Nauvis",
-          "state": "todo",
-          "changed": "2026-12-25"
+          "state": "doing",
+          "changed": "2026-12-25",
+          "note": "goals about making an item hold on any planet; blocked goals rest"
         }
       ]
     },
@@ -2766,7 +2775,7 @@
         {
           "id": "focus-card-1",
           "title": "Focus scene: the big agent has a card with place, role, what it does and why",
-          "state": "doing",
+          "state": "done",
           "changed": "2026-12-25",
           "note": "reviewing eedac6ff 9eff1957",
           "loadable": true,
