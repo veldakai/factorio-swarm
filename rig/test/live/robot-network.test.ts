@@ -41,7 +41,7 @@ await p.until(() => p.self(), (s) => s.surface === name, 10_000);
 
 /** Each item lies in one kind of chest only. One piece of everything asked for is in the requester chests already, so no robot moves it. */
 const AT = { storage: 0.5, passive: 2.5, active: 4.5, buffer: 6.5, plain: 10.5, buffers: 12.5 };
-const ITEMS = { 'iron-plate': 'storage', 'copper-plate': 'passive', 'steel-plate': 'active', coal: 'buffer', stone: 'requester chests only', wood: 'nowhere' };
+const ITEMS = { 'iron-plate': 'storage', 'copper-plate': 'passive', 'steel-plate': 'active', coal: 'buffer', 'repair-pack': 'roboport', 'tungsten-ore': 'landing pad', stone: 'requester chests only', wood: 'nowhere' };
 await truth(`local s, f = P.surface, P.force
   local function put(n, x) return assert(s.create_entity{name = n, position = {x, 0.5}, force = f, raise_built = true}, n) end
   local function ask(e, l) local g = e.get_logistic_sections() local q = g.sections[1] or g.add_section()
@@ -49,15 +49,16 @@ await truth(`local s, f = P.surface, P.force
   s.create_entity{name = 'electric-energy-interface', position = {-8, -10}, force = f}
   s.create_entity{name = 'substation', position = {-4, -8}, force = f}
   local port = s.create_entity{name = 'roboport', position = {0, -6}, force = f}
-  port.energy = 1e8 port.insert{name = 'logistic-robot', count = 5} port.insert{name = 'construction-robot', count = 5}
+  port.energy = 1e8 port.insert{name = 'logistic-robot', count = 5} port.insert{name = 'construction-robot', count = 5} port.insert{name = 'repair-pack', count = 3}
+  assert(s.create_entity{name = 'cargo-landing-pad', position = {-14, -8}, force = f}).insert{name = 'tungsten-ore', count = 9}
   local st = put('storage-chest', ${AT.storage}) st.storage_filter = 'iron-plate' st.insert{name = 'iron-plate', count = 50}
   put('passive-provider-chest', ${AT.passive}).insert{name = 'copper-plate', count = 60}
   put('active-provider-chest', ${AT.active}).insert{name = 'steel-plate', count = 70}
   local bu = put('buffer-chest', ${AT.buffer}) bu.insert{name = 'coal', count = 40} ask(bu, {'coal'})
   for x, b in pairs{[${AT.plain}] = false, [${AT.buffers}] = true} do
     local re = put('requester-chest', x) re.request_from_buffers = b
-    for _, n in ipairs{'iron-plate', 'copper-plate', 'steel-plate', 'coal', 'stone'} do re.insert{name = n, count = 3} end
-    ask(re, {'iron-plate', 'copper-plate', 'steel-plate', 'coal', 'stone', 'wood'})
+    for _, n in ipairs{'iron-plate', 'copper-plate', 'steel-plate', 'coal', 'repair-pack', 'tungsten-ore', 'stone'} do re.insert{name = n, count = 3} end
+    ask(re, {'iron-plate', 'copper-plate', 'steel-plate', 'coal', 'repair-pack', 'tungsten-ore', 'stone', 'wood'})
   end return true`);
 await sleep(3000); // the client has it, the roboport has power
 
@@ -66,26 +67,26 @@ test('look_by_hand and the mall cell read the stock of a robot network, no desyn
   const r = await readByHand(p.bridge, p.name, box);
   assert.equal(r.unread, undefined);
   const chest = (x: number) => { const c = r.parts.find((q) => q.x === x); assert.ok(c, `no chest read at ${x}`); return { brings: [...(c.brings ?? [])].sort(), maybe: [...(c.maybe ?? [])].sort() }; };
-  const site = await readMallSite(p, 'requester-chest', { x: 0.5, y: 0.5 }); // needs steel plates
+  const site = await readMallSite(p, 'inserter', { x: 0.5, y: 0.5 }); // needs iron plates and circuits
   await noDesync('the reads of a robot network');
 
   const server: Record<string, Record<string, number>> = await truth(`local n = P.force.find_logistic_network_by_position({0, 0}, P.surface)
     local o = {} for _, i in ipairs{${Object.keys(ITEMS).map((i) => `'${i}'`).join(', ')}, 'electronic-circuit'} do o[i] = n.get_supply_counts(i) end return o`);
   const sum = (i: string, but = '') => Object.entries(server[i]!).reduce((n, [k, v]) => n + (k === but ? 0 : v), 0);
-  assert.deepEqual(Object.keys(ITEMS).map((i) => sum(i)), [50, 60, 70, 40, 0, 0], 'the fixture is not what it should be');
+  assert.deepEqual(Object.keys(ITEMS).map((i) => sum(i)), [50, 60, 70, 40, 3, 9, 0, 0], 'the fixture is not what it should be');
   const split = (but: string) => ({ brings: Object.keys(ITEMS).filter((i) => sum(i, but) > 0).sort(), maybe: Object.keys(ITEMS).filter((i) => !sum(i, but)).sort() });
   assert.deepEqual(chest(AT.plain), split('buffer'), 'a requester chest');
   assert.deepEqual(chest(AT.buffers), split(''), 'a requester chest that requests from buffer chests');
-  assert.deepEqual(chest(AT.buffers).brings, ['coal', 'copper-plate', 'iron-plate', 'steel-plate']);
+  assert.deepEqual(chest(AT.buffers).brings, ['coal', 'copper-plate', 'iron-plate', 'repair-pack', 'steel-plate', 'tungsten-ore']);
   assert.deepEqual(chest(AT.buffer), { brings: [], maybe: ['coal'] }, 'a buffer chest: its own stock counts for nothing');
-  assert.equal(site.supply['steel-plate'], 70);
+  assert.equal(site.supply['iron-plate'], 50);
   assert.equal(site.supply['electronic-circuit'], 0);
 });
 
 test('every sense beside a robot network while its robots carry: all read, no desync', async () => {
   await truth(`local e = P.surface.find_entities_filtered{name = 'requester-chest', position = {${AT.plain}, 0.5}}[1]
     e.get_logistic_sections().sections[1].set_slot(2, {value = {type = 'item', name = 'copper-plate', quality = 'normal'}, min = 50}) return true`);
-  for (let i = 0; i < 10; i++) { await readByHand(p.bridge, p.name, box); await readMallSite(p, 'requester-chest', { x: 0.5, y: 0.5 }); await sleep(200); }
+  for (let i = 0; i < 10; i++) { await readByHand(p.bridge, p.name, box); await readMallSite(p, 'inserter', { x: 0.5, y: 0.5 }); await sleep(200); }
   assert.deepEqual((await smoke(p.bridge, p.name)).filter((o) => !o.ok).map((o) => `${o.name}: ${o.error}`), []);
   await noDesync('the senses');
 });

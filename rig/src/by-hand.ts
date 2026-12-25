@@ -150,7 +150,8 @@ local function upstream(e, o, seen)
   end
   return out
 end
--- what the provider chests of a network hold: its own count of 'providers' has the buffer chests in it too
+-- what the providers of a network hold (chests, landing pads, repair packs in roboports): its own count of 'providers' has the buffer chests in it too
+local HOLD = {['logistic-container'] = 'chest', ['cargo-landing-pad'] = 'cargo_landing_pad_main', roboport = 'roboport_material'}
 local stocks = {}
 local function provided(net)
   local set = stocks[net.network_id]
@@ -159,7 +160,8 @@ local function provided(net)
   stocks[net.network_id] = set
   for _, points in ipairs({net.passive_provider_points, net.active_provider_points}) do for _, p in ipairs(points) do
     local e = p.owner
-    local inv = e.type == 'logistic-container' and e.get_inventory(defines.inventory.chest) or e.type == 'cargo-landing-pad' and e.get_inventory(defines.inventory.cargo_landing_pad_main)
+    local hold = HOLD[e.type]
+    local inv = hold and e.get_inventory(defines.inventory[hold])
     for _, c in ipairs(inv and inv.get_contents() or {}) do if c.quality == 'normal' then set[c.name] = true end end
   end end
   return set
