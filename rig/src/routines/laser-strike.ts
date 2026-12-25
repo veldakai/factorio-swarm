@@ -10,7 +10,7 @@ import { chestToFill, readRobots, type Spot } from '../robots.ts';
 import { cleanup } from '../cancel.ts';
 import { MOUSE } from '../keys.ts';
 import { knownTo, seenSoFar } from '../threats.ts';
-import { carried, ENOUGH, joined, lacking, LASER, LASER_WATTS, LASER_RANGE, LASERS, lasersFor, leastOf, MOST_TREES, NEST_TILES, nestAt, places, portSpots, reachOf, SPARE_POLES, strengthFor, waysBack,
+import { blockOf, carried, ENOUGH, joined, lacking, LASER, LASER_WATTS, LASER_RANGE, LASERS, lasersFor, leastOf, MOST_TREES, NEST_TILES, nestAt, places, portSpots, reachOf, SPARE_POLES, strengthFor, waysBack,
   type Block, type Enemy, type Have, type Kind, type StandPole, type Thing } from './strike-plan.ts';
 
 export const LASER_STRIKE = { name: 'laser_strike', version: 1 } as const;
@@ -417,7 +417,9 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
     await guard();
     const ghosts = o.action === 'clear_ghosts', tiles = ghosts ? GHOST_TILES : BACK_TILES;
     await showMap(around(aim, tiles + 1));
-    const find = () => readStrikeNear(h, aim, tiles, ghosts ? PARTS : [LASER], ghosts), list = await find();
+    const near = () => readStrikeNear(h, aim, tiles, ghosts ? PARTS : [LASER], ghosts), all = await near(), list = ghosts ? all : blockOf(all, aim);
+    // Only this block: the next one, that stands farther forward, may be nearer than its own width.
+    const find = async () => (await near()).filter((t) => list.some((q) => dist(q, t) < 0.1));
     if (!list.length) refuse(ghosts ? `no ghosts of ${PARTS.join(', ')} within ${tiles} tiles of ${round(aim)}` : `no laser turrets of yours within ${tiles} tiles of ${round(aim)}`);
     if (!ghosts) {
       const r = await readStrikeSite(h, aim, []), port = (t: Pos) => r.ports.find((q) => q.on && r.nets.some((n) => n.id === q.net && n.all > 0) && Math.abs(q.x - t.x) <= q.half && Math.abs(q.y - t.y) <= q.half);
@@ -427,6 +429,7 @@ export async function laserStrike(h: StrikeHands, o: StrikeOptions): Promise<Str
       const alive = r.foes.filter((f) => list.some((t) => dist(t, f) <= (f.worm ? reachOf(f) : LASER_RANGE)));
       if (alive.length) res.notes = [`${said(alive)} still live near: without the lasers their biters are free to come`];
     }
+    if (list.length < all.length) (res.notes ??= []).push(`${all.length - list.length} more lasers within ${tiles} tiles are of another block and stay, the first at ${round(all.find((t) => !list.includes(t))!)}`);
     if (o.dryRun) { res.ok = true; res.line = `${list.length} ${ghosts ? 'ghosts would be taken away' : 'laser turrets would be taken back'} round ${round(aim)}`; res.next = 'call again with dry_run false'; return; }
     const failed: Thing[] = [];
     for (const t of list) if (!('marked' in t && t.marked) && !await takeAway(t, ghosts)) failed.push(t);

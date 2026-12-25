@@ -2865,7 +2865,7 @@ in one blow; the character stays where it is. Code: `rig/src/routines/laser-stri
 | Action | What it does |
 | --- | --- |
 | `strike` | Look, plan, check, draw all, watch up to 60 s, say what is left and the next step. `dry_run` stops before drawing |
-| `take_back` | Marks the lasers within 16 tiles of the point; robots bring them into the chests. The poles stay for the next block |
+| `take_back` | Marks the lasers of the block at the point, known by its pattern (3 tiles apart; up to 16 tiles from the point); robots bring them into the chests. Blocks beside it are named and stay, and so do the poles, for the next block |
 | `clear_ghosts` | Takes away ghosts of lasers and poles within 30 tiles of the point |
 
 | Rule | Why |
@@ -2891,7 +2891,8 @@ Shift takes the marks off what stands. It repeats that for up to 45 s for lasers
 | --- | --- |
 | 5 spawners, 2 big and 4 medium worms, 24 biters; no laser research; 13 lasers | overrun, twice |
 | the same, 20 to 28 lasers | held each time (6 runs; one of them was given up too early by an older check), the big worm in front dead within 40 s |
-| the same, then four more blocks of 8 | 10 of 11 worms and spawners dead after 5 minutes |
+| the same, then four more blocks of 8, twice | 10 of 11 worms and spawners dead after 5 minutes; the last one was out of the roboport's square and fell after a second roboport stood where the tool named it. 10 of 200 robots lost |
+| the same with substations, 23 lasers on 4 | held, all 23 came back into the chest |
 | 13 spawners, 4 big and 8 medium worms, 65 biters; no research; 30 lasers | overrun, the roboport too: now refused |
 | the same, 2.21 times by research, 23 lasers | overrun |
 | the same, 3.36 times (damage 4, speed 3), 28 lasers | held, the biters dead after 25 s |

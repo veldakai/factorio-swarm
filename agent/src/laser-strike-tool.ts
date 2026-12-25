@@ -18,7 +18,7 @@ export const laserStrikeTool = (watch: Tool['watch'], strike: typeof laserStrike
   input_schema: {
     type: 'object', additionalProperties: false, required: ['action', 'x', 'y', 'dry_run'],
     properties: {
-      action: { type: 'string', enum: [...ACTIONS], description: 'strike: attack the nest at x, y. take_back: the lasers within 16 tiles of x, y. clear_ghosts: ghosts of lasers and poles within 30 tiles.' },
+      action: { type: 'string', enum: [...ACTIONS], description: 'strike: attack the nest at x, y. take_back: the block of lasers at x, y. clear_ghosts: ghosts of lasers and poles within 30 tiles.' },
       x: { type: 'number', description: 'World x of the nest, the block or the ghosts.' }, y: { type: 'number', description: 'World y of it.' },
       dry_run: { type: 'boolean', description: 'true: only look, say the plan and what is missing.' },
     },

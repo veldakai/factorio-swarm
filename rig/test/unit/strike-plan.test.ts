@@ -2,7 +2,7 @@
 // where a roboport goes, and what is missing, each at its boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockAt, carried, joined, lacking, LASER_WATTS, lasersFor, leastOf, places, portSpots, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
+import { blockAt, blockOf, carried, joined, lacking, LASER_WATTS, lasersFor, leastOf, places, portSpots, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
 
 const MEDIUM: Kind = { name: 'medium-electric-pole', supply: 3.5, wire: 9 }, SUB: Kind = { name: 'substation', supply: 9, wire: 18 };
 const foe = (name: string, x: number, y: number): Enemy => ({ name, x, y, worm: /worm/.test(name) });
@@ -83,4 +83,17 @@ test('what is missing, at the exact number and one below it', () => {
   assert.equal(carried(20, 14, 0, have), 20);
   assert.equal(carried(20, 14, 0, { ...have, robots: 36 }), 16);
   assert.equal(carried(20, 14, 0, { ...have, watts: 17.9 * LASER_WATTS }), 17);
+});
+
+test('taking a block back takes this block, also with a laser fallen or over substations, and not the one 3.5 tiles in front of it', () => {
+  const west = { x: -1, y: 0 };
+  for (const kind of [MEDIUM, SUB]) for (const n of [8, 23, 30]) {
+    const block = blockAt({ x: -16, y: 0 }, west, n, kind).lasers, mid = { x: -20, y: 0 };
+    const other = [{ name: 'laser-turret', x: Math.max(...block.map((l) => l.x)) + 3.5, y: 4 }, { name: 'laser-turret', x: Math.max(...block.map((l) => l.x)) + 3.5, y: 7 }];
+    assert.equal(blockOf([...other, ...block], mid).length, n, `${kind.name} ${n}`);
+    assert.ok(!blockOf([...other, ...block], mid).some((l) => other.includes(l as never)));
+    const hole = block.filter((_, i) => i !== 2);
+    assert.equal(blockOf([...other, ...hole], mid).length, n - 1, `${kind.name} ${n} with a hole`);
+  }
+  assert.deepEqual(blockOf([], { x: 0, y: 0 }), []);
 });

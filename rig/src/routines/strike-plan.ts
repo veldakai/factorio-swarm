@@ -83,6 +83,15 @@ export function blockAt(at: Pos, back: Pos, n: number, kind: Kind): Block {
   return { lasers, poles, box, ends };
 }
 
+/** The lasers of the block a point lies in, by its pattern: from the nearest one on along rows and columns, 3 tiles apart, 5 over the substations, 6 where one fell. Blocks beside it are out of step and stay. */
+export function blockOf<T extends Pos>(all: T[], at: Pos): T[] {
+  const linked = (a: Pos, b: Pos) => { const [s, l] = [Math.abs(a.x - b.x), Math.abs(a.y - b.y)].sort((p, q) => p - q) as [number, number]; return s < 0.1 && [PITCH, PITCH + 2, 2 * PITCH].some((d) => Math.abs(l - d) < 0.1); };
+  const first = [...all].sort((a, b) => Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y))[0];
+  const out = new Set<T>(first ? [first] : []);
+  for (const t of out) for (const o of all) if (!out.has(o) && linked(t, o)) out.add(o);
+  return [...out];
+}
+
 const inSquares = (p: Pos, half: number, squares: Square[]) => squares.some((q) => Math.abs(q.x - p.x) + half <= q.half && Math.abs(q.y - p.y) + half <= q.half);
 
 /** The front's distance to the nearest worm (without worms: spawner), and whether the block may stand there. */
