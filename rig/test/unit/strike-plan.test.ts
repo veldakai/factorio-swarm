@@ -2,7 +2,7 @@
 // where a roboport goes, and what is missing, each at its boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockAt, blockOf, carried, joined, lacking, LASER_WATTS, lasersFor, leastOf, places, portSpots, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
+import { blockAt, blockOf, carried, dimChunks, joined, lacking, lastingWatts, LASER_WATTS, lasersFor, leastOf, places, portSpots, stands, strengthFor, waysBack, type Enemy, type Kind } from '../../src/routines/strike-plan.ts';
 
 const MEDIUM: Kind = { name: 'medium-electric-pole', supply: 3.5, wire: 9 }, SUB: Kind = { name: 'substation', supply: 9, wire: 18 };
 const foe = (name: string, x: number, y: number): Enemy => ({ name, x, y, worm: /worm/.test(name) });
@@ -96,4 +96,18 @@ test('taking a block back takes this block, also with a laser fallen or over sub
     assert.equal(blockOf([...other, ...hole], mid).length, n - 1, `${kind.name} ${n} with a hole`);
   }
   assert.deepEqual(blockOf([], { x: 0, y: 0 }), []);
+});
+
+test('power that lasts: the panels give nothing, the accumulators what is stored over the length of a strike', () => {
+  const p = { satisfaction: 1, steady: 30e6, solar: 500e6, demand: 20e6, stored: 0 };
+  assert.equal(lastingWatts(p, 350), 10e6);
+  assert.equal(lastingWatts({ ...p, stored: 3500e6 }, 350), 20e6);
+  assert.equal(lastingWatts({ ...p, steady: 0, stored: 3500e6 }, 350), -10e6, 'by night the base itself is short');
+});
+
+test('the chunks from which a worm reaches the box: at exactly the reach none, a hair more and it counts', () => {
+  const box = { left_top: { x: 1, y: 10 }, right_bottom: { x: 31, y: 20 } }, has = (reach: number, x: number, y: number) => dimChunks(box, reach).some((c) => c.x === x && c.y === y);
+  assert.deepEqual([has(1, -1, 0), has(1.01, -1, 0), has(1.01, 1, 0), has(9, 0, -1), has(10.01, 0, -1)], [false, true, true, false, true]);
+  assert.deepEqual([has(Math.hypot(1, 10), -1, -1), has(Math.hypot(1, 10) + 0.01, -1, -1)], [false, true], 'the corner by the straight way');
+  assert.equal(dimChunks(box, 38).length, new Set(dimChunks(box, 38).map((c) => `${c.x},${c.y}`)).size);
 });

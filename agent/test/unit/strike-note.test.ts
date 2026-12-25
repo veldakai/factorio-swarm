@@ -1,0 +1,186 @@
+// The note of a laser_strike on the team board (strike-note.ts): a strike that is stopped leaves it, the next agent, also after a restart, clears
+// the ghosts before anything else and only then the note goes; a running strike is left alone; its parts are no losses. Fakes for the map.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Memory } from '../../../rig/src/memory.ts';
+import type { LossRead } from '../../../rig/src/losses.ts';
+import type { StrikePlace, StrikeResult } from '../../../rig/src/routines/laser-strike.ts';
+import { Board } from '../../src/board.ts';
+import { boardTools } from '../../src/board-tools.ts';
+import { calls } from '../../src/model.ts';
+import { laserStrikeTool } from '../../src/laser-strike-tool.ts';
+import { lossTracker, QUIET_MS } from '../../src/losses.ts';
+import { useNests } from '../../src/losses-nests.ts';
+import { executeRun } from '../../src/run.ts';
+import { AGAIN_MS, isLeft, noteStrike, SILENT_MS, STRIKE_KEPT_MS, strikeSweep, TAKEN_MS, TRIES, type StrikeNote } from '../../src/strike-note.ts';
+import { createTracer } from '../../src/trace.ts';
+import { Turns } from '../../src/turn.ts';
+import { Waiter } from '../../src/wait.ts';
+import { fakeHands } from './helpers.ts';
+
+const PLACE: StrikePlace = { box: { left_top: { x: 38, y: -124 }, right_bottom: { x: 48, y: -118 } }, lasers: [{ x: 40, y: -122 }, { x: 43, y: -122 }], poles: [{ name: 'medium-electric-pole', x: 41.5, y: -119.5 }], ways: [{ name: 'medium-electric-pole', x: 41.5, y: -111.5 }] };
+const DEAD = 2 ** 22 + 1; // above the highest process id of macOS
+function world(t: { after(f: () => void): void }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strike-note-')), clock = { t: 1_000_000 };
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  /** A board object of its own, as another process has it. */
+  const board = () => new Board(dir, { now: () => clock.t });
+  const notes = () => board().strikes('x', (b) => b.list.map((n) => ({ ...n })));
+  const change = (f: (n: StrikeNote) => void) => board().strikes('x', (b) => { b.list.forEach(f); });
+  /** Another agent that sweeps; swept holds the places it cleared. */
+  const agent = (name: string, answer: StrikeResult | (() => Promise<StrikeResult>) = { ok: true, clean: true, line: 'cleared' }, tick = 500) => {
+    const swept: StrikePlace[] = [];
+    return { swept, step: strikeSweep({ agent: name, board: board(), tick: async () => tick, now: () => clock.t, sweep: async (p) => { swept.push(p); return typeof answer === 'function' ? answer() : answer; } }) };
+  };
+  return { dir, clock, board, notes, change, agent };
+}
+/** The tool of kit; what the strike does after its note. */
+function kit(w: ReturnType<typeof world>, then: () => Promise<StrikeResult>) {
+  const memory = new Memory();
+  useNests(memory, w.board(), 'kit');
+  const tool = laserStrikeTool(undefined, (async (_h: unknown, o: { note?: (p: StrikePlace) => Promise<void> }) => { await o.note?.(PLACE); return then(); }) as never);
+  return () => tool.run({ self: async () => ({ tick: 400 }), looks: { memory, changed: () => {} } } as never, { action: 'strike', x: 40, y: -140, dry_run: false });
+}
+
+test('a stopped strike leaves its note, another agent clears the ghosts first and only then the note goes', async (t) => {
+  for (const [what, end] of [['alarm', async () => ({ ok: false, interrupted: 'alarm' })], ['a throw', async () => { throw new Error('gone'); }]] as const) {
+    const w = world(t);
+    let during: StrikeNote[] = [];
+    const r = await kit(w, async () => { during = await w.notes(); return end() as Promise<StrikeResult>; })().catch((e: Error) => ({ reason: e.message }));
+    assert.equal('clean' in r, false, 'the model is not told of the inner word');
+    assert.deepEqual([during.length, during[0]!.left, during[0]!.box], [1, undefined, PLACE.box], what);
+    assert.equal((await w.notes())[0]!.left, true, what);
+    let stood = 0;
+    const juno = w.agent('juno', async () => { stood = (await w.notes()).length; return { ok: true, clean: true, line: 'cleared' }; });
+    assert.equal(await juno.step(), 'cleared');
+    assert.deepEqual([juno.swept.length, juno.swept[0]!.ways, stood], [1, PLACE.ways, 1], 'the note stands while it clears');
+    assert.deepEqual([await w.notes(), await juno.step(), juno.swept.length], [[], undefined, 1]);
+    assert.deepEqual(w.board().events().map((e) => e.kind).filter((k) => k.startsWith('strike')), ['strike_noted', 'strike_left', 'strike_cleared']);
+  }
+});
+
+test('a strike that came to its end leaves no note; a note that cannot be written reaches the strike', async (t) => {
+  const w = world(t);
+  await kit(w, async () => ({ ok: true, clean: true }))();
+  assert.deepEqual(await w.notes(), []);
+  const juno = w.agent('juno');
+  await juno.step();
+  assert.equal(juno.swept.length, 0);
+  await assert.rejects(noteStrike({ agent: 'kit', board: { strikes: async () => { throw new Error('locked'); } } }, PLACE, 1), /locked/);
+});
+
+test('a running strike is left alone up to exactly the longest silence; one whose process is gone is cleared at once, also after a restart of its own agent', async (t) => {
+  const w = world(t);
+  const held = await noteStrike({ board: w.board(), agent: 'kit' }, PLACE, 400);
+  const n = (await w.notes())[0]!;
+  assert.deepEqual([isLeft(n, n.seen + SILENT_MS), isLeft(n, n.seen + SILENT_MS + 1), isLeft({ ...n, pid: DEAD }, n.seen)], [false, true, true]);
+  const juno = w.agent('juno');
+  assert.deepEqual([await juno.step(), juno.swept.length], [undefined, 0]);
+  await w.change((x) => { x.pid = DEAD; });
+  const again = w.agent('kit');
+  assert.deepEqual([await again.step(), again.swept.length, await w.notes()], ['cleared', 1, []]);
+  await held.end(false); // the call that was given up ends late: it brings nothing back
+  assert.deepEqual(await w.notes(), []);
+});
+
+test('a sweep that leaves ghosts keeps the note and rests; the team tries so often and no more; an alarm does not count', async (t) => {
+  const w = world(t);
+  await (await noteStrike({ board: w.board(), agent: 'kit' }, PLACE, 400)).end(false);
+  const danger = w.agent('mira', { ok: false, interrupted: 'alarm' });
+  for (let i = 0; i < TRIES + 1; i++) { await danger.step(); w.clock.t += AGAIN_MS; }
+  assert.deepEqual([danger.swept.length, (await w.notes())[0]!.tries], [TRIES + 1, undefined]);
+  const juno = w.agent('juno', { ok: false, clean: false, reason: '2 ghosts' });
+  assert.deepEqual([await juno.step(), await juno.step(), juno.swept.length], [undefined, undefined, 1], 'it rests');
+  for (let i = 2; i < TRIES; i++) { w.clock.t += AGAIN_MS; assert.equal(await juno.step(), undefined); }
+  w.clock.t += AGAIN_MS;
+  assert.match((await juno.step())!, /may still wait at 43, -121 \(2 ghosts\): laser_strike there with action clear_ghosts/);
+  assert.deepEqual([juno.swept.length, await w.notes()], [TRIES, []]);
+});
+
+test('one agent clears at a time; when it is gone or takes too long another does', async (t) => {
+  const w = world(t);
+  await (await noteStrike({ board: w.board(), agent: 'kit' }, PLACE, 400)).end(false);
+  const at = w.clock.t, juno = w.agent('juno', { ok: false });
+  await w.change((n) => { n.taker = { by: 'mira', pid: process.pid, at }; });
+  w.clock.t = at + TAKEN_MS;
+  await juno.step();
+  assert.equal(juno.swept.length, 0);
+  w.clock.t++;
+  await juno.step();
+  assert.equal(juno.swept.length, 1);
+  await w.change((n) => { n.taker = { by: 'mira', pid: DEAD, at: w.clock.t }; });
+  w.clock.t += AGAIN_MS;
+  await juno.step();
+  assert.equal(juno.swept.length, 2);
+});
+
+test('a note belongs to its surface and to its game', async (t) => {
+  const w = world(t), there = w.board();
+  there.surface = 'vulcanus';
+  await (await noteStrike({ board: there, agent: 'kit' }, PLACE, 400)).end(false);
+  assert.deepEqual([there.strikesNoted(), w.board().strikesNoted()], [true, false]);
+  await (await noteStrike({ board: w.board(), agent: 'kit' }, PLACE, 501)).end(false);
+  const juno = w.agent('juno'); // at tick 500: an older save was loaded
+  await juno.step();
+  assert.deepEqual([juno.swept.length, await w.notes()], [0, []]);
+});
+
+test('lasers and poles of a strike are no losses, while the nest lives and after it is dead, each time one falls; others are', async (t) => {
+  const w = world(t), memory = new Memory(), worm = { x: 40, y: -140, worm: true, name: 'medium-worm-turret' };
+  memory.remember('placed', 'stone-furnace@0,0', { name: 'stone-furnace', position: { x: 0, y: 0 } }, { tick: 1, wall: 0 });
+  memory.remember('threats', 'me', { nests: [worm] }, { tick: 50, wall: 0 });
+  await (await noteStrike({ board: w.board(), agent: 'kit' }, PLACE, 90)).end(true);
+  let tick = 200, lost: LossRead['lost'] = [];
+  const fall = (name: string, x: number, y: number, at: number) => ({ name, kind: /turret/.test(name) ? 'electric-turret' : 'electric-pole', x, y, tick: at });
+  const all = (at: number) => [fall('laser-turret', 40, -122, at), fall('laser-turret', 43, -122, at), fall('medium-electric-pole', 41.5, -119.5, at), fall('medium-electric-pole', 41.5, -111.5, at)];
+  const board = w.board(), tracker = lossTracker({ board, agent: 'juno', memory, read: async () => ({ tick: tick++, position: { x: 0, y: 0 }, lost, hot: [], places: [] }), now: () => w.clock.t });
+  const listed = async () => ((await boardTools(board, 'juno').find((x) => x.name === 'board_list')!.run({} as never, { drop: [] })) as unknown as { to_rebuild: string[] }).to_rebuild;
+  const scan = async () => { await tracker.scan(); w.clock.t += 5000; await tracker.scan(); };
+  lost = all(100);
+  await scan();
+  assert.deepEqual(await listed(), []);
+  memory.remember('threats', 'me', { nests: [] }, { tick: 300, wall: 0 });
+  tick = 400;
+  w.clock.t += QUIET_MS + 60_000;
+  lost = all(390); // the robots had built them again
+  await scan();
+  assert.deepEqual([await listed(), await tracker.job()], [[], undefined]);
+  lost = [fall('laser-turret', 46, -122, 401)];
+  await scan();
+  assert.equal((await listed()).length, 1, 'a laser that is no part of it');
+  w.clock.t += STRIKE_KEPT_MS;
+  lost = all(tick + 10); tick += 20;
+  await scan();
+  assert.match((await listed()).join(), /laser-turret/, 'much later the place is the base\'s');
+});
+
+test('under an urgent order, which holds the rest of the coded work back, the first work still runs, and its line reaches the model once', async () => {
+  const tracer = createTracer({ sink: () => {} }), parent = tracer.startSpan('charter'), killed = () => false, did: string[] = [];
+  let line: string | undefined = 'cleared';
+  const turns = new Turns({ agent: 'juno', tracer, parent, stay: true, killed, waiter: new Waiter({ tracer, parent, killed, upkeep: async () => {} }), say: async () => {}, runOne: async () => { throw new Error('none'); }, urgent: async () => true,
+    upkeep: { first: async () => { did.push('first'); const l = line; line = undefined; return l; }, step: async () => { did.push('step'); return undefined; } } as never });
+  assert.equal(await turns.upkeep({ boundary: true }), undefined); // in a wait nobody reads it
+  assert.deepEqual([did, line], [['first'], undefined]);
+  line = 'cleared again';
+  assert.equal((await turns.upkeep({ boundary: true, read: true }))?.line, 'cleared again');
+});
+
+test('a whole run: a new process goes for the ghosts of a killed strike before its first model call, also under an urgent order', { timeout: 60_000 }, async (t) => {
+  const w = world(t), dir = w.dir, ctl = new AbortController(), boardDir = path.join(dir, 'board');
+  const board = new Board(boardDir);
+  await (await noteStrike({ board, agent: 'kit' }, PLACE, 90)).end(false);
+  await board.postHuman('human:lead', 'mira', ['NOW mira: URGENT craft a gear']);
+  fs.writeFileSync(path.join(dir, 'c.json'), JSON.stringify({ name: 'c', version: 1, text: 'Collect.', profile: {}, goals: [{ id: 'wood', title: 'Carry wood', kind: 'task', check: { kind: 'state', is: 'inventory_at_least', item: 'wood', count: 99 } }] }));
+  const tried = () => board.events().filter((e) => e.kind === 'strike_not_cleared').length; // the fake body has no map
+  let before = -1, tick = 100;
+  const model = { id: 'claude-sonnet-5-5', call: async () => { before = tried(); ctl.abort(); return { ...calls([['finish_task', { status: 'blocked', reason: 'x' }]]), model: 'claude-sonnet-5-5' }; } };
+  const stop = setTimeout(() => ctl.abort(), 30_000);
+  await executeRun({ agent: 'mira', charter: 'c', stay: true, team: true, model: 'claude-sonnet-5-5', capUsdPerHour: 1, maxSteps: 5 }, {
+    model, run: 'r1', tracesDir: path.join(dir, 'traces'), spendFile: path.join(dir, 'spend.json'), lockFile: path.join(dir, 'run.lock'), chartersDir: dir, signal: ctl.signal, board: new Board(boardDir),
+    connect: async () => ({ hands: fakeHands().hands, close: () => {}, memory: new Memory(), tick: async () => (tick += 10) }) } as any);
+  clearTimeout(stop);
+  assert.equal(before, 1);
+});
