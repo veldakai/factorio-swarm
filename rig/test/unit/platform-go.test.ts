@@ -1604,6 +1604,14 @@ const asSaid = (f: ReturnType<typeof fake>, call: GoOptions): boolean => {
   const now = f.s.stops.map((x) => asStop(x.planet, x.conditions as never)), n = now.length, has = (x: Stop, p: Stop): boolean => p.planet === x.planet && (!x.requests || !!p.requests) && (!x.item || p.item === x.item && p.count! >= x.count! || !!p.counts?.some((c) => c.item === x.item && c.count >= x.count!)) && Math.max(p.wait_seconds ?? 0, p.bound ?? 0) >= (x.wait_seconds ?? 0);
   return call.hold ? has(call.stops![0], now[f.s.current - 1]) : call.stops!.length === n && now.some((_, k) => call.stops!.every((x, j) => has(x, now[(k + j) % n])));
 };
+/** Beside a hold after another kind of order: where a ship stays paused although the second order alone ends automatic, and what it must be told then. All of them, by FSWARM_ALL_STOPS=1. */
+const UNFINISHED = /left unfinished\. Next: call with all stops and start true/, STAYS_PAUSED: [string, string, RegExp][] = [
+  // The condition the first hold has added and not filled in is none the second one names.
+  ['hold by cargo beside a time', 'hold by time over Vulcanus', UNFINISHED],
+  ['hold by cargo beside a time', 'hold by requests over Vulcanus, a silo loads', UNFINISHED],
+  // Stopped between the switch off and on that makes the game take up the plan: the load of the silo is waited for before anything is clicked.
+  ['go_anyway sends it off from Vulcanus', 'new conditions over Vulcanus, a silo loads', /^not started: a silo on vulcanus loads a rocket for this ship.*go_anyway true at once\. Nothing was changed/],
+];
 test('a stopped order and then another one: never a half-set plan on automatic, never off against its words, and it ends as that order alone would have (2026-12-25)', async () => {
   const wrong: string[] = [];
   let ship = 20_000, pairs = 0;
@@ -1620,7 +1628,9 @@ test('a stopped order and then another one: never a half-set plan on automatic, 
         // An order that came as far as the switch is done, and may have sent the ship off: then the next one finds that plan.
         const cut = !f.s.automatic, done = f.s.history.includes('automatic'), gone = !cut && !!options.loading && !f.s.blocked && f.s.stops[f.s.current - 1]?.planet !== options.at, r = await platformGo(f.h, two), got = outcome(f), said = `${got.automatic ? 'automatic' : 'paused'}, next ${got.plan[0]?.planet}, ${r.reason ?? r.line}`;
         pairs++;
+        const paused = !got.automatic && want.automatic && !(two.hold && cut && !one.hold), may = paused && STAYS_PAUSED.find(([a, b]) => a === first && b === second);
         if (got.automatic && !whole(f.s.stops)) wrong.push(`${id}: half set, ${said}`);
+        else if (paused && !(may && !r.ok && may[2].test(r.reason!))) wrong.push(`${id}: left paused, alone automatic, ${said}`);
         else if (options.groups && !isDeepStrictEqual(got.groups, options.groups)) wrong.push(`${id}: groups ${got.groups}, ${said}`);
         else if (r.ok && !asSaid(f, two)) wrong.push(`${id}: not as said, ${said}`);
         else if (two.hold && cut && !one.hold) { if (got.automatic || r.ok) wrong.push(`${id}: a hold went on, ${said}`); }
