@@ -263,12 +263,13 @@ test('the nest too strong for one block falls by creep in one call or several: t
   const dry = await v.call({ dryRun: true });
   assert.equal(dry.ok, true, dry.reason);
   assert.match(dry.notes!.join(), /the way as far as the roboport reaches: \d+ blocks, \d+ lasers/);
-  assert.match(dry.stay!, /^stay behind -60, 0, .* out of every worm's reach \(38 tiles\): you stand 0 tiles from the worm at 0, 0, go back now$/);
+  assert.match(dry.stay!, /^stay at the store by the roboport at -60, 0 or farther back, not behind the front block, and out of every worm's reach \(38 tiles\): you stand 0 tiles from the worm at 0, 0, go back now$/);
   assert.equal(v.w.batches.length, 0);
   let r = await v.call({ creepSeconds: 1 });
   assert.deepEqual([r.ok, r.steps, r.held], [true, 1, [true]], r.reason);
   assert.match(r.next!, /action creep again at the same place goes on from it/);
   for (const l of v.w.places[0]!.lasers) for (const e of STRONG) if (e.worm) assert.ok(far(l, e) > reachOf(e as never));
+  assert.match((await v.call({ dryRun: true, from: v.w.places })).stay!, /^stay at the store by the roboport at -60, 0 or farther back/, 'stepping');
   r = await v.call({ creepSeconds: 3000 });
   assert.equal(r.ok, true, r.reason);
   assert.match(r.line!, /the nest is dead/);
@@ -307,6 +308,8 @@ test('a new call finds the front block short of a third by the map alone and men
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(v.kinds(), ['poles', 'lasers']);
   assert.deepEqual(v.w.places, [place], 'the same block, noted anew');
+  assert.match(r.stay!, /^stay at the store by the roboport at -60, 0 or farther back/, 'mending');
+  assert.match(no.stay!, /^stay at the store by the roboport at -60, 0 or farther back/);
   const map = living({ half: 100, things });
   assert.match((await map.call({ dryRun: true })).plan!, /^mending first: /, 'known by its ghosts without a note');
 });
@@ -318,6 +321,17 @@ test('what a creep asks for: once for the whole way, half as many lasers again, 
   assert.equal(missing, need! - 40);
   assert.match(r.missing![0]!, new RegExp(`\\(whole nest ${Math.ceil(sum * 1.5)}\\)`));
   assert.match(r.notes!.join(), new RegExp(`for the whole nest, as far as the roboport reaches: ${Math.ceil(sum * 1.5)} laser-turret, \\d+ medium-electric-pole, ${sum} repair-pack`));
+});
+
+test('substations in the store feed one block each, the next three with 3 and no medium poles; blocks without one ask for medium poles and name the substation first', async () => {
+  const first = living({ half: 100 });
+  await first.call({ creepSeconds: 1 }); // the first block stands: the next ones are steps of up to 12 lasers
+  const next = async (substation: number) => { const v = living({ half: 100, things: [...first.w.things], stock: { substation, 'medium-electric-pole': 0 } }); return { v, r: await v.call({ dryRun: true, from: first.w.places }) }; };
+  const three = await next(3);
+  assert.equal(three.r.ok, true, `${three.r.reason}`);
+  await three.v.call({ from: first.w.places, creepSeconds: 1 });
+  assert.deepEqual(three.v.w.batches[0]!.map((t) => t.name), ['substation']);
+  assert.match((await next(0)).r.missing!.join(), /substation \(\d+\), or as substitute medium-electric-pole needed \d+, there 0/);
 });
 
 test('where the square of the roboport ends the creep names the place of the next one', async () => {

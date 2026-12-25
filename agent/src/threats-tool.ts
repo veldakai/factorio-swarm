@@ -89,7 +89,7 @@ export function noCircle(lines: string[], owner: object, tank = false, lasers = 
 }
 
 /** Whether the last look at the research screen showed robots and laser turrets researched. */
-const hasLasers = (memory: Memory): boolean => {
+export const hasLasers = (memory: Memory): boolean => {
   const done = memory.recall<{ researched?: string[] }>('technologies', 'me', { tick: 0, wall: 0 })?.value.researched ?? [];
   return done.includes('laser-turret') && done.includes('construction-robotics');
 };

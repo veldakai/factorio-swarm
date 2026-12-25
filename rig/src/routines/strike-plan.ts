@@ -80,7 +80,8 @@ export function blockAt(at: Pos, back: Pos, n: number, kind: Kind): Block {
   const poles: Thing[] = [];
   let ends: [Pos, Pos];
   if (kind.supply >= 6) { // substations: one line behind the first two rows feeds three rows deep and nine tiles to each side
-    const lats = Array.from({ length: Math.max(2, Math.ceil(width / 12)) }, (_, i, l = Math.max(2, Math.ceil(width / 12))) => Math.round((width * (2 * i + 1)) / (2 * l)));
+    const count = width <= 17 ? 1 : Math.max(2, Math.ceil(width / 12)); // one substation feeds a narrow block
+    const lats = Array.from({ length: count }, (_, i) => Math.round((width * (2 * i + 1)) / (2 * count)));
     for (const lat of lats) poles.push({ name: kind.name, ...place(lat, 6) });
     if (rows === 3) for (const t of lasers.slice(2 * cols)) { t.x += back.x * 2; t.y += back.y * 2; }
     ends = [poles[0]!, poles.at(-1)!];

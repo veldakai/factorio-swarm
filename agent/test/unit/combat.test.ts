@@ -72,6 +72,18 @@ test('a whole kit: the attack starts with no model call, and is told and recorde
   assert.equal(await w.loop.step(), 'idle'); // not again at once
 });
 
+test('with lasers and construction robots researched no tank attack starts: the nest is left to laser_strike and the status says so', async () => {
+  const w = world();
+  let lasers = true;
+  w.deps.lasers = () => lasers;
+  assert.equal(await w.loop.step(), 'idle');
+  assert.deepEqual([w.log.tank, w.log.looks, w.log.said, w.role.free], [[], 0, [], true]);
+  assert.match(w.loop.besides()!, /no tank attack starts: the nests are left to laser_strike/);
+  lasers = false;
+  w.clock.ms += CHECK_MS;
+  assert.equal(await w.loop.step(), 'acted'); // gives the team's work back first
+});
+
 test('a word that ends the attack is not the nest\'s fault, and the next step waits a minute', async () => {
   const w = world({ go: () => ({ ok: false, cleared: false, reason: 'somebody waits for you: a new order or a chat line' }) });
   for (let i = 0; i < 3; i++) { assert.equal(await w.loop.step(), 'acted'); assert.equal(await w.loop.step(), 'idle'); w.clock.ms += 60_000; }
@@ -272,7 +284,7 @@ test('a teammate that is away does not take the duties: the holder drops none; o
 });
 
 test('with no holder the prompt texts are those of main', async () => {
-  assert.equal(loadPlaybook('defence').hash, '0e64e358');
+  assert.equal(loadPlaybook('defence').hash, '4d0c6caf');
   assert.match(STAY_NEAR_BASE, /\(playbook defence\)/);
   assert.equal(stayNearBase(false), STAY_NEAR_BASE);
   assert.match(stayNearBase(true), /\(playbook combat\)/);

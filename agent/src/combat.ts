@@ -115,6 +115,8 @@ export type CombatDeps = {
   look(): Promise<Scouted | undefined>;
   /** What the bag holds, as one comparable string. */
   bag?(): Promise<string>;
+  /** Laser turrets and construction robots are researched: nests are for laser_strike, no tank attack starts. */
+  lasers?(): boolean;
   /** tank_nest, through the normal tool path. */
   tank(input: { x: number; y: number; dry_run: boolean }, ordered?: Ordered): Promise<Record<string, unknown>>;
   /** Walks to the own tank, through the normal tool path. */
@@ -140,6 +142,7 @@ export class CombatLoop {
   private list: { targets: Target[]; at: number } | undefined;
   private notBefore = 0;
   private saidTooBig = false;
+  private toLasers = false;
   /** A place tank_nest says has to go first. */
   private first: Pos | undefined;
   private readonly failures = new Map<string, number>();
@@ -177,6 +180,10 @@ export class CombatLoop {
 
   /** For the prompt of other work the holder does while its kit waits. */
   besides(): string | undefined {
+    if (this.held() && this.toLasers) {
+      const left = this.d.role()!.left;
+      return `You hold the combat role. Laser turrets and construction robots are researched, so no tank attack starts: the nests are left to laser_strike (playbook defence). Do this work meanwhile.${left ? ` Turrets of an earlier attack still stand at ${at(left)}: pick them up when nothing is near.` : ''}`;
+    }
     if (!this.held() || !this.d.role()!.free || !this.need) return undefined;
     const tank = this.need.tank;
     return `You hold the combat role; its kit still lacks ${this.need.lacking.join('; ')}. Until it is there you do this work${tank ? `: keep within ${CLOSE_BY} tiles of your tank at ${at(tank)}` : ', close by'}, in short steps, and pick up what the kit lacks where you pass it. The attack starts by itself when all is there.`;
@@ -211,6 +218,12 @@ export class CombatLoop {
     const role = this.d.role();
     if (role?.by !== this.d.agent || this.d.now() < this.notBefore || await this.d.halted?.()) return 'idle';
     this.notBefore = this.d.now() + CHECK_MS; // whatever fails below is not tried again at once
+    this.toLasers = !!this.d.lasers?.();
+    if (this.toLasers) {
+      if (!role.free || role.phase !== 'scout') await this.d.note({ phase: 'scout', target: null, free: true });
+      this.aloneSeen = this.need = undefined;
+      return 'idle';
+    }
     // Turrets of an earlier attack still stand out there: that place comes next, unless it rests.
     const kept = role.left && !resting({ at: role.left } as Target, role.rests, this.d.now()) ? role.left : undefined;
     let target: Target | undefined, stocking = false;

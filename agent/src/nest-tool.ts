@@ -8,7 +8,7 @@ import { loadGameData } from '../../rig/src/gamedata.ts';
 import type { Player } from '../../rig/src/player.ts';
 import { clearNest, bring, inSight, noteSight, sightAge, mediumSeen, instead, LIMIT_KIT, OLD_SIGHT_MS, ROUND, lacking, linkedBase, mergeNests, readScreen, tooBig, tooStrong, biters, CLEAR_NEST, PIERCING, MEDIUM_SPAWNERS, MEDIUM_SMALL, MEDIUM_WORMS, MEDIUM_NEST, MEDIUM_TURRETS, MEDIUM_AMMO, MEDIUM_PIERCING, CROWD_MEASURED, SEE_HALF, MAX_NOTCHES, MAX_CLEAR_SECONDS, HOME_MAX_MS, MAX_SPAWNERS, MAX_WORMS, MAX_NEST, WIDE_SPAWNERS, WIDE_WORMS, WIDE_NEST, WIDE_TURRETS, WIDE_AMMO, NEST_RADIUS, TURRET, type Nest, type NestHands } from '../../rig/src/routines/clear-nest.ts';
 import { LINK_TILES } from '../../rig/src/threats.ts';
-import { dropNests, hasTank, recallNests, tankStep } from './threats-tool.ts';
+import { dropNests, hasLasers, hasTank, recallNests, tankStep } from './threats-tool.ts';
 import { MOST } from '../../rig/src/routines/tank-nest.ts';
 import { keepKinds } from './losses-nests.ts';
 import { ownChests } from './chests.ts';
@@ -94,9 +94,11 @@ async function charted(h: Hands, x: number, y: number): Promise<Charted> {
   }
 }
 
-/** The next step after a refusal for size or strength: tank_nest, with a tank at hand and a nest it takes. */
+/** The next step after a refusal for size or strength: laser_strike once it is researched (creep for large nests), else tank_nest with a tank at hand and a nest it takes. */
 const tankNext = async (h: Hands, target: { x: number; y: number }, base: Nest[], why: string | undefined): Promise<{ next?: string }> =>
-  (/too (strong|big): /.test(why ?? '') && base.length <= MOST && await hasTank(h) ? { next: tankStep(target) } : {});
+  (!/too (strong|big): /.test(why ?? '') ? {}
+    : h.looks.memory && hasLasers(h.looks.memory) ? { next: `call laser_strike with action creep and dry_run true at ${Math.round(target.x)}, ${Math.round(target.y)}` }
+    : base.length <= MOST && await hasTank(h) ? { next: tankStep(target) } : {});
 
 /** Nests a call began on and did not clear, per player: the next call there goes on with less. Lost with the process. */
 export const begun = new WeakMap<object, { at: { x: number; y: number }; left: { x: number; y: number }[] }>();

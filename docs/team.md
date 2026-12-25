@@ -564,7 +564,9 @@ One agent can be told to clear nests: `./swarm play role --name S a2 combat`, `a
 It is kept on the board, also over a reload; giving it to another agent moves it. The holder
 attacks without an order of the lead: code picks the nest and starts `tank_nest`, and the model
 gets a turn only to fetch what is lacking (`agent/src/combat.ts`, playbook `combat`). Unit tested
-with fakes, not tried in a game. Failure counts, the pause between kit turns and the time the kit
+with fakes, not tried in a game. Once a look at the research screen showed laser turrets and
+construction robots researched, no tank attack starts: the holder takes the team's work and its
+prompt says the nests are for `laser_strike`. Failure counts, the pause between kit turns and the time the kit
 has been short are lost at a restart; rested nests, the place of its tank and what it held are kept.
 
 | Matter | While an agent holds the role |
