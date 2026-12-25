@@ -1649,8 +1649,9 @@ export class Board {
     for (const l of (s.losses ?? []) as (Loss & { bare?: boolean; kept?: boolean })[]) {
       if (l.done || PRODUCTIVE.test(l.name)) continue;
       // judged by what stands near the loss itself, and remembered after the attack is forgotten
-      // what cut a line that goes on elsewhere is needed there (line-cuts.ts), however bare the place itself
-      if (l.cut || works.some((t) => near(t, l) <= LONE_TILES)) l.kept = true;
+      // what cut a line that goes on elsewhere is needed there (line-cuts.ts), however bare the place itself, but only while it is a cut
+      if (l.cut) { if (l.bare) { delete l.bare; delete l.lone; } continue; }
+      if (works.some((t) => near(t, l) <= LONE_TILES)) l.kept = true;
       if (l.kept) { if (l.bare) { delete l.bare; delete l.lone; } continue; }
       if (bare.some((p) => near(p, l) <= LONE_TILES && !this.wanted(s, p))) { if (!l.lone) { l.bare = true; l.lone = true; } l.told = true; }
       else if (l.bare) { delete l.bare; delete l.lone; }

@@ -294,6 +294,22 @@ test('a cut belt that nothing works behind is no cut: nobody is called or told, 
   s.end();
 });
 
+test('a place written off counts again once the cut there is none any more: nobody is called for what is left', async () => {
+  const s = setup(), spots = [{ x: -170.5, y: 150.5 }, { x: -169.5, y: 150.5 }], file = path.join(s.dir, 'board.json');
+  await s.stand('kit', -100, 100);
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), writtenOff: [{ x: -183.9, y: 140.4, bare: true }] }));
+  await s.lose(...spots.map((p) => lost('pipe-to-ground', p.x, p.y)));
+  await s.note(read([crude]));
+  await s.stand('kit', -100, 100);
+  assert.equal((await s.call('kit'))?.length, 2, 'called while it is a cut');
+  await s.note(read([], { standing: [] }), spots);
+  s.clock.t += 5 * MIN;
+  await s.stand('kit', -100, 100);
+  assert.deepEqual((await s.open()).map((l) => [l.cut, l.lone]), [[undefined, true], [undefined, true]]);
+  assert.equal(await s.call('kit'), undefined);
+  s.end();
+});
+
 test('61 ghosts of a belt that nothing works behind: none comes onto the list, also with no nest known', async () => {
   const s = setup();
   await s.note(read([coal(-487.5, 61)]));
