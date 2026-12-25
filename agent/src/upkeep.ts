@@ -8,7 +8,7 @@
 import { Memory } from '../../rig/src/memory.ts';
 import { withThreatsReminder } from './threats-tool.ts';
 import { HELD_BACK } from './trips.ts';
-import type { Board, FuelFact, Removal, ShortageBox } from './board.ts';
+import { ANSWERED_MS, POSITION_FRESH_MS, type Board, type FuelFact, type Removal, type ShortageBox } from './board.ts';
 import { loadsOf } from './carry.ts';
 import { codedHands, offLimits, type GuardedHands } from './hands-guard.ts';
 import { Cancelled } from '../../rig/src/cancel.ts';
@@ -40,6 +40,15 @@ export const MAX_IDLE_GAP_TICKS = 30 * 3600;
 const NAMED_MACHINES = 8;
 /** A boiler is the first machine fuelled: when its fuel runs out within this many seconds it is fuelled in the next upkeep slot, whatever the gap or the build in hand. */
 export const BOILER_SOON_SECONDS = 180;
+/** A starved plant (boilers with under BOILER_SOON_SECONDS of fuel) is this wide, gets this much coal or solid fuel per empty boiler, and is one agent's whatever the distance. */
+export const PLANT_TILES = 150, STARVED_COAL = 15, STARVED_SOLID = 5;
+/** The one it fell to keeps it this long after asking; one that does not ask is waited for this long; one that refused is passed over this long; the record is forgotten after this long. */
+export const STARVED_HOLD_MS = 5 * 60_000, STARVED_SILENT_MS = 60_000, STARVED_PASSED_MS = 3 * 60_000, STARVED_KEEP_MS = 15 * 60_000;
+/** That a plant needs a belt is said once in this time. */
+export const HAND_FED_SAY_MS = 3600_000;
+type Starved = Pos & { since: number; last: number; asked: Record<string, number>; passed: Record<string, number>; by?: string; until?: number; said?: number };
+/** What the record of starved plants reads of the board's page. */
+type CrewPage = { starved?: Starved[]; where?: Record<string, Pos & { alive: boolean; at: number; fightingAt?: number }>; strikes?: { by: string; left?: boolean; seen: number }[] };
 /** The purpose of the board claim that makes one agent the boiler's fuel carrier. */
 const BOILER_CLAIM = 'fuelling the boiler';
 /** A measured burn rate is believed this long (game ticks); a change in the electric machines known ends it sooner. */
@@ -247,6 +256,12 @@ export type BoilerTeam = {
   name?: string;
   /** Takes the job (false: a teammate holds it, or fuelled it lately and it lasts). Atomic between agents. */
   claim(b: Machine, p: { runsDryInSeconds: number; /** the trip is to the feed chest: a post that the boiler was fuelled does not count */ chest?: boolean }): Promise<boolean>;
+  /** A plant at this place is starved: true when it falls to this agent, the nearest one alive and neither in a fight nor in a laser strike. */
+  starved?(plant: Pos, me: Pos): Promise<boolean>;
+  /** The one it fell to cannot do it: the next nearest is asked. */
+  passStarved?(plant: Pos): Promise<void>;
+  /** Somebody refuelled a starved plant: the team hears once that it needs a belt. */
+  needsBelt?(plant: Pos, tick: number): Promise<void>;
   /** true: a teammate has said the same lately. The result: lets the claim go and tells the others once (fuelled: what it holds and how long; short: the coal that is missing). */
   report(b: Machine, r: { coal: number; lastsMinutes: number } | { short: { runsDryInSeconds: number; /** What is to be done about it. */ wanted: string; /** Nobody saw it: why the look failed. */ unseen?: string } } | { chestCoal: number }): Promise<boolean | void>;
   /** The step ended without a report (it threw): lets the claim go. */
@@ -286,13 +301,22 @@ type SignMarks = NonNullable<ShortageBox['signMarks']>;
 /** An open loss that may stop a belt. */
 const ofFeed = (l: { done?: unknown; kind: string }) => !l.done && /^(transport-belt|underground-belt|splitter|mining-drill|inserter)$/.test(l.kind);
 /** The board's version of BoilerTeam: an area claim round the boiler is the one-agent lock, a message to all is the report. */
-export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'message' | 'list'> & Partial<Pick<Board, 'teamPlaces' | 'boilerLook' | 'boilerLine' | 'boilerLooks' | 'shortage' | 'orders' | 'losses' | 'powerDue' | 'powerSeen' | 'powerAlarm' | 'powerTake' | 'powerDone'>>, agent: string, tick: () => Promise<number>): BoilerTeam {
+export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'message' | 'list'> & Partial<Pick<Board, 'time' | 'teamPlaces' | 'boilerLook' | 'boilerLine' | 'boilerLooks' | 'shortage' | 'orders' | 'losses' | 'powerDue' | 'powerSeen' | 'powerAlarm' | 'powerTake' | 'powerDone'>>, agent: string, tick: () => Promise<number>): BoilerTeam {
   const held = new Map<string, string>(); // boiler -> claim id
   const fresh = new Map<string, number>(); // boiler -> tick up to which a teammate's fuelling lasts
   const advised = new Map<string, number>();
   let since = 0;
   // The team's marks are a field on the board, not messages: the model reads those. Without a board that keeps one, this agent's own.
   const own: ShortageBox = {};
+  /** Reads and changes the record of the starved plant at this place, under the board's lock. */
+  const starvedAt = <T>(plant: Pos, f: (r: Starved, page: CrewPage, now: number) => T): Promise<T> => board.shortage!((box) => {
+    const page = box as CrewPage, now = board.time?.() ?? Date.now();
+    page.starved = (page.starved ?? []).filter((r) => now - r.last < Math.max(STARVED_KEEP_MS, HAND_FED_SAY_MS));
+    let r = page.starved.find((r) => dist(r, plant) <= PLANT_TILES);
+    if (r && now - r.last >= STARVED_KEEP_MS) Object.assign(r, { since: now, asked: {}, passed: {}, by: undefined });
+    if (!r) page.starved.push(r = { x: plant.x, y: plant.y, since: now, last: now, asked: {}, passed: {} });
+    return f(r, page, now);
+  });
   const marked = async <T>(f: (m: SignMarks) => T): Promise<T> => (board.shortage ? board.shortage((box) => f((box.signMarks ??= {}))) : f((own.signMarks ??= {})));
   /** The marks as of t: one further ahead comes from a game left for an older save. */
   const marksAt = (t: number): Promise<SignMarks> => marked((m) => {
@@ -358,6 +382,31 @@ export function boardBoilerTeam(board: Pick<Board, 'claimArea' | 'release' | 'me
     name: agent,
     ...(board.shortage ? { shortage: <T>(f: (box: ShortageBox) => T) => board.shortage!(f) } : {}),
     say: async (text, t, quiet) => { await board.message(agent, 'all', text, t, quiet); },
+    ...(board.shortage ? {
+      starved: (plant: Pos, me: Pos) => starvedAt(plant, (r, page, now) => {
+        r.last = now;
+        r.asked[agent] = now;
+        const striking = (n: string) => !!page.strikes?.some((k) => k.by === n && !k.left && now - k.seen < STARVED_SILENT_MS);
+        const free = Object.entries(page.where ?? {}).filter(([n, w]) => n !== agent && w.alive && now - w.at <= POSITION_FRESH_MS
+          && !(w.fightingAt !== undefined && now - w.fightingAt < ANSWERED_MS) && !striking(n)).map(([name, w]) => ({ name, far: dist(w, plant) }));
+        const self = page.where?.[agent];
+        if (!striking(agent) && !(self?.fightingAt !== undefined && now - self.fightingAt < ANSWERED_MS)) free.push({ name: agent, far: dist(me, plant) });
+        const passed = (n: string) => now - (r.passed[n] ?? -Infinity) < STARVED_PASSED_MS;
+        if (free.length && free.every((c) => passed(c.name))) r.passed = {}; // all refused: from the nearest again
+        const able = free.filter((c) => !passed(c.name)).sort((a, b) => a.far - b.far || a.name.localeCompare(b.name));
+        if (r.by && now < r.until! && able.some((c) => c.name === r.by)) return r.by === agent;
+        const first = able.find((c) => c.name === agent || now - (r.asked[c.name] ?? r.since) < STARVED_SILENT_MS);
+        if (first?.name !== agent) return false;
+        r.by = agent;
+        r.until = now + STARVED_HOLD_MS;
+        return true;
+      }),
+      passStarved: (plant: Pos) => starvedAt(plant, (r, _, now) => { r.passed[agent] = now; if (r.by === agent) delete r.by; }),
+      needsBelt: async (plant: Pos, t: number) => {
+        if (await starvedAt(plant, (r, _, now) => { if (r.said !== undefined && now - r.said < HAND_FED_SAY_MS) return false; r.said = r.last = now; return true; }))
+          await board.message(agent, 'all', `The boilers at ${at(plant)} ran out of fuel. This plant is fed by hand: it needs a coal or solid fuel belt.`, t);
+      },
+    } : {}),
     claim: async (b, p) => {
       await read();
       if (!p.chest && (fresh.get(key(b)) ?? 0) > (await tick()) + BOILER_SOON_SECONDS * 60) return false;
@@ -443,7 +492,7 @@ export type UpkeepOptions = {
   /** An error of the look at the power, which stops nothing. */
   failed?: (e: unknown) => void;
   /** Whether a walk to a boiler has to wait for an attack there, and how to go all the same (trips.ts): with no power at all nothing waits, else HELD_MS at most. */
-  trips?: { waits(to: Pos): Promise<boolean>; /** too far, or at a nest: never, also with no power */ beyond?(to: Pos): Promise<boolean>; anyway<T>(work: () => Promise<T>, why?: string): Promise<T> };
+  trips?: { waits(to: Pos): Promise<boolean>; /** too far, or at a nest: never, also with no power */ beyond?(to: Pos): Promise<boolean>; anyway<T>(work: () => Promise<T>, why?: string): Promise<T>; long?(mine?: boolean): void };
   now?: () => number;
 };
 /** What a watch round should look at: the machines a sustained working goal names, from Memory. */
@@ -944,6 +993,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     }
     return undefined;
   };
+  const pass = async (p: Pos): Promise<void> => { await o.boilerTeam?.passStarved?.(p).catch(() => {}); };
   const boilerStep = async (tick: number, now: { tick: number; wall: number }, s: { signal?: AbortSignal; boundary?: boolean }): Promise<UpkeepReport | undefined> => {
     const episode = await shortageSince(tick, now); // before anything else: who knows no boiler still tells the others
     const list = boilerFacts(now);
@@ -1063,10 +1113,17 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     const jobs = hand.length ? hand : serve, team = await teamPlaces();
     const me = team.length ? await o.hands.position() : undefined;
     // A boiler no coded trip goes to (too far, at a nest) is passed over: the next one is taken.
-    let b: BoilerFact | undefined;
+    let b: BoilerFact | undefined, mine = false;
     for (const x of jobs) {
-      if (me && leaveIt(keyOf(x.m), x.m.position, me, team, tick)) continue;
-      if (o.trips && dist(await o.hands.position(), x.m.position) > AT_BOILER && (await o.trips.beyond?.(x.m.position))) continue;
+      // one that runs out of fuel is one agent's, however far (BoilerTeam.starved)
+      const starved = !!o.trips?.long && secsOf(x) < BOILER_SOON_SECONDS;
+      mine = starved && ((await o.boilerTeam?.starved?.(x.m.position, await o.hands.position()).catch(() => undefined)) ?? !o.boilerTeam);
+      o.trips?.long?.(mine ? true : starved && o.boilerTeam?.starved ? false : undefined);
+      if (!mine && me && leaveIt(keyOf(x.m), x.m.position, me, team, tick)) continue;
+      if (o.trips && dist(await o.hands.position(), x.m.position) > AT_BOILER && (await o.trips.beyond?.(x.m.position))) {
+        if (mine) await pass(x.m.position);
+        continue;
+      }
       b = x;
       break;
     }
@@ -1074,7 +1131,11 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
     // every boiler reckoned empty is a sign too; one that a belt feeds and that was seen with coal is not empty
     const way = await wayTo(b.m.position, tick, watered.every((x) => !belted.has(x) && secsOf(x) <= 0), jobs.map((x) => x.m.position));
     if (!way) return undefined;
-    if (!hand.length) return way(() => chestTrip(b, feeds.get(b)!, tick, now, s, secsOf(b)));
+    if (!hand.length) {
+      const r = await way(() => chestTrip(b, feeds.get(b)!, tick, now, s, secsOf(b)));
+      if (mine && r) await (r.ok ? o.boilerTeam?.needsBelt?.(b.m.position, tick).catch(() => {}) : pass(b.m.position));
+      return r;
+    }
     const k = keyOf(b.m), feed = feeds.get(b);
     let belt = beltFeedOf(b);
     const fresh = (x: BoilerFact) => (tick - x.lookTick) / 60 <= FRESH_SECONDS;
@@ -1116,6 +1177,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         dryToo = saw.filter((x) => x !== it && x.items <= 0);
         return !!it;
       };
+      let empties: BoilerFact[] = [b]; // the boilers this walk brings fuel for
       const wayIn = fuelWay(o.memory, [b.m.position]); // before a new screen takes the place of the one that showed a lost piece
       /** Next to the boiler: a feed that an older screen showed gone, or that nobody saw yet, may stand now. */
       const standsAgain = async (): Promise<void> => { if (!belt || belt.torn) { await o.hands.screen?.().catch(() => {}); belt = beltFeedOf(b) ?? belt; } };
@@ -1151,7 +1213,8 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         boilerNextAt = later();
         const dry = secsOf(seen), need = needs();
         const other = fuelBesidesCoal(o.memory, b.m.position, wayIn.path);
-        const much = other ? Math.ceil(need * o.burn.joules('coal') / o.burn.joules(other.item)) : need;
+        const much = other ? Math.max(Math.ceil(need * o.burn.joules('coal') / o.burn.joules(other.item)), empties.length > 1 && other.item === 'solid-fuel' ? STARVED_SOLID * empties.length : 0) : need;
+        if (mine && !other) await pass(b.m.position);
         const bring = other ? `no coal is known: take about ${much} ${other.item} from the ${other.name} at ${at(other.position)}` : `about ${need} coal are needed: bring coal`;
         const others = notSeen ? [] : dryToo, state = (d: number) => (notSeen ? 'not seen' : `${d <= 0}`);
         const too = dry <= 0 && others.length ? ` (and ${others.map((x) => at(x.m.position)).join('; ')})` : '';
@@ -1180,7 +1243,9 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         if (fresh(seen) && fine()) { boilerTries = 0; return looked('the belt feeds it'); }
         if (fresh(seen) && (await filling())) return looked(FILLS);
       }
-      const need = needs(), wait = later();
+      // a starved plant gets fuel for every empty boiler of it in one walk
+      empties = mine ? [b, ...watered.filter((x) => x !== b && !belted.has(x) && dist(x.m.position, b.m.position) <= PLANT_TILES && secsOf(x) < BOILER_SOON_SECONDS)] : [b];
+      const need = empties.length > 1 ? Math.max(needs(), STARVED_COAL * empties.length) : needs(), wait = later();
       const { carried, took } = await way(() => takeCoal(now, need, left, s.signal, feed ? [feed.chest.position] : [], need, secsOf(seen) < BOILER_DRY_SECONDS ? need : 0));
       if (carried <= 0 && (!fresh(seen) || (group.length > 1 && !dryToo.length))) {
         const wasSeen = fresh(seen);
@@ -1204,17 +1269,19 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
       };
       let r: RefuelResult;
       try {
-        r = await way(() => o.hands.round({ machines: [b.m], priority: [b.m], target: goal, maxSeconds: Math.max(3, left() / 1000), ...(s.signal ? { signal: s.signal } : {}) }));
+        r = await way(() => o.hands.round({ machines: empties.map((x) => x.m), priority: [b.m], target: empties.length > 1 ? Math.max(STARVED_COAL, Math.min(goal, Math.floor(carried / empties.length))) : goal, maxSeconds: Math.max(3, left() / 1000), ...(s.signal ? { signal: s.signal } : {}) }));
       } catch (e) {
         o.hands.changed('inventory'); o.hands.changed('at');
         failed = message(e);
         await missed();
+        if (mine) await pass(b.m.position);
         return { ran: true, ok: false, line: `fuelling the boiler at ${where} failed: ${failed}. Look at it and fuel it yourself (refuel_round).` };
       }
       await byHand(r, deadline - (o.maxSeconds ?? MAX_SECONDS) * 1000);
       samples.delete(k); // the count changed by our hand: the next two looks measure
       if (feed) await o.hands.look?.({ name: feed.inserter.name, position: feed.inserter.position }).catch(() => {}); // the hover: is the inserter at the boiler waiting for room?
-      const row = r.machines.find((m) => m.name === BOILER);
+      const row = r.machines.find((m) => m.name === BOILER && (empties.length === 1 || dist(m, b.m.position) < 0.5));
+      if (mine && !r.machines.some((m) => m.added > 0)) await pass(b.m.position);
       const last = boilerFacts({ tick: await o.tick(), wall: 0 }).find((x) => dist(x.m.position, b.m.position) < 0.5 && x.lookTick >= tick);
       const holds = row?.now ?? 0, full = last?.items ?? holds, lasts = Math.round(lastsSeconds(full, rate) / 6) / 10; // holds: items of any fuel, full: counted in coal
       if (row && !row.added && last) { seen = last; if (fine()) { boilerTries = 0; await noteLook(last); return looked('it holds fuel'); } }
@@ -1234,6 +1301,7 @@ export function makeUpkeep(o: UpkeepOptions): Upkeep {
         if (last) await noteLook(last);
         await report({ coal: Math.round(full), lastsMinutes: lasts });
       }
+      if (mine && r.machines.some((m) => m.added > 0)) await o.boilerTeam?.needsBelt?.(b.m.position, tick).catch(() => {});
       return { ran: true, ok: r.ok, line: `${await says(dry, '', row || last || wasFresh ? undefined : failed)}; fuel upkeep went to it first (done for you, it walked): ${[...took, `added ${row?.added ?? 0} coal, it holds ${holds} now, enough for about ${lasts} min at ${per} coal a minute`, ...(r.ok ? [] : [r.reason]), ...unreach(r)].join('; ')}; the bag now holds about ${r.left} coal.${await advise()}`, detail: { boiler: true, added: row?.added ?? 0, holds, lasts } };
     } finally {
       if (!reported) { // nothing to report, or it threw before: the claim goes, the next try waits

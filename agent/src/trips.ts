@@ -76,7 +76,7 @@ type Seen = Pos & { at: number };
 /** What makes open land unsafe. what: in words. */
 export type Past = Seen & { what: string };
 /** anyway: work under way that no attack holds back; pressed: why there was such work; delivers: magazines in the bag that are for others. */
-type Trip = { kind: string; anyway?: boolean; pressed?: string; delivers: number; from: number; start?: Pos; targets: Pos[]; walking?: Pos; orders?: Set<string>; stopped?: string; /** Where it was going when an attack turned it back. */ turned?: Pos; order: boolean; barred?: string; /** where the body stood when the trip was first judged */ origin?: Pos; /** a place no coded trip goes to, and why */ far?: Pos & { why: string }; over: boolean };
+type Trip = { kind: string; anyway?: boolean; pressed?: string; delivers: number; from: number; start?: Pos; targets: Pos[]; walking?: Pos; orders?: Set<string>; stopped?: string; /** Where it was going when an attack turned it back. */ turned?: Pos; order: boolean; barred?: string; /** where the body stood when the trip was first judged */ origin?: Pos; /** a place no coded trip goes to, and why */ far?: Pos & { why: string }; over: boolean; /** A starved plant (Trips.long): true: it falls to this agent, however far; false: to a teammate. */ long?: boolean };
 export type TripOptions = {
   agent: string; tracer: Tracer; hands: StopHands; now?: () => number;
   /** The own combat read. */
@@ -243,8 +243,8 @@ export class Trips {
     const passed = nestInWay(f.me, to, f.nests);
     if (passed) return `${no}no way there keeps clear of the nest at ${at(passed)}`;
     const most = this.o.leash ?? LEASH_TILES, far = dist(t.origin!, to), limit = limitTo(t.origin!, to, placesOf(f.orders), most);
-    if (far <= limit || (await this.overdue(f, to))) return undefined;
-    const mate = (await this.o.mates?.().catch(() => undefined))?.some((p) => !nestInWay(p, to, f.nests) && dist(p, to) <= limitTo(p, to, placesOf(p.orders ?? []), most));
+    if (t.long || far <= limit || (await this.overdue(f, to))) return undefined;
+    const mate = t.long === false || (await this.o.mates?.().catch(() => undefined))?.some((p) => !nestInWay(p, to, f.nests) && dist(p, to) <= limitTo(p, to, placesOf(p.orders ?? []), most));
     return `not walked to ${at(to)}: ${mate ? 'left to a nearer teammate, ' : 'no coded trip goes there, '}it lies ${Math.round(far)} tiles off (${limit} at most)`;
   }
   /** Whether this far place has waited long enough and it falls to this agent. */
@@ -287,6 +287,8 @@ export class Trips {
     if (refused) { if (yes.length) this.far(t!, refused.to, refused.why); else this.refused(t!, refused.to, refused.why); }
     return yes;
   }
+  /** A plant whose boilers run out of fuel (upkeep.ts), for the power trip only: mine lifts the distance limits for the walks that follow, false leaves it to the teammate it fell to. Nests and attacks count as ever. */
+  long(mine?: boolean): void { const t = this.here.getStore(); if (t?.kind === 'power') t.long = mine; }
   /** Asked before a job is taken that nothing may force (see leash). */
   async beyond(to: Pos): Promise<boolean> {
     const t = this.here.getStore(), f = t ? await this.facts(t) : undefined, no = f ? await this.leash(t!, f, to) : undefined;

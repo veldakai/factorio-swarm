@@ -19,7 +19,7 @@ const see = (m: Memory, h: Hovered, tick: number) => m.remember('at', `${h.name}
 const lab = (m: Memory, tick = 0) => see(m, { name: 'lab', type: 'lab', position: { x: 5, y: 5 }, status: 'working' }, tick); // 60 kW: under the 100 kW floor, so 0.025 coal/s
 
 /** One agent's upkeep over a fake body: it records the walk, the takes and every round. */
-function agent(o: { memory?: Memory; carried?: number; board?: Board; name?: string; chestCoal?: number | 'refused'; tick?: { v: number }; takeThrows?: boolean; team?: BoilerTeam; feedChest?: { at: Pos; coal: number } }) {
+function agent(o: { memory?: Memory; carried?: number; board?: Board; name?: string; chestCoal?: number | 'refused'; tick?: { v: number }; takeThrows?: boolean; team?: BoilerTeam; feedChest?: { at: Pos; coal: number }; trips?: Parameters<typeof makeUpkeep>[0]['trips'] }) {
   const memory = o.memory ?? new Memory();
   const st = { tick: o.tick ?? { v: 0 }, carried: o.carried ?? 0, calls: [] as string[], puts: [] as { at: Pos; n: number }[], looks: [] as Pos[], feedCoal: o.feedChest?.coal ?? 0, rounds: [] as { machines: string[]; target: number }[], roundAt: [] as Pos[], looked: [] as Pos[], onLook: undefined as (() => void) | undefined };
   const hands: UpkeepHands = {
@@ -43,7 +43,7 @@ function agent(o: { memory?: Memory; carried?: number; board?: Board; name?: str
     changed: () => {},
   };
   const name = o.name ?? 'a';
-  const up = makeUpkeep({ memory, tick: async () => st.tick.v, hands, burn, now: () => 0, ...(o.team ? { boilerTeam: o.team } : o.board ? { boilerTeam: boardBoilerTeam(o.board, name, async () => st.tick.v) } : {}) });
+  const up = makeUpkeep({ memory, tick: async () => st.tick.v, hands, burn, now: () => 0, ...(o.trips ? { trips: o.trips } : {}), ...(o.team ? { boilerTeam: o.team } : o.board ? { boilerTeam: boardBoilerTeam(o.board, name, async () => st.tick.v) } : {}) });
   return { memory, st, up };
 }
 const chestFact = (at: Pos, coal: number): Hovered => ({ name: 'wooden-chest', type: 'container', position: at, ...(coal > 0 ? { contents: [{ name: 'coal', count: coal }] } : {}) } as Hovered);
@@ -689,4 +689,23 @@ test('a dry second boiler does not halve the reckoned draw of the one that works
   see(a.memory, hover({ position: { x: -20.5, y: -2 }, status: 'no_fuel', fuel: undefined }), 0);
   see(a.memory, hover({ fuel: [{ name: 'coal', count: 50 }] }), 0);
   assert.match((await a.up.step())!.line, /at 14\.6 coal a minute/);
+});
+
+test('a starved plant that falls to this agent: fuel for every empty boiler in one round; with fuel for an hour nobody is asked', async () => {
+  const asked: Pos[] = [], long: (boolean | undefined)[] = [], said: Pos[] = [];
+  const team: BoilerTeam = { claim: async () => true, report: async () => false, release: async () => {}, advise: async () => {},
+    starved: async (p) => { asked.push(p); return true; }, needsBelt: async (p) => { said.push(p); } };
+  const trips = { waits: async () => false, beyond: async () => false, anyway: <T>(w: () => Promise<T>) => w(), long: (mine?: boolean) => { long.push(mine); } };
+  const full = agent({ carried: 100, team, trips });
+  lab(full.memory); see(full.memory, hover({ fuel: [{ name: 'coal', count: 90 }] }), 0); // an hour at 0.025 coal/s
+  assert.equal(await full.up.step(), undefined);
+  assert.deepEqual([asked, long], [[], []]);
+  const a = agent({ carried: 100, team, trips });
+  lab(a.memory);
+  for (const x of [0, 3, 6]) see(a.memory, hover({ position: { x: BOILER.x + x, y: BOILER.y }, status: 'no_fuel', fuel: undefined }), 0);
+  assert.ok((await a.up.step())?.ran);
+  assert.deepEqual(long, [true]);
+  assert.equal(a.st.roundAt.length, 3);
+  assert.ok(a.st.rounds[0]!.target >= 15);
+  assert.equal(said.length, 1);
 });

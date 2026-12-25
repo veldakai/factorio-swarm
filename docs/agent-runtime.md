@@ -144,7 +144,8 @@ reads its tree. Unit-tested and the tree read live; not yet seen with a model.
 | Case | Upkeep does |
 | --- | --- |
 | A hand-fed furnace, or a burner drill last seen mining something other than coal, more than 60 tiles away | Leaves it until the agent is near; one line, at most once per 10 minutes, says which wait and where. An `idle` step would walk there too, but no caller passes it yet |
-| A coal drill, a burner drill with no mining target in its last look, or a boiler | Walks, at any distance |
+| A coal drill, a burner drill with no mining target in its last look, or a boiler | Walks, at any distance (the coded trip's limits still hold, except in the row below) |
+| A boiler with under 3 minutes of fuel (starved plant, unit-tested, not seen live) | The power trip has no distance limit for one agent: the nearest to the boiler on that surface that is alive and not in a fight or a laser_strike. The others leave it to that one; within their own limits they go as before. Nests and attacks count as ever. One that refuses (nest, no fuel known, not reached) is passed over for 3 minutes, one that does not ask for a minute. It takes at least 15 coal per starved boiler within 150 tiles, as far as chests and bag go; where only solid fuel is known the line asks for 5 per boiler and the model brings it. After refuelling the board hears once an hour that the plant needs a belt (`agent/src/upkeep.ts`) |
 | A teammate picked the machine up or mined it, its own or anyone's | Forgets it (team board); a later placement or look at that spot counts again |
 | The round arrives and nothing is there | Forgets it at once, with no retry |
 | The final supply and watch rounds | Unchanged: any distance |
