@@ -27,7 +27,6 @@ Stops are flown to in their order, then again from the first, for ever. Over a p
 | Keep it longer where it waits | that planet as the only stop with the new wait, `hold` true. The whole wait of that stop starts anew, over Nauvis the long one, and the new wait stays for later trips. `start` true with other stops sends it off |
 
 Conditions of one stop: `wait_seconds`, `item` with `count` (the hub holds at least so many), `until` requests_satisfied (the hub has all it requests, also repair packs for its damage: it may wait for ever, so take item and count). Cargo that runs without you: playbook rocket-and-platform, step 3. Over Vulcanus the stop waits for the item and count of `ship_request`, over Nauvis `pad_request` takes it down while the ship waits there.
-
 ## While it flies
 Look every minute or two with `dry_run` true, and do other work between. Cargo reaches it only over a planet.
 - Damage grows or a turret is under 10 magazines: let it come home, repair and load before the next leg. Over Vulcanus a ready layout leaves only with 400 magazines in the hub: `launch_rocket` from a silo there brings them. While it waits there its guns use about 8 a minute more than it makes, and without any it breaks up: send 100 every 12 minutes. The answer says how long those on board last and what to send. Carbon or iron-ore sent up do not help. Over a planet without a silo do not wait, fly home.

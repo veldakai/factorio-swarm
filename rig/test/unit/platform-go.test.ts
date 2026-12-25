@@ -746,6 +746,8 @@ test('a ship between planets is not turned round; go_anyway turns it only when i
   const f: Flight = { state: 'paused', paused: true, at: null, from: 'nauvis', to: 'vulcanus', km: 3314, length: 15000, speed: 10, tons: 80 }, s = { current: 1, automatic: false, interrupts: 0, stops: [NAUVIS] };
   assert.doesNotMatch(turning(f, s, 'vulcanus', 188, needOf(null), false), /lands/);
   assert.equal(turning(f, { ...s, stops: [] }, 'vulcanus', 188, needOf(null), false), '');
+  // to a third planet nobody knows the way from here: a measured ship is not sent there
+  assert.match(turning(f, s, 'fulgora', 900, { ...needOf(null), known: true }, true), /the way to fulgora from here is not known, so go_anyway does not turn it either/);
 });
 
 test('under way a later stop and the waits may change while the stop it flies to stays the first', async () => {

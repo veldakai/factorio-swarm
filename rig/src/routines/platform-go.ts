@@ -370,9 +370,10 @@ export function turning(f: Flight, s: Schedule, first: string, hub: number, need
   const target = s.stops[s.current - 1]?.planet;
   if (f.at !== null || !target || first === target) return '';
   const left = toGo(f, target), back = toGo(f, first), use = need.known && back !== undefined ? Math.ceil((BACK_MAGAZINES * back) / f.length!) : undefined;
-  if (anyway && (use === undefined || hub >= use || (left !== undefined && back! <= left / 2))) return '';
+  // To a third planet the way is not known: a measured ship is not sent there blind.
+  if (anyway && (!need.known || (use !== undefined && hub >= use) || (left !== undefined && back !== undefined && back <= left / 2))) return '';
   const lands = left !== undefined && !f.paused && f.speed >= 1 ? ` and lands in about ${Math.ceil(left / f.speed)} s` : '';
-  const why = anyway ? `the ${back} km to ${first} take about ${use} magazines, so go_anyway does not turn it either` : `turning round to ${first} costs as many shots as flying on`;
+  const why = anyway && back === undefined ? `the way to ${first} from here is not known, so go_anyway does not turn it either` : anyway ? `the ${back} km to ${first} take about ${use} magazines, so go_anyway does not turn it either` : `turning round to ${first} costs as many shots as flying on`;
   return `it is not turned round: it flies to ${target}, ${left === undefined ? '' : `${left} km to go, `}has ${hub} magazines${lands}; ${why}. Set the new plan when it is there, or now with ${target} as the first stop`;
 }
 /** The stop where it stands with the new wait added: nothing it waits for already is dropped or lowered. Null: two items are all a stop can name. */
