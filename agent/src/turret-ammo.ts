@@ -144,6 +144,8 @@ export type TurretAmmoOptions = {
   ingredients: () => { name: string; amount: number }[];
   /** For a way no turret covers: what is missing to go it with so many magazines for others in the bag; undefined: nothing (trips.ts). One look per call. */
   crossing?: () => Promise<(from: Pos, to: Pos, delivers: number) => string | undefined>;
+  /** Those a coded trip may go to by distance and nests (trips.ts): only these are ranked. */
+  may?: <P extends Pos>(list: P[]) => Promise<P[]>;
   /** Opens the map at a place and says what stands there (lookAtAttack); undefined: it does not show it. Without it nothing is looked at first and no turret is too far out (BEYOND_TILES). */
   look?: (place: Pos) => Promise<AttackLook | undefined>;
   /** So many of the magazines in the bag are for turrets. */
@@ -426,9 +428,11 @@ export function turretAmmoDuty(o: TurretAmmoOptions): (signal?: AbortSignal) => 
       } finally { landed?.(); }
     };
     // one that refused rounds since it last fired is left alone, whoever was there; full of plain ones it can still be changed
-    const targets: Target[] = known.filter((t) => (!t.refused || (t.refused !== PIERCING && t.kind === PLAIN)) && (skip.get(key(t)) ?? -Infinity) <= now() && dist(t, me.position) <= reach && nearestTo(t, nests) > ENEMY_TILES && nearestTo(t, fights) > FIGHT_TILES
+    const may = o.may ?? (async <P extends Pos>(list: P[]) => list);
+    // one a trip is refused to is out before the ranking: on top of it, it would hold back every other. Full of piercing rounds it needs no trip
+    const targets: Target[] = (await may(known.filter((t) => (!t.refused || (t.refused !== PIERCING && t.kind === PLAIN)) && (skip.get(key(t)) ?? -Infinity) <= now() && dist(t, me.position) <= reach && nearestTo(t, nests) > ENEMY_TILES && nearestTo(t, fights) > FIGHT_TILES
       && !worms.some((w) => dist(w, t) + BEHIND <= keepOff(w)) // not even from behind it
-      && walkable(t))
+      && walkable(t)).filter((t) => (!t.kind || (t.kind !== PIERCING && t.kind !== 'uranium-rounds-magazine')) || dry(t))))
       .map((t) => ({ ...t, heat: heatOf(t, work.hot, now()) }))
       .map((t) => ({ x: t.x, y: t.y, ...(t.ammo === undefined ? {} : { ammo: t.ammo }), ...(t.kind ? { kind: t.kind } : {}), old: !!lastSeen(t) && now() - lastSeen(t) > OLD_MS,
         low: !work.loader && !t.refused && t.ammo !== undefined && t.ammo < LOW && now() - (t.at ?? 0) < LOW_MS, hot: t.heat > 0, heat: t.heat, nest: nearestTo(t, nests) }))

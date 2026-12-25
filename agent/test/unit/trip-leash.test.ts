@@ -4,7 +4,12 @@ import assert from 'node:assert/strict';
 import { Player } from '../../../rig/src/player.ts';
 import type { Combat } from '../../../rig/src/combat.ts';
 import { createTracer } from '../../src/trace.ts';
-import { Trips, type TripOptions } from '../../src/trips.ts';
+import { ORDERED_WAIT_MS, Trips, WAIT_KEEP_MS, WAIT_MS, type TripOptions } from '../../src/trips.ts';
+import { Board, POSITION_FRESH_MS } from '../../src/board.ts';
+import { planRoute } from '../../../rig/src/safe-route.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 type P = { x: number; y: number };
 /** The live case: otto at the front, the boiler 840 tiles off, a nest on either side of the way. */
@@ -67,4 +72,87 @@ test('a target in reach of a nest is walked to only with the combat role; a way 
   const wall = agent({ x: 0, y: 0 }, { nests: () => Array.from({ length: 41 }, (_, i) => ({ x: 70, y: (i - 20) * 40 })) });
   await wall.go({ x: 140, y: 0 });
   assert.equal(wall.walked.length, 0);
+});
+
+test('a teammate silences the naming only if it may go itself: at 100 and 120 tiles under orders both name it', async () => {
+  const to = { x: 0, y: 0 }, orders = (p: P) => [`p1: build at ${p.x},${p.y}`];
+  const one = { x: 100, y: 0 }, two = { x: 0, y: 120 };
+  for (const [me, other] of [[one, two], [two, one]] as const) {
+    const a = agent(me, { orders: async () => orders(me), mates: async () => [{ ...other, orders: orders(other) }] });
+    assert.match((await a.go(to)).left!, /Left to you, the place 0, 0/);
+    assert.equal(a.walked.length, 0);
+  }
+  const free = agent(two, { orders: async () => orders(two), mates: async () => [one] });
+  assert.equal((await free.go(to)).left, undefined);
+});
+
+test('in a nest\'s reach: a place under own loaded turrets is a target, else it is refused and named once', async () => {
+  const nests = () => [{ x: 100, y: 0 }], to = { x: 70, y: 0 };
+  const covered = agent({ x: 0, y: 0 }, { nests, turrets: async () => [{ x: 70, y: 5 }] });
+  await covered.go(to);
+  assert.equal(covered.walked.length, 1);
+  const bare = agent({ x: 0, y: 0 }, { nests });
+  assert.match((await bare.go(to)).left!, /the place 70, 0: no coded trip goes there, a .* is 30 tiles from it/);
+  assert.equal((await bare.go(to)).left, undefined);
+  assert.equal(bare.walked.length, 0);
+});
+
+test('a boiler 300 tiles from all: an agent goes after 10 minutes, not before; under an order after 20', async () => {
+  for (const [orders, wait] of [[[], WAIT_MS], [['p1: build at 300,0'], ORDERED_WAIT_MS]] as const) {
+    let now = 1_000_000;
+    const a = agent({ x: 300, y: 0 }, { now: () => now, orders: async () => [...orders] });
+    const step = async (ms: number) => { for (; ms > 0; ms -= 60_000) { now += Math.min(ms, 60_000); await a.go({ x: 0, y: 0 }); } return a.walked.length; };
+    await a.go({ x: 0, y: 0 });
+    assert.equal(await step(wait - 1), 0);
+    assert.equal(await step(1), 1);
+  }
+});
+
+test('the live case after the wait: the way round the nests, never through one; with no way round never', async () => {
+  let now = 0;
+  const run = async (nests: P[]) => {
+    const a = agent(OTTO, { now: () => now, nests: () => nests, orders: async () => ['p1: build a mine at -751,-244'] });
+    for (let m = 0; m <= 25; m++) { now += 60_000; await a.go(BOILER); }
+    return a.walked.length;
+  };
+  assert.ok(await run(NESTS) > 0);
+  const route = planRoute(OTTO, BOILER, NESTS, 0);
+  assert.notEqual(route.kind, 'blocked');
+  const way = [OTTO, ...(route.kind === 'round' ? route.points : [BOILER])];
+  for (let i = 1; i < way.length; i++) for (let k = 0; k <= 20; k++) {
+    const x = way[i - 1]!.x + ((way[i]!.x - way[i - 1]!.x) * k) / 20, y = way[i - 1]!.y + ((way[i]!.y - way[i - 1]!.y) * k) / 20;
+    for (const n of NESTS) assert.ok(Math.hypot(x - n.x, y - n.y) > 40);
+  }
+  assert.equal(await run(Array.from({ length: 61 }, (_, i) => ({ x: -300, y: (i - 30) * 40 }))), 0);
+});
+
+test('who goes: the nearest asker without an order, else after 20 minutes the oldest order', async () => {
+  const askers = [{ name: 'a1', x: 300, y: 0, orderAt: 5 }, { name: 'b', x: 200, y: 0, orderAt: 9 }, { name: 'c', x: 500, y: 0 }];
+  const goes = async (name: string, waited: number, list = askers) => {
+    const me = list.find((a) => a.name === name)!;
+    const a = agent(me, { agent: name, waiting: async () => ({ waited, askers: structuredClone(list) }), orders: async () => (me.orderAt ? ['p1: build at 900,900'] : []) });
+    await a.go({ x: 0, y: 0 });
+    return a.walked.length;
+  };
+  assert.deepEqual([await goes('a1', WAIT_MS), await goes('b', WAIT_MS), await goes('c', WAIT_MS)], [0, 0, 1]);
+  const under = askers.slice(0, 2);
+  assert.deepEqual([await goes('a1', ORDERED_WAIT_MS - 1, under), await goes('a1', ORDERED_WAIT_MS, under), await goes('b', ORDERED_WAIT_MS, under)], [0, 1, 0]);
+});
+
+test('the board counts the wait for all, drops an asker without a fresh position, and forgets on arrival', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trip-wait-'));
+  let now = 1_000_000;
+  const board = new Board(dir, { now: () => now }), to = { x: 0, y: 0 };
+  const ask = (n: string) => board.tripWait(n, to, { x: 300, y: 0 });
+  await board.standing('b', { x: 300, y: 0, alive: true });
+  await ask('b');
+  now += POSITION_FRESH_MS;
+  assert.deepEqual([(await ask('a1')).waited, (await ask('a1')).askers.map((a) => a.name).sort()], [POSITION_FRESH_MS, ['a1', 'b']]);
+  now += 1;
+  assert.deepEqual((await ask('a1')).askers.map((a) => a.name), ['a1']);
+  await board.tripServed(to);
+  assert.equal((await ask('a1')).waited, 0);
+  now += WAIT_KEEP_MS + 1;
+  assert.equal((await ask('a1')).waited, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

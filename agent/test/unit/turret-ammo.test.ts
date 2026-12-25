@@ -864,3 +864,14 @@ test('a turret that refused the rounds is shared: no agent walks to it again bef
   await turretAmmoDuty({ ...w.opts, agent: 'c' })();
   assert.equal(w.st.visited.length, 2);
 });
+
+test('turrets a trip may not go to are not ranked: a low one 90 tiles off is served behind two hot groups far off', async () => {
+  const w = world({ turrets: [{ x: 300, y: 0, kind: F, n: 1 }, { x: 0, y: 300, kind: F, n: 1 }, { x: 90, y: 0, kind: F, n: 1 }], chest: 300 });
+  await w.note();
+  await attack(w, 300, 0);
+  await attack(w, 0, 300);
+  const trips = new Trips({ agent: 'a', tracer: createTracer({ sink: () => {} }), hands: {}, read: () => w.opts.hands.combat(), now: () => w.st.ms });
+  trips.guard(w.opts.hands);
+  await trips.run('turret ammunition', turretAmmoDuty({ ...w.opts, crossing: async () => () => undefined, may: (list) => trips.may(list) }));
+  assert.deepEqual(w.turrets.map((t) => t.kind), [F, F, P]);
+});

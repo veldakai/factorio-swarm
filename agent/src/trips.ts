@@ -11,7 +11,7 @@ import { Cancelled, stoppable, STOP_WORDS, type StopHands } from '../../rig/src/
 import type { Combat } from '../../rig/src/combat.ts';
 import { offWay } from '../../rig/src/refuge.ts';
 import { ARMOUR } from '../../rig/src/routines/clear-nest.ts';
-import { nestInWay, nestNear, label, type Nest } from './losses-nests.ts';
+import { COVER_TILES, nestInWay, nestNear, label, type Nest } from './losses-nests.ts';
 import type { Pos } from '../../rig/src/senses.ts';
 import { STANDS_MS } from './board.ts';
 import { GROUP } from './safe-side.ts';
@@ -45,6 +45,14 @@ export const LEASH_TILES = 150, LEASH_ORDER_TILES = 60;
 /** A trip to within this of a place an open order names is the owner's call: no distance limit. */
 export const CALLED_TILES = 30;
 const ORDER_PLACE = /(-?\d+(?:\.\d+)?)\s*,\s*(?:y\s*)?(-?\d+(?:\.\d+)?)/g;
+/** What no teammate may go to is served after this long by the nearest one without an open order from the owner's side; with all under orders after ORDERED_WAIT_MS by the one whose order is oldest. */
+export const WAIT_MS = 10 * 60_000, ORDERED_WAIT_MS = 20 * 60_000;
+/** Waiting work nobody asked about for this long is forgotten; an asker silent that long counts no more (board.ts, tripWait). */
+export const WAIT_KEEP_MS = 15 * 60_000;
+/** An agent that asked for waiting work: where it stood, and when its oldest open order from the owner's side was posted. */
+export type Asker = Pos & { name: string; orderAt?: number };
+export type Waiting = { waited: number; askers: Asker[] };
+export type Mate = Pos & { orders?: string[] };
 /** A trip that may not go is told once per kind and place in this time. */
 const TOLD_MS = 60_000;
 const LIMIT_MS = 60 * 60_000;
@@ -84,8 +92,12 @@ export type TripOptions = {
   leash?: number;
   /** This agent holds the combat role: it may go to a target in reach of a nest. */
   onRole?: () => boolean;
-  /** Where the living teammates stand: with one near a far place, nothing is said of it. */
-  mates?: () => Promise<Pos[]>;
+  /** The living teammates and their open orders: with one that may go to a far place, nothing is said of it. */
+  mates?: () => Promise<Mate[]>;
+  /** Notes that this agent asked for work at a far place, and says how long it has waited and who asks for it. Without it the agent counts alone, and only while it runs. */
+  waiting?: (to: Pos, me: Pos) => Promise<Waiting>;
+  /** Somebody arrived there: it waits no more. */
+  served?: (to: Pos) => Promise<void>;
   /** Attacks and deaths of the last PAST_MS the team noted. */
   past?: () => Promise<Past[]>;
   /** The orders that stand for this agent. */
@@ -97,6 +109,15 @@ export type TripOptions = {
 export type TripEnd<T> = { value?: T; order: boolean; went?: string; /** A place left to the model, in words: once in FAR_SAY_MS. */ left?: string };
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+/** The places open orders name. */
+const placesOf = (orders: string[]): Pos[] => orders.flatMap((o) => [...o.slice(o.indexOf(':') + 1).matchAll(ORDER_PLACE)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) })));
+/** How far a trip from there to here may end with these places ordered. */
+const limitTo = (from: Pos, to: Pos, places: Pos[], most: number): number => {
+  if (places.some((p) => dist(p, to) <= CALLED_TILES)) return Infinity;
+  return places.some((p) => dist(from, p) < dist(from, to)) ? Math.min(most, LEASH_ORDER_TILES) : most;
+};
+/** What one judgement of far places goes by. waits: what was answered for places near each other. */
+type Facts = { me: Pos; nests: (Pos & { worm: boolean; name?: string })[]; orders: string[]; waits: (Pos & { mine: boolean })[] };
 const at = (p: Pos) => `${Math.round(p.x)}, ${Math.round(p.y)}`;
 const said = (v: unknown): string => String((v as { line?: string } | undefined)?.line ?? v ?? 'nothing to tell').slice(0, 600);
 
@@ -107,6 +128,8 @@ export class Trips {
   private seen: Seen[] = [];
   private past = new Map<string, Past>(); // by square and kind, the last PAST_MS
   private board: { at: number; attacks: Seen[]; turrets: Pos[]; fresh?: Pos[] } = { at: -Infinity, attacks: [], turrets: [] };
+  /** Far places that wait, where no board counts them. */
+  private pending: (Pos & { since: number; last: number })[] = [];
   /** Places left to the model that it was told of. */
   private left: Seen[] = [];
   /** The board's answer to what makes open land unsafe. */
@@ -131,7 +154,7 @@ export class Trips {
     this.seen = [...by.values()].slice(-200);
   }
   /** Another surface: what was seen lies elsewhere. */
-  moved(): void { this.seen = []; this.past.clear(); this.board = { at: -Infinity, attacks: [], turrets: [] }; this.pastBoard = { at: -Infinity, past: [] }; this.turns = []; this.left = []; }
+  moved(): void { this.seen = []; this.past.clear(); this.board = { at: -Infinity, attacks: [], turrets: [] }; this.pastBoard = { at: -Infinity, past: [] }; this.turns = []; this.left = []; this.pending = []; }
 
   private async team(): Promise<{ attacks: Seen[]; turrets: Pos[] }> {
     if (this.now() - this.board.at >= BOARD_MS) {
@@ -204,32 +227,78 @@ export class Trips {
     return left > 0 && !this.o.held?.() ? `not walked to ${at(to)}: an attack turned the last such trip back, the next one goes in ${Math.ceil(left / 1000)} s` : this.barred(to);
   }
 
-  /** Why this trip never goes there: too far, or into or past a nest. Unlike an attack nothing overrides it. */
-  private async leash(t: Trip, to: Pos): Promise<string | undefined> {
+  private async facts(t: Trip): Promise<Facts | undefined> {
     if (this.o.held?.() || ARMING.has(t.kind)) return undefined; // arming goes where the magazines are
     const me = (await this.o.read?.().catch(() => undefined))?.position;
     if (!me) return undefined;
     t.origin ??= me;
-    const nests = (this.o.nests?.() ?? []).map((n) => ({ ...n, worm: !!n.worm })), near = nestNear(to, nests);
-    if (near && !this.o.onRole?.()) return `not walked to ${at(to)}: a ${label(near)} at ${at(near)} is ${Math.round(dist(near, to))} tiles from it`;
-    const passed = nestInWay(me, to, nests);
-    if (passed) return `not walked to ${at(to)}: no way there keeps clear of the nest at ${at(passed)}`;
-    const places = ((await this.o.orders?.().catch(() => undefined)) ?? []).flatMap((o) => [...o.slice(o.indexOf(':') + 1).matchAll(ORDER_PLACE)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) })));
-    if (places.some((p) => dist(p, to) <= CALLED_TILES)) return undefined;
-    const most = this.o.leash ?? LEASH_TILES, far = dist(t.origin, to), limit = places.some((p) => dist(t.origin!, p) < far) ? Math.min(most, LEASH_ORDER_TILES) : most;
-    if (far <= limit) return undefined;
-    const mate = (await this.o.mates?.().catch(() => undefined))?.some((p) => dist(p, to) <= LEASH_TILES);
+    const nests = (this.o.nests?.() ?? []).map((n) => ({ ...n, worm: !!n.worm }));
+    return { me, nests, orders: (await this.o.orders?.().catch(() => undefined)) ?? [], waits: [] };
+  }
+  /** Why this trip never goes there: into or past a nest, or too far. Unlike an attack nothing overrides it. */
+  private async leash(t: Trip, f: Facts, to: Pos): Promise<string | undefined> {
+    const no = `not walked to ${at(to)}: no coded trip goes there, `, near = nestNear(to, f.nests);
+    // under own loaded turrets a place in a nest's reach is ours (walk-nests.ts, atNest); the way there still keeps clear
+    if (near && !this.o.onRole?.() && !(await this.team()).turrets.some((p) => dist(p, to) <= COVER_TILES)) return `${no}a ${label(near)} at ${at(near)} is ${Math.round(dist(near, to))} tiles from it`;
+    const passed = nestInWay(f.me, to, f.nests);
+    if (passed) return `${no}no way there keeps clear of the nest at ${at(passed)}`;
+    const most = this.o.leash ?? LEASH_TILES, far = dist(t.origin!, to), limit = limitTo(t.origin!, to, placesOf(f.orders), most);
+    if (far <= limit || (await this.overdue(f, to))) return undefined;
+    const mate = (await this.o.mates?.().catch(() => undefined))?.some((p) => !nestInWay(p, to, f.nests) && dist(p, to) <= limitTo(p, to, placesOf(p.orders ?? []), most));
     return `not walked to ${at(to)}: ${mate ? 'left to a nearer teammate, ' : 'no coded trip goes there, '}it lies ${Math.round(far)} tiles off (${limit} at most)`;
+  }
+  /** Whether this far place has waited long enough and it falls to this agent. */
+  private async overdue(f: Facts, to: Pos): Promise<boolean> {
+    const had = f.waits.find((w) => dist(w, to) <= AGAIN_TILES);
+    if (had) return had.mine;
+    const w = this.o.waiting ? await this.o.waiting(to, f.me).catch(() => undefined) : this.ownWait(to, f);
+    let mine = false;
+    if (w && w.waited >= WAIT_MS) {
+      const able = w.askers.filter((a) => !nestInWay(a, to, f.nests)), free = able.filter((a) => a.orderAt === undefined);
+      const first = free.length ? free.sort((a, b) => dist(a, to) - dist(b, to))[0]
+        : w.waited >= ORDERED_WAIT_MS ? able.sort((a, b) => a.orderAt! - b.orderAt! || dist(a, to) - dist(b, to))[0] : undefined;
+      mine = first?.name === this.o.agent;
+    }
+    f.waits.push({ x: to.x, y: to.y, mine });
+    return mine;
+  }
+  private ownWait(to: Pos, f: Facts): Waiting {
+    const now = this.now();
+    this.pending = this.pending.filter((p) => now - p.last <= WAIT_KEEP_MS);
+    let p = this.pending.find((p) => dist(p, to) <= AGAIN_TILES);
+    if (p) p.last = now; else this.pending.push(p = { x: to.x, y: to.y, since: now, last: now });
+    return { waited: now - p.since, askers: [{ name: this.o.agent, ...f.me, ...(f.orders.length ? { orderAt: 0 } : {}) }] };
+  }
+  private async served(to: Pos): Promise<void> {
+    this.pending = this.pending.filter((p) => dist(p, to) > AGAIN_TILES);
+    await this.o.served?.(to).catch(() => {});
+  }
+  /** Those of these places the trip may go to as far as distance and nests tell: asked before work ranks them, so that one it may not go to holds back no other. */
+  async may<P extends Pos>(list: P[]): Promise<P[]> {
+    const t = this.here.getStore(), f = t && list.length ? await this.facts(t) : undefined;
+    if (!f) return list;
+    const yes: P[] = [];
+    let refused: { to: Pos; why: string } | undefined;
+    for (const to of list) {
+      const why = await this.leash(t!, f, to);
+      if (!why) yes.push(to); else if (!refused || (!FAR_OFF.test(refused.why) && FAR_OFF.test(why))) refused = { to, why };
+    }
+    // the trip is barred only when nothing is left to go to
+    if (refused) { if (yes.length) this.far(t!, refused.to, refused.why); else this.refused(t!, refused.to, refused.why); }
+    return yes;
   }
   /** Asked before a job is taken that nothing may force (see leash). */
   async beyond(to: Pos): Promise<boolean> {
-    const t = this.here.getStore(), no = t ? await this.leash(t, to) : undefined;
+    const t = this.here.getStore(), f = t ? await this.facts(t) : undefined, no = f ? await this.leash(t!, f, to) : undefined;
     if (no) this.refused(t!, to, no);
     return !!no;
   }
 
   private refused(t: Trip, to: Pos, why: string): void {
     t.barred = why;
+    this.far(t, to, why);
+  }
+  private far(t: Trip, to: Pos, why: string): void {
     if (FAR_OFF.test(why)) t.far ??= { x: to.x, y: to.y, why };
   }
   /** One line for the model on a place left to it; each place once in FAR_SAY_MS. */
@@ -276,11 +345,11 @@ export class Trips {
       if (!t || t.over || t.walking) return plain.call(h, to, ...rest); // a walk within a walk is part of it
       t.walking = to;
       try {
-        const no = (t.anyway ? undefined : await this.heldBack(t, to)) ?? (await this.leash(t, to));
+        const no = (t.anyway ? undefined : await this.heldBack(t, to)) ?? (await this.facts(t).then((f) => f && this.leash(t, f, to)));
         if (no) { this.refused(t, to, no); return { ok: false, reason: no }; }
         await this.start(t, to);
         const r = await plain.call(h, to, ...rest);
-        if ((r as { ok?: boolean } | undefined)?.ok) { this.arrived(t.kind, to); t.turned = undefined; }
+        if ((r as { ok?: boolean } | undefined)?.ok) { this.arrived(t.kind, to); t.turned = undefined; await this.served(to); }
         return r;
       } finally { t.walking = undefined; }
     };

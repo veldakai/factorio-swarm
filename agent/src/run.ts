@@ -271,7 +271,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
   const duty = new DutyBook({ agent: a.agent, tracer }); // whose turn it is among the coded duties, their time and errors (duties.ts)
   // Every coded walk is recorded, keeps away from attacks and ends for a new order (trips.ts). The hands and orders are made below.
   const trips = new Trips({ agent: a.agent, tracer, held: () => duty.held(), orders: async () => (await orders?.()) ?? [], nests: () => nestsFor(powerHands(hands) as unknown as Parameters<typeof nestsFor>[0]), ...(read ? { read } : {}),
-    ...(d.board ? { onRole: () => d.board!.combat()?.by === a.agent, mates: () => d.board!.mates(a.agent) } : {}),
+    ...(d.board ? { onRole: () => d.board!.combat()?.by === a.agent, mates: () => d.board!.mates(a.agent), waiting: (to: { x: number; y: number }, me: { x: number; y: number }) => d.board!.tripWait(a.agent, to, me), served: (to: { x: number; y: number }) => d.board!.tripServed(to) } : {}),
     hands: { get stopSignal() { return (hands as StopHands).stopSignal; }, releaseAll: () => (hands as StopHands).releaseAll?.() ?? Promise.resolve(), neutral: (ms) => (hands as StopHands).neutral?.(ms) ?? Promise.resolve({ ok: true, open: [] }) },
     ...(d.board ? { attacks: () => d.board!.stocks(a.agent, (b) => b.hot.map((h) => ({ ...h }))) } : {}), ...(conn.memory ? { turrets: () => outlineTurrets(conn.memory!), fresh: () => freshTurrets(conn.memory!) } : {}),
     ...(d.board ? { past: async () => [...(await d.board!.turretWork(a.agent, PAST_MS)).hot.flatMap((p) => p.times.map((at) => ({ x: p.x, y: p.y, at, what: 'an attack' }))), ...new TeamNests(d.board!.dir, d.board!.surface).deaths().map((p) => ({ x: p.x, y: p.y, at: p.at, what: 'a death' }))] } : {}) });
@@ -673,7 +673,7 @@ async function runLocked(a: RunArgs, d: RunDeps): Promise<string[]> {
       if (where.home && team_ && nests && stock && arming) turns.push({ name: 'turret ammunition', run: others(turretAmmoDuty({
         agent: a.agent, failed: duty.failed('turret ammunition'), hands: ammoHandsOf(powerHands(hands) as unknown as Player), memory, tick, stocks: stock, fetch: arming.fetch, board: team_, nests: () => nests.list(), kept: () => keptChests(team_.dir),
         medium: async () => mediumSeen(powerHands(hands).bridge, team_.surface) || Object.keys(nests.kinds(await tick())).some(isMedium),
-        ingredients: () => loadGameData().recipes[PIERCING]?.ingredients ?? [], interrupt: newsWaits, stop: hands as StopHands, flight: () => duty.hold(), look: (place) => lookAtAttack(hands as unknown as AttackLookHands, place), crossing: () => trips.crossing(), delivers: (n) => trips.delivers(n),
+        ingredients: () => loadGameData().recipes[PIERCING]?.ingredients ?? [], interrupt: newsWaits, stop: hands as StopHands, flight: () => duty.hold(), look: (place) => lookAtAttack(hands as unknown as AttackLookHands, place), crossing: () => trips.crossing(), may: (list) => trips.may(list), delivers: (n) => trips.delivers(n),
         waits: (why) => tracer.startSpan('turret_ammo_wait', { attributes: { 'swarm.agent': a.agent, 'swarm.ammo_reason': why } }).end(),
         log: (r, detail) => tracer.startSpan('turret_ammo', { attributes: { 'swarm.agent': a.agent, ...Object.fromEntries(Object.entries({ ...r, ...detail }).map(([k, v]) => [`swarm.ammo_${k}`, v])) } }).end(),
       })) });
