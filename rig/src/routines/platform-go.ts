@@ -309,8 +309,9 @@ export function loadWords(asked: Stop[], stops: Stop[], shown: Shown[], need: Ne
     return `over ${p} it waits ${seconds} s for cargo${seconds < LOAD_WAIT ? ', too short to load it by rocket' : ''}: better give that stop item and count, as in "until the hub holds 2000 plastic-bar"`;
   }).join('. ');
 }
+const magazinesOf = (s: Shown): number => s.magazines ?? (s.item === MAGAZINES[0] ? s.count! : 0);
 const safeStop = (s: Shown, need: Need): boolean =>
-  (s.planet !== HOME && !measured(s.planet, need)) || ((s.planet !== HOME || (s.wait_seconds ?? 0) >= refillSeconds(need)) && (s.magazines ?? (s.item === MAGAZINES[0] ? s.count! : 0)) >= hubNeed(s.planet, need));
+  (s.planet !== HOME && !measured(s.planet, need)) || ((s.planet !== HOME || (s.wait_seconds ?? 0) >= refillSeconds(need)) && magazinesOf(s) >= hubNeed(s.planet, need));
 /** Whether its next stop is one over Nauvis that waits as safeStops sets it, and it flies by itself. */
 export function waitsSafely(s: Schedule, need: Need): boolean {
   const stop = s.stops[s.current - 1];
@@ -323,9 +324,12 @@ export function waitsThere(s: Schedule, at: string | null, need: Need): boolean 
 }
 /** Said of a round trip that would leave Nauvis, or a planet where the ship was measured, as it is: an older plan. */
 export function unsafePlan(s: Schedule, need: Need, at: string | null): string {
-  const loose = s.stops.length > 1 ? [...new Set(s.stops.filter((x) => !safeStop(x, need)).map((x) => x.planet))] : [];
+  const bad = s.stops.length > 1 ? s.stops.filter((x) => !safeStop(x, need)) : [];
+  // Set with a lower min_magazines it does wait: said as it is, without the advice to set it anew.
+  const lower = bad.filter((x) => magazinesOf(x) > 0 && (x.planet !== HOME || (x.wait_seconds ?? 0) >= refillSeconds(need))), loose = [...new Set(bad.filter((x) => !lower.includes(x)).map((x) => x.planet))];
+  const fewer = [...new Set(lower.map((x) => `over ${x.planet} its plan waits for ${magazinesOf(x)} magazines, ${hubNeed(x.planet, need)} are what this ship needs: min_magazines sets that`))].join('. ');
   const what = loose.map((p) => `over ${p} for ${p === HOME ? 'magazines and full tanks' : `${hubNeed(p, need)} magazines`}`).join(' nor ');
-  return what && `its plan does not wait ${what}: give the same stops again${at === null ? ' over the next planet' : ''}`;
+  return [fewer, what && `its plan does not wait ${what}: give the same stops again${at === null ? ' over the next planet' : ''}`].filter(Boolean).join('. ');
 }
 /** Where the guns shoot more than the ship makes, waiting for magazines ends only when some come up: how long those in the hub last, and what to send.
  *  here: it waits there now; else said ahead of a plan that stops there. */

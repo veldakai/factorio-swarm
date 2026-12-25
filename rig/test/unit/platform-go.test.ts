@@ -654,7 +654,11 @@ test('an older loose plan is named at both kinds of stops, exactly at the limit 
   const need = needOf(readLayout('cargo-ship') as Layout), home = { planet: 'nauvis', wait_seconds: 3300, item: MAG, count: 800 }, there = (count: number) => ({ ...VULCANUS, item: MAG, count });
   const says = (at: string | null, ...stops: Stop[]): string => unsafePlan({ current: 1, automatic: true, interrupts: 0, stops }, need, at);
   assert.equal(says('nauvis', NAUVIS, VULCANUS), 'its plan does not wait over nauvis for magazines and full tanks nor over vulcanus for 400 magazines: give the same stops again');
-  assert.equal(says(null, home, there(399)), 'its plan does not wait over vulcanus for 400 magazines: give the same stops again over the next planet');
+  assert.equal(says(null, home, VULCANUS), 'its plan does not wait over vulcanus for 400 magazines: give the same stops again over the next planet');
+  assert.match(says('nauvis', { ...home, wait_seconds: 3299 }, there(400)), /^its plan does not wait over nauvis /);
+  // set with min_magazines 400, or fewer: it does wait, so no advice to set it anew
+  assert.equal(says('vulcanus', { ...home, count: 400 }, there(400)), 'over nauvis its plan waits for 400 magazines, 800 are what this ship needs: min_magazines sets that');
+  assert.match(says(null, home, there(399)), /^over vulcanus its plan waits for 399 magazines, 400 are what this ship needs/);
   assert.deepEqual([says('nauvis', home, there(400)), says('nauvis', home, { ...VULCANUS, item: 'coal', count: 5, magazines: 400 }), says('nauvis', home, FULGORA), says('nauvis', VULCANUS)], ['', '', '', '']);
 });
 

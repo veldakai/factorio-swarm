@@ -1786,6 +1786,7 @@ After the first start the ship flies by itself, so the plan itself must be safe.
 | It waits over Nauvis by such a plan | a look says so. `start` true lets it leave at once when it is ready, else it waits on, whichever stop the call names first |
 | `go_anyway` and `start` where it waits, over Nauvis or Vulcanus | that stop goes to the end, it leaves at once. Not when the stop waits for cargo or requests |
 | It waits over Vulcanus | its guns shoot more than it makes, so the wait for magazines ends only when some come up. `note` (and `next` of a look) says the rate, how many minutes those in the hub last, and what to send: iron-plate when the layout has an inserter for it from the hub, else magazines |
+| The plan was set with a `min_magazines` under what the ship needs | a look names both numbers and does not ask to set it anew |
 | It is under way with an older plan | left as it is, `note` names the stops that do not wait safely, over Nauvis or Vulcanus |
 | It waits over Nauvis with an older plan whose Vulcanus stop does not wait for magazines | the same stops set it anew; not ready, it is then paused until the next call |
 
